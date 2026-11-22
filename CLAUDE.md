@@ -204,7 +204,7 @@ and build this CRM here instead. The old code is preserved on the branch
   its 021135 task lines moved unchanged into `app.collection_stage_task`) queues one `message.send` of service type `collection` per
   chosen stage through `app.collection_customer_message`: the contact's preferred channel (SMS or email), else SMS, else email, the
   first with an active `collection_reminder` template and an address that is not service-blocked (fail closed); SMS only while
-  `app.collection_sms_room` (the `sms` key and the month's quota, `job_message_may_send`'s reading); nothing queued while HEB-09
+  `app.collection_sms_room` (since 021326 the `sms` key and a loaded balance above 0); nothing queued while HEB-09
   pauses, or when no worker asked for `message.send` in the last day (per kind, not per channel; accepted). Then outcome
   paused|no_provider|blocked|quota|no_address and the rep's task as before; the task is made only when no message was queued, and
   always at +14. A stage supersedes the document's earlier waiting messages; each job carries `event_at` (the next COL-04 offset's
@@ -678,7 +678,7 @@ and build this CRM here instead. The old code is preserved on the branch
    scope `digest`, 4,096 buckets) and 30 per link in 10 minutes), which sets `digest_settings.enabled=false` and server-only
    `stopped_by_link_at`, shown in the person's notification settings where it is switched on again. OPS-02 guard first; never framed,
    no-referrer, preview bots read nothing, no cookies. Eight digest functions are pinned by md5 in test 284; `public.plans_public` (test
-   344's pin) and `app.plan_key_defaults` were last redefined in 021284, `app.job_kinds` and `app.job_payload_ok` in 021297. Expired tokens and old
+   344's pin) and `app.plan_key_defaults` were last redefined in 021284, `app.job_kinds` and `app.job_payload_ok` in 021323. Expired tokens and old
    once-a-day rows are removed by the pasted `app.digest_cleanup_rows` through `app.run_digest_cleanup` (pg_cron `crm-digest-cleanup`,
    a no-op until pasted). In the eslint allow-list. The advisor's findings on `app.digest_stop_tokens`, `app.digest_stop_counts` and
    `app.digest_sends` are expected.
@@ -729,11 +729,11 @@ and build this CRM here instead. The old code is preserved on the branch
   `invoice_issue_customer`) and judge the ids they are given by business only, not by the caller's read rights; accepted because
   schema app is not in the API (as `app.statement_link_issue`). Settings `public.invoice_provider_settings` (021296; owners/admins
   through `invoice_provider_connect|disconnect|check_recorded`; PRM-01 key `issue_documents`, `app.can_issue_documents`). 23 functions
-  pinned by md5 in test 381 (`public.invoice_issue_record` last redefined in 021310, DOC-10: the provider's allocation outcome through the
+  pinned by md5 in test 381 (`public.invoice_issue_record` redefined in 021310, DOC-10, and last in 021314: the provider's allocation outcome through the
   contract, the system never computes the threshold; an unreadable outcome = failed `other`; server-only `accounting_documents.allocation_failed_at`
   / `allocation_error_code`, frozen once written, constraint `accounting_documents_allocation_failure_shape`, trigger
   `accounting_documents_allocation_failure` (hints `document:provider|frozen`); codes `app.allocation_failure_codes()` = `ALLOCATION_FAILURE_CODES`,
-  labels in `src/features/documents/allocation.ts`; a later fill by DOC-11 is a follow-up); `app.job_kinds` and `app.job_payload_ok` were last redefined in 021297. Accepted (review): a job the claim
+  labels in `src/features/documents/allocation.ts`; a later fill by DOC-11 is a follow-up); `app.job_kinds` and `app.job_payload_ok` were last redefined in 021323. Accepted (review): a job the claim
   refused on its first try can raise a needless "check at the provider" notice, never a silent one. The advisor's findings on the six
   staff definers and `app.invoice_issue_requests` are expected.
   In use (DOC-13, DOC-14, owner 17 November 2026 answers (408) ד, (409) ב, (410) ב, (411) ב, (412) א; migrations 021313 and 021314,
@@ -804,8 +804,8 @@ and build this CRM here instead. The old code is preserved on the branch
   `app.payment_refunds_check` and `app.payments_refund_guard` (both last redefined in 021317) count open provider requests (pending or
   unrecorded): a manual refund's cap subtracts them, and while one is open the payment keeps its status between recorded and confirmed and its
   amount above refunds plus open requests (`payment:refund_request_open`); allocations are still judged against active refunds only; a refund
-  row a provider request recorded is never cancelled by hand (`refund:provider_made`). `app.job_kinds` and `app.job_payload_ok` were last
-  redefined in 021317. Pinned by md5 in test 387. The advisor's findings on the three authenticated definers and
+  row a provider request recorded is never cancelled by hand (`refund:provider_made`). `app.job_kinds` and `app.job_payload_ok` were redefined
+  in 021317 and last in 021323. Pinned by md5 in test 387. The advisor's findings on the three authenticated definers and
   `app.payment_link_refund_requests` are expected. Follow-ups: retention of the webhook events and refund requests needs a hand-pasted delete.
   In use (OPS-04, owner 26 October 2026, answer (א) and wave 3 use (1); conditions of 2 November 2026, answers (52)-(55); migration
    `_jobs_queue.sql`): the background job worker (`src/features/jobs/run-server.ts`, route `POST /api/jobs/run`, public prefix in
@@ -845,7 +845,7 @@ and build this CRM here instead. The old code is preserved on the branch
    `claim_jobs`, `finish_job`, `job_message_may_send` and `app.jobs_record_message` are pinned by md5 in test 284, with the
    trigger list of `app.jobs`; a change needs a fresh review.
    Since MSG-06/MSG-05 (owner 4 and 8 November 2026, answers (119)-(125), (133)-(136); migrations 021172-021175, two independent
-   reviews) `job_message_may_send` (redefined in 021175, 021204, 021225, last in 021300: owner (399) א, a business in ADM-03's deletion
+   reviews) `job_message_may_send` (redefined in 021175, 021204, 021225, 021300 and last in 021326 (SMS-06); 021300: owner (399) א, a business in ADM-03's deletion
    wait (`app.org_deletion_waiting`) has its message jobs wait uncounted (`waiting:org_deletion`, 15 minutes) instead of being refused, and
    trigger `org_deletions_release_jobs` frees them when the deletion is cancelled; the composers answer `paused` for it; test 284's pin
    rechecked), after every earlier check, also applies the business's sending
@@ -2219,7 +2219,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `requested_document` service message to the customer on the quote, from the quote screen, by whoever may send its link:
   `public.quote_message_send` (invoker) over definer `app.quote_message_enqueue` queues an OPS-04 `message.send` with ids only
   (`quote_id`, contact, the person; `app.job_payload_ok`); `public.quote_message_queue` lists the quote's messages (advisor finding
-  expected). The email and SMS composers (`app.email_compose_core`, `app.sms_compose_core`, last redefined in 021283; tests 352/367
+  expected). The email and SMS composers (`app.email_compose_core`, `app.sms_compose_core`, redefined in 021283 and last in 021300 (the email one also in 021299); tests 352/367
   pins rechecked) have one quote branch: `app.quote_message_refusal` decides at compose time (also a reminder's row, mark, key, switch
   and stage), `{מסמך}`, `{תוקף}` filled, `{קישור להצעה}` minted last by `app.quote_message_link_issue`. Reminders: pg_cron
   `crm-quote-reminders` (`app.send_quote_reminders`, from 08:00 in the business zone, writable businesses with plan key
@@ -3312,7 +3312,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   (a whitelist of event fields); `scrubEvent` drops headers, cookies, bodies and query strings, replaces a public link's token by
   `[token]`, removes emails, phones, tokens, `Key (...)=(...)` values, DETAIL tails and non-Latin letter runs from message text, and
   sends only the user id and business id; never on `/f/...` pages. `SENTRY_AUTH_TOKEN` (org:ci) is used only at build for source maps.
-  CI runs `node scripts/audit-check.mjs` (`.github/workflows/ci.yml`): any production npm-audit finding fails, except the entries of
+  CI runs `node scripts/audit-check.mjs` (`.github/workflows/ci.yml`): any production npm-audit finding of severity high or critical fails (moderate and low are notes, as `--audit-level=high` was), except the entries of
   `scripts/audit-allowlist.json` (root packages glob and minimatch only, by GHSA id and severity, each bound to exact versioned chains
   through `@sentry/bundler-plugins`, which only `@sentry/nextjs/config` in next.config.ts loads); a new route, version, id, a higher
   severity, a stale entry, an unreadable range, or a fix that `npm update` can bring fails; the allowlist expires 2026-12-15 (CI fails
