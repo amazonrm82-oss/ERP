@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-import { isPublicPath } from "@/lib/supabase/proxy";
+import { isPublicPath, PUBLIC_PATTERNS, PUBLIC_PREFIXES } from "@/lib/supabase/proxy";
 import { RATE_LIMIT_RETRY_SECONDS, RATE_LIMITED_TEXT, rateLimitedJson, rateLimitedText } from "@/lib/public-rate-limit";
 
 // OPS-02: the inventory of every path a visitor reaches without a session (src/lib/supabase/proxy.ts, isPublicPath), and
@@ -568,6 +568,26 @@ describe("OPS-02: every public path has a named limit", () => {
     expect(publicOnes).toContain("/f/[token]");
     expect(publicOnes.filter((p) => !(p in PUBLIC_ENTRY_POINTS)), "add these to PUBLIC_ENTRY_POINTS with their limit").toEqual([]);
     expect(Object.keys(PUBLIC_ENTRY_POINTS).filter((p) => !publicOnes.includes(p)), "no longer public or gone").toEqual([]);
+  });
+
+  it("every public prefix and pattern of the proxy covers only listed entries, and each covers one at least (RVW-132)", () => {
+    const entries = appEntries();
+    const files = new Set(["/sw.js", "/offline.html", "/manifest.webmanifest", "/robots.txt", "/sitemap.xml"]);
+    for (const prefix of PUBLIC_PREFIXES) {
+      const covered = entries.filter((pattern) => sample(pattern).startsWith(prefix));
+      if (!files.has(prefix)) expect(covered.length, `${prefix} covers a page or route`).toBeGreaterThan(0);
+      expect(covered.filter((p) => !(p in PUBLIC_ENTRY_POINTS)), `${prefix} covers unlisted entries`).toEqual([]);
+    }
+    for (const pattern of PUBLIC_PATTERNS) {
+      const covered = entries.filter((entry) => pattern.test(sample(entry)));
+      expect(covered.length, `${pattern} covers a route`).toBeGreaterThan(0);
+      expect(covered.filter((p) => !(p in PUBLIC_ENTRY_POINTS)), `${pattern} covers unlisted entries`).toEqual([]);
+    }
+    // the payment webhook is one exact shape: a staff route beside it keeps the session check
+    expect(isPublicPath("/api/payments/fake/webhook")).toBe(true);
+    for (const path of ["/api/payments/", "/api/payments/summary", "/api/payments/fake/refunds", "/api/payments/fake/webhook/x", "/api/payments/a/b/webhook"]) {
+      expect(isPublicPath(path), path).toBe(false);
+    }
   });
 
   it("a database-limited entry names functions that exist and are for the service role only", () => {

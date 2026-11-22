@@ -27,7 +27,7 @@ export const SESSION_COOKIE = { secure: process.env.NODE_ENV === "production", s
 // LND-14: the landing page's sign-up link, which counts the press and sends the visitor to /signup.
 const PUBLIC_EXACT = ["/api/health", "/go/signup", "/features", "/industries/clinic", "/industries/studio"];
 
-const PUBLIC_PREFIXES = [
+export const PUBLIC_PREFIXES = [
   "/auth/",
   "/f/",
   "/api/forms/",
@@ -40,8 +40,6 @@ const PUBLIC_PREFIXES = [
   "/api/meta/leads",
   // SMS-05: InforU's delivery reports and replies (the secret is the last path segment, checked first)
   "/api/sms/inforu/",
-  // LNK-04: the payment provider's webhook (its own signature check, before the database)
-  "/api/payments/",
   // CAL-07: calendar apps fetch the personal feed with no session; the route checks its own secret token
   "/api/calendar-feed/",
   "/sw.js",
@@ -52,6 +50,11 @@ const PUBLIC_PREFIXES = [
   "/help",
   "/legal/",
 ];
+
+// Public paths that are one exact shape, not a whole prefix (RVW-132: a staff route under /api/payments/ must keep the
+// session check).
+// LNK-04: the payment provider's webhook (its own signature check, before the database), /api/payments/<provider>/webhook only.
+export const PUBLIC_PATTERNS: readonly RegExp[] = [/^\/api\/payments\/[a-z0-9_-]+\/webhook$/];
 
 /** Whether a page's policy allows Cloudflare Turnstile: the site key is set and the page is not a customer page under /f/. */
 export function turnstileAllowed(pathname: string, siteKey: string | undefined): boolean {
@@ -64,7 +67,8 @@ export function isPublicPath(pathname: string): boolean {
     pathname === "/" ||
     AUTH_PAGES.includes(pathname) ||
     PUBLIC_EXACT.includes(pathname) ||
-    PUBLIC_PREFIXES.some((prefix) => pathname.startsWith(prefix))
+    PUBLIC_PREFIXES.some((prefix) => pathname.startsWith(prefix)) ||
+    PUBLIC_PATTERNS.some((pattern) => pattern.test(pathname))
   );
 }
 
