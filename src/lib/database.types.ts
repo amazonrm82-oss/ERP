@@ -2870,6 +2870,9 @@ export type PaymentLinkRow = {
   page_error_code: string | null;
   // LNK-04: the provider's id of the payment that paid it (server only)
   provider_payment_id: string | null;
+  // RVW-121: a paid free link detached from its purged contact (server only)
+  former_contact_id: string | null;
+  customer_deleted_at: string | null;
   payment_id: string | null;
   paid_at: string | null;
   cancelled_at: string | null;

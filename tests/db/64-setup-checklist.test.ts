@@ -970,6 +970,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // RVW-124 redefines app.invoice_issue_open() of _invoice_provider_customers.sql and app.invoice_credit_open() of
       // _invoice_credit.sql last (the caps on new requests)
       "_invoice_issue_caps.sql",
+      // RVW-121 redefines app.payment_links_check() of _payment_link_webhook.sql last (a paid link is detached, not purged)
+      "_payment_link_detach.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

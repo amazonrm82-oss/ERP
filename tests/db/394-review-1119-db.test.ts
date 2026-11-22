@@ -122,6 +122,69 @@ describe("weekly review 2026-11-19: database fixes", () => {
       expect(await worked(type, id), type).toBe(false);
     }
   });
+  it("RVW-121, owner (450) א: purging a contact keeps its paid link detached; a provider refund still starts; the erasure reaches it", async () => {
+    const member = await addMember(org, owner.id, "member", "r1119-member");
+    const c = await contact("ניקוי");
+    const { link, payment } = await paidLink(c, 6000);
+    const pending = await asUser(owner.id, async (q) =>
+      (await one<{ id: string }>(q, "insert into public.payment_links (organization_id, contact_id, amount_agorot, expires_on, provider) values ($1, $2, 500, current_date + 3, 'fake') returning id", [org, c])).id,
+    );
+    // the provider's page address, as a real provider would leave it (written past the triggers, as the server's worker)
+    await asAdmin(async (q) => {
+      await q("set local session_replication_role = replica");
+      await q("update public.payment_links set hosted_url = 'https://pay.example.test/p/abc' where id = $1", [link]);
+      await q("set local session_replication_role = origin");
+    });
+    await asUser(owner.id, (q) => q("update public.contacts set deleted_at = now() where id = $1", [c]));
+    await asUser(owner.id, (q) => q("delete from public.contacts where id = $1", [c]));
+    const row = await asAdmin((q) =>
+      one<{ contact_id: string | null; former: string | null; gone: boolean; status: string; ppid: string | null; url: string | null }>(
+        q,
+        "select contact_id, former_contact_id as former, customer_deleted_at is not null as gone, status, provider_payment_id as ppid, hosted_url as url from public.payment_links where id = $1",
+        [link],
+      ),
+    );
+    expect(row).toMatchObject({ contact_id: null, former: c, gone: true, status: "paid", url: "https://pay.example.test/p/abc" });
+    expect(row.ppid).not.toBeNull();
+    // a link that is not paid went with the contact
+    expect(await asAdmin(async (q) => (await q("select 1 from public.payment_links where id = $1", [pending])).rowCount)).toBe(0);
+    // owners and admins read the detached link; a member does not
+    const reads = (u: U) => asUser(u.id, async (q) => (await q("select 1 from public.payment_links where id = $1", [link])).rowCount);
+    expect(await reads(owner)).toBe(1);
+    expect(await reads(admin)).toBe(1);
+    expect(await reads(member)).toBe(0);
+    // nobody changes it
+    expect(await asUser(owner.id, async (q) => (await q("update public.payment_links set status = 'cancelled' where id = $1 returning id", [link])).rowCount)).toBe(0);
+    // a refund through the provider still starts
+    const r = await begin(admin, payment, 1000);
+    expect(r).toMatchObject({ status: "pending" });
+    expect((await asAdmin((q) => one<{ l: string }>(q, "select link_id as l from app.payment_link_refund_requests where id = $1", [r.request_id]))).l).toBe(link);
+    const job = await claimJob(r.request_id as string);
+    expect(await asService(async (q) => (await one<{ r: Record<string, unknown> }>(q, "select public.payment_link_refund_claim($1, $2) as r", [job.id, job.lease])).r)).toMatchObject({
+      request_id: r.request_id,
+      amount_agorot: 1000,
+    });
+    await asService((q) => q("select public.finish_job($1, $2, false, null, false, false)", [job.id, job.lease]));
+    // the erasure of the purged contact empties the page address and erases the link's history
+    expect(await asAdmin(async (q) => (await q("select 1 from public.audit_log where entity_type = 'payment_links' and entity_id = $1 and changes <> '{\"erased\": true}'::jsonb", [link])).rowCount)).toBeGreaterThan(0);
+    await asUser(owner.id, (q) => q("select public.audit_erase_record($1, 'contacts', $2)", [org, c]));
+    expect((await asAdmin((q) => one<{ url: string | null }>(q, "select hosted_url as url from public.payment_links where id = $1", [link]))).url).toBeNull();
+    expect(await asAdmin(async (q) => (await q("select 1 from public.audit_log where entity_type = 'payment_links' and entity_id = $1 and changes <> '{\"erased\": true}'::jsonb", [link])).rowCount)).toBe(0);
+  });
+
+  it("RVW-121: a request and a webhook event name their link through a composite FK that is set null", async () => {
+    const fks = await asAdmin(async (q) =>
+      (
+        await q<{ name: string; del: string }>(
+          "select conname as name, confdeltype::text as del from pg_constraint where conname in ('payment_link_refund_requests_link_fk', 'payment_webhook_events_link_fk') and convalidated order by 1",
+        )
+      ).rows,
+    );
+    expect(fks).toEqual([
+      { name: "payment_link_refund_requests_link_fk", del: "n" },
+      { name: "payment_webhook_events_link_fk", del: "n" },
+    ]);
+  });
 });
 
 describe("RVW-124, owner (452) ב: caps on new invoice issue requests", () => {

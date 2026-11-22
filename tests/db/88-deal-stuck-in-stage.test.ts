@@ -246,6 +246,8 @@ const RERUN = [
   migrationFile("_invoice_claim_late_ids.sql"),
   // RVW-124 redefines app.invoice_issue_open() and app.invoice_credit_open() last (the caps on new requests)
   migrationFile("_invoice_issue_caps.sql"),
+  // RVW-121 redefines app.payment_links_check() last (a paid link is detached, not purged)
+  migrationFile("_payment_link_detach.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

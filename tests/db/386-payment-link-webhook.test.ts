@@ -13,7 +13,11 @@ type U = { id: string; email: string };
 const REVIEWED_MD5: Record<string, string> = {
   // review of the LNK branch: a source with neither deal nor contact takes no link (9); the paid amount, currency, instalments
   // and the provider payment id judged (1, 5); unknown links logged (6)
-  "app.payment_links_check": "f8044a62a3c357da7aece73b50ff09ba",
+  // RVW-121, owner (450) א (_payment_link_detach.sql, was f8044a62…): two server branches, 'detach' (a paid link's contact
+  // purged: only contact_id cleared, former_contact_id and customer_deleted_at set) and 'erase' (only hosted_url emptied on a
+  // detached link), and the insert path clears the two new columns; every other line is 021316's body (rechecked by its
+  // writer with a mechanical diff). Needs the lead's review.
+  "app.payment_links_check": "90507f16851db4a46b15ee9960e35a63",
   "app.payment_webhook_limit": "00742714563cbbb947de3f014750d75f",
   // LNK-04b (owner (422) א): rechecked that 021318 keeps 021316's body and adds only the closed-business owner notice after a
   // recorded payment, in its own block (errors swallowed, 40P01/40001/55P03 raised again); the notice helper is pinned too
