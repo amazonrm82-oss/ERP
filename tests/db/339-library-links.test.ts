@@ -247,8 +247,24 @@ describe("library items sent by a tracked link (LIB-02)", () => {
     const ip = sender(9000);
     for (let i = 0; i < 60; i += 1) expect((await page(token, ip)).rate_limited).toBeUndefined();
     expect(await page(token, ip)).toEqual({ rate_limited: true });
-    // another sender still gets in until the link's 120
-    expect((await page(token, sender(9001))).item.title).toBe("פריט מוגבל");
+    // another sender still gets in until the link's 120. The senders share 1,024 buckets per link, so the other sender is
+    // one whose bucket, worked out as library_link_public does, differs from ip's (else about one run in 1,024 fails, RVW-118)
+    const bucketOf = (hash: string) =>
+      asAdmin(async (q) =>
+        Number(
+          (
+            await q<{ b: number }>(
+              `select (((hashtextextended(app.library_link_sender(s.link_id, $2), 0) % 1024) + 1024) % 1024)::int as b
+                 from app.library_link_secrets s where s.token_hash = $1`,
+              [sha256(token), hash],
+            )
+          ).rows[0].b,
+        ),
+      );
+    const ipBucket = await bucketOf(ip);
+    let n = 9001;
+    while ((await bucketOf(sender(n))) === ipBucket) n += 1;
+    expect((await page(token, sender(n))).item.title).toBe("פריט מוגבל");
     const counts = await asAdmin(async (q) => (await q<Record<string, unknown>>("select * from app.library_link_view_counts")).rows);
     expect(JSON.stringify(counts)).not.toContain(ip);
     for (let i = 0; i < 70; i += 1) await page(token, null);

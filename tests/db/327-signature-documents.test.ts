@@ -711,14 +711,36 @@ describe("documents for signature (SGN-02)", () => {
     await asAdmin((q) => q("update app.signature_links set signed_token_hash = repeat('0', 64) where document_id = $1", [sent.id]));
     expect((await pgError(pdf(sent.token))).code).toBe("P0002");
     await asAdmin((q) => q("update app.signature_links set signed_token_hash = token_hash where document_id = $1", [sent.id]));
-    // 20 per sender in 10 minutes; another sender is still served; no hash = not counted
-    for (let i = 1; i < 20; i += 1) expect((await pdf(sent.token, "hash-2")).path).toBe(first.path);
-    expect((await pdf(sent.token, "hash-2")).path).toBe(first.path);
-    expect(await pdf(sent.token, "hash-2")).toEqual({ rate_limited: true });
-    expect((await pdf(sent.token, "hash-3")).path).toBe(first.path);
+    // 20 per sender in 10 minutes; another sender is still served; no hash = not counted. The senders share 1,024 buckets
+    // per document, so each sender is picked from a bucket no earlier one used (hash-1's downloads above count too; else
+    // the test fails about once in 1,024 runs, RVW-118)
+    const bucketOf = (hash: string) =>
+      asAdmin(async (q) =>
+        Number(
+          (
+            await q<{ b: number }>(
+              "select (((hashtextextended(app.signature_link_sender($1, $2), 0) % 1024) + 1024) % 1024)::int as b",
+              [sent.id, hash],
+            )
+          ).rows[0].b,
+        ),
+      );
+    const used = new Set([await bucketOf("hash-1")]);
+    const senderApart = async (base: string) => {
+      let hash = base;
+      for (let i = 0; used.has(await bucketOf(hash)); i++) hash = `${base}-${i}`;
+      used.add(await bucketOf(hash));
+      return hash;
+    };
+    const second = await senderApart("hash-2");
+    const third = await senderApart("hash-3");
+    for (let i = 1; i < 20; i += 1) expect((await pdf(sent.token, second)).path).toBe(first.path);
+    expect((await pdf(sent.token, second)).path).toBe(first.path);
+    expect(await pdf(sent.token, second)).toEqual({ rate_limited: true });
+    expect((await pdf(sent.token, third)).path).toBe(first.path);
     expect((await pdf(sent.token, null)).path).toBe(first.path);
     // the counter keeps no hash
-    expect(JSON.stringify(await asAdmin(async (q) => (await q("select * from app.signature_pdf_download_counts where document_id = $1", [sent.id])).rows))).not.toContain("hash-2");
+    expect(JSON.stringify(await asAdmin(async (q) => (await q("select * from app.signature_pdf_download_counts where document_id = $1", [sent.id])).rows))).not.toContain(second);
   });
 
   it("(224) ב: the sender edits the free text; locked sections and filled values stay, in order; the template marks them", async () => {
