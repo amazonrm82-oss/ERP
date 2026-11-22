@@ -39,11 +39,12 @@ type Answer = Record<string, unknown>;
 const REVIEWED_MD5: Record<string, string> = {
   // SMS-06 (_sms_packs.sql): the wrapper charges the composed text's segments from the prepaid balance
   // (app.sms_balance_charge); without room it gives the count back and puts the job back to wait (cap_wait 'sms_balance',
-  // attempt given back), answering {refused: 'sms_balance'}; the core is unchanged. Needs an independent review.
+  // attempt given back), answering {refused: 'sms_balance'}; the core is unchanged. Reviewed 19 November 2026 (SMS-06
+  // independent and delta reviews).
   // Review (1) of SMS-06: the core and the charge run in one sub-block; a charge with no room raises the private SQLSTATE 'SMS06',
   // so every write of the core (minted links, composed_lease, sms_counted_on) is undone; the count goes back from the day read
   // before the block with the core's own expression, then the job waits. The refusal and success paths are otherwise unchanged.
-  // Needs an independent review of this delta.
+  // Reviewed 19 November 2026 (SMS-06 independent and delta reviews).
   // RVW-125 (_sms_balance_rate_give_back.sql, weekly review 19 November 2026): on the SMS06 path only, one call of
   // app.message_rate_give_back (the business's and one system shard's slot of the current minute) and the organization read
   // for it; every other line is 021326's body (rechecked by its writer with a mechanical diff). Needs the lead's review.
