@@ -51,7 +51,7 @@ const REVIEWED_MD5: Record<string, string> = {
   "sms_job_compose(uuid,uuid,text)": "c84983f3d271f50006212da1a795480d",
   // RVW-105, owner (399) א (_org_deletion_messages_wait.sql): one block before the writable check, a business in ADM-03's
   // deletion wait answers 'paused' (tried again, count given back) instead of 'not_writable'; every other line 021283's body.
-  // Needs the lead's independent review of this delta before merge.
+  // Reviewed with 021300 (an independent review and a delta review, 17 November 2026).
   "app.sms_compose_core(uuid,uuid,text)": "284aa9cd77599539faec7fe149639a0b",
   // SMS-06: a job charged from the balance (sms_metered) gets its segments back (app.sms_balance_refund) instead of a month
   // decrement; a job counted before SMS-06 is returned to its month as before; sms_metered is cleared with the count.

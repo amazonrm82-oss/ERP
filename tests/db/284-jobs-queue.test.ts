@@ -52,7 +52,7 @@ const REVIEWED_MD5 = {
   // ADM-03's 30-day deletion wait (app.org_deletion_waiting) is no longer 'business_closed'; after the event_passed check
   // the job waits uncounted 15 minutes ('waiting:org_deletion', attempt given back, no other job moved), like HEB-09's pause.
   // Rechecked by its writer: every other line is 021225's body; deleted, suspended, cancelled and read-only are refused as
-  // before; the branch only delays, never passes a job. Needs the lead's independent review of this delta before merge.
+  // before; the branch only delays, never passes a job. Reviewed with 021300 (an independent review and a delta review, 17 November 2026).
   // SMS-06 (_sms_packs.sql, owner 18 November 2026, answers (437) א, (438) א): only the SMS lines changed, rechecked against
   // 021300's body: the plan's monthly SMS quota is replaced by the prepaid balance (a loaded balance with room for the job's
   // segments; marketing to 0, service to minus 50; else wait uncounted as cap_wait 'sms_balance', cancelled after 24 hours
