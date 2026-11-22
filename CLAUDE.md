@@ -3537,6 +3537,31 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `public.sms_balance_summary` (owners/admins, counts only; `/settings/plan`, `/settings/message-sending`); `record_sms_send` raises
   `sms_balance:none` after the enqueue's own refusals; `app.collection_sms_room` = flag + loaded balance above 0. Tests 64 and 88 end
   with `_sms_packs.sql`. The advisor's findings on the two app tables, the two platform definers and `sms_balance_summary` are expected.
+- Weekly review of 19 November 2026 (migrations 021327-021334; an independent review and a delta review; owner (450) א, (451) ב,
+  (452) ב): RVW-120: `app.payments_refunds_erase` (last redefined in 021327) also empties `app.payment_link_refund_requests.note`.
+  RVW-125: `public.sms_job_compose` (last redefined in 021328; test 352's pin rechecked) gives the minute's business and one system
+  shard's rate slot back on the SMS06 path through `app.message_rate_give_back` (definer, no grants). RVW-126 (451) ב: the welcome
+  window is `app.signup_welcome_window()` (2 days); `public.signup_job_compose` refuses an older business's welcome `expired`; it and
+  `app.queue_signup_emails` were last redefined in 021329 (test 284's pins rechecked). RVW-127: `app.payment_link_refund_requests.requested_by`
+  is nullable, on delete set null (021330); the claim answers `requester_gone`. RVW-128: `app.sample_untouched` and
+  `app.import_record_worked` (last redefined in 021331) count a pending or unrecorded invoice issue request as work on the contact, deal
+  or company it names (its source's kind and id, or the source's `contact_id` / `deal_id` / `company_id`); tests 64 and 88 end with
+  `_invoice_requests_work.sql` and the later files. RVW-123: `public.invoice_issue_claim` (last redefined in 021332) answers the late path
+  `{request_id, provider, late}` only; the worker's `lookUp()` finds the document by request id. RVW-124 (452) ב (021333): at most 30 new
+  invoice issue or credit requests per person an hour in a business and 200 per business a calendar day in its zone (hints
+  `invoice_issue:rate` / `invoice_issue:daily`, "הגעתם למכסה היומית, פנו לתמיכה"), judged by `app.invoice_issue_cap_take` under one
+  per-business lock taken last, right before the insert of `app.invoice_issue_open` and `app.invoice_credit_open` (both last redefined
+  there; test 381's pins); a repeated key or a reload never counts. Overrides in `app.invoice_issue_caps` (no grants) through
+  `public.platform_set_invoice_issue_cap(org, daily, hourly)` (platform owner, aal2, both values required, null = default, 1..10,000,
+  logged `invoice_issue.cap`) and `public.platform_invoice_issue_cap` (staff); the admin business page's card "מכסת בקשות להפקת מסמכים".
+  RVW-121 (450) א (021334): a paid free payment link is detached when its contact is purged (`contacts_payment_links_detach`:
+  `former_contact_id`, `customer_deleted_at`, server only; constraint `payment_links_source_shape`), read by owners and admins
+  (`payment_links_select` altered there), updated by nobody, and still refundable through the provider; a link not paid goes with the
+  contact. The contact's erasure empties its `hosted_url` and erases its audit entries (`audit_log_payment_links_erase`). The `detach`
+  and `erase` branches of `app.payment_links_check` (last redefined there) pass only inside a trigger; it, `app.payment_links_detach_contact`
+  and `app.payment_links_erase` are pinned in test 386. The refund requests and webhook events name their link through a composite FK
+  set null. Accepted (review): a pending link paid during its contact's purge can still cascade (locking would only move it into a 40P01).
+  The advisor's findings on the two platform definers and `app.invoice_issue_caps` are expected.
 - Document templates (SGN-01, migration 021200; owner (67) ג, (200) א, (201) ב, (202) ב; independent review): plan key
   `signatures` (personal off; basic, pro, business on) and `max_signatures_per_month` (0 / 20 / 100 / no cap; counted by SGN-02,
   nothing counts it yet); `app.plan_key_defaults` was last redefined in 021200. `public.document_templates` (managed list: members
