@@ -447,3 +447,34 @@ describe("the trial's last day, rest days, the composer's refusals and the caps"
     expect([...(await jobsOf(a)), ...(await jobsOf(b))].map((j) => j.payload.kind)).toEqual(["trial_ending", "trial_ending"]);
   });
 });
+
+describe("RVW-126, owner (451) ב: the welcome's 2-day window is judged again at send time", () => {
+  // a welcome queued by hand (the queue runs at a far-future now), for a business whose created_at is `age` before the real now
+  const queuedWelcome = async (label: string, age: string) => {
+    const owner = await createUser(`signup-window-${label}`);
+    const org = await createOrg(owner.id, `עסק חלון ${label}`);
+    await asAdmin(async (q) => {
+      await q("set local session_replication_role = replica");
+      await q("update public.organizations set created_at = now() - $2::interval where id = $1", [org, age]);
+      await q("set local session_replication_role = origin");
+    });
+    const jobId = await asAdmin(async (q) => {
+      await q("insert into app.signup_email_sends (organization_id, kind, user_id, queued_at) values ($1, 'welcome', $2, now())", [org, owner.id]);
+      const id = (await one<{ id: string }>(q, "select app.enqueue_job($1, 'signup.send', $2::jsonb, now()) as id", [org, JSON.stringify({ organization_id: org, user_id: owner.id, kind: "welcome" })])).id;
+      await q("update app.signup_email_sends set job_id = $2 where organization_id = $1 and kind = 'welcome'", [org, id]);
+      return id;
+    });
+    return { owner, jobId };
+  };
+
+  it("one function holds the window", async () => {
+    expect(await asAdmin(async (q) => (await one<{ w: string }>(q, "select app.signup_welcome_window()::text as w")).w)).toBe("2 days");
+  });
+
+  it("a business opened just under 2 days ago gets its welcome; just over 2 days ago it is refused 'expired'", async () => {
+    const young = await queuedWelcome("young", "1 day 23 hours");
+    expect(await claimAndCompose(young.jobId)).toEqual(expect.objectContaining({ to: young.owner.email, kind: "welcome" }));
+    const old = await queuedWelcome("old", "2 days 1 hour");
+    expect(await claimAndCompose(old.jobId)).toEqual({ refused: "expired" });
+  });
+});

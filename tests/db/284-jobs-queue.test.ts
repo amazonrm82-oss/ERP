@@ -894,7 +894,7 @@ describe("background job queue (OPS-04)", () => {
                from pg_proc p join pg_namespace n on n.oid = p.pronamespace
               where (n.nspname, p.proname) in (('public', 'signup_job_compose'), ('app', 'queue_signup_emails'),
                                                ('app', 'signup_email_limits'), ('app', 'signup_trial_end_applies'),
-                                               ('app', 'signup_trial_last_day'))
+                                               ('app', 'signup_trial_last_day'), ('app', 'signup_welcome_window'))
               order by 1`,
           )
         ).rows,
@@ -907,11 +907,15 @@ describe("background job queue (OPS-04)", () => {
       // in any plan (no trial condition; trial_ending still trialing-only, its refusal not_trialing unchanged), the trial day only
       // while the business is on its trial and the switch holds, and the composer adds first_name (first word of profiles.full_name,
       // at most 40, null for a link, "@", "://", control, bidi or invisible character); nothing else changed
-      "app.queue_signup_emails": "2807bb95671713015892e219321a980e",
+      // RVW-126, owner (451) ב (_signup_welcome_window.sql): the queue reads its 2-day window from app.signup_welcome_window()
+      // (one line), and the composer refuses a welcome 'expired' once the business is older than that window (one block);
+      // every other line is 021323's body (rechecked by its writer with a mechanical diff). Needs the lead's review.
+      "app.queue_signup_emails": "533815c981e704344adf3785cc205412",
       "app.signup_email_limits": "323cabb119e962d662a1d3837b097c5e",
       "app.signup_trial_end_applies": "dd9a28aa329c92f973276f0bcdc51bd6",
       "app.signup_trial_last_day": "5a8a266ae562b1a9e18187e3aab43187",
-      "public.signup_job_compose": "2e36056d14662d6a2ef4f8c3f10328ae",
+      "app.signup_welcome_window": "11031aaa6fe6aa9fba736e3f7037209f",
+      "public.signup_job_compose": "00f21444a5e3bdacd56a9915b720dfd7",
     });
   });
 

@@ -960,6 +960,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_refund_request_note_erase.sql",
       // RVW-125 redefines public.sms_job_compose() of _sms_packs.sql last (the rate slots given back)
       "_sms_balance_rate_give_back.sql",
+      // RVW-126 redefines app.queue_signup_emails() and public.signup_job_compose() of _signup_service_emails.sql last
+      "_signup_welcome_window.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

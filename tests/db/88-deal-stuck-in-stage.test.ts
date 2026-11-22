@@ -238,6 +238,8 @@ const RERUN = [
   migrationFile("_sms_packs.sql"),
   // RVW-125 redefines public.sms_job_compose() last (the rate slots given back)
   migrationFile("_sms_balance_rate_give_back.sql"),
+  // RVW-126 redefines app.queue_signup_emails() and public.signup_job_compose() last (the welcome's window)
+  migrationFile("_signup_welcome_window.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
