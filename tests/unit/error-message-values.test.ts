@@ -545,7 +545,7 @@ const KNOWN_SQL_VIOLATIONS: SqlFinding[] = [
   },
   {
     fn: "app.payment_links_check",
-    migration: "20261006021316_payment_link_webhook.sql",
+    migration: "20261006021334_payment_link_detach.sql",
     raise: "'the source''s module is not in the plan' hint = 'feature:' || v_key",
     problem: "hint",
   },
