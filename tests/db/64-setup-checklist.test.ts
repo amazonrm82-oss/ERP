@@ -962,6 +962,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_sms_balance_rate_give_back.sql",
       // RVW-126 redefines app.queue_signup_emails() and public.signup_job_compose() of _signup_service_emails.sql last
       "_signup_welcome_window.sql",
+      // RVW-128 redefines app.sample_untouched() and app.import_record_worked() of _payment_links_work.sql last (a live
+      // invoice issue request is work)
+      "_invoice_requests_work.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

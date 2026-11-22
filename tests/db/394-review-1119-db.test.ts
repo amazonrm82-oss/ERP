@@ -84,4 +84,42 @@ describe("weekly review 2026-11-19: database fixes", () => {
     expect((await asAdmin((q) => one<{ s: string }>(q, "select status as s from app.payment_link_refund_requests where id = $1", [r.request_id]))).s).toBe("failed");
     await asService((q) => q("select public.finish_job($1, $2, true, null, false)", [job.id, job.lease]));
   });
+  it("RVW-128: a live invoice issue request on a contact or a deal is work for sample data and for an import's undo", async () => {
+    const c = await contact("דוגמה");
+    const { pipelineId, stages } = await asAdmin(async (q) => {
+      const p = await one<{ id: string }>(q, "select id from public.pipelines where organization_id = $1 and deleted_at is null order by position limit 1", [org]);
+      const st = (await q<{ id: string; kind: string }>("select id, kind from public.stages where pipeline_id = $1 order by position", [p.id])).rows;
+      return { pipelineId: p.id, stages: st };
+    });
+    const d = await asUser(owner.id, async (q) =>
+      (await one<{ id: string }>(q, "insert into public.deals (organization_id, pipeline_id, stage_id, name, owner_id) values ($1, $2, $3, 'עסקה', $4) returning id", [org, pipelineId, stages[0].id, owner.id])).id,
+    );
+    const request = (kind: string, id: string) =>
+      asAdmin(async (q) =>
+        (
+          await one<{ id: string }>(
+            q,
+            "insert into app.invoice_issue_requests (organization_id, idempotency_key, requested_by, provider, source, payload) values ($1, gen_random_uuid(), $2, 'fake', $3::jsonb, '{}'::jsonb) returning id",
+            [org, owner.id, JSON.stringify({ kind, id })],
+          )
+        ).id,
+      );
+    const untouched = (type: string, id: string) =>
+      asAdmin(async (q) => (await one<{ u: boolean }>(q, "select app.sample_untouched($1, $2, $3, app.sample_row($1, $2, $3)) as u", [org, type, id])).u);
+    const worked = (type: string, id: string) =>
+      asAdmin(async (q) => (await one<{ w: boolean }>(q, "select app.import_record_worked($1, $2, $3, now() - interval '1 hour', null) as w", [org, type, id])).w);
+    for (const [type, id] of [["contact", c], ["deal", d]] as const) {
+      expect(await untouched(type, id), type).toBe(true);
+      expect(await worked(type, id), type).toBe(false);
+      const r = await request(type, id);
+      expect(await untouched(type, id), type).toBe(false);
+      expect(await worked(type, id), type).toBe(true);
+      await asAdmin((q) => q("update app.invoice_issue_requests set status = 'unrecorded' where id = $1", [r]));
+      expect(await untouched(type, id), type).toBe(false);
+      // a failed request holds nothing that may exist at the provider
+      await asAdmin((q) => q("update app.invoice_issue_requests set status = 'failed' where id = $1", [r]));
+      expect(await untouched(type, id), type).toBe(true);
+      expect(await worked(type, id), type).toBe(false);
+    }
+  });
 });

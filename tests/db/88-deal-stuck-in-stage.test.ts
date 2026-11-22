@@ -240,6 +240,8 @@ const RERUN = [
   migrationFile("_sms_balance_rate_give_back.sql"),
   // RVW-126 redefines app.queue_signup_emails() and public.signup_job_compose() last (the welcome's window)
   migrationFile("_signup_welcome_window.sql"),
+  // RVW-128 redefines app.sample_untouched() and app.import_record_worked() last (a live invoice issue request is work)
+  migrationFile("_invoice_requests_work.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
