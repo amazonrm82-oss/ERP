@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import names from "../unit/fixtures/signup-names.json";
+
 import { asAdmin, asService, asUser, closePool, createOrg, createUser, type Query } from "./helpers";
 
 afterAll(closePool);
@@ -476,5 +478,30 @@ describe("RVW-126, owner (451) ב: the welcome's 2-day window is judged again at
     expect(await claimAndCompose(young.jobId)).toEqual(expect.objectContaining({ to: young.owner.email, kind: "welcome" }));
     const old = await queuedWelcome("old", "2 days 1 hour");
     expect(await claimAndCompose(old.jobId)).toEqual({ refused: "expired" });
+  });
+});
+
+describe("WEB-05 review: the name rules (shared fixture with greetingName / signupBusinessName)", () => {
+  it("app.signup_first_name and app.signup_business_name answer the fixture", async () => {
+    const got = await asAdmin(async (q) => {
+      const first: Array<string | null> = [];
+      for (const [full] of names.first_names as Array<[string | null, string | null]>) {
+        first.push((await one<{ r: string | null }>(q, "select app.signup_first_name($1) as r", [full])).r);
+      }
+      const business: string[] = [];
+      for (const [name] of names.business_names as Array<[string | null, string]>) {
+        business.push((await one<{ r: string }>(q, "select app.signup_business_name($1) as r", [name])).r);
+      }
+      return { first, business };
+    });
+    expect(got.first).toEqual(names.first_names.map((c) => c[1]));
+    expect(got.business).toEqual(names.business_names.map((c) => c[1]));
+  });
+
+  it("no client calls the helpers", async () => {
+    for (const fn of ["app.signup_first_name(text)", "app.signup_business_name(text)", "app.signup_invisible_class()", "app.signup_space_class()"]) {
+      const r = await asAdmin(async (q) => one<{ a: boolean; s: boolean }>(q, "select has_function_privilege('authenticated', $1, 'execute') as a, has_function_privilege('service_role', $1, 'execute') as s", [fn]));
+      expect(r, fn).toEqual({ a: false, s: false });
+    }
   });
 });

@@ -972,6 +972,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_invoice_issue_caps.sql",
       // RVW-121 redefines app.payment_links_check() of _payment_link_webhook.sql last (a paid link is detached, not purged)
       "_payment_link_detach.sql",
+      // WEB-05 review redefines app.queue_signup_emails() and public.signup_job_compose() of _signup_welcome_window.sql last
+      "_signup_email_review.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

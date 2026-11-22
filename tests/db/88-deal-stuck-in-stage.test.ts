@@ -248,6 +248,8 @@ const RERUN = [
   migrationFile("_invoice_issue_caps.sql"),
   // RVW-121 redefines app.payment_links_check() last (a paid link is detached, not purged)
   migrationFile("_payment_link_detach.sql"),
+  // WEB-05 review redefines app.queue_signup_emails() and public.signup_job_compose() last (the name rules, the loop order)
+  migrationFile("_signup_email_review.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

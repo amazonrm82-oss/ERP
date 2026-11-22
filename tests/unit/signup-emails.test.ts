@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 
+import names from "./fixtures/signup-names.json";
+
 import type { OutgoingMessage } from "@/features/messaging/providers/types";
 import {
   buildSignupEmail,
   greetingName,
   NEUTRAL_BUSINESS_NAME,
   SIGNUP_EMAIL_WORDING,
+  signupBusinessName,
   trialEndLabel,
   trialEndWeekdayLabel,
 } from "@/features/signup-emails/email";
@@ -171,5 +174,18 @@ describe("the signup.send handler", () => {
     const failed = await createSignupHandler({ provider, siteOrigin: () => "https://mexuzsystem.com", compose: async () => answer })(job);
     expect(failed).toEqual({ status: "failed", error: "boom", final: true, receipt: { provider: "fake", errorCode: "x" } });
     expect(JSON.stringify(failed)).not.toContain("owner@example.com");
+  });
+});
+
+describe("WEB-05 review: the name rules (shared fixture with app.signup_first_name / app.signup_business_name)", () => {
+  it("the first name", () => {
+    for (const [full, expected] of names.first_names as Array<[string | null, string | null]>) {
+      expect(greetingName(full), JSON.stringify(full)).toBe(expected);
+    }
+  });
+  it("the business name", () => {
+    for (const [name, expected] of names.business_names as Array<[string | null, string]>) {
+      expect(signupBusinessName(name), JSON.stringify(name)).toBe(expected);
+    }
   });
 });

@@ -2,6 +2,7 @@
 // Pure. Service texts only (no tips, no offers); the business cannot edit them. Wording of owner (443) ב; still a DRAFT
 // until the language editor goes over it (SIGNUP_EMAIL_WORDING names the version).
 
+import { messageExternalLink } from "@/features/message-templates/service-rule";
 import { SUPPORT_PHONE } from "@/lib/support-phone";
 
 export const SIGNUP_EMAIL_WORDING = "signup-draft-2";
@@ -36,19 +37,43 @@ export type SignupEmailInput = {
 
 export type SignupEmail = { subject: string; text: string; links: string[] };
 
-// control characters, bidi and invisible ones
-const INVISIBLE = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]/;
+// WEB-05 review: control characters, soft hyphen, Arabic letter mark, Mongolian vowel separator, zero-width and direction
+// characters, word joiners and invisible operators, variation selectors, the BOM and tag characters (=
+// app.signup_invisible_class; shared fixture tests/unit/fixtures/signup-names.json)
+const INVISIBLE_CLASS =
+  "[\\u0001-\\u001f\\u007f-\\u009f\\u00ad\\u061c\\u180e\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\ufe00-\\ufe0f\\ufeff\\u{e0000}-\\u{e007f}\\u{e0100}-\\u{e01ef}]";
+const INVISIBLE = new RegExp(INVISIBLE_CLASS, "u");
+const INVISIBLE_ALL = new RegExp(INVISIBLE_CLASS, "gu");
+// the one space class words are split on (= app.signup_space_class)
+const SPACE_CLASS = "[\\t-\\r \\u00a0\\u1680\\u2000-\\u200a\\u202f\\u205f\\u3000]";
+const SPACES = new RegExp(`${SPACE_CLASS}+`, "gu");
+const EDGE_SPACES = new RegExp(`^${SPACE_CLASS}+|${SPACE_CLASS}+$`, "gu");
 
-function cleanName(name: string): string {
-  const flat = name.replace(new RegExp(INVISIBLE.source, "g"), " ").replace(/\s+/g, " ").trim();
-  return (flat || NEUTRAL_BUSINESS_NAME).slice(0, 80);
+const codePoints = (text: string) => Array.from(text);
+
+/**
+ * A business name as the emails may write it (= app.signup_business_name): the neutral word for an empty name or one that
+ * holds a link, an "@" or a "://" (judged before and after the clean); else invisible characters become spaces, spaces fold
+ * into one, at most 80 characters.
+ */
+export function signupBusinessName(name: string | null): string {
+  if (typeof name !== "string" || name.includes("@") || name.includes("://") || messageExternalLink(name, null, null)) {
+    return NEUTRAL_BUSINESS_NAME;
+  }
+  const clean = name.replace(INVISIBLE_ALL, " ").replace(SPACES, " ").replace(/^ | $/g, "");
+  if (clean === "" || messageExternalLink(clean, null, null)) return NEUTRAL_BUSINESS_NAME;
+  return codePoints(clean).slice(0, 80).join("");
 }
 
-/** The first name as it may be written in the greeting; null for anything that is not a plain short name. */
+/**
+ * The first name as it may be written in the greeting (= app.signup_first_name); null for anything that is not a plain short
+ * name: more than 40 characters, an "@", a "://", a link (a bare domain too) or an invisible character.
+ */
 export function greetingName(name: string | null): string | null {
   if (typeof name !== "string") return null;
-  const word = name.trim().split(/\s+/)[0] ?? "";
-  if (!word || word.length > 40 || INVISIBLE.test(word) || word.includes("@") || word.includes("://") || /^www\./i.test(word)) return null;
+  const word = name.replace(EDGE_SPACES, "").split(new RegExp(`${SPACE_CLASS}+`, "u"))[0] ?? "";
+  if (!word || codePoints(word).length > 40 || INVISIBLE.test(word) || word.includes("@") || word.includes("://")) return null;
+  if (messageExternalLink(word, null, null)) return null;
   return word;
 }
 
@@ -80,7 +105,7 @@ function footer(business: string): string {
 }
 
 export function buildSignupEmail(input: SignupEmailInput): SignupEmail | null {
-  const business = cleanName(input.businessName);
+  const business = signupBusinessName(input.businessName);
   const neutral = business === NEUTRAL_BUSINESS_NAME;
   const name = greetingName(input.firstName);
   const hello = name ? `שלום ${name},` : "שלום,";

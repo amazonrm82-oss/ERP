@@ -895,7 +895,9 @@ describe("background job queue (OPS-04)", () => {
                from pg_proc p join pg_namespace n on n.oid = p.pronamespace
               where (n.nspname, p.proname) in (('public', 'signup_job_compose'), ('app', 'queue_signup_emails'),
                                                ('app', 'signup_email_limits'), ('app', 'signup_trial_end_applies'),
-                                               ('app', 'signup_trial_last_day'), ('app', 'signup_welcome_window'))
+                                               ('app', 'signup_trial_last_day'), ('app', 'signup_welcome_window'),
+                                               ('app', 'signup_first_name'), ('app', 'signup_business_name'),
+                                               ('app', 'signup_invisible_class'), ('app', 'signup_space_class'))
               order by 1`,
           )
         ).rows,
@@ -911,12 +913,21 @@ describe("background job queue (OPS-04)", () => {
       // RVW-126, owner (451) ב (_signup_welcome_window.sql): the queue reads its 2-day window from app.signup_welcome_window()
       // (one line), and the composer refuses a welcome 'expired' once the business is older than that window (one block);
       // every other line is 021323's body (rechecked by its writer with a mechanical diff). Needs the lead's review.
-      "app.queue_signup_emails": "533815c981e704344adf3785cc205412",
+      // WEB-05 review follow-ups (_signup_email_review.sql): the queue runs its trial_ending loop before the welcome loop (the two
+      // loops moved, unchanged), and the composer's first-name and business-name rules moved into app.signup_first_name and
+      // app.signup_business_name (pinned here with their two character classes; = greetingName() / signupBusinessName(), shared
+      // fixture signup-names.json): a bare domain is a link, more invisible characters refused or taken out; every other line of
+      // both bodies is 021329's (checked with a mechanical diff by its writer). Needs the lead's review.
+      "app.queue_signup_emails": "d7dd34672b2c709fc7a5aa6fec40f0d8",
+      "app.signup_business_name": "6e9430f1dc28a56c1d1ce3b16d002b6b",
       "app.signup_email_limits": "323cabb119e962d662a1d3837b097c5e",
+      "app.signup_first_name": "fa5a5b674a2c8c6a0f14258b2074314a",
+      "app.signup_invisible_class": "05ab065aca315087c1938f1d9bcf78f0",
+      "app.signup_space_class": "eb4d4a824aa66a9af2d51ef46294ff3c",
       "app.signup_trial_end_applies": "dd9a28aa329c92f973276f0bcdc51bd6",
       "app.signup_trial_last_day": "5a8a266ae562b1a9e18187e3aab43187",
       "app.signup_welcome_window": "11031aaa6fe6aa9fba736e3f7037209f",
-      "public.signup_job_compose": "00f21444a5e3bdacd56a9915b720dfd7",
+      "public.signup_job_compose": "e40aa8de6b3e27d3b78a1381f7e14408",
     });
   });
 
