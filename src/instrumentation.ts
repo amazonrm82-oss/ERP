@@ -2,7 +2,7 @@ import type { Instrumentation } from "next";
 
 import { logEvent } from "@/lib/log";
 import { monitoringIdentityOf } from "@/lib/monitoring/request-identity";
-import { parseActiveFrom, sentryConfigured } from "@/lib/monitoring/sentry-rules";
+import { isCustomerPagePath, parseActiveFrom, sentryConfigured, sentryDsnRefused } from "@/lib/monitoring/sentry-rules";
 import { requestErrorFields } from "@/lib/request-error-log";
 
 type ServerMonitoring = typeof import("@/lib/monitoring/sentry-server");
@@ -13,6 +13,8 @@ let monitoring: ServerMonitoring | null = null;
 export async function register(): Promise<void> {
   try {
     const dsn = process.env.SENTRY_DSN;
+    // RVW-122: a DSN outside the EU region keeps Sentry off; one line says so, never the DSN itself
+    if (sentryDsnRefused(dsn, process.env.VERCEL_ENV)) logEvent("error", "sentry.dsn_not_eu");
     if (!sentryConfigured(dsn, process.env.VERCEL_ENV) || parseActiveFrom(process.env.SENTRY_ACTIVE_FROM) === null) return;
     const loaded = await import("@/lib/monitoring/sentry-server");
     // Node-only integrations; Next.js replaces NEXT_RUNTIME per bundle, so the edge bundle never holds sentry-node.ts
@@ -31,11 +33,12 @@ export async function register(): Promise<void> {
 export const onRequestError: Instrumentation.onRequestError = (error, request, context) => {
   const fields = requestErrorFields(error, request, context);
   logEvent("error", "request.error", fields);
-  if (monitoring) {
+  // RVW-122: a customer page's error (/f/...) never goes to Sentry; the log line above stays
+  if (monitoring && !isCustomerPagePath(request.path.split("?")[0].split("#")[0])) {
     const header = (name: string) => {
       const value = request.headers?.[name];
       return Array.isArray(value) ? (value[0] ?? null) : (value ?? null);
     };
-    monitoring.reportRequestError(error, fields, monitoringIdentityOf(header, request.path));
+    monitoring.reportRequestError(error, fields, monitoringIdentityOf(header, request.path, context.routeType));
   }
 };

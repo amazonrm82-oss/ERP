@@ -15,9 +15,21 @@ export function monitoringUserHeaderValue(userId: string | null | undefined, isP
 
 type HeaderGetter = (name: string) => string | null;
 
-/** The identity of a captured server error: the proxy's user header and the path's business, never on a customer page. */
-export function monitoringIdentityOf(getHeader: HeaderGetter, path: string): MonitoringIdentity {
+/**
+ * Where an error was raised, as Next.js tells onRequestError (`context.routeType`). Inside the proxy itself ("proxy"; older
+ * Next.js said "middleware") the headers are still the visitor's own: the proxy has not yet replaced the user header.
+ */
+export function raisedInProxy(routeType: string | null | undefined): boolean {
+  return routeType === "proxy" || routeType === "middleware";
+}
+
+/**
+ * The identity of a captured server error: the proxy's user header and the path's business, never on a customer page, and
+ * the user header never for an error raised inside the proxy (RVW-122: a visitor could otherwise name any uuid as the user).
+ */
+export function monitoringIdentityOf(getHeader: HeaderGetter, path: string, routeType?: string | null): MonitoringIdentity {
   const pathname = path.split("?")[0].split("#")[0];
   if (isCustomerPagePath(pathname)) return { userId: null, orgId: null };
-  return cleanIdentity({ userId: getHeader(MONITORING_USER_HEADER), orgId: orgIdFromPath(pathname) });
+  const userId = raisedInProxy(routeType) ? null : getHeader(MONITORING_USER_HEADER);
+  return cleanIdentity({ userId, orgId: orgIdFromPath(pathname) });
 }

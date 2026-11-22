@@ -19,9 +19,17 @@ export function isCustomerPagePath(pathname: string): boolean {
   return pathname === "/f" || pathname.startsWith("/f/");
 }
 
-/** Only in Vercel's production and only with a DSN: anything else (preview, development, tests, no DSN) = off. */
+/**
+ * Only in Vercel's production and only with a DSN whose ingest host is in the EU region (RVW-122): anything else (preview,
+ * development, tests, no DSN, a US or any other region's DSN) = off.
+ */
 export function sentryConfigured(dsn: string | undefined | null, environment: string | undefined | null): boolean {
-  return typeof dsn === "string" && dsn.trim() !== "" && environment === "production";
+  return typeof dsn === "string" && dsn.trim() !== "" && environment === "production" && sentryIngestOrigin(dsn) !== null;
+}
+
+/** A production DSN that is set but refused (not an EU ingest host): the server writes one redacted line about it. */
+export function sentryDsnRefused(dsn: string | undefined | null, environment: string | undefined | null): boolean {
+  return typeof dsn === "string" && dsn.trim() !== "" && environment === "production" && sentryIngestOrigin(dsn) === null;
 }
 
 /** The YYYY-MM-DD of SENTRY_ACTIVE_FROM when it is a real calendar day, else null (= closed). */
@@ -314,13 +322,19 @@ export function keptIntegrations<I extends { name: string }>(defaults: I[]): I[]
   return defaults.filter((integration) => KEPT_INTEGRATIONS.has(integration.name));
 }
 
-/** The Sentry ingest origin of a DSN (https://<key>@<host>/<project>) for the CSP's connect-src, or null. */
+/** The EU region's ingest hosts only (the subprocessor entry, 021322, is Germany): ingest.de.sentry.io and its sub-hosts. */
+export const SENTRY_EU_INGEST_HOST = /^(?:[a-z0-9-]+\.)*ingest\.de\.sentry\.io$/;
+
+/**
+ * The Sentry ingest origin of a DSN (https://<key>@<host>/<project>) for the CSP's connect-src, or null. Only an EU host
+ * (RVW-122): a US DSN (o1.ingest.us.sentry.io) or the old sentry.io host answers null, so Sentry stays off.
+ */
 export function sentryIngestOrigin(dsn: string | undefined | null): string | null {
   if (typeof dsn !== "string" || dsn.trim() === "") return null;
   try {
     const url = new URL(dsn.trim());
     const host = url.hostname.toLowerCase();
-    if (url.protocol !== "https:" || !/^[a-z0-9.-]+\.sentry\.io$/.test(host) || url.port !== "") return null;
+    if (url.protocol !== "https:" || !SENTRY_EU_INGEST_HOST.test(host) || url.port !== "") return null;
     return `https://${host}`;
   } catch {
     return null;

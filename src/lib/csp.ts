@@ -54,7 +54,8 @@ export function contentSecurityPolicy({ nonce, supabaseUrl, isDev, publicForm, t
   if (supabase) {
     connect.push(supabase.origin, `${supabase.protocol === "https:" ? "wss" : "ws"}://${supabase.host}`);
   }
-  if (sentryOrigin && /^https:\/\/[a-z0-9.-]+\.sentry\.io$/.test(sentryOrigin)) {
+  // RVW-122: the EU region's ingest host only, the same rule as sentryIngestOrigin
+  if (sentryOrigin && /^https:\/\/(?:[a-z0-9-]+\.)*ingest\.de\.sentry\.io$/.test(sentryOrigin)) {
     connect.push(sentryOrigin);
   }
   // after a sign-in form, the browser may follow redirects to Supabase Auth and Google

@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { contentSecurityPolicy } from "@/lib/csp";
-import { MONITORING_USER_HEADER, monitoringIdentityOf, monitoringUserHeaderValue } from "@/lib/monitoring/request-identity";
+import { MONITORING_USER_HEADER, monitoringIdentityOf, monitoringUserHeaderValue, raisedInProxy } from "@/lib/monitoring/request-identity";
 import {
   baseSentryOptions,
   cleanIdentity,
@@ -21,6 +21,7 @@ import {
   sentryText,
   scrubUrl,
   sentryConfigured,
+  sentryDsnRefused,
   sentryIngestOrigin,
   sentryOpen,
   type MonitorEvent,
@@ -45,6 +46,21 @@ describe("OPS-05 gate: production, a DSN and SENTRY_ACTIVE_FROM", () => {
     expect(sentryConfigured(DSN, "preview")).toBe(false);
     expect(sentryConfigured(DSN, "development")).toBe(false);
     expect(sentryConfigured(DSN, undefined)).toBe(false);
+  });
+
+  it("RVW-122 (a): a DSN outside the EU region keeps Sentry off and is reported once", () => {
+    const us = "https://5772cf174baba12d778a65365953851f@o4512453548965888.ingest.us.sentry.io/4512453567381584";
+    const old = "https://5772cf174baba12d778a65365953851f@o4512453548965888.ingest.sentry.io/4512453567381584";
+    for (const dsn of [us, old, "https://key@sentry.io/1", "https://key@o1.ingest.de.sentry.io.evil.com/1"]) {
+      expect(sentryConfigured(dsn, "production")).toBe(false);
+      expect(sentryDsnRefused(dsn, "production")).toBe(true);
+      expect(sentryDsnRefused(dsn, "preview")).toBe(false);
+    }
+    expect(sentryDsnRefused(DSN, "production")).toBe(false);
+    expect(sentryDsnRefused("", "production")).toBe(false);
+    expect(sentryDsnRefused(undefined, "production")).toBe(false);
+    const register = read("src/instrumentation.ts");
+    expect(register).toContain('if (sentryDsnRefused(dsn, process.env.VERCEL_ENV)) logEvent("error", "sentry.dsn_not_eu");');
   });
 
   it("parses only a real calendar day", () => {
@@ -270,6 +286,14 @@ describe("OPS-05 identity on the server", () => {
     expect(monitoringIdentityOf(headers, `/o/${ORG}/leads?x=1`)).toEqual({ userId: USER, orgId: ORG });
     expect(monitoringIdentityOf(headers, "/app")).toEqual({ userId: USER, orgId: null });
     expect(monitoringIdentityOf(headers, "/f/quote/tok")).toEqual({ userId: null, orgId: null });
+    // RVW-122 (c): inside the proxy the header is still the visitor's own, so it is never read there
+    expect(monitoringIdentityOf(headers, `/o/${ORG}/leads`, "proxy")).toEqual({ userId: null, orgId: ORG });
+    expect(monitoringIdentityOf(headers, `/o/${ORG}/leads`, "middleware")).toEqual({ userId: null, orgId: ORG });
+    expect(monitoringIdentityOf(headers, `/o/${ORG}/leads`, "render")).toEqual({ userId: USER, orgId: ORG });
+    expect(monitoringIdentityOf(headers, `/o/${ORG}/leads`, "route")).toEqual({ userId: USER, orgId: ORG });
+    expect(monitoringIdentityOf(headers, `/o/${ORG}/leads`, "action")).toEqual({ userId: USER, orgId: ORG });
+    expect(raisedInProxy("proxy")).toBe(true);
+    expect(raisedInProxy(undefined)).toBe(false);
     expect(orgIdFromPath(`/o/${ORG}`)).toBe(ORG);
     expect(orgIdFromPath("/o/not-an-id/leads")).toBeNull();
   });
@@ -278,7 +302,42 @@ describe("OPS-05 identity on the server", () => {
     const source = read("src/instrumentation.ts");
     expect(source).toContain('logEvent("error", "request.error", fields)');
     expect(source.indexOf("logEvent(")).toBeLessThan(source.indexOf("reportRequestError("));
-    expect(source).toContain("if (monitoring)");
+    expect(source).toContain("if (monitoring && !isCustomerPagePath(");
+    expect(source).toContain("monitoringIdentityOf(header, request.path, context.routeType)");
+  });
+
+  it("RVW-122 (b): a customer page's server error goes to the log only, never to Sentry", async () => {
+    const reported: unknown[] = [];
+    const logged: string[] = [];
+    vi.resetModules();
+    vi.doMock("@/lib/log", () => ({ logEvent: (_level: string, event: string) => logged.push(event) }));
+    vi.doMock("@/lib/monitoring/sentry-server", () => ({
+      startServerMonitoring: () => {},
+      reportRequestError: (...args: unknown[]) => reported.push(args),
+    }));
+    const env = { ...process.env };
+    process.env.SENTRY_DSN = DSN;
+    process.env.VERCEL_ENV = "production";
+    process.env.SENTRY_ACTIVE_FROM = "2026-12-02";
+    process.env.NEXT_RUNTIME = "edge";
+    try {
+      const instrumentation = await import("../../src/instrumentation");
+      await instrumentation.register();
+      const context = { routerKind: "App Router", routePath: "/x", routeType: "render", revalidateReason: undefined } as const;
+      const headers = { [MONITORING_USER_HEADER]: USER };
+      instrumentation.onRequestError(new Error("boom"), { path: "/f/quote/tok?x=1", method: "GET", headers }, context);
+      expect(logged).toEqual(["request.error"]);
+      expect(reported).toHaveLength(0);
+      instrumentation.onRequestError(new Error("boom"), { path: `/o/${ORG}/leads`, method: "GET", headers }, context);
+      expect(logged).toEqual(["request.error", "request.error"]);
+      expect(reported).toHaveLength(1);
+      expect((reported[0] as unknown[])[2]).toEqual({ userId: USER, orgId: ORG });
+    } finally {
+      process.env = env;
+      vi.doUnmock("@/lib/log");
+      vi.doUnmock("@/lib/monitoring/sentry-server");
+      vi.resetModules();
+    }
   });
 
   it("the business frame sets the browser's identity; no public customer page does", () => {
@@ -300,6 +359,18 @@ describe("OPS-05 CSP and build", () => {
     expect(sentryIngestOrigin("https://key@sentry.io.evil.com/1")).toBeNull();
     expect(sentryIngestOrigin("https://key@o1.ingest.de.sentry.io:8443/1")).toBeNull();
     expect(sentryIngestOrigin("not a url")).toBeNull();
+    // RVW-122 (a): the EU region only
+    expect(sentryIngestOrigin("https://key@ingest.de.sentry.io/1")).toBe("https://ingest.de.sentry.io");
+    expect(sentryIngestOrigin("https://key@o1.ingest.us.sentry.io/1")).toBeNull();
+    expect(sentryIngestOrigin("https://key@o1.ingest.sentry.io/1")).toBeNull();
+    expect(sentryIngestOrigin("https://key@sentry.io/1")).toBeNull();
+  });
+
+  it("RVW-122 (a): connect-src takes an EU ingest host only", () => {
+    const base = { nonce: "n", supabaseUrl: "https://ref.supabase.co", isDev: false, publicForm: false };
+    expect(contentSecurityPolicy({ ...base, sentryOrigin: "https://o1.ingest.us.sentry.io" })).not.toContain("sentry");
+    expect(contentSecurityPolicy({ ...base, sentryOrigin: "https://o1.ingest.sentry.io" })).not.toContain("sentry");
+    expect(contentSecurityPolicy({ ...base, sentryOrigin: "https://ingest.de.sentry.io" })).toContain("https://ingest.de.sentry.io");
   });
 
   it("adds the host to connect-src only when given, never a wildcard", () => {
