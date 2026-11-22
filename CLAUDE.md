@@ -778,7 +778,7 @@ and build this CRM here instead. The old code is preserved on the branch
   once (`page_created_at`). Since 021316 a link whose quote, order or document has neither a deal nor a contact is refused
   (`payment_link:no_customer`). Pinned by md5 in test 385. The advisor's findings on the two definers are expected.
   In use (LNK-04, wave 3 use (2); migration 021316; same reviews): `src/features/payment-links/webhook-server.ts`, route
-  `POST /api/payments/<provider>/webhook` (public prefix in proxy.ts, OPS-02 list), refused (401) before the database unless the adapter's
+  `POST /api/payments/<provider>/webhook` (an exact public pattern in proxy.ts `PUBLIC_PATTERNS` since RVW-132, not a prefix; OPS-02 list), refused (401) before the database unless the adapter's
   `verifyWebhook` accepts the signature over the exact body; the body is never logged; 413 over 64 KB, 404 for another provider; the fake
   accepts nothing without `FAKE_PAYMENTS_WEBHOOK_SECRET` outside tests. It calls only `public.payment_link_webhook()` (service_role): 3,000
   events a minute in total (`app.payment_webhook_minutes`), each provider event once (`app.payment_webhook_events`). A paid event must carry
@@ -3311,7 +3311,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `src/lib/monitoring/sentry-rules.ts`: `sendDefaultPii: false`, `tracesSampleRate: 0`, no replay, no breadcrumbs, sessions or logs
   (a whitelist of event fields); `scrubEvent` drops headers, cookies, bodies and query strings, replaces a public link's token by
   `[token]`, removes emails, phones, tokens, `Key (...)=(...)` values, DETAIL tails and non-Latin letter runs from message text, and
-  sends only the user id and business id; never on `/f/...` pages. `SENTRY_AUTH_TOKEN` (org:ci) is used only at build for source maps.
+  sends only the user id and business id (never the user header of an error raised inside the proxy, `routeType` 'proxy'); never from `/f/...` pages, browser or server (`onRequestError` still writes its `request.error` line); customer API routes (`/api/forms/...`, webhooks) still report with the token scrubbed and no identity (RVW-122). Ingest only to the EU host `ingest.de.sentry.io` (`SENTRY_EU_INGEST_HOST`, also the CSP's connect-src); a non-EU DSN keeps Sentry off everywhere with one `sentry.dsn_not_eu` line. `SENTRY_AUTH_TOKEN` (org:ci) is used only at build for source maps.
   CI runs `node scripts/audit-check.mjs` (`.github/workflows/ci.yml`): any production npm-audit finding of severity high or critical fails (moderate and low are notes, as `--audit-level=high` was), except the entries of
   `scripts/audit-allowlist.json` (root packages glob and minimatch only, by GHSA id and severity, each bound to exact versioned chains
   through `@sentry/bundler-plugins`, which only `@sentry/nextjs/config` in next.config.ts loads); a new route, version, id, a higher
