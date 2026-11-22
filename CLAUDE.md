@@ -3537,7 +3537,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `public.sms_balance_summary` (owners/admins, counts only; `/settings/plan`, `/settings/message-sending`); `record_sms_send` raises
   `sms_balance:none` after the enqueue's own refusals; `app.collection_sms_room` = flag + loaded balance above 0. Tests 64 and 88 end
   with `_sms_packs.sql`. The advisor's findings on the two app tables, the two platform definers and `sms_balance_summary` are expected.
-- Weekly review of 19 November 2026 (migrations 021327-021334; an independent review and a delta review; owner (450) א, (451) ב,
+- Weekly review of 19 November 2026 (migrations 021327-021334, applied and md5 checked 22 November 2026; an independent review and a delta review; owner (450) א, (451) ב,
   (452) ב): RVW-120: `app.payments_refunds_erase` (last redefined in 021327) also empties `app.payment_link_refund_requests.note`.
   RVW-125: `public.sms_job_compose` (last redefined in 021328; test 352's pin rechecked) gives the minute's business and one system
   shard's rate slot back on the SMS06 path through `app.message_rate_give_back` (definer, no grants). RVW-126 (451) ב: the welcome
