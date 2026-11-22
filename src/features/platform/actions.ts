@@ -129,7 +129,7 @@ export async function smsGrantAction(orgId: string, _prev: FormState, formData: 
 
 /**
  * RVW-124, owner (452) ב: the platform owner raises (or lowers) one business's caps on new invoice issue requests. An empty
- * field is the default (200 a business day, 30 per person an hour); logged in the platform log with the numbers only.
+ * field is the default (200 a day in the business's zone, 30 per person an hour); both are always sent; logged in the platform log with the numbers only.
  */
 export async function setInvoiceIssueCapAction(orgId: string, _prev: FormState, formData: FormData): Promise<FormState> {
   const supabase = await client();

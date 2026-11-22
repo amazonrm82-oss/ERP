@@ -57,14 +57,14 @@ const REVIEWED_MD5: Record<string, string> = {
   // RVW-124, owner (452) ב (_invoice_issue_caps.sql, was 392e6312…): one call of app.invoice_issue_cap_take right before the
   // insert (after the key's and the reload's answers, so neither counts); every other line is 021313's body. Needs the lead's review.
   "app.invoice_issue_open": "38217aec0b7129a7267e6710242c3eac",
-  // RVW-124: the caps (30 per person an hour, 200 per business day; app.invoice_issue_caps overrides) under one advisory lock per
+  // RVW-124: the caps (30 per person an hour, 200 per business a day; app.invoice_issue_caps overrides) under one advisory lock per
   // business, and the platform owner's setter (aal2, logged numbers only) and the staff reader
   "app.invoice_issue_cap_take": "055132b0e753ce3f2840b1b3f8c6ff55",
   "app.invoice_issue_caps_of": "0b9598cd515acea330c79963f925aa98",
   "app.invoice_issue_daily_cap_default": "3ed9bd981451bf98b4b76bd57713b06c",
   "app.invoice_issue_hourly_cap_default": "df43693564fe5837883e428500c2e1a0",
   "public.platform_invoice_issue_cap": "9081afe710e4bf97af07367755e4fa25",
-  "public.platform_set_invoice_issue_cap": "4b8623274308dd978ec736fd74f47046",
+  "public.platform_set_invoice_issue_cap": "a1237a50fcb93164fe7e669bdccbb096",
   // DOC-14: 021297's body, plus a credit's `reason` emptied ("הסיבה נמחקה (מחיקת פרטיות)"). Was
   // e96968aa5ab2447b37def9ae07090871; the customer block and the line texts as before.
   "app.invoice_issue_payload_erased": "761192b039364ceeb9e5f43e1dd2f8aa",
@@ -1317,6 +1317,34 @@ describe("issuing through the invoice provider", () => {
       const r = await creditBegin(creditor, original.id, { reason: "החזרה", amount_agorot: 100 });
       expect(r.status).toBe("pending");
       expect((await pgError(run(member, (q) => q("select public.invoice_credit_room($1, $2)", [org, original.id]))))).toMatchObject({ code: "42501" });
+    });
+
+    it("RVW-124: credit requests count in the caps; over them a credit is refused with the hint, a repeated key still answers", async () => {
+      const original = await issued();
+      const counts = await asAdmin((q) =>
+        one<{ hour: number; day: number }>(
+          q,
+          `select (select count(*)::int from app.invoice_issue_requests where organization_id = $1 and requested_by = $2 and created_at > now() - interval '1 hour') as hour,
+                  (select count(*)::int from app.invoice_issue_requests r join public.organizations o on o.id = r.organization_id
+                    where r.organization_id = $1 and r.created_at >= ((now() at time zone app.intake_zone(o.timezone))::date)::timestamp at time zone app.intake_zone(o.timezone)) as day`,
+          [org, creditor.id],
+        ),
+      );
+      const caps = (daily: number, hourly: number) =>
+        asAdmin((q) => q("update app.invoice_issue_caps set daily_cap = $2, hourly_cap = $3 where organization_id = $1", [org, daily, hourly]));
+      try {
+        await caps(10000, counts.hour + 1);
+        const key = randomUUID();
+        expect((await creditBegin(creditor, original.id, { reason: "החזרה", amount_agorot: 100 }, key)).status).toBe("pending");
+        expect((await pgError(creditBegin(creditor, original.id, { reason: "החזרה", amount_agorot: 100 }))).hint).toBe("invoice_issue:rate");
+        // the same key again answers its request, never counted
+        expect((await creditBegin(creditor, original.id, { reason: "החזרה", amount_agorot: 100 }, key)).status).toBe("pending");
+        // the business's day: full after this business's requests of today
+        await caps(counts.day + 1, 10000);
+        expect((await pgError(creditBegin(admin, original.id, { reason: "החזרה", amount_agorot: 100 }))).hint).toBe("invoice_issue:daily");
+      } finally {
+        await caps(10000, 10000);
+      }
     });
 
     it("a reason is required (1..500, no control characters); an amount is whole agorot from 1 to what is left", async () => {

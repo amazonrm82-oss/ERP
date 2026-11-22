@@ -223,7 +223,7 @@ export default async function AdminOrgPage({ params }: { params: Promise<{ orgId
           <CardBody className="space-y-3">
             {invoiceCap ? (
               <p className="text-md">
-                {`עד ${formatNumber(invoiceCap.daily)} בקשות ביום עסקים ועד ${formatNumber(invoiceCap.hourly)} לאדם בשעה. היום נפתחו ${formatNumber(invoiceCap.today)}.`}
+                {`עד ${formatNumber(invoiceCap.daily)} בקשות ביום ועד ${formatNumber(invoiceCap.hourly)} לאדם בשעה. היום נפתחו ${formatNumber(invoiceCap.today)}.`}
               </p>
             ) : (
               <p className="text-md">לא הצלחנו לקרוא את המכסה.</p>
@@ -231,7 +231,7 @@ export default async function AdminOrgPage({ params }: { params: Promise<{ orgId
             {me.role === "owner" && invoiceCap ? (
               <PlatformForm action={setInvoiceIssueCapAction.bind(null, orgId)} submitLabel="שמירת המכסה">
                 <TextField
-                  label="ביום עסקים"
+                  label="ביום"
                   name="daily"
                   inputMode="numeric"
                   defaultValue={invoiceCap.dailyOverride === null ? "" : String(invoiceCap.dailyOverride)}

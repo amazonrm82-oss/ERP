@@ -2,14 +2,14 @@
 -- requests, which are rows of the same table and the same job kind). With a real provider every request is an accounting
 -- document that cannot be taken back, so a looping client must stop in the database:
 -- * at most 30 new requests per person per hour in a business (hint invoice_issue:rate), and
--- * at most 200 new requests per business per business day, the day in the business's time zone (hint invoice_issue:daily).
+-- * at most 200 new requests per business per day, a calendar day in the business's time zone (hint invoice_issue:daily).
 -- A repeated idempotency key, and a reload that gets its pending request back, answer before the caps and never count; a
 -- blocked answer (DOC-08's missing details) writes nothing and counts nothing. The caps are judged under one advisory lock per
 -- business, taken after every other lock of the two openers (the key's, the source's or the original's), so two openers
 -- never pass a cap together and the lock order has no cycle.
 -- The platform owner may set other caps for one business: app.invoice_issue_caps (RLS on, no grants, one row per business,
--- cascading with it), written only by public.platform_set_invoice_issue_cap (owner, aal2; null = the default, else
--- 1..10,000; logged invoice_issue.cap with the numbers only) and read by public.platform_invoice_issue_cap (every platform
+-- cascading with it), written only by public.platform_set_invoice_issue_cap (owner, aal2; both caps always given, null = the
+-- default, else 1..10,000; logged invoice_issue.cap with the numbers only) and read by public.platform_invoice_issue_cap (every platform
 -- role). app.invoice_issue_open and app.invoice_credit_open are 021313's and 021314's bodies plus one call before the insert.
 -- Safe to run twice.
 
@@ -23,8 +23,11 @@ create table if not exists app.invoice_issue_caps (
 alter table app.invoice_issue_caps enable row level security;
 revoke all on app.invoice_issue_caps from public, anon, authenticated, service_role;
 
--- the business's requests of a day are counted through this index (the person's hour through invoice_issue_requests_open_idx)
+-- the business's requests of a day, and a person's requests of an hour (every status: invoice_issue_requests_open_idx covers
+-- pending requests only), are counted through these two indexes
 create index if not exists invoice_issue_requests_created_idx on app.invoice_issue_requests (organization_id, created_at);
+create index if not exists invoice_issue_requests_requester_created_idx
+  on app.invoice_issue_requests (organization_id, requested_by, created_at);
 
 create or replace function app.invoice_issue_hourly_cap_default() returns integer
 language sql immutable
@@ -78,8 +81,8 @@ end;
 $$;
 revoke all on function app.invoice_issue_cap_take(uuid) from public, anon, authenticated, service_role;
 
--- The platform owner sets a business's caps (null = the default)
-create or replace function public.platform_set_invoice_issue_cap(p_org uuid, p_daily integer, p_hourly integer default null)
+-- The platform owner sets a business's caps (null = the default). Both are always sent, so a call never resets one by omission
+create or replace function public.platform_set_invoice_issue_cap(p_org uuid, p_daily integer, p_hourly integer)
 returns jsonb
 language plpgsql volatile security definer
 set search_path = ''

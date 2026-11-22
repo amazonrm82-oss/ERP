@@ -315,7 +315,7 @@ describe("RVW-124, owner (452) ב: caps on new invoice issue requests", () => {
   });
   afterAll(() => asAdmin((q) => q("delete from app.platform_staff where user_id = any($1::uuid[])", [[staff.id, support.id]])));
 
-  it("the defaults are 30 per person an hour and 200 per business day", async () => {
+  it("the defaults are 30 per person an hour and 200 per business a day", async () => {
     expect(await asAdmin(async (q) => one<{ h: number; d: number }>(q, "select hourly as h, daily as d from app.invoice_issue_caps_of($1)", [org]))).toEqual({ h: 30, d: 200 });
   });
 
@@ -378,7 +378,9 @@ describe("RVW-124, owner (452) ב: caps on new invoice issue requests", () => {
     );
     expect(logged.details).toEqual({ daily: 500, hourly: 40 });
     // back to the defaults (null)
-    await asMfaUser(staff.id, (q) => q("select public.platform_set_invoice_issue_cap($1, null)", [org]));
+    // both caps are always given: a call that leaves one out does not exist (no default resets an override by omission)
+    expect((await pgError(asMfaUser(staff.id, (q) => q("select public.platform_set_invoice_issue_cap($1, null)", [org])))).code).toBe("42883");
+    await asMfaUser(staff.id, (q) => q("select public.platform_set_invoice_issue_cap($1, null, null)", [org]));
     expect(await asAdmin(async (q) => one<{ h: number; d: number }>(q, "select hourly as h, daily as d from app.invoice_issue_caps_of($1)", [org]))).toEqual({ h: 30, d: 200 });
     // the table is in schema app, RLS on, no grants
     const t = await asAdmin(async (q) => one<{ rls: boolean; grants: number }>(q, "select c.relrowsecurity as rls, (select count(*)::int from information_schema.role_table_grants g where g.table_schema = 'app' and g.table_name = 'invoice_issue_caps' and g.grantee in ('anon', 'authenticated', 'service_role')) as grants from pg_class c where c.oid = 'app.invoice_issue_caps'::regclass"));
