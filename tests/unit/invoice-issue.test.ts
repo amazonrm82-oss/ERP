@@ -372,7 +372,7 @@ describe("a late claim only looks the document up (third review)", () => {
     totals: { net_agorot: 100, vat_agorot: 0, total_agorot: 100, rate_bp: 0, prices_include_vat: false },
   };
   const job = { id: "job-9", lease: "lease-9", kind: "invoice.issue" as const, organization_id: "org-1", payload: { request_id: "req-9" }, attempt: 2 };
-  const late = async () => ({ request_id: "req-9", provider: "fake", request: stored, late: true });
+  const late = async () => ({ request_id: "req-9", provider: "fake", late: true });
 
   it("not found at the provider: nothing is issued and the request stays final", async () => {
     clearFakeInvoices();

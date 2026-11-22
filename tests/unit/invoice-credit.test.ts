@@ -126,7 +126,7 @@ describe("the worker's credit path", () => {
     expect(sent).toEqual([{ ok: false, code: "original_not_found", final: true }]);
     const late = createInvoiceIssueHandler({
       provider: createFakeInvoiceProvider(),
-      calls: { claim: async () => ({ request_id: "req-k", provider: "fake", request: stored, late: true }), record: async () => ({ status: "unrecorded" }) },
+      calls: { claim: async () => ({ request_id: "req-k", provider: "fake", late: true }), record: async () => ({ status: "unrecorded" }) },
     });
     const before = fakeIssueCalls();
     await late(job);

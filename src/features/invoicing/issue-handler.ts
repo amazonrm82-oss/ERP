@@ -86,6 +86,9 @@ const claimSchema = z.union([
       .array(z.object({ product_id: z.string(), product: productSchema, kept: z.object({ id: z.string(), current: z.boolean() }).nullable() }))
       .optional(),
   }),
+  // RVW-123: a late claim (a request closed or marked stale after an earlier try) answers the request's id and provider only,
+  // for a lookup by the request's id; never the stored request with the customer
+  z.object({ request_id: z.string(), provider: z.string(), late: z.literal(true) }),
 ]);
 
 const recordSchema = z.object({ status: z.enum(["issued", "unrecorded", "failed", "pending", "stale"]) }).passthrough();
@@ -181,17 +184,23 @@ export function createInvoiceIssueHandler(deps: { calls: InvoiceIssueCalls; prov
 
     // a request closed or marked stale after an earlier try: LOOKUP ONLY, never a new issue (the same key finds what an
     // earlier try may have made; not found = nothing reached the provider, the closed request stays final)
-    const late = answer.late === true;
     const timeoutMs = deps.timeoutMs ?? PROVIDER_TIMEOUT_MS;
+    if (!("request" in answer)) {
+      return finish(await deps.calls.record(job, await lookUp(deps.provider, answer.request_id, timeoutMs)));
+    }
+    // an answer of the shape before RVW-123 may still carry late with the request: a lookup all the same
+    if (answer.late === true) {
+      return finish(await deps.calls.record(job, await lookUp(deps.provider, answer.request_id, timeoutMs)));
+    }
 
     // DOC-13: the customer at the provider, made or updated with OUR details whenever nothing is kept for them or the kept id
     // was made with other details (Mexuz is the source); the id it answers is kept by the record, also when the document
-    // then fails. A lookup (late) asks nothing about the customer.
+    // then fails. A lookup (late, above) asks nothing about the customer.
     const stored = answer.request;
     let providerCustomerId: string | null = null;
     let customerKept: string | null = null;
     // a credit names the provider's original, which holds its customer: nothing is asked about the customer
-    if (!late && stored.doc_type !== "credit_invoice") {
+    if (stored.doc_type !== "credit_invoice") {
       const kept = answer.provider_customer ?? null;
       if (kept && kept.current) {
         providerCustomerId = kept.id;
@@ -217,7 +226,7 @@ export function createInvoiceIssueHandler(deps: { calls: InvoiceIssueCalls; prov
     // stale; a failure is a failed try like the customer's (an id already got in this try is still kept)
     const productIds = new Map<string, string>();
     const productsKept: Record<string, string> = {};
-    if (!late && stored.doc_type !== "credit_invoice") {
+    if (stored.doc_type !== "credit_invoice") {
       for (const item of answer.provider_products ?? []) {
         if (item.kept && item.kept.current) {
           productIds.set(item.product_id, item.kept.id);
@@ -248,9 +257,8 @@ export function createInvoiceIssueHandler(deps: { calls: InvoiceIssueCalls; prov
       }
     }
 
-    const call = late
-      ? deps.provider.findDocument(answer.request_id)
-      : stored.doc_type === "credit_invoice"
+    const call =
+      stored.doc_type === "credit_invoice"
         ? deps.provider.creditDocument(providerCreditRequest(answer.request_id, stored))
         : deps.provider.issueDocument({ ...providerRequest(answer.request_id, stored, productIds), providerCustomerId });
     let issued: Awaited<ReturnType<InvoiceProvider["issueDocument"]>> | "timeout" | "unreachable";
@@ -271,12 +279,32 @@ export function createInvoiceIssueHandler(deps: { calls: InvoiceIssueCalls; prov
               // DOC-10: the provider's allocation outcome as it answered it (the database keeps the closed list's codes only)
               allocation: issued.document.allocation,
             }
-          : late && issued.code === "not_found"
-            ? { ok: false, code: "not_at_provider", final: true }
-            : { ok: false, code: providerFailureCode(issued), final: issued.kind !== "retry" };
+          : { ok: false, code: providerFailureCode(issued), final: issued.kind !== "retry" };
     const result = withKept(answered, customerKept, productsKept);
     return finish(await deps.calls.record(job, result));
   };
+}
+
+/** A late request: LOOKUP ONLY by the request's id (the provider's idempotency key), never a new issue. */
+async function lookUp(provider: InvoiceProvider, requestId: string, timeoutMs: number): Promise<Record<string, unknown>> {
+  let found: Awaited<ReturnType<InvoiceProvider["findDocument"]>> | "timeout" | "unreachable";
+  try {
+    found = await withTimeout(provider.findDocument(requestId), timeoutMs);
+  } catch {
+    found = "unreachable";
+  }
+  if (found === "timeout" || found === "unreachable") return { ok: false, code: found, final: false };
+  if (found.ok) {
+    return {
+      ok: true,
+      provider_document_id: found.document.providerDocumentId,
+      number: found.document.number,
+      allocation: found.document.allocation,
+    };
+  }
+  return found.code === "not_found"
+    ? { ok: false, code: "not_at_provider", final: true }
+    : { ok: false, code: providerFailureCode(found), final: found.kind !== "retry" };
 }
 
 /** A failed customer or product upsert, as the record takes a provider failure (nothing was issued in this try). */

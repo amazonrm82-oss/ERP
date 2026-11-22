@@ -965,6 +965,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // RVW-128 redefines app.sample_untouched() and app.import_record_worked() of _payment_links_work.sql last (a live
       // invoice issue request is work)
       "_invoice_requests_work.sql",
+      // RVW-123 redefines public.invoice_issue_claim() of _invoice_credit.sql last (the late answer holds ids only)
+      "_invoice_claim_late_ids.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

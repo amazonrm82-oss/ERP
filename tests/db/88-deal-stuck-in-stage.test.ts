@@ -242,6 +242,8 @@ const RERUN = [
   migrationFile("_signup_welcome_window.sql"),
   // RVW-128 redefines app.sample_untouched() and app.import_record_worked() last (a live invoice issue request is work)
   migrationFile("_invoice_requests_work.sql"),
+  // RVW-123 redefines public.invoice_issue_claim() last (the late answer holds ids only)
+  migrationFile("_invoice_claim_late_ids.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

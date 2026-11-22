@@ -91,7 +91,9 @@ const REVIEWED_MD5: Record<string, string> = {
   // `provider_products` (app.invoice_provider_products_of). Nothing else changed.
   // delta review (was 40a247d6…): answering `finished` on the first try for a request closed or marked stale before, it stamps
   // provider_absent_at (never sent). Nothing else changed.
-  "public.invoice_issue_claim": "8f896a77ea2553cc8a27792a839e9f1c",
+  // RVW-123 (_invoice_claim_late_ids.sql, was 8f896a77…): the late path answers {request_id, provider, late} only, not the
+  // stored request; every other line is 021314's body (rechecked by its writer with a mechanical diff). Needs the lead's review.
+  "public.invoice_issue_claim": "371fa021315d17c2debe1766a4ca0378",
   // DOC-14 (migration invoice_credit): 021297's body; marking a CREDIT request `checked` is for owners and admins only (hint
   // invoice_credit:check_admin). Was a666cd68ecd81f94257111bc67cb5741; issue requests unchanged.
   // delta review (was 448d0f82…): closing a request whose job was never claimed stamps provider_absent_at (never sent)
@@ -767,7 +769,8 @@ describe("issuing through the invoice provider", () => {
     it("a late lookup refused for any other reason than not_at_provider (a rotated key) tells the people and is listed", async () => {
       const id = await closeAfterFailedTry(issuer, doc({ doc_type: "receipt" }));
       const job = await claimJob(id);
-      expect(await claimOf(job)).toMatchObject({ late: true });
+      // RVW-123: the late answer is the request's id and provider only, never the stored request
+      expect(await claimOf(job)).toEqual({ request_id: id, provider: "fake", late: true });
       expect(await record(job, { ok: false, code: "auth", final: true })).toEqual({ status: "unrecorded", code: "check_provider" });
       await asService((q) => q("select public.finish_job($1, $2, false, 'auth', true)", [job.id, job.lease]));
       expect(await toldCheck(id)).toEqual([owner.id, admin.id, issuer.id].sort());
