@@ -348,6 +348,47 @@ describe("prepaid SMS packs (SMS-06)", () => {
     expect(await maySend(await claim(id))).toEqual({ may_send: false, reason: "sms_balance", retry: true });
   });
 
+  it("RVW-125: the composer's refusal for room gives back the rate slots the send check took", async () => {
+    await asAdmin((q) => q("select app.sms_balance_clear($1, 'test')", [org]));
+    await load(org, 300);
+    await charge(org, 300 + 49, await serviceJob(await lead()));
+    const id = await serviceJob(await lead());
+    const job = await claim(id);
+    expect(await maySend(job)).toEqual({ may_send: true });
+    const slots = () =>
+      asAdmin(
+        async (q) =>
+          (
+            await q<{ business: number; system: number }>(
+              `select coalesce((select sent from app.message_send_rate where organization_id = $1 and channel = 'sms' and minute_start = date_trunc('minute', now())), 0)::int as business,
+                      coalesce((select sum(sent) from app.message_system_rate where channel = 'sms' and minute_start = date_trunc('minute', now())), 0)::int as system`,
+              [org],
+            )
+          ).rows[0],
+      );
+    const taken = await slots();
+    // (a test at a minute boundary would see the new minute: nothing to compare then)
+    if (taken.business === 1) expect(taken.system).toBe(1);
+    await asAdmin((q) => q("update public.message_templates set body = $2 where id = $1", [template, "ש".repeat(100)]));
+    try {
+      expect(await compose(job)).toEqual({ refused: "sms_balance" });
+    } finally {
+      await asAdmin((q) => q("update public.message_templates set body = 'שלום {שם פרטי}' where id = $1", [template]));
+    }
+    if (taken.business === 1) expect(await slots()).toEqual({ business: 0, system: 0 });
+    // the next check refuses before the rate: nothing taken
+    await asAdmin((q) => q("update app.jobs set next_run_at = now() - interval '1 second' where id = $1", [id]));
+    const again = await claim(id);
+    await asAdmin((q) => q("update app.message_send_rate set sent = 0 where organization_id = $1", [org]));
+    await asAdmin((q) => q("update app.message_system_rate set sent = 0"));
+    expect(await asService(async (q) => (await q<{ r: Answer }>("select public.job_message_may_send($1, $2) as r", [again.id, again.lease])).rows[0].r)).toEqual({
+      may_send: false,
+      reason: "sms_balance",
+      retry: true,
+    });
+    expect(await slots()).toEqual({ business: 0, system: 0 });
+  });
+
   it("notices to the active owners at 20% of the last pack and at 0, once per crossing, re-armed by a load", async () => {
     const o = await createUser("packs-notice-owner");
     const n = await createOrg(o.id, "עסק התראות");

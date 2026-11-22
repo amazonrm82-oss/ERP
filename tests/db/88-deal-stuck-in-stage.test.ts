@@ -236,6 +236,8 @@ const RERUN = [
   // SMS-06 redefines public.job_message_may_send(), public.record_sms_send(), public.sms_sender_verify_start() and
   // app.collection_sms_room() last (the prepaid SMS balance)
   migrationFile("_sms_packs.sql"),
+  // RVW-125 redefines public.sms_job_compose() last (the rate slots given back)
+  migrationFile("_sms_balance_rate_give_back.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
