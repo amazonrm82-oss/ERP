@@ -72,4 +72,16 @@ describe("weekly review 2026-11-19: database fixes", () => {
     // another customer's request keeps its note
     expect((await asAdmin((q) => one<{ n: string | null }>(q, "select note as n from app.payment_link_refund_requests where id = $1", [kept.request_id]))).n).toBe("הערה שנשארת");
   });
+  it("RVW-127: deleting the requester's account keeps the provider refund request; the claim refuses it, owners are told", async () => {
+    const leaving = await addMember(org, owner.id, "admin", "r1119-leaving");
+    const { payment } = await paidLink(await contact("עזיבה"));
+    const r = await begin(leaving, payment, 1500);
+    await asAdmin((q) => q("delete from auth.users where id = $1", [leaving.id]));
+    const row = await asAdmin((q) => one<{ by: string | null; s: string }>(q, "select requested_by as by, status as s from app.payment_link_refund_requests where id = $1", [r.request_id]));
+    expect(row).toEqual({ by: null, s: "pending" });
+    const job = await claimJob(r.request_id as string);
+    expect(await asService(async (q) => (await one<{ r: Record<string, unknown> }>(q, "select public.payment_link_refund_claim($1, $2) as r", [job.id, job.lease])).r)).toEqual({ refused: "requester_gone" });
+    expect((await asAdmin((q) => one<{ s: string }>(q, "select status as s from app.payment_link_refund_requests where id = $1", [r.request_id]))).s).toBe("failed");
+    await asService((q) => q("select public.finish_job($1, $2, true, null, false)", [job.id, job.lease]));
+  });
 });
