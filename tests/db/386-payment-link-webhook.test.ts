@@ -15,9 +15,15 @@ const REVIEWED_MD5: Record<string, string> = {
   // and the provider payment id judged (1, 5); unknown links logged (6)
   // RVW-121, owner (450) א (_payment_link_detach.sql, was f8044a62…): two server branches, 'detach' (a paid link's contact
   // purged: only contact_id cleared, former_contact_id and customer_deleted_at set) and 'erase' (only hosted_url emptied on a
-  // detached link), and the insert path clears the two new columns; every other line is 021316's body (rechecked by its
-  // writer with a mechanical diff). Needs the lead's review.
-  "app.payment_links_check": "90507f16851db4a46b15ee9960e35a63",
+  // detached link), both only from inside a trigger (pg_trigger_depth() > 1, review), and the insert path clears the two new
+  // columns; every other line is 021316's body (rechecked by its writer with a mechanical diff). Reviewed (lane review).
+  "app.payment_links_check": "8b77bb093e10edd626dd82c9f33b5666",
+  // RVW-121: the contact's before-delete trigger that detaches its PAID links only (skipped while the business is deleted),
+  // under 'detach', then puts the setting back
+  "app.payment_links_detach_contact": "93adea09cda7ceabc9ecfe637ecd40b0",
+  // RVW-121: on the contact's `erase` audit entry, empties hosted_url of the links detached from it (under 'erase') and erases
+  // those links' audit entries
+  "app.payment_links_erase": "4dfebe8237d11b1fb931cf3c9fce7584",
   "app.payment_webhook_limit": "00742714563cbbb947de3f014750d75f",
   // LNK-04b (owner (422) א): rechecked that 021318 keeps 021316's body and adds only the closed-business owner notice after a
   // recorded payment, in its own block (errors swallowed, 40P01/40001/55P03 raised again); the notice helper is pinned too

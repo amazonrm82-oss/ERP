@@ -234,6 +234,28 @@ describe("weekly review 2026-11-19: database fixes", () => {
     expect(await asAdmin(async (q) => (await q("select 1 from public.audit_log where entity_type = 'payment_links' and entity_id = $1 and changes <> '{\"erased\": true}'::jsonb", [link])).rowCount)).toBe(0);
   });
 
+  it("RVW-121 (review): the detach and erase branches pass only from inside a trigger", async () => {
+    const c = await contact("עומק");
+    const { link } = await paidLink(c, 700);
+    await asAdmin(async (q) => {
+      await q("set local session_replication_role = replica");
+      await q("update public.payment_links set hosted_url = 'https://pay.example.test/p/depth' where id = $1", [link]);
+      await q("set local session_replication_role = origin");
+    });
+    for (const [mode, sql] of [
+      ["detach", "update public.payment_links set contact_id = null, former_contact_id = contact_id, customer_deleted_at = now() where id = $1"],
+      ["erase", "update public.payment_links set hosted_url = null where id = $1"],
+    ] as const) {
+      const e = await pgError(
+        asAdmin(async (q) => {
+          await q("select set_config('app.payment_link_server', $1, true)", [mode]);
+          await q(sql, [link]);
+        }),
+      );
+      expect(e.hint, mode).toBe("payment_link:frozen");
+    }
+  });
+
   it("RVW-121: a request and a webhook event name their link through a composite FK that is set null", async () => {
     const fks = await asAdmin(async (q) =>
       (

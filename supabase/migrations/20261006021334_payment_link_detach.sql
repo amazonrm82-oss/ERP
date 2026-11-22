@@ -6,7 +6,9 @@
 --   contacts_payment_links_detach (definer; skipped while the whole business is being deleted) clears contact_id, keeps the
 --   contact in former_contact_id and stamps customer_deleted_at (both server only: no insert or update grant, judged by
 --   app.payment_links_check's new 'detach' branch). A link that is not paid (pending, expired, cancelled, failed) still goes
---   with the contact by cascade: it holds no money and no provider payment.
+--   with the contact by cascade: it holds no money and no provider payment. Accepted (review): a pending link paid while
+--   its contact is being purged can still go by cascade (the webhook then logs an unknown link); locking the pending links in
+--   the before-delete trigger would only move the race into a 40P01 between the purge and the webhook.
 -- * The shape: exactly one source, or none for a detached paid link (payment_links_source_shape replaces
 --   payment_links_one_source).
 -- * Reading: a detached link has no source to follow, so owners and admins read it (app.role_in, so a support session
@@ -217,8 +219,9 @@ begin
   -- RVW-121, owner (450) א: a PAID free link is detached from its contact when the contact is purged (the before-delete
   -- trigger contacts_payment_links_detach sets 'detach'), like a sent quote: contact_id cleared, the contact kept in
   -- former_contact_id, customer_deleted_at stamped; nothing else changes (the provider's payment id stays, so a refund
-  -- through the provider still works)
-  if current_setting('app.payment_link_server', true) = 'detach' then
+  -- through the provider still works). Only from inside a trigger (pg_trigger_depth() > 1: the contact's before-delete
+  -- trigger), as the 'page' and 'on' branches only from the server
+  if current_setting('app.payment_link_server', true) = 'detach' and pg_trigger_depth() > 1 then
     if old.status <> 'paid' or old.contact_id is null or new.contact_id is not null
        or new.former_contact_id is distinct from old.contact_id or new.customer_deleted_at is null
        or (to_jsonb(new) - 'contact_id' - 'former_contact_id' - 'customer_deleted_at' - 'updated_at')
@@ -227,8 +230,9 @@ begin
     end if;
     return new;
   end if;
-  -- RVW-121: a privacy erasure of the purged contact empties the detached link's provider page address (sets 'erase')
-  if current_setting('app.payment_link_server', true) = 'erase' then
+  -- RVW-121: a privacy erasure of the purged contact empties the detached link's provider page address (sets 'erase'; only
+  -- from inside the audit log's trigger)
+  if current_setting('app.payment_link_server', true) = 'erase' and pg_trigger_depth() > 1 then
     if old.former_contact_id is null or old.contact_id is not null or new.hosted_url is not null
        or (to_jsonb(new) - 'hosted_url' - 'updated_at') <> (to_jsonb(old) - 'hosted_url' - 'updated_at') then
       raise exception 'only a detached link''s page address is erased' using errcode = 'P0001', hint = 'payment_link:frozen';
