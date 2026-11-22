@@ -54,6 +54,9 @@ const NOTHING_TO_DO = new Set([
   "integration:taken",
 ]);
 
+// the owner's exact wording, without a closing period: CAP-11 (pinned by test 304) and RVW-124's daily cap (owner (452) ב)
+const OWNER_WORDING_NO_PERIOD = new Set(["integration:taken", "invoice_issue:daily"]);
+
 const ACTION = new RegExp(
   [
     // imperatives (plural, the app's voice)
@@ -86,7 +89,7 @@ describe("refusal messages say what to do (UX-04)", () => {
       const text = message(hint, "שדה");
       expect(text.trim(), hint).not.toBe("");
       expect(text, hint).not.toBe("__fallback__");
-      expect(text.trim().endsWith(".") || text.trim().endsWith(")") || hint === "integration:taken", `${hint}: ${text}`).toBe(true);
+      expect(text.trim().endsWith(".") || text.trim().endsWith(")") || OWNER_WORDING_NO_PERIOD.has(hint), `${hint}: ${text}`).toBe(true);
     }
   });
 

@@ -38,6 +38,8 @@ export const ACTION_LABELS: Record<string, string> = {
   "qr_external.block": "כיבוי הקישורים החיצוניים בקודי QR",
   // SMS-06: a prepaid SMS pack loaded by hand
   "sms.grant": "טעינת חבילת SMS",
+  // RVW-124: a business's caps on new invoice issue requests
+  "invoice_issue.cap": "מכסת בקשות להפקת מסמכים",
   "qr_external.unblock": "החזרת הקישורים החיצוניים בקודי QR",
   // ADM-04
   "banner.add": "הודעת מערכת חדשה",

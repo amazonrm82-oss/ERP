@@ -5,12 +5,20 @@ import { ActionButton } from "@/components/action-button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { SelectField, TextareaField, TextField } from "@/components/ui/field";
 import { PageHeader } from "@/components/ui/page-header";
-import { openSupportAction, setOrgStatusAction, setOverridesAction, setQrExternalBlockAction, smsGrantAction, updateSubscriptionAction } from "@/features/platform/actions";
+import {
+  openSupportAction,
+  setInvoiceIssueCapAction,
+  setOrgStatusAction,
+  setOverridesAction,
+  setQrExternalBlockAction,
+  smsGrantAction,
+  updateSubscriptionAction,
+} from "@/features/platform/actions";
 import { PlatformForm } from "@/features/platform/components/platform-form";
 import { activationText } from "@/features/platform/activation";
 import { parseSignupOrigin, signupPlanText, signupSourceText } from "@/features/platform/signup-origin";
 import { ACTION_LABELS, canDo, ORG_STATUS_LABELS } from "@/features/platform/labels";
-import { getPlatformOrg, getQrExternalBlock, listPlans, listPlatformLog, platformReady } from "@/features/platform/queries";
+import { getInvoiceIssueCap, getPlatformOrg, getQrExternalBlock, listPlans, listPlatformLog, platformReady } from "@/features/platform/queries";
 import { ROLE_LABELS } from "@/features/shell/labels";
 import { SMS_PACKS, smsBalanceLine } from "@/features/sms-balance/packs";
 import { getPlatformSmsBalance } from "@/features/sms-balance/queries";
@@ -31,12 +39,13 @@ export default async function AdminOrgPage({ params }: { params: Promise<{ orgId
   if (!isUuid(orgId)) notFound();
   const me = await platformReady();
   if (!me) return null;
-  const [data, plans, log, qrBlock, smsBalance] = await Promise.all([
+  const [data, plans, log, qrBlock, smsBalance, invoiceCap] = await Promise.all([
     getPlatformOrg(orgId),
     listPlans(),
     listPlatformLog(orgId, 50),
     getQrExternalBlock(orgId),
     getPlatformSmsBalance(orgId),
+    getInvoiceIssueCap(orgId),
   ]);
   if (!data) notFound();
 
@@ -204,6 +213,40 @@ export default async function AdminOrgPage({ params }: { params: Promise<{ orgId
               </PlatformForm>
             ) : (
               <p className="text-sm text-ink-soft">טעינת חבילה מותרת לבעל הפלטפורמה.</p>
+            )}
+          </CardBody>
+        </Card>
+
+        {/* RVW-124 (owner (452) ב): the caps on new invoice issue requests; the platform owner may set other ones (logged) */}
+        <Card aria-labelledby="invoice-cap">
+          <CardHeader id="invoice-cap" title="מכסת בקשות להפקת מסמכים" />
+          <CardBody className="space-y-3">
+            {invoiceCap ? (
+              <p className="text-md">
+                {`עד ${formatNumber(invoiceCap.daily)} בקשות ביום עסקים ועד ${formatNumber(invoiceCap.hourly)} לאדם בשעה. היום נפתחו ${formatNumber(invoiceCap.today)}.`}
+              </p>
+            ) : (
+              <p className="text-md">לא הצלחנו לקרוא את המכסה.</p>
+            )}
+            {me.role === "owner" && invoiceCap ? (
+              <PlatformForm action={setInvoiceIssueCapAction.bind(null, orgId)} submitLabel="שמירת המכסה">
+                <TextField
+                  label="ביום עסקים"
+                  name="daily"
+                  inputMode="numeric"
+                  defaultValue={invoiceCap.dailyOverride === null ? "" : String(invoiceCap.dailyOverride)}
+                  hint={`ריק = ברירת המחדל (${formatNumber(invoiceCap.dailyDefault)}).`}
+                />
+                <TextField
+                  label="לאדם בשעה"
+                  name="hourly"
+                  inputMode="numeric"
+                  defaultValue={invoiceCap.hourlyOverride === null ? "" : String(invoiceCap.hourlyOverride)}
+                  hint={`ריק = ברירת המחדל (${formatNumber(invoiceCap.hourlyDefault)}).`}
+                />
+              </PlatformForm>
+            ) : (
+              <p className="text-sm text-ink-soft">את המכסה משנה בעל הפלטפורמה.</p>
             )}
           </CardBody>
         </Card>

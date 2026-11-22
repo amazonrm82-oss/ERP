@@ -164,6 +164,37 @@ export async function getQrExternalBlock(orgId: string): Promise<QrExternalBlock
   };
 }
 
+/** RVW-124, owner (452) ב: a business's caps on new invoice issue requests, as platform staff see them (null = not read). */
+export type InvoiceIssueCap = {
+  daily: number;
+  hourly: number;
+  dailyOverride: number | null;
+  hourlyOverride: number | null;
+  dailyDefault: number;
+  hourlyDefault: number;
+  today: number;
+};
+
+const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+
+export function parseInvoiceIssueCap(value: unknown): InvoiceIssueCap | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const d = value as Obj;
+  const daily = num(d.daily);
+  const hourly = num(d.hourly);
+  const dailyDefault = num(d.daily_default);
+  const hourlyDefault = num(d.hourly_default);
+  if (daily === null || hourly === null || dailyDefault === null || hourlyDefault === null) return null;
+  return { daily, hourly, dailyOverride: num(d.daily_override), hourlyOverride: num(d.hourly_override), dailyDefault, hourlyDefault, today: num(d.today) ?? 0 };
+}
+
+export async function getInvoiceIssueCap(orgId: string): Promise<InvoiceIssueCap | null> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("platform_invoice_issue_cap", { p_org: orgId });
+  if (error) return null;
+  return parseInvoiceIssueCap(data);
+}
+
 export async function listPlatformLog(orgId: string | null, limit = 100): Promise<Obj[]> {
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("platform_log_list", { p_org: orgId, p_limit: limit });

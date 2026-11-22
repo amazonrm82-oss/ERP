@@ -244,6 +244,8 @@ const RERUN = [
   migrationFile("_invoice_requests_work.sql"),
   // RVW-123 redefines public.invoice_issue_claim() last (the late answer holds ids only)
   migrationFile("_invoice_claim_late_ids.sql"),
+  // RVW-124 redefines app.invoice_issue_open() and app.invoice_credit_open() last (the caps on new requests)
+  migrationFile("_invoice_issue_caps.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

@@ -40,7 +40,9 @@ const REVIEWED_MD5: Record<string, string> = {
   // no longer reads the job's live attempts (provider_absent_at is stamped once); a provider's credit cancelled here keeps
   // counting; the reserving rows say whether the provider issued them
   "app.invoice_credit_hand_room": "c78a4d2d2b073575cf2bd99233d3eafa",
-  "app.invoice_credit_open": "98d8923b38f373fd8ba01a5ea842f1b6",
+  // RVW-124, owner (452) ב (_invoice_issue_caps.sql, was 98d8923b…): one call of app.invoice_issue_cap_take right before the
+  // insert; every other line is 021314's body (rechecked by its writer with a mechanical diff). Needs the lead's review.
+  "app.invoice_credit_open": "8c963cbef7b14ab5588087d5662187ac",
   "app.invoice_credit_reserves": "deaa443c18de692195c57f0b31fbc3ca",
   // owner (411) ב (was 10e21d5f…): also answers mixed, the lines' price mode and what is left of each line
   // third review (was d9124584…): the reserving rows say whether their job can still run (job_waiting)
@@ -52,7 +54,17 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.invoice_issue_mark_stale": "e07b2752013f0150e394ae229b03a566",
   // owner (410) ב (migration invoice_provider_customers; was 23c6faeec798694d0fbd551aa9d17a8d): 021297's body, a line may
   // name a product of this business (kept in the stored request); every other rule unchanged
-  "app.invoice_issue_open": "392e6312479656cdb73c5eb1166e657e",
+  // RVW-124, owner (452) ב (_invoice_issue_caps.sql, was 392e6312…): one call of app.invoice_issue_cap_take right before the
+  // insert (after the key's and the reload's answers, so neither counts); every other line is 021313's body. Needs the lead's review.
+  "app.invoice_issue_open": "38217aec0b7129a7267e6710242c3eac",
+  // RVW-124: the caps (30 per person an hour, 200 per business day; app.invoice_issue_caps overrides) under one advisory lock per
+  // business, and the platform owner's setter (aal2, logged numbers only) and the staff reader
+  "app.invoice_issue_cap_take": "055132b0e753ce3f2840b1b3f8c6ff55",
+  "app.invoice_issue_caps_of": "0b9598cd515acea330c79963f925aa98",
+  "app.invoice_issue_daily_cap_default": "3ed9bd981451bf98b4b76bd57713b06c",
+  "app.invoice_issue_hourly_cap_default": "df43693564fe5837883e428500c2e1a0",
+  "public.platform_invoice_issue_cap": "9081afe710e4bf97af07367755e4fa25",
+  "public.platform_set_invoice_issue_cap": "4b8623274308dd978ec736fd74f47046",
   // DOC-14: 021297's body, plus a credit's `reason` emptied ("הסיבה נמחקה (מחיקת פרטיות)"). Was
   // e96968aa5ab2447b37def9ae07090871; the customer block and the line texts as before.
   "app.invoice_issue_payload_erased": "761192b039364ceeb9e5f43e1dd2f8aa",
@@ -215,6 +227,10 @@ describe("issuing through the invoice provider", () => {
       ),
     );
     await asAdmin((q) => q("update public.subscriptions set feature_overrides = '{\"documents\": false}' where organization_id = $1", [bareOrg]));
+    // RVW-124: this file opens far more requests in an hour than the default caps allow (tested in 394-review-1119-db)
+    await asAdmin((q) =>
+      q("insert into app.invoice_issue_caps (organization_id, daily_cap, hourly_cap) select unnest($1::uuid[]), 10000, 10000 on conflict (organization_id) do nothing", [[org, otherOrg]]),
+    );
     await run(owner, (q) => q("insert into public.org_document_settings (organization_id, vat_status) values ($1, 'licensed')", [org]));
     await run(outsider, (q) => q("insert into public.org_document_settings (organization_id, vat_status) values ($1, 'licensed')", [otherOrg]));
     await run(owner, (q) => q("select public.set_member_permissions($1, $2, $3)", [org, issuer.id, ["issue_documents"]]));
@@ -910,7 +926,10 @@ describe("issuing through the invoice provider", () => {
                                                  ('app', 'invoice_product_details'), ('app', 'invoice_provider_products_of'),
                                                  ('app', 'invoice_provider_products_keep'), ('app', 'accounting_documents_credit_reason'),
                                                  ('app', 'accounting_document_lines_credit_reason_erase'),
-                                                 ('app', 'audit_log_credit_reason_erase'), ('app', 'invoice_credit_hand_room'))
+                                                 ('app', 'audit_log_credit_reason_erase'), ('app', 'invoice_credit_hand_room'),
+                                                 ('app', 'invoice_issue_cap_take'), ('app', 'invoice_issue_caps_of'),
+                                                 ('app', 'invoice_issue_hourly_cap_default'), ('app', 'invoice_issue_daily_cap_default'),
+                                                 ('public', 'platform_set_invoice_issue_cap'), ('public', 'platform_invoice_issue_cap'))
                 order by 1`,
             )
           ).rows,

@@ -99,6 +99,10 @@ const LIMIT_MESSAGES: Record<string, string> = {
   // DOC-01: recording external documents
   "document:duplicate": "מסמך מהסוג הזה עם המספר הזה כבר רשום בעסק. בדקו את המספר.",
   // DOC-05 / DOC-07 (migration invoice_issue): issuing through the invoice provider
+  // RVW-124, owner (452) ב: the caps on new invoice issue requests (the daily one is the owner's exact wording)
+  "invoice_issue:rate": "פתחתם יותר מדי בקשות להפקת מסמכים בשעה האחרונה. נסו שוב בעוד שעה.",
+  "invoice_issue:daily": "הגעתם למכסה היומית, פנו לתמיכה",
+  "invoice_issue_cap:range": "כתבו מכסה בין 1 ל-10,000, או השאירו את השדה ריק לברירת המחדל.",
   "invoice:not_connected": "העסק לא מחובר לספק חשבוניות. בקשו מבעלי העסק או ממנהל המערכת להתחבר בהגדרות, בעמוד ספק החשבוניות.",
   "invoice:request": "הבקשה הזאת לא נמצאה. פתחו את עמוד ההפקה מחדש ונסו שוב.",
   "invoice:source": "הרשומה לא נמצאה, או שאין לכם הרשאה לראות אותה. בחרו עסקה, איש קשר, הצעה שאושרה או הזמנה ממוספרת.",

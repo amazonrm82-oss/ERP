@@ -967,6 +967,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_invoice_requests_work.sql",
       // RVW-123 redefines public.invoice_issue_claim() of _invoice_credit.sql last (the late answer holds ids only)
       "_invoice_claim_late_ids.sql",
+      // RVW-124 redefines app.invoice_issue_open() of _invoice_provider_customers.sql and app.invoice_credit_open() of
+      // _invoice_credit.sql last (the caps on new requests)
+      "_invoice_issue_caps.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

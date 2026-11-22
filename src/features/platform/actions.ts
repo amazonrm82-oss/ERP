@@ -127,6 +127,28 @@ export async function smsGrantAction(orgId: string, _prev: FormState, formData: 
   return { ok: true, message: typeof balance === "number" ? `החבילה נטענה. היתרה עכשיו: ${balance} מקטעים.` : "החבילה נטענה." };
 }
 
+/**
+ * RVW-124, owner (452) ב: the platform owner raises (or lowers) one business's caps on new invoice issue requests. An empty
+ * field is the default (200 a business day, 30 per person an hour); logged in the platform log with the numbers only.
+ */
+export async function setInvoiceIssueCapAction(orgId: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  const supabase = await client();
+  if (!supabase || !isUuid(orgId)) return fail(SESSION_EXPIRED);
+  const cap = (name: string): number | null | undefined => {
+    const raw = text(formData, name);
+    if (raw === "") return null;
+    const n = Number(raw);
+    return Number.isInteger(n) && n >= 1 && n <= 10000 ? n : undefined;
+  };
+  const daily = cap("daily");
+  const hourly = cap("hourly");
+  if (daily === undefined || hourly === undefined) return fail("מכסה היא מספר שלם בין 1 ל-10,000, או ריקה לברירת המחדל.", { values: formValues(formData) });
+  const { error } = await supabase.rpc("platform_set_invoice_issue_cap", { p_org: orgId, p_daily: daily, p_hourly: hourly });
+  if (error) return fail(platformError(error), { values: formValues(formData) });
+  revalidatePath(paths.adminOrg(orgId));
+  return { ok: true, message: "המכסה נשמרה." };
+}
+
 const shekels = (value: string) => {
   const n = Number(value.replace(/[,₪\s]/g, ""));
   return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) : null;

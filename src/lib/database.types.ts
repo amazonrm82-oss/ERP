@@ -4912,6 +4912,9 @@ export type Database = {
       // SMS-06 (migration sms_packs)
       platform_sms_grant: { Args: { p_org: string; p_pack: number; p_note: string | null }; Returns: Json };
       platform_sms_balance: { Args: { p_org: string }; Returns: Json };
+      // RVW-124, owner (452) ב: a business's caps on new invoice issue requests (owner sets, aal2; every platform role reads)
+      platform_set_invoice_issue_cap: { Args: { p_org: string; p_daily: number | null; p_hourly?: number | null }; Returns: Json };
+      platform_invoice_issue_cap: { Args: { p_org: string }; Returns: Json };
       platform_list_sms_sender_pending: { Args: Record<string, never>; Returns: Json };
       business_card_public: { Args: { p_token: string; p_ip_hash?: string | null }; Returns: Json };
       // BIZ-01: the public business page (service_role only)
