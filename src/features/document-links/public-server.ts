@@ -2,6 +2,7 @@ import "server-only";
 
 import { FILES_BUCKET } from "@/features/files/types";
 import { matchesFingerprint, pdfHeaders } from "@/features/quotes/pdf-fingerprint";
+import { errorCode } from "@/lib/db-read";
 import { clientIp, keyedIpHash } from "@/lib/keyed-ip-hash";
 import { serverLog } from "@/lib/log-server";
 import { markNotFound } from "@/lib/public-not-found";
@@ -35,7 +36,7 @@ export async function getPublicDocument(token: string, ip: string | null): Promi
   const { data, error } = await service.rpc("document_public", { p_token: token, p_ip_hash: keyedIpHash(ip, "document") });
   if (error) {
     if (error.code === "P0002") return "not-found";
-    throw new Error(`document_public failed: ${error.code} ${error.message}`);
+    throw new Error(`document_public failed: ${errorCode(error)}`);
   }
   if (isRateLimited(data)) return "rate-limited";
   // OPS-02 review: a malformed answer is an error, never "not found" (which would count as a miss of the shared sender limit)

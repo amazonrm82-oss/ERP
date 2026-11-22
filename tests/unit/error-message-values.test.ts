@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 // OPS-05, owner (436) א, 18 November 2026: "an error message our code throws contains no record value or user input, only a
 // code, a uuid and a field name". An error's message goes to our logs (OPS-06) and, from the Sentry start day, to Sentry; the
 // scrubbing there is the second line, this rule the first. Two scans:
-// (a) TypeScript under src/: every `new <Something>Error(...)`, every call of a built-in `Error(...)` / `TypeError(...)` /
+// (a) TypeScript under src/: every `new Error(...)` and `new <Something>Error(...)`, every call of a built-in `Error(...)` / `TypeError(...)` /
 //     `RangeError(...)` without `new`, every `super(...)` of a class that extends an Error, and every `throw "..."` /
 //     `throw \`...\``. Its message is a plain string, or a template / concatenation whose interpolated parts are on a closed
 //     allowlist (ids, codes through errorCode(), field and table names, the label the caller passes); a database error's own
@@ -186,31 +186,49 @@ function messageProblems(expression: string, file: string): string[] {
 
 type TsFinding = { file: string; line: number; call: string; part: string };
 
+type Call = { index: number; call: string; open: number; text?: string };
+
+/** Every call whose first argument (or thrown text) is an error message. */
+function errorCalls(source: string): Call[] {
+  const calls: Call[] = [];
+  // One entry per call: `new Error(` is found by both patterns, so a call is keyed by where its "(" ends (RVW-119: the
+  // plain `new Error(...)` and `throw new Error(...)` were left out before).
+  const seen = new Set<number>();
+  for (const m of source.matchAll(/new\s+((?:[A-Za-z_$][\w$]*)?Error)\s*\(/g)) {
+    const open = m.index + m[0].length;
+    seen.add(open);
+    if (!NOT_A_MESSAGE.has(m[1])) calls.push({ index: m.index, call: `new ${m[1]}`, open });
+  }
+  for (const m of source.matchAll(/(?<![\w$.])(Error|TypeError|RangeError|SyntaxError)\s*\(/g)) {
+    const open = m.index + m[0].length;
+    if (!seen.has(open)) calls.push({ index: m.index, call: m[1], open });
+  }
+  for (const m of source.matchAll(/\bthrow\s+(?=[`'"])/g)) {
+    const start = m.index + m[0].length;
+    const end = source.slice(start).search(/;|\n\s*\n/);
+    calls.push({ index: m.index, call: "throw", open: -1, text: source.slice(start, end < 0 ? undefined : start + end).trim() });
+  }
+  if (/class\s+\w+\s+extends\s+\w*Error\b/.test(source)) {
+    for (const m of source.matchAll(/\bsuper\s*\(/g)) calls.push({ index: m.index, call: "super", open: m.index + m[0].length });
+  }
+  return calls;
+}
+
+function sourceProblems(source: string, file: string): { line: number; call: string; part: string }[] {
+  const out: { line: number; call: string; part: string }[] = [];
+  for (const { index, call, open, text } of errorCalls(source)) {
+    for (const part of messageProblems(text ?? firstArgument(source, open), file)) {
+      out.push({ line: source.slice(0, index).split("\n").length, call, part });
+    }
+  }
+  return out;
+}
+
 function scanTypeScript(): TsFinding[] {
   const findings: TsFinding[] = [];
   for (const path of sourceFiles(join(ROOT, "src"))) {
     const file = relative(ROOT, path).split("\\").join("/");
-    const source = readFileSync(path, "utf8");
-    const calls: { index: number; call: string; open: number; text?: string }[] = [];
-    for (const m of source.matchAll(/new\s+([A-Za-z_$][\w$]*Error)\s*\(/g)) {
-      if (!NOT_A_MESSAGE.has(m[1])) calls.push({ index: m.index, call: `new ${m[1]}`, open: m.index + m[0].length });
-    }
-    for (const m of source.matchAll(/(?<![\w$.])(?<!new\s+)(Error|TypeError|RangeError|SyntaxError)\s*\(/g)) {
-      calls.push({ index: m.index, call: m[1], open: m.index + m[0].length });
-    }
-    for (const m of source.matchAll(/\bthrow\s+(?=[`'"])/g)) {
-      const start = m.index + m[0].length;
-      const end = source.slice(start).search(/;|\n\s*\n/);
-      calls.push({ index: m.index, call: "throw", open: -1, text: source.slice(start, end < 0 ? undefined : start + end).trim() });
-    }
-    if (/class\s+\w+\s+extends\s+\w*Error\b/.test(source)) {
-      for (const m of source.matchAll(/\bsuper\s*\(/g)) calls.push({ index: m.index, call: "super", open: m.index + m[0].length });
-    }
-    for (const { index, call, open, text } of calls) {
-      for (const part of messageProblems(text ?? firstArgument(source, open), file)) {
-        findings.push({ file, line: source.slice(0, index).split("\n").length, call, part });
-      }
-    }
+    for (const finding of sourceProblems(readFileSync(path, "utf8"), file)) findings.push({ file, ...finding });
   }
   return findings;
 }
@@ -232,6 +250,24 @@ describe("error messages hold no record value or user input: TypeScript", () => 
     expect(messageProblems("`failed: ${errorCode(pipelines.error ?? stages.error)}`", "src/x.ts")).toEqual([]);
     expect(messageProblems("`${name} failed`", "src/features/reports/build.ts")).toEqual([]);
     expect(messageProblems("`${name} failed`", "src/x.ts")).toEqual(["name"]);
+  });
+
+  it("finds plain new Error(...), throw new Error(...) and the other forms, each call once (RVW-119)", () => {
+    const source = [
+      "throw new Error(`document_public failed: ${error.code} ${error.message}`);",
+      "const e = new Error(`x ${phone}`);",
+      "throw Error(`y ${email}`);",
+      "throw new TypeError(`z ${value}`);",
+      "throw new DbReadError(`w ${row.name}`);",
+      "throw new Error(`fine ${errorCode(error)}`);",
+    ].join("\n");
+    expect(sourceProblems(source, "src/x.ts")).toEqual([
+      { line: 1, call: "new Error", part: "error.message" },
+      { line: 2, call: "new Error", part: "phone" },
+      { line: 4, call: "new TypeError", part: "value" },
+      { line: 5, call: "new DbReadError", part: "row.name" },
+      { line: 3, call: "Error", part: "email" },
+    ]);
   });
 });
 
