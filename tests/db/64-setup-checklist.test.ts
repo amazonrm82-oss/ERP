@@ -956,6 +956,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // public.sms_sender_verify_start() of _review_1111_messaging.sql and app.collection_sms_room() of
       // _collection_customer_reminders.sql last (the prepaid SMS balance)
       "_sms_packs.sql",
+      // RVW-120 redefines app.payments_refunds_erase() of _payment_refunds.sql last (the provider refund request's note)
+      "_refund_request_note_erase.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
