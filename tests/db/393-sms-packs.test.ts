@@ -349,44 +349,74 @@ describe("prepaid SMS packs (SMS-06)", () => {
   });
 
   it("RVW-125: the composer's refusal for room gives back the rate slots the send check took", async () => {
-    await asAdmin((q) => q("select app.sms_balance_clear($1, 'test')", [org]));
-    await load(org, 300);
-    await charge(org, 300 + 49, await serviceJob(await lead()));
-    const id = await serviceJob(await lead());
-    const job = await claim(id);
-    expect(await maySend(job)).toEqual({ may_send: true });
-    const slots = () =>
+    // the rows of one minute: this business's slot and the system's sum (deltas only; nothing is reset globally)
+    const slots = (minute: string) =>
       asAdmin(
         async (q) =>
           (
             await q<{ business: number; system: number }>(
-              `select coalesce((select sent from app.message_send_rate where organization_id = $1 and channel = 'sms' and minute_start = date_trunc('minute', now())), 0)::int as business,
-                      coalesce((select sum(sent) from app.message_system_rate where channel = 'sms' and minute_start = date_trunc('minute', now())), 0)::int as system`,
-              [org],
+              `select coalesce((select sent from app.message_send_rate where organization_id = $1 and channel = 'sms' and minute_start = $2::timestamptz), 0)::int as business,
+                      coalesce((select sum(sent) from app.message_system_rate where channel = 'sms' and minute_start = $2::timestamptz), 0)::int as system`,
+              [org, minute],
             )
           ).rows[0],
       );
-    const taken = await slots();
-    // (a test at a minute boundary would see the new minute: nothing to compare then)
-    if (taken.business === 1) expect(taken.system).toBe(1);
-    await asAdmin((q) => q("update public.message_templates set body = $2 where id = $1", [template, "ש".repeat(100)]));
-    try {
-      expect(await compose(job)).toEqual({ refused: "sms_balance" });
-    } finally {
-      await asAdmin((q) => q("update public.message_templates set body = 'שלום {שם פרטי}' where id = $1", [template]));
-    }
-    if (taken.business === 1) expect(await slots()).toEqual({ business: 0, system: 0 });
-    // the next check refuses before the rate: nothing taken
-    await asAdmin((q) => q("update app.jobs set next_run_at = now() - interval '1 second' where id = $1", [id]));
-    const again = await claim(id);
-    await asAdmin((q) => q("update app.message_send_rate set sent = 0 where organization_id = $1", [org]));
-    await asAdmin((q) => q("update app.message_system_rate set sent = 0"));
-    expect(await asService(async (q) => (await q<{ r: Answer }>("select public.job_message_may_send($1, $2) as r", [again.id, again.lease])).rows[0].r)).toEqual({
-      may_send: false,
-      reason: "sms_balance",
-      retry: true,
+    const minuteNow = () => asAdmin(async (q) => (await q<{ m: string }>("select date_trunc('minute', now())::text as m")).rows[0].m);
+    const check = (job: Claimed) => asService(async (q) => (await q<{ r: Answer }>("select public.job_message_may_send($1, $2) as r", [job.id, job.lease])).rows[0].r);
+    // the send window open all day for this business, and its own minute's slot free (the system's left as it is)
+    await asAdmin(async (q) => {
+      await q(
+        `insert into public.org_message_settings (organization_id, window_from, window_until, skip_rest_days) values ($1, '00:00', '24:00', false)
+         on conflict (organization_id) do update set window_from = excluded.window_from, window_until = excluded.window_until, skip_rest_days = false`,
+        [org],
+      );
+      await q("update app.message_send_rate set sent = 0 where organization_id = $1 and channel = 'sms'", [org]);
     });
-    expect(await slots()).toEqual({ business: 0, system: 0 });
+    // a try whose check and compose fell in two minutes is run again (at most 3 times), so the deltas are always of one minute
+    for (let attempt = 0; ; attempt++) {
+      await asAdmin((q) => q("select app.sms_balance_clear($1, 'test')", [org]));
+      await load(org, 300);
+      await charge(org, 300 + 49, await serviceJob(await lead()));
+      const id = await serviceJob(await lead());
+      const job = await claim(id);
+      const minute = await minuteNow();
+      const before = await slots(minute);
+      expect(await check(job)).toEqual({ may_send: true });
+      const taken = await slots(minute);
+      await asAdmin((q) => q("update public.message_templates set body = $2 where id = $1", [template, "ש".repeat(100)]));
+      let answer: Answer;
+      try {
+        answer = await compose(job);
+      } finally {
+        await asAdmin((q) => q("update public.message_templates set body = 'שלום {שם פרטי}' where id = $1", [template]));
+      }
+      const after = await slots(minute);
+      if ((await minuteNow()) !== minute) {
+        if (attempt < 2) continue;
+        throw new Error("the minute changed on every try");
+      }
+      expect(answer).toEqual({ refused: "sms_balance" });
+      expect({ business: taken.business - before.business, system: taken.system - before.system }).toEqual({ business: 1, system: 1 });
+      expect(after).toEqual(before);
+      // the next check refuses before the rate: the business's row and the system's rows stay exactly as they are
+      const rates = () =>
+        asAdmin(async (q) =>
+          JSON.stringify(
+            (
+              await q(
+                `select 'b' as k, minute_start::text as m, sent from app.message_send_rate where organization_id = $1 and channel = 'sms'
+                 union all select 's' || shard, minute_start::text, sent from app.message_system_rate where channel = 'sms' order by 1`,
+                [org],
+              )
+            ).rows,
+          ),
+        );
+      const again = await claim(id);
+      const ratesBefore = await rates();
+      expect(await check(again)).toEqual({ may_send: false, reason: "sms_balance", retry: true });
+      expect(await rates()).toBe(ratesBefore);
+      break;
+    }
   });
 
   it("notices to the active owners at 20% of the last pack and at 0, once per crossing, re-armed by a load", async () => {
