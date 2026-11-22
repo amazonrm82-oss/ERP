@@ -1,16 +1,25 @@
 -- RVW-128 (weekly review 19 November 2026): a live invoice issue request (DOC-07 / DOC-14, app.invoice_issue_requests in
 -- status pending or unrecorded: being issued, or perhaps issued at the provider and not recorded) on a contact or a deal is
--- real work. sample_data_remove keeps such a sample record, and undoing one's own import keeps such an imported record, so the
--- request's source never dangles and its customer block is not left behind a removed record. The request names its source
--- only in `source` (jsonb, kind and id; no FK), read through a partial index. An issued request is already caught through its
+-- real work, and so on a company (its customer). sample_data_remove keeps such a sample record, and undoing one's own import
+-- keeps such an imported record, so the request's source never dangles and its customer block is not left behind a removed
+-- record. The request names its records only in `source` (jsonb, no FK): the source's kind and id, and the deal_id,
+-- contact_id and company_id of its customer (a quote's or an order's request names them too); each is read through a
+-- partial index. An issued request is already caught through its
 -- document (accounting_documents); a failed, stale or closed one holds nothing that may exist at the provider.
--- Both functions are the bodies of their last redefinitions (021295) with one line in the contact and the deal branches.
+-- Both functions are the bodies of their last redefinitions (021295) with one condition in the contact, company and deal
+-- branches.
 -- Emptying the customer block of a request whose source was purged needs a bulk rewrite of existing rows: not done here (the
 -- 12-month retention and the privacy erasure stay the paths that empty it). Safe to run twice.
 
 create index if not exists invoice_issue_requests_live_source_idx
   on app.invoice_issue_requests (organization_id, (source ->> 'kind'), (source ->> 'id'))
   where status in ('pending', 'unrecorded');
+create index if not exists invoice_issue_requests_live_contact_idx
+  on app.invoice_issue_requests (organization_id, (source ->> 'contact_id')) where status in ('pending', 'unrecorded');
+create index if not exists invoice_issue_requests_live_deal_idx
+  on app.invoice_issue_requests (organization_id, (source ->> 'deal_id')) where status in ('pending', 'unrecorded');
+create index if not exists invoice_issue_requests_live_company_idx
+  on app.invoice_issue_requests (organization_id, (source ->> 'company_id')) where status in ('pending', 'unrecorded');
 
 CREATE OR REPLACE FUNCTION app.sample_untouched(p_org uuid, p_type text, p_id uuid, p_snapshot jsonb)
  RETURNS boolean
@@ -113,7 +122,9 @@ begin
        and not exists (select 1 from public.recurring_billings rb where rb.organization_id = p_org and rb.contact_id = p_id)
        -- RVW-128 (DOC-07): a live invoice issue request on the contact (pending, or unrecorded: it may exist at the provider)
        and not exists (select 1 from app.invoice_issue_requests ir where ir.organization_id = p_org
-                     and ir.source ->> 'kind' = 'contact' and ir.source ->> 'id' = p_id::text and ir.status in ('pending', 'unrecorded'));
+                     and ir.status in ('pending', 'unrecorded')
+                     -- the source itself, or a quote's, order's or other record's request naming it (review)
+                     and (ir.source ->> 'contact_id' = p_id::text or (ir.source ->> 'kind' = 'contact' and ir.source ->> 'id' = p_id::text)));
   elsif p_type = 'company' then
     return not exists (select 1 from public.leads l where l.organization_id = p_org and l.converted_company_id = p_id)
        and not exists (select 1 from public.companies c where c.organization_id = p_org and c.parent_company_id = p_id)
@@ -138,7 +149,10 @@ begin
        -- PKG-06: the company paid for a card someone else holds
        and not exists (select 1 from public.punch_cards pc where pc.organization_id = p_org and pc.payer_company_id = p_id)
        -- SUB-01: a recurring billing of the company
-       and not exists (select 1 from public.recurring_billings rb where rb.organization_id = p_org and rb.company_id = p_id);
+       and not exists (select 1 from public.recurring_billings rb where rb.organization_id = p_org and rb.company_id = p_id)
+       -- RVW-128 (DOC-07): a live invoice issue request whose customer is the company
+       and not exists (select 1 from app.invoice_issue_requests ir where ir.organization_id = p_org
+                     and ir.status in ('pending', 'unrecorded') and ir.source ->> 'company_id' = p_id::text);
   else -- deal
     return not exists (select 1 from public.deal_contacts dc where dc.organization_id = p_org and dc.deal_id = p_id)
        and not exists (select 1 from public.leads l where l.organization_id = p_org and l.converted_deal_id = p_id)
@@ -156,7 +170,9 @@ begin
        and not exists (select 1 from public.recurring_billings rb where rb.organization_id = p_org and rb.deal_id = p_id)
        -- RVW-128 (DOC-07): a live invoice issue request on the deal
        and not exists (select 1 from app.invoice_issue_requests ir where ir.organization_id = p_org
-                     and ir.source ->> 'kind' = 'deal' and ir.source ->> 'id' = p_id::text and ir.status in ('pending', 'unrecorded'));
+                     and ir.status in ('pending', 'unrecorded')
+                     -- the source itself, or a quote's, order's or other record's request naming it (review)
+                     and (ir.source ->> 'deal_id' = p_id::text or (ir.source ->> 'kind' = 'deal' and ir.source ->> 'id' = p_id::text)));
   end if;
 end;
 $function$
@@ -269,7 +285,9 @@ begin
         or exists (select 1 from app.prefill_links x where x.organization_id = p_org and x.contact_id = p_id)
         -- RVW-128 (DOC-07): a live invoice issue request on the contact (an import makes none)
         or exists (select 1 from app.invoice_issue_requests x where x.organization_id = p_org
-                     and x.source ->> 'kind' = 'contact' and x.source ->> 'id' = p_id::text and x.status in ('pending', 'unrecorded'));
+                     and x.status in ('pending', 'unrecorded')
+                     -- the source itself, or a quote's, order's or other record's request naming it (review)
+                     and (x.source ->> 'contact_id' = p_id::text or (x.source ->> 'kind' = 'contact' and x.source ->> 'id' = p_id::text)));
   elsif p_type = 'company' then
     -- a contact, deal or company from outside this import points at it (made later, or moved onto it later)
     return exists (select 1 from public.quotes x where x.organization_id = p_org and x.company_id = p_id)
@@ -296,7 +314,10 @@ begin
                      and not exists (select 1 from public.contacts k
                                       where k.organization_id = p_org and k.id = x.contact_id and k.import_job_id = p_job))
         -- SUB-01: a recurring billing of the company
-        or exists (select 1 from public.recurring_billings x where x.organization_id = p_org and x.company_id = p_id);
+        or exists (select 1 from public.recurring_billings x where x.organization_id = p_org and x.company_id = p_id)
+        -- RVW-128 (DOC-07): a live invoice issue request whose customer is the company
+        or exists (select 1 from app.invoice_issue_requests x where x.organization_id = p_org
+                     and x.status in ('pending', 'unrecorded') and x.source ->> 'company_id' = p_id::text);
   elsif p_type = 'deal' then
     return exists (select 1 from public.quotes x where x.organization_id = p_org and x.deal_id = p_id)
         or exists (select 1 from public.orders x where x.organization_id = p_org and x.deal_id = p_id)
@@ -311,7 +332,9 @@ begin
         or exists (select 1 from public.recurring_billings x where x.organization_id = p_org and x.deal_id = p_id)
         -- RVW-128 (DOC-07): a live invoice issue request on the deal
         or exists (select 1 from app.invoice_issue_requests x where x.organization_id = p_org
-                     and x.source ->> 'kind' = 'deal' and x.source ->> 'id' = p_id::text and x.status in ('pending', 'unrecorded'));
+                     and x.status in ('pending', 'unrecorded')
+                     -- the source itself, or a quote's, order's or other record's request naming it (review)
+                     and (x.source ->> 'deal_id' = p_id::text or (x.source ->> 'kind' = 'deal' and x.source ->> 'id' = p_id::text)));
   end if;
   return false;
 end;

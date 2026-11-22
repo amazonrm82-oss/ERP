@@ -122,6 +122,68 @@ describe("weekly review 2026-11-19: database fixes", () => {
       expect(await worked(type, id), type).toBe(false);
     }
   });
+
+  it("RVW-128 (review): a request names its customer too: a deal-kind request keeps the sample contact; a quote's request its company", async () => {
+    const { pipelineId, stageId } = await asAdmin(async (q) => {
+      const p = await one<{ id: string }>(q, "select id from public.pipelines where organization_id = $1 and deleted_at is null order by position limit 1", [org]);
+      const st = await one<{ id: string }>(q, "select id from public.stages where pipeline_id = $1 order by position limit 1", [p.id]);
+      return { pipelineId: p.id, stageId: st.id };
+    });
+    const company = await asUser(owner.id, async (q) => (await one<{ id: string }>(q, "insert into public.companies (organization_id, name, owner_id) values ($1, 'חברת דוגמה', $2) returning id", [org, owner.id])).id);
+    const c = await contact("דוגמה ב");
+    const d = await asUser(owner.id, async (q) =>
+      (await one<{ id: string }>(q, "insert into public.deals (organization_id, pipeline_id, stage_id, name, owner_id, contact_id) values ($1, $2, $3, 'עסקת דוגמה', $4, $5) returning id", [org, pipelineId, stageId, owner.id, c])).id,
+    );
+    // the records as sample data (their snapshots are the rows as they are now)
+    await asAdmin(async (q) => {
+      for (const [type, id] of [["contact", c], ["deal", d], ["company", company]] as const) {
+        await q(`insert into app.sample_records (organization_id, ${type}_id, snapshot) values ($1, $2, app.sample_row($1, '${type}', $2))`, [org, id]);
+      }
+    });
+    const untouched = (type: string, id: string) =>
+      asAdmin(async (q) => (await one<{ u: boolean }>(q, "select app.sample_untouched($1, $2, $3, app.sample_row($1, $2, $3)) as u", [org, type, id])).u);
+    const worked = (type: string, id: string) =>
+      asAdmin(async (q) => (await one<{ w: boolean }>(q, "select app.import_record_worked($1, $2, $3, now() - interval '1 hour', null) as w", [org, type, id])).w);
+    expect(await untouched("contact", c)).toBe(true);
+    const r = await asAdmin(async (q) =>
+      (
+        await one<{ id: string }>(
+          q,
+          "insert into app.invoice_issue_requests (organization_id, idempotency_key, requested_by, provider, source, payload) values ($1, gen_random_uuid(), $2, 'fake', $3::jsonb, '{}'::jsonb) returning id",
+          [org, owner.id, JSON.stringify({ kind: "deal", id: d, deal_id: d, contact_id: c, company_id: null })],
+        )
+      ).id,
+    );
+    expect(await untouched("deal", d)).toBe(false);
+    expect(await untouched("contact", c)).toBe(false);
+    expect(await worked("contact", c)).toBe(true);
+    await asAdmin((q) => q("update app.invoice_issue_requests set status = 'failed' where id = $1", [r]));
+    expect(await untouched("contact", c)).toBe(true);
+    // a deal-kind request that does not name the contact still keeps it: the sample deal it hangs on is no longer untouched
+    const r2 = await asAdmin(async (q) =>
+      (
+        await one<{ id: string }>(
+          q,
+          "insert into app.invoice_issue_requests (organization_id, idempotency_key, requested_by, provider, source, payload) values ($1, gen_random_uuid(), $2, 'fake', $3::jsonb, '{}'::jsonb) returning id",
+          [org, owner.id, JSON.stringify({ kind: "deal", id: d, deal_id: d, contact_id: null, company_id: null })],
+        )
+      ).id,
+    );
+    expect(await untouched("contact", c)).toBe(false);
+    await asAdmin((q) => q("update app.invoice_issue_requests set status = 'failed' where id = $1", [r2]));
+    expect(await untouched("contact", c)).toBe(true);
+    // a quote's request names its company as the customer
+    expect(await untouched("company", company)).toBe(true);
+    expect(await worked("company", company)).toBe(false);
+    await asAdmin((q) =>
+      q(
+        "insert into app.invoice_issue_requests (organization_id, idempotency_key, requested_by, provider, source, payload) values ($1, gen_random_uuid(), $2, 'fake', $3::jsonb, '{}'::jsonb)",
+        [org, owner.id, JSON.stringify({ kind: "quote", id: randomUUID(), deal_id: null, contact_id: null, company_id: company })],
+      ),
+    );
+    expect(await untouched("company", company)).toBe(false);
+    expect(await worked("company", company)).toBe(true);
+  });
   it("RVW-121, owner (450) א: purging a contact keeps its paid link detached; a provider refund still starts; the erasure reaches it", async () => {
     const member = await addMember(org, owner.id, "member", "r1119-member");
     const c = await contact("ניקוי");
