@@ -839,6 +839,22 @@ and build this CRM here instead. The old code is preserved on the branch
   `customer_ledger`, `document_public` and `app.document_pay_rows` in 021358; the debt, aging, collection, promise, money-waiting and digest
   functions in 021356. Tests 64 and 88 end with `_invoice_imported_documents_statement.sql`. The advisor's findings on the new app tables
   and the authenticated definers are expected.
+  In use (QUO-19 part two, owner 23 November 2026, answer (484) ב; migration 021363; an independent review and a delta review): no new
+  service-key function. `public.quote_public_answer` (the customer's decide route, service_role, unchanged rate limits; last redefined in
+  021363) calls, only on an acceptance, after the decision and the QUO-13 deal step and inside its own exception block (one warning with the
+  quote id and SQL state only; the acceptance never fails), `app.quote_accept_deposit_link` (definer, no grants, EXECUTE refused to
+  authenticated and service_role). It makes ONE payment link for the payment schedule's first step (`app.quote_schedule` against the
+  accepted total with VAT) only when there is no session (`auth.uid()` null), the quote is accepted, `org_document_settings.
+  quote_accept_deposit_link` is on (off by default; owners/admins through column grants, card on `/settings/quote-design` shown only while
+  payment links are available), `app.payment_link_provider_usable`, the business is writable with `payments` + `payment_links` + `quotes`,
+  `app.payment_link_source_open` holds, the business's payment-link lock is free (`pg_try_advisory_xact_lock` on `payment_links_check`'s own
+  key, else no link: the customer never waits), no quote of the version chain (`previous_id` both ways, in the business) has a pending or
+  paid link or a recorded/confirmed advance (`payments.advance_quote_id`), there is no row in `app.quote_deposit_links` (one per quote, ids
+  only, RLS on, no grants) and the amount is above 0. The link goes through `app.payment_links_check` unchanged (cap, title by number, server
+  columns), with no maker (`created_by` null, so LNK-02's notices go to owners/admins), one instalment, last day +14 in the business zone,
+  provider 'fake' only until a real provider (then the function is redefined with it); `payment_links_queue_page` queues its
+  `payment_link.create` job as for a staff link. The rep's in-person acceptance (SGN-07) makes none. Tests 64 and 88 end with
+  `_quote_accept_deposit_link.sql`; test 403. The advisor's finding on `app.quote_deposit_links` is expected.
   In use (LNK-02 payment_link.create, owner (394) א; migration 021315; an independent review and two delta reviews): the OPS-04 worker
   (same route and secret) claims `payment_link.create` (payload `{link_id}` only, queued by trigger `payment_links_queue_page` on a new
   pending link) and calls with the service key only `public.payment_link_page_claim()` and `public.payment_link_page_record()` (service_role,
