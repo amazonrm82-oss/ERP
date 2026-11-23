@@ -44,7 +44,8 @@ const REVIEWED_MD5: Record<string, string> = {
   // deletion wait answers 'paused' (tried again, count given back) instead of 'not_writable'; every other line 021299's body.
   // Needs the lead's independent review of this delta before merge.
   // DOC-15 part 3 (_document_message_compose.sql, was b6f9edd1…): 021300's body plus the document branch (app.document_message_refusal, {מסמך}, {קישור למסמך} minted last), the card's notice_kind line skipping a document job, and the automatic email signed like a quote no person sent; rechecked by its writer with a mechanical diff. Needs the lead's review.
-  "app.email_compose_core(uuid,uuid,text)": "a560b26695151d9e9febd446fa712fe1",
+  // 23 November 2026: the same body, only the migration numbers in its comments moved by +3 at merge (DOC-15 part 3 renumbered 021335-021341 -> 021338-021344, checked by a diff of the files)
+  "app.email_compose_core(uuid,uuid,text)": "f9bf4ca57bd124fa35ba99426df38610",
   "app.email_usage_give_back(uuid)": "c952eaea4bb85cf196cf49280e8b7816",
   "email_quota_return(uuid,uuid)": "9a75bbbe4baa464daf175f376f2be501",
 };

@@ -46,7 +46,8 @@ const REVIEWED_MD5: Record<string, string> = {
   // DOC-15 part 3 review (_document_delivery_provider.sql, was 1aedb0ee…): the payload also stores `delivery` (app.document_delivery_of); send_email unchanged (the original's contact, else its deal's). Nothing else changed.
   // DOC-15 part 3 delta review (was 03f8d3ee…): a credit's send_email is false (the provider's credit call carries no email request). Nothing else changed.
   // DOC-15 (owner (453) ב, was 2a931da6…): a comment inside the body only (a credit goes by our email, else SMS).
-  "app.invoice_credit_open": "68e80cb7e54afa9cd3b511f8b51ea560",
+  // 23 November 2026: the same body, only the migration numbers in its comments moved by +3 at merge (DOC-15 part 3 renumbered 021335-021341 -> 021338-021344, checked by a diff of the files)
+  "app.invoice_credit_open": "292d1d5e8a68c320ba13696d372ef20d",
   "app.invoice_credit_reserves": "deaa443c18de692195c57f0b31fbc3ca",
   // owner (411) ב (was 10e21d5f…): also answers mixed, the lines' price mode and what is left of each line
   // third review (was d9124584…): the reserving rows say whether their job can still run (job_waiting)
@@ -139,7 +140,8 @@ const REVIEWED_MD5: Record<string, string> = {
   // `provider_product_ids`, writes each line's product_id and a credit line's credited_line_id, and the credit's
   // credit_reason. Nothing else changed.
   // DOC-15 part 3 review (_document_message_record.sql, was af44afdf…): names its request in app.document_issue_request around the document's insert (the email trigger's gate) and clears it after; the answer is unchanged. Nothing else changed.
-  "public.invoice_issue_record": "b5aae9c53f50b282841ead08a295595b",
+  // 23 November 2026: the same body, only the migration numbers in its comments moved by +3 at merge (DOC-15 part 3 renumbered 021335-021341 -> 021338-021344, checked by a diff of the files)
+  "public.invoice_issue_record": "1a208baa739a1d60c0ed7908a3d78af9",
   // DOC-14 third review (migration invoice_credit; was a3568e808238728700c48a0fc061a4be): 021297's body without a released
   // credit request (credit_released_at). Nothing else changed.
   "public.invoice_issue_requests_open": "ea7683d93eec4d906b6d4ec61610d484",
