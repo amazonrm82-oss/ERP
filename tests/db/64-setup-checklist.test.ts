@@ -1022,6 +1022,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_invoice_issue_payments.sql",
       // RVW-136: validates accounting_documents_expected_total_range, which the file before adds not valid
       "_accounting_documents_expected_total_validate.sql",
+      // OPS-05 (436) א redefines app.check_custom_fields(), app.custom_fields_defined_recheck() and app.run_automation_actions()
+      // last (the error messages without values)
+      "_error_messages_without_values.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

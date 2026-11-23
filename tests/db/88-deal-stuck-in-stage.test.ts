@@ -290,6 +290,8 @@ const RERUN = [
   migrationFile("_invoice_issue_payments.sql"),
   // RVW-136: validates accounting_documents_expected_total_range, which the file before adds not valid
   migrationFile("_accounting_documents_expected_total_validate.sql"),
+  // OPS-05 (436) א redefines app.run_automation_actions() last (the error messages without values)
+  migrationFile("_error_messages_without_values.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
