@@ -159,7 +159,7 @@ export function RuleBuilder({ orgId, lookups, edit }: Props) {
       : {}),
     ...(trigger.minAmount && triggerMin.trim() ? { trigger_min: triggerMin } : {}),
     ...(trigger.overdue ? { trigger_days: overdueDays.trim() || "0" } : {}),
-    ...(trigger.docTypes && docTypes.length > 0
+    ...(trigger.docTypes && docTypes.some((type) => (DOC_TYPE_TRIGGERS[trigger.type] ?? []).includes(type))
       ? { trigger_doc_types: docTypes.filter((type) => (DOC_TYPE_TRIGGERS[trigger.type] ?? []).includes(type)) }
       : {}),
     ...(trigger.anyField ? { trigger_field: dateField, ...(watchValue ? { trigger_value: watchValue } : {}) } : {}),

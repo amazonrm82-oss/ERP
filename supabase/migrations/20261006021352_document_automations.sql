@@ -7,7 +7,7 @@
 --   Written by the AFTER INSERT trigger accounting_documents_emit_issued only while public.invoice_issue_record names its
 --   request in the transaction-local setting app.document_issue_request (021343) and that request is of the document's
 --   business and provider: the rule of DOC-15's accounting_documents_zz_document_message, so a document taken in from the
---   provider (a future documents.pull / documents.import) or typed by hand never starts it. A credit invoice is left out.
+--   provider (a future documents.pull / documents.import) or typed by hand never starts it. A credit invoice starts credit_invoice_issued instead (owner answers below).
 --   document_recorded (AUT-04) is unchanged: it starts on EVERY document that enters the system, typed or issued, so an
 --   issued document starts both kinds of rules.
 -- * document_paid (deal and contact rules, plan keys documents AND payments): an active tax invoice or proforma whose
@@ -16,7 +16,7 @@
 --   payment_allocations and opening_credit_allocations (a counted allocation inserted or changed), so several allocations
 --   in one transaction are judged once on the final state. Once per document (app.document_paid_events, RLS on, no grants,
 --   cascades with the document): a document that becomes unpaid again (a refund, an undone allocation) and is paid again
---   starts nothing a second time. An invoice-receipt is paid on issue and is not a debt: it never starts document_paid. An
+--   starts nothing a second time. An invoice-receipt is paid on issue and is not a debt: it starts document_paid only at issue (owner answers below). An
 --   invoice recorded over an already paid proforma moves no allocation and starts nothing. A failure is caught (one
 --   warning): an allocation's commit never fails because of an automation.
 -- * "Overdue" is AUT-04's existing scheduled debt_overdue trigger (deal and contact, days after the due date): reused, not
@@ -652,7 +652,7 @@ begin
       raise;
     when others then
     -- an automation never fails the record of an issued document
-    raise warning 'document_issued event not written for document % (SQLSTATE %)', new.id, sqlstate;
+    raise warning 'document issue events not written for document % (SQLSTATE %)', new.id, sqlstate;
   end;
   return null;
 end;
@@ -664,7 +664,7 @@ create or replace trigger accounting_documents_emit_issued after insert on publi
   execute function app.emit_document_issued();
 
 -- ----------------------------------------------------------------------------
--- document_paid: an active tax invoice or proforma paid in full
+-- document_paid: an active tax invoice or proforma paid in full (an invoice-receipt: at issue, in emit_document_issued)
 -- ----------------------------------------------------------------------------
 -- Paid now = public.money_allocation_state's state 'paid' (a billed proforma reads 'transferred': its invoice is judged), or an
 -- active invoice-receipt (paid on issue, (470) ב).
