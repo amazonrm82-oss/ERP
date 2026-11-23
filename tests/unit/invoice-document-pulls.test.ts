@@ -155,5 +155,7 @@ describe("review item 1: an imported document on the statement and the ledger", 
     const payment = { ...line, kind: "payment" as const, type: "cash", label: null, status: "confirmed", amount: 1000, credit: 300 };
     expect(lineNote({ ...payment, imported_share: 700 })).toBe(IMPORTED_SHARE_NOTE);
     expect(lineNote({ ...payment, credit: 1000 })).toBeNull();
+    // partly refunded (900 counted) and 700 of it on an imported document: both notes
+    expect(lineNote({ ...payment, credit: 200, imported_share: 700 })).toBe(`הוחזר חלקית, נספר רק מה שנשאר · ${IMPORTED_SHARE_NOTE}`);
   });
 });

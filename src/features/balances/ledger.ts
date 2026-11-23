@@ -118,10 +118,14 @@ export function lineNote(line: LedgerLine): string | null {
     if (line.type === "receipt") return "אישור תשלום, בלי סכום ביתרה";
     return null;
   }
-  // the part allocated to an imported document moves no figure, as the document
-  if ((line.imported_share ?? 0) > 0 && (line.status === "recorded" || line.status === "confirmed")) return IMPORTED_SHARE_NOTE;
-  // PAY-08: a partly refunded payment credits its amount less its active refunds
-  if (line.status === "recorded" || line.status === "confirmed") return line.credit < line.amount ? "הוחזר חלקית, נספר רק מה שנשאר" : null;
+  if (line.status === "recorded" || line.status === "confirmed") {
+    const share = line.imported_share ?? 0;
+    // PAY-08: a partly refunded payment credits its amount less its active refunds; the part allocated to an imported
+    // document moves no figure either (both notes when both hold)
+    const notes = [line.credit + share < line.amount ? "הוחזר חלקית, נספר רק מה שנשאר" : null, share > 0 ? IMPORTED_SHARE_NOTE : null];
+    const text = notes.filter((note): note is string => note !== null).join(" · ");
+    return text === "" ? null : text;
+  }
   return isPaymentStatus(line.status) ? `${PAYMENT_STATUS_LABELS[line.status]}, לא נספר` : "לא נספר";
 }
 

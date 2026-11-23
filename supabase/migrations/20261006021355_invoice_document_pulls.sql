@@ -109,6 +109,9 @@ create table if not exists app.invoice_document_pulls (
   paused_at        timestamptz,
   -- delta review: the owners and admins were told of a pause of this pull (once per pull, however often it pauses)
   pause_noticed_at timestamptz,
+  -- delta review: the provider ids this pull took (recorded or listed) on a page that then paused; the re-read of that page
+  -- does not count them again as skipped
+  paused_taken     text[],
   error_code       text check (error_code is null or error_code ~ '^[a-z][a-z0-9_:]{0,63}$'),
   requested_by     uuid references auth.users (id) on delete set null,
   created_at       timestamptz not null default now(),
@@ -118,6 +121,11 @@ create table if not exists app.invoice_document_pulls (
   constraint invoice_document_pulls_range check (from_date <= to_date),
   constraint invoice_document_pulls_end check ((status = 'open') = (finished_at is null))
 );
+-- the columns of the review rounds, also where the table already exists
+alter table app.invoice_document_pulls add column if not exists invalid integer not null default 0 check (invalid >= 0);
+alter table app.invoice_document_pulls add column if not exists paused_at timestamptz;
+alter table app.invoice_document_pulls add column if not exists pause_noticed_at timestamptz;
+alter table app.invoice_document_pulls add column if not exists paused_taken text[];
 create unique index if not exists invoice_document_pulls_open_once
   on app.invoice_document_pulls (organization_id, kind) where status = 'open';
 create index if not exists invoice_document_pulls_org_idx on app.invoice_document_pulls (organization_id, kind, created_at desc);
@@ -206,6 +214,7 @@ create table if not exists public.invoice_document_inbox (
 );
 comment on table public.invoice_document_inbox is
   'DOC-11: documents the invoice provider holds that matched no customer, waiting for a person to assign them. Server-written.';
+alter table public.invoice_document_inbox add column if not exists customer_phone_e164 text;
 create index if not exists invoice_document_inbox_document_idx on public.invoice_document_inbox (organization_id, document_id);
 create index if not exists invoice_document_inbox_open_idx on public.invoice_document_inbox (organization_id, created_at) where status = 'open';
 -- a purge's lookups (review items 5 and 8): plain columns of the rows that still hold details
@@ -621,7 +630,6 @@ begin
   if v_pull.id is null or v_pull.pause_noticed_at is not null then
     return;
   end if;
-  update app.invoice_document_pulls p set pause_noticed_at = now() where p.id = v_pull.id;
   begin
     insert into public.notifications (organization_id, user_id, type, title, body, entity_type, entity_id)
     select v_pull.organization_id, m.user_id, 'system', 'קליטת המסמכים מספק החשבוניות עצרה',
@@ -629,6 +637,8 @@ begin
            'invoice_inbox', v_pull.organization_id
       from public.memberships m
      where m.organization_id = v_pull.organization_id and m.status = 'active' and m.role in ('owner', 'admin');
+    -- stamped only once the notice is in (same transaction): a failed notice leaves it null, so a later pause tells
+    update app.invoice_document_pulls p set pause_noticed_at = now() where p.id = v_pull.id;
   exception when others then
     raise warning 'invoice pull pause notice not sent (%): %', v_pull.organization_id, sqlstate;
   end;
@@ -777,6 +787,8 @@ declare
   v_count integer := 0;
   v_full boolean := false;
   v_invalid_docs jsonb := '[]'::jsonb;
+  v_taken text[] := '{}';
+  v_id text;
   v_claims text;
   v_sub text;
   v_auto text;
@@ -849,10 +861,16 @@ begin
         exit;
       end if;
       v_count := v_count + 1;
+      v_id := app.invoice_document_shape(v_doc) ->> 'provider_document_id';
       if v_outcome = 'recorded' then
         v_recorded := v_recorded + 1;
+        v_taken := v_taken || v_id;
       elsif v_outcome = 'to_assign' then
         v_assign := v_assign + 1;
+        v_taken := v_taken || v_id;
+      elsif v_outcome = 'known' and v_id = any (coalesce(v_pull.paused_taken, '{}')) then
+        -- this pull took it before its pause: counted then, not again
+        null;
       elsif v_outcome = 'invalid' then
         v_invalid := v_invalid + 1;
         v_invalid_docs := v_invalid_docs || jsonb_build_array(v_doc);
@@ -875,7 +893,8 @@ begin
     -- the page is read again after the pause: only what it really took counts now (recorded, to assign); fetched, skipped
     -- and invalid count once, when the page is read in full (its recorded documents then answer `known` and count as skipped)
     update app.invoice_document_pulls p
-       set recorded = p.recorded + v_recorded, to_assign = p.to_assign + v_assign, progress_at = now()
+       set recorded = p.recorded + v_recorded, to_assign = p.to_assign + v_assign, progress_at = now(),
+           paused_taken = coalesce(p.paused_taken, '{}') || v_taken
      where p.id = v_pull.id;
     perform app.invoice_document_pull_pause(v_pull.id);
     return jsonb_build_object('status', 'paused', 'recorded', v_recorded, 'to_assign', v_assign, 'skipped', v_skipped,
@@ -887,7 +906,7 @@ begin
   update app.invoice_document_pulls p
      set pages = p.pages + 1, run_pages = p.run_pages + 1, fetched = p.fetched + v_count, recorded = p.recorded + v_recorded,
          to_assign = p.to_assign + v_assign, skipped = p.skipped + v_skipped, invalid = p.invalid + v_invalid, cursor = v_cursor,
-         progress_at = now()
+         progress_at = now(), paused_taken = null
    where p.id = v_pull.id
    returning * into v_pull;
 

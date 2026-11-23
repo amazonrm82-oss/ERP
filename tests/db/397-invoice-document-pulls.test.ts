@@ -16,7 +16,7 @@ type U = { id: string; email: string };
 // fresh independent review (answer (55)).
 const REVIEWED_MD5: Record<string, string> = {
   // review items 2-8 (lane worker round 3)
-  "app.invoice_document_pull_pause": "ee2bce0364a7ec4a3e5ed6d3e8c6e1b6",
+  "app.invoice_document_pull_pause": "8f0d59f2aaa6d89f3eee53bb76a81dc0",
   "app.invoice_document_invalid_log": "d8b9511856bd877193bdd17889424e8b",
   "app.invoice_inbox_clear_details": "c942c5bca9ac07495d2fe91fea415a3e",
   "app.leads_invoice_inbox_clear": "0ae661d4d8342a426e0d7a3f1d82ec4f",
@@ -24,7 +24,7 @@ const REVIEWED_MD5: Record<string, string> = {
   // review item 1, owner (472) ג: 021105's body; an imported document is judged with no due date and answers no balance
   "app.document_pay_rows": "269f3240415929f86cf1ed1ac662f52b",
   // review item 1, owner (472) ג: 021154's body; an imported line is listed, marked, and moves no figure
-  "public.customer_ledger": "765627ff02892dc4765cdd58cf70d599",
+  "public.customer_ledger": "1f92b7ca877cc713da4f1315b4be6103",
   // review item 1, owner (472) ג: 021154's body; an imported row is listed, marked, out of the totals (test 275 pins statement_public)
   "public.statement_staff_view": "dd4b7995517cfb75de76f003af2eadcd",
   "app.contacts_invoice_inbox_clear": "028476e35b254a0d83d3b81d9a3fc529",
@@ -65,7 +65,7 @@ const REVIEWED_MD5: Record<string, string> = {
   "public.invoice_document_dismiss": "1e2c1f29d42af7e5f3bebf8a0a7753fe",
   "public.invoice_documents_claim": "31d23fd240c029285bfaa88c38facb8f",
   "public.invoice_documents_import_start": "58aad74704fa258b7e8bd9b0aedbe85c",
-  "public.invoice_documents_record": "6aeb89d1c2e2df66c57265c1d5f55f5d",
+  "public.invoice_documents_record": "fad72a49491c375c0dcb76d75a4ca710",
   "public.invoice_documents_sync_status": "4c929e3c6d492acc728e4b50b21abf01",
   // owner (472) ג: 021097's body plus `d.imported_at is null` only
   "public.report_debt_aging": "59de07c845905e7a99b323109867857f",
@@ -609,9 +609,10 @@ describe("pulling the provider's documents", () => {
       await asAdmin((q) => q("select app.queue_invoice_document_pulls()"));
       const again = await claimJobOf(pull);
       expect(await claimOf(again)).toMatchObject({ cursor: "page-7" });
-      expect(await record(again, { ok: true, documents: [known, waits, after], next_cursor: null })).toMatchObject({ status: "done", recorded: 0, to_assign: 2, skipped: 1 });
+      // delta review: the document this pull recorded before its pause answers `known` on the re-read and counts nowhere again
+      expect(await record(again, { ok: true, documents: [known, waits, after], next_cursor: null })).toMatchObject({ status: "done", recorded: 0, to_assign: 2, skipped: 0 });
       await finish(again);
-      expect(await pullRow(pull)).toMatchObject({ recorded: 1, to_assign: 2, skipped: 1, fetched: 3, pages: 1 });
+      expect(await pullRow(pull)).toMatchObject({ recorded: 1, to_assign: 2, skipped: 0, fetched: 3, pages: 1 });
       expect(await asAdmin((q) => one<{ p: string | null }>(q, "select paused_at::text as p from app.invoice_document_pulls where id = $1", [pull]))).toEqual({ p: null });
     });
 
@@ -844,6 +845,80 @@ describe("owner (472) ג: an imported document stays out of debt until an owner 
     const openingLine = ld.lines.find((l) => l.kind === "document" && l.label === null)!;
     expect(openingLine).toMatchObject({ credit: 0, imported_share: 500 });
     expect(ld).toMatchObject({ closing: 0, open_debt: 0, credit_balance: 0 });
+  });
+
+  it("delta review: an allocation on a proforma is judged by the invoice that bills it, in both ledger views", async () => {
+    const manager = await addMember(org, owner.id, "manager", "quiet-manager");
+    const ins = (sql: string, params: unknown[]) => asAdmin(async (q) => (await one<{ id: string }>(q, sql, params)).id);
+    const docOn = (contact: string, type: string, number: string, amount: number, imported: boolean, days: number, proforma: string | null = null) =>
+      ins(
+        "insert into public.accounting_documents (organization_id, contact_id, doc_type, number, doc_date, amount_agorot, provider, provider_document_id, imported_at, proforma_id) values ($1, $2, $3, $4, current_date - $5::int, $6, 'fake', $7, $8, $9) returning id",
+        [org, contact, type, number, days, amount, `fake_eff_${number}`, imported ? new Date().toISOString() : null, proforma],
+      );
+    const pay = (contact: string, amount: number) =>
+      asUser(owner.id, async (q) => (await one<{ id: string }>(q, "insert into public.payments (organization_id, contact_id, amount_agorot, paid_on, method) values ($1, $2, $3, current_date - 45, 'cash') returning id", [org, contact, amount])).id);
+    const allocate = (payment: string, doc: string, amount: number) =>
+      asUser(owner.id, (q) => q("insert into public.payment_allocations (organization_id, payment_id, document_id, amount_agorot) values ($1, $2, $3, $4)", [org, payment, doc, amount]));
+    type Line = { kind: string; id: string; debit: number; credit: number; imported_share: number };
+    type Full = { partial: false; closing: number; open_debt: number; credit_balance: number; lines: Line[] };
+    const ledgerAs = (u: U, contact: string | null, company: string | null) =>
+      asUser(u.id, async (q) => (await one<{ r: Full | { partial: true; lines: Line[] } }>(q, "select public.customer_ledger($1, $2, $3, current_date - 400, current_date) as r", [org, contact, company])).r);
+    // one customer per case: a company, its contact the manager owns, and a contact the manager cannot read (with a hand
+    // invoice of 50), so the manager's view of the company's contact is the partial one
+    const customer = async (tag: string) => {
+      const company = await asUser(owner.id, async (q) => (await one<{ id: string }>(q, "insert into public.companies (organization_id, name, owner_id) values ($1, $2, $3) returning id", [org, `חברה ${tag}`, manager.id])).id);
+      const mine = await asUser(owner.id, async (q) => (await one<{ id: string }>(q, "insert into public.contacts (organization_id, first_name, company_id, owner_id) values ($1, $2, $3, $4) returning id", [org, `שלי ${tag}`, company, manager.id])).id);
+      const hidden = await asUser(owner.id, async (q) => (await one<{ id: string }>(q, "insert into public.contacts (organization_id, first_name, company_id, owner_id) values ($1, $2, $3, $4) returning id", [org, `מוסתר ${tag}`, company, owner.id])).id);
+      await docOn(hidden, "tax_invoice", `EH-${tag}`, 50, false, 20);
+      return { company, mine };
+    };
+    const check = async (who: { company: string; mine: string }, caseIds: string[]) => {
+      const full = (await ledgerAs(owner, who.mine, null)) as Full;
+      expect(full.partial).toBe(false);
+      expect(full.closing).toBe(full.open_debt - full.credit_balance);
+      const own = full.lines.filter((l) => caseIds.includes(l.id));
+      // the case's own lines net to nothing: only the hidden invoice of 50 is left
+      expect(own.reduce((sum, l) => sum + l.debit - l.credit, 0)).toBe(0);
+      expect(full.closing).toBe(50);
+      const partial = await ledgerAs(manager, who.mine, null);
+      expect(partial.partial).toBe(true);
+      for (const line of own) {
+        expect(partial.lines.find((l) => l.id === line.id), line.kind).toMatchObject({ debit: line.debit, credit: line.credit, imported_share: line.imported_share });
+      }
+      return full;
+    };
+
+    await asUser(owner.id, (q) => q("update public.organizations set record_visibility = 'own' where id = $1", [org]));
+    try {
+      // A: an imported proforma, a payment on it, then a hand-recorded invoice that bills it: the payment counts on the invoice
+      const a = await customer("A");
+      const pa = await docOn(a.mine, "proforma", "EA-P", 1000, true, 60);
+      const xa = await pay(a.mine, 1000);
+      await allocate(xa, pa, 1000);
+      const ia = await docOn(a.mine, "tax_invoice", "EA-I", 1000, false, 40, pa);
+      const la = await check(a, [pa, xa, ia]);
+      expect(la.lines.find((l) => l.id === xa)).toMatchObject({ credit: 1000, imported_share: 0 });
+
+      // B: a hand proforma, a payment on it, then an imported invoice that bills it: the payment's part follows the invoice
+      const b = await customer("B");
+      const pb = await docOn(b.mine, "proforma", "EB-P", 1000, false, 60);
+      const xb = await pay(b.mine, 1000);
+      await allocate(xb, pb, 1000);
+      const ib = await docOn(b.mine, "tax_invoice", "EB-I", 1000, true, 40, pb);
+      const lb = await check(b, [pb, xb, ib]);
+      expect(lb.lines.find((l) => l.id === xb)).toMatchObject({ credit: 0, imported_share: 1000 });
+
+      // an opening credit of the company offset onto a hand proforma, which an imported invoice then bills
+      const c = await customer("C");
+      const credit = await asUser(owner.id, async (q) => (await one<{ id: string }>(q, "select public.opening_balance_set($1, null, $2, -1000, current_date - 90) as id", [org, c.company])).id);
+      const pc = await docOn(c.mine, "proforma", "EC-P", 1000, false, 60);
+      await asUser(owner.id, (q) => q("insert into public.opening_credit_allocations (organization_id, credit_document_id, document_id, amount_agorot) values ($1, $2, $3, 1000)", [org, credit, pc]));
+      const ic = await docOn(c.mine, "tax_invoice", "EC-I", 1000, true, 40, pc);
+      const lc = await check(c, [credit, pc, ic]);
+      expect(lc.lines.find((l) => l.id === credit)).toMatchObject({ credit: 0, imported_share: 1000 });
+    } finally {
+      await asUser(owner.id, (q) => q("update public.organizations set record_visibility = 'org' where id = $1", [org]));
+    }
   });
 
   it("review item 7: clearing the mark needs the documents key", async () => {

@@ -16,6 +16,8 @@
 --   delta review): an invoice that bills an imported proforma counts in full; a proforma billed by an imported invoice
 --   moves nothing; the part of a payment allocated to an imported document, and of an opening credit offset onto one,
 --   moves no figure (the line answers it as `imported_share`), so the closing balance equals open_debt less the credit.
+--   Each counted allocation is judged by its effective document, as public.money_allocation_state counts it: an active
+--   proforma billed by an active tax invoice by that invoice's mark, any other document by its own.
 -- Every statement is safe to run twice. No drop statement, no row removal, no escaped code points.
 
 -- public.statement_public
@@ -668,7 +670,7 @@ begin
           select coalesce(sum(o.amount_agorot), 0)::bigint as amount from public.opening_credit_allocations o
             join public.accounting_documents x on x.organization_id = o.organization_id and x.id = o.document_id
            where o.organization_id = p_org and o.credit_document_id = d.id and o.removed_at is null and o.released_at is null
-             and x.imported_at is not null and d.doc_type = 'opening_balance' and d.amount_agorot < 0) oc on true
+             and coalesce((select v.imported_at is not null from public.accounting_documents v where v.organization_id = x.organization_id and v.proforma_id = x.id and v.status = 'active' and v.doc_type = 'tax_invoice' and x.doc_type = 'proforma' and x.status = 'active' limit 1), x.imported_at is not null) and d.doc_type = 'opening_balance' and d.amount_agorot < 0) oc on true
        where d.organization_id = p_org
          and (d.contact_id in (select id from same_contacts) or d.deal_id in (select id from same_deals)
              or d.company_id in (select company_id from origin_companies))
@@ -684,7 +686,7 @@ begin
           select c.counted, least(c.counted, coalesce((select sum(a.amount_agorot) from public.payment_allocations a
                                     join public.accounting_documents x on x.organization_id = a.organization_id and x.id = a.document_id
                                    where a.organization_id = p.organization_id and a.payment_id = p.id
-                                     and a.removed_at is null and a.released_at is null and x.imported_at is not null), 0)) as imported_share
+                                     and a.removed_at is null and a.released_at is null and coalesce((select v.imported_at is not null from public.accounting_documents v where v.organization_id = x.organization_id and v.proforma_id = x.id and v.status = 'active' and v.doc_type = 'tax_invoice' and x.doc_type = 'proforma' and x.status = 'active' limit 1), x.imported_at is not null)), 0)) as imported_share
             from (select case when p.status in ('recorded', 'confirmed') then greatest(p.amount_agorot - coalesce((select sum(r.amount_agorot) from public.payment_refunds r where r.organization_id = p.organization_id and r.payment_id = p.id and r.status = 'active'), 0), 0) else 0 end::bigint as counted) c) pc
        where p.organization_id = p_org
          and (p.contact_id in (select id from same_contacts) or p.deal_id in (select id from same_deals))
@@ -747,7 +749,7 @@ begin
            coalesce((select sum(a.amount_agorot) from public.payment_allocations a
                        join public.accounting_documents x on x.organization_id = a.organization_id and x.id = a.document_id
                       where a.organization_id = p.organization_id and a.payment_id = p.id
-                        and a.removed_at is null and a.released_at is null and x.imported_at is not null), 0)::bigint as imported_alloc
+                        and a.removed_at is null and a.released_at is null and coalesce((select v.imported_at is not null from public.accounting_documents v where v.organization_id = x.organization_id and v.proforma_id = x.id and v.status = 'active' and v.doc_type = 'tax_invoice' and x.doc_type = 'proforma' and x.status = 'active' limit 1), x.imported_at is not null)), 0)::bigint as imported_alloc
       from public.payments p
      where p.organization_id = p_org
        and (p.contact_id in (select id from same_contacts) or p.deal_id in (select id from same_deals))
@@ -793,7 +795,7 @@ begin
         select coalesce(sum(o.amount_agorot), 0)::bigint as amount from public.opening_credit_allocations o
           join public.accounting_documents x on x.organization_id = o.organization_id and x.id = o.document_id
          where o.organization_id = p_org and o.credit_document_id = d.id and o.removed_at is null and o.released_at is null
-           and x.imported_at is not null and d.doc_type = 'opening_balance' and d.amount_agorot < 0) oc on true
+           and coalesce((select v.imported_at is not null from public.accounting_documents v where v.organization_id = x.organization_id and v.proforma_id = x.id and v.status = 'active' and v.doc_type = 'tax_invoice' and x.doc_type = 'proforma' and x.status = 'active' limit 1), x.imported_at is not null) and d.doc_type = 'opening_balance' and d.amount_agorot < 0) oc on true
     union all
     select 'payment'::text, p.id, p.paid_on, p.created_at, p.method, p.reference, p.status, null::text, null::text,
            0::bigint,
