@@ -596,6 +596,7 @@ export default async function QuotePage({ params, searchParams }: Props) {
             source={{ kind: "quote", id: quote.id }}
             totalAgorot={quote.totalAgorot}
             totalOf="ההצעה"
+            schedule={schedule}
             canOpen={
               !quote.customerDeletedAt &&
               (quote.status === "accepted" ||

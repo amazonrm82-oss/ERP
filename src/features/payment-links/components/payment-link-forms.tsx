@@ -16,6 +16,8 @@ import type { FormState } from "@/lib/action-result";
 import { cancelPaymentLinkAction, createPaymentLinkAction } from "../actions";
 import { PAYMENT_LINK_DAYS_MAX, PAYMENT_LINK_INSTALLMENTS_MAX, type PaymentLinkSource } from "../schema";
 
+export type AmountPick = { key: string; label: string; value: string };
+
 // LNK-02: "קישור תשלום" and its form (amount, maximum instalments, last day), and cancelling a pending link.
 
 export function CreatePaymentLinkButton({
@@ -26,11 +28,14 @@ export function CreatePaymentLinkButton({
   today,
   lastDayMax,
   amountHint,
+  picks = [],
 }: {
   orgId: string;
   source: PaymentLinkSource;
-  // "1,170.00" or "": the amount the form starts with (what is open)
+  // "1,170.00" or "": the amount the form starts with (what is open, or the next schedule step)
   defaultAmount: string;
+  // QUO-19: the payment schedule's steps that fit, as amount shortcuts
+  picks?: AmountPick[];
   defaultLastDay: string;
   today: string;
   lastDayMax: string;
@@ -59,6 +64,7 @@ export function CreatePaymentLinkButton({
             today={today}
             lastDayMax={lastDayMax}
             amountHint={amountHint}
+            picks={picks}
             onDone={() => setOpen(false)}
             onCancel={() => setOpen(false)}
           />
@@ -76,6 +82,7 @@ function CreateForm({
   today,
   lastDayMax,
   amountHint,
+  picks,
   onDone,
   onCancel,
 }: {
@@ -86,6 +93,7 @@ function CreateForm({
   today: string;
   lastDayMax: string;
   amountHint: string;
+  picks: AmountPick[];
   onDone: () => void;
   onCancel: () => void;
 }) {
@@ -98,6 +106,7 @@ function CreateForm({
   const failure = state && !state.ok ? state : null;
   const values = failure?.values;
   const errors = failure?.fieldErrors ?? {};
+  const [amount, setAmount] = useState(values?.amount ?? defaultAmount);
   return (
     <form action={formAction} className="space-y-4" noValidate>
       <FormGuard state={state} />
@@ -108,10 +117,20 @@ function CreateForm({
         required
         dir="ltr"
         inputMode="decimal"
-        defaultValue={values?.amount ?? defaultAmount}
+        value={amount}
+        onChange={(event) => setAmount(event.target.value)}
         hint={amountHint}
         error={errors.amount}
       />
+      {picks.length > 0 ? (
+        <div role="group" aria-label="סכום לפי לוח התשלומים" className="-mt-2 flex flex-wrap gap-2">
+          {picks.map((pick) => (
+            <Button key={pick.key} variant="secondary" size="sm" aria-pressed={amount === pick.value} onClick={() => setAmount(pick.value)}>
+              {pick.label}
+            </Button>
+          ))}
+        </div>
+      ) : null}
       <TextField
         label="מספר תשלומים מרבי בכרטיס"
         name="max_installments"

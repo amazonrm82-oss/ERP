@@ -368,6 +368,7 @@ export default async function OrderPage({ params }: Props) {
               source={{ kind: "order", id: order.id }}
               totalAgorot={order.totalAgorot}
               totalOf="ההזמנה"
+              schedule={schedule}
               canOpen={order.status !== "cancelled" && !order.customerDeletedAt}
             />
           </>

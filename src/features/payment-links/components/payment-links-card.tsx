@@ -1,11 +1,13 @@
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { agorotInput } from "@/features/deals/recurring";
+import type { ScheduleStep } from "@/features/quotes/schedule";
 import { getOrgContext } from "@/features/shell/queries";
 import { formatDate, formatMoney, zoneDate } from "@/lib/format";
 
 import { getPaymentLinkRecipient, getPaymentLinksAccess, listPaymentLinks } from "../queries";
 import { addDays, PAYMENT_LINK_DAYS_DEFAULT, PAYMENT_LINK_DAYS_MAX, PAYMENT_LINK_STATUS_LABELS, type PaymentLinkSource, type PaymentLinkStatus } from "../schema";
+import { schedulePicks } from "../schedule-picks";
 import { sendablePayUrl } from "../share";
 import { CancelPaymentLinkButton, CreatePaymentLinkButton } from "./payment-link-forms";
 import { PaymentLinkShare } from "./payment-link-share";
@@ -28,6 +30,8 @@ type Props = {
   totalOf?: string;
   // false when the source is not open for payment now (a draft, a cancelled order, an expired quote): only the list shows
   canOpen: boolean;
+  // QUO-19: the quote's or order's payment schedule (GAP-09, ORD-04); its steps are offered as amounts for a deposit
+  schedule?: readonly ScheduleStep[];
 };
 
 /**
@@ -36,7 +40,7 @@ type Props = {
  * (1) א: only the fake exists, never on the live site) or the plan lacks `payments` / `payment_links`. The payer pays on the
  * provider's page (LNK-03); with the fake provider there is no page, and the card says so.
  */
-export async function PaymentLinksCard({ orgId, source, totalAgorot, totalOf = "המסמך", canOpen }: Props) {
+export async function PaymentLinksCard({ orgId, source, totalAgorot, totalOf = "המסמך", canOpen, schedule = [] }: Props) {
   const access = await getPaymentLinksAccess(orgId);
   if (!access.provider || !access.inPlan) return null;
   const [links, context] = await Promise.all([listPaymentLinks(orgId, source), getOrgContext(orgId)]);
@@ -47,14 +51,16 @@ export async function PaymentLinksCard({ orgId, source, totalAgorot, totalOf = "
   const sendable = context.canWrite && links.some((l) => l.status === "pending" && sendablePayUrl(l.hostedUrl));
   const recipient = sendable ? await getPaymentLinkRecipient(orgId, source) : null;
   const titleId = `payment-links-${source.id}`;
-  // what the source's pending links already ask for: the next link may ask at most the rest
-  const pending = links.filter((l) => l.status === "pending").reduce((sum, l) => sum + l.amountAgorot, 0);
-  const rest = totalAgorot === null ? null : Math.max(totalAgorot - pending, 0);
+  // what the source's pending and paid links already ask for (the database caps them together at the total): the next link
+  // may ask at most the rest
+  const asked = links.filter((l) => l.status === "pending" || l.status === "paid").reduce((sum, l) => sum + l.amountAgorot, 0);
+  const rest = totalAgorot === null ? null : Math.max(totalAgorot - asked, 0);
+  const picked = totalAgorot === null || rest === null ? null : schedulePicks(totalAgorot, schedule, asked, rest);
   const amountHint =
     totalAgorot === null
       ? "סכום חופשי, כולל מע״מ."
-      : pending > 0
-        ? `הסכום של ${totalOf} כולל מע״מ: ${formatMoney(totalAgorot)}. קישורים ממתינים כבר מבקשים ${formatMoney(pending)}, אז אפשר עד ${formatMoney(rest ?? 0)}.`
+      : asked > 0
+        ? `הסכום של ${totalOf} כולל מע״מ: ${formatMoney(totalAgorot)}. קישורים שנוצרו כבר מבקשים ${formatMoney(asked)}, אז אפשר עד ${formatMoney(rest ?? 0)}.`
         : `הסכום של ${totalOf} כולל מע״מ: ${formatMoney(totalAgorot)}. אפשר גם מקדמה או חלק מהסכום.`;
   return (
     <Card aria-labelledby={titleId}>
@@ -66,7 +72,8 @@ export async function PaymentLinksCard({ orgId, source, totalAgorot, totalOf = "
             <CreatePaymentLinkButton
               orgId={orgId}
               source={source}
-              defaultAmount={rest !== null && rest > 0 ? agorotInput(rest) : ""}
+              defaultAmount={picked?.defaultAgorot ? agorotInput(picked.defaultAgorot) : ""}
+              picks={(picked?.picks ?? []).map((p) => ({ key: p.key, label: `${p.label}: ${formatMoney(p.amountAgorot)}`, value: agorotInput(p.amountAgorot) }))}
               defaultLastDay={addDays(today, PAYMENT_LINK_DAYS_DEFAULT)}
               today={today}
               lastDayMax={addDays(today, PAYMENT_LINK_DAYS_MAX)}
