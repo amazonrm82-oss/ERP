@@ -1016,6 +1016,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_invoice_imported_documents_out_of_debt.sql",
       // DOC-12 (owner (472) ג, review item 1) redefines the statement, the staff statement, the ledger and the pay state last
       "_invoice_imported_documents_statement.sql",
+      // DOC-06 redefines app.invoice_provider_usable and the two worker claims last (Morning's credentials)
+      "_invoice_provider_morning.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

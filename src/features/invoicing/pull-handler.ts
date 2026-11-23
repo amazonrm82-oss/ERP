@@ -8,9 +8,9 @@ import { z } from "zod";
 
 import type { ClaimedJob, JobHandler } from "@/features/jobs/registry";
 
-import { PROVIDER_TIMEOUT_MS } from "./issue-handler";
+import { claimedCredentials, credentialsSchema, PROVIDER_TIMEOUT_MS } from "./issue-handler";
 import { providerFailureCode } from "./provider-events";
-import type { InvoiceProvider, ProviderDocument } from "./providers/types";
+import { providerSource, type InvoiceProvider, type InvoiceProviderSource, type ProviderDocument } from "./providers/types";
 
 const claimSchema = z.union([
   z.object({ refused: z.string().regex(/^[a-z_:]{1,40}$/) }).passthrough(),
@@ -22,6 +22,8 @@ const claimSchema = z.union([
     to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     cursor: z.string().max(500).nullable(),
     page_size: z.number().int().min(1).max(100),
+    // DOC-06: the business's key for a provider that needs one (INT-02 envelope only)
+    credentials: credentialsSchema,
   }),
 ]);
 
@@ -69,7 +71,8 @@ function withTimeout<T>(work: Promise<T>, ms: number): Promise<T | "timeout"> {
   return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
 }
 
-export function createInvoiceDocumentsHandler(deps: { calls: InvoiceDocumentsCalls; provider: InvoiceProvider; timeoutMs?: number }): JobHandler {
+export function createInvoiceDocumentsHandler(deps: { calls: InvoiceDocumentsCalls; provider: InvoiceProvider | InvoiceProviderSource; timeoutMs?: number }): JobHandler {
+  const source = providerSource(deps.provider);
   return async (job) => {
     const claimed = claimSchema.safeParse(await deps.calls.claim(job));
     if (!claimed.success) return { status: "failed", error: "claim answered an unexpected shape" };
@@ -80,13 +83,24 @@ export function createInvoiceDocumentsHandler(deps: { calls: InvoiceDocumentsCal
       return { status: "failed", error: `refused ${answer.refused}`, final: true, receipt: { provider: null, errorCode: answer.refused } };
     }
     // the pull was made for this provider; another one offered now never answers for it
-    if (answer.provider !== deps.provider.name) {
+    if (answer.provider !== source.name) {
       return finish(await deps.calls.record(job, { ok: false, code: "provider_changed", final: true }));
     }
+    // DOC-06: the provider for this business, from the claim's credentials (decrypted in memory, bound to one account)
+    let connected: Awaited<ReturnType<InvoiceProviderSource["connect"]>>;
+    try {
+      connected = await source.connect(claimedCredentials(answer.credentials));
+    } catch {
+      connected = { ok: false, kind: "auth", code: "secret_unreadable" };
+    }
+    if (!connected.ok) {
+      return finish(await deps.calls.record(job, { ok: false, code: providerFailureCode(connected), final: connected.kind !== "retry" }));
+    }
+    const provider = connected.provider;
     let page: Awaited<ReturnType<InvoiceProvider["listDocuments"]>> | "timeout" | "unreachable";
     try {
       page = await withTimeout(
-        deps.provider.listDocuments({ from: answer.from, to: answer.to, cursor: answer.cursor, pageSize: Math.min(answer.page_size, PULL_PAGE_MAX) }),
+        provider.listDocuments({ from: answer.from, to: answer.to, cursor: answer.cursor, pageSize: Math.min(answer.page_size, PULL_PAGE_MAX) }),
         deps.timeoutMs ?? PROVIDER_TIMEOUT_MS,
       );
     } catch {

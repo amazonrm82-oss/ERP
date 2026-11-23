@@ -737,6 +737,8 @@ describe("OPS-02: every public path has a named limit", () => {
       "src/features/messaging/providers/inforu.ts",
       // EML-01: the Resend adapter reads Resend's own throttle answer (HTTP 429); it answers nobody
       "src/features/messaging/providers/resend.ts",
+      // DOC-06: the Morning adapter's error map reads Morning's own throttle answer (HTTP 429); it answers nobody
+      "src/features/invoicing/providers/morning-api.ts",
     ]);
     const offenders = sourceFiles(join(ROOT, "src"))
       .map((file) => relative(ROOT, file))

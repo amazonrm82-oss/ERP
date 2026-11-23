@@ -1,0 +1,28 @@
+{
+  "_note": "CONSTRUCTED from Morning's (Green Invoice API v1) public description, NOT captured from the sandbox. Every shape here is an assumption the owner's sandbox test must confirm (DOC-06 report).",
+  "token": { "access_token": "tok_constructed_1", "token_type": "Bearer", "expires_in": 3600 },
+  "business": { "id": "biz-constructed-0001", "name": "עסק לדוגמה" },
+  "otherBusiness": { "id": "biz-constructed-9999", "name": "עסק אחר" },
+  "client": { "id": "cli-constructed-0001", "name": "לקוח לדוגמה", "accountingKey": "contact:11111111-1111-4111-8111-111111111111" },
+  "item": { "id": "itm-constructed-0001", "name": "מוצר" },
+  "taxInvoice": {
+    "id": "doc-constructed-0001",
+    "number": 10042,
+    "type": 305,
+    "documentDate": "2026-11-20",
+    "dueDate": "2026-12-20",
+    "amount": 118,
+    "vat": 18,
+    "amountExcludeVat": 100,
+    "vatRate": 0.18,
+    "currency": "ILS",
+    "remarks": "Mexuz: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    "allocationNumber": "123456789",
+    "client": { "id": "cli-constructed-0001", "name": "לקוח לדוגמה", "taxId": "514780123", "emails": ["a@example.com"], "phone": "050-0000000", "accountingKey": "contact:11111111-1111-4111-8111-111111111111" }
+  },
+  "receipt": { "id": "doc-constructed-0002", "number": "501", "type": 400, "documentDate": "2026-11-21", "amount": 50, "client": { "id": "cli-constructed-0002", "name": "אחר" } },
+  "credit": { "id": "doc-constructed-0003", "number": "77", "type": 330, "documentDate": "2026-11-22", "amount": -59, "vat": -9, "remarks": "Mexuz: bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "client": { "id": "cli-constructed-0001", "name": "לקוח לדוגמה" } },
+  "deliveryNote": { "id": "doc-constructed-0004", "number": "9", "type": 200, "documentDate": "2026-11-22", "amount": 10 },
+  "pdfLinks": { "he": "https://sandbox.d.greeninvoice.co.il/constructed/he.pdf", "en": "https://sandbox.d.greeninvoice.co.il/constructed/en.pdf" },
+  "error": { "errorCode": 1003, "errorMessage": "constructed error" }
+}

@@ -9,7 +9,7 @@ import { createInvitationHandler } from "@/features/invitations/send-handler";
 import { createSignupHandler } from "@/features/signup-emails/send-handler";
 import { createInvoiceIssueHandler } from "@/features/invoicing/issue-handler";
 import { createInvoiceDocumentsHandler } from "@/features/invoicing/pull-handler";
-import { invoiceProviderFor } from "@/features/invoicing/providers/select";
+import { invoiceProviderSourceFor } from "@/features/invoicing/providers/source-server";
 import { AGREEMENT_VERSION } from "@/features/legal/agreement";
 import { createPaymentLinkPageHandler } from "@/features/payment-links/page-handler";
 import { createPaymentLinkRefundHandler } from "@/features/payment-links/refund-handler";
@@ -122,7 +122,8 @@ export async function runJobsRoute(request: Request): Promise<Response> {
       : null,
   });
 
-  const invoiceProvider = invoiceProviderFor();
+  // DOC-06: the fake, or Morning made per job from the claim's credentials (decrypted in memory, never logged or kept)
+  const invoiceProvider = invoiceProviderSourceFor();
   const payments = paymentProvider();
   const billing = billingProviders();
   // USR-11 / WAB-03 (owner (267) א, (375) ב): the daily summary, through the email channel's provider; the composer re-checks

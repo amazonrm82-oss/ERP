@@ -6,11 +6,12 @@ import { useActionState, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { ConfirmButton } from "@/components/ui/confirm-button";
 import { FormError } from "@/components/ui/feedback";
-import { SelectField } from "@/components/ui/field";
+import { SelectField, TextField } from "@/components/ui/field";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { FormGuard } from "@/components/ui/unsaved-changes";
 import type { ActionResult, FormState } from "@/lib/action-result";
 
+import { connectMorningAction } from "../morning-actions";
 import { closeIssueRequestAction, connectInvoiceProviderAction, disconnectInvoiceProviderAction, saveInvoiceDefaultsAction, testInvoiceConnectionAction } from "../actions";
 import { DOCUMENT_TYPE_LABELS } from "@/features/documents/schema";
 import { documentSettingsPath } from "@/features/tax/paths";
@@ -18,7 +19,7 @@ import { documentSettingsPath } from "@/features/tax/paths";
 import { ISSUABLE_DOCUMENT_TYPES, type IssuableDocumentType, type InvoiceLocale } from "../providers/types";
 
 /** DOC-05: connect (after the provider's own check) or test the connection. */
-export function ConnectionButtons({ orgId, connected }: { orgId: string; connected: boolean }) {
+export function ConnectionButtons({ orgId, connected, perBusiness = false }: { orgId: string; connected: boolean; perBusiness?: boolean }) {
   const [result, setResult] = useState<ActionResult | null>(null);
   const [pending, startTransition] = useTransition();
   const run = (action: (orgId: string) => Promise<ActionResult>) =>
@@ -30,9 +31,12 @@ export function ConnectionButtons({ orgId, connected }: { orgId: string; connect
       <div className="flex flex-wrap gap-2">
         {connected ? (
           <>
-            <Button variant="secondary" loading={pending} onClick={() => run(testInvoiceConnectionAction)}>
-              בדיקת החיבור
-            </Button>
+            {/* DOC-06: a provider with the business's own key is checked by entering the key again (MorningKeyForm) */}
+            {perBusiness ? null : (
+              <Button variant="secondary" loading={pending} onClick={() => run(testInvoiceConnectionAction)}>
+                בדיקת החיבור
+              </Button>
+            )}
             <ConfirmButton
               title="לנתק את ספק החשבוניות?"
               description="אחרי הניתוק לא יהיה אפשר להפיק מסמכים מהמערכת עד שמחברים שוב. מסמכים שכבר הופקו נשארים."
@@ -42,7 +46,7 @@ export function ConnectionButtons({ orgId, connected }: { orgId: string; connect
               ניתוק
             </ConfirmButton>
           </>
-        ) : (
+        ) : perBusiness ? null : (
           <Button loading={pending} onClick={() => run(connectInvoiceProviderAction)}>
             חיבור לספק
           </Button>
@@ -50,6 +54,32 @@ export function ConnectionButtons({ orgId, connected }: { orgId: string; connect
       </div>
       {result ? result.ok ? <p role="status" className="text-sm text-ink-soft">{result.message}</p> : <FormError message={result.message} /> : null}
     </div>
+  );
+}
+
+/**
+ * DOC-06: the business's own Morning API key (id + secret). Checked with Morning on our server, then kept encrypted; it is
+ * never shown again, so a connected business sees an empty form to replace it.
+ */
+export function MorningKeyForm({ orgId, connected }: { orgId: string; connected: boolean }) {
+  const [state, formAction] = useActionState<FormState, FormData>(connectMorningAction.bind(null, orgId), null);
+  const errors = state && !state.ok ? state.fieldErrors : undefined;
+  return (
+    <form action={formAction} className="space-y-3" autoComplete="off">
+      <FormGuard state={state} />
+      <p className="text-ink-soft">
+        {connected
+          ? "המפתח שמור מוצפן ולא מוצג. כדי להחליף אותו, או לבדוק שהוא עדיין עובד, הזינו מפתח מ-Morning."
+          : "יוצרים מפתח API ב-Morning (הגדרות, כלים למפתחים, מפתחות API) ומעתיקים לכאן את המזהה ואת הסוד. נבדוק את המפתח מול Morning ונשמור אותו מוצפן."}
+      </p>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <TextField label="מזהה המפתח (ID)" name="morning_id" dir="ltr" autoComplete="off" spellCheck={false} required error={errors?.morning_id} />
+        <TextField label="הסוד (Secret)" name="morning_secret" type="password" dir="ltr" autoComplete="new-password" required error={errors?.morning_secret} />
+      </div>
+      <FormError message={state && !state.ok && !state.fieldErrors ? state.message : null} />
+      {state?.ok ? <p role="status" className="text-sm text-ink-soft">{state.message}</p> : null}
+      <SubmitButton>{connected ? "החלפת מפתח" : "חיבור ל-Morning"}</SubmitButton>
+    </form>
   );
 }
 

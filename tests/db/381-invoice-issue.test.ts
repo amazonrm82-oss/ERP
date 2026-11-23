@@ -86,7 +86,9 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.invoice_provider_of": "64b18ad8214c63840c0689ad3ad4d3de",
   "app.invoice_provider_products_keep": "21d9fac985b6d4b328eacc60bec6a8c1",
   "app.invoice_provider_products_of": "82760c861a9b91e4350c07581825944e",
-  "app.invoice_provider_usable": "6caf3afd4259a3055e8aa1fd6ab43356",
+  // DOC-06 (migration invoice_provider_morning, was 6caf3afd4259a3055e8aa1fd6ab43356): 'morning' joins the closed list with
+  // no app.settings switch; the fake's line (invoice_provider_fake) is unchanged. Needs the independent review of DOC-06.
+  "app.invoice_provider_usable": "e2a8cc24ed0f1ba149d97af2bef0c528",
   "app.invoice_source": "ba98c89124588ce8250c141a9d02bd6a",
   // LNK-02 / LNK-07 (migrations payment_link_pages, payment_link_refunds; was c14758df… and 7e63dd97…): payment_link.create
   // ({link_id}) and payment_link.refund ({request_id}) added; every earlier kind's branch, invoice.issue's included, is unchanged
@@ -119,7 +121,10 @@ const REVIEWED_MD5: Record<string, string> = {
   // provider_absent_at (never sent). Nothing else changed.
   // RVW-123 (_invoice_claim_late_ids.sql, was 8f896a77…): the late path answers {request_id, provider, late} only, not the
   // stored request; every other line is 021314's body (rechecked by its writer with a mechanical diff). Reviewed with the weekly review's fixes (an independent review and a delta review, 22 November 2026).
-  "public.invoice_issue_claim": "371fa021315d17c2debe1766a4ca0378",
+  // DOC-06 (migration invoice_provider_morning, was 371fa021315d17c2debe1766a4ca0378): 021332's body; the late answer and the
+  // last answer are joined with app.invoice_provider_credentials (`credentials`: the business's INT-02 envelope and account ref,
+  // left out for the fake). Every refusal and check unchanged. Needs the independent review of DOC-06.
+  "public.invoice_issue_claim": "5770c2c0d626315791f6805a30dcf3e1",
   // DOC-14 (migration invoice_credit): 021297's body; marking a CREDIT request `checked` is for owners and admins only (hint
   // invoice_credit:check_admin). Was a666cd68ecd81f94257111bc67cb5741; issue requests unchanged.
   // delta review (was 448d0f82…): closing a request whose job was never claimed stamps provider_absent_at (never sent)

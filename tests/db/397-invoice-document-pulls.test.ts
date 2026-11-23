@@ -63,7 +63,9 @@ const REVIEWED_MD5: Record<string, string> = {
   "public.customer_debt_summary": "76ae21c845f6be0267a5f4c82f954b01",
   "public.invoice_document_assign": "cc2dd408a5f4c10a0b88ff3e74a78a6b",
   "public.invoice_document_dismiss": "1e2c1f29d42af7e5f3bebf8a0a7753fe",
-  "public.invoice_documents_claim": "31d23fd240c029285bfaa88c38facb8f",
+  // DOC-06 (migration invoice_provider_morning, was 31d23fd240c029285bfaa88c38facb8f): 021355's body; the answer is joined with
+  // app.invoice_provider_credentials (`credentials`, left out for the fake). Needs the independent review of DOC-06.
+  "public.invoice_documents_claim": "536eef5e5bf1e4c36b5e9615f6cdee2a",
   "public.invoice_documents_import_start": "58aad74704fa258b7e8bd9b0aedbe85c",
   "public.invoice_documents_record": "fad72a49491c375c0dcb76d75a4ca710",
   "public.invoice_documents_sync_status": "4c929e3c6d492acc728e4b50b21abf01",

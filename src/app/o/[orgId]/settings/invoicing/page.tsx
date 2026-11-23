@@ -5,7 +5,7 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import Link from "next/link";
 
 import { DocumentImportForm } from "@/features/invoicing/components/document-sync";
-import { CloseIssueRequestButton, ConnectionButtons, InvoiceDefaultsForm } from "@/features/invoicing/components/invoicing-settings";
+import { CloseIssueRequestButton, ConnectionButtons, InvoiceDefaultsForm, MorningKeyForm } from "@/features/invoicing/components/invoicing-settings";
 import { invoiceInboxPath } from "@/features/invoicing/paths";
 import { canStartImport, pullSummaryText } from "@/features/invoicing/sync";
 import { getSyncStatus } from "@/features/invoicing/sync-queries";
@@ -48,6 +48,7 @@ export default async function InvoicingSettingsPage({ params }: Props) {
         <CardHeader id="invoicing-connection" title={access.connected ? "מחובר לספק החשבוניות" : "לא מחובר"} />
         <CardBody className="space-y-3 text-sm">
           {access.offered === "fake" ? <p className="text-ink-soft">זהו ספק לבדיקות: הוא לא מפיק מסמכים אמיתיים.</p> : null}
+          {access.offered === "morning" ? <p className="text-ink-soft">ספק החשבוניות: Morning (חשבונית ירוקה).</p> : null}
           {settings.lastCheckAt ? (
             <p className="text-ink-soft">
               בדיקה אחרונה: {formatDateTime(settings.lastCheckAt)}, {settings.lastCheckOk ? "החיבור עבד" : "החיבור לא עבד"}.
@@ -55,7 +56,10 @@ export default async function InvoicingSettingsPage({ params }: Props) {
           ) : null}
           {otherProvider ? <p className="text-ink-soft">העסק מחובר לספק אחר, שאינו זמין כרגע. אפשר להתחבר מחדש לספק הזמין.</p> : null}
           {access.canManage ? (
-            <ConnectionButtons orgId={orgId} connected={access.connected} />
+            <>
+              {access.offered === "morning" ? <MorningKeyForm orgId={orgId} connected={access.connected} /> : null}
+              <ConnectionButtons orgId={orgId} connected={access.connected} perBusiness={access.offered === "morning"} />
+            </>
           ) : (
             <p className="text-ink-soft">רק בעלים ומנהלי מערכת מחברים ומנתקים את ספק החשבוניות.</p>
           )}

@@ -175,10 +175,13 @@ export interface InvoiceProvider {
   readonly name: string;
   /** DOC-05: the connection works (the key is accepted) */
   checkConnection(): Promise<ProviderResult<object>>;
-  /** DOC-13: the customer at the provider, made or updated; its id there */
-  upsertCustomer(customer: InvoiceCustomer): Promise<ProviderResult<{ providerCustomerId: string }>>;
-  /** DOC-13 (owner (410) ב): the product at the provider, made or updated with our details; its id there */
-  upsertProduct(product: InvoiceProduct): Promise<ProviderResult<{ providerProductId: string }>>;
+  /**
+   * DOC-13: the customer at the provider, made or updated; its id there. DOC-06: `knownId` is the provider id kept for this
+   * customer (made with other details), so an adapter that cannot search by our ref updates it instead of making another.
+   */
+  upsertCustomer(customer: InvoiceCustomer, knownId?: string | null): Promise<ProviderResult<{ providerCustomerId: string }>>;
+  /** DOC-13 (owner (410) ב): the product at the provider, made or updated with our details; its id there (`knownId` as above) */
+  upsertProduct(product: InvoiceProduct, knownId?: string | null): Promise<ProviderResult<{ providerProductId: string }>>;
   issueDocument(request: IssueRequest): Promise<ProviderResult<{ document: ProviderDocument }>>;
   getDocument(providerDocumentId: string): Promise<ProviderResult<{ document: ProviderDocument }>>;
   /**
@@ -199,4 +202,25 @@ export interface InvoiceProvider {
   pdfLink(providerDocumentId: string): Promise<ProviderResult<{ url: string }>>;
   /** DOC-11: a webhook's signature; false when it does not hold (the body is then never read further) */
   verifyWebhook(body: string, headers: Record<string, string | undefined>): Promise<boolean>;
+}
+
+/**
+ * DOC-06: what the worker's claim answers for a provider that needs the business's own key (INT-02): the envelope and the
+ * account ref the connection was made with, never a plain key. Null for the fake, or when nothing is stored.
+ */
+export type ProviderCredentials = { organizationId: string; envelope: string; accountRef: string };
+
+/**
+ * DOC-06: where a worker gets the provider for one claimed job. A provider for every business (the fake) is its own source; a
+ * per-business provider (Morning) is made for the job from its credentials, or refused (`auth` when the key is missing or
+ * cannot be read).
+ */
+export type InvoiceProviderSource = {
+  readonly name: string;
+  connect(credentials: ProviderCredentials | null): Promise<ProviderResult<{ provider: InvoiceProvider }>>;
+};
+
+export function providerSource(provider: InvoiceProvider | InvoiceProviderSource): InvoiceProviderSource {
+  if ("connect" in provider) return provider;
+  return { name: provider.name, connect: async () => ({ ok: true, provider }) };
 }

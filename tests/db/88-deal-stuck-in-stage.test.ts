@@ -284,6 +284,8 @@ const RERUN = [
   migrationFile("_invoice_imported_documents_out_of_debt.sql"),
   // DOC-12 (owner (472) ג, review item 1) redefines public.statement_public (and the staff statement, the ledger) last
   migrationFile("_invoice_imported_documents_statement.sql"),
+  // DOC-06 redefines app.invoice_provider_usable and the two worker claims last (Morning's credentials)
+  migrationFile("_invoice_provider_morning.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

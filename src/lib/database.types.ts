@@ -4692,6 +4692,7 @@ export type Database = {
       // DOC-05 / DOC-07: the invoice provider connection and issuing through it (migrations invoice_provider_settings, invoice_issue)
       invoice_provider_connect: { Args: { p_org: string; p_provider: string }; Returns: undefined };
       invoice_provider_disconnect: { Args: { p_org: string }; Returns: undefined };
+      invoice_provider_secret_set: { Args: { p_org: string; p_provider: string; p_ciphertext: string; p_key_version: number; p_account_ref: string }; Returns: string };
       invoice_provider_check_recorded: { Args: { p_org: string; p_ok: boolean }; Returns: undefined };
       invoice_issue_customer: { Args: { p_org: string; p_kind: string; p_id: string }; Returns: Json };
       invoice_issue_begin: { Args: { p_org: string; p_key: string; p_kind: string; p_id: string; p_doc: Json }; Returns: Json };
