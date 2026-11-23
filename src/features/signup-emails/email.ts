@@ -41,7 +41,7 @@ export type SignupEmail = { subject: string; text: string; links: string[] };
 // characters, word joiners and invisible operators, variation selectors, the BOM and tag characters (=
 // app.signup_invisible_class; shared fixture tests/unit/fixtures/signup-names.json)
 const INVISIBLE_CLASS =
-  "[\\u0001-\\u001f\\u007f-\\u009f\\u00ad\\u061c\\u180e\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\ufe00-\\ufe0f\\ufeff\\u{e0000}-\\u{e007f}\\u{e0100}-\\u{e01ef}]";
+  "[\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u061c\\u180e\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\ufe00-\\ufe0f\\ufeff\\u{e0000}-\\u{e007f}\\u{e0100}-\\u{e01ef}]";
 const INVISIBLE = new RegExp(INVISIBLE_CLASS, "u");
 const INVISIBLE_ALL = new RegExp(INVISIBLE_CLASS, "gu");
 // the one space class words are split on (= app.signup_space_class)
@@ -53,16 +53,18 @@ const codePoints = (text: string) => Array.from(text);
 
 /**
  * A business name as the emails may write it (= app.signup_business_name): the neutral word for an empty name or one that
- * holds a link, an "@" or a "://" (judged before and after the clean); else invisible characters become spaces, spaces fold
- * into one, at most 80 characters.
+ * holds a link, an "@" or a "://" (judged before, and after the clean and the cut); else invisible characters become spaces,
+ * spaces fold into one, at most 80 characters.
  */
 export function signupBusinessName(name: string | null): string {
   if (typeof name !== "string" || name.includes("@") || name.includes("://") || messageExternalLink(name, null, null)) {
     return NEUTRAL_BUSINESS_NAME;
   }
   const clean = name.replace(INVISIBLE_ALL, " ").replace(SPACES, " ").replace(/^ | $/g, "");
-  if (clean === "" || messageExternalLink(clean, null, null)) return NEUTRAL_BUSINESS_NAME;
-  return codePoints(clean).slice(0, 80).join("");
+  // cut first, then judge the cut value, so the cut can never make a link
+  const cut = codePoints(clean).slice(0, 80).join("");
+  if (cut === "" || messageExternalLink(cut, null, null)) return NEUTRAL_BUSINESS_NAME;
+  return cut;
 }
 
 /**

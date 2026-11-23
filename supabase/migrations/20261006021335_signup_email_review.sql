@@ -55,7 +55,7 @@ $$;
 revoke all on function app.signup_first_name(text) from public, anon, authenticated, service_role;
 
 -- a business name as the emails may write it: invisible characters become spaces, spaces fold into one, at most 80
--- characters; the neutral word for an empty name or one that holds a link, an "@" or a "://" (before or after the clean)
+-- characters; the neutral word for an empty name or one that holds a link, an "@" or a "://" (before, and after the clean and cut)
 create or replace function app.signup_business_name(p_name text) returns text
 language plpgsql immutable
 set search_path = ''
@@ -71,10 +71,12 @@ begin
   v_clean := regexp_replace(p_name, app.signup_invisible_class(), ' ', 'g');
   v_clean := regexp_replace(v_clean, v_space || '+', ' ', 'g');
   v_clean := regexp_replace(v_clean, '^ | $', '', 'g');
+  -- cut first, then judge the cut value, so the cut can never make a link
+  v_clean := left(v_clean, 80);
   if v_clean = '' or coalesce(app.message_external_link(v_clean, null, null), true) then
     return 'העסק';
   end if;
-  return left(v_clean, 80);
+  return v_clean;
 end;
 $$;
 revoke all on function app.signup_business_name(text) from public, anon, authenticated, service_role;

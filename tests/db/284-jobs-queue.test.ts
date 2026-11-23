@@ -919,7 +919,9 @@ describe("background job queue (OPS-04)", () => {
       // fixture signup-names.json): a bare domain is a link, more invisible characters refused or taken out; every other line of
       // both bodies is 021329's (checked with a mechanical diff by its writer). Needs the lead's review.
       "app.queue_signup_emails": "d7dd34672b2c709fc7a5aa6fec40f0d8",
-      "app.signup_business_name": "6e9430f1dc28a56c1d1ce3b16d002b6b",
+      // Review of 44442372: app.signup_business_name now cuts to 80 characters BEFORE its second link check (the cut value
+      // is judged, so a cut can never end in a link); nothing else in the body changed.
+      "app.signup_business_name": "066bbc6592fec50a851139756e2443c0",
       "app.signup_email_limits": "323cabb119e962d662a1d3837b097c5e",
       "app.signup_first_name": "fa5a5b674a2c8c6a0f14258b2074314a",
       "app.signup_invisible_class": "05ab065aca315087c1938f1d9bcf78f0",
