@@ -17,8 +17,10 @@
 -- * The amount only: no card data, no customer data; the link's title is LNK-02's own ("מקדמה להצעת מחיר <number>").
 -- * At most once per quote: app.quote_deposit_links (one row per quote, ids only; RLS on, no grants) is written in the same
 --   step as the link; the acceptance itself happens once (the quote row is locked and 'already_decided' answers a repeat).
---   A quote that already has a pending or paid link (a deposit a person sent before) gets none (lead's choice: never ask the
---   customer twice for the same step).
+--   A quote none of whose versions (the previous_id chain) has a pending or paid link or a counted advance payment (recorded
+--   or confirmed, advance_quote_id) gets none (lead's choice, review 1: never ask the customer twice for the deposit).
+-- * Lock order (review 3): the step takes the business's payment-link advisory lock with pg_try_advisory_xact_lock before
+--   anything else and makes nothing when it is busy, so the customer's path never waits on a person's link insert.
 -- * The link has no maker (created_by null): no person made it. LNK-02's own notices about it (a page the provider could not
 --   make) therefore go to the active owners and admins (app.payment_link_notice's rule for a link without a maker), unchanged.
 --   The OPS-04 worker picks it up exactly as a staff link: the after-insert trigger payment_links_queue_page queues its
@@ -92,10 +94,36 @@ begin
      or not coalesce(app.payment_link_source_open(v_quote.organization_id, v_quote.id, null, null, null), false) then
     return null;
   end if;
-  -- once per quote, and never beside a link a person already sent for it
-  if exists (select 1 from app.quote_deposit_links d where d.organization_id = v_quote.organization_id and d.quote_id = v_quote.id)
-     or exists (select 1 from public.payment_links l
-                 where l.organization_id = v_quote.organization_id and l.quote_id = v_quote.id and l.status in ('pending', 'paid')) then
+  -- review 3: the business's payment-link lock (the exact key app.payment_links_check takes) FIRST and without waiting. The
+  -- customer already holds the quote FOR UPDATE, while a person's link insert takes this lock first and then reads the quote;
+  -- waiting here could close a cycle (40P01) that might hit the rep. Busy = no link now (the business can make one by hand).
+  if not pg_try_advisory_xact_lock(hashtextextended('payment_links:' || v_quote.organization_id::text, 0)) then
+    return null;
+  end if;
+  -- once per quote, and never a second request for a deposit (review 1): no row for this quote, and across its whole version
+  -- chain (previous_id both ways, this business only; an addendum is its own quote) no pending or paid link and no counted
+  -- advance payment (recorded or confirmed) linked to any version
+  if exists (select 1 from app.quote_deposit_links d where d.organization_id = v_quote.organization_id and d.quote_id = v_quote.id) then
+    return null;
+  end if;
+  if exists (
+    with recursive older as (
+      select q.id, q.previous_id from public.quotes q where q.organization_id = v_quote.organization_id and q.id = v_quote.id
+      union
+      select q.id, q.previous_id from public.quotes q join older o on q.id = o.previous_id
+       where q.organization_id = v_quote.organization_id),
+    newer as (
+      select q.id from public.quotes q where q.organization_id = v_quote.organization_id and q.id = v_quote.id
+      union
+      select q.id from public.quotes q join newer n on q.previous_id = n.id
+       where q.organization_id = v_quote.organization_id),
+    chain as (select id from older union select id from newer)
+    select 1 from chain c
+     where exists (select 1 from public.payment_links l
+                    where l.organization_id = v_quote.organization_id and l.quote_id = c.id and l.status in ('pending', 'paid'))
+        or exists (select 1 from public.payments p
+                    where p.organization_id = v_quote.organization_id and p.advance_quote_id = c.id
+                      and p.status in ('recorded', 'confirmed'))) then
     return null;
   end if;
   -- the first step's amount against the accepted total (with VAT)

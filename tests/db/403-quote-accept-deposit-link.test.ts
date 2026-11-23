@@ -282,6 +282,128 @@ describe("a deposit link when the customer accepts a quote (QUO-19 part two)", (
     }
   });
 
+  it("never a second deposit request across a version chain: a paid link or a recorded advance on any version", async () => {
+    await setSwitch(org, owner, true);
+    const newVersion = (from: string) =>
+      asUser(owner.id, async (q) => {
+        const quote = (await one<{ r: string }>(q, "select public.quote_new_version($1, $2) as r", [org, from])).r;
+        await q("select public.quote_send($1, $2)", [org, quote]);
+        return quote;
+      });
+    // A: a deposit link on v1, paid (as the webhook leaves it), then v2 is sent and accepted
+    const a1 = await sentQuote(owner, org);
+    const paidLink = await asUser(owner.id, async (q) =>
+      (
+        await one<{ id: string }>(
+          q,
+          `insert into public.payment_links (organization_id, quote_id, amount_agorot, max_installments, expires_on, provider)
+           values ($1, $2, 1000, 1, (now() at time zone 'Asia/Jerusalem')::date + 7, 'fake') returning id`,
+          [org, a1.quote],
+        )
+      ).id,
+    );
+    await asAdmin(async (q) => {
+      await q("set local session_replication_role = replica");
+      await q("update public.payment_links set status = 'paid', paid_at = now() where id = $1", [paidLink]);
+    });
+    const a2 = await newVersion(a1.quote);
+    expect(await accept(a1.token)).toEqual({ status: "accepted" });
+    expect(await asAdmin(async (q) => (await one<{ s: string }>(q, "select status as s from public.quotes where id = $1", [a2])).s)).toBe("accepted");
+    expect(await links(a2)).toEqual([]);
+
+    // B: a deposit recorded by hand as an advance on v1, then v2 is accepted
+    const b1 = await sentQuote(owner, org);
+    await asUser(owner.id, (q) =>
+      q(
+        "insert into public.payments (organization_id, contact_id, amount_agorot, method, is_advance, advance_quote_id) values ($1, $2, 3000, 'cash', true, $3)",
+        [org, b1.contact, b1.quote],
+      ),
+    );
+    const b2 = await newVersion(b1.quote);
+    expect(await accept(b1.token)).toEqual({ status: "accepted" });
+    expect(await links(b2)).toEqual([]);
+    expect(await links(b1.quote)).toEqual([]);
+
+    // a cancelled advance does not count: the link is made
+    const c1 = await sentQuote(owner, org);
+    await asUser(owner.id, async (q) => {
+      const p = (
+        await one<{ id: string }>(
+          q,
+          "insert into public.payments (organization_id, contact_id, amount_agorot, method, is_advance, advance_quote_id) values ($1, $2, 3000, 'cash', true, $3) returning id",
+          [org, c1.contact, c1.quote],
+        )
+      ).id;
+      await q("update public.payments set status = 'cancelled', cancel_reason = 'טעות' where id = $1", [p]);
+    });
+    expect(await accept(c1.token)).toEqual({ status: "accepted" });
+    expect(await links(c1.quote)).toHaveLength(1);
+  });
+
+  it("nothing in a business that is not writable or without the quotes key; a quote with no customer still accepts", async () => {
+    // an accepted quote with no link yet (accepted while the switch was off); the step itself is then judged with the switch on
+    // in a business that is read-only, suspended, or without the quotes key: nothing (each case rolled back)
+    await setSwitch(org, owner, false);
+    const a = await sentQuote(owner, org);
+    expect(await accept(a.token)).toEqual({ status: "accepted" });
+    await setSwitch(org, owner, true);
+    const step = "select app.quote_accept_deposit_link(q) as r from public.quotes q where q.id = $1";
+    const arrangements: [string, unknown[]][] = [
+      ["update public.organizations set status = 'read_only' where id = $1", [org]],
+      ["update public.organizations set status = 'suspended' where id = $1", [org]],
+      ["update public.subscriptions set feature_overrides = $2 where organization_id = $1", [org, JSON.stringify({ ...FEATURES, quotes: false })]],
+    ];
+    for (const [sql, params] of arrangements) {
+      await expect(
+        asAdmin(async (q) => {
+          await q(sql, params);
+          await q("select set_config('request.jwt.claims', '', true)");
+          expect((await one<{ r: string | null }>(q, step, [a.quote])).r).toBeNull();
+          expect((await q("select 1 from public.payment_links where quote_id = $1", [a.quote])).rowCount).toBe(0);
+          throw new Error(ROLLBACK);
+        }),
+        sql,
+      ).rejects.toThrow(ROLLBACK);
+    }
+    // the same step with nothing changed makes the link (rolled back): the cases above were refused by their own rule
+    await expect(
+      asAdmin(async (q) => {
+        await q("select set_config('request.jwt.claims', '', true)");
+        expect((await one<{ r: string | null }>(q, step, [a.quote])).r).not.toBeNull();
+        throw new Error(ROLLBACK);
+      }),
+    ).rejects.toThrow(ROLLBACK);
+
+    // a quote left with neither deal nor contact: LNK-02 refuses the link (payment_link:no_customer), the acceptance stands
+    const orphan = await sentQuote(owner, org);
+    await inRolledBack(
+      async (q) => {
+        await q("set local session_replication_role = replica");
+        await q("update public.quotes set contact_id = null, deal_id = null where id = $1", [orphan.quote]);
+        await q("set local session_replication_role = origin");
+      },
+      async (q) => {
+        expect((await one<{ a: { status: string } }>(q, decideSql, [orphan.token, await fingerprint(q, orphan.token)])).a).toEqual({ status: "accepted" });
+        await q("reset role");
+        expect((await q("select 1 from public.payment_links where quote_id = $1", [orphan.quote])).rowCount).toBe(0);
+        expect((await q("select 1 from public.quote_decisions where quote_id = $1 and decision = 'accepted'", [orphan.quote])).rowCount).toBe(1);
+      },
+    );
+  });
+
+  it("no client may execute the step", async () => {
+    for (const role of ["authenticated", "service_role"]) {
+      const code = await asAdmin(async (q) => {
+        await q(`set local role ${role}`);
+        return q("select app.quote_accept_deposit_link(null::public.quotes)").then(
+          () => null,
+          (e: { code?: string }) => e.code,
+        );
+      }).catch((e: { code?: string }) => e.code);
+      expect(code).toBe("42501");
+    }
+  });
+
   it("a failure to make the link never fails the acceptance", async () => {
     await setSwitch(org, owner, true);
     const a = await sentQuote(owner, org);
