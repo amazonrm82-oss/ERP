@@ -1027,6 +1027,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_error_messages_without_values.sql",
       // QUO-19 part two redefines public.quote_public_answer() of _quote_links_many.sql last (the deposit link)
       "_quote_accept_deposit_link.sql",
+      // QUO-19 answers redefine public.quote_public_answer() and public.quote_in_person_accept() last
+      "_quote_deposit_link_answers.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

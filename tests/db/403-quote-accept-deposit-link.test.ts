@@ -27,11 +27,15 @@ describe("a deposit link when the customer accepts a quote (QUO-19 part two)", (
     asAdmin((q) => q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [o, JSON.stringify(f)]));
 
   // a sent quote with one line of 100.00 before VAT and, unless asked otherwise, a schedule of 30% then 70%
-  const sentQuote = (u: U, o: string, opts: { schedule?: boolean } = {}) =>
+  const sentQuote = (u: U, o: string, opts: { schedule?: boolean; validDays?: number | null } = {}) =>
     asUser(u.id, async (q) => {
       const contact = (await one<{ id: string }>(q, "insert into public.contacts (organization_id, first_name, owner_id) values ($1, 'נועה', $2) returning id", [o, u.id])).id;
       const quote = (
-        await one<{ id: string }>(q, "insert into public.quotes (organization_id, title, contact_id, valid_until) values ($1, 'שיפוץ', $2, current_date + 14) returning id", [o, contact])
+        await one<{ id: string }>(
+          q,
+          "insert into public.quotes (organization_id, title, contact_id, valid_until) values ($1, 'שיפוץ', $2, (now() at time zone 'Asia/Jerusalem')::date + $3::integer) returning id",
+          [o, contact, opts.validDays === undefined ? 14 : opts.validDays],
+        )
       ).id;
       await q("insert into public.quote_lines (organization_id, quote_id, position, name, quantity, unit_price_agorot) values ($1, $2, 1, 'עבודה', 1, 10000)", [o, quote]);
       if (opts.schedule !== false) {
@@ -219,7 +223,7 @@ describe("a deposit link when the customer accepts a quote (QUO-19 part two)", (
     await setSwitch(org, owner, true);
   });
 
-  it("a person's session never makes one (the rep's in-person path is not the customer's page)", async () => {
+  it("the step under a person's session makes nothing (the in-person path sets the rep's claims aside first)", async () => {
     // accepted while the switch was off: no link yet
     await setSwitch(org, owner, false);
     const a = await sentQuote(owner, org);
@@ -421,5 +425,162 @@ describe("a deposit link when the customer accepts a quote (QUO-19 part two)", (
         expect((await q("select 1 from app.quote_deposit_links where quote_id = $1", [a.quote])).rowCount).toBe(0);
       },
     );
+  });
+  // ---------------------------------------------------------------------------------------------------------------------------
+  // Owner's answers (485)-(488), migration 021364
+  // ---------------------------------------------------------------------------------------------------------------------------
+  const NOTE = "קישור המקדמה לא נוצר, אפשר ליצור אותו ידנית";
+  const expires = (quote: string) =>
+    asAdmin(async (q) =>
+      (
+        await one<{ e: string; d: number }>(
+          q,
+          "select expires_on::text as e, expires_on - (now() at time zone 'Asia/Jerusalem')::date as d from public.payment_links where quote_id = $1",
+          [quote],
+        )
+      ),
+    );
+  const noticeBodies = (quote: string) =>
+    asAdmin(async (q) => (await q<{ body: string | null }>("select body from public.notifications where entity_type = 'quote' and entity_id = $1 and type = 'quote' order by created_at, id", [quote])).rows.map((r) => r.body ?? ""));
+
+  it("(487) ב: the link lasts until the quote's last valid day; none or under 3 days left = 14; never past 90", async () => {
+    await setSwitch(org, owner, true);
+    const cases: [number | null, number][] = [
+      [20, 20],
+      [3, 3],
+      [2, 14],
+      [0, 14],
+      [null, 14],
+      [200, 90],
+    ];
+    for (const [valid, want] of cases) {
+      const a = await sentQuote(owner, org, { validDays: valid });
+      expect(await accept(a.token)).toEqual({ status: "accepted" });
+      expect((await expires(a.quote)).d, `valid ${valid}`).toBe(want);
+    }
+  });
+
+  it("(488) ב: the acceptance notice says the link was not made only when it should have been", async () => {
+    await setSwitch(org, owner, true);
+    // made: no line
+    const made = await sentQuote(owner, org);
+    expect(await accept(made.token)).toEqual({ status: "accepted" });
+    expect(await links(made.quote)).toHaveLength(1);
+    expect((await noticeBodies(made.quote)).join("|")).not.toContain(NOTE);
+
+    // nothing to make (no schedule, a link already sent, switch off): no line
+    const noSchedule = await sentQuote(owner, org, { schedule: false });
+    expect(await accept(noSchedule.token)).toEqual({ status: "accepted" });
+    expect((await noticeBodies(noSchedule.quote)).join("|")).not.toContain(NOTE);
+    const already = await sentQuote(owner, org);
+    await asUser(owner.id, (q) =>
+      q(
+        `insert into public.payment_links (organization_id, quote_id, amount_agorot, max_installments, expires_on, provider)
+         values ($1, $2, 1000, 1, (now() at time zone 'Asia/Jerusalem')::date + 7, 'fake')`,
+        [org, already.quote],
+      ),
+    );
+    expect(await accept(already.token)).toEqual({ status: "accepted" });
+    expect((await noticeBodies(already.quote)).join("|")).not.toContain(NOTE);
+    await setSwitch(org, owner, false);
+    const off = await sentQuote(owner, org);
+    expect(await accept(off.token)).toEqual({ status: "accepted" });
+    expect((await noticeBodies(off.quote)).join("|")).not.toContain(NOTE);
+    await setSwitch(org, owner, true);
+
+    // should have been made and was not: a missing key, and a refusal while making it (no customer); the line, never the error
+    const noKey = await sentQuote(owner, org);
+    await features(org, { ...FEATURES, payment_links: false });
+    try {
+      expect(await accept(noKey.token)).toEqual({ status: "accepted" });
+    } finally {
+      await features(org, FEATURES);
+    }
+    const bodies = await noticeBodies(noKey.quote);
+    expect(bodies.length).toBeGreaterThan(0);
+    for (const b of bodies) expect(b).toContain(NOTE);
+
+    const orphan = await sentQuote(owner, org);
+    await inRolledBack(
+      async (q) => {
+        await q("set local session_replication_role = replica");
+        await q("update public.quotes set contact_id = null, deal_id = null where id = $1", [orphan.quote]);
+        await q("set local session_replication_role = origin");
+      },
+      async (q) => {
+        expect((await one<{ a: { status: string } }>(q, decideSql, [orphan.token, await fingerprint(q, orphan.token)])).a).toEqual({ status: "accepted" });
+        await q("reset role");
+        const rows = (await q<{ body: string | null }>("select body from public.notifications where entity_id = $1 and type = 'quote'", [orphan.quote])).rows;
+        expect(rows.length).toBeGreaterThan(0);
+        for (const r of rows) {
+          expect(r.body ?? "").toContain(NOTE);
+          expect(r.body ?? "").not.toMatch(/payment_link|no_customer|P0001/);
+        }
+      },
+    );
+  });
+
+  it("(485) ב: the rep's in-person acceptance makes the same link, with no maker, and the notice line when it fails", async () => {
+    await setSwitch(org, owner, true);
+    const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    const inPerson = (u: U, quote: string) =>
+      asUser(u.id, async (q) => {
+        const fp = (await one<{ r: { fingerprint: string } }>(q, "select public.quote_in_person_open($1, $2) as r", [org, quote])).r.fingerprint;
+        return (
+          await one<{ r: { status: string } }>(
+            q,
+            `select public.quote_in_person_accept(p_org => $1, p_quote => $2, p_fingerprint => $3, p_signer_name => 'נועה לוי',
+                     p_signature_kind => 'drawn', p_signature_image => $4, p_wording_version => 'draft-2026-10-18', p_agreed => true,
+                     p_user_agent => 'rep-tablet') as r`,
+            [org, quote, fp, PNG],
+          )
+        ).r;
+      });
+    const a = await sentQuote(member, org);
+    expect(await inPerson(member, a.quote)).toEqual({ status: "accepted" });
+    const made = await links(a.quote);
+    expect(made).toHaveLength(1);
+    expect(made[0]).toMatchObject({ amount_agorot: await firstStep(org, a.quote), status: "pending", created_by: null, max_installments: 1 });
+    expect((await expires(a.quote)).d).toBe(14);
+    expect((await noticeBodies(a.quote)).join("|")).not.toContain(NOTE);
+    // a second in-person answer makes nothing more
+    expect((await inPerson(member, a.quote)).status).not.toBe("accepted");
+    expect(await links(a.quote)).toHaveLength(1);
+
+    // without payment_links: accepted, no link, the line in the notice
+    const b = await sentQuote(member, org);
+    await features(org, { ...FEATURES, payment_links: false });
+    try {
+      expect(await inPerson(member, b.quote)).toEqual({ status: "accepted" });
+    } finally {
+      await features(org, FEATURES);
+    }
+    expect(await links(b.quote)).toEqual([]);
+    const bodies = await noticeBodies(b.quote);
+    expect(bodies.length).toBeGreaterThan(0);
+    for (const x of bodies) expect(x).toContain(NOTE);
+
+    // switched off: nothing, no line
+    await setSwitch(org, owner, false);
+    const c = await sentQuote(member, org);
+    expect(await inPerson(member, c.quote)).toEqual({ status: "accepted" });
+    expect(await links(c.quote)).toEqual([]);
+    expect((await noticeBodies(c.quote)).join("|")).not.toContain(NOTE);
+    await setSwitch(org, owner, true);
+  });
+
+  it("no client may execute the new step or the note", async () => {
+    for (const fn of ["app.quote_accept_deposit(null::public.quotes)", "app.quote_deposit_note(null::public.quotes)"]) {
+      for (const role of ["authenticated", "service_role"]) {
+        const code = await asAdmin(async (q) => {
+          await q(`set local role ${role}`);
+          return q(`select ${fn}`).then(
+            () => null,
+            (e: { code?: string }) => e.code,
+          );
+        }).catch((e: { code?: string }) => e.code);
+        expect(code, `${fn} as ${role}`).toBe("42501");
+      }
+    }
   });
 });

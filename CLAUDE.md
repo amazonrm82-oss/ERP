@@ -851,10 +851,14 @@ and build this CRM here instead. The old code is preserved on the branch
   key, else no link: the customer never waits), no quote of the version chain (`previous_id` both ways, in the business) has a pending or
   paid link or a recorded/confirmed advance (`payments.advance_quote_id`), there is no row in `app.quote_deposit_links` (one per quote, ids
   only, RLS on, no grants) and the amount is above 0. The link goes through `app.payment_links_check` unchanged (cap, title by number, server
-  columns), with no maker (`created_by` null, so LNK-02's notices go to owners/admins), one instalment, last day +14 in the business zone,
+  columns), with no maker (`created_by` null, so LNK-02's notices go to owners/admins), one instalment,
   provider 'fake' only until a real provider (then the function is redefined with it); `payment_links_queue_page` queues its
-  `payment_link.create` job as for a staff link. The rep's in-person acceptance (SGN-07) makes none. Tests 64 and 88 end with
-  `_quote_accept_deposit_link.sql`; test 403. The advisor's finding on `app.quote_deposit_links` is expected.
+  `payment_link.create` job as for a staff link. Since 021364 (owner (485) ב, (487) ב, (488) ב): the step is `app.quote_accept_deposit`
+  (made|off|none|not_made; `app.quote_accept_deposit_link` its wrapper), run through `app.quote_deposit_note` (own exception block);
+  the rep's in-person acceptance (SGN-07, `public.quote_in_person_accept`, last redefined there) makes the same link while the rep's
+  claims are set aside; the last day is the quote's `valid_until`, else (none or under 3 days left) +14, never past +90; when it should
+  have been made and was not, the acceptance notice gets "קישור המקדמה לא נוצר, אפשר ליצור אותו ידנית", never the error. Tests 64 and
+  88 end with `_quote_deposit_link_answers.sql`; test 403. The advisor's finding on `app.quote_deposit_links` is expected.
   In use (LNK-02 payment_link.create, owner (394) א; migration 021315; an independent review and two delta reviews): the OPS-04 worker
   (same route and secret) claims `payment_link.create` (payload `{link_id}` only, queued by trigger `payment_links_queue_page` on a new
   pending link) and calls with the service key only `public.payment_link_page_claim()` and `public.payment_link_page_record()` (service_role,
