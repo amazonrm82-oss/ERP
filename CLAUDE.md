@@ -2751,6 +2751,20 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   (02:41 UTC) calls `app.purge_old_integration_events()`, which runs the pasted `app.integration_events_purge_rows` (live lines 12
   months after `last_at`, deleted connections' 12 months after the delete). The token-expiry alert waits for the real Graph
   adapter (226). Since 021215 (independent review 10 November 2026) `meta_lead_finish`'s lost-the-race branch answers `refused`, marks its own connection `page_taken` (status kept, so `app.meta_lead_connection_open` closes it; one log line and the daily notice) and ends its pending arrivals; no lead. Since 021217 (independent review) `app.integrations_check` (pinned in test 305) also runs the going-live check when a write clears `last_error_code` (a re-open), so a new token on a connection ended by `page_taken` is refused (`integration:taken`) while the page is verified elsewhere; its owner can only disconnect or delete it.
+- Document automations (DOC-18, migrations 021352 and 021353; owner (465)-(476); an independent review and a delta review): trigger types
+  `document_issued` (deal and contact, key `documents`: only a document the provider issued through Mexuz, the AFTER INSERT trigger
+  `accounting_documents_emit_issued` while `public.invoice_issue_record` names its request in `app.document_issue_request`; never a typed
+  or pulled document, (467) א), `credit_invoice_issued` (a credit invoice issued the same way, (468) ג; never `document_issued`) and
+  `document_paid` (keys `documents` + `payments`: an active tax invoice or proforma whose balance reached 0, judged at commit by deferred
+  constraint triggers on payment_allocations and opening_credit_allocations, a billed proforma by its invoice; a tax invoice-receipt at
+  insert when issued through Mexuz (470) ב or typed with no provider (476) ב, trigger `accounting_documents_emit_paid_typed`; never one
+  pulled from the provider). Once per document (`app.document_paid_events`, no grants; (469) א). Optional `trigger_config.doc_types`
+  ((471) ב; closed lists `app.automation_doc_types` = `DOC_TYPE_TRIGGERS`; invoker check trigger `automations_doc_types_check`, hint
+  `automation:doc_types`; a malformed stored filter matches nothing). Every emitter re-raises 40P01/40001/55P03 and else only warns.
+  "Overdue" is AUT-04's `debt_overdue`. Step `prepare_document` ((465) א) makes a task for the record owner with a link to the issue
+  page (`tasks.document_prepare_type`, server only); no automatic issue at the provider ((466) א). The constraint is added `not valid`
+  in 021352 and validated in 021353 (RVW-136). `app.automation_event_matches`, `app.process_outbox`, `app.automation_run_facts`,
+  `app.automation_event_still_holds` and `app.run_automation_actions` were last redefined in 021352.
 - Invoice provider sync log (DOC-16, migrations 021319 and 021320 (021320 pasted by hand, md5 checked 18 November 2026); owner (425) ג, (426) א; an independent
   review and a delta review): `public.invoice_provider_events` (INT-03's shape, its own table: one line per business, provider, kind,
   code and business day folded with `hits`/`last_at`; ids and codes only; owners/admins read, no client writes; in `EXPORT_TABLES`),
