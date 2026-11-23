@@ -176,8 +176,8 @@ and build this CRM here instead. The old code is preserved on the branch
   company ids, never the token. A privacy erasure that erases a document's audit entries turns its link off (trigger
   `audit_log_document_link_erase`; also a deal's or a merged duplicate's erasure, the safe side). Staff send the link by wa.me or their
   own mail program from the documents card; the timeline keeps the message with `[קישור למסמך]`. Never framed, no-referrer, generic
-  previews, no cookies. `org_document_settings.document_delivery` (system|provider, 021325) is stored only; automatic email from our
-  system and the provider choice reaching the issue request wait for DOC-15 part 3. In the eslint allow-list. The advisor's findings on
+  previews, no cookies. `org_document_settings.document_delivery` (system|provider, 021325) works since DOC-15 part 3 (below). In the
+  eslint allow-list. The advisor's findings on
   the four staff definers and the two app tables are expected.
   Built, no service-key use yet (AUT-08, SPD-04; migrations 021224, 021225; owner (80) א, (120) ג, (259) א, (261) א, (280) ג;
   four independent reviews): automation step `send_email` (`app.automation_send_email`, EML-02's rules; one per rule, record and
@@ -647,7 +647,7 @@ and build this CRM here instead. The old code is preserved on the branch
    `email-attachments-server.ts` holds no client, and the unit scan in `tests/unit/jobs-queue.test.ts` (`SERVICE_CLIENT_HANDOVERS`)
    refuses a service client, or its Storage or schema object, handed out of any file. Since 021299 (RVW-110) a card email with files is
    refused (`attachment_changed`) unless the sender is still an active member who reads the record (`app.user_can_read_record`, or a
-   deputy's reading); `app.email_compose_core` was redefined there and again in 021300 (test 367's pin rechecked); tests 64 and 88 end with
+   deputy's reading); `app.email_compose_core` was redefined there, again in 021300 and last in 021341 (DOC-15 part 3; test 367's pin rechecked); tests 64 and 88 end with
    `_email_sender_gone_files.sql`. The SMS composer (021247) and this email composer are THE FUTURE SENDER that the earlier
    "THE FUTURE SENDER" sentences of this rule name (RVW-117); only the MNY-06 monthly email is still unbuilt.
    Card sends since 021279 (owner, 15 November 2026, after the live test): a card offers only templates whose fields a card can fill
@@ -682,7 +682,7 @@ and build this CRM here instead. The old code is preserved on the branch
    scope `digest`, 4,096 buckets) and 30 per link in 10 minutes), which sets `digest_settings.enabled=false` and server-only
    `stopped_by_link_at`, shown in the person's notification settings where it is switched on again. OPS-02 guard first; never framed,
    no-referrer, preview bots read nothing, no cookies. Eight digest functions are pinned by md5 in test 284; `public.plans_public` (test
-   344's pin) and `app.plan_key_defaults` were last redefined in 021284, `app.job_kinds` and `app.job_payload_ok` in 021323. Expired tokens and old
+   344's pin) and `app.plan_key_defaults` were last redefined in 021284, `app.job_kinds` and `app.job_payload_ok` in 021345. Expired tokens and old
    once-a-day rows are removed by the pasted `app.digest_cleanup_rows` through `app.run_digest_cleanup` (pg_cron `crm-digest-cleanup`,
    a no-op until pasted). In the eslint allow-list. The advisor's findings on `app.digest_stop_tokens`, `app.digest_stop_counts` and
    `app.digest_sends` are expected.
@@ -737,7 +737,7 @@ and build this CRM here instead. The old code is preserved on the branch
   contract, the system never computes the threshold; an unreadable outcome = failed `other`; server-only `accounting_documents.allocation_failed_at`
   / `allocation_error_code`, frozen once written, constraint `accounting_documents_allocation_failure_shape`, trigger
   `accounting_documents_allocation_failure` (hints `document:provider|frozen`); codes `app.allocation_failure_codes()` = `ALLOCATION_FAILURE_CODES`,
-  labels in `src/features/documents/allocation.ts`; a later fill by DOC-11 is a follow-up); `app.job_kinds` and `app.job_payload_ok` were last redefined in 021323. Accepted (review): a job the claim
+  labels in `src/features/documents/allocation.ts`; a later fill by DOC-11 is a follow-up); `app.job_kinds` and `app.job_payload_ok` were last redefined in 021345 (job_payload_ok also in 021340). Accepted (review): a job the claim
   refused on its first try can raise a needless "check at the provider" notice, never a silent one. The advisor's findings on the six
   staff definers and `app.invoice_issue_requests` are expected.
   In use (DOC-13, DOC-14, owner 17 November 2026 answers (408) ד, (409) ב, (410) ב, (411) ב, (412) א; migrations 021313 and 021314,
@@ -809,8 +809,65 @@ and build this CRM here instead. The old code is preserved on the branch
   unrecorded): a manual refund's cap subtracts them, and while one is open the payment keeps its status between recorded and confirmed and its
   amount above refunds plus open requests (`payment:refund_request_open`); allocations are still judged against active refunds only; a refund
   row a provider request recorded is never cancelled by hand (`refund:provider_made`). `app.job_kinds` and `app.job_payload_ok` were redefined
-  in 021317 and last in 021323. Pinned by md5 in test 387. The advisor's findings on the three authenticated definers and
+  in 021317 and last in 021345. Pinned by md5 in test 387. The advisor's findings on the three authenticated definers and
   `app.payment_link_refund_requests` are expected. Follow-ups: retention of the webhook events and refund requests needs a hand-pasted delete.
+  Built, no new service-key use (LNK-05, LNK-06; migrations 021336, 021337, applied and md5 checked 23 November 2026; owner (415) ג,
+  (416) א, (417) א; an independent review): server-only `payment_links.opened_at` / `failed_at` / `abandoned_at`, written once each
+  under the `mark` branch of `app.payment_links_check` (pinned in test 386): an `opened` or `failed` event of `public.payment_link_webhook`
+  on a pending link (a failed link stays pending, a later `paid` still records), and pg_cron `crm-payment-link-abandoned`
+  (`app.mark_abandoned_payment_links`, every 15 minutes: opened 24 hours ago and unpaid) or the expiry itself. One `system` timeline entry
+  with no author on the link's deal and contact (kinds payment_link_failed|expired|abandoned, the link's title only; guard
+  `app.activities_payment_link_entry_guard`, hint `activity:payment_link_entry`; neither contact nor activity). Trigger types
+  payment_link_failed and payment_link_abandoned (deal and contact rules, keys `payments` + `payment_links`; a reminder step takes a
+  service template only, trigger `automations_payment_link_service`). LNK-06: `app.payment_link_pay_url` (definer, no grants: the
+  newest pending link of exactly that source while it is open, its https page, both keys) feeds `pay_url` in `public.quote_public` /
+  `public.order_public` (full page only) and `pay_links` in `public.statement_public` (tests 253 and 275 pins rechecked); the page opens
+  it in a new tab, noopener noreferrer. `app.scheduled_no_activity`, `app.automation_run_facts`, `app.automation_event_still_holds`,
+  `app.automation_event_matches` and `app.process_outbox` were last redefined in 021336.
+  In use (DOC-15 part 3, owner (413) ג, (414) א, (453) ב, (454) א, (455) א, (456) א, (457) א; migrations 021338-021344, applied by the
+  courier and md5 checked 23 November 2026; an independent review and delta reviews): no new service-key function; the email and SMS
+  composers (the existing OPS-04 worker) gain a `requested_document` branch with `document_id`. `org_document_settings.document_delivery`
+  'system' (default): OUR email sends the customer (`app.document_message_customer`: the document's contact, else its deal's contact)
+  the link to `/f/doc/<token>`, by a person (`public.document_message_send`, invoker, over definer `app.document_message_enqueue`, granted
+  to authenticated for that wrapper: the link's rights, `app.can_write`, the key, 30 emails a person an hour) and automatically when
+  `public.invoice_issue_record` records a provider-issued document or credit (trigger `accounting_documents_zz_document_message`, own
+  exception block; a document typed by hand only from the button, (454) א); no email = SMS with the link ((453) ב, `app.sms_compose_core`
+  021344, SMS-06's balance applies), neither = not sent and marked "לא נשלח ללקוח". 'provider': the issue request's `send_email` (021342,
+  `app.invoice_issue_open` / `app.invoice_credit_open`, test 381 pins) asks the provider to email it and we queue nothing; one decision per
+  request (`app.document_request_ours`, the stored `delivery`, never the current setting). Once per document in `app.document_messages`
+  (outcomes queued|sent|not_sent with `end_code`; the sweep `app.document_message_ends`, pg_cron `crm-document-message-ends` every 5
+  minutes, settles a job that ended and tells the requester once); `public.document_send_outcomes` / `document_message_queue` /
+  `document_delivery_plan` feed the card and the issue page. Up to 10 live links per document, one per send (`app.document_link_tokens`,
+  `app.document_link_max_live`; the oldest ends first, (456) א). The DRAFT template is `notice_kind` 'document_link' (seeded when needed;
+  trigger `message_templates_document_link` refuses deleting it or changing its kind; `{קישור למסמך}` only on it); a full list (50)
+  makes no template, sends nothing automatic and tells owners/admins with what to do ((457) א). The composers ask
+  `app.document_message_refusal` right before sending and mint the link last (`app.document_message_link_issue`). The advisor's findings on
+  `document_message_queue`, `document_send_outcomes` and the app tables `document_messages`, `document_link_tokens`,
+  `document_link_template_seeds` are expected.
+  In use (BIL-02..BIL-07, owner (419) א, (458) ב, (459) ב, (460) א, (461) ב, (462) ב, (463) א, (464) ב; migrations 021345-021349; 021345-021348
+  applied by the courier and md5 checked 23 November 2026; an independent review and four delta reviews): Mexuz's own subscription billing
+  against a FAKE clearing provider (`src/features/subscription-billing/providers/`, `BILLING_PROVIDER`, read only by `select.ts`, refused
+  on a Vercel production or preview deployment and in the database unless `app.settings` `billing_fake` is 'on'; Grow by tokens later).
+  OPS-04 job kind `billing.charge` (payload `{request_id}` only, 021345): the worker calls with the service key only `public.billing_claim()`
+  and `public.billing_record()` (service_role, the live lease; job row then request row): charge mode charges the saved token (the request
+  id is the idempotency key), invoice mode makes Mexuz's own numbered invoice (`app.billing_invoices`, gap-free, kept after a business is
+  deleted). Webhook `POST /api/billing/<provider>/webhook` (`webhook-server.ts`), refused before the database unless the adapter verifies
+  the signature over the exact body, body never logged, calls only `public.billing_webhook()` (service_role; each event once, 3,000 a
+  minute; token.saved saves a waiting setup's method; charge events only note what the provider says about an unrecorded charge). The
+  owner (an active OWNER by `app.membership_role`, never a support session; a deleted, cancelled or deleting business refused) uses
+  `billing_summary`, `billing_quote`, `billing_change_begin` (the price recomputed under lock, hint `billing:price_changed`),
+  `billing_scheduled_cancel`, and (461) ב `billing_method_begin` / `billing_method_record`: the provider's hosted page made by a direct
+  server call at the click under the owner's own session (no queue, no service key; no card field in the app). (464) ב: a token is kept
+  only with our server's binding, HMAC-SHA256 with `BILLING_METHOD_SIGNING_SECRET` (Vercel) = `app.settings`
+  `billing_method_signing_secret`, 32 characters at least, set by the owner; read only by `binding-server.ts` (lint) and
+  `app.billing_token_bound` (021349); missing = no method is saved. pg_cron `crm-billing-renewals` (03:17 UTC, `app.queue_billing_renewals`)
+  renews a business whose period ended: (458) ב 3 tries in 3 days, the owners told after the first, read-only after the third; (462) ב a
+  try staff close as not charged counts as failed, closed as charged ends the cycle as paid; Mexuz-side failures never count against the
+  customer (3 days, then `platform_billing_resume`). (459) ב / (463) א: a paid charge reopens a business made read-only or suspended by
+  billing or by the trial's end (`app.billing_reopen`), never a status staff set by hand (`app.platform_log` 'organization.status').
+  A charge that may have reached the provider ends `unrecorded`, is never tried again, and only finance/owner staff close it
+  (`platform_billing_close`, logged; (460) א; the owner sees "בבדיקה"); `crm-billing-stale` (hourly) marks a request whose job died.
+  Pinned by md5 in test 396. The advisor's findings on the seven owner/platform definers and the five `app.billing_*` tables are expected.
   In use (OPS-04, owner 26 October 2026, answer (א) and wave 3 use (1); conditions of 2 November 2026, answers (52)-(55); migration
    `_jobs_queue.sql`): the background job worker (`src/features/jobs/run-server.ts`, route `POST /api/jobs/run`, public prefix in
    `src/lib/supabase/proxy.ts`), woken by `app.wake_job_worker()` (pg_cron `crm-jobs-wake`, pg_net; `app.settings` `jobs_run_url`,
@@ -2223,7 +2280,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `requested_document` service message to the customer on the quote, from the quote screen, by whoever may send its link:
   `public.quote_message_send` (invoker) over definer `app.quote_message_enqueue` queues an OPS-04 `message.send` with ids only
   (`quote_id`, contact, the person; `app.job_payload_ok`); `public.quote_message_queue` lists the quote's messages (advisor finding
-  expected). The email and SMS composers (`app.email_compose_core`, `app.sms_compose_core`, redefined in 021283 and last in 021300 (the email one also in 021299); tests 352/367
+  expected). The email and SMS composers (`app.email_compose_core`, `app.sms_compose_core`, redefined in 021283, 021300 (the email one also in 021299) and last in 021341 / 021344 (DOC-15 part 3); tests 352/367
   pins rechecked) have one quote branch: `app.quote_message_refusal` decides at compose time (also a reminder's row, mark, key, switch
   and stage), `{מסמך}`, `{תוקף}` filled, `{קישור להצעה}` minted last by `app.quote_message_link_issue`. Reminders: pg_cron
   `crm-quote-reminders` (`app.send_quote_reminders`, from 08:00 in the business zone, writable businesses with plan key
