@@ -187,6 +187,8 @@ export async function runJobsRoute(request: Request): Promise<Response> {
     "invoice.issue": invoiceProvider
       ? createInvoiceIssueHandler({
           provider: invoiceProvider,
+          // DOC-06 (delta review): one deadline for the whole run, the job's lease less a margin
+          timeLeftMs: (job) => jobTimeLeftMs(Date.now(), claimedAt.get(job.id) ?? routeStartedAt, routeStartedAt),
           calls: {
             claim: async (job) => {
               const { data, error } = await supabase.rpc("invoice_issue_claim", { p_job: job.id, p_lease: job.lease });
@@ -207,6 +209,7 @@ export async function runJobsRoute(request: Request): Promise<Response> {
       const handler = invoiceProvider
         ? createInvoiceDocumentsHandler({
             provider: invoiceProvider,
+            timeLeftMs: (job) => jobTimeLeftMs(Date.now(), claimedAt.get(job.id) ?? routeStartedAt, routeStartedAt),
             calls: {
               claim: async (job) => {
                 const { data, error } = await supabase.rpc("invoice_documents_claim", { p_job: job.id, p_lease: job.lease });

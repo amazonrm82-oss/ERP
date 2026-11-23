@@ -1020,6 +1020,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_invoice_provider_morning.sql",
       // DOC-06 (owner (478) ב, (480) ג) redefines app.invoice_issue_open, the two claims and the record last
       "_invoice_issue_payments.sql",
+      // RVW-136: validates accounting_documents_expected_total_range, which the file before adds not valid
+      "_accounting_documents_expected_total_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

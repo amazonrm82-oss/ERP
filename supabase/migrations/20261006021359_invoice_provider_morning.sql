@@ -21,8 +21,8 @@
 -- * public.invoice_provider_secret_set(org, provider, ciphertext, key_version, account_ref, environment): owners and admins
 --   of a writable business with the `documents` key and on the sandbox list (below); only for 'morning'; stores the
 --   envelope and connects the business in one transaction. A replaced key with ANOTHER account ref (review L2) is refused
---   while the business has an open issue request of Morning (pending, stale, or unrecorded and not yet checked; hint
---   invoice:account_busy), because a late lookup of such a request would ask the new account; otherwise the kept DOC-13
+--   while the business has an open issue request of Morning (pending, stale, or unrecorded and not yet checked) or an open
+--   documents pull or history import (hint invoice:account_busy), because a late lookup of such a request would ask the new account; otherwise the kept DOC-13
 --   customer and product ids of Morning are set aside (their provider renamed to a one-off marker, so no claim answers them
 --   and the next issue makes the customer and products again in the new account; an update, nothing is removed).
 -- * public.invoice_provider_connect_try(org) (review M3): the connect action calls it BEFORE asking Morning: owners and
@@ -30,7 +30,9 @@
 --   grants; one row per kind and id, so the table never grows past people + businesses); over = hint invoice:connect_rate.
 -- * Owner (479) ב: an off switch, app.settings `invoice_provider_morning`, which must be 'on' (set by the owner, never by a
 --   migration), exactly like the fake's `invoice_provider_fake`: app.invoice_provider_usable('morning') holds only then, so
---   begin, the claims, the record and the pulls refuse Morning while it is off (nothing is issued). The fake's switch never
+--   begin, the two worker claims, the pulls' queue and the connection test refuse Morning while it is off (nothing is
+--   issued). public.invoice_issue_record does NOT judge the switch, on purpose: a document the provider already issued is
+--   always recorded. The fake's switch never
 --   gates Morning. public.invoice_provider_offered(provider) answers the screens whether it is on (a yes or no only).
 -- * Owner (481) ב, a new approved service-key use (INT-01's pattern): public.invoice_provider_test_claim(org, user) and
 --   public.invoice_provider_test_finish(org, lease, result), service_role only, for "בדיקת חיבור": the claim answers only
@@ -181,13 +183,18 @@ begin
                 and app.invoice_provider_holder_open(s.organization_id)) then
     raise exception 'this provider account is connected to another business' using errcode = 'P0001', hint = 'invoice:account_taken';
   end if;
+  -- delta review: the settings row first, then the secrets row, the order of the disconnect path (its trigger)
+  perform 1 from public.invoice_provider_settings x where x.organization_id = p_org for update;
   select * into v_old from app.invoice_provider_secrets s where s.organization_id = p_org for update;
   if v_old.organization_id is not null and v_old.account_ref <> p_account_ref then
     -- review L2: another account. A late lookup of an open request would ask the new account, so none may be open
     if exists (select 1 from app.invoice_issue_requests r
                 where r.organization_id = p_org and r.provider = p_provider
                   and (r.status in ('pending', 'stale')
-                       or (r.status = 'unrecorded' and r.error_code is distinct from 'checked'))) then
+                       or (r.status = 'unrecorded' and r.error_code is distinct from 'checked')))
+       -- delta review: an open pull or history import of the old account too
+       or exists (select 1 from app.invoice_document_pulls d
+                   where d.organization_id = p_org and d.provider = p_provider and d.status = 'open') then
       raise exception 'requests of this provider are still open' using errcode = 'P0001', hint = 'invoice:account_busy';
     end if;
     -- the kept DOC-13 ids belong to the old account: set aside (no claim answers them; the next issue makes them again)

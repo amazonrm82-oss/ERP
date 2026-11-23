@@ -32,6 +32,7 @@ import {
   documentBody,
   documentClient,
   failureFor,
+  isLastPage,
   itemBody,
   morningAccountRef,
   parseBusinessId,
@@ -41,6 +42,7 @@ import {
   parseSearchPage,
   parseToken,
   PATHS,
+  rawRequestRef,
   paymentsCover,
   safePathId,
   searchBody,
@@ -107,6 +109,7 @@ export function morningTokenCount(): number {
 type Answer = { ok: true; json: unknown } | ProviderFailure;
 
 const ABORTED: ProviderFailure = { ok: false, kind: "retry", code: "aborted" };
+const INCOMPLETE: ProviderFailure = { ok: false, kind: "retry", code: "lookup_incomplete" };
 const BAD_ID: ProviderFailure = { ok: false, kind: "refused", code: "bad_id" };
 
 const addDays = (ms: number, days: number) => new Date(ms + days * 86_400_000).toISOString().slice(0, 10);
@@ -186,28 +189,40 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
     return { ok: false, kind: "auth", code: "token_refused" };
   }
 
-  async function lookup(idempotencyKey: string, date: string | null, signal: AbortSignal | undefined): Promise<ProviderResult<{ document: ProviderDocument }>> {
+  /**
+   * DOC-09 / review H1, delta M-a, M-b: the document an earlier try made with this key. `not_found` ONLY when the last page
+   * of the search was read in full; any failure on the way, a 404 included (the search's or /businesses/me's), a page cut
+   * short, a missing page count on a full page, or a matching item that cannot be read answers a retry `lookup_incomplete` /
+   * `answer_unreadable`, so a late lookup never ends `not_at_provider` on a guess and an issue never goes out on one.
+   */
+  async function lookup(
+    idempotencyKey: string,
+    range: { from: string; to: string },
+    signal: AbortSignal | undefined,
+  ): Promise<ProviderResult<{ document: ProviderDocument }>> {
     const key = idempotencyKey.toLowerCase();
-    const day = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null;
-    // a known date narrows the search to that day; without one about 14 months back to a month ahead, newest made first
-    const from = day ?? addDays(now(), -400);
-    const to = day ?? addDays(now(), 31);
     for (let page = 1; page <= LOOKUP_PAGES; page += 1) {
-      const answer = await call("POST", PATHS.documentsSearch, searchBody({ from, to, page, pageSize: LOOKUP_PAGE_SIZE, newestFirst: true }), signal);
-      if (!answer.ok) return answer;
+      const answer = await call("POST", PATHS.documentsSearch, searchBody({ from: range.from, to: range.to, page, pageSize: LOOKUP_PAGE_SIZE, newestFirst: true }), signal);
+      if (!answer.ok) return answer.code === "not_found" ? INCOMPLETE : answer;
       const parsed = parseSearchPage(answer.json);
       if (!parsed) return { ok: false, kind: "retry", code: "answer_unreadable" };
       for (const item of parsed.items) {
+        if (rawRequestRef(item) !== key) continue;
         const document = parseDocument(item);
-        if (document && document.requestRef === key) return { ok: true, document };
+        // it is there but cannot be read: never skipped (an issue would follow), a retry
+        return document ? { ok: true, document } : { ok: false, kind: "retry", code: "answer_unreadable" };
       }
-      // "not found" only once the last page was read
-      if (parsed.page >= parsed.pages) return { ok: false, kind: "refused", code: "not_found" };
+      if (isLastPage(parsed, LOOKUP_PAGE_SIZE)) return { ok: false, kind: "refused", code: "not_found" };
     }
-    // review H1: the search was cut short; the document may still be there. Never "not found" (a late lookup would end
-    // not_at_provider): a retry, and on the queue's last try the request ends unrecorded / check_provider
-    return { ok: false, kind: "retry", code: "lookup_incomplete" };
+    return INCOMPLETE;
   }
+
+  /** A known date: that day (our own issue's pre-check); a late lookup: the document's date ± 31 days; none: ~14 months. */
+  const dayRange = (date: string) => ({ from: date, to: date });
+  const aroundRange = (date: string | null) => {
+    const day = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? Date.parse(`${date}T12:00:00Z`) : NaN;
+    return Number.isNaN(day) ? { from: addDays(now(), -400), to: addDays(now(), 31) } : { from: addDays(day, -31), to: addDays(day, 31) };
+  };
 
   async function issued(answer: Answer): Promise<ProviderResult<{ document: ProviderDocument }>> {
     if (!answer.ok) return answer;
@@ -254,7 +269,7 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
       if ((request.type === "receipt" || request.type === "tax_invoice_receipt") && !paymentsCover(request.payments ?? [], request.totals.totalAgorot)) {
         return { ok: false, kind: "refused", code: "payment_missing" };
       }
-      const found = await lookup(request.idempotencyKey, request.date, signal);
+      const found = await lookup(request.idempotencyKey, dayRange(request.date), signal);
       if (found.ok || found.code !== "not_found") return found;
       return issued(await call("POST", PATHS.documents, documentBody(request), signal));
     },
@@ -262,14 +277,14 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
       const signal = callOptions?.signal;
       const originalId = safePathId(request.originalProviderDocumentId);
       if (originalId === null) return { ok: false, kind: "refused", code: "original_not_found" };
-      const found = await lookup(request.idempotencyKey, request.date, signal);
+      const found = await lookup(request.idempotencyKey, dayRange(request.date), signal);
       if (found.ok || found.code !== "not_found") return found;
       const original = await call("GET", PATHS.document(originalId), undefined, signal);
       if (!original.ok) return original.code === "not_found" ? { ok: false, kind: "refused", code: "original_not_found" } : original;
       return issued(await call("POST", PATHS.documents, creditBody(request, documentClient(original.json)), signal));
     },
     async findDocument(idempotencyKey, callOptions) {
-      return lookup(idempotencyKey, callOptions?.date ?? null, callOptions?.signal);
+      return lookup(idempotencyKey, aroundRange(callOptions?.date ?? null), callOptions?.signal);
     },
     async getDocument(providerDocumentId, callOptions) {
       const id = safePathId(providerDocumentId);
@@ -285,7 +300,7 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
       if (!parsed) return { ok: false, kind: "retry", code: "answer_unreadable" };
       // a row of a type we do not keep, or one we cannot read, is left out here (the search asks for our types only)
       const documents = parsed.items.map(parseDocument).filter((d): d is ProviderDocument => d !== null);
-      return { ok: true, documents, nextCursor: parsed.page < parsed.pages ? String(parsed.page + 1) : null };
+      return { ok: true, documents, nextCursor: isLastPage(parsed, size) ? null : String(parsed.page + 1) };
     },
     async pdfLink(providerDocumentId) {
       const id = safePathId(providerDocumentId);

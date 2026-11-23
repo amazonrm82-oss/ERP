@@ -8,7 +8,7 @@ import { z } from "zod";
 
 import type { ClaimedJob, JobHandler } from "@/features/jobs/registry";
 
-import { claimedCredentials, credentialsSchema, PROVIDER_TIMEOUT_MS, withDeadline } from "./issue-handler";
+import { claimedCredentials, credentialsSchema, HANDLER_BUDGET_MS, LEASE_MARGIN_MS, overallDeadline, PROVIDER_TIMEOUT_MS, withDeadline } from "./issue-handler";
 import { providerFailureCode } from "./provider-events";
 import { providerSource, type InvoiceProvider, type InvoiceProviderSource, type ProviderDocument } from "./providers/types";
 
@@ -63,9 +63,24 @@ export type InvoiceDocumentsCalls = {
   record: (job: ClaimedJob, result: Record<string, unknown>) => Promise<unknown>;
 };
 
-export function createInvoiceDocumentsHandler(deps: { calls: InvoiceDocumentsCalls; provider: InvoiceProvider | InvoiceProviderSource; timeoutMs?: number }): JobHandler {
+export function createInvoiceDocumentsHandler(deps: {
+  calls: InvoiceDocumentsCalls;
+  provider: InvoiceProvider | InvoiceProviderSource;
+  timeoutMs?: number;
+  /** delta review: what is left of the job's lease (the overall deadline is that less LEASE_MARGIN_MS) */
+  timeLeftMs?: (job: ClaimedJob) => number;
+}): JobHandler {
   const source = providerSource(deps.provider);
   return async (job) => {
+    const deadline = overallDeadline(deps.timeLeftMs ? deps.timeLeftMs(job) - LEASE_MARGIN_MS : HANDLER_BUDGET_MS);
+    try {
+      return await runPull(job, deadline.signal);
+    } finally {
+      deadline.done();
+    }
+  };
+
+  async function runPull(job: ClaimedJob, overall: AbortSignal): ReturnType<JobHandler> {
     const claimed = claimSchema.safeParse(await deps.calls.claim(job));
     if (!claimed.success) return { status: "failed", error: "claim answered an unexpected shape" };
     const answer = claimed.data;
@@ -94,6 +109,7 @@ export function createInvoiceDocumentsHandler(deps: { calls: InvoiceDocumentsCal
       page = await withDeadline(
         (signal) => provider.listDocuments({ from: answer.from, to: answer.to, cursor: answer.cursor, pageSize: Math.min(answer.page_size, PULL_PAGE_MAX) }, { signal }),
         deps.timeoutMs ?? PROVIDER_TIMEOUT_MS,
+        overall,
       );
     } catch {
       page = "unreachable";
@@ -112,7 +128,7 @@ export function createInvoiceDocumentsHandler(deps: { calls: InvoiceDocumentsCal
         next_cursor: nextCursor,
       }),
     );
-  };
+  }
 }
 
 /** The job's outcome from the record's answer. */

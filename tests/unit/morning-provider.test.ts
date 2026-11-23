@@ -9,7 +9,7 @@ import { encryptSecret, parseSecretKey } from "@/features/integrations/crypto";
 import { createInvoiceIssueHandler } from "@/features/invoicing/issue-handler";
 import { createInvoiceDocumentsHandler } from "@/features/invoicing/pull-handler";
 import { clearMorningTokens, createMorningInvoiceProvider, forgetMorningToken, morningTokenCount } from "@/features/invoicing/providers/morning";
-import { morningAccountRef, parseDocument, paymentRows, requestRefOf, requestRefText, safePathId } from "@/features/invoicing/providers/morning-api";
+import { chequeBankValue, morningAccountRef, parseDocument, paymentRows, requestRefOf, requestRefText, safePathId } from "@/features/invoicing/providers/morning-api";
 import { MORNING_SANDBOX_BASE, morningBase } from "@/features/invoicing/providers/morning-env";
 import { invoiceProviderFor, invoiceProviderName, invoiceProviderPerBusiness } from "@/features/invoicing/providers/select";
 import { invoiceKeyPlain, invoiceProviderSourceFor, invoiceSecretContext } from "@/features/invoicing/providers/source-server";
@@ -371,10 +371,87 @@ describe("DOC-06 review fixes", () => {
     expect(s.calls.some((c) => c.method === "POST" && c.url === `${BASE}/documents`)).toBe(false);
   });
 
-  it("H1: a late lookup searches the document's day when it is given", async () => {
-    const s = stub(...auth, emptySearch);
+  it("a late lookup searches the document's date ± 31 days; our own issue's pre-check that one day", async () => {
+    const s = stub(...auth, emptySearch, on("POST", "/documents", 200, R.taxInvoice));
     await provider(s.fetch).findDocument(REQ, { date: "2026-11-20" });
-    expect(s.calls.find((c) => c.url.endsWith("/documents/search"))?.body).toMatchObject({ fromDate: "2026-11-20", toDate: "2026-11-20" });
+    expect(s.calls.find((c) => c.url.endsWith("/documents/search"))?.body).toMatchObject({ fromDate: "2026-10-20", toDate: "2026-12-21" });
+    const t = stub(...auth, emptySearch, on("POST", "/documents", 200, R.taxInvoice));
+    await provider(t.fetch, { cacheKey: "other" }).issueDocument(issue());
+    expect(t.calls.find((c) => c.url.endsWith("/documents/search"))?.body).toMatchObject({ fromDate: "2026-11-20", toDate: "2026-11-20" });
+  });
+
+  it("M-a: a 404 anywhere on the way (the search, /businesses/me) is never 'not found': the lookup is incomplete", async () => {
+    const searchGone = stub(...auth, on("POST", "/documents/search", 404, R.error));
+    expect(await provider(searchGone.fetch).findDocument(REQ)).toEqual({ ok: false, kind: "retry", code: "lookup_incomplete" });
+    clearMorningTokens();
+    const meGone = stub(on("POST", TOKEN_URL, 200, R.token), on("GET", "/businesses/me", 404, R.error));
+    expect(await provider(meGone.fetch).findDocument(REQ)).toEqual({ ok: false, kind: "retry", code: "lookup_incomplete" });
+    // the issue path issues nothing on either
+    clearMorningTokens();
+    const issuing = stub(...auth, on("POST", "/documents/search", 404, R.error), on("POST", "/documents", 200, R.taxInvoice));
+    expect(await provider(issuing.fetch).issueDocument(issue())).toEqual({ ok: false, kind: "retry", code: "lookup_incomplete" });
+    expect(issuing.calls.some((c) => c.method === "POST" && c.url === `${BASE}/documents`)).toBe(false);
+    // the late path: the handler records a retry, never not_at_provider
+    clearMorningTokens();
+    const recorded: Record<string, unknown>[] = [];
+    const handler = createInvoiceIssueHandler({
+      provider: { name: "morning", connect: async () => ({ ok: true, provider: provider(searchGone.fetch) }) },
+      calls: { claim: async () => ({ request_id: REQ, provider: "morning", late: true, doc_date: "2026-11-20" }), record: async (_j, r) => (recorded.push(r), { status: "pending" }) },
+    });
+    await handler({ id: "j", lease: "l", kind: "invoice.issue", organization_id: ORG, payload: {}, attempt: 2 });
+    expect(recorded).toEqual([{ ok: false, code: "lookup_incomplete", final: false }]);
+  });
+
+  it("M-b: a matching item that cannot be read is a retry, never skipped (no issue follows)", async () => {
+    const broken = { ...R.taxInvoice, number: undefined };
+    const s = stub(...auth, on("POST", "/documents/search", 200, { items: [broken], page: 1, pages: 1 }), on("POST", "/documents", 200, R.taxInvoice));
+    expect(await provider(s.fetch).issueDocument(issue())).toEqual({ ok: false, kind: "retry", code: "answer_unreadable" });
+    expect(s.calls.some((c) => c.method === "POST" && c.url === `${BASE}/documents`)).toBe(false);
+  });
+
+  it("M-b: a full page without a page count is not the last page", async () => {
+    const full = Array.from({ length: 100 }, (_, i) => ({ ...R.receipt, id: `r${i}` }));
+    const s = stub(...auth, (call) => (call.url.endsWith("/documents/search") ? { status: 200, json: { items: full, page: (call.body as { page: number }).page } } : undefined));
+    expect(await provider(s.fetch).findDocument(REQ)).toEqual({ ok: false, kind: "retry", code: "lookup_incomplete" });
+    // a short page without a count is the last
+    clearMorningTokens();
+    const t = stub(...auth, on("POST", "/documents/search", 200, { items: [R.receipt], page: 1 }));
+    expect(await provider(t.fetch).findDocument(REQ)).toEqual({ ok: false, kind: "refused", code: "not_found" });
+    // the pull pages on past a full page without a count
+    clearMorningTokens();
+    const u = stub(...auth, on("POST", "/documents/search", 200, { items: full, page: 1 }));
+    expect(await provider(u.fetch).listDocuments({ from: "2026-11-01", to: "2026-11-30", cursor: null, pageSize: 100 })).toMatchObject({ ok: true, nextCursor: "2" });
+  });
+
+  it("the handler's overall deadline: nothing is posted after it fired", async () => {
+    let searched = 0;
+    const s = stub(...auth, (call) => {
+      if (call.url.endsWith("/documents/search")) {
+        searched += 1;
+        return { status: 200, json: { items: [], page: 1, pages: 1 } };
+      }
+    });
+    const slowFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      // each call takes 30 ms
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      return s.fetch(input, init);
+    }) as typeof fetch;
+    const recorded: Record<string, unknown>[] = [];
+    const handler = createInvoiceIssueHandler({
+      provider: { name: "morning", connect: async () => ({ ok: true, provider: provider(slowFetch, { cacheKey: "slow" }) }) },
+      timeoutMs: 10_000,
+      // 15 s margin: a lease with 15.05 s left gives the run 50 ms
+      timeLeftMs: () => 15_050,
+      calls: {
+        claim: async () => ({ request_id: REQ, provider: "morning", request: { doc_type: "proforma", doc_date: "2026-11-20", due_date: null, locale: "he", send_email: false, customer: { external_ref: "c", name: "n", tax_id: null, address: null, email: null, is_business: false }, lines: [], totals: { net_agorot: 0, vat_agorot: 0, total_agorot: 0, rate_bp: 0, prices_include_vat: false } }, provider_customer: { id: "cli", current: true } }),
+        record: async (_job, result) => (recorded.push(result), { status: "pending" }),
+      },
+    });
+    await handler({ id: "j", lease: "l", kind: "invoice.issue", organization_id: ORG, payload: {}, attempt: 1 });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(recorded).toEqual([{ ok: false, code: "timeout", final: false }]);
+    expect(s.calls.some((c) => c.method === "POST" && c.url === `${BASE}/documents`)).toBe(false);
+    void searched;
   });
 
   it("M1: once the signal fired nothing more is sent: never POST /documents after the handler gave up", async () => {
@@ -439,7 +516,7 @@ describe("DOC-06 review fixes", () => {
     expect(
       paymentRows(
         [
-          { method: "cheque", amountAgorot: 5000, date: "2026-11-01", installments: null, cheque: { number: "123", bank: "12", branch: "600", dueDate: "2026-12-01" } },
+          { method: "cheque", amountAgorot: 5000, date: "2026-11-01", installments: null, cheque: { number: "123", bank: "12", bankName: null, branch: "600", dueDate: "2026-12-01" } },
           { method: "credit", amountAgorot: 9000, date: "2026-11-02", installments: 3, cheque: null },
         ],
         11800,
@@ -448,6 +525,18 @@ describe("DOC-06 review fixes", () => {
       { type: 2, price: 50, currency: "ILS", date: "2026-12-01", chequeNum: "123", bankName: "12", bankBranch: "600" },
       { type: 3, price: 68, currency: "ILS", date: "2026-11-02", numPayments: 3 },
     ]);
+  });
+
+  it("owner (482) א: a cheque sends our bank code; an 'other' bank its typed name; the name is a one-line switch", () => {
+    expect(chequeBankValue({ bank: "12", bankName: null })).toBe("12");
+    expect(chequeBankValue({ bank: "other", bankName: " בנק בחו\"ל " })).toBe('בנק בחו"ל');
+    expect(chequeBankValue({ bank: "other", bankName: null })).toBeNull();
+    expect(chequeBankValue({ bank: "12", bankName: null }, "name")).toBe("בנק הפועלים");
+    expect(
+      paymentRows([{ method: "cheque", amountAgorot: 100, date: "2026-11-01", installments: null, cheque: { number: "9", bank: "other", bankName: "Bank X", branch: null, dueDate: null } }], 100),
+    ).toEqual([{ type: 2, price: 1, currency: "ILS", date: "2026-11-01", chequeNum: "9", bankName: "Bank X" }]);
+    // owner (483) א: a standing order goes as a bank transfer
+    expect(paymentRows([{ method: "standing_order", amountAgorot: 100, date: "2026-11-01", installments: null, cheque: null }], 100)[0]).toMatchObject({ type: 4 });
   });
 
   it("L3: the connect check's token is forgotten; L4: ids that could change a path are refused before any call", async () => {

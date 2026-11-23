@@ -64,7 +64,8 @@ export type InvoicePayment = {
   amountAgorot: number;
   date: string;
   installments: number | null;
-  cheque: { number: string | null; bank: string | null; branch: string | null; dueDate: string | null } | null;
+  /** bank: our bank code (ISRAELI_BANKS) or "other"; bankName: the typed name of an "other" bank */
+  cheque: { number: string | null; bank: string | null; bankName: string | null; branch: string | null; dueDate: string | null } | null;
 };
 
 /** DOC-06 (review M1): what every provider call may take; a call whose signal fired sends nothing more to the provider. */

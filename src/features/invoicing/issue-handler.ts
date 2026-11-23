@@ -103,6 +103,7 @@ const paymentsSchema = z
       installments: z.number().nullable(),
       cheque_number: z.string().nullable(),
       cheque_bank: z.string().nullable(),
+      cheque_bank_name: z.string().nullable().optional(),
       cheque_branch: z.string().nullable(),
       cheque_due_date: z.string().nullable(),
     }),
@@ -115,7 +116,10 @@ export function claimedPayments(value: z.infer<typeof paymentsSchema>): InvoiceP
     amountAgorot: p.amount_agorot,
     date: p.paid_on,
     installments: p.installments,
-    cheque: p.method === "cheque" ? { number: p.cheque_number, bank: p.cheque_bank, branch: p.cheque_branch, dueDate: p.cheque_due_date } : null,
+    cheque:
+      p.method === "cheque"
+        ? { number: p.cheque_number, bank: p.cheque_bank, bankName: p.cheque_bank_name ?? null, branch: p.cheque_branch, dueDate: p.cheque_due_date }
+        : null,
   }));
 }
 
@@ -212,16 +216,39 @@ export function providerCreditRequest(requestId: string, stored: z.infer<typeof 
  * Review M1: a provider call within its time. When the time runs out the call's signal fires, so the adapter sends nothing
  * more (never a document after the handler gave up and the next try may begin), and the handler answers "timeout".
  */
-export function withDeadline<T>(work: (signal: AbortSignal) => Promise<T>, ms: number): Promise<T | "timeout"> {
+export function withDeadline<T>(work: (signal: AbortSignal) => Promise<T>, ms: number, overall?: AbortSignal): Promise<T | "timeout"> {
+  // delta review: the handler's overall deadline (its lease less a margin) is composed with the call's own
+  if (overall?.aborted) return Promise.resolve("timeout");
   const controller = new AbortController();
+  const signal = overall ? AbortSignal.any([controller.signal, overall]) : controller.signal;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let onOverall: (() => void) | undefined;
   const timeout = new Promise<"timeout">((resolve) => {
     timer = setTimeout(() => {
       controller.abort();
       resolve("timeout");
     }, ms);
+    if (overall) {
+      onOverall = () => resolve("timeout");
+      overall.addEventListener("abort", onOverall, { once: true });
+    }
   });
-  return Promise.race([work(controller.signal), timeout]).finally(() => clearTimeout(timer));
+  return Promise.race([work(signal), timeout]).finally(() => {
+    clearTimeout(timer);
+    if (overall && onOverall) overall.removeEventListener("abort", onOverall);
+  });
+}
+
+/** The margin kept before the job's lease ends: nothing is sent to the provider after it. */
+export const LEASE_MARGIN_MS = 15_000;
+/** Without a lease reading, the whole handler's budget. */
+export const HANDLER_BUDGET_MS = 90_000;
+
+/** One deadline for a whole handler run; `done` clears its timer. */
+export function overallDeadline(ms: number): { signal: AbortSignal; done: () => void } {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), Math.max(0, ms));
+  return { signal: controller.signal, done: () => clearTimeout(timer) };
 }
 
 /** Owner (480) ג: the provider's own totals, sent with the answer (the record keeps the provider's when they differ). */
@@ -240,9 +267,24 @@ export type InvoiceIssueCalls = {
   record: (job: ClaimedJob, result: Record<string, unknown>) => Promise<unknown>;
 };
 
-export function createInvoiceIssueHandler(deps: { calls: InvoiceIssueCalls; provider: InvoiceProvider | InvoiceProviderSource; timeoutMs?: number }): JobHandler {
+export function createInvoiceIssueHandler(deps: {
+  calls: InvoiceIssueCalls;
+  provider: InvoiceProvider | InvoiceProviderSource;
+  timeoutMs?: number;
+  /** delta review: what is left of the job's lease (the overall deadline is that less LEASE_MARGIN_MS) */
+  timeLeftMs?: (job: ClaimedJob) => number;
+}): JobHandler {
   const source = providerSource(deps.provider);
   return async (job) => {
+    const deadline = overallDeadline(deps.timeLeftMs ? deps.timeLeftMs(job) - LEASE_MARGIN_MS : HANDLER_BUDGET_MS);
+    try {
+      return await runIssue(job, deadline.signal);
+    } finally {
+      deadline.done();
+    }
+  };
+
+  async function runIssue(job: ClaimedJob, overall: AbortSignal): ReturnType<JobHandler> {
     const claimed = claimSchema.safeParse(await deps.calls.claim(job));
     if (!claimed.success) return { status: "failed", error: "claim answered an unexpected shape" };
     const answer = claimed.data;
@@ -274,11 +316,11 @@ export function createInvoiceIssueHandler(deps: { calls: InvoiceIssueCalls; prov
     }
     const provider = connected.provider;
     if (!("request" in answer)) {
-      return finish(await deps.calls.record(job, await lookUp(provider, answer.request_id, answer.doc_date ?? null, timeoutMs)));
+      return finish(await deps.calls.record(job, await lookUp(provider, answer.request_id, answer.doc_date ?? null, timeoutMs, overall)));
     }
     // an answer of the shape before RVW-123 may still carry late with the request: a lookup all the same
     if (answer.late === true) {
-      return finish(await deps.calls.record(job, await lookUp(provider, answer.request_id, answer.request.doc_date, timeoutMs)));
+      return finish(await deps.calls.record(job, await lookUp(provider, answer.request_id, answer.request.doc_date, timeoutMs, overall)));
     }
 
     // DOC-13: the customer at the provider, made or updated with OUR details whenever nothing is kept for them or the kept id
@@ -296,7 +338,7 @@ export function createInvoiceIssueHandler(deps: { calls: InvoiceIssueCalls; prov
         const request = providerRequest(answer.request_id, stored);
         let upserted: Awaited<ReturnType<InvoiceProvider["upsertCustomer"]>> | "timeout" | "unreachable";
         try {
-          upserted = await withDeadline((signal) => provider.upsertCustomer(request.customer, kept?.id ?? null, { signal }), timeoutMs);
+          upserted = await withDeadline((signal) => provider.upsertCustomer(request.customer, kept?.id ?? null, { signal }), timeoutMs, overall);
         } catch {
           upserted = "unreachable";
         }
@@ -333,6 +375,7 @@ export function createInvoiceIssueHandler(deps: { calls: InvoiceIssueCalls; prov
               vatExempt: item.product.vat_exempt,
             }, item.kept?.id ?? null, { signal }),
             timeoutMs,
+            overall,
           );
         } catch {
           upserted = "unreachable";
@@ -352,7 +395,7 @@ export function createInvoiceIssueHandler(deps: { calls: InvoiceIssueCalls; prov
         : provider.issueDocument({ ...providerRequest(answer.request_id, stored, productIds), providerCustomerId, payments }, { signal });
     let issued: Awaited<ReturnType<InvoiceProvider["issueDocument"]>> | "timeout" | "unreachable";
     try {
-      issued = await withDeadline(call, timeoutMs);
+      issued = await withDeadline(call, timeoutMs, overall);
     } catch {
       // the adapter threw (no connection): nothing is known to have happened, as after a timeout; told apart in the code only
       issued = "unreachable";
@@ -372,14 +415,14 @@ export function createInvoiceIssueHandler(deps: { calls: InvoiceIssueCalls; prov
           : { ok: false, code: providerFailureCode(issued), final: issued.kind !== "retry" };
     const result = withKept(answered, customerKept, productsKept);
     return finish(await deps.calls.record(job, result));
-  };
+  }
 }
 
 /** A late request: LOOKUP ONLY by the request's id (the provider's idempotency key), never a new issue. */
-async function lookUp(provider: InvoiceProvider, requestId: string, date: string | null, timeoutMs: number): Promise<Record<string, unknown>> {
+async function lookUp(provider: InvoiceProvider, requestId: string, date: string | null, timeoutMs: number, overall?: AbortSignal): Promise<Record<string, unknown>> {
   let found: Awaited<ReturnType<InvoiceProvider["findDocument"]>> | "timeout" | "unreachable";
   try {
-    found = await withDeadline((signal) => provider.findDocument(requestId, { signal, date }), timeoutMs);
+    found = await withDeadline((signal) => provider.findDocument(requestId, { signal, date }), timeoutMs, overall);
   } catch {
     found = "unreachable";
   }

@@ -8,6 +8,8 @@
 
 import { createHash } from "node:crypto";
 
+import { ISRAELI_BANKS, OTHER_BANK } from "@/features/payments/cheques";
+
 import type {
   AllocationOutcome,
   InvoicePayment,
@@ -192,13 +194,27 @@ export function paymentRows(payments: InvoicePayment[], totalAgorot: number): Re
       ...(payment.method === "cheque" && payment.cheque
         ? {
             ...(payment.cheque.number ? { chequeNum: payment.cheque.number } : {}),
-            ...(payment.cheque.bank ? { bankName: payment.cheque.bank } : {}),
+            ...(chequeBankValue(payment.cheque) ? { bankName: chequeBankValue(payment.cheque) } : {}),
             ...(payment.cheque.branch ? { bankBranch: payment.cheque.branch } : {}),
           }
         : {}),
     });
   }
   return rows;
+}
+
+/**
+ * Owner (482) א: what a cheque line's bank field carries. VERIFY AGAINST SANDBOX: the field's type. "code" sends our bank code
+ * (e.g. "12"); if Morning expects text, switch to "name" (the Hebrew name from ISRAELI_BANKS) by changing this one line. A
+ * bank of kind "other" always sends the name the person typed (`cheque_bank_name`).
+ */
+export const CHEQUE_BANK_VALUE: "code" | "name" = "code";
+
+export function chequeBankValue(cheque: { bank: string | null; bankName: string | null }, mode: "code" | "name" = CHEQUE_BANK_VALUE): string | null {
+  if (cheque.bank === null) return null;
+  if (cheque.bank === OTHER_BANK) return cheque.bankName && cheque.bankName.trim() !== "" ? cheque.bankName.trim() : null;
+  if (mode === "code") return cheque.bank;
+  return ISRAELI_BANKS.find((b) => b.code === cheque.bank)?.name ?? cheque.bank;
 }
 
 /** Whether the payments cover the total (a receipt is never sent with less; nothing is made up). */
@@ -389,12 +405,25 @@ export function documentClient(raw: unknown): { id: string | null; name: string 
   return { id: client ? idText(client.id) : null, name: client ? text(client.name) : null };
 }
 
-/** A search answer: {items, page, pages} (VERIFY AGAINST SANDBOX). */
-export function parseSearchPage(raw: unknown): { items: unknown[]; page: number; pages: number } | null {
+/**
+ * A search answer: {items, page, pages} (VERIFY AGAINST SANDBOX). `pages` is null when Morning did not say how many pages
+ * there are (delta review M-b: a full page without it is never taken as the last).
+ */
+export function parseSearchPage(raw: unknown): { items: unknown[]; page: number; pages: number | null } | null {
   if (!isObject(raw) || !Array.isArray(raw.items)) return null;
   const page = typeof raw.page === "number" ? raw.page : 1;
-  const pages = typeof raw.pages === "number" ? raw.pages : page;
+  const pages = typeof raw.pages === "number" ? raw.pages : null;
   return { items: raw.items, page, pages };
+}
+
+/** Whether a page is the last one: Morning said so, or (no count) the page was not full. */
+export function isLastPage(parsed: { items: unknown[]; page: number; pages: number | null }, pageSize: number): boolean {
+  return parsed.pages !== null ? parsed.page >= parsed.pages : parsed.items.length < pageSize;
+}
+
+/** Delta review M-b: the request ref of a RAW search item, read before the item is parsed. */
+export function rawRequestRef(raw: unknown): string | null {
+  return isObject(raw) ? requestRefOf(raw[REQUEST_REF_FIELD]) : null;
 }
 
 /** A PDF link: the Hebrew one, else the original. VERIFY AGAINST SANDBOX. */

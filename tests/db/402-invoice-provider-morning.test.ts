@@ -16,10 +16,13 @@ type U = { id: string; email: string };
 
 // a change to any of these needs a fresh independent review (the key's path, the binding, the receipt's payments, the test)
 const REVIEWED_MD5: Record<string, string> = {
+  // delta review M-c: the payments' locks and what a payment already backs
+  "app.invoice_payment_backed": "c299f8347a44c907ded4d0d469f1ed9f",
+  "app.invoice_payment_locks": "d84133fd1ea7ab291c6b1bdb2257aa64",
   "app.invoice_document_pulls_verify": "ca5af5839e77278d1a6ea492beddb2dd",
-  "app.invoice_issue_payment_ids": "bb65ee3cd5a612b0e577b5969754779f",
-  "app.invoice_issue_payments_cover": "5c666b60d5ac82d24b6939a26006cbf4",
-  "app.invoice_issue_payments_of": "d3146d338f486bbad3a8638c0c540de5",
+  "app.invoice_issue_payment_ids": "342fe63a6f44307d6016a2f0ff4097c1",
+  "app.invoice_issue_payments_cover": "867e1fc9c1dbf10e17e38c1c9abf150e",
+  "app.invoice_issue_payments_of": "1801949efc272073d843851705c14a89",
   "app.invoice_issue_requests_verify": "18c701df162d10f57c4c9ae006f9f468",
   "app.invoice_provider_credentials": "49f63e0d7894cc1cec2002b789fcbd2b",
   "app.invoice_provider_holder_open": "4e8f924312c8fb1df99b2af0a5092dd7",
@@ -29,7 +32,7 @@ const REVIEWED_MD5: Record<string, string> = {
   "public.accounting_document_rounding_clear": "dbaa69296aa54c7b74b4671a3f10e3ce",
   "public.invoice_provider_connect_try": "5f73c1f26c2d80fbbfe9c9c34edc3100",
   "public.invoice_provider_offered": "1ad7be992164e5fef5a45e7f2face4dc",
-  "public.invoice_provider_secret_set": "9bd950d799300a8fb02e8737acaef387",
+  "public.invoice_provider_secret_set": "ac8c43d3d5c3bab48811ca7987f5c5c3",
   "public.invoice_provider_test_claim": "d8506f5c1a2afb6caf594debf379b60a",
   "public.invoice_provider_test_finish": "97e5b08bc581ea5275598efd353de8d1",
 };
@@ -215,13 +218,14 @@ describe("DOC-06: Morning, per business", () => {
       ).id,
     );
     const begun = await begin(owner, { doc_type: "tax_invoice_receipt", payment_ids: [paid] });
-    expect(begun.request).toMatchObject({ payment_ids: [paid] });
+    expect(begun.request).toMatchObject({ payment_ids: [paid], payment_uses: { [paid]: 11800 } });
     const job = await claimJob(begun.request_id as string);
     const claim = await claimOf(job);
     expect(claim).toMatchObject({
       provider: "morning",
       credentials: { organization_id: org, envelope: before.envelope, account_ref: before.account_ref, environment: "sandbox" },
-      payments: [{ payment_id: paid, method: "cheque", amount_agorot: 20000, cheque_number: "777", cheque_bank: "12", cheque_branch: "600" }],
+      // the receipt takes what it needs of the payment (its use), not the whole payment
+      payments: [{ payment_id: paid, method: "cheque", amount_agorot: 11800, cheque_number: "777", cheque_bank: "12", cheque_branch: "600" }],
     });
     await asService((q) => q("select public.finish_job($1, $2, false, null, false, false)", [job.id, job.lease]));
     expect((await pgError(run(owner, (q) => q("select public.invoice_issue_claim($1, $2)", [job.id, job.lease])))).code).toBe("42501");
@@ -243,6 +247,42 @@ describe("DOC-06: Morning, per business", () => {
     const job = await claimJob(begun.request_id as string);
     expect(await claimOf(job)).toEqual({ refused: "invoice:payment_changed" });
     await finishJob(job);
+    await closeRequests();
+  });
+
+  it("M-c: a payment backs receipts only up to its amount; a failed request frees what it took", async () => {
+    // a receipt of these lines is 10,000 (no VAT on a receipt). Each request is parked as stale (it still backs its payments)
+    // so the next begin is not the same person's reload of a pending one (rule 5)
+    const park = (id: unknown) => asAdmin((q) => q("update app.invoice_issue_requests set status = 'stale', error_code = 'stale' where id = $1", [id]));
+    const whole = await payment(owner, 10000);
+    const first = await begin(owner, { doc_type: "receipt", payment_ids: [whole] });
+    await park(first.request_id);
+    expect(await pgError(begin(owner, { doc_type: "receipt", payment_ids: [whole] }))).toMatchObject({ code: "P0001", hint: "invoice:payment_used" });
+    // partial: 15,000 backs one receipt and half of another
+    const bigger = await payment(owner, 15000);
+    const second = await begin(owner, { doc_type: "receipt", payment_ids: [bigger] });
+    expect(second.request).toMatchObject({ payment_uses: { [bigger]: 10000 } });
+    await park(second.request_id);
+    expect(await pgError(begin(owner, { doc_type: "receipt", payment_ids: [bigger] }))).toMatchObject({ hint: "invoice:payment_used" });
+    const rest = await payment(owner, 5000);
+    const third = await begin(owner, { doc_type: "receipt", payment_ids: [bigger, rest] });
+    expect(third.request).toMatchObject({ payment_uses: { [bigger]: 5000, [rest]: 5000 } });
+    await park(third.request_id);
+    // an issued one keeps holding it; a failed one frees it
+    await asAdmin((q) => q("update app.invoice_issue_requests set status = 'issued' where id = $1", [second.request_id]));
+    expect(await pgError(begin(owner, { doc_type: "receipt", payment_ids: [bigger] }))).toMatchObject({ hint: "invoice:payment_used" });
+    await asAdmin((q) => q("update app.invoice_issue_requests set status = 'failed', error_code = 'x' where id = $1", [first.request_id]));
+    const again = await begin(owner, { doc_type: "receipt", payment_ids: [whole] });
+    expect(again.request).toMatchObject({ payment_uses: { [whole]: 10000 } });
+    // the claim judges it again: another request took the payment meanwhile = invoice:payment_changed
+    await asAdmin((q) =>
+      q("update app.invoice_issue_requests set payload = jsonb_set(payload, '{payment_uses}', jsonb_build_object($2::text, 10000)) where id = $1", [first.request_id, whole]),
+    );
+    await asAdmin((q) => q("update app.invoice_issue_requests set status = 'pending', error_code = null where id = $1", [first.request_id]));
+    const job = await claimJob(again.request_id as string);
+    expect(await claimOf(job)).toEqual({ refused: "invoice:payment_changed" });
+    await finishJob(job);
+    await asAdmin((q) => q("update app.invoice_issue_requests set status = 'failed', error_code = 'x' where id = any($1::uuid[])", [[first.request_id, second.request_id, third.request_id]]));
     await closeRequests();
   });
 
@@ -305,6 +345,12 @@ describe("DOC-06: Morning, per business", () => {
     // the same account is not "another"
     await setKey(owner, org, envelope(), (await stored(org)).account_ref);
     await closeRequests();
+    // an open documents pull of the old account holds it too
+    const pull = await asAdmin(async (q) =>
+      (await one<{ id: string }>(q, "insert into app.invoice_document_pulls (organization_id, kind, provider, from_date, to_date) values ($1, 'pull', 'morning', current_date - 1, current_date) returning id", [org])).id,
+    );
+    expect(await pgError(setKey(owner, org, envelope(), ref()))).toMatchObject({ hint: "invoice:account_busy" });
+    await asAdmin((q) => q("update app.invoice_document_pulls set status = 'done', finished_at = now() where id = $1", [pull]));
     void begun;
     await asAdmin((q) =>
       q("insert into app.invoice_provider_customers (organization_id, provider, contact_id, provider_customer_id, details_sha256) values ($1, 'morning', $2, 'cli-1', $3)", [org, contact, "0".repeat(64)]),
@@ -356,7 +402,7 @@ describe("DOC-06: Morning, per business", () => {
   });
 
   it("the new functions are the reviewed ones, with their grants", async () => {
-    const names = Object.keys(REVIEWED_MD5).length > 0 ? Object.keys(REVIEWED_MD5) : PINNED;
+    const names = PINNED;
     const rows = await asAdmin(
       async (q) =>
         (
@@ -392,6 +438,8 @@ const PINNED = [
   "app.invoice_issue_requests_verify",
   "app.invoice_document_pulls_verify",
   "app.invoice_issue_payment_ids",
+  "app.invoice_payment_locks",
+  "app.invoice_payment_backed",
   "app.invoice_issue_payments_of",
   "app.invoice_issue_payments_cover",
   "app.invoice_rounding_notice",

@@ -1,7 +1,8 @@
 -- =============================================================================
 -- DOC-06 (owner (478) ב, (480) ג, 23 November 2026): the payments a receipt names, and the provider's rounding
 -- =============================================================================
--- * Owner (478) ב: a receipt or a tax invoice-receipt names the payments it is for. `p_doc.payment_ids` (1..20 ids) is judged
+-- * Owner (478) ב: a receipt or a tax invoice-receipt names the payments it is for (and, delta review M-c, each payment backs
+--   receipts only up to its counted amount: `payment_uses`, app.invoice_payment_backed, hint invoice:payment_used). `p_doc.payment_ids` (1..20 ids) is judged
 --   by app.invoice_issue_payment_ids inside app.invoice_issue_open: payments of this business, recorded or confirmed, of the
 --   same customer as the document (app.money_same_customer_doc, PAY-02's rule), whose counted amounts (public.payment_counted,
 --   refunds out) cover the document's total; hints invoice:payment, invoice:payment_amount; Morning needs them for these two
@@ -21,9 +22,18 @@
 --   the lookup searches that day only), and the receipt's `payments`.
 -- Every statement is safe to run twice. No drops, no row removal, no escaped code points.
 
-alter table public.accounting_documents add column if not exists expected_total_agorot bigint
-  check (expected_total_agorot is null or expected_total_agorot between 1 and 1000000000000);
+alter table public.accounting_documents add column if not exists expected_total_agorot bigint;
 alter table public.accounting_documents add column if not exists rounding_review_at timestamptz;
+-- RVW-136: added not valid here, validated in the next file (the add's lock is held to this file's commit)
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'accounting_documents_expected_total_range'
+                   and conrelid = 'public.accounting_documents'::regclass) then
+    alter table public.accounting_documents add constraint accounting_documents_expected_total_range
+      check (expected_total_agorot is null or expected_total_agorot between 1 and 1000000000000) not valid;
+  end if;
+end;
+$$;
 comment on column public.accounting_documents.expected_total_agorot is
   'DOC-06 (owner (480) ג): our computed total when the provider''s differs (server only); the document carries the provider''s.';
 comment on column public.accounting_documents.rounding_review_at is
@@ -32,6 +42,52 @@ comment on column public.accounting_documents.rounding_review_at is
 -- ----------------------------------------------------------------------------
 -- Owner (478) ב: the payments of a receipt
 -- ----------------------------------------------------------------------------
+-- Delta review M-c (the lead's choice): a payment's counted amount backs receipts and invoice-receipts only up to that
+-- amount. A request keeps, beside its `payment_ids`, `payment_uses` {payment id: agorot} (what it takes from each payment,
+-- oldest payment first); what a payment already backs is the sum of the uses of the business's OTHER requests that may stand
+-- for a document: pending, stale, issued, or unrecorded and not yet checked, and never known absent from the provider
+-- (provider_absent_at). A failed request, a checked one, or one known never sent frees its uses. Every judge (begin, the
+-- claim) takes one advisory lock per named payment, in id order, BEFORE any other key of its path (begin), or right after
+-- the job and request rows it holds (the claim); nothing takes a payment row lock, so CLAUDE.md's punch-card rule (payment
+-- rows first, never a key before a payment) is kept.
+
+-- The payments' locks, in id order (ids that are not uuids are left to the judge, which refuses them)
+create or replace function app.invoice_payment_locks(p_org uuid, p_ids jsonb) returns void
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_id uuid;
+begin
+  if p_ids is null or jsonb_typeof(p_ids) <> 'array' or jsonb_array_length(p_ids) > 20 then
+    return;
+  end if;
+  for v_id in
+    select distinct x::uuid from jsonb_array_elements_text(p_ids) x
+     where x ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+     order by 1
+  loop
+    perform pg_advisory_xact_lock(hashtextextended('invoice_payment:' || p_org::text || ':' || v_id::text, 0));
+  end loop;
+end;
+$$;
+revoke all on function app.invoice_payment_locks(uuid, jsonb) from public, anon, authenticated, service_role;
+
+-- What a payment already backs, in the business's other requests that may stand for a document
+create or replace function app.invoice_payment_backed(p_org uuid, p_payment uuid, p_except uuid) returns bigint
+language sql stable security definer
+set search_path = ''
+as $$
+  select coalesce(sum((r.payload -> 'payment_uses' ->> p_payment::text)::bigint), 0)::bigint
+    from app.invoice_issue_requests r
+   where r.organization_id = p_org and r.id is distinct from p_except
+     and r.payload -> 'payment_uses' ? p_payment::text
+     and r.provider_absent_at is null
+     and (r.status in ('pending', 'stale', 'issued') or (r.status = 'unrecorded' and r.error_code is distinct from 'checked'));
+$$;
+revoke all on function app.invoice_payment_backed(uuid, uuid, uuid) from public, anon, authenticated, service_role;
+
+-- The judge: answers {ids, uses} or null (no payments named). The caller holds the payments' locks (app.invoice_payment_locks).
 create or replace function app.invoice_issue_payment_ids(p_org uuid, p_source jsonb, p_type text, p_total bigint,
                                                          p_provider text, p_ids jsonb) returns jsonb
 language plpgsql stable security definer
@@ -41,8 +97,12 @@ declare
   v_ids uuid[] := array[]::uuid[];
   v_item jsonb;
   v_id uuid;
-  v_sum bigint := 0;
   v_pay public.payments;
+  v_left bigint := p_total;
+  v_free bigint;
+  v_take bigint;
+  v_uses jsonb := '{}'::jsonb;
+  v_short boolean := false;
 begin
   if p_ids is null or jsonb_typeof(p_ids) = 'null' or (jsonb_typeof(p_ids) = 'array' and jsonb_array_length(p_ids) = 0) then
     if p_provider = 'morning' and p_type in ('receipt', 'tax_invoice_receipt') then
@@ -68,47 +128,72 @@ begin
                                           (p_source ->> 'company_id')::uuid, v_pay.deal_id, v_pay.contact_id, null) then
       raise exception 'a payment of this customer, recorded or confirmed' using errcode = 'P0001', hint = 'invoice:payment';
     end if;
-    v_sum := v_sum + public.payment_counted(v_pay);
     v_ids := v_ids || v_id;
   end loop;
-  if v_sum < p_total then
+  -- oldest payment first, each up to what it does not already back elsewhere
+  for v_pay in select p.* from public.payments p where p.organization_id = p_org and p.id = any (v_ids) order by p.paid_on, p.id loop
+    v_free := public.payment_counted(v_pay) - app.invoice_payment_backed(p_org, v_pay.id, null);
+    if v_free <= 0 then
+      raise exception 'a payment already backs other receipts' using errcode = 'P0001', hint = 'invoice:payment_used';
+    end if;
+    if v_free < public.payment_counted(v_pay) then
+      v_short := true;
+    end if;
+    v_take := least(v_free, greatest(v_left, 0));
+    v_uses := v_uses || jsonb_build_object(v_pay.id::text, v_take);
+    v_left := v_left - v_take;
+  end loop;
+  if v_left > 0 and v_short then
+    raise exception 'the payments already back other receipts' using errcode = 'P0001', hint = 'invoice:payment_used';
+  end if;
+  if v_left > 0 then
     raise exception 'the payments do not cover the document' using errcode = 'P0001', hint = 'invoice:payment_amount';
   end if;
-  return (select jsonb_agg(x::text order by x) from unnest(v_ids) x);
+  return jsonb_build_object('ids', (select jsonb_agg(x::text order by x) from unnest(v_ids) x), 'uses', v_uses);
 end;
 $$;
 revoke all on function app.invoice_issue_payment_ids(uuid, jsonb, text, bigint, text, jsonb) from public, anon, authenticated, service_role;
 
--- The request's payments, read again (the claim): only recorded or confirmed ones of the business
+-- The request's payments, read again (the claim): only recorded or confirmed ones of the business, each with what THIS
+-- request takes from it (its use; a payment it takes nothing from is left out)
 create or replace function app.invoice_issue_payments_of(p_req app.invoice_issue_requests) returns jsonb
 language sql stable security definer
 set search_path = ''
 as $$
   select coalesce(jsonb_agg(jsonb_build_object(
-           'payment_id', p.id, 'method', p.method, 'amount_agorot', public.payment_counted(p), 'paid_on', p.paid_on,
+           'payment_id', p.id, 'method', p.method,
+           'amount_agorot', (p_req.payload -> 'payment_uses' ->> p.id::text)::bigint, 'paid_on', p.paid_on,
            'installments', p.installments, 'cheque_number', p.cheque_number, 'cheque_bank', p.cheque_bank,
+           -- owner (482) א: an "other" bank's typed name
+           'cheque_bank_name', p.cheque_bank_name,
            'cheque_branch', p.cheque_branch, 'cheque_due_date', p.cheque_due_date) order by p.paid_on, p.id), '[]'::jsonb)
     from public.payments p
    where p.organization_id = p_req.organization_id and p.status in ('recorded', 'confirmed')
-     and p.id::text in (select jsonb_array_elements_text(case when jsonb_typeof(p_req.payload -> 'payment_ids') = 'array'
-                                                              then p_req.payload -> 'payment_ids' else '[]'::jsonb end));
+     and coalesce((p_req.payload -> 'payment_uses' ->> p.id::text)::bigint, 0) > 0;
 $$;
 revoke all on function app.invoice_issue_payments_of(app.invoice_issue_requests) from public, anon, authenticated, service_role;
 
--- Whether every payment the request names is still counted and they still cover its total
+-- Whether every payment the request names is still counted, its use still free of the other requests, and the uses still
+-- cover the request's total (the caller holds the payments' locks)
 create or replace function app.invoice_issue_payments_cover(p_req app.invoice_issue_requests) returns boolean
 language sql stable security definer
 set search_path = ''
 as $$
-  with named as (
+  with uses as (
+    select u.key::uuid as id, u.value::text::bigint as amount
+      from jsonb_each(case when jsonb_typeof(p_req.payload -> 'payment_uses') = 'object' then p_req.payload -> 'payment_uses' else '{}'::jsonb end) u
+  ), named as (
     select x from jsonb_array_elements_text(p_req.payload -> 'payment_ids') x
   ), found as (
-    select public.payment_counted(p) as counted from public.payments p
+    select p.id, public.payment_counted(p) as counted from public.payments p
      where p.organization_id = p_req.organization_id and p.status in ('recorded', 'confirmed')
        and p.id::text in (select x from named)
   )
   select (select count(*) from found) = (select count(*) from named)
-     and coalesce((select sum(counted) from found), 0) >= coalesce((p_req.payload -> 'totals' ->> 'total_agorot')::bigint, 0);
+     and (select count(*) from uses) = (select count(*) from named)
+     and not exists (select 1 from uses u join found f on f.id = u.id
+                      where f.counted - app.invoice_payment_backed(p_req.organization_id, u.id, p_req.id) < u.amount)
+     and coalesce((select sum(amount) from uses), 0) >= coalesce((p_req.payload -> 'totals' ->> 'total_agorot')::bigint, 0);
 $$;
 revoke all on function app.invoice_issue_payments_cover(app.invoice_issue_requests) from public, anon, authenticated, service_role;
 
@@ -144,6 +229,8 @@ declare
   v_payments jsonb;
 begin
   perform app.invoice_issuer_check(p_org);
+  -- delta review M-c: the named payments' locks first, in id order, before any other key of this path
+  perform app.invoice_payment_locks(p_org, p_doc -> 'payment_ids');
   if p_key is null then
     raise exception 'a request needs its key' using errcode = '22023';
   end if;
@@ -302,7 +389,8 @@ begin
     'totals', jsonb_build_object(
       'net_agorot', (v_totals ->> 'net_total_agorot')::bigint, 'vat_agorot', (v_totals ->> 'vat_agorot')::bigint,
       'total_agorot', (v_totals ->> 'total_agorot')::bigint, 'rate_bp', v_rate, 'prices_include_vat', v_gross))
-    || case when v_payments is not null then jsonb_build_object('payment_ids', v_payments) else '{}'::jsonb end;
+    || case when v_payments is not null
+            then jsonb_build_object('payment_ids', v_payments -> 'ids', 'payment_uses', v_payments -> 'uses') else '{}'::jsonb end;
   -- RVW-124, owner (452) ב: the person's hourly and the business's daily cap, judged last, right before the new request
   perform app.invoice_issue_cap_take(p_org);
   insert into app.invoice_issue_requests (organization_id, idempotency_key, requested_by, provider, source, payload)
@@ -380,6 +468,8 @@ begin
                               'doc_date', v_req.payload ->> 'doc_date')
            || app.invoice_provider_credentials(v_req.organization_id, v_req.provider);
   end if;
+  -- delta review M-c: the named payments' locks (after the job and request rows this path holds), in id order
+  perform app.invoice_payment_locks(v_req.organization_id, v_req.payload -> 'payment_ids');
   v_code := case
     when v_req.customer_erased_at is not null then 'customer_erased'
     when not exists (select 1 from public.memberships m

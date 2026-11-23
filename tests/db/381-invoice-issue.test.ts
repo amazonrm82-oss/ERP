@@ -66,7 +66,8 @@ const REVIEWED_MD5: Record<string, string> = {
   // DOC-15 part 3 delta review (was 9275f728…): send_email judged on the address the adapter is given (v_customer's email, app.invoice_customer). Nothing else changed.
   // DOC-06, owner (478) ב (_invoice_issue_payments.sql, was 9d81d638450d1667d4b07bf83e3ac776): 021342's body plus the receipt's
   // payment ids (app.invoice_issue_payment_ids, ids only in the payload); every other line unchanged. Needs DOC-06's review.
-  "app.invoice_issue_open": "ca7a44f764628b205e88016b02f13007",
+  // delta review M-c: the named payments' locks first (app.invoice_payment_locks) and `payment_uses` beside the ids
+  "app.invoice_issue_open": "8c89d0ffcc7ec0795a56b3ec98b76918",
   // RVW-124: the caps (30 per person an hour, 200 per business a day; app.invoice_issue_caps overrides) under one advisory lock per
   // business, and the platform owner's setter (aal2, logged numbers only) and the staff reader
   "app.invoice_issue_cap_take": "055132b0e753ce3f2840b1b3f8c6ff55",
@@ -127,7 +128,8 @@ const REVIEWED_MD5: Record<string, string> = {
   // are joined with app.invoice_provider_credentials (`credentials`: the business's INT-02 envelope, account ref and
   // environment, left out for the fake); the late answer names `doc_date` (review H1); owner (478) ב: one more refusal
   // (invoice:payment_changed) and the last answer's `payments` (app.invoice_issue_payments_of). Needs DOC-06's review.
-  "public.invoice_issue_claim": "eee56aadd846b7ba9d17e964253288dd",
+  // delta review M-c: the named payments' locks after the job and request rows (app.invoice_payment_locks)
+  "public.invoice_issue_claim": "51291e33a02b57b00e3ec582d05505b4",
   // DOC-14 (migration invoice_credit): 021297's body; marking a CREDIT request `checked` is for owners and admins only (hint
   // invoice_credit:check_admin). Was a666cd68ecd81f94257111bc67cb5741; issue requests unchanged.
   // delta review (was 448d0f82…): closing a request whose job was never claimed stamps provider_absent_at (never sent)

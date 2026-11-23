@@ -288,6 +288,8 @@ const RERUN = [
   migrationFile("_invoice_provider_morning.sql"),
   // DOC-06 (owner (478) ב, (480) ג) redefines app.invoice_issue_open, the two claims and the record last
   migrationFile("_invoice_issue_payments.sql"),
+  // RVW-136: validates accounting_documents_expected_total_range, which the file before adds not valid
+  migrationFile("_accounting_documents_expected_total_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
