@@ -60,7 +60,8 @@ case "${1:-start}" in
       if port_taken; then
         fail "port $PORT on 127.0.0.1 is already in use by another server; pick a free TEST_DB_PORT (check with pg_isready -h 127.0.0.1 -p $PORT)"
       fi
-      run "$BIN/pg_ctl -D $DIR/data -o '-p $PORT -c listen_addresses=127.0.0.1 -c unix_socket_directories=$DIR' -l $DIR/log -w start" >/dev/null \
+      # the server runs in UTC whatever the machine's zone, so jsonb timestamps read the same everywhere (RVW-135)
+      run "$BIN/pg_ctl -D $DIR/data -o '-p $PORT -c listen_addresses=127.0.0.1 -c unix_socket_directories=$DIR -c timezone=UTC' -l $DIR/log -w start" >/dev/null \
         || fail "pg_ctl could not start the cluster in $DIR/data on port $PORT (see $DIR/log)"
     fi
     verify_owner

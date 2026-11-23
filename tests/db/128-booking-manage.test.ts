@@ -277,7 +277,10 @@ describe("the personal link of a booking (CAL-10b)", () => {
     expect((await notices(rep)).at(-1)?.title).toContain("הלקוח העביר פגישה");
     // the old link shows it cancelled; the new one manages the new meeting
     expect(await manage(token)).toMatchObject({ status: "cancelled" });
-    expect(await manage(moved.manage_token as string)).toMatchObject({ status: "planned", starts_at: expect.stringContaining(`${day}T11:00`) });
+    const movedView = await manage(moved.manage_token as string);
+    expect(movedView).toMatchObject({ status: "planned" });
+    // compare instants: the jsonb text follows the server's TimeZone (RVW-135)
+    expect(new Date(movedView.starts_at as string).toISOString()).toBe(at(day, "11:00"));
     expect((await pgError(change(token, at(day, "15:00")))).hint).toBe("booking:too_late");
     // the page off: no change (a cancel still works)
     await setPage("is_active = false");
