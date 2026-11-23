@@ -40,7 +40,8 @@ const REVIEWED_MD5: Record<string, string> = {
   "public.platform_billing_close": "dd2d3152a28258f186ace512a4a6029b",
   // delta review: the token's shape and binding, the page hosts, our failure days
   "app.billing_token_ok": "bfd1b47160b06f1636d36db7ab233f6e",
-  "app.billing_token_bound": "dc8f8d46d4c26b7375e68e1db28c349b",
+  // owner (464) ב, 23 November 2026: redefined in 021349, its own secret (billing_method_signing_secret), no sub-key; reviewed
+  "app.billing_token_bound": "55fc1aa07b3281797c9ae347d4c81dae",
   "app.billing_page_hosts": "f3854ed9bae528beda1248ca3fcf8856",
   "app.billing_our_failure_days": "ee33e2ebc70a71229c579b7586e69f2e",
   "public.billing_change_begin": "d84bafb90b3f67f84b10d72e0986baf8",
@@ -70,13 +71,14 @@ describe("subscription billing (BIL-02..BIL-07)", () => {
   const methodRecord = (u: U, request: string, result: Answer, o = org) => rpc(u, "public.billing_method_record($1, $2, $3)", [o, request, JSON.stringify(result)]);
   const ciphertext = `ps1.1.${"a".repeat(16)}.${"b".repeat(40)}.${"c".repeat(22)}`;
   const token = { ciphertext, last4: "4242", exp_month: 12, exp_year: 2030 };
-  // delta review NEW-1: the server's binding (method.ts tokenBindingText, app.billing_token_bound) under the shared secret
-  const SERVER_SECRET = "bil-test-server-secret";
+  // delta review NEW-1, owner (464) ב: the server's binding (method.ts tokenBindingText, app.billing_token_bound) under its
+  // own secret, billing_method_signing_secret (32 characters at least)
+  const SERVER_SECRET = "bil-test-method-signing-secret-0123456789";
   let priorSecret: string | null = null;
   const bound = (requestId: string, t: typeof token = token) => ({
     ...t,
-    // delta review L2: the sub-key HMAC-SHA256(secret, 'mexuz-billing-binding-v1')
-    binding: createHmac("sha256", createHmac("sha256", SERVER_SECRET).update("mexuz-billing-binding-v1", "utf8").digest())
+    // owner (464) ב: HMAC-SHA256(billing_method_signing_secret, the text), no sub-key
+    binding: createHmac("sha256", SERVER_SECRET)
       .update(`mexuz-billing-token|${requestId}|${t.ciphertext}|${t.last4}|${t.exp_month}|${t.exp_year}`, "utf8")
       .digest("hex"),
   });
@@ -146,8 +148,8 @@ describe("subscription billing (BIL-02..BIL-07)", () => {
       await q("insert into app.platform_staff (user_id, role) values ($1, 'support') on conflict (user_id) do update set role = excluded.role", [support.id]);
       await q("insert into app.platform_staff (user_id, role) values ($1, 'owner') on conflict (user_id) do update set role = excluded.role", [platformOwner.id]);
       await q("insert into app.settings (key, value) values ('billing_fake', 'on') on conflict (key) do update set value = excluded.value");
-      priorSecret = (await q<{ v: string }>("select value as v from app.settings where key = 'push_dispatch_secret'")).rows[0]?.v ?? null;
-      await q("insert into app.settings (key, value) values ('push_dispatch_secret', $1) on conflict (key) do update set value = excluded.value", [SERVER_SECRET]);
+      priorSecret = (await q<{ v: string }>("select value as v from app.settings where key = 'billing_method_signing_secret'")).rows[0]?.v ?? null;
+      await q("insert into app.settings (key, value) values ('billing_method_signing_secret', $1) on conflict (key) do update set value = excluded.value", [SERVER_SECRET]);
       await q("update app.job_kind_seen set last_claimed_at = now() where kind = 'billing.charge'");
     });
     plan = await asAdmin((q) =>
@@ -163,8 +165,8 @@ describe("subscription billing (BIL-02..BIL-07)", () => {
     await asAdmin(async (q) => {
       await q("delete from app.platform_staff where user_id = any($1::uuid[])", [[finance.id, support.id, platformOwner.id]]);
       await q("delete from app.settings where key = 'billing_fake'");
-      if (priorSecret === null) await q("delete from app.settings where key = 'push_dispatch_secret'");
-      else await q("update app.settings set value = $1 where key = 'push_dispatch_secret'", [priorSecret]);
+      if (priorSecret === null) await q("delete from app.settings where key = 'billing_method_signing_secret'");
+      else await q("update app.settings set value = $1 where key = 'billing_method_signing_secret'", [priorSecret]);
     });
   });
 
@@ -224,10 +226,16 @@ describe("subscription billing (BIL-02..BIL-07)", () => {
     // delta review NEW-1: a ciphertext the owner's session made (unbound, wrongly bound, or bound to another request) is never kept
     const unbound = () => asAdmin((q2) => count(q2, "select 1 from app.platform_log where action = 'billing.method_unbound' and organization_id = $1", [org]));
     const unbound0 = await unbound();
-    // a token bound with the bearer secret itself (not the sub-key) is refused too (delta review L2)
-    const direct = { ...token, binding: createHmac("sha256", SERVER_SECRET).update(`mexuz-billing-token|x|${token.ciphertext}`).digest("hex") };
-    for (const t of [token, { ...token, binding: "0".repeat(64) }, bound(randomUUID()), direct]) {
+    // owner (464) ב: a token bound the old way (a sub-key of the same value) for the right request is refused too
+    const oldWay = (requestId: string) => ({
+      ...token,
+      binding: createHmac("sha256", createHmac("sha256", SERVER_SECRET).update("mexuz-billing-binding-v1", "utf8").digest())
+        .update(`mexuz-billing-token|${requestId}|${token.ciphertext}|${token.last4}|${token.exp_month}|${token.exp_year}`, "utf8")
+        .digest("hex"),
+    });
+    for (const make of [() => token, () => ({ ...token, binding: "0".repeat(64) }), () => bound(randomUUID()), oldWay]) {
       const other = await methodBegin(owner);
+      const t = make(other.request_id as string);
       // delta review L1: answered 'unavailable' and logged for staff
       expect(await methodRecord(owner, other.request_id as string, { ok: true, provider_page_id: "p", token: t })).toEqual({ status: "unavailable" });
       expect(await request(other.request_id as string)).toMatchObject({ status: "failed", code: "token_unbound" });
@@ -693,11 +701,28 @@ describe("subscription billing (BIL-02..BIL-07)", () => {
     const w = await asMfaUser(support.id, async (q) => (await one<{ r: Answer }>(q, "select public.platform_billing($1) as r", [org])).r.warnings as Answer);
     expect(w).toMatchObject({ our_failure_alarm: true, last_our_code: "token_unreadable" });
     // the database holds the secret with spaces around it: a token bound with the trimmed secret is still taken
-    await asAdmin((q) => q("update app.settings set value = $1 where key = 'push_dispatch_secret'", [`  ${SERVER_SECRET}\n`]));
+    await asAdmin((q) => q("update app.settings set value = $1 where key = 'billing_method_signing_secret'", [`  ${SERVER_SECRET}\n`]));
     await asAdmin((q) => q("update app.billing_requests set created_at = now() - interval '2 hours' where organization_id = $1 and kind = 'setup'", [org]));
     const begun = await methodBegin(owner);
     expect(await methodRecord(owner, begun.request_id as string, { ok: true, provider_page_id: "fake_page_new", token: bound(begun.request_id as string) })).toEqual({ status: "saved" });
-    await asAdmin((q) => q("update app.settings set value = $1 where key = 'push_dispatch_secret'", [SERVER_SECRET]));
+    await asAdmin((q) => q("update app.settings set value = $1 where key = 'billing_method_signing_secret'", [SERVER_SECRET]));
+    // owner (464) ב: only billing_method_signing_secret binds: a secret under 32 characters binds nothing, and push_dispatch_secret
+    // holding the very value binds nothing either
+    await asAdmin(async (q) => {
+      const id = randomUUID();
+      const short = SERVER_SECRET.slice(0, 31);
+      const shortBound = { ...token, binding: createHmac("sha256", short).update(`mexuz-billing-token|${id}|${token.ciphertext}|${token.last4}|${token.exp_month}|${token.exp_year}`, "utf8").digest("hex") };
+      expect((await one<{ v: boolean }>(q, "select app.billing_token_bound($1, $2) as v", [id, JSON.stringify(bound(id))])).v).toBe(true);
+      await q("update app.settings set value = $1 where key = 'billing_method_signing_secret'", [short]);
+      expect((await one<{ v: boolean }>(q, "select app.billing_token_bound($1, $2) as v", [id, JSON.stringify(shortBound)])).v).toBe(false);
+      const priorPush = (await q<{ v: string }>("select value as v from app.settings where key = 'push_dispatch_secret'")).rows[0]?.v ?? null;
+      await q("delete from app.settings where key = 'billing_method_signing_secret'");
+      await q("insert into app.settings (key, value) values ('push_dispatch_secret', $1) on conflict (key) do update set value = excluded.value", [SERVER_SECRET]);
+      expect((await one<{ v: boolean }>(q, "select app.billing_token_bound($1, $2) as v", [id, JSON.stringify(bound(id))])).v).toBe(false);
+      if (priorPush === null) await q("delete from app.settings where key = 'push_dispatch_secret'");
+      else await q("update app.settings set value = $1 where key = 'push_dispatch_secret'", [priorPush]);
+      await q("insert into app.settings (key, value) values ('billing_method_signing_secret', $1)", [SERVER_SECRET]);
+    });
     // the cycle is tried again by itself
     expect(await renew()).toBe(1);
     await failTry(1, "secret_key_missing");

@@ -285,21 +285,25 @@ describe("BIL-03 delta review NEW-1: a saved token is bound by our server, and o
     expect(results).toEqual([{ ok: false, code: "no_binding_secret" }]);
   });
 
-  it("the binding uses the derived sub-key, never the bearer secret itself", async () => {
+  it("the binding uses its own secret, never PUSH_DISPATCH_SECRET (owner (464) ב)", async () => {
     const { createHmac } = await import("node:crypto");
     const { bindBillingToken } = await import("@/features/subscription-billing/binding-server");
-    const prior = process.env.PUSH_DISPATCH_SECRET;
-    process.env.PUSH_DISPATCH_SECRET = "s3cret";
+    const prior = { sign: process.env.BILLING_METHOD_SIGNING_SECRET, push: process.env.PUSH_DISPATCH_SECRET };
+    const secret = "s".repeat(32);
     try {
       const t = { ciphertext: "c", last4: "4242", exp_month: 5, exp_year: 2031 };
-      const sub = createHmac("sha256", "s3cret").update("mexuz-billing-binding-v1").digest();
-      expect(bindBillingToken("r1", t)).toBe(createHmac("sha256", sub).update("mexuz-billing-token|r1|c|4242|5|2031").digest("hex"));
-      expect(bindBillingToken("r1", t)).not.toBe(createHmac("sha256", "s3cret").update("mexuz-billing-token|r1|c|4242|5|2031").digest("hex"));
-      delete process.env.PUSH_DISPATCH_SECRET;
+      process.env.BILLING_METHOD_SIGNING_SECRET = `  ${secret}\n`;
+      expect(bindBillingToken("r1", t)).toBe(createHmac("sha256", secret).update("mexuz-billing-token|r1|c|4242|5|2031").digest("hex"));
+      process.env.BILLING_METHOD_SIGNING_SECRET = secret.slice(0, 31);
+      expect(bindBillingToken("r1", t)).toBeNull();
+      delete process.env.BILLING_METHOD_SIGNING_SECRET;
+      process.env.PUSH_DISPATCH_SECRET = secret;
       expect(bindBillingToken("r1", t)).toBeNull();
     } finally {
-      if (prior === undefined) delete process.env.PUSH_DISPATCH_SECRET;
-      else process.env.PUSH_DISPATCH_SECRET = prior;
+      for (const [k, v] of [["BILLING_METHOD_SIGNING_SECRET", prior.sign], ["PUSH_DISPATCH_SECRET", prior.push]] as const) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
     }
   });
 

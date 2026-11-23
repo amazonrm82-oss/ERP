@@ -116,7 +116,6 @@ const PUSH_SECRET_READERS = [
   "src/features/meta-leads/webhook.ts",
   "src/features/files/cleanup-server.ts",
   "src/features/notifications/push-server.ts",
-  "src/features/subscription-billing/binding-server.ts",
 ];
 const pushSecretSelectors = [
   "MemberExpression[property.name='PUSH_DISPATCH_SECRET']",
@@ -128,6 +127,20 @@ const pushSecretSelectors = [
 ].map((selector) => ({
   selector,
   message: "PUSH_DISPATCH_SECRET is read only by the files in PUSH_SECRET_READERS (eslint.config.mjs).",
+}));
+// BIL-03, owner (464) ב: the secret that signs a saved payment method (BILLING_METHOD_SIGNING_SECRET, the database holds the same
+// value as app.settings billing_method_signing_secret) is read in ONE file only; PUSH_DISPATCH_SECRET is not used for it.
+const BILLING_METHOD_SIGNER = "src/features/subscription-billing/binding-server.ts";
+const signingSecretSelectors = [
+  "MemberExpression[property.name='BILLING_METHOD_SIGNING_SECRET']",
+  "MemberExpression[property.value='BILLING_METHOD_SIGNING_SECRET']",
+  "Property[key.name='BILLING_METHOD_SIGNING_SECRET']",
+  "Property[key.value='BILLING_METHOD_SIGNING_SECRET']",
+  "Literal[value='BILLING_METHOD_SIGNING_SECRET']",
+  "TemplateElement[value.raw=/BILLING_METHOD_SIGNING_SECRET/]",
+].map((selector) => ({
+  selector,
+  message: "BILLING_METHOD_SIGNING_SECRET is read only by src/features/subscription-billing/binding-server.ts, owner (464) ב.",
 }));
 const authForwarderPattern = {
   regex: "(^@/lib/supabase/auth-forwarding-server$|/auth-forwarding-server$)",
@@ -261,38 +274,43 @@ const eslintConfig = defineConfig([
     files: ["src/**/*.ts", "src/**/*.tsx"],
     ignores: [JWT_SECRET_SIGNER, AUTH_FORWARDER, TURNSTILE_VERIFIER, INFORU_ADAPTER, RESEND_ADAPTER, BILLING_PROVIDER_READER],
     rules: {
-      "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...resendKeySelectors, ...billingKeySelectors, ...pushSecretSelectors],
+      "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...resendKeySelectors, ...billingKeySelectors, ...pushSecretSelectors, ...signingSecretSelectors],
     },
   },
   {
     files: [INFORU_ADAPTER],
-    rules: { "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...resendKeySelectors, ...billingKeySelectors, ...pushSecretSelectors] },
+    rules: { "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...resendKeySelectors, ...billingKeySelectors, ...pushSecretSelectors, ...signingSecretSelectors] },
   },
   {
     files: [RESEND_ADAPTER],
-    rules: { "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...billingKeySelectors, ...pushSecretSelectors] },
+    rules: { "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...billingKeySelectors, ...pushSecretSelectors, ...signingSecretSelectors] },
   },
   {
     files: [BILLING_PROVIDER_READER],
-    rules: { "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...resendKeySelectors, ...pushSecretSelectors] },
+    rules: { "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...resendKeySelectors, ...pushSecretSelectors, ...signingSecretSelectors] },
+  },
+  // the payment-method signer keeps every other rule of the main block (owner (464) ב)
+  {
+    files: [BILLING_METHOD_SIGNER],
+    rules: { "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...resendKeySelectors, ...billingKeySelectors, ...pushSecretSelectors] },
   },
   // the readers of the shared server secret keep every other rule of the main block
   {
     files: PUSH_SECRET_READERS,
-    rules: { "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...resendKeySelectors, ...billingKeySelectors] },
+    rules: { "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...resendKeySelectors, ...billingKeySelectors, ...signingSecretSelectors] },
   },
   // the signer, the forwarder and the Turnstile check keep every other rule of the block above
   {
     files: [JWT_SECRET_SIGNER],
-    rules: { "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...resendKeySelectors, ...billingKeySelectors, ...pushSecretSelectors] },
+    rules: { "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...resendKeySelectors, ...billingKeySelectors, ...pushSecretSelectors, ...signingSecretSelectors] },
   },
   {
     files: [AUTH_FORWARDER],
-    rules: { "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...jwtSecretSelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...resendKeySelectors, ...billingKeySelectors, ...pushSecretSelectors] },
+    rules: { "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...jwtSecretSelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...resendKeySelectors, ...billingKeySelectors, ...pushSecretSelectors, ...signingSecretSelectors] },
   },
   {
     files: [TURNSTILE_VERIFIER],
-    rules: { "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...inforuKeySelectors, ...resendKeySelectors, ...billingKeySelectors, ...pushSecretSelectors] },
+    rules: { "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...inforuKeySelectors, ...resendKeySelectors, ...billingKeySelectors, ...pushSecretSelectors, ...signingSecretSelectors] },
   },
   // FXC-08 (the service key), IMP-04 (the person's token) and FXS-12 (the sign-in forwarder): one rule, so the allow-lists
   // are judged together
