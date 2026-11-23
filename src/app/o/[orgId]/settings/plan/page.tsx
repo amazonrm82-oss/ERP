@@ -14,6 +14,8 @@ import { getOrgContextForOwner } from "@/features/shell/queries";
 import { trialEndBannerText } from "@/features/trial-end/notice";
 import { getTrialEndNotice } from "@/features/trial-end/queries";
 import { SupportContact } from "@/features/support/components/support-contact";
+import { BillingPanel } from "@/features/subscription-billing/components/billing-panel";
+import { getBillingSummary } from "@/features/subscription-billing/queries";
 import { cn } from "@/lib/cn";
 import { daysUntil, formatDate, formatNumber } from "@/lib/format";
 
@@ -28,7 +30,7 @@ const STATUS: Record<string, string> = {
   canceled: "בוטלה",
 };
 
-// FXU-04: until there is billing, the plan and its usage, read only, with the way to reach us.
+// FXU-04: the plan and its usage; BIL-02..BIL-07: choosing and paying for the plan (while a billing provider is offered).
 export default async function PlanUsagePage({ params }: Props) {
   const { orgId } = await params;
   // also for the owner of a business closed until payment: choosing a plan is the way back (BIL-09)
@@ -45,7 +47,16 @@ export default async function PlanUsagePage({ params }: Props) {
     return null;
   }
   const trialDays = plan.status === "trialing" ? daysUntil(plan.trialEndsAt) : null;
-  const [cards, trialEnd, smsBalance] = await Promise.all([listPlanCards(orgId, plan.planKey), getTrialEndNotice(orgId), getSmsBalance(orgId)]);
+  const [cards, trialEnd, smsBalance, billing] = await Promise.all([
+    listPlanCards(orgId, plan.planKey),
+    getTrialEndNotice(orgId),
+    getSmsBalance(orgId),
+    getBillingSummary(orgId),
+  ]);
+  // BIL-02: only available plans are offered (the current one too, to change its seats or cycle)
+  const billingPlans = cards
+    .filter((card) => card.availability === "available" || card.current)
+    .map((card) => ({ key: card.key, name: card.name_he, monthly: card.price_monthly_agorot, annual: card.price_annual_agorot, unit: card.price_unit }));
   // BIL-08: an ended trial says so only while the trial-end switch covers the business; else it is just the plan
   const trialOver = trialDays !== null && trialDays <= 0;
   const statusKey = trialOver && !trialEnd ? "active" : plan.status;
@@ -63,8 +74,12 @@ export default async function PlanUsagePage({ params }: Props) {
             <p className="text-md text-ink-soft">{`נשארו ${formatNumber(trialDays)} ימי ניסיון, עד ${formatDate(plan.trialEndsAt)}.`}</p>
           ) : null}
           {trialEnd ? <p className="text-md font-medium">{trialEndBannerText(trialEnd)}</p> : null}
-          <p className="text-md text-ink-soft">תשלום ושינוי חבילה מתוך המערכת עוד לא זמינים. כדי לשנות חבילה, דברו איתנו:</p>
-          <SupportContact />
+          {billing?.providerReady ? null : (
+            <>
+              <p className="text-md text-ink-soft">תשלום ושינוי חבילה מתוך המערכת עוד לא זמינים. כדי לשנות חבילה, דברו איתנו:</p>
+              <SupportContact />
+            </>
+          )}
         </CardBody>
       </Card>
 
@@ -74,6 +89,9 @@ export default async function PlanUsagePage({ params }: Props) {
           <PlanCards orgId={orgId} plans={cards} />
         </CardBody>
       </Card>
+
+      {/* BIL-02..BIL-07 (owner (419) א): Mexuz's own billing; a charge is made by the background worker */}
+      {billing ? <BillingPanel orgId={orgId} summary={billing.summary} providerReady={billing.providerReady} plans={billingPlans} /> : null}
 
       <Card aria-labelledby="usage-title">
         <CardHeader id="usage-title" title="שימוש מול מכסות החבילה" />

@@ -38,6 +38,18 @@ export const ACTION_LABELS: Record<string, string> = {
   "qr_external.block": "כיבוי הקישורים החיצוניים בקודי QR",
   // SMS-06: a prepaid SMS pack loaded by hand
   "sms.grant": "טעינת חבילת SMS",
+  // BIL-03/04/07: Mexuz's billing of a business
+  "billing.read": "צפייה בחיובי מנוי של עסק",
+  "billing.unrecorded_read": "צפייה בחיובים שבבדיקה",
+  "billing.close": "סגירת חיוב מנוי אחרי בדיקה מול ספק הסליקה",
+  "billing.webhook_unknown": "אירוע מספק הסליקה שלא נמצאה לו בקשה",
+  "billing.our_failure": "חיוב מנוי לא בוצע בגלל תקלה אצלנו",
+  "billing.method_unbound": "שמירת אמצעי תשלום נדחתה (אין קשירה מהשרת)",
+  "billing.resume": "חידוש ניסיונות החיוב אחרי תקלה אצלנו",
+  "billing.our_failure_alarm": "התראה: שלושה ימים קלנדריים של תקלה אצלנו בחידוש מנוי",
+  "billing.seats_over_max": "חידוש מנוי עם יותר משתמשים מהמותר בחבילה",
+  "billing.read_only": "העסק עבר לקריאה בלבד אחרי חידוש שלא עבר",
+  "billing.reopened": "העסק נפתח אחרי תשלום",
   // RVW-124: a business's caps on new invoice issue requests
   "invoice_issue.cap": "מכסת בקשות להפקת מסמכים",
   "qr_external.unblock": "החזרת הקישורים החיצוניים בקודי QR",

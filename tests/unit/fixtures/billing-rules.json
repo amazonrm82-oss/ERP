@@ -1,0 +1,43 @@
+{
+  "price": [
+    { "monthly": 6900, "annual": 5900, "unit": "seat", "cycle": "monthly", "seats": 3, "expect": 20700 },
+    { "monthly": 6900, "annual": 5900, "unit": "seat", "cycle": "annual", "seats": 3, "expect": 212400 },
+    { "monthly": 7900, "annual": 6900, "unit": "org", "cycle": "monthly", "seats": 5, "expect": 7900 },
+    { "monthly": 7900, "annual": 6900, "unit": "org", "cycle": "annual", "seats": 1, "expect": 82800 },
+    { "monthly": 0, "annual": 0, "unit": "seat", "cycle": "monthly", "seats": 2, "expect": 0 },
+    { "monthly": 6900, "annual": 5900, "unit": "seat", "cycle": "monthly", "seats": 0, "expect": null },
+    { "monthly": 6900, "annual": 5900, "unit": "team", "cycle": "monthly", "seats": 1, "expect": null },
+    { "monthly": 6900, "annual": 5900, "unit": "seat", "cycle": "weekly", "seats": 1, "expect": null }
+  ],
+  "period_end": [
+    { "start": "2026-11-22", "cycle": "monthly", "anchor": 22, "expect": "2026-12-22" },
+    { "start": "2026-12-22", "cycle": "monthly", "anchor": 22, "expect": "2027-01-22" },
+    { "start": "2027-01-31", "cycle": "monthly", "anchor": 31, "expect": "2027-02-28" },
+    { "start": "2027-02-28", "cycle": "monthly", "anchor": 31, "expect": "2027-03-31" },
+    { "start": "2028-01-30", "cycle": "monthly", "anchor": 30, "expect": "2028-02-29" },
+    { "start": "2026-11-22", "cycle": "annual", "anchor": 22, "expect": "2027-11-22" },
+    { "start": "2028-02-29", "cycle": "annual", "anchor": 29, "expect": "2029-02-28" },
+    { "start": "2026-11-22", "cycle": "weekly", "anchor": 22, "expect": null },
+    { "start": "2026-11-22", "cycle": "monthly", "anchor": 0, "expect": null }
+  ],
+  "prorate": [
+    { "full": 20700, "total": 30, "left": 15, "expect": 10350 },
+    { "full": 6900, "total": 31, "left": 10, "expect": 2226 },
+    { "full": 6900, "total": 30, "left": 30, "expect": 6900 },
+    { "full": 6900, "total": 30, "left": 0, "expect": 0 },
+    { "full": 6900, "total": 30, "left": 45, "expect": 6900 },
+    { "full": 6900, "total": 30, "left": -2, "expect": 0 },
+    { "full": 1, "total": 2, "left": 1, "expect": 1 },
+    { "full": 3, "total": 2, "left": 1, "expect": 2 },
+    { "full": 6900, "total": 0, "left": 0, "expect": null },
+    { "full": -1, "total": 30, "left": 3, "expect": null }
+  ],
+  "vat": [
+    { "net": 20700, "rate": 1800, "expect": 3726 },
+    { "net": 2226, "rate": 1800, "expect": 401 },
+    { "net": 25, "rate": 1800, "expect": 5 },
+    { "net": 0, "rate": 1800, "expect": 0 },
+    { "net": 1000, "rate": 0, "expect": 0 },
+    { "net": -1, "rate": 1800, "expect": null }
+  ]
+}

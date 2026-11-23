@@ -195,6 +195,14 @@ export async function getInvoiceIssueCap(orgId: string): Promise<InvoiceIssueCap
   return parseInvoiceIssueCap(data);
 }
 
+/** BIL-02..BIL-07: a business's subscription billing as platform staff see it (null = not read). */
+export async function getPlatformBilling(orgId: string): Promise<Obj | null> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("platform_billing", { p_org: orgId });
+  if (error || !data || typeof data !== "object" || Array.isArray(data)) return null;
+  return data as Obj;
+}
+
 export async function listPlatformLog(orgId: string | null, limit = 100): Promise<Obj[]> {
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("platform_log_list", { p_org: orgId, p_limit: limit });

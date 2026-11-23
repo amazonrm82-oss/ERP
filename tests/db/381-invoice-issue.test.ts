@@ -92,11 +92,12 @@ const REVIEWED_MD5: Record<string, string> = {
   // ({link_id}) and payment_link.refund ({request_id}) added; every earlier kind's branch, invoice.issue's included, is unchanged
   // WEB-05 (migration signup_service_emails; was af20fc3f… and 0a583cd6…): signup.send ({organization_id, user_id, kind})
   // added; every earlier kind's branch is unchanged (021317's body copied)
-  "app.job_kinds": "bae046b31963282b6dd2b64d358056df",
-  // DOC-15 part 3 (_document_message_payload.sql, was 1ef8d4ac…): document_id added (a requested_document to a contact by email only, nothing else); every earlier kind's branch is 021323's body (mechanical diff). Needs the lead's review.
-  // DOC-15 (owner (453) ב, was d3707195…): document_id also on an automatic SMS (channel sms without reply_to_user_id); nothing
-  // else changed.
-  "app.job_payload_ok": "68cb0badb6c93aa050612041ea16a8c4",
+  // BIL-04 (migration _billing_job_kind.sql, was bae046b3…): billing.charge added, every other kind unchanged
+  "app.job_kinds": "bf0adb0947d655e10cf8e4c63acf9b1d",
+  // DOC-15 part 3 (_document_message_payload.sql, was 1ef8d4ac…): document_id added (a requested_document to a contact by email only, nothing else)
+  // DOC-15 (owner (453) ב, was d3707195…): document_id also on an automatic SMS (channel sms without reply_to_user_id)
+  // BIL-04 (_billing_job_kind.sql, was 68cb0bad…, settled at merge 23 November 2026): DOC-15's body plus the billing.charge branch only
+  "app.job_payload_ok": "02468b45cddccad9b8c4e733574544c1",
   "app.merge_invoice_issue_requests": "1cd6caad6241cf0e7e225ae508862f6e",
   "public.invoice_credit_begin": "b078292f9cd4aac6ec416ee597fe0d7e",
   // delta review (was 89d27137…): refuses a request the provider issued; stamps credit_released_at / _by only

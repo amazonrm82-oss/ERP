@@ -95,6 +95,40 @@ const resendKeySelectors = [
   selector,
   message: "The Resend keys are read only by the adapter (src/features/messaging/providers/resend.ts), owner (268) א.",
 }));
+// BIL-03 (owner (419) א, (461) ב): the billing provider's settings and secrets (BILLING_PROVIDER, FAKE_BILLING_*, and a real
+// provider's keys under BILLING_PROVIDER_*) are read in ONE file only, the provider choice.
+const BILLING_PROVIDER_READER = "src/features/subscription-billing/providers/select.ts";
+const billingKeySelectors = [
+  "MemberExpression[property.name=/^(BILLING_PROVIDER|FAKE_BILLING_)/]",
+  "MemberExpression[property.value=/^(BILLING_PROVIDER|FAKE_BILLING_)/]",
+  "Property[key.name=/^(BILLING_PROVIDER|FAKE_BILLING_)/]",
+  "Property[key.value=/^(BILLING_PROVIDER|FAKE_BILLING_)/]",
+  "Literal[value=/^(BILLING_PROVIDER|FAKE_BILLING_)/]",
+  "TemplateElement[value.raw=/(BILLING_PROVIDER|FAKE_BILLING_)/]",
+].map((selector) => ({
+  selector,
+  message: "The billing provider's settings are read only by src/features/subscription-billing/providers/select.ts, owner (461) ב.",
+}));
+// BIL-03 delta review L2: PUSH_DISPATCH_SECRET (the shared server secret the database also holds) is read only by these files;
+// a new reader fails lint until it is added here.
+const PUSH_SECRET_READERS = [
+  "src/features/jobs/run-server.ts",
+  "src/features/meta-leads/webhook.ts",
+  "src/features/files/cleanup-server.ts",
+  "src/features/notifications/push-server.ts",
+  "src/features/subscription-billing/binding-server.ts",
+];
+const pushSecretSelectors = [
+  "MemberExpression[property.name='PUSH_DISPATCH_SECRET']",
+  "MemberExpression[property.value='PUSH_DISPATCH_SECRET']",
+  "Property[key.name='PUSH_DISPATCH_SECRET']",
+  "Property[key.value='PUSH_DISPATCH_SECRET']",
+  "Literal[value='PUSH_DISPATCH_SECRET']",
+  "TemplateElement[value.raw=/PUSH_DISPATCH_SECRET/]",
+].map((selector) => ({
+  selector,
+  message: "PUSH_DISPATCH_SECRET is read only by the files in PUSH_SECRET_READERS (eslint.config.mjs).",
+}));
 const authForwarderPattern = {
   regex: "(^@/lib/supabase/auth-forwarding-server$|/auth-forwarding-server$)",
   message: "Only the auth actions (src/features/auth/actions.ts) use the sign-in forwarding client (FXS-12, owner (281) א).",
@@ -173,6 +207,9 @@ const serviceKeyAllowList = {
     "src/features/inforu-callbacks/webhook-server.ts",
     // LNK-04 (wave 3 use (2)): the payment provider's webhook (public.payment_link_webhook), after its signature is checked
     "src/features/payment-links/webhook-server.ts",
+    // BIL-03 (owner (419) א, wave 3 use (2)): Mexuz's billing provider's webhook (public.billing_webhook), after its signature
+    // is checked
+    "src/features/subscription-billing/webhook-server.ts",
     // INT-01 (owner, 10 November 2026, answer (227) ב): "test connection" with the stored token
     // (public.integration_test_claim, public.integration_test_finish), after the owner's or admin's session was checked
     "src/features/integrations/test-server.ts",
@@ -222,31 +259,40 @@ const eslintConfig = defineConfig([
   ...nextTs,
   {
     files: ["src/**/*.ts", "src/**/*.tsx"],
-    ignores: [JWT_SECRET_SIGNER, AUTH_FORWARDER, TURNSTILE_VERIFIER, INFORU_ADAPTER, RESEND_ADAPTER],
+    ignores: [JWT_SECRET_SIGNER, AUTH_FORWARDER, TURNSTILE_VERIFIER, INFORU_ADAPTER, RESEND_ADAPTER, BILLING_PROVIDER_READER],
     rules: {
-      "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...resendKeySelectors],
+      "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...resendKeySelectors, ...billingKeySelectors, ...pushSecretSelectors],
     },
   },
   {
     files: [INFORU_ADAPTER],
-    rules: { "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...resendKeySelectors] },
+    rules: { "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...resendKeySelectors, ...billingKeySelectors, ...pushSecretSelectors] },
   },
   {
     files: [RESEND_ADAPTER],
-    rules: { "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...inforuKeySelectors] },
+    rules: { "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...billingKeySelectors, ...pushSecretSelectors] },
+  },
+  {
+    files: [BILLING_PROVIDER_READER],
+    rules: { "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...resendKeySelectors, ...pushSecretSelectors] },
+  },
+  // the readers of the shared server secret keep every other rule of the main block
+  {
+    files: PUSH_SECRET_READERS,
+    rules: { "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...resendKeySelectors, ...billingKeySelectors] },
   },
   // the signer, the forwarder and the Turnstile check keep every other rule of the block above
   {
     files: [JWT_SECRET_SIGNER],
-    rules: { "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...resendKeySelectors] },
+    rules: { "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...resendKeySelectors, ...billingKeySelectors, ...pushSecretSelectors] },
   },
   {
     files: [AUTH_FORWARDER],
-    rules: { "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...jwtSecretSelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...resendKeySelectors] },
+    rules: { "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...jwtSecretSelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...resendKeySelectors, ...billingKeySelectors, ...pushSecretSelectors] },
   },
   {
     files: [TURNSTILE_VERIFIER],
-    rules: { "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...inforuKeySelectors, ...resendKeySelectors] },
+    rules: { "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...inforuKeySelectors, ...resendKeySelectors, ...billingKeySelectors, ...pushSecretSelectors] },
   },
   // FXC-08 (the service key), IMP-04 (the person's token) and FXS-12 (the sign-in forwarder): one rule, so the allow-lists
   // are judged together

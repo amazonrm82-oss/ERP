@@ -4665,6 +4665,24 @@ export type Database = {
       payment_link_page_record: { Args: { p_job: string; p_lease: string; p_result: Json }; Returns: Json };
       // LNK-04: the payment provider's signed webhook (service_role only, after the route checked the signature)
       payment_link_webhook: { Args: { p_provider: string; p_event: Json }; Returns: Json };
+      // BIL-02..BIL-07 (owner (419) א): Mexuz's own billing of the business (definer; owners act, owners and admins read)
+      billing_summary: { Args: { p_org: string }; Returns: Json };
+      billing_quote: { Args: { p_org: string; p_plan: string; p_cycle: string; p_seats: number }; Returns: Json };
+      billing_change_begin: {
+        Args: { p_org: string; p_key: string; p_plan: string; p_cycle: string; p_seats: number; p_shown_total: number };
+        Returns: Json;
+      };
+      billing_scheduled_cancel: { Args: { p_org: string }; Returns: Json };
+      billing_method_begin: { Args: { p_org: string; p_key: string; p_provider: string }; Returns: Json };
+      billing_method_record: { Args: { p_org: string; p_request: string; p_result: Json }; Returns: Json };
+      // the OPS-04 worker and the provider's webhook (service_role only)
+      billing_claim: { Args: { p_job: string; p_lease: string }; Returns: Json };
+      billing_record: { Args: { p_job: string; p_lease: string; p_result: Json }; Returns: Json };
+      billing_webhook: { Args: { p_provider: string; p_event: Json }; Returns: Json };
+      platform_billing: { Args: { p_org: string }; Returns: Json };
+      platform_billing_unrecorded: { Args: Record<string, never>; Returns: Json };
+      platform_billing_resume: { Args: { p_org: string }; Returns: Json };
+      platform_billing_close: { Args: { p_request: string; p_outcome: string; p_note: string }; Returns: Json };
       // LNK-07: a refund of a link's payment through the provider (owners/admins ask; the worker claims and records)
       payment_link_refund_begin: { Args: { p_org: string; p_key: string; p_payment: string; p_amount: number; p_note?: string | null }; Returns: Json };
       payment_link_refund_state: { Args: { p_org: string; p_payment: string }; Returns: Json };

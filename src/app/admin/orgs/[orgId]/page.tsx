@@ -6,6 +6,8 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { SelectField, TextareaField, TextField } from "@/components/ui/field";
 import { PageHeader } from "@/components/ui/page-header";
 import {
+  closeBillingChargeAction,
+  resumeBillingAction,
   openSupportAction,
   setInvoiceIssueCapAction,
   setOrgStatusAction,
@@ -18,12 +20,13 @@ import { PlatformForm } from "@/features/platform/components/platform-form";
 import { activationText } from "@/features/platform/activation";
 import { parseSignupOrigin, signupPlanText, signupSourceText } from "@/features/platform/signup-origin";
 import { ACTION_LABELS, canDo, ORG_STATUS_LABELS } from "@/features/platform/labels";
-import { getInvoiceIssueCap, getPlatformOrg, getQrExternalBlock, listPlans, listPlatformLog, platformReady } from "@/features/platform/queries";
+import { getInvoiceIssueCap, getPlatformBilling, getPlatformOrg, getQrExternalBlock, listPlans, listPlatformLog, platformReady } from "@/features/platform/queries";
 import { ROLE_LABELS } from "@/features/shell/labels";
 import { SMS_PACKS, smsBalanceLine } from "@/features/sms-balance/packs";
 import { getPlatformSmsBalance } from "@/features/sms-balance/queries";
 import type { MembershipRole } from "@/lib/database.types";
-import { formatDate, formatDateTime, formatNumber, zoneDate } from "@/lib/format";
+import { formatDate, formatDateTime, formatMoney, formatNumber, zoneDate } from "@/lib/format";
+import { PURPOSE_LABELS, STATUS_LABELS as BILLING_STATUS_LABELS } from "@/features/subscription-billing/summary";
 import { isUuid, paths } from "@/lib/paths";
 import { effectiveLimits } from "@/lib/plan-keys";
 
@@ -31,6 +34,7 @@ export const metadata: Metadata = { title: "כרטיס ארגון" };
 
 type Obj = Record<string, unknown>;
 const str = (v: unknown) => (typeof v === "string" ? v : "");
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 
 const REASON = <TextField label="סיבה (נרשמת ביומן)" name="reason" required maxLength={500} />;
 
@@ -39,14 +43,18 @@ export default async function AdminOrgPage({ params }: { params: Promise<{ orgId
   if (!isUuid(orgId)) notFound();
   const me = await platformReady();
   if (!me) return null;
-  const [data, plans, log, qrBlock, smsBalance, invoiceCap] = await Promise.all([
+  const [data, plans, log, qrBlock, smsBalance, invoiceCap, billing] = await Promise.all([
     getPlatformOrg(orgId),
     listPlans(),
     listPlatformLog(orgId, 50),
     getQrExternalBlock(orgId),
     getPlatformSmsBalance(orgId),
     getInvoiceIssueCap(orgId),
+    getPlatformBilling(orgId),
   ]);
+  const billingRequests = (Array.isArray(billing?.requests) ? billing.requests : []) as Obj[];
+  const billingMethod = (billing?.method ?? null) as Obj | null;
+  const billingWarnings = (billing?.warnings ?? null) as Obj | null;
   if (!data) notFound();
 
   const org = data.org as Obj;
@@ -248,6 +256,63 @@ export default async function AdminOrgPage({ params }: { params: Promise<{ orgId
             ) : (
               <p className="text-sm text-ink-soft">את המכסה משנה בעל הפלטפורמה.</p>
             )}
+          </CardBody>
+        </Card>
+
+        {/* BIL-02..BIL-07, owner (460) א: the business's subscription billing; finance staff close an unclear charge */}
+        <Card aria-labelledby="billing">
+          <CardHeader id="billing" title="חיובי מנוי" />
+          <CardBody className="space-y-3">
+            {billing === null ? <p className="text-md">לא הצלחנו לקרוא את החיובים.</p> : null}
+            {billingWarnings && (num(billingWarnings.our_failures) > 0 || num(billingWarnings.invoices_pending) > 0 || billingWarnings.our_failure_alarm === true || billingWarnings.seats_over_max === true) ? (
+              <p role="status" className="rounded-md bg-danger-soft px-3 py-2.5 text-sm text-danger">
+                {num(billingWarnings.our_failures) > 0
+                  ? `תקלות אצלנו ב-7 הימים האחרונים: ${formatNumber(num(billingWarnings.our_failures))} (${str(billingWarnings.last_our_code)}). הלקוח לא חויב בהן, והחידוש ינסה שוב מחר. `
+                  : ""}
+                {num(billingWarnings.invoices_pending) > 0 ? `חשבוניות שעוד לא הופקו: ${formatNumber(num(billingWarnings.invoices_pending))}.` : ""}
+                {billingWarnings.our_failure_alarm === true ? ` מחזור החידוש נעצר אחרי שלושה ימים קלנדריים של תקלה אצלנו: בדקו את מפתח ההצפנה ואת ספק הסליקה, ואז חדשו את ניסיונות החיוב${str(billingWarnings.last_our_code) === "token_unreadable" ? ", או בקשו מבעל העסק לשמור שוב את אמצעי התשלום" : ""}.` : ""}
+                {billingWarnings.seats_over_max === true ? " החידוש חייב יותר משתמשים מהמותר בחבילה." : ""}
+              </p>
+            ) : null}
+            {billingMethod ? (
+              <p className="text-md">
+                אמצעי תשלום: כרטיס שמסתיים ב-<bdi dir="ltr">{str(billingMethod.last4)}</bdi>
+              </p>
+            ) : billing ? (
+              <p className="text-md text-ink-soft">אין אמצעי תשלום שמור.</p>
+            ) : null}
+            {billingWarnings?.our_failure_alarm === true && canDo(me.role, ["finance"]) ? (
+              <PlatformForm action={resumeBillingAction.bind(null, orgId)} submitLabel="חידוש ניסיונות החיוב">
+                <p className="text-sm text-ink-soft">אחרי שהתקלה אצלנו תוקנה. החיוב ינוסה שוב בסבב היומי הבא.</p>
+              </PlatformForm>
+            ) : null}
+            {billingRequests.length === 0 && billing ? <p className="text-md text-ink-soft">אין חיובים.</p> : null}
+            <ul className="divide-y divide-line">
+              {billingRequests.slice(0, 20).map((r) => (
+                <li key={str(r.id)} className="space-y-2 py-2 text-md">
+                  <p>
+                    {PURPOSE_LABELS[str(r.purpose)] ?? str(r.purpose)}
+                    {typeof r.total_agorot === "number" ? ` · ${formatMoney(r.total_agorot)}` : ""}
+                    {` · ${BILLING_STATUS_LABELS[str(r.status)] ?? str(r.status)}`}
+                    {str(r.error_code) ? ` · ${str(r.error_code)}` : ""}
+                    {str(r.provider_reported) ? ` · הספק דיווח: ${str(r.provider_reported)}` : ""}
+                    <span className="text-ink-soft">{` · ${formatDateTime(str(r.created_at))}`}</span>
+                  </p>
+                  {r.status === "unrecorded" && canDo(me.role, ["finance"]) ? (
+                    <PlatformForm action={closeBillingChargeAction.bind(null, orgId, str(r.id))} submitLabel="סגירת החיוב">
+                      <SelectField label="מה נמצא אצל ספק הסליקה" name="outcome" required defaultValue="">
+                        <option value="" disabled>
+                          בחרו
+                        </option>
+                        <option value="charged">החיוב בוצע</option>
+                        <option value="not_charged">החיוב לא בוצע</option>
+                      </SelectField>
+                      <TextField label="מה נבדק (נרשם ביומן)" name="note" required maxLength={500} />
+                    </PlatformForm>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
           </CardBody>
         </Card>
 

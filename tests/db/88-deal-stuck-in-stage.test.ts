@@ -265,6 +265,8 @@ const RERUN = [
   migrationFile("_document_message_record.sql"),
   // DOC-15 (owner (453) ב): app.sms_compose_core() last
   migrationFile("_document_message_sms.sql"),
+  // BIL-04 redefines app.job_kinds() and app.job_payload_ok() last (billing.charge)
+  migrationFile("_billing_job_kind.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

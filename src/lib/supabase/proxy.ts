@@ -54,7 +54,11 @@ export const PUBLIC_PREFIXES = [
 // Public paths that are one exact shape, not a whole prefix (RVW-132: a staff route under /api/payments/ must keep the
 // session check).
 // LNK-04: the payment provider's webhook (its own signature check, before the database), /api/payments/<provider>/webhook only.
-export const PUBLIC_PATTERNS: readonly RegExp[] = [/^\/api\/payments\/[a-z0-9_-]+\/webhook$/];
+export const PUBLIC_PATTERNS: readonly RegExp[] = [
+  /^\/api\/payments\/[a-z0-9_-]+\/webhook$/,
+  // BIL-03: Mexuz's billing provider's webhook (signature checked before the database)
+  /^\/api\/billing\/[a-z0-9_-]+\/webhook$/,
+];
 
 /** Whether a page's policy allows Cloudflare Turnstile: the site key is set and the page is not a customer page under /f/. */
 export function turnstileAllowed(pathname: string, siteKey: string | undefined): boolean {

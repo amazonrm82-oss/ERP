@@ -992,6 +992,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_document_message_record.sql",
       // DOC-15 (owner (453) ב): app.sms_compose_core() of _org_deletion_messages_wait.sql last (the document SMS)
       "_document_message_sms.sql",
+      // BIL-04 redefines app.job_kinds() and app.job_payload_ok() of _signup_service_emails.sql last (billing.charge)
+      "_billing_job_kind.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

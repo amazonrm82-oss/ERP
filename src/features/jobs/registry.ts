@@ -15,7 +15,9 @@
 // payment_link.refund, a refund of a link's payment through it (src/features/payment-links/refund-handler.ts).
 // WEB-05 (owner (418) ב): signup.send, the two service emails to a new sign-up (welcome, trial ending;
 // src/features/signup-emails/send-handler.ts), in the staff pass beside invite.send while the email channel has a provider.
-export const JOB_KINDS = ["message.send", "import.run", "export.run", "digest.send", "report.send", "invite.send", "invoice.issue", "payment_link.create", "payment_link.refund", "signup.send"] as const;
+// BIL-04/07 (owner (419) א, (461) ב): billing.charge, Mexuz's own billing of a business (a token charge, then the invoice of
+// the charge; src/features/subscription-billing/handler.ts), registered while the billing provider is configured.
+export const JOB_KINDS = ["message.send", "import.run", "export.run", "digest.send", "report.send", "invite.send", "invoice.issue", "payment_link.create", "payment_link.refund", "signup.send", "billing.charge"] as const;
 export type JobKind = (typeof JOB_KINDS)[number];
 
 export function isJobKind(value: unknown): value is JobKind {

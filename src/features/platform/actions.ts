@@ -149,6 +149,33 @@ export async function setInvoiceIssueCapAction(orgId: string, _prev: FormState, 
   return { ok: true, message: "המכסה נשמרה." };
 }
 
+/**
+ * BIL-04, owner (460) א: Mexuz's finance staff close an unclear subscription charge after checking at the clearing provider:
+ * "charged" applies it and queues its invoice, "not_charged" releases it. Logged in the platform log with the note.
+ */
+export async function closeBillingChargeAction(orgId: string, requestId: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  const supabase = await client();
+  if (!supabase || !isUuid(orgId) || !isUuid(requestId)) return fail(SESSION_EXPIRED);
+  const outcome = text(formData, "outcome");
+  const note = text(formData, "note");
+  if (outcome !== "charged" && outcome !== "not_charged") return fail("בחרו מה נמצא אצל ספק הסליקה.", { values: formValues(formData) });
+  if (note === "" || note.length > 500) return fail("כתבו מה נבדק, עד 500 תווים.", { values: formValues(formData) });
+  const { error } = await supabase.rpc("platform_billing_close", { p_request: requestId, p_outcome: outcome, p_note: note });
+  if (error) return fail(platformError(error), { values: formValues(formData) });
+  revalidatePath(paths.adminOrg(orgId));
+  return { ok: true, message: outcome === "charged" ? "החיוב נרשם, והחשבונית תופק." : "החיוב סומן כלא בוצע." };
+}
+
+/** BIL-04, delta review M1: finance staff let a cycle stopped by failures on our side be tried again. Logged. */
+export async function resumeBillingAction(orgId: string): Promise<FormState> {
+  const supabase = await client();
+  if (!supabase || !isUuid(orgId)) return fail(SESSION_EXPIRED);
+  const { error } = await supabase.rpc("platform_billing_resume", { p_org: orgId });
+  if (error) return fail(platformError(error));
+  revalidatePath(paths.adminOrg(orgId));
+  return { ok: true, message: "ניסיונות החיוב יחודשו בסבב היומי הבא." };
+}
+
 const shekels = (value: string) => {
   const n = Number(value.replace(/[,₪\s]/g, ""));
   return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) : null;

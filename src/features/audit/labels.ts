@@ -248,6 +248,12 @@ export const ACTION_LABELS: Record<string, string> = {
   refund_request: "בקשת החזר דרך ספק הסליקה",
   // LNK-07 review (4): an unclear provider refund closed after checking at the provider (the outcome and the amount)
   refund_request_close: "סגירת בקשת החזר אחרי בדיקה אצל ספק הסליקה",
+  // BIL-02..BIL-06: the owner's billing of the business with Mexuz (ids, plan, seats, cycle and amounts; never a card detail)
+  billing_change: "שינוי חבילה ותשלום",
+  billing_schedule: "שינוי חבילה למחזור הבא",
+  billing_schedule_cancel: "ביטול שינוי חבילה מתוכנן",
+  billing_method: "בקשה לאמצעי תשלום",
+  billing_method_saved: "אמצעי תשלום נשמר",
 };
 
 export const LOGIN_ACTION_LABELS: Record<string, string> = {

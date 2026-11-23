@@ -482,6 +482,14 @@ export const PUBLIC_ENTRY_POINTS: Record<string, Entry> = {
     refusal: "503 + Retry-After (the provider sends it again; an event already taken is answered duplicate); 400 / 401 / 404 / 413",
     sender: { leftOut: "(43) א: server-to-server from the payment provider's servers; the signature is the secret" },
   },
+  "/api/billing/[provider]/webhook": {
+    guard: "database",
+    functions: ["billing_webhook"],
+    limit:
+      "BIL-03: refused (401) BEFORE the database unless the billing provider adapter's verifyWebhook accepts the signature over the exact body (the fake: HMAC-SHA256 hex in x-fake-billing-signature), bodies over 64 KB refused (413), a provider other than the deployment's answers 404; then 3,000 events a minute in total (app.billing_webhook_minutes), each provider event taken once (app.billing_webhook_events); a webhook never charges or applies a charge",
+    refusal: "503 + Retry-After (the provider sends it again; an event already taken is answered duplicate); 400 / 401 / 404 / 413",
+    sender: { leftOut: "(43) א: server-to-server from the billing provider's servers; the signature is the secret" },
+  },
   "/api/meta/leads/sweep": { guard: "secret", limit: "Bearer PUSH_DISPATCH_SECRET (timing-safe); woken by pg_cron every 5 minutes while a Meta lead is due", refusal: "401" },
 };
 
@@ -585,6 +593,8 @@ describe("OPS-02: every public path has a named limit", () => {
     }
     // the payment webhook is one exact shape: a staff route beside it keeps the session check
     expect(isPublicPath("/api/payments/fake/webhook")).toBe(true);
+    expect(isPublicPath("/api/billing/fake/webhook")).toBe(true);
+    expect(isPublicPath("/api/billing/fake/webhook/x")).toBe(false);
     for (const path of ["/api/payments/", "/api/payments/summary", "/api/payments/fake/refunds", "/api/payments/fake/webhook/x", "/api/payments/a/b/webhook"]) {
       expect(isPublicPath(path), path).toBe(false);
     }
