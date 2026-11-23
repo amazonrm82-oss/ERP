@@ -772,6 +772,45 @@ and build this CRM here instead. The old code is preserved on the branch
   `invoice_issue_record`, `invoice_issue_close`, `invoice_issue_requests_open`, `app.invoice_issue_open`, `app.invoice_issue_payload_erased`
   and `app.member_permission_built_keys` were last redefined in 021313/021314; pinned by md5 in test 381; tests 64 and 88 end with
   `_invoice_provider_customers.sql`, `_invoice_credit.sql`. The advisor's findings on `invoice_credit_release` and the two app tables are expected.
+  In use (DOC-06 Morning, owner 23 November 2026, answers (477) ב, (478) ב, (479) ב, (480) ג, (481) ב, (482) א, (483) א; migrations
+  021359-021361; an independent review and three delta reviews): the first real invoice provider, Morning (Green Invoice), SANDBOX ONLY
+  (`src/features/invoicing/providers/morning.ts`, `morning-api.ts` = the one module that knows Morning's field names, every unconfirmed
+  one marked "VERIFY AGAINST SANDBOX", `morning-env.ts`: `INVOICE_PROVIDER=morning`, `MORNING_ENVIRONMENT` sandbox only, production
+  refused by a constant, `MORNING_API_BASE` must equal the sandbox base, never `/account/token`). OAuth client credentials at
+  `/idp/v1/oauth/token`; the token only in memory per connection (pruned, forgotten after a connect check), and every new token checks
+  `/businesses/me` against the connection's account ref (`auth:account_mismatch`). Each business's id+secret is encrypted per INT-02
+  (additional data business, `invoice-provider:morning:<environment>`, account ref) and kept as ciphertext only in
+  `app.invoice_provider_secrets` (no grants) through `public.invoice_provider_secret_set` (owners/admins of a writable business with
+  `documents`; the connect action asks Morning first under the person's own session, counted by `public.invoice_provider_connect_try`,
+  5 per person and per business in 10 minutes); an account ref blocks another business only once verified by a real call and only for an
+  open business; a key of another account is refused while Morning requests, pulls or imports are open (`invoice:account_busy`), else the
+  kept DOC-13 ids are set aside. The OPS-04 worker gets the ciphertext only in the `credentials` of `public.invoice_issue_claim` /
+  `public.invoice_documents_claim` (live lease; `app.invoice_provider_credentials`) and decrypts it in memory
+  (`src/features/invoicing/source-server.ts`); one overall deadline per handler (job time left minus 15 s, else yield uncounted) aborts
+  every call, and nothing is posted after it fires. (479) ב: Morning is usable only while `app.settings` `invoice_provider_morning` is
+  'on' (set by the owner, never by a migration; `app.invoice_provider_usable`, `public.invoice_provider_offered`; off = nothing issued and
+  "הפקה דרך Morning כבויה כרגע"); `invoice_issue_record` does not judge it, so a document already issued is recorded. Idempotency
+  (DOC-09): our request id in the field `REQUEST_REF_FIELD` (477 ב: a field not printed to the customer once the sandbox shows one, else
+  `remarks`), and every issue or credit first searches for it; a bounded, 404 or unreadable lookup answers `lookup_incomplete` and never
+  `not_found`, so a late lookup ends `unrecorded`/`check_provider`, never `not_at_provider`. (478) ב: a receipt or invoice-receipt names
+  OUR payments (`payment_ids`, 1..20) judged in `app.invoice_issue_open` by business and customer and again at the claim; a payment backs
+  receipts only up to its counted amount across live requests and active issued documents (`app.invoice_payment_backed`, per-payment
+  advisory locks in id order, first in begin, after the job and request rows in the claim; hint `invoice:payment_used`); closing such a
+  request as `checked` is for owners/admins (`invoice_issue:check_admin`); methods mapped in `morning-api.ts` (cheque: bank code, (482)
+  א; standing order as transfer, (483) א). (480) ג: a provider total that differs from ours is recorded as the provider's, ours kept in
+  server-only `accounting_documents.expected_total_agorot` with `rounding_review_at` ("הפרש עיגול לבדיקה", one `system` notice with the
+  number to owners/admins; cleared by `public.accounting_document_rounding_clear`, audited); its check added `not valid` in 021360 and
+  validated in 021361. (481) ב, a NEW service-key use: "בדיקת החיבור" (`src/features/invoicing/test-server.ts`, called only by
+  `testMorningConnectionAction` after the person's own session is checked as an owner/admin who reads the settings under RLS) calls only
+  `public.invoice_provider_test_claim()` (service_role; owner/admin again, writable, `documents`, the switch, connected, a stored key;
+  5 per business in 10 minutes in `app.invoice_provider_tests`; answers only that business's envelope, account ref and environment with
+  a 60 s lease) and `public.invoice_provider_test_finish()` (the lease once; writes only `verified_at` and a closed-list
+  `last_error_code`); the key is decrypted in memory for one token and `/businesses/me` within 10 s, never logged or returned. In the
+  eslint allow-list. Pinned by md5 in tests 402 (18 functions) and 381 (`app.invoice_provider_usable`, `public.invoice_issue_claim`,
+  `app.invoice_issue_open`, `public.invoice_issue_record`, `public.invoice_issue_close`, last redefined in 021359/021360) and 397
+  (`public.invoice_documents_claim`). Tests 64 and 88 end with `_accounting_documents_expected_total_validate.sql`. Nothing has run
+  against the real sandbox yet: the owner's sandbox test confirms the marked field names before any real use. The advisor's findings on
+  the new authenticated definers and the four `app.invoice_provider_*` tables are expected.
   In use (DOC-11 / DOC-12, owner (270) (2) א, (271) ב, (472) ג, (473) ג, (474) ג, (475) א; migrations 021354-021358; an independent review
   and two delta reviews): the OPS-04 worker (same route and secret) claims `documents.pull` (queued by pg_cron `crm-invoice-documents-pull`,
   hourly, only while a worker asked for the kind; the first periodic pull of a connection starts on the connection day) and `documents.import`
