@@ -149,7 +149,11 @@ and build this CRM here instead. The old code is preserved on the branch
   sent. The first name is the first word of profiles.full_name, at most 40 characters, null for a link, "@", "://", control, bidi or
   invisible characters; a business name holding a link, "@" or "://" is sent as "העסק". Fixed DRAFT texts `signup-draft-2`
   (`src/features/signup-emails/email.ts`): service only, three setup links in the welcome (staff, `/settings/intake`, import), from
-  "מקסוז" `<RESEND_FROM>`, no reply-to or unsubscribe header, the support phone in the footer. Pinned by md5 in test 284. The advisor's
+  "מקסוז" `<RESEND_FROM>`, no reply-to or unsubscribe header, the support phone in the footer. Pinned by md5 in test 284. Since 021335 (weekly-review
+  follow-ups; an independent review) the name rules are `app.signup_first_name` / `app.signup_business_name` (no grants; = `greetingName()` /
+  `signupBusinessName()`, shared fixture `signup-names.json`): more invisible characters (`app.signup_invisible_class`), one space class, a bare
+  domain counts as a link, a business name cut to 80 before its link check; `app.queue_signup_emails` runs the trial_ending loop before the
+  welcome loop; both it and `public.signup_job_compose` were last redefined in 021335. The advisor's
   finding on `app.signup_email_sends` is expected.
   In use (DOC-15, owner 18 November 2026, answers (413) ג and (414) א, this rule's secret-link pattern; migrations 021324 and 021325,
   applied and md5 checked 18 November 2026; an independent review and two delta reviews): the customer's accounting-document page
@@ -3542,7 +3546,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   RVW-125: `public.sms_job_compose` (last redefined in 021328; test 352's pin rechecked) gives the minute's business and one system
   shard's rate slot back on the SMS06 path through `app.message_rate_give_back` (definer, no grants). RVW-126 (451) ב: the welcome
   window is `app.signup_welcome_window()` (2 days); `public.signup_job_compose` refuses an older business's welcome `expired`; it and
-  `app.queue_signup_emails` were last redefined in 021329 (test 284's pins rechecked). RVW-127: `app.payment_link_refund_requests.requested_by`
+  `app.queue_signup_emails` were redefined in 021329 and last in 021335 (test 284's pins rechecked). RVW-127: `app.payment_link_refund_requests.requested_by`
   is nullable, on delete set null (021330); the claim answers `requester_gone`. RVW-128: `app.sample_untouched` and
   `app.import_record_worked` (last redefined in 021331) count a pending or unrecorded invoice issue request as work on the contact, deal
   or company it names (its source's kind and id, or the source's `contact_id` / `deal_id` / `company_id`); tests 64 and 88 end with
