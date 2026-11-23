@@ -488,54 +488,7 @@ function scanSql(): SqlFinding[] {
  * fix (the lead's decision); when one is fixed, its entry is removed here. A new violation is never added to this list.
  */
 const KNOWN_SQL_VIOLATIONS: SqlFinding[] = [
-  // a record value: the document's date
-  {
-    fn: "app.document_vat_rate",
-    migration: "20261006013700_vat_rates.sql",
-    raise: "'no VAT rate for a document dated %'",
-    problem: "value",
-  },
-  // the caller's own unknown keys echoed back (a custom-field key the client sent that no definition has)
-  {
-    fn: "app.check_custom_fields",
-    migration: "20261006020905_field_types_part_b.sql",
-    raise: "'unknown custom field %'",
-    problem: "echo",
-  },
-  {
-    fn: "app.custom_fields_defined_recheck",
-    migration: "20261006021194_custom_field_delete.sql",
-    raise: "'unknown custom field %'",
-    problem: "echo",
-  },
-  // a utm key from the client's $merge patch
-  {
-    fn: "app.merge_lead_utm",
-    migration: "20261006011500_lead_campaign_fields.sql",
-    raise: "'utm patch key % is not editable'",
-    problem: "echo",
-  },
-  // the public prefill form: a field key the visitor posted
-  {
-    fn: "public.prefill_public_submit",
-    migration: "20261006021298_prefill_link_review_1117.sql",
-    raise: "'unknown field: %'",
-    problem: "echo",
-  },
-  // the record type the caller passed to the RPC
-  {
-    fn: "public.record_summary",
-    migration: "20261006006900_meeting_contact.sql",
-    raise: "'record_summary: unknown type %'",
-    problem: "echo",
-  },
-  // an action type stored in a rule's JSON that the engine does not know
-  {
-    fn: "app.run_automation_actions",
-    migration: "20261006021352_document_automations.sql",
-    raise: "'unknown action %'",
-    problem: "echo",
-  },
+  // (the seven value and echo messages were fixed in 20261006021362_error_messages_without_values.sql)
   // hints built at run time from codes (no value of a record, but not one static string)
   {
     fn: "app.enforce_count_limit",

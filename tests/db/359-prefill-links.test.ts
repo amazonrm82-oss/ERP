@@ -248,7 +248,7 @@ describe("prefill links (BIZ-05)", () => {
     const token = await create(member, form, "contact", c);
 
     // unknown keys, a field not on the template, bad values, a missing required field
-    expect(await submit(token, { job_title: "x" })).toEqual({ status: "invalid", error: "unknown field: job_title" });
+    expect(await submit(token, { job_title: "x" })).toEqual({ status: "invalid", error: "unknown field" });
     expect(await submit(token, { "cf:diet": "בשרי" })).toEqual({ status: "invalid", error: "invalid custom field: diet" });
     expect(await submit(token, { email: "not-an-email", "cf:diet": "רגיל" })).toEqual({ status: "invalid", error: "invalid email address" });
     expect(await submit(token, { birth_date: "2999-01-01", "cf:diet": "רגיל" })).toEqual({ status: "invalid", error: "invalid birth date" });
@@ -515,8 +515,8 @@ describe("prefill links (BIZ-05)", () => {
     const token = await create(member, form, "contact", await contact(member.id));
     await asUser(admin.id, (q) => q("update public.prefill_forms set fields = '{first_name,last_name}' where id = $1", [form]));
     expect((await page(token)).fields?.map((f) => f.key)).toEqual(["first_name"]);
-    expect(await submit(token, { last_name: "x" })).toEqual({ status: "invalid", error: "unknown field: last_name" });
-    expect(await submit(token, { city: "x" })).toEqual({ status: "invalid", error: "unknown field: city" });
+    expect(await submit(token, { last_name: "x" })).toEqual({ status: "invalid", error: "unknown field" });
+    expect(await submit(token, { city: "x" })).toEqual({ status: "invalid", error: "unknown field" });
     // putting a field back brings back only what the link was made with
     await asUser(admin.id, (q) => q("update public.prefill_forms set fields = '{city,first_name,last_name}' where id = $1", [form]));
     expect((await page(token)).fields?.map((f) => f.key)).toEqual(["first_name", "city"]);
