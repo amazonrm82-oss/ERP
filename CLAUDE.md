@@ -844,8 +844,8 @@ and build this CRM here instead. The old code is preserved on the branch
   `app.document_message_refusal` right before sending and mint the link last (`app.document_message_link_issue`). The advisor's findings on
   `document_message_queue`, `document_send_outcomes` and the app tables `document_messages`, `document_link_tokens`,
   `document_link_template_seeds` are expected.
-  In use (BIL-02..BIL-07, owner (419) א, (458) ב, (459) ב, (460) א, (461) ב, (462) ב, (463) א, (464) ב; migrations 021345-021349; 021345-021348
-  applied by the courier and md5 checked 23 November 2026; an independent review and four delta reviews): Mexuz's own subscription billing
+  In use (BIL-02..BIL-07, owner (419) א, (458) ב, (459) ב, (460) א, (461) ב, (462) ב, (463) א, (464) ב; migrations 021345-021349 (021345-021348
+  applied by the courier, 021349 by the lead), md5 checked 23 November 2026; an independent review and four delta reviews): Mexuz's own subscription billing
   against a FAKE clearing provider (`src/features/subscription-billing/providers/`, `BILLING_PROVIDER`, read only by `select.ts`, refused
   on a Vercel production or preview deployment and in the database unless `app.settings` `billing_fake` is 'on'; Grow by tokens later).
   OPS-04 job kind `billing.charge` (payload `{request_id}` only, 021345): the worker calls with the service key only `public.billing_claim()`
