@@ -809,7 +809,8 @@ and build this CRM here instead. The old code is preserved on the branch
   unrecorded): a manual refund's cap subtracts them, and while one is open the payment keeps its status between recorded and confirmed and its
   amount above refunds plus open requests (`payment:refund_request_open`); allocations are still judged against active refunds only; a refund
   row a provider request recorded is never cancelled by hand (`refund:provider_made`). `app.job_kinds` and `app.job_payload_ok` were redefined
-  in 021317 and last in 021345. Pinned by md5 in test 387. The advisor's findings on the three authenticated definers and
+  in 021317 and last in 021345. `public.payment_link_refund_begin` was last redefined in 021351 (RVW-134: the key's owner judged
+  with `is distinct from`). Pinned by md5 in test 387. The advisor's findings on the three authenticated definers and
   `app.payment_link_refund_requests` are expected. Follow-ups: retention of the webhook events and refund requests needs a hand-pasted delete.
   Built, no new service-key use (LNK-05, LNK-06; migrations 021336, 021337, applied and md5 checked 23 November 2026; owner (415) ג,
   (416) א, (417) א; an independent review): server-only `payment_links.opened_at` / `failed_at` / `abandoned_at`, written once each
@@ -3605,9 +3606,11 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   window is `app.signup_welcome_window()` (2 days); `public.signup_job_compose` refuses an older business's welcome `expired`; it and
   `app.queue_signup_emails` were redefined in 021329 and last in 021335 (test 284's pins rechecked). RVW-127: `app.payment_link_refund_requests.requested_by`
   is nullable, on delete set null (021330); the claim answers `requester_gone`. RVW-128: `app.sample_untouched` and
-  `app.import_record_worked` (last redefined in 021331) count a pending or unrecorded invoice issue request as work on the contact, deal
-  or company it names (its source's kind and id, or the source's `contact_id` / `deal_id` / `company_id`); tests 64 and 88 end with
-  `_invoice_requests_work.sql` and the later files. RVW-123: `public.invoice_issue_claim` (last redefined in 021332) answers the late path
+  `app.import_record_worked` (last redefined in 021350, RVW-133: a request checked at the provider, closed before any try reached it
+  (`provider_absent_at`), or released (`credit_released_at`) is no longer work; one closed after a try stays work) count a pending or
+  unrecorded invoice issue request as work on the contact, deal or company it names (its source's kind and id, or the source's
+  `contact_id` / `deal_id` / `company_id`); tests 64 and 88 end with `_invoice_requests_work.sql` and the later files, last
+  `_invoice_requests_work_closed.sql`, `_refund_begin_key_owner.sql`. RVW-123: `public.invoice_issue_claim` (last redefined in 021332) answers the late path
   `{request_id, provider, late}` only; the worker's `lookUp()` finds the document by request id. RVW-124 (452) ב (021333): at most 30 new
   invoice issue or credit requests per person an hour in a business and 200 per business a calendar day in its zone (hints
   `invoice_issue:rate` / `invoice_issue:daily`, "הגעתם למכסה היומית, פנו לתמיכה"), judged by `app.invoice_issue_cap_take` under one
@@ -3798,8 +3801,11 @@ that back.
   RVW-78). A CI run on `main` that ends red with no red job is re-run before the next push, so `production` never stays behind
   quietly (RVW-87). The courier's first use (SGN-02, 021212) dropped one blank line inside `app.audit_erase_core`; the md5 check
   caught it and 021214 defined the function again unchanged (RVW-79).
-- Re-adding a `check` constraint on a growing table (a new notification kind, consent source, template field; RVW-102): add it
-  `not valid` and `validate constraint` it in a second statement, so the table is not scanned under ACCESS EXCLUSIVE.
+- Re-adding a `check` constraint on a growing table (a new notification kind, consent source, template field; RVW-102, corrected
+  by RVW-136): add it `not valid` in one migration file and `validate constraint` it in a separate, later migration file.
+  `apply_migration` runs a file as one transaction and the ACCESS EXCLUSIVE lock of `add constraint … not valid` is held to its
+  commit, so a `validate` in the same file scans under that lock; within one file `not valid` only keeps existing rows from failing
+  the add.
 - A file the owner pastes in the SQL Editor may arrive with Windows line endings: compare its functions with
   `md5(replace(pg_get_functiondef(oid), chr(13), ''))` against the local build (seen 19 October 2026: FXD-06, QUO-13).
 - Courier for a large migration (owner, 4 November 2026, answer (א) with conditions): an exception to "only the lead uses the
