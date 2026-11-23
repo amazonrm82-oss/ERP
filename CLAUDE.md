@@ -772,6 +772,32 @@ and build this CRM here instead. The old code is preserved on the branch
   `invoice_issue_record`, `invoice_issue_close`, `invoice_issue_requests_open`, `app.invoice_issue_open`, `app.invoice_issue_payload_erased`
   and `app.member_permission_built_keys` were last redefined in 021313/021314; pinned by md5 in test 381; tests 64 and 88 end with
   `_invoice_provider_customers.sql`, `_invoice_credit.sql`. The advisor's findings on `invoice_credit_release` and the two app tables are expected.
+  In use (DOC-11 / DOC-12, owner (270) (2) א, (271) ב, (472) ג, (473) ג, (474) ג, (475) א; migrations 021354-021358; an independent review
+  and two delta reviews): the OPS-04 worker (same route and secret) claims `documents.pull` (queued by pg_cron `crm-invoice-documents-pull`,
+  hourly, only while a worker asked for the kind; the first periodic pull of a connection starts on the connection day) and `documents.import`
+  (`public.invoice_documents_import_start`, owners/admins, once per provider connection, 1..84 months ending the day before the connection
+  day), payload `{pull_id}` only, and calls with the service key only `public.invoice_documents_claim()` and `public.invoice_documents_record()`
+  (service_role, the live lease; one page of up to 100 a job, then the next run continues from the kept cursor). Each provider document is
+  taken under its own advisory lock: skipped when already here, asked for by this system (provider id or `request_ref`) or its number is
+  taken; else recorded as the server on the ONE live contact or company `app.invoice_document_match` finds (any type may sit on a company,
+  constraint `accounting_documents_company_shape` relaxed in 021355, validated in 021357); else kept in `public.invoice_document_inbox`
+  (read by `app.can_record_documents` with the `documents` key; no client writes; customer details, with a server-normalized phone, kept until
+  assigned through `public.invoice_document_assign` or dismissed with a reason through `public.invoice_document_dismiss`, audited with the
+  reason, or cleared by the purge of a matching contact, lead or company; one `system` notice with the count to owners/admins at most every
+  30 days, `app.invoice_inbox_reminders`). At 2,000 open rows the pull pauses (`paused_at`, cursor kept, one notice per pull) and resumes
+  below 1,900; a malformed document is counted and logged in `app.platform_log` (`invoice_documents.invalid`, ids and codes only).
+  `crm-invoice-documents-stale` ends a pull whose job died or that made no progress for 6 hours. A pulled document starts neither
+  `document_issued` nor `document_paid` and is never emailed (DOC-15/DOC-18 run only under `app.document_issue_request`). History-import
+  documents carry server-only `accounting_documents.imported_at`, run no automations (also when assigned later), and stay out of debt
+  (BAL-02 kept totals and card), aging, collection, promises, money waiting, debt automations, the digest's debt count, DOC-03 pay states,
+  the document page's days overdue, and every statement and ledger total (listed, marked "מיובא"; an allocation onto one moves no ledger
+  figure) until `public.accounting_document_imported_clear` (owners/admins, the `documents` key, audited). Accepted: an `invoice.issue`
+  request racing a pull without `request_ref` ends `unrecorded`/`cannot_record`; a real adapter must bind its credentials to one business
+  before any document is taken. Fake provider only. Pinned by md5 in test 397 (test 275's `statement_public` pin rechecked).
+  `app.job_kinds` and `app.job_payload_ok` were last redefined in 021354; `public.statement_public`, `statement_staff_view`,
+  `customer_ledger`, `document_public` and `app.document_pay_rows` in 021358; the debt, aging, collection, promise, money-waiting and digest
+  functions in 021356. Tests 64 and 88 end with `_invoice_imported_documents_statement.sql`. The advisor's findings on the new app tables
+  and the authenticated definers are expected.
   In use (LNK-02 payment_link.create, owner (394) א; migration 021315; an independent review and two delta reviews): the OPS-04 worker
   (same route and secret) claims `payment_link.create` (payload `{link_id}` only, queued by trigger `payment_links_queue_page` on a new
   pending link) and calls with the service key only `public.payment_link_page_claim()` and `public.payment_link_page_record()` (service_role,
