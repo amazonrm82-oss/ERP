@@ -22,6 +22,9 @@ export function isPaymentProviderCode(value: unknown): value is PaymentProviderC
 /** A link's state at the provider (the same words as `payment_links.status`). */
 export type ProviderLinkStatus = "pending" | "paid" | "failed" | "expired" | "cancelled";
 
+/** LNK-05: a webhook event's status: a link state, or "opened" (the customer opened the provider's page; not a link state). */
+export type PaymentWebhookStatus = ProviderLinkStatus | "opened";
+
 /** What a payment page is made for: ids and amounts only (agorot, ILS). */
 export type PaymentPageRequest = {
   linkId: string;
@@ -62,7 +65,7 @@ export type PaymentWebhookEvent = {
   // LNK-04: the provider's own id of this event; the database takes each event once
   eventId: string;
   providerLinkId: string;
-  status: ProviderLinkStatus;
+  status: PaymentWebhookStatus;
   paidAgorot: number | null;
   // LNK-04 review (1): the currency of the paid amount (ISO 4217); the database takes only ILS equal to the link's amount
   currency: string | null;

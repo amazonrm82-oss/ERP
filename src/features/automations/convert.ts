@@ -3,7 +3,7 @@ import { BUSINESS_DAYS_FREE_MAX } from "@/features/calendar-days/business-days";
 import type { Json } from "@/lib/database.types";
 
 import { conditionsFromDb, conditionsToDb, type ConditionItem } from "./conditions";
-import { DEBT_OVERDUE_MAX_DAYS, FEATURE_MISSING, TRIGGERS, triggerFlags, triggerOf, type Entity } from "./definitions";
+import { DEBT_OVERDUE_MAX_DAYS, FEATURE_MISSING, TRIGGERS, paymentLinkServiceOnly, triggerFlags, triggerOf, type Entity } from "./definitions";
 import type { Lookups } from "./queries";
 import type { Rule } from "./schema";
 import { createDealAction, createDealDraft, createQuoteAction, createQuoteDraft } from "./create-records";
@@ -165,10 +165,15 @@ export function toDbRule(rule: Rule, lookups: Lookups): DbRule | string {
     } else if (action.type === "send_sms") {
       const built = sendSmsAction(entity, action, lookups);
       if (typeof built === "string") return built;
+      // LNK-05 (owner (416) א): a payment link reminder is a service message
+      const serviceOnly = paymentLinkServiceOnly(trigger.type, lookups.smsTemplates?.find((t) => t.id === built.template_id)?.messageType);
+      if (serviceOnly) return serviceOnly;
       actions.push(built);
     } else if (action.type === "send_email") {
       const built = sendEmailAction(entity, action, lookups);
       if (typeof built === "string") return built;
+      const serviceOnly = paymentLinkServiceOnly(trigger.type, lookups.emailTemplates?.find((t) => t.id === built.template_id)?.messageType);
+      if (serviceOnly) return serviceOnly;
       actions.push(built);
     }
   }

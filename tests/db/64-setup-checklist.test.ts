@@ -974,6 +974,13 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_payment_link_detach.sql",
       // WEB-05 review redefines app.queue_signup_emails() and public.signup_job_compose() of _signup_welcome_window.sql last
       "_signup_email_review.sql",
+      // LNK-05 redefines app.payment_links_check() of _payment_link_detach.sql, public.payment_link_webhook() of
+      // _payment_link_closed_notice.sql and app.scheduled_no_activity(), app.automation_run_facts() and
+      // app.automation_event_still_holds() of _prefill_entry_rules.sql last (the failed and abandoned links), and app.automation_send_email() /
+      // app.automation_send_sms() of _card_email_fields.sql (the service-only check at send time)
+      "_payment_link_outcomes.sql",
+      // LNK-06 redefines public.quote_public(), public.order_public() and public.statement_public() last (the pay buttons)
+      "_payment_link_pay_buttons.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

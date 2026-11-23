@@ -237,7 +237,7 @@ describe("the customer's statement link (BAL-04)", () => {
 
     const token = await create(owner, { contact: e });
     const p = await page(token);
-    expect(Object.keys(p).sort()).toEqual(["bank", "brand", "built_with", "business", "currency", "customer", "documents", "more", "payments", "payments_more", "today", "totals"]);
+    expect(Object.keys(p).sort()).toEqual(["bank", "brand", "built_with", "business", "currency", "customer", "documents", "more", "pay_links", "payments", "payments_more", "today", "totals"]);
     for (const x of p.payments) expect(Object.keys(x).sort()).toEqual(["amount_agorot", "method", "paid_on"]);
     expect(Object.keys(p.business).sort()).toEqual(["address_line", "city", "email", "legal_name", "name", "phone", "postal_code", "tax_id"]);
     expect(Object.keys(p.brand).sort()).toEqual(["color", "logo"]);

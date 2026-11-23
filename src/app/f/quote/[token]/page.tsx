@@ -7,6 +7,7 @@ import { cache } from "react";
 import { buttonClasses } from "@/components/ui/button";
 import { BrandScope } from "@/features/branding/components/brand-scope";
 import { PublicBrandHeader, PublicPageFooter } from "@/features/branding/components/public-page";
+import { PayButton } from "@/features/payment-links/components/pay-button";
 import { logoPublicUrl } from "@/features/branding/logo";
 import { PrintButton } from "@/features/print/components/print-button";
 import { QuoteAnswerArea } from "@/features/quotes/components/quote-answer-area";
@@ -193,6 +194,8 @@ export default async function PublicQuotePage({ params }: Props) {
           </p>
         ) : null}
         <div data-print-page="" className="flex flex-wrap justify-end gap-2 print:hidden">
+          {/* LNK-06: the provider's payment page, only when the business made a payment link for this quote */}
+          {page.payUrl ? <PayButton url={page.payUrl} /> : null}
           {/* QUO-06 follow-up: the PDF the business kept for this version, only when one exists */}
           {page.hasPdf ? (
             <a href={publicQuotePdfPath(token)} rel="nofollow noreferrer" className={buttonClasses("secondary", "sm")}>

@@ -94,6 +94,8 @@ describe("the staff's statement view (BAL-04)", () => {
   const withoutBuiltWith = (p: Record<string, unknown>) => {
     const rest = { ...p };
     delete rest.built_with;
+    // LNK-06: the customer's payment buttons; the staff view has none
+    delete rest.pay_links;
     return rest;
   };
 
@@ -305,7 +307,11 @@ describe("the staff's statement view (BAL-04)", () => {
   // PAY-08 (rechecked): both functions list a payment at its amount less its active refunds, the same refunds subquery written
   // out in each (not through public.payment_counted), and both leave out a payment whose counted amount is 0; rechecked with
   // the comparison tests above and test 289.
-  const REVIEWED_STATEMENT_PUBLIC_MD5 = "9f0df6c32bae071f49bb90c362fdd540";
+  // LNK-06 (payment_link_pay_buttons, owner (417) א): adds only the customer's `pay_links` (the "לתשלום" buttons of documents
+  // with a pending payment link); the documents, payments, totals and bank selections are unchanged, so the staff view stays
+  // as it is (it has no buttons) and the comparison above leaves `pay_links` out. Delta review (was eb4be50b…): `pay_links` calls
+  // the helper only for a shown document with a pending link that has a page, once each; nothing else changed.
+  const REVIEWED_STATEMENT_PUBLIC_MD5 = "398ddd47dc3f7014255408f93bba4462";
 
   it("statement_public is the body the staff view was checked against", async () => {
     const h = await asAdmin((q) => one<{ h: string }>(q, "select md5(p.prosrc) as h from pg_proc p where p.oid = 'public.statement_public(text,text)'::regprocedure"));

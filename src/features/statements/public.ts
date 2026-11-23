@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { DOCUMENT_TYPE_LABELS } from "@/features/documents/schema";
+import { sendablePayUrl } from "@/features/payment-links/share";
 import { PAYMENT_METHOD_LABELS, PAYMENT_METHODS } from "@/features/payments/schema";
 import { bankFromSnapshot, type DocumentBank } from "@/features/quotes/bank";
 
@@ -52,6 +53,9 @@ const answerSchema = z.object({
     }),
   ),
   more: z.coerce.number().int().min(0),
+  // LNK-06: the provider's page per document row with a pending payment link (the customer's page only; absent before
+  // 021337 and on the staff view)
+  pay_links: z.array(z.object({ type: z.enum(STATEMENT_DOC_TYPES), number: text, url: z.string() })).optional(),
   payments: z.array(z.object({ paid_on: day, method: z.enum(PAYMENT_METHODS), amount_agorot: money.positive() })),
   payments_more: z.coerce.number().int().min(0),
   bank: z.unknown().nullable(),
@@ -69,6 +73,8 @@ export type StatementLine = {
   amountAgorot: number;
   balanceAgorot: number;
   overdueDays: number;
+  /** LNK-06: the "לתשלום" button's address (https only); absent or null = no button */
+  payUrl?: string | null;
 };
 
 export type StatementPayment = {
@@ -101,7 +107,7 @@ export type PublicStatement = {
 export function publicStatementFrom(raw: unknown): PublicStatement | null {
   const parsed = answerSchema.safeParse(raw);
   if (!parsed.success) return null;
-  const { business, brand, customer, today, documents, more, payments, payments_more, bank, totals, built_with } = parsed.data;
+  const { business, brand, customer, today, documents, more, pay_links, payments, payments_more, bank, totals, built_with } = parsed.data;
   const place = [business.city, business.postal_code].filter(Boolean).join(" ");
   const address = [business.address_line, place].filter(Boolean).join(", ");
   return {
@@ -126,6 +132,7 @@ export function publicStatementFrom(raw: unknown): PublicStatement | null {
       amountAgorot: d.amount_agorot,
       balanceAgorot: d.balance_agorot,
       overdueDays: d.overdue_days,
+      payUrl: sendablePayUrl(pay_links?.find((p) => p.type === d.type && p.number === d.number)?.url ?? null),
     })),
     more,
     payments: payments.map((p, index) => ({

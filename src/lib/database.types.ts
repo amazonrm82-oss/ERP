@@ -2873,6 +2873,10 @@ export type PaymentLinkRow = {
   // RVW-121: a paid free link detached from its purged contact (server only)
   former_contact_id: string | null;
   customer_deleted_at: string | null;
+  // LNK-05: the customer first opened the provider's page, when the link was abandoned, and the first failed attempt (server only)
+  opened_at: string | null;
+  abandoned_at: string | null;
+  failed_at: string | null;
   payment_id: string | null;
   paid_at: string | null;
   cancelled_at: string | null;

@@ -11,14 +11,22 @@ export const MONEY_ENTRY_KINDS = [
   "payment_failed",
   "payment_refunded",
 ] as const;
-export type MoneyEntryKind = (typeof MONEY_ENTRY_KINDS)[number];
+
+// LNK-05 (migration payment_link_outcomes): a payment link failed, expired unpaid, or the customer opened its page and did not
+// pay within 24 hours; the body is the link's title (type and number), never the customer or the amount. Guarded by their own
+// trigger (app.activities_payment_link_entry_guard).
+export const PAYMENT_LINK_ENTRY_KINDS = ["payment_link_failed", "payment_link_expired", "payment_link_abandoned"] as const;
+
+export type MoneyEntryKind = (typeof MONEY_ENTRY_KINDS)[number] | (typeof PAYMENT_LINK_ENTRY_KINDS)[number];
+const ENTRY_KINDS: readonly string[] = [...MONEY_ENTRY_KINDS, ...PAYMENT_LINK_ENTRY_KINDS];
 
 /** The kind of a document or payment entry (always a system entry), or null for any other entry. */
 export function moneyEntryKind(type: string, kind: string | null): MoneyEntryKind | null {
-  return type === "system" && (MONEY_ENTRY_KINDS as readonly (string | null)[]).includes(kind) ? (kind as MoneyEntryKind) : null;
+  return type === "system" && kind !== null && ENTRY_KINDS.includes(kind) ? (kind as MoneyEntryKind) : null;
 }
 
 /** The entry's label on the timeline. */
 export function moneyEntryLabel(kind: MoneyEntryKind): string {
+  if (kind.startsWith("payment_link_")) return "קישור תשלום";
   return kind.startsWith("document_") ? "מסמך" : "תשלום";
 }

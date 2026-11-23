@@ -17,7 +17,13 @@ const REVIEWED_MD5: Record<string, string> = {
   // purged: only contact_id cleared, former_contact_id and customer_deleted_at set) and 'erase' (only hosted_url emptied on a
   // detached link), both only from inside a trigger (pg_trigger_depth() > 1, review), and the insert path clears the two new
   // columns; every other line is 021316's body (rechecked by its writer with a mechanical diff). Reviewed (lane review).
-  "app.payment_links_check": "8b77bb093e10edd626dd82c9f33b5666",
+  // LNK-05 (_payment_link_outcomes.sql, was 8b77bb09…): rechecked by its writer with a mechanical diff against 021334's body:
+  // one new server branch 'mark' (a pending link only; opened_at and abandoned_at each written once, abandoned only after opened;
+  // nothing else), the 'on' branch stamps abandoned_at when a link not yet abandoned expires, and the insert path clears the two
+  // columns. Needs the independent review.
+  // Review of 23 November 2026 (was ddd54706…): the 'mark' branch also writes failed_at once (the link stays pending), and the
+  // insert path clears it; nothing else changed.
+  "app.payment_links_check": "fbbddae81d30134479e07372af9a6c0c",
   // RVW-121: the contact's before-delete trigger that detaches its PAID links only (skipped while the business is deleted),
   // under 'detach', then puts the setting back
   "app.payment_links_detach_contact": "93adea09cda7ceabc9ecfe637ecd40b0",
@@ -27,7 +33,17 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.payment_webhook_limit": "00742714563cbbb947de3f014750d75f",
   // LNK-04b (owner (422) א): rechecked that 021318 keeps 021316's body and adds only the closed-business owner notice after a
   // recorded payment, in its own block (errors swallowed, 40P01/40001/55P03 raised again); the notice helper is pinned too
-  "public.payment_link_webhook": "5b7b85671537097e050bb98fcaaa7595",
+  // LNK-05 (_payment_link_outcomes.sql, was 5b7b8567…): rechecked by its writer with a mechanical diff against 021318's body: the
+  // status list takes 'opened'; a 'failed' event on a pending link makes it failed under 'on'; an 'opened' event on a pending
+  // link not opened yet stamps opened_at under 'mark'; everything else as before. Needs the independent review.
+  // Review of 23 November 2026 (was 6200481d…): a 'failed' event no longer closes the link; on a pending link not failed yet it
+  // stamps failed_at under 'mark' and the link stays pending, so a later 'paid' event is recorded as usual.
+  "public.payment_link_webhook": "9114b7d8c327f159bb527b189ab0770a",
+  // LNK-05: the timeline entry and the automation event of a failed, expired or abandoned link (never fails the caller), and
+  // the 24-hour abandonment job. Review of 23 November 2026 (was 08947d07…): the failed entry and event fire from the first
+  // failed_at stamp on a still-pending link, once per link (no longer from a move to status failed).
+  "app.payment_links_outcome": "dc2e45a636918db536b8783eea00229d",
+  "app.mark_abandoned_payment_links": "2fc3fdb91cdb4b2bf5bcc8687f3cdd07",
   "app.payment_link_owner_notice": "ce78f25a1d4496e8d52710aee90e478f",
 };
 
@@ -150,7 +166,9 @@ describe("payment link webhook (LNK-04)", () => {
   it("other statuses, unknown links and malformed events change nothing", async () => {
     const c = await contact();
     const l = await link("contact_id", c, 500);
-    expect(await hook({ ...paid(l, 500), status: "failed" })).toEqual({ status: "ignored" });
+    // LNK-05: a provider's 'expired' or 'cancelled' event stays an event only ('failed' and 'opened' are test 398's)
+    expect(await hook({ ...paid(l, 500), status: "expired" })).toEqual({ status: "ignored" });
+    expect(await hook({ ...paid(l, 500), status: "cancelled" })).toEqual({ status: "ignored" });
     expect((await linkRow(l)).status).toBe("pending");
     // review 6: a paid event for an unknown link writes one log line
     const unknown = paid(randomUUID(), 500);

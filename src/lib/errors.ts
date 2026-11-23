@@ -419,6 +419,8 @@ const LIMIT_MESSAGES: Record<string, string> = {
   "campaign_cost:vat": "רק עסק שגובה מע\"מ מסמן עלות כ\"כולל מע\"מ\". הורידו את הסימון ושמרו שוב.",
   // SMS-01b (owner (211) א): a sender number is only the business's own phone
   "sms_sender:not_own_phone": "מספר שולח יכול להיות רק מספר הטלפון של העסק, כפי שהוא רשום בפרטי העסק. בחרו את המספר הזה, או שם באותיות באנגלית.",
+  // LNK-05, owner (416) א: a payment link reminder is a service message
+  "automation:payment_link_service": "תזכורת על קישור תשלום נשלחת רק מתבנית שירות (מסמך מבוקש או גבייה), לא מתבנית שיווקית. בחרו תבנית אחרת.",
   // SMS-02 review (2): a send_sms step of a collection template is saved only by a payment recorder
   "automation:sms_collection": "שלב SMS עם תבנית גבייה יכול לשמור רק מי שרושם תשלומים בעסק. בחרו תבנית אחרת או בקשו מבעלי העסק לשמור את הכלל.",
   // AUT-08: a send_email step of a collection template is saved only by a payment recorder
@@ -502,6 +504,8 @@ const LIMIT_MESSAGES: Record<string, string> = {
   // ORD-05b
   "activity:order_entry": "תשובת הלקוח להזמנה בציר הזמן נכתבת על ידי המערכת, ואי אפשר ליצור, לשנות או למחוק אותה.",
   "activity:money_entry": "רישום של מסמך או תשלום בציר הזמן נכתב על ידי המערכת, ואי אפשר ליצור, לשנות או למחוק אותו.",
+  // LNK-05: a failed, expired or abandoned payment link on the timeline
+  "activity:payment_link_entry": "רישום של קישור תשלום בציר הזמן נכתב על ידי המערכת, ואי אפשר ליצור, לשנות או למחוק אותו.",
   "activity:record_link_entry": "רישום על קישור שהוסר בציר הזמן נכתב על ידי המערכת, ואי אפשר ליצור, לשנות או למחוק אותו.",
   // LIB-02 (293)-(296): the customer opened a link from the library
   "activity:library_entry": "רישום על פתיחת קישור מהספרייה בציר הזמן נכתב על ידי המערכת, ואי אפשר ליצור, לשנות או למחוק אותו.",

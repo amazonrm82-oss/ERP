@@ -31,10 +31,13 @@ export type TriggerType =
   | "schedule"
   | "manual"
   // RET-01: a contact or company became a dormant customer (CON-11's status; a scheduled scan)
-  | "customer_dormant";
+  | "customer_dormant"
+  // LNK-05: a payment link of the deal or contact failed, or was abandoned (opened and not paid in 24 hours, or expired unpaid)
+  | "payment_link_failed"
+  | "payment_link_abandoned";
 
 /** AUT-04: the plan flags a trigger may need (app.automation_trigger_feature). */
-export type TriggerFeature = "payments" | "quotes" | "documents";
+export type TriggerFeature = "payments" | "quotes" | "documents" | "payment_links";
 
 export type TriggerOption = {
   key: string;
@@ -141,7 +144,26 @@ export const TRIGGERS: TriggerOption[] = [
   // RET-01: once per customer and the day it became dormant (the business's thresholds, CON-11), from 08:00
   { key: "contact:customer_dormant", label: "איש קשר הפך ללקוח רדום", entity: "contact", type: "customer_dormant" },
   { key: "company:customer_dormant", label: "חברה הפכה ללקוח רדום", entity: "company", type: "customer_dormant" },
+  // LNK-05 (owner (415) ג): the payment failed at the provider; the customer opened the page and did not pay in 24 hours, or
+  // the link expired unpaid (one event per link). Offered only with the payments and payment_links plan keys.
+  { key: "deal:payment_link_failed", label: "תשלום בקישור תשלום בעסקה נכשל", entity: "deal", type: "payment_link_failed" },
+  { key: "contact:payment_link_failed", label: "תשלום בקישור תשלום של איש קשר נכשל", entity: "contact", type: "payment_link_failed" },
+  { key: "deal:payment_link_abandoned", label: "קישור תשלום בעסקה ננטש", entity: "deal", type: "payment_link_abandoned" },
+  { key: "contact:payment_link_abandoned", label: "קישור תשלום של איש קשר ננטש", entity: "contact", type: "payment_link_abandoned" },
 ];
+
+/** LNK-05: the payment link triggers; their send steps take a service template only (owner (416) א). */
+export const PAYMENT_LINK_TRIGGERS: readonly TriggerType[] = ["payment_link_failed", "payment_link_abandoned"];
+
+/** The message types a payment link rule's send step may use (= app.automations_payment_link_service_check). */
+export const PAYMENT_LINK_SERVICE_TYPES: readonly string[] = ["requested_document", "collection"];
+
+/** Why a payment link rule's send step cannot use the template, or null. */
+export function paymentLinkServiceOnly(trigger: TriggerType, messageType: string | undefined): string | null {
+  if (!PAYMENT_LINK_TRIGGERS.includes(trigger)) return null;
+  if (messageType !== undefined && PAYMENT_LINK_SERVICE_TYPES.includes(messageType)) return null;
+  return "תזכורת על קישור תשלום נשלחת רק מתבנית שירות (מסמך מבוקש או גבייה), לא מתבנית שיווקית. בחרו תבנית אחרת.";
+}
 
 /** The most days after the due date a debt rule may wait (app.scheduled_debt_overdue). */
 export const DEBT_OVERDUE_MAX_DAYS = 365;
@@ -151,6 +173,7 @@ export function triggerFeature(type: TriggerType): TriggerFeature | null {
   if (type === "payment_received" || type === "payment_confirmed") return "payments";
   if (type === "quote_viewed" || type === "quote_accepted" || type === "quote_declined" || type === "quote_expired") return "quotes";
   if (type === "document_recorded") return "documents";
+  if (type === "payment_link_failed" || type === "payment_link_abandoned") return "payment_links";
   return null;
 }
 
@@ -159,11 +182,13 @@ export const FEATURE_MISSING: Record<TriggerFeature, string> = {
   payments: "תשלומים אינם כלולים בתוכנית של העסק.",
   quotes: "הצעות מחיר אינן כלולות בתוכנית של העסק.",
   documents: "מסמכים אינם כלולים בתוכנית של העסק.",
+  payment_links: "קישורי תשלום אינם כלולים בתוכנית של העסק.",
 };
 
 /** Every plan flag a trigger type needs (mirrors app.automation_trigger_flags): debt needs documents and payments. */
 export function triggerFlags(type: TriggerType): TriggerFeature[] {
   if (type === "debt_overdue") return ["documents", "payments"];
+  if (type === "payment_link_failed" || type === "payment_link_abandoned") return ["payments", "payment_links"];
   const feature = triggerFeature(type);
   return feature ? [feature] : [];
 }

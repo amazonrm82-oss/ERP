@@ -4,9 +4,11 @@ import { agorotInput } from "@/features/deals/recurring";
 import { getOrgContext } from "@/features/shell/queries";
 import { formatDate, formatMoney, zoneDate } from "@/lib/format";
 
-import { getPaymentLinksAccess, listPaymentLinks } from "../queries";
+import { getPaymentLinkRecipient, getPaymentLinksAccess, listPaymentLinks } from "../queries";
 import { addDays, PAYMENT_LINK_DAYS_DEFAULT, PAYMENT_LINK_DAYS_MAX, PAYMENT_LINK_STATUS_LABELS, type PaymentLinkSource, type PaymentLinkStatus } from "../schema";
+import { sendablePayUrl } from "../share";
 import { CancelPaymentLinkButton, CreatePaymentLinkButton } from "./payment-link-forms";
+import { PaymentLinkShare } from "./payment-link-share";
 
 const STATUS_TONES: Record<PaymentLinkStatus, BadgeTone> = {
   pending: "accent",
@@ -41,6 +43,9 @@ export async function PaymentLinksCard({ orgId, source, totalAgorot, totalOf = "
   const showCreate = access.canCreate && canOpen;
   if (links.length === 0 && !showCreate) return null;
   const today = zoneDate(new Date(), context.org.timeZone);
+  // LNK-06: whom a pending link's page goes to by WhatsApp, read only when there is one to send and the person writes here
+  const sendable = context.canWrite && links.some((l) => l.status === "pending" && sendablePayUrl(l.hostedUrl));
+  const recipient = sendable ? await getPaymentLinkRecipient(orgId, source) : null;
   const titleId = `payment-links-${source.id}`;
   // what the source's pending links already ask for: the next link may ask at most the rest
   const pending = links.filter((l) => l.status === "pending").reduce((sum, l) => sum + l.amountAgorot, 0);
@@ -94,13 +99,17 @@ export async function PaymentLinksCard({ orgId, source, totalAgorot, totalOf = "
                       {link.title ? <> · <bdi>{link.title}</bdi></> : null}
                     </p>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <Badge tone={STATUS_TONES[link.status]}>{PAYMENT_LINK_STATUS_LABELS[link.status]}</Badge>
+                    {link.status === "pending" && link.failedAt ? <Badge tone="warning">ניסיון תשלום נכשל</Badge> : null}
                     {link.status === "pending" && link.hostedUrl ? (
                       <a href={link.hostedUrl} target="_blank" rel="noopener noreferrer" className="text-sm font-medium text-accent-strong underline-offset-4 hover:underline">
                         לדף התשלום
                         <span className="sr-only"> (נפתח בחלון חדש)</span>
                       </a>
+                    ) : null}
+                    {link.status === "pending" && recipient && sendablePayUrl(link.hostedUrl) ? (
+                      <PaymentLinkShare orgId={orgId} url={sendablePayUrl(link.hostedUrl)!} amountText={label} businessName={context.org.name} recipient={recipient} />
                     ) : null}
                     {link.status === "pending" && access.canCreate ? <CancelPaymentLinkButton orgId={orgId} source={source} linkId={link.id} label={label} /> : null}
                   </div>

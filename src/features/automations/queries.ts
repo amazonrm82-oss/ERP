@@ -34,6 +34,8 @@ export type Lookups = {
   payments?: boolean;
   // AUT-04: whether the plan has quotes / documents (their triggers are offered only then)
   quotes?: boolean;
+  // LNK-05: whether the plan has payment links (their triggers are offered only with payments too)
+  payment_links?: boolean;
   // SMS-02 (review F1): whether the plan has the sms flag (the "send SMS" step is offered and saved only then)
   sms?: boolean;
   // SMS-02 review (2): whether the person records payments (a collection SMS step is saved only then)
@@ -64,10 +66,11 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
   let payments: boolean;
   let quotes: boolean;
   let documents: boolean;
+  let paymentLinks: boolean;
   let sms: boolean;
   let recordsPayments: boolean;
   try {
-    const [[lead, contact, company, deal], hasPayments, hasQuotes, hasDocuments, hasSms, context, granted] = await Promise.all([
+    const [[lead, contact, company, deal], hasPayments, hasQuotes, hasDocuments, hasSms, context, granted, hasPaymentLinks] = await Promise.all([
       Promise.all((["lead", "contact", "company", "deal"] as const).map((type) => listFieldDefinitions(orgId, type))),
       orgHasFeature(orgId, "payments"),
       orgHasFeature(orgId, "quotes"),
@@ -75,8 +78,10 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
       orgHasFeature(orgId, "sms"),
       getOrgContext(orgId),
       getMyPermissions(orgId),
+      orgHasFeature(orgId, "payment_links"),
     ]);
     fields = { lead, contact, company, deal };
+    paymentLinks = hasPaymentLinks;
     payments = hasPayments;
     quotes = hasQuotes;
     documents = hasDocuments;
@@ -160,6 +165,7 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
       payments,
       quotes,
       documents,
+      payment_links: paymentLinks,
       sms,
       canRecordPayments: recordsPayments,
       quoteTemplates: templates.data ?? [],

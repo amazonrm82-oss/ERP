@@ -1,5 +1,6 @@
 import { BrandScope } from "@/features/branding/components/brand-scope";
 import { OrgLogo } from "@/features/branding/components/org-logo";
+import { PayButton } from "@/features/payment-links/components/pay-button";
 import { BankSection } from "@/features/quotes/components/bank-section";
 import { formatDate, formatMoney } from "@/lib/format";
 
@@ -16,6 +17,9 @@ const day = (iso: string | null) => (iso ? formatDate(`${iso}T12:00:00Z`) : "");
 export function StatementView({ data, logoUrl }: { data: PublicStatement; logoUrl: string | null }) {
   const { business } = data;
   const registered = business.legalName;
+  // LNK-06: a "לתשלום" column only when a document of the customer's page has a payment link (never on the staff view)
+  const payColumn = data.lines.some((line) => line.payUrl);
+  const docName = (line: PublicStatement["lines"][number]) => [line.title, line.number].filter(Boolean).join(" ");
   return (
     <BrandScope color={data.color}>
       <article aria-labelledby="statement-title" className="space-y-6 rounded-lg border border-line bg-surface p-4 text-ink sm:p-8 print:border-0 print:p-0">
@@ -110,6 +114,11 @@ export function StatementView({ data, logoUrl }: { data: PublicStatement; logoUr
                     <span className="font-semibold">יתרה: {formatMoney(line.balanceAgorot)}</span>
                   </p>
                   {overdueText(line.overdueDays) ? <p className="text-danger">{overdueText(line.overdueDays)}</p> : null}
+                  {line.payUrl ? (
+                    <p className="pt-1">
+                      <PayButton url={line.payUrl} what={docName(line)} />
+                    </p>
+                  ) : null}
                 </li>
               ))}
             </ul>
@@ -136,6 +145,11 @@ export function StatementView({ data, logoUrl }: { data: PublicStatement; logoUr
                     <th scope="col" className="px-2 py-2 text-start font-medium">
                       איחור
                     </th>
+                    {payColumn ? (
+                      <th scope="col" className="px-2 py-2 text-start font-medium print:hidden">
+                        <span className="sr-only">תשלום</span>
+                      </th>
+                    ) : null}
                   </tr>
                 </thead>
                 <tbody>
@@ -157,6 +171,7 @@ export function StatementView({ data, logoUrl }: { data: PublicStatement; logoUr
                       <td className="px-2 py-2 text-end tabular-nums whitespace-nowrap">{formatMoney(line.amountAgorot)}</td>
                       <td className="px-2 py-2 text-end font-semibold tabular-nums whitespace-nowrap">{formatMoney(line.balanceAgorot)}</td>
                       <td className="px-2 py-2 text-danger">{overdueText(line.overdueDays) ?? ""}</td>
+                      {payColumn ? <td className="px-2 py-2 print:hidden">{line.payUrl ? <PayButton url={line.payUrl} what={docName(line)} /> : null}</td> : null}
                     </tr>
                   ))}
                 </tbody>
@@ -167,6 +182,7 @@ export function StatementView({ data, logoUrl }: { data: PublicStatement; logoUr
                     </th>
                     <td className="px-2 py-2 text-end font-semibold tabular-nums whitespace-nowrap">{formatMoney(data.openAgorot)}</td>
                     <td />
+                    {payColumn ? <td className="print:hidden" /> : null}
                   </tr>
                 </tfoot>
               </table>

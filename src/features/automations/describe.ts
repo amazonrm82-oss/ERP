@@ -207,6 +207,8 @@ export const STEP_WARNINGS: Record<string, string> = {
   // AUT-08: at most one email per rule and record a business day; a button press counts in the presser's 30 emails an hour
   "an email was already sent today by this rule": "לא נשלח: הכלל הזה כבר שלח היום אימייל לרשומה הזו",
   "too many emails this hour by the person who pressed": "לא נשלח: מי שלחץ על הכפתור כבר שלח 30 הודעות אימייל בשעה האחרונה",
+  // LNK-05 (owner (416) א): a payment link rule's template became a marketing one after the rule was saved
+  "a payment link rule sends a service template only": "לא נשלח: כלל של קישור תשלום שולח רק תבנית שירות, והתבנית כבר לא כזו",
 };
 
 /** "שורה אחת" / "3 שורות" / "חלק מהשורות" (no count). */

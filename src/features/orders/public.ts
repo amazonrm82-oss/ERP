@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { parseBundleItems } from "@/features/products/bundle";
+import { sendablePayUrl } from "@/features/payment-links/share";
 import { BILLINGS } from "@/features/products/schema";
 import { bankFromSnapshot } from "@/features/quotes/bank";
 import { quoteColor, type DocumentCustomer, type QuoteDesign } from "@/features/quotes/design";
@@ -76,6 +77,8 @@ const answerSchema = z.object({
   bank: z.unknown().optional(),
   // ORD-05 PDF: a stored, fingerprinted PDF exists for the customer to download (absent before 021119)
   pdf: z.boolean().optional(),
+  // LNK-06: the provider's page of the newest pending payment link of this order (absent before 021337)
+  pay_url: z.string().nullish(),
 });
 
 export type PublicOrder = {
@@ -94,13 +97,15 @@ export type PublicOrder = {
   fingerprint: string | null;
   // ORD-05 PDF: the business kept this order's PDF, so the page offers its download
   hasPdf: boolean;
+  // LNK-06: the "לתשלום" button's address (https only), or null
+  payUrl: string | null;
 };
 
 /** The answer as the page needs it, or null when it does not have the expected shape. */
 export function publicOrderFrom(raw: unknown): PublicOrder | null {
   const parsed = answerSchema.safeParse(raw);
   if (!parsed.success) return null;
-  const { order: o, customer, lines, schedule, business, design, brand, built_with, decision, fingerprint, bank, pdf } = parsed.data;
+  const { order: o, customer, lines, schedule, business, design, brand, built_with, decision, fingerprint, bank, pdf, pay_url } = parsed.data;
   const pageDesign: QuoteDesign = {
     headerText: design.header_text,
     footerText: design.footer_text,
@@ -186,6 +191,7 @@ export function publicOrderFrom(raw: unknown): PublicOrder | null {
     decision: decision ? { decision: decision.decision, decidedAt: decision.decided_at } : null,
     fingerprint,
     hasPdf: pdf === true,
+    payUrl: sendablePayUrl(pay_url ?? null),
   };
 }
 

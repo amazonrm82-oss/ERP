@@ -9,6 +9,7 @@ import { PublicBrandHeader, PublicPageFooter } from "@/features/branding/compone
 import { logoPublicUrl } from "@/features/branding/logo";
 import { OrderDocument } from "@/features/orders/components/order-document";
 import { publicOrderPdfPath } from "@/features/orders/public";
+import { PayButton } from "@/features/payment-links/components/pay-button";
 import { getPublicOrder } from "@/features/orders/public-server";
 import { ORDER_STATUS_LABELS } from "@/features/orders/schema";
 import { PrintButton } from "@/features/print/components/print-button";
@@ -128,6 +129,8 @@ export default async function PublicOrderPage({ params }: Props) {
         ) : null}
         {/* data-print-page: print.css leaves only the document on paper */}
         <div data-print-page="" className="flex flex-wrap justify-end gap-2 print:hidden">
+          {/* LNK-06: the provider's payment page, only when the business made a payment link for this order */}
+          {page.payUrl ? <PayButton url={page.payUrl} /> : null}
           {/* ORD-05 PDF: the PDF the business kept for this order, only when one exists */}
           {page.hasPdf ? (
             <a href={publicOrderPdfPath(token)} rel="nofollow noreferrer" className={buttonClasses("secondary", "sm")}>

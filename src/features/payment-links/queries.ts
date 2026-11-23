@@ -49,6 +49,8 @@ export type PaymentLink = {
   hostedUrl: string | null;
   status: PaymentLinkStatus;
   createdAt: string;
+  // LNK-05 (review): the provider reported a failed payment attempt; the link stays pending
+  failedAt: string | null;
 };
 
 /** The source's links, newest first (at most 50), read with the user's session (the source's own read rule). */
@@ -57,7 +59,7 @@ export async function listPaymentLinks(orgId: string, source: PaymentLinkSource)
   const rows = must(
     await supabase
       .from("payment_links")
-      .select("id, amount_agorot, max_installments, expires_on, expires_at, title, provider, hosted_url, status, created_at")
+      .select("id, amount_agorot, max_installments, expires_on, expires_at, title, provider, hosted_url, status, created_at, failed_at")
       .eq("organization_id", orgId)
       .eq(SOURCE_COLUMN[source.kind], source.id)
       .order("created_at", { ascending: false })
@@ -76,6 +78,7 @@ export async function listPaymentLinks(orgId: string, source: PaymentLinkSource)
     hostedUrl: r.hosted_url,
     status: effectiveLinkStatus(r.status, r.expires_at, now),
     createdAt: r.created_at,
+    failedAt: r.failed_at,
   }));
 }
 
@@ -103,4 +106,46 @@ export async function listProviderRefundable(orgId: string, paymentIds: string[]
     out.set(row.payment_id, providerRefundState(data));
   }
   return out;
+}
+
+export type PaymentLinkRecipient = {
+  // the customer's first name and number for wa.me (null = the person picks the chat)
+  name: string | null;
+  phoneE164: string | null;
+  // the record the WhatsApp message is logged on: the source's contact, else its deal; null = not logged
+  logOn: { kind: "contact" | "deal"; id: string } | null;
+};
+
+const SOURCE_TABLE = { quote: "quotes", order: "orders", document: "accounting_documents" } as const;
+
+/**
+ * LNK-06: whom a payment link of this source goes to by WhatsApp, read with the user's session: the source's contact (live
+ * and readable), else its deal for the log only. A contact source is the contact itself.
+ */
+export async function getPaymentLinkRecipient(orgId: string, source: PaymentLinkSource): Promise<PaymentLinkRecipient> {
+  const supabase = await createClient();
+  let contactId: string | null = null;
+  let dealId: string | null = null;
+  if (source.kind === "contact") {
+    contactId = source.id;
+  } else {
+    const row = must(
+      await supabase.from(SOURCE_TABLE[source.kind]).select("contact_id, deal_id").eq("organization_id", orgId).eq("id", source.id).maybeSingle(),
+      SOURCE_TABLE[source.kind],
+    );
+    contactId = row?.contact_id ?? null;
+    dealId = row?.deal_id ?? null;
+  }
+  if (contactId) {
+    const contact = must(
+      await supabase.from("contacts").select("id, first_name, phone_e164").eq("organization_id", orgId).eq("id", contactId).is("deleted_at", null).maybeSingle(),
+      "contacts",
+    );
+    if (contact) return { name: contact.first_name, phoneE164: contact.phone_e164, logOn: { kind: "contact", id: contact.id } };
+  }
+  if (dealId) {
+    const deal = must(await supabase.from("deals").select("id").eq("organization_id", orgId).eq("id", dealId).is("deleted_at", null).maybeSingle(), "deals");
+    if (deal) return { name: null, phoneE164: null, logOn: { kind: "deal", id: deal.id } };
+  }
+  return { name: null, phoneE164: null, logOn: null };
 }

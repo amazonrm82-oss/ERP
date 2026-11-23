@@ -6,6 +6,7 @@ import type {
   PaymentProvider,
   PaymentStatusAnswer,
   PaymentWebhookEvent,
+  PaymentWebhookStatus,
   ProviderLinkStatus,
   WebhookVerdict,
 } from "./types";
@@ -27,7 +28,8 @@ export const FAKE_SIGNATURE_HEADER = "x-fake-signature";
 
 type Link = { status: ProviderLinkStatus; amountAgorot: number; paidAgorot: number | null; paymentId: string | null; installments: number | null };
 
-const STATUSES: readonly ProviderLinkStatus[] = ["pending", "paid", "failed", "expired", "cancelled"];
+// LNK-05: "opened" = the customer opened the page (an event, not a link state)
+const STATUSES: readonly PaymentWebhookStatus[] = ["pending", "paid", "failed", "expired", "cancelled", "opened"];
 
 export function signFakeWebhook(body: string, secret: string): string {
   return createHmac("sha256", secret).update(body, "utf8").digest("hex");
@@ -58,7 +60,7 @@ function readEvent(body: string): PaymentWebhookEvent | null {
   return {
     eventId,
     providerLinkId: id,
-    status: status as ProviderLinkStatus,
+    status: status as PaymentWebhookStatus,
     paidAgorot: whole(v.paid_agorot),
     currency: typeof v.currency === "string" && /^[A-Z]{3}$/.test(v.currency) ? v.currency : null,
     providerPaymentId: typeof v.payment_id === "string" && /^[A-Za-z0-9_.:-]{1,128}$/.test(v.payment_id) ? v.payment_id : null,
@@ -77,7 +79,7 @@ export const FAKE_WEBHOOK_DEFAULT_SECRET = "fake-payments-secret";
  * The event carries ids and codes only.
  */
 export function fakeWebhookRequest(
-  event: { eventId: string; providerLinkId: string; status: ProviderLinkStatus; paidAgorot?: number; currency?: string; providerPaymentId?: string; installments?: number },
+  event: { eventId: string; providerLinkId: string; status: PaymentWebhookStatus; paidAgorot?: number; currency?: string; providerPaymentId?: string; installments?: number },
   secret: string = FAKE_WEBHOOK_DEFAULT_SECRET,
 ): { body: string; headers: Headers } {
   const body = JSON.stringify({

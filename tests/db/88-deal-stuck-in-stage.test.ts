@@ -250,6 +250,12 @@ const RERUN = [
   migrationFile("_payment_link_detach.sql"),
   // WEB-05 review redefines app.queue_signup_emails() and public.signup_job_compose() last (the name rules, the loop order)
   migrationFile("_signup_email_review.sql"),
+  // LNK-05 redefines app.payment_links_check(), public.payment_link_webhook(), app.scheduled_no_activity(),
+  // app.automation_run_facts() and app.automation_event_still_holds() last (the failed and abandoned links), and app.automation_send_email() /
+  // app.automation_send_sms() of _card_email_fields.sql (the service-only check at send time)
+  migrationFile("_payment_link_outcomes.sql"),
+  // LNK-06 redefines public.quote_public() and public.order_public() last (the pay buttons)
+  migrationFile("_payment_link_pay_buttons.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

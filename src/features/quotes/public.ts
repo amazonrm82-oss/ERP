@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { parseBundleItems } from "@/features/products/bundle";
+import { sendablePayUrl } from "@/features/payment-links/share";
 import { BILLINGS } from "@/features/products/schema";
 
 import { bankFromSnapshot } from "./bank";
@@ -100,6 +101,8 @@ const answerSchema = z.object({
   addenda: z.array(z.object({ number: text, title: z.string(), total_agorot: money })).optional(),
   // QUO-06 follow-up: the version shown has a stored, fingerprinted PDF the customer may download
   pdf: z.boolean().optional(),
+  // LNK-06: the provider's page of the newest pending payment link of this quote (absent before 021337)
+  pay_url: z.string().nullish(),
   // TAX-02: the bank details stored when the quote was sent, only while the design shows them (absent before 021087)
   bank: z.unknown().optional(),
   // GAP-09: the payment schedule, each step's share of the total worked out by the database
@@ -136,13 +139,15 @@ export type PublicQuote = {
   addenda: { key: string; number: string | null; title: string; totalAgorot: number }[];
   // QUO-06 follow-up: a stored PDF of this version can be downloaded from the link
   hasPdf: boolean;
+  // LNK-06: the "לתשלום" button's address (https only), or null
+  payUrl: string | null;
 };
 
 /** The answer as the page needs it, or null when it does not have the expected shape. */
 export function publicQuoteFrom(raw: unknown): PublicQuote | null {
   const parsed = answerSchema.safeParse(raw);
   if (!parsed.success) return null;
-  const { quote: q, customer, lines, business, design, brand, built_with, schedule, replaced, draft_version, accepted_on, addendum, addenda, pdf, bank } = parsed.data;
+  const { quote: q, customer, lines, business, design, brand, built_with, schedule, replaced, draft_version, accepted_on, addendum, addenda, pdf, bank, pay_url } = parsed.data;
   const pageDesign: QuoteDesign = {
     headerText: design.header_text,
     footerText: design.footer_text,
@@ -239,6 +244,7 @@ export function publicQuoteFrom(raw: unknown): PublicQuote | null {
     addendumOf: addendum ? { number: addendum.number } : null,
     addenda: (addenda ?? []).map((a, index) => ({ key: `addendum-${index + 1}`, number: a.number, title: a.title, totalAgorot: a.total_agorot })),
     hasPdf: pdf === true,
+    payUrl: sendablePayUrl(pay_url ?? null),
   };
 }
 

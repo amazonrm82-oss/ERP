@@ -523,13 +523,17 @@ describe("link previews for preview bots (WAB-05)", () => {
     // live links (app.quote_link_tokens, revoked_at null) and the quote's row is read as before; an unknown or revoked token
     // still answers not found, every other branch is unchanged (rechecked 16 November 2026 against the matrix above). Then the
     // delta review (1): the lookup also needs the quote's row to say it has a live link (l.token_hash is not null)
-    "public.quote_public(text)": "2ac8269e53ba90f13820b390437835ef",
+    // LNK-06 (payment_link_pay_buttons, owner (417) א) adds only `pay_url` to the full page; the status page and every
+    // not-found branch are unchanged (rechecked 22 November 2026 against the matrix above)
+    "public.quote_public(text)": "959d26d7ecef20e26625bb5c6703a945",
     // TAX-02 (021087, bank details) adds only `bank` to the full page (rechecked 3 November 2026, RVW-65)
     // ORD-05 PDF (order_pdfs) adds only the `pdf` key to the full page; every not-found branch is unchanged (rechecked)
     // PRD-09 (product_bundles) adds only `components` to each line of the full page (rechecked)
     // PKG-06 (punch_recipient_names, owner (156) א) adds only `recipient` to each line of the full page; the status page and
     // every not-found branch are unchanged (changed: the line object; rechecked 9 November 2026)
-    "public.order_public(text,text)": "ce43766a6a66c0f8e884df26735ce8ce",
+    // LNK-06 (payment_link_pay_buttons, owner (417) א) adds only `pay_url` to the full page; the status page and every
+    // not-found branch are unchanged (rechecked 22 November 2026)
+    "public.order_public(text,text)": "477cbe3ea6f34183de905026816b843f",
     // LEGAL-2 (privacy_notice_public_pages) adds only `notice` to the full answer; the not-found, unavailable and rate-limited
     // branches are unchanged (rechecked 12 November 2026 against the matrix above)
     "public.booking_page_public(text,date,text)": "6f165e5c46ac541ad83b25601367d368",

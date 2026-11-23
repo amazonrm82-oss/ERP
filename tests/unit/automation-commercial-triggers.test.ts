@@ -7,7 +7,7 @@ import { FEATURE_MISSING, TRIGGERS, triggerFeature, triggerOffered, type Trigger
 import { describeRule, retryLine } from "@/features/automations/describe";
 import type { Lookups } from "@/features/automations/queries";
 import { ruleSchema } from "@/features/automations/schema";
-import { latestMigrationText } from "./helpers/migrations";
+import { latestMigration, latestMigrationText } from "./helpers/migrations";
 
 // AUT-04: the commercial triggers in the builder: offered and saved only with their plan flag, the same flags as the
 // engine's app.automation_trigger_feature, every type allowed by the constraint and offered by the outbox.
@@ -34,9 +34,13 @@ const NEW_TYPES: TriggerType[] = [
 
 describe("commercial triggers (AUT-04)", () => {
   it("the builder's flags are the engine's (app.automation_trigger_feature)", () => {
-    const body = ENGINE.slice(ENGINE.indexOf("function app.automation_trigger_feature"));
+    // the latest definition (LNK-05 added the payment link triggers, written as pg_get_functiondef prints it)
+    const latest = latestMigration((text) => /function app\.automation_trigger_feature\(/i.test(text))!.sql;
+    const start = latest.search(/function app\.automation_trigger_feature\(/i);
+    const body = latest.slice(start);
+    const end = body.search(/\$(function)?\$;/);
     const sql = new Map<string, string>();
-    for (const m of body.slice(0, body.indexOf("$$;", body.indexOf("$$") + 2)).matchAll(/when p_trigger (?:in \(([^)]*)\)|= ('[a-z_]+')) then '([a-z]+)'/g)) {
+    for (const m of body.slice(0, end).matchAll(/when p_trigger (?:in \(([^)]*)\)|= ('[a-z_]+')) then '([a-z_]+)'/g)) {
       for (const t of (m[1] ?? m[2]).matchAll(/'([a-z_]+)'/g)) sql.set(t[1], m[3]);
     }
     const types = [...new Set(TRIGGERS.map((t) => t.type))];

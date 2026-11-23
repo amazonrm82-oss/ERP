@@ -117,6 +117,8 @@ describe("run log warnings", () => {
       ...[...emailStepSql().matchAll(/return (?:case when [^\n]* then )?'((?:[^']|'')+)'/g)].map((m) => m[1].replaceAll("''", "'")),
     ];
     expect([...new Set(written)].sort()).toEqual([
+      // LNK-05 (owner (416) א): a payment link rule's template is judged again at send time
+      "a payment link rule sends a service template only",
       // SMS-02 (review F4): one SMS per rule and record a business day
       "an SMS was already sent today by this rule",
       // AUT-08: one email per rule and record a business day
