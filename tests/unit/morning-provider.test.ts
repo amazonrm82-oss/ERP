@@ -423,6 +423,23 @@ describe("DOC-06 review fixes", () => {
     expect(await provider(u.fetch).listDocuments({ from: "2026-11-01", to: "2026-11-30", cursor: null, pageSize: 100 })).toMatchObject({ ok: true, nextCursor: "2" });
   });
 
+  it("delta review: no time left before the claim hands the job back uncounted, never claimed (both handlers)", async () => {
+    let claimed = 0;
+    const issueHandler = createInvoiceIssueHandler({
+      provider: { name: "morning", connect: async () => ({ ok: false, kind: "auth", code: "no_key" }) },
+      timeLeftMs: () => 15_000,
+      calls: { claim: async () => ((claimed += 1), { refused: "stale" }), record: async () => ({ status: "failed" }) },
+    });
+    expect(await issueHandler({ id: "j", lease: "l", kind: "invoice.issue", organization_id: ORG, payload: {}, attempt: 1 })).toEqual({ status: "yield" });
+    const pullHandler = createInvoiceDocumentsHandler({
+      provider: { name: "morning", connect: async () => ({ ok: false, kind: "auth", code: "no_key" }) },
+      timeLeftMs: () => 1_000,
+      calls: { claim: async () => ((claimed += 1), { refused: "stale" }), record: async () => ({ status: "failed" }) },
+    });
+    expect(await pullHandler({ id: "j", lease: "l", kind: "documents.pull", organization_id: ORG, payload: {}, attempt: 1 })).toEqual({ status: "yield" });
+    expect(claimed).toBe(0);
+  });
+
   it("the handler's overall deadline: nothing is posted after it fired", async () => {
     let searched = 0;
     const s = stub(...auth, (call) => {

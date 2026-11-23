@@ -416,7 +416,11 @@ export function parseSearchPage(raw: unknown): { items: unknown[]; page: number;
   return { items: raw.items, page, pages };
 }
 
-/** Whether a page is the last one: Morning said so, or (no count) the page was not full. */
+/**
+ * Whether a page is the last one: Morning said so, or (no count) the page was not full.
+ * VERIFY AGAINST SANDBOX: that Morning answers `pages`, and that it never caps the page size below what we ask without
+ * saying so: a server-capped page without `pages` would look "not full" and be taken as the last page.
+ */
 export function isLastPage(parsed: { items: unknown[]; page: number; pages: number | null }, pageSize: number): boolean {
   return parsed.pages !== null ? parsed.page >= parsed.pages : parsed.items.length < pageSize;
 }

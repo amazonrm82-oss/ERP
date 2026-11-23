@@ -127,7 +127,8 @@ export default async function InvoicingSettingsPage({ params }: Props) {
                     {request.status === "check" ? " (לבדוק אצל הספק)" : ""}
                   </span>
                   {/* DOC-14: a credit request that may exist at the provider is closed as checked by owners and admins only */}
-                  {request.status === "check" && request.docType === "credit_invoice" && !access.canManage ? (
+                  {/* DOC-06 (delta review): a receipt's request (it holds payments) too */}
+                  {request.status === "check" && (request.docType === "credit_invoice" || request.docType === "receipt" || request.docType === "tax_invoice_receipt") && !access.canManage ? (
                     <span className="text-ink-soft">בעלים או מנהל מערכת סוגרים אותה</span>
                   ) : (
                     <CloseIssueRequestButton orgId={orgId} requestId={request.id} check={request.status === "check"} />

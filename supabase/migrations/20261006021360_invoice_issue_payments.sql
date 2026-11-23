@@ -11,6 +11,9 @@
 --   API). The worker's claim reads them again (app.invoice_issue_payments_of: method, counted amount, date, instalments, and a
 --   cheque's number, bank, branch and due date; nothing else) and refuses a request whose payments no longer cover it
 --   (invoice:payment_changed). app.invoice_issue_open is 021342's body plus those lines.
+-- * Delta review: public.invoice_issue_close (021314's body) refuses a member closing a receipt's request that holds
+--   payments as `checked` (owners and admins only, hint invoice_issue:check_admin, as a credit's); an issued request backs
+--   its payments only while its document is active.
 -- * Owner (480) ג: the worker sends the provider's own totals (`provider_totals`); public.invoice_issue_record records the
 --   document with the PROVIDER's amounts when they differ from ours (any difference), keeps our total in server-only
 --   accounting_documents.expected_total_agorot, stamps rounding_review_at, and tells the active owners and admins once
@@ -83,7 +86,13 @@ as $$
    where r.organization_id = p_org and r.id is distinct from p_except
      and r.payload -> 'payment_uses' ? p_payment::text
      and r.provider_absent_at is null
-     and (r.status in ('pending', 'stale', 'issued') or (r.status = 'unrecorded' and r.error_code is distinct from 'checked'));
+     and (r.status in ('pending', 'stale')
+          or (r.status = 'unrecorded' and r.error_code is distinct from 'checked')
+          -- delta review (the lead's choice): an issued one only while its recorded document is still active (a cancelled
+          -- receipt frees its payments for a replacement)
+          or (r.status = 'issued' and exists (select 1 from public.accounting_documents d
+                                               where d.organization_id = r.organization_id and d.id = r.document_id
+                                                 and d.status = 'active')));
 $$;
 revoke all on function app.invoice_payment_backed(uuid, uuid, uuid) from public, anon, authenticated, service_role;
 
@@ -890,3 +899,58 @@ end;
 $$;
 revoke all on function public.accounting_document_rounding_clear(uuid, uuid) from public, anon;
 grant execute on function public.accounting_document_rounding_clear(uuid, uuid) to authenticated;
+
+-- Delta review: closing a receipt's request as checked frees its payments; only owners and admins (021314's body plus that)
+create or replace function public.invoice_issue_close(p_org uuid, p_request uuid) returns jsonb
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_req app.invoice_issue_requests;
+begin
+  if auth.uid() is null or app.membership_role(p_org) is null then
+    raise exception 'only members close a request' using errcode = '42501';
+  end if;
+  select * into v_req from app.invoice_issue_requests r
+   where r.organization_id = p_org and r.id = p_request
+     and (r.requested_by = auth.uid() or app.is_admin(p_org))
+   for update;
+  if not found then
+    raise exception 'no such request' using errcode = 'P0001', hint = 'invoice:request';
+  end if;
+  -- the provider is being asked right now: closing would race its answer
+  if v_req.status in ('pending', 'stale') and exists (select 1 from app.jobs j
+                                           where j.id = v_req.job_id and j.status = 'running' and j.locked_until > now()) then
+    raise exception 'the provider is being asked right now' using errcode = 'P0001', hint = 'invoice:busy';
+  end if;
+  if v_req.status in ('pending', 'stale') then
+    update app.invoice_issue_requests r
+       set status = 'unrecorded', error_code = 'closed', closed_by = auth.uid(), finished_at = now(),
+           -- DOC-14: no try of its job was ever claimed, so nothing reached the provider (its claim will answer finished)
+           provider_absent_at = case when r.provider_document_id is null
+                                      and coalesce((select j.attempts from app.jobs j where j.id = r.job_id), 0) = 0
+                                     then now() else r.provider_absent_at end
+     where r.id = v_req.id;
+    return jsonb_build_object('status', 'unrecorded', 'code', 'closed');
+  end if;
+  -- one that may exist at the provider (listed as `check`): closed once someone checked; nothing is asked again
+  if v_req.status = 'unrecorded' and v_req.document_id is null and v_req.provider_document_id is null
+     and v_req.error_code is not null and v_req.error_code not in ('closed', 'checked') then
+    -- DOC-14: a credit request reserves its amount until checked; only owners and admins say it was checked
+    if v_req.payload ->> 'doc_type' = 'credit_invoice' and not app.is_admin(p_org) then
+      raise exception 'only owners and admins close a credit request as checked' using errcode = 'P0001', hint = 'invoice_credit:check_admin';
+    end if;
+    -- DOC-06 (delta review): a receipt's request holds its payments (payment_uses) until checked; only owners and admins
+    -- say it was checked, as for a credit
+    if jsonb_typeof(v_req.payload -> 'payment_uses') = 'object' and v_req.payload -> 'payment_uses' <> '{}'::jsonb
+       and not app.is_admin(p_org) then
+      raise exception 'only owners and admins close a receipt''s request as checked' using errcode = 'P0001', hint = 'invoice_issue:check_admin';
+    end if;
+    update app.invoice_issue_requests r set error_code = 'checked', closed_by = auth.uid() where r.id = v_req.id;
+    return jsonb_build_object('status', 'unrecorded', 'code', 'checked');
+  end if;
+  return jsonb_build_object('status', v_req.status, 'code', v_req.error_code);
+end;
+$$;
+revoke all on function public.invoice_issue_close(uuid, uuid) from public, anon;
+grant execute on function public.invoice_issue_close(uuid, uuid) to authenticated;

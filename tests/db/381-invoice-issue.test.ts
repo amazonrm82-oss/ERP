@@ -133,7 +133,10 @@ const REVIEWED_MD5: Record<string, string> = {
   // DOC-14 (migration invoice_credit): 021297's body; marking a CREDIT request `checked` is for owners and admins only (hint
   // invoice_credit:check_admin). Was a666cd68ecd81f94257111bc67cb5741; issue requests unchanged.
   // delta review (was 448d0f82…): closing a request whose job was never claimed stamps provider_absent_at (never sent)
-  "public.invoice_issue_close": "d5cd724f4a8aa7c79dc86e1e7ee9829e",
+  // DOC-06 delta review (_invoice_issue_payments.sql, was d5cd724f4a8aa7c79dc86e1e7ee9829e): 021314's body plus one refusal:
+  // a receipt's request holding payment_uses is closed as checked by owners and admins only (invoice_issue:check_admin), as a
+  // credit's. Nothing else changed. Needs DOC-06's review.
+  "public.invoice_issue_close": "b1cb30713ced062309aae186754566ce",
   // DOC-10 (migration allocation_failure, 17 November 2026): 021297's body plus the provider's allocation outcome (the
   // `allocation` object or the old keys, codes from app.allocation_failure_codes(), 'invalid_number' for a number that is
   // not digits, the mark written on the recorded document). Rechecked: lease and request locks, every refusal and retry

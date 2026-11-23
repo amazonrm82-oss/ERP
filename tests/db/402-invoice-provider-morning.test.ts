@@ -17,7 +17,8 @@ type U = { id: string; email: string };
 // a change to any of these needs a fresh independent review (the key's path, the binding, the receipt's payments, the test)
 const REVIEWED_MD5: Record<string, string> = {
   // delta review M-c: the payments' locks and what a payment already backs
-  "app.invoice_payment_backed": "c299f8347a44c907ded4d0d469f1ed9f",
+  // delta review: an issued request backs its payments only while its document is active (was c299f834…)
+  "app.invoice_payment_backed": "c5cf9170e052860bff81ba2a0ae25565",
   "app.invoice_payment_locks": "d84133fd1ea7ab291c6b1bdb2257aa64",
   "app.invoice_document_pulls_verify": "ca5af5839e77278d1a6ea492beddb2dd",
   "app.invoice_issue_payment_ids": "342fe63a6f44307d6016a2f0ff4097c1",
@@ -268,9 +269,7 @@ describe("DOC-06: Morning, per business", () => {
     const third = await begin(owner, { doc_type: "receipt", payment_ids: [bigger, rest] });
     expect(third.request).toMatchObject({ payment_uses: { [bigger]: 5000, [rest]: 5000 } });
     await park(third.request_id);
-    // an issued one keeps holding it; a failed one frees it
-    await asAdmin((q) => q("update app.invoice_issue_requests set status = 'issued' where id = $1", [second.request_id]));
-    expect(await pgError(begin(owner, { doc_type: "receipt", payment_ids: [bigger] }))).toMatchObject({ hint: "invoice:payment_used" });
+    // a failed one frees it (an issued one holds it while its document is active: the next test)
     await asAdmin((q) => q("update app.invoice_issue_requests set status = 'failed', error_code = 'x' where id = $1", [first.request_id]));
     const again = await begin(owner, { doc_type: "receipt", payment_ids: [whole] });
     expect(again.request).toMatchObject({ payment_uses: { [whole]: 10000 } });
@@ -283,6 +282,33 @@ describe("DOC-06: Morning, per business", () => {
     expect(await claimOf(job)).toEqual({ refused: "invoice:payment_changed" });
     await finishJob(job);
     await asAdmin((q) => q("update app.invoice_issue_requests set status = 'failed', error_code = 'x' where id = any($1::uuid[])", [[first.request_id, second.request_id, third.request_id]]));
+    await closeRequests();
+  });
+
+  it("delta review: a cancelled receipt frees its payments; a receipt's request is closed as checked by owners and admins only", async () => {
+    const paid = await payment(owner, 10000);
+    const begun = await begin(owner, { doc_type: "receipt", payment_ids: [paid] });
+    const job = await claimJob(begun.request_id as string);
+    await claimOf(job);
+    const done = await record(job, { ok: true, provider_document_id: `m_${randomUUID()}`, number: "8001", allocation: { status: "not_needed" } });
+    await finishJob(job);
+    expect(done).toMatchObject({ status: "issued" });
+    // the issued receipt holds the payment
+    expect(await pgError(begin(owner, { doc_type: "receipt", payment_ids: [paid] }))).toMatchObject({ hint: "invoice:payment_used" });
+    // cancelled: a replacement may be issued
+    await run(owner, (q) => q("update public.accounting_documents set status = 'cancelled', cancel_reason = 'הופק בטעות' where organization_id = $1 and id = $2", [org, done.document_id]));
+    const replacement = await begin(owner, { doc_type: "receipt", payment_ids: [paid] });
+    expect(replacement.request).toMatchObject({ payment_uses: { [paid]: 10000 } });
+    // a receipt's request that may exist at the provider: a member who asked for it cannot close it as checked
+    await asAdmin((q) =>
+      q("update app.invoice_issue_requests set status = 'unrecorded', error_code = 'check_provider', requested_by = $2, finished_at = now() where id = $1", [replacement.request_id, member.id]),
+    );
+    await asAdmin((q) => q("update app.jobs set status = 'done', lease_id = null, locked_until = null, finished_at = now() where kind = 'invoice.issue' and status in ('queued', 'running', 'failed')"));
+    expect(await pgError(run(member, (q) => q("select public.invoice_issue_close($1, $2)", [org, replacement.request_id])))).toMatchObject({ hint: "invoice_issue:check_admin" });
+    expect(await run(admin, async (q) => (await one<{ r: Record<string, unknown> }>(q, "select public.invoice_issue_close($1, $2) as r", [org, replacement.request_id])).r)).toEqual({
+      status: "unrecorded",
+      code: "checked",
+    });
     await closeRequests();
   });
 

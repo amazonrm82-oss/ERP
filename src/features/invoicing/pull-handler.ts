@@ -72,7 +72,10 @@ export function createInvoiceDocumentsHandler(deps: {
 }): JobHandler {
   const source = providerSource(deps.provider);
   return async (job) => {
-    const deadline = overallDeadline(deps.timeLeftMs ? deps.timeLeftMs(job) - LEASE_MARGIN_MS : HANDLER_BUDGET_MS);
+    const budget = deps.timeLeftMs ? deps.timeLeftMs(job) - LEASE_MARGIN_MS : HANDLER_BUDGET_MS;
+    // delta review: no time left before the claim = handed back uncounted, never claimed
+    if (budget <= 0) return { status: "yield" };
+    const deadline = overallDeadline(budget);
     try {
       return await runPull(job, deadline.signal);
     } finally {
