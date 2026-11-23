@@ -994,6 +994,12 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_document_message_sms.sql",
       // BIL-04 redefines app.job_kinds() and app.job_payload_ok() of _signup_service_emails.sql last (billing.charge)
       "_billing_job_kind.sql",
+      // RVW-133 redefines app.sample_untouched() and app.import_record_worked() of _invoice_requests_work.sql last (a closed or
+      // checked invoice issue request is no longer work)
+      "_invoice_requests_work_closed.sql",
+      // RVW-134 redefines public.payment_link_refund_begin() of _payment_link_refunds.sql last (the key's owner when the
+      // requester's account is gone)
+      "_refund_begin_key_owner.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

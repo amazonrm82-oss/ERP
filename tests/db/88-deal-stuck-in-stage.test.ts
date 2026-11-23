@@ -267,6 +267,10 @@ const RERUN = [
   migrationFile("_document_message_sms.sql"),
   // BIL-04 redefines app.job_kinds() and app.job_payload_ok() last (billing.charge)
   migrationFile("_billing_job_kind.sql"),
+  // RVW-133 redefines app.sample_untouched() and app.import_record_worked() last (a closed or checked request is not work)
+  migrationFile("_invoice_requests_work_closed.sql"),
+  // RVW-134 redefines public.payment_link_refund_begin() last (the key's owner when the requester's account is gone)
+  migrationFile("_refund_begin_key_owner.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

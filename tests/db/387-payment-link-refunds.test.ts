@@ -27,7 +27,10 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.payment_refunds_check": "dd6043767014a14e78a055876fa174f1",
   // delta review (2): PAY-08's guard, 021154's body plus the open provider requests
   "app.payments_refund_guard": "6afd86d2b815707beed4abe9f9d2afbb", // lead, 18 November 2026: allocation cap judged against active refunds only (second delta review)
-  "public.payment_link_refund_begin": "f8465be1047793d026c9ea11a7c89c88",
+  // RVW-134 (_refund_begin_key_owner.sql, was f8465be1…): the three key-ownership checks use `is distinct from` (a request
+  // whose requester's account was deleted has requested_by null); every other line is 021317's body (mechanical diff).
+  // Reviewed with the weekly-review follow-ups of 23 November 2026 (an independent review).
+  "public.payment_link_refund_begin": "4c4f6f43c3847ee894f2a94f9b9949ef",
   "public.payment_link_refund_claim": "bbc81e093644558d129fee48eeb12028",
   // review 4
   "public.payment_link_refund_close": "c3a69b7424435d80c7475da085ffb7af",
