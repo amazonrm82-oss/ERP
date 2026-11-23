@@ -150,7 +150,7 @@ and build this CRM here instead. The old code is preserved on the branch
   invisible characters; a business name holding a link, "@" or "://" is sent as "העסק". Fixed DRAFT texts `signup-draft-2`
   (`src/features/signup-emails/email.ts`): service only, three setup links in the welcome (staff, `/settings/intake`, import), from
   "מקסוז" `<RESEND_FROM>`, no reply-to or unsubscribe header, the support phone in the footer. Pinned by md5 in test 284. Since 021335 (weekly-review
-  follow-ups; an independent review) the name rules are `app.signup_first_name` / `app.signup_business_name` (no grants; = `greetingName()` /
+  follow-ups; an independent review; applied and md5 checked 23 November 2026) the name rules are `app.signup_first_name` / `app.signup_business_name` (no grants; = `greetingName()` /
   `signupBusinessName()`, shared fixture `signup-names.json`): more invisible characters (`app.signup_invisible_class`), one space class, a bare
   domain counts as a link, a business name cut to 80 before its link check; `app.queue_signup_emails` runs the trial_ending loop before the
   welcome loop; both it and `public.signup_job_compose` were last redefined in 021335. The advisor's
