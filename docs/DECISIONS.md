@@ -30,6 +30,17 @@
     `allocation_failure_codes`; בדיקות unit מול תשובות מוקלטות (בלי מפתח אמיתי בבדיקות); סקירה בלתי תלויה לפני מיזוג. בעל המוצר פתח
     חשבון ניסיון ב-Morning, ויזין את מפתח ה-API במסך ההגדרות של העסק כשהמסך מוכן, ואת `PROVIDER_SECRETS_KEY` /
     `PROVIDER_SECRETS_KEY_VERSION` ב-Vercel (32 בייט אקראיים כ-base64, למשל `openssl rand -base64 32`; גרסה = מספר שלם, 1).
+  - 23 בנובמבר 2026, בעל המוצר, מהתיעוד הרשמי של Morning (developers.morning.co/api, נקרא באותו יום). זה מחליף את הנתיב `/account/token`
+    שנכתב למעלה:
+    - כתובות: Production `https://api.greeninvoice.co.il/api/v1`, Sandbox `https://sandbox.d.greeninvoice.co.il/api/v1` (`MORNING_API_BASE`).
+    - אימות: OAuth 2.0 client credentials, `POST /idp/v1/oauth/token` עם id, secret ו-`"grant_type": "client_credentials"`. הטוקן תקף
+      שעה, ונשלח כ-`Authorization: Bearer <accessToken>`.
+    - הנתיב הישן `/account/token` והכתובת הישנה `www.greeninvoice.co.il/api` חסומים מיוני 2026. לא משתמשים בהם.
+    - לכל סביבה מפתחות API משלה, שנוצרים ב-`app.greeninvoice.co.il/settings/developers/api`. ל-sandbox יש הרשמה נפרדת, ובעל המוצר
+      יטפל בה כשהמתאם יהיה מוכן לבדיקה.
+    - משאבים: `/documents`, `/documents/search`, `/documents/preview`, `/documents/types`, `/items`, `/clients`, `/payments`; ויש Webhooks.
+    - `PROVIDER_SECRETS_KEY` ו-`PROVIDER_SECRETS_KEY_VERSION=1` הוזנו ב-Vercel (Production ו-Preview). המוביל אימת שהם קיימים, בלי לקרוא את
+      הערכים.
 - [x] **מיקום הנתונים:** (נסגר: Supabase באירלנד, eu-west-1; LEGAL-2 12 בנובמבר 2026.)  באיזה אזור ייפתח פרויקט ה-Supabase. לבדוק אילו אזורים מוצעים, ולשאול עורך דין אם לקוחות היעד דורשים אחסון בארץ.
 - [x] **נראות המאגר:** המאגר `ERP` פרטי ב-GitHub (נבדק בסקירה של 12 באוקטובר 2026, `RVW-16`).
 - [x] **שם המוצר: Mexuz.** החלטת בעל המוצר, 7 באוקטובר 2026. בקוד: `APP_NAME` בקובץ `src/lib/app.ts`. השם הוא שם בלבד, ואין לו קשר למאגר MEXUZ.
