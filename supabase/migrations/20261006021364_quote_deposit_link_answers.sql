@@ -44,21 +44,8 @@ begin
                     where s.organization_id = v_quote.organization_id), false) then
     return 'off';
   end if;
-  -- a usable provider, a writable business with the three keys, a quote open for a link
-  if not app.payment_link_provider_usable(v_provider)
-     or not app.org_writable(v_quote.organization_id)
-     or not app.org_has_feature(v_quote.organization_id, 'payments')
-     or not app.org_has_feature(v_quote.organization_id, 'payment_links')
-     or not app.org_has_feature(v_quote.organization_id, 'quotes')
-     or not coalesce(app.payment_link_source_open(v_quote.organization_id, v_quote.id, null, null, null), false) then
-    return 'not_made';
-  end if;
-  -- review 3: the business's payment-link lock (the exact key app.payment_links_check takes) FIRST and without waiting. The
-  -- customer already holds the quote FOR UPDATE, while a person's link insert takes this lock first and then reads the quote;
-  -- waiting here could close a cycle (40P01) that might hit the rep. Busy = no link now (the business can make one by hand).
-  if not pg_try_advisory_xact_lock(hashtextextended('payment_links:' || v_quote.organization_id::text, 0)) then
-    return 'not_made';
-  end if;
+  -- review of 021364: what needs no link is judged first ('none', no notice line): once per quote and never a second request
+  -- for a deposit, then a first step above 0; the same 'once' reads are judged again under the lock below
   -- once per quote, and never a second request for a deposit (review 1): no row for this quote, and across its whole version
   -- chain (previous_id both ways, this business only; an addendum is its own quote) no pending or paid link and no counted
   -- advance payment (recorded or confirmed) linked to any version
@@ -88,6 +75,48 @@ begin
   -- the first step's amount against the accepted total (with VAT)
   v_amount := (app.quote_schedule(v_quote.organization_id, v_quote.id, v_quote.total_agorot) -> 0 ->> 'amount_agorot')::bigint;
   if v_amount is null or v_amount <= 0 then
+    return 'none';
+  end if;
+  -- a usable provider, a writable business with the three keys, a quote open for a link
+  if not app.payment_link_provider_usable(v_provider)
+     or not app.org_writable(v_quote.organization_id)
+     or not app.org_has_feature(v_quote.organization_id, 'payments')
+     or not app.org_has_feature(v_quote.organization_id, 'payment_links')
+     or not app.org_has_feature(v_quote.organization_id, 'quotes')
+     or not coalesce(app.payment_link_source_open(v_quote.organization_id, v_quote.id, null, null, null), false) then
+    return 'not_made';
+  end if;
+  -- review 3: the business's payment-link lock (the exact key app.payment_links_check takes) FIRST and without waiting. The
+  -- customer already holds the quote FOR UPDATE, while a person's link insert takes this lock first and then reads the quote;
+  -- waiting here could close a cycle (40P01) that might hit the rep. Busy = no link now (the business can make one by hand).
+  if not pg_try_advisory_xact_lock(hashtextextended('payment_links:' || v_quote.organization_id::text, 0)) then
+    return 'not_made';
+  end if;
+  -- judged again under the lock: a link or advance made meanwhile
+  -- once per quote, and never a second request for a deposit (review 1): no row for this quote, and across its whole version
+  -- chain (previous_id both ways, this business only; an addendum is its own quote) no pending or paid link and no counted
+  -- advance payment (recorded or confirmed) linked to any version
+  if exists (select 1 from app.quote_deposit_links d where d.organization_id = v_quote.organization_id and d.quote_id = v_quote.id) then
+    return 'none';
+  end if;
+  if exists (
+    with recursive older as (
+      select q.id, q.previous_id from public.quotes q where q.organization_id = v_quote.organization_id and q.id = v_quote.id
+      union
+      select q.id, q.previous_id from public.quotes q join older o on q.id = o.previous_id
+       where q.organization_id = v_quote.organization_id),
+    newer as (
+      select q.id from public.quotes q where q.organization_id = v_quote.organization_id and q.id = v_quote.id
+      union
+      select q.id from public.quotes q join newer n on q.previous_id = n.id
+       where q.organization_id = v_quote.organization_id),
+    chain as (select id from older union select id from newer)
+    select 1 from chain c
+     where exists (select 1 from public.payment_links l
+                    where l.organization_id = v_quote.organization_id and l.quote_id = c.id and l.status in ('pending', 'paid'))
+        or exists (select 1 from public.payments p
+                    where p.organization_id = v_quote.organization_id and p.advance_quote_id = c.id
+                      and p.status in ('recorded', 'confirmed'))) then
     return 'none';
   end if;
   select (now() at time zone coalesce(o.timezone, 'Asia/Jerusalem'))::date into v_today
@@ -336,8 +365,6 @@ $function$;
 revoke all on function public.quote_public_answer(text, text, text, text, text, text, text, text, boolean, text, text, text, integer[], bigint) from public, anon, authenticated;
 grant execute on function public.quote_public_answer(text, text, text, text, text, text, text, text, boolean, text, text, text, integer[], bigint) to service_role;
 
-revoke all on function public.quote_public_answer(text, text, text, text, text, text, text, text, boolean, text, text, text, integer[], bigint) from public, anon, authenticated;
-grant execute on function public.quote_public_answer(text, text, text, text, text, text, text, text, boolean, text, text, text, integer[], bigint) to service_role;
 
 -- ----------------------------------------------------------------------------
 -- public.quote_in_person_accept: 021231's body plus the deposit step and its line ((485) ב)
@@ -510,5 +537,3 @@ $$;
 revoke all on function public.quote_in_person_accept(uuid, uuid, text, text, text, text, text, text, boolean, text, integer[], bigint) from public, anon;
 grant execute on function public.quote_in_person_accept(uuid, uuid, text, text, text, text, text, text, boolean, text, integer[], bigint) to authenticated;
 
-revoke all on function public.quote_in_person_accept(uuid, uuid, text, text, text, text, text, text, boolean, text, integer[], bigint) from public, anon;
-grant execute on function public.quote_in_person_accept(uuid, uuid, text, text, text, text, text, text, boolean, text, integer[], bigint) to authenticated;

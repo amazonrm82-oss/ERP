@@ -500,6 +500,26 @@ describe("a deposit link when the customer accepts a quote (QUO-19 part two)", (
     expect(bodies.length).toBeGreaterThan(0);
     for (const b of bodies) expect(b).toContain(NOTE);
 
+    // review of 021364: nothing to make stays silent even while the link could not be made (no key): no schedule, a link sent
+    const silentNoSchedule = await sentQuote(owner, org, { schedule: false });
+    const silentLinked = await sentQuote(owner, org);
+    await asUser(owner.id, (q) =>
+      q(
+        `insert into public.payment_links (organization_id, quote_id, amount_agorot, max_installments, expires_on, provider)
+         values ($1, $2, 1000, 1, (now() at time zone 'Asia/Jerusalem')::date + 7, 'fake')`,
+        [org, silentLinked.quote],
+      ),
+    );
+    await features(org, { ...FEATURES, payment_links: false });
+    try {
+      expect(await accept(silentNoSchedule.token)).toEqual({ status: "accepted" });
+      expect(await accept(silentLinked.token)).toEqual({ status: "accepted" });
+    } finally {
+      await features(org, FEATURES);
+    }
+    expect((await noticeBodies(silentNoSchedule.quote)).join("|")).not.toContain(NOTE);
+    expect((await noticeBodies(silentLinked.quote)).join("|")).not.toContain(NOTE);
+
     const orphan = await sentQuote(owner, org);
     await inRolledBack(
       async (q) => {
@@ -526,7 +546,7 @@ describe("a deposit link when the customer accepts a quote (QUO-19 part two)", (
     const inPerson = (u: U, quote: string) =>
       asUser(u.id, async (q) => {
         const fp = (await one<{ r: { fingerprint: string } }>(q, "select public.quote_in_person_open($1, $2) as r", [org, quote])).r.fingerprint;
-        return (
+        const r = (
           await one<{ r: { status: string } }>(
             q,
             `select public.quote_in_person_accept(p_org => $1, p_quote => $2, p_fingerprint => $3, p_signer_name => 'נועה לוי',
@@ -535,6 +555,9 @@ describe("a deposit link when the customer accepts a quote (QUO-19 part two)", (
             [org, quote, fp, PNG],
           )
         ).r;
+        // the rep's claims are back after the call, in the same transaction
+        expect((await one<{ u: string | null }>(q, "select auth.uid()::text as u")).u).toBe(u.id);
+        return r;
       });
     const a = await sentQuote(member, org);
     expect(await inPerson(member, a.quote)).toEqual({ status: "accepted" });
@@ -542,6 +565,10 @@ describe("a deposit link when the customer accepts a quote (QUO-19 part two)", (
     expect(made).toHaveLength(1);
     expect(made[0]).toMatchObject({ amount_agorot: await firstStep(org, a.quote), status: "pending", created_by: null, max_installments: 1 });
     expect((await expires(a.quote)).d).toBe(14);
+    // (487) ב on the in-person path: the quote's own last day
+    const v = await sentQuote(member, org, { validDays: 30 });
+    expect(await inPerson(member, v.quote)).toEqual({ status: "accepted" });
+    expect((await expires(v.quote)).d).toBe(30);
     expect((await noticeBodies(a.quote)).join("|")).not.toContain(NOTE);
     // a second in-person answer makes nothing more
     expect((await inPerson(member, a.quote)).status).not.toBe("accepted");
