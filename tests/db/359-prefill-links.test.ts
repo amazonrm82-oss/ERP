@@ -441,7 +441,15 @@ describe("prefill links (BIZ-05)", () => {
     const form = await template(admin, ["first_name"]);
     const token = await create(member, form, "contact", await contact(member.id));
     expect((await submit(token, { first_name: "נועה" })).status).toBe("saved");
-    const ip = sender(8888);
+    // the submission above was counted under its own sender's bucket of this link; ip must start in an empty bucket,
+    // else its 60th call is refused (about once in 1,024 runs)
+    const usedBucket = (h: string) =>
+      asAdmin(async (q) => (await one<{ used: boolean }>(q,
+        "select exists (select 1 from app.prefill_link_view_counts c join app.prefill_links l on l.id = c.link_id where l.token_hash = $1 and c.bucket = ((hashtextextended(app.prefill_link_sender(l.id, $2), 0) % 1024) + 1024) % 1024) as used",
+        [sha256(token), h])).used);
+    let seed = 8888;
+    while (await usedBucket(sender(seed))) seed++;
+    const ip = sender(seed);
     for (let i = 0; i < 60; i++) expect((await page(token, ip)).status).toBe("done");
     expect(await page(token, ip)).toEqual({ rate_limited: true });
     expect(await submit(token, { first_name: "שוב" }, ip)).toEqual({ rate_limited: true });
