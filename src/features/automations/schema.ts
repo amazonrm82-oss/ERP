@@ -104,6 +104,8 @@ export const ruleSchema = z
     trigger_frequency: z.enum(["daily", "weekly"]).optional(),
     trigger_time: z.string().max(5).optional(),
     trigger_weekdays: z.array(z.coerce.number().int().min(0).max(6)).max(7).optional(),
+    // DOC-18 (471) ב: the document types the trigger is narrowed to (empty = every type; checked in toDbRule)
+    trigger_doc_types: z.array(z.string().max(40)).max(10).optional(),
     // PAY-07: the minimum payment in shekels as typed (checked in toDbRule)
     trigger_min: z.string().max(30, { error: "הסכום ארוך מדי." }).optional(),
     // AUT-05: a condition, or an "or" group of conditions; a condition may test a linked record or the time

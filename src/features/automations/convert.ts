@@ -3,7 +3,7 @@ import { BUSINESS_DAYS_FREE_MAX } from "@/features/calendar-days/business-days";
 import type { Json } from "@/lib/database.types";
 
 import { conditionsFromDb, conditionsToDb, type ConditionItem } from "./conditions";
-import { DEBT_OVERDUE_MAX_DAYS, FEATURE_MISSING, TRIGGERS, isPrepareDocumentType, paymentLinkServiceOnly, triggerFlags, triggerOf, type Entity } from "./definitions";
+import { DEBT_OVERDUE_MAX_DAYS, FEATURE_MISSING, TRIGGERS, docTypesProblem, isPrepareDocumentType, paymentLinkServiceOnly, triggerFlags, triggerOf, type Entity } from "./definitions";
 import type { Lookups } from "./queries";
 import type { Rule } from "./schema";
 import { createDealAction, createDealDraft, createQuoteAction, createQuoteDraft } from "./create-records";
@@ -28,7 +28,7 @@ export type DbRule = {
   name: string;
   entity_type: Entity;
   trigger_type: string;
-  trigger_config: Record<string, string | number | number[]>;
+  trigger_config: Record<string, string | number | number[] | string[]>;
   conditions: Array<Record<string, Json>>;
   // AUT-01: a set_field step keeps the field's JSON value
   actions: Array<Record<string, Json>>;
@@ -87,6 +87,11 @@ export function toDbRule(rule: Rule, lookups: Lookups): DbRule | string {
     const days = rule.trigger_days ?? 0;
     if (days > DEBT_OVERDUE_MAX_DAYS) return `עד ${DEBT_OVERDUE_MAX_DAYS} ימים.`;
     trigger_config.days_overdue = days;
+  }
+  // DOC-18 (471) ב: an optional document-type filter (none chosen = every type)
+  if (trigger.docTypes && rule.trigger_doc_types && rule.trigger_doc_types.length > 0) {
+    if (docTypesProblem(trigger.type, rule.trigger_doc_types)) return "סוגי המסמכים שנבחרו אינם תקינים.";
+    trigger_config.doc_types = rule.trigger_doc_types;
   }
   if (trigger.minAmount && rule.trigger_min?.trim()) {
     const agorot = shekelsToAgorot(rule.trigger_min);
@@ -198,6 +203,8 @@ export type BuilderInitial = {
   triggerDirection?: string;
   // PAY-07: the minimum payment in shekels ("" = any amount)
   triggerMin?: string;
+  // DOC-18 (471) ב: the chosen document types ([] = every type)
+  triggerDocTypes?: string[];
   // AUT-03: "a field changed" value (triggerField names the field), a form, a schedule
   triggerValue?: string;
   triggerFormId?: string;
@@ -301,6 +308,13 @@ export function fromDbRule(
       ? { triggerFrequency: schedule.frequency, triggerHour: schedule.hour, triggerMinute: schedule.minute, triggerWeekdays: schedule.days }
       : {}),
     ...(trigger.overdue ? { triggerDays: typeof rule.triggerConfig.days_overdue === "number" ? String(rule.triggerConfig.days_overdue) : "0" } : {}),
+    ...(trigger.docTypes
+      ? {
+          triggerDocTypes: Array.isArray(rule.triggerConfig.doc_types)
+            ? (rule.triggerConfig.doc_types as unknown[]).filter((item): item is string => typeof item === "string")
+            : [],
+        }
+      : {}),
     ...(trigger.minAmount
       ? { triggerMin: typeof rule.triggerConfig.min_agorot === "number" ? String(rule.triggerConfig.min_agorot / 100) : "" }
       : {}),

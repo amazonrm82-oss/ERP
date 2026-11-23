@@ -25,7 +25,7 @@ import { SCHEDULE_MINUTES, WEEKDAYS } from "../schedule-trigger";
 import { offeredEmailTemplates } from "../send-email";
 import { offeredSmsTemplates } from "../send-sms";
 import { conditionsPayload, fitConditions, type ConditionItem } from "../conditions";
-import { ACTION_LABELS, actionOffered, actionsFor, PREPARE_DOCUMENT_TYPES, TASK_TYPES, TRIGGERS, triggerOffered, type ActionType, type Entity } from "../definitions";
+import { ACTION_LABELS, actionOffered, actionsFor, DOC_TYPE_TRIGGERS, PREPARE_DOCUMENT_TYPES, TASK_TYPES, TRIGGERS, triggerOffered, type ActionType, type Entity } from "../definitions";
 import type { Lookups } from "../queries";
 import { CHANNEL_CHOICES, isDateSetField, LOCALE_CHOICES, RELATIVE_DATE_MAX_DAYS, setFieldChoices, type SetFieldChoice } from "../set-field";
 
@@ -105,6 +105,8 @@ export function RuleBuilder({ orgId, lookups, edit }: Props) {
   const [overdueDays, setOverdueDays] = useState(initial?.triggerDays ?? "0");
   // PAY-07: the minimum payment in shekels ("" = any amount)
   const [triggerMin, setTriggerMin] = useState(initial?.triggerMin ?? "");
+  // DOC-18 (471) ב: the document types a document trigger is narrowed to ([] = every type)
+  const [docTypes, setDocTypes] = useState<string[]>(initial?.triggerDocTypes ?? []);
   // AUT-03: "a field changed" (the field shares dateField's state: one of the two triggers at a time), a form, a schedule
   const [watchValue, setWatchValue] = useState(initial?.triggerValue ?? "");
   const [formId, setFormId] = useState(initial?.triggerFormId ?? "");
@@ -157,6 +159,9 @@ export function RuleBuilder({ orgId, lookups, edit }: Props) {
       : {}),
     ...(trigger.minAmount && triggerMin.trim() ? { trigger_min: triggerMin } : {}),
     ...(trigger.overdue ? { trigger_days: overdueDays.trim() || "0" } : {}),
+    ...(trigger.docTypes && docTypes.length > 0
+      ? { trigger_doc_types: docTypes.filter((type) => (DOC_TYPE_TRIGGERS[trigger.type] ?? []).includes(type)) }
+      : {}),
     ...(trigger.anyField ? { trigger_field: dateField, ...(watchValue ? { trigger_value: watchValue } : {}) } : {}),
     ...(trigger.form && formId ? { trigger_form_id: formId } : {}),
     ...(trigger.schedule
@@ -214,6 +219,22 @@ export function RuleBuilder({ orgId, lookups, edit }: Props) {
                 רץ פעם אחת לכל חשבונית מס או חשבון עסקה שמועד התשלום שלה עבר ונשארה בה יתרה, החל מ-8:00 בבוקר. 0 = מהיום שאחרי המועד.
               </p>
             </div>
+          ) : null}
+          {trigger.docTypes ? (
+            <fieldset>
+              <legend className="mb-1 text-sm font-medium">סוגי מסמכים (לא חובה)</legend>
+              <div className="flex flex-wrap gap-x-4 gap-y-2">
+                {(DOC_TYPE_TRIGGERS[trigger.type] ?? []).map((type) => (
+                  <Checkbox
+                    key={type}
+                    label={DOCUMENT_TYPE_LABELS[type as keyof typeof DOCUMENT_TYPE_LABELS]}
+                    checked={docTypes.includes(type)}
+                    onChange={(e) => setDocTypes((list) => (e.target.checked ? [...list, type] : list.filter((t) => t !== type)))}
+                  />
+                ))}
+              </div>
+              <p className="mt-1 text-sm text-ink-soft">בלי סימון האוטומציה רצה על כל סוגי המסמכים.</p>
+            </fieldset>
           ) : null}
           {trigger.minAmount ? (
             <div className="space-y-1">

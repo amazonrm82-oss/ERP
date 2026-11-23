@@ -37,7 +37,9 @@ export type TriggerType =
   | "payment_link_abandoned"
   // DOC-18: the invoice provider issued a document through Mexuz; a tax invoice or proforma was paid in full
   | "document_issued"
-  | "document_paid";
+  | "document_paid"
+  // DOC-18 (468) ג: a credit invoice the provider issued through Mexuz (never document_issued)
+  | "credit_invoice_issued";
 
 /** AUT-04: the plan flags a trigger may need (app.automation_trigger_feature). */
 export type TriggerFeature = "payments" | "quotes" | "documents" | "payment_links";
@@ -65,6 +67,8 @@ export type TriggerOption = {
   schedule?: true;
   // AUT-03: run from the record's card by a person
   manual?: true;
+  // DOC-18 (471) ב: an optional filter of document types (trigger_config.doc_types; DOC_TYPE_TRIGGERS lists them)
+  docTypes?: true;
 };
 
 export const TRIGGERS: TriggerOption[] = [
@@ -156,10 +160,13 @@ export const TRIGGERS: TriggerOption[] = [
   // DOC-18: a document the invoice provider issued through Mexuz (never a document typed by hand or taken in from the
   // provider; a credit invoice is left out), and a tax invoice or proforma whose balance reached 0 (once per document).
   // "Overdue" is debt_overdue above.
-  { key: "deal:document_issued", label: "הופק מסמך בעסקה", entity: "deal", type: "document_issued" },
-  { key: "contact:document_issued", label: "הופק מסמך לאיש קשר", entity: "contact", type: "document_issued" },
-  { key: "deal:document_paid", label: "מסמך בעסקה שולם במלואו", entity: "deal", type: "document_paid" },
-  { key: "contact:document_paid", label: "מסמך של איש קשר שולם במלואו", entity: "contact", type: "document_paid" },
+  { key: "deal:document_issued", label: "הופק מסמך בעסקה", entity: "deal", type: "document_issued", docTypes: true },
+  { key: "contact:document_issued", label: "הופק מסמך לאיש קשר", entity: "contact", type: "document_issued", docTypes: true },
+  { key: "deal:document_paid", label: "מסמך בעסקה שולם במלואו", entity: "deal", type: "document_paid", docTypes: true },
+  { key: "contact:document_paid", label: "מסמך של איש קשר שולם במלואו", entity: "contact", type: "document_paid", docTypes: true },
+  // DOC-18 (468) ג: a credit invoice the provider issued through Mexuz
+  { key: "deal:credit_invoice_issued", label: "הופקה חשבונית זיכוי בעסקה", entity: "deal", type: "credit_invoice_issued" },
+  { key: "contact:credit_invoice_issued", label: "הופקה חשבונית זיכוי לאיש קשר", entity: "contact", type: "credit_invoice_issued" },
 ];
 
 /** LNK-05: the payment link triggers; their send steps take a service template only (owner (416) א). */
@@ -182,7 +189,7 @@ export const DEBT_OVERDUE_MAX_DAYS = 365;
 export function triggerFeature(type: TriggerType): TriggerFeature | null {
   if (type === "payment_received" || type === "payment_confirmed") return "payments";
   if (type === "quote_viewed" || type === "quote_accepted" || type === "quote_declined" || type === "quote_expired") return "quotes";
-  if (type === "document_recorded" || type === "document_issued" || type === "document_paid") return "documents";
+  if (type === "document_recorded" || type === "document_issued" || type === "document_paid" || type === "credit_invoice_issued") return "documents";
   if (type === "payment_link_failed" || type === "payment_link_abandoned") return "payment_links";
   return null;
 }
@@ -346,4 +353,24 @@ export type PrepareDocumentType = (typeof PREPARE_DOCUMENT_TYPES)[number];
 
 export function isPrepareDocumentType(value: unknown): value is PrepareDocumentType {
   return typeof value === "string" && (PREPARE_DOCUMENT_TYPES as readonly string[]).includes(value);
+}
+
+/**
+ * DOC-18 (471) ב: the document types a document trigger may be narrowed to (= app.automation_doc_types; keep in step).
+ * An invoice-receipt is paid on issue, a receipt is never a debt, so "paid" offers three.
+ */
+export const DOC_TYPE_TRIGGERS: Partial<Record<TriggerType, readonly string[]>> = {
+  document_issued: ["tax_invoice", "tax_invoice_receipt", "receipt", "proforma"],
+  document_paid: ["tax_invoice", "tax_invoice_receipt", "proforma"],
+};
+
+/** Why a stored or chosen document-type filter is refused, or null (= app.automation_doc_types_problem). */
+export function docTypesProblem(type: TriggerType, value: unknown): "not_allowed" | "shape" | "unknown" | "repeated" | null {
+  if (value === undefined) return null;
+  const allowed = DOC_TYPE_TRIGGERS[type];
+  if (!allowed) return "not_allowed";
+  if (!Array.isArray(value) || value.length === 0) return "shape";
+  if (value.some((item) => typeof item !== "string" || !allowed.includes(item))) return "unknown";
+  if (new Set(value).size !== value.length) return "repeated";
+  return null;
 }

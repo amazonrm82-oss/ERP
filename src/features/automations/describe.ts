@@ -38,6 +38,13 @@ export function describeRule(
   if (trigger?.overdue && typeof rule.triggerConfig.days_overdue === "number" && rule.triggerConfig.days_overdue > 0) {
     when += ` (${rule.triggerConfig.days_overdue} ימים אחרי המועד)`;
   }
+  // DOC-18 (471) ב: the chosen document types
+  if (trigger?.docTypes && Array.isArray(rule.triggerConfig.doc_types) && rule.triggerConfig.doc_types.length > 0) {
+    const labels = (rule.triggerConfig.doc_types as unknown[]).map((type) =>
+      typeof type === "string" && type in DOCUMENT_TYPE_LABELS ? DOCUMENT_TYPE_LABELS[type as keyof typeof DOCUMENT_TYPE_LABELS] : "סוג לא מוכר",
+    );
+    when += ` (${labels.join(", ")})`;
+  }
   if (trigger?.date) {
     when += `: ${describeDateTrigger(trigger.entity, rule.triggerConfig, lookups)}`;
   }

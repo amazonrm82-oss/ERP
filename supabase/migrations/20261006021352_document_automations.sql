@@ -34,6 +34,17 @@
 -- * app.automation_trigger_feature, app.automation_trigger_flags, app.automation_event_matches, app.process_outbox,
 --   app.automation_run_facts and app.automation_event_still_holds are 021336's bodies with the new types' lines only;
 --   app.run_automation_actions is 021224's body with the prepare_document branch and its warning only.
+-- Owner's answers (23 November 2026):
+-- * (468) ג: a credit invoice the provider issued through Mexuz starts its own trigger type credit_invoice_issued (deal and
+--   contact rules, the flags of document_issued), never document_issued.
+-- * (470) ב, (469) א: a tax invoice-receipt the provider issued through Mexuz also starts document_paid at once (it is paid on
+--   issue), once per document (app.document_paid_events); app.document_paid_now holds for an active invoice-receipt.
+-- * (471) ב: document_issued and document_paid take an optional trigger_config.doc_types (a non-empty array of distinct types of
+--   that trigger's closed list: issued tax_invoice | tax_invoice_receipt | receipt | proforma, paid tax_invoice |
+--   tax_invoice_receipt | proforma; absent = every type), judged on a person's save by the invoker trigger
+--   automations_doc_types_check (hint automation:doc_types; = docTypesProblem() in TS) and in app.automation_event_matches.
+-- * (465) א, (466) א, (467) א: as built (prepare_document makes a task only; nothing is issued by an automation; a document
+--   taken in from the provider never starts document_issued).
 -- Review of 23 November 2026:
 -- * Both new constraints are added NOT VALID here and validated in 20261006021353_document_automations_validate.sql, so the
 --   scan never runs under this file's ACCESS EXCLUSIVE lock (RVW-136).
@@ -75,6 +86,74 @@ alter table app.document_paid_events enable row level security;
 revoke all on table app.document_paid_events from public, anon, authenticated, service_role;
 
 -- ----------------------------------------------------------------------------
+-- (471) ב: the optional document-type filter of document_issued and document_paid
+-- ----------------------------------------------------------------------------
+-- The closed list per trigger type (= DOC_TYPE_TRIGGERS in src/features/automations/definitions.ts; keep in step)
+create or replace function app.automation_doc_types(p_trigger text) returns text[]
+language sql immutable
+set search_path = ''
+as $$
+  select case p_trigger
+    when 'document_issued' then array['tax_invoice', 'tax_invoice_receipt', 'receipt', 'proforma']
+    when 'document_paid' then array['tax_invoice', 'tax_invoice_receipt', 'proforma']
+  end
+$$;
+revoke all on function app.automation_doc_types(text) from public, anon, service_role;
+
+-- the filter's shape: null = fine, else the problem (= docTypesProblem() in TS)
+create or replace function app.automation_doc_types_problem(p_trigger text, p_config jsonb) returns text
+language sql immutable
+set search_path = ''
+as $$
+  select case
+    when p_config is null or not (p_config ? 'doc_types') then null
+    when app.automation_doc_types(p_trigger) is null then 'not_allowed'
+    when jsonb_typeof(p_config -> 'doc_types') <> 'array' or jsonb_array_length(p_config -> 'doc_types') = 0 then 'shape'
+    when exists (select 1 from jsonb_array_elements(p_config -> 'doc_types') e
+                  where jsonb_typeof(e) <> 'string' or not (e #>> '{}' = any (app.automation_doc_types(p_trigger)))) then 'unknown'
+    when (select count(*) from jsonb_array_elements_text(p_config -> 'doc_types'))
+         <> (select count(distinct x) from jsonb_array_elements_text(p_config -> 'doc_types') x) then 'repeated'
+  end
+$$;
+revoke all on function app.automation_doc_types_problem(text, jsonb) from public, anon, service_role;
+
+-- event matching: no filter = every type; a stored filter that is not well formed matches nothing (fail closed)
+create or replace function app.automation_doc_type_ok(p_config jsonb, p_doc_type text) returns boolean
+language sql immutable
+set search_path = ''
+as $$
+  select case
+    when p_config is null or not (p_config ? 'doc_types') then true
+    when jsonb_typeof(p_config -> 'doc_types') <> 'array' then false
+    else coalesce(p_config -> 'doc_types' ? p_doc_type, false)
+  end
+$$;
+revoke all on function app.automation_doc_type_ok(jsonb, text) from public, anon, authenticated, service_role;
+
+-- a person's save (invoker: current_user tells a person from the server; the server's own writes are not judged)
+create or replace function app.automations_doc_types_check() returns trigger
+language plpgsql security invoker
+set search_path = ''
+as $$
+begin
+  if current_user = 'authenticated'
+     and (tg_op = 'INSERT' or new.trigger_type is distinct from old.trigger_type or new.trigger_config is distinct from old.trigger_config)
+     and app.automation_doc_types_problem(new.trigger_type, new.trigger_config) is not null then
+    raise exception 'the document types of the rule are invalid' using errcode = 'P0001', hint = 'automation:doc_types';
+  end if;
+  return new;
+end;
+$$;
+-- invoker: a person's save runs it and its two helpers with the person's rights (as app.automations_conditions_check)
+revoke all on function app.automations_doc_types_check() from public, anon, service_role;
+grant execute on function app.automations_doc_types_check() to authenticated;
+grant execute on function app.automation_doc_types_problem(text, jsonb) to authenticated;
+grant execute on function app.automation_doc_types(text) to authenticated;
+
+create or replace trigger automations_doc_types_check before insert or update of trigger_type, trigger_config on public.automations
+  for each row execute function app.automations_doc_types_check();
+
+-- ----------------------------------------------------------------------------
 -- The trigger types
 -- ----------------------------------------------------------------------------
 alter table public.automations drop constraint if exists automations_trigger_type_check;
@@ -83,7 +162,7 @@ alter table public.automations add constraint automations_trigger_type_check che
   'task_due_soon', 'date_reached', 'payment_received', 'payment_confirmed', 'quote_viewed', 'quote_accepted',
   'quote_declined', 'quote_expired', 'document_recorded', 'meeting_scheduled', 'meeting_cancelled', 'meeting_no_show',
   'debt_overdue', 'form_submitted', 'schedule', 'manual', 'customer_dormant', 'payment_link_failed',
-  'payment_link_abandoned', 'document_issued', 'document_paid'])) not valid;
+  'payment_link_abandoned', 'document_issued', 'document_paid', 'credit_invoice_issued'])) not valid;
 
 CREATE OR REPLACE FUNCTION app.automation_trigger_feature(p_trigger text)
  RETURNS text
@@ -97,7 +176,7 @@ AS $function$
     when p_trigger = 'document_recorded' then 'documents'
     -- DOC-18: a document the provider issued through Mexuz, and a document paid in full (app.automation_trigger_flags adds
     -- payments for the latter)
-    when p_trigger in ('document_issued', 'document_paid') then 'documents'
+    when p_trigger in ('document_issued', 'document_paid', 'credit_invoice_issued') then 'documents'
     -- LNK-05: the link's own key (app.automation_trigger_flags adds payments)
     when p_trigger in ('payment_link_failed', 'payment_link_abandoned') then 'payment_links'
   end
@@ -164,8 +243,13 @@ AS $function$
     when 'document_recorded' then p_event.event_type = 'document_recorded'
     -- DOC-18: the provider issued a document through Mexuz (public.invoice_issue_record), and a tax invoice or proforma was
     -- paid in full (its balance reached 0)
+    -- (471) ב: only the chosen document types when the rule names them (app.automation_doc_type_ok)
     when 'document_issued' then p_event.event_type = 'document_issued'
+      and app.automation_doc_type_ok(p_auto.trigger_config, p_event.payload ->> 'doc_type')
     when 'document_paid' then p_event.event_type = 'document_paid'
+      and app.automation_doc_type_ok(p_auto.trigger_config, p_event.payload ->> 'doc_type')
+    -- (468) ג: a credit invoice the provider issued through Mexuz
+    when 'credit_invoice_issued' then p_event.event_type = 'credit_invoice_issued'
     -- LNK-05: a payment link of the record failed, or the customer abandoned it (opened and did not pay in 24 hours, or it
     -- expired unpaid)
     when 'payment_link_failed' then p_event.event_type = 'payment_link_failed'
@@ -215,7 +299,7 @@ begin
                                    'payment_confirmed', 'quote_viewed', 'quote_accepted', 'quote_declined', 'quote_expired',
                                    'document_recorded', 'meeting_scheduled', 'meeting_cancelled', 'meeting_no_show',
                                    'form_submitted', 'payment_link_failed', 'payment_link_abandoned',
-                                   'document_issued', 'document_paid')
+                                   'document_issued', 'document_paid', 'credit_invoice_issued')
              -- AUT-04: a rule whose trigger belongs to a module runs only while the plan has it; LNK-05: every flag it
              -- needs (app.automation_trigger_flags; one flag for every earlier type, so the same answer for them)
              and app.automation_trigger_flags_ok(a.organization_id, a.trigger_type)
@@ -293,7 +377,7 @@ begin
     when 'date_reached' then
       v_text := substring(p_run_key from ':([0-9]{4}-[0-9]{2}-[0-9]{2})$');
       return case when v_text is not null then jsonb_build_object('day', v_text::date) end;
-    when 'payment_received', 'payment_confirmed', 'quote_viewed', 'quote_accepted', 'quote_declined', 'quote_expired', 'document_recorded', 'document_issued', 'document_paid', 'meeting_scheduled', 'meeting_cancelled', 'meeting_no_show' then
+    when 'payment_received', 'payment_confirmed', 'quote_viewed', 'quote_accepted', 'quote_declined', 'quote_expired', 'document_recorded', 'document_issued', 'document_paid', 'credit_invoice_issued', 'meeting_scheduled', 'meeting_cancelled', 'meeting_no_show' then
       v_text := substring(p_run_key from '^event:([0-9]{1,18})$');
       if v_text is null then
         return null;
@@ -308,7 +392,7 @@ begin
         return case when v_payload ->> 'payment_id' is not null then jsonb_build_object('payment_id', (v_payload ->> 'payment_id')::uuid) end;
       elsif p_trigger like 'quote_%' then
         return case when v_payload ->> 'quote_id' is not null then jsonb_build_object('quote_id', (v_payload ->> 'quote_id')::uuid) end;
-      elsif p_trigger in ('document_recorded', 'document_issued', 'document_paid') then
+      elsif p_trigger in ('document_recorded', 'document_issued', 'document_paid', 'credit_invoice_issued') then
         return case when v_payload ->> 'document_id' is not null then jsonb_build_object('document_id', (v_payload ->> 'document_id')::uuid) end;
       elsif p_trigger = 'meeting_scheduled' then
         return case when v_payload ->> 'meeting_id' is not null and v_payload ->> 'starts_at' is not null
@@ -467,7 +551,7 @@ begin
     when 'document_recorded' then
       return exists (select 1 from public.accounting_documents d
                       where d.organization_id = p_org and d.id = (p_facts ->> 'document_id')::uuid and d.status = 'active');
-    when 'document_issued' then
+    when 'document_issued', 'credit_invoice_issued' then
       -- DOC-18: the document the provider issued is still active (not cancelled since)
       return exists (select 1 from public.accounting_documents d
                       where d.organization_id = p_org and d.id = (p_facts ->> 'document_id')::uuid and d.status = 'active'
@@ -537,17 +621,29 @@ set search_path = ''
 as $$
 declare
   v_setting text := coalesce(current_setting('app.document_issue_request', true), '');
+  v_event text := case when new.doc_type = 'credit_invoice' then 'credit_invoice_issued' else 'document_issued' end;
 begin
-  if new.status <> 'active' or new.doc_type not in ('tax_invoice', 'tax_invoice_receipt', 'receipt', 'proforma')
+  if new.status <> 'active' or new.doc_type not in ('tax_invoice', 'tax_invoice_receipt', 'receipt', 'proforma', 'credit_invoice')
      or v_setting !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
     return null;
   end if;
   begin
     if exists (select 1 from app.invoice_issue_requests r
                 where r.organization_id = new.organization_id and r.id = v_setting::uuid and r.provider = new.provider) then
-      perform app.emit_commercial_event(new.organization_id, 'document_issued',
+      -- (468) ג: a credit invoice starts credit_invoice_issued, every other type document_issued
+      perform app.emit_commercial_event(new.organization_id, v_event,
         jsonb_build_object('document_id', new.id, 'doc_type', new.doc_type, 'amount_agorot', new.amount_agorot),
         jsonb_build_object('deal', new.deal_id, 'contact', new.contact_id));
+      -- (470) ב: an invoice-receipt is paid on issue: document_paid at once, once per document
+      if new.doc_type = 'tax_invoice_receipt' and new.amount_agorot > 0 then
+        insert into app.document_paid_events (organization_id, document_id) values (new.organization_id, new.id)
+        on conflict (organization_id, document_id) do nothing;
+        if found then
+          perform app.emit_commercial_event(new.organization_id, 'document_paid',
+            jsonb_build_object('document_id', new.id, 'doc_type', new.doc_type, 'amount_agorot', new.amount_agorot),
+            jsonb_build_object('deal', new.deal_id, 'contact', new.contact_id));
+        end if;
+      end if;
     end if;
   exception
     -- a deadlock, a serialization failure or a lock not taken is raised again (the caller's transaction retries it), as
@@ -570,7 +666,8 @@ create or replace trigger accounting_documents_emit_issued after insert on publi
 -- ----------------------------------------------------------------------------
 -- document_paid: an active tax invoice or proforma paid in full
 -- ----------------------------------------------------------------------------
--- Paid now = public.money_allocation_state's state 'paid' (a billed proforma reads 'transferred': its invoice is judged).
+-- Paid now = public.money_allocation_state's state 'paid' (a billed proforma reads 'transferred': its invoice is judged), or an
+-- active invoice-receipt (paid on issue, (470) ב).
 create or replace function app.document_paid_now(p_org uuid, p_document uuid) returns boolean
 language sql stable security definer
 set search_path = ''
@@ -578,8 +675,11 @@ as $$
   select coalesce(
     exists (select 1 from public.accounting_documents d
              where d.organization_id = p_org and d.id = p_document and d.status = 'active'
-               and d.doc_type in ('tax_invoice', 'proforma') and d.amount_agorot > 0)
-    and (public.money_allocation_state(p_org, array[p_document], '{}'::uuid[]) -> 'documents' -> 0 ->> 'state') = 'paid',
+               and d.doc_type = 'tax_invoice_receipt' and d.amount_agorot > 0)
+    or (exists (select 1 from public.accounting_documents d
+                 where d.organization_id = p_org and d.id = p_document and d.status = 'active'
+                   and d.doc_type in ('tax_invoice', 'proforma') and d.amount_agorot > 0)
+        and (public.money_allocation_state(p_org, array[p_document], '{}'::uuid[]) -> 'documents' -> 0 ->> 'state') = 'paid'),
     false)
 $$;
 revoke all on function app.document_paid_now(uuid, uuid) from public, anon, authenticated, service_role;

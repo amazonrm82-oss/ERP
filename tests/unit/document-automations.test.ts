@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import { fromDbRule, toDbRule } from "@/features/automations/convert";
 import {
   ACTION_LABELS,
+  DOC_TYPE_TRIGGERS,
   PREPARE_DOCUMENT_TYPES,
+  docTypesProblem,
   TRIGGERS,
   actionOffered,
   actionsFor,
@@ -44,7 +46,7 @@ describe("document triggers (DOC-18)", () => {
     const flags = latestMigrationText("function app.automation_trigger_flags")!;
     expect(flags).toContain("when p_trigger = 'document_paid' then array['documents', 'payments']");
     const feature = latestMigrationText("function app.automation_trigger_feature")!;
-    expect(feature).toContain("when p_trigger in ('document_issued', 'document_paid') then 'documents'");
+    expect(feature).toContain("when p_trigger in ('document_issued', 'document_paid', 'credit_invoice_issued') then 'documents'");
   });
 });
 
@@ -95,5 +97,40 @@ describe("the prepare_document step (DOC-18)", () => {
   it("the task links to the issue page with the type chosen", () => {
     expect(issueDocumentPath("o1", "deal", "d1", "receipt")).toBe("/o/o1/documents/issue?from=deal&id=d1&type=receipt");
     expect(issueDocumentPath("o1", "contact", "c1")).toBe("/o/o1/documents/issue?from=contact&id=c1");
+  });
+});
+
+describe("the document-type filter and the credit trigger (DOC-18, 471 ב, 468 ג)", () => {
+  it("mirrors app.automation_doc_types and app.automation_doc_types_problem", () => {
+    const sql = latestMigrationText("function app.automation_doc_types(")!;
+    expect(sql).toContain("when 'document_issued' then array['tax_invoice', 'tax_invoice_receipt', 'receipt', 'proforma']");
+    expect(sql).toContain("when 'document_paid' then array['tax_invoice', 'tax_invoice_receipt', 'proforma']");
+    expect([...DOC_TYPE_TRIGGERS.document_issued!]).toEqual(["tax_invoice", "tax_invoice_receipt", "receipt", "proforma"]);
+    expect([...DOC_TYPE_TRIGGERS.document_paid!]).toEqual(["tax_invoice", "tax_invoice_receipt", "proforma"]);
+    expect(docTypesProblem("document_issued", undefined)).toBeNull();
+    expect(docTypesProblem("document_issued", ["receipt"])).toBeNull();
+    expect(docTypesProblem("document_paid", ["receipt"])).toBe("unknown");
+    expect(docTypesProblem("document_issued", ["receipt", "receipt"])).toBe("repeated");
+    expect(docTypesProblem("document_issued", [])).toBe("shape");
+    expect(docTypesProblem("document_issued", "receipt")).toBe("shape");
+    expect(docTypesProblem("document_recorded", ["receipt"])).toBe("not_allowed");
+  });
+
+  it("stores, reads back and describes the filter; a credit invoice has its own trigger without one", () => {
+    const parse = (trigger: string, types?: string[]) =>
+      ruleSchema.parse({ name: "כלל", trigger, conditions: [], actions: [{ type: "notify", to: "owner", title: "x" }], ...(types ? { trigger_doc_types: types } : {}) });
+    expect(toDbRule(parse("deal:document_issued", ["receipt", "proforma"]), base)).toMatchObject({ trigger_config: { doc_types: ["receipt", "proforma"] } });
+    expect(toDbRule(parse("deal:document_issued"), base)).toMatchObject({ trigger_config: {} });
+    expect(toDbRule(parse("deal:document_paid", ["receipt"]), base)).toEqual("סוגי המסמכים שנבחרו אינם תקינים.");
+    const initial = fromDbRule({ name: "כלל", entity: "deal", triggerType: "document_paid", triggerConfig: { doc_types: ["proforma"] }, conditions: [], actions: [] });
+    expect(initial?.triggerDocTypes).toEqual(["proforma"]);
+    const text = describeRule({ entity: "deal", triggerType: "document_paid", triggerConfig: { doc_types: ["proforma"] }, conditions: [], actions: [] }, base);
+    expect(text.when).toContain(DOCUMENT_TYPE_LABELS.proforma);
+    const credit = TRIGGERS.filter((t) => t.type === "credit_invoice_issued");
+    expect(credit.map((t) => t.key).sort()).toEqual(["contact:credit_invoice_issued", "deal:credit_invoice_issued"]);
+    expect(credit.every((t) => !t.docTypes)).toBe(true);
+    expect(triggerFlags("credit_invoice_issued")).toEqual(["documents"]);
+    const feature = latestMigrationText("function app.automation_trigger_feature")!;
+    expect(feature).toContain("when p_trigger in ('document_issued', 'document_paid', 'credit_invoice_issued') then 'documents'");
   });
 });

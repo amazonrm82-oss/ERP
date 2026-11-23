@@ -416,6 +416,72 @@ describe("document automations (DOC-18)", () => {
     await off(auto);
   });
 
+  it("(468) ג: a credit invoice starts credit_invoice_issued, never document_issued; a retry holds while it is active", async () => {
+    const auto = await rule("contact", "credit_invoice_issued");
+    const contact = await newContact();
+    const credit = await issued({ contact, deal: null }, { type: "credit_invoice" });
+    expect(await events("document_issued", credit)).toEqual([]);
+    const evs = await events("credit_invoice_issued", credit);
+    expect(evs.map((e) => [e.entity_type, e.entity_id])).toEqual([["contact", contact]]);
+    await process("credit_invoice_issued", credit);
+    expect(await runsOf(auto, contact)).toBe(1);
+    const f = await facts("credit_invoice_issued", "contact", contact, evs[0].id);
+    expect(f).toEqual({ document_id: credit });
+    expect(await holds("credit_invoice_issued", "contact", contact, f)).toBe(true);
+    expect(await asAdmin((q) => one<{ f: string[] }>(q, "select app.automation_trigger_flags('credit_invoice_issued') as f"))).toEqual({ f: ["documents"] });
+    await off(auto);
+  });
+
+  it("(470) ב: an issued invoice-receipt starts document_paid at once, once; a pulled one starts neither (467)", async () => {
+    const contact = await newContact();
+    const deal = await newDeal(contact);
+    const receipt = await issued({ contact, deal });
+    expect((await events("document_paid", receipt)).map((e) => e.entity_type)).toEqual(["deal", "contact"]);
+    expect(await asAdmin((q) => count(q, "select 1 from app.document_paid_events where document_id = $1", [receipt]))).toBe(1);
+    const ev = (await events("document_paid", receipt))[0];
+    expect(await holds("document_paid", "deal", deal, await facts("document_paid", "deal", deal, ev.id))).toBe(true);
+    // a receipt or a tax invoice issued does not start "paid" at issue
+    const plainReceipt = await issued({ contact, deal }, { type: "receipt" });
+    expect(await events("document_paid", plainReceipt)).toEqual([]);
+    // a document taken in from the provider (no named request) starts nothing of DOC-18
+    const pulled = await issued({ contact, deal }, { named: false });
+    expect(await events("document_issued", pulled)).toEqual([]);
+    expect(await events("document_paid", pulled)).toEqual([]);
+  });
+
+  it("(471) ב: a document-type filter narrows the issued and paid rules; a bad filter is refused on save", async () => {
+    const insertRule = (trigger: string, config: unknown) =>
+      insert(
+        "insert into public.automations (organization_id, name, entity_type, trigger_type, trigger_config, actions) values ($1, $2, 'deal', $3, $4, $5) returning id",
+        [org, `סוג ${++n}`, trigger, JSON.stringify(config), JSON.stringify([{ type: "notify", to: "owner", title: "x" }])],
+      );
+    const onlyReceipt = await insertRule("document_issued", { doc_types: ["receipt"] });
+    const onlyInvoiceReceipt = await insertRule("document_issued", { doc_types: ["tax_invoice_receipt", "tax_invoice"] });
+    const paidInvoiceReceipt = await insertRule("document_paid", { doc_types: ["tax_invoice_receipt"] });
+    const paidInvoice = await insertRule("document_paid", { doc_types: ["tax_invoice"] });
+    const contact = await newContact();
+    const deal = await newDeal(contact);
+    const doc = await issued({ contact, deal });
+    await process("document_issued", doc);
+    await process("document_paid", doc);
+    expect([await runsOf(onlyReceipt, deal), await runsOf(onlyInvoiceReceipt, deal), await runsOf(paidInvoiceReceipt, deal), await runsOf(paidInvoice, deal)]).toEqual([
+      0, 1, 1, 0,
+    ]);
+    for (const id of [onlyReceipt, onlyInvoiceReceipt, paidInvoiceReceipt, paidInvoice]) await off(id);
+    // refused: a type outside the trigger's list, a repeat, an empty list, not an array, the filter on another trigger
+    for (const [trigger, config] of [
+      ["document_paid", { doc_types: ["receipt"] }],
+      ["document_issued", { doc_types: ["receipt", "receipt"] }],
+      ["document_issued", { doc_types: [] }],
+      ["document_issued", { doc_types: "receipt" }],
+      ["document_recorded", { doc_types: ["receipt"] }],
+    ] as const) {
+      const err = await pgError(insertRule(trigger, config));
+      expect(err.hint, JSON.stringify(config)).toBe("automation:doc_types");
+    }
+    expect(await asAdmin((q) => one<{ p: string | null }>(q, "select app.automation_doc_types_problem('document_issued', '{}'::jsonb) as p"))).toEqual({ p: null });
+  });
+
   it("a person cannot write the task mark; another business gets no events", async () => {
     const contact = await newContact();
     const err = await pgError(
