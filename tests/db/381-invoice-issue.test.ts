@@ -41,8 +41,8 @@ const REVIEWED_MD5: Record<string, string> = {
   // counting; the reserving rows say whether the provider issued them
   "app.invoice_credit_hand_room": "c78a4d2d2b073575cf2bd99233d3eafa",
   // RVW-124, owner (452) ב (_invoice_issue_caps.sql, was 98d8923b…): one call of app.invoice_issue_cap_take right before the
-  // insert; every other line is 021314's body (rechecked by its writer with a mechanical diff). Needs the lead's review.
-  // DOC-15 part 3 (_document_delivery_provider.sql, was 8c963cbe…): only send_email changed, app.document_delivery_send_email (document_delivery 'provider' and the original's customer has an email); every other line is 021333's body (mechanical diff). Needs the lead's review.
+  // insert; every other line is 021314's body (rechecked by its writer with a mechanical diff). Reviewed with the weekly review's fixes (an independent review and a delta review, 22 November 2026).
+  // DOC-15 part 3 (_document_delivery_provider.sql, was 8c963cbe…): only send_email changed, app.document_delivery_send_email (document_delivery 'provider' and the original's customer has an email); every other line is 021333's body (mechanical diff). Reviewed with DOC-15 part 3 (an independent review and delta reviews, 23 November 2026).
   // DOC-15 part 3 review (_document_delivery_provider.sql, was 1aedb0ee…): the payload also stores `delivery` (app.document_delivery_of); send_email unchanged (the original's contact, else its deal's). Nothing else changed.
   // DOC-15 part 3 delta review (was 03f8d3ee…): a credit's send_email is false (the provider's credit call carries no email request). Nothing else changed.
   // DOC-15 (owner (453) ב, was 2a931da6…): a comment inside the body only (a credit goes by our email, else SMS).
@@ -60,8 +60,8 @@ const REVIEWED_MD5: Record<string, string> = {
   // owner (410) ב (migration invoice_provider_customers; was 23c6faeec798694d0fbd551aa9d17a8d): 021297's body, a line may
   // name a product of this business (kept in the stored request); every other rule unchanged
   // RVW-124, owner (452) ב (_invoice_issue_caps.sql, was 392e6312…): one call of app.invoice_issue_cap_take right before the
-  // insert (after the key's and the reload's answers, so neither counts); every other line is 021313's body. Needs the lead's review.
-  // DOC-15 part 3 (_document_delivery_provider.sql, was 38217aec…): only send_email changed, app.document_delivery_send_email (document_delivery 'provider' and the customer has an email); every other line is 021333's body (mechanical diff). Needs the lead's review.
+  // insert (after the key's and the reload's answers, so neither counts); every other line is 021313's body. Reviewed with the weekly review's fixes (an independent review and a delta review, 22 November 2026).
+  // DOC-15 part 3 (_document_delivery_provider.sql, was 38217aec…): only send_email changed, app.document_delivery_send_email (document_delivery 'provider' and the customer has an email); every other line is 021333's body (mechanical diff). Reviewed with DOC-15 part 3 (an independent review and delta reviews, 23 November 2026).
   // DOC-15 part 3 review (_document_delivery_provider.sql, was 8c5270a8…): send_email judges the email of the source's contact, else its deal's contact (app.document_customer_email, our path's customer), not the billing email; the payload also stores `delivery`. Nothing else changed.
   // DOC-15 part 3 delta review (was 9275f728…): send_email judged on the address the adapter is given (v_customer's email, app.invoice_customer). Nothing else changed.
   "app.invoice_issue_open": "9d81d638450d1667d4b07bf83e3ac776",
@@ -116,7 +116,7 @@ const REVIEWED_MD5: Record<string, string> = {
   // delta review (was 40a247d6…): answering `finished` on the first try for a request closed or marked stale before, it stamps
   // provider_absent_at (never sent). Nothing else changed.
   // RVW-123 (_invoice_claim_late_ids.sql, was 8f896a77…): the late path answers {request_id, provider, late} only, not the
-  // stored request; every other line is 021314's body (rechecked by its writer with a mechanical diff). Needs the lead's review.
+  // stored request; every other line is 021314's body (rechecked by its writer with a mechanical diff). Reviewed with the weekly review's fixes (an independent review and a delta review, 22 November 2026).
   "public.invoice_issue_claim": "371fa021315d17c2debe1766a4ca0378",
   // DOC-14 (migration invoice_credit): 021297's body; marking a CREDIT request `checked` is for owners and admins only (hint
   // invoice_credit:check_admin). Was a666cd68ecd81f94257111bc67cb5741; issue requests unchanged.

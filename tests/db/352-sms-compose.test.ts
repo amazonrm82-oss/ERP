@@ -47,14 +47,14 @@ const REVIEWED_MD5: Record<string, string> = {
   // Reviewed 19 November 2026 (SMS-06 independent and delta reviews).
   // RVW-125 (_sms_balance_rate_give_back.sql, weekly review 19 November 2026): on the SMS06 path only, one call of
   // app.message_rate_give_back (the business's and one system shard's slot of the current minute) and the organization read
-  // for it; every other line is 021326's body (rechecked by its writer with a mechanical diff). Needs the lead's review.
+  // for it; every other line is 021326's body (rechecked by its writer with a mechanical diff). Reviewed with the weekly review's fixes (an independent review and a delta review, 22 November 2026).
   "sms_job_compose(uuid,uuid,text)": "c84983f3d271f50006212da1a795480d",
   // RVW-105, owner (399) א (_org_deletion_messages_wait.sql): one block before the writable check, a business in ADM-03's
   // deletion wait answers 'paused' (tried again, count given back) instead of 'not_writable'; every other line 021283's body.
   // Reviewed with 021300 (an independent review and a delta review, 17 November 2026).
   // DOC-15 (owner (453) ב, _document_message_sms.sql, was 284aa9cd…): 021300's body plus the accounting document's branch
   // (app.document_message_refusal, {מסמך}, {שם הנציג} as for a quote message no person sent) and {קישור למסמך} minted last by
-  // app.document_message_link_issue; nothing else changed (mechanical diff). Needs the lead's review.
+  // app.document_message_link_issue; nothing else changed (mechanical diff). Reviewed with DOC-15 part 3 (an independent review and delta reviews, 23 November 2026).
   // 23 November 2026: the same body, only the migration numbers in its comments moved by +3 at merge (DOC-15 part 3 renumbered 021335-021341 -> 021338-021344, checked by a diff of the files)
   "app.sms_compose_core(uuid,uuid,text)": "a56555a4e95c3d4f2d24fb2dfd0e1207",
   // SMS-06: a job charged from the balance (sms_metered) gets its segments back (app.sms_balance_refund) instead of a month

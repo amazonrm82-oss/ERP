@@ -914,12 +914,12 @@ describe("background job queue (OPS-04)", () => {
       // at most 40, null for a link, "@", "://", control, bidi or invisible character); nothing else changed
       // RVW-126, owner (451) ב (_signup_welcome_window.sql): the queue reads its 2-day window from app.signup_welcome_window()
       // (one line), and the composer refuses a welcome 'expired' once the business is older than that window (one block);
-      // every other line is 021323's body (rechecked by its writer with a mechanical diff). Needs the lead's review.
+      // every other line is 021323's body (rechecked by its writer with a mechanical diff). Reviewed with the weekly review's fixes (an independent review and a delta review, 22 November 2026).
       // WEB-05 review follow-ups (_signup_email_review.sql): the queue runs its trial_ending loop before the welcome loop (the two
       // loops moved, unchanged), and the composer's first-name and business-name rules moved into app.signup_first_name and
       // app.signup_business_name (pinned here with their two character classes; = greetingName() / signupBusinessName(), shared
       // fixture signup-names.json): a bare domain is a link, more invisible characters refused or taken out; every other line of
-      // both bodies is 021329's (checked with a mechanical diff by its writer). Needs the lead's review.
+      // both bodies is 021329's (checked with a mechanical diff by its writer). Reviewed with 021335 (an independent review, 23 November 2026).
       "app.queue_signup_emails": "d7dd34672b2c709fc7a5aa6fec40f0d8",
       // Review of 44442372: app.signup_business_name now cuts to 80 characters BEFORE its second link check (the cut value
       // is judged, so a cut can never end in a link); nothing else in the body changed.
