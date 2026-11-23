@@ -3,6 +3,8 @@ import Link from "next/link";
 
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { getOrgBranding } from "@/features/branding/queries";
+import { QuoteDepositLinkForm } from "@/features/payment-links/components/quote-deposit-link-form";
+import { getPaymentLinksAccess, getQuoteDepositLinkSetting } from "@/features/payment-links/queries";
 import { quoteAcceptDealLabel } from "@/features/quotes/accept-deal";
 import { QuoteAcceptDealForm } from "@/features/quotes/components/quote-accept-deal-form";
 import { QuoteReminderForm } from "@/features/quote-message/components/quote-reminder-form";
@@ -26,11 +28,13 @@ const linkClass = "text-accent-strong underline-offset-4 hover:underline";
 export default async function QuoteDesignPage({ params }: Props) {
   const { orgId } = await params;
   const context = await getOrgContext(orgId);
-  const [sample, branding, acceptDeal, reminders] = await Promise.all([
+  const [sample, branding, acceptDeal, reminders, linksAccess, depositLink] = await Promise.all([
     getSampleDocumentData(orgId, context.org.name),
     getOrgBranding(orgId),
     getQuoteAcceptDeal(orgId),
     getQuoteReminderSetting(orgId),
+    getPaymentLinksAccess(orgId),
+    getQuoteDepositLinkSetting(orgId),
   ]);
   const editable = isAdminRole(context.role) && context.canWrite;
   return (
@@ -69,6 +73,22 @@ export default async function QuoteDesignPage({ params }: Props) {
           )}
         </CardBody>
       </Card>
+      {/* QUO-19 part two (owner (484) ב): a payment link for the schedule's first payment when the customer accepts; shown only
+          while payment links are available here (a provider and the plan) */}
+      {linksAccess.provider && linksAccess.inPlan ? (
+        <Card aria-labelledby="quote-deposit-link-title">
+          <CardHeader id="quote-deposit-link-title" title="מקדמה בקישור תשלום" />
+          <CardBody>
+            {editable ? (
+              <QuoteDepositLinkForm orgId={orgId} on={depositLink} />
+            ) : (
+              <p className="text-sm">
+                קישור תשלום אוטומטי למקדמה כשהלקוח מאשר: <span className="font-medium">{depositLink ? "פעיל" : "כבוי"}</span>
+              </p>
+            )}
+          </CardBody>
+        </Card>
+      ) : null}
       {/* QUO-18 (381)-(384): automatic reminders to the customer, off until an owner or admin switches them on */}
       <Card aria-labelledby="quote-reminders-title">
         <CardHeader id="quote-reminders-title" title="תזכורות ללקוח" />

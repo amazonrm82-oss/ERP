@@ -9,6 +9,7 @@ import { getOrgContext } from "@/features/shell/queries";
 import { must } from "@/lib/db-read";
 import { createClient } from "@/lib/supabase/server";
 
+import { quoteDepositLinkOf } from "./deposit-setting";
 import { paymentProviderCode } from "./providers/select";
 import { providerRefundState, type ProviderRefundState } from "./refund-state";
 
@@ -148,4 +149,14 @@ export async function getPaymentLinkRecipient(orgId: string, source: PaymentLink
     if (deal) return { name: null, phoneE164: null, logOn: { kind: "deal", id: deal.id } };
   }
   return { name: null, phoneE164: null, logOn: null };
+}
+
+/** QUO-19 part two: whether an accepted quote's first schedule step gets a payment link automatically (with the user's session). */
+export async function getQuoteDepositLinkSetting(orgId: string): Promise<boolean> {
+  const supabase = await createClient();
+  const row = must(
+    await supabase.from("org_document_settings").select("quote_accept_deposit_link").eq("organization_id", orgId).maybeSingle(),
+    "quote deposit link setting",
+  );
+  return quoteDepositLinkOf(row?.quote_accept_deposit_link);
 }

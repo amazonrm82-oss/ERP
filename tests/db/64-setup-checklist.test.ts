@@ -1025,6 +1025,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // OPS-05 (436) א redefines app.check_custom_fields(), app.custom_fields_defined_recheck() and app.run_automation_actions()
       // last (the error messages without values)
       "_error_messages_without_values.sql",
+      // QUO-19 part two redefines public.quote_public_answer() of _quote_links_many.sql last (the deposit link)
+      "_quote_accept_deposit_link.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

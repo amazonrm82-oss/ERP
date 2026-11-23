@@ -218,6 +218,9 @@ export type OrgDocumentSettingsRow = {
   signature_customer_reminder: boolean;
   // QUO-18 (owner (383) א, migration quote_reminders): automatic quote reminders to the customer (default off)
   quote_customer_reminder: boolean;
+  // QUO-19 (owner (484) ב, migration quote_accept_deposit_link): a payment link for the schedule's first step when the
+  // customer accepts a quote on its page (default off)
+  quote_accept_deposit_link: boolean;
   // SGN-04 (migration contract_renewals): days before a signed contract's renewal day (else its last day) the alert task is
   // made, 0 = off (0..365)
   contract_renewal_days: number;
@@ -373,6 +376,7 @@ type OrgDocumentSettingsWrite = {
   signature_reminder_days?: number;
   signature_customer_reminder?: boolean;
   quote_customer_reminder?: boolean;
+  quote_accept_deposit_link?: boolean;
   contract_renewal_days?: number;
   collection_customer_reminder?: boolean;
   collection_customer_stages?: number[];

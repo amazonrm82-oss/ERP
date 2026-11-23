@@ -292,6 +292,8 @@ const RERUN = [
   migrationFile("_accounting_documents_expected_total_validate.sql"),
   // OPS-05 (436) א redefines app.run_automation_actions() last (the error messages without values)
   migrationFile("_error_messages_without_values.sql"),
+  // QUO-19 part two redefines public.quote_public_answer() last (the deposit link)
+  migrationFile("_quote_accept_deposit_link.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
