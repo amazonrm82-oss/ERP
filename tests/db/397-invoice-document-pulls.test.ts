@@ -16,7 +16,7 @@ type U = { id: string; email: string };
 // fresh independent review (answer (55)).
 const REVIEWED_MD5: Record<string, string> = {
   // review items 2-8 (lane worker round 3)
-  "app.invoice_document_pull_pause": "15b1faa24c05f7e9ccfdf386b1c5d59d",
+  "app.invoice_document_pull_pause": "ee2bce0364a7ec4a3e5ed6d3e8c6e1b6",
   "app.invoice_document_invalid_log": "d8b9511856bd877193bdd17889424e8b",
   "app.invoice_inbox_clear_details": "c942c5bca9ac07495d2fe91fea415a3e",
   "app.leads_invoice_inbox_clear": "0ae661d4d8342a426e0d7a3f1d82ec4f",
@@ -24,7 +24,7 @@ const REVIEWED_MD5: Record<string, string> = {
   // review item 1, owner (472) ג: 021105's body; an imported document is judged with no due date and answers no balance
   "app.document_pay_rows": "269f3240415929f86cf1ed1ac662f52b",
   // review item 1, owner (472) ג: 021154's body; an imported line is listed, marked, and moves no figure
-  "public.customer_ledger": "ee0db4f0f385bdf7e42fc51758dca96c",
+  "public.customer_ledger": "765627ff02892dc4765cdd58cf70d599",
   // review item 1, owner (472) ג: 021154's body; an imported row is listed, marked, out of the totals (test 275 pins statement_public)
   "public.statement_staff_view": "dd4b7995517cfb75de76f003af2eadcd",
   "app.contacts_invoice_inbox_clear": "028476e35b254a0d83d3b81d9a3fc529",
@@ -49,7 +49,7 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.job_kinds": "9c9ed2642f25a8d8389b0a92577dbcdc",
   // 021345's body plus one branch: exactly {pull_id} for the two kinds
   "app.job_payload_ok": "014c6e2da5d26a40870b0a45e5096d1f",
-  "app.queue_invoice_document_pulls": "e5f6eea887bd61850508659353bca19a",
+  "app.queue_invoice_document_pulls": "0bf68f6e39618b6a1f84822734ca960b",
   // owner (472) ג: 021076's body plus `d.imported_at is null` only
   "app.scheduled_debt_overdue": "d0d58a59ff19518f1fbb661391034015",
   // owner (472) ג: 021226's body plus `d.imported_at is null` only
@@ -62,10 +62,10 @@ const REVIEWED_MD5: Record<string, string> = {
   // owner (472) ג: 021096's body plus `d.imported_at is null` only
   "public.customer_debt_summary": "76ae21c845f6be0267a5f4c82f954b01",
   "public.invoice_document_assign": "cc2dd408a5f4c10a0b88ff3e74a78a6b",
-  "public.invoice_document_dismiss": "40ae31fff73ad74390ade5a5d3796589",
+  "public.invoice_document_dismiss": "1e2c1f29d42af7e5f3bebf8a0a7753fe",
   "public.invoice_documents_claim": "31d23fd240c029285bfaa88c38facb8f",
-  "public.invoice_documents_import_start": "3dbc41e77ff5a56e10404fac55c3c253",
-  "public.invoice_documents_record": "9429a478713002b63301615e6347aa33",
+  "public.invoice_documents_import_start": "58aad74704fa258b7e8bd9b0aedbe85c",
+  "public.invoice_documents_record": "6aeb89d1c2e2df66c57265c1d5f55f5d",
   "public.invoice_documents_sync_status": "4c929e3c6d492acc728e4b50b21abf01",
   // owner (472) ג: 021097's body plus `d.imported_at is null` only
   "public.report_debt_aging": "59de07c845905e7a99b323109867857f",
@@ -378,9 +378,9 @@ describe("pulling the provider's documents", () => {
       const pull = await run(owner, async (q) => (await one<{ id: string }>(q, "select public.invoice_documents_import_start($1, 12) as id", [org])).id);
       const row = await asAdmin((q) => one<{ kind: string; from_date: string; to_date: string; requested_by: string }>(q, "select kind, from_date::text, to_date::text, requested_by from app.invoice_document_pulls where id = $1", [pull]));
       expect(row).toMatchObject({ kind: "import", requested_by: owner.id });
-      // review item 2: it ends the day before the first periodic pull's first day (one ran already here), never overlapping it
-      const firstPull = await asAdmin((q) => one<{ d: string }>(q, "select (min(from_date) - 1)::text as d from app.invoice_document_pulls where organization_id = $1 and kind = 'pull' and provider = 'fake'", [org]));
-      expect(row.to_date).toBe(firstPull.d);
+      // review item 2 (delta review): it ends the day before the connection's day, where the periodic pulls begin
+      const connectedDay = await asAdmin((q) => one<{ d: string }>(q, "select ((s.connected_at at time zone app.intake_zone(o.timezone))::date - 1)::text as d from public.invoice_provider_settings s join public.organizations o on o.id = s.organization_id where s.organization_id = $1", [org]));
+      expect(row.to_date).toBe(connectedDay.d);
       expect((await pgError(run(admin, (q) => q("select public.invoice_documents_import_start($1, 12)", [org])))).hint).toBe("invoice_import:exists");
 
       const job = await claimJobOf(pull);
@@ -581,16 +581,37 @@ describe("pulling the provider's documents", () => {
       await asAdmin((q) => q("update app.invoice_document_pulls set progress_at = now() - interval '7 hours' where id = $1", [pull]));
       await asAdmin((q) => q("select app.invoice_document_pulls_sweep(), app.queue_invoice_document_pulls()"));
       expect(await pullRow(pull)).toMatchObject({ status: "open", job_id: null });
-      // room again: the next run continues from the same cursor, and the page's documents are taken
-      await asAdmin((q) => q("update public.invoice_document_inbox set status = 'dismissed', dismiss_reason = 'בדיקה', resolved_at = now(), details_cleared_at = now() where organization_id = $1 and provider_document_id like 'fake_fill_%'", [org]));
+      // delta review: a few rows handled is not room yet (fewer than 1,900 open)
+      const freeRows = (n: number) =>
+        asAdmin((q) => q("update public.invoice_document_inbox set status = 'dismissed', dismiss_reason = 'בדיקה', resolved_at = now(), details_cleared_at = now() where id in (select id from public.invoice_document_inbox where organization_id = $1 and provider_document_id like 'fake_fill_%' and status = 'open' order by provider_document_id limit $2)", [org, n]));
+      await freeRows(50);
+      await asAdmin((q) => q("select app.queue_invoice_document_pulls()"));
+      expect(await pullRow(pull)).toMatchObject({ status: "open", job_id: null });
+      // 1,899 open: the next run continues from the same cursor
+      await freeRows(51);
       await asAdmin((q) => q("select app.queue_invoice_document_pulls()"));
       const resumed = await pullRow(pull);
       expect(resumed).toMatchObject({ status: "open", cursor: "page-7" });
       expect(resumed.job_id).not.toBeNull();
+      // the list fills again before the page is read: the same pull pauses again and tells no one again
+      await asAdmin((q) =>
+        q(`insert into public.invoice_document_inbox (organization_id, provider, provider_document_id, doc_type, number, doc_date, amount_agorot)
+           select $1, 'fake', 'fake_refill_' || g, 'receipt', 'REFILL-' || g, current_date, 100
+             from generate_series(1, 2000 - (select count(*)::int from public.invoice_document_inbox where organization_id = $1 and status = 'open')) g`, [org]),
+      );
+      const second = await claimJobOf(pull);
+      await claimOf(second);
+      expect(await record(second, { ok: true, documents: [known, waits, after], next_cursor: null })).toMatchObject({ status: "paused" });
+      await finish(second);
+      expect(await asAdmin((q) => count(q, "select 1 from public.notifications where organization_id = $1 and title = 'קליטת המסמכים מספק החשבוניות עצרה'", [org]))).toBe(2);
+      // room again (fewer than 1,900): the page is read in full; each document counts once in fetched and skipped
+      await asAdmin((q) => q("update public.invoice_document_inbox set status = 'dismissed', dismiss_reason = 'בדיקה', resolved_at = now(), details_cleared_at = now() where organization_id = $1 and (provider_document_id like 'fake_fill_%' or provider_document_id like 'fake_refill_%') and status = 'open'", [org]));
+      await asAdmin((q) => q("select app.queue_invoice_document_pulls()"));
       const again = await claimJobOf(pull);
       expect(await claimOf(again)).toMatchObject({ cursor: "page-7" });
       expect(await record(again, { ok: true, documents: [known, waits, after], next_cursor: null })).toMatchObject({ status: "done", recorded: 0, to_assign: 2, skipped: 1 });
       await finish(again);
+      expect(await pullRow(pull)).toMatchObject({ recorded: 1, to_assign: 2, skipped: 1, fetched: 3, pages: 1 });
       expect(await asAdmin((q) => one<{ p: string | null }>(q, "select paused_at::text as p from app.invoice_document_pulls where id = $1", [pull]))).toEqual({ p: null });
     });
 
@@ -603,7 +624,7 @@ describe("pulling the provider's documents", () => {
       await finish(job);
       const id = String((await inboxRow(d.provider_document_id))!.id);
       expect((await pgError(run(member, (q) => q("select public.invoice_document_dismiss($1, $2, 'לא שלנו')", [org, id])))).code).toBe("42501");
-      // owner (475) א: a reason is required and kept on the row; review item 8: the audit marks it, never the text
+      // owner (475) א: a reason is required, kept on the row and in the audit entry
       expect((await pgError(run(recorder, (q) => q("select public.invoice_document_dismiss($1, $2, '  ')", [org, id])))).hint).toBe("invoice_inbox:reason");
       expect((await pgError(run(recorder, (q) => q("select public.invoice_document_dismiss($1, $2, $3)", [org, id, "x".repeat(501)])))).hint).toBe("invoice_inbox:reason");
       await run(recorder, (q) => q("select public.invoice_document_dismiss($1, $2, 'מסמך של עסק אחר')", [org, id]));
@@ -611,8 +632,7 @@ describe("pulling the provider's documents", () => {
       expect(await asAdmin((q) => one<{ r: string }>(q, "select dismiss_reason as r from public.invoice_document_inbox where id = $1", [id]))).toEqual({ r: "מסמך של עסק אחר" });
       const audit = await asAdmin((q) => one<{ actor_id: string; changes: Record<string, unknown> }>(q, "select actor_id, changes from public.audit_log where action = 'invoice_document_dismiss' and entity_id = $1", [id]));
       expect(audit.actor_id).toBe(recorder.id);
-      expect(audit.changes).toMatchObject({ with_reason: true });
-      expect(JSON.stringify(audit.changes)).not.toContain("מסמך של עסק אחר");
+      expect(audit.changes).toMatchObject({ reason: "מסמך של עסק אחר" });
     });
   });
 
@@ -760,6 +780,72 @@ describe("owner (472) ג: an imported document stays out of debt until an owner 
     expect(page.document).toMatchObject({ pay_state: "unpaid", balance_agorot: 10000, overdue_days: 0 });
   });
 
+  it("delta review: the ledger closes at open_debt: an imported proforma, a payment or an opening credit on an imported document", async () => {
+    const contactOf = (name: string) =>
+      asUser(owner.id, async (q) => (await one<{ id: string }>(q, "insert into public.contacts (organization_id, first_name) values ($1, $2) returning id", [org, name])).id);
+    const docOn = (contact: string, type: string, number: string, amount: number, imported: boolean, days: number, proforma: string | null = null) =>
+      asAdmin(async (q) =>
+        (
+          await one<{ id: string }>(
+            q,
+            "insert into public.accounting_documents (organization_id, contact_id, doc_type, number, doc_date, amount_agorot, provider, provider_document_id, imported_at, proforma_id) values ($1, $2, $3, $4, current_date - $5::int, $6, 'fake', $7, $8, $9) returning id",
+            [org, contact, type, number, days, amount, `fake_ledger_${number}`, imported ? new Date().toISOString() : null, proforma],
+          )
+        ).id,
+      );
+    const pay = (contact: string, amount: number) =>
+      asUser(owner.id, async (q) => (await one<{ id: string }>(q, "insert into public.payments (organization_id, contact_id, amount_agorot, paid_on, method) values ($1, $2, $3, current_date - 5, 'cash') returning id", [org, contact, amount])).id);
+    const allocate = (payment: string, doc: string, amount: number) =>
+      asUser(owner.id, (q) => q("insert into public.payment_allocations (organization_id, payment_id, document_id, amount_agorot) values ($1, $2, $3, $4)", [org, payment, doc, amount]));
+    type Line = { kind: string; label: string | null; debit: number; credit: number; imported_share: number };
+    const ledgerOf = (contact: string) =>
+      asUser(owner.id, async (q) => (await one<{ r: { closing: number; open_debt: number; credit_balance: number; lines: Line[] } }>(q, "select public.customer_ledger($1, $2, null, current_date - 400, current_date) as r", [org, contact])).r);
+
+    // P = 1000 imported proforma, I = 1000 hand-recorded invoice billing it, a 1000 payment on the invoice
+    const a = await contactOf("פרופורמה מיובאת");
+    const pa = await docOn(a, "proforma", "LP-1", 1000, true, 50);
+    const ia = await docOn(a, "tax_invoice", "LI-1", 1000, false, 40, pa);
+    await allocate(await pay(a, 1000), ia, 1000);
+    const la = await ledgerOf(a);
+    expect(la.lines.find((l) => l.label === "LI-1")).toMatchObject({ debit: 1000, credit: 0 });
+    expect(la.lines.find((l) => l.label === "LP-1")).toMatchObject({ debit: 0, credit: 0 });
+    expect(la).toMatchObject({ closing: 0, open_debt: 0 });
+    // P = 1500 larger than I = 1000, nothing paid: the invoice's 1000 is the debt
+    const b = await contactOf("פרופורמה גדולה");
+    const pb = await docOn(b, "proforma", "LP-2", 1500, true, 50);
+    await docOn(b, "tax_invoice", "LI-2", 1000, false, 40, pb);
+    const lb = await ledgerOf(b);
+    expect(lb.lines.find((l) => l.label === "LI-2")).toMatchObject({ debit: 1000, credit: 0 });
+    expect(lb.closing).toBe(lb.open_debt);
+    expect(lb.open_debt).toBe(1000);
+
+    // a payment allocated to an imported invoice: that part moves nothing, the rest is the customer's credit
+    const c = await contactOf("תשלום על מיובא");
+    const ic = await docOn(c, "tax_invoice", "LI-3", 700, true, 30);
+    const pc = await pay(c, 1000);
+    await allocate(pc, ic, 700);
+    const lc = await ledgerOf(c);
+    expect(lc.lines.find((l) => l.kind === "payment")).toMatchObject({ credit: 300, imported_share: 700 });
+    expect(lc).toMatchObject({ open_debt: 0, credit_balance: 300 });
+    expect(lc.closing).toBe(lc.open_debt - lc.credit_balance);
+    // a payment wholly on an imported invoice: the ledger closes at open_debt
+    const e = await contactOf("כולו על מיובא");
+    const ie = await docOn(e, "tax_invoice", "LI-5", 400, true, 30);
+    await allocate(await pay(e, 400), ie, 400);
+    const le = await ledgerOf(e);
+    expect(le).toMatchObject({ closing: 0, open_debt: 0, credit_balance: 0 });
+
+    // an opening credit offset onto an imported invoice
+    const d = await contactOf("זכות פתיחה");
+    const credit = await asUser(owner.id, async (q) => (await one<{ id: string }>(q, "select public.opening_balance_set($1, $2, null, -500, current_date - 60) as id", [org, d])).id);
+    const id_ = await docOn(d, "tax_invoice", "LI-4", 500, true, 30);
+    await asUser(owner.id, (q) => q("insert into public.opening_credit_allocations (organization_id, credit_document_id, document_id, amount_agorot) values ($1, $2, $3, 500)", [org, credit, id_]));
+    const ld = await ledgerOf(d);
+    const openingLine = ld.lines.find((l) => l.kind === "document" && l.label === null)!;
+    expect(openingLine).toMatchObject({ credit: 0, imported_share: 500 });
+    expect(ld).toMatchObject({ closing: 0, open_debt: 0, credit_balance: 0 });
+  });
+
   it("review item 7: clearing the mark needs the documents key", async () => {
     await asAdmin((q) => q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [org, JSON.stringify({ ...FEATURES, documents: false })]));
     try {
@@ -862,5 +948,48 @@ describe("owner (473) ג: a company merge takes the duplicate company's document
     // the kept company's card counts them
     const card = await asUser(owner.id, async (q) => (await one<{ r: Record<string, unknown> }>(q, "select public.customer_debt_summary($1, null, $2) as r", [org, kept])).r);
     expect(JSON.stringify(card)).toContain("17000");
+  });
+});
+
+describe("delta review: the history import ends the day before the connection; the first periodic pull starts on it", () => {
+  it("no pull ran for 3 days after connecting: nothing dated on or after the connection's day is marked, and the first pull starts there", async () => {
+    const owner = await createUser("late-owner");
+    const org = await createOrg(owner.id, "עסק מאוחר");
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = '{\"documents\": true}' where organization_id = $1", [org]));
+    await asAdmin((q) => q("update public.organizations set timezone = 'Asia/Jerusalem' where id = $1", [org]));
+    await asUser(owner.id, (q) => q("select public.invoice_provider_connect($1, 'fake')", [org]));
+    await asAdmin((q) => q("update public.invoice_provider_settings set connected_at = now() - interval '3 days' where organization_id = $1", [org]));
+    const connectedDay = await asAdmin(async (q) =>
+      (await one<{ d: string }>(q, "select ((s.connected_at at time zone 'Asia/Jerusalem')::date)::text as d from public.invoice_provider_settings s where s.organization_id = $1", [org])).d,
+    );
+    const contact = await asUser(owner.id, async (q) => (await one<{ id: string }>(q, "insert into public.contacts (organization_id, first_name) values ($1, 'לקוח') returning id", [org])).id);
+    const pull = await asUser(owner.id, async (q) => (await one<{ id: string }>(q, "select public.invoice_documents_import_start($1, 12) as id", [org])).id);
+    const row = await asAdmin((q) => one<{ to_date: string; job_id: string }>(q, "select to_date::text, job_id from app.invoice_document_pulls where id = $1", [pull]));
+    expect(row.to_date).toBe(await asAdmin(async (q) => (await one<{ d: string }>(q, "select ($1::date - 1)::text as d", [connectedDay])).d));
+    // the import's job, claimed and recorded like the worker does
+    const rows = await asService(async (q) => (await one<{ r: { id: string; lease: string }[] }>(q, "select public.claim_jobs(array['documents.import'], 100) as r")).r);
+    const job = rows.find((j) => j.id === row.job_id)!;
+    for (const other of rows.filter((x) => x.id !== row.job_id)) await asService((q) => q("select public.finish_job($1, $2, false, null, false, false)", [other.id, other.lease]));
+    await asService((q) => q("select public.invoice_documents_claim($1, $2)", [job.id, job.lease]));
+    const mk = (date: string) => ({
+      provider_document_id: `fake_late_${randomUUID().slice(0, 8)}`, type: "receipt", number: `L-${randomUUID().slice(0, 6)}`, date, total_agorot: 500,
+      net_agorot: null, vat_agorot: null, rate_bp: null, allocation_number: null, request_ref: null,
+      customer: { ref: `contact:${contact}`, provider_customer_id: null, name: null, tax_id: null, email: null, phone: null },
+    });
+    const before = mk(row.to_date);
+    const onDay = mk(connectedDay);
+    const after = await asAdmin(async (q) => (await one<{ d: string }>(q, "select ($1::date + 2)::text as d", [connectedDay])).d);
+    const later = mk(after);
+    await asService((q) => q("select public.invoice_documents_record($1, $2, $3)", [job.id, job.lease, JSON.stringify({ ok: true, documents: [before, onDay, later], next_cursor: null })]));
+    await asService((q) => q("select public.finish_job($1, $2, true)", [job.id, job.lease]));
+    const marks = await asAdmin(async (q) =>
+      Object.fromEntries((await q<{ d: string; m: boolean }>("select doc_date::text as d, imported_at is not null as m from public.accounting_documents where organization_id = $1", [org])).rows.map((r) => [r.d, r.m])),
+    );
+    expect(marks).toEqual({ [row.to_date]: true, [connectedDay]: false, [after]: false });
+    // the first periodic pull of the connection: from the connection's day, not yesterday
+    await asAdmin((q) => q("insert into app.job_kind_seen (kind, last_claimed_at) values ('documents.pull', now()) on conflict (kind) do update set last_claimed_at = now()"));
+    await asAdmin((q) => q("select app.queue_invoice_document_pulls()"));
+    const first = await asAdmin((q) => one<{ from_date: string }>(q, "select from_date::text from app.invoice_document_pulls where organization_id = $1 and kind = 'pull'", [org]));
+    expect(first.from_date).toBe(connectedDay);
   });
 });

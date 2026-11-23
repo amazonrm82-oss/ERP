@@ -5,7 +5,7 @@ import { createInvoiceDocumentsHandler, providerDocumentJson } from "@/features/
 import { clearFakeInvoices, createFakeInvoiceProvider, fakeSeedProviderDocument } from "@/features/invoicing/providers/fake";
 import type { ProviderDocument } from "@/features/invoicing/providers/types";
 import { canStartImport, inboxCustomerLine, parseSyncStatus, pullSummaryText } from "@/features/invoicing/sync";
-import { lineNote } from "@/features/balances/ledger";
+import { IMPORTED_SHARE_NOTE, lineNote } from "@/features/balances/ledger";
 import { IMPORTED_LINE_TEXT, lineNoteText } from "@/features/statements/public";
 
 // DOC-11 / DOC-12: the pull handler hands the provider's page on as the contract's fields only; the fake pages by date.
@@ -151,5 +151,9 @@ describe("review item 1: an imported document on the statement and the ledger", 
     const line = { kind: "document" as const, id: "x", date: "2026-01-01", type: "tax_invoice", label: "1", status: "active", invoice_number: null, proforma_number: null, amount: 100, debit: 0, credit: 0 };
     expect(lineNote({ ...line, imported: true })).toBe("מיובא, לא נספר ביתרה");
     expect(lineNote(line)).toBeNull();
+    // delta review: the part of a payment allocated to an imported document
+    const payment = { ...line, kind: "payment" as const, type: "cash", label: null, status: "confirmed", amount: 1000, credit: 300 };
+    expect(lineNote({ ...payment, imported_share: 700 })).toBe(IMPORTED_SHARE_NOTE);
+    expect(lineNote({ ...payment, credit: 1000 })).toBeNull();
   });
 });

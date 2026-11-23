@@ -169,7 +169,6 @@ export function morePaymentsText(n: number): string | null {
   return n === 1 ? "ועוד תשלום אחד מוקדם יותר שלא מוצג כאן." : `ועוד ${n} תשלומים מוקדמים יותר שלא מוצגים כאן.`;
 }
 
-/** "באיחור של 12 ימים" / "באיחור של יום אחד", or null when not late. */
 /** DOC-12, owner (472) ג: the mark of an imported document's row (listed, out of the totals). */
 export const IMPORTED_LINE_TEXT = "מיובא, לא נכלל בסך הכול";
 
@@ -178,6 +177,7 @@ export function lineNoteText(line: { imported: boolean; overdueDays: number }): 
   return line.imported ? IMPORTED_LINE_TEXT : overdueText(line.overdueDays);
 }
 
+/** "באיחור של 12 ימים" / "באיחור של יום אחד", or null when not late. */
 export function overdueText(days: number): string | null {
   if (days <= 0) return null;
   return days === 1 ? "באיחור של יום אחד" : `באיחור של ${days} ימים`;

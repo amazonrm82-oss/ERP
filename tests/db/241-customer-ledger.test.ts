@@ -294,7 +294,7 @@ describe("customer ledger (BAL-01)", () => {
   describe("a row the user cannot read: the lines they read, partial, and no balance of any kind", () => {
     const PARTIAL_KEYS = ["allowed", "from", "lines", "partial", "to", "truncated"];
     // DOC-12 (owner (472) ג, review item 1): every line also says whether it was imported with the provider's history
-    const LINE_KEYS = ["amount", "credit", "date", "debit", "id", "imported", "invoice_number", "kind", "label", "proforma_number", "status", "type"];
+    const LINE_KEYS = ["amount", "credit", "date", "debit", "id", "imported", "imported_share", "invoice_number", "kind", "label", "proforma_number", "status", "type"];
     const expectPartial = (l: Ledger, lines: number) => {
       expect(l.allowed).toBe(true);
       expect(l.partial).toBe(true);

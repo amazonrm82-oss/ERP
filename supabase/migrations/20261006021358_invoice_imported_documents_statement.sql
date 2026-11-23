@@ -10,10 +10,12 @@
 --   due date (never "overdue", so never in the overdue filter of public.documents_by_pay_state) and answers no balance (so
 --   public.documents_pay_summary's open and overdue totals and public.documents_pay_rows leave it out). The two callers
 --   and app.document_pay_state are unchanged.
--- * public.document_public (021324): no days overdue for an imported document (test 253's pin rechecked).
+-- * public.document_public (021324): no days overdue for an imported document.
 -- * public.customer_ledger (021154): an imported document's line is listed with `imported` and moves no debit, credit,
---   running balance, opening or closing figure; open_debt leaves it out. A payment allocated to it still counts as the
---   payment it is (accepted: the history's payments are the business's own records).
+--   running balance, opening or closing figure; open_debt leaves it out. The same for what follows from it (lead's choice,
+--   delta review): an invoice that bills an imported proforma counts in full; a proforma billed by an imported invoice
+--   moves nothing; the part of a payment allocated to an imported document, and of an opening credit offset onto one,
+--   moves no figure (the line answers it as `imported_share`), so the closing balance equals open_debt less the credit.
 -- Every statement is safe to run twice. No drop statement, no row removal, no escaped code points.
 
 -- public.statement_public
@@ -633,18 +635,21 @@ begin
                   -- GAP-12: an opening balance is a debit when positive, a credit when negative
                   when d.doc_type = 'opening_balance' then greatest(d.amount_agorot, 0)
                   -- billed by an invoice of this ledger dated before it: billed from its own date
-                  when d.doc_type = 'proforma' then case when i.in_ledger and i.doc_date < d.doc_date then 0 else d.amount_agorot end
+                  -- review: billed by an imported invoice, the debt went with it out of every figure
+                  when d.doc_type = 'proforma' then case when i.imported or (i.in_ledger and i.doc_date < d.doc_date) then 0 else d.amount_agorot end
                   else 0 end::bigint as debit,
              case when d.status <> 'active' or d.imported_at is not null then 0
                   when d.doc_type in ('tax_invoice_receipt', 'credit_invoice') then d.amount_agorot
-                  when d.doc_type = 'opening_balance' then greatest(-d.amount_agorot, 0)
+                  when d.doc_type = 'opening_balance' then greatest(-d.amount_agorot - oc.amount, 0)
                   when d.doc_type = 'tax_invoice' then greatest(coalesce(f.amount_agorot, 0) - d.amount_agorot, 0)
                   else 0 end::bigint as credit,
-             d.amount_agorot as amount, d.imported_at is not null as imported
+             d.amount_agorot as amount, d.imported_at is not null as imported,
+             case when d.status = 'active' then oc.amount else 0 end::bigint as imported_share
         from public.accounting_documents d
         left join lateral (
           select v.number, v.doc_date,
-                 (v.contact_id in (select id from same_contacts) or v.deal_id in (select id from same_deals)) is true as in_ledger
+                 (v.contact_id in (select id from same_contacts) or v.deal_id in (select id from same_deals)) is true as in_ledger,
+                 v.imported_at is not null as imported
             from public.accounting_documents v
            where v.organization_id = p_org and v.proforma_id = d.id and v.status = 'active' and v.doc_type = 'tax_invoice'
              and d.doc_type = 'proforma' and d.status = 'active'
@@ -655,17 +660,32 @@ begin
            where v.organization_id = p_org and v.id = d.proforma_id and v.status = 'active' and v.doc_type = 'proforma'
              and v.doc_date <= d.doc_date
              and (v.contact_id in (select id from same_contacts) or v.deal_id in (select id from same_deals))
+             -- review: an imported proforma moved no figure, so the invoice that bills it counts in full
+             and v.imported_at is null
              and d.doc_type = 'tax_invoice' and d.status = 'active') f on true
+        left join lateral (
+          -- review: the part of an opening credit offset onto an imported document moves no figure, as the document
+          select coalesce(sum(o.amount_agorot), 0)::bigint as amount from public.opening_credit_allocations o
+            join public.accounting_documents x on x.organization_id = o.organization_id and x.id = o.document_id
+           where o.organization_id = p_org and o.credit_document_id = d.id and o.removed_at is null and o.released_at is null
+             and x.imported_at is not null and d.doc_type = 'opening_balance' and d.amount_agorot < 0) oc on true
        where d.organization_id = p_org
          and (d.contact_id in (select id from same_contacts) or d.deal_id in (select id from same_deals)
              or d.company_id in (select company_id from origin_companies))
       union all
       select 'payment'::text, p.id, p.paid_on, p.created_at, p.method, p.reference, p.status, null::text, null::text,
              0::bigint,
-             -- PAY-08: a partly refunded payment counts its amount less its active refunds
-             case when p.status in ('recorded', 'confirmed') then greatest(p.amount_agorot - coalesce((select sum(r.amount_agorot) from public.payment_refunds r where r.organization_id = p.organization_id and r.payment_id = p.id and r.status = 'active'), 0), 0) else 0 end::bigint,
-             p.amount_agorot, false
+             -- PAY-08: a partly refunded payment counts its amount less its active refunds; review: less the part allocated to
+             -- an imported document, which moves no figure
+             (pc.counted - pc.imported_share)::bigint,
+             p.amount_agorot, false, pc.imported_share::bigint
         from public.payments p
+        cross join lateral (
+          select c.counted, least(c.counted, coalesce((select sum(a.amount_agorot) from public.payment_allocations a
+                                    join public.accounting_documents x on x.organization_id = a.organization_id and x.id = a.document_id
+                                   where a.organization_id = p.organization_id and a.payment_id = p.id
+                                     and a.removed_at is null and a.released_at is null and x.imported_at is not null), 0)) as imported_share
+            from (select case when p.status in ('recorded', 'confirmed') then greatest(p.amount_agorot - coalesce((select sum(r.amount_agorot) from public.payment_refunds r where r.organization_id = p.organization_id and r.payment_id = p.id and r.status = 'active'), 0), 0) else 0 end::bigint as counted) c) pc
        where p.organization_id = p_org
          and (p.contact_id in (select id from same_contacts) or p.deal_id in (select id from same_deals))
     ),
@@ -684,7 +704,7 @@ begin
         select jsonb_agg(jsonb_build_object(
                  'kind', s.kind, 'id', s.id, 'date', s.on_date, 'type', s.type, 'label', s.label, 'status', s.status,
                  'invoice_number', s.invoice_number, 'proforma_number', s.proforma_number, 'amount', s.amount, 'debit', s.debit, 'credit', s.credit,
-                 'imported', s.imported)
+                 'imported', s.imported, 'imported_share', s.imported_share)
                  order by s.on_date, s.created_at, s.id)
           from period s where s.from_end <= 500), '[]'::jsonb)
     ) into v_out;
@@ -722,7 +742,12 @@ begin
   ),
   pays as (
     select p.id, p.method, p.reference, p.paid_on, p.created_at, p.amount_agorot, p.status, public.payment_credit(p) as credit,
-           case when p.status in ('recorded', 'confirmed') then greatest(p.amount_agorot - coalesce((select sum(r.amount_agorot) from public.payment_refunds r where r.organization_id = p.organization_id and r.payment_id = p.id and r.status = 'active'), 0), 0) else 0 end::bigint as counted
+           case when p.status in ('recorded', 'confirmed') then greatest(p.amount_agorot - coalesce((select sum(r.amount_agorot) from public.payment_refunds r where r.organization_id = p.organization_id and r.payment_id = p.id and r.status = 'active'), 0), 0) else 0 end::bigint as counted,
+           -- review: the part allocated to an imported document (counted allocations), which moves no ledger figure
+           coalesce((select sum(a.amount_agorot) from public.payment_allocations a
+                       join public.accounting_documents x on x.organization_id = a.organization_id and x.id = a.document_id
+                      where a.organization_id = p.organization_id and a.payment_id = p.id
+                        and a.removed_at is null and a.released_at is null and x.imported_at is not null), 0)::bigint as imported_alloc
       from public.payments p
      where p.organization_id = p_org
        and (p.contact_id in (select id from same_contacts) or p.deal_id in (select id from same_deals))
@@ -739,17 +764,19 @@ begin
                 -- GAP-12: an opening balance is a debit when positive, a credit when negative
                 when d.doc_type = 'opening_balance' then greatest(d.amount_agorot, 0)
                 -- billed by an invoice of this ledger dated before it: billed from its own date
-                when d.doc_type = 'proforma' then case when i.in_ledger and i.doc_date < d.doc_date then 0 else d.amount_agorot end
+                -- review: billed by an imported invoice, the debt went with it out of every figure
+                when d.doc_type = 'proforma' then case when i.imported or (i.in_ledger and i.doc_date < d.doc_date) then 0 else d.amount_agorot end
                 else 0 end::bigint as debit,
            case when d.status <> 'active' or d.imported_at is not null then 0
                 when d.doc_type in ('tax_invoice_receipt', 'credit_invoice') then d.amount_agorot
-                when d.doc_type = 'opening_balance' then greatest(-d.amount_agorot, 0)
+                when d.doc_type = 'opening_balance' then greatest(-d.amount_agorot - oc.amount, 0)
                 when d.doc_type = 'tax_invoice' then greatest(coalesce(f.amount_agorot, 0) - d.amount_agorot, 0)
                 else 0 end::bigint as credit,
-           d.amount_agorot as amount, d.imported_at is not null as imported
+           d.amount_agorot as amount, d.imported_at is not null as imported,
+           case when d.status = 'active' then oc.amount else 0 end::bigint as imported_share
       from docs d
       left join lateral (
-        select v.number, v.doc_date, v.id in (select x.id from docs x) as in_ledger
+        select v.number, v.doc_date, v.id in (select x.id from docs x) as in_ledger, v.imported_at is not null as imported
           from public.accounting_documents v
          where v.organization_id = p_org and v.proforma_id = d.id and v.status = 'active' and v.doc_type = 'tax_invoice'
            and d.doc_type = 'proforma' and d.status = 'active'
@@ -758,13 +785,22 @@ begin
         -- only a proforma that is itself a line of this ledger, dated on or before the invoice
         select v.number, v.amount_agorot from docs v
          where v.id = d.proforma_id and v.status = 'active' and v.doc_type = 'proforma' and v.doc_date <= d.doc_date
+           -- review: an imported proforma moved no figure, so the invoice that bills it counts in full
+           and v.imported_at is null
            and d.doc_type = 'tax_invoice' and d.status = 'active') f on true
+      left join lateral (
+        -- review: the part of an opening credit offset onto an imported document moves no figure, as the document
+        select coalesce(sum(o.amount_agorot), 0)::bigint as amount from public.opening_credit_allocations o
+          join public.accounting_documents x on x.organization_id = o.organization_id and x.id = o.document_id
+         where o.organization_id = p_org and o.credit_document_id = d.id and o.removed_at is null and o.released_at is null
+           and x.imported_at is not null and d.doc_type = 'opening_balance' and d.amount_agorot < 0) oc on true
     union all
     select 'payment'::text, p.id, p.paid_on, p.created_at, p.method, p.reference, p.status, null::text, null::text,
            0::bigint,
-           -- PAY-08: a partly refunded payment counts its amount less its active refunds
-           p.counted,
-           p.amount_agorot, false
+           -- PAY-08: a partly refunded payment counts its amount less its active refunds; review: less the part allocated to an
+           -- imported document
+           p.counted - least(p.counted, p.imported_alloc),
+           p.amount_agorot, false, least(p.counted, p.imported_alloc)
       from pays p
   ),
   opening as (
@@ -800,7 +836,7 @@ begin
       select jsonb_agg(jsonb_build_object(
                'kind', s.kind, 'id', s.id, 'date', s.on_date, 'type', s.type, 'label', s.label, 'status', s.status,
                'invoice_number', s.invoice_number, 'proforma_number', s.proforma_number, 'amount', s.amount, 'debit', s.debit, 'credit', s.credit,
-               'balance', s.balance, 'imported', s.imported) order by s.on_date, s.created_at, s.id)
+               'balance', s.balance, 'imported', s.imported, 'imported_share', s.imported_share) order by s.on_date, s.created_at, s.id)
         from shown s), '[]'::jsonb)
   ) into v_out;
   return v_out;

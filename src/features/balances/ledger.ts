@@ -25,6 +25,9 @@ const baseLineSchema = z.object({
   credit: money,
   // DOC-12, owner (472) ג: a document imported with the provider's history; listed, it moves no figure (absent before 021358)
   imported: z.boolean().optional(),
+  // delta review: the part of a payment allocated to an imported document (or of an opening credit offset onto one), which
+  // moves no figure
+  imported_share: money.optional(),
 });
 export type LedgerLine = z.infer<typeof baseLineSchema>;
 const fullLineSchema = baseLineSchema.extend({ balance: money });
@@ -101,16 +104,22 @@ export function lineTitle(line: LedgerLine): string {
   return line.label ? `תשלום · ${method} · ${line.label}` : `תשלום · ${method}`;
 }
 
+/** Delta review: a payment (or an opening credit) partly or wholly allocated to an imported document. */
+export const IMPORTED_SHARE_NOTE = "החלק ששויך למסמך מיובא לא נספר ביתרה";
+
 /** Why a line has no effect on the balance or only part of it (a billed proforma, the invoice that replaced it); null otherwise. */
 export function lineNote(line: LedgerLine): string | null {
   if (line.kind === "document") {
     if (line.status === "cancelled") return "בוטל, לא נספר";
     if (line.imported) return "מיובא, לא נספר ביתרה";
+    if ((line.imported_share ?? 0) > 0) return IMPORTED_SHARE_NOTE;
     if (line.type === "proforma" && line.invoice_number) return `הועבר לחשבונית מס ${line.invoice_number}`;
     if (line.type === "tax_invoice" && line.proforma_number) return `במקום חשבון עסקה ${line.proforma_number}: נספר רק ההפרש`;
     if (line.type === "receipt") return "אישור תשלום, בלי סכום ביתרה";
     return null;
   }
+  // the part allocated to an imported document moves no figure, as the document
+  if ((line.imported_share ?? 0) > 0 && (line.status === "recorded" || line.status === "confirmed")) return IMPORTED_SHARE_NOTE;
   // PAY-08: a partly refunded payment credits its amount less its active refunds
   if (line.status === "recorded" || line.status === "confirmed") return line.credit < line.amount ? "הוחזר חלקית, נספר רק מה שנשאר" : null;
   return isPaymentStatus(line.status) ? `${PAYMENT_STATUS_LABELS[line.status]}, לא נספר` : "לא נספר";

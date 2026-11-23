@@ -61,8 +61,8 @@
 -- * pg_cron `crm-invoice-documents-pull` (hourly :53, app.queue_invoice_document_pulls): continues the waiting pulls and
 --   imports, sends the 30-day reminders, then every connected, writable business with the key, while a worker asked for
 --   `documents.pull` in the last day, at most one pull an hour: from the day before the last done pull's last day, never before
---   the day of the connection or, for the first pull, before yesterday (both in the business's zone): history comes only
---   through DOC-12's import; to today; 200 businesses a run. pg_cron `crm-invoice-documents-stale` (hourly :23,
+--   the day of the connection; the first pull of a connection from the connection's day (both in the business's zone):
+--   history before it comes only through DOC-12's import; to today; 200 businesses a run. pg_cron `crm-invoice-documents-stale` (hourly :23,
 --   app.invoice_document_pulls_sweep) ends an open pull whose job is gone, ended or dead (`job_ended`) or that made no progress
 --   for 6 hours (`stale`), so the periodic pull resumes and a failed import may start again.
 -- * The inbox: public.invoice_document_inbox (owner (475) א: whoever records documents, app.can_record_documents, with the
@@ -71,15 +71,14 @@
 --   owners and admins at most once per business every 30 days (app.invoice_inbox_reminders). public.invoice_document_assign
 --   (definer: the same people, a writable business; a live contact or company the person reads, app.document_caller_reads)
 --   records the document there (the person is its recorder) and clears the row's details (only the document link stays);
---   public.invoice_document_dismiss needs a reason (1..500), keeps it on the row only, clears the details and writes one audit
---   entry `invoice_document_dismiss` marked `with_reason` (never the text). Assigning a row an import kept runs no automation,
+--   public.invoice_document_dismiss needs a reason (1..500), keeps it on the row, clears the details and writes one audit
+--   entry `invoice_document_dismiss` with the reason (owner (475) א). Assigning a row an import kept runs no automation,
 --   as the import does. A purge of a contact, a lead or a company (the step before a privacy erasure) clears the details of
 --   open rows holding one of its tax ids, emails or phones (plain columns; the phone normalized when the row was made).
 -- * DOC-12: public.invoice_documents_import_start(org, months) (definer; owners and admins of a writable business with the
 --   key, connected to a usable provider; months 1..84, default 12) makes the history import: it ends the day before the
---   connection's day (the business's zone), or before the first periodic pull's first day when one ran already, so the
---   periodic pulls never overlap it (the first periodic pull after an import starts the day after it), and only a document
---   dated up to that day carries the imported mark; it makes the
+--   connection's day (the business's zone), and the first periodic pull of the connection starts on that day, so they never
+--   overlap and leave no gap; only a document dated up to the import's last day carries the imported mark; it makes the
 --   business's ONE history import of that provider (a failed one may start again; an open or done one answers
 --   invoice_import:exists). public.invoice_documents_sync_status (definer; the inbox's readers) feeds the settings card: the
 --   last pull, the import and the open inbox count, counts only.
@@ -108,6 +107,8 @@ create table if not exists app.invoice_document_pulls (
   invalid          integer not null default 0 check (invalid >= 0),
   -- review item 3: the "to assign" list was full; the pull keeps its range and cursor and continues once there is room
   paused_at        timestamptz,
+  -- delta review: the owners and admins were told of a pause of this pull (once per pull, however often it pauses)
+  pause_noticed_at timestamptz,
   error_code       text check (error_code is null or error_code ~ '^[a-z][a-z0-9_:]{0,63}$'),
   requested_by     uuid references auth.users (id) on delete set null,
   created_at       timestamptz not null default now(),
@@ -604,7 +605,8 @@ revoke all on function app.invoice_document_inbox_remind(uuid) from public, anon
 
 -- Review item 3: the "to assign" list is full: the pull stops where it is (its cursor and range are kept, nothing on the page
 -- after the document that did not fit is read), waits, and continues once the list has room (app.queue_invoice_document_pulls).
--- The active owners and admins are told once per pause. The caller holds the pull row.
+-- The active owners and admins are told once per pull (delta review: a pull that pauses again after a resume tells no one
+-- again). The caller holds the pull row.
 create or replace function app.invoice_document_pull_pause(p_pull uuid) returns void
 language plpgsql volatile security definer
 set search_path = ''
@@ -613,11 +615,13 @@ declare
   v_pull app.invoice_document_pulls;
 begin
   update app.invoice_document_pulls p set paused_at = now(), job_id = null, progress_at = now()
-   where p.id = p_pull and p.status = 'open' and p.paused_at is null
+   where p.id = p_pull and p.status = 'open'
    returning * into v_pull;
-  if v_pull.id is null then
+  -- delta review: told once per pull, never again when the same pull pauses after a resume
+  if v_pull.id is null or v_pull.pause_noticed_at is not null then
     return;
   end if;
+  update app.invoice_document_pulls p set pause_noticed_at = now() where p.id = v_pull.id;
   begin
     insert into public.notifications (organization_id, user_id, type, title, body, entity_type, entity_id)
     select v_pull.organization_id, m.user_id, 'system', 'קליטת המסמכים מספק החשבוניות עצרה',
@@ -772,6 +776,7 @@ declare
   v_invalid integer := 0;
   v_count integer := 0;
   v_full boolean := false;
+  v_invalid_docs jsonb := '[]'::jsonb;
   v_claims text;
   v_sub text;
   v_auto text;
@@ -850,7 +855,7 @@ begin
         v_assign := v_assign + 1;
       elsif v_outcome = 'invalid' then
         v_invalid := v_invalid + 1;
-        perform app.invoice_document_invalid_log(v_pull.organization_id, v_pull.id, v_doc);
+        v_invalid_docs := v_invalid_docs || jsonb_build_array(v_doc);
       else
         -- known, issued_here, number_taken: skipped on purpose, never a second copy
         v_skipped := v_skipped + 1;
@@ -867,14 +872,18 @@ begin
   end;
 
   if v_full then
+    -- the page is read again after the pause: only what it really took counts now (recorded, to assign); fetched, skipped
+    -- and invalid count once, when the page is read in full (its recorded documents then answer `known` and count as skipped)
     update app.invoice_document_pulls p
-       set fetched = p.fetched + v_count, recorded = p.recorded + v_recorded, to_assign = p.to_assign + v_assign,
-           skipped = p.skipped + v_skipped, invalid = p.invalid + v_invalid, progress_at = now()
+       set recorded = p.recorded + v_recorded, to_assign = p.to_assign + v_assign, progress_at = now()
      where p.id = v_pull.id;
     perform app.invoice_document_pull_pause(v_pull.id);
     return jsonb_build_object('status', 'paused', 'recorded', v_recorded, 'to_assign', v_assign, 'skipped', v_skipped,
                               'invalid', v_invalid);
   end if;
+  for v_doc in select x from jsonb_array_elements(v_invalid_docs) x loop
+    perform app.invoice_document_invalid_log(v_pull.organization_id, v_pull.id, v_doc);
+  end loop;
   update app.invoice_document_pulls p
      set pages = p.pages + 1, run_pages = p.run_pages + 1, fetched = p.fetched + v_count, recorded = p.recorded + v_recorded,
          to_assign = p.to_assign + v_assign, skipped = p.skipped + v_skipped, invalid = p.invalid + v_invalid, cursor = v_cursor,
@@ -937,13 +946,14 @@ begin
     return 0;
   end if;
   -- the pulls and imports that stopped at a run's page limit continue from their cursor; a paused one (review item 3) once
-  -- the "to assign" list has room
+  -- the "to assign" list holds fewer than 1,900 open rows
   for v_row in
     select p.id, p.organization_id, p.kind from app.invoice_document_pulls p
      where p.status = 'open' and p.job_id is null
        and (p.paused_at is null
+            -- delta review: a margin below the 2,000 cap, so a resume does not pause again at once
             or (select count(*) from public.invoice_document_inbox i
-                 where i.organization_id = p.organization_id and i.status = 'open') < 2000)
+                 where i.organization_id = p.organization_id and i.status = 'open') < 1900)
      order by p.progress_at
      limit greatest(coalesce(p_limit, 200), 0)
      for update skip locked
@@ -958,10 +968,7 @@ begin
            (select max(p.to_date) from app.invoice_document_pulls p
              where p.organization_id = s.organization_id and p.kind = 'pull' and p.provider = s.provider and p.status = 'done') as last_to,
            (select max(p.created_at) from app.invoice_document_pulls p
-             where p.organization_id = s.organization_id and p.kind = 'pull') as last_at,
-           -- review item 2: the history import's last day, so the first periodic pull starts the day after it
-           (select max(p.to_date) from app.invoice_document_pulls p
-             where p.organization_id = s.organization_id and p.kind = 'import' and p.provider = s.provider) as import_to
+             where p.organization_id = s.organization_id and p.kind = 'pull') as last_at
       from public.invoice_provider_settings s
       join public.organizations o on o.id = s.organization_id
      where s.status = 'connected'
@@ -978,11 +985,9 @@ begin
       insert into app.invoice_document_pulls (organization_id, kind, provider, from_date, to_date)
       values (v_row.organization_id, 'pull', v_row.provider,
               -- the day before the last done pull's last day (an overlap), never before the connection's day; the first pull
-              -- from yesterday at the earliest (history comes only through DOC-12's import), or, after an import, the day after
-              -- its last day (review item 2: no gap and no overlap with it)
-              least(greatest(coalesce(v_row.last_to - 1, v_row.import_to + 1,
-                                      (now() at time zone coalesce(v_row.zone, 'Asia/Jerusalem'))::date - 1),
-                             v_connected),
+              -- of a connection from the connection's day (delta review: the day after the history import's last one, so
+              -- nothing is missed however late it runs; history before it comes only through DOC-12's import)
+              least(greatest(coalesce(v_row.last_to - 1, v_connected), v_connected),
                     (now() at time zone coalesce(v_row.zone, 'Asia/Jerusalem'))::date),
               (now() at time zone coalesce(v_row.zone, 'Asia/Jerusalem'))::date)
       returning id into v_pull;
@@ -1075,13 +1080,9 @@ begin
               where p.organization_id = p_org and p.kind = 'import' and p.provider = v_provider and p.status in ('open', 'done')) then
     raise exception 'the history was imported already' using errcode = 'P0001', hint = 'invoice_import:exists';
   end if;
-  -- review item 2: the history ends the day before the connection's day (in the business's zone), or before the first
-  -- periodic pull's first day when an earlier one exists, whichever is later: no overlap with what the periodic pulls take,
-  -- and no gap; the months count back from that day
-  select coalesce((select min(p.from_date) from app.invoice_document_pulls p
-                    where p.organization_id = p_org and p.kind = 'pull' and p.provider = v_provider
-                      and p.created_at >= s.connected_at),
-                  (s.connected_at at time zone app.intake_zone(o.timezone))::date) - 1
+  -- review item 2 (delta review): the history ends the day before the connection's day (in the business's zone), where the
+  -- first periodic pull of the connection begins: no overlap and no gap; the months count back from that day
+  select (s.connected_at at time zone app.intake_zone(o.timezone))::date - 1
     into v_to
     from public.invoice_provider_settings s
     join public.organizations o on o.id = s.organization_id
@@ -1222,8 +1223,8 @@ $$;
 revoke all on function public.invoice_document_assign(uuid, uuid, uuid, uuid) from public, anon;
 grant execute on function public.invoice_document_assign(uuid, uuid, uuid, uuid) to authenticated;
 
--- Owner (475) א: a dismissal needs a reason (1..500, one line kept on the row). Review item 8: the audit entry records the
--- dismissal with `with_reason` only, never the text (free text tied to no record would never be reached by an erasure).
+-- Owner (475) א: a dismissal needs a reason (1..500, one line) kept on the row and in its audit entry (the owner's decision
+-- wins over the privacy note: the text is tied to no record, so no erasure reaches it; accepted).
 create or replace function public.invoice_document_dismiss(p_org uuid, p_item uuid, p_reason text) returns void
 language plpgsql volatile security definer
 set search_path = ''
@@ -1252,7 +1253,7 @@ begin
    where i.id = v_item.id;
   insert into public.audit_log (organization_id, actor_id, action, entity_type, entity_id, changes)
   values (p_org, auth.uid(), 'invoice_document_dismiss', 'invoice_document_inbox', v_item.id,
-          jsonb_build_object('doc_type', v_item.doc_type, 'number', v_item.number, 'with_reason', true));
+          jsonb_build_object('doc_type', v_item.doc_type, 'number', v_item.number, 'reason', v_reason));
 end;
 $$;
 revoke all on function public.invoice_document_dismiss(uuid, uuid, text) from public, anon;
