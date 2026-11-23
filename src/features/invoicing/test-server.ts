@@ -1,0 +1,81 @@
+import "server-only";
+
+import { secretKeyring } from "@/features/integrations/keys-server";
+import { createServiceClient } from "@/lib/supabase/service";
+
+import { forgetMorningToken } from "./providers/morning";
+import { morningFromCredentials } from "./providers/source-server";
+
+/**
+ * DOC-06 "בדיקת חיבור" for Morning with the STORED key (owner (481) ב, 23 November 2026; a new approved service-key use, the
+ * pattern of INT-01's src/features/integrations/test-server.ts). Called only by testMorningConnectionAction, AFTER the
+ * person's own session was checked (an active owner or admin of the business who reads its invoicing settings under RLS).
+ * With the service key it calls only public.invoice_provider_test_claim() (the person checked again there; 5 tests per
+ * business in 10 minutes; that business's envelope, account ref and environment only, with a 60-second lease) and
+ * public.invoice_provider_test_finish() (writes only verified_at, through the binding rule, and last_error_code). The key is
+ * decrypted in memory for one check against Morning (a token and /businesses/me, compared with the stored account ref) and
+ * never logged, stored or returned; nothing of Morning's answer is kept but a code.
+ */
+
+export type MorningTestOutcome =
+  | { ok: true }
+  | { ok: false; code: string; retrySeconds?: number };
+
+type Claim = {
+  lease?: unknown;
+  organization_id?: unknown;
+  envelope?: unknown;
+  account_ref?: unknown;
+  environment?: unknown;
+  refused?: unknown;
+  retry_seconds?: unknown;
+};
+
+const REFUSALS = new Set(["not_found", "read_only", "feature", "switched_off", "not_connected", "no_secret", "rate"]);
+const TEST_TIMEOUT_MS = 10_000;
+
+export async function runMorningConnectionTest(orgId: string, userId: string): Promise<MorningTestOutcome> {
+  const keys = secretKeyring();
+  if (keys.length === 0) return { ok: false, code: "no_secret_key" };
+  const supabase = createServiceClient();
+  if (!supabase) return { ok: false, code: "error" };
+
+  const claimed = await supabase.rpc("invoice_provider_test_claim", { p_org: orgId, p_user: userId });
+  if (claimed.error || !claimed.data || typeof claimed.data !== "object" || Array.isArray(claimed.data)) return { ok: false, code: "error" };
+  const claim = claimed.data as Claim;
+  if (typeof claim.refused === "string") {
+    if (!REFUSALS.has(claim.refused)) return { ok: false, code: "error" };
+    return { ok: false, code: `refused_${claim.refused}`, retrySeconds: typeof claim.retry_seconds === "number" ? claim.retry_seconds : undefined };
+  }
+  if (
+    typeof claim.lease !== "string" ||
+    claim.organization_id !== orgId ||
+    typeof claim.envelope !== "string" ||
+    typeof claim.account_ref !== "string" ||
+    typeof claim.environment !== "string"
+  ) {
+    return { ok: false, code: "error" };
+  }
+
+  let code: string;
+  const made = await morningFromCredentials({ organizationId: orgId, envelope: claim.envelope, accountRef: claim.account_ref, environment: claim.environment }, keys);
+  if (!made.ok) {
+    code = made.code;
+  } else {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TEST_TIMEOUT_MS);
+    try {
+      // a fresh token, so the key itself is checked (not a cached token), and the account compared with the stored ref
+      const checked = await made.provider.account({ signal: controller.signal });
+      code = checked.ok ? "ok" : checked.code;
+    } catch {
+      code = controller.signal.aborted ? "timeout" : "unreachable";
+    } finally {
+      clearTimeout(timer);
+      forgetMorningToken(made.provider.cacheKey);
+    }
+  }
+  const finished = await supabase.rpc("invoice_provider_test_finish", { p_org: orgId, p_lease: claim.lease, p_result: code });
+  if (finished.error || typeof finished.data !== "string") return { ok: false, code: "error" };
+  return finished.data === "ok" ? { ok: true } : { ok: false, code: finished.data };
+}

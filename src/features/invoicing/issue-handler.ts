@@ -8,7 +8,17 @@ import { z } from "zod";
 import type { ClaimedJob, JobHandler } from "@/features/jobs/registry";
 
 import { providerFailureCode } from "./provider-events";
-import { ISSUABLE_DOCUMENT_TYPES, providerSource, type CreditRequest, type InvoiceProvider, type InvoiceProviderSource, type IssueRequest, type ProviderCredentials } from "./providers/types";
+import {
+  ISSUABLE_DOCUMENT_TYPES,
+  providerSource,
+  type CreditRequest,
+  type InvoicePayment,
+  type InvoiceProvider,
+  type InvoiceProviderSource,
+  type IssueRequest,
+  type ProviderCredentials,
+  type ProviderDocument,
+} from "./providers/types";
 
 export const PROVIDER_TIMEOUT_MS = 10_000;
 
@@ -74,12 +84,39 @@ export const requestSchema = z.union([issueRequestSchema, creditRequestSchema]);
 
 /** DOC-06: the business's key for a provider that needs one, as the claim answers it (INT-02 envelope only). */
 export const credentialsSchema = z
-  .object({ organization_id: z.string(), envelope: z.string(), account_ref: z.string().regex(/^[0-9a-f]{64}$/) })
+  .object({ organization_id: z.string(), envelope: z.string(), account_ref: z.string().regex(/^[0-9a-f]{64}$/), environment: z.string() })
   .nullable()
   .optional();
 
 export function claimedCredentials(value: z.infer<typeof credentialsSchema>): ProviderCredentials | null {
-  return value ? { organizationId: value.organization_id, envelope: value.envelope, accountRef: value.account_ref } : null;
+  return value ? { organizationId: value.organization_id, envelope: value.envelope, accountRef: value.account_ref, environment: value.environment } : null;
+}
+
+/** Owner (478) ב: the payments a receipt names, as the claim read them again (app.invoice_issue_payments_of). */
+const paymentsSchema = z
+  .array(
+    z.object({
+      payment_id: z.string(),
+      method: z.enum(["credit", "transfer", "cash", "cheque", "bit_paybox", "standing_order", "other"]),
+      amount_agorot: z.number(),
+      paid_on: z.string(),
+      installments: z.number().nullable(),
+      cheque_number: z.string().nullable(),
+      cheque_bank: z.string().nullable(),
+      cheque_branch: z.string().nullable(),
+      cheque_due_date: z.string().nullable(),
+    }),
+  )
+  .optional();
+
+export function claimedPayments(value: z.infer<typeof paymentsSchema>): InvoicePayment[] {
+  return (value ?? []).map((p) => ({
+    method: p.method,
+    amountAgorot: p.amount_agorot,
+    date: p.paid_on,
+    installments: p.installments,
+    cheque: p.method === "cheque" ? { number: p.cheque_number, bank: p.cheque_bank, branch: p.cheque_branch, dueDate: p.cheque_due_date } : null,
+  }));
 }
 
 const claimSchema = z.union([
@@ -90,6 +127,7 @@ const claimSchema = z.union([
     request: requestSchema,
     late: z.boolean().optional(),
     credentials: credentialsSchema,
+    payments: paymentsSchema,
     // DOC-13: the provider's customer id kept for this customer, and whether it was made with the details sent now
     provider_customer: z.object({ id: z.string(), current: z.boolean() }).nullable().optional(),
     // owner (410) ב: the products the lines name, our details, and the provider's kept id with whether it is current
@@ -99,7 +137,14 @@ const claimSchema = z.union([
   }),
   // RVW-123: a late claim (a request closed or marked stale after an earlier try) answers the request's id and provider only,
   // for a lookup by the request's id; never the stored request with the customer
-  z.object({ request_id: z.string(), provider: z.string(), late: z.literal(true), credentials: credentialsSchema }),
+  z.object({
+    request_id: z.string(),
+    provider: z.string(),
+    late: z.literal(true),
+    credentials: credentialsSchema,
+    // review H1: the document's date, so the lookup searches that day only
+    doc_date: z.string().nullable().optional(),
+  }),
 ]);
 
 const recordSchema = z.object({ status: z.enum(["issued", "unrecorded", "failed", "pending", "stale"]) }).passthrough();
@@ -163,12 +208,31 @@ export function providerCreditRequest(requestId: string, stored: z.infer<typeof 
   };
 }
 
-function withTimeout<T>(work: Promise<T>, ms: number): Promise<T | "timeout"> {
+/**
+ * Review M1: a provider call within its time. When the time runs out the call's signal fires, so the adapter sends nothing
+ * more (never a document after the handler gave up and the next try may begin), and the handler answers "timeout".
+ */
+export function withDeadline<T>(work: (signal: AbortSignal) => Promise<T>, ms: number): Promise<T | "timeout"> {
+  const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<"timeout">((resolve) => {
-    timer = setTimeout(() => resolve("timeout"), ms);
+    timer = setTimeout(() => {
+      controller.abort();
+      resolve("timeout");
+    }, ms);
   });
-  return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
+  return Promise.race([work(controller.signal), timeout]).finally(() => clearTimeout(timer));
+}
+
+/** Owner (480) ג: the provider's own totals, sent with the answer (the record keeps the provider's when they differ). */
+function providerTotals(document: ProviderDocument): Record<string, unknown> {
+  const pair = typeof document.netAgorot === "number" && typeof document.vatAgorot === "number";
+  return {
+    provider_totals: {
+      total_agorot: document.totalAgorot,
+      ...(pair ? { net_agorot: document.netAgorot, vat_agorot: document.vatAgorot } : {}),
+    },
+  };
 }
 
 export type InvoiceIssueCalls = {
@@ -210,11 +274,11 @@ export function createInvoiceIssueHandler(deps: { calls: InvoiceIssueCalls; prov
     }
     const provider = connected.provider;
     if (!("request" in answer)) {
-      return finish(await deps.calls.record(job, await lookUp(provider, answer.request_id, timeoutMs)));
+      return finish(await deps.calls.record(job, await lookUp(provider, answer.request_id, answer.doc_date ?? null, timeoutMs)));
     }
     // an answer of the shape before RVW-123 may still carry late with the request: a lookup all the same
     if (answer.late === true) {
-      return finish(await deps.calls.record(job, await lookUp(provider, answer.request_id, timeoutMs)));
+      return finish(await deps.calls.record(job, await lookUp(provider, answer.request_id, answer.request.doc_date, timeoutMs)));
     }
 
     // DOC-13: the customer at the provider, made or updated with OUR details whenever nothing is kept for them or the kept id
@@ -232,7 +296,7 @@ export function createInvoiceIssueHandler(deps: { calls: InvoiceIssueCalls; prov
         const request = providerRequest(answer.request_id, stored);
         let upserted: Awaited<ReturnType<InvoiceProvider["upsertCustomer"]>> | "timeout" | "unreachable";
         try {
-          upserted = await withTimeout(provider.upsertCustomer(request.customer, kept?.id ?? null), timeoutMs);
+          upserted = await withDeadline((signal) => provider.upsertCustomer(request.customer, kept?.id ?? null, { signal }), timeoutMs);
         } catch {
           upserted = "unreachable";
         }
@@ -258,8 +322,8 @@ export function createInvoiceIssueHandler(deps: { calls: InvoiceIssueCalls; prov
         }
         let upserted: Awaited<ReturnType<InvoiceProvider["upsertProduct"]>> | "timeout" | "unreachable";
         try {
-          upserted = await withTimeout(
-            provider.upsertProduct({
+          upserted = await withDeadline(
+            (signal) => provider.upsertProduct({
               externalRef: item.product.external_ref,
               name: item.product.name,
               sku: item.product.sku,
@@ -267,7 +331,7 @@ export function createInvoiceIssueHandler(deps: { calls: InvoiceIssueCalls; prov
               priceAgorot: item.product.price_agorot,
               priceIncludesVat: item.product.price_includes_vat,
               vatExempt: item.product.vat_exempt,
-            }, item.kept?.id ?? null),
+            }, item.kept?.id ?? null, { signal }),
             timeoutMs,
           );
         } catch {
@@ -281,13 +345,14 @@ export function createInvoiceIssueHandler(deps: { calls: InvoiceIssueCalls; prov
       }
     }
 
-    const call =
+    const payments = claimedPayments(answer.payments);
+    const call = (signal: AbortSignal) =>
       stored.doc_type === "credit_invoice"
-        ? provider.creditDocument(providerCreditRequest(answer.request_id, stored))
-        : provider.issueDocument({ ...providerRequest(answer.request_id, stored, productIds), providerCustomerId });
+        ? provider.creditDocument(providerCreditRequest(answer.request_id, stored), { signal })
+        : provider.issueDocument({ ...providerRequest(answer.request_id, stored, productIds), providerCustomerId, payments }, { signal });
     let issued: Awaited<ReturnType<InvoiceProvider["issueDocument"]>> | "timeout" | "unreachable";
     try {
-      issued = await withTimeout(call, timeoutMs);
+      issued = await withDeadline(call, timeoutMs);
     } catch {
       // the adapter threw (no connection): nothing is known to have happened, as after a timeout; told apart in the code only
       issued = "unreachable";
@@ -302,6 +367,7 @@ export function createInvoiceIssueHandler(deps: { calls: InvoiceIssueCalls; prov
               number: issued.document.number,
               // DOC-10: the provider's allocation outcome as it answered it (the database keeps the closed list's codes only)
               allocation: issued.document.allocation,
+              ...providerTotals(issued.document),
             }
           : { ok: false, code: providerFailureCode(issued), final: issued.kind !== "retry" };
     const result = withKept(answered, customerKept, productsKept);
@@ -310,10 +376,10 @@ export function createInvoiceIssueHandler(deps: { calls: InvoiceIssueCalls; prov
 }
 
 /** A late request: LOOKUP ONLY by the request's id (the provider's idempotency key), never a new issue. */
-async function lookUp(provider: InvoiceProvider, requestId: string, timeoutMs: number): Promise<Record<string, unknown>> {
+async function lookUp(provider: InvoiceProvider, requestId: string, date: string | null, timeoutMs: number): Promise<Record<string, unknown>> {
   let found: Awaited<ReturnType<InvoiceProvider["findDocument"]>> | "timeout" | "unreachable";
   try {
-    found = await withTimeout(provider.findDocument(requestId), timeoutMs);
+    found = await withDeadline((signal) => provider.findDocument(requestId, { signal, date }), timeoutMs);
   } catch {
     found = "unreachable";
   }
@@ -324,6 +390,7 @@ async function lookUp(provider: InvoiceProvider, requestId: string, timeoutMs: n
       provider_document_id: found.document.providerDocumentId,
       number: found.document.number,
       allocation: found.document.allocation,
+      ...providerTotals(found.document),
     };
   }
   return found.code === "not_found"

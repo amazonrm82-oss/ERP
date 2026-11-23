@@ -25,7 +25,11 @@ export type IssueSource = {
   delivery: DeliveryPlan;
   lines: IssueLineDraft[];
   pricesIncludeVat: boolean;
+  /** DOC-06, owner (478) ב: the customer's recorded or confirmed payments a receipt may name (newest 50 the person reads) */
+  payments: IssuePaymentOption[];
 };
+
+export type IssuePaymentOption = { id: string; method: string; amountAgorot: number; paidOn: string };
 
 type SourceLine = {
   description: string;
@@ -73,9 +77,14 @@ export async function getIssueSource(orgId: string, kind: IssueSourceKind, id: s
   let title = KIND_TITLE[kind];
   let lines: IssueLineDraft[] = [];
   let pricesIncludeVat = false;
+  // owner (478) ב: whose payments a receipt may name (the database judges the same customer again)
+  let payDeal: string | null = null;
+  let payContact: string | null = kind === "contact" ? id : null;
   if (kind === "deal") {
-    const deal = must(await supabase.from("deals").select("name").eq("organization_id", orgId).eq("id", id).maybeSingle(), "deal");
+    const deal = must(await supabase.from("deals").select("name, contact_id").eq("organization_id", orgId).eq("id", id).maybeSingle(), "deal");
     if (deal) title = `${title}: ${deal.name}`;
+    payDeal = id;
+    payContact = deal?.contact_id ?? null;
     const rows = must(
       await supabase
         .from("deal_lines")
@@ -92,7 +101,7 @@ export async function getIssueSource(orgId: string, kind: IssueSourceKind, id: s
     const head = must(
       await supabase
         .from(kind === "quote" ? "quotes" : "orders")
-        .select("number_display, prices_include_vat")
+        .select("number_display, prices_include_vat, deal_id, contact_id")
         .eq("organization_id", orgId)
         .eq("id", id)
         .maybeSingle(),
@@ -100,6 +109,8 @@ export async function getIssueSource(orgId: string, kind: IssueSourceKind, id: s
     );
     if (head?.number_display) title = `${title} ${head.number_display}`;
     pricesIncludeVat = head?.prices_include_vat === true;
+    payDeal = head?.deal_id ?? null;
+    payContact = head?.contact_id ?? null;
     if (kind === "quote") {
       const rows = must(
         await supabase
@@ -145,5 +156,24 @@ export async function getIssueSource(orgId: string, kind: IssueSourceKind, id: s
         ? planned.channel
         : null,
   };
-  return { kind, id, title, backHref, customer, delivery, lines, pricesIncludeVat };
+  const payments = await sourcePayments(supabase, orgId, payDeal, payContact);
+  return { kind, id, title, backHref, customer, delivery, lines, pricesIncludeVat, payments };
+}
+
+async function sourcePayments(supabase: Awaited<ReturnType<typeof createClient>>, orgId: string, dealId: string | null, contactId: string | null): Promise<IssuePaymentOption[]> {
+  const filters = [dealId ? `deal_id.eq.${dealId}` : null, contactId ? `contact_id.eq.${contactId}` : null].filter((f): f is string => f !== null);
+  if (filters.length === 0) return [];
+  const rows = must(
+    await supabase
+      .from("payments")
+      .select("id, method, amount_agorot, paid_on")
+      .eq("organization_id", orgId)
+      .in("status", ["recorded", "confirmed"])
+      .or(filters.join(","))
+      .order("paid_on", { ascending: false })
+      .order("id")
+      .limit(50),
+    "payments",
+  );
+  return rows.map((row) => ({ id: row.id, method: row.method, amountAgorot: row.amount_agorot, paidOn: row.paid_on }));
 }

@@ -51,6 +51,9 @@ const CODE_TEXT: Record<string, string> = {
   customer_erased: "פרטי הלקוח נמחקו",
   stale: "הבקשה המתינה יותר מיממה",
   not_at_provider: "לא נמצא אצל הספק",
+  "invoice:payment_changed": "התשלומים של הקבלה השתנו",
+  "invoice:provider": "ספק החשבוניות כבוי כרגע",
+  lookup_incomplete: "החיפוש אצל הספק לא הושלם",
 };
 
 export function isInvoiceProviderEventKind(kind: string): kind is InvoiceProviderEventKind {

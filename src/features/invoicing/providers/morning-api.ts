@@ -10,6 +10,8 @@ import { createHash } from "node:crypto";
 
 import type {
   AllocationOutcome,
+  InvoicePayment,
+  PaymentMethod,
   CreditRequest,
   InvoiceCustomer,
   InvoiceLine,
@@ -32,6 +34,15 @@ export function tokenUrl(base: string): string {
   return `${new URL(base).origin}/idp/v1/oauth/token`;
 }
 
+/**
+ * Review L4: a provider id that goes into a path. Refused when it could change the path ("/", ".", "..", empty, control
+ * characters or over 200 characters); encodeURIComponent then covers the rest.
+ */
+export function safePathId(id: string): string | null {
+  return id !== "" && id !== "." && id !== ".." && id.length <= 200 && !/[/\\\u0000-\u001f\u007f]/.test(id) ? id : null;
+}
+
+/** Built only from an id safePathId accepted (morning.ts refuses the call otherwise). */
 export const PATHS = {
   /** VERIFY AGAINST SANDBOX: the account check; answers the Morning business the key belongs to ({id, ...}) */
   businessMe: "/businesses/me",
@@ -67,10 +78,18 @@ export const ROW_VAT = { beforeVat: 0, includesVat: 1, exempt: 2 } as const;
 /** Per document. VERIFY AGAINST SANDBOX: 0 = by the rows / the business default. */
 export const DOCUMENT_VAT_DEFAULT = 0;
 /**
- * Payment line type on a receipt and an invoice-receipt. VERIFY AGAINST SANDBOX: 11 = "other". Our IssueRequest carries no
- * payment method, so one "other" line of the document's total is sent (an owner question in DOC-06's report).
+ * Owner (478) ב: our payment methods as Morning's payment types, from OUR payment record. VERIFY AGAINST SANDBOX: 1 cash,
+ * 2 cheque, 3 credit card, 4 bank transfer, 10 payment app, 11 other; a standing order sent as a bank transfer.
  */
-export const PAYMENT_TYPE_OTHER = 11;
+export const PAYMENT_TYPES: Record<PaymentMethod, number> = {
+  cash: 1,
+  cheque: 2,
+  credit: 3,
+  transfer: 4,
+  standing_order: 4,
+  bit_paybox: 10,
+  other: 11,
+};
 /** VERIFY AGAINST SANDBOX: how a credit invoice links to the original it credits. */
 export const CREDIT_LINK_TYPE = "link";
 
@@ -79,11 +98,12 @@ export const CREDIT_LINK_TYPE = "link";
 // ---------------------------------------------------------------------------------------------------------------------
 
 /**
- * Morning has no idempotency key we know of (VERIFY AGAINST SANDBOX: an idempotency header or an external-id field would
- * replace this). Our request id is written into the document's `remarks` as "Mexuz: <id>", and findDocument searches for it,
- * so a retry looks the document up before it issues again. The line is visible on the document (an owner question).
+ * Owner (477) ב: our request id goes into a document field that is NOT printed for the customer.
+ * VERIFY AGAINST SANDBOX: a field not printed to the customer. Until the sandbox shows one, the fallback is `remarks`
+ * (printed, as "Mexuz: <id>"). findDocument looks only for this field's value: never by customer, date or amount (owner
+ * (477): matching by them is refused).
  */
-export const REQUEST_REF_FIELD = "remarks" as const;
+export const REQUEST_REF_FIELD: string = "remarks";
 const REF_PREFIX = "Mexuz: ";
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
@@ -100,8 +120,9 @@ export function requestRefOf(text: unknown): string | null {
 }
 
 /** DOC-11's binding: the Morning business a key belongs to, as a SHA-256 (never the id itself in our database). */
-export function morningAccountRef(businessId: string): string {
-  return createHash("sha256").update(`morning-business:${businessId}`, "utf8").digest("hex");
+export function morningAccountRef(environment: string, businessId: string): string {
+  // the environment too (review M2): a sandbox key and a production key of the same business never share a ref
+  return createHash("sha256").update(`morning-business:${environment}:${businessId}`, "utf8").digest("hex");
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -149,6 +170,42 @@ export function incomeRows(lines: InvoiceLine[], pricesIncludeVat: boolean): Rec
   return rows;
 }
 
+/**
+ * Owner (478) ב: the payment lines of a receipt from our payments, oldest first, each up to what is left of the document's
+ * total (the payments may cover more). VERIFY AGAINST SANDBOX: the line fields (chequeNum, bankName, bankBranch,
+ * numPayments) and that a cheque's line date is its due date.
+ */
+export function paymentRows(payments: InvoicePayment[], totalAgorot: number): Record<string, unknown>[] {
+  const rows: Record<string, unknown>[] = [];
+  let left = totalAgorot;
+  for (const payment of payments) {
+    if (left <= 0) break;
+    const amount = Math.min(left, payment.amountAgorot);
+    if (amount <= 0) continue;
+    left -= amount;
+    rows.push({
+      type: PAYMENT_TYPES[payment.method],
+      price: toShekels(amount),
+      currency: "ILS",
+      date: payment.method === "cheque" && payment.cheque?.dueDate ? payment.cheque.dueDate : payment.date,
+      ...(payment.method === "credit" && payment.installments && payment.installments > 1 ? { numPayments: payment.installments } : {}),
+      ...(payment.method === "cheque" && payment.cheque
+        ? {
+            ...(payment.cheque.number ? { chequeNum: payment.cheque.number } : {}),
+            ...(payment.cheque.bank ? { bankName: payment.cheque.bank } : {}),
+            ...(payment.cheque.branch ? { bankBranch: payment.cheque.branch } : {}),
+          }
+        : {}),
+    });
+  }
+  return rows;
+}
+
+/** Whether the payments cover the total (a receipt is never sent with less; nothing is made up). */
+export function paymentsCover(payments: InvoicePayment[], totalAgorot: number): boolean {
+  return payments.reduce((sum, p) => sum + Math.max(0, p.amountAgorot), 0) >= totalAgorot;
+}
+
 export function documentBody(request: IssueRequest): Record<string, unknown> {
   const customer = request.customer;
   const needsPayment = request.type === "receipt" || request.type === "tax_invoice_receipt";
@@ -170,9 +227,7 @@ export function documentBody(request: IssueRequest): Record<string, unknown> {
       emails: request.sendEmail && customer.email ? [customer.email] : [],
     },
     income: incomeRows(request.lines, request.totals.pricesIncludeVat),
-    ...(needsPayment
-      ? { payment: [{ type: PAYMENT_TYPE_OTHER, price: toShekels(request.totals.totalAgorot), currency: "ILS", date: request.date }] }
-      : {}),
+    ...(needsPayment ? { payment: paymentRows(request.payments ?? [], request.totals.totalAgorot) } : {}),
   };
 }
 
@@ -218,15 +273,19 @@ export function itemBody(product: InvoiceProduct): Record<string, unknown> {
   };
 }
 
-/** One page of documents dated within the range, by document date. VERIFY AGAINST SANDBOX: field names and the type filter. */
-export function searchBody(query: { from: string; to: string; page: number; pageSize: number }): Record<string, unknown> {
+/**
+ * One page of documents dated within the range. VERIFY AGAINST SANDBOX: field names, the type filter, and the sort fields:
+ * the pull reads by document date (a stable order); a lookup reads the newest made first (review H1), so the document a
+ * retry looks for is on the first page.
+ */
+export function searchBody(query: { from: string; to: string; page: number; pageSize: number; newestFirst?: boolean }): Record<string, unknown> {
   return {
     page: query.page,
     pageSize: query.pageSize,
     fromDate: query.from,
     toDate: query.to,
-    type: Object.values(DOCUMENT_TYPE_CODES),
-    sort: "documentDate",
+    type: [...new Set(Object.values(DOCUMENT_TYPE_CODES))],
+    ...(query.newestFirst ? { sort: "creationDate", order: "desc" } : { sort: "documentDate" }),
   };
 }
 

@@ -64,12 +64,14 @@ export type AccountingDocument = {
   contactId: string | null;
   // DOC-12, owner (472) ג: imported with the provider's history, out of debt until an owner or admin clears it (server only)
   imported: boolean;
+  // DOC-06, owner (480) ג: the provider's total differed from ours (server only); our total is kept beside it
+  roundingReview: { expectedTotalAgorot: number | null } | null;
 };
 
 export type DocumentsSubject = MoneySubject;
 
 const RECORD_COLUMNS =
-  "id, doc_type, number, doc_date, amount_agorot, proforma_id, due_date, status, cancel_reason, cancelled_at, cancelled_by, created_by, created_at, provider, allocation_number, allocation_error_code, net_agorot, vat_agorot, vat_rate_bp, quote_id, original_document_id, credit_reason, deal_id, contact_id, imported_at";
+  "id, doc_type, number, doc_date, amount_agorot, proforma_id, due_date, status, cancel_reason, cancelled_at, cancelled_by, created_by, created_at, provider, allocation_number, allocation_error_code, net_agorot, vat_agorot, vat_rate_bp, quote_id, original_document_id, credit_reason, deal_id, contact_id, imported_at, expected_total_agorot, rounding_review_at";
 
 type RecordRow = {
   id: string;
@@ -97,6 +99,8 @@ type RecordRow = {
   deal_id: string | null;
   contact_id: string | null;
   imported_at: string | null;
+  expected_total_agorot: number | null;
+  rounding_review_at: string | null;
 };
 
 const num = (value: number | null) => (value === null ? null : Number(value));
@@ -128,6 +132,7 @@ function documentFromRow(row: RecordRow, docType: DocumentType): AccountingDocum
     dealId: row.deal_id,
     contactId: row.contact_id,
     imported: row.imported_at !== null,
+    roundingReview: row.rounding_review_at !== null ? { expectedTotalAgorot: row.expected_total_agorot } : null,
   };
 }
 

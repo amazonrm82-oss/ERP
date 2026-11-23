@@ -16,7 +16,7 @@ export type IssueInput = {
   key: string;
   kind: IssueSourceKind;
   id: string;
-  doc: { doc_type: string; doc_date: string; due_date: string | null; prices_include_vat: boolean; lines: IssueLine[] };
+  doc: { doc_type: string; doc_date: string; due_date: string | null; prices_include_vat: boolean; lines: IssueLine[]; payment_ids?: string[] };
 };
 
 export type IssueOutcome =

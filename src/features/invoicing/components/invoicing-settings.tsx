@@ -11,7 +11,7 @@ import { SubmitButton } from "@/components/ui/submit-button";
 import { FormGuard } from "@/components/ui/unsaved-changes";
 import type { ActionResult, FormState } from "@/lib/action-result";
 
-import { connectMorningAction } from "../morning-actions";
+import { connectMorningAction, testMorningConnectionAction } from "../morning-actions";
 import { closeIssueRequestAction, connectInvoiceProviderAction, disconnectInvoiceProviderAction, saveInvoiceDefaultsAction, testInvoiceConnectionAction } from "../actions";
 import { DOCUMENT_TYPE_LABELS } from "@/features/documents/schema";
 import { documentSettingsPath } from "@/features/tax/paths";
@@ -31,12 +31,10 @@ export function ConnectionButtons({ orgId, connected, perBusiness = false }: { o
       <div className="flex flex-wrap gap-2">
         {connected ? (
           <>
-            {/* DOC-06: a provider with the business's own key is checked by entering the key again (MorningKeyForm) */}
-            {perBusiness ? null : (
-              <Button variant="secondary" loading={pending} onClick={() => run(testInvoiceConnectionAction)}>
-                בדיקת החיבור
-              </Button>
-            )}
+            {/* DOC-06 (owner (481) ב): Morning's check runs with the stored key on the server */}
+            <Button variant="secondary" loading={pending} onClick={() => run(perBusiness ? testMorningConnectionAction : testInvoiceConnectionAction)}>
+              בדיקת החיבור
+            </Button>
             <ConfirmButton
               title="לנתק את ספק החשבוניות?"
               description="אחרי הניתוק לא יהיה אפשר להפיק מסמכים מהמערכת עד שמחברים שוב. מסמכים שכבר הופקו נשארים."
@@ -69,7 +67,7 @@ export function MorningKeyForm({ orgId, connected }: { orgId: string; connected:
       <FormGuard state={state} />
       <p className="text-ink-soft">
         {connected
-          ? "המפתח שמור מוצפן ולא מוצג. כדי להחליף אותו, או לבדוק שהוא עדיין עובד, הזינו מפתח מ-Morning."
+          ? "המפתח שמור מוצפן ולא מוצג. כדי להחליף אותו, הזינו מפתח חדש מ-Morning."
           : "יוצרים מפתח API ב-Morning (הגדרות, כלים למפתחים, מפתחות API) ומעתיקים לכאן את המזהה ואת הסוד. נבדוק את המפתח מול Morning ונשמור אותו מוצפן."}
       </p>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

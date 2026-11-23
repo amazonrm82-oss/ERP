@@ -14,7 +14,7 @@ import { PromiseLine } from "@/features/collection/components/promise-line";
 import { getCollectionAccess, listPromises } from "@/features/collection/queries";
 import { HolderFiles } from "@/features/files/components/holder-files";
 import { listHolderFiles } from "@/features/files/holder-queries";
-import { ClearImportedButton } from "@/features/invoicing/components/document-sync";
+import { ClearImportedButton, ClearRoundingButton } from "@/features/invoicing/components/document-sync";
 import { moneySubjectPath, type MoneySubject } from "@/features/payments/money-subject";
 import { getInvoicingAccess } from "@/features/invoicing/queries";
 import { creditDocumentPath, issueDocumentPath } from "@/features/invoicing/paths";
@@ -193,7 +193,23 @@ export async function RecordDocumentsCard({ orgId, subject }: Props) {
                           <Badge tone="neutral">מיובא</Badge>
                         </>
                       ) : null}
+                      {/* DOC-06, owner (480) ג: the provider's total differed from ours; the document carries the provider's */}
+                      {doc.roundingReview ? (
+                        <>
+                          {" "}
+                          <Badge tone="warning">הפרש עיגול לבדיקה</Badge>
+                        </>
+                      ) : null}
                     </p>
+                    {doc.roundingReview ? (
+                      <div className="flex flex-wrap items-center gap-2 text-sm text-ink-soft">
+                        <span>
+                          הסכום אצל ספק החשבוניות שונה מהסכום שחישבה המערכת
+                          {doc.roundingReview.expectedTotalAgorot !== null ? ` (${formatMoney(doc.roundingReview.expectedTotalAgorot)})` : ""}. המסמך נרשם לפי הספק.
+                        </span>
+                        {context.canWrite && (context.role === "owner" || context.role === "admin") ? <ClearRoundingButton orgId={orgId} documentId={doc.id} path={moneySubjectPath(orgId, subject)} /> : null}
+                      </div>
+                    ) : null}
                     {doc.imported && !doc.cancelled && context.canWrite && (context.role === "owner" || context.role === "admin") ? (
                       <div className="flex flex-wrap items-center gap-2 text-sm text-ink-soft">
                         <span>נקלט עם המסמכים הקודמים של הספק ולא נספר בחובות ובגבייה.</span>

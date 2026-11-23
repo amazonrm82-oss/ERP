@@ -1018,6 +1018,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_invoice_imported_documents_statement.sql",
       // DOC-06 redefines app.invoice_provider_usable and the two worker claims last (Morning's credentials)
       "_invoice_provider_morning.sql",
+      // DOC-06 (owner (478) ב, (480) ג) redefines app.invoice_issue_open, the two claims and the record last
+      "_invoice_issue_payments.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

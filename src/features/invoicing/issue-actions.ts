@@ -12,6 +12,9 @@ import { pick } from "@/lib/validation";
 
 import { customerProblemsText, ISSUE_FIELD_NAMES, ISSUE_SOURCE_KINDS, issueFormSchema, issueTakesDueDate, parseIssueLines, type IssueSourceKind } from "./issue";
 import { beginIssue } from "./issue-server";
+import { MORNING_OFF } from "./morning-texts";
+import { MORNING_PROVIDER } from "./providers/morning";
+import { invoiceProviderName } from "./providers/select";
 import { issueRequestPath, issueSourcePath } from "./paths";
 
 // DOC-07 / DOC-09: issuing through the business's invoice provider, with the user's own session (DOC-17's issuers; the
@@ -33,6 +36,9 @@ export async function issueDocumentAction(
   if (!parsed.success) return invalid(parsed.error, formData);
   const lines = parseIssueLines(String(formData.get("lines") ?? ""));
   if (!lines.ok) return fail(lines.message, { values: formValues(formData) });
+  // owner (478) ב: the payments a receipt names (ids only; the database judges them)
+  const paymentIds = parsePaymentIds(String(formData.get("payment_ids") ?? "[]"));
+  if (paymentIds === null) return fail("בחירת התשלומים לא תקינה. רעננו את העמוד ונסו שוב.", { values: formValues(formData) });
   const dueDate = issueTakesDueDate(parsed.data.doc_type) && parsed.data.due_date !== "" ? parsed.data.due_date : null;
   const outcome = await beginIssue(context.supabase, orgId, {
     key: parsed.data.key,
@@ -44,11 +50,14 @@ export async function issueDocumentAction(
       due_date: dueDate,
       prices_include_vat: formData.get("prices_include_vat") === "true",
       lines: lines.lines,
+      ...(paymentIds.length > 0 ? { payment_ids: paymentIds } : {}),
     },
   });
   const values = formValues(formData);
   switch (outcome.status) {
     case "error":
+      // owner (479) ב: Morning switched off says so plainly
+      if (outcome.error.hint === "invoice:provider" && invoiceProviderName() === MORNING_PROVIDER) return fail(MORNING_OFF, { values });
       return fail(dbErrorMessage(outcome.error), { values });
     case "blocked":
       return fail(["אי אפשר להפיק עדיין:", ...customerProblemsText(outcome.problems)].join(" "), { values });
@@ -61,4 +70,15 @@ export async function issueDocumentAction(
   // within 15 minutes reached the person's earlier request (rule 5): the page says so.
   revalidatePath(issueSourcePath(orgId, source.kind, source.id));
   redirect(issueRequestPath(orgId, outcome.requestId, outcome.reused));
+}
+
+const paymentIdsSchema = z.array(z.guid()).max(20);
+
+function parsePaymentIds(json: string): string[] | null {
+  try {
+    const parsed = paymentIdsSchema.safeParse(JSON.parse(json));
+    return parsed.success ? [...new Set(parsed.data)] : null;
+  } catch {
+    return null;
+  }
 }

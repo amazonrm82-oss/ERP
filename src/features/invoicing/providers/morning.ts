@@ -8,11 +8,13 @@
 // account ref the connection was made with (DOC-11's binding): another account = an auth failure, nothing is read or issued.
 //
 // DOC-09: Morning has no idempotency key we know of, so issueDocument and creditDocument first look the request's id up
-// (findDocument) and answer the document an earlier try made; only when none is found do they issue. Our request id is
-// written on the document (morning-api.ts, REQUEST_REF_FIELD). A try whose answer was lost (a timeout after Morning took the
-// document) is therefore found by the next try instead of issued twice; see the report for what is left (search lag).
+// (findDocument) and answer the document an earlier try made; only when the WHOLE search was read and nothing was found do
+// they issue (review H1: a search cut short answers a retry, never "not found"). Our request id is written on the document
+// (morning-api.ts, REQUEST_REF_FIELD). Review M1: every call takes the handler's AbortSignal; once it fired nothing more is
+// sent (checked before every request), so a try the handler gave up on never posts a document after the next try began.
 
 import type {
+  CallOptions,
   CreditRequest,
   DocumentsPage,
   InvoiceCustomer,
@@ -39,6 +41,8 @@ import {
   parseSearchPage,
   parseToken,
   PATHS,
+  paymentsCover,
+  safePathId,
   searchBody,
   tokenUrl,
 } from "./morning-api";
@@ -49,6 +53,8 @@ export type MorningCredentials = { id: string; secret: string };
 
 export type MorningOptions = {
   base: string;
+  /** The Morning environment (morning-env.ts): part of the account ref (review M2) */
+  environment: string;
   credentials: MorningCredentials;
   /** The connection's account ref; null only while connecting (the connect action learns it from account()) */
   expectedAccountRef: string | null;
@@ -62,9 +68,11 @@ export type MorningOptions = {
 
 export type MorningInvoiceProvider = InvoiceProvider & {
   /** The account ref of the Morning business the key belongs to (the connect action keeps it with the envelope) */
-  account(): Promise<ProviderResult<{ accountRef: string }>>;
-  upsertCustomer(customer: InvoiceCustomer, knownId?: string | null): Promise<ProviderResult<{ providerCustomerId: string }>>;
-  upsertProduct(product: InvoiceProduct, knownId?: string | null): Promise<ProviderResult<{ providerProductId: string }>>;
+  account(options?: CallOptions): Promise<ProviderResult<{ accountRef: string }>>;
+  /** The in-memory token's key (review L3: a one-off check forgets its token) */
+  readonly cacheKey: string;
+  upsertCustomer(customer: InvoiceCustomer, knownId?: string | null, options?: CallOptions): Promise<ProviderResult<{ providerCustomerId: string }>>;
+  upsertProduct(product: InvoiceProduct, knownId?: string | null, options?: CallOptions): Promise<ProviderResult<{ providerProductId: string }>>;
 };
 
 type CachedToken = { token: string; expiresAtMs: number; accountRef: string };
@@ -79,12 +87,27 @@ export function clearMorningTokens(): void {
   tokens.clear();
 }
 
+/** Review L3: the connect action's check leaves no token behind. */
+export function forgetMorningToken(cacheKey: string): void {
+  tokens.delete(cacheKey);
+}
+
+/** Review L3: tokens past their use are dropped whenever the map is read. */
+function pruneTokens(nowMs: number): void {
+  for (const [key, value] of tokens) {
+    if (value.expiresAtMs - TOKEN_MARGIN_MS <= nowMs) tokens.delete(key);
+  }
+}
+
 /** Tests: how many tokens are cached (never their values). */
 export function morningTokenCount(): number {
   return tokens.size;
 }
 
 type Answer = { ok: true; json: unknown } | ProviderFailure;
+
+const ABORTED: ProviderFailure = { ok: false, kind: "retry", code: "aborted" };
+const BAD_ID: ProviderFailure = { ok: false, kind: "refused", code: "bad_id" };
 
 const addDays = (ms: number, days: number) => new Date(ms + days * 86_400_000).toISOString().slice(0, 10);
 
@@ -94,7 +117,8 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
   const timeoutMs = options.requestTimeoutMs ?? 9_000;
   const base = options.base.replace(/\/+$/, "");
 
-  async function http(url: string, init: { method: string; token?: string; body?: unknown }): Promise<{ status: number; json: unknown }> {
+  async function http(url: string, init: { method: string; token?: string; body?: unknown; signal?: AbortSignal }): Promise<{ status: number; json: unknown }> {
+    const limit = AbortSignal.timeout(timeoutMs);
     const response = await doFetch(url, {
       method: init.method,
       headers: {
@@ -103,7 +127,7 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
         ...(init.token ? { Authorization: `Bearer ${init.token}` } : {}),
       },
       ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: init.signal ? AbortSignal.any([limit, init.signal]) : limit,
       cache: "no-store",
     });
     let json: unknown = null;
@@ -116,7 +140,9 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
   }
 
   /** A fresh or cached token, with the account it was checked against. A network failure throws (the handler's unreachable). */
-  async function token(force = false): Promise<ProviderResult<{ token: string; accountRef: string }>> {
+  async function token(force: boolean, signal?: AbortSignal): Promise<ProviderResult<{ token: string; accountRef: string }>> {
+    if (signal?.aborted) return ABORTED;
+    pruneTokens(now());
     const cached = tokens.get(options.cacheKey);
     if (!force && cached && cached.expiresAtMs - TOKEN_MARGIN_MS > now()) {
       return { ok: true, token: cached.token, accountRef: cached.accountRef };
@@ -125,16 +151,18 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
     const answer = await http(tokenUrl(base), {
       method: "POST",
       body: { id: options.credentials.id, secret: options.credentials.secret, grant_type: "client_credentials" },
+      signal,
     });
     if (answer.status < 200 || answer.status >= 300) return failureFor(answer.status, "token");
     const parsed = parseToken(answer.json, now());
     if (!parsed) return { ok: false, kind: "retry", code: "token_unreadable" };
     // DOC-11's binding: whose business this key is, checked on every new token
-    const me = await http(`${base}${PATHS.businessMe}`, { method: "GET", token: parsed.token });
+    if (signal?.aborted) return ABORTED;
+    const me = await http(`${base}${PATHS.businessMe}`, { method: "GET", token: parsed.token, signal });
     if (me.status < 200 || me.status >= 300) return failureFor(me.status, "call");
     const businessId = parseBusinessId(me.json);
     if (!businessId) return { ok: false, kind: "retry", code: "account_unreadable" };
-    const accountRef = morningAccountRef(businessId);
+    const accountRef = morningAccountRef(options.environment, businessId);
     if (options.expectedAccountRef !== null && accountRef !== options.expectedAccountRef) {
       return { ok: false, kind: "auth", code: "account_mismatch" };
     }
@@ -143,11 +171,14 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
   }
 
   /** One call with the token; a 401 drops the token and tries once more with a new one (nothing was done on a 401). */
-  async function call(method: string, path: string, body?: unknown): Promise<Answer> {
+  async function call(method: string, path: string | null, body: unknown, signal: AbortSignal | undefined): Promise<Answer> {
+    if (path === null) return BAD_ID;
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      const t = await token(attempt > 0);
+      const t = await token(attempt > 0, signal);
       if (!t.ok) return t;
-      const answer = await http(`${base}${path}`, { method, token: t.token, body });
+      // review M1: nothing is sent once the handler gave up on this try
+      if (signal?.aborted) return ABORTED;
+      const answer = await http(`${base}${path}`, { method, token: t.token, body, signal });
       if (answer.status === 401 && attempt === 0) continue;
       if (answer.status < 200 || answer.status >= 300) return failureFor(answer.status, "call");
       return { ok: true, json: answer.json };
@@ -155,13 +186,14 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
     return { ok: false, kind: "auth", code: "token_refused" };
   }
 
-  async function lookup(idempotencyKey: string, date: string | null): Promise<ProviderResult<{ document: ProviderDocument }>> {
+  async function lookup(idempotencyKey: string, date: string | null, signal: AbortSignal | undefined): Promise<ProviderResult<{ document: ProviderDocument }>> {
     const key = idempotencyKey.toLowerCase();
-    // a known date narrows the search to that day; without one (a late lookup) about 14 months back to a month ahead
-    const from = date ?? addDays(now(), -400);
-    const to = date ?? addDays(now(), 31);
+    const day = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null;
+    // a known date narrows the search to that day; without one about 14 months back to a month ahead, newest made first
+    const from = day ?? addDays(now(), -400);
+    const to = day ?? addDays(now(), 31);
     for (let page = 1; page <= LOOKUP_PAGES; page += 1) {
-      const answer = await call("POST", PATHS.documentsSearch, searchBody({ from, to, page, pageSize: LOOKUP_PAGE_SIZE }));
+      const answer = await call("POST", PATHS.documentsSearch, searchBody({ from, to, page, pageSize: LOOKUP_PAGE_SIZE, newestFirst: true }), signal);
       if (!answer.ok) return answer;
       const parsed = parseSearchPage(answer.json);
       if (!parsed) return { ok: false, kind: "retry", code: "answer_unreadable" };
@@ -169,9 +201,12 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
         const document = parseDocument(item);
         if (document && document.requestRef === key) return { ok: true, document };
       }
-      if (parsed.page >= parsed.pages) break;
+      // "not found" only once the last page was read
+      if (parsed.page >= parsed.pages) return { ok: false, kind: "refused", code: "not_found" };
     }
-    return { ok: false, kind: "refused", code: "not_found" };
+    // review H1: the search was cut short; the document may still be there. Never "not found" (a late lookup would end
+    // not_at_provider): a retry, and on the queue's last try the request ends unrecorded / check_provider
+    return { ok: false, kind: "retry", code: "lookup_incomplete" };
   }
 
   async function issued(answer: Answer): Promise<ProviderResult<{ document: ProviderDocument }>> {
@@ -181,13 +216,14 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
     return document ? { ok: true, document } : { ok: false, kind: "retry", code: "answer_unreadable" };
   }
 
-  async function upsert(path: string, one: (id: string) => string, body: Record<string, unknown>, knownId: string | null | undefined) {
+  async function upsert(path: string, one: (id: string) => string, body: Record<string, unknown>, knownId: string | null | undefined, signal: AbortSignal | undefined) {
     if (knownId) {
-      const updated = await call("PUT", one(knownId), body);
+      const safe = safePathId(knownId);
+      const updated = await call("PUT", safe === null ? null : one(safe), body, signal);
       if (updated.ok) return { ok: true as const, id: parseId(updated.json) ?? knownId };
-      if (updated.code !== "not_found") return updated;
+      if (updated.code !== "not_found" && updated.code !== "bad_id") return updated;
     }
-    const made = await call("POST", path, body);
+    const made = await call("POST", path, body, signal);
     if (!made.ok) return made;
     const id = parseId(made.json);
     return id ? { ok: true as const, id } : ({ ok: false, kind: "retry", code: "answer_unreadable" } as ProviderFailure);
@@ -195,45 +231,55 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
 
   return {
     name: MORNING_PROVIDER,
-    async account() {
-      const t = await token(true);
+    cacheKey: options.cacheKey,
+    async account(callOptions) {
+      const t = await token(true, callOptions?.signal);
       return t.ok ? { ok: true, accountRef: t.accountRef } : t;
     },
     async checkConnection() {
-      const t = await token(true);
+      const t = await token(true, undefined);
       return t.ok ? { ok: true } : t;
     },
-    async upsertCustomer(customer, knownId) {
-      const result = await upsert(PATHS.clients, PATHS.client, clientBody(customer), knownId);
+    async upsertCustomer(customer, knownId, callOptions) {
+      const result = await upsert(PATHS.clients, PATHS.client, clientBody(customer), knownId, callOptions?.signal);
       return result.ok ? { ok: true, providerCustomerId: result.id } : result;
     },
-    async upsertProduct(product, knownId) {
-      const result = await upsert(PATHS.items, PATHS.item, itemBody(product), knownId);
+    async upsertProduct(product, knownId, callOptions) {
+      const result = await upsert(PATHS.items, PATHS.item, itemBody(product), knownId, callOptions?.signal);
       return result.ok ? { ok: true, providerProductId: result.id } : result;
     },
-    async issueDocument(request: IssueRequest) {
-      const found = await lookup(request.idempotencyKey, request.date);
+    async issueDocument(request: IssueRequest, callOptions?: CallOptions) {
+      const signal = callOptions?.signal;
+      // owner (478) ב: a receipt prints the payments it is for; never sent without them (nothing is made up)
+      if ((request.type === "receipt" || request.type === "tax_invoice_receipt") && !paymentsCover(request.payments ?? [], request.totals.totalAgorot)) {
+        return { ok: false, kind: "refused", code: "payment_missing" };
+      }
+      const found = await lookup(request.idempotencyKey, request.date, signal);
       if (found.ok || found.code !== "not_found") return found;
-      return issued(await call("POST", PATHS.documents, documentBody(request)));
+      return issued(await call("POST", PATHS.documents, documentBody(request), signal));
     },
-    async creditDocument(request: CreditRequest) {
-      const found = await lookup(request.idempotencyKey, request.date);
+    async creditDocument(request: CreditRequest, callOptions?: CallOptions) {
+      const signal = callOptions?.signal;
+      const originalId = safePathId(request.originalProviderDocumentId);
+      if (originalId === null) return { ok: false, kind: "refused", code: "original_not_found" };
+      const found = await lookup(request.idempotencyKey, request.date, signal);
       if (found.ok || found.code !== "not_found") return found;
-      const original = await call("GET", PATHS.document(request.originalProviderDocumentId));
+      const original = await call("GET", PATHS.document(originalId), undefined, signal);
       if (!original.ok) return original.code === "not_found" ? { ok: false, kind: "refused", code: "original_not_found" } : original;
-      return issued(await call("POST", PATHS.documents, creditBody(request, documentClient(original.json))));
+      return issued(await call("POST", PATHS.documents, creditBody(request, documentClient(original.json)), signal));
     },
-    async findDocument(idempotencyKey) {
-      return lookup(idempotencyKey, null);
+    async findDocument(idempotencyKey, callOptions) {
+      return lookup(idempotencyKey, callOptions?.date ?? null, callOptions?.signal);
     },
-    async getDocument(providerDocumentId) {
-      return issued(await call("GET", PATHS.document(providerDocumentId)));
+    async getDocument(providerDocumentId, callOptions) {
+      const id = safePathId(providerDocumentId);
+      return issued(await call("GET", id === null ? null : PATHS.document(id), undefined, callOptions?.signal));
     },
-    async listDocuments(query: ListDocumentsQuery): Promise<ProviderResult<DocumentsPage>> {
+    async listDocuments(query: ListDocumentsQuery, callOptions?: CallOptions): Promise<ProviderResult<DocumentsPage>> {
       // the cursor is Morning's page number (morning-api.ts searchBody)
       const page = query.cursor && /^[0-9]{1,6}$/.test(query.cursor) ? Math.max(1, Number(query.cursor)) : 1;
       const size = Math.max(1, Math.min(query.pageSize, 100));
-      const answer = await call("POST", PATHS.documentsSearch, searchBody({ from: query.from, to: query.to, page, pageSize: size }));
+      const answer = await call("POST", PATHS.documentsSearch, searchBody({ from: query.from, to: query.to, page, pageSize: size }), callOptions?.signal);
       if (!answer.ok) return answer;
       const parsed = parseSearchPage(answer.json);
       if (!parsed) return { ok: false, kind: "retry", code: "answer_unreadable" };
@@ -242,7 +288,8 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
       return { ok: true, documents, nextCursor: parsed.page < parsed.pages ? String(parsed.page + 1) : null };
     },
     async pdfLink(providerDocumentId) {
-      const answer = await call("GET", PATHS.documentLinks(providerDocumentId));
+      const id = safePathId(providerDocumentId);
+      const answer = await call("GET", id === null ? null : PATHS.documentLinks(id), undefined, undefined);
       if (!answer.ok) return answer;
       const url = parsePdfLink(answer.json);
       return url ? { ok: true, url } : { ok: false, kind: "refused", code: "no_pdf" };

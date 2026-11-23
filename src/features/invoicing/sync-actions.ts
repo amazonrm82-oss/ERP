@@ -62,3 +62,13 @@ export async function clearImportedMarkAction(orgId: string, documentId: string,
   if (path.startsWith(`/o/${orgId}/`)) revalidatePath(path);
   return { ok: true, message: "המסמך נכלל עכשיו בחובות ובגבייה." };
 }
+
+/** DOC-06, owner (480) ג: an owner or admin clears a document's rounding review after checking it (the database checks the role). */
+export async function clearRoundingReviewAction(orgId: string, documentId: string, path: string): Promise<ActionResult> {
+  const context = await actionContext(orgId, documentId);
+  if (!context.ok) return context;
+  const { error } = await context.supabase.rpc("accounting_document_rounding_clear", { p_org: orgId, p_document: documentId });
+  if (error) return fail(dbErrorMessage(error));
+  if (path.startsWith(`/o/${orgId}/`)) revalidatePath(path);
+  return { ok: true, message: "הסימון הוסר." };
+}

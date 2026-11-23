@@ -56,6 +56,20 @@ export type InvoiceTotals = {
   pricesIncludeVat: boolean;
 };
 
+/** Owner (478) ב: our payment a receipt or an invoice-receipt is for, as the claim read it again (the provider prints the method). */
+export type PaymentMethod = "credit" | "transfer" | "cash" | "cheque" | "bit_paybox" | "standing_order" | "other";
+export type InvoicePayment = {
+  method: PaymentMethod;
+  /** counted (refunds out) */
+  amountAgorot: number;
+  date: string;
+  installments: number | null;
+  cheque: { number: string | null; bank: string | null; branch: string | null; dueDate: string | null } | null;
+};
+
+/** DOC-06 (review M1): what every provider call may take; a call whose signal fired sends nothing more to the provider. */
+export type CallOptions = { signal?: AbortSignal };
+
 export type IssueRequest = {
   /**
    * DOC-09: one key per request. The same key twice (a double click, a retry after a network failure) answers the
@@ -76,6 +90,8 @@ export type IssueRequest = {
   providerCustomerId?: string | null;
   lines: InvoiceLine[];
   totals: InvoiceTotals;
+  /** Owner (478) ב: the payments a receipt or an invoice-receipt is for (empty for other types) */
+  payments?: InvoicePayment[];
 };
 
 /**
@@ -179,25 +195,26 @@ export interface InvoiceProvider {
    * DOC-13: the customer at the provider, made or updated; its id there. DOC-06: `knownId` is the provider id kept for this
    * customer (made with other details), so an adapter that cannot search by our ref updates it instead of making another.
    */
-  upsertCustomer(customer: InvoiceCustomer, knownId?: string | null): Promise<ProviderResult<{ providerCustomerId: string }>>;
+  upsertCustomer(customer: InvoiceCustomer, knownId?: string | null, options?: CallOptions): Promise<ProviderResult<{ providerCustomerId: string }>>;
   /** DOC-13 (owner (410) ב): the product at the provider, made or updated with our details; its id there (`knownId` as above) */
-  upsertProduct(product: InvoiceProduct, knownId?: string | null): Promise<ProviderResult<{ providerProductId: string }>>;
-  issueDocument(request: IssueRequest): Promise<ProviderResult<{ document: ProviderDocument }>>;
-  getDocument(providerDocumentId: string): Promise<ProviderResult<{ document: ProviderDocument }>>;
+  upsertProduct(product: InvoiceProduct, knownId?: string | null, options?: CallOptions): Promise<ProviderResult<{ providerProductId: string }>>;
+  issueDocument(request: IssueRequest, options?: CallOptions): Promise<ProviderResult<{ document: ProviderDocument }>>;
+  getDocument(providerDocumentId: string, options?: CallOptions): Promise<ProviderResult<{ document: ProviderDocument }>>;
   /**
    * DOC-09: the document an earlier issueDocument made with this idempotency key, if any. A lookup only: it never issues.
-   * Not found = `{ok: false, kind: "refused", code: "not_found"}`.
+   * Not found = `{ok: false, kind: "refused", code: "not_found"}`, ONLY when the whole search was read (review H1): a lookup
+   * that could not read everything answers a retry. `date` (the document's date, when known) narrows the search.
    */
-  findDocument(idempotencyKey: string): Promise<ProviderResult<{ document: ProviderDocument }>>;
+  findDocument(idempotencyKey: string, options?: CallOptions & { date?: string | null }): Promise<ProviderResult<{ document: ProviderDocument }>>;
   /**
    * DOC-11 / DOC-12: one page of the documents dated within the range (sync and history). An adapter authenticates with the
    * business's own credentials (INT-02, decrypted only for the call), never a key shared by every business, and must bind those
    * credentials to ONE business (as CAP-11 binds a Meta page): the same provider account connected by two businesses never
    * pulls one business's documents into the other.
    */
-  listDocuments(query: ListDocumentsQuery): Promise<ProviderResult<DocumentsPage>>;
+  listDocuments(query: ListDocumentsQuery, options?: CallOptions): Promise<ProviderResult<DocumentsPage>>;
   /** DOC-14: a credit invoice that refers to the original */
-  creditDocument(request: CreditRequest): Promise<ProviderResult<{ document: ProviderDocument }>>;
+  creditDocument(request: CreditRequest, options?: CallOptions): Promise<ProviderResult<{ document: ProviderDocument }>>;
   /** A link to the document's PDF at the provider, for a short time */
   pdfLink(providerDocumentId: string): Promise<ProviderResult<{ url: string }>>;
   /** DOC-11: a webhook's signature; false when it does not hold (the body is then never read further) */
@@ -208,7 +225,7 @@ export interface InvoiceProvider {
  * DOC-06: what the worker's claim answers for a provider that needs the business's own key (INT-02): the envelope and the
  * account ref the connection was made with, never a plain key. Null for the fake, or when nothing is stored.
  */
-export type ProviderCredentials = { organizationId: string; envelope: string; accountRef: string };
+export type ProviderCredentials = { organizationId: string; envelope: string; accountRef: string; environment: string };
 
 /**
  * DOC-06: where a worker gets the provider for one claimed job. A provider for every business (the fake) is its own source; a

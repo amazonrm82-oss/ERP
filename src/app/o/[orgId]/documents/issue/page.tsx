@@ -110,6 +110,8 @@ export default async function IssueDocumentPage({ params, searchParams }: Props)
             pricesIncludeVat={source.pricesIncludeVat}
             blocked={problems.length > 0}
             chargesVat={charges}
+            payments={source.payments}
+            switchedOff={access.switchedOff}
           />
         </CardBody>
       </Card>

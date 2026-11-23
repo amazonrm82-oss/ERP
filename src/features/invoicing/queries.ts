@@ -72,16 +72,19 @@ export type InvoicingAccess = {
   canCredit: boolean;
   /** The business is connected to the provider this deployment offers */
   connected: boolean;
+  /** DOC-06 (owner (479) ב): the offered provider's switch is off in the database (Morning's `invoice_provider_morning`) */
+  switchedOff: boolean;
 };
 
-const HIDDEN: InvoicingAccess = { offered: null, inPlan: false, canManage: false, canIssue: false, canCredit: false, connected: false };
+const HIDDEN: InvoicingAccess = { offered: null, inPlan: false, canManage: false, canIssue: false, canCredit: false, connected: false, switchedOff: false };
 
 export const getInvoicingAccess = cache(async (orgId: string): Promise<InvoicingAccess> => {
   const offered = invoiceProviderName();
   if (offered === null) return HIDDEN;
   const [inPlan, context, granted] = await Promise.all([orgHasFeature(orgId, "documents"), getOrgContext(orgId), getMyPermissions(orgId)]);
   if (!inPlan) return { ...HIDDEN, offered };
-  const settings = await getInvoicingSettings(orgId);
+  // only Morning's switch is shown to people (the fake's is a test setting)
+  const [settings, switchOn] = await Promise.all([getInvoicingSettings(orgId), offered === "morning" ? providerSwitchOn(offered) : Promise.resolve(true)]);
   const connected = settings.connected && settings.provider === offered;
   return {
     offered,
@@ -90,8 +93,17 @@ export const getInvoicingAccess = cache(async (orgId: string): Promise<Invoicing
     canIssue: connected && context.canWrite && canIssueDocuments(context.role, granted),
     canCredit: connected && context.canWrite && canIssueCredits(context.role, granted),
     connected,
+    switchedOff: !switchOn,
   };
 });
+
+/** DOC-06: whether the database lets the provider be used now (a yes or no about the platform's switch only). */
+async function providerSwitchOn(provider: string): Promise<boolean> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("invoice_provider_offered", { p_provider: provider });
+  // a failed read never blocks the screen; the database refuses anyway
+  return error ? true : data === true;
+}
 
 export type OpenIssueRequest = {
   id: string;

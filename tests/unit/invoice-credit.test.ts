@@ -108,7 +108,10 @@ describe("the worker's credit path", () => {
     expect(fakeIssueCalls()).toBe(1);
     const [credit] = fakeIssuedDocuments();
     expect(credit).toMatchObject({ type: "credit_invoice", totalAgorot: 1000 });
-    expect(sent).toEqual([{ ok: true, provider_document_id: credit.providerDocumentId, number: credit.number, allocation: { status: "not_needed" } }]);
+    // DOC-06 (owner (480) ג): the provider's own totals go with the answer
+    expect(sent).toEqual([
+      { ok: true, provider_document_id: credit.providerDocumentId, number: credit.number, allocation: { status: "not_needed" }, provider_totals: { total_agorot: 1000 } },
+    ]);
     // a retry with the same key reaches the same credit
     await handler(job);
     expect(fakeIssuedDocuments()).toHaveLength(1);

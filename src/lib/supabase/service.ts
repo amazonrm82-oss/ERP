@@ -76,6 +76,11 @@ import { getSupabaseEnv } from "@/lib/env";
  *   was checked: it calls only public.integration_test_claim() (the person checked again, 5 tests per connection
  *   in 10 minutes, the ciphertext and page id of that one connection) and public.integration_test_finish()
  *   (only verified_at / last_error_code and one log line, under CAP-11's page-ownership rule);
+ * - Morning's "בדיקת חיבור" with the stored key (src/features/invoicing/test-server.ts; DOC-06, owner (481) ב,
+ *   23 November 2026), inside an owner's or admin's request AFTER their own session was checked: it calls only
+ *   public.invoice_provider_test_claim() (the person checked again, 5 tests per business in 10 minutes, that one
+ *   business's envelope, account ref and environment) and public.invoice_provider_test_finish() (only verified_at /
+ *   last_error_code);
  * - the sign-in lockout (src/features/auth/login-guard-server.ts; USR-13, owner 13 November 2026, answers
  *   (364) א and (370) א), called from the sign-in action before and after the Auth call: it calls only
  *   public.login_guard() with two keyed hashes (the typed address and the sender, HMAC with the

@@ -8,7 +8,7 @@ import { z } from "zod";
 
 import type { ClaimedJob, JobHandler } from "@/features/jobs/registry";
 
-import { claimedCredentials, credentialsSchema, PROVIDER_TIMEOUT_MS } from "./issue-handler";
+import { claimedCredentials, credentialsSchema, PROVIDER_TIMEOUT_MS, withDeadline } from "./issue-handler";
 import { providerFailureCode } from "./provider-events";
 import { providerSource, type InvoiceProvider, type InvoiceProviderSource, type ProviderDocument } from "./providers/types";
 
@@ -63,14 +63,6 @@ export type InvoiceDocumentsCalls = {
   record: (job: ClaimedJob, result: Record<string, unknown>) => Promise<unknown>;
 };
 
-function withTimeout<T>(work: Promise<T>, ms: number): Promise<T | "timeout"> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<"timeout">((resolve) => {
-    timer = setTimeout(() => resolve("timeout"), ms);
-  });
-  return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
-}
-
 export function createInvoiceDocumentsHandler(deps: { calls: InvoiceDocumentsCalls; provider: InvoiceProvider | InvoiceProviderSource; timeoutMs?: number }): JobHandler {
   const source = providerSource(deps.provider);
   return async (job) => {
@@ -99,8 +91,8 @@ export function createInvoiceDocumentsHandler(deps: { calls: InvoiceDocumentsCal
     const provider = connected.provider;
     let page: Awaited<ReturnType<InvoiceProvider["listDocuments"]>> | "timeout" | "unreachable";
     try {
-      page = await withTimeout(
-        provider.listDocuments({ from: answer.from, to: answer.to, cursor: answer.cursor, pageSize: Math.min(answer.page_size, PULL_PAGE_MAX) }),
+      page = await withDeadline(
+        (signal) => provider.listDocuments({ from: answer.from, to: answer.to, cursor: answer.cursor, pageSize: Math.min(answer.page_size, PULL_PAGE_MAX) }, { signal }),
         deps.timeoutMs ?? PROVIDER_TIMEOUT_MS,
       );
     } catch {

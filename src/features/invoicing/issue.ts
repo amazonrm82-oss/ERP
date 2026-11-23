@@ -151,6 +151,8 @@ const ENDED_REASON: Record<string, string> = {
   customer_erased: "פרטי הלקוח נמחקו (מחיקת פרטיות)",
   requester_gone: "מי שביקש את המסמך כבר לא חבר פעיל בעסק",
   "invoice:provider": "ספק החשבוניות לא זמין",
+  "invoice:payment_changed": "התשלומים שהמסמך מאשר בוטלו או השתנו מאז הבקשה",
+  payment_missing: "חסרים התשלומים שהמסמך מאשר",
   "invoice:not_connected": "העסק כבר לא מחובר לספק החשבוניות",
   retries_spent: "הספק לא ענה גם אחרי כמה ניסיונות",
   job_dead: "הניסיונות לפנות לספק נגמרו",

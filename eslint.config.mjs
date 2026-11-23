@@ -226,6 +226,9 @@ const serviceKeyAllowList = {
     // INT-01 (owner, 10 November 2026, answer (227) ב): "test connection" with the stored token
     // (public.integration_test_claim, public.integration_test_finish), after the owner's or admin's session was checked
     "src/features/integrations/test-server.ts",
+    // DOC-06 (owner (481) ב, 23 November 2026): Morning's "בדיקת חיבור" with the stored key
+    // (public.invoice_provider_test_claim, public.invoice_provider_test_finish), after the owner's or admin's session was checked
+    "src/features/invoicing/test-server.ts",
     // ADM-01 (owner, 26 October 2026, answer (ב)): the public subprocessors page (public.subprocessors_public_page)
     "src/features/legal/subprocessors-public-server.ts",
     // OPS-02 (owner, 2 November 2026, answers (40) ב, (42) ד): the secret-link pages' shared per-sender limit of "not found"

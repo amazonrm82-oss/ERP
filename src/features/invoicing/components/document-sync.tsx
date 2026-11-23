@@ -11,7 +11,7 @@ import { ContactPicker } from "@/features/contacts/components/contact-picker";
 import { CompanyPicker } from "@/features/documents/components/company-picker";
 import type { ActionResult } from "@/lib/action-result";
 
-import { assignInboxDocumentAction, clearImportedMarkAction, dismissInboxDocumentAction, startDocumentImportAction } from "../sync-actions";
+import { assignInboxDocumentAction, clearImportedMarkAction, clearRoundingReviewAction, dismissInboxDocumentAction, startDocumentImportAction } from "../sync-actions";
 import { IMPORT_MONTH_CHOICES, IMPORT_MONTHS_DEFAULT } from "../sync";
 
 function Result({ result }: { result: ActionResult | null }) {
@@ -131,6 +131,21 @@ export function ClearImportedButton({ orgId, documentId, path }: { orgId: string
       action={() => clearImportedMarkAction(orgId, documentId, path)}
     >
       לכלול בחובות
+    </ConfirmButton>
+  );
+}
+
+/** DOC-06, owner (480) ג: an owner or admin marks a rounding difference as checked. */
+export function ClearRoundingButton({ orgId, documentId, path }: { orgId: string; documentId: string; path: string }) {
+  return (
+    <ConfirmButton
+      variant="secondary"
+      title="לסמן שהפרש העיגול נבדק?"
+      description="המסמך נשאר כפי שהספק הפיק אותו. הסימון רק מוסר מהכרטיס."
+      confirmLabel="נבדק"
+      action={() => clearRoundingReviewAction(orgId, documentId, path)}
+    >
+      נבדק
     </ConfirmButton>
   );
 }

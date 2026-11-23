@@ -4,7 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { getAllocationAccess, getMoneyState } from "@/features/allocations/queries";
 import { documentStateChip } from "@/features/allocations/state";
-import { ClearImportedButton } from "@/features/invoicing/components/document-sync";
+import { ClearImportedButton, ClearRoundingButton } from "@/features/invoicing/components/document-sync";
 import { getOrgContext } from "@/features/shell/queries";
 import { formatDate, formatMoney, zoneDate } from "@/lib/format";
 import { paths } from "@/lib/paths";
@@ -69,7 +69,23 @@ export async function CompanyDocumentsCard({ orgId, companyId }: { orgId: string
                         <Badge tone="neutral">מיובא</Badge>
                       </>
                     ) : null}
+                    {/* DOC-06, owner (480) ג: the provider's total differed from ours; the document carries the provider's */}
+                    {doc.roundingReview ? (
+                      <>
+                        {" "}
+                        <Badge tone="warning">הפרש עיגול לבדיקה</Badge>
+                      </>
+                    ) : null}
                   </p>
+                  {doc.roundingReview ? (
+                    <div className="flex flex-wrap items-center gap-2 text-sm text-ink-soft">
+                      <span>
+                        הסכום אצל ספק החשבוניות שונה מהסכום שחישבה המערכת
+                        {doc.roundingReview.expectedTotalAgorot !== null ? ` (${formatMoney(doc.roundingReview.expectedTotalAgorot)})` : ""}. המסמך נרשם לפי הספק.
+                      </span>
+                      {mayInclude ? <ClearRoundingButton orgId={orgId} documentId={doc.id} path={paths.company(orgId, companyId)} /> : null}
+                    </div>
+                  ) : null}
                   {doc.imported && !doc.cancelled && mayInclude ? (
                     <div className="flex flex-wrap items-center gap-2 text-sm text-ink-soft">
                       <span>נקלט עם המסמכים הקודמים של הספק ולא נספר בחובות ובגבייה.</span>

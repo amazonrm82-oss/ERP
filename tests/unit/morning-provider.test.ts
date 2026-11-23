@@ -8,8 +8,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { encryptSecret, parseSecretKey } from "@/features/integrations/crypto";
 import { createInvoiceIssueHandler } from "@/features/invoicing/issue-handler";
 import { createInvoiceDocumentsHandler } from "@/features/invoicing/pull-handler";
-import { clearMorningTokens, createMorningInvoiceProvider, morningTokenCount } from "@/features/invoicing/providers/morning";
-import { morningAccountRef, parseDocument, requestRefOf, requestRefText } from "@/features/invoicing/providers/morning-api";
+import { clearMorningTokens, createMorningInvoiceProvider, forgetMorningToken, morningTokenCount } from "@/features/invoicing/providers/morning";
+import { morningAccountRef, parseDocument, paymentRows, requestRefOf, requestRefText, safePathId } from "@/features/invoicing/providers/morning-api";
 import { MORNING_SANDBOX_BASE, morningBase } from "@/features/invoicing/providers/morning-env";
 import { invoiceProviderFor, invoiceProviderName, invoiceProviderPerBusiness } from "@/features/invoicing/providers/select";
 import { invoiceKeyPlain, invoiceProviderSourceFor, invoiceSecretContext } from "@/features/invoicing/providers/source-server";
@@ -21,7 +21,7 @@ import R from "./fixtures/morning/responses.json";
 const BASE = MORNING_SANDBOX_BASE;
 const TOKEN_URL = "https://sandbox.d.greeninvoice.co.il/idp/v1/oauth/token";
 const CREDS = { id: "key-id-constructed", secret: "key-secret-constructed-XYZ" };
-const ACCOUNT = morningAccountRef(R.business.id);
+const ACCOUNT = morningAccountRef("sandbox", R.business.id);
 const ORG = "11111111-1111-4111-8111-111111111111";
 const REQ = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 
@@ -55,6 +55,7 @@ const emptySearch = on("POST", "/documents/search", 200, { items: [], page: 1, p
 function provider(fetchStub: typeof fetch, options: { expected?: string | null; now?: () => number; cacheKey?: string } = {}) {
   return createMorningInvoiceProvider({
     base: BASE,
+    environment: "sandbox",
     credentials: CREDS,
     expectedAccountRef: options.expected === undefined ? ACCOUNT : options.expected,
     cacheKey: options.cacheKey ?? "test-cache",
@@ -149,7 +150,9 @@ describe("DOC-06: the token (OAuth 2.0 client credentials)", () => {
     expect(await p.listDocuments({ from: "2026-01-01", to: "2026-12-31", cursor: null, pageSize: 100 })).toMatchObject({ code: "account_mismatch" });
     expect(s.calls.some((c) => c.url.startsWith(`${BASE}/documents`))).toBe(false);
     // connecting learns the account instead
-    expect(await provider(s.fetch, { expected: null, cacheKey: "c2" }).account()).toEqual({ ok: true, accountRef: morningAccountRef(R.otherBusiness.id) });
+    expect(await provider(s.fetch, { expected: null, cacheKey: "c2" }).account()).toEqual({ ok: true, accountRef: morningAccountRef("sandbox", R.otherBusiness.id) });
+    // review M2: the environment is part of the ref
+    expect(morningAccountRef("production", R.business.id)).not.toBe(ACCOUNT);
   });
 });
 
@@ -184,12 +187,19 @@ describe("DOC-06: issuing (DOC-09: look the request up before issuing)", () => {
   it("a receipt carries one payment line; a line discount is its own negative row", async () => {
     const s = stub(...auth, emptySearch, on("POST", "/documents", 200, R.receipt));
     await provider(s.fetch).issueDocument(
-      issue({ type: "receipt", dueDate: null, sendEmail: true, lines: [{ description: "x", quantity: 1, unitPriceAgorot: 6000, discountAgorot: 1000, vatExempt: true }] }),
+      issue({
+        type: "receipt",
+        dueDate: null,
+        sendEmail: true,
+        lines: [{ description: "x", quantity: 1, unitPriceAgorot: 6000, discountAgorot: 1000, vatExempt: true }],
+        payments: [{ method: "cash", amountAgorot: 20000, date: "2026-11-19", installments: null, cheque: null }],
+      }),
     );
     const body = s.calls.find((c) => c.method === "POST" && c.url === `${BASE}/documents`)?.body as Record<string, unknown>;
     expect(body.type).toBe(400);
     expect(body.dueDate).toBeUndefined();
-    expect(body.payment).toEqual([{ type: 11, price: 118, currency: "ILS", date: "2026-11-20" }]);
+    // owner (478) ב: from our payment record, up to the document's total
+    expect(body.payment).toEqual([{ type: 1, price: 118, currency: "ILS", date: "2026-11-19" }]);
     expect(body.income).toEqual([
       { description: "x", quantity: 1, price: 60, currency: "ILS", vatType: 2 },
       { description: "הנחה", quantity: 1, price: -10, currency: "ILS", vatType: 2 },
@@ -299,16 +309,20 @@ describe("DOC-06: the worker gets the business's key only from the claim (INT-02
   const keyText = randomBytes(32).toString("base64");
   const env = { INVOICE_PROVIDER: "morning", PROVIDER_SECRETS_KEY: keyText, PROVIDER_SECRETS_KEY_VERSION: "3" };
   const key = parseSecretKey(keyText, "3");
-  const envelope = encryptSecret(invoiceKeyPlain(CREDS), key, invoiceSecretContext(ORG, "morning", ACCOUNT));
+  const envelope = encryptSecret(invoiceKeyPlain(CREDS), key, invoiceSecretContext(ORG, "morning", "sandbox", ACCOUNT));
   const job: ClaimedJob = { id: "job-1", lease: "lease-1", kind: "invoice.issue", organization_id: ORG, payload: {}, attempt: 1 };
 
   it("refuses with an auth code when the key is missing, copied to another business or another account", async () => {
     const source = invoiceProviderSourceFor(env, key ? [key] : []);
     if (!source) throw new Error("source");
     expect(await source.connect(null)).toEqual({ ok: false, kind: "auth", code: "no_key" });
-    expect(await source.connect({ organizationId: "22222222-2222-4222-8222-222222222222", envelope, accountRef: ACCOUNT })).toEqual({ ok: false, kind: "auth", code: "secret_unreadable" });
-    expect(await source.connect({ organizationId: ORG, envelope, accountRef: "0".repeat(64) })).toEqual({ ok: false, kind: "auth", code: "secret_unreadable" });
-    expect(await source.connect({ organizationId: ORG, envelope, accountRef: ACCOUNT })).toMatchObject({ ok: true, provider: { name: "morning" } });
+    expect(await source.connect({ organizationId: "22222222-2222-4222-8222-222222222222", envelope, accountRef: ACCOUNT, environment: "sandbox" })).toEqual({ ok: false, kind: "auth", code: "secret_unreadable" });
+    expect(await source.connect({ organizationId: ORG, envelope, accountRef: "0".repeat(64), environment: "sandbox" })).toEqual({ ok: false, kind: "auth", code: "secret_unreadable" });
+    // review M2: a key kept for another environment never opens here
+    expect(await source.connect({ organizationId: ORG, envelope, accountRef: ACCOUNT, environment: "production" })).toEqual({ ok: false, kind: "auth", code: "environment" });
+    const productionEnvelope = encryptSecret(invoiceKeyPlain(CREDS), key, invoiceSecretContext(ORG, "morning", "production", ACCOUNT));
+    expect(await source.connect({ organizationId: ORG, envelope: productionEnvelope, accountRef: ACCOUNT, environment: "sandbox" })).toEqual({ ok: false, kind: "auth", code: "secret_unreadable" });
+    expect(await source.connect({ organizationId: ORG, envelope, accountRef: ACCOUNT, environment: "sandbox" })).toMatchObject({ ok: true, provider: { name: "morning" } });
   });
 
   it("the issue handler ends a request without a key as auth:no_key, final, asking Morning nothing", async () => {
@@ -331,11 +345,123 @@ describe("DOC-06: the worker gets the business's key only from the claim (INT-02
     const handler = createInvoiceDocumentsHandler({
       provider: { name: "morning", connect: async (credentials) => (seen.push(credentials), { ok: false, kind: "auth", code: "no_key" }) },
       calls: {
-        claim: async () => ({ pull_id: "p", kind: "pull", provider: "morning", from: "2026-11-01", to: "2026-11-30", cursor: null, page_size: 100, credentials: { organization_id: ORG, envelope, account_ref: ACCOUNT } }),
+        claim: async () => ({ pull_id: "p", kind: "pull", provider: "morning", from: "2026-11-01", to: "2026-11-30", cursor: null, page_size: 100, credentials: { organization_id: ORG, envelope, account_ref: ACCOUNT, environment: "sandbox" } }),
         record: async () => ({ status: "failed" }),
       },
     });
     await handler({ ...job, kind: "documents.pull" });
-    expect(seen).toEqual([{ organizationId: ORG, envelope, accountRef: ACCOUNT }]);
+    expect(seen).toEqual([{ organizationId: ORG, envelope, accountRef: ACCOUNT, environment: "sandbox" }]);
+  });
+});
+
+describe("DOC-06 review fixes", () => {
+  it("H1: a lookup that did not reach the last page never answers not_found, and issues nothing", async () => {
+    const s = stub(...auth, on("POST", "/documents/search", 200, { items: [R.receipt], page: 1, pages: 9 }), (call) => {
+      if (call.method === "POST" && call.url === `${BASE}/documents/search`) {
+        const page = (call.body as { page: number }).page;
+        return { status: 200, json: { items: [R.receipt], page, pages: 9 } };
+      }
+    });
+    const p = provider(s.fetch);
+    expect(await p.findDocument(REQ)).toEqual({ ok: false, kind: "retry", code: "lookup_incomplete" });
+    expect(s.calls.filter((c) => c.url.endsWith("/documents/search"))).toHaveLength(5);
+    // the lookup reads the newest made first (verify the field names against the sandbox)
+    expect(s.calls.find((c) => c.url.endsWith("/documents/search"))?.body).toMatchObject({ sort: "creationDate", order: "desc" });
+    expect(await p.issueDocument(issue())).toEqual({ ok: false, kind: "retry", code: "lookup_incomplete" });
+    expect(s.calls.some((c) => c.method === "POST" && c.url === `${BASE}/documents`)).toBe(false);
+  });
+
+  it("H1: a late lookup searches the document's day when it is given", async () => {
+    const s = stub(...auth, emptySearch);
+    await provider(s.fetch).findDocument(REQ, { date: "2026-11-20" });
+    expect(s.calls.find((c) => c.url.endsWith("/documents/search"))?.body).toMatchObject({ fromDate: "2026-11-20", toDate: "2026-11-20" });
+  });
+
+  it("M1: once the signal fired nothing more is sent: never POST /documents after the handler gave up", async () => {
+    const controller = new AbortController();
+    const s = stub(...auth, (call) => {
+      if (call.url.endsWith("/documents/search")) {
+        controller.abort();
+        return { status: 200, json: { items: [], page: 1, pages: 1 } };
+      }
+    });
+    expect(await provider(s.fetch).issueDocument(issue(), { signal: controller.signal })).toEqual({ ok: false, kind: "retry", code: "aborted" });
+    expect(s.calls.some((c) => c.method === "POST" && c.url === `${BASE}/documents`)).toBe(false);
+  });
+
+  it("M1: the issue handler's timeout fires the adapter's signal", async () => {
+    let seenSignal: AbortSignal | undefined;
+    const recorded: Record<string, unknown>[] = [];
+    const slow = {
+      name: "morning",
+      connect: async () => ({
+        ok: true as const,
+        provider: {
+          ...provider(stub().fetch),
+          issueDocument: (_request: IssueRequest, options?: { signal?: AbortSignal }) => {
+            seenSignal = options?.signal;
+            return new Promise<never>(() => {});
+          },
+        },
+      }),
+    };
+    const handler = createInvoiceIssueHandler({
+      provider: slow,
+      timeoutMs: 20,
+      calls: {
+        claim: async () => ({ request_id: REQ, provider: "morning", request: { doc_type: "proforma", doc_date: "2026-11-20", due_date: null, locale: "he", send_email: false, customer: { external_ref: "c", name: "n", tax_id: null, address: null, email: null, is_business: false }, lines: [], totals: { net_agorot: 0, vat_agorot: 0, total_agorot: 0, rate_bp: 0, prices_include_vat: false } }, provider_customer: { id: "cli", current: true } }),
+        record: async (_job, result) => (recorded.push(result), { status: "pending" }),
+      },
+    });
+    await handler({ id: "j", lease: "l", kind: "invoice.issue", organization_id: ORG, payload: {}, attempt: 1 });
+    expect(seenSignal?.aborted).toBe(true);
+    expect(recorded).toEqual([{ ok: false, code: "timeout", final: false }]);
+  });
+
+  it("owner (480) ג: the handler sends the provider's own totals with the answer", async () => {
+    const s = stub(...auth, emptySearch, on("POST", "/documents", 200, { ...R.taxInvoice, amount: 118.01, vat: 18.01 }));
+    const recorded: Record<string, unknown>[] = [];
+    const handler = createInvoiceIssueHandler({
+      provider: { name: "morning", connect: async () => ({ ok: true, provider: provider(s.fetch) }) },
+      calls: {
+        claim: async () => ({ request_id: REQ, provider: "morning", request: { doc_type: "tax_invoice", doc_date: "2026-11-20", due_date: null, locale: "he", send_email: false, customer: { external_ref: "c", name: "n", tax_id: null, address: null, email: null, is_business: false }, lines: [{ description: "x", quantity: 1, unit_price_agorot: 10000, discount_agorot: 0, vat_exempt: false }], totals: { net_agorot: 10000, vat_agorot: 1800, total_agorot: 11800, rate_bp: 1800, prices_include_vat: false } }, provider_customer: { id: "cli", current: true } }),
+        record: async (_job, result) => (recorded.push(result), { status: "issued" }),
+      },
+    });
+    await handler({ id: "j", lease: "l", kind: "invoice.issue", organization_id: ORG, payload: {}, attempt: 1 });
+    expect(recorded[0]).toMatchObject({ ok: true, provider_totals: { total_agorot: 11801, net_agorot: 10000, vat_agorot: 1801 } });
+  });
+
+  it("owner (478) ב: a receipt is never sent without payments that cover it; a cheque carries its details", async () => {
+    const s = stub(...auth, emptySearch, on("POST", "/documents", 200, R.receipt));
+    expect(await provider(s.fetch).issueDocument(issue({ type: "receipt", payments: [] }))).toEqual({ ok: false, kind: "refused", code: "payment_missing" });
+    expect(s.calls).toHaveLength(0);
+    expect(
+      paymentRows(
+        [
+          { method: "cheque", amountAgorot: 5000, date: "2026-11-01", installments: null, cheque: { number: "123", bank: "12", branch: "600", dueDate: "2026-12-01" } },
+          { method: "credit", amountAgorot: 9000, date: "2026-11-02", installments: 3, cheque: null },
+        ],
+        11800,
+      ),
+    ).toEqual([
+      { type: 2, price: 50, currency: "ILS", date: "2026-12-01", chequeNum: "123", bankName: "12", bankBranch: "600" },
+      { type: 3, price: 68, currency: "ILS", date: "2026-11-02", numPayments: 3 },
+    ]);
+  });
+
+  it("L3: the connect check's token is forgotten; L4: ids that could change a path are refused before any call", async () => {
+    const s = stub(...auth, emptySearch);
+    const p = provider(s.fetch, { cacheKey: "forget-me" });
+    await p.findDocument(REQ);
+    expect(morningTokenCount()).toBe(1);
+    forgetMorningToken("forget-me");
+    expect(morningTokenCount()).toBe(0);
+    for (const id of ["..", ".", "a/b", "", "x\u0001"]) expect(safePathId(id)).toBeNull();
+    expect(safePathId("doc-1")).toBe("doc-1");
+    const before = s.calls.length;
+    expect(await p.getDocument("..")).toEqual({ ok: false, kind: "refused", code: "bad_id" });
+    expect(await p.pdfLink("a/b")).toEqual({ ok: false, kind: "refused", code: "bad_id" });
+    expect(s.calls.length).toBe(before);
   });
 });

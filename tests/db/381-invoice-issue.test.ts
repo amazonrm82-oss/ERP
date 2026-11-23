@@ -64,7 +64,9 @@ const REVIEWED_MD5: Record<string, string> = {
   // DOC-15 part 3 (_document_delivery_provider.sql, was 38217aec…): only send_email changed, app.document_delivery_send_email (document_delivery 'provider' and the customer has an email); every other line is 021333's body (mechanical diff). Reviewed with DOC-15 part 3 (an independent review and delta reviews, 23 November 2026).
   // DOC-15 part 3 review (_document_delivery_provider.sql, was 8c5270a8…): send_email judges the email of the source's contact, else its deal's contact (app.document_customer_email, our path's customer), not the billing email; the payload also stores `delivery`. Nothing else changed.
   // DOC-15 part 3 delta review (was 9275f728…): send_email judged on the address the adapter is given (v_customer's email, app.invoice_customer). Nothing else changed.
-  "app.invoice_issue_open": "9d81d638450d1667d4b07bf83e3ac776",
+  // DOC-06, owner (478) ב (_invoice_issue_payments.sql, was 9d81d638450d1667d4b07bf83e3ac776): 021342's body plus the receipt's
+  // payment ids (app.invoice_issue_payment_ids, ids only in the payload); every other line unchanged. Needs DOC-06's review.
+  "app.invoice_issue_open": "ca7a44f764628b205e88016b02f13007",
   // RVW-124: the caps (30 per person an hour, 200 per business a day; app.invoice_issue_caps overrides) under one advisory lock per
   // business, and the platform owner's setter (aal2, logged numbers only) and the staff reader
   "app.invoice_issue_cap_take": "055132b0e753ce3f2840b1b3f8c6ff55",
@@ -86,9 +88,9 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.invoice_provider_of": "64b18ad8214c63840c0689ad3ad4d3de",
   "app.invoice_provider_products_keep": "21d9fac985b6d4b328eacc60bec6a8c1",
   "app.invoice_provider_products_of": "82760c861a9b91e4350c07581825944e",
-  // DOC-06 (migration invoice_provider_morning, was 6caf3afd4259a3055e8aa1fd6ab43356): 'morning' joins the closed list with
-  // no app.settings switch; the fake's line (invoice_provider_fake) is unchanged. Needs the independent review of DOC-06.
-  "app.invoice_provider_usable": "e2a8cc24ed0f1ba149d97af2bef0c528",
+  // DOC-06 (migration invoice_provider_morning, was 6caf3afd4259a3055e8aa1fd6ab43356): 'morning' joins the closed list only
+  // while app.settings `invoice_provider_morning` is 'on' (owner (479) ב); the fake's line is unchanged. Needs DOC-06's review.
+  "app.invoice_provider_usable": "cd07d04747c9a4984ab96fa7ea5768df",
   "app.invoice_source": "ba98c89124588ce8250c141a9d02bd6a",
   // LNK-02 / LNK-07 (migrations payment_link_pages, payment_link_refunds; was c14758df… and 7e63dd97…): payment_link.create
   // ({link_id}) and payment_link.refund ({request_id}) added; every earlier kind's branch, invoice.issue's included, is unchanged
@@ -121,10 +123,11 @@ const REVIEWED_MD5: Record<string, string> = {
   // provider_absent_at (never sent). Nothing else changed.
   // RVW-123 (_invoice_claim_late_ids.sql, was 8f896a77…): the late path answers {request_id, provider, late} only, not the
   // stored request; every other line is 021314's body (rechecked by its writer with a mechanical diff). Reviewed with the weekly review's fixes (an independent review and a delta review, 22 November 2026).
-  // DOC-06 (migration invoice_provider_morning, was 371fa021315d17c2debe1766a4ca0378): 021332's body; the late answer and the
-  // last answer are joined with app.invoice_provider_credentials (`credentials`: the business's INT-02 envelope and account ref,
-  // left out for the fake). Every refusal and check unchanged. Needs the independent review of DOC-06.
-  "public.invoice_issue_claim": "5770c2c0d626315791f6805a30dcf3e1",
+  // DOC-06 (_invoice_issue_payments.sql, was 371fa021315d17c2debe1766a4ca0378): 021332's body; the late and the last answers
+  // are joined with app.invoice_provider_credentials (`credentials`: the business's INT-02 envelope, account ref and
+  // environment, left out for the fake); the late answer names `doc_date` (review H1); owner (478) ב: one more refusal
+  // (invoice:payment_changed) and the last answer's `payments` (app.invoice_issue_payments_of). Needs DOC-06's review.
+  "public.invoice_issue_claim": "eee56aadd846b7ba9d17e964253288dd",
   // DOC-14 (migration invoice_credit): 021297's body; marking a CREDIT request `checked` is for owners and admins only (hint
   // invoice_credit:check_admin). Was a666cd68ecd81f94257111bc67cb5741; issue requests unchanged.
   // delta review (was 448d0f82…): closing a request whose job was never claimed stamps provider_absent_at (never sent)
@@ -149,7 +152,10 @@ const REVIEWED_MD5: Record<string, string> = {
   // credit_reason. Nothing else changed.
   // DOC-15 part 3 review (_document_message_record.sql, was af44afdf…): names its request in app.document_issue_request around the document's insert (the email trigger's gate) and clears it after; the answer is unchanged. Nothing else changed.
   // 23 November 2026: the same body, only the migration numbers in its comments moved by +3 at merge (DOC-15 part 3 renumbered 021335-021341 -> 021338-021344, checked by a diff of the files)
-  "public.invoice_issue_record": "1a208baa739a1d60c0ed7908a3d78af9",
+  // DOC-06, owner (480) ג (_invoice_issue_payments.sql, was 1a208baa739a1d60c0ed7908a3d78af9): 021343's body plus the
+  // provider's own totals: a different total is recorded as the provider's, ours kept in expected_total_agorot, the document
+  // marked rounding_review_at and app.invoice_rounding_notice told; every other line unchanged. Needs DOC-06's review.
+  "public.invoice_issue_record": "b7d89f5eabc498670b5b5360b9de5f3a",
   // DOC-14 third review (migration invoice_credit; was a3568e808238728700c48a0fc061a4be): 021297's body without a released
   // credit request (credit_released_at). Nothing else changed.
   "public.invoice_issue_requests_open": "ea7683d93eec4d906b6d4ec61610d484",
@@ -811,8 +817,10 @@ describe("issuing through the invoice provider", () => {
     it("a late lookup refused for any other reason than not_at_provider (a rotated key) tells the people and is listed", async () => {
       const id = await closeAfterFailedTry(issuer, doc({ doc_type: "receipt" }));
       const job = await claimJob(id);
-      // RVW-123: the late answer is the request's id and provider only, never the stored request
-      expect(await claimOf(job)).toEqual({ request_id: id, provider: "fake", late: true });
+      // RVW-123: the late answer is the request's id and provider only, never the stored request; DOC-06 (review H1): and the
+      // document's date, so the lookup searches that day only (nothing of the customer)
+      const claimed = await claimOf(job);
+      expect(claimed).toEqual({ request_id: id, provider: "fake", late: true, doc_date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
       expect(await record(job, { ok: false, code: "auth", final: true })).toEqual({ status: "unrecorded", code: "check_provider" });
       await asService((q) => q("select public.finish_job($1, $2, false, 'auth', true)", [job.id, job.lease]));
       expect(await toldCheck(id)).toEqual([owner.id, admin.id, issuer.id].sort());

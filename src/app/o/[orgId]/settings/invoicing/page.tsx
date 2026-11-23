@@ -6,6 +6,7 @@ import Link from "next/link";
 
 import { DocumentImportForm } from "@/features/invoicing/components/document-sync";
 import { CloseIssueRequestButton, ConnectionButtons, InvoiceDefaultsForm, MorningKeyForm } from "@/features/invoicing/components/invoicing-settings";
+import { MORNING_OFF } from "@/features/invoicing/morning-texts";
 import { invoiceInboxPath } from "@/features/invoicing/paths";
 import { canStartImport, pullSummaryText } from "@/features/invoicing/sync";
 import { getSyncStatus } from "@/features/invoicing/sync-queries";
@@ -49,6 +50,11 @@ export default async function InvoicingSettingsPage({ params }: Props) {
         <CardBody className="space-y-3 text-sm">
           {access.offered === "fake" ? <p className="text-ink-soft">זהו ספק לבדיקות: הוא לא מפיק מסמכים אמיתיים.</p> : null}
           {access.offered === "morning" ? <p className="text-ink-soft">ספק החשבוניות: Morning (חשבונית ירוקה).</p> : null}
+          {access.offered === "morning" && access.switchedOff ? (
+            <p role="status" className="rounded-md bg-warning-soft px-3 py-2 text-warning">
+              {MORNING_OFF} אפשר לחבר את העסק, ומסמכים יופקו כשההפקה תיפתח.
+            </p>
+          ) : null}
           {settings.lastCheckAt ? (
             <p className="text-ink-soft">
               בדיקה אחרונה: {formatDateTime(settings.lastCheckAt)}, {settings.lastCheckOk ? "החיבור עבד" : "החיבור לא עבד"}.

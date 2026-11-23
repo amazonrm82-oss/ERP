@@ -2813,6 +2813,9 @@ export type AccountingDocumentRow = {
   original_document_id: string | null;
   // DOC-12, owner (472) ג: imported with the provider's history (server only); out of debt until an owner or admin clears it
   imported_at: string | null;
+  // DOC-06, owner (480) ג: our total when the provider's differs, and the rounding review mark (server only)
+  expected_total_agorot: number | null;
+  rounding_review_at: string | null;
 };
 
 // DOC-02: a line of an accounting document (migration document_details), written with its document only, never changed
@@ -4692,7 +4695,13 @@ export type Database = {
       // DOC-05 / DOC-07: the invoice provider connection and issuing through it (migrations invoice_provider_settings, invoice_issue)
       invoice_provider_connect: { Args: { p_org: string; p_provider: string }; Returns: undefined };
       invoice_provider_disconnect: { Args: { p_org: string }; Returns: undefined };
-      invoice_provider_secret_set: { Args: { p_org: string; p_provider: string; p_ciphertext: string; p_key_version: number; p_account_ref: string }; Returns: string };
+      // DOC-06 (migrations invoice_provider_morning, invoice_issue_payments)
+      invoice_provider_secret_set: { Args: { p_org: string; p_provider: string; p_ciphertext: string; p_key_version: number; p_account_ref: string; p_environment: string }; Returns: string };
+      invoice_provider_connect_try: { Args: { p_org: string }; Returns: undefined };
+      invoice_provider_offered: { Args: { p_provider: string }; Returns: boolean };
+      invoice_provider_test_claim: { Args: { p_org: string; p_user: string }; Returns: Json };
+      invoice_provider_test_finish: { Args: { p_org: string; p_lease: string; p_result: string }; Returns: string };
+      accounting_document_rounding_clear: { Args: { p_org: string; p_document: string }; Returns: undefined };
       invoice_provider_check_recorded: { Args: { p_org: string; p_ok: boolean }; Returns: undefined };
       invoice_issue_customer: { Args: { p_org: string; p_kind: string; p_id: string }; Returns: Json };
       invoice_issue_begin: { Args: { p_org: string; p_key: string; p_kind: string; p_id: string; p_doc: Json }; Returns: Json };
