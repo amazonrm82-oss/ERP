@@ -193,6 +193,8 @@ export const EXPORT_TABLES: ReadonlyArray<ExportTable> = [
   { table: "invoice_provider_settings", file: "invoice-provider-settings.csv" },
   // DOC-16: the connection's sync log (kinds and codes only)
   { table: "invoice_provider_events", file: "invoice-provider-events.csv" },
+  // DOC-11: the provider's documents waiting to be assigned (with the provider's customer details while open)
+  { table: "invoice_document_inbox", file: "invoice-documents-to-assign.csv" },
   // RET-02
   { table: "review_request_settings", file: "review-request-settings.csv" },
   // HEB-09

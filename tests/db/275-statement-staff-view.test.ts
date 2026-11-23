@@ -311,7 +311,10 @@ describe("the staff's statement view (BAL-04)", () => {
   // with a pending payment link); the documents, payments, totals and bank selections are unchanged, so the staff view stays
   // as it is (it has no buttons) and the comparison above leaves `pay_links` out. Delta review (was eb4be50b…): `pay_links` calls
   // the helper only for a shown document with a pending link that has a page, once each; nothing else changed.
-  const REVIEWED_STATEMENT_PUBLIC_MD5 = "398ddd47dc3f7014255408f93bba4462";
+  // DOC-12 (owner (472) ג, review item 1; _invoice_imported_documents_statement.sql, was 398ddd47…): each row also says
+  // `imported`; an imported row's overdue days are 0 and it is left out of open_agorot and overdue_agorot. The staff view
+  // got the same three lines (rechecked: the comparison above still holds).
+  const REVIEWED_STATEMENT_PUBLIC_MD5 = "b9d266995a63c1d9ea4d3a0465d96518";
 
   it("statement_public is the body the staff view was checked against", async () => {
     const h = await asAdmin((q) => one<{ h: string }>(q, "select md5(p.prosrc) as h from pg_proc p where p.oid = 'public.statement_public(text,text)'::regprocedure"));

@@ -1,5 +1,5 @@
 import { calendarPath } from "@/features/calendar/range";
-import { invoicingSettingsPath } from "@/features/invoicing/paths";
+import { invoiceInboxPath, invoicingSettingsPath } from "@/features/invoicing/paths";
 import { cleanupPath } from "@/features/data-quality/paths";
 import { messageTemplatesPath } from "@/features/message-templates/paths";
 import { retentionListPath } from "@/features/lead-retention/paths";
@@ -88,6 +88,9 @@ export function notificationHref(orgId: string, entityType: string | null, entit
     // DOC-16: the invoice provider connection fell (the id is the business); its settings page shows the sync log
     case "invoice_provider":
       return invoicingSettingsPath(orgId);
+    // DOC-11: documents the invoice provider holds wait to be assigned (the id is the business)
+    case "invoice_inbox":
+      return invoiceInboxPath(orgId);
     default:
       return null;
   }

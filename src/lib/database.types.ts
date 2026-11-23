@@ -1108,6 +1108,39 @@ export type InvoiceProviderEventRow = {
   last_at: string;
 };
 
+// DOC-11: documents the invoice provider holds that matched no customer, waiting "to assign" (migration
+// invoice_document_pulls); server writes only
+export type InvoiceDocumentInboxRow = {
+  id: string;
+  organization_id: string;
+  provider: string;
+  provider_document_id: string;
+  doc_type: string;
+  number: string;
+  doc_date: string;
+  due_date: string | null;
+  amount_agorot: number;
+  net_agorot: number | null;
+  vat_agorot: number | null;
+  vat_rate_bp: number | null;
+  allocation_number: string | null;
+  currency: string;
+  customer_name: string | null;
+  customer_tax_id: string | null;
+  customer_email: string | null;
+  customer_phone: string | null;
+  customer_phone_e164: string | null;
+  pull_id: string | null;
+  status: string;
+  dismiss_reason: string | null;
+  document_id: string | null;
+  resolved_by: string | null;
+  resolved_at: string | null;
+  details_cleared_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 // DOC-05: the business's invoice provider (server-kept) and its issue defaults (migration invoice_provider_settings).
 export type InvoiceProviderSettingsRow = {
   id: string;
@@ -2778,6 +2811,8 @@ export type AccountingDocumentRow = {
   // DOC-02: the source quote (accepted, same customer) and a credit invoice's original document
   quote_id: string | null;
   original_document_id: string | null;
+  // DOC-12, owner (472) ג: imported with the provider's history (server only); out of debt until an owner or admin clears it
+  imported_at: string | null;
 };
 
 // DOC-02: a line of an accounting document (migration document_details), written with its document only, never changed
@@ -4470,6 +4505,7 @@ export type Database = {
       integration_events: ReadOnlyTable<IntegrationEventRow>;
       // DOC-16: owners and admins read; no client writes
       invoice_provider_events: ReadOnlyTable<InvoiceProviderEventRow>;
+      invoice_document_inbox: ReadOnlyTable<InvoiceDocumentInboxRow>;
       integrations: Table<IntegrationRow, { organization_id: string; provider: string; external_id?: string | null; name: string; config?: Json }, IntegrationWrite>;
       // SPD-07: owners and admins only; column grants (token made by the database; the form by the widget's trigger)
       site_widgets: Table<SiteWidgetRow, SiteWidgetWrite & { organization_id: string; name: string }, SiteWidgetWrite>;
@@ -4662,6 +4698,15 @@ export type Database = {
       invoice_issue_claim: { Args: { p_job: string; p_lease: string }; Returns: Json };
       invoice_issue_record: { Args: { p_job: string; p_lease: string; p_result: Json }; Returns: Json };
       invoice_issue_state: { Args: { p_org: string; p_request: string }; Returns: Json };
+      // DOC-11 / DOC-12: the documents.pull / documents.import worker's claim and record (service_role, the job's live lease),
+      // the history import, the sync card and the "to assign" list (migration invoice_document_pulls)
+      invoice_documents_claim: { Args: { p_job: string; p_lease: string }; Returns: Json };
+      invoice_documents_record: { Args: { p_job: string; p_lease: string; p_result: Json }; Returns: Json };
+      invoice_documents_import_start: { Args: { p_org: string; p_months?: number }; Returns: string };
+      invoice_documents_sync_status: { Args: { p_org: string }; Returns: Json };
+      invoice_document_assign: { Args: { p_org: string; p_item: string; p_contact?: string; p_company?: string }; Returns: string };
+      invoice_document_dismiss: { Args: { p_org: string; p_item: string; p_reason: string }; Returns: undefined };
+      accounting_document_imported_clear: { Args: { p_org: string; p_document: string }; Returns: undefined };
       // LNK-02 (owner (394) א): the payment_link.create worker's claim and record (service_role, the job's live lease)
       payment_link_page_claim: { Args: { p_job: string; p_lease: string }; Returns: Json };
       payment_link_page_record: { Args: { p_job: string; p_lease: string; p_result: Json }; Returns: Json };

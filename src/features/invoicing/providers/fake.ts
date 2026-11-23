@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import type { AllocationFailureCode, AllocationOutcome, CreditRequest, InvoiceCustomer, InvoiceProduct, InvoiceProvider, IssueRequest, ProviderDocument, ProviderFailure } from "./types";
+import type { AllocationFailureCode, AllocationOutcome, CreditRequest, InvoiceCustomer, InvoiceProduct, InvoiceProvider, IssueRequest, ListDocumentsQuery, ProviderDocument, ProviderFailure } from "./types";
 
 /**
  * DOC-06: the fake invoice provider (owner (270) (1) א: build behind a fake provider, hidden on the live site until a real
@@ -24,6 +24,8 @@ type FakeOptions = {
   allocationFailure?: (request: IssueRequest) => AllocationFailureCode | null;
   /** Tests (DOC-10): the provider says this request needs no allocation number (it judged the threshold) */
   allocationNotNeeded?: (request: IssueRequest) => boolean;
+  /** Tests (DOC-11): answer a failure instead of a page */
+  failList?: (query: ListDocumentsQuery) => ProviderFailure | null;
 };
 
 const issued = new Map<string, ProviderDocument>();
@@ -72,6 +74,14 @@ export function fakeProductUpserts(): number {
 /** Tests (DOC-13): how many times upsertCustomer reached the fake */
 export function fakeCustomerUpserts(): number {
   return upserts;
+}
+
+/**
+ * Tests and local runs (DOC-11): a document "issued directly at the provider" (never through this system), which the next
+ * pull finds. Its id is the fake's own shape; the same id twice replaces it.
+ */
+export function fakeSeedProviderDocument(document: ProviderDocument): void {
+  byId.set(document.providerDocumentId, document);
 }
 
 export function clearFakeInvoices(): void {
@@ -138,6 +148,7 @@ export function createFakeInvoiceProvider(options: FakeOptions = {}): InvoicePro
           totalAgorot: request.totals.totalAgorot,
           allocation,
           customerRef: request.customer.externalRef,
+          requestRef: request.idempotencyKey,
         }),
       };
     },
@@ -150,8 +161,18 @@ export function createFakeInvoiceProvider(options: FakeOptions = {}): InvoicePro
       const document = byId.get(providerDocumentId);
       return document ? { ok: true, document } : { ok: false, kind: "refused", code: "not_found" };
     },
-    async listDocumentsSince(date) {
-      return { ok: true, documents: [...byId.values()].filter((d) => d.date >= date) };
+    async listDocuments(query) {
+      const failure = options.failList?.(query);
+      if (failure) return failure;
+      // a stable order (date, then id) and the offset as the cursor: the same query twice answers the same pages
+      const all = [...byId.values()]
+        .filter((d) => d.date >= query.from && d.date <= query.to)
+        .sort((a, b) => (a.date === b.date ? a.providerDocumentId.localeCompare(b.providerDocumentId) : a.date.localeCompare(b.date)));
+      const start = query.cursor && /^[0-9]{1,9}$/.test(query.cursor) ? Number(query.cursor) : 0;
+      const size = Math.max(1, Math.min(query.pageSize, 100));
+      const documents = all.slice(start, start + size);
+      const next = start + size < all.length ? String(start + size) : null;
+      return { ok: true, documents, nextCursor: next };
     },
     async creditDocument(request) {
       calls += 1;
@@ -174,6 +195,7 @@ export function createFakeInvoiceProvider(options: FakeOptions = {}): InvoicePro
           totalAgorot: request.totals.totalAgorot,
           allocation: { status: "not_needed" },
           customerRef: byId.get(request.originalProviderDocumentId)?.customerRef ?? null,
+          requestRef: request.idempotencyKey,
         }),
       };
     },

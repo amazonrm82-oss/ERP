@@ -50,6 +50,8 @@ const answerSchema = z.object({
       amount_agorot: money,
       balance_agorot: money,
       overdue_days: z.coerce.number().int().min(0),
+      // DOC-12, owner (472) ג: a document imported with the provider's history: listed, never overdue, in no total (absent before 021358)
+      imported: z.boolean().optional(),
     }),
   ),
   more: z.coerce.number().int().min(0),
@@ -73,6 +75,8 @@ export type StatementLine = {
   amountAgorot: number;
   balanceAgorot: number;
   overdueDays: number;
+  /** DOC-12: imported with the provider's history; its balance is in no total */
+  imported: boolean;
   /** LNK-06: the "לתשלום" button's address (https only); absent or null = no button */
   payUrl?: string | null;
 };
@@ -132,6 +136,7 @@ export function publicStatementFrom(raw: unknown): PublicStatement | null {
       amountAgorot: d.amount_agorot,
       balanceAgorot: d.balance_agorot,
       overdueDays: d.overdue_days,
+      imported: d.imported === true,
       payUrl: sendablePayUrl(pay_links?.find((p) => p.type === d.type && p.number === d.number)?.url ?? null),
     })),
     more,
@@ -165,6 +170,14 @@ export function morePaymentsText(n: number): string | null {
 }
 
 /** "באיחור של 12 ימים" / "באיחור של יום אחד", or null when not late. */
+/** DOC-12, owner (472) ג: the mark of an imported document's row (listed, out of the totals). */
+export const IMPORTED_LINE_TEXT = "מיובא, לא נכלל בסך הכול";
+
+/** The row's note: the imported mark, else how late it is (null = nothing to say). */
+export function lineNoteText(line: { imported: boolean; overdueDays: number }): string | null {
+  return line.imported ? IMPORTED_LINE_TEXT : overdueText(line.overdueDays);
+}
+
 export function overdueText(days: number): string | null {
   if (days <= 0) return null;
   return days === 1 ? "באיחור של יום אחד" : `באיחור של ${days} ימים`;

@@ -144,6 +144,8 @@ export const ENTITY_LABELS: Record<string, string> = {
   // MNY-04
   anomaly_alert_settings: "התראות חריגה",
   invoice_provider_settings: "ספק החשבוניות",
+  // DOC-11: a document of the provider waiting to be assigned
+  invoice_document_inbox: "מסמך מהספק לשיוך",
   // RPT-03
   report_schedules: "דוח מתוזמן",
   report_schedule_recipients: "נמען של דוח מתוזמן",
@@ -248,6 +250,8 @@ export const ACTION_LABELS: Record<string, string> = {
   refund_request: "בקשת החזר דרך ספק הסליקה",
   // LNK-07 review (4): an unclear provider refund closed after checking at the provider (the outcome and the amount)
   refund_request_close: "סגירת בקשת החזר אחרי בדיקה אצל ספק הסליקה",
+  // DOC-11 (owner (475) א): a document of the provider removed from the "to assign" list, with its reason
+  invoice_document_dismiss: "הסרת מסמך מהספק מרשימת השיוך",
   // BIL-02..BIL-06: the owner's billing of the business with Mexuz (ids, plan, seats, cycle and amounts; never a card detail)
   billing_change: "שינוי חבילה ותשלום",
   billing_schedule: "שינוי חבילה למחזור הבא",

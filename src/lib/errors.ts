@@ -116,6 +116,15 @@ const LIMIT_MESSAGES: Record<string, string> = {
   "invoice:provider": "ספק החשבוניות הזה לא זמין כרגע, ולא הופק מסמך. נסו שוב מאוחר יותר, או בקשו ממנהל המערכת לבדוק את החיבור בהגדרות.",
   "invoice:order_cancelled": "ההזמנה הזאת בוטלה, ולא מפיקים ממנה חשבונית או קבלה. בחרו את העסקה, את איש הקשר או הזמנה אחרת.",
   "invoice:busy": "הספק מטפל בבקשה הזאת ממש עכשיו. חכו דקה ונסו שוב.",
+  // DOC-11 / DOC-12 (migration invoice_document_pulls): the provider's documents, pulled and assigned
+  "invoice_import:exists": "המסמכים הקודמים של הספק כבר נקלטו, או שהקליטה עדיין רצה. מסמכים חדשים נקלטים מעצמם פעם בשעה; אפשר לראות אותם ברשימת המסמכים.",
+  "invoice_import:months": "אפשר לקלוט מסמכים של חודש עד 84 חודשים אחורה. בחרו תקופה אחרת.",
+  "invoice_inbox:handled": "המסמך הזה כבר טופל. רעננו את הדף.",
+  "invoice_inbox:contact": "בחרו איש קשר או חברה פעילים שאתם רואים.",
+  "invoice_inbox:recorded": "המסמך הזה כבר נרשם במערכת בינתיים. רעננו את הדף.",
+  "invoice_inbox:reason": "כתבו למה המסמך לא שייך לעסק (עד 500 תווים).",
+  "document:not_imported": "המסמך הזה כבר נספר בחובות. רעננו את הדף.",
+  "invoice_inbox:duplicate": "מסמך מהסוג הזה עם המספר הזה כבר רשום בעסק. בדקו אם הוא נרשם ידנית.",
   "invoice:type_exempt": 'עסק שלא גובה מע"מ (עוסק פטור או עמותה) לא מפיק חשבונית מס או חשבונית מס קבלה. בחרו קבלה או חשבון עסקה.',
   // DOC-14 (migration invoice_credit): a credit invoice through the provider
   "invoice_credit:original": "את המסמך הזה לא מזכים דרך הספק. בחרו חשבונית מס או חשבונית מס קבלה פעילה שהופקה דרך ספק החשבוניות שהעסק מחובר אליו.",

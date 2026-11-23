@@ -2,14 +2,20 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import Link from "next/link";
+
+import { DocumentImportForm } from "@/features/invoicing/components/document-sync";
 import { CloseIssueRequestButton, ConnectionButtons, InvoiceDefaultsForm } from "@/features/invoicing/components/invoicing-settings";
+import { invoiceInboxPath } from "@/features/invoicing/paths";
+import { canStartImport, pullSummaryText } from "@/features/invoicing/sync";
+import { getSyncStatus } from "@/features/invoicing/sync-queries";
 import { getDocumentDelivery } from "@/features/document-links/queries";
 import { DOCUMENT_TYPE_LABELS } from "@/features/documents/schema";
 import { invoiceProviderEventText } from "@/features/invoicing/provider-events";
 import { getInvoiceProviderEvents, getInvoicingAccess, getInvoicingSettings, getOpenIssueRequests } from "@/features/invoicing/queries";
 import { isAdminRole } from "@/features/settings/permissions";
 import { getOrgContext } from "@/features/shell/queries";
-import { formatDateTime, formatMoney } from "@/lib/format";
+import { formatDate, formatDateTime, formatMoney } from "@/lib/format";
 
 export const metadata: Metadata = { title: "ספק חשבוניות" };
 
@@ -30,6 +36,8 @@ export default async function InvoicingSettingsPage({ params }: Props) {
   // DOC-16: owners and admins read the connection's sync log (RLS); nobody else is shown an empty one
   const showLog = isAdminRole(context.role);
   const events = showLog ? await getInvoiceProviderEvents(orgId) : [];
+  // DOC-11 / DOC-12: the documents issued at the provider (the definer answers {allowed:false} to anyone who does not record)
+  const sync = access.connected ? await getSyncStatus(orgId) : null;
   const otherProvider = settings.connected && settings.provider !== access.offered;
   return (
     <div className="space-y-5">
@@ -53,6 +61,46 @@ export default async function InvoicingSettingsPage({ params }: Props) {
           )}
         </CardBody>
       </Card>
+      {sync && sync.allowed ? (
+        <Card aria-labelledby="invoicing-sync">
+          <CardHeader id="invoicing-sync" title="מסמכים שהופקו אצל הספק" />
+          <CardBody className="space-y-3 text-sm">
+            <p className="text-ink-soft">
+              פעם בשעה המערכת קולטת מסמכים שהופקו ישירות אצל הספק ומשייכת אותם לאיש הקשר או לחברה לפי מספר עוסק, אימייל או טלפון. מסמך שלא שויך מחכה ברשימת &quot;לשיוך&quot;. מסמכים
+              שהמערכת עצמה ביקשה מהספק לא נקלטים פעמיים.
+            </p>
+            {sync.lastPull ? (
+              <p>
+                סנכרון אחרון ({formatDateTime(sync.lastPull.at)}): {pullSummaryText(sync.lastPull)}
+              </p>
+            ) : (
+              <p className="text-ink-soft">עוד לא היה סנכרון.</p>
+            )}
+            {sync.openInbox > 0 ? (
+              <p>
+                <Link href={invoiceInboxPath(orgId)} className="text-accent-strong underline-offset-4 hover:underline">
+                  {sync.openInbox} מסמכים מחכים לשיוך
+                </Link>
+              </p>
+            ) : null}
+            <h3 className="pt-2 font-medium">מסמכים קודמים</h3>
+            {sync.import ? (
+              <p>
+                {formatDate(sync.import.from)} עד {formatDate(sync.import.to)}: {pullSummaryText(sync.import)}
+              </p>
+            ) : (
+              <p className="text-ink-soft">אפשר לקלוט פעם אחת את המסמכים שהופקו אצל הספק לפני החיבור. הם מסומנים &quot;מיובא&quot;, לא מפעילים אוטומציות ולא נספרים בחובות ובגבייה, עד שבעלים או מנהל מערכת כוללים מסמך בחובות מכרטיס הלקוח.</p>
+            )}
+            {canStartImport(sync) ? (
+              access.canManage ? (
+                <DocumentImportForm orgId={orgId} />
+              ) : (
+                <p className="text-ink-soft">רק בעלים ומנהלי מערכת מתחילים את קליטת המסמכים הקודמים.</p>
+              )
+            ) : null}
+          </CardBody>
+        </Card>
+      ) : null}
       {openRequests.length > 0 ? (
         <Card aria-labelledby="invoicing-open-requests">
           <CardHeader id="invoicing-open-requests" title="בקשות הפקה שלא הסתיימו" />

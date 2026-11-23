@@ -105,6 +105,19 @@ export type AllocationOutcome =
   | { status: "failed"; code: AllocationFailureCode }
   | { status: "not_needed" };
 
+/**
+ * DOC-11: the customer a document names, as the provider holds them (only what matching needs). Every field may be null:
+ * an adapter passes on what its provider answers and never guesses.
+ */
+export type ProviderDocumentClient = {
+  /** The provider's own id of the customer (DOC-13 keeps it for customers we made there) */
+  providerClientId: string | null;
+  name: string | null;
+  taxId: string | null;
+  email: string | null;
+  phone: string | null;
+};
+
 export type ProviderDocument = {
   providerDocumentId: string;
   type: ProviderDocumentType;
@@ -115,7 +128,29 @@ export type ProviderDocument = {
   allocation: AllocationOutcome;
   /** The customer's ref as we sent it (DOC-11 matching), when the provider keeps it */
   customerRef: string | null;
+  /** DOC-11: before VAT and the VAT, when the provider gives them (both or neither; net + vat = total) */
+  netAgorot?: number | null;
+  vatAgorot?: number | null;
+  /** DOC-11: the VAT rate in basis points, when the provider gives it */
+  rateBp?: number | null;
+  /** DOC-11: the provider's due date (YYYY-MM-DD), when it keeps one; the system never works one out for a pulled document */
+  dueDate?: string | null;
+  /**
+   * DOC-11: the idempotency key the document was issued with, when the provider keeps it (e.g. a remarks or external-id
+   * field): a document this system asked for is recorded by invoice.issue, never by the pull
+   */
+  requestRef?: string | null;
+  /** DOC-11: the customer as the provider holds them; null when the provider answers none */
+  client?: ProviderDocumentClient | null;
 };
+
+/**
+ * DOC-11 / DOC-12: one page of the documents a provider holds, by document date (both days inclusive, the business's
+ * days). `cursor` is the adapter's own opaque paging token (null = the first page; at most 500 characters), so an adapter that
+ * pages by number (Morning: page + pageSize) or by token fits the same call. Every type is listed, credit invoices included.
+ */
+export type ListDocumentsQuery = { from: string; to: string; cursor: string | null; pageSize: number };
+export type DocumentsPage = { documents: ProviderDocument[]; nextCursor: string | null };
 
 /**
  * Why a call did not succeed. `retry` = nothing is known to have happened at the provider (a timeout before the answer, a
@@ -151,8 +186,13 @@ export interface InvoiceProvider {
    * Not found = `{ok: false, kind: "refused", code: "not_found"}`.
    */
   findDocument(idempotencyKey: string): Promise<ProviderResult<{ document: ProviderDocument }>>;
-  /** DOC-11 / DOC-12: documents from a date on (sync and history) */
-  listDocumentsSince(date: string): Promise<ProviderResult<{ documents: ProviderDocument[] }>>;
+  /**
+   * DOC-11 / DOC-12: one page of the documents dated within the range (sync and history). An adapter authenticates with the
+   * business's own credentials (INT-02, decrypted only for the call), never a key shared by every business, and must bind those
+   * credentials to ONE business (as CAP-11 binds a Meta page): the same provider account connected by two businesses never
+   * pulls one business's documents into the other.
+   */
+  listDocuments(query: ListDocumentsQuery): Promise<ProviderResult<DocumentsPage>>;
   /** DOC-14: a credit invoice that refers to the original */
   creditDocument(request: CreditRequest): Promise<ProviderResult<{ document: ProviderDocument }>>;
   /** A link to the document's PDF at the provider, for a short time */

@@ -14,7 +14,8 @@ import { PromiseLine } from "@/features/collection/components/promise-line";
 import { getCollectionAccess, listPromises } from "@/features/collection/queries";
 import { HolderFiles } from "@/features/files/components/holder-files";
 import { listHolderFiles } from "@/features/files/holder-queries";
-import type { MoneySubject } from "@/features/payments/money-subject";
+import { ClearImportedButton } from "@/features/invoicing/components/document-sync";
+import { moneySubjectPath, type MoneySubject } from "@/features/payments/money-subject";
 import { getInvoicingAccess } from "@/features/invoicing/queries";
 import { creditDocumentPath, issueDocumentPath } from "@/features/invoicing/paths";
 import { DocumentSendButton } from "@/features/document-links/components/document-send-button";
@@ -185,7 +186,20 @@ export async function RecordDocumentsCard({ orgId, subject }: Props) {
                           <Badge tone="warning">לא נשלח ללקוח</Badge>
                         </>
                       ) : null}
+                      {/* DOC-12, owner (472) ג: imported with the provider's history, out of debt until an owner or admin includes it */}
+                      {doc.imported ? (
+                        <>
+                          {" "}
+                          <Badge tone="neutral">מיובא</Badge>
+                        </>
+                      ) : null}
                     </p>
+                    {doc.imported && !doc.cancelled && context.canWrite && (context.role === "owner" || context.role === "admin") ? (
+                      <div className="flex flex-wrap items-center gap-2 text-sm text-ink-soft">
+                        <span>נקלט עם המסמכים הקודמים של הספק ולא נספר בחובות ובגבייה.</span>
+                        <ClearImportedButton orgId={orgId} documentId={doc.id} path={moneySubjectPath(orgId, subject)} />
+                      </div>
+                    ) : null}
                     <p className="text-sm text-ink-soft">
                       {formatDate(`${doc.docDate}T12:00:00Z`)}
                       {doc.createdBy && names.get(doc.createdBy) ? ` · נרשם על ידי ${names.get(doc.createdBy)}` : ""}

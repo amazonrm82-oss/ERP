@@ -14,7 +14,7 @@ import { BANK_HEADING, type DocumentBank } from "@/features/quotes/bank";
 import { bankPdfText } from "@/features/quotes/pdf";
 import { formatDate, formatMoney } from "@/lib/format";
 
-import { moreDocumentsText, morePaymentsText, overdueText, type PublicStatement } from "./public";
+import { lineNoteText, moreDocumentsText, morePaymentsText, type PublicStatement } from "./public";
 
 const day = (iso: string | null) => (iso ? formatDate(`${iso}T12:00:00Z`) : "");
 
@@ -110,7 +110,7 @@ export function publicStatementPdfDocument(data: PublicStatement, logo: PdfLogo 
         day(line.dueDate),
         formatMoney(line.amountAgorot),
         { text: formatMoney(line.balanceAgorot), bold: true },
-        overdueText(line.overdueDays) ?? "",
+        lineNoteText(line) ?? "",
       ],
     }));
     rows.push({ cells: [{ text: "סך הכול לתשלום", bold: true }, "", "", "", { text: formatMoney(data.openAgorot), bold: true }, ""] });

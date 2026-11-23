@@ -62,12 +62,14 @@ export type AccountingDocument = {
   // DOC-15: the records it hangs on (the WhatsApp message to the customer is logged on the contact, else the deal)
   dealId: string | null;
   contactId: string | null;
+  // DOC-12, owner (472) ג: imported with the provider's history, out of debt until an owner or admin clears it (server only)
+  imported: boolean;
 };
 
 export type DocumentsSubject = MoneySubject;
 
 const RECORD_COLUMNS =
-  "id, doc_type, number, doc_date, amount_agorot, proforma_id, due_date, status, cancel_reason, cancelled_at, cancelled_by, created_by, created_at, provider, allocation_number, allocation_error_code, net_agorot, vat_agorot, vat_rate_bp, quote_id, original_document_id, credit_reason, deal_id, contact_id";
+  "id, doc_type, number, doc_date, amount_agorot, proforma_id, due_date, status, cancel_reason, cancelled_at, cancelled_by, created_by, created_at, provider, allocation_number, allocation_error_code, net_agorot, vat_agorot, vat_rate_bp, quote_id, original_document_id, credit_reason, deal_id, contact_id, imported_at";
 
 type RecordRow = {
   id: string;
@@ -94,6 +96,7 @@ type RecordRow = {
   credit_reason: string | null;
   deal_id: string | null;
   contact_id: string | null;
+  imported_at: string | null;
 };
 
 const num = (value: number | null) => (value === null ? null : Number(value));
@@ -124,6 +127,7 @@ function documentFromRow(row: RecordRow, docType: DocumentType): AccountingDocum
     creditReason: row.credit_reason,
     dealId: row.deal_id,
     contactId: row.contact_id,
+    imported: row.imported_at !== null,
   };
 }
 
@@ -480,6 +484,30 @@ export async function customerNames(orgId: string, rows: readonly CustomerRow[])
     (row.deal_id ? dealNames.get(row.deal_id) : undefined) ??
     (row.company_id ? companyNames.get(row.company_id) : undefined) ??
     null;
+}
+
+/**
+ * DOC-11 (owner (473) ג): the documents recorded on the company itself (a provider's document matched to it, or assigned
+ * to it), newest first (at most 100), opening balances left to their own card; read with the user's session.
+ */
+export async function listCompanyDocuments(orgId: string, companyId: string): Promise<{ documents: AccountingDocument[]; names: Map<string, string> }> {
+  const supabase = await createClient();
+  const rows = must(
+    await supabase
+      .from("accounting_documents")
+      .select(RECORD_COLUMNS)
+      .eq("organization_id", orgId)
+      .eq("company_id", companyId)
+      .neq("doc_type", "opening_balance")
+      .order("doc_date", { ascending: false })
+      .order("created_at", { ascending: false })
+      .order("id")
+      .limit(100),
+    "company documents",
+  );
+  const documents = rows.flatMap((row): AccountingDocument[] => (isDocumentType(row.doc_type) ? [documentFromRow(row, row.doc_type)] : []));
+  const names = await getUserNames(documents.flatMap((d) => [d.createdBy, d.cancelledBy]));
+  return { documents, names };
 }
 
 /** GAP-12: a company's opening balances, newest first (at most 20), with who recorded or cancelled them. */

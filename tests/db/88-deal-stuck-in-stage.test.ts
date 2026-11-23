@@ -274,6 +274,16 @@ const RERUN = [
   // DOC-18 redefines the automation trigger functions of _payment_link_outcomes.sql and app.run_automation_actions() last
   migrationFile("_document_automations.sql"),
   migrationFile("_document_automations_validate.sql"),
+  // DOC-11 / DOC-12 redefine app.job_kinds() and app.job_payload_ok() of _billing_job_kind.sql last (documents.pull,
+  // documents.import), and app.accounting_documents_due_date() (a pulled document's due date is the provider's)
+  migrationFile("_invoice_documents_job_kinds.sql"),
+  migrationFile("_invoice_document_pulls.sql"),
+  // RVW-136: validates accounting_documents_company_shape, which the file before adds not valid
+  migrationFile("_accounting_documents_company_shape_validate.sql"),
+  // DOC-12 (owner (472) ג) redefines the debt, aging, collection, promise, money-waiting and digest functions last
+  migrationFile("_invoice_imported_documents_out_of_debt.sql"),
+  // DOC-12 (owner (472) ג, review item 1) redefines public.statement_public (and the staff statement, the ledger) last
+  migrationFile("_invoice_imported_documents_statement.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

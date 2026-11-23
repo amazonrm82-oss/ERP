@@ -786,9 +786,11 @@ describe("background job queue (OPS-04)", () => {
   // functions are pinned below).
   // BIL-03/04/07: billing.charge, owner's answer (419) א, 18 November 2026 (test 395-subscription-billing; its functions are
   // pinned there).
-  it("(55) א: the job kinds are exactly {message.send, import.run, export.run, digest.send, report.send, invite.send, invoice.issue, payment_link.create, payment_link.refund, signup.send, billing.charge}", async () => {
+  // DOC-11 / DOC-12: documents.pull and documents.import, owner's answer (270) (2) א, 11 November 2026 (test
+  // 397-invoice-document-pulls; its functions are pinned there).
+  it("(55) א: the job kinds are exactly {message.send, import.run, export.run, digest.send, report.send, invite.send, invoice.issue, payment_link.create, payment_link.refund, signup.send, billing.charge, documents.pull, documents.import}", async () => {
     const kinds = await asAdmin(async (q) => (await q<{ k: string[] }>("select app.job_kinds() as k")).rows[0].k);
-    expect(kinds).toEqual(["message.send", "import.run", "export.run", "digest.send", "report.send", "invite.send", "invoice.issue", "payment_link.create", "payment_link.refund", "signup.send", "billing.charge"]);
+    expect(kinds).toEqual(["message.send", "import.run", "export.run", "digest.send", "report.send", "invite.send", "invoice.issue", "payment_link.create", "payment_link.refund", "signup.send", "billing.charge", "documents.pull", "documents.import"]);
   });
 
   // USR-11 / WAB-03 (owner (267) א, (375) ב): the daily summary's worker path, pinned like the queue's own functions (body,
@@ -814,7 +816,8 @@ describe("background job queue (OPS-04)", () => {
     );
     expect(Object.fromEntries(rows.map((r) => [r.name, r.md5]))).toEqual({
       "app.digest_clear_plain_tokens": "0a53262a76acd73521c1eb47b9243b7a",
-      "app.digest_counts": "ed1b0536553b2bb295bed86e510251ae",
+      // DOC-12, owner (472) ג (_invoice_imported_documents_out_of_debt.sql, was ed1b0536…): `d.imported_at is null` in the debt count only
+      "app.digest_counts": "d387ef0dbf520cc40c486cd6704e3c99",
       "app.digest_read_teams": "bb86c3271563d842794c72d3637d9a0e",
       "app.digest_run_at": "82a56a6aa7b81b868840493820ca17c9",
       "app.digest_stop_token_issue": "0af61d7bf17251d5d560308571b1c4f9",

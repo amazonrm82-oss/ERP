@@ -4,7 +4,7 @@ import { PayButton } from "@/features/payment-links/components/pay-button";
 import { BankSection } from "@/features/quotes/components/bank-section";
 import { formatDate, formatMoney } from "@/lib/format";
 
-import { moreDocumentsText, morePaymentsText, overdueText, type PublicStatement } from "../public";
+import { lineNoteText, moreDocumentsText, morePaymentsText, type PublicStatement } from "../public";
 
 const day = (iso: string | null) => (iso ? formatDate(`${iso}T12:00:00Z`) : "");
 
@@ -113,7 +113,7 @@ export function StatementView({ data, logoUrl }: { data: PublicStatement; logoUr
                     <span>סכום: {formatMoney(line.amountAgorot)}</span>
                     <span className="font-semibold">יתרה: {formatMoney(line.balanceAgorot)}</span>
                   </p>
-                  {overdueText(line.overdueDays) ? <p className="text-danger">{overdueText(line.overdueDays)}</p> : null}
+                  {lineNoteText(line) ? <p className={line.imported ? "text-ink-soft" : "text-danger"}>{lineNoteText(line)}</p> : null}
                   {line.payUrl ? (
                     <p className="pt-1">
                       <PayButton url={line.payUrl} what={docName(line)} />
@@ -170,7 +170,7 @@ export function StatementView({ data, logoUrl }: { data: PublicStatement; logoUr
                       <td className="px-2 py-2 whitespace-nowrap">{day(line.dueDate)}</td>
                       <td className="px-2 py-2 text-end tabular-nums whitespace-nowrap">{formatMoney(line.amountAgorot)}</td>
                       <td className="px-2 py-2 text-end font-semibold tabular-nums whitespace-nowrap">{formatMoney(line.balanceAgorot)}</td>
-                      <td className="px-2 py-2 text-danger">{overdueText(line.overdueDays) ?? ""}</td>
+                      <td className={`px-2 py-2 ${line.imported ? "text-ink-soft" : "text-danger"}`}>{lineNoteText(line) ?? ""}</td>
                       {payColumn ? <td className="px-2 py-2 print:hidden">{line.payUrl ? <PayButton url={line.payUrl} what={docName(line)} /> : null}</td> : null}
                     </tr>
                   ))}

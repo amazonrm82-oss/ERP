@@ -291,6 +291,8 @@ describe("tenant isolation", () => {
     );
     // DOC-16: a line of A's invoice provider sync log (written only by the server's triggers; no client write grant)
     await asAdmin((q) => q("insert into public.invoice_provider_events (organization_id, provider, kind, day) values ($1, 'fake', 'connected', current_date)", [orgA]));
+    // DOC-11: a document of A's provider waiting to be assigned (written only by the pull's definers; no client write grant)
+    await asAdmin((q) => q("insert into public.invoice_document_inbox (organization_id, provider, provider_document_id, doc_type, number, doc_date, amount_agorot) values ($1, 'fake', 'fake_doc_tenant', 'tax_invoice', '1', '2026-11-01', 100)", [orgA]));
     // QUO-10: the customer opened A's quote (written by the server only)
     await asAdmin((q) => q("insert into public.quote_views (organization_id, quote_id) values ($1, $2)", [orgA, ids.quoteA]));
     // LIB-02: a library link sent to A's lead (written only by public.library_link_create; no client write grant)
@@ -509,6 +511,8 @@ describe("tenant isolation", () => {
     "invoice_provider_settings",
     // DOC-16: the connection's sync log
     "invoice_provider_events",
+    // DOC-11: documents to assign
+    "invoice_document_inbox",
     // RET-02
     "review_request_settings",
     // HEB-09
@@ -806,6 +810,8 @@ describe("tenant isolation", () => {
       invoice_provider_settings: "locale = locale",
       // no client write grant at all (definer triggers write): a permission error is the expected outcome
       invoice_provider_events: "hits = hits",
+      // no client write grant at all (definers write): a permission error is the expected outcome
+      invoice_document_inbox: "number = number",
       review_request_settings: "delay_days = delay_days",
       // no delete grant at all: a permission error is the expected outcome for the delete
       org_sending_pauses: "reason = reason",
@@ -1022,6 +1028,7 @@ describe("tenant isolation", () => {
       ["insert into public.anomaly_alert_settings (organization_id, idle_rep_days) values ($1, 4)", [orgA]],
       ["insert into public.invoice_provider_settings (organization_id) values ($1)", [orgA]],
       ["insert into public.invoice_provider_events (organization_id, provider, kind, day) values ($1, 'fake', 'connected', current_date)", [orgA]],
+      ["insert into public.invoice_document_inbox (organization_id, provider, provider_document_id, doc_type, number, doc_date, amount_agorot) values ($1, 'fake', 'fake_doc_tenant', 'tax_invoice', '1', '2026-11-01', 100)", [orgA]],
       ["insert into public.review_request_settings (organization_id, delay_days) values ($1, 3)", [orgA]],
       ["insert into public.org_sending_pauses (organization_id, paused, reason) values ($1, true, 'x')", [orgA]],
       ["insert into public.org_message_settings (organization_id) values ($1)", [orgA]],

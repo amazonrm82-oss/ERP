@@ -107,9 +107,11 @@ describe("the fake adapter", () => {
     const read = await provider.getDocument(issued.document.providerDocumentId);
     expect(read.ok && read.document.number).toBe(issued.document.number);
     expect((await provider.getDocument("nope")).ok).toBe(false);
-    const listed = await provider.listDocumentsSince("2026-11-01");
+    const listed = await provider.listDocuments({ from: "2026-11-01", to: "2026-11-30", cursor: null, pageSize: 100 });
     expect(listed.ok && listed.documents.map((d) => d.providerDocumentId)).toEqual([issued.document.providerDocumentId]);
-    const later = await provider.listDocumentsSince("2026-12-01");
+    expect(listed.ok && listed.documents[0].requestRef).toBe("k-r");
+    expect(listed.ok && listed.nextCursor).toBeNull();
+    const later = await provider.listDocuments({ from: "2026-12-01", to: "2026-12-31", cursor: null, pageSize: 100 });
     expect(later.ok && later.documents).toEqual([]);
     const credit = await provider.creditDocument({
       idempotencyKey: "k-c",

@@ -39,6 +39,7 @@ function statement(docs: number, payments: number): PublicStatement {
       amountAgorot: 123450,
       balanceAgorot: 100000,
       overdueDays: i % 3 === 0 ? 0 : 17,
+      imported: false,
     })),
     more: docs > 50 ? 3 : 0,
     payments: Array.from({ length: payments }, (_, i) => ({

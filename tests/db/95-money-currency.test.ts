@@ -207,6 +207,10 @@ describe("currency next to every amount", () => {
         const contact = (await q<{ id: string }>("insert into public.contacts (organization_id, first_name) values ($1, 'לקוח לקישור') returning id", [org])).rows[0].id;
         await q("insert into public.payment_links (organization_id, contact_id, amount_agorot, expires_on, provider) values ($1, $2, 1000, current_date + 1, 'fake')", [org, contact]);
       },
+      // DOC-11 (the row is the server's)
+      invoice_document_inbox: async (q) => {
+        await q("insert into public.invoice_document_inbox (organization_id, provider, provider_document_id, doc_type, number, doc_date, amount_agorot) values ($1, 'fake', 'fake_doc_currency', 'receipt', 'CUR-1', current_date, 1000)", [org]);
+      },
       // PKG-01 (triggers are off here: the row is the server's)
       punch_cards: async (q) => {
         const contact = (await q<{ id: string }>("insert into public.contacts (organization_id, first_name) values ($1, 'לקוח לכרטיסייה') returning id", [org])).rows[0].id;

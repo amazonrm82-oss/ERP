@@ -23,6 +23,8 @@ const baseLineSchema = z.object({
   amount: money,
   debit: money,
   credit: money,
+  // DOC-12, owner (472) ג: a document imported with the provider's history; listed, it moves no figure (absent before 021358)
+  imported: z.boolean().optional(),
 });
 export type LedgerLine = z.infer<typeof baseLineSchema>;
 const fullLineSchema = baseLineSchema.extend({ balance: money });
@@ -103,6 +105,7 @@ export function lineTitle(line: LedgerLine): string {
 export function lineNote(line: LedgerLine): string | null {
   if (line.kind === "document") {
     if (line.status === "cancelled") return "בוטל, לא נספר";
+    if (line.imported) return "מיובא, לא נספר ביתרה";
     if (line.type === "proforma" && line.invoice_number) return `הועבר לחשבונית מס ${line.invoice_number}`;
     if (line.type === "tax_invoice" && line.proforma_number) return `במקום חשבון עסקה ${line.proforma_number}: נספר רק ההפרש`;
     if (line.type === "receipt") return "אישור תשלום, בלי סכום ביתרה";

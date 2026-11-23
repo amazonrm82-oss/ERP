@@ -24,3 +24,6 @@ export const creditDocumentPath = (orgId: string, documentId: string) => `/o/${o
 export function issueSourcePath(orgId: string, kind: IssueSourceKind, id: string): string {
   return kind === "quote" ? quotePath(orgId, id) : moneySubjectPath(orgId, { kind, id });
 }
+
+/** DOC-11: the documents the provider holds that wait for a person to assign them to a customer. */
+export const invoiceInboxPath = (orgId: string) => `/o/${orgId}/documents/to-assign`;

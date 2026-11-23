@@ -242,7 +242,8 @@ describe("the customer's statement link (BAL-04)", () => {
     expect(Object.keys(p.business).sort()).toEqual(["address_line", "city", "email", "legal_name", "name", "phone", "postal_code", "tax_id"]);
     expect(Object.keys(p.brand).sort()).toEqual(["color", "logo"]);
     expect(Object.keys(p.totals).sort()).toEqual(["credit_agorot", "open_agorot", "overdue_agorot"]);
-    for (const d of p.documents) expect(Object.keys(d).sort()).toEqual(["amount_agorot", "balance_agorot", "doc_date", "due_date", "number", "overdue_days", "type"]);
+    // DOC-12 (owner (472) ג, review item 1): `imported` marks a document imported with the provider's history
+    for (const d of p.documents) expect(Object.keys(d).sort()).toEqual(["amount_agorot", "balance_agorot", "doc_date", "due_date", "imported", "number", "overdue_days", "type"]);
     expect(JSON.stringify(p)).not.toMatch(UUID);
     expect(JSON.stringify(p)).not.toContain("הערה פנימית");
     expect(JSON.stringify(p)).not.toContain("REF-SECRET");

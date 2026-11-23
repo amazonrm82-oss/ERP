@@ -1,11 +1,11 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useState } from "react";
 
-import { SearchPicker, type SearchPickerChoice } from "@/components/ui/search-picker";
+import type { SearchPickerChoice } from "@/components/ui/search-picker";
 import { ContactPicker } from "@/features/contacts/components/contact-picker";
 
-import { searchDocumentCompaniesAction } from "../picker-actions";
+import { CompanyPicker } from "./company-picker";
 
 /**
  * DOC-03: the list's customer filter: a contact or a company (one of them; picking one clears the other). The picks travel
@@ -13,7 +13,6 @@ import { searchDocumentCompaniesAction } from "../picker-actions";
  */
 export function DocumentCustomerFilter({ orgId, contact, company }: { orgId: string; contact: SearchPickerChoice; company: SearchPickerChoice }) {
   const [kind, setKind] = useState<"contact" | "company">(company ? "company" : "contact");
-  const searchCompanies = useCallback((query: string) => searchDocumentCompaniesAction(orgId, query), [orgId]);
   return (
     <div className="w-full space-y-1.5 sm:w-72">
       <fieldset className="flex items-center gap-3 text-sm">
@@ -30,7 +29,7 @@ export function DocumentCustomerFilter({ orgId, contact, company }: { orgId: str
       {kind === "contact" ? (
         <ContactPicker orgId={orgId} name="contact" label="לקוח" initial={contact} />
       ) : (
-        <SearchPicker name="company" label="לקוח" initial={company} search={searchCompanies} placeholder="הקלידו שם חברה" />
+        <CompanyPicker orgId={orgId} name="company" label="לקוח" initial={company} />
       )}
     </div>
   );

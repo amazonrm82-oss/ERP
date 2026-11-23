@@ -122,15 +122,16 @@ describe("opening balance (GAP-12)", () => {
     const c2 = await contact();
     expect((await row(await opening(admin, c2, -20000))).amount_agorot).toBe("-20000");
     expect((await pgError(opening(owner, await contact(), 0))).code).toBe("23514");
-    // the others: a number is required, never negative, never a company, and the type+number pair stays unique
+    // the others: a number is required, never negative, and the type+number pair stays unique; DOC-11, owner (473) ג: since
+    // migration invoice_document_pulls every type may be recorded on a company with no contact
     expect((await pgError(doc("tax_invoice", c, 100, null))).code).toBe("23514");
     expect((await pgError(doc("credit_invoice", c, -100, "CR-1"))).code).toBe("23514");
     await doc("tax_invoice", c, 100, "OB-INV-1");
     expect((await pgError(doc("tax_invoice", c, 100, "OB-INV-1"))).hint).toBe("document:duplicate");
     const co = await company();
     expect(
-      (await pgError(run(owner, (q) => q("insert into public.accounting_documents (organization_id, company_id, doc_type, number, amount_agorot) values ($1, $2, 'receipt', 'R-co', 5)", [org, co])))).code,
-    ).toBe("23514");
+      await run(owner, async (q) => (await q("insert into public.accounting_documents (organization_id, company_id, doc_type, number, amount_agorot) values ($1, $2, 'receipt', 'R-co', 5)", [org, co])).rowCount),
+    ).toBe(1);
     // an opening balance is never on a deal, nor on a contact and a company at once
     const deal = await run(owner, async (q) =>
       (

@@ -1362,6 +1362,30 @@ describe("roles and record visibility", () => {
     }
   });
 
+  it("documents to assign: those who record documents read them (owner (475) א), with the plan key; no role writes them (DOC-11)", async () => {
+    await asAdmin((q) =>
+      q("insert into public.invoice_document_inbox (organization_id, provider, provider_document_id, doc_type, number, doc_date, amount_agorot, customer_name) values ($1, 'fake', 'fake_doc_roles', 'receipt', 'R-1', '2026-11-01', 100, 'לקוח מהספק') on conflict do nothing", [org]),
+    );
+    const overrides = await asAdmin(async (q) => (await q<{ f: unknown }>("select feature_overrides as f from public.subscriptions where organization_id = $1", [org])).rows[0].f);
+    try {
+      await asAdmin((q) => q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"documents\": true}' where organization_id = $1", [org]));
+      for (const u of [owner, admin, manager, m1, viewer]) {
+        const seen = await asUser(u.id, (q) => count(q, "select 1 from public.invoice_document_inbox where organization_id = $1", [org]));
+        if (u === owner || u === admin || u === manager) expect(seen, u.email).toBe(1);
+        else expect(seen, u.email).toBe(0);
+      }
+      await asAdmin((q) => q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"documents\": false}' where organization_id = $1", [org]));
+      expect(await asUser(owner.id, (q) => count(q, "select 1 from public.invoice_document_inbox where organization_id = $1", [org]))).toBe(0);
+      for (const u of [owner, admin, manager, m1, viewer]) {
+        expect((await pgError(asUser(u.id, (q) => q("update public.invoice_document_inbox set number = 'x' where organization_id = $1", [org])))).code, u.email).toBe("42501");
+        expect((await pgError(asUser(u.id, (q) => q("delete from public.invoice_document_inbox where organization_id = $1", [org])))).code, u.email).toBe("42501");
+      }
+    } finally {
+      await asAdmin((q) => q("update public.subscriptions set feature_overrides = $1 where organization_id = $2", [overrides, org]));
+      await asAdmin((q) => q("update public.invoice_document_inbox set status = 'dismissed', dismiss_reason = 'test', resolved_at = now(), customer_name = null, details_cleared_at = now() where provider_document_id = 'fake_doc_roles'"));
+    }
+  });
+
   it("the daily summary setting: every role keeps its own row, nobody reads or changes another's (USR-11 / WAB-03)", async () => {
     for (const u of [owner, admin, manager, m1, viewer]) {
       await asUser(u.id, (q) => q("insert into public.digest_settings (organization_id, send_at) values ($1, '09:00')", [org]));

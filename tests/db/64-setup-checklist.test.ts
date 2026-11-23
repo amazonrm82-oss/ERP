@@ -1006,6 +1006,16 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_document_automations.sql",
       // its two constraints are validated in their own file (RVW-136)
       "_document_automations_validate.sql",
+      // DOC-11 / DOC-12 redefine app.job_kinds() and app.job_payload_ok() of _billing_job_kind.sql and
+      // app.accounting_documents_due_date() last (documents.pull, documents.import; a pulled document's due date)
+      "_invoice_documents_job_kinds.sql",
+      "_invoice_document_pulls.sql",
+      // RVW-136: validates accounting_documents_company_shape, which the file before adds not valid
+      "_accounting_documents_company_shape_validate.sql",
+      // DOC-12 (owner (472) ג) redefines the debt, aging, collection, promise, money-waiting and digest functions last
+      "_invoice_imported_documents_out_of_debt.sql",
+      // DOC-12 (owner (472) ג, review item 1) redefines the statement, the staff statement, the ledger and the pay state last
+      "_invoice_imported_documents_statement.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

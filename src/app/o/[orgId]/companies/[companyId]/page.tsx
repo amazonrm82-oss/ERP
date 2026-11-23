@@ -36,6 +36,7 @@ import { RecordSignaturesCard } from "@/features/signatures/components/record-si
 import { LibraryLinksCard } from "@/features/library-links/components/library-links-card";
 import { CompanyCreditCard } from "@/features/allocations/components/company-credit-card";
 import { CompanyOpeningCard } from "@/features/documents/components/company-opening-card";
+import { CompanyDocumentsCard } from "@/features/documents/components/company-documents-card";
 import { CustomerHoldCard } from "@/features/customer-holds/components/customer-hold-card";
 import { RecurringBillingsCard } from "@/features/recurring-billing/components/recurring-billings-card";
 import { CustomerPromiseCard } from "@/features/collection/components/customer-promise-card";
@@ -231,6 +232,8 @@ export default async function CompanyPage({ params, searchParams }: Props) {
           <CompanyCreditCard orgId={orgId} companyId={company.id} />
           {/* GAP-12: the company's opening balance */}
           <CompanyOpeningCard orgId={orgId} companyId={company.id} />
+          {/* DOC-11 (owner (473) ג): documents recorded on the company itself */}
+          <CompanyDocumentsCard orgId={orgId} companyId={company.id} />
           {/* BAL-01: the company's ledger (its contacts' and deals' documents and payments) */}
           <LedgerCard
             orgId={orgId}
