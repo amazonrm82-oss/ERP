@@ -482,6 +482,55 @@ describe("document automations (DOC-18)", () => {
     expect(await asAdmin((q) => one<{ p: string | null }>(q, "select app.automation_doc_types_problem('document_issued', '{}'::jsonb) as p"))).toEqual({ p: null });
   });
 
+  it("(476) ב: a typed invoice-receipt starts document_paid on insert, once; typed invoices, pulled, cancelled or zero start nothing", async () => {
+    const contact = await newContact();
+    const deal = await newDeal(contact);
+    const c = { contact, deal };
+    const typed = await invoice(c, "tax_invoice_receipt");
+    const evs = await events("document_paid", typed);
+    expect(evs.map((e) => [e.entity_type, e.entity_id])).toEqual([
+      ["deal", deal],
+      ["contact", contact],
+    ]);
+    expect(evs[0].payload).toEqual({ document_id: typed, doc_type: "tax_invoice_receipt", amount_agorot: 10000 });
+    expect(await events("document_issued", typed)).toEqual([]);
+    expect(await asAdmin((q) => count(q, "select 1 from app.document_paid_events where document_id = $1", [typed]))).toBe(1);
+    // the retry check holds while it is active, and stops once it is cancelled
+    const f = await facts("document_paid", "deal", deal, evs[0].id);
+    expect(f).toEqual({ document_id: typed });
+    expect(await holds("document_paid", "deal", deal, f)).toBe(true);
+    await own((q) => q("update public.accounting_documents set status = 'cancelled', cancel_reason = 'טעות' where id = $1", [typed]));
+    expect(await holds("document_paid", "deal", deal, f)).toBe(false);
+    // a typed tax invoice is not paid at insert
+    const typedInvoice = await invoice(c, "tax_invoice");
+    expect(await events("document_paid", typedInvoice)).toEqual([]);
+    // zero amount: nothing
+    const zero = await invoice(c, "tax_invoice_receipt", 0);
+    expect(await events("document_paid", zero)).toEqual([]);
+    // (a document is always inserted active: app.accounting_documents_check sets it; a cancel later is judged by the retry above)
+    expect(await asAdmin((q) => one<{ s: string }>(q, "select status as s from public.accounting_documents where id = $1", [zero]))).toEqual({ s: "active" });
+    // pulled from the provider (provider set, no issue request): nothing (467)
+    const pulled = await issued(c, { named: false });
+    expect(await events("document_paid", pulled)).toEqual([]);
+    expect(await events("document_issued", pulled)).toEqual([]);
+  });
+
+  it("(476) ב: the doc_types filter applies to a typed invoice-receipt", async () => {
+    const insertRule = (types: string[]) =>
+      insert(
+        "insert into public.automations (organization_id, name, entity_type, trigger_type, trigger_config, actions) values ($1, $2, 'contact', 'document_paid', $3, $4) returning id",
+        [org, `סוג ${++n}`, JSON.stringify({ doc_types: types }), JSON.stringify([{ type: "notify", to: "owner", title: "x" }])],
+      );
+    const yes = await insertRule(["tax_invoice_receipt"]);
+    const no = await insertRule(["proforma"]);
+    const contact = await newContact();
+    const doc = await invoice({ contact, deal: null }, "tax_invoice_receipt");
+    await process("document_paid", doc);
+    expect([await runsOf(yes, contact), await runsOf(no, contact)]).toEqual([1, 0]);
+    await off(yes);
+    await off(no);
+  });
+
   it("a person cannot write the task mark; another business gets no events", async () => {
     const contact = await newContact();
     const err = await pgError(

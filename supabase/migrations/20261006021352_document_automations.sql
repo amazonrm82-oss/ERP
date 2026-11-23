@@ -16,7 +16,7 @@
 --   payment_allocations and opening_credit_allocations (a counted allocation inserted or changed), so several allocations
 --   in one transaction are judged once on the final state. Once per document (app.document_paid_events, RLS on, no grants,
 --   cascades with the document): a document that becomes unpaid again (a refund, an undone allocation) and is paid again
---   starts nothing a second time. An invoice-receipt is paid on issue and is not a debt: it starts document_paid only at issue (owner answers below). An
+--   starts nothing a second time. An invoice-receipt is paid on issue and is not a debt: it starts document_paid at insert (owner answers below). An
 --   invoice recorded over an already paid proforma moves no allocation and starts nothing. A failure is caught (one
 --   warning): an allocation's commit never fails because of an automation.
 -- * "Overdue" is AUT-04's existing scheduled debt_overdue trigger (deal and contact, days after the due date): reused, not
@@ -39,6 +39,10 @@
 --   contact rules, the flags of document_issued), never document_issued.
 -- * (470) ב, (469) א: a tax invoice-receipt the provider issued through Mexuz also starts document_paid at once (it is paid on
 --   issue), once per document (app.document_paid_events); app.document_paid_now holds for an active invoice-receipt.
+-- * (476) ב: a tax invoice-receipt typed in Mexuz (inserted with no provider: a person's insert, or a server path such as
+--   quick_sale) also starts document_paid on insert, once per document, by the AFTER INSERT trigger
+--   accounting_documents_emit_paid_typed (same payload, so the doc_types filter applies). A document pulled from the provider
+--   (provider set, no issue request) starts nothing (467); document_issued stays only for issue through Mexuz.
 -- * (471) ב: document_issued and document_paid take an optional trigger_config.doc_types (a non-empty array of distinct types of
 --   that trigger's closed list: issued tax_invoice | tax_invoice_receipt | receipt | proforma, paid tax_invoice |
 --   tax_invoice_receipt | proforma; absent = every type), judged on a person's save by the invoker trigger
@@ -663,8 +667,42 @@ create or replace trigger accounting_documents_emit_issued after insert on publi
   for each row when (new.provider is not null and new.provider_document_id is not null)
   execute function app.emit_document_issued();
 
+-- (476) ב: a tax invoice-receipt typed in Mexuz (no provider) is paid on its face: document_paid on insert, once per document
+create or replace function app.emit_document_paid_typed() returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+begin
+  if new.status <> 'active' or new.doc_type <> 'tax_invoice_receipt' or new.provider is not null or new.amount_agorot <= 0 then
+    return null;
+  end if;
+  begin
+    insert into app.document_paid_events (organization_id, document_id) values (new.organization_id, new.id)
+    on conflict (organization_id, document_id) do nothing;
+    if found then
+      perform app.emit_commercial_event(new.organization_id, 'document_paid',
+        jsonb_build_object('document_id', new.id, 'doc_type', new.doc_type, 'amount_agorot', new.amount_agorot),
+        jsonb_build_object('deal', new.deal_id, 'contact', new.contact_id));
+    end if;
+  exception
+    -- a deadlock, a serialization failure or a lock not taken is raised again; the event is never lost silently
+    when sqlstate '40P01' or sqlstate '40001' or sqlstate '55P03' then
+      raise;
+    when others then
+    -- any other failure never fails the record of the document
+    raise warning 'document paid event not written for document % (SQLSTATE %)', new.id, sqlstate;
+  end;
+  return null;
+end;
+$$;
+revoke all on function app.emit_document_paid_typed() from public, anon, authenticated, service_role;
+
+create or replace trigger accounting_documents_emit_paid_typed after insert on public.accounting_documents
+  for each row when (new.provider is null and new.doc_type = 'tax_invoice_receipt')
+  execute function app.emit_document_paid_typed();
+
 -- ----------------------------------------------------------------------------
--- document_paid: an active tax invoice or proforma paid in full (an invoice-receipt: at issue, in emit_document_issued)
+-- document_paid: an active tax invoice or proforma paid in full (an invoice-receipt: on insert, issued or typed)
 -- ----------------------------------------------------------------------------
 -- Paid now = public.money_allocation_state's state 'paid' (a billed proforma reads 'transferred': its invoice is judged), or an
 -- active invoice-receipt (paid on issue, (470) ב).

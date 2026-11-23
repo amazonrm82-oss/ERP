@@ -159,7 +159,8 @@ export const TRIGGERS: TriggerOption[] = [
   { key: "contact:payment_link_abandoned", label: "קישור תשלום של איש קשר ננטש", entity: "contact", type: "payment_link_abandoned" },
   // DOC-18: a document the invoice provider issued through Mexuz (never a document typed by hand or taken in from the
   // provider; a credit invoice starts credit_invoice_issued instead, (468) ג), and a tax invoice or proforma whose balance
-  // reached 0, or a tax invoice-receipt the provider issued through Mexuz ((470) ב), once per document.
+  // reached 0, or a tax invoice-receipt issued through Mexuz ((470) ב) or typed in Mexuz ((476) ב; never one pulled from the
+  // provider), once per document.
   // "Overdue" is debt_overdue above.
   { key: "deal:document_issued", label: "הופק מסמך בעסקה", entity: "deal", type: "document_issued", docTypes: true },
   { key: "contact:document_issued", label: "הופק מסמך לאיש קשר", entity: "contact", type: "document_issued", docTypes: true },
