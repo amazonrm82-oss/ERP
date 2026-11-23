@@ -793,7 +793,9 @@ and build this CRM here instead. The old code is preserved on the branch
   the document page's days overdue, and every statement and ledger total (listed, marked "מיובא"; an allocation onto one moves no ledger
   figure) until `public.accounting_document_imported_clear` (owners/admins, the `documents` key, audited). Accepted: an `invoice.issue`
   request racing a pull without `request_ref` ends `unrecorded`/`cannot_record`; a real adapter must bind its credentials to one business
-  before any document is taken. Fake provider only. Pinned by md5 in test 397 (test 275's `statement_public` pin rechecked).
+  before any document is taken; the ledger judges an allocation by its effective document (a billed proforma by its active invoice, as
+  `money_allocation_state`), so an invoice outside the ledger's scope or dated after the period moves the closing figure as BAL-01 already
+  accepts. Fake provider only. Pinned by md5 in test 397 (test 275's `statement_public` pin rechecked).
   `app.job_kinds` and `app.job_payload_ok` were last redefined in 021354; `public.statement_public`, `statement_staff_view`,
   `customer_ledger`, `document_public` and `app.document_pay_rows` in 021358; the debt, aging, collection, promise, money-waiting and digest
   functions in 021356. Tests 64 and 88 end with `_invoice_imported_documents_statement.sql`. The advisor's findings on the new app tables
