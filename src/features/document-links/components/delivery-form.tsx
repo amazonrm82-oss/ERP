@@ -12,20 +12,20 @@ import type { DocumentDelivery } from "../queries";
 const OPTIONS: { value: DocumentDelivery; label: string; hint: string }[] = [
   {
     value: "system",
-    label: "קישור למסמך",
-    hint: "אנשי הצוות שולחים את הקישור מכרטיס המסמכים, בוואטסאפ או באימייל. הלקוח רואה בקישור את הסכומים ומוריד את קובץ ה-PDF.",
+    label: "אימייל מהמערכת, עם קישור למסמך",
+    hint: "מסמך שהופק דרך ספק החשבוניות נשלח ללקוח באימייל מהמערכת מיד כשנרשם. ללקוח בלי אימייל נשלח SMS עם הקישור. אפשר לשלוח גם מכרטיס המסמכים, באימייל או ב-WhatsApp. הלקוח רואה בקישור את הסכומים ומוריד את קובץ ה-PDF.",
   },
   {
     value: "provider",
-    label: "ספק החשבוניות",
-    hint: "ספק החשבוניות שולח את המסמך מהאימייל שלו, למסמכים שהופקו דרכו. מסמכים שנרשמו ידנית נשלחים בקישור מכרטיס המסמכים.",
+    label: "ספק החשבוניות שולח",
+    hint: "ספק החשבוניות שולח מהאימייל שלו את המסמכים שהופקו דרכו, ללקוח שיש לו כתובת אימייל. כשאין לספק אימייל של הלקוח, וגם בחשבוניות זיכוי, המערכת שולחת אימייל או SMS עם קישור למסמך. אפשר עדיין לשלוח קישור ב-WhatsApp מכרטיס המסמכים.",
   },
 ];
 
 /**
- * DOC-15 (owner (413) ג): how a document goes to the customer. Owners and admins; the default is our link. The wording says
- * what happens today: the staff send the link from the documents card; nothing is emailed automatically by our system yet
- * (DOC-15 part 3).
+ * DOC-15 (owner (413) ג): how a document goes to the customer. Owners and admins; the default is our email with the link
+ * (DOC-15 part 3: automatic for a document the provider issued, and from the documents card); "provider" = the invoicing
+ * provider emails what it issued and our system sends nothing by email.
  */
 export function DocumentDeliveryForm({ orgId, value }: { orgId: string; value: DocumentDelivery }) {
   const [state, formAction] = useActionState<FormState, FormData>(saveDocumentDeliveryAction.bind(null, orgId), null);

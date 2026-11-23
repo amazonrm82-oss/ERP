@@ -256,6 +256,15 @@ const RERUN = [
   migrationFile("_payment_link_outcomes.sql"),
   // LNK-06 redefines public.quote_public() and public.order_public() last (the pay buttons)
   migrationFile("_payment_link_pay_buttons.sql"),
+  // DOC-15 part 3: the merge fields, the notice fields, job_payload_ok, the email composer and the invoice openers, last
+  migrationFile("_document_message_send.sql"),
+  migrationFile("_document_message_payload.sql"),
+  migrationFile("_document_message_compose.sql"),
+  migrationFile("_document_delivery_provider.sql"),
+  // DOC-15 part 3 (review): public.invoice_issue_record() of _invoice_credit.sql last
+  migrationFile("_document_message_record.sql"),
+  // DOC-15 (owner (453) ב): app.sms_compose_core() last
+  migrationFile("_document_message_sms.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

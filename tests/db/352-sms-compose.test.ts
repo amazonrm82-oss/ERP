@@ -52,7 +52,10 @@ const REVIEWED_MD5: Record<string, string> = {
   // RVW-105, owner (399) א (_org_deletion_messages_wait.sql): one block before the writable check, a business in ADM-03's
   // deletion wait answers 'paused' (tried again, count given back) instead of 'not_writable'; every other line 021283's body.
   // Reviewed with 021300 (an independent review and a delta review, 17 November 2026).
-  "app.sms_compose_core(uuid,uuid,text)": "284aa9cd77599539faec7fe149639a0b",
+  // DOC-15 (owner (453) ב, _document_message_sms.sql, was 284aa9cd…): 021300's body plus the accounting document's branch
+  // (app.document_message_refusal, {מסמך}, {שם הנציג} as for a quote message no person sent) and {קישור למסמך} minted last by
+  // app.document_message_link_issue; nothing else changed (mechanical diff). Needs the lead's review.
+  "app.sms_compose_core(uuid,uuid,text)": "042833d357d000f80552dd2f156f9cb1",
   // SMS-06: a job charged from the balance (sms_metered) gets its segments back (app.sms_balance_refund) instead of a month
   // decrement; a job counted before SMS-06 is returned to its month as before; sms_metered is cleared with the count.
   "app.sms_usage_give_back(uuid)": "0ef683ea023bc01a7cbd2589ced71336",

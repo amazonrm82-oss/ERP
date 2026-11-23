@@ -19,7 +19,17 @@ import { getInvoicingAccess } from "@/features/invoicing/queries";
 import { creditDocumentPath, issueDocumentPath } from "@/features/invoicing/paths";
 import { DocumentSendButton } from "@/features/document-links/components/document-send-button";
 import { isDocumentLinkType } from "@/features/document-links/public";
-import { canManageDocumentLinks, canSendDocuments, documentRecipients, existingDocumentLinks, getDocumentDelivery } from "@/features/document-links/queries";
+import { documentCustomerEmail } from "@/features/document-links/customer";
+import {
+  canManageDocumentLinks,
+  canSendDocuments,
+  documentCustomerLookup,
+  documentRecipients,
+  documentSendOutcomes,
+  existingDocumentLinks,
+  getDocumentDelivery,
+  notSentIds,
+} from "@/features/document-links/queries";
 import { getOrgContext } from "@/features/shell/queries";
 import { formatDate, formatMoney, zoneDate } from "@/lib/format";
 
@@ -83,9 +93,15 @@ export async function RecordDocumentsCard({ orgId, subject }: Props) {
   const dormantCandidates = documents.filter((d) => isDocumentLinkType(d.docType) && d.number && (!canSend || d.cancelled)).map((d) => d.id);
   const dormantLinks =
     dormantCandidates.length > 0 && (await canManageDocumentLinks(orgId)) ? await existingDocumentLinks(orgId, dormantCandidates) : new Set<string>();
-  const [delivery, recipients] = canSend
-    ? await Promise.all([getDocumentDelivery(orgId), documentRecipients(orgId, documents.flatMap((d) => (d.contactId ? [d.contactId] : [])))])
-    : ["system" as const, new Map()];
+  const [delivery, recipients, customers] = canSend
+    ? await Promise.all([
+        getDocumentDelivery(orgId),
+        documentRecipients(orgId, documents.flatMap((d) => (d.contactId ? [d.contactId] : []))),
+        documentCustomerLookup(orgId, documents),
+      ])
+    : (["system" as const, new Map(), { deals: new Map(), contacts: new Map() }] as const);
+  // DOC-15 (owner (453) ב): provider-issued documents the system did not send to the customer
+  const notSent = notSentIds(await documentSendOutcomes(orgId, ids));
   const quoteLabels = new Map(sources.quotes.map((quote) => [quote.id, quote.label]));
   const today = zoneDate(new Date(), context.org.timeZone);
   const titleId = `documents-${subject.id}`;
@@ -161,6 +177,12 @@ export async function RecordDocumentsCard({ orgId, subject }: Props) {
                         <>
                           {" "}
                           <Badge tone="danger">באיחור</Badge>
+                        </>
+                      ) : null}
+                      {notSent.has(doc.id) ? (
+                        <>
+                          {" "}
+                          <Badge tone="warning">לא נשלח ללקוח</Badge>
                         </>
                       ) : null}
                     </p>
@@ -266,6 +288,7 @@ export async function RecordDocumentsCard({ orgId, subject }: Props) {
                         recipient={(doc.contactId ? recipients.get(doc.contactId) : null) ?? { name: null, phoneE164: null, email: null }}
                         logOn={doc.contactId && recipients.has(doc.contactId) ? { kind: "contact", id: doc.contactId } : doc.dealId ? { kind: "deal", id: doc.dealId } : null}
                         providerEmails={delivery === "provider" && doc.provider !== null}
+                        ourEmail={delivery === "system" && documentCustomerEmail(doc, customers) !== null}
                       />
                     ) : dormantLinks.has(doc.id) ? (
                       <DocumentSendButton

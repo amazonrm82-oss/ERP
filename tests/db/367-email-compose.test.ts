@@ -43,7 +43,8 @@ const REVIEWED_MD5: Record<string, string> = {
   // RVW-105, owner (399) א (_org_deletion_messages_wait.sql): one block before the writable check, a business in ADM-03's
   // deletion wait answers 'paused' (tried again, count given back) instead of 'not_writable'; every other line 021299's body.
   // Needs the lead's independent review of this delta before merge.
-  "app.email_compose_core(uuid,uuid,text)": "b6f9edd19cde13837cf77e54d059461b",
+  // DOC-15 part 3 (_document_message_compose.sql, was b6f9edd1…): 021300's body plus the document branch (app.document_message_refusal, {מסמך}, {קישור למסמך} minted last), the card's notice_kind line skipping a document job, and the automatic email signed like a quote no person sent; rechecked by its writer with a mechanical diff. Needs the lead's review.
+  "app.email_compose_core(uuid,uuid,text)": "a560b26695151d9e9febd446fa712fe1",
   "app.email_usage_give_back(uuid)": "c952eaea4bb85cf196cf49280e8b7816",
   "email_quota_return(uuid,uuid)": "9a75bbbe4baa464daf175f376f2be501",
 };

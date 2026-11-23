@@ -16,7 +16,10 @@ const REVIEWED_MD5: Record<string, string> = {
   // WEB-05 (migration signup_service_emails; was af20fc3f… and 0a583cd6…): signup.send added, payment_link.refund's branch
   // and every other one unchanged (021317's body copied)
   "app.job_kinds": "bae046b31963282b6dd2b64d358056df",
-  "app.job_payload_ok": "1ef8d4ac2cff3931fb2b740bee4d0101",
+  // DOC-15 part 3 (_document_message_payload.sql, was 1ef8d4ac…): document_id added (a requested_document to a contact by email only, nothing else); every earlier kind's branch is 021323's body (mechanical diff). Needs the lead's review.
+  // DOC-15 (owner (453) ב, was d3707195…): document_id also on an automatic SMS (channel sms without reply_to_user_id); nothing
+  // else changed.
+  "app.job_payload_ok": "68cb0badb6c93aa050612041ea16a8c4",
   "app.payment_link_refund_notice": "cb4670d41f7dedfcdcb4228beb353a4c",
   "app.payment_link_refund_room": "017e752938c8f68846a8d376e2977175",
   // review of the LNK branch (2, 3): PAY-08's check, 021154's body plus the open provider requests and refund:provider_made

@@ -5241,6 +5241,11 @@ export type Database = {
       document_link_revoke: { Args: { p_org: string; p_document: string }; Returns: boolean };
       document_link_status: { Args: { p_org: string; p_document: string }; Returns: Json };
       document_links_existing: { Args: { p_org: string; p_documents: string[] }; Returns: string[] };
+      // DOC-15 part 3: a person's email of the document's link (our system), and the document's emails
+      document_message_send: { Args: { p_org: string; p_document: string }; Returns: Json };
+      document_message_queue: { Args: { p_org: string; p_document: string }; Returns: Json };
+      document_delivery_plan: { Args: { p_org: string; p_kind: string; p_id: string }; Returns: Json };
+      document_send_outcomes: { Args: { p_org: string; p_documents: string[] }; Returns: Json };
       document_public: { Args: { p_token: string; p_ip_hash?: string | null }; Returns: Json };
       document_public_file: { Args: { p_token: string; p_ip_hash?: string | null }; Returns: Json };
       // LIB-02: a library item's tracked link (writers who read the record) and the customer's page (service_role only)

@@ -42,7 +42,11 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.invoice_credit_hand_room": "c78a4d2d2b073575cf2bd99233d3eafa",
   // RVW-124, owner (452) ב (_invoice_issue_caps.sql, was 98d8923b…): one call of app.invoice_issue_cap_take right before the
   // insert; every other line is 021314's body (rechecked by its writer with a mechanical diff). Needs the lead's review.
-  "app.invoice_credit_open": "8c963cbef7b14ab5588087d5662187ac",
+  // DOC-15 part 3 (_document_delivery_provider.sql, was 8c963cbe…): only send_email changed, app.document_delivery_send_email (document_delivery 'provider' and the original's customer has an email); every other line is 021333's body (mechanical diff). Needs the lead's review.
+  // DOC-15 part 3 review (_document_delivery_provider.sql, was 1aedb0ee…): the payload also stores `delivery` (app.document_delivery_of); send_email unchanged (the original's contact, else its deal's). Nothing else changed.
+  // DOC-15 part 3 delta review (was 03f8d3ee…): a credit's send_email is false (the provider's credit call carries no email request). Nothing else changed.
+  // DOC-15 (owner (453) ב, was 2a931da6…): a comment inside the body only (a credit goes by our email, else SMS).
+  "app.invoice_credit_open": "68e80cb7e54afa9cd3b511f8b51ea560",
   "app.invoice_credit_reserves": "deaa443c18de692195c57f0b31fbc3ca",
   // owner (411) ב (was 10e21d5f…): also answers mixed, the lines' price mode and what is left of each line
   // third review (was d9124584…): the reserving rows say whether their job can still run (job_waiting)
@@ -56,7 +60,10 @@ const REVIEWED_MD5: Record<string, string> = {
   // name a product of this business (kept in the stored request); every other rule unchanged
   // RVW-124, owner (452) ב (_invoice_issue_caps.sql, was 392e6312…): one call of app.invoice_issue_cap_take right before the
   // insert (after the key's and the reload's answers, so neither counts); every other line is 021313's body. Needs the lead's review.
-  "app.invoice_issue_open": "38217aec0b7129a7267e6710242c3eac",
+  // DOC-15 part 3 (_document_delivery_provider.sql, was 38217aec…): only send_email changed, app.document_delivery_send_email (document_delivery 'provider' and the customer has an email); every other line is 021333's body (mechanical diff). Needs the lead's review.
+  // DOC-15 part 3 review (_document_delivery_provider.sql, was 8c5270a8…): send_email judges the email of the source's contact, else its deal's contact (app.document_customer_email, our path's customer), not the billing email; the payload also stores `delivery`. Nothing else changed.
+  // DOC-15 part 3 delta review (was 9275f728…): send_email judged on the address the adapter is given (v_customer's email, app.invoice_customer). Nothing else changed.
+  "app.invoice_issue_open": "9d81d638450d1667d4b07bf83e3ac776",
   // RVW-124: the caps (30 per person an hour, 200 per business a day; app.invoice_issue_caps overrides) under one advisory lock per
   // business, and the platform owner's setter (aal2, logged numbers only) and the staff reader
   "app.invoice_issue_cap_take": "055132b0e753ce3f2840b1b3f8c6ff55",
@@ -85,7 +92,10 @@ const REVIEWED_MD5: Record<string, string> = {
   // WEB-05 (migration signup_service_emails; was af20fc3f… and 0a583cd6…): signup.send ({organization_id, user_id, kind})
   // added; every earlier kind's branch is unchanged (021317's body copied)
   "app.job_kinds": "bae046b31963282b6dd2b64d358056df",
-  "app.job_payload_ok": "1ef8d4ac2cff3931fb2b740bee4d0101",
+  // DOC-15 part 3 (_document_message_payload.sql, was 1ef8d4ac…): document_id added (a requested_document to a contact by email only, nothing else); every earlier kind's branch is 021323's body (mechanical diff). Needs the lead's review.
+  // DOC-15 (owner (453) ב, was d3707195…): document_id also on an automatic SMS (channel sms without reply_to_user_id); nothing
+  // else changed.
+  "app.job_payload_ok": "68cb0badb6c93aa050612041ea16a8c4",
   "app.merge_invoice_issue_requests": "1cd6caad6241cf0e7e225ae508862f6e",
   "public.invoice_credit_begin": "b078292f9cd4aac6ec416ee597fe0d7e",
   // delta review (was 89d27137…): refuses a request the provider issued; stamps credit_released_at / _by only
@@ -128,7 +138,8 @@ const REVIEWED_MD5: Record<string, string> = {
   // "public.invoice_issue_record": "f275a7f68ceecb07964af9fdb0d4b1cb", then owners (409)-(411) ב: keeps
   // `provider_product_ids`, writes each line's product_id and a credit line's credited_line_id, and the credit's
   // credit_reason. Nothing else changed.
-  "public.invoice_issue_record": "af44afdf4b8cb59a6c1d1c51896bdf45",
+  // DOC-15 part 3 review (_document_message_record.sql, was af44afdf…): names its request in app.document_issue_request around the document's insert (the email trigger's gate) and clears it after; the answer is unchanged. Nothing else changed.
+  "public.invoice_issue_record": "b5aae9c53f50b282841ead08a295595b",
   // DOC-14 third review (migration invoice_credit; was a3568e808238728700c48a0fc061a4be): 021297's body without a released
   // credit request (credit_released_at). Nothing else changed.
   "public.invoice_issue_requests_open": "ea7683d93eec4d906b6d4ec61610d484",
@@ -253,6 +264,10 @@ describe("issuing through the invoice provider", () => {
     const otherPipe = await defaultPipeline(otherOrg);
     await connect(admin);
     await run(admin, (q) => q("update public.invoice_provider_settings set locale = 'en', provider_sends_email = true where organization_id = $1", [org]));
+    // DOC-15 part 3 (owner (413) ג): the provider emails the document only while the business chose it (document_delivery)
+    await asAdmin((q) =>
+      q("insert into public.org_document_settings (organization_id, document_delivery) values ($1, 'provider') on conflict (organization_id) do update set document_delivery = 'provider'", [org]),
+    );
     otherDeal = await run(outsider, async (q) =>
       (await one<{ id: string }>(q, "insert into public.deals (organization_id, name, pipeline_id, stage_id, owner_id) values ($1, 'זר', $2, $3, $4) returning id", [otherOrg, otherPipe.pipelineId, otherPipe.stages.find((s) => s.kind === "open")!.id, outsider.id])).id,
     );
@@ -285,7 +300,8 @@ describe("issuing through the invoice provider", () => {
       expect(Number(req.totals.vat_agorot)).toBe(Math.round((20000 * Number(req.totals.rate_bp)) / 10000));
       expect(req.customer).toMatchObject({ name: "דנה לוי", is_business: false, external_ref: `contact:${person}` });
       expect(req.locale).toBe("en");
-      expect(req.send_email).toBe(true);
+      // DOC-15 part 3: the business chose the provider, but this customer has no email (tests/db/395 covers the true case)
+      expect(req.send_email).toBe(false);
       expect(req.lines).toHaveLength(2);
     });
 

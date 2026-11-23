@@ -53,3 +53,42 @@ export async function revokeDocumentLinkAction(orgId: string, documentId: string
   if (error) return fail(writeError(error));
   return ok();
 }
+
+/** DOC-15 part 3: one email of the document's link through our system (public.document_message_send); queued, sent by the worker. */
+export async function sendDocumentEmailAction(orgId: string, documentId: string): Promise<ActionResult<{ paused: boolean }>> {
+  const context = await actionContext(orgId, documentId);
+  if (!context.ok) return context;
+  const { data, error } = await context.supabase.rpc("document_message_send", { p_org: orgId, p_document: documentId });
+  if (error) return fail(writeError(error));
+  const answer = (data ?? {}) as { paused?: unknown };
+  return ok({ paused: answer.paused === true });
+}
+
+export type DocumentEmailState = "waiting" | "sent" | "not_sent";
+export type DocumentEmail = { id: string; createdAt: string; automatic: boolean; channel: "email" | "sms"; state: DocumentEmailState; reason: string | null };
+const EMAIL_STATES: readonly string[] = ["waiting", "sent", "not_sent"];
+
+/** The document's messages (email and SMS) of the last 30 days (public.document_message_queue): channel, state and reason only, never an address. */
+export async function documentEmailsAction(orgId: string, documentId: string): Promise<ActionResult<DocumentEmail[]>> {
+  const context = await actionContext(orgId, documentId);
+  if (!context.ok) return context;
+  const { data, error } = await context.supabase.rpc("document_message_queue", { p_org: orgId, p_document: documentId });
+  if (error) return fail(writeError(error));
+  const rows = Array.isArray(data) ? (data as Array<Record<string, unknown>>) : [];
+  return ok(
+    rows.flatMap((row) =>
+      typeof row.job_id === "string" && typeof row.created_at === "string" && typeof row.state === "string" && EMAIL_STATES.includes(row.state)
+        ? [
+            {
+              id: row.job_id,
+              createdAt: row.created_at,
+              automatic: row.automatic === true,
+              channel: row.channel === "sms" ? ("sms" as const) : ("email" as const),
+              state: row.state as DocumentEmailState,
+              reason: typeof row.reason === "string" ? row.reason : null,
+            },
+          ]
+        : [],
+    ),
+  );
+}

@@ -8,7 +8,8 @@ import { EmptyState } from "@/components/ui/feedback";
 import { Input, Select } from "@/components/ui/field";
 import { PageHeader } from "@/components/ui/page-header";
 import { Pagination } from "@/components/ui/pagination";
-import { AllocationMissingBadge, DocumentName, DocumentsTable, documentHome } from "@/features/documents/components/documents-table";
+import { documentSendOutcomes, notSentIds } from "@/features/document-links/queries";
+import { AllocationMissingBadge, DocumentName, DocumentsTable, NotSentBadge, documentHome } from "@/features/documents/components/documents-table";
 import {
   DOCUMENT_DEFAULT_SORT,
   DOCUMENT_LIST_STATUS_LABELS,
@@ -104,10 +105,12 @@ export default async function DocumentsPage({ params, searchParams }: Props) {
     listDocumentTotals(orgId, listed),
     viewChips(orgId, "document", context),
   ]);
-  const [names, payStates] = await Promise.all([
+  const [names, payStates, sendOutcomes] = await Promise.all([
     getUserNames(documents.map((doc) => doc.createdBy)),
     payments ? listDocumentPayStates(orgId, documents) : Promise.resolve(null),
+    documentSendOutcomes(orgId, documents.map((doc) => doc.id)),
   ]);
+  const notSent = notSentIds(sendOutcomes);
   const views = viewData.chips;
   const activeView = views.find((view) => view.id === firstParam(query.sv)) ?? null;
   const shownColumns = activeView?.config.columns ? resolveColumns("document", activeView.config.columns, listColumns.catalog) : listColumns.columns;
@@ -309,6 +312,7 @@ export default async function DocumentsPage({ params, searchParams }: Props) {
                   </div>
                   <span className="flex flex-wrap items-center gap-2 text-sm">
                     <AllocationMissingBadge doc={doc} />
+                    <NotSentBadge show={notSent.has(doc.id)} />
                     {payStates?.get(doc.id) ? (
                       <PayStateBadge state={payStates.get(doc.id)!.payState} />
                     ) : doc.cancelled ? (
@@ -328,6 +332,7 @@ export default async function DocumentsPage({ params, searchParams }: Props) {
               catalog={listColumns.catalog}
               recorderNames={names}
               payStates={payStates}
+              notSent={notSent}
               sort={sort}
               sortHref={sortHref}
               exportPath={exportAllowed ? `${documentsPath(orgId)}/export` : null}

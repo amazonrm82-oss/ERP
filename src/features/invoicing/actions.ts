@@ -65,14 +65,13 @@ export async function disconnectInvoiceProviderAction(orgId: string): Promise<Ac
 const defaultsSchema = z.object({
   default_doc_type: z.enum(ISSUABLE_DOCUMENT_TYPES, "יש לבחור סוג מסמך."),
   locale: z.enum(["he", "en"], "יש לבחור שפה."),
-  provider_sends_email: z.string().optional().transform((value) => value === "on"),
 });
 
 /** DOC-05: the defaults (owners and admins of a writable business, RLS; 0 rows = not permitted). */
 export async function saveInvoiceDefaultsAction(orgId: string, _prev: FormState, formData: FormData): Promise<FormState> {
   const context = await actionContext(orgId);
   if (!context.ok) return context;
-  const parsed = defaultsSchema.safeParse(pick(formData, ["default_doc_type", "locale", "provider_sends_email"]));
+  const parsed = defaultsSchema.safeParse(pick(formData, ["default_doc_type", "locale"]));
   if (!parsed.success) return invalid(parsed.error, formData);
   const values = parsed.data;
   const update = () => context.supabase.from("invoice_provider_settings").update(values).eq("organization_id", orgId).select("id");

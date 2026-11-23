@@ -53,7 +53,8 @@ export const JUDGED_TYPE_FIELDS: Record<JudgedMessageType, readonly MergeFieldKe
  * title, last day and link; no template a person writes may.
  */
 export const NOTICE_KIND_FIELDS: Partial<Record<JudgedMessageType, Record<string, readonly MergeFieldKey[]>>> = {
-  requested_document: { signature_reminder: ["date", "manageLink", "documentName"] },
+  // DOC-15 part 3: the system's document email carries the document's link
+  requested_document: { signature_reminder: ["date", "manageLink", "documentName"], document_link: ["documentLink"] },
 };
 
 function allowedFields(template: { messageType: JudgedMessageType; noticeKind?: string | null }): readonly MergeFieldKey[] {

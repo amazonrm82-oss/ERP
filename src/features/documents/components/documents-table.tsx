@@ -21,6 +21,8 @@ type Props = {
   recorderNames: Map<string, string>;
   // DOC-03: each row's payment state and open balance (with the payments key), else null
   payStates: Map<string, { payState: DocumentPayState; balance: number | null }> | null;
+  // DOC-15 (owner (453) ב): documents the system did not send to the customer (public.document_send_outcomes)
+  notSent?: ReadonlySet<string>;
   sort: Sort<string>;
   sortHref: (key: string) => string;
   // the export route for "export the picked rows"; null when the user may not export
@@ -57,6 +59,12 @@ export function AllocationMissingBadge({ doc }: { doc: Pick<DocumentListItem, "a
   );
 }
 
+/** DOC-15 (owner (453) ב): a provider-issued document the system did not send to the customer (the notice says why). */
+export function NotSentBadge({ show }: { show: boolean }) {
+  if (!show) return null;
+  return <Badge tone="warning">לא נשלח ללקוח</Badge>;
+}
+
 /** A document's type and number, as the first column and the mobile list show them. */
 export function DocumentName({ doc }: { doc: Pick<DocumentListItem, "docType" | "number" | "docDate"> }) {
   // GAP-12: an opening balance has no number; it is named by its date
@@ -82,7 +90,7 @@ const day = (value: string) => (
  * A document is recorded and cancelled only on its deal's or contact's card (owner, 21 October 2026), so there are no
  * other bulk actions and no editing in the cell; the name links to that card.
  */
-export function DocumentsTable({ orgId, documents, columns, catalog, recorderNames, payStates, sort, sortHref, exportPath }: Props) {
+export function DocumentsTable({ orgId, documents, columns, catalog, recorderNames, payStates, notSent, sort, sortHref, exportPath }: Props) {
   return (
     <BulkSelection
       orgId={orgId}
@@ -115,6 +123,7 @@ export function DocumentsTable({ orgId, documents, columns, catalog, recorderNam
                 </span>
               )}
               <AllocationMissingBadge doc={doc} />
+              <NotSentBadge show={notSent?.has(doc.id) ?? false} />
             </div>
           );
         }}

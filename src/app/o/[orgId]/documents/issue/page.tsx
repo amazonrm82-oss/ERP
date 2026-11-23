@@ -75,7 +75,23 @@ export default async function IssueDocumentPage({ params, searchParams }: Props)
               </ul>
             </div>
           ) : null}
-          {settings.sendEmail ? <p className="text-ink-soft">הספק ישלח את המסמך ללקוח באימייל{source.customer.email ? "" : " (ללקוח אין אימייל, לכן לא יישלח)"}.</p> : null}
+          {/* DOC-15 part 3 (owner (413) ג): the business's delivery setting decides who emails the issued document */}
+          {source.delivery.allowed ? (
+            <p className="text-ink-soft">
+              {/* the database's answer (public.document_delivery_plan): the same rules the issue request is judged by. The
+                  yes covers only the address and the setting: a closed business, closed public pages or a switched-off
+                  template are told afterwards by the notice (app.document_message_notice). */}
+              {source.delivery.channel === "provider"
+                ? "ספק החשבוניות ישלח את המסמך ללקוח באימייל."
+                : source.delivery.channel === "email"
+                  ? "המערכת תשלח ללקוח אימייל עם קישור למסמך מיד כשיופק."
+                  : source.delivery.channel === "sms"
+                    ? "ללקוח אין אימייל, לכן המערכת תשלח לו SMS עם קישור למסמך מיד כשיופק."
+                    : source.delivery.channel === "no_sms"
+                      ? "אין יתרת SMS: המסמך לא יישלח ללקוח."
+                      : "ללקוח אין אימייל ואין טלפון, לכן המסמך לא יישלח אליו."}
+            </p>
+          ) : null}
         </CardBody>
       </Card>
       <Card aria-labelledby="issue-document">

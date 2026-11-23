@@ -4,6 +4,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { DOCUMENT_LINK_TYPES, documentFileName, payStateText, publicDocumentFrom, publicDocumentPath, publicDocumentFilePath } from "@/features/document-links/public";
+import { documentCustomerEmail, documentCustomerId } from "@/features/document-links/customer";
 import { documentLinkLogText, documentLinkMessage, documentMailtoHref, documentWhatsappHref, LINK_PLACEHOLDER } from "@/features/document-links/share";
 
 // DOC-15 (owner (414) א): the customer's document page answer, the share texts and the download's name.
@@ -86,5 +87,56 @@ describe("DOC-15 share texts", () => {
     expect(documentWhatsappHref("x", "050-1234567")).toBe("https://wa.me/?text=x");
     expect(documentMailtoHref(url, "קבלה 7", "עסק", null, "a@b.co").startsWith("mailto:a@b.co?")).toBe(true);
     expect(documentMailtoHref(url, "קבלה 7", "עסק", null, "a@b.co?cc=x@y.z").startsWith("mailto:?")).toBe(true);
+  });
+});
+
+// DOC-15 part 3: the seeded DRAFT template equals app.seed_document_link_templates; the field is allowed only on its mark
+describe("the document link's email template (DOC-15 part 3)", () => {
+  const seed = readFileSync(path.join(root, "supabase/migrations/20261006021339_document_message_send.sql"), "utf8");
+  it("is the migration's template, word for word", async () => {
+    const { DEFAULT_DOCUMENT_LINK_TEMPLATES, DOCUMENT_LINK_WORDING_VERSION, DOCUMENT_LINK_SMS_WORDING_VERSION, DOCUMENT_LINK_NOTICE_FIELDS } =
+      await import("@/features/document-links/templates");
+    const [t, sms] = DEFAULT_DOCUMENT_LINK_TEMPLATES;
+    expect(seed).toContain(`'${t.name}'`);
+    // owner (453) ב: the SMS template, seeded beside the email one
+    expect(seed).toContain(`'${sms.name}'`);
+    expect(seed).toContain(`'sms', 'requested_document', null, '${sms.body}'`);
+    expect(seed).toContain(`'${DOCUMENT_LINK_SMS_WORDING_VERSION}'`);
+    expect(seed).toContain(`'${t.subject}'`);
+    const sqlBody = t.body
+      .split("\n")
+      .map((part) => (part === "" ? null : `'${part}'`))
+      .reduce<string[]>((acc, part) => (part === null ? acc : [...acc, part]), []);
+    for (const part of sqlBody) expect(seed).toContain(part);
+    expect(seed).toContain(`'${DOCUMENT_LINK_WORDING_VERSION}'`);
+    expect(seed).toContain(`'${t.noticeKind}'`);
+    expect(DOCUMENT_LINK_NOTICE_FIELDS).toEqual(["documentLink"]);
+    expect(seed).toContain("p_notice_kind = 'document_link' then array['קישור למסמך']::text[]");
+  });
+});
+
+describe("the customer our email sends a document to (app.document_customer_of)", () => {
+  const lookup = {
+    deals: new Map<string, string | null>([["deal-1", "c-2"], ["deal-2", null], ["deal-3", "c-gone"]]),
+    contacts: new Map<string, string | null>([["c-1", "a@example.test"], ["c-2", " b@example.test "], ["c-3", null]]),
+  };
+  it("the document's contact while live, never the deal's in its place", () => {
+    expect(documentCustomerId({ contactId: "c-1", dealId: "deal-1" }, lookup)).toBe("c-1");
+    expect(documentCustomerId({ contactId: "c-gone", dealId: "deal-1" }, lookup)).toBeNull();
+  });
+  it("without a contact, the live deal's live contact", () => {
+    expect(documentCustomerId({ contactId: null, dealId: "deal-1" }, lookup)).toBe("c-2");
+    expect(documentCustomerId({ contactId: null, dealId: "deal-2" }, lookup)).toBeNull();
+    expect(documentCustomerId({ contactId: null, dealId: "deal-3" }, lookup)).toBeNull();
+    expect(documentCustomerId({ contactId: null, dealId: "deal-gone" }, lookup)).toBeNull();
+    expect(documentCustomerId({ contactId: null, dealId: null }, lookup)).toBeNull();
+  });
+  it("the email is that contact's, trimmed; none = null", () => {
+    expect(documentCustomerEmail({ contactId: null, dealId: "deal-1" }, lookup)).toBe("b@example.test");
+    expect(documentCustomerEmail({ contactId: "c-3", dealId: null }, lookup)).toBeNull();
+  });
+  it("mirrors the SQL rule", () => {
+    const sql = readFileSync(path.join(root, "supabase/migrations/20261006021339_document_message_send.sql"), "utf8");
+    expect(sql).toContain("where p_contact is null and d.organization_id = p_org and d.id = p_deal and d.deleted_at is null");
   });
 });

@@ -1,17 +1,19 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState, useState, useTransition } from "react";
 
 import { Button } from "@/components/ui/button";
 import { ConfirmButton } from "@/components/ui/confirm-button";
 import { FormError } from "@/components/ui/feedback";
-import { Checkbox, SelectField } from "@/components/ui/field";
+import { SelectField } from "@/components/ui/field";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { FormGuard } from "@/components/ui/unsaved-changes";
 import type { ActionResult, FormState } from "@/lib/action-result";
 
 import { closeIssueRequestAction, connectInvoiceProviderAction, disconnectInvoiceProviderAction, saveInvoiceDefaultsAction, testInvoiceConnectionAction } from "../actions";
 import { DOCUMENT_TYPE_LABELS } from "@/features/documents/schema";
+import { documentSettingsPath } from "@/features/tax/paths";
 
 import { ISSUABLE_DOCUMENT_TYPES, type IssuableDocumentType, type InvoiceLocale } from "../providers/types";
 
@@ -51,7 +53,7 @@ export function ConnectionButtons({ orgId, connected }: { orgId: string; connect
   );
 }
 
-type Defaults = { defaultDocType: IssuableDocumentType; locale: InvoiceLocale; sendEmail: boolean };
+type Defaults = { defaultDocType: IssuableDocumentType; locale: InvoiceLocale; documentDelivery: "system" | "provider" };
 
 /** DOC-05: what a new issue starts with. */
 export function InvoiceDefaultsForm({ orgId, initial }: { orgId: string; initial: Defaults }) {
@@ -72,7 +74,13 @@ export function InvoiceDefaultsForm({ orgId, initial }: { orgId: string; initial
           <option value="en">אנגלית</option>
         </SelectField>
       </div>
-      <Checkbox name="provider_sends_email" label="הספק שולח את המסמך ללקוח באימייל" defaultChecked={initial.sendEmail} />
+      {/* DOC-15 part 3: who emails an issued document is the documents settings' choice (document_delivery) */}
+      <p className="text-sm text-ink-soft">
+        {initial.documentDelivery === "provider" ? "ספק החשבוניות שולח ללקוח באימייל את המסמכים שהופקו דרכו." : "המערכת שולחת ללקוח אימייל עם קישור לכל מסמך שהופק."}{" "}
+        <Link href={documentSettingsPath(orgId)} className="text-accent-strong underline-offset-4 hover:underline">
+          שינוי בהגדרות המסמכים
+        </Link>
+      </p>
       <FormError message={state && !state.ok ? state.message : null} />
       {state?.ok ? <p role="status" className="text-sm text-ink-soft">{state.message}</p> : null}
       <SubmitButton>שמירה</SubmitButton>

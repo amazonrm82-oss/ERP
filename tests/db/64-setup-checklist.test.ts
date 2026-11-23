@@ -981,6 +981,17 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_payment_link_outcomes.sql",
       // LNK-06 redefines public.quote_public(), public.order_public() and public.statement_public() last (the pay buttons)
       "_payment_link_pay_buttons.sql",
+      // DOC-15 part 3 redefines app.message_merge_fields() of _review_requests.sql and app.message_notice_fields() of
+      // _signature_status_reminders.sql, app.job_payload_ok() of _signup_service_emails.sql, app.email_compose_core() of
+      // _org_deletion_messages_wait.sql and app.invoice_issue_open() / app.invoice_credit_open() of _invoice_issue_caps.sql last
+      "_document_message_send.sql",
+      "_document_message_payload.sql",
+      "_document_message_compose.sql",
+      "_document_delivery_provider.sql",
+      // DOC-15 part 3 (review): public.invoice_issue_record() of _invoice_credit.sql last (names its request for the email trigger)
+      "_document_message_record.sql",
+      // DOC-15 (owner (453) ב): app.sms_compose_core() of _org_deletion_messages_wait.sql last (the document SMS)
+      "_document_message_sms.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

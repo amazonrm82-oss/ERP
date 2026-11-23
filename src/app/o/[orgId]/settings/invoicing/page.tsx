@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { CloseIssueRequestButton, ConnectionButtons, InvoiceDefaultsForm } from "@/features/invoicing/components/invoicing-settings";
+import { getDocumentDelivery } from "@/features/document-links/queries";
 import { DOCUMENT_TYPE_LABELS } from "@/features/documents/schema";
 import { invoiceProviderEventText } from "@/features/invoicing/provider-events";
 import { getInvoiceProviderEvents, getInvoicingAccess, getInvoicingSettings, getOpenIssueRequests } from "@/features/invoicing/queries";
@@ -20,7 +21,12 @@ export default async function InvoicingSettingsPage({ params }: Props) {
   const { orgId } = await params;
   const access = await getInvoicingAccess(orgId);
   if (!access.offered || !access.inPlan) notFound();
-  const [settings, openRequests, context] = await Promise.all([getInvoicingSettings(orgId), getOpenIssueRequests(orgId), getOrgContext(orgId)]);
+  const [settings, openRequests, context, delivery] = await Promise.all([
+    getInvoicingSettings(orgId),
+    getOpenIssueRequests(orgId),
+    getOrgContext(orgId),
+    getDocumentDelivery(orgId),
+  ]);
   // DOC-16: owners and admins read the connection's sync log (RLS); nobody else is shown an empty one
   const showLog = isAdminRole(context.role);
   const events = showLog ? await getInvoiceProviderEvents(orgId) : [];
@@ -105,7 +111,7 @@ export default async function InvoicingSettingsPage({ params }: Props) {
         <CardHeader id="invoicing-defaults" title="ברירות מחדל להפקה" />
         <CardBody>
           {access.canManage ? (
-            <InvoiceDefaultsForm orgId={orgId} initial={{ defaultDocType: settings.defaultDocType, locale: settings.locale, sendEmail: settings.sendEmail }} />
+            <InvoiceDefaultsForm orgId={orgId} initial={{ defaultDocType: settings.defaultDocType, locale: settings.locale, documentDelivery: delivery }} />
           ) : (
             <p className="text-sm text-ink-soft">רק בעלים ומנהלי מערכת משנים את ברירות המחדל.</p>
           )}

@@ -39,6 +39,8 @@ export const MESSAGE_MERGE_FIELDS = {
   documentName: { token: "{שם המסמך}", label: "שם המסמך שנשלח לחתימה" },
   // RET-02 (migration review_requests): the business's Google review link, in a review request only
   reviewLink: { token: "{קישור לביקורת}", label: "הקישור לכתיבת ביקורת ב-Google, בבקשת ביקורת" },
+  // DOC-15 part 3 (migration document_message_send): the customer's link to an accounting document, in the system's own email
+  documentLink: { token: "{קישור למסמך}", label: "הקישור שבו הלקוח רואה את המסמך (חשבונית או קבלה)" },
 } as const;
 
 export type MergeFieldKey = keyof typeof MESSAGE_MERGE_FIELDS;

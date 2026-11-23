@@ -13,12 +13,16 @@ import { agorotText, EMPTY_ISSUE_LINE, sourceLineDiscount, type IssueLineDraft, 
 
 export type IssueCustomer = { name: string | null; taxId: string | null; address: string | null; email: string | null; isBusiness: boolean; problems: string[] };
 
+export type DeliveryPlan = { allowed: boolean; delivery: "system" | "provider"; sends: boolean; channel: "provider" | "email" | "sms" | "no_sms" | null };
+
 export type IssueSource = {
   kind: IssueSourceKind;
   id: string;
   title: string;
   backHref: string;
   customer: IssueCustomer;
+  /** DOC-15 part 3: who emails the issued document and whether an email will go (the database's answer) */
+  delivery: DeliveryPlan;
   lines: IssueLineDraft[];
   pricesIncludeVat: boolean;
 };
@@ -128,5 +132,18 @@ export async function getIssueSource(orgId: string, kind: IssueSourceKind, id: s
   }
   if (lines.length === 0) lines = [{ ...EMPTY_ISSUE_LINE }];
   const backHref = kind === "quote" ? quotePath(orgId, id) : moneySubjectPath(orgId, { kind, id });
-  return { kind, id, title, backHref, customer, lines, pricesIncludeVat };
+  // DOC-15 part 3 (review item C): what the database will do with the issued document's email, judged by the same rules as
+  // the issue request (public.document_delivery_plan), so the page never says "no email" while the system emails
+  const { data: plan, error: planError } = await supabase.rpc("document_delivery_plan", { p_org: orgId, p_kind: kind, p_id: id });
+  if (planError) throw new Error(`document_delivery_plan: ${errorCode(planError)}`);
+  const planned = (plan ?? {}) as { allowed?: unknown; delivery?: unknown; sends?: unknown; channel?: unknown };
+  const delivery: DeliveryPlan = {
+    allowed: planned.allowed === true,
+    delivery: planned.delivery === "provider" ? "provider" : "system",
+    sends: planned.sends === true,
+    channel: planned.channel === "provider" || planned.channel === "email" || planned.channel === "sms" || planned.channel === "no_sms"
+        ? planned.channel
+        : null,
+  };
+  return { kind, id, title, backHref, customer, delivery, lines, pricesIncludeVat };
 }

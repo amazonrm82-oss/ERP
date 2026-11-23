@@ -8,6 +8,8 @@ import { getOrgContext } from "@/features/shell/queries";
 import { must } from "@/lib/db-read";
 import { createClient } from "@/lib/supabase/server";
 
+import type { CustomerLookup } from "./customer";
+
 // DOC-15: what the documents card needs to offer "שליחה ללקוח", read with the user's session.
 
 export type DocumentDelivery = "system" | "provider";
@@ -52,6 +54,38 @@ export async function existingDocumentLinks(orgId: string, documentIds: readonly
 
 export type DocumentRecipient = { name: string | null; phoneE164: string | null; email: string | null };
 
+/**
+ * The lookup for documentCustomerId (customer.ts): the live deals and live contacts the person reads (RLS), so the card's
+ * "email from the system" follows the database's customer rule (the contact, else the deal's contact).
+ */
+export async function documentCustomerLookup(
+  orgId: string,
+  docs: readonly { contactId: string | null; dealId: string | null }[],
+): Promise<CustomerLookup> {
+  const supabase = await createClient();
+  const dealIds = [...new Set(docs.flatMap((d) => (!d.contactId && d.dealId ? [d.dealId] : [])))].slice(0, 200);
+  const deals = new Map<string, string | null>();
+  if (dealIds.length > 0) {
+    const rows = must(
+      await supabase.from("deals").select("id, contact_id").eq("organization_id", orgId).in("id", dealIds).is("deleted_at", null),
+      "document deals",
+    );
+    for (const row of rows) deals.set(row.id, row.contact_id);
+  }
+  const contactIds = [
+    ...new Set([...docs.flatMap((d) => (d.contactId ? [d.contactId] : [])), ...[...deals.values()].filter((id): id is string => Boolean(id))]),
+  ].slice(0, 400);
+  const contacts = new Map<string, string | null>();
+  if (contactIds.length > 0) {
+    const rows = must(
+      await supabase.from("contacts").select("id, email").eq("organization_id", orgId).in("id", contactIds).is("deleted_at", null),
+      "document customers",
+    );
+    for (const row of rows) contacts.set(row.id, row.email);
+  }
+  return { deals, contacts };
+}
+
 /** The documents' contacts the person reads (RLS): the name, number and address the message goes to. */
 export async function documentRecipients(orgId: string, contactIds: readonly string[]): Promise<Map<string, DocumentRecipient>> {
   const ids = [...new Set(contactIds)];
@@ -63,4 +97,28 @@ export async function documentRecipients(orgId: string, contactIds: readonly str
     "document recipients",
   );
   return new Map(rows.map((c) => [c.id, { name: c.full_name, phoneE164: c.phone_e164, email: c.email }]));
+}
+
+export type DocumentSendOutcome = { outcome: string; channel: "email" | "sms" | null };
+
+/**
+ * DOC-15 (owner (453) ב): what the system did with each provider-issued document's automatic message (public.document_send_outcomes:
+ * the documents the person reads, outcome and channel only). A document without a row was never sent automatically.
+ */
+export async function documentSendOutcomes(orgId: string, documentIds: readonly string[]): Promise<Map<string, DocumentSendOutcome>> {
+  const ids = [...new Set(documentIds)].slice(0, 200);
+  if (ids.length === 0) return new Map();
+  const supabase = await createClient();
+  const answer = must(await supabase.rpc("document_send_outcomes", { p_org: orgId, p_documents: ids }), "document send outcomes");
+  const map = new Map<string, DocumentSendOutcome>();
+  for (const [id, value] of Object.entries((answer ?? {}) as Record<string, { outcome?: unknown; channel?: unknown }>)) {
+    if (typeof value?.outcome !== "string") continue;
+    map.set(id, { outcome: value.outcome, channel: value.channel === "email" || value.channel === "sms" ? value.channel : null });
+  }
+  return map;
+}
+
+/** The documents marked "לא נשלח ללקוח": every automatic outcome but queued and sent. */
+export function notSentIds(outcomes: ReadonlyMap<string, DocumentSendOutcome>): Set<string> {
+  return new Set([...outcomes].filter(([, value]) => value.outcome !== "queued" && value.outcome !== "sent").map(([id]) => id));
 }

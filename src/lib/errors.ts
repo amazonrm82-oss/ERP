@@ -578,6 +578,13 @@ const LIMIT_MESSAGES: Record<string, string> = {
   "document_link:cancelled": "המסמך בוטל, ולכן לא יוצרים לו קישור ללקוח. שלחו ללקוח את המסמך שהחליף אותו.",
   "document_link:deleted": "הרשומה של המסמך בסל המחזור, ולכן לא יוצרים לו קישור ללקוח. שחזרו אותה מסל המחזור כדי ליצור קישור.",
   "document_link:too_many": "יותר מדי מסמכים בבקשה אחת. רעננו את הדף ונסו שוב.",
+  // DOC-15 part 3: the document's link by our email
+  "document_message:not_permitted": "אין לכם הרשאה לשלוח את המסמך הזה ללקוח. בקשו ממי שרושם מסמכים בעסק לשלוח אותו.",
+  "document_message:link_closed": "הדפים ללקוחות של העסק סגורים כרגע, ולכן הלקוח לא יוכל לפתוח את הקישור. המסמך לא נשלח. פנו לבעלי העסק.",
+  "document_message:no_contact": "למסמך אין איש קשר שאפשר לשלוח אליו. קשרו איש קשר למסמך או לעסקה ונסו שוב.",
+  "document_message:no_template": "אין תבנית אימייל פעילה למסמכים. בהגדרות, בתבניות ההודעות, הפעילו את התבנית \"מסמך ללקוח (אימייל)\", או פנו לתמיכה.",
+  "document_message:templates_full": "רשימת התבניות מלאה (50), ולכן אין תבנית לשליחת מסמכים. מחקו תבנית שלא בשימוש ונסו שוב.",
+  "document_message:provider_delivery": "העסק בחר שספק החשבוניות ישלח את המסמכים ללקוחות, ולכן המערכת לא שולחת אימייל משלה. אפשר לשלוח את הקישור בוואטסאפ או מתוכנת הדואר שלכם.",
   "statement_link:company": "לאיש קשר שמשויך לחברה, דף החשבון הוא של החברה. צרו את הקישור בכרטיס החברה.",
   "statement_link:deleted": "הלקוח בסל המחזור, ולכן לא יוצרים לו קישור לדף חשבון. שחזרו אותו מסל המחזור כדי ליצור קישור.",
   "statement_link:partial": "חלק מהמסמכים או התשלומים של הלקוח מוסתרים מכם, ולכן אי אפשר ליצור קישור לדף החשבון. בקשו מבעלים או ממנהל מערכת ליצור אותו.",
@@ -649,6 +656,10 @@ const LIMIT_MESSAGES: Record<string, string> = {
   "message_template:instant_reply_link": INSTANT_REPLY_LINK,
   "message_template:instant_reply_delete": INSTANT_REPLY_DELETE,
   "message_template:instant_reply_kind": INSTANT_REPLY_KIND,
+  // DOC-15 part 3: the system's template for the documents email is kept
+  "message_template:document_link_delete": "אי אפשר למחוק את תבנית האימייל למסמכים. אפשר לערוך את הנוסח או לכבות אותה.",
+  "message_template:document_link_kind": "תבנית האימייל למסמכים נשארת אימייל מסוג מסמך מבוקש. אפשר לערוך את השם, הנושא והנוסח.",
+  "message_template:document_link_field": "תבנית האימייל למסמכים חייבת לכלול את הקישור למסמך. הוסיפו לנוסח את השדה {קישור למסמך} ונסו שוב.",
   // EML-02 (migration record_email)
   "record_email:not_found": "הרשומה לא נמצאה, או שאין לכם גישה אליה. רעננו את הדף ונסו שוב.",
   "record_email:kind": "אפשר לשלוח אימייל רק מכרטיס של ליד, איש קשר או עסקה.",

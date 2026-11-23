@@ -87,7 +87,7 @@ describe("the customer's document link (DOC-15)", () => {
     run(u, async (q) => (await one<{ t: string }>(q, "select public.document_link_create($1, $2) as t", [orgId, document])).t);
   const revoke = (u: U, document: string) => run(u, async (q) => (await one<{ r: boolean }>(q, "select public.document_link_revoke($1, $2) as r", [org, document])).r);
   const status = (u: U, document: string) =>
-    run(u, async (q) => (await one<{ s: { exists: boolean; usable: boolean; reason: string | null; created_at: string | null } }>(q, "select public.document_link_status($1, $2) as s", [org, document])).s);
+    run(u, async (q) => (await one<{ s: { exists: boolean; usable: boolean; reason: string | null; created_at: string | null; live: number } }>(q, "select public.document_link_status($1, $2) as s", [org, document])).s);
   const existing = (u: U, documents: string[]) =>
     run(u, async (q) => (await one<{ e: string[] }>(q, "select public.document_links_existing($1, $2) as e", [org, documents])).e);
   const page = (token: string, ip: string | null = null) => asService(async (q) => (await one<{ p: Answer }>(q, "select public.document_public($1, $2) as p", [token, ip])).p);
@@ -143,12 +143,15 @@ describe("the customer's document link (DOC-15)", () => {
     for (const u of [member, viewer]) expect((await pgError(status(u, d))).code, u.email).toBe("42501");
     for (const u of [member, outsider]) expect((await pgError(revoke(u, d))).code, u.email).toBe("42501");
 
-    // a new link replaces the old one
+    // DOC-15 part 3 (lead's choice, by analogy with the quotes' (385) ב): a new link is added, the earlier one keeps working
     const second = await create(manager, d);
-    await notFound(token);
+    expect((await page(token)).document?.number).toBeTruthy();
     expect((await page(second)).document?.number).toBeTruthy();
+    expect(await status(owner, d)).toMatchObject({ exists: true, usable: true, live: 2 });
+    // revoking ends every live link
     expect(await revoke(issuer, d)).toBe(true);
     expect(await revoke(issuer, d)).toBe(false);
+    await notFound(token);
     await notFound(second);
     expect(await status(owner, d)).toMatchObject({ exists: false, usable: false, created_at: null });
     // nobody but the service role reads the page; nobody reads the link tables through the API roles

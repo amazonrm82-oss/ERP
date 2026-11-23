@@ -39,7 +39,9 @@ describe("MSG-03: messages on the timeline", () => {
     // public.meeting_reminder_link and public.consent_preference_link_for_job
     const passed = ["not_found", "inactive", "field_not_allowed", "external_link", "glued_address", "offer", "too_long",
       "reminder_off", "stage_off", "business_off", "debt_settled", "customer_changed",
-      "business", "meeting_changed", "no_link_field", "not_a_meeting_message", "no_customer", "service_type"];
+      "business", "meeting_changed", "no_link_field", "not_a_meeting_message", "no_customer", "service_type",
+      // DOC-15 part 3: app.document_message_refusal
+      "document_changed", "delivery_changed", "template_changed", "pages_closed", "feature_off", "unsupported", "sender_gone"];
     // never final: the worker tries the job again (send-handler.ts), so no message row carries them
     const retried = new Set(["stale", "paused", "site_url"]);
     const codes = [...new Set([...literal, ...passed])].filter((c) => !retried.has(c));
