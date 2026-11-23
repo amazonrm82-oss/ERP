@@ -1000,6 +1000,12 @@ describe("setup checklist and sample data (USR-04)", () => {
       // RVW-134 redefines public.payment_link_refund_begin() of _payment_link_refunds.sql last (the key's owner when the
       // requester's account is gone)
       "_refund_begin_key_owner.sql",
+      // DOC-18 redefines app.automation_trigger_feature(), app.automation_trigger_flags(), app.automation_event_matches(),
+      // app.process_outbox(), app.automation_run_facts() and app.automation_event_still_holds() of _payment_link_outcomes.sql and
+      // app.run_automation_actions() of _automation_send_email.sql last (the document triggers and the prepare_document step)
+      "_document_automations.sql",
+      // its two constraints are validated in their own file (RVW-136)
+      "_document_automations_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

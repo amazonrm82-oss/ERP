@@ -103,6 +103,12 @@ function emailStepSql(): string {
   return sql.slice(start, sql.indexOf("$$;", sql.indexOf("as $$", start)));
 }
 
+function prepareDocumentStepSql(): string {
+  const sql = latestMigrationText("create or replace function app.automation_prepare_document")!;
+  const start = sql.indexOf("create or replace function app.automation_prepare_document");
+  return sql.slice(start, sql.indexOf("$$;", sql.indexOf("as $$", start)));
+}
+
 describe("run log warnings", () => {
   it("every warning the engine writes has a Hebrew text (the latest app.run_automation_actions)", () => {
     // the newest migration that redefines the engine's action runner (0095, then HEB-03, then HEB-08 and its follow-up)
@@ -115,6 +121,8 @@ describe("run log warnings", () => {
       ...[...smsStepSql().matchAll(/return (?:case when [^\n]* then )?'((?:[^']|'')+)'/g)].map((m) => m[1].replaceAll("''", "'")),
       // AUT-08: app.automation_send_email answers its step warning the same way
       ...[...emailStepSql().matchAll(/return (?:case when [^\n]* then )?'((?:[^']|'')+)'/g)].map((m) => m[1].replaceAll("''", "'")),
+      // DOC-18: app.automation_prepare_document answers its step warning the same way
+      ...[...prepareDocumentStepSql().matchAll(/return '((?:[^']|'')+)'/g)].map((m) => m[1].replaceAll("''", "'")),
     ];
     expect([...new Set(written)].sort()).toEqual([
       // LNK-05 (owner (416) א): a payment link rule's template is judged again at send time
@@ -123,6 +131,8 @@ describe("run log warnings", () => {
       "an SMS was already sent today by this rule",
       // AUT-08: one email per rule and record a business day
       "an email was already sent today by this rule",
+      // DOC-18: app.automation_prepare_document makes one open task per record and document type
+      "an open task to prepare this document already exists",
       // SMS-02: a send_sms step queued while customer sending is paused (HEB-09)
       "customer sending is paused",
       "no reason is set",

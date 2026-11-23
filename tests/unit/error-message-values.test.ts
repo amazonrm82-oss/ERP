@@ -532,7 +532,7 @@ const KNOWN_SQL_VIOLATIONS: SqlFinding[] = [
   // an action type stored in a rule's JSON that the engine does not know
   {
     fn: "app.run_automation_actions",
-    migration: "20261006021224_automation_send_email.sql",
+    migration: "20261006021352_document_automations.sql",
     raise: "'unknown action %'",
     problem: "echo",
   },

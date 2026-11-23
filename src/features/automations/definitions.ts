@@ -34,7 +34,10 @@ export type TriggerType =
   | "customer_dormant"
   // LNK-05: a payment link of the deal or contact failed, or was abandoned (opened and not paid in 24 hours, or expired unpaid)
   | "payment_link_failed"
-  | "payment_link_abandoned";
+  | "payment_link_abandoned"
+  // DOC-18: the invoice provider issued a document through Mexuz; a tax invoice or proforma was paid in full
+  | "document_issued"
+  | "document_paid";
 
 /** AUT-04: the plan flags a trigger may need (app.automation_trigger_feature). */
 export type TriggerFeature = "payments" | "quotes" | "documents" | "payment_links";
@@ -150,6 +153,13 @@ export const TRIGGERS: TriggerOption[] = [
   { key: "contact:payment_link_failed", label: "תשלום בקישור תשלום של איש קשר נכשל", entity: "contact", type: "payment_link_failed" },
   { key: "deal:payment_link_abandoned", label: "קישור תשלום בעסקה ננטש", entity: "deal", type: "payment_link_abandoned" },
   { key: "contact:payment_link_abandoned", label: "קישור תשלום של איש קשר ננטש", entity: "contact", type: "payment_link_abandoned" },
+  // DOC-18: a document the invoice provider issued through Mexuz (never a document typed by hand or taken in from the
+  // provider; a credit invoice is left out), and a tax invoice or proforma whose balance reached 0 (once per document).
+  // "Overdue" is debt_overdue above.
+  { key: "deal:document_issued", label: "הופק מסמך בעסקה", entity: "deal", type: "document_issued" },
+  { key: "contact:document_issued", label: "הופק מסמך לאיש קשר", entity: "contact", type: "document_issued" },
+  { key: "deal:document_paid", label: "מסמך בעסקה שולם במלואו", entity: "deal", type: "document_paid" },
+  { key: "contact:document_paid", label: "מסמך של איש קשר שולם במלואו", entity: "contact", type: "document_paid" },
 ];
 
 /** LNK-05: the payment link triggers; their send steps take a service template only (owner (416) א). */
@@ -172,7 +182,7 @@ export const DEBT_OVERDUE_MAX_DAYS = 365;
 export function triggerFeature(type: TriggerType): TriggerFeature | null {
   if (type === "payment_received" || type === "payment_confirmed") return "payments";
   if (type === "quote_viewed" || type === "quote_accepted" || type === "quote_declined" || type === "quote_expired") return "quotes";
-  if (type === "document_recorded") return "documents";
+  if (type === "document_recorded" || type === "document_issued" || type === "document_paid") return "documents";
   if (type === "payment_link_failed" || type === "payment_link_abandoned") return "payment_links";
   return null;
 }
@@ -187,7 +197,7 @@ export const FEATURE_MISSING: Record<TriggerFeature, string> = {
 
 /** Every plan flag a trigger type needs (mirrors app.automation_trigger_flags): debt needs documents and payments. */
 export function triggerFlags(type: TriggerType): TriggerFeature[] {
-  if (type === "debt_overdue") return ["documents", "payments"];
+  if (type === "debt_overdue" || type === "document_paid") return ["documents", "payments"];
   if (type === "payment_link_failed" || type === "payment_link_abandoned") return ["payments", "payment_links"];
   const feature = triggerFeature(type);
   return feature ? [feature] : [];
@@ -232,7 +242,9 @@ export type ActionType =
   // SMS-02: one SMS of the business's SMS template to the record (a deal: its contact)
   | "send_sms"
   // AUT-08: one email of the business's email template to the record (a deal: its contact)
-  | "send_email";
+  | "send_email"
+  // DOC-18: a task to issue a document from the deal or the contact (never a document, never a request to the provider)
+  | "prepare_document";
 
 export const ACTION_LABELS: Record<ActionType, string> = {
   create_task: "יצירת משימה",
@@ -247,6 +259,7 @@ export const ACTION_LABELS: Record<ActionType, string> = {
   create_quote: "יצירת הצעת מחיר מתבנית",
   send_sms: "שליחת SMS",
   send_email: "שליחת אימייל",
+  prepare_document: "הכנת מסמך להפקה",
 };
 
 export function actionsFor(entity: Entity): ActionType[] {
@@ -257,6 +270,7 @@ export function actionsFor(entity: Entity): ActionType[] {
     "create_quote",
     "send_sms",
     "send_email",
+    "prepare_document",
     "notify",
     "assign_owner",
     "add_tag",
@@ -270,6 +284,8 @@ export function actionsFor(entity: Entity): ActionType[] {
       (type !== "create_deal" || entity !== "lead") &&
       // AUT-02: a quote is made on a deal or a contact
       (type !== "create_quote" || entity === "deal" || entity === "contact") &&
+      // DOC-18: a document is issued from a deal or a contact
+      (type !== "prepare_document" || entity === "deal" || entity === "contact") &&
       // SMS-02: an SMS goes to a lead, a contact or a deal's contact
       (type !== "send_sms" || entity === "lead" || entity === "contact" || entity === "deal") &&
       // AUT-08: an email goes to a lead, a contact or a deal's contact
@@ -291,9 +307,11 @@ export type BuiltinSetField = "source_id" | "task_type" | "preferred_channel" | 
  * Whether the builder offers an action: a quote step only with the plan's quotes flag, an SMS step only with the sms flag
  * (SMS-02, review F1); a saved rule keeps its own.
  */
-export function actionOffered(type: ActionType, lookups: { quotes?: boolean; sms?: boolean }, current?: string): boolean {
+export function actionOffered(type: ActionType, lookups: { quotes?: boolean; sms?: boolean; documents?: boolean }, current?: string): boolean {
   if (type === current) return true;
   if (type === "create_quote") return !!lookups.quotes;
+  // DOC-18: a document step only with the plan's documents key
+  if (type === "prepare_document") return !!lookups.documents;
   if (type === "send_sms") return !!lookups.sms;
   return true;
 }
@@ -320,4 +338,12 @@ export const TASK_TYPES = [
 export function triggerOf(entity: string, type: string, config: Record<string, unknown>): TriggerOption | undefined {
   const same = TRIGGERS.filter((t) => t.entity === entity && t.type === type);
   return same.find((t) => t.field && t.field === config.field) ?? same.find((t) => !t.field);
+}
+
+/** DOC-18: the documents a prepare_document step may ask for (= the issue page's types; app.automation_prepare_document). */
+export const PREPARE_DOCUMENT_TYPES = ["tax_invoice", "tax_invoice_receipt", "receipt", "proforma"] as const;
+export type PrepareDocumentType = (typeof PREPARE_DOCUMENT_TYPES)[number];
+
+export function isPrepareDocumentType(value: unknown): value is PrepareDocumentType {
+  return typeof value === "string" && (PREPARE_DOCUMENT_TYPES as readonly string[]).includes(value);
 }

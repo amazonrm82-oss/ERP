@@ -271,6 +271,9 @@ const RERUN = [
   migrationFile("_invoice_requests_work_closed.sql"),
   // RVW-134 redefines public.payment_link_refund_begin() last (the key's owner when the requester's account is gone)
   migrationFile("_refund_begin_key_owner.sql"),
+  // DOC-18 redefines the automation trigger functions of _payment_link_outcomes.sql and app.run_automation_actions() last
+  migrationFile("_document_automations.sql"),
+  migrationFile("_document_automations_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

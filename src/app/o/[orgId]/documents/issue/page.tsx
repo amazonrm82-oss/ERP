@@ -6,7 +6,7 @@ import { notFound } from "next/navigation";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
 import { IssueForm } from "@/features/invoicing/components/issue-form";
-import { customerProblemsText, isIssueSourceKind } from "@/features/invoicing/issue";
+import { customerProblemsText, isIssuableType, isIssueSourceKind } from "@/features/invoicing/issue";
 import { getInvoicingAccess, getInvoicingSettings } from "@/features/invoicing/queries";
 import { getIssueSource } from "@/features/invoicing/source-server";
 import { getOrgContext } from "@/features/shell/queries";
@@ -102,7 +102,8 @@ export default async function IssueDocumentPage({ params, searchParams }: Props)
             source={{ kind, id }}
             idempotencyKey={randomUUID()}
             initialLines={source.lines}
-            defaultType={settings.defaultDocType}
+            // DOC-18: an automation's prepare_document task names the type it asks for (the form offers it only when allowed)
+            defaultType={isIssuableType(query.type) ? query.type : settings.defaultDocType}
             today={today}
             timeZone={context.org.timeZone}
             rateBp={rateBp}

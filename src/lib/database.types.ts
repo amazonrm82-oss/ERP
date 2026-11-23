@@ -3546,6 +3546,8 @@ export type TaskRow = {
   binned_with_parent: boolean | null;
   // COL-04: the document of a collection reminder task; server only (no client grant), FK set null of the column
   collection_document_id: string | null;
+  // DOC-18: the document type a prepare_document automation step asks to issue; server only (no client grant)
+  document_prepare_type: string | null;
   created_by: string | null;
   updated_by: string | null;
   created_at: string;

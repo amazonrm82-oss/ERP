@@ -3,7 +3,7 @@ import { BUSINESS_DAYS_FREE_MAX } from "@/features/calendar-days/business-days";
 import type { Json } from "@/lib/database.types";
 
 import { conditionsFromDb, conditionsToDb, type ConditionItem } from "./conditions";
-import { DEBT_OVERDUE_MAX_DAYS, FEATURE_MISSING, TRIGGERS, paymentLinkServiceOnly, triggerFlags, triggerOf, type Entity } from "./definitions";
+import { DEBT_OVERDUE_MAX_DAYS, FEATURE_MISSING, TRIGGERS, isPrepareDocumentType, paymentLinkServiceOnly, triggerFlags, triggerOf, type Entity } from "./definitions";
 import type { Lookups } from "./queries";
 import type { Rule } from "./schema";
 import { createDealAction, createDealDraft, createQuoteAction, createQuoteDraft } from "./create-records";
@@ -175,6 +175,11 @@ export function toDbRule(rule: Rule, lookups: Lookups): DbRule | string {
       const serviceOnly = paymentLinkServiceOnly(trigger.type, lookups.emailTemplates?.find((t) => t.id === built.template_id)?.messageType);
       if (serviceOnly) return serviceOnly;
       actions.push(built);
+    } else if (action.type === "prepare_document") {
+      // DOC-18: a task to issue the document, on a deal or a contact, with the documents key (app.automation_prepare_document)
+      if (entity !== "deal" && entity !== "contact") return "הכנת מסמך מתאימה רק לעסקאות ולאנשי קשר.";
+      if (!lookups.documents) return FEATURE_MISSING.documents;
+      actions.push({ type: "prepare_document", document_type: action.document_type });
     }
   }
 
@@ -276,6 +281,8 @@ export function fromDbRule(
         return [sendSmsDraft(a)];
       case "send_email":
         return [sendEmailDraft(a)];
+      case "prepare_document":
+        return [{ type: "prepare_document", document_type: isPrepareDocumentType(a.document_type) ? a.document_type : "" }];
       default:
         return [];
     }

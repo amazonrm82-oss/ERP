@@ -19,6 +19,10 @@ import { ExportMenu, exportHref } from "@/features/list-export/components/export
 import { AdvancedFilter } from "@/features/list-filters/components/advanced-filter";
 import { prepareListFilter, startListFilterLookups } from "@/features/list-filters/prepare";
 import { getCalendarSettings } from "@/features/calendar-days/queries";
+import { DOCUMENT_TYPE_LABELS } from "@/features/documents/schema";
+import { isIssuableType } from "@/features/invoicing/issue";
+import { issueDocumentPath } from "@/features/invoicing/paths";
+import { getInvoicingAccess } from "@/features/invoicing/queries";
 import { listActivityTypes } from "@/features/activity-types/queries";
 import { taskChoiceValue, taskKindLabel } from "@/features/activity-types/types";
 import { getMyPermissions } from "@/features/permissions/queries";
@@ -155,7 +159,7 @@ export default async function TasksPage({ params, searchParams }: Props) {
     ...teamTasks,
   ];
   const shownTaskIds = shownTasks.map((task) => task.id);
-  const [checklists, checklistTemplates, kinds, subtasks, parentTitles] = await Promise.all([
+  const [checklists, checklistTemplates, kinds, subtasks, parentTitles, invoicing] = await Promise.all([
     listChecklistSteps(orgId, [...new Set(shownTaskIds)]),
     canWrite ? listChecklistTemplates(orgId) : [],
     // TASK-08: the business's activity and task types
@@ -163,6 +167,8 @@ export default async function TasksPage({ params, searchParams }: Props) {
     // TASK-06 part B: the sub-tasks of the top-level tasks shown, and the titles of the parents of the sub-tasks shown
     listSubtasks(orgId, shownTasks.filter((task) => task.parentId === null).map((task) => task.id)),
     taskTitles(orgId, shownTasks.map((task) => task.parentId)),
+    // DOC-18: who may issue, read only when an automation's prepare_document task is shown
+    shownTasks.some((task) => task.documentPrepareType !== null) ? getInvoicingAccess(orgId) : null,
   ]);
   const templates = checklistTemplates.map((t) => ({ id: t.id, name: t.name }));
   // HEB-03: "in N business days" counts from today in the business's zone
@@ -207,6 +213,10 @@ export default async function TasksPage({ params, searchParams }: Props) {
       parent: task.parentId ? { id: task.parentId, title: parentTitles.get(task.parentId) ?? null } : null,
       collectionDocumentId: task.collectionDocumentId,
       collectionPaused: task.collectionPaused && sendingPause.paused,
+      prepareDocument:
+        invoicing?.canIssue && isIssuableType(task.documentPrepareType) && (task.related?.kind === "deal" || task.related?.kind === "contact")
+          ? { href: issueDocumentPath(orgId, task.related.kind, task.related.id, task.documentPrepareType), label: DOCUMENT_TYPE_LABELS[task.documentPrepareType] }
+          : null,
       teamTask:
         task.ownerId === null && task.teamId !== null && task.completedAt === null
           ? { teamName: teams.names.get(task.teamId) ?? "", canTake: teams.rights.has(task.teamId) }

@@ -6,7 +6,7 @@ import { DEAL_NAME_MAX, NOTE_BODY_MAX } from "./create-records";
 import { DATE_DIRECTIONS, DATE_TRIGGER_MAX_DAYS } from "./date-trigger";
 import { LINKS } from "./condition-match";
 import { countLeaves, knownConditionKey, MAX_CONDITION_ITEMS, MAX_CONDITION_LEAVES, MAX_GROUP_ITEMS, type ConditionItem } from "./conditions";
-import { CONDITIONS, TASK_TYPES, TRIGGERS } from "./definitions";
+import { CONDITIONS, PREPARE_DOCUMENT_TYPES, TASK_TYPES, TRIGGERS } from "./definitions";
 
 const id = z.guid({ error: "יש לבחור ערך." });
 const text = (max: number, missing: string) => z.string().trim().min(1, { error: missing }).max(max, { error: "הטקסט ארוך מדי." });
@@ -79,6 +79,8 @@ const actionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("send_sms"), template_id: z.guid({ error: "יש לבחור תבנית SMS." }) }),
   // AUT-08: one email of an email template (checked against the business's templates in toDbRule)
   z.object({ type: z.literal("send_email"), template_id: z.guid({ error: "יש לבחור תבנית אימייל." }) }),
+  // DOC-18: a task to issue one type of document (checked against the record type and the plan in toDbRule)
+  z.object({ type: z.literal("prepare_document"), document_type: z.enum(PREPARE_DOCUMENT_TYPES, { error: "יש לבחור סוג מסמך." }) }),
 ]);
 
 export type RuleAction = z.infer<typeof actionSchema>;

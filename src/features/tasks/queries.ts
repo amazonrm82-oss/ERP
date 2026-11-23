@@ -44,6 +44,8 @@ export type TaskItem = {
   collectionDocumentId: string | null;
   // HEB-09: a collection reminder task made while customer sending was paused
   collectionPaused: boolean;
+  // DOC-18: the document an automation's prepare_document step asks to issue (server-made); null for any other task
+  documentPrepareType: string | null;
 };
 
 export type TaskGroups = {
@@ -58,7 +60,7 @@ export type TaskGroups = {
 
 const OPEN_LIMIT = 300;
 const DONE_SHOWN = 20;
-const TASK_ITEM_COLUMNS = "id, title, task_type, activity_type_id, priority, outcome, recurrence, due_at, remind_at, owner_id, team_id, completed_at, lead_id, contact_id, company_id, deal_id, parent_task_id, collection_document_id, description";
+const TASK_ITEM_COLUMNS = "id, title, task_type, activity_type_id, priority, outcome, recurrence, due_at, remind_at, owner_id, team_id, completed_at, lead_id, contact_id, company_id, deal_id, parent_task_id, collection_document_id, document_prepare_type, description";
 
 type TaskItemRow = {
   id: string;
@@ -79,6 +81,7 @@ type TaskItemRow = {
   deal_id: string | null;
   parent_task_id: string | null;
   collection_document_id: string | null;
+  document_prepare_type: string | null;
   description: string | null;
 };
 
@@ -109,6 +112,7 @@ function toTaskItem(row: TaskItemRow, owners: Map<string, string>): TaskItem {
     parentId: row.parent_task_id,
     collectionDocumentId: row.collection_document_id,
     collectionPaused: row.collection_document_id !== null && madeWhilePaused(row.description),
+    documentPrepareType: row.document_prepare_type,
   };
 }
 

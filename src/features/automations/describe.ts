@@ -1,4 +1,6 @@
-import { ACTION_LABELS, triggerOf, type ActionType, type Entity } from "./definitions";
+import { DOCUMENT_TYPE_LABELS } from "@/features/documents/schema";
+
+import { ACTION_LABELS, isPrepareDocumentType, triggerOf, type ActionType, type Entity } from "./definitions";
 import type { Lookups } from "./queries";
 import { describeConditions } from "./conditions";
 import { describeCreateDeal, describeCreateQuote } from "./create-records";
@@ -98,6 +100,9 @@ export function describeRule(
         return `${label}: ${describeSendSms(a, lookups)}`;
       case "send_email":
         return `${label}: ${describeSendEmail(a, lookups)}`;
+      case "prepare_document":
+        // DOC-18: a task to issue the document; nothing is issued by the rule
+        return `${label}: ${isPrepareDocumentType(a.document_type) ? DOCUMENT_TYPE_LABELS[a.document_type] : "סוג לא ידוע"} (משימה לאחראי, בלי הפקה אוטומטית)`;
       default:
         return label;
     }
@@ -165,6 +170,10 @@ export const STEP_ERRORS: Record<string, string> = {
   // EML-02 (15 November 2026, migration card_email_fields): both steps
   "the template holds a field an automation cannot fill": "התבנית לא תישלח מאוטומציה: יש בה שדה שאוטומציה לא ממלאת. בחרו תבנית אחרת או תקנו אותה",
   "the business address or phone is missing for a marketing message": "הודעה שיווקית לא תישלח: חסרים כתובת או טלפון העסק בהגדרות המסמכים",
+  // DOC-18: a prepare_document step (app.automation_prepare_document)
+  "a document is prepared on a deal or a contact": "מסמך מוכן להפקה רק מעסקה או מאיש קשר",
+  "the document type is invalid": "סוג המסמך שנבחר לא מוכר",
+  "documents are not in the plan": "מסמכים אינם כלולים בחבילה של העסק",
 };
 
 /**
@@ -209,6 +218,8 @@ export const STEP_WARNINGS: Record<string, string> = {
   "too many emails this hour by the person who pressed": "לא נשלח: מי שלחץ על הכפתור כבר שלח 30 הודעות אימייל בשעה האחרונה",
   // LNK-05 (owner (416) א): a payment link rule's template became a marketing one after the rule was saved
   "a payment link rule sends a service template only": "לא נשלח: כלל של קישור תשלום שולח רק תבנית שירות, והתבנית כבר לא כזו",
+  // DOC-18: an open task to issue the same document on the same record already waits
+  "an open task to prepare this document already exists": "לא נוצרה משימה: כבר יש משימה פתוחה להפקת המסמך הזה ברשומה",
 };
 
 /** "שורה אחת" / "3 שורות" / "חלק מהשורות" (no count). */

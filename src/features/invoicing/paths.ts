@@ -6,9 +6,12 @@ type IssueSourceKind = "deal" | "contact" | "quote" | "order";
 
 export const invoicingSettingsPath = (orgId: string) => `/o/${orgId}/settings/invoicing`;
 
-/** DOC-07: the issue page for one source (a deal, a contact, an accepted quote or a numbered order). */
-export const issueDocumentPath = (orgId: string, kind: IssueSourceKind, id: string) =>
-  `/o/${orgId}/documents/issue?from=${kind}&id=${id}`;
+/**
+ * DOC-07: the issue page for one source (a deal, a contact, an accepted quote or a numbered order); DOC-18: `type` chooses
+ * the document type when the page offers it (an automation's prepare_document task).
+ */
+export const issueDocumentPath = (orgId: string, kind: IssueSourceKind, id: string, type?: string) =>
+  `/o/${orgId}/documents/issue?from=${kind}&id=${id}${type ? `&type=${encodeURIComponent(type)}` : ""}`;
 
 /** DOC-07 (owner (398) א): one issue request, waiting for the background worker and then its document. */
 export const issueRequestPath = (orgId: string, requestId: string, reused = false) =>

@@ -9,6 +9,7 @@ import { FormError } from "@/components/ui/feedback";
 import { Checkbox, Select, SelectField, TextareaField, TextField } from "@/components/ui/field";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { TextLink } from "@/components/ui/text-link";
+import { DOCUMENT_TYPE_LABELS } from "@/features/documents/schema";
 import { automationMissingText } from "@/features/message-templates/card-fields";
 import { messageTemplatesPath } from "@/features/message-templates/paths";
 import { quoteTemplatesPath } from "@/features/quotes/paths";
@@ -24,7 +25,7 @@ import { SCHEDULE_MINUTES, WEEKDAYS } from "../schedule-trigger";
 import { offeredEmailTemplates } from "../send-email";
 import { offeredSmsTemplates } from "../send-sms";
 import { conditionsPayload, fitConditions, type ConditionItem } from "../conditions";
-import { ACTION_LABELS, actionOffered, actionsFor, TASK_TYPES, TRIGGERS, triggerOffered, type ActionType, type Entity } from "../definitions";
+import { ACTION_LABELS, actionOffered, actionsFor, PREPARE_DOCUMENT_TYPES, TASK_TYPES, TRIGGERS, triggerOffered, type ActionType, type Entity } from "../definitions";
 import type { Lookups } from "../queries";
 import { CHANNEL_CHOICES, isDateSetField, LOCALE_CHOICES, RELATIVE_DATE_MAX_DAYS, setFieldChoices, type SetFieldChoice } from "../set-field";
 
@@ -66,6 +67,8 @@ function blankAction(type: ActionType): Draft {
       return { type, template_id: "" };
     case "send_email":
       return { type, template_id: "" };
+    case "prepare_document":
+      return { type, document_type: "" };
   }
 }
 
@@ -625,6 +628,26 @@ function ActionFields({ orgId, entity, action, index, lookups, onChange }: Field
         </div>
       );
     }
+    case "prepare_document":
+      // DOC-18: a task for the record's owner to issue the document; nothing is issued by the rule
+      return (
+        <div className="space-y-2">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <SelectField label={`סוג המסמך (פעולה ${n})`} value={action.document_type} onChange={(e) => onChange({ document_type: e.target.value })} controlSize="sm">
+              <option value="">בחירה</option>
+              {PREPARE_DOCUMENT_TYPES.map((type) => (
+                <option key={type} value={type}>
+                  {DOCUMENT_TYPE_LABELS[type]}
+                </option>
+              ))}
+            </SelectField>
+          </div>
+          <p className="text-sm text-ink-soft">
+            האוטומציה לא מפיקה מסמך ולא שולחת דבר לספק החשבוניות. היא יוצרת משימה לאחראי על {entity === "deal" ? "העסקה" : "איש הקשר"}, עם קישור
+            להפקת המסמך. מי שמורשה להפיק בודק את הפרטים ומאשר. כשכבר יש משימה פתוחה כזו לאותו מסמך, לא נוצרת משימה נוספת.
+          </p>
+        </div>
+      );
     case "send_email": {
       // AUT-08: one email of an email template to the record (a deal: its contact); the queue judges consent and the pause
       const templates = offeredEmailTemplates(lookups.emailTemplates ?? [], action.template_id);

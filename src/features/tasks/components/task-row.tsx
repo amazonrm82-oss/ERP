@@ -69,6 +69,8 @@ export type TaskRowView = {
   collectionDocumentId?: string | null;
   // HEB-09: made while customer sending was paused, and it still is (the button says so)
   collectionPaused?: boolean;
+  // DOC-18: an automation asked to issue this document; shown to a person who may issue (the issue page judges again)
+  prepareDocument?: { href: string; label: string } | null;
 };
 
 type Props = {
@@ -172,6 +174,13 @@ export function TaskRow({ orgId, task, canEdit, showOwner, assignees, businessDa
           <div className="mt-2">
             <CollectionWhatsapp orgId={orgId} taskId={task.id} context={whatsapp} paused={task.collectionPaused === true} />
           </div>
+        ) : null}
+        {task.prepareDocument && !task.done ? (
+          <p className="mt-2 text-sm">
+            <Link href={task.prepareDocument.href} className="font-medium underline underline-offset-4 hover:text-ink">
+              להפקת {task.prepareDocument.label}
+            </Link>
+          </p>
         ) : null}
         <TaskChecklist orgId={orgId} taskId={task.id} taskTitle={task.title} steps={task.checklist ?? []} canEdit={canEdit} templates={templates} />
         {task.parent ? null : <Subtasks orgId={orgId} taskId={task.id} taskTitle={task.title} subtasks={task.subtasks ?? []} canEdit={canEdit} assignees={assignees} />}
