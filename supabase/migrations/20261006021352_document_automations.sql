@@ -62,8 +62,9 @@ alter table public.tasks add constraint tasks_document_prepare_type_check
 -- Ids only, and no foreign key to the document on purpose (review of 23 November 2026): an FK insert takes KEY SHARE on the
 -- document row at commit, and for an allocation onto a billed proforma the row judged is its invoice, which PAY-02's lock
 -- order (payment, document, proforma) may have a concurrent allocation holding while it waits for the proforma this
--- transaction holds (40P01). A document is never deleted but with its business (organizations cascade below), so a row
--- whose document is gone cannot appear; the rows hold no personal data, so erasure has nothing to clear here.
+-- transaction holds (40P01). A document is deleted only with its business (organizations cascade below) or by the one-time
+-- reset of 021195 (already applied); a row whose document is gone only lingers as ids, never matches a live document again
+-- (ids are uuids) and is removed with its business; the rows hold no personal data, so erasure has nothing to clear here.
 create table if not exists app.document_paid_events (
   organization_id uuid not null references public.organizations (id) on delete cascade,
   document_id     uuid not null,

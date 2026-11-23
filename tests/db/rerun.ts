@@ -62,6 +62,15 @@ export function addedConstraints(sql: string): Set<string> {
   return new Set([...sql.matchAll(CONSTRAINT_ADD)].map((m) => m[1].toLowerCase()));
 }
 
+// validate constraint <name>: a later file that validates a constraint added NOT VALID in an earlier one (RVW-136: the validate
+// lives in its own file). A re-run of the adding file leaves the constraint not valid again, so the validating file joins too.
+const CONSTRAINT_VALIDATE = /\bvalidate\s+constraint\s+"?([a-z_][a-z0-9_]*)"?/gi;
+
+/** The constraints a migration validates, lower case. */
+export function validatedConstraints(sql: string): Set<string> {
+  return new Set([...sql.matchAll(CONSTRAINT_VALIDATE)].map((m) => m[1].toLowerCase()));
+}
+
 // create [or replace] trigger <name>: a trigger a migration (re)sets. A re-run of an older `create or replace trigger` puts
 // back its older events or WHEN clause (BIZ-01 (316): re-running 021237 put back business_pages_audit on update), so every
 // later migration that creates a trigger of the same name joins. Matched by name alone, which can only add files.
@@ -124,6 +133,7 @@ export function rerunClosure(
       [...sets].some((p) => policies.has(p)) ||
       [...drops].some((i) => indexes.has(i)) ||
       [...adds].some((c) => constraints.has(c)) ||
+      [...validatedConstraints(sql)].some((c) => constraints.has(c)) ||
       [...made].some((t) => triggers.has(t)) ||
       also(sql)
     ) {
