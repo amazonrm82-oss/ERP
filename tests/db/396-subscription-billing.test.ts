@@ -716,12 +716,15 @@ describe("subscription billing (BIL-02..BIL-07)", () => {
       await q("update app.settings set value = $1 where key = 'billing_method_signing_secret'", [short]);
       expect((await one<{ v: boolean }>(q, "select app.billing_token_bound($1, $2) as v", [id, JSON.stringify(shortBound)])).v).toBe(false);
       const priorPush = (await q<{ v: string }>("select value as v from app.settings where key = 'push_dispatch_secret'")).rows[0]?.v ?? null;
-      await q("delete from app.settings where key = 'billing_method_signing_secret'");
-      await q("insert into app.settings (key, value) values ('push_dispatch_secret', $1) on conflict (key) do update set value = excluded.value", [SERVER_SECRET]);
-      expect((await one<{ v: boolean }>(q, "select app.billing_token_bound($1, $2) as v", [id, JSON.stringify(bound(id))])).v).toBe(false);
-      if (priorPush === null) await q("delete from app.settings where key = 'push_dispatch_secret'");
-      else await q("update app.settings set value = $1 where key = 'push_dispatch_secret'", [priorPush]);
-      await q("insert into app.settings (key, value) values ('billing_method_signing_secret', $1)", [SERVER_SECRET]);
+      try {
+        await q("delete from app.settings where key = 'billing_method_signing_secret'");
+        await q("insert into app.settings (key, value) values ('push_dispatch_secret', $1) on conflict (key) do update set value = excluded.value", [SERVER_SECRET]);
+        expect((await one<{ v: boolean }>(q, "select app.billing_token_bound($1, $2) as v", [id, JSON.stringify(bound(id))])).v).toBe(false);
+      } finally {
+        if (priorPush === null) await q("delete from app.settings where key = 'push_dispatch_secret'");
+        else await q("update app.settings set value = $1 where key = 'push_dispatch_secret'", [priorPush]);
+        await q("insert into app.settings (key, value) values ('billing_method_signing_secret', $1) on conflict (key) do update set value = excluded.value", [SERVER_SECRET]);
+      }
     });
     // the cycle is tried again by itself
     expect(await renew()).toBe(1);

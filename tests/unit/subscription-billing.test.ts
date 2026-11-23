@@ -294,6 +294,9 @@ describe("BIL-03 delta review NEW-1: a saved token is bound by our server, and o
       const t = { ciphertext: "c", last4: "4242", exp_month: 5, exp_year: 2031 };
       process.env.BILLING_METHOD_SIGNING_SECRET = `  ${secret}\n`;
       expect(bindBillingToken("r1", t)).toBe(createHmac("sha256", secret).update("mexuz-billing-token|r1|c|4242|5|2031").digest("hex"));
+      // a space the database does not trim (no-break space) is kept, as btrim keeps it
+      process.env.BILLING_METHOD_SIGNING_SECRET = `\u00a0${secret}`;
+      expect(bindBillingToken("r1", t)).toBe(createHmac("sha256", `\u00a0${secret}`).update("mexuz-billing-token|r1|c|4242|5|2031").digest("hex"));
       process.env.BILLING_METHOD_SIGNING_SECRET = secret.slice(0, 31);
       expect(bindBillingToken("r1", t)).toBeNull();
       delete process.env.BILLING_METHOD_SIGNING_SECRET;

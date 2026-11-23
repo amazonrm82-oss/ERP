@@ -15,7 +15,8 @@ import { tokenBindingText, type StoredToken } from "./method";
 export const BINDING_MIN_SECRET_LENGTH = 32;
 
 export function bindBillingToken(requestId: string, token: StoredToken): string | null {
-  const secret = process.env.BILLING_METHOD_SIGNING_SECRET?.trim();
+  // trimmed exactly as the database does (btrim of space, tab, LF and CR), so both sides agree on any value
+  const secret = process.env.BILLING_METHOD_SIGNING_SECRET?.replace(/^[ \t\n\r]+|[ \t\n\r]+$/g, "");
   if (!secret || secret.length < BINDING_MIN_SECRET_LENGTH) return null;
   return createHmac("sha256", secret).update(tokenBindingText(requestId, token), "utf8").digest("hex");
 }
