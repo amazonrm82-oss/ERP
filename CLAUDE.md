@@ -1007,6 +1007,28 @@ and build this CRM here instead. The old code is preserved on the branch
   `public.platform_stop_subscription_end_deletion` (owner/support/finance, aal2, logged; owners told "העסק לא יימחק" when a notice went)
   and `public.platform_subscription_end_deletion_status` (owner/finance, logged) feed a card on `/admin/plans`. The advisor's findings on
   the three definers and the two app tables are expected.
+  Subscription cancel (BIL-10, owner (494) ב, (503) ב, (504) ב, (505) ב, (506) ב; migration 021371, applied by the courier and md5
+  checked 24 November 2026; an independent review and two delta reviews): an active OWNER (`app.billing_owner_check`) schedules the
+  cancel of a running paid period through `public.billing_cancel_schedule` (sets `subscriptions.cancel_at_period_end`, clears a scheduled
+  plan/seats/cycle change and says so, refuses `billing:busy` while a charge is open, `billing:cancel_unpaid` without a paid running
+  period; audited) and withdraws it before the end day through `public.billing_cancel_withdraw`. No refund anywhere. While scheduled,
+  every paid-period change is refused (`billing:cancel_scheduled`, link to `/settings/plan#billing-cancel`). Rows in
+  `app.billing_cancellations` (RLS on, no grants). pg_cron `crm-billing-cancellations` (hourly :29, `app.run_billing_cancellations`, 200 a
+  run, turns, deleted or ADM-03-pending businesses skipped before and after the locks; lock order subscription, business, cancel row):
+  at `period_end` the business goes read-only, the subscription 'cancelled', with the run's mark `billing.cancel_read_only`; a notice 8
+  days before the closure (stamped only when it reached an active owner; a late one moves the closure to local day today+8); after 30
+  days 'cancelled' with the mark `billing.cancel_closed`. A staff assignment or `organization.status` entry since `scheduled_at`, or any
+  status change the run did not make (trigger `organizations_billing_cancel_status`, `app.billing_cancel_status`), stops the automatic
+  steps; a stopped or given-up cancel keeps the flag (never charged) and shows on `/admin/billing` as "ביטול נעצר – דורש טיפול"
+  (`public.platform_billing_businesses`, last redefined there). The one rule for a business the run closed is
+  `app.billing_cancel_closed_since` (mark at exactly `closed_at`, no staff touch since `scheduled_at`; a touch before it does not
+  exclude, lead's choice); BIL-11 covers it 90 days after `closed_at` (`app.subscription_end_since`, last redefined there) and its notices
+  tell such an owner to pay (`app.subscription_end_notify`); (505) ב the owner may pay and reopen it while `app.billing_cancel_reopenable`
+  (not deleted, no ADM-03 deletion pending): `app.billing_org_open`, `app.billing_reopenable` and `app.billing_reopen` (which ends the
+  cancel row and clears the flag; BIL-11's own run then closes its row 'reopened') were last redefined there, also `app.billing_plan_change`,
+  `public.billing_change_begin` and `public.billing_summary`. Pinned by md5 in tests 396 and 409. DRAFT wording until the lawyer. Accepted:
+  a charge claimed before a BIL-11/ADM-03 purge may be charged on a business then deleted (as for suspended). The advisor's findings on
+  the two owner definers and `app.billing_cancellations` are expected.
   In use (OPS-04, owner 26 October 2026, answer (א) and wave 3 use (1); conditions of 2 November 2026, answers (52)-(55); migration
    `_jobs_queue.sql`): the background job worker (`src/features/jobs/run-server.ts`, route `POST /api/jobs/run`, public prefix in
    `src/lib/supabase/proxy.ts`), woken by `app.wake_job_worker()` (pg_cron `crm-jobs-wake`, pg_net; `app.settings` `jobs_run_url`,
