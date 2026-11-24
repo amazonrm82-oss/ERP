@@ -1658,3 +1658,43 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* WEB-06: the status page. The headline says the state in words; the colour and the dot's shape only repeat it. */
+.statusCard {
+  margin-top: 24px;
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  background: var(--color-ln-card);
+  border: 1px solid var(--color-ln-line);
+  border-radius: var(--ln-r);
+  padding: 24px;
+  max-width: 720px;
+}
+.statusCard[data-tone="ok"] h1 {
+  color: var(--color-ln-ok);
+}
+.statusCard[data-tone="down"] h1 {
+  color: var(--color-ln-warn);
+}
+.statusDot {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 0.6em;
+  border-radius: 50%;
+  background: var(--color-ln-ok);
+}
+.statusCard[data-tone="down"] .statusDot {
+  border-radius: 3px;
+  transform: rotate(45deg);
+  background: var(--color-ln-warn);
+}
+.statusTime {
+  color: var(--color-ln-muted);
+  font-size: 0.9375rem;
+}
+.statusLink {
+  color: var(--color-ln-link);
+  text-decoration: underline;
+}

@@ -449,6 +449,13 @@ export const PUBLIC_ENTRY_POINTS: Record<string, Entry> = {
     limit: "no limit: answers a constant, reads nothing (OPS-05, owner (72) ב: the anon key calls public.health_check(), which answers true and reads no table; the reply is only {ok} with no-store)",
     refusal: "none (503 {ok:false} when the database does not answer true within 3 s)",
   },
+  "/status": {
+    guard: "constant",
+    functions: ["health_check"],
+    limit:
+      "no limit: answers a constant, reads nothing (WEB-06, owner (499) א: the same anon call of public.health_check() as /api/health; a good answer is cached a minute for everyone in unstable_cache, a failure is never cached there and is held 15 s per server instance; no visitor input, no history)",
+    refusal: "none (the page says \"יש תקלה כרגע\" when the database does not answer true within 3 s)",
+  },
   "/api/jobs/run": { guard: "secret", limit: "Bearer PUSH_DISPATCH_SECRET (timing-safe); woken by pg_cron every minute while jobs are due", refusal: "401" },
   "/api/meta/leads": {
     guard: "database",

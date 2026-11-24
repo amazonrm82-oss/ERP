@@ -29,8 +29,13 @@ const HEADERS = { "Cache-Control": "no-store", "Content-Type": "application/json
 
 /** 200 {ok:true} only when the database answered true within the timeout; else 503 {ok:false}. */
 export async function healthResponse(call: HealthCall | null, timeoutMs = HEALTH_TIMEOUT_MS): Promise<Response> {
-  const ok = call ? await answersTrue(call, timeoutMs) : false;
+  const ok = await healthOk(call, timeoutMs);
   return new Response(JSON.stringify({ ok }), { status: ok ? 200 : 503, headers: HEADERS });
+}
+
+/** Whether the database answered true within the timeout (false without a configured site). The route and WEB-06's page share it. */
+export async function healthOk(call: HealthCall | null, timeoutMs = HEALTH_TIMEOUT_MS): Promise<boolean> {
+  return call ? answersTrue(call, timeoutMs) : false;
 }
 
 async function answersTrue(call: HealthCall, timeoutMs: number): Promise<boolean> {

@@ -25,7 +25,8 @@ export const SESSION_COOKIE = { secure: process.env.NODE_ENV === "production", s
 // LND-20 v2: the public list of everything the system does (the landing page links to it).
 // VRT-02: the marketing page of each industry kit.
 // LND-14: the landing page's sign-up link, which counts the press and sends the visitor to /signup.
-const PUBLIC_EXACT = ["/api/health", "/go/signup", "/features", "/industries/clinic", "/industries/studio"];
+// WEB-06: the public status page (the same check as /api/health, cached a minute).
+const PUBLIC_EXACT = ["/api/health", "/status", "/go/signup", "/features", "/industries/clinic", "/industries/studio"];
 
 export const PUBLIC_PREFIXES = [
   "/auth/",
