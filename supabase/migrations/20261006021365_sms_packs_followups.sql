@@ -784,3 +784,40 @@ $$;
 
 revoke all on function public.job_message_may_send(uuid, uuid) from public, anon, authenticated;
 grant execute on function public.job_message_may_send(uuid, uuid) to service_role;
+
+-- ----------------------------------------------------------------------------
+-- Review of 021365 (medium): the automatic quote reminders (QUO-18, 021284) choose SMS only while the channel is open, as the
+-- other choosers above; 021284's body with that one line
+-- ----------------------------------------------------------------------------
+create or replace function app.quote_reminder_template(p_quote public.quotes, p_contact uuid)
+returns table (template_id uuid, channel text)
+language sql stable security definer
+set search_path = ''
+as $$
+  with last_sent as (
+    select j.payload ->> 'channel' as ch
+      from app.jobs j
+     where j.organization_id = p_quote.organization_id and j.kind = 'message.send'
+       and j.payload ->> 'quote_id' = p_quote.id::text
+       and (j.payload ? 'reply_to_user_id' or j.payload ? 'sent_by_user_id')
+     order by j.created_at desc, j.id desc
+     limit 1
+  ), customer as (
+    select c.email, c.phone_e164 from public.contacts c
+     where c.organization_id = p_quote.organization_id and c.id = p_contact and c.deleted_at is null
+  )
+  select t.id, t.channel
+    from customer cu
+    cross join lateral (
+      select ch, ord from (values ((select ch from last_sent), 0), ('email', 1), ('sms', 2)) v(ch, ord) where ch in ('email', 'sms')
+    ) o
+    join public.message_templates t
+      on t.organization_id = p_quote.organization_id and t.channel = o.ch and t.is_active
+     and t.message_type = 'requested_document' and t.notice_kind = 'quote_reminder'
+   where case when o.ch = 'email' then btrim(coalesce(cu.email, '')) ~ '^[^@[:space:]]+@[^@[:space:]]+$'
+              else nullif(btrim(coalesce(cu.phone_e164, '')), '') is not null
+                   and app.sms_channel_open(p_quote.organization_id) end
+   order by o.ord, t.created_at, t.id
+   limit 1
+$$;
+revoke all on function app.quote_reminder_template(public.quotes, uuid) from public, anon, authenticated, service_role;

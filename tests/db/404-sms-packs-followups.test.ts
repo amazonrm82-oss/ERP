@@ -129,6 +129,35 @@ describe("SMS-06 follow-ups", () => {
       expect(await picks()).toEqual({ meeting: meetingSms, punch: punchSms, sig: sigSms });
     });
 
+    it("review of 021365: the automatic quote reminder chooses SMS only while the channel is open", async () => {
+      const o = await createOrg(owner.id, "עסק תזכורת הצעה");
+      await allowSms([o]);
+      // a customer with a phone and no email, so only SMS can carry the reminder
+      const c = await asAdmin(
+        async (q) =>
+          (
+            await q<{ id: string }>("insert into public.contacts (organization_id, first_name, phone, owner_id) values ($1, 'דנה', '050-1112244', $2) returning id", [
+              o,
+              owner.id,
+            ])
+          ).rows[0].id,
+      );
+      const reminder = await smsTemplate(o, "requested_document", "quote_reminder");
+      const pick = () =>
+        asAdmin(
+          async (q) =>
+            (
+              await q<{ t: string | null }>(
+                "select (select template_id from app.quote_reminder_template(jsonb_populate_record(null::public.quotes, jsonb_build_object('organization_id', $1::uuid, 'id', gen_random_uuid())), $2)) as t",
+                [o, c],
+              )
+            ).rows[0].t,
+        );
+      expect(await pick()).toBeNull();
+      await load(o);
+      expect(await pick()).toBe(reminder);
+    });
+
     it("the automation step send_sms fails with 'the business has no SMS balance' and queues nothing", async () => {
       const t = await smsTemplate(closedOrg, "requested_document", null);
       const l = await insertLead(owner.id, closedOrg, { full_name: "ליד", phone: "050-7654321", owner_id: owner.id });

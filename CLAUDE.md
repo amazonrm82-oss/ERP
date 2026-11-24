@@ -994,7 +994,7 @@ and build this CRM here instead. The old code is preserved on the branch
    `claim_jobs`, `finish_job`, `job_message_may_send` and `app.jobs_record_message` are pinned by md5 in test 284, with the
    trigger list of `app.jobs`; a change needs a fresh review.
    Since MSG-06/MSG-05 (owner 4 and 8 November 2026, answers (119)-(125), (133)-(136); migrations 021172-021175, two independent
-   reviews) `job_message_may_send` (redefined in 021175, 021204, 021225, 021300 and last in 021326 (SMS-06); 021300: owner (399) א, a business in ADM-03's deletion
+   reviews) `job_message_may_send` (redefined in 021175, 021204, 021225, 021300, 021326 (SMS-06) and last in 021365 (the SMS wait clock); 021300: owner (399) א, a business in ADM-03's deletion
    wait (`app.org_deletion_waiting`) has its message jobs wait uncounted (`waiting:org_deletion`, 15 minutes) instead of being refused, and
    trigger `org_deletions_release_jobs` frees them when the deletion is cancelled; the composers answer `paused` for it; test 284's pin
    rechecked), after every earlier check, also applies the business's sending
@@ -3700,6 +3700,17 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `public.sms_balance_summary` (owners/admins, counts only; `/settings/plan`, `/settings/message-sending`); `record_sms_send` raises
   `sms_balance:none` after the enqueue's own refusals; `app.collection_sms_room` = flag + loaded balance above 0. Tests 64 and 88 end
   with `_sms_packs.sql`. The advisor's findings on the two app tables, the two platform definers and `sms_balance_summary` are expected.
+  Follow-ups (migration 021365; an independent review): `app.sms_channel_open(org)` (definer, no grants: the `sms` flag and a balance
+  loaded and not cleared) is asked by the SMS choice of CAL-12 (`app.meeting_customer_template`), PKG-03 (`app.punch_card_notice_template`),
+  SGN-03 (`app.signature_customer_template`) and QUO-18 (`app.quote_reminder_template`), which go on to the next channel while it is
+  closed; the automation step `send_sms` (`app.automation_send_sms`) fails with 'the business has no SMS balance' (AUT-06 retries it);
+  a loaded balance that is merely empty still queues and waits. The 24 hours count from the first wait: `job_message_may_send` no longer
+  clears `sms_balance_wait_since` (test 284's pin changed, reviewed), `app.sms_balance_charge` clears it when the charge is taken. The
+  update path's refund is one statement trigger `messages_sms_failed_refund_batch` (business, then job order, so parallel reports
+  cannot deadlock; test 369's trigger list); the row trigger `messages_sms_failed_refund` stays for inserts. `app.sms_segments` =
+  `smsSegments()` packs parts character by character (an extension character or a surrogate pair is never split). A job whose lease ran
+  out on its last try keeps its charge (it may have reached the provider; accepted). All named functions were last redefined in 021365;
+  tests 64 and 88 end with `_sms_packs_followups.sql`.
 - Weekly review of 19 November 2026 (migrations 021327-021334, applied and md5 checked 22 November 2026; an independent review and a delta review; owner (450) א, (451) ב,
   (452) ב): RVW-120: `app.payments_refunds_erase` (last redefined in 021327) also empties `app.payment_link_refund_requests.note`.
   RVW-125: `public.sms_job_compose` (last redefined in 021328; test 352's pin rechecked) gives the minute's business and one system
