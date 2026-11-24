@@ -744,9 +744,9 @@ describe("owner (472) ג: an imported document stays out of debt until an owner 
 
   it("a promise on an imported document is never broken", async () => {
     const promise = await asUser(owner.id, async (q) =>
-      (await one<{ id: string }>(q, "insert into public.payment_promises (organization_id, document_id, promised_date) values ($1, $2, current_date) returning id", [org, importedDoc])).id,
+      (await one<{ id: string }>(q, "insert into public.payment_promises (organization_id, document_id, promised_date) values ($1, $2, (now() at time zone 'Asia/Jerusalem')::date) returning id", [org, importedDoc])).id,
     );
-    await asAdmin((q) => q("update public.payment_promises set promised_date = current_date - 3 where id = $1", [promise]).catch(() => undefined));
+    await asAdmin((q) => q("update public.payment_promises set promised_date = (now() at time zone 'Asia/Jerusalem')::date - 3 where id = $1", [promise]).catch(() => undefined));
     await asAdmin((q) => q("select app.send_promise_breaks()"));
     const judged = await asAdmin((q) => maybe<{ kept: boolean }>(q, "select kept from app.payment_promise_judged where promise_id = $1", [promise]));
     if (judged) expect(judged.kept).toBe(true);
