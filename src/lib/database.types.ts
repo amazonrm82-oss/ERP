@@ -4744,6 +4744,10 @@ export type Database = {
       platform_billing_unrecorded: { Args: Record<string, never>; Returns: Json };
       platform_billing_resume: { Args: { p_org: string }; Returns: Json };
       platform_billing_close: { Args: { p_request: string; p_outcome: string; p_note: string }; Returns: Json };
+      // ADM-02: the platform billing screen (finance and the platform owner; aal2; logged)
+      platform_billing_requests: { Args: { p_status?: string | null; p_purpose?: string | null; p_org?: string | null; p_limit?: number }; Returns: Json };
+      platform_billing_invoices: { Args: { p_status?: string | null; p_org?: string | null; p_limit?: number }; Returns: Json };
+      platform_billing_businesses: { Args: { p_state?: string | null; p_limit?: number }; Returns: Json };
       // LNK-07: a refund of a link's payment through the provider (owners/admins ask; the worker claims and records)
       payment_link_refund_begin: { Args: { p_org: string; p_key: string; p_payment: string; p_amount: number; p_note?: string | null }; Returns: Json };
       payment_link_refund_state: { Args: { p_org: string; p_payment: string }; Returns: Json };

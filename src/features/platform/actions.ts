@@ -163,6 +163,7 @@ export async function closeBillingChargeAction(orgId: string, requestId: string,
   const { error } = await supabase.rpc("platform_billing_close", { p_request: requestId, p_outcome: outcome, p_note: note });
   if (error) return fail(platformError(error), { values: formValues(formData) });
   revalidatePath(paths.adminOrg(orgId));
+  revalidatePath(paths.adminBilling);
   return { ok: true, message: outcome === "charged" ? "החיוב נרשם, והחשבונית תופק." : "החיוב סומן כלא בוצע." };
 }
 
@@ -173,6 +174,7 @@ export async function resumeBillingAction(orgId: string): Promise<FormState> {
   const { error } = await supabase.rpc("platform_billing_resume", { p_org: orgId });
   if (error) return fail(platformError(error));
   revalidatePath(paths.adminOrg(orgId));
+  revalidatePath(paths.adminBilling);
   return { ok: true, message: "ניסיונות החיוב יחודשו בסבב היומי הבא." };
 }
 
