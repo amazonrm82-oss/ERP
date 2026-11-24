@@ -831,7 +831,15 @@ and build this CRM here instead. The old code is preserved on the branch
   `last_error_code`); the key is decrypted in memory for one token and `/businesses/me` within 10 s, never logged or returned. In the
   eslint allow-list. Pinned by md5 in tests 402 (18 functions) and 381 (`app.invoice_provider_usable`, `public.invoice_issue_claim`,
   `app.invoice_issue_open`, `public.invoice_issue_record`, `public.invoice_issue_close`, last redefined in 021359/021360) and 397
-  (`public.invoice_documents_claim`). Tests 64 and 88 end with `_accounting_documents_expected_total_validate.sql`. Nothing has run
+  (`public.invoice_documents_claim`). Tests 64 and 88 end with `_accounting_documents_expected_total_validate.sql`. Checked against Morning's official OpenAPI spec on 24 November 2026
+  (DECISIONS.md): the search sends only spec fields (`sort: documentDate`, no order), so a lookup reads the day ±1 when the day is known,
+  up to 10 pages of 100, and is never narrowed by customer (a miss would issue twice); document `vatType` 1 all exempt, 2 mixed, else 0;
+  owner (501) ב: a payment of method `other` is never sent (refused before queueing, `MORNING_PAYMENT_OTHER`, and in the adapter).
+  TEMPORARY (owner (500) א; tag `TEMP-DOC06-PROBE`, removed in the same wave once verified): `/admin/morning-probe`, platform owner with
+  aal2, only while `MORNING_API_BASE` is the sandbox base; a second caller of `invoice_provider_test_claim` / `_finish` (the platform owner
+  must be an owner or admin of the business; counts in its 5 tests per 10 minutes), downloads PDFs only from greeninvoice.co.il /
+  morning.co / morning.dev hosts (redirects re-checked, 10 MB cap); logs ids and step codes through `public.platform_log_morning_probe`
+  (021370, applied and md5 checked 24 November 2026; its advisor finding is expected). Nothing has run
   against the real sandbox yet: the owner's sandbox test confirms the marked field names before any real use. The advisor's findings on
   the new authenticated definers and the four `app.invoice_provider_*` tables are expected.
   In use (DOC-11 / DOC-12, owner (270) (2) א, (271) ב, (472) ג, (473) ג, (474) ג, (475) א; migrations 021354-021358; an independent review
