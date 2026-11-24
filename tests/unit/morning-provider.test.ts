@@ -574,8 +574,10 @@ describe("DOC-06 review fixes", () => {
     });
     await handler({ id: "j", lease: "l", kind: "invoice.issue", organization_id: ORG, payload: {}, attempt: 1 });
     expect(recorded[0]).toMatchObject({ ok: true, provider_totals: { total_agorot: 11801, net_agorot: 10000, vat_agorot: 1801 } });
-    // review M2: a kept, current customer id narrows the pre-check's search
-    expect(s.calls.find((c) => c.url.endsWith("/documents/search"))?.body).toMatchObject({ clientId: "cli", fromDate: "2026-11-19", toDate: "2026-11-21" });
+    // review M2 + lead: the pre-check searches the day ±1 and is never narrowed by customer (a miss would issue twice)
+    const body = s.calls.find((c) => c.url.endsWith("/documents/search"))?.body as Record<string, unknown>;
+    expect(body).toMatchObject({ fromDate: "2026-11-19", toDate: "2026-11-21" });
+    expect("clientId" in body).toBe(false);
   });
 
   it("review M2: a customer id got by an upsert in this try does not narrow the pre-check", async () => {

@@ -323,8 +323,8 @@ export function createInvoiceIssueHandler(deps: {
     }
     // an answer of the shape before RVW-123 may still carry late with the request: a lookup all the same
     if (answer.late === true) {
-      const keptClient = answer.provider_customer && answer.provider_customer.current ? answer.provider_customer.id : null;
-      return finish(await deps.calls.record(job, await lookUp(provider, answer.request_id, answer.request.doc_date, timeoutMs, overall, keptClient)));
+      // lead: a late lookup is never narrowed by customer either (a miss would end "not at provider")
+      return finish(await deps.calls.record(job, await lookUp(provider, answer.request_id, answer.request.doc_date, timeoutMs, overall)));
     }
 
     // DOC-13: the customer at the provider, made or updated with OUR details whenever nothing is kept for them or the kept id
@@ -335,13 +335,14 @@ export function createInvoiceIssueHandler(deps: {
     let customerKept: string | null = null;
     // review M2: the pre-check narrows its search to the customer only when the id was kept and current (an earlier try of
     // this request used it); an id got by an upsert in this try is not narrowed on
-    let lookupClientId: string | null = null;
+    const lookupClientId: string | null = null;
     // a credit names the provider's original, which holds its customer: nothing is asked about the customer
     if (stored.doc_type !== "credit_invoice") {
       const kept = answer.provider_customer ?? null;
       if (kept && kept.current) {
         providerCustomerId = kept.id;
-        lookupClientId = kept.id;
+        // lead: never narrowed by customer (a document made under an older customer id must still be found; a miss would
+        // issue twice), so lookupClientId stays null
       } else {
         const request = providerRequest(answer.request_id, stored);
         let upserted: Awaited<ReturnType<InvoiceProvider["upsertCustomer"]>> | "timeout" | "unreachable";
