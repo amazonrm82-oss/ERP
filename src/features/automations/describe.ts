@@ -162,6 +162,8 @@ export const STEP_ERRORS: Record<string, string> = {
   "collection messages are not in the plan": "הודעות גבייה אינן כלולות בתוכנית של העסק",
   // review F1: the plan's sms flag; F4: a button run's collection SMS needs the presser's payments right
   "SMS is not in the plan": "שליחת SMS אינה כלולה בחבילה של העסק",
+  // SMS-06 follow-up: no SMS balance was ever loaded, or it was cleared (the channel is off)
+  "the business has no SMS balance": "לא נשלח: לעסק אין יתרת SMS. אפשר להוסיף חבילה ב\"הגדרות > חבילה ושימוש\"",
   "collection messages need the payments right of the person who pressed": "הודעת גבייה נשלחת מכפתור רק כשמי שלחץ רושם תשלומים",
   "the SMS template is off": "תבנית ה-SMS כבויה",
   "the SMS template cannot be sent": "התבנית לא תישלח: יש בה שדה שלא מתאים לסוג ההודעה, קישור חיצוני, או שהיא ארוכה מדי",

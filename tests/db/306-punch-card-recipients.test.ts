@@ -62,6 +62,8 @@ describe("payer and service recipient (PKG-06)", () => {
     stranger = await createUser("pr-stranger");
     otherOrg = await createOrg(stranger.id, "עסק אחר");
     await asAdmin((q) => q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [org, JSON.stringify(FEATURES)]));
+    // SMS-06 follow-up: SMS is chosen only while the business's SMS channel is open (a balance loaded, as the platform owner loads one)
+    await asAdmin((q) => q("select app.sms_balance_move($1, 'grant', 5000, null, 5000, null, null)", [org]));
     await asAdmin((q) => q("update public.organizations set record_visibility = 'org' where id = $1", [org]));
     await asAdmin((q) =>
       q("insert into public.org_document_settings (organization_id, vat_status) values ($1, 'licensed') on conflict (organization_id) do update set vat_status = 'licensed'", [org]),

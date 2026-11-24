@@ -126,5 +126,29 @@
   {
     "text": "שלום דנה, הפגישה שלך מחר ב-10:00. לביטול: https://mexuz.test/f/book/manage/abc",
     "segments": 2
+  },
+  {
+    "text": "a",
+    "repeat": 152,
+    "suffix": "€aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "segments": 3
+  },
+  {
+    "text": "a",
+    "repeat": 151,
+    "suffix": "€aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "segments": 2
+  },
+  {
+    "text": "ש",
+    "repeat": 66,
+    "suffix": "😀שששששששששששששששששששששששששששששששששששששששששששששששששששששששששששששששששש",
+    "segments": 3
+  },
+  {
+    "text": "ש",
+    "repeat": 65,
+    "suffix": "😀ששששששששששששששששששששששששששששששששששששששששששששששששששששששששששששששששששש",
+    "segments": 2
   }
 ]

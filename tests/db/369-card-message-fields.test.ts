@@ -60,7 +60,10 @@ const pgErr = (e: unknown) => e as { code?: string; hint?: string; detail?: stri
 const SENDER_NOTICE_MD5 = "57d1c65f2b45743a46439bea1d989702";
 // SMS-06 (_sms_packs.sql) adds messages_sms_failed_refund: a failed SMS delivery gives its segments back to the balance (it writes
 // only schema app through app.sms_balance_refund, never a public table, and never fails the write)
-const MESSAGES_TRIGGERS = ["messages_refused_sender_notice", "messages_sms_failed_refund", "messages_touch"];
+// SMS-06 follow-up item 2 (_sms_packs_followups.sql) splits it: messages_sms_failed_refund keeps the insert path (row) and
+// messages_sms_failed_refund_batch takes the update path (one statement trigger, refunds in business order, same rule, same
+// writes: schema app only, never fails the write). NEEDS A FRESH INDEPENDENT REVIEW before merge.
+const MESSAGES_TRIGGERS = ["messages_refused_sender_notice", "messages_sms_failed_refund", "messages_sms_failed_refund_batch", "messages_touch"];
 
 describe("the fields a card's message fills (EML-02, 15 November 2026)", () => {
   let owner: { id: string }, member: { id: string }, viewer: { id: string };

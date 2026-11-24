@@ -128,6 +128,8 @@ describe("the automation step send_email (AUT-08)", () => {
     ownerB = await createUser("eml-auto-owner-b");
     orgB = await createOrg(ownerB.id, "עסק אחר");
     await allowSms(org);
+    // SMS-06 follow-up: SMS is chosen only while the business's SMS channel is open (a balance loaded, as the platform owner loads one)
+    await asAdmin((q) => q("select app.sms_balance_move($1, 'grant', 5000, null, 5000, null, null)", [org]));
     service = await template(owner.id, org, { name: "מסמך מבוקש אימייל" });
   });
   beforeEach(() => asAdmin((q) => q("update app.jobs set status = 'done', lease_id = null, locked_until = null where status in ('queued', 'failed', 'running')")));

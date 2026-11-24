@@ -58,7 +58,11 @@ const REVIEWED_MD5 = {
   // segments; marketing to 0, service to minus 50; else wait uncounted as cap_wait 'sms_balance', cancelled after 24 hours
   // waiting), no app.sms_quota_months counting, the job marked sms_metered for the composer's charge. Reviewed 19 November 2026
   // (SMS-06 independent and delta reviews).
-  job_message_may_send: "172fb1bc925fee5d3270a8a284c6bfee",
+  // SMS-06 follow-up item 4 (_sms_packs_followups.sql): one line, rechecked by its writer against 021326's body: the check
+  // marks the job sms_metered but no longer clears sms_balance_wait_since (app.sms_balance_charge clears it when the charge is
+  // taken), so the 24 hours of waiting are not started again by a pass the composer then refuses. NEEDS A FRESH INDEPENDENT
+  // REVIEW before merge.
+  job_message_may_send: "92cab7255861190753151af1a82a7c44",
 };
 
 // MSG-03: the trigger function that writes public.messages from the worker's path (see its test below)

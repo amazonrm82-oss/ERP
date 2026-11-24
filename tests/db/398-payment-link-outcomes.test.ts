@@ -88,6 +88,8 @@ describe("payment link outcomes (LNK-05)", () => {
     owner = await createUser("lnk5-owner");
     org = await createOrg(owner.id, "עסק תוצאות הקישור");
     await asAdmin((q) => q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [org, JSON.stringify(FEATURES)]));
+    // SMS-06 follow-up: an automation queues an SMS only while the business's SMS channel is open (a balance loaded)
+    await asAdmin((q) => q("select app.sms_balance_move($1, 'grant', 5000, null, 5000, null, null)", [org]));
     await asAdmin((q) => q("insert into public.org_document_settings (organization_id, vat_status) values ($1, 'licensed') on conflict (organization_id) do update set vat_status = 'licensed'", [org]));
     await asAdmin((q) => q("insert into app.settings (key, value) values ('payment_links_fake', 'on') on conflict (key) do update set value = excluded.value"));
   });

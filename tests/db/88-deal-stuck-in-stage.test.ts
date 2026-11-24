@@ -296,6 +296,9 @@ const RERUN = [
   migrationFile("_quote_accept_deposit_link.sql"),
   // QUO-19 answers redefine public.quote_public_answer() and public.quote_in_person_accept() last
   migrationFile("_quote_deposit_link_answers.sql"),
+  // SMS-06 follow-ups redefine public.job_message_may_send(), app.sms_balance_charge(), app.sms_segments() and the SMS
+  // channel choosers last
+  migrationFile("_sms_packs_followups.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

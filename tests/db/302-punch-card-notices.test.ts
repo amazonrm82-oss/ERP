@@ -92,6 +92,8 @@ describe("punch card notices to the customer (PKG-03)", () => {
     admin = await addMember(org, owner.id, "admin", "pn-admin");
     rep = await addMember(org, owner.id, "member", "pn-member");
     await asAdmin((q) => q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [org, JSON.stringify(FEATURES)]));
+    // SMS-06 follow-up: SMS is chosen only while the business's SMS channel is open (a balance loaded, as the platform owner loads one)
+    await asAdmin((q) => q("select app.sms_balance_move($1, 'grant', 5000, null, 5000, null, null)", [org]));
     zone = await asAdmin(async (q) =>
       (
         await one<{ z: string }>(

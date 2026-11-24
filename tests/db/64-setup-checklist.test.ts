@@ -1029,6 +1029,10 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_quote_accept_deposit_link.sql",
       // QUO-19 answers redefine public.quote_public_answer() and public.quote_in_person_accept() last
       "_quote_deposit_link_answers.sql",
+      // SMS-06 follow-ups redefine public.job_message_may_send(), app.sms_balance_charge() and app.sms_segments() of
+      // _sms_packs.sql, app.automation_send_sms(), app.meeting_customer_template(), app.punch_card_notice_template() and
+      // app.signature_customer_template() last
+      "_sms_packs_followups.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
