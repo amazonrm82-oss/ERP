@@ -1029,6 +1029,16 @@ and build this CRM here instead. The old code is preserved on the branch
   `public.billing_change_begin` and `public.billing_summary`. Pinned by md5 in tests 396 and 409. DRAFT wording until the lawyer. Accepted:
   a charge claimed before a BIL-11/ADM-03 purge may be charged on a business then deleted (as for suspended). The advisor's findings on
   the two owner definers and `app.billing_cancellations` are expected.
+  Connected devices (USR-13, owner (497) א; migrations 021372 (applied by the courier, md5 checked 24 November 2026) and 021373
+  (WAITING for the owner's paste); an independent review): `public.my_sessions()` (redefined from 0071; no IP any more; refused in a
+  support session, `app.account_in_support_session`, kept in step with `app.support_session`), `public.account_session_label` (the
+  caller's current session only; closed characters, 60; `app.account_session_labels`, one row per user, locked) and
+  `public.account_session_sign_out` (never the current session, `no_session` without a session id; 20 an hour per person,
+  `app.account_session_signouts`; `not_available` until the pasted `app.account_session_remove` exists, which deletes only an
+  `auth.sessions` row of `auth.uid()`; one `app.platform_log` line `account.session_signout`, ids only). Device names come from our
+  server at sign-in (`recordDeviceLabel`, never throws; Auth sees only `mexuz-server`). A signed-out device keeps API access until its
+  access token expires (about an hour), as "ניתוק כל המכשירים האחרים". The advisor's findings on the two definers and the two app
+  tables are expected.
   In use (OPS-04, owner 26 October 2026, answer (א) and wave 3 use (1); conditions of 2 November 2026, answers (52)-(55); migration
    `_jobs_queue.sql`): the background job worker (`src/features/jobs/run-server.ts`, route `POST /api/jobs/run`, public prefix in
    `src/lib/supabase/proxy.ts`), woken by `app.wake_job_worker()` (pg_cron `crm-jobs-wake`, pg_net; `app.settings` `jobs_run_url`,
