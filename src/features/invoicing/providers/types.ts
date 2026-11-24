@@ -199,14 +199,22 @@ export interface InvoiceProvider {
   upsertCustomer(customer: InvoiceCustomer, knownId?: string | null, options?: CallOptions): Promise<ProviderResult<{ providerCustomerId: string }>>;
   /** DOC-13 (owner (410) ב): the product at the provider, made or updated with our details; its id there (`knownId` as above) */
   upsertProduct(product: InvoiceProduct, knownId?: string | null, options?: CallOptions): Promise<ProviderResult<{ providerProductId: string }>>;
-  issueDocument(request: IssueRequest, options?: CallOptions): Promise<ProviderResult<{ document: ProviderDocument }>>;
+  /**
+   * `lookupClientId`: the provider's customer id an earlier try of this request certainly used (a kept, current id), so the
+   * pre-check's search may be narrowed to it; null/absent = not narrowed.
+   */
+  issueDocument(request: IssueRequest, options?: CallOptions & { lookupClientId?: string | null }): Promise<ProviderResult<{ document: ProviderDocument }>>;
   getDocument(providerDocumentId: string, options?: CallOptions): Promise<ProviderResult<{ document: ProviderDocument }>>;
   /**
    * DOC-09: the document an earlier issueDocument made with this idempotency key, if any. A lookup only: it never issues.
    * Not found = `{ok: false, kind: "refused", code: "not_found"}`, ONLY when the whole search was read (review H1): a lookup
-   * that could not read everything answers a retry. `date` (the document's date, when known) narrows the search.
+   * that could not read everything answers a retry. `date` (the document's date, when known) narrows the search to that day
+   * ± 1; `clientId` (the provider's customer id the request certainly used, when known) narrows it to that customer.
    */
-  findDocument(idempotencyKey: string, options?: CallOptions & { date?: string | null }): Promise<ProviderResult<{ document: ProviderDocument }>>;
+  findDocument(
+    idempotencyKey: string,
+    options?: CallOptions & { date?: string | null; clientId?: string | null },
+  ): Promise<ProviderResult<{ document: ProviderDocument }>>;
   /**
    * DOC-11 / DOC-12: one page of the documents dated within the range (sync and history). An adapter authenticates with the
    * business's own credentials (INT-02, decrypted only for the call), never a key shared by every business, and must bind those

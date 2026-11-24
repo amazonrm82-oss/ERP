@@ -17,6 +17,8 @@ export const ADMIN_NAV = [
   { href: paths.adminSupport, label: "פניות תמיכה" },
   // TRU-01
   { href: paths.adminRoadmap, label: "מפת דרכים" },
+  // TEMP-DOC06-PROBE: remove after DOC-06 sandbox checks are verified (the page itself is for the platform owner only)
+  { href: paths.adminMorningProbe, label: "בדיקת Morning" },
   { href: paths.adminStaff, label: "צוות" },
   { href: paths.adminLog, label: "יומן" },
   { href: paths.adminDesign, label: "עיצוב" },

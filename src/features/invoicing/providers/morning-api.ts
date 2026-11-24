@@ -87,20 +87,40 @@ const TYPE_BY_CODE = new Map<number, ProviderDocumentType>(
 
 /** Per income row. VERIFY AGAINST SANDBOX: 0 = price before VAT, 1 = price includes VAT, 2 = exempt. */
 export const ROW_VAT = { beforeVat: 0, includesVat: 1, exempt: 2 } as const;
-/** Per document. VERIFY AGAINST SANDBOX: 0 = by the rows / the business default. */
-export const DOCUMENT_VAT_DEFAULT = 0;
 /**
- * Owner (478) ב: our payment methods as Morning's payment types, from OUR payment record. VERIFY AGAINST SANDBOX: 1 cash,
- * 2 cheque, 3 credit card, 4 bank transfer, 10 payment app, 11 other; a standing order sent as a bank transfer.
+ * Per document (Morning's OpenAPI spec, DocumentVatType): 0 = default (by the business type), 1 = exempt (every row VAT-free),
+ * 2 = mixed (both exempt and taxable rows).
  */
-export const PAYMENT_TYPES: Record<PaymentMethod, number> = {
+export const DOCUMENT_VAT = { default: 0, exempt: 1, mixed: 2 } as const;
+
+/** The document-level VAT type of these lines: all exempt = 1, exempt and taxable together = 2, else (none exempt, or no lines) 0. */
+export function documentVatType(lines: readonly { vatExempt: boolean }[]): number {
+  const exempt = lines.filter((line) => line.vatExempt).length;
+  if (exempt === 0) return DOCUMENT_VAT.default;
+  return exempt === lines.length ? DOCUMENT_VAT.exempt : DOCUMENT_VAT.mixed;
+}
+
+/**
+ * Owner (501): a payment of method "other" is never sent to Morning. The issue action refuses it before the request is
+ * queued (the person is told to change the payment's method), and the adapter refuses it again before any call.
+ */
+export type MorningPaymentMethod = Exclude<PaymentMethod, "other">;
+export function morningSendsPaymentMethod(method: string): method is MorningPaymentMethod {
+  return Object.hasOwn(PAYMENT_TYPES, method);
+}
+
+/**
+ * Owner (478) ב: our payment methods as Morning's payment types (PaymentGroup in Morning's OpenAPI spec), from OUR payment
+ * record: 1 cash, 2 cheque, 3 credit card, 4 bank transfer, 10 payment app. A standing order goes as a bank transfer (owner
+ * (483) א); Bit / PayBox goes as a payment app with no appType (owner (501) א). "other" is never sent (owner (501)).
+ */
+export const PAYMENT_TYPES: Record<MorningPaymentMethod, number> = {
   cash: 1,
   cheque: 2,
   credit: 3,
   transfer: 4,
   standing_order: 4,
   bit_paybox: 10,
-  other: 11,
 };
 /** VERIFY AGAINST SANDBOX: how a credit invoice links to the original it credits. */
 export const CREDIT_LINK_TYPE = "link";
@@ -192,6 +212,8 @@ export function paymentRows(payments: InvoicePayment[], totalAgorot: number): Re
   let left = totalAgorot;
   for (const payment of payments) {
     if (left <= 0) break;
+    // owner (501): issueDocument refused such a request before any call; never sent, never printed as something else
+    if (!morningSendsPaymentMethod(payment.method)) throw new Error("morning: a payment of this method is never sent");
     const amount = Math.min(left, payment.amountAgorot);
     if (amount <= 0) continue;
     left -= amount;
@@ -241,7 +263,7 @@ export function documentBody(request: IssueRequest): Record<string, unknown> {
     ...(request.dueDate && (request.type === "tax_invoice" || request.type === "proforma") ? { dueDate: request.dueDate } : {}),
     lang: request.locale,
     currency: "ILS",
-    vatType: DOCUMENT_VAT_DEFAULT,
+    vatType: documentVatType(request.lines),
     [REQUEST_REF_FIELD]: requestRefText(request.idempotencyKey),
     // VERIFY AGAINST SANDBOX: that Morning emails the document only when the client carries emails and attachment is true
     attachment: request.sendEmail,
@@ -264,7 +286,7 @@ export function creditBody(request: CreditRequest, originalClient: { id: string 
     date: request.date,
     lang: "he",
     currency: "ILS",
-    vatType: DOCUMENT_VAT_DEFAULT,
+    vatType: documentVatType(request.lines),
     description: request.reason,
     [REQUEST_REF_FIELD]: requestRefText(request.idempotencyKey),
     linkedDocumentIds: [request.originalProviderDocumentId],
@@ -300,18 +322,21 @@ export function itemBody(product: InvoiceProduct): Record<string, unknown> {
 }
 
 /**
- * One page of documents dated within the range. VERIFY AGAINST SANDBOX: field names, the type filter, and the sort fields:
- * the pull reads by document date (a stable order); a lookup reads the newest made first (review H1), so the document a
- * retry looks for is on the first page.
+ * One page of documents dated within the range. Only fields of Morning's OpenAPI spec (SearchDocumentsRequest): page,
+ * pageSize, fromDate, toDate, type and sort, where sort takes documentDate | dueDate | client and has no direction field
+ * (there is no creationDate sort and no `order`). The pull and a lookup both read by document date; a lookup still reads the
+ * whole search before it answers "not found" (morning.ts, review H1), so the order never decides its answer.
  */
-export function searchBody(query: { from: string; to: string; page: number; pageSize: number; newestFirst?: boolean }): Record<string, unknown> {
+export function searchBody(query: { from: string; to: string; page: number; pageSize: number; clientId?: string | null }): Record<string, unknown> {
   return {
     page: query.page,
     pageSize: query.pageSize,
     fromDate: query.from,
     toDate: query.to,
     type: [...new Set(Object.values(DOCUMENT_TYPE_CODES))],
-    ...(query.newestFirst ? { sort: "creationDate", order: "desc" } : { sort: "documentDate" }),
+    sort: "documentDate",
+    // the spec's clientId filter: only when the request's provider customer is certainly known
+    ...(query.clientId ? { clientId: query.clientId } : {}),
   };
 }
 

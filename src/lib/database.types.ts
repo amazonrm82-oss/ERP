@@ -5575,6 +5575,11 @@ export type Database = {
       };
       // [{ id, title, description, status, published, sort_order, request_ids, votes, created_at, updated_at }]
       platform_list_roadmap_items: { Args: Record<string, never>; Returns: Json };
+      // TEMP-DOC06-PROBE: the Morning sandbox probe's two log lines (platform owner, aal2; ids and outcome codes only)
+      platform_log_morning_probe: {
+        Args: { p_org: string; p_phase: string; p_result: string | null; p_client_id: string | null; p_document_ids: string[] | null; p_steps: Json | null };
+        Returns: undefined;
+      };
       // [{ id, title, description, status, votes, voted, can_vote }]; [] to a non-member
       roadmap_items_for: { Args: { p_org: string }; Returns: Json };
       // { votes, voted }

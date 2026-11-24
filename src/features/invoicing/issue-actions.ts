@@ -12,8 +12,9 @@ import { pick } from "@/lib/validation";
 
 import { customerProblemsText, ISSUE_FIELD_NAMES, ISSUE_SOURCE_KINDS, issueFormSchema, issueTakesDueDate, parseIssueLines, type IssueSourceKind } from "./issue";
 import { beginIssue } from "./issue-server";
-import { MORNING_OFF } from "./morning-texts";
+import { MORNING_OFF, MORNING_PAYMENT_OTHER } from "./morning-texts";
 import { MORNING_PROVIDER } from "./providers/morning";
+import { morningSendsPaymentMethod } from "./providers/morning-api";
 import { invoiceProviderName } from "./providers/select";
 import { issueRequestPath, issueSourcePath } from "./paths";
 
@@ -39,6 +40,19 @@ export async function issueDocumentAction(
   // owner (478) ב: the payments a receipt names (ids only; the database judges them)
   const paymentIds = parsePaymentIds(String(formData.get("payment_ids") ?? "[]"));
   if (paymentIds === null) return fail("בחירת התשלומים לא תקינה. רעננו את העמוד ונסו שוב.", { values: formValues(formData) });
+  // owner (501): a payment of method "other" is never sent to Morning; refused before the request is queued (the adapter
+  // refuses it again). Read with the person's session; a payment they cannot read is judged by the database as before.
+  if (paymentIds.length > 0 && invoiceProviderName() === MORNING_PROVIDER) {
+    const { data: chosen, error: chosenError } = await context.supabase
+      .from("payments")
+      .select("method")
+      .eq("organization_id", orgId)
+      .in("id", paymentIds);
+    if (chosenError) return fail(dbErrorMessage(chosenError), { values: formValues(formData) });
+    if ((chosen ?? []).some((payment) => !morningSendsPaymentMethod(payment.method))) {
+      return fail(MORNING_PAYMENT_OTHER, { values: formValues(formData) });
+    }
+  }
   const dueDate = issueTakesDueDate(parsed.data.doc_type) && parsed.data.due_date !== "" ? parsed.data.due_date : null;
   const outcome = await beginIssue(context.supabase, orgId, {
     key: parsed.data.key,
