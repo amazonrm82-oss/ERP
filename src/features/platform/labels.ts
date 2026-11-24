@@ -31,6 +31,12 @@ export const ACTION_LABELS: Record<string, string> = {
   "trial_end.restored": "סוף ניסיון: העסק חזר לעבוד",
   "suspension_cancel.switch": "הדלקה או כיבוי של הביטול אחרי השעיה",
   "suspension.cancelled": "ביטול מנוי אחרי 90 יום בהשעיה",
+  // BIL-11: deleting a business 90 days after its subscription ended (ADM-03's deletion)
+  "subscription_end_deletion.switch": "הדלקה או כיבוי של מחיקת עסק אחרי סיום המנוי",
+  "subscription_end_deletion.stop": "עצירת המחיקה של עסק אחרי סיום המנוי",
+  "subscription_end_deletion.read": "צפייה בעסקים שמחכים למחיקה אחרי סיום המנוי",
+  "subscription_end_deletion.failed": "מחיקת עסק אחרי סיום המנוי נכשלה (תנסה שוב מחר)",
+  "org_deletion.done": "העסק נמחק",
   "suspended_lead_notices.switch": "הדלקה או כיבוי של התראות ליד חדש לעסק מושהה",
   "vat_rate.add": "הוספת שיעור מע\"מ",
   "vat_rate.update": "תיקון שיעור מע\"מ עתידי",

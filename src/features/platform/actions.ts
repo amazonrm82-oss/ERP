@@ -244,6 +244,30 @@ export async function setSuspensionCancelAction(enabled: boolean): Promise<Actio
   return { ok: true };
 }
 
+/** BIL-11: the platform owner turns the deletion after the subscription's end on or off (logged in the database). */
+export async function setSubscriptionEndDeletionAction(enabled: boolean): Promise<ActionResult> {
+  if (!validArg(booleanArg, enabled)) return fail(INVALID_ARGS);
+  const supabase = await client();
+  if (!supabase) return fail(SESSION_EXPIRED);
+  const { error } = await supabase.rpc("platform_set_subscription_end_deletion", { p_enabled: enabled });
+  if (error) return fail(platformError(error));
+  revalidatePath(paths.adminPlans);
+  return { ok: true };
+}
+
+/** BIL-11: staff stop one business's deletion after its subscription ended (logged in the database). */
+export async function stopSubscriptionEndDeletionAction(orgId: string): Promise<ActionResult> {
+  if (!isUuid(orgId)) return fail(INVALID_ARGS);
+  const supabase = await client();
+  if (!supabase) return fail(SESSION_EXPIRED);
+  const { data, error } = await supabase.rpc("platform_stop_subscription_end_deletion", { p_org: orgId });
+  if (error) return fail(platformError(error));
+  const answer = data && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, unknown>) : {};
+  if (answer.ok !== true) return fail("אין מחיקה מתוכננת לעסק הזה.");
+  revalidatePath(paths.adminPlans);
+  return { ok: true };
+}
+
 /** The platform owner turns the new-lead notices of suspended businesses on or off (logged in the database). */
 export async function setSuspendedLeadNoticesAction(enabled: boolean): Promise<ActionResult> {
   if (!validArg(booleanArg, enabled)) return fail(INVALID_ARGS);

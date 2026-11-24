@@ -35,7 +35,7 @@ export async function platformReady(): Promise<PlatformMe | null> {
 
 async function call(
   name: "platform_metrics" | "platform_staff_list" | "platform_plan_waitlist" | "platform_consent_health" | "platform_trial_end_status" | "platform_suspension_cancel_status"
-    | "platform_suspended_lead_notices_status",
+    | "platform_suspended_lead_notices_status" | "platform_subscription_end_deletion_status",
 ): Promise<Json> {
   const supabase = await createClient();
   const { data, error } = await supabase.rpc(name);
@@ -108,6 +108,65 @@ export async function getSuspensionCancelStatus(): Promise<SuspensionCancelStatu
     suspended: n(data.suspended),
     planned: n(data.planned),
     cancelled: n(data.cancelled),
+  };
+}
+
+/** BIL-11: one business waiting for its deletion after its subscription ended (dates only). */
+export type SubscriptionEndItem = {
+  orgId: string;
+  business: string;
+  status: string;
+  endedAt: string;
+  deleteAt: string;
+  told30: boolean;
+  told7: boolean;
+  failures: number;
+};
+
+/** BIL-11: the switch that deletes a business 90 days after its subscription ended, and what it covers. */
+export type SubscriptionEndStatus = {
+  enabled: boolean;
+  enabledAt: string | null;
+  purgeReady: boolean;
+  ended: number;
+  waiting: number;
+  told30: number;
+  told7: number;
+  failing: number;
+  stopped: number;
+  deleted: number;
+  items: SubscriptionEndItem[];
+};
+
+export async function getSubscriptionEndStatus(): Promise<SubscriptionEndStatus> {
+  const data = obj(await call("platform_subscription_end_deletion_status"));
+  const n = (value: unknown) => Number(value) || 0;
+  const str = (value: unknown) => (typeof value === "string" ? value : "");
+  const items = Array.isArray(data.items) ? data.items : [];
+  return {
+    enabled: data.enabled === true,
+    enabledAt: typeof data.enabled_at === "string" ? data.enabled_at : null,
+    purgeReady: data.purge_ready === true,
+    ended: n(data.ended),
+    waiting: n(data.waiting),
+    told30: n(data.told_30),
+    told7: n(data.told_7),
+    failing: n(data.failing),
+    stopped: n(data.stopped),
+    deleted: n(data.deleted),
+    items: items.map((raw) => {
+      const item = obj(raw);
+      return {
+        orgId: str(item.organization_id),
+        business: str(item.business),
+        status: str(item.status),
+        endedAt: str(item.ended_at),
+        deleteAt: str(item.delete_at),
+        told30: typeof item.notice_30_at === "string",
+        told7: typeof item.notice_7_at === "string",
+        failures: n(item.failures),
+      };
+    }),
   };
 }
 
