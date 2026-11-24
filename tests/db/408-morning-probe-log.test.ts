@@ -55,6 +55,30 @@ describe("platform_log_morning_probe (TEMP-DOC06-PROBE)", () => {
     });
   });
 
+  // _morning_probe_log_steps.sql: the bank's Hebrew name and the candidate unprinted fields
+  it("takes the five later step keys, still with the closed outcome shape and at most 4 document ids", async () => {
+    const steps = {
+      receipt_name: "refused:400",
+      receipt_name_read: "skipped",
+      invoice_fields: "ok:201",
+      invoice_fields_read: "ok:200",
+      invoice_fields_pdf: "ok:200",
+    };
+    await log(platformOwner, [org, "end", "done", "cli-0002", ["doc-1", "doc-2", "doc-3", "doc-4"], JSON.stringify(steps)]);
+    const entry = await asAdmin(
+      async (q) =>
+        (
+          await q<{ details: Record<string, unknown> }>(
+            "select details from app.platform_log where action = 'morning_probe.end' and organization_id = $1 and details ->> 'client_id' = 'cli-0002'",
+            [org],
+          )
+        ).rows[0],
+    );
+    expect(entry.details.steps).toEqual(steps);
+    expect((await pgError(log(platformOwner, [org, "end", null, null, null, JSON.stringify({ invoice_fields: "kept" })]))).code).toBe("22023");
+    expect((await pgError(log(platformOwner, [org, "end", null, null, null, JSON.stringify({ invoice_fields_extra: "ok" })]))).code).toBe("22023");
+  });
+
   it("refuses everyone else: no aal2, platform support, a business owner, anon, service role", async () => {
     expect((await pgError(log(platformOwner, [org, "start", null, null, null, null], false))).code).toBe("42501");
     expect((await pgError(log(support, [org, "start", null, null, null, null]))).code).toBe("42501");

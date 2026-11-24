@@ -7,7 +7,7 @@ import { deflateSync } from "node:zlib";
 
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { CLIENT_KEPT_TEXT, clientHasDocuments, pdfFacts, probeSandboxAllowed, runMorningProbeSteps } from "@/features/invoicing/probe/morning-probe";
+import { CLIENT_KEPT_TEXT, clientHasDocuments, markerPaths, pdfFacts, PROBE_BANK_NAME, PROBE_CANDIDATE_FIELDS, probeCandidateMarkers, probeSandboxAllowed, runMorningProbeSteps } from "@/features/invoicing/probe/morning-probe";
 import { PROBE_STEPS } from "@/features/invoicing/probe/probe-texts";
 import { clearMorningTokens, createMorningInvoiceProvider, PROBE_PDF_MAX_BYTES, probeCallAllowed, probeHostAllowed } from "@/features/invoicing/providers/morning";
 import { morningAccountRef } from "@/features/invoicing/providers/morning-api";
@@ -33,7 +33,17 @@ function samplePdf(text: string): Uint8Array {
   );
 }
 
-function morningStub(options: { receiptNeedsAccount: boolean; deleteRefused: boolean; deleteCode?: number }) {
+function morningStub(options: {
+  receiptNeedsAccount: boolean;
+  deleteRefused: boolean;
+  deleteCode?: number;
+  /** candidate fields Morning keeps on a document (others dropped) */
+  keeps?: string[];
+  /** refuse a cheque whose bankName is not digits */
+  bankNameCodeOnly?: boolean;
+  /** refuse a document carrying this field */
+  refuseField?: string;
+}) {
   const calls: Call[] = [];
   const docs = new Map<string, Record<string, unknown>>();
   let next = 1;
@@ -56,6 +66,9 @@ function morningStub(options: { receiptNeedsAccount: boolean; deleteRefused: boo
       if (body.type === 400 && options.receiptNeedsAccount && payment && payment.bankAccount === undefined) {
         return reply(400, { errorCode: 2403, errorMessage: "חסר מספר חשבון", secretish: "never shown" });
       }
+      if (payment && options.bankNameCodeOnly && !/^\d+$/.test(String(payment.bankName))) return reply(400, { errorCode: 2444, errorMessage: "בנק לא תקין" });
+      if (options.refuseField && body[options.refuseField] !== undefined) return reply(400, { errorCode: 1001, errorMessage: "שדה לא מוכר" });
+      const kept = Object.fromEntries((options.keeps ?? []).filter((field) => body[field] !== undefined).map((field) => [field, body[field]]));
       const id = `doc-probe-${next++}`;
       docs.set(id, {
         id,
@@ -65,8 +78,9 @@ function morningStub(options: { receiptNeedsAccount: boolean; deleteRefused: boo
         vat: 0.18,
         vatType: 0,
         remarks: body.remarks,
+        ...kept,
         client: { id: "cli-probe-1", name: "לקוח בדיקה Mexuz", emails: [] },
-        payment: body.type === 400 ? [{ type: 2, name: "צ׳ק", price: 1.18, bankName: "בנק הפועלים", bankBranch: "001", chequeNum: "1001" }] : [],
+        payment: body.type === 400 ? [{ type: 2, name: "צ׳ק", price: 1.18, bankName: `בנק ${String(payment?.bankName)}`, bankBranch: "001", chequeNum: payment?.chequeNum }] : [],
       });
       return reply(201, { id, number: 1000 + next, type: body.type, vatRate: 0.18 });
     }
@@ -236,15 +250,15 @@ describe("TEMP-DOC06-PROBE: the steps", () => {
     // Morning's own error fields only, never the rest of the body
     expect(by.receipt.fields).toEqual([["errorCode", "2403"], ["errorMessage", "חסר מספר חשבון"]]);
     expect(by.receipt_retry).toMatchObject({ outcome: "ok", status: 201 });
-    expect(by.receipt_read.fields).toContainEqual(["payment[1].bankName", "בנק הפועלים"]);
+    expect(by.receipt_read.fields).toContainEqual(["payment[1].bankName", "בנק 12"]);
     expect(by.invoice_read.fields).toContainEqual(["client.accountingKey חזר?", "לא"]);
     expect(by.invoice_read.fields).toContainEqual(["remarks", `Mexuz: ${RUN.invoiceRef}`]);
     expect(by.invoice_pdf.fields).toContainEqual(['"Mexuz:" בטקסט הגולמי', "נמצא"]);
     expect(by.client_delete).toMatchObject({ outcome: "ok" });
     expect(by.client_deactivate).toMatchObject({ outcome: "skipped" });
     expect(report.clientId).toBe("cli-probe-1");
-    expect(report.documentIds).toHaveLength(2);
-    expect(report.pdfLinks.map((l) => l.label)).toEqual(["חשבונית", "קבלה"]);
+    expect(report.documentIds).toHaveLength(4);
+    expect(report.pdfLinks.map((l) => l.label)).toEqual(["חשבונית", "קבלה", "חשבונית שלישית"]);
 
     const posts = s.calls.filter((c) => c.method === "POST" && c.url === `${BASE}/documents`).map((c) => c.body as Record<string, unknown>);
     expect(posts[0]).toMatchObject({ type: 305, remarks: `Mexuz: ${RUN.invoiceRef}`, income: [{ quantity: 1, price: 1, vatType: 0 }] });
@@ -254,7 +268,7 @@ describe("TEMP-DOC06-PROBE: the steps", () => {
 
     // the PDF link gets no key, no token; nothing shown carries the token or the secret
     const pdfCalls = s.calls.filter((c) => c.url === PDF_URL);
-    expect(pdfCalls.length).toBe(2);
+    expect(pdfCalls.length).toBe(3);
     for (const call of pdfCalls) expect(call.headers).toEqual({});
     const shown = JSON.stringify(report);
     expect(shown).not.toContain(R.token.access_token);
@@ -290,6 +304,58 @@ describe("TEMP-DOC06-PROBE: the steps", () => {
     expect(clientHasDocuments({ status: 400, json: { errorCode: 1110 } })).toBe(false);
     expect(clientHasDocuments({ status: 404, json: { errorCode: 2203 } })).toBe(false);
     expect(clientHasDocuments({ status: 400, json: null })).toBe(false);
+  });
+
+  it("(ז) a receipt with the bank's Hebrew name and an account; what bankName came back as; a refusal shows Morning's code", async () => {
+    let s = morningStub({ receiptNeedsAccount: true, deleteRefused: false });
+    let by = Object.fromEntries((await runMorningProbeSteps(s.provider, RUN)).steps.map((step) => [step.key, step]));
+    expect(PROBE_BANK_NAME).toBe("בנק הפועלים");
+    const sent = s.calls
+      .filter((c) => c.method === "POST" && c.url === `${BASE}/documents`)
+      .map((c) => c.body as Record<string, unknown>)
+      .find((b) => (b.payment as Record<string, unknown>[] | undefined)?.[0]?.chequeNum === "1002");
+    expect((sent?.payment as unknown[])[0]).toEqual({
+      type: 2, date: RUN.today, price: 1.18, currency: "ILS", chequeNum: "1002", bankName: "בנק הפועלים", bankBranch: "001", bankAccount: "123456",
+    });
+    expect(sent?.linkedDocumentIds).toBeUndefined();
+    expect(by.receipt_name).toMatchObject({ outcome: "ok", status: 201 });
+    expect(by.receipt_name_read.fields).toContainEqual(["payment[1].bankName", "בנק בנק הפועלים"]);
+
+    clearMorningTokens();
+    s = morningStub({ receiptNeedsAccount: true, deleteRefused: false, bankNameCodeOnly: true });
+    by = Object.fromEntries((await runMorningProbeSteps(s.provider, RUN)).steps.map((step) => [step.key, step]));
+    expect(by.receipt_name).toMatchObject({ outcome: "refused", status: 400, fields: [["errorCode", "2444"], ["errorMessage", "בנק לא תקין"]] });
+    expect(by.receipt_name_read).toMatchObject({ outcome: "skipped" });
+  });
+
+  it("(ח) a third invoice with candidate unprinted fields and no remarks: each one kept or not, or Morning's refusal", async () => {
+    const markers = probeCandidateMarkers(RUN.invoiceRef);
+    expect(new Set(Object.values(markers)).size).toBe(4);
+    expect(markers.accountingKey).toBe("MXAKAAAAAA");
+    let s = morningStub({ receiptNeedsAccount: false, deleteRefused: false, keeps: ["externalId", "reference"] });
+    let by = Object.fromEntries((await runMorningProbeSteps(s.provider, RUN)).steps.map((step) => [step.key, step]));
+    const sent = s.calls.map((c) => c.body as Record<string, unknown> | undefined).find((b) => b?.externalId !== undefined);
+    expect(sent).toMatchObject({ type: 305, ...markers, income: [{ quantity: 1, price: 1, vatType: 0 }] });
+    expect(sent && "remarks" in sent).toBe(false);
+    expect(by.invoice_fields).toMatchObject({ outcome: "ok", status: 201 });
+    const read = Object.fromEntries(by.invoice_fields_read.fields);
+    expect(read.accountingKey).toBe("לא חזר");
+    expect(read.externalId).toBe("נשמר (אותו ערך)");
+    expect(read.reference).toBe("נשמר (אותו ערך)");
+    expect(read.internalRemarks).toBe("לא חזר");
+    expect(read["externalId: איפה הסימון בתשובה"]).toBe("externalId");
+    expect(read.remarks).toBe("(אין שדה)");
+    expect(by.invoice_fields_pdf).toMatchObject({ outcome: "ok" });
+    for (const field of PROBE_CANDIDATE_FIELDS) expect(read[field]).toBeDefined();
+
+    clearMorningTokens();
+    s = morningStub({ receiptNeedsAccount: false, deleteRefused: false, refuseField: "internalRemarks" });
+    by = Object.fromEntries((await runMorningProbeSteps(s.provider, RUN)).steps.map((step) => [step.key, step]));
+    expect(by.invoice_fields).toMatchObject({ outcome: "refused", status: 400, fields: [["errorCode", "1001"], ["errorMessage", "שדה לא מוכר"]] });
+    expect(by.invoice_fields_read).toMatchObject({ outcome: "skipped" });
+    expect(by.invoice_fields_pdf).toMatchObject({ outcome: "skipped" });
+
+    expect(markerPaths({ a: [{ b: "x MXAK1 y" }], c: "MXAK1" }, "MXAK1")).toEqual(["a[0].b", "c"]);
   });
 
   it("L1: when the steps run out of time, the test client's clean-up is still tried with the time left, and says so", async () => {
