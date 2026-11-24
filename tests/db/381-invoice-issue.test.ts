@@ -136,7 +136,9 @@ const REVIEWED_MD5: Record<string, string> = {
   // credit's original provider id and the provider document ids already recorded; ids, codes and amounts only). Nothing else changed.
   "public.invoice_issue_claim": "769bad088ec9ff059ab9771eaf33e263",
   // owner (477) ג (_invoice_lookup_by_match.sql): the lookup's match, and its two helpers (no grants)
-  "app.invoice_issue_match_of": "5732f33ff28b64fdaa32531b28f481d9",
+  // delta review H-1 (b), M-1: recorded_ids = the provider ids other issue requests hold, business-wide, the day ± 1 (never
+  // pulled or inbox documents)
+  "app.invoice_issue_match_of": "9f8fb08c5ab5f9abd31326ea416022d5",
   "app.invoice_request_customer_ref": "0f3ec6761ea535d3f485083a2754899a",
   "app.invoice_kept_client_id": "bd2c0864873710b6271d8de2ca39276a",
   // DOC-14 (migration invoice_credit): 021297's body; marking a CREDIT request `checked` is for owners and admins only (hint

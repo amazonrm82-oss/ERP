@@ -1283,3 +1283,31 @@ describe("DOC-06, independent review H2/M1/M2: when in doubt on a retry, lookup_
     expect(posted(s)).toBe(false);
   });
 });
+
+describe("DOC-06, delta review L-1: only a plain first claim skips the lookup", () => {
+  it("attempt 1 skips it; a missing, zero or odd attempt looks first (fail closed)", async () => {
+    const plain: Record<string, unknown> = { ...R.taxInvoice, id: "doc-like-ours" };
+    delete plain.remarks;
+    const run = async (attempt: unknown) => {
+      clearMorningTokens();
+      const s = stub(...auth, on("POST", "/documents/search", 200, { items: [plain], page: 1, pages: 1 }), on("POST", "/documents", 200, R.taxInvoice));
+      const handler = createInvoiceIssueHandler({
+        provider: { name: "morning", connect: async () => ({ ok: true, provider: provider(s.fetch) }) },
+        calls: {
+          claim: async () => ({
+            request_id: REQ,
+            provider: "morning",
+            request: { doc_type: "tax_invoice", doc_date: "2026-11-20", due_date: null, locale: "he", send_email: false, customer: { external_ref: MATCH.customerRef, name: "n", tax_id: null, address: null, email: null, is_business: false }, lines: [{ description: "x", quantity: 1, unit_price_agorot: 10000, discount_agorot: 0, vat_exempt: false }], totals: { net_agorot: 10000, vat_agorot: 1800, total_agorot: 11800, rate_bp: 1800, prices_include_vat: false } },
+            provider_customer: { id: R.client.id, current: true },
+            match: { type: "tax_invoice", date: "2026-11-20", total_agorot: 11800, customer_ref: MATCH.customerRef, kept_client_id: R.client.id, original_provider_document_id: null, recorded_ids: [] },
+          }),
+          record: async () => ({ status: "issued" }),
+        },
+      });
+      await handler({ id: "j", lease: "l", kind: "invoice.issue", organization_id: ORG, payload: {}, attempt } as unknown as ClaimedJob);
+      return s.calls.some((c) => c.url.endsWith("/documents/search"));
+    };
+    expect(await run(1)).toBe(false);
+    for (const attempt of [undefined, 0, 2, Number.NaN, "1"]) expect(await run(attempt), String(attempt)).toBe(true);
+  });
+});

@@ -9,22 +9,27 @@
 -- * app.invoice_kept_client_id(org, provider, ref) (no grants): the provider's customer id kept for that ref (DOC-13), or null.
 -- * app.invoice_issue_match_of(req) (no grants): {type, date, total_agorot, customer_ref, kept_client_id (not for a credit: the
 --   adapter reads the original's client), original_provider_document_id (credits), recorded_ids}: the provider document ids
---   already known here for that business, provider, date and type: documents recorded on that customer (a credit: also every
---   credit against the same original), ids other requests hold, and the pull's inbox rows (at most 2,000). Ids only.
+--   other issue requests of the business hold (business-wide, whatever the customer), of that provider and type, dated the
+--   day ± 1 (delta review M-1; at most 2,000). Ids only. A document the PULL recorded or keeps in the inbox is NOT listed
+--   (delta review H-1 (b)): Morning does not echo our accountingKey, so the pull may have recorded our own lost document on
+--   some contact; the worker judges it like any other (an unproven one is "check at the provider"), never as "someone
+--   else's". No path records a provider id by hand: accounting_documents.provider_document_id is written only by
+--   invoice_issue_record (whose request keeps the id) and by the pull.
 -- * public.invoice_issue_claim (021360's body; pinned in test 381): the late answer and the last answer add `match`. Nothing
 --   else changed.
 -- * app.invoice_document_awaited(org, provider, doc) (no grants): a request of this business and provider with no provider id
 --   and no document, pending or in the late state (closed / stale), whose job was claimed at least once (attempts >= 1: only a
---   tried request can be at Morning; review M4) and can still run, of the document's type and date, whose total is within
---   0..100 agorot of the document's (Morning may round differently; review H1, the worker's MATCH_NEAR_AGOROT), whose
---   customer is the document's (its accountingKey ref, or the provider customer id kept for it).
+--   tried request can be at Morning; review M4) and can still run, of the document's type, dated the day ± 1 of it, whose
+--   total is within 0..100 agorot of the document's (Morning may round differently; review H1, the worker's
+--   MATCH_NEAR_AGOROT), WHATEVER the document's customer (delta review H-1 (a): Morning does not echo our accountingKey, so a
+--   document of ours may name a client we never learnt), unless its accountingKey proves ANOTHER live-or-binned customer of
+--   this business (app.invoice_ref_customer_exists).
 -- * app.invoice_document_take (021376's body; pinned in test 397): such a document answers 'issued_here' (left to invoice.issue,
 --   one request or several) before the number check. The old ref guards stay, so documents already issued with a reference are
 --   still recognized.
 -- Lead's choices (24 November 2026, kept after review):
--- * The excluded ids are broader than "recorded on that customer": they also take the provider ids other requests hold and
---   every inbox row of that day and type. A document the pull recorded on ANOTHER contact can still be matched; the record
---   then fails (cannot_record, the people are told), never a second issue.
+-- * A document the pull recorded can still be matched by the worker; the record then fails (cannot_record, the people are
+--   told), never a second issue.
 -- * A "live" request for the pull is one invoice.issue may still record: its job can still run. A request ended
 --   unrecorded / check_provider holds nothing, so the pull may record its document (the people were told to check it).
 -- * The worker (not this file): a first try looks nothing up; on a retry it reads the day ± 1, never narrowed by client, and
@@ -92,8 +97,6 @@ declare
   v_date date;
   v_total bigint;
   v_ref text;
-  v_contact uuid;
-  v_company uuid;
   v_ids jsonb;
 begin
   begin
@@ -106,30 +109,14 @@ begin
     return null;
   end if;
   v_ref := app.invoice_request_customer_ref(p_req);
-  if v_ref like 'contact:%' then
-    v_contact := split_part(v_ref, ':', 2)::uuid;
-  elsif v_ref like 'company:%' then
-    v_company := split_part(v_ref, ':', 2)::uuid;
-  end if;
+  -- delta review H-1 (b), M-1: only the provider ids other issue requests hold, business-wide, the day ± 1
   select coalesce(jsonb_agg(x.id order by x.id), '[]'::jsonb) into v_ids
-    from (select k.id from (
-            select d.provider_document_id as id from public.accounting_documents d
-             where d.organization_id = p_req.organization_id and d.provider = p_req.provider
-               and d.provider_document_id is not null and d.doc_type = v_type and d.doc_date = v_date
-               and (d.contact_id = v_contact or d.company_id = v_company
-                    or (v_type = 'credit_invoice' and d.original_document_id::text = p_req.payload ->> 'original_document_id'))
-            union
-            select r.provider_document_id from app.invoice_issue_requests r
-             where r.organization_id = p_req.organization_id and r.provider = p_req.provider and r.id <> p_req.id
-               and r.provider_document_id is not null and r.payload ->> 'doc_type' = v_type
-               and r.payload ->> 'doc_date' = v_date::text
-            union
-            select i.provider_document_id from public.invoice_document_inbox i
-             where i.organization_id = p_req.organization_id and i.provider = p_req.provider
-               and i.doc_type = v_type and i.doc_date = v_date
-          ) k
-          order by k.id
-          limit 2000) x;
+    from (select distinct r.provider_document_id as id from app.invoice_issue_requests r
+           where r.organization_id = p_req.organization_id and r.provider = p_req.provider and r.id <> p_req.id
+             and r.provider_document_id is not null and r.payload ->> 'doc_type' = v_type
+             and r.payload ->> 'doc_date' in ((v_date - 1)::text, v_date::text, (v_date + 1)::text)
+           order by 1
+           limit 2000) x;
   return jsonb_build_object(
     'type', v_type, 'date', v_date, 'total_agorot', v_total, 'customer_ref', v_ref,
     'kept_client_id', case when v_type <> 'credit_invoice' then app.invoice_kept_client_id(p_req.organization_id, p_req.provider, v_ref) end,
@@ -139,28 +126,74 @@ end;
 $$;
 revoke all on function app.invoice_issue_match_of(app.invoice_issue_requests) from public, anon, authenticated, service_role;
 
-create or replace function app.invoice_document_awaited(p_org uuid, p_provider text, p_doc jsonb) returns boolean
-language sql stable security definer
+-- Whether a ref ('contact:<id>' / 'company:<id>') names a customer of this business (in the bin or not)
+create or replace function app.invoice_ref_customer_exists(p_org uuid, p_ref text) returns boolean
+language plpgsql stable security definer
 set search_path = ''
 as $$
-  select exists (
-    select 1 from app.invoice_issue_requests r
+begin
+  if p_ref is null or lower(p_ref) !~ '^(contact|company):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+    return false;
+  end if;
+  if split_part(lower(p_ref), ':', 1) = 'contact' then
+    return exists (select 1 from public.contacts c where c.organization_id = p_org and c.id = split_part(lower(p_ref), ':', 2)::uuid);
+  end if;
+  return exists (select 1 from public.companies c where c.organization_id = p_org and c.id = split_part(lower(p_ref), ':', 2)::uuid);
+end;
+$$;
+revoke all on function app.invoice_ref_customer_exists(uuid, text) from public, anon, authenticated, service_role;
+
+create or replace function app.invoice_document_awaited(p_org uuid, p_provider text, p_doc jsonb) returns boolean
+language plpgsql stable security definer
+set search_path = ''
+as $$
+declare
+  v_ref text := lower(p_doc ->> 'customer_ref');
+  v_other boolean;
+  v_date date;
+  v_total numeric;
+  v_req app.invoice_issue_requests;
+  v_req_date date;
+  v_req_total numeric;
+begin
+  begin
+    v_date := (p_doc ->> 'date')::date;
+    v_total := (p_doc ->> 'total_agorot')::numeric;
+  exception when others then
+    return false;
+  end;
+  if v_date is null or v_total is null then
+    return false;
+  end if;
+  v_other := app.invoice_ref_customer_exists(p_org, v_ref);
+  for v_req in
+    select r.* from app.invoice_issue_requests r
      where r.organization_id = p_org and r.provider = p_provider
        and r.provider_document_id is null and r.document_id is null and r.customer_erased_at is null
        and (r.status = 'pending' or (r.status in ('unrecorded', 'stale') and r.error_code in ('closed', 'stale')))
+       and r.payload ->> 'doc_type' = p_doc ->> 'type'
        and exists (select 1 from app.jobs j
                     where j.id = r.job_id
                       and j.attempts >= 1
                       and (j.status in ('queued', 'running') or (j.status = 'failed' and j.attempts < app.job_max_attempts())))
-       and r.payload ->> 'doc_type' = p_doc ->> 'type'
-       and r.payload ->> 'doc_date' = p_doc ->> 'date'
-       and jsonb_typeof(r.payload -> 'totals' -> 'total_agorot') = 'number'
-       and jsonb_typeof(p_doc -> 'total_agorot') = 'number'
-       and abs((r.payload -> 'totals' ->> 'total_agorot')::numeric - (p_doc ->> 'total_agorot')::numeric) <= 100
-       and ((p_doc ->> 'customer_ref') is not null and lower(p_doc ->> 'customer_ref') = app.invoice_request_customer_ref(r)
-            or (p_doc ->> 'provider_customer_id') is not null
-               and (p_doc ->> 'provider_customer_id')
-                   = app.invoice_kept_client_id(p_org, p_provider, app.invoice_request_customer_ref(r))))
+  loop
+    begin
+      v_req_date := (v_req.payload ->> 'doc_date')::date;
+      v_req_total := (v_req.payload -> 'totals' ->> 'total_agorot')::numeric;
+    exception when others then
+      continue;
+    end;
+    if v_req_date is null or v_req_total is null or abs(v_req_date - v_date) > 1 or abs(v_req_total - v_total) > 100 then
+      continue;
+    end if;
+    -- held back whatever its customer, unless its accountingKey proves another customer of this business
+    if v_other and v_ref is distinct from app.invoice_request_customer_ref(v_req) then
+      continue;
+    end if;
+    return true;
+  end loop;
+  return false;
+end;
 $$;
 revoke all on function app.invoice_document_awaited(uuid, text, jsonb) from public, anon, authenticated, service_role;
 
@@ -323,8 +356,8 @@ begin
     return 'issued_here';
   end if;
   -- owner (477) ג, 021377: no reference is printed any more; a document that matches an issue request of ours that is not
-  -- recorded yet and may still be (same customer, date and type, a total within 100 agorot) is left to invoice.issue, one
-  -- request or several
+  -- recorded yet and may still be (same type, the day ± 1, a total within 100 agorot, unless its accountingKey proves another
+  -- customer) is left to invoice.issue, one request or several
   if app.invoice_document_awaited(p_org, p_provider, v_doc) then
     return 'issued_here';
   end if;

@@ -372,8 +372,9 @@ export function createInvoiceIssueHandler(deps: {
     // the search is never narrowed, review H2), never taking a document already recorded here
     const match = claimedMatch(answer.match);
     // lead, 24 November 2026: only a request this job already tried (its second claim on) may be at the provider, so only then
-    // does the pre-check look; a late lookup (above) always looks
-    const earlierTry = job.attempt > 1;
+    // does the pre-check look; a late lookup (above) always looks. Delta review L-1: anything but a plain first claim (a missing
+    // or odd attempt number included) counts as an earlier try, so the lookup runs
+    const earlierTry = job.attempt !== 1;
     const hints = { keptClientId: match?.keptClientId ?? answer.provider_customer?.id ?? null, recordedIds: match?.recordedIds ?? [], earlierTry };
     // a credit names the provider's original, which holds its customer: nothing is asked about the customer
     if (stored.doc_type !== "credit_invoice") {
