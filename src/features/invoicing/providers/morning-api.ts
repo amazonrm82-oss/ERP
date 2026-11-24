@@ -294,17 +294,29 @@ export function paymentRows(payments: InvoicePayment[], totalAgorot: number): Re
 }
 
 /**
- * Owner (482) א: what a cheque line's bank field carries: our bank code (e.g. "12"), accepted by Morning's sandbox on
- * 24 November 2026 (owner: the code stays). "name" (the Hebrew name from ISRAELI_BANKS) is kept for the probe. A bank of
- * kind "other" always sends the name the person typed (`cheque_bank_name`).
+ * Owner (482), 24 November 2026: Morning prints "בנק " before a cheque line's `bankName` (the sandbox printed "בנק בנק הפועלים"
+ * for the full name and "בנק 12" for the code), so the line carries the bank's Hebrew name WITHOUT the word "בנק" ("הפועלים",
+ * "לאומי"), mapped from our bank code (ISRAELI_BANKS). A name that does not start with the word is sent whole. A bank of kind
+ * "other" sends the name the person typed (`cheque_bank_name`), its leading "בנק " removed. "code" (our bank code) is kept as
+ * a one-line switch.
  */
-export const CHEQUE_BANK_VALUE: "code" | "name" = "code";
+export const CHEQUE_BANK_VALUE: "code" | "name" = "name";
+
+const BANK_WORD = /^בנק(?:\s+|$)/;
+
+/** A bank's name as Morning should get it: a leading "בנק " removed and trimmed (null when nothing is left). */
+export function morningBankName(name: string | null): string | null {
+  if (name === null) return null;
+  const stripped = name.trim().replace(BANK_WORD, "").trim();
+  return stripped === "" ? null : stripped;
+}
 
 export function chequeBankValue(cheque: { bank: string | null; bankName: string | null }, mode: "code" | "name" = CHEQUE_BANK_VALUE): string | null {
   if (cheque.bank === null) return null;
-  if (cheque.bank === OTHER_BANK) return cheque.bankName && cheque.bankName.trim() !== "" ? cheque.bankName.trim() : null;
+  if (cheque.bank === OTHER_BANK) return morningBankName(cheque.bankName);
   if (mode === "code") return cheque.bank;
-  return ISRAELI_BANKS.find((b) => b.code === cheque.bank)?.name ?? cheque.bank;
+  const known = ISRAELI_BANKS.find((b) => b.code === cheque.bank);
+  return known ? morningBankName(known.name) : cheque.bank;
 }
 
 /** Whether the payments cover the total (a receipt is never sent with less; nothing is made up). */

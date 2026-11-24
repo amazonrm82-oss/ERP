@@ -309,17 +309,17 @@ describe("TEMP-DOC06-PROBE: the steps", () => {
   it("(ז) a receipt with the bank's Hebrew name and an account; what bankName came back as; a refusal shows Morning's code", async () => {
     let s = morningStub({ receiptNeedsAccount: true, deleteRefused: false });
     let by = Object.fromEntries((await runMorningProbeSteps(s.provider, RUN)).steps.map((step) => [step.key, step]));
-    expect(PROBE_BANK_NAME).toBe("בנק הפועלים");
+    expect(PROBE_BANK_NAME).toBe("הפועלים");
     const sent = s.calls
       .filter((c) => c.method === "POST" && c.url === `${BASE}/documents`)
       .map((c) => c.body as Record<string, unknown>)
       .find((b) => (b.payment as Record<string, unknown>[] | undefined)?.[0]?.chequeNum === "1002");
     expect((sent?.payment as unknown[])[0]).toEqual({
-      type: 2, date: RUN.today, price: 1.18, currency: "ILS", chequeNum: "1002", bankName: "בנק הפועלים", bankBranch: "001", bankAccount: "123456",
+      type: 2, date: RUN.today, price: 1.18, currency: "ILS", chequeNum: "1002", bankName: "הפועלים", bankBranch: "001", bankAccount: "123456",
     });
     expect(sent?.linkedDocumentIds).toBeUndefined();
     expect(by.receipt_name).toMatchObject({ outcome: "ok", status: 201 });
-    expect(by.receipt_name_read.fields).toContainEqual(["payment[1].bankName", "בנק בנק הפועלים"]);
+    expect(by.receipt_name_read.fields).toContainEqual(["payment[1].bankName", "בנק הפועלים"]);
 
     clearMorningTokens();
     s = morningStub({ receiptNeedsAccount: true, deleteRefused: false, bankNameCodeOnly: true });

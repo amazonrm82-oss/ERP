@@ -13,7 +13,8 @@ import { createInvoiceDocumentsHandler } from "@/features/invoicing/pull-handler
 import { clearMorningTokens, createMorningInvoiceProvider, forgetMorningToken, morningTokenCount } from "@/features/invoicing/providers/morning";
 import { issueEndedText } from "@/features/invoicing/issue";
 import { MORNING_CHEQUE_ACCOUNT, MORNING_PAYMENT_OTHER } from "@/features/invoicing/morning-texts";
-import { chequeBankValue, clientAdoptable, documentVatType, existingClientId, morningAccountRef, morningChequeAccountMissing, morningSendsPaymentMethod, parseDocument, paymentRows, REQUEST_REF_FORM, requestRefKind, requestRefMatch, requestRefOf, requestRefText, safePathId, shortRequestRef, tokenUrl } from "@/features/invoicing/providers/morning-api";
+import { ISRAELI_BANKS } from "@/features/payments/cheques";
+import { CHEQUE_BANK_VALUE, chequeBankValue, morningBankName, clientAdoptable, documentVatType, existingClientId, morningAccountRef, morningChequeAccountMissing, morningSendsPaymentMethod, parseDocument, paymentRows, REQUEST_REF_FORM, requestRefKind, requestRefMatch, requestRefOf, requestRefText, safePathId, shortRequestRef, tokenUrl } from "@/features/invoicing/providers/morning-api";
 import { MORNING_PRODUCTION_BASE, MORNING_SANDBOX_BASE, morningBase } from "@/features/invoicing/providers/morning-env";
 import { invoiceProviderFor, invoiceProviderName, invoiceProviderPerBusiness } from "@/features/invoicing/providers/select";
 import { invoiceKeyPlain, invoiceProviderSourceFor, invoiceSecretContext } from "@/features/invoicing/providers/source-server";
@@ -609,16 +610,33 @@ describe("DOC-06 review fixes", () => {
         11800,
       ),
     ).toEqual([
-      { type: 2, price: 50, currency: "ILS", date: "2026-12-01", chequeNum: "123", bankName: "12", bankBranch: "600", bankAccount: "123456" },
+      { type: 2, price: 50, currency: "ILS", date: "2026-12-01", chequeNum: "123", bankName: "הפועלים", bankBranch: "600", bankAccount: "123456" },
       { type: 3, price: 68, currency: "ILS", date: "2026-11-02", numPayments: 3 },
     ]);
   });
 
-  it("owner (482) א: a cheque sends our bank code; an 'other' bank its typed name; the name is a one-line switch", () => {
-    expect(chequeBankValue({ bank: "12", bankName: null })).toBe("12");
-    expect(chequeBankValue({ bank: "other", bankName: " בנק בחו\"ל " })).toBe('בנק בחו"ל');
+  it("owner (482), 24 November 2026: a cheque sends the bank's name without the word 'בנק'; an 'other' bank its typed name", () => {
+    expect(CHEQUE_BANK_VALUE).toBe("name");
+    expect(chequeBankValue({ bank: "12", bankName: null })).toBe("הפועלים");
+    expect(chequeBankValue({ bank: "10", bankName: null })).toBe("לאומי");
+    expect(chequeBankValue({ bank: "20", bankName: null })).toBe("מזרחי טפחות");
+    // a name that does not start with the word is sent whole
+    expect(chequeBankValue({ bank: "31", bankName: null })).toBe("הבנק הבינלאומי");
+    expect(chequeBankValue({ bank: "18", bankName: null })).toBe("One Zero");
+    expect(chequeBankValue({ bank: "12", bankName: null }, "code")).toBe("12");
+    expect(chequeBankValue({ bank: "other", bankName: " בנק בחו\"ל " })).toBe('בחו"ל');
+    expect(chequeBankValue({ bank: "other", bankName: "Bank X" })).toBe("Bank X");
+    expect(chequeBankValue({ bank: "other", bankName: "  בנק  " })).toBeNull();
+    expect(chequeBankValue({ bank: "other", bankName: "בנקאות" })).toBe("בנקאות");
     expect(chequeBankValue({ bank: "other", bankName: null })).toBeNull();
-    expect(chequeBankValue({ bank: "12", bankName: null }, "name")).toBe("בנק הפועלים");
+    expect(chequeBankValue({ bank: null, bankName: null })).toBeNull();
+    for (const bank of ISRAELI_BANKS) {
+      const value = chequeBankValue({ bank: bank.code, bankName: null });
+      expect(value, bank.code).toBeTruthy();
+      expect(value!.startsWith("בנק"), bank.code).toBe(false);
+      expect(value, bank.code).toBe(value!.trim());
+      expect(morningBankName(bank.name), bank.code).toBe(value);
+    }
     expect(
       paymentRows([{ method: "cheque", amountAgorot: 100, date: "2026-11-01", installments: null, cheque: { number: "9", bank: "other", bankName: "Bank X", branch: null, account: "77", dueDate: null } }], 100),
     ).toEqual([{ type: 2, price: 1, currency: "ILS", date: "2026-11-01", chequeNum: "9", bankName: "Bank X", bankAccount: "77" }]);
@@ -698,7 +716,7 @@ describe("DOC-06, owner (502): a cheque is never sent to Morning without its acc
     expect(morningChequeAccountMissing({ method: "cheque", cheque: null })).toBe(true);
     expect(() => paymentRows([cheque(null)], 5000)).toThrow();
     expect(paymentRows([cheque("123456")], 5000)[0]).toEqual({
-      type: 2, price: 50, currency: "ILS", date: "2026-11-30", chequeNum: "1001", bankName: "12", bankBranch: "001", bankAccount: "123456",
+      type: 2, price: 50, currency: "ILS", date: "2026-11-30", chequeNum: "1001", bankName: "הפועלים", bankBranch: "001", bankAccount: "123456",
     });
   });
 
