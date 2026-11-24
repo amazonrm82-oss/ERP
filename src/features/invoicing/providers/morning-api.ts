@@ -510,3 +510,22 @@ export function failureFor(status: number, phase: "token" | "call"): ProviderFai
   if (status >= 500) return { ok: false, kind: "retry", code: "server_error" };
   return { ok: false, kind: "refused", code: "rejected" };
 }
+
+/**
+ * DOC-06 (sandbox, 24 November 2026): creating a client Morning already has answers 400 with errorCode 1010 and the existing
+ * client's id inside errorMessage. That id, only when the answer is exactly that and the message holds exactly one id-like
+ * token; anything else is null (the old failure stands).
+ */
+export const MORNING_CLIENT_EXISTS = 1010;
+const ID_TOKEN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+
+export function existingClientId(status: number, json: unknown): string | null {
+  if (status !== 400 || json === null || typeof json !== "object" || Array.isArray(json)) return null;
+  const answer = json as Record<string, unknown>;
+  const code = typeof answer.errorCode === "number" ? answer.errorCode : typeof answer.errorCode === "string" && /^\d{1,6}$/.test(answer.errorCode.trim()) ? Number(answer.errorCode.trim()) : NaN;
+  if (code !== MORNING_CLIENT_EXISTS || typeof answer.errorMessage !== "string" || answer.errorMessage.length > 2000) return null;
+  const ids = new Set((answer.errorMessage.match(ID_TOKEN) ?? []).map((id) => id.toLowerCase()));
+  if (ids.size !== 1) return null;
+  const [id] = ids;
+  return safePathId(id) === null ? null : id;
+}

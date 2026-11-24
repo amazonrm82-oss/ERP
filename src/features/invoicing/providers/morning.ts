@@ -39,6 +39,7 @@ import {
   morningSendsPaymentMethod,
   parseBusinessId,
   parseDocument,
+  existingClientId,
   parseId,
   parsePdfLink,
   parseSearchPage,
@@ -213,18 +214,28 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
 
   /** One call with the token; a 401 drops the token and tries once more with a new one (nothing was done on a 401). */
   async function call(method: string, path: string | null, body: unknown, signal: AbortSignal | undefined): Promise<Answer> {
-    if (path === null) return BAD_ID;
+    return (await callAnswering(method, path, body, signal)).answer;
+  }
+
+  /** `call`, also handing back Morning's own failure answer (status and body), read only by the duplicate-client case. */
+  async function callAnswering(
+    method: string,
+    path: string | null,
+    body: unknown,
+    signal: AbortSignal | undefined,
+  ): Promise<{ answer: Answer; failed?: { status: number; json: unknown } }> {
+    if (path === null) return { answer: BAD_ID };
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const t = await token(attempt > 0, signal);
-      if (!t.ok) return t;
+      if (!t.ok) return { answer: t };
       // review M1: nothing is sent once the handler gave up on this try
-      if (signal?.aborted) return ABORTED;
+      if (signal?.aborted) return { answer: ABORTED };
       const answer = await http(`${base}${path}`, { method, token: t.token, body, signal });
       if (answer.status === 401 && attempt === 0) continue;
-      if (answer.status < 200 || answer.status >= 300) return failureFor(answer.status, "call");
-      return { ok: true, json: answer.json };
+      if (answer.status < 200 || answer.status >= 300) return { answer: failureFor(answer.status, "call"), failed: { status: answer.status, json: answer.json } };
+      return { answer: { ok: true, json: answer.json } };
     }
-    return { ok: false, kind: "auth", code: "token_refused" };
+    return { answer: { ok: false, kind: "auth", code: "token_refused" } };
   }
 
   /**
@@ -274,15 +285,29 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
     return document ? { ok: true, document } : { ok: false, kind: "retry", code: "answer_unreadable" };
   }
 
-  async function upsert(path: string, one: (id: string) => string, body: Record<string, unknown>, knownId: string | null | undefined, signal: AbortSignal | undefined) {
+  async function upsert(
+    path: string,
+    one: (id: string) => string,
+    body: Record<string, unknown>,
+    knownId: string | null | undefined,
+    signal: AbortSignal | undefined,
+    takeExisting = false,
+  ) {
     if (knownId) {
       const safe = safePathId(knownId);
       const updated = await call("PUT", safe === null ? null : one(safe), body, signal);
       if (updated.ok) return { ok: true as const, id: parseId(updated.json) ?? knownId };
       if (updated.code !== "not_found" && updated.code !== "bad_id") return updated;
     }
-    const made = await call("POST", path, body, signal);
-    if (!made.ok) return made;
+    const { answer: made, failed } = await callAnswering("POST", path, body, signal);
+    if (!made.ok) {
+      // sandbox, 24 November 2026: a client Morning already has answers 400 errorCode 1010 naming it; that client is ours,
+      // brought up to date by the normal update (once; never a second create)
+      const existing = takeExisting && failed ? existingClientId(failed.status, failed.json) : null;
+      if (existing === null || existing === knownId) return made;
+      const updated = await call("PUT", one(existing), body, signal);
+      return updated.ok ? { ok: true as const, id: parseId(updated.json) ?? existing } : updated;
+    }
     const id = parseId(made.json);
     return id ? { ok: true as const, id } : ({ ok: false, kind: "retry", code: "answer_unreadable" } as ProviderFailure);
   }
@@ -299,7 +324,7 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
       return t.ok ? { ok: true } : t;
     },
     async upsertCustomer(customer, knownId, callOptions) {
-      const result = await upsert(PATHS.clients, PATHS.client, clientBody(customer), knownId, callOptions?.signal);
+      const result = await upsert(PATHS.clients, PATHS.client, clientBody(customer), knownId, callOptions?.signal, true);
       return result.ok ? { ok: true, providerCustomerId: result.id } : result;
     },
     async upsertProduct(product, knownId, callOptions) {
