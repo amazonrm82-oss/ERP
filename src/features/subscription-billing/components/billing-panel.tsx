@@ -5,12 +5,21 @@ import { useState, useTransition } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { ConfirmButton } from "@/components/ui/confirm-button";
 import { FormError, FormNotice } from "@/components/ui/feedback";
 import { SelectField, TextField } from "@/components/ui/field";
 import { Table, Td, Th, Tr } from "@/components/ui/table";
 import { formatDate, formatMoney, formatNumber } from "@/lib/format";
 
-import { billingChangeAction, billingMethodAction, billingQuoteAction, billingScheduledCancelAction, type QuoteView } from "../actions";
+import {
+  billingCancelAction,
+  billingCancelWithdrawAction,
+  billingChangeAction,
+  billingMethodAction,
+  billingQuoteAction,
+  billingScheduledCancelAction,
+  type QuoteView,
+} from "../actions";
 import { PURPOSE_LABELS, STATUS_LABELS, type BillingSummary } from "../summary";
 
 export type BillingPlanOption = { key: string; name: string; monthly: number; annual: number; unit: string };
@@ -25,6 +34,22 @@ const lastDay = (end: string) => {
   d.setUTCDate(d.getUTCDate() - 1);
   return d.toISOString().slice(0, 10);
 };
+
+// BIL-10 (owner (494) ב): what the cancel means, in the owner's words. DRAFT wording until the lawyer approves it.
+function cancellationText(c: NonNullable<BillingSummary["cancellation"]>): string[] {
+  if (c.state === "closed") return ["המנוי בוטל ו-30 ימי הקריאה בלבד הסתיימו. הגישה לעסק סגורה. כדי לפתוח אותו מחדש, פנו לתמיכה."];
+  if (c.state === "read_only") {
+    return [
+      "המנוי בוטל והתקופה ששולמה הסתיימה. העסק במצב קריאה בלבד: אפשר לצפות בנתונים ולהוריד אותם, אבל לא לשנות.",
+      c.closes_on ? `ב-${formatDate(c.closes_on)} הגישה לעסק תיסגר. כדי להמשיך לעבוד, רכשו חבילה לפני כן.` : "",
+    ];
+  }
+  if (!c.period_end) return ["המנוי יבוטל בסוף התקופה ששולמה."];
+  return [
+    `המנוי יבוטל בסוף התקופה ששולמה. העסק פועל כרגיל עד ${formatDate(lastDay(c.period_end))} (כולל). אין החזר כספי על התקופה ששולמה.`,
+    `מ-${formatDate(c.period_end)} העסק יעבור למצב קריאה בלבד ל-30 יום, ואחר כך הגישה אליו תיסגר.`,
+  ];
+}
 
 function quoteText(view: QuoteView, plans: BillingPlanOption[]): string[] {
   const q = view.quote;
@@ -111,6 +136,15 @@ export function BillingPanel({ orgId, summary, providerReady, plans }: Props) {
       else setNotice("השינוי המתוכנן בוטל.");
     });
 
+  const withdrawCancel = () =>
+    start(async () => {
+      reset();
+      const result = await billingCancelWithdrawAction(orgId);
+      if (!result.ok) setError(result.message);
+      else setNotice("הביטול בוטל. המנוי ימשיך ויתחדש כרגיל.");
+    });
+
+  const cancellation = summary.cancellation;
   const lines = view ? quoteText(view, plans) : [];
   const confirmable = view?.quote.allowed && "action" in view.quote && view.quote.action !== "none";
 
@@ -152,7 +186,30 @@ export function BillingPanel({ orgId, summary, providerReady, plans }: Props) {
             ) : null}
           </section>
 
-          {summary.next ? (
+          {cancellation ? (
+            <section aria-labelledby="cancel-title" className="space-y-2">
+              <h3 id="cancel-title" className="flex flex-wrap items-center gap-2 font-semibold">
+                ביטול המנוי
+                <Badge tone={cancellation.state === "scheduled" ? "accent" : "danger"}>
+                  {cancellation.state === "scheduled" ? "מתוכנן" : cancellation.state === "read_only" ? "קריאה בלבד" : "הגישה נסגרה"}
+                </Badge>
+              </h3>
+              {cancellationText(cancellation)
+                .filter(Boolean)
+                .map((line) => (
+                  <p key={line} className="text-md">
+                    {line}
+                  </p>
+                ))}
+              {cancellation.can_withdraw ? (
+                <Button variant="secondary" onClick={withdrawCancel} loading={pending}>
+                  חזרה מהביטול
+                </Button>
+              ) : null}
+            </section>
+          ) : null}
+
+          {summary.next && !cancellation ? (
             <section aria-labelledby="next-title" className="space-y-2">
               <h3 id="next-title" className="font-semibold">שינוי מתוכנן למחזור הבא</h3>
               <p className="text-md">
@@ -236,6 +293,30 @@ export function BillingPanel({ orgId, summary, providerReady, plans }: Props) {
                   ) : null}
                 </div>
               ) : null}
+            </section>
+          ) : null}
+          {summary.can_cancel ? (
+            <section aria-labelledby="cancel-ask-title" className="space-y-2 border-t border-line pt-4">
+              <h3 id="cancel-ask-title" className="font-semibold">ביטול המנוי</h3>
+              <p className="text-md text-ink-soft">
+                {sub.period_end
+                  ? `המנוי יסתיים בסוף התקופה ששולמה, ב-${formatDate(lastDay(sub.period_end))}, בלי החזר כספי. אחר כך 30 יום של קריאה בלבד, ואז הגישה נסגרת.`
+                  : "המנוי יסתיים בסוף התקופה ששולמה, בלי החזר כספי. אחר כך 30 יום של קריאה בלבד, ואז הגישה נסגרת."}
+              </p>
+              <ConfirmButton
+                variant="danger-ghost"
+                title="לבטל את המנוי?"
+                description={
+                  sub.period_end
+                    ? `העסק יפעל כרגיל עד ${formatDate(lastDay(sub.period_end))}. אין החזר כספי על התקופה ששולמה. עד אז אפשר לחזור מהביטול.`
+                    : "אין החזר כספי על התקופה ששולמה."
+                }
+                confirmLabel="ביטול המנוי"
+                action={() => billingCancelAction(orgId)}
+                onDone={() => setNotice("המנוי יבוטל בסוף התקופה ששולמה.")}
+              >
+                ביטול המנוי
+              </ConfirmButton>
             </section>
           ) : null}
           <FormError message={error} />

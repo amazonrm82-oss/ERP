@@ -4741,6 +4741,9 @@ export type Database = {
         Returns: Json;
       };
       billing_scheduled_cancel: { Args: { p_org: string }; Returns: Json };
+      // BIL-10 (owner (494) ב): the owner cancels at the end of the paid period, or withdraws before it
+      billing_cancel_schedule: { Args: { p_org: string }; Returns: Json };
+      billing_cancel_withdraw: { Args: { p_org: string }; Returns: Json };
       billing_method_begin: { Args: { p_org: string; p_key: string; p_provider: string }; Returns: Json };
       billing_method_record: { Args: { p_org: string; p_request: string; p_result: Json }; Returns: Json };
       // the OPS-04 worker and the provider's webhook (service_role only)
