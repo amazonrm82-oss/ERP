@@ -835,21 +835,24 @@ and build this CRM here instead. The old code is preserved on the branch
   (DECISIONS.md): the search sends only spec fields (`sort: documentDate`, no order), so a lookup reads the day ±1 when the day is known,
   up to 10 pages of 100, and is never narrowed by customer (a miss would issue twice); document `vatType` 1 all exempt, 2 mixed, else 0;
   owner (501) ב: a payment of method `other` is never sent (refused before queueing, `MORNING_PAYMENT_OTHER`, and in the adapter).
-  TEMPORARY (owner (500) א; tag `TEMP-DOC06-PROBE`, removed in the same wave once verified): `/admin/morning-probe`, platform owner with
-  aal2, only while `MORNING_API_BASE` is the sandbox base; a second caller of `invoice_provider_test_claim` / `_finish` (the platform owner
-  must be an owner or admin of the business; counts in its 5 tests per 10 minutes), downloads PDFs only from greeninvoice.co.il /
-  morning.co / morning.dev hosts (redirects re-checked, 10 MB cap); logs ids and step codes through `public.platform_log_morning_probe`
-  (021370, applied and md5 checked 24 November 2026; its advisor finding is expected). Since the owner's sandbox
-  run (24 November 2026, DECISIONS.md "תוצאות בדיקת Morning ב-sandbox"; migrations 021374-021376, applied by the courier and md5
-  checked 24 November 2026; an independent review): (502) `payments.cheque_account` (digits 1..20, cheques only, set like the branch,
-  owner/admin correction, emptied with the number on erasure; `app.payments_cheque`, `public.quick_sale`, `app.invoice_issue_payments_of`
-  (test 402 pin) last redefined in 021374), sent as `bankAccount` and required only when issuing through Morning (refused before
-  queueing and in the adapter); a duplicate client (400 errorCode 1010) is adopted only when its id is not an echo of what we sent and a
-  GET shows its `accountingKey` empty or ours; (477) the document prints "אסמכתא: <first 10 hex of the request id>"
-  (`REQUEST_REF_FORM` short), the old "Mexuz: <uuid>" still read, a short ref answered only when it is the single match; the DOC-11 pull
-  leaves a short-ref document of one of our requests to invoice.issue (`app.invoice_request_ref_kind`, `app.invoice_document_take`
-  last redefined in 021376, test 397 pin); the probe tries the bank's Hebrew name and candidate unprinted fields
-  (`public.platform_log_morning_probe` last redefined in 021375). The real sandbox has been reached only through the probe: the owner's sandbox test confirms the marked field names before any real use. The advisor's findings on
+  Owner's sandbox runs (24 November 2026, DECISIONS.md "תוצאות בדיקת Morning ב-sandbox", "הרצה שנייה"; migrations 021374-021378,
+  applied by the courier and md5 checked 24 November 2026; independent reviews): (502) `payments.cheque_account` (digits 1..20, cheques
+  only, set like the branch, owner/admin correction, emptied with the number on erasure; `app.payments_cheque`, `public.quick_sale`,
+  `app.invoice_issue_payments_of` last redefined in 021374), sent as `bankAccount`, required only when issuing through Morning; (482)
+  `bankName` is the bank's Hebrew name without a leading "בנק"/"הבנק" (Morning prints "בנק " before it); a duplicate client (400 errorCode
+  1010, on the name too) is adopted only when its id is not an echo of what we sent and a GET shows its `accountingKey` empty or ours;
+  (477) ג: NOTHING of our request is printed (no remarks). The request row exists before the call and keeps the provider id when it
+  answers. From the second try on (`job.attempt !== 1`) and on a late lookup, the worker searches Morning by day ±1 and type, never
+  narrowed by client, and answers only an exact proven match (same day, exact total, a client id this try knows or our `accountingKey`)
+  that no other request holds; any other unrecorded item of that type within ±1 day and 100 agorot, two candidates or a search cut short
+  = `lookup_incomplete` (check_provider), never a second issue. The claim answers `match` (`app.invoice_issue_match_of`: `recorded_ids` =
+  provider ids other issue requests hold, business-wide, ±1 day). The DOC-11 pull holds back (`issued_here`) any document of the type,
+  on the day of a live tried request and within 100 agorot, unless its `accountingKey` names another customer
+  (`app.invoice_document_awaited`, `app.invoice_ref_customer_exists`), and re-reads from the last day minus 2
+  (`app.queue_invoice_document_pulls`); the old "Mexuz:"/"אסמכתא:" refs are still read. Accepted: a request live more than about 2 days can
+  leave a held document unpulled; two requests of the same customer, day and amount can share one document (ends cannot_record).
+  `public.invoice_issue_claim`, `app.invoice_document_take` last redefined in 021377 (pins in tests 381, 397). The temporary probe
+  (owner (500) א) is removed; `public.platform_log_morning_probe` stays with no grant (021378).
   the new authenticated definers and the four `app.invoice_provider_*` tables are expected.
   In use (DOC-11 / DOC-12, owner (270) (2) א, (271) ב, (472) ג, (473) ג, (474) ג, (475) א; migrations 021354-021358; an independent review
   and two delta reviews): the OPS-04 worker (same route and secret) claims `documents.pull` (queued by pg_cron `crm-invoice-documents-pull`,
