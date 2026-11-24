@@ -839,8 +839,17 @@ and build this CRM here instead. The old code is preserved on the branch
   aal2, only while `MORNING_API_BASE` is the sandbox base; a second caller of `invoice_provider_test_claim` / `_finish` (the platform owner
   must be an owner or admin of the business; counts in its 5 tests per 10 minutes), downloads PDFs only from greeninvoice.co.il /
   morning.co / morning.dev hosts (redirects re-checked, 10 MB cap); logs ids and step codes through `public.platform_log_morning_probe`
-  (021370, applied and md5 checked 24 November 2026; its advisor finding is expected). Nothing has run
-  against the real sandbox yet: the owner's sandbox test confirms the marked field names before any real use. The advisor's findings on
+  (021370, applied and md5 checked 24 November 2026; its advisor finding is expected). Since the owner's sandbox
+  run (24 November 2026, DECISIONS.md "תוצאות בדיקת Morning ב-sandbox"; migrations 021374-021376, applied by the courier and md5
+  checked 24 November 2026; an independent review): (502) `payments.cheque_account` (digits 1..20, cheques only, set like the branch,
+  owner/admin correction, emptied with the number on erasure; `app.payments_cheque`, `public.quick_sale`, `app.invoice_issue_payments_of`
+  (test 402 pin) last redefined in 021374), sent as `bankAccount` and required only when issuing through Morning (refused before
+  queueing and in the adapter); a duplicate client (400 errorCode 1010) is adopted only when its id is not an echo of what we sent and a
+  GET shows its `accountingKey` empty or ours; (477) the document prints "אסמכתא: <first 10 hex of the request id>"
+  (`REQUEST_REF_FORM` short), the old "Mexuz: <uuid>" still read, a short ref answered only when it is the single match; the DOC-11 pull
+  leaves a short-ref document of one of our requests to invoice.issue (`app.invoice_request_ref_kind`, `app.invoice_document_take`
+  last redefined in 021376, test 397 pin); the probe tries the bank's Hebrew name and candidate unprinted fields
+  (`public.platform_log_morning_probe` last redefined in 021375). The real sandbox has been reached only through the probe: the owner's sandbox test confirms the marked field names before any real use. The advisor's findings on
   the new authenticated definers and the four `app.invoice_provider_*` tables are expected.
   In use (DOC-11 / DOC-12, owner (270) (2) א, (271) ב, (472) ג, (473) ג, (474) ג, (475) א; migrations 021354-021358; an independent review
   and two delta reviews): the OPS-04 worker (same route and secret) claims `documents.pull` (queued by pg_cron `crm-invoice-documents-pull`,
