@@ -3466,6 +3466,9 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   no error text. The function is sql, stable, invoker, `search_path ''`, body `select true`, and is the ONLY function anon may execute
   (test 01 names it; test 289-health-check pins body, settings and grants; a change needs a fresh review). OPS-02 lists it as guard
   `constant` (the route may call only that function, no `.from(`/`.auth.`). Cron runs and queue sizes belong to the platform screen.
+  Status page (WEB-06, owner (499) א, no migration): public `/status` (exact path in `PUBLIC_EXACT`, OPS-02 guard `constant`) shows
+  "המערכת פועלת" / "יש תקלה כרגע" from the same check (`healthOk()`), a good answer cached 60 s (`unstable_cache`), a failure held 15 s
+  per instance and never cached (`src/features/health/status*.ts`); no history, no new function, no service key.
 - Error monitoring (OPS-05 Sentry, owner 18 November 2026, answers (427) א, (433) א, (434) א, (435)/(436) built as (א); migration 021322,
   applied 18 November 2026; independent reviews of the code and three of the audit check): `@sentry/nextjs`, EU region, only in a Vercel
   production deployment with `SENTRY_DSN` / `NEXT_PUBLIC_SENTRY_DSN` (empty = off) and only from Israel midnight of `SENTRY_ACTIVE_FROM`
