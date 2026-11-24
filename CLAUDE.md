@@ -386,6 +386,27 @@ and build this CRM here instead. The old code is preserved on the branch
   `crm-landing-waitlist-purge` 02:51 UTC). THE FUTURE SENDER sends one message with an unsubscribe link, deletes the row after it, and
   needs its own "In use" line. In the eslint allow-list. The advisor's findings on the three app tables and the two platform definers
   are expected.
+  In use (LND-13 sender, owner 24 November 2026, answer (491) א; migrations 021367 and 021368 (021368 pasted by hand); an independent
+  review and a delta review): OPS-04 job kind `waitlist.send`, the only kind whose job has no business (`app.jobs.organization_id`
+  nullable only for it, constraint `jobs_business_shape`; `app.job_channel_asked` answers false for it, so `public.claim_jobs` never
+  claims, kills or groups it; `app.enqueue_job` still refuses a null business). pg_cron `crm-landing-waitlist-emails`
+  (`app.queue_landing_waitlist_emails`, every 10 minutes, only while a worker asked for the kind) queues each waitlist row of a plan now
+  `available`, with consent and a registered wording, once (server-only `queued_at`/`job_id`/`sent_at`/`unsubscribed_at`/`ended_at` on
+  `app.landing_waitlist`), payload `{waitlist_id}` only; caps by `app.landing_waitlist_send_limits()` (500 an hour counted by this kind's
+  jobs, 200 a run; a transaction may only lower them). The worker's own pass (`src/features/jobs/run-server.ts`) calls with the service
+  key only `public.waitlist_claim_jobs()`, `public.waitlist_job_compose()` (live lease; re-checks the row, the plan, the consent; answers
+  `{to, plan_key, plan_name, unsubscribe_token}` or `{refused}`; a plan closed again hands the row back unsent), `public.waitlist_job_sent()`
+  (marks `sent_at` only after the provider answered sent; a final failure ends the row, never twice; at-least-once only if both the record
+  and `finish_job` fail) and `finish_job`. Fixed DRAFT text `waitlist-draft-1` (`src/features/landing/waitlist-email.ts`), subject
+  "פרסומת: …", from "מקסוז" `<RESEND_FROM>`, no reply-to, RFC 8058 List-Unsubscribe. Stop link (`src/features/landing/waitlist-stop-server.ts`,
+  page `/f/waitlist-stop/<token>` which only reads, route `POST /api/forms/waitlist-stop/<token>`) calls only `public.landing_waitlist_stop()`
+  (service_role; token as SHA-256, the plain token kept only until sent or ended so a retry sends the same link; 60 per sender (keyed IP
+  hash scope `waitlist`, 4,096 buckets) and 30 per link in 10 minutes; OPS-02 guard first, never framed, no-referrer, preview bots generic,
+  no cookies). pg_cron `crm-landing-waitlist-cleanup` (hourly :23, `app.run_landing_waitlist_cleanup`) ends rows whose job ended unsent,
+  clears plain tokens, and calls the pasted `app.landing_waitlist_remove_done()` (removes sent, unsubscribed and ended rows; a no-op until
+  pasted). `platform_landing_waitlist` and `platform_landing_waitlist_counts` (last redefined in 021367) leave out sent, unsubscribed and
+  ended rows. `app.job_kinds` and `app.job_payload_ok` were last redefined in 021367; the new functions and the two platform reads are
+  pinned by md5 in test 284 (tests 381, 387, 397 pins rechecked). In the eslint allow-list.
   In use (LND-14, owner 16 November 2026, answer (388) א, LND-13's pattern; migrations 021287 and 021288 (021288 pasted by hand,
   md5 checked 16 November 2026); an independent review and a delta review): cookieless counters on the landing page (`src/features/landing/measure-server.ts`),
   which calls only `public.landing_event()` (definer, service_role only; kind visit|signup_click|signup; source = utm_source folded by

@@ -769,3 +769,6 @@ end;
 $$;
 revoke all on function public.platform_landing_waitlist(text) from public, anon, authenticated, service_role;
 grant execute on function public.platform_landing_waitlist(text) to authenticated;
+
+-- Review (lead): the hour cap counts this kind's jobs of the last hour; an index keeps that read small as finished jobs accumulate
+create index if not exists jobs_waitlist_created_idx on app.jobs (created_at) where kind = 'waitlist.send';
