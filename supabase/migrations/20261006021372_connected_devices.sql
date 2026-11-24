@@ -14,13 +14,16 @@
 --   exist (an update, never a removal), at most 50. No raw User-Agent and no address are stored.
 -- * public.account_session_sign_out(session): signs out ONE other session of the caller. Signed in, the second step where
 --   required, no support session; never the current session (that one signs out through the normal sign-out; a token
---   without a session id is refused too, fail closed); only a session of auth.uid(). 20 tries an hour per person
+--   without a session id is refused too, fail closed, reason no_session); only a session of auth.uid(). 20 tries an hour per person
 --   (app.account_session_signouts, one row per person, fixed window). Supabase ends a session by removing its
 --   auth.sessions row (its refresh tokens go with it by cascade); that statement lives in its own small file,
 --   _account_session_remove.sql (app.account_session_remove), which the owner pastes by hand because the connector stops
 --   on it. Until it exists the wrapper answers {ok:false, reason:'not_available'} and the button says so. Each sign-out
 --   writes one app.platform_log line 'account.session_signout' with ids only (actor and session id).
---   Answers {ok:true} or {ok:false, reason: not_found | current | rate | not_available, retry_seconds?}.
+--   Answers {ok:true} or {ok:false, reason: not_found | current | no_session | rate | not_available, retry_seconds?}
+--   (no_session: the token names no session, so the current one cannot be told apart; refused, fail closed).
+--   A signed-out device keeps API access until its access token expires (about an hour), as with the existing
+--   "all other devices" button; it cannot refresh, and the proxy's auth.getUser() ends it on its next page load.
 -- Safe to run twice. No raw sign-in data leaves auth.sessions.
 
 -- ---------------------------------------------------------------------------
@@ -58,12 +61,15 @@ as $$
 $$;
 revoke all on function app.account_current_session() from public, anon, authenticated, service_role;
 
--- true while the caller has opened a support session (FXS-08) under a grant that is still live, in any business
+-- true while the caller has opened a support session (FXS-08) under a grant that is still live, in any business.
+-- Keep in step with app.support_session(p_org) (020075): the same platform role check and the same live-grant rule,
+-- without the business.
 create or replace function app.account_in_support_session() returns boolean
 language sql stable security definer
 set search_path = ''
 as $$
-  select exists (select 1
+  select coalesce(app.platform_role() in ('owner', 'support'), false)
+     and exists (select 1
                    from app.support_sessions s
                    join public.support_access_grants g on g.organization_id = s.organization_id and g.id = s.grant_id
                   where s.staff_user_id = auth.uid() and g.revoked_at is null and g.expires_at > now());
@@ -138,6 +144,8 @@ begin
     return false;
   end if;
   insert into app.account_session_labels (user_id) values (v_uid) on conflict (user_id) do nothing;
+  -- the person's row is locked before the map is built, so two writes at once cannot drop each other's name
+  perform 1 from app.account_session_labels l where l.user_id = v_uid for update;
   -- keep only the labels of the person's sessions that still exist (newest 49), then this one
   select coalesce(jsonb_object_agg(k.key, k.value), '{}'::jsonb) into v_kept
     from (select e.key, e.value
@@ -179,8 +187,12 @@ begin
   if p_session is null then
     return jsonb_build_object('ok', false, 'reason', 'not_found');
   end if;
-  -- never the current session (a token that does not name its session is refused: it might be this one)
-  if v_current is null or v_current = p_session::text then
+  -- a token that does not name its session is refused: it might be this one
+  if v_current is null then
+    return jsonb_build_object('ok', false, 'reason', 'no_session');
+  end if;
+  -- never the current session
+  if v_current = p_session::text then
     return jsonb_build_object('ok', false, 'reason', 'current');
   end if;
   if to_regprocedure('app.account_session_remove(uuid)') is null then

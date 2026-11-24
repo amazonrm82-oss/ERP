@@ -66,7 +66,7 @@ export async function signInAction(_prev: FormState, formData: FormData): Promis
   }
   await recordLoginOutcome(parsed.data.email, "success", reservation);
   // USR-13: the new session's device name for the device list (never throws)
-  await recordDeviceLabel(await createClient(), (await headers()).get("user-agent"));
+  await recordDeviceLabel();
 
   const next = safeNextPath(formData.get("next")?.toString());
   // a verified authenticator on the account: the code comes next

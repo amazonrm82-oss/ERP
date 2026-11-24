@@ -20,14 +20,18 @@ async function newSession(userId: string, userAgent = "Chrome"): Promise<string>
   });
 }
 
-const signOut = (userId: string, current: string | null, target: string | null) =>
-  asUser(userId, async (q) => (await q<{ r: Answer }>("select public.account_session_sign_out($1) as r", [target])).rows[0].r, current ? { session_id: current } : {});
+const signOut = (userId: string, current: string | null, target: string | null, extra: Record<string, unknown> = {}) =>
+  asUser(
+    userId,
+    async (q) => (await q<{ r: Answer }>("select public.account_session_sign_out($1) as r", [target])).rows[0].r,
+    { ...(current ? { session_id: current } : {}), ...extra },
+  );
 
-const sessionsOf = (userId: string, current: string) =>
+const sessionsOf = (userId: string, current: string, extra: Record<string, unknown> = {}) =>
   asUser(
     userId,
     async (q) => (await q<{ r: Array<Record<string, unknown>> }>("select public.my_sessions() as r")).rows[0].r,
-    { session_id: current },
+    { session_id: current, ...extra },
   );
 
 const rowsOf = (sessionId: string) =>
@@ -114,7 +118,11 @@ describe("USR-13 connected devices", () => {
     expect(await signOut(alice.id, mine, bobs)).toEqual({ ok: false, reason: "not_found" });
     expect(await rowsOf(bobs)).toEqual({ session: 1, tokens: 1 });
     expect(await signOut(alice.id, mine, mine)).toEqual({ ok: false, reason: "current" });
-    expect(await signOut(alice.id, null, mine)).toEqual({ ok: false, reason: "current" });
+    // a token that names no session cannot tell the current one apart: its own reason, nothing removed
+    const other = await newSession(alice.id);
+    expect(await signOut(alice.id, null, other)).toEqual({ ok: false, reason: "no_session" });
+    expect(await signOut(alice.id, null, mine)).toEqual({ ok: false, reason: "no_session" });
+    expect(await rowsOf(other)).toEqual({ session: 1, tokens: 1 });
     expect(await rowsOf(mine)).toEqual({ session: 1, tokens: 1 });
     // the removal itself has no grants, and refuses the same cases when the owner calls it
     expect((await pgError(asUser(alice.id, (q) => q("select app.account_session_remove($1)", [bobs]), { session_id: mine }))).code).toBe("42501");
@@ -182,17 +190,22 @@ describe("USR-13 connected devices", () => {
     const org = await createOrg(owner.id);
     const staffSession = await newSession(staff.id);
     const staffOther = await newSession(staff.id);
+    const aal2 = { aal: "aal2" };
     await asAdmin(async (q) => {
+      await q("insert into app.platform_staff (user_id, role) values ($1, 'support')", [staff.id]);
       const grant = (await q<{ id: string }>("insert into public.support_access_grants (organization_id, granted_by, expires_at) values ($1, $2, now() + interval '1 day') returning id", [org, owner.id])).rows[0].id;
       await q("insert into app.support_sessions (organization_id, grant_id, staff_user_id) values ($1, $2, $3)", [org, grant, staff.id]);
     });
-    expect((await pgError(signOut(staff.id, staffSession, staffOther))).hint).toBe("account:support_session");
-    expect((await pgError(sessionsOf(staff.id, staffSession))).hint).toBe("account:support_session");
+    expect((await pgError(signOut(staff.id, staffSession, staffOther, aal2))).hint).toBe("account:support_session");
+    expect((await pgError(sessionsOf(staff.id, staffSession, aal2))).hint).toBe("account:support_session");
+    // the rule of app.support_session: without the platform role (here: no second step, so no role) it is not a support session
+    expect((await sessionsOf(staff.id, staffSession)).length).toBe(2);
     expect(await rowsOf(staffOther)).toEqual({ session: 1, tokens: 1 });
     // the grant ended: the staff member manages their own devices again
     await asAdmin((q) => q("update public.support_access_grants set revoked_at = now() where organization_id = $1", [org]));
-    expect((await sessionsOf(staff.id, staffSession)).length).toBe(2);
+    expect((await sessionsOf(staff.id, staffSession, aal2)).length).toBe(2);
     await asAdmin(async (q) => {
+      await q("delete from app.platform_staff where user_id = $1", [staff.id]);
       await q("delete from auth.sessions where user_id = any($1)", [[careful.id, staff.id]]);
       await q("delete from app.account_session_signouts where user_id = $1", [careful.id]);
       await q("delete from auth.mfa_factors where user_id = $1", [careful.id]);

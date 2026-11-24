@@ -52,6 +52,7 @@ export function describeDevice(label: string | null, userAgent: string | null): 
 export const DEVICE_SIGN_OUT_TEXTS = {
   not_found: "המכשיר הזה כבר לא מחובר.",
   current: "את המכשיר הזה מנתקים ב\"התנתקות\" שבתפריט המשתמש.",
+  no_session: "לא ניתן לזהות את החיבור הזה. התחברו מחדש ונסו שוב.",
   rate: "ניתקתם הרבה מכשירים בשעה האחרונה. נסו שוב מאוחר יותר.",
   not_available: "ניתוק מכשיר בודד עוד לא זמין. אפשר לנתק את כל המכשירים האחרים.",
   failed: "לא הצלחנו לנתק את המכשיר. נסו שוב.",

@@ -45,7 +45,7 @@ describe("USR-13 device names", () => {
 
   it("has a Hebrew answer for every refusal of account_session_sign_out", () => {
     const reasons = [...migration.matchAll(/'reason', '([a-z_]+)'/g)].map((m) => m[1]);
-    expect(new Set(reasons)).toEqual(new Set(["not_found", "current", "not_available", "rate"]));
+    expect(new Set(reasons)).toEqual(new Set(["not_found", "current", "no_session", "not_available", "rate"]));
     for (const reason of reasons) expect(DEVICE_SIGN_OUT_TEXTS[reason as keyof typeof DEVICE_SIGN_OUT_TEXTS]).toBeTruthy();
   });
 });
