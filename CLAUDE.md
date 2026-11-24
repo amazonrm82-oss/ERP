@@ -986,6 +986,19 @@ and build this CRM here instead. The old code is preserved on the branch
   token, its ciphertext or binding, card digits or expiry (a method is `has_method` / `method_expired`), hosted page, provider ids,
   idempotency key or tax id. Follow-up (review, medium): the counts and the per-business facts scan whole tables; bound them before the
   tables grow large. The advisor's findings on the three definers are expected.
+  Deletion after the subscription ends (BIL-11, owner (489) א; migration 021369, applied by the courier and md5 checked 24 November 2026;
+  an independent review and two delta reviews): OFF until the platform owner turns it on (`app.subscription_end_deletion_settings`, only
+  through `public.platform_set_subscription_end_deletion`, aal2, logged). A business counts as ended ONLY when the system closed it:
+  its open suspension carries BIL-08's trial-end marks (`app.subscription_end_trial_closed`: `trial_end.closed` log entry and a 'closed'
+  transition at the same moment), or it was cancelled by BIL-09's run on such a suspension; a hand change, a 0172 backfilled row or a
+  staff touch after the end (assignment or `organization.status` log) is never covered (`app.subscription_end_since`). pg_cron
+  `crm-subscription-end-deletions` (01:43 UTC, `app.run_subscription_end_deletions`): bell notices 30 and 7 days before (only when a notice
+  reached an active owner, else 'unreached' and nothing happens; DRAFT wording per state), the deletion day moved so each notice gets its
+  full days; on the day, under the row locks and judged again, one `app.org_deletions` row (`source = 'subscription_end'`, `requested_by`
+  null only for it) and ADM-03's pasted `app.org_deletion_purge` at once; 20 a run; 3 failures in a row = given up, never deleted.
+  `public.platform_stop_subscription_end_deletion` (owner/support/finance, aal2, logged; owners told "העסק לא יימחק" when a notice went)
+  and `public.platform_subscription_end_deletion_status` (owner/finance, logged) feed a card on `/admin/plans`. The advisor's findings on
+  the three definers and the two app tables are expected.
   In use (OPS-04, owner 26 October 2026, answer (א) and wave 3 use (1); conditions of 2 November 2026, answers (52)-(55); migration
    `_jobs_queue.sql`): the background job worker (`src/features/jobs/run-server.ts`, route `POST /api/jobs/run`, public prefix in
    `src/lib/supabase/proxy.ts`), woken by `app.wake_job_worker()` (pg_cron `crm-jobs-wake`, pg_net; `app.settings` `jobs_run_url`,
