@@ -1030,7 +1030,7 @@ and build this CRM here instead. The old code is preserved on the branch
   a charge claimed before a BIL-11/ADM-03 purge may be charged on a business then deleted (as for suspended). The advisor's findings on
   the two owner definers and `app.billing_cancellations` are expected.
   Connected devices (USR-13, owner (497) א; migrations 021372 (applied by the courier, md5 checked 24 November 2026) and 021373
-  (WAITING for the owner's paste); an independent review): `public.my_sessions()` (redefined from 0071; no IP any more; refused in a
+  (pasted by hand by the owner, md5 checked 24 November 2026); an independent review): `public.my_sessions()` (redefined from 0071; no IP any more; refused in a
   support session, `app.account_in_support_session`, kept in step with `app.support_session`), `public.account_session_label` (the
   caller's current session only; closed characters, 60; `app.account_session_labels`, one row per user, locked) and
   `public.account_session_sign_out` (never the current session, `no_session` without a session id; 20 an hour per person,
