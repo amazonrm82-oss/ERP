@@ -165,6 +165,20 @@ export function pdfFacts(bytes: Uint8Array): [string, string][] {
   ];
 }
 
+/**
+ * Morning's answer to deleting a client that has documents (sandbox, 24 November 2026: 400 errorCode 2203 "לא ניתן למחוק לקוח
+ * שהופקו עבורו מסמכים"; 1016 likely the same). Not an error: the client is deactivated instead.
+ */
+export const CLIENT_HAS_DOCUMENTS_CODES = [2203, 1016] as const;
+export const CLIENT_KEPT_TEXT = "הושבת (לא ניתן למחוק לקוח עם מסמכים)";
+
+export function clientHasDocuments(answer: Pick<ProbeAnswer, "status" | "json">): boolean {
+  if (answer.status !== 400 || !isObject(answer.json)) return false;
+  const raw = answer.json.errorCode;
+  const code = typeof raw === "number" ? raw : typeof raw === "string" && /^\d{1,6}$/.test(raw.trim()) ? Number(raw.trim()) : NaN;
+  return (CLIENT_HAS_DOCUMENTS_CODES as readonly number[]).includes(code);
+}
+
 const PDF_SCAN_STREAMS = 50;
 const PDF_SCAN_BYTES = 5 * 1024 * 1024;
 
@@ -375,7 +389,12 @@ export async function runMorningProbeSteps(client: ProbeClient, options: RunOpti
   else {
     const removed = await safeCleanup(() => cleanup("DELETE", `/clients/${clientId}`));
     const removedOk = removed.ok && removed.status >= 200 && removed.status < 300;
-    steps.push(withLate(removed.ok ? answered("client_delete", removed, []) : failed("client_delete", removed)));
+    // a client with documents is never deleted by Morning: not an error, it is deactivated below
+    if (removed.ok && clientHasDocuments(removed)) {
+      steps.push(withLate({ key: "client_delete", outcome: "skipped", status: removed.status, fields: [["תוצאה", CLIENT_KEPT_TEXT], ...errorFields(removed.json)] }));
+    } else {
+      steps.push(withLate(removed.ok ? answered("client_delete", removed, []) : failed("client_delete", removed)));
+    }
     if (removedOk) steps.push(skipped("client_deactivate", "לא נדרש: הלקוח נמחק"));
     else {
       const off = await safeCleanup(() => cleanup("PUT", `/clients/${clientId}`, { name: PROBE_CLIENT_NAME, active: false }));

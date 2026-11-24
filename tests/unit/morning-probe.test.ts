@@ -7,7 +7,7 @@ import { deflateSync } from "node:zlib";
 
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { pdfFacts, probeSandboxAllowed, runMorningProbeSteps } from "@/features/invoicing/probe/morning-probe";
+import { CLIENT_KEPT_TEXT, clientHasDocuments, pdfFacts, probeSandboxAllowed, runMorningProbeSteps } from "@/features/invoicing/probe/morning-probe";
 import { PROBE_STEPS } from "@/features/invoicing/probe/probe-texts";
 import { clearMorningTokens, createMorningInvoiceProvider, PROBE_PDF_MAX_BYTES, probeCallAllowed, probeHostAllowed } from "@/features/invoicing/providers/morning";
 import { morningAccountRef } from "@/features/invoicing/providers/morning-api";
@@ -33,7 +33,7 @@ function samplePdf(text: string): Uint8Array {
   );
 }
 
-function morningStub(options: { receiptNeedsAccount: boolean; deleteRefused: boolean }) {
+function morningStub(options: { receiptNeedsAccount: boolean; deleteRefused: boolean; deleteCode?: number }) {
   const calls: Call[] = [];
   const docs = new Map<string, Record<string, unknown>>();
   let next = 1;
@@ -75,7 +75,7 @@ function morningStub(options: { receiptNeedsAccount: boolean; deleteRefused: boo
     const doc = /^\/documents\/([^/]+)$/.exec(path);
     if (call.method === "GET" && doc && docs.has(doc[1])) return reply(200, docs.get(doc[1]));
     if (call.method === "GET" && call.url === PDF_URL) return new Response(Buffer.from(samplePdf("Mexuz: 1234")), { status: 200 });
-    if (call.method === "DELETE" && path === "/clients/cli-probe-1") return options.deleteRefused ? reply(400, { errorCode: 1110, errorMessage: "יש מסמכים" }) : reply(200, {});
+    if (call.method === "DELETE" && path === "/clients/cli-probe-1") return options.deleteRefused ? reply(400, { errorCode: options.deleteCode ?? 1110, errorMessage: "יש מסמכים" }) : reply(200, {});
     if (call.method === "PUT" && path === "/clients/cli-probe-1") return reply(200, { id: "cli-probe-1", active: false });
     return reply(404, { errorCode: 404 });
   }) as typeof fetch;
@@ -272,6 +272,24 @@ describe("TEMP-DOC06-PROBE: the steps", () => {
     expect(by.client_delete).toMatchObject({ outcome: "refused", status: 400 });
     expect(by.client_deactivate).toMatchObject({ outcome: "ok", status: 200 });
     expect(s.calls.find((c) => c.method === "PUT")?.body).toEqual({ name: "לקוח בדיקה Mexuz", active: false });
+  });
+
+  it("a client Morning will not delete because it has documents (2203 / 1016): deactivated, reported as such, not an error", async () => {
+    for (const code of [2203, 1016]) {
+      clearMorningTokens();
+      const s = morningStub({ receiptNeedsAccount: false, deleteRefused: true, deleteCode: code });
+      const report = await runMorningProbeSteps(s.provider, RUN);
+      const by = Object.fromEntries(report.steps.map((step) => [step.key, step]));
+      expect(by.client_delete).toMatchObject({ outcome: "skipped", status: 400 });
+      expect(by.client_delete.fields).toContainEqual(["תוצאה", CLIENT_KEPT_TEXT]);
+      expect(CLIENT_KEPT_TEXT).toBe("הושבת (לא ניתן למחוק לקוח עם מסמכים)");
+      expect(by.client_deactivate).toMatchObject({ outcome: "ok", status: 200 });
+      expect(s.calls.find((c) => c.method === "PUT")?.body).toEqual({ name: "לקוח בדיקה Mexuz", active: false });
+    }
+    expect(clientHasDocuments({ status: 400, json: { errorCode: "2203" } })).toBe(true);
+    expect(clientHasDocuments({ status: 400, json: { errorCode: 1110 } })).toBe(false);
+    expect(clientHasDocuments({ status: 404, json: { errorCode: 2203 } })).toBe(false);
+    expect(clientHasDocuments({ status: 400, json: null })).toBe(false);
   });
 
   it("L1: when the steps run out of time, the test client's clean-up is still tried with the time left, and says so", async () => {
