@@ -13,13 +13,14 @@
 --   day ± 1 (delta review M-1; at most 2,000). Ids only. A document the PULL recorded or keeps in the inbox is NOT listed
 --   (delta review H-1 (b)): Morning does not echo our accountingKey, so the pull may have recorded our own lost document on
 --   some contact; the worker judges it like any other (an unproven one is "check at the provider"), never as "someone
---   else's". No path records a provider id by hand: accounting_documents.provider_document_id is written only by
---   invoice_issue_record (whose request keeps the id) and by the pull.
+--   else's". No person writes a provider id; pulled/imported documents carry one and are deliberately not
+--   listed (invoice_issue_record's documents are listed through their request, which keeps the id).
 -- * public.invoice_issue_claim (021360's body; pinned in test 381): the late answer and the last answer add `match`. Nothing
 --   else changed.
 -- * app.invoice_document_awaited(org, provider, doc) (no grants): a request of this business and provider with no provider id
 --   and no document, pending or in the late state (closed / stale), whose job was claimed at least once (attempts >= 1: only a
---   tried request can be at Morning; review M4) and can still run, of the document's type, dated the day ± 1 of it, whose
+--   tried request can be at Morning; review M4) and can still run, of the document's type, dated the SAME day (re-review: a neighbouring day is
+--   "near" for the worker, and the pull reads it again later, below), whose
 --   total is within 0..100 agorot of the document's (Morning may round differently; review H1, the worker's
 --   MATCH_NEAR_AGOROT), WHATEVER the document's customer (delta review H-1 (a): Morning does not echo our accountingKey, so a
 --   document of ours may name a client we never learnt), unless its accountingKey proves ANOTHER live-or-binned customer of
@@ -27,6 +28,9 @@
 -- * app.invoice_document_take (021376's body; pinned in test 397): such a document answers 'issued_here' (left to invoice.issue,
 --   one request or several) before the number check. The old ref guards stay, so documents already issued with a reference are
 --   still recognized.
+-- * app.queue_invoice_document_pulls (021355's body; pinned in test 397): the periodic pull starts 2 days before the last done
+--   pull's last day (was 1), so a document held back while its request was live is read again by later pulls and recorded
+--   (or kept to assign) once the request has ended. Nothing else changed.
 -- Lead's choices (24 November 2026, kept after review):
 -- * A document the pull recorded can still be matched by the worker; the record then fails (cannot_record, the people are
 --   told), never a second issue.
@@ -183,7 +187,7 @@ begin
     exception when others then
       continue;
     end;
-    if v_req_date is null or v_req_total is null or abs(v_req_date - v_date) > 1 or abs(v_req_total - v_total) > 100 then
+    if v_req_date is null or v_req_total is null or v_req_date <> v_date or abs(v_req_total - v_total) > 100 then
       continue;
     end if;
     -- held back whatever its customer, unless its accountingKey proves another customer of this business
@@ -356,7 +360,7 @@ begin
     return 'issued_here';
   end if;
   -- owner (477) ג, 021377: no reference is printed any more; a document that matches an issue request of ours that is not
-  -- recorded yet and may still be (same type, the day ± 1, a total within 100 agorot, unless its accountingKey proves another
+  -- recorded yet and may still be (same type and day, a total within 100 agorot, unless its accountingKey proves another
   -- customer) is left to invoice.issue, one request or several
   if app.invoice_document_awaited(p_org, p_provider, v_doc) then
     return 'issued_here';
@@ -400,3 +404,94 @@ begin
 end;
 $$;
 revoke all on function app.invoice_document_take(uuid, text, uuid, jsonb, uuid, date) from public, anon, authenticated, service_role;
+
+-- ----------------------------------------------------------------------------
+-- The periodic pull: 021355's body, starting 2 days before the last done pull's last day
+-- ----------------------------------------------------------------------------
+create or replace function app.queue_invoice_document_pulls(p_limit integer default 200) returns integer
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_row record;
+  v_pull uuid;
+  v_job uuid;
+  v_queued integer := 0;
+  v_connected date;
+begin
+  -- owner (474) ג: the 30-day reminder of the documents that still wait (the details are kept until handled)
+  for v_row in
+    select distinct i.organization_id from public.invoice_document_inbox i
+     where i.status = 'open'
+       and not exists (select 1 from app.invoice_inbox_reminders r
+                        where r.organization_id = i.organization_id and r.sent_at >= now() - interval '30 days')
+     limit 500
+  loop
+    perform app.invoice_document_inbox_remind(v_row.organization_id);
+  end loop;
+  -- no worker pulls yet: queue nothing (a job nobody claims would only wait)
+  if not exists (select 1 from app.job_kind_seen s
+                  where s.kind = 'documents.pull' and s.last_claimed_at > now() - interval '1 day') then
+    return 0;
+  end if;
+  if not pg_try_advisory_xact_lock(hashtextextended('invoice_document_pull_queue', 0)) then
+    return 0;
+  end if;
+  -- the pulls and imports that stopped at a run's page limit continue from their cursor; a paused one (review item 3) once
+  -- the "to assign" list holds fewer than 1,900 open rows
+  for v_row in
+    select p.id, p.organization_id, p.kind from app.invoice_document_pulls p
+     where p.status = 'open' and p.job_id is null
+       and (p.paused_at is null
+            -- delta review: a margin below the 2,000 cap, so a resume does not pause again at once
+            or (select count(*) from public.invoice_document_inbox i
+                 where i.organization_id = p.organization_id and i.status = 'open') < 1900)
+     order by p.progress_at
+     limit greatest(coalesce(p_limit, 200), 0)
+     for update skip locked
+  loop
+    v_job := app.enqueue_job(v_row.organization_id, case v_row.kind when 'import' then 'documents.import' else 'documents.pull' end,
+                             jsonb_build_object('pull_id', v_row.id));
+    update app.invoice_document_pulls p set job_id = v_job, run_pages = 0, paused_at = null, progress_at = now() where p.id = v_row.id;
+    v_queued := v_queued + 1;
+  end loop;
+  for v_row in
+    select s.organization_id, s.provider, s.connected_at, app.intake_zone(o.timezone) as zone,
+           (select max(p.to_date) from app.invoice_document_pulls p
+             where p.organization_id = s.organization_id and p.kind = 'pull' and p.provider = s.provider and p.status = 'done') as last_to,
+           (select max(p.created_at) from app.invoice_document_pulls p
+             where p.organization_id = s.organization_id and p.kind = 'pull') as last_at
+      from public.invoice_provider_settings s
+      join public.organizations o on o.id = s.organization_id
+     where s.status = 'connected'
+       and not exists (select 1 from app.invoice_document_pulls p
+                        where p.organization_id = s.organization_id and p.kind = 'pull' and p.status = 'open')
+     order by s.organization_id
+  loop
+    exit when v_queued >= greatest(coalesce(p_limit, 200), 0);
+    continue when v_row.last_at is not null and v_row.last_at > now() - interval '55 minutes';
+    continue when not app.invoice_provider_usable(v_row.provider) or not app.org_writable(v_row.organization_id)
+                  or not app.org_has_feature(v_row.organization_id, 'documents');
+    v_connected := (v_row.connected_at at time zone coalesce(v_row.zone, 'Asia/Jerusalem'))::date;
+    begin
+      insert into app.invoice_document_pulls (organization_id, kind, provider, from_date, to_date)
+      values (v_row.organization_id, 'pull', v_row.provider,
+              -- two days before the last done pull's last day (an overlap; 021377: a document held back while its issue
+              -- request was live is read again), never before the connection's day; the first pull
+              -- of a connection from the connection's day (delta review: the day after the history import's last one, so
+              -- nothing is missed however late it runs; history before it comes only through DOC-12's import)
+              least(greatest(coalesce(v_row.last_to - 2, v_connected), v_connected),
+                    (now() at time zone coalesce(v_row.zone, 'Asia/Jerusalem'))::date),
+              (now() at time zone coalesce(v_row.zone, 'Asia/Jerusalem'))::date)
+      returning id into v_pull;
+      v_job := app.enqueue_job(v_row.organization_id, 'documents.pull', jsonb_build_object('pull_id', v_pull));
+      update app.invoice_document_pulls p set job_id = v_job where p.id = v_pull;
+      v_queued := v_queued + 1;
+    exception when unique_violation then
+      null;
+    end;
+  end loop;
+  return v_queued;
+end;
+$$;
+revoke all on function app.queue_invoice_document_pulls(integer) from public, anon, authenticated, service_role;

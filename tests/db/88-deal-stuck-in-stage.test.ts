@@ -305,7 +305,8 @@ const RERUN = [
   migrationFile("_cheque_account.sql"),
   // DOC-06 / DOC-11 (owner (477)) redefines app.invoice_document_take() last (the short request ref)
   migrationFile("_invoice_pull_short_ref.sql"),
-  // DOC-06 (owner (477) ג) redefines public.invoice_issue_claim() and app.invoice_document_take() last (the lookup's match)
+  // DOC-06 (owner (477) ג) redefines public.invoice_issue_claim(), app.invoice_document_take() and
+  // app.queue_invoice_document_pulls() last (the lookup's match, the pull's 2-day overlap)
   migrationFile("_invoice_lookup_by_match.sql"),
 ];
 

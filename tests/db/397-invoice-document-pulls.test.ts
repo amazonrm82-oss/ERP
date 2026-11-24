@@ -47,12 +47,12 @@ const REVIEWED_MD5: Record<string, string> = {
   // owner (477), _invoice_pull_short_ref.sql: 021355's body plus the short request ref (was a4198366f97df381af5fa0166244cdc9)
   // owner (477) ג, _invoice_lookup_by_match.sql (was 1a6971631bba9428fc4d2f811ea30169): 021376's body plus one step before the
   // number check: a document app.invoice_document_awaited names (an unrecorded live request of the same customer, day, type
-  // and a total within 100 agorot; delta review H-1: the day ± 1, any customer unless it proves another) answers 'issued_here'.
+  // and a total within 100 agorot; delta review H-1: any customer unless it proves another; the same day) answers 'issued_here'.
   // Nothing else changed (the comment above the step changed with it).
-  "app.invoice_document_take": "9c004d85bad3620cd55701b72b6afccf",
+  "app.invoice_document_take": "13a90ddb381285a1f7b0df941ab4c8f4",
   // review H1 (total within 100 agorot), M4 (only a request whose job was claimed at least once), delta review H-1 (a) (the
-  // day ± 1, whatever the customer unless its accountingKey proves another customer of the business)
-  "app.invoice_document_awaited": "8271a095f039c324f003c134cf6d24fc",
+  // customer unless its accountingKey proves another customer of the business); re-review: the request's own day only
+  "app.invoice_document_awaited": "05a16689c47de883c11a10821ce7dc50",
   "app.invoice_ref_customer_exists": "58ea9ee37ceb8a87e92ae70ee9fe9610",
   "app.invoice_inbox_phone": "d0d69d0a6f34cf0075561864d7752b06",
   "app.invoice_inbox_reader": "99de40d9023ae32f36c220d23e4e78a4",
@@ -62,7 +62,9 @@ const REVIEWED_MD5: Record<string, string> = {
   // 021345's body plus one branch: exactly {pull_id} for the two kinds
   // LND-13 sender (_landing_waitlist_sender.sql, owner (491) א, was 014c6e2d…): 021354's body plus one branch, exactly {waitlist_id}
   "app.job_payload_ok": "42245913e7cb66acad2619b845803c2c",
-  "app.queue_invoice_document_pulls": "0bf68f6e39618b6a1f84822734ca960b",
+  // 021377 (_invoice_lookup_by_match.sql, was 0bf68f6e39618b6a1f84822734ca960b): 021355's body; the periodic pull starts 2 days
+  // before the last done pull's last day (was 1), so a document held back while its issue request was live is read again.
+  "app.queue_invoice_document_pulls": "357ae20979cadad3bc4db3f6bccf1c52",
   // owner (472) ג: 021076's body plus `d.imported_at is null` only
   "app.scheduled_debt_overdue": "d0d58a59ff19518f1fbb661391034015",
   // owner (472) ג: 021226's body plus `d.imported_at is null` only
@@ -384,10 +386,10 @@ describe("pulling the provider's documents", () => {
         // matched by the provider customer id kept for the request's customer (no ref on it)
         byClient: doc({ ...day, total_agorot: 45000 }, { provider_customer_id: keptClient }),
         otherAmount: doc({ ...day, total_agorot: 23701 }, { ref: `contact:${byRef}` }),
-        // two days away (the day ± 1 is held)
+        // another day (only the request's own day is held)
         otherDay: doc({ date: "2026-11-05", total_agorot: 23600, net_agorot: null, vat_agorot: null, rate_bp: null }, { ref: `contact:${byRef}` }),
-        // delta review H-1 (a): Morning does not echo our accountingKey: a document under a client we never learnt, a ref of no
-        // customer here, or the next day, is held back all the same
+        // delta review H-1 (a): Morning does not echo our accountingKey: a document under a client we never learnt, or a ref of
+        // no customer here, is held back all the same; re-review: only on the request's own day (a neighbouring day is not held)
         unknownClient: doc({ ...day, total_agorot: 23600 }, { provider_customer_id: `cli_unknown_${randomUUID().slice(0, 8)}` }),
         unknownRef: doc({ ...day, total_agorot: 34000 }, { ref: `contact:${randomUUID()}` }),
         adjacentDay: doc({ date: "2026-11-02", total_agorot: 23600, net_agorot: null, vat_agorot: null, rate_bp: null }, { name: "לקוח חדש" }),
@@ -401,9 +403,10 @@ describe("pulling the provider's documents", () => {
         neverTried: doc({ ...day, total_agorot: 91000 }, { ref: `contact:${byRef}` }),
       };
       const answer = await record(job, { ok: true, documents: Object.values(docs), next_cursor: null });
-      expect(answer).toMatchObject({ recorded: 9, skipped: 7 });
+      expect(answer).toMatchObject({ recorded: 9, skipped: 6, to_assign: 1 });
       await finish(job);
-      for (const skipped of [docs.one, docs.two, docs.byClient, docs.near, docs.unknownClient, docs.unknownRef, docs.adjacentDay]) {
+      expect(await inboxRow(docs.adjacentDay.provider_document_id)).toMatchObject({ status: "open" });
+      for (const skipped of [docs.one, docs.two, docs.byClient, docs.near, docs.unknownClient, docs.unknownRef]) {
         expect(await recordedOn(skipped.provider_document_id)).toBeUndefined();
         expect(await inboxRow(skipped.provider_document_id)).toBeUndefined();
       }
@@ -412,6 +415,30 @@ describe("pulling the provider's documents", () => {
       expect(await recordedOn(docs.otherType.provider_document_id)).toMatchObject({ contact_id: byRef });
       expect(await recordedOn(docs.otherCustomer.provider_document_id)).toMatchObject({ contact_id: byTax });
       for (const taken of [docs.known, docs.dead, docs.final, docs.farther, docs.neverTried]) expect(await recordedOn(taken.provider_document_id)).toMatchObject({ contact_id: byRef });
+    });
+
+    it("re-review: a document held back while its request is live is recorded by a later pull once the request ended", async () => {
+      const id = await request(payload(byRef, 31300, { doc_date: "2026-11-12" }));
+      const held = doc({ date: "2026-11-12", total_agorot: 31300, net_agorot: null, vat_agorot: null, rate_bp: null }, { ref: `contact:${byRef}` });
+      const first = await makePull();
+      const job1 = await claimJobOf(first);
+      await claimOf(job1);
+      expect(await record(job1, { ok: true, documents: [held], next_cursor: null })).toMatchObject({ recorded: 0, skipped: 1 });
+      await finish(job1);
+      // nothing is kept of a held document: the next read takes it afresh
+      expect(await recordedOn(held.provider_document_id)).toBeUndefined();
+      expect(await inboxRow(held.provider_document_id)).toBeUndefined();
+      // the request ends (its job can no longer run)
+      await asAdmin(async (q) => {
+        await q("update app.invoice_issue_requests set status = 'unrecorded', error_code = 'check_provider', finished_at = now() where id = $1", [id]);
+        await q("update app.jobs set status = 'done', lease_id = null, locked_until = null, finished_at = now() where kind = 'invoice.issue' and payload ->> 'request_id' = $1", [id]);
+      });
+      const second = await makePull();
+      const job2 = await claimJobOf(second);
+      await claimOf(job2);
+      expect(await record(job2, { ok: true, documents: [held], next_cursor: null })).toMatchObject({ recorded: 1, skipped: 0 });
+      await finish(job2);
+      expect(await recordedOn(held.provider_document_id)).toMatchObject({ contact_id: byRef });
     });
 
     it("the claim's match lists only the provider ids other requests hold (business-wide, the day ± 1); never pulled or inbox documents", async () => {
@@ -851,6 +878,25 @@ describe("pulling the provider's documents", () => {
     expect(await reminders()).toBe(before + 1);
     const latest = await asAdmin((q) => one<{ body: string }>(q, "select body from public.notifications where organization_id = $1 and entity_type = 'invoice_inbox' and user_id = $2 order by created_at desc limit 1", [org, owner.id]));
     expect(latest.body).toMatch(/^[0-9]+ מסמכים/);
+  });
+
+  it("021377: the periodic pull starts 2 days before the last done pull's last day (a held document is read again)", async () => {
+    const saved = await asAdmin((q) => one<{ at: string }>(q, "select connected_at::text as at from public.invoice_provider_settings where organization_id = $1", [org]));
+    try {
+      await asAdmin(async (q) => {
+        await q("update public.invoice_provider_settings set connected_at = now() - interval '60 days' where organization_id = $1", [org]);
+        await q("update app.invoice_document_pulls set status = 'failed', error_code = 'test', finished_at = now() where status = 'open' and organization_id = $1", [org]);
+        await q("update app.invoice_document_pulls set created_at = now() - interval '2 hours' where organization_id = $1 and kind = 'pull'", [org]);
+        await q("update app.job_kind_seen set last_claimed_at = now() where kind = 'documents.pull'");
+      });
+      const lastTo = (await asAdmin((q) => one<{ d: string }>(q, "select max(to_date)::text as d from app.invoice_document_pulls where organization_id = $1 and kind = 'pull' and provider = 'fake' and status = 'done'", [org]))).d;
+      expect(lastTo).not.toBeNull();
+      await asAdmin((q) => q("select app.queue_invoice_document_pulls()"));
+      const made = await asAdmin((q) => one<{ from_date: string; expected: string }>(q, "select p.from_date::text, ($2::date - 2)::text as expected from app.invoice_document_pulls p where p.organization_id = $1 and p.kind = 'pull' and p.status = 'open'", [org, lastTo]));
+      expect(made.from_date).toBe(made.expected);
+    } finally {
+      await asAdmin((q) => q("update public.invoice_provider_settings set connected_at = $2::timestamptz where organization_id = $1", [org, saved.at]));
+    }
   });
 
   it("pins the reviewed bodies (answer (55))", async () => {

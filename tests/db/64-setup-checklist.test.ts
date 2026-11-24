@@ -1041,8 +1041,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_cheque_account.sql",
       // DOC-06 / DOC-11 (owner (477)) redefines app.invoice_document_take() of _invoice_document_pulls.sql last (short ref)
       "_invoice_pull_short_ref.sql",
-      // DOC-06 (owner (477) ג) redefines public.invoice_issue_claim() of _invoice_issue_payments.sql and app.invoice_document_take()
-      // of _invoice_pull_short_ref.sql last (the lookup by customer, day, type and total)
+      // DOC-06 (owner (477) ג) redefines public.invoice_issue_claim() of _invoice_issue_payments.sql, app.invoice_document_take()
+      // of _invoice_pull_short_ref.sql and app.queue_invoice_document_pulls() of _invoice_document_pulls.sql last
       "_invoice_lookup_by_match.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
