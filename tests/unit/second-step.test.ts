@@ -24,13 +24,16 @@ describe("second step required (RVW-13)", () => {
     rpc.mockResolvedValueOnce({ data: null, error: refused });
     expect(await listMySessions()).toEqual({ ok: false, reason: "second_step" });
     rpc.mockResolvedValueOnce({
-      data: [{ id: "s1", created_at: "2026-10-01T10:00:00Z", last_active_at: "2026-10-02T10:00:00Z", user_agent: "Chrome", ip: "10.0.0.1", is_current: true }],
+      data: [{ id: "s1", created_at: "2026-10-01T10:00:00Z", last_active_at: "2026-10-02T10:00:00Z", user_agent: "Chrome", label: "Chrome ב-Windows", is_current: true }],
       error: null,
     });
     const ok = await listMySessions();
-    expect(ok).toEqual({ ok: true, sessions: [{ id: "s1", createdAt: "2026-10-01T10:00:00Z", lastActiveAt: "2026-10-02T10:00:00Z", userAgent: "Chrome", ip: "10.0.0.1", isCurrent: true }] });
+    expect(ok).toEqual({ ok: true, sessions: [{ id: "s1", createdAt: "2026-10-01T10:00:00Z", lastActiveAt: "2026-10-02T10:00:00Z", userAgent: "Chrome", label: "Chrome ב-Windows", isCurrent: true }] });
     rpc.mockResolvedValueOnce({ data: null, error: { code: "57014", message: "timeout" } });
     await expect(listMySessions()).rejects.toThrow(/my_sessions/);
+    // USR-13: staff inside a support session get a line, not a broken page
+    rpc.mockResolvedValueOnce({ data: null, error: { code: "42501", hint: "account:support_session", message: "x" } });
+    expect(await listMySessions()).toEqual({ ok: false, reason: "support" });
   });
 
   it("backup code count and the signed agreement do not throw either", async () => {

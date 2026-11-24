@@ -1,7 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
 
+import { DEVICE_SIGN_OUT_TEXTS } from "@/features/account/devices";
 import { actionContext } from "@/lib/action-context";
 import { INVALID_ARGS, booleanArg, validArg } from "@/lib/action-args";
 import { fail, ok, type ActionResult } from "@/lib/action-result";
@@ -16,6 +18,23 @@ export async function signOutOthersAction(orgId: string): Promise<ActionResult> 
   if (!context.ok) return context;
   const { error } = await context.supabase.auth.signOut({ scope: "others" });
   if (error) return fail("לא הצלחנו לנתק את המכשירים האחרים. נסו שוב.");
+  revalidatePath(paths.settingsAccount(orgId));
+  return ok();
+}
+
+/** USR-13: signs out ONE other device of this user (the database refuses this device and anyone else's). */
+export async function signOutDeviceAction(orgId: string, sessionId: string): Promise<ActionResult> {
+  if (!validArg(z.uuid(), sessionId)) return fail(INVALID_ARGS);
+  const context = await actionContext(orgId);
+  if (!context.ok) return context;
+  const { data, error } = await context.supabase.rpc("account_session_sign_out", { p_session: sessionId });
+  if (error) return fail(dbErrorMessage(error, DEVICE_SIGN_OUT_TEXTS.failed));
+  const answer = data && typeof data === "object" && !Array.isArray(data) ? (data as { ok?: unknown; reason?: unknown }) : {};
+  if (answer.ok !== true) {
+    const reason = typeof answer.reason === "string" && answer.reason in DEVICE_SIGN_OUT_TEXTS ? (answer.reason as keyof typeof DEVICE_SIGN_OUT_TEXTS) : "failed";
+    if (reason === "not_found") revalidatePath(paths.settingsAccount(orgId));
+    return fail(DEVICE_SIGN_OUT_TEXTS[reason]);
+  }
   revalidatePath(paths.settingsAccount(orgId));
   return ok();
 }

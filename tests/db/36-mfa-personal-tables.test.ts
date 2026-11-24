@@ -92,8 +92,10 @@ describe("two-step verification guards the personal tables too (FXS-03)", () => 
     await asMfaUser(owner.id, (q) => q("select public.set_notification_settings($1, '{}')", [["assigned"]]));
     expect(await asAdmin((q) => count(q, "select 1 from public.notification_settings where user_id = $1 and muted = '{assigned}'", [owner.id]))).toBe(1);
     await asMfaUser(owner.id, (q) => q("select public.set_notification_settings('{}', '{}')"));
-    const sessions = await asMfaUser(owner.id, async (q) => (await q<{ r: Array<{ ip: string }> }>("select public.my_sessions() as r")).rows[0].r);
-    expect(sessions.map((s) => s.ip)).toContain("10.0.0.7");
+    const sessions = await asMfaUser(owner.id, async (q) => (await q<{ r: Array<{ user_agent: string; ip?: string }> }>("select public.my_sessions() as r")).rows[0].r);
+    expect(sessions.map((s) => s.user_agent)).toContain("Chrome");
+    // USR-13 (021372): the address is never answered
+    expect(sessions.every((s) => !("ip" in s))).toBe(true);
 
     // without two-step verification nothing changes
     await asUser(plain.id, (q) => q("select public.set_notification_settings($1, '{}')", [["assigned"]]));

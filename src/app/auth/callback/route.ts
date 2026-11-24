@@ -1,6 +1,7 @@
 import type { EmailOtpType } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
 
+import { recordDeviceLabel } from "@/features/account/device-label-server";
 import { oauthSignupCountedSource, oauthSignupMetadata } from "@/features/auth/oauth-signup";
 import { LANDING_SOURCE_PARAM, SIGNUP_PLAN_PARAM } from "@/features/landing/measure";
 import { recordLandingEvent } from "@/features/landing/measure-server";
@@ -44,6 +45,8 @@ export async function GET(request: NextRequest) {
   if (!succeeded) {
     return NextResponse.redirect(failure);
   }
+  // USR-13: the new session's device name for the device list (never throws)
+  await recordDeviceLabel(supabase, request.headers.get("user-agent"));
   const next = safeNextPath(searchParams.get("next"));
   // WEB-02 (403) ב: Google sign-up from the price list. The plan and the source the button put in this query go into the
   // person's OWN metadata with their own session, only for a brand-new account, never for an invitation, never over a value

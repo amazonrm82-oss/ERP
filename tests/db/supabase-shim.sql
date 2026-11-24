@@ -50,6 +50,18 @@ create table auth.sessions (
   ip           inet
 );
 
+-- as in Supabase Auth: a session's refresh tokens go with it (USR-13 signs out one device by removing its session)
+create table auth.refresh_tokens (
+  id         bigserial primary key,
+  token      varchar(255),
+  user_id    varchar(255),
+  revoked    boolean,
+  created_at timestamptz default now(),
+  updated_at timestamptz default now(),
+  parent     varchar(255),
+  session_id uuid references auth.sessions (id) on delete cascade
+);
+
 create table auth.mfa_factors (
   id      uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users (id) on delete cascade,
