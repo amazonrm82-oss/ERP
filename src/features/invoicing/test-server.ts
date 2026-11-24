@@ -42,8 +42,10 @@ type Claim = {
 
 const REFUSALS = new Set(["not_found", "read_only", "feature", "switched_off", "not_connected", "no_secret", "rate"]);
 const TEST_TIMEOUT_MS = 10_000;
-/** TEMP-DOC06-PROBE: the whole probe stays inside the claim's 60-second lease. */
+/** TEMP-DOC06-PROBE: the probe's steps, counted from the end of the key check (whose code is recorded within the lease). */
 const PROBE_TIMEOUT_MS = 50_000;
+/** TEMP-DOC06-PROBE: kept for the test client's clean-up (step f). */
+const PROBE_CLEANUP_MS = 10_000;
 
 type Claimed =
   | { ok: true; finish: (code: string) => Promise<MorningTestOutcome>; provider: MorningInvoiceProvider }
@@ -116,7 +118,8 @@ export type MorningProbeOutcome = { ok: true; check: MorningTestOutcome; report:
 
 /**
  * TEMP-DOC06-PROBE: the stored key checked as "בדיקת חיבור" does, then (only when it passed) the probe's steps against the
- * SANDBOX within the lease; the finish records the key check's code only. Remove after DOC-06 sandbox checks are verified.
+ * SANDBOX; the finish records the key check's code only, right after it, within the lease. Remove after DOC-06 sandbox
+ * checks are verified.
  */
 export async function runMorningSandboxProbe(orgId: string, userId: string): Promise<MorningProbeOutcome> {
   // checked again here, before the claim: never against production, never with MORNING_API_BASE unset
@@ -125,25 +128,32 @@ export async function runMorningSandboxProbe(orgId: string, userId: string): Pro
   if (!claimed.ok) {
     return claimed.outcome.ok ? { ok: false, code: "error" } : { ok: false, code: claimed.outcome.code, retrySeconds: claimed.outcome.retrySeconds };
   }
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
-  let code = "other";
-  let report: ProbeReport | null = null;
+  let check: MorningTestOutcome;
   try {
-    code = await checkAccount(claimed.provider);
-    if (code === "ok") {
-      report = await runMorningProbeSteps(claimed.provider, {
+    const code = await checkAccount(claimed.provider);
+    // the key check's code is recorded at once, while the claim's lease still holds
+    check = await claimed.finish(code);
+    if (code !== "ok") return { ok: false, code: check.ok ? code : check.code };
+    // review L1: the probe's time starts after the key check. Steps (a) to (e) stop PROBE_CLEANUP_MS before the end, so
+    // the test client's clean-up (f) is still tried with the time left
+    const steps = new AbortController();
+    const cleanup = new AbortController();
+    const stepsTimer = setTimeout(() => steps.abort(), PROBE_TIMEOUT_MS - PROBE_CLEANUP_MS);
+    const cleanupTimer = setTimeout(() => cleanup.abort(), PROBE_TIMEOUT_MS);
+    try {
+      const report = await runMorningProbeSteps(claimed.provider, {
         today: zoneDate(new Date()),
-        signal: controller.signal,
+        signal: steps.signal,
+        cleanupSignal: cleanup.signal,
         invoiceRef: randomUUID(),
         receiptRef: randomUUID(),
       });
+      return { ok: true, check, report };
+    } finally {
+      clearTimeout(stepsTimer);
+      clearTimeout(cleanupTimer);
     }
   } finally {
-    clearTimeout(timer);
     forgetMorningToken(claimed.provider.cacheKey);
   }
-  const check = await claimed.finish(code);
-  if (!report) return { ok: false, code: check.ok ? code : check.code };
-  return { ok: true, check, report };
 }

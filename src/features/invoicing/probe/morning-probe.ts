@@ -12,7 +12,7 @@ import "server-only";
 import { inflateSync } from "node:zlib";
 
 import type { ProviderFailure } from "../providers/types";
-import type { MorningInvoiceProvider, ProbeAnswer } from "../providers/morning";
+import { probeHostAllowed, type MorningInvoiceProvider, type ProbeAnswer } from "../providers/morning";
 import { MORNING_SANDBOX_BASE, morningBase } from "../providers/morning-env";
 
 import type { ProbeReport, ProbeStep, ProbeStepKey } from "./probe-texts";
@@ -123,24 +123,36 @@ export function pdfFacts(bytes: Uint8Array): [string, string][] {
   const pages = (raw.match(/\/Type\s*\/Page(?![s\w])/g) ?? []).length;
   let found = raw.includes("Mexuz:");
   let streams = 0;
+  let inflated = 0;
+  let stopped = false;
   if (!found) {
     const marker = /stream\r?\n/g;
     let match: RegExpExecArray | null;
-    while ((match = marker.exec(raw)) !== null && streams < 500) {
+    // review L3: at most PDF_SCAN_STREAMS streams and PDF_SCAN_BYTES of inflated output in all, then stop
+    while ((match = marker.exec(raw)) !== null) {
+      if (streams >= PDF_SCAN_STREAMS || inflated >= PDF_SCAN_BYTES) {
+        stopped = true;
+        break;
+      }
       const start = match.index + match[0].length;
       const end = raw.indexOf("endstream", start);
       if (end < 0) break;
       streams += 1;
       try {
-        const text = inflateSync(buffer.subarray(start, end), { maxOutputLength: 20 * 1024 * 1024 }).toString("latin1");
-        if (text.includes("Mexuz:")) {
+        const out = inflateSync(buffer.subarray(start, end), { maxOutputLength: PDF_SCAN_BYTES - inflated });
+        inflated += out.byteLength;
+        if (out.toString("latin1").includes("Mexuz:")) {
           found = true;
           break;
         }
-      } catch {
-        // not a deflated stream (an image, or another filter): skipped
+      } catch (error) {
+        // the budget ran out inside this stream: stop; any other error = not a deflated stream (an image, another filter)
+        if ((error as { code?: string }).code === "ERR_BUFFER_TOO_LARGE") {
+          stopped = true;
+          break;
+        }
       }
-      marker.lastIndex = end;
+      marker.lastIndex = end + "endstream".length;
     }
   }
   return [
@@ -148,15 +160,24 @@ export function pdfFacts(bytes: Uint8Array): [string, string][] {
     ["PDF תקין בתחילתו", head === "%PDF-" ? "כן" : "לא"],
     ["עמודים (ספירה גסה)", String(pages)],
     ['"Mexuz:" בטקסט הגולמי', found ? "נמצא" : "לא נמצא (לא מוכיח: עברית נשמרת לרוב כמספרי גליפים; פתחו את הקישור ובדקו בעין)"],
+    ["זרמים שנבדקו", `${streams}${stopped ? " (הבדיקה נעצרה במגבלה: 50 זרמים או 5MB)" : ""}`],
     ["חילוץ טקסט מלא", "לא זמין (אין קורא PDF בפרויקט)"],
   ];
 }
 
+const PDF_SCAN_STREAMS = 50;
+const PDF_SCAN_BYTES = 5 * 1024 * 1024;
+
 type RunOptions = {
   /** Today in Israel, YYYY-MM-DD */
   today: string;
-  /** Stops the run; nothing is sent once it fired */
+  /** Stops steps (a) to (e); nothing more of them is sent once it fired */
   signal?: AbortSignal;
+  /**
+   * Review L1: stops step (f), the test client's clean-up, which is still tried after `signal` fired, with the time left
+   * until this one fires. Absent = `signal`.
+   */
+  cleanupSignal?: AbortSignal;
   /** Our request ids written in remarks (fresh per run) */
   invoiceRef: string;
   receiptRef: string;
@@ -311,6 +332,17 @@ export async function runMorningProbeSteps(client: ProbeClient, options: RunOpti
       steps.push({ key, outcome: "refused", status: links.status, fields });
       continue;
     }
+    let host: string | null = null;
+    try {
+      host = new URL(he).hostname;
+    } catch {
+      host = null;
+    }
+    // review M1: a link on a host that is not Morning's is neither downloaded nor shown (the hostname only is reported)
+    if (host === null || !probeHostAllowed(host)) {
+      steps.push({ key, outcome: "refused", status: links.status, fields: [...fields, ["הורדה", `host not allowed: ${host ?? "?"}`]] });
+      continue;
+    }
     pdfLinks.push({ label, url: he });
     const pdf = await safe(() => client.probeDownload(he, { signal }));
     if ("kind" in pdf) {
@@ -319,22 +351,37 @@ export async function runMorningProbeSteps(client: ProbeClient, options: RunOpti
     }
     const downloaded = pdf;
     if (!downloaded.bytes) {
-      steps.push({ key, outcome: "failed", status: downloaded.status, fields: [...fields, ["הורדה", `HTTP ${downloaded.status}, בלי תוכן (או גדול מ-15MB)`]] });
+      const why = downloaded.note ?? (downloaded.status === null ? "בלי תשובה" : `HTTP ${downloaded.status}, בלי תוכן`);
+      steps.push({ key, outcome: "failed", status: downloaded.status, fields: [...fields, ["הורדה", why]] });
       continue;
     }
     steps.push({ key, outcome: "ok", status: downloaded.status, fields: [...fields, ...pdfFacts(downloaded.bytes)] });
   }
 
   // (f) the test client: delete; Morning deletes only an inactive client with no documents, so then deactivate
+  // review L1: tried even when the earlier steps ran out of time, with the time left for the clean-up
+  const cleanupSignal = options.cleanupSignal ?? signal;
+  const late: [string, string][] = signal?.aborted ? [["זמן", "השלבים הקודמים נעצרו בזמן; הניקוי נוסה בזמן שנשאר"]] : [];
+  const cleanup = (method: "PUT" | "DELETE", path: string, body?: unknown) => client.probeRequest(method, path, body, { signal: cleanupSignal });
+  const safeCleanup = async (run: () => ReturnType<typeof cleanup>) => {
+    try {
+      return await run();
+    } catch {
+      return { ok: false, kind: "retry", code: cleanupSignal?.aborted ? "aborted" : "unreachable" } as ProviderFailure;
+    }
+  };
+  const withLate = (step: ProbeStep): ProbeStep => ({ ...step, fields: [...late, ...step.fields] });
   if (!clientId) steps.push(skipped("client_delete", "אין לקוח בדיקה"), skipped("client_deactivate", "אין לקוח בדיקה"));
   else {
-    const removed = await safe(() => call("DELETE", `/clients/${clientId}`));
+    const removed = await safeCleanup(() => cleanup("DELETE", `/clients/${clientId}`));
     const removedOk = removed.ok && removed.status >= 200 && removed.status < 300;
-    steps.push(removed.ok ? answered("client_delete", removed, []) : failed("client_delete", removed));
+    steps.push(withLate(removed.ok ? answered("client_delete", removed, []) : failed("client_delete", removed)));
     if (removedOk) steps.push(skipped("client_deactivate", "לא נדרש: הלקוח נמחק"));
     else {
-      const off = await safe(() => call("PUT", `/clients/${clientId}`, { name: PROBE_CLIENT_NAME, active: false }));
-      steps.push(off.ok ? answered("client_deactivate", off, [["active", show(isObject(off.json) ? off.json.active : undefined)]]) : failed("client_deactivate", off));
+      const off = await safeCleanup(() => cleanup("PUT", `/clients/${clientId}`, { name: PROBE_CLIENT_NAME, active: false }));
+      steps.push(
+        withLate(off.ok ? answered("client_deactivate", off, [["active", show(isObject(off.json) ? off.json.active : undefined)]]) : failed("client_deactivate", off)),
+      );
     }
   }
 

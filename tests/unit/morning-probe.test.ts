@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { pdfFacts, probeSandboxAllowed, runMorningProbeSteps } from "@/features/invoicing/probe/morning-probe";
 import { PROBE_STEPS } from "@/features/invoicing/probe/probe-texts";
-import { clearMorningTokens, createMorningInvoiceProvider } from "@/features/invoicing/providers/morning";
+import { clearMorningTokens, createMorningInvoiceProvider, PROBE_PDF_MAX_BYTES, probeCallAllowed, probeHostAllowed } from "@/features/invoicing/providers/morning";
 import { morningAccountRef } from "@/features/invoicing/providers/morning-api";
 import { MORNING_PRODUCTION_BASE, MORNING_SANDBOX_BASE } from "@/features/invoicing/providers/morning-env";
 
@@ -17,7 +17,7 @@ import R from "./fixtures/morning/responses.json";
 
 const BASE = MORNING_SANDBOX_BASE;
 const TOKEN_URL = "https://api.sandbox.morning.dev/idp/v1/oauth/token";
-const PDF_URL = "https://files.sandbox.example/doc.pdf";
+const PDF_URL = "https://files.sandbox.morning.dev/doc.pdf";
 const CREDS = { id: "key-id-constructed", secret: "key-secret-constructed-XYZ" };
 
 type Call = { method: string; url: string; headers: Record<string, string>; body: unknown };
@@ -112,6 +112,116 @@ describe("TEMP-DOC06-PROBE: only against the sandbox", () => {
     expect(await s.provider.probeDownload("http://files.example/a.pdf")).toEqual({ ok: false, kind: "refused", code: "bad_id" });
     expect(s.calls).toHaveLength(0);
   });
+
+  it("L6: exact (method, path shape) pairs only", () => {
+    for (const [method, path] of [
+      ["POST", "/clients"],
+      ["PUT", "/clients/cli-1"],
+      ["DELETE", "/clients/cli-1"],
+      ["POST", "/documents"],
+      ["GET", "/documents/doc-1"],
+      ["GET", "/documents/doc-1/download/links"],
+    ]) {
+      expect(probeCallAllowed(method, path)).toBe(true);
+    }
+    for (const [method, path] of [
+      ["GET", "/clients"],
+      ["DELETE", "/documents/doc-1"],
+      ["PUT", "/documents/doc-1"],
+      ["POST", "/documents/doc-1"],
+      ["POST", "/clients/cli-1"],
+      ["GET", "/clients/cli-1/download/links"],
+      ["DELETE", "/clients"],
+      ["GET", "/documents/search"],
+      ["POST", "/documents/doc-1/download/links"],
+    ]) {
+      expect(probeCallAllowed(method, path), `${method} ${path}`).toBe(method === "GET" && path === "/documents/search");
+    }
+  });
+});
+
+describe("TEMP-DOC06-PROBE: the PDF download (review M1)", () => {
+  type Hop = { status: number; location?: string; body?: Uint8Array | ReadableStream<Uint8Array>; length?: number };
+  function downloader(hops: Record<string, Hop>) {
+    const urls: string[] = [];
+    const inits: RequestInit[] = [];
+    const fetchStub = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      urls.push(String(input));
+      inits.push(init ?? {});
+      const hop = hops[String(input)];
+      if (!hop) return new Response("", { status: 404 });
+      const headers = new Headers();
+      if (hop.location) headers.set("location", hop.location);
+      if (hop.length !== undefined) headers.set("content-length", String(hop.length));
+      return new Response(hop.body === undefined ? null : (hop.body as BodyInit), { status: hop.status, headers });
+    }) as typeof fetch;
+    const provider = createMorningInvoiceProvider({ base: BASE, environment: "sandbox", credentials: CREDS, expectedAccountRef: null, cacheKey: "dl", fetch: fetchStub });
+    return { urls, inits, provider };
+  }
+
+  it("allows Morning's domains and their subdomains only, on a dot boundary", () => {
+    for (const host of ["greeninvoice.co.il", "files.greeninvoice.co.il", "morning.co", "api.morning.co", "a.b.morning.dev", "MORNING.DEV"]) {
+      expect(probeHostAllowed(host), host).toBe(true);
+    }
+    for (const host of ["evilmorning.co", "notgreeninvoice.co.il", "morning.co.evil.com", "morning.com", "morning.dev.example", "example.com"]) {
+      expect(probeHostAllowed(host), host).toBe(false);
+    }
+  });
+
+  it("any other host: nothing fetched, the hostname only is reported", async () => {
+    const d = downloader({});
+    expect(await d.provider.probeDownload("https://evilmorning.co/x.pdf?secret=1")).toEqual({ status: null, bytes: null, note: "host not allowed: evilmorning.co" });
+    expect(d.urls).toHaveLength(0);
+  });
+
+  it("follows redirects by hand: each Location judged again (host and https), at most 3 hops", async () => {
+    const pdf = samplePdf("x");
+    const ok = downloader({
+      "https://a.morning.dev/1": { status: 302, location: "/2" },
+      "https://a.morning.dev/2": { status: 301, location: "https://b.greeninvoice.co.il/3" },
+      "https://b.greeninvoice.co.il/3": { status: 200, body: pdf },
+    });
+    const got = await ok.provider.probeDownload("https://a.morning.dev/1");
+    expect(got).toMatchObject({ status: 200 });
+    expect((got as { bytes: Uint8Array }).bytes.byteLength).toBe(pdf.byteLength);
+    for (const init of ok.inits) expect(init.redirect).toBe("manual");
+
+    const off = downloader({ "https://a.morning.dev/1": { status: 302, location: "https://attacker.example/x" } });
+    expect(await off.provider.probeDownload("https://a.morning.dev/1")).toEqual({ status: null, bytes: null, note: "host not allowed: attacker.example" });
+    expect(off.urls).toEqual(["https://a.morning.dev/1"]);
+
+    const plain = downloader({ "https://a.morning.dev/1": { status: 302, location: "http://a.morning.dev/2" } });
+    expect(await plain.provider.probeDownload("https://a.morning.dev/1")).toEqual({ ok: false, kind: "refused", code: "bad_id" });
+    expect(plain.urls).toHaveLength(1);
+
+    const loop = downloader({
+      "https://a.morning.dev/1": { status: 302, location: "/2" },
+      "https://a.morning.dev/2": { status: 302, location: "/3" },
+      "https://a.morning.dev/3": { status: 302, location: "/4" },
+      "https://a.morning.dev/4": { status: 302, location: "/5" },
+      "https://a.morning.dev/5": { status: 200, body: pdf },
+    });
+    expect(await loop.provider.probeDownload("https://a.morning.dev/1")).toEqual({ status: null, bytes: null, note: "more than 3 redirects" });
+    expect(loop.urls).toHaveLength(4);
+  });
+
+  it("reads the body as a stream and stops past 10 MB, also without a content-length", async () => {
+    let pulled = 0;
+    const chunk = new Uint8Array(1024 * 1024);
+    const endless = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += 1;
+        controller.enqueue(chunk);
+      },
+    });
+    const d = downloader({ "https://a.morning.dev/big": { status: 200, body: endless } });
+    expect(await d.provider.probeDownload("https://a.morning.dev/big")).toEqual({ status: 200, bytes: null, note: "larger than 10 MB" });
+    expect(pulled).toBeLessThanOrEqual(13);
+    expect(PROBE_PDF_MAX_BYTES).toBe(10 * 1024 * 1024);
+
+    const declared = downloader({ "https://a.morning.dev/big": { status: 200, body: new Uint8Array(10), length: PROBE_PDF_MAX_BYTES + 1 } });
+    expect(await declared.provider.probeDownload("https://a.morning.dev/big")).toEqual({ status: 200, bytes: null, note: "larger than 10 MB" });
+  });
 });
 
 describe("TEMP-DOC06-PROBE: the steps", () => {
@@ -162,6 +272,46 @@ describe("TEMP-DOC06-PROBE: the steps", () => {
     expect(by.client_delete).toMatchObject({ outcome: "refused", status: 400 });
     expect(by.client_deactivate).toMatchObject({ outcome: "ok", status: 200 });
     expect(s.calls.find((c) => c.method === "PUT")?.body).toEqual({ name: "לקוח בדיקה Mexuz", active: false });
+  });
+
+  it("L1: when the steps run out of time, the test client's clean-up is still tried with the time left, and says so", async () => {
+    const s = morningStub({ receiptNeedsAccount: false, deleteRefused: true });
+    const steps = new AbortController();
+    const cleanup = new AbortController();
+    // the steps' time ends right after the test client was made
+    const client: typeof s.provider = Object.assign(Object.create(s.provider), {
+      probeRequest: async (...args: Parameters<typeof s.provider.probeRequest>) => {
+        const answer = await s.provider.probeRequest(...args);
+        if (args[0] === "POST" && args[1] === "/clients") steps.abort();
+        return answer;
+      },
+      probeDownload: s.provider.probeDownload,
+    });
+    const report = await runMorningProbeSteps(client, { ...RUN, signal: steps.signal, cleanupSignal: cleanup.signal });
+    const by = Object.fromEntries(report.steps.map((step) => [step.key, step]));
+    expect(by.invoice.outcome).toBe("aborted");
+    expect(by.client_delete).toMatchObject({ outcome: "refused", status: 400 });
+    expect(by.client_deactivate).toMatchObject({ outcome: "ok", status: 200 });
+    expect(by.client_deactivate.fields[0]).toEqual(["זמן", "השלבים הקודמים נעצרו בזמן; הניקוי נוסה בזמן שנשאר"]);
+    expect(s.calls.filter((c) => c.method === "DELETE" || c.method === "PUT")).toHaveLength(2);
+  });
+
+  it("L3: the PDF scan stops after 50 streams or 5 MB of inflated output", () => {
+    const streams = (texts: string[]) =>
+      new Uint8Array(
+        Buffer.concat([
+          Buffer.from("%PDF-1.4\n", "latin1"),
+          ...texts.flatMap((text) => [Buffer.from("stream\n", "latin1"), deflateSync(Buffer.from(text, "latin1")), Buffer.from("\nendstream\n", "latin1")]),
+        ]),
+      );
+    const many = Object.fromEntries(pdfFacts(streams([...Array.from({ length: 55 }, () => "other"), "Mexuz: late"])));
+    expect(many['"Mexuz:" בטקסט הגולמי']).toMatch(/^לא נמצא/);
+    expect(many["זרמים שנבדקו"]).toMatch(/^50 \(/);
+    const big = Object.fromEntries(pdfFacts(streams(["a".repeat(6 * 1024 * 1024), "Mexuz: after"])));
+    expect(big['"Mexuz:" בטקסט הגולמי']).toMatch(/^לא נמצא/);
+    expect(big["זרמים שנבדקו"]).toMatch(/^1 \(/);
+    const fine = Object.fromEntries(pdfFacts(streams(["other", "Mexuz: x"])));
+    expect(fine['"Mexuz:" בטקסט הגולמי']).toBe("נמצא");
   });
 
   it("an aborted run sends nothing more", async () => {

@@ -323,7 +323,8 @@ export function createInvoiceIssueHandler(deps: {
     }
     // an answer of the shape before RVW-123 may still carry late with the request: a lookup all the same
     if (answer.late === true) {
-      return finish(await deps.calls.record(job, await lookUp(provider, answer.request_id, answer.request.doc_date, timeoutMs, overall)));
+      const keptClient = answer.provider_customer && answer.provider_customer.current ? answer.provider_customer.id : null;
+      return finish(await deps.calls.record(job, await lookUp(provider, answer.request_id, answer.request.doc_date, timeoutMs, overall, keptClient)));
     }
 
     // DOC-13: the customer at the provider, made or updated with OUR details whenever nothing is kept for them or the kept id
@@ -332,11 +333,15 @@ export function createInvoiceIssueHandler(deps: {
     const stored = answer.request;
     let providerCustomerId: string | null = null;
     let customerKept: string | null = null;
+    // review M2: the pre-check narrows its search to the customer only when the id was kept and current (an earlier try of
+    // this request used it); an id got by an upsert in this try is not narrowed on
+    let lookupClientId: string | null = null;
     // a credit names the provider's original, which holds its customer: nothing is asked about the customer
     if (stored.doc_type !== "credit_invoice") {
       const kept = answer.provider_customer ?? null;
       if (kept && kept.current) {
         providerCustomerId = kept.id;
+        lookupClientId = kept.id;
       } else {
         const request = providerRequest(answer.request_id, stored);
         let upserted: Awaited<ReturnType<InvoiceProvider["upsertCustomer"]>> | "timeout" | "unreachable";
@@ -395,7 +400,7 @@ export function createInvoiceIssueHandler(deps: {
     const call = (signal: AbortSignal) =>
       stored.doc_type === "credit_invoice"
         ? provider.creditDocument(providerCreditRequest(answer.request_id, stored), { signal })
-        : provider.issueDocument({ ...providerRequest(answer.request_id, stored, productIds), providerCustomerId, payments }, { signal });
+        : provider.issueDocument({ ...providerRequest(answer.request_id, stored, productIds), providerCustomerId, payments }, { signal, lookupClientId });
     let issued: Awaited<ReturnType<InvoiceProvider["issueDocument"]>> | "timeout" | "unreachable";
     try {
       issued = await withDeadline(call, timeoutMs, overall);
@@ -422,10 +427,17 @@ export function createInvoiceIssueHandler(deps: {
 }
 
 /** A late request: LOOKUP ONLY by the request's id (the provider's idempotency key), never a new issue. */
-async function lookUp(provider: InvoiceProvider, requestId: string, date: string | null, timeoutMs: number, overall?: AbortSignal): Promise<Record<string, unknown>> {
+async function lookUp(
+  provider: InvoiceProvider,
+  requestId: string,
+  date: string | null,
+  timeoutMs: number,
+  overall?: AbortSignal,
+  clientId: string | null = null,
+): Promise<Record<string, unknown>> {
   let found: Awaited<ReturnType<InvoiceProvider["findDocument"]>> | "timeout" | "unreachable";
   try {
-    found = await withDeadline((signal) => provider.findDocument(requestId, { signal, date }), timeoutMs, overall);
+    found = await withDeadline((signal) => provider.findDocument(requestId, { signal, date, clientId }), timeoutMs, overall);
   } catch {
     found = "unreachable";
   }

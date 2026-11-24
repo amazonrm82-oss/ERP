@@ -8,7 +8,8 @@ import { platformReady } from "@/features/platform/queries";
 export const metadata: Metadata = { title: "בדיקת Morning (sandbox)" };
 
 // TEMP-DOC06-PROBE (owner (500) א, 24 November 2026): a one-off sandbox probe of Morning for the platform owner. Remove after
-// DOC-06 sandbox checks are verified. Not in the admin menu; the platform owner only (aal2), and only against the sandbox.
+// DOC-06 sandbox checks are verified. It IS in the admin menu (every platform role sees the entry), but only the platform
+// owner (aal2) sees it run, and only against the sandbox; other roles get one line.
 export default async function AdminMorningProbePage() {
   const me = await platformReady();
   if (!me) return null;

@@ -81,20 +81,44 @@ export type MorningInvoiceProvider = InvoiceProvider & {
    * answering Morning's status and JSON as they came. Remove after DOC-06 sandbox checks are verified.
    */
   probeRequest(method: "GET" | "POST" | "PUT" | "DELETE", path: string, body: unknown, options?: CallOptions): Promise<ProbeAnswer | ProviderFailure>;
-  /** TEMP-DOC06-PROBE: a document's PDF by the https link Morning answered (no key or token is sent with it). */
-  probeDownload(url: string, options?: CallOptions): Promise<{ status: number; bytes: Uint8Array | null } | ProviderFailure>;
+  /**
+   * TEMP-DOC06-PROBE: a document's PDF by the https link Morning answered (no key or token is sent with it), only from
+   * Morning's own hosts (probeHostAllowed), redirects followed by hand (each hop judged again, at most 3), at most 10 MB.
+   */
+  probeDownload(url: string, options?: CallOptions): Promise<ProbeDownload | ProviderFailure>;
 };
 
 /** TEMP-DOC06-PROBE: a raw answer (status and parsed JSON, null when the body was not JSON). */
 export type ProbeAnswer = { ok: true; status: number; json: unknown };
-const PROBE_PATH = /^\/(clients|documents)(\/[A-Za-z0-9-]{1,64}){0,1}(\/download\/links)?$/;
-const PROBE_PDF_MAX_BYTES = 15 * 1024 * 1024;
+/** TEMP-DOC06-PROBE: a download's outcome; `note` says why there are no bytes (a host refused, too large, a redirect loop). */
+export type ProbeDownload = { status: number | null; bytes: Uint8Array | null; note?: string };
+
+/** TEMP-DOC06-PROBE (review L6): the probe's calls, exact (method, path shape) pairs only. */
+const PROBE_ID = "[A-Za-z0-9-]{1,64}";
+const PROBE_CALLS: { method: "GET" | "POST" | "PUT" | "DELETE"; path: RegExp }[] = [
+  { method: "POST", path: /^\/clients$/ },
+  { method: "PUT", path: new RegExp(`^/clients/${PROBE_ID}$`) },
+  { method: "DELETE", path: new RegExp(`^/clients/${PROBE_ID}$`) },
+  { method: "POST", path: /^\/documents$/ },
+  { method: "GET", path: new RegExp(`^/documents/${PROBE_ID}$`) },
+  { method: "GET", path: new RegExp(`^/documents/${PROBE_ID}/download/links$`) },
+];
+export const probeCallAllowed = (method: string, path: string) => PROBE_CALLS.some((c) => c.method === method && c.path.test(path));
+
+/** TEMP-DOC06-PROBE (review M1): Morning's own domains; a host is allowed when it IS one or ends with "." + one. */
+const PROBE_PDF_DOMAINS = ["greeninvoice.co.il", "morning.co", "morning.dev"] as const;
+export function probeHostAllowed(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/\.$/, "");
+  return PROBE_PDF_DOMAINS.some((domain) => host === domain || host.endsWith(`.${domain}`));
+}
+export const PROBE_PDF_MAX_BYTES = 10 * 1024 * 1024;
+const PROBE_MAX_REDIRECTS = 3;
 
 type CachedToken = { token: string; expiresAtMs: number; accountRef: string };
 const tokens = new Map<string, CachedToken>();
 /** Dropped this long before Morning's own end, so a token is never used in its last minutes. */
 const TOKEN_MARGIN_MS = 5 * 60 * 1000;
-const LOOKUP_PAGES = 5;
+const LOOKUP_PAGES = 10;
 const LOOKUP_PAGE_SIZE = 100;
 
 /** Tests: forget every cached token. */
@@ -212,10 +236,13 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
     idempotencyKey: string,
     range: { from: string; to: string },
     signal: AbortSignal | undefined,
+    clientId: string | null = null,
   ): Promise<ProviderResult<{ document: ProviderDocument }>> {
     const key = idempotencyKey.toLowerCase();
+    // review M2: only a client id that could go in a path is sent as a filter (else the search is not narrowed)
+    const client = clientId === null ? null : safePathId(clientId);
     for (let page = 1; page <= LOOKUP_PAGES; page += 1) {
-      const answer = await call("POST", PATHS.documentsSearch, searchBody({ from: range.from, to: range.to, page, pageSize: LOOKUP_PAGE_SIZE }), signal);
+      const answer = await call("POST", PATHS.documentsSearch, searchBody({ from: range.from, to: range.to, page, pageSize: LOOKUP_PAGE_SIZE, clientId: client }), signal);
       if (!answer.ok) return answer.code === "not_found" ? INCOMPLETE : answer;
       const parsed = parseSearchPage(answer.json);
       if (!parsed) return { ok: false, kind: "retry", code: "answer_unreadable" };
@@ -230,11 +257,13 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
     return INCOMPLETE;
   }
 
-  /** A known date: that day (our own issue's pre-check); a late lookup: the document's date ± 31 days; none: ~14 months. */
-  const dayRange = (date: string) => ({ from: date, to: date });
+  /**
+   * Review M2: the day we sent with the request (the issue's pre-check, or a late lookup's document date) ± 1 day (a day
+   * boundary in another zone); no known day: ~14 months.
+   */
   const aroundRange = (date: string | null) => {
     const day = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? Date.parse(`${date}T12:00:00Z`) : NaN;
-    return Number.isNaN(day) ? { from: addDays(now(), -400), to: addDays(now(), 31) } : { from: addDays(day, -31), to: addDays(day, 31) };
+    return Number.isNaN(day) ? { from: addDays(now(), -400), to: addDays(now(), 31) } : { from: addDays(day, -1), to: addDays(day, 1) };
   };
 
   async function issued(answer: Answer): Promise<ProviderResult<{ document: ProviderDocument }>> {
@@ -276,7 +305,7 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
       const result = await upsert(PATHS.items, PATHS.item, itemBody(product), knownId, callOptions?.signal);
       return result.ok ? { ok: true, providerProductId: result.id } : result;
     },
-    async issueDocument(request: IssueRequest, callOptions?: CallOptions) {
+    async issueDocument(request: IssueRequest, callOptions?: CallOptions & { lookupClientId?: string | null }) {
       const signal = callOptions?.signal;
       // owner (501): a payment of method "other" is never sent to Morning (the action refused it already; checked again)
       if ((request.payments ?? []).some((payment) => !morningSendsPaymentMethod(payment.method))) {
@@ -286,7 +315,7 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
       if ((request.type === "receipt" || request.type === "tax_invoice_receipt") && !paymentsCover(request.payments ?? [], request.totals.totalAgorot)) {
         return { ok: false, kind: "refused", code: "payment_missing" };
       }
-      const found = await lookup(request.idempotencyKey, dayRange(request.date), signal);
+      const found = await lookup(request.idempotencyKey, aroundRange(request.date), signal, callOptions?.lookupClientId ?? null);
       if (found.ok || found.code !== "not_found") return found;
       return issued(await call("POST", PATHS.documents, documentBody(request), signal));
     },
@@ -294,14 +323,14 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
       const signal = callOptions?.signal;
       const originalId = safePathId(request.originalProviderDocumentId);
       if (originalId === null) return { ok: false, kind: "refused", code: "original_not_found" };
-      const found = await lookup(request.idempotencyKey, dayRange(request.date), signal);
+      const found = await lookup(request.idempotencyKey, aroundRange(request.date), signal);
       if (found.ok || found.code !== "not_found") return found;
       const original = await call("GET", PATHS.document(originalId), undefined, signal);
       if (!original.ok) return original.code === "not_found" ? { ok: false, kind: "refused", code: "original_not_found" } : original;
       return issued(await call("POST", PATHS.documents, creditBody(request, documentClient(original.json)), signal));
     },
     async findDocument(idempotencyKey, callOptions) {
-      return lookup(idempotencyKey, aroundRange(callOptions?.date ?? null), callOptions?.signal);
+      return lookup(idempotencyKey, aroundRange(callOptions?.date ?? null), callOptions?.signal, callOptions?.clientId ?? null);
     },
     async getDocument(providerDocumentId, callOptions) {
       const id = safePathId(providerDocumentId);
@@ -333,7 +362,7 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
     // TEMP-DOC06-PROBE: remove after DOC-06 sandbox checks are verified (the probe page and these two go together)
     async probeRequest(method, path, body, callOptions) {
       const signal = callOptions?.signal;
-      if (!PROBE_PATH.test(path)) return BAD_ID;
+      if (!probeCallAllowed(method, path)) return BAD_ID;
       const t = await token(false, signal);
       if (!t.ok) return t;
       if (signal?.aborted) return ABORTED;
@@ -341,26 +370,65 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
       return { ok: true, status: answer.status, json: answer.json };
     },
     async probeDownload(url, callOptions) {
-      let parsed: URL;
-      try {
-        parsed = new URL(url);
-      } catch {
-        return BAD_ID;
-      }
-      if (parsed.protocol !== "https:" || parsed.username !== "" || parsed.password !== "") return BAD_ID;
-      if (callOptions?.signal?.aborted) return ABORTED;
+      // review M1: https on Morning's own hosts only, every hop judged again, the body read as a stream with a hard cap
+      const judge = (raw: string, relativeTo?: URL): URL | ProbeDownload | ProviderFailure => {
+        let parsed: URL;
+        try {
+          parsed = relativeTo ? new URL(raw, relativeTo) : new URL(raw);
+        } catch {
+          return BAD_ID;
+        }
+        if (parsed.protocol !== "https:" || parsed.username !== "" || parsed.password !== "") return BAD_ID;
+        if (!probeHostAllowed(parsed.hostname)) return { status: null, bytes: null, note: `host not allowed: ${parsed.hostname}` };
+        return parsed;
+      };
+      let target = judge(url);
+      const own = new AbortController();
       const limit = AbortSignal.timeout(timeoutMs);
-      const response = await doFetch(parsed.toString(), {
-        method: "GET",
-        signal: callOptions?.signal ? AbortSignal.any([limit, callOptions.signal]) : limit,
-        cache: "no-store",
-        redirect: "follow",
-      });
-      if (!response.ok) return { status: response.status, bytes: null };
-      const length = Number(response.headers.get("content-length") ?? "0");
-      if (length > PROBE_PDF_MAX_BYTES) return { status: response.status, bytes: null };
-      const bytes = new Uint8Array(await response.arrayBuffer());
-      return { status: response.status, bytes: bytes.byteLength > PROBE_PDF_MAX_BYTES ? null : bytes };
+      const signal = AbortSignal.any(callOptions?.signal ? [limit, own.signal, callOptions.signal] : [limit, own.signal]);
+      for (let hop = 0; hop <= PROBE_MAX_REDIRECTS; hop += 1) {
+        if (!(target instanceof URL)) return target;
+        if (signal.aborted) return ABORTED;
+        const response = await doFetch(target.toString(), { method: "GET", signal, cache: "no-store", redirect: "manual" });
+        if (response.status >= 300 && response.status < 400) {
+          const location = response.headers.get("location");
+          await response.body?.cancel().catch(() => undefined);
+          if (!location) return { status: response.status, bytes: null, note: "redirect without a location" };
+          target = judge(location, target);
+          continue;
+        }
+        if (!response.ok) {
+          await response.body?.cancel().catch(() => undefined);
+          return { status: response.status, bytes: null };
+        }
+        const length = Number(response.headers.get("content-length") ?? "0");
+        if (length > PROBE_PDF_MAX_BYTES || !response.body) {
+          own.abort();
+          return { status: response.status, bytes: null, note: length > PROBE_PDF_MAX_BYTES ? "larger than 10 MB" : "no body" };
+        }
+        const reader = response.body.getReader();
+        const chunks: Uint8Array[] = [];
+        let total = 0;
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          total += value.byteLength;
+          if (total > PROBE_PDF_MAX_BYTES) {
+            own.abort();
+            await reader.cancel().catch(() => undefined);
+            return { status: response.status, bytes: null, note: "larger than 10 MB" };
+          }
+          chunks.push(value);
+        }
+        const bytes = new Uint8Array(total);
+        let at = 0;
+        for (const chunk of chunks) {
+          bytes.set(chunk, at);
+          at += chunk.byteLength;
+        }
+        return { status: response.status, bytes };
+      }
+      return { status: null, bytes: null, note: "more than 3 redirects" };
     },
   };
 }

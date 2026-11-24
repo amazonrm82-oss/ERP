@@ -327,7 +327,7 @@ export function itemBody(product: InvoiceProduct): Record<string, unknown> {
  * (there is no creationDate sort and no `order`). The pull and a lookup both read by document date; a lookup still reads the
  * whole search before it answers "not found" (morning.ts, review H1), so the order never decides its answer.
  */
-export function searchBody(query: { from: string; to: string; page: number; pageSize: number }): Record<string, unknown> {
+export function searchBody(query: { from: string; to: string; page: number; pageSize: number; clientId?: string | null }): Record<string, unknown> {
   return {
     page: query.page,
     pageSize: query.pageSize,
@@ -335,6 +335,8 @@ export function searchBody(query: { from: string; to: string; page: number; page
     toDate: query.to,
     type: [...new Set(Object.values(DOCUMENT_TYPE_CODES))],
     sort: "documentDate",
+    // the spec's clientId filter: only when the request's provider customer is certainly known
+    ...(query.clientId ? { clientId: query.clientId } : {}),
   };
 }
 
