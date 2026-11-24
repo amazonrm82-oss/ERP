@@ -128,6 +128,8 @@ describe("automatic quote reminders (QUO-18)", () => {
         "update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"quotes\": true, \"sms\": true, \"quote_reminders\": true}'::jsonb where organization_id = $1",
         [org],
       );
+      // SMS-06 follow-up (021365): SMS is chosen only while the business's SMS channel is open (a balance loaded, as the platform owner loads one)
+      await q("select app.sms_balance_move($1, 'grant', 5000, null, 5000, null, null)", [org]);
       await q(
         `insert into public.org_document_settings (organization_id, vat_status, address_line, city, phone) values ($1, 'licensed', 'הרצל 1', 'תל אביב', '03-5555555')
          on conflict (organization_id) do update set vat_status = 'licensed'`,
