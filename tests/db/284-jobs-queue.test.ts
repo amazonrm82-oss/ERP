@@ -792,9 +792,11 @@ describe("background job queue (OPS-04)", () => {
   // pinned there).
   // DOC-11 / DOC-12: documents.pull and documents.import, owner's answer (270) (2) א, 11 November 2026 (test
   // 397-invoice-document-pulls; its functions are pinned there).
-  it("(55) א: the job kinds are exactly {message.send, import.run, export.run, digest.send, report.send, invite.send, invoice.issue, payment_link.create, payment_link.refund, signup.send, billing.charge, documents.pull, documents.import}", async () => {
+  // LND-13 sender: waitlist.send, owner's answer (491) א (test 405-landing-waitlist-sender; queued only while a worker asked
+  // for it; the only kind without a business, claimed only by public.waitlist_claim_jobs; its functions are pinned below).
+  it("(55) א: the job kinds are exactly {message.send, import.run, export.run, digest.send, report.send, invite.send, invoice.issue, payment_link.create, payment_link.refund, signup.send, billing.charge, documents.pull, documents.import, waitlist.send}", async () => {
     const kinds = await asAdmin(async (q) => (await q<{ k: string[] }>("select app.job_kinds() as k")).rows[0].k);
-    expect(kinds).toEqual(["message.send", "import.run", "export.run", "digest.send", "report.send", "invite.send", "invoice.issue", "payment_link.create", "payment_link.refund", "signup.send", "billing.charge", "documents.pull", "documents.import"]);
+    expect(kinds).toEqual(["message.send", "import.run", "export.run", "digest.send", "report.send", "invite.send", "invoice.issue", "payment_link.create", "payment_link.refund", "signup.send", "billing.charge", "documents.pull", "documents.import", "waitlist.send"]);
   });
 
   // USR-11 / WAB-03 (owner (267) א, (375) ב): the daily summary's worker path, pinned like the queue's own functions (body,
@@ -939,6 +941,41 @@ describe("background job queue (OPS-04)", () => {
       "app.signup_trial_last_day": "5a8a266ae562b1a9e18187e3aab43187",
       "app.signup_welcome_window": "11031aaa6fe6aa9fba736e3f7037209f",
       "public.signup_job_compose": "e40aa8de6b3e27d3b78a1381f7e14408",
+    });
+  });
+
+  // LND-13 sender (owner (491) א): the landing waitlist's one email, pinned like the sign-up emails'. A change needs a fresh
+  // independent review against hard rule 5's LND-13 conditions (ids only in the queue; one email per address, never twice;
+  // only while the plan is available; the composer re-checks the row, the plan, the consent and the address on the live
+  // lease; the stop link's one function; the only delete in the pasted remove file). app.job_channel_asked is pinned here
+  // because it is what keeps claim_jobs from ever taking a waitlist job (the job names no business).
+  it("LND-13 sender: the waitlist.send functions are the reviewed ones", async () => {
+    const rows = await asAdmin(
+      async (q) =>
+        (
+          await q<{ name: string; md5: string }>(
+            `select n.nspname || '.' || p.proname as name,
+                    md5(p.prosrc || '|' || p.prosecdef::text || '|' || coalesce(p.proconfig::text, '') || '|' || pg_get_function_identity_arguments(p.oid)) as md5
+               from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+              where (n.nspname, p.proname) in (('public', 'waitlist_claim_jobs'), ('public', 'waitlist_job_compose'),
+                                               ('public', 'waitlist_job_sent'), ('public', 'landing_waitlist_stop'),
+                                               ('app', 'queue_landing_waitlist_emails'), ('app', 'run_landing_waitlist_cleanup'),
+                                               ('app', 'landing_waitlist_send_limits'), ('app', 'landing_waitlist_remove_done'),
+                                               ('app', 'job_channel_asked'))
+              order by 1`,
+          )
+        ).rows,
+    );
+    expect(Object.fromEntries(rows.map((r) => [r.name, r.md5]))).toEqual({
+      "app.job_channel_asked": "72b077d87883234406d7c9bc1b7cb800",
+      "app.landing_waitlist_remove_done": "afce4f0abc0bc7a2cd8ab7be76643bde",
+      "app.landing_waitlist_send_limits": "af87d0c1f20af1e05b211e317d50dd94",
+      "app.queue_landing_waitlist_emails": "6abed2079ea0d695b38acc09f0f9bfc9",
+      "app.run_landing_waitlist_cleanup": "e82d9d15cb5e7395668484a32502a8e5",
+      "public.landing_waitlist_stop": "3bdd592704488d5562da9caabcb86599",
+      "public.waitlist_claim_jobs": "6ec7d987d4d8cb24a09baa29cbacd259",
+      "public.waitlist_job_compose": "2bfdbc5a4c6f029672197642bfd8e1f9",
+      "public.waitlist_job_sent": "ebfda1d27a0617c8d3e8af41846b8d16",
     });
   });
 

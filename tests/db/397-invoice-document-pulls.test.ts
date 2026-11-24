@@ -46,9 +46,11 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.invoice_inbox_phone": "d0d69d0a6f34cf0075561864d7752b06",
   "app.invoice_inbox_reader": "99de40d9023ae32f36c220d23e4e78a4",
   // 021345's list plus documents.pull and documents.import
-  "app.job_kinds": "9c9ed2642f25a8d8389b0a92577dbcdc",
+  // LND-13 sender (_landing_waitlist_sender.sql, owner (491) א, was 9c9ed264…): waitlist.send added, every other kind unchanged
+  "app.job_kinds": "f15b089422a968c7439d9ee21861f97c",
   // 021345's body plus one branch: exactly {pull_id} for the two kinds
-  "app.job_payload_ok": "014c6e2da5d26a40870b0a45e5096d1f",
+  // LND-13 sender (_landing_waitlist_sender.sql, owner (491) א, was 014c6e2d…): 021354's body plus one branch, exactly {waitlist_id}
+  "app.job_payload_ok": "42245913e7cb66acad2619b845803c2c",
   "app.queue_invoice_document_pulls": "0bf68f6e39618b6a1f84822734ca960b",
   // owner (472) ג: 021076's body plus `d.imported_at is null` only
   "app.scheduled_debt_overdue": "d0d58a59ff19518f1fbb661391034015",

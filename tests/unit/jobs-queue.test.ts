@@ -110,7 +110,9 @@ describe("OPS-04: the worker route", () => {
     // LNK-02 (owner (394) א): the payment link page's claim and record, payment_link_page_claim and payment_link_page_record;
     // LNK-07: the refund's claim and record, payment_link_refund_claim and payment_link_refund_record
     // BIL-03/04/07 (owner (419) א): Mexuz's billing of a business, billing_claim and billing_record
-    expect(rpcs).toEqual(["background_job_begin", "background_job_end", "background_job_progress", "billing_claim", "billing_record", "claim_jobs", "digest_job_compose", "email_job_compose", "email_quota_return", "finish_job", "invitation_job_compose", "invoice_documents_claim", "invoice_documents_record", "invoice_issue_claim", "invoice_issue_record", "job_message_may_send", "payment_link_page_claim", "payment_link_page_record", "payment_link_refund_claim", "payment_link_refund_record", "scheduled_report_compose", "signup_job_compose", "sms_job_compose", "sms_quota_return"]);
+    // LND-13's sender (owner (491) א): the waitlist's own claim, composer and record, waitlist_claim_jobs,
+    // waitlist_job_compose and waitlist_job_sent
+    expect(rpcs).toEqual(["background_job_begin", "background_job_end", "background_job_progress", "billing_claim", "billing_record", "claim_jobs", "digest_job_compose", "email_job_compose", "email_quota_return", "finish_job", "invitation_job_compose", "invoice_documents_claim", "invoice_documents_record", "invoice_issue_claim", "invoice_issue_record", "job_message_may_send", "payment_link_page_claim", "payment_link_page_record", "payment_link_refund_claim", "payment_link_refund_record", "scheduled_report_compose", "signup_job_compose", "sms_job_compose", "sms_quota_return", "waitlist_claim_jobs", "waitlist_job_compose", "waitlist_job_sent"]);
     // RVW-104: Storage only in the one line that binds the attachment reader to record-files (EML-01, owner (195) א)
     const storageLine = "supabase.storage.from(EMAIL_ATTACHMENT_BUCKET).download(path)";
     expect(code.split(storageLine)).toHaveLength(2);

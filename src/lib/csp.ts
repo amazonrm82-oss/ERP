@@ -42,7 +42,7 @@ export const CSP_TURNSTILE_ORIGIN = "https://challenges.cloudflare.com";
 // never sit inside another site either (SGN-02's signing page too) (a framed button could be clicked without the person seeing it).
 // DOC-15: a customer's accounting document (amounts, pay state) never sits inside another site either.
 // LIB-02: a library item sent by a tracked link counts a view and tells the rep, so it never sits inside another site either.
-export const NOT_EMBEDDABLE_PUBLIC_PREFIXES = ["/f/q/", "/f/statement/", "/f/doc/", "/f/prefs/", "/f/unsub/", "/f/sign/", "/f/lib/", "/f/fill/", "/f/digest-stop/"] as const;
+export const NOT_EMBEDDABLE_PUBLIC_PREFIXES = ["/f/q/", "/f/statement/", "/f/doc/", "/f/prefs/", "/f/unsub/", "/f/sign/", "/f/lib/", "/f/fill/", "/f/digest-stop/", "/f/waitlist-stop/"] as const;
 
 export function isEmbeddablePublicPath(pathname: string): boolean {
   return pathname.startsWith("/f/") && !NOT_EMBEDDABLE_PUBLIC_PREFIXES.some((prefix) => pathname.startsWith(prefix));

@@ -242,6 +242,8 @@ const serviceKeyAllowList = {
     "src/features/privacy-requests/public-server.ts",
     // LND-13 (owner, 13 October 2026): the landing page's "notify me" for a coming-soon plan (public.landing_waitlist_submit)
     "src/features/landing/waitlist-server.ts",
+    // LND-13's sender (owner (491) א): the unsubscribe link of the landing waitlist's one email (public.landing_waitlist_stop)
+    "src/features/landing/waitlist-stop-server.ts",
     // LND-14 (owner (388) א, 16 November 2026): the landing page's counters, a visit, a sign-up press and a sign-up
     // (public.landing_event; counts only, keyed IP hash scope landing, no cookie or visitor id)
     "src/features/landing/measure-server.ts",
