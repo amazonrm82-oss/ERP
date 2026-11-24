@@ -13,7 +13,7 @@ import { createInvoiceDocumentsHandler } from "@/features/invoicing/pull-handler
 import { clearMorningTokens, createMorningInvoiceProvider, forgetMorningToken, morningTokenCount } from "@/features/invoicing/providers/morning";
 import { issueEndedText } from "@/features/invoicing/issue";
 import { MORNING_CHEQUE_ACCOUNT, MORNING_PAYMENT_OTHER } from "@/features/invoicing/morning-texts";
-import { chequeBankValue, documentVatType, existingClientId, morningAccountRef, morningChequeAccountMissing, morningSendsPaymentMethod, parseDocument, paymentRows, REQUEST_REF_FORM, requestRefKind, requestRefMatch, requestRefOf, requestRefText, safePathId, shortRequestRef, tokenUrl } from "@/features/invoicing/providers/morning-api";
+import { chequeBankValue, clientAdoptable, documentVatType, existingClientId, morningAccountRef, morningChequeAccountMissing, morningSendsPaymentMethod, parseDocument, paymentRows, REQUEST_REF_FORM, requestRefKind, requestRefMatch, requestRefOf, requestRefText, safePathId, shortRequestRef, tokenUrl } from "@/features/invoicing/providers/morning-api";
 import { MORNING_PRODUCTION_BASE, MORNING_SANDBOX_BASE, morningBase } from "@/features/invoicing/providers/morning-env";
 import { invoiceProviderFor, invoiceProviderName, invoiceProviderPerBusiness } from "@/features/invoicing/providers/select";
 import { invoiceKeyPlain, invoiceProviderSourceFor, invoiceSecretContext } from "@/features/invoicing/providers/source-server";
@@ -736,18 +736,54 @@ describe("DOC-06 (sandbox, 24 November 2026): a client Morning already has (400 
     expect(existingClientId(400, { errorCode: 1010, errorMessage: 42 })).toBeNull();
   });
 
-  it("upsertCustomer takes that client and updates it with our details", async () => {
+  it("upsertCustomer reads that client and takes it when its accountingKey is empty or ours, then updates it", async () => {
     const customer = issue().customer;
-    const s = stub(
+    for (const accountingKey of [undefined, null, "", customer.externalRef]) {
+      clearMorningTokens();
+      const s = stub(
+        ...auth,
+        on("POST", "/clients", 400, dup(`לקוח בשם זה כבר קיים: ${EXISTING}`)),
+        on("GET", `/clients/${EXISTING}`, 200, { id: EXISTING, name: "x", ...(accountingKey === undefined ? {} : { accountingKey }) }),
+        on("PUT", `/clients/${EXISTING}`, 200, { ...R.client, id: EXISTING }),
+      );
+      expect(await provider(s.fetch).upsertCustomer(customer, null)).toEqual({ ok: true, providerCustomerId: EXISTING });
+      const put = s.calls.find((c) => c.method === "PUT");
+      expect(put?.url).toBe(`${BASE}/clients/${EXISTING}`);
+      expect(put?.body).toEqual(s.calls.find((c) => c.method === "POST" && c.url === `${BASE}/clients`)?.body);
+      expect(s.calls.filter((c) => c.method === "POST" && c.url === `${BASE}/clients`)).toHaveLength(1);
+    }
+  });
+
+  it("review M2: a client keyed to another record, or one that cannot be read, is not taken (no update)", async () => {
+    const customer = issue().customer;
+    let s = stub(
       ...auth,
-      on("POST", "/clients", 400, dup(`לקוח בשם זה כבר קיים: ${EXISTING}`)),
+      on("POST", "/clients", 400, dup(EXISTING)),
+      on("GET", `/clients/${EXISTING}`, 200, { id: EXISTING, accountingKey: "contact:someone-else" }),
       on("PUT", `/clients/${EXISTING}`, 200, { ...R.client, id: EXISTING }),
     );
-    expect(await provider(s.fetch).upsertCustomer(customer, null)).toEqual({ ok: true, providerCustomerId: EXISTING });
-    const put = s.calls.find((c) => c.method === "PUT");
-    expect(put?.url).toBe(`${BASE}/clients/${EXISTING}`);
-    expect(put?.body).toEqual(s.calls.find((c) => c.method === "POST" && c.url === `${BASE}/clients`)?.body);
-    expect(s.calls.filter((c) => c.method === "POST" && c.url === `${BASE}/clients`)).toHaveLength(1);
+    expect(await provider(s.fetch).upsertCustomer(customer, null)).toEqual({ ok: false, kind: "refused", code: "rejected" });
+    expect(s.calls.some((c) => c.method === "PUT")).toBe(false);
+    s = stub(...auth, on("POST", "/clients", 400, dup(EXISTING)), on("GET", `/clients/${EXISTING}`, 500, R.error), on("PUT", `/clients/${EXISTING}`, 200, R.client));
+    expect(await provider(s.fetch).upsertCustomer(customer, null)).toEqual({ ok: false, kind: "refused", code: "rejected" });
+    expect(s.calls.some((c) => c.method === "PUT")).toBe(false);
+    expect(clientAdoptable({ accountingKey: "  " }, "contact:1")).toBe(true);
+    expect(clientAdoptable({ accountingKey: "contact:1" }, "contact:1")).toBe(true);
+    expect(clientAdoptable({ accountingKey: "contact:2" }, "contact:1")).toBe(false);
+    expect(clientAdoptable({ accountingKey: "contact:2" }, null)).toBe(false);
+    expect(clientAdoptable({ accountingKey: 5 }, "5")).toBe(false);
+    expect(clientAdoptable(null, "contact:1")).toBe(false);
+  });
+
+  it("review M1: an id-like token we sent ourselves (echoed into the message) is never taken", async () => {
+    const echoed = "11111111-1111-4111-8111-111111111111";
+    expect(existingClientId(400, dup(`הלקוח ${echoed} כבר קיים`), { name: "x", accountingKey: `contact:${echoed}` })).toBeNull();
+    expect(existingClientId(400, dup(`הלקוח ${echoed.toUpperCase()} כבר קיים`), { emails: [`${echoed}@example.com`] })).toBeNull();
+    expect(existingClientId(400, dup(`הלקוח ${EXISTING} כבר קיים`), { name: "x", accountingKey: `contact:${echoed}` })).toBe(EXISTING);
+    const customer = { ...issue().customer, externalRef: `contact:${echoed}` };
+    const s = stub(...auth, on("POST", "/clients", 400, dup(`exists: contact:${echoed}`)), on("GET", `/clients/${echoed}`, 200, { id: echoed }), on("PUT", `/clients/${echoed}`, 200, R.client));
+    expect(await provider(s.fetch).upsertCustomer(customer, null)).toEqual({ ok: false, kind: "refused", code: "rejected" });
+    expect(s.calls.some((c) => (c.method === "GET" && c.url.includes("/clients/")) || c.method === "PUT")).toBe(false);
   });
 
   it("no id in the answer, another error, or a failed update: the failure stands", async () => {
@@ -757,7 +793,7 @@ describe("DOC-06 (sandbox, 24 November 2026): a client Morning already has (400 
     expect(s.calls.some((c) => c.method === "PUT")).toBe(false);
     s = stub(...auth, on("POST", "/clients", 400, dup(`${EXISTING}`, 2000)));
     expect(await provider(s.fetch).upsertCustomer(customer, null)).toEqual({ ok: false, kind: "refused", code: "rejected" });
-    s = stub(...auth, on("POST", "/clients", 400, dup(EXISTING)), on("PUT", `/clients/${EXISTING}`, 500, R.error));
+    s = stub(...auth, on("POST", "/clients", 400, dup(EXISTING)), on("GET", `/clients/${EXISTING}`, 200, { id: EXISTING }), on("PUT", `/clients/${EXISTING}`, 500, R.error));
     expect(await provider(s.fetch).upsertCustomer(customer, null)).toEqual({ ok: false, kind: "retry", code: "server_error" });
     // a product is never taken this way
     s = stub(...auth, on("POST", "/items", 400, dup(EXISTING)));

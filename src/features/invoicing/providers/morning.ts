@@ -39,6 +39,7 @@ import {
   morningSendsPaymentMethod,
   parseBusinessId,
   parseDocument,
+  clientAdoptable,
   existingClientId,
   parseId,
   parsePdfLink,
@@ -311,10 +312,13 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
     }
     const { answer: made, failed } = await callAnswering("POST", path, body, signal);
     if (!made.ok) {
-      // sandbox, 24 November 2026: a client Morning already has answers 400 errorCode 1010 naming it; that client is ours,
-      // brought up to date by the normal update (once; never a second create)
-      const existing = takeExisting && failed ? existingClientId(failed.status, failed.json) : null;
+      // sandbox, 24 November 2026: a client Morning already has answers 400 errorCode 1010 naming it. Review M1/M2: a token we
+      // sent ourselves is never taken, and the named client is read first and taken only when its accountingKey is empty or
+      // ours; then it is brought up to date by the normal update (once; never a second create). Anything else: the old failure
+      const existing = takeExisting && failed ? existingClientId(failed.status, failed.json, body) : null;
       if (existing === null || existing === knownId) return made;
+      const current = await call("GET", one(existing), undefined, signal);
+      if (!current.ok || !clientAdoptable(current.json, body.accountingKey)) return made;
       const updated = await call("PUT", one(existing), body, signal);
       return updated.ok ? { ok: true as const, id: parseId(updated.json) ?? existing } : updated;
     }

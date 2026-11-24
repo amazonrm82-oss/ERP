@@ -4,4 +4,5 @@ export const MORNING_OFF = "הפקה דרך Morning כבויה כרגע.";
 export const MORNING_PAYMENT_OTHER =
   'תשלום שנרשם באמצעי תשלום "אחר" לא נשלח ל-Morning. שנו את אמצעי התשלום ברישום התשלום (למשל מזומן, העברה בנקאית או אפליקציית תשלום), או הסירו אותו מהמסמך, ונסו שוב.';
 // DOC-06 (owner (502)): Morning refuses a cheque without its account number.
-export const MORNING_CHEQUE_ACCOUNT = "כדי להפיק קבלה ב-Morning צריך למלא מספר חשבון בצ'ק. הוסיפו אותו בתיקון התשלום ונסו שוב.";
+export const MORNING_CHEQUE_ACCOUNT =
+  "כדי להפיק קבלה ב-Morning צריך למלא מספר חשבון בצ'ק. בעלים או מנהל מוסיפים מספר חשבון בתיקון התשלום, ואז מנסים שוב.";

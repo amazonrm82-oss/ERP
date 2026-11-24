@@ -560,12 +560,13 @@ export function failureFor(status: number, phase: "token" | "call"): ProviderFai
 /**
  * DOC-06 (sandbox, 24 November 2026): creating a client Morning already has answers 400 with errorCode 1010 and the existing
  * client's id inside errorMessage. That id, only when the answer is exactly that and the message holds exactly one id-like
- * token; anything else is null (the old failure stands).
+ * token that is not anywhere in what we sent (review M1: Morning may echo our own name, email or key into the message);
+ * anything else is null (the old failure stands). The caller then reads the client and adopts it only by clientAdoptable.
  */
 export const MORNING_CLIENT_EXISTS = 1010;
 const ID_TOKEN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 
-export function existingClientId(status: number, json: unknown): string | null {
+export function existingClientId(status: number, json: unknown, sent?: unknown): string | null {
   if (status !== 400 || json === null || typeof json !== "object" || Array.isArray(json)) return null;
   const answer = json as Record<string, unknown>;
   const code = typeof answer.errorCode === "number" ? answer.errorCode : typeof answer.errorCode === "string" && /^\d{1,6}$/.test(answer.errorCode.trim()) ? Number(answer.errorCode.trim()) : NaN;
@@ -573,5 +574,17 @@ export function existingClientId(status: number, json: unknown): string | null {
   const ids = new Set((answer.errorMessage.match(ID_TOKEN) ?? []).map((id) => id.toLowerCase()));
   if (ids.size !== 1) return null;
   const [id] = ids;
+  if (sent !== undefined && JSON.stringify(sent ?? null).toLowerCase().includes(id)) return null;
   return safePathId(id) === null ? null : id;
+}
+
+/**
+ * Review M2: the existing client named by a 1010 answer is ours to take only when its accountingKey is empty or absent, or
+ * equals the one we sent; a client keyed to anything else is another record's, and the old failure stands (no update).
+ */
+export function clientAdoptable(client: unknown, ourKey: unknown): boolean {
+  if (client === null || typeof client !== "object" || Array.isArray(client)) return false;
+  const key = (client as Record<string, unknown>).accountingKey;
+  if (key === undefined || key === null || (typeof key === "string" && key.trim() === "")) return true;
+  return typeof key === "string" && typeof ourKey === "string" && ourKey.trim() !== "" && key.trim() === ourKey.trim();
 }
