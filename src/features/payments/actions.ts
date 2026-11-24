@@ -96,7 +96,7 @@ export async function correctPaymentAction(orgId: string, subject: Subject, paym
   if (!parsed.success) return invalid(parsed.error, formData);
   // PAY-04: a cheque's details are part of the correction; another method carries none
   type ChequeColumns = { [K in keyof ChequeFields]: ChequeFields[K] | null };
-  let cheque: ChequeColumns = { cheque_number: null, cheque_bank: null, cheque_bank_name: null, cheque_branch: null, cheque_due_date: null, cheque_status: null };
+  let cheque: ChequeColumns = { cheque_number: null, cheque_bank: null, cheque_bank_name: null, cheque_branch: null, cheque_account: null, cheque_due_date: null, cheque_status: null };
   if (parsed.data.method === "cheque") {
     const fields = chequeSchema.safeParse(pick(formData, CHEQUE_FIELD_NAMES));
     if (!fields.success) return invalid(fields.error, formData);

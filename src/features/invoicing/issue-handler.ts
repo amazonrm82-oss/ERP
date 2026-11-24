@@ -105,6 +105,8 @@ const paymentsSchema = z
       cheque_bank: z.string().nullable(),
       cheque_bank_name: z.string().nullable().optional(),
       cheque_branch: z.string().nullable(),
+      // owner (502): the cheque's account number (claims queued before 021374 do not carry it)
+      cheque_account: z.string().nullable().optional(),
       cheque_due_date: z.string().nullable(),
     }),
   )
@@ -118,7 +120,7 @@ export function claimedPayments(value: z.infer<typeof paymentsSchema>): InvoiceP
     installments: p.installments,
     cheque:
       p.method === "cheque"
-        ? { number: p.cheque_number, bank: p.cheque_bank, bankName: p.cheque_bank_name ?? null, branch: p.cheque_branch, dueDate: p.cheque_due_date }
+        ? { number: p.cheque_number, bank: p.cheque_bank, bankName: p.cheque_bank_name ?? null, branch: p.cheque_branch, account: p.cheque_account ?? null, dueDate: p.cheque_due_date }
         : null,
   }));
 }

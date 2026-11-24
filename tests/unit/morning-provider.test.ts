@@ -12,8 +12,8 @@ import { createInvoiceIssueHandler } from "@/features/invoicing/issue-handler";
 import { createInvoiceDocumentsHandler } from "@/features/invoicing/pull-handler";
 import { clearMorningTokens, createMorningInvoiceProvider, forgetMorningToken, morningTokenCount } from "@/features/invoicing/providers/morning";
 import { issueEndedText } from "@/features/invoicing/issue";
-import { MORNING_PAYMENT_OTHER } from "@/features/invoicing/morning-texts";
-import { chequeBankValue, documentVatType, morningAccountRef, morningSendsPaymentMethod, parseDocument, paymentRows, requestRefOf, requestRefText, safePathId, tokenUrl } from "@/features/invoicing/providers/morning-api";
+import { MORNING_CHEQUE_ACCOUNT, MORNING_PAYMENT_OTHER } from "@/features/invoicing/morning-texts";
+import { chequeBankValue, clientAdoptable, documentVatType, existingClientId, morningAccountRef, morningChequeAccountMissing, morningSendsPaymentMethod, parseDocument, paymentRows, REQUEST_REF_FORM, requestRefKind, requestRefMatch, requestRefOf, requestRefText, safePathId, shortRequestRef, tokenUrl } from "@/features/invoicing/providers/morning-api";
 import { MORNING_PRODUCTION_BASE, MORNING_SANDBOX_BASE, morningBase } from "@/features/invoicing/providers/morning-env";
 import { invoiceProviderFor, invoiceProviderName, invoiceProviderPerBusiness } from "@/features/invoicing/providers/select";
 import { invoiceKeyPlain, invoiceProviderSourceFor, invoiceSecretContext } from "@/features/invoicing/providers/source-server";
@@ -21,6 +21,7 @@ import type { IssueRequest } from "@/features/invoicing/providers/types";
 import type { ClaimedJob } from "@/features/jobs/registry";
 
 import R from "./fixtures/morning/responses.json";
+import REF_KINDS from "./fixtures/request-ref-kinds.json";
 
 const BASE = MORNING_SANDBOX_BASE;
 const TOKEN_URL = "https://api.sandbox.morning.dev/idp/v1/oauth/token";
@@ -602,13 +603,13 @@ describe("DOC-06 review fixes", () => {
     expect(
       paymentRows(
         [
-          { method: "cheque", amountAgorot: 5000, date: "2026-11-01", installments: null, cheque: { number: "123", bank: "12", bankName: null, branch: "600", dueDate: "2026-12-01" } },
+          { method: "cheque", amountAgorot: 5000, date: "2026-11-01", installments: null, cheque: { number: "123", bank: "12", bankName: null, branch: "600", account: "123456", dueDate: "2026-12-01" } },
           { method: "credit", amountAgorot: 9000, date: "2026-11-02", installments: 3, cheque: null },
         ],
         11800,
       ),
     ).toEqual([
-      { type: 2, price: 50, currency: "ILS", date: "2026-12-01", chequeNum: "123", bankName: "12", bankBranch: "600" },
+      { type: 2, price: 50, currency: "ILS", date: "2026-12-01", chequeNum: "123", bankName: "12", bankBranch: "600", bankAccount: "123456" },
       { type: 3, price: 68, currency: "ILS", date: "2026-11-02", numPayments: 3 },
     ]);
   });
@@ -619,8 +620,8 @@ describe("DOC-06 review fixes", () => {
     expect(chequeBankValue({ bank: "other", bankName: null })).toBeNull();
     expect(chequeBankValue({ bank: "12", bankName: null }, "name")).toBe("בנק הפועלים");
     expect(
-      paymentRows([{ method: "cheque", amountAgorot: 100, date: "2026-11-01", installments: null, cheque: { number: "9", bank: "other", bankName: "Bank X", branch: null, dueDate: null } }], 100),
-    ).toEqual([{ type: 2, price: 1, currency: "ILS", date: "2026-11-01", chequeNum: "9", bankName: "Bank X" }]);
+      paymentRows([{ method: "cheque", amountAgorot: 100, date: "2026-11-01", installments: null, cheque: { number: "9", bank: "other", bankName: "Bank X", branch: null, account: "77", dueDate: null } }], 100),
+    ).toEqual([{ type: 2, price: 1, currency: "ILS", date: "2026-11-01", chequeNum: "9", bankName: "Bank X", bankAccount: "77" }]);
     // owner (483) א: a standing order goes as a bank transfer
     expect(paymentRows([{ method: "standing_order", amountAgorot: 100, date: "2026-11-01", installments: null, cheque: null }], 100)[0]).toMatchObject({ type: 4 });
   });
@@ -675,6 +676,205 @@ describe("DOC-06, owner (501): a payment of method 'other' is never sent to Morn
     const check = action.indexOf("fail(MORNING_PAYMENT_OTHER");
     expect(check).toBeGreaterThan(0);
     expect(check).toBeLessThan(action.indexOf("await beginIssue("));
+  });
+});
+
+describe("DOC-06, owner (502): a cheque is never sent to Morning without its account number", () => {
+  const cheque = (account: string | null | undefined) => ({
+    method: "cheque" as const,
+    amountAgorot: 5000,
+    date: "2026-11-19",
+    installments: null,
+    cheque: { number: "1001", bank: "12", bankName: null, branch: "001", ...(account === undefined ? {} : { account }), dueDate: "2026-11-30" },
+  });
+
+  it("the rule: a cheque needs 1..20 digits; other methods never", () => {
+    expect(morningChequeAccountMissing(cheque("123456"))).toBe(false);
+    expect(morningChequeAccountMissing(cheque(null))).toBe(true);
+    expect(morningChequeAccountMissing(cheque(undefined))).toBe(true);
+    expect(morningChequeAccountMissing(cheque(""))).toBe(true);
+    expect(morningChequeAccountMissing(cheque("12-34"))).toBe(true);
+    expect(morningChequeAccountMissing({ method: "cash", cheque: null })).toBe(false);
+    expect(morningChequeAccountMissing({ method: "cheque", cheque: null })).toBe(true);
+    expect(() => paymentRows([cheque(null)], 5000)).toThrow();
+    expect(paymentRows([cheque("123456")], 5000)[0]).toEqual({
+      type: 2, price: 50, currency: "ILS", date: "2026-11-30", chequeNum: "1001", bankName: "12", bankBranch: "001", bankAccount: "123456",
+    });
+  });
+
+  it("the adapter refuses before any call to Morning", async () => {
+    const s = stub(...auth, emptySearch, on("POST", "/documents", 200, R.receipt));
+    const answer = await provider(s.fetch).issueDocument(issue({ type: "receipt", dueDate: null, payments: [cheque(null), { ...cheque("1"), amountAgorot: 6800 }] }));
+    expect(answer).toEqual({ ok: false, kind: "refused", code: "cheque_account_missing" });
+    expect(s.calls).toHaveLength(0);
+  });
+
+  it("the person is told before queueing, and on a request that ended for it", () => {
+    expect(MORNING_CHEQUE_ACCOUNT).toContain("כדי להפיק קבלה ב-Morning צריך למלא מספר חשבון בצ'ק");
+    expect(issueEndedText("failed", "cheque_account_missing", null)).toContain("מספר חשבון בצ'ק");
+    const action = readFileSync(join(process.cwd(), "src/features/invoicing/issue-actions.ts"), "utf8");
+    const check = action.indexOf("fail(MORNING_CHEQUE_ACCOUNT");
+    expect(check).toBeGreaterThan(0);
+    expect(check).toBeLessThan(action.indexOf("await beginIssue("));
+  });
+});
+
+describe("DOC-06 (sandbox, 24 November 2026): a client Morning already has (400 errorCode 1010)", () => {
+  const EXISTING = "0f1e2d3c-4b5a-4968-8776-655443322110";
+  const dup = (message: string, errorCode: unknown = 1010) => ({ errorCode, errorMessage: message });
+
+  it("the existing id is read only from exactly that answer, with exactly one id in the message", () => {
+    expect(existingClientId(400, dup(`הלקוח כבר קיים (${EXISTING})`))).toBe(EXISTING);
+    expect(existingClientId(400, dup(`exists: ${EXISTING.toUpperCase()} / ${EXISTING}`))).toBe(EXISTING);
+    expect(existingClientId(400, dup(`הלקוח כבר קיים (${EXISTING})`, "1010"))).toBe(EXISTING);
+    expect(existingClientId(400, dup("הלקוח כבר קיים"))).toBeNull();
+    expect(existingClientId(400, dup(`${EXISTING} or 11111111-2222-4333-8444-555555555555`))).toBeNull();
+    expect(existingClientId(400, dup(`הלקוח כבר קיים (${EXISTING})`, 1011))).toBeNull();
+    expect(existingClientId(409, dup(`הלקוח כבר קיים (${EXISTING})`))).toBeNull();
+    expect(existingClientId(400, null)).toBeNull();
+    expect(existingClientId(400, [dup(EXISTING)])).toBeNull();
+    expect(existingClientId(400, { errorCode: 1010, errorMessage: 42 })).toBeNull();
+  });
+
+  it("upsertCustomer reads that client and takes it when its accountingKey is empty or ours, then updates it", async () => {
+    const customer = issue().customer;
+    for (const accountingKey of [undefined, null, "", customer.externalRef]) {
+      clearMorningTokens();
+      const s = stub(
+        ...auth,
+        on("POST", "/clients", 400, dup(`לקוח בשם זה כבר קיים: ${EXISTING}`)),
+        on("GET", `/clients/${EXISTING}`, 200, { id: EXISTING, name: "x", ...(accountingKey === undefined ? {} : { accountingKey }) }),
+        on("PUT", `/clients/${EXISTING}`, 200, { ...R.client, id: EXISTING }),
+      );
+      expect(await provider(s.fetch).upsertCustomer(customer, null)).toEqual({ ok: true, providerCustomerId: EXISTING });
+      const put = s.calls.find((c) => c.method === "PUT");
+      expect(put?.url).toBe(`${BASE}/clients/${EXISTING}`);
+      expect(put?.body).toEqual(s.calls.find((c) => c.method === "POST" && c.url === `${BASE}/clients`)?.body);
+      expect(s.calls.filter((c) => c.method === "POST" && c.url === `${BASE}/clients`)).toHaveLength(1);
+    }
+  });
+
+  it("review M2: a client keyed to another record, or one that cannot be read, is not taken (no update)", async () => {
+    const customer = issue().customer;
+    let s = stub(
+      ...auth,
+      on("POST", "/clients", 400, dup(EXISTING)),
+      on("GET", `/clients/${EXISTING}`, 200, { id: EXISTING, accountingKey: "contact:someone-else" }),
+      on("PUT", `/clients/${EXISTING}`, 200, { ...R.client, id: EXISTING }),
+    );
+    expect(await provider(s.fetch).upsertCustomer(customer, null)).toEqual({ ok: false, kind: "refused", code: "rejected" });
+    expect(s.calls.some((c) => c.method === "PUT")).toBe(false);
+    s = stub(...auth, on("POST", "/clients", 400, dup(EXISTING)), on("GET", `/clients/${EXISTING}`, 500, R.error), on("PUT", `/clients/${EXISTING}`, 200, R.client));
+    expect(await provider(s.fetch).upsertCustomer(customer, null)).toEqual({ ok: false, kind: "refused", code: "rejected" });
+    expect(s.calls.some((c) => c.method === "PUT")).toBe(false);
+    expect(clientAdoptable({ accountingKey: "  " }, "contact:1")).toBe(true);
+    expect(clientAdoptable({ accountingKey: "contact:1" }, "contact:1")).toBe(true);
+    expect(clientAdoptable({ accountingKey: "contact:2" }, "contact:1")).toBe(false);
+    expect(clientAdoptable({ accountingKey: "contact:2" }, null)).toBe(false);
+    expect(clientAdoptable({ accountingKey: 5 }, "5")).toBe(false);
+    expect(clientAdoptable(null, "contact:1")).toBe(false);
+  });
+
+  it("review M1: an id-like token we sent ourselves (echoed into the message) is never taken", async () => {
+    const echoed = "11111111-1111-4111-8111-111111111111";
+    expect(existingClientId(400, dup(`הלקוח ${echoed} כבר קיים`), { name: "x", accountingKey: `contact:${echoed}` })).toBeNull();
+    expect(existingClientId(400, dup(`הלקוח ${echoed.toUpperCase()} כבר קיים`), { emails: [`${echoed}@example.com`] })).toBeNull();
+    expect(existingClientId(400, dup(`הלקוח ${EXISTING} כבר קיים`), { name: "x", accountingKey: `contact:${echoed}` })).toBe(EXISTING);
+    const customer = { ...issue().customer, externalRef: `contact:${echoed}` };
+    const s = stub(...auth, on("POST", "/clients", 400, dup(`exists: contact:${echoed}`)), on("GET", `/clients/${echoed}`, 200, { id: echoed }), on("PUT", `/clients/${echoed}`, 200, R.client));
+    expect(await provider(s.fetch).upsertCustomer(customer, null)).toEqual({ ok: false, kind: "refused", code: "rejected" });
+    expect(s.calls.some((c) => (c.method === "GET" && c.url.includes("/clients/")) || c.method === "PUT")).toBe(false);
+  });
+
+  it("no id in the answer, another error, or a failed update: the failure stands", async () => {
+    const customer = issue().customer;
+    let s = stub(...auth, on("POST", "/clients", 400, dup("הלקוח כבר קיים")));
+    expect(await provider(s.fetch).upsertCustomer(customer, null)).toEqual({ ok: false, kind: "refused", code: "rejected" });
+    expect(s.calls.some((c) => c.method === "PUT")).toBe(false);
+    s = stub(...auth, on("POST", "/clients", 400, dup(`${EXISTING}`, 2000)));
+    expect(await provider(s.fetch).upsertCustomer(customer, null)).toEqual({ ok: false, kind: "refused", code: "rejected" });
+    s = stub(...auth, on("POST", "/clients", 400, dup(EXISTING)), on("GET", `/clients/${EXISTING}`, 200, { id: EXISTING }), on("PUT", `/clients/${EXISTING}`, 500, R.error));
+    expect(await provider(s.fetch).upsertCustomer(customer, null)).toEqual({ ok: false, kind: "retry", code: "server_error" });
+    // a product is never taken this way
+    s = stub(...auth, on("POST", "/items", 400, dup(EXISTING)));
+    const product = await provider(s.fetch).upsertProduct({ name: "x", description: null, priceAgorot: 100, vatExempt: false, sku: null } as never, null);
+    expect(product.ok).toBe(false);
+    expect(s.calls.some((c) => c.method === "PUT")).toBe(false);
+  });
+});
+
+describe("DOC-06, owner (477): the printed reference is short and neutral; the old form is still read", () => {
+  const SHORT = "AAAAAAAAAA";
+  const at = (id: string, remarks: string) => ({ ...R.taxInvoice, id, remarks });
+
+  it("the default form is 'אסמכתא: <first 10 hex, upper case, no dashes>'; 'long' is the old one", () => {
+    expect(REQUEST_REF_FORM).toBe("short");
+    expect(shortRequestRef("0f1e2d3c-4b5a-4968-8776-655443322110")).toBe("0F1E2D3C4B");
+    expect(shortRequestRef("not-a-uuid")).toBeNull();
+    expect(requestRefText(REQ)).toBe(`אסמכתא: ${SHORT}`);
+    expect(requestRefText(REQ, "long")).toBe(`Mexuz: ${REQ}`);
+  });
+
+  it("the shared fixture: requestRefOf's refs and their kind (app.invoice_request_ref_kind reads the same file)", () => {
+    for (const c of REF_KINDS.texts) expect(requestRefOf(c.text), c.text).toBe(c.ref);
+    for (const c of REF_KINDS.kinds) expect(requestRefKind(c.ref), String(c.ref)).toBe(c.kind);
+    // every ref requestRefOf answers has a kind
+    for (const c of REF_KINDS.texts) if (c.ref !== null) expect(requestRefKind(c.ref)).not.toBeNull();
+  });
+
+  it("requestRefOf reads both forms; the short one only as exactly 10 hex characters", () => {
+    expect(requestRefOf(`Mexuz: ${REQ}`)).toBe(REQ);
+    expect(requestRefOf(`הערה כלשהי · אסמכתא: ${SHORT}`)).toBe(SHORT);
+    expect(requestRefOf(`אסמכתא: ${SHORT}1`)).toBeNull();
+    expect(requestRefOf("אסמכתא: AAAAAAAAA")).toBeNull();
+    expect(requestRefOf("אסמכתא: aaaaaaaaaa")).toBeNull();
+    expect(requestRefOf(`אסמכתא: ${SHORT}X`)).toBeNull();
+    expect(requestRefOf(`אסמכתא: ${SHORT} `)).toBe(SHORT);
+    expect(requestRefMatch(REQ, REQ)).toBe("exact");
+    expect(requestRefMatch(SHORT, REQ)).toBe("short");
+    expect(requestRefMatch("BBBBBBBBBB", REQ)).toBeNull();
+    expect(requestRefMatch(null, REQ)).toBeNull();
+    expect(parseDocument(at("doc-short", `אסמכתא: ${SHORT}`))?.requestRef).toBe(SHORT);
+  });
+
+  it("the issue sends the short form, and finds a document of either form", async () => {
+    let s = stub(...auth, emptySearch, on("POST", "/documents", 200, R.taxInvoice));
+    await provider(s.fetch).issueDocument(issue());
+    expect((s.calls.find((c) => c.method === "POST" && c.url === `${BASE}/documents`)?.body as Record<string, unknown>).remarks).toBe(`אסמכתא: ${SHORT}`);
+    for (const remarks of [`Mexuz: ${REQ}`, `אסמכתא: ${SHORT}`]) {
+      s = stub(...auth, on("POST", "/documents/search", 200, { items: [R.receipt, at("doc-found", remarks)], page: 1, pages: 1 }));
+      expect(await provider(s.fetch).issueDocument(issue())).toMatchObject({ ok: true, document: { providerDocumentId: "doc-found" } });
+      expect(s.calls.some((c) => c.method === "POST" && c.url === `${BASE}/documents`)).toBe(false);
+    }
+  });
+
+  it("two documents with the same short ref: lookup_incomplete, never a wrong document and never a second issue", async () => {
+    const s = stub(
+      ...auth,
+      on("POST", "/documents/search", 200, { items: [at("doc-a", `אסמכתא: ${SHORT}`), at("doc-b", `אסמכתא: ${SHORT}`)], page: 1, pages: 1 }),
+      on("POST", "/documents", 200, R.taxInvoice),
+    );
+    const answer = await provider(s.fetch).issueDocument(issue());
+    expect(answer).toMatchObject({ ok: false, code: "lookup_incomplete" });
+    expect(s.calls.some((c) => c.method === "POST" && c.url === `${BASE}/documents`)).toBe(false);
+  });
+
+  it("a short match on one page and another on a later page: lookup_incomplete; the full old id wins over a short match", async () => {
+    let s = stub(...auth, (call) =>
+      call.url.endsWith("/documents/search")
+        ? { status: 200, json: { items: [at(`doc-p${(call.body as { page: number }).page}`, `אסמכתא: ${SHORT}`)], page: (call.body as { page: number }).page, pages: 2 } }
+        : undefined,
+    );
+    expect(await provider(s.fetch).issueDocument(issue())).toMatchObject({ ok: false, code: "lookup_incomplete" });
+    s = stub(...auth, on("POST", "/documents/search", 200, { items: [at("doc-short", `אסמכתא: ${SHORT}`), at("doc-long", `Mexuz: ${REQ}`)], page: 1, pages: 1 }));
+    expect(await provider(s.fetch).issueDocument(issue())).toMatchObject({ ok: true, document: { providerDocumentId: "doc-long" } });
+    // one short match, but pages left unread past the limit: never answered as found
+    s = stub(...auth, (call) =>
+      call.url.endsWith("/documents/search")
+        ? { status: 200, json: { items: (call.body as { page: number }).page === 1 ? [at("doc-one", `אסמכתא: ${SHORT}`)] : [R.receipt], page: (call.body as { page: number }).page, pages: 40 } }
+        : undefined,
+    );
+    expect(await provider(s.fetch).issueDocument(issue())).toMatchObject({ ok: false, code: "lookup_incomplete" });
   });
 });
 

@@ -67,7 +67,8 @@ export const UNBOUNCE_REASON_MAX = 500;
 // the lead's call 3: a series of at most 36 cheques
 export const CHEQUE_SERIES_MAX = 36;
 
-export const CHEQUE_FIELD_NAMES = ["cheque_number", "cheque_bank", "cheque_bank_name", "cheque_branch", "cheque_due_date", "cheque_status"] as const;
+export const CHEQUE_ACCOUNT_MAX = 20;
+export const CHEQUE_FIELD_NAMES = ["cheque_number", "cheque_bank", "cheque_bank_name", "cheque_branch", "cheque_account", "cheque_due_date", "cheque_status"] as const;
 
 const raw = z.preprocess((value) => (typeof value === "string" ? value.trim() : ""), z.string());
 
@@ -76,6 +77,8 @@ export type ChequeFields = {
   cheque_bank: string;
   cheque_bank_name: string | null;
   cheque_branch: string | null;
+  /** DOC-06, owner (502): optional; Morning needs it on a receipt */
+  cheque_account: string | null;
   cheque_due_date: string;
   cheque_status: ChequeStatus;
 };
@@ -89,6 +92,7 @@ export const chequeSchema = z
     cheque_bank: raw.refine((v) => v === OTHER_BANK || bankCodes.has(v), "יש לבחור בנק."),
     cheque_bank_name: raw.pipe(z.string().max(CHEQUE_BANK_NAME_MAX, { error: `שם הבנק עד ${CHEQUE_BANK_NAME_MAX} תווים.` })),
     cheque_branch: raw,
+    cheque_account: raw.refine((v) => v === "" || /^\d{1,20}$/.test(v), `מספר החשבון: ספרות בלבד, עד ${CHEQUE_ACCOUNT_MAX}, או להשאיר ריק.`),
     cheque_due_date: raw.refine((v) => isCalendarDate(v), "יש לבחור את תאריך הפירעון."),
     cheque_status: raw.refine(isChequeStatus, "יש לבחור את מצב הצ'ק.").transform((v) => v as ChequeStatus),
   })
@@ -111,6 +115,7 @@ export const chequeSchema = z
       cheque_bank: value.cheque_bank,
       cheque_bank_name: other ? value.cheque_bank_name : null,
       cheque_branch: value.cheque_branch === "" ? null : value.cheque_branch,
+      cheque_account: value.cheque_account === "" ? null : value.cheque_account,
       cheque_due_date: value.cheque_due_date,
       cheque_status: value.cheque_status,
     };

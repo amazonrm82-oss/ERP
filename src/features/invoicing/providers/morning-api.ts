@@ -130,25 +130,71 @@ export const CREDIT_LINK_TYPE = "link";
 // ---------------------------------------------------------------------------------------------------------------------
 
 /**
- * Owner (477) ב: our request id goes into a document field that is NOT printed for the customer.
- * VERIFY AGAINST SANDBOX: a field not printed to the customer. Until the sandbox shows one, the fallback is `remarks`
- * (printed, as "Mexuz: <id>"). findDocument looks only for this field's value: never by customer, date or amount (owner
- * (477): matching by them is refused).
+ * Owner (477): our request id goes into a document field. Morning's document has no field that is kept but not printed
+ * (spec, 24 November 2026; the sandbox PDFs show `remarks` printed), so it stays in `remarks`. findDocument looks only for
+ * this field's value: never by customer, date or amount (owner (477): matching by them is refused).
  */
 export const REQUEST_REF_FIELD: string = "remarks";
 const REF_PREFIX = "Mexuz: ";
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
-export function requestRefText(idempotencyKey: string): string {
-  return `${REF_PREFIX}${idempotencyKey}`;
+/**
+ * Owner (477), 24 November 2026: with no hidden field, the printed reference is neutral and short, "אסמכתא: <ref>", where
+ * ref = the first 10 hex characters of the request id, upper case, no dashes. One constant: "long" goes back to
+ * "Mexuz: <uuid>". Documents already issued in the old form are still read (requestRefOf takes both).
+ */
+export const REQUEST_REF_FORM: "short" | "long" = "short";
+const SHORT_PREFIX = "אסמכתא: ";
+const SHORT_LENGTH = 10;
+const SHORT_REF = /^[0-9A-F]{10}(?![0-9A-Za-z])/;
+
+/** The short reference of a request id (null when it is not a uuid). */
+export function shortRequestRef(idempotencyKey: string): string | null {
+  return UUID.test(idempotencyKey) ? idempotencyKey.replace(/-/g, "").slice(0, SHORT_LENGTH).toUpperCase() : null;
 }
 
+export function requestRefText(idempotencyKey: string, form: "short" | "long" = REQUEST_REF_FORM): string {
+  const short = form === "short" ? shortRequestRef(idempotencyKey) : null;
+  return short ? `${SHORT_PREFIX}${short}` : `${REF_PREFIX}${idempotencyKey}`;
+}
+
+/**
+ * The request reference a document carries: the full id of the old form ("Mexuz: <uuid>", lower case), else the 10-character
+ * short ref of the new form ("אסמכתא: <REF>", upper case), else null.
+ */
 export function requestRefOf(text: unknown): string | null {
   if (typeof text !== "string") return null;
   const at = text.indexOf(REF_PREFIX);
-  if (at < 0) return null;
-  const match = UUID.exec(text.slice(at + REF_PREFIX.length, at + REF_PREFIX.length + 36));
-  return match && match.index === 0 ? match[0].toLowerCase() : null;
+  if (at >= 0) {
+    const match = UUID.exec(text.slice(at + REF_PREFIX.length, at + REF_PREFIX.length + 36));
+    if (match && match.index === 0) return match[0].toLowerCase();
+  }
+  const short = text.indexOf(SHORT_PREFIX);
+  if (short < 0) return null;
+  const match = SHORT_REF.exec(text.slice(short + SHORT_PREFIX.length));
+  return match ? match[0] : null;
+}
+
+/**
+ * The kind of a ref requestRefOf answered: "exact" for a full lower-case request id, "short" for exactly 10 upper-case hex
+ * characters, else null. Mirrored by app.invoice_request_ref_kind (the pull's guard, migration _invoice_pull_short_ref.sql);
+ * both read tests/unit/fixtures/request-ref-kinds.json.
+ */
+export function requestRefKind(ref: string | null): "exact" | "short" | null {
+  if (ref === null) return null;
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(ref)) return "exact";
+  return /^[0-9A-F]{10}$/.test(ref) ? "short" : null;
+}
+
+/**
+ * Whether a document's reference names this request: "exact" for the old form's full id, "short" for the new form's 10
+ * characters (which another request could share: the lookup answers it only when it is the ONE such document), else null.
+ */
+export function requestRefMatch(ref: string | null, idempotencyKey: string): "exact" | "short" | null {
+  const kind = requestRefKind(ref);
+  if (kind === "exact") return ref === idempotencyKey.toLowerCase() ? "exact" : null;
+  if (kind === "short") return ref === shortRequestRef(idempotencyKey) ? "short" : null;
+  return null;
 }
 
 /** DOC-11's binding: the Morning business a key belongs to, as a SHA-256 (never the id itself in our database). */
@@ -203,9 +249,18 @@ export function incomeRows(lines: InvoiceLine[], pricesIncludeVat: boolean): Rec
 }
 
 /**
+ * Owner (502): Morning refuses a receipt whose cheque row has no `bankAccount` (sandbox, 24 November 2026: 400, errorCode
+ * 2443). A cheque payment without an account number is never sent: the issue action refuses it before queueing
+ * (MORNING_CHEQUE_ACCOUNT) and the adapter again (code cheque_account_missing).
+ */
+export function morningChequeAccountMissing(payment: Pick<InvoicePayment, "method" | "cheque">): boolean {
+  return payment.method === "cheque" && !(payment.cheque?.account && /^\d{1,20}$/.test(payment.cheque.account));
+}
+
+/**
  * Owner (478) ב: the payment lines of a receipt from our payments, oldest first, each up to what is left of the document's
- * total (the payments may cover more). VERIFY AGAINST SANDBOX: the line fields (chequeNum, bankName, bankBranch,
- * numPayments) and that a cheque's line date is its due date.
+ * total (the payments may cover more). Checked in the sandbox (24 November 2026): chequeNum, bankName, bankBranch and
+ * bankAccount on a cheque row; a cheque's line date is its due date.
  */
 export function paymentRows(payments: InvoicePayment[], totalAgorot: number): Record<string, unknown>[] {
   const rows: Record<string, unknown>[] = [];
@@ -214,6 +269,8 @@ export function paymentRows(payments: InvoicePayment[], totalAgorot: number): Re
     if (left <= 0) break;
     // owner (501): issueDocument refused such a request before any call; never sent, never printed as something else
     if (!morningSendsPaymentMethod(payment.method)) throw new Error("morning: a payment of this method is never sent");
+    // owner (502): issueDocument refused such a request before any call
+    if (morningChequeAccountMissing(payment)) throw new Error("morning: a cheque is never sent without its account number");
     const amount = Math.min(left, payment.amountAgorot);
     if (amount <= 0) continue;
     left -= amount;
@@ -228,6 +285,7 @@ export function paymentRows(payments: InvoicePayment[], totalAgorot: number): Re
             ...(payment.cheque.number ? { chequeNum: payment.cheque.number } : {}),
             ...(chequeBankValue(payment.cheque) ? { bankName: chequeBankValue(payment.cheque) } : {}),
             ...(payment.cheque.branch ? { bankBranch: payment.cheque.branch } : {}),
+            ...(payment.cheque.account ? { bankAccount: payment.cheque.account } : {}),
           }
         : {}),
     });
@@ -236,9 +294,9 @@ export function paymentRows(payments: InvoicePayment[], totalAgorot: number): Re
 }
 
 /**
- * Owner (482) א: what a cheque line's bank field carries. VERIFY AGAINST SANDBOX: the field's type. "code" sends our bank code
- * (e.g. "12"); if Morning expects text, switch to "name" (the Hebrew name from ISRAELI_BANKS) by changing this one line. A
- * bank of kind "other" always sends the name the person typed (`cheque_bank_name`).
+ * Owner (482) א: what a cheque line's bank field carries: our bank code (e.g. "12"), accepted by Morning's sandbox on
+ * 24 November 2026 (owner: the code stays). "name" (the Hebrew name from ISRAELI_BANKS) is kept for the probe. A bank of
+ * kind "other" always sends the name the person typed (`cheque_bank_name`).
  */
 export const CHEQUE_BANK_VALUE: "code" | "name" = "code";
 
@@ -497,4 +555,36 @@ export function failureFor(status: number, phase: "token" | "call"): ProviderFai
   if (status === 408 || status === 429) return { ok: false, kind: "retry", code: "throttled" };
   if (status >= 500) return { ok: false, kind: "retry", code: "server_error" };
   return { ok: false, kind: "refused", code: "rejected" };
+}
+
+/**
+ * DOC-06 (sandbox, 24 November 2026): creating a client Morning already has answers 400 with errorCode 1010 and the existing
+ * client's id inside errorMessage. That id, only when the answer is exactly that and the message holds exactly one id-like
+ * token that is not anywhere in what we sent (review M1: Morning may echo our own name, email or key into the message);
+ * anything else is null (the old failure stands). The caller then reads the client and adopts it only by clientAdoptable.
+ */
+export const MORNING_CLIENT_EXISTS = 1010;
+const ID_TOKEN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+
+export function existingClientId(status: number, json: unknown, sent?: unknown): string | null {
+  if (status !== 400 || json === null || typeof json !== "object" || Array.isArray(json)) return null;
+  const answer = json as Record<string, unknown>;
+  const code = typeof answer.errorCode === "number" ? answer.errorCode : typeof answer.errorCode === "string" && /^\d{1,6}$/.test(answer.errorCode.trim()) ? Number(answer.errorCode.trim()) : NaN;
+  if (code !== MORNING_CLIENT_EXISTS || typeof answer.errorMessage !== "string" || answer.errorMessage.length > 2000) return null;
+  const ids = new Set((answer.errorMessage.match(ID_TOKEN) ?? []).map((id) => id.toLowerCase()));
+  if (ids.size !== 1) return null;
+  const [id] = ids;
+  if (sent !== undefined && JSON.stringify(sent ?? null).toLowerCase().includes(id)) return null;
+  return safePathId(id) === null ? null : id;
+}
+
+/**
+ * Review M2: the existing client named by a 1010 answer is ours to take only when its accountingKey is empty or absent, or
+ * equals the one we sent; a client keyed to anything else is another record's, and the old failure stands (no update).
+ */
+export function clientAdoptable(client: unknown, ourKey: unknown): boolean {
+  if (client === null || typeof client !== "object" || Array.isArray(client)) return false;
+  const key = (client as Record<string, unknown>).accountingKey;
+  if (key === undefined || key === null || (typeof key === "string" && key.trim() === "")) return true;
+  return typeof key === "string" && typeof ourKey === "string" && ourKey.trim() !== "" && key.trim() === ourKey.trim();
 }

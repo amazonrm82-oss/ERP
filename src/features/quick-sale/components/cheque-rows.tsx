@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { DateField } from "@/components/ui/date-picker";
 import { SelectField, TextField } from "@/components/ui/field";
 import { TrashIcon } from "@/components/ui/icons";
-import { CHEQUE_BANK_NAME_MAX, CHEQUE_NUMBER_MAX, CHEQUE_STATUS_LABELS, chequeSeries, ISRAELI_BANKS, OTHER_BANK, OTHER_BANK_LABEL } from "@/features/payments/cheques";
+import { CHEQUE_ACCOUNT_MAX, CHEQUE_BANK_NAME_MAX, CHEQUE_NUMBER_MAX, CHEQUE_STATUS_LABELS, chequeSeries, ISRAELI_BANKS, OTHER_BANK, OTHER_BANK_LABEL } from "@/features/payments/cheques";
 import { formatMoney, parseMoneyToAgorot } from "@/lib/format";
 
 import { QUICK_SALE_CHEQUE_STATUSES, QUICK_SALE_CHEQUES_MAX, splitEvenly } from "../sale";
@@ -16,6 +16,7 @@ type Row = {
   cheque_bank: string;
   cheque_bank_name: string;
   cheque_branch: string;
+  cheque_account: string;
   cheque_due_date: string;
   cheque_status: string;
   amount: string;
@@ -27,6 +28,7 @@ const blank = (today: string, amount: string): Row => ({
   cheque_bank: "",
   cheque_bank_name: "",
   cheque_branch: "",
+  cheque_account: "",
   cheque_due_date: today,
   cheque_status: "in_hand",
   amount,
@@ -128,6 +130,15 @@ export function ChequeRows({ today, totalAgorot, error }: { today: string; total
                 maxLength={3}
                 value={row.cheque_branch}
                 onChange={(event) => set(index, { cheque_branch: event.target.value })}
+              />
+              <TextField
+                label="מספר חשבון"
+                dir="ltr"
+                inputMode="numeric"
+                maxLength={CHEQUE_ACCOUNT_MAX}
+                hint="רשות. נדרש להפקת קבלה ב-Morning."
+                value={row.cheque_account}
+                onChange={(event) => set(index, { cheque_account: event.target.value })}
               />
               <DateField label="תאריך פירעון" required value={row.cheque_due_date} onChange={(value) => set(index, { cheque_due_date: value })} />
               <SelectField label="מצב הצ'ק" required value={row.cheque_status} onChange={(event) => set(index, { cheque_status: event.target.value })}>

@@ -12,10 +12,11 @@ import { pick } from "@/lib/validation";
 
 import { customerProblemsText, ISSUE_FIELD_NAMES, ISSUE_SOURCE_KINDS, issueFormSchema, issueTakesDueDate, parseIssueLines, type IssueSourceKind } from "./issue";
 import { beginIssue } from "./issue-server";
-import { MORNING_OFF, MORNING_PAYMENT_OTHER } from "./morning-texts";
+import { MORNING_CHEQUE_ACCOUNT, MORNING_OFF, MORNING_PAYMENT_OTHER } from "./morning-texts";
 import { MORNING_PROVIDER } from "./providers/morning";
-import { morningSendsPaymentMethod } from "./providers/morning-api";
+import { morningChequeAccountMissing, morningSendsPaymentMethod } from "./providers/morning-api";
 import { invoiceProviderName } from "./providers/select";
+import type { InvoicePayment } from "./providers/types";
 import { issueRequestPath, issueSourcePath } from "./paths";
 
 // DOC-07 / DOC-09: issuing through the business's invoice provider, with the user's own session (DOC-17's issuers; the
@@ -45,12 +46,16 @@ export async function issueDocumentAction(
   if (paymentIds.length > 0 && invoiceProviderName() === MORNING_PROVIDER) {
     const { data: chosen, error: chosenError } = await context.supabase
       .from("payments")
-      .select("method")
+      .select("method, cheque_account")
       .eq("organization_id", orgId)
       .in("id", paymentIds);
     if (chosenError) return fail(dbErrorMessage(chosenError), { values: formValues(formData) });
     if ((chosen ?? []).some((payment) => !morningSendsPaymentMethod(payment.method))) {
       return fail(MORNING_PAYMENT_OTHER, { values: formValues(formData) });
+    }
+    // owner (502): Morning refuses a cheque without its account number; refused here, before queueing (the adapter again)
+    if ((chosen ?? []).some((payment) => morningChequeAccountMissing({ method: payment.method as InvoicePayment["method"], cheque: { number: null, bank: null, bankName: null, branch: null, account: payment.cheque_account, dueDate: null } }))) {
+      return fail(MORNING_CHEQUE_ACCOUNT, { values: formValues(formData) });
     }
   }
   const dueDate = issueTakesDueDate(parsed.data.doc_type) && parsed.data.due_date !== "" ? parsed.data.due_date : null;

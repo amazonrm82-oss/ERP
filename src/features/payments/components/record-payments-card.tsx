@@ -144,6 +144,7 @@ export async function RecordPaymentsCard({ orgId, subject }: Props) {
                           {payment.cheque.number ? <bdi dir="ltr">{payment.cheque.number}</bdi> : null}
                           {payment.cheque.bank ? ` · ${bankLabel(payment.cheque.bank, payment.cheque.bankName)}` : ""}
                           {payment.cheque.branch ? ` · סניף ${payment.cheque.branch}` : ""}
+                          {payment.cheque.account ? ` · חשבון ${payment.cheque.account}` : ""}
                           {payment.cheque.dueDate ? ` · לפירעון ${formatDate(`${payment.cheque.dueDate}T12:00:00Z`)}` : ""}
                           {` · ${CHEQUE_STATUS_LABELS[payment.cheque.status]}`}
                         </p>
@@ -314,6 +315,7 @@ export async function RecordPaymentsCard({ orgId, subject }: Props) {
                                 cheque_bank: payment.cheque?.bank ?? "",
                                 cheque_bank_name: payment.cheque?.bankName ?? "",
                                 cheque_branch: payment.cheque?.branch ?? "",
+                                cheque_account: payment.cheque?.account ?? "",
                                 cheque_due_date: payment.cheque?.dueDate ?? "",
                                 cheque_status: payment.cheque?.status ?? "",
                               }}

@@ -6,6 +6,9 @@
 // (502) ב), what a document and its client look like when read back (accountingKey, payment rows, remarks), and the PDF
 // links, so the owner can see whether "Mexuz: <id>" and the bank value are printed (owner (477), (482)). Every step shows
 // Morning's HTTP status and the relevant fields only: never the token, the key or a whole body.
+// Added on 24 November 2026 (the owner read the sandbox PDFs: "Mexuz: <id>" is printed; bankName is printed as sent):
+// (ז) a second receipt whose cheque row sends the bank's Hebrew name, and (ח) a third tax invoice sent with candidate
+// document fields that might be kept but not printed (accountingKey, externalId, reference, internalRemarks), no remarks.
 
 import "server-only";
 
@@ -13,6 +16,7 @@ import { inflateSync } from "node:zlib";
 
 import type { ProviderFailure } from "../providers/types";
 import { probeHostAllowed, type MorningInvoiceProvider, type ProbeAnswer } from "../providers/morning";
+import { chequeBankValue } from "../providers/morning-api";
 import { MORNING_SANDBOX_BASE, morningBase } from "../providers/morning-env";
 
 import type { ProbeReport, ProbeStep, ProbeStepKey } from "./probe-texts";
@@ -26,6 +30,31 @@ export const PROBE_CLIENT_NAME = "לקוח בדיקה Mexuz";
 export const PROBE_BANK_CODE = "12";
 /** Sent only on the retry, when Morning refused the row without it. */
 export const PROBE_BANK_ACCOUNT = "123456";
+/** The owner, 24 November 2026: Morning prints bankName as sent ("בנק 12"); step (ז) sends the bank's Hebrew name instead. */
+export const PROBE_BANK_NAME = chequeBankValue({ bank: PROBE_BANK_CODE, bankName: null }, "name") ?? "בנק הפועלים";
+
+/**
+ * Owner (477): document fields that might be kept but not printed. Step (ח) sends each with its own short marker and no
+ * remarks, then reads the document back.
+ */
+export const PROBE_CANDIDATE_FIELDS = ["accountingKey", "externalId", "reference", "internalRemarks"] as const;
+export function probeCandidateMarkers(ref: string): Record<(typeof PROBE_CANDIDATE_FIELDS)[number], string> {
+  const tag = ref.replace(/[^0-9a-f]/gi, "").slice(0, 6).toUpperCase();
+  return { accountingKey: `MXAK${tag}`, externalId: `MXEX${tag}`, reference: `MXRF${tag}`, internalRemarks: `MXIN${tag}` };
+}
+
+/** Where a marker appears in an answer, as dotted paths (at most 5, depth 6); never the values around it. */
+export function markerPaths(json: unknown, marker: string, path = "", depth = 0, found: string[] = []): string[] {
+  if (found.length >= 5 || depth > 6) return found;
+  if (typeof json === "string") {
+    if (json.includes(marker)) found.push(path || "(שורש)");
+  } else if (Array.isArray(json)) {
+    json.slice(0, 50).forEach((item, index) => markerPaths(item, marker, `${path}[${index}]`, depth + 1, found));
+  } else if (isObject(json)) {
+    for (const [key, value] of Object.entries(json).slice(0, 200)) markerPaths(value, marker, path ? `${path}.${key}` : key, depth + 1, found);
+  }
+  return found;
+}
 
 export type ProbeClient = Pick<MorningInvoiceProvider, "probeRequest" | "probeDownload">;
 
@@ -165,6 +194,20 @@ export function pdfFacts(bytes: Uint8Array): [string, string][] {
   ];
 }
 
+/**
+ * Morning's answer to deleting a client that has documents (sandbox, 24 November 2026: 400 errorCode 2203 "לא ניתן למחוק לקוח
+ * שהופקו עבורו מסמכים"; 1016 likely the same). Not an error: the client is deactivated instead.
+ */
+export const CLIENT_HAS_DOCUMENTS_CODES = [2203, 1016] as const;
+export const CLIENT_KEPT_TEXT = "הושבת (לא ניתן למחוק לקוח עם מסמכים)";
+
+export function clientHasDocuments(answer: Pick<ProbeAnswer, "status" | "json">): boolean {
+  if (answer.status !== 400 || !isObject(answer.json)) return false;
+  const raw = answer.json.errorCode;
+  const code = typeof raw === "number" ? raw : typeof raw === "string" && /^\d{1,6}$/.test(raw.trim()) ? Number(raw.trim()) : NaN;
+  return (CLIENT_HAS_DOCUMENTS_CODES as readonly number[]).includes(code);
+}
+
 const PDF_SCAN_STREAMS = 50;
 const PDF_SCAN_BYTES = 5 * 1024 * 1024;
 
@@ -181,6 +224,9 @@ type RunOptions = {
   /** Our request ids written in remarks (fresh per run) */
   invoiceRef: string;
   receiptRef: string;
+  /** Step (ז)'s request id in remarks, and step (ח)'s markers' tag (fresh per run); absent = derived from the two above */
+  receiptNameRef?: string;
+  fieldsRef?: string;
 };
 
 const LINE_TEXT = "בדיקת חיבור Mexuz";
@@ -308,19 +354,15 @@ export async function runMorningProbeSteps(client: ProbeClient, options: RunOpti
   }
 
   // (e) each document's Hebrew PDF, downloaded on our server
-  for (const [key, id, label] of [["invoice_pdf", invoiceId, "חשבונית"], ["receipt_pdf", receiptId, "קבלה"]] as const) {
-    if (!id) {
-      steps.push(skipped(key, "המסמך לא הופק"));
-      continue;
-    }
+  async function pdfStep(key: "invoice_pdf" | "receipt_pdf" | "invoice_fields_pdf", id: string, label: string): Promise<void> {
     const links = await safe(() => call("GET", `/documents/${id}/download/links`));
     if (!links.ok) {
       steps.push(failed(key, links));
-      continue;
+      return;
     }
     if (links.status < 200 || links.status >= 300 || !isObject(links.json)) {
       steps.push(answered(key, links, []));
-      continue;
+      return;
     }
     const he = typeof links.json.he === "string" && links.json.he.startsWith("https://") ? links.json.he : null;
     const fields: [string, string][] = [
@@ -330,7 +372,7 @@ export async function runMorningProbeSteps(client: ProbeClient, options: RunOpti
     ];
     if (!he) {
       steps.push({ key, outcome: "refused", status: links.status, fields });
-      continue;
+      return;
     }
     let host: string | null = null;
     try {
@@ -341,22 +383,131 @@ export async function runMorningProbeSteps(client: ProbeClient, options: RunOpti
     // review M1: a link on a host that is not Morning's is neither downloaded nor shown (the hostname only is reported)
     if (host === null || !probeHostAllowed(host)) {
       steps.push({ key, outcome: "refused", status: links.status, fields: [...fields, ["הורדה", `host not allowed: ${host ?? "?"}`]] });
-      continue;
+      return;
     }
     pdfLinks.push({ label, url: he });
     const pdf = await safe(() => client.probeDownload(he, { signal }));
     if ("kind" in pdf) {
       steps.push({ key, outcome: pdf.code === "aborted" ? "aborted" : "failed", status: links.status, fields: [...fields, ["הורדה", pdf.code]] });
-      continue;
+      return;
     }
     const downloaded = pdf;
     if (!downloaded.bytes) {
       const why = downloaded.note ?? (downloaded.status === null ? "בלי תשובה" : `HTTP ${downloaded.status}, בלי תוכן`);
       steps.push({ key, outcome: "failed", status: downloaded.status, fields: [...fields, ["הורדה", why]] });
-      continue;
+      return;
     }
     steps.push({ key, outcome: "ok", status: downloaded.status, fields: [...fields, ...pdfFacts(downloaded.bytes)] });
   }
+  for (const [key, id, label] of [["invoice_pdf", invoiceId, "חשבונית"], ["receipt_pdf", receiptId, "קבלה"]] as const) {
+    if (!id) steps.push(skipped(key, "המסמך לא הופק"));
+    else await pdfStep(key, id, label);
+  }
+
+  // (ז) a second receipt: the cheque row with the bank's Hebrew name and an account number; what bankName came back as
+  let receiptNameId: string | null = null;
+  if (!clientId) steps.push(skipped("receipt_name", "אין לקוח בדיקה"), skipped("receipt_name_read", "אין לקוח בדיקה"));
+  else {
+    const sent = await safe(() =>
+      call("POST", "/documents", {
+        type: 400,
+        date: options.today,
+        lang: "he",
+        currency: "ILS",
+        vatType: 0,
+        remarks: `Mexuz: ${options.receiptNameRef ?? options.receiptRef}`,
+        attachment: false,
+        client: { id: clientId, name: PROBE_CLIENT_NAME, emails: [] },
+        income: [{ description: LINE_TEXT, quantity: 1, price: 1, currency: "ILS", vatType: 0 }],
+        payment: [
+          {
+            type: 2,
+            date: options.today,
+            price: amount,
+            currency: "ILS",
+            chequeNum: "1002",
+            bankName: PROBE_BANK_NAME,
+            bankBranch: "001",
+            bankAccount: PROBE_BANK_ACCOUNT,
+          },
+        ],
+      }),
+    );
+    if (!sent.ok) steps.push(failed("receipt_name", sent));
+    else {
+      const ok = sent.status >= 200 && sent.status < 300;
+      if (ok) receiptNameId = idOf(sent.json);
+      steps.push(
+        answered("receipt_name", sent, [
+          ["id", show(receiptNameId)],
+          ["number", show(isObject(sent.json) ? sent.json.number : undefined)],
+          ["bankName שנשלח", PROBE_BANK_NAME],
+          ["Morning קיבל שם בנק בעברית", "כן"],
+        ]),
+      );
+    }
+    if (receiptNameId) documentIds.push(receiptNameId);
+    if (!receiptNameId) steps.push(skipped("receipt_name_read", "הקבלה השנייה לא הופקה"));
+    else {
+      const read = await safe(() => call("GET", `/documents/${receiptNameId}`));
+      steps.push(read.ok ? answered("receipt_name_read", read, documentFields(read.json)) : failed("receipt_name_read", read));
+    }
+  }
+
+  // (ח) a third tax invoice of 1 ILS with candidate unprinted fields and NO remarks; which of them Morning kept
+  let fieldsId: string | null = null;
+  const markers = probeCandidateMarkers(options.fieldsRef ?? options.invoiceRef);
+  if (!clientId) steps.push(skipped("invoice_fields", "אין לקוח בדיקה"), skipped("invoice_fields_read", "אין לקוח בדיקה"));
+  else {
+    const sent = await safe(() =>
+      call("POST", "/documents", {
+        type: 305,
+        date: options.today,
+        lang: "he",
+        currency: "ILS",
+        vatType: 0,
+        attachment: false,
+        ...markers,
+        client: { id: clientId, name: PROBE_CLIENT_NAME, emails: [] },
+        income: [{ description: LINE_TEXT, quantity: 1, price: 1, currency: "ILS", vatType: 0 }],
+      }),
+    );
+    if (!sent.ok) steps.push(failed("invoice_fields", sent));
+    else {
+      const ok = sent.status >= 200 && sent.status < 300;
+      if (ok) fieldsId = idOf(sent.json);
+      steps.push(
+        answered("invoice_fields", sent, [
+          ["id", show(fieldsId)],
+          ["number", show(isObject(sent.json) ? sent.json.number : undefined)],
+          ...PROBE_CANDIDATE_FIELDS.map((field): [string, string] => [`נשלח ${field}`, markers[field]]),
+        ]),
+      );
+    }
+    if (fieldsId) documentIds.push(fieldsId);
+    if (!fieldsId) steps.push(skipped("invoice_fields_read", "החשבונית השלישית לא הופקה"));
+    else {
+      const read = await safe(() => call("GET", `/documents/${fieldsId}`));
+      if (!read.ok) steps.push(failed("invoice_fields_read", read));
+      else {
+        const json = isObject(read.json) ? read.json : {};
+        const fields: [string, string][] = PROBE_CANDIDATE_FIELDS.flatMap((field): [string, string][] => {
+          const value = json[field];
+          const kept = value === markers[field] ? "נשמר (אותו ערך)" : value === undefined ? "לא חזר" : `חזר בערך אחר: ${show(value)}`;
+          const where = markerPaths(read.json, markers[field]);
+          return [
+            [field, kept],
+            [`${field}: איפה הסימון בתשובה`, where.length > 0 ? where.join(", ") : "לא נמצא"],
+          ];
+        });
+        fields.push(["remarks", show(json.remarks)]);
+        steps.push(answered("invoice_fields_read", read, fields));
+      }
+    }
+  }
+  // its Hebrew PDF, so the owner checks by eye whether a kept field is printed
+  if (!fieldsId) steps.push(skipped("invoice_fields_pdf", "החשבונית השלישית לא הופקה"));
+  else await pdfStep("invoice_fields_pdf", fieldsId, "חשבונית שלישית");
 
   // (f) the test client: delete; Morning deletes only an inactive client with no documents, so then deactivate
   // review L1: tried even when the earlier steps ran out of time, with the time left for the clean-up
@@ -375,7 +526,12 @@ export async function runMorningProbeSteps(client: ProbeClient, options: RunOpti
   else {
     const removed = await safeCleanup(() => cleanup("DELETE", `/clients/${clientId}`));
     const removedOk = removed.ok && removed.status >= 200 && removed.status < 300;
-    steps.push(withLate(removed.ok ? answered("client_delete", removed, []) : failed("client_delete", removed)));
+    // a client with documents is never deleted by Morning: not an error, it is deactivated below
+    if (removed.ok && clientHasDocuments(removed)) {
+      steps.push(withLate({ key: "client_delete", outcome: "skipped", status: removed.status, fields: [["תוצאה", CLIENT_KEPT_TEXT], ...errorFields(removed.json)] }));
+    } else {
+      steps.push(withLate(removed.ok ? answered("client_delete", removed, []) : failed("client_delete", removed)));
+    }
     if (removedOk) steps.push(skipped("client_deactivate", "לא נדרש: הלקוח נמחק"));
     else {
       const off = await safeCleanup(() => cleanup("PUT", `/clients/${clientId}`, { name: PROBE_CLIENT_NAME, active: false }));

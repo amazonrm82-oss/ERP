@@ -147,6 +147,8 @@ export async function runMorningSandboxProbe(orgId: string, userId: string): Pro
         cleanupSignal: cleanup.signal,
         invoiceRef: randomUUID(),
         receiptRef: randomUUID(),
+        receiptNameRef: randomUUID(),
+        fieldsRef: randomUUID(),
       });
       return { ok: true, check, report };
     } finally {

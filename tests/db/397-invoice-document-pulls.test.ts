@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
+import REF_KINDS from "../unit/fixtures/request-ref-kinds.json";
+
 import { addMember, asAdmin, asService, asUser, closePool, count, createOrg, createUser, pgError, type Query } from "./helpers";
 
 afterAll(closePool);
@@ -42,7 +44,8 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.invoice_document_pull_refusal": "8b57949c056bda71a7853177391584b3",
   "app.invoice_document_pulls_sweep": "427a3313cbe31c4c0d31fbfd043114a4",
   "app.invoice_document_shape": "3af5c3697c0a8f10bfb27958197281d6",
-  "app.invoice_document_take": "a4198366f97df381af5fa0166244cdc9",
+  // owner (477), _invoice_pull_short_ref.sql: 021355's body plus the short request ref (was a4198366f97df381af5fa0166244cdc9)
+  "app.invoice_document_take": "1a6971631bba9428fc4d2f811ea30169",
   "app.invoice_inbox_phone": "d0d69d0a6f34cf0075561864d7752b06",
   "app.invoice_inbox_reader": "99de40d9023ae32f36c220d23e4e78a4",
   // 021345's list plus documents.pull and documents.import
@@ -270,6 +273,46 @@ describe("pulling the provider's documents", () => {
     await finish(job);
     expect(await recordedOn(byRequest.provider_document_id)).toBeUndefined();
     expect(await recordedOn(byProviderId)).toBeUndefined();
+  });
+
+  // owner (477), _invoice_pull_short_ref.sql: Morning documents print "אסמכתא: <first 10 hex of the request id>"
+  it("a short request ref: one request starting with it, or two, = left to invoice.issue; an unknown one = the normal match", async () => {
+    const hex = (n: number) => randomUUID().replace(/-/g, "").slice(0, n);
+    // a request id whose first 10 hex are the given prefix (8 + 2 of the second group)
+    const idWith = (prefix: string) => `${prefix.slice(0, 8)}-${prefix.slice(8, 10)}${hex(2)}-4${hex(3)}-8${hex(3)}-${hex(12)}`.toLowerCase();
+    const single = hex(10).toUpperCase();
+    const shared = hex(10).toUpperCase();
+    const ids = [idWith(single), idWith(shared), idWith(shared)];
+    await asAdmin((q) =>
+      q(
+        `insert into app.invoice_issue_requests (id, organization_id, idempotency_key, provider, requested_by, source, payload, status, provider_document_id)
+         select x.id::uuid, $2, gen_random_uuid(), 'fake', $3, '{}'::jsonb, '{}'::jsonb, 'failed', null from unnest($1::text[]) x(id)`,
+        [ids, org, owner.id],
+      ),
+    );
+    const kind = (ref: string | null) => asAdmin(async (q) => (await one<{ k: string | null }>(q, "select app.invoice_request_ref_kind($1) as k", [ref])).k);
+    expect(await kind(single)).toBe("short");
+    const pull = await makePull();
+    const job = await claimJobOf(pull);
+    await claimOf(job);
+    const byShort = doc({ request_ref: single }, { ref: `contact:${byRef}` });
+    const ambiguous = doc({ request_ref: shared }, { ref: `contact:${byRef}` });
+    const unknown = doc({ request_ref: hex(10).toUpperCase() }, { ref: `contact:${byRef}` });
+    // a lower-case 10-hex is not the short form (requestRefOf answers upper case only): the normal match
+    const notShort = doc({ request_ref: single.toLowerCase() }, { ref: `contact:${byRef}` });
+    expect(await record(job, { ok: true, documents: [byShort, ambiguous, unknown, notShort], next_cursor: null })).toMatchObject({ recorded: 2, skipped: 2 });
+    await finish(job);
+    expect(await recordedOn(byShort.provider_document_id)).toBeUndefined();
+    expect(await recordedOn(ambiguous.provider_document_id)).toBeUndefined();
+    expect(await inboxRow(ambiguous.provider_document_id)).toBeUndefined();
+    expect(await recordedOn(unknown.provider_document_id)).toMatchObject({ contact_id: byRef });
+    expect(await recordedOn(notShort.provider_document_id)).toMatchObject({ contact_id: byRef });
+  });
+
+  it("app.invoice_request_ref_kind answers the shared fixture (requestRefKind in morning-api.ts reads the same file)", async () => {
+    for (const c of REF_KINDS.kinds) {
+      expect(await asAdmin(async (q) => (await one<{ k: string | null }>(q, "select app.invoice_request_ref_kind($1) as k", [c.ref])).k), String(c.ref)).toBe(c.kind);
+    }
   });
 
   it("pages: a next cursor queues the next page as its own job (ids only), up to the run's limit", async () => {

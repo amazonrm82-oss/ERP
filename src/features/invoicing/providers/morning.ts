@@ -35,15 +35,19 @@ import {
   isLastPage,
   itemBody,
   morningAccountRef,
+  morningChequeAccountMissing,
   morningSendsPaymentMethod,
   parseBusinessId,
   parseDocument,
+  clientAdoptable,
+  existingClientId,
   parseId,
   parsePdfLink,
   parseSearchPage,
   parseToken,
   PATHS,
   rawRequestRef,
+  requestRefMatch,
   paymentsCover,
   safePathId,
   searchBody,
@@ -212,18 +216,28 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
 
   /** One call with the token; a 401 drops the token and tries once more with a new one (nothing was done on a 401). */
   async function call(method: string, path: string | null, body: unknown, signal: AbortSignal | undefined): Promise<Answer> {
-    if (path === null) return BAD_ID;
+    return (await callAnswering(method, path, body, signal)).answer;
+  }
+
+  /** `call`, also handing back Morning's own failure answer (status and body), read only by the duplicate-client case. */
+  async function callAnswering(
+    method: string,
+    path: string | null,
+    body: unknown,
+    signal: AbortSignal | undefined,
+  ): Promise<{ answer: Answer; failed?: { status: number; json: unknown } }> {
+    if (path === null) return { answer: BAD_ID };
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const t = await token(attempt > 0, signal);
-      if (!t.ok) return t;
+      if (!t.ok) return { answer: t };
       // review M1: nothing is sent once the handler gave up on this try
-      if (signal?.aborted) return ABORTED;
+      if (signal?.aborted) return { answer: ABORTED };
       const answer = await http(`${base}${path}`, { method, token: t.token, body, signal });
       if (answer.status === 401 && attempt === 0) continue;
-      if (answer.status < 200 || answer.status >= 300) return failureFor(answer.status, "call");
-      return { ok: true, json: answer.json };
+      if (answer.status < 200 || answer.status >= 300) return { answer: failureFor(answer.status, "call"), failed: { status: answer.status, json: answer.json } };
+      return { answer: { ok: true, json: answer.json } };
     }
-    return { ok: false, kind: "auth", code: "token_refused" };
+    return { answer: { ok: false, kind: "auth", code: "token_refused" } };
   }
 
   /**
@@ -238,21 +252,30 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
     signal: AbortSignal | undefined,
     clientId: string | null = null,
   ): Promise<ProviderResult<{ document: ProviderDocument }>> {
-    const key = idempotencyKey.toLowerCase();
     // review M2: only a client id that could go in a path is sent as a filter (else the search is not narrowed)
     const client = clientId === null ? null : safePathId(clientId);
+    // owner (477): a short reference ("אסמכתא: <10 hex>") could be shared by another request: it is answered only when it is
+    // the ONE such document of the whole search; two = lookup_incomplete, never a wrong document
+    const shortMatches: unknown[] = [];
+    const answerOne = (item: unknown): ProviderResult<{ document: ProviderDocument }> => {
+      const document = parseDocument(item);
+      // it is there but cannot be read: never skipped (an issue would follow), a retry
+      return document ? { ok: true, document } : { ok: false, kind: "retry", code: "answer_unreadable" };
+    };
     for (let page = 1; page <= LOOKUP_PAGES; page += 1) {
       const answer = await call("POST", PATHS.documentsSearch, searchBody({ from: range.from, to: range.to, page, pageSize: LOOKUP_PAGE_SIZE, clientId: client }), signal);
       if (!answer.ok) return answer.code === "not_found" ? INCOMPLETE : answer;
       const parsed = parseSearchPage(answer.json);
       if (!parsed) return { ok: false, kind: "retry", code: "answer_unreadable" };
       for (const item of parsed.items) {
-        if (rawRequestRef(item) !== key) continue;
-        const document = parseDocument(item);
-        // it is there but cannot be read: never skipped (an issue would follow), a retry
-        return document ? { ok: true, document } : { ok: false, kind: "retry", code: "answer_unreadable" };
+        const match = requestRefMatch(rawRequestRef(item), idempotencyKey);
+        if (match === "exact") return answerOne(item);
+        if (match === "short") shortMatches.push(item);
       }
-      if (isLastPage(parsed, LOOKUP_PAGE_SIZE)) return { ok: false, kind: "refused", code: "not_found" };
+      if (shortMatches.length > 1) return INCOMPLETE;
+      if (isLastPage(parsed, LOOKUP_PAGE_SIZE)) {
+        return shortMatches.length === 1 ? answerOne(shortMatches[0]) : { ok: false, kind: "refused", code: "not_found" };
+      }
     }
     return INCOMPLETE;
   }
@@ -273,15 +296,32 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
     return document ? { ok: true, document } : { ok: false, kind: "retry", code: "answer_unreadable" };
   }
 
-  async function upsert(path: string, one: (id: string) => string, body: Record<string, unknown>, knownId: string | null | undefined, signal: AbortSignal | undefined) {
+  async function upsert(
+    path: string,
+    one: (id: string) => string,
+    body: Record<string, unknown>,
+    knownId: string | null | undefined,
+    signal: AbortSignal | undefined,
+    takeExisting = false,
+  ) {
     if (knownId) {
       const safe = safePathId(knownId);
       const updated = await call("PUT", safe === null ? null : one(safe), body, signal);
       if (updated.ok) return { ok: true as const, id: parseId(updated.json) ?? knownId };
       if (updated.code !== "not_found" && updated.code !== "bad_id") return updated;
     }
-    const made = await call("POST", path, body, signal);
-    if (!made.ok) return made;
+    const { answer: made, failed } = await callAnswering("POST", path, body, signal);
+    if (!made.ok) {
+      // sandbox, 24 November 2026: a client Morning already has answers 400 errorCode 1010 naming it. Review M1/M2: a token we
+      // sent ourselves is never taken, and the named client is read first and taken only when its accountingKey is empty or
+      // ours; then it is brought up to date by the normal update (once; never a second create). Anything else: the old failure
+      const existing = takeExisting && failed ? existingClientId(failed.status, failed.json, body) : null;
+      if (existing === null || existing === knownId) return made;
+      const current = await call("GET", one(existing), undefined, signal);
+      if (!current.ok || !clientAdoptable(current.json, body.accountingKey)) return made;
+      const updated = await call("PUT", one(existing), body, signal);
+      return updated.ok ? { ok: true as const, id: parseId(updated.json) ?? existing } : updated;
+    }
     const id = parseId(made.json);
     return id ? { ok: true as const, id } : ({ ok: false, kind: "retry", code: "answer_unreadable" } as ProviderFailure);
   }
@@ -298,7 +338,7 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
       return t.ok ? { ok: true } : t;
     },
     async upsertCustomer(customer, knownId, callOptions) {
-      const result = await upsert(PATHS.clients, PATHS.client, clientBody(customer), knownId, callOptions?.signal);
+      const result = await upsert(PATHS.clients, PATHS.client, clientBody(customer), knownId, callOptions?.signal, true);
       return result.ok ? { ok: true, providerCustomerId: result.id } : result;
     },
     async upsertProduct(product, knownId, callOptions) {
@@ -310,6 +350,10 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
       // owner (501): a payment of method "other" is never sent to Morning (the action refused it already; checked again)
       if ((request.payments ?? []).some((payment) => !morningSendsPaymentMethod(payment.method))) {
         return { ok: false, kind: "refused", code: "payment_method_other" };
+      }
+      // owner (502): a cheque is never sent without its account number (Morning refuses the row; the action refused it already)
+      if ((request.payments ?? []).some(morningChequeAccountMissing)) {
+        return { ok: false, kind: "refused", code: "cheque_account_missing" };
       }
       // owner (478) ב: a receipt prints the payments it is for; never sent without them (nothing is made up)
       if ((request.type === "receipt" || request.type === "tax_invoice_receipt") && !paymentsCover(request.payments ?? [], request.totals.totalAgorot)) {
