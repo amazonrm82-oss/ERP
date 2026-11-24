@@ -99,6 +99,8 @@ export const paths = {
   adminOrgs: "/admin/orgs",
   adminOrg: (orgId: string) => `/admin/orgs/${orgId}`,
   adminPlans: "/admin/plans",
+  // ADM-02: subscription billing across businesses (finance and the platform owner)
+  adminBilling: "/admin/billing",
   adminStaff: "/admin/staff",
   adminUsers: "/admin/users",
   adminLog: "/admin/log",

@@ -7,6 +7,8 @@ export const ADMIN_NAV = [
   { href: paths.adminOrgs, label: "ארגונים" },
   { href: paths.adminUsers, label: "משתמשים" },
   { href: paths.adminPlans, label: "חבילות" },
+  // ADM-02
+  { href: paths.adminBilling, label: "חיובים" },
   // ADM-01
   { href: paths.adminVat, label: 'שיעורי מע"מ' },
   { href: paths.adminSubprocessors, label: "קבלני משנה" },

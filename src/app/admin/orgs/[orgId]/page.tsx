@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { ActionButton } from "@/components/action-button";
@@ -16,6 +17,7 @@ import {
   smsGrantAction,
   updateSubscriptionAction,
 } from "@/features/platform/actions";
+import { billingHref } from "@/features/platform/billing-screen";
 import { PlatformForm } from "@/features/platform/components/platform-form";
 import { activationText } from "@/features/platform/activation";
 import { parseSignupOrigin, signupPlanText, signupSourceText } from "@/features/platform/signup-origin";
@@ -264,6 +266,17 @@ export default async function AdminOrgPage({ params }: { params: Promise<{ orgId
           <CardHeader id="billing" title="חיובי מנוי" />
           <CardBody className="space-y-3">
             {billing === null ? <p className="text-md">לא הצלחנו לקרוא את החיובים.</p> : null}
+            {/* ADM-02: the full history (charges and Mexuz's invoices) on the billing screen, for finance and the platform owner */}
+            {canDo(me.role, ["finance"]) ? (
+              <p className="flex flex-wrap gap-x-3 gap-y-1 text-sm">
+                <Link href={billingHref({ view: "requests", org: orgId })} className="text-accent-strong underline underline-offset-4">
+                  כל החיובים של העסק
+                </Link>
+                <Link href={billingHref({ view: "invoices", org: orgId })} className="text-accent-strong underline underline-offset-4">
+                  החשבוניות של העסק
+                </Link>
+              </p>
+            ) : null}
             {billingWarnings && (num(billingWarnings.our_failures) > 0 || num(billingWarnings.invoices_pending) > 0 || billingWarnings.our_failure_alarm === true || billingWarnings.seats_over_max === true) ? (
               <p role="status" className="rounded-md bg-danger-soft px-3 py-2.5 text-sm text-danger">
                 {num(billingWarnings.our_failures) > 0

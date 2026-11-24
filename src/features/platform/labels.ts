@@ -50,6 +50,10 @@ export const ACTION_LABELS: Record<string, string> = {
   "billing.seats_over_max": "חידוש מנוי עם יותר משתמשים מהמותר בחבילה",
   "billing.read_only": "העסק עבר לקריאה בלבד אחרי חידוש שלא עבר",
   "billing.reopened": "העסק נפתח אחרי תשלום",
+  // ADM-02: the billing screen
+  "billing.requests_read": "צפייה ברשימת חיובי המנוי",
+  "billing.invoices_read": "צפייה ברשימת החשבוניות של Mexuz",
+  "billing.businesses_read": "צפייה במצב החיוב של העסקים",
   // RVW-124: a business's caps on new invoice issue requests
   "invoice_issue.cap": "מכסת בקשות להפקת מסמכים",
   "qr_external.unblock": "החזרת הקישורים החיצוניים בקודי QR",
