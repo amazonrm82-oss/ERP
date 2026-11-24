@@ -176,14 +176,25 @@ export function requestRefOf(text: unknown): string | null {
 }
 
 /**
+ * The kind of a ref requestRefOf answered: "exact" for a full lower-case request id, "short" for exactly 10 upper-case hex
+ * characters, else null. Mirrored by app.invoice_request_ref_kind (the pull's guard, migration _invoice_pull_short_ref.sql);
+ * both read tests/unit/fixtures/request-ref-kinds.json.
+ */
+export function requestRefKind(ref: string | null): "exact" | "short" | null {
+  if (ref === null) return null;
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(ref)) return "exact";
+  return /^[0-9A-F]{10}$/.test(ref) ? "short" : null;
+}
+
+/**
  * Whether a document's reference names this request: "exact" for the old form's full id, "short" for the new form's 10
  * characters (which another request could share: the lookup answers it only when it is the ONE such document), else null.
  */
 export function requestRefMatch(ref: string | null, idempotencyKey: string): "exact" | "short" | null {
-  if (ref === null) return null;
-  if (ref === idempotencyKey.toLowerCase()) return "exact";
-  const short = shortRequestRef(idempotencyKey);
-  return short !== null && ref.length === SHORT_LENGTH && ref === short ? "short" : null;
+  const kind = requestRefKind(ref);
+  if (kind === "exact") return ref === idempotencyKey.toLowerCase() ? "exact" : null;
+  if (kind === "short") return ref === shortRequestRef(idempotencyKey) ? "short" : null;
+  return null;
 }
 
 /** DOC-11's binding: the Morning business a key belongs to, as a SHA-256 (never the id itself in our database). */

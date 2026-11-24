@@ -13,7 +13,7 @@ import { createInvoiceDocumentsHandler } from "@/features/invoicing/pull-handler
 import { clearMorningTokens, createMorningInvoiceProvider, forgetMorningToken, morningTokenCount } from "@/features/invoicing/providers/morning";
 import { issueEndedText } from "@/features/invoicing/issue";
 import { MORNING_CHEQUE_ACCOUNT, MORNING_PAYMENT_OTHER } from "@/features/invoicing/morning-texts";
-import { chequeBankValue, documentVatType, existingClientId, morningAccountRef, morningChequeAccountMissing, morningSendsPaymentMethod, parseDocument, paymentRows, REQUEST_REF_FORM, requestRefMatch, requestRefOf, requestRefText, safePathId, shortRequestRef, tokenUrl } from "@/features/invoicing/providers/morning-api";
+import { chequeBankValue, documentVatType, existingClientId, morningAccountRef, morningChequeAccountMissing, morningSendsPaymentMethod, parseDocument, paymentRows, REQUEST_REF_FORM, requestRefKind, requestRefMatch, requestRefOf, requestRefText, safePathId, shortRequestRef, tokenUrl } from "@/features/invoicing/providers/morning-api";
 import { MORNING_PRODUCTION_BASE, MORNING_SANDBOX_BASE, morningBase } from "@/features/invoicing/providers/morning-env";
 import { invoiceProviderFor, invoiceProviderName, invoiceProviderPerBusiness } from "@/features/invoicing/providers/select";
 import { invoiceKeyPlain, invoiceProviderSourceFor, invoiceSecretContext } from "@/features/invoicing/providers/source-server";
@@ -21,6 +21,7 @@ import type { IssueRequest } from "@/features/invoicing/providers/types";
 import type { ClaimedJob } from "@/features/jobs/registry";
 
 import R from "./fixtures/morning/responses.json";
+import REF_KINDS from "./fixtures/request-ref-kinds.json";
 
 const BASE = MORNING_SANDBOX_BASE;
 const TOKEN_URL = "https://api.sandbox.morning.dev/idp/v1/oauth/token";
@@ -776,6 +777,13 @@ describe("DOC-06, owner (477): the printed reference is short and neutral; the o
     expect(shortRequestRef("not-a-uuid")).toBeNull();
     expect(requestRefText(REQ)).toBe(`אסמכתא: ${SHORT}`);
     expect(requestRefText(REQ, "long")).toBe(`Mexuz: ${REQ}`);
+  });
+
+  it("the shared fixture: requestRefOf's refs and their kind (app.invoice_request_ref_kind reads the same file)", () => {
+    for (const c of REF_KINDS.texts) expect(requestRefOf(c.text), c.text).toBe(c.ref);
+    for (const c of REF_KINDS.kinds) expect(requestRefKind(c.ref), String(c.ref)).toBe(c.kind);
+    // every ref requestRefOf answers has a kind
+    for (const c of REF_KINDS.texts) if (c.ref !== null) expect(requestRefKind(c.ref)).not.toBeNull();
   });
 
   it("requestRefOf reads both forms; the short one only as exactly 10 hex characters", () => {

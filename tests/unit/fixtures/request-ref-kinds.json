@@ -1,0 +1,28 @@
+{
+  "_comment": "DOC-06 / DOC-11 (owner (477), migration _invoice_pull_short_ref.sql): the request ref a provider document carries, as read by requestRefOf (morning-api.ts). requestRefKind() and app.invoice_request_ref_kind() must answer `kind` for each `ref`; requestRefOf(text) must answer `ref` for each `text`.",
+  "kinds": [
+    { "ref": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "kind": "exact" },
+    { "ref": "0f1e2d3c-4b5a-4968-8776-655443322110", "kind": "exact" },
+    { "ref": "0F1E2D3C-4B5A-4968-8776-655443322110", "kind": null },
+    { "ref": "0f1e2d3c4b5a49688776655443322110", "kind": null },
+    { "ref": "0F1E2D3C4B", "kind": "short" },
+    { "ref": "AAAAAAAAAA", "kind": "short" },
+    { "ref": "0f1e2d3c4b", "kind": null },
+    { "ref": "0F1E2D3C4", "kind": null },
+    { "ref": "0F1E2D3C4B5", "kind": null },
+    { "ref": "0F1E2D3C4G", "kind": null },
+    { "ref": " 0F1E2D3C4B", "kind": null },
+    { "ref": "", "kind": null },
+    { "ref": null, "kind": null }
+  ],
+  "texts": [
+    { "text": "Mexuz: aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "ref": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" },
+    { "text": "Mexuz: AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA", "ref": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" },
+    { "text": "אסמכתא: 0F1E2D3C4B", "ref": "0F1E2D3C4B" },
+    { "text": "הערה · אסמכתא: 0F1E2D3C4B · תודה", "ref": "0F1E2D3C4B" },
+    { "text": "אסמכתא: 0F1E2D3C4B5", "ref": null },
+    { "text": "אסמכתא: 0f1e2d3c4b", "ref": null },
+    { "text": "Mexuz: not-a-uuid", "ref": null },
+    { "text": "שום דבר", "ref": null }
+  ]
+}

@@ -1039,6 +1039,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // DOC-06 (owner (502)) redefines app.payments_cheque() of _cheques.sql, public.quick_sale() and
       // app.invoice_issue_payments_of() last (the cheque's account number)
       "_cheque_account.sql",
+      // DOC-06 / DOC-11 (owner (477)) redefines app.invoice_document_take() of _invoice_document_pulls.sql last (short ref)
+      "_invoice_pull_short_ref.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

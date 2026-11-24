@@ -303,6 +303,8 @@ const RERUN = [
   migrationFile("_landing_waitlist_sender.sql"),
   // DOC-06 (owner (502)) redefines app.payments_cheque(), public.quick_sale() and app.invoice_issue_payments_of() last
   migrationFile("_cheque_account.sql"),
+  // DOC-06 / DOC-11 (owner (477)) redefines app.invoice_document_take() last (the short request ref)
+  migrationFile("_invoice_pull_short_ref.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
