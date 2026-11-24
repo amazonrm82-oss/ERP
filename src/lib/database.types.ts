@@ -5602,6 +5602,10 @@ export type Database = {
       // BIL-09 (0162): 'cancelled' 90 days after suspension, OFF by default
       platform_suspension_cancel_status: { Args: Record<string, never>; Returns: Json };
       platform_set_suspension_cancel: { Args: { p_enabled: boolean }; Returns: Json };
+      // BIL-11: deleting a business 90 days after its subscription ended, OFF by default
+      platform_subscription_end_deletion_status: { Args: Record<string, never>; Returns: Json };
+      platform_set_subscription_end_deletion: { Args: { p_enabled: boolean }; Returns: Json };
+      platform_stop_subscription_end_deletion: { Args: { p_org: string }; Returns: Json };
       // new-lead notices to the owner of a suspended business (0163), OFF by default
       platform_suspended_lead_notices_status: { Args: Record<string, never>; Returns: Json };
       platform_set_suspended_lead_notices: { Args: { p_enabled: boolean }; Returns: Json };

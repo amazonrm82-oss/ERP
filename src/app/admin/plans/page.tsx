@@ -8,9 +8,26 @@ import { PageHeader } from "@/components/ui/page-header";
 import { TextLink } from "@/components/ui/text-link";
 import { businessPlanCanOpen } from "@/features/plans/capabilities";
 import { annualPriceLabel, AVAILABILITY_LABELS, monthlyPriceLabel, VAT_NOTE } from "@/features/plans/price";
-import { setPlanAvailabilityAction, setSuspendedLeadNoticesAction, setSuspensionCancelAction, setTrialEndAction, updatePlanAction } from "@/features/platform/actions";
+import {
+  setPlanAvailabilityAction,
+  setSubscriptionEndDeletionAction,
+  setSuspendedLeadNoticesAction,
+  setSuspensionCancelAction,
+  setTrialEndAction,
+  stopSubscriptionEndDeletionAction,
+  updatePlanAction,
+} from "@/features/platform/actions";
 import { PlatformForm } from "@/features/platform/components/platform-form";
-import { getPlanWaitlistCounts, getSuspendedLeadNoticesStatus, getSuspensionCancelStatus, getTrialEndStatus, listPlans, platformReady } from "@/features/platform/queries";
+import {
+  getPlanWaitlistCounts,
+  getSubscriptionEndStatus,
+  getSuspendedLeadNoticesStatus,
+  getSuspensionCancelStatus,
+  getTrialEndStatus,
+  listPlans,
+  platformReady,
+  type SubscriptionEndStatus,
+} from "@/features/platform/queries";
 import { formatDate, formatNumber } from "@/lib/format";
 import { paths } from "@/lib/paths";
 
@@ -21,12 +38,14 @@ const shekels = (agorot: number) => String(agorot / 100);
 export default async function AdminPlansPage() {
   const me = await platformReady();
   if (!me) return null;
-  const [plans, waiting, trialEnd, cancel, leadNotices] = await Promise.all([
+  const canSeeDeletion = me.role === "owner" || me.role === "finance";
+  const [plans, waiting, trialEnd, cancel, leadNotices, endDeletion] = await Promise.all([
     listPlans(),
     getPlanWaitlistCounts(),
     getTrialEndStatus(),
     getSuspensionCancelStatus(),
     getSuspendedLeadNoticesStatus(),
+    canSeeDeletion ? getSubscriptionEndStatus() : Promise.resolve(null),
   ]);
   const canEdit = me.role === "owner";
   const business = plans.find((plan) => plan.key === "business");
@@ -133,6 +152,7 @@ export default async function AdminPlansPage() {
           )}
         </CardBody>
       </Card>
+      {endDeletion ? <SubscriptionEndCard status={endDeletion} canEdit={canEdit} /> : null}
       {/* owner, 13 October 2026: a count of new leads to the owner of a suspended business, off until switched on */}
       <Card aria-labelledby="suspended-lead-notices" className="mb-5">
         <CardHeader id="suspended-lead-notices" title="התראת ליד חדש לעסק מושהה" />
@@ -202,5 +222,82 @@ export default async function AdminPlansPage() {
         ))}
       </div>
     </>
+  );
+}
+
+/** BIL-11 (owner (489) א): a business is deleted 90 days after its subscription ended, off until the owner switches it on. */
+function SubscriptionEndCard({ status, canEdit }: { status: SubscriptionEndStatus; canEdit: boolean }) {
+  return (
+    <Card aria-labelledby="subscription-end-deletion" className="mb-5">
+      <CardHeader id="subscription-end-deletion" title="מחיקת עסק 90 יום אחרי סיום המנוי" />
+      <CardBody className="space-y-3">
+        <p className="flex flex-wrap items-center gap-2">
+          <Badge tone={status.enabled ? "danger" : "neutral"}>{status.enabled ? "דולק" : "כבוי"}</Badge>
+          {status.enabled && status.enabledAt ? <span className="text-sm text-ink-soft">מאז {formatDate(status.enabledAt)}</span> : null}
+        </p>
+        <p className="text-md text-ink-soft">
+          כבוי: שום עסק לא נמחק ולא נשלחות הודעות. דולק: עסק שהגישה אליו נסגרה (סוף ניסיון בלי תשלום, או ביטול אחרי השעיה) נמחק 90 יום
+          אחרי שנסגר, ולפחות 30 יום מההודעה הראשונה, עם הודעות לבעלים 30 ו-7 ימים לפני. המחיקה היא המחיקה של בקשת בעלים: כל הנתונים והקבצים,
+          חוץ מהחשבוניות של Mexuz. עסק שנפתח שוב, שהצוות שינה לו מצב או חבילה ידנית, או שהמחיקה שלו נעצרה, לא נמחק.
+        </p>
+        {!status.purgeReady ? <p className="text-md">קובץ המחיקה עוד לא הודבק, ולכן שום עסק לא יימחק עד שיודבק.</p> : null}
+        <ul className="space-y-1 text-md">
+          <li>עסקים שהמנוי שלהם הסתיים: {formatNumber(status.ended)}</li>
+          <li>מחכים למחיקה: {formatNumber(status.waiting)}</li>
+          <li>קיבלו הודעה ראשונה: {formatNumber(status.told30)}</li>
+          <li>קיבלו תזכורת: {formatNumber(status.told7)}</li>
+          <li>עם כשל בהרצה: {formatNumber(status.failing)}</li>
+          <li>המחיקה נעצרה: {formatNumber(status.stopped)}</li>
+          <li>נמחקו: {formatNumber(status.deleted)}</li>
+        </ul>
+        {status.items.length > 0 ? (
+          <ul className="divide-y divide-line text-md">
+            {status.items.map((item) => (
+              <li key={item.orgId} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                <span>
+                  {item.business}: נסגר ב-{formatDate(item.endedAt)}, יימחק ב-{formatDate(item.deleteAt)}
+                  {item.told7 ? " (נשלחה תזכורת)" : item.told30 ? " (נשלחה הודעה)" : ""}
+                  {item.gaveUp ? ", ההרצה הפסיקה לנסות אחרי 3 כשלים (נדרש טיפול)" : item.failures > 0 ? `, ${formatNumber(item.failures)} כשלים` : ""}
+                </span>
+                <ConfirmButton
+                  variant="secondary"
+                  title="לעצור את המחיקה של העסק?"
+                  description={`${item.business} לא יימחק אחרי סיום המנוי הזה. אם נשלחה לבעלים הודעה, הם יקבלו הודעה שהמחיקה בוטלה.`}
+                  confirmLabel="עצירה"
+                  action={stopSubscriptionEndDeletionAction.bind(null, item.orgId)}
+                >
+                  עצירת המחיקה
+                </ConfirmButton>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {canEdit ? (
+          status.enabled ? (
+            <ConfirmButton
+              variant="secondary"
+              title="לכבות את המחיקה אחרי סיום המנוי?"
+              description="ימי המחיקה המתוכננים מתבטלים ושום עסק לא יימחק. הדלקה מחדש תתחיל שוב עם הודעות."
+              confirmLabel="כיבוי"
+              action={setSubscriptionEndDeletionAction.bind(null, false)}
+            >
+              כיבוי המחיקה
+            </ConfirmButton>
+          ) : (
+            <ConfirmButton
+              variant="danger"
+              title="להדליק את המחיקה אחרי סיום המנוי?"
+              description={`${formatNumber(status.ended)} עסקים שהמנוי שלהם הסתיים יקבלו יום מחיקה: 90 יום אחרי שנסגרו, ולפחות 30 יום מהיום, עם הודעות לבעלים לפני כן. מחיקה אי אפשר לבטל.`}
+              confirmLabel="הדלקה"
+              action={setSubscriptionEndDeletionAction.bind(null, true)}
+            >
+              הדלקת המחיקה
+            </ConfirmButton>
+          )
+        ) : (
+          <p className="text-sm text-ink-soft">רק בעלי הפלטפורמה מדליקים או מכבים את המחיקה.</p>
+        )}
+      </CardBody>
+    </Card>
   );
 }
