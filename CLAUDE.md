@@ -956,6 +956,13 @@ and build this CRM here instead. The old code is preserved on the branch
   A charge that may have reached the provider ends `unrecorded`, is never tried again, and only finance/owner staff close it
   (`platform_billing_close`, logged; (460) א; the owner sees "בבדיקה"); `crm-billing-stale` (hourly) marks a request whose job died.
   Pinned by md5 in test 396. The advisor's findings on the seven owner/platform definers and the five `app.billing_*` tables are expected.
+  Billing screen (ADM-02, migration 021366; an independent review): `/admin/billing` reads only `public.platform_billing_requests`,
+  `platform_billing_invoices` and `platform_billing_businesses` (definer, `app.require_platform(array['finance'])` first: finance and the
+  platform owner at aal2; support and readonly keep the one-business `platform_billing`; each read logged in `app.platform_log` with
+  filter codes only; closed filter lists, 22023 otherwise; limit 1..500). They answer states, amounts, numbers and dates only: never a
+  token, its ciphertext or binding, card digits or expiry (a method is `has_method` / `method_expired`), hosted page, provider ids,
+  idempotency key or tax id. Follow-up (review, medium): the counts and the per-business facts scan whole tables; bound them before the
+  tables grow large. The advisor's findings on the three definers are expected.
   In use (OPS-04, owner 26 October 2026, answer (א) and wave 3 use (1); conditions of 2 November 2026, answers (52)-(55); migration
    `_jobs_queue.sql`): the background job worker (`src/features/jobs/run-server.ts`, route `POST /api/jobs/run`, public prefix in
    `src/lib/supabase/proxy.ts`), woken by `app.wake_job_worker()` (pg_cron `crm-jobs-wake`, pg_net; `app.settings` `jobs_run_url`,
