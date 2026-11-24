@@ -131,7 +131,16 @@ const REVIEWED_MD5: Record<string, string> = {
   // environment, left out for the fake); the late answer names `doc_date` (review H1); owner (478) ב: one more refusal
   // (invoice:payment_changed) and the last answer's `payments` (app.invoice_issue_payments_of). Needs DOC-06's review.
   // delta review M-c: the named payments' locks after the job and request rows (app.invoice_payment_locks)
-  "public.invoice_issue_claim": "51291e33a02b57b00e3ec582d05505b4",
+  // owner (477) ג (_invoice_lookup_by_match.sql, was 51291e33a02b57b00e3ec582d05505b4): 021360's body; the late and the last
+  // answers add `match` (app.invoice_issue_match_of: type, date, total, our customer ref, the kept provider customer id, a
+  // credit's original provider id and the provider document ids already recorded; ids, codes and amounts only). Nothing else changed.
+  "public.invoice_issue_claim": "769bad088ec9ff059ab9771eaf33e263",
+  // owner (477) ג (_invoice_lookup_by_match.sql): the lookup's match, and its two helpers (no grants)
+  // delta review H-1 (b), M-1: recorded_ids = the provider ids other issue requests hold, business-wide, the day ± 1 (never
+  // pulled or inbox documents)
+  "app.invoice_issue_match_of": "9f8fb08c5ab5f9abd31326ea416022d5",
+  "app.invoice_request_customer_ref": "0f3ec6761ea535d3f485083a2754899a",
+  "app.invoice_kept_client_id": "bd2c0864873710b6271d8de2ca39276a",
   // DOC-14 (migration invoice_credit): 021297's body; marking a CREDIT request `checked` is for owners and admins only (hint
   // invoice_credit:check_admin). Was a666cd68ecd81f94257111bc67cb5741; issue requests unchanged.
   // delta review (was 448d0f82…): closing a request whose job was never claimed stamps provider_absent_at (never sent)
@@ -825,9 +834,23 @@ describe("issuing through the invoice provider", () => {
       const id = await closeAfterFailedTry(issuer, doc({ doc_type: "receipt" }));
       const job = await claimJob(id);
       // RVW-123: the late answer is the request's id and provider only, never the stored request; DOC-06 (review H1): and the
-      // document's date, so the lookup searches that day only (nothing of the customer)
+      // document's date; owner (477) ג: and the match (ids, codes and amounts only, never the customer block)
       const claimed = await claimOf(job);
-      expect(claimed).toEqual({ request_id: id, provider: "fake", late: true, doc_date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) });
+      expect(claimed).toEqual({
+        request_id: id,
+        provider: "fake",
+        late: true,
+        doc_date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+        match: {
+          type: "receipt",
+          date: claimed.doc_date,
+          total_agorot: expect.any(Number),
+          customer_ref: expect.stringMatching(/^(contact|company):[0-9a-f-]{36}$/),
+          kept_client_id: null,
+          original_provider_document_id: null,
+          recorded_ids: expect.any(Array),
+        },
+      });
       expect(await record(job, { ok: false, code: "auth", final: true })).toEqual({ status: "unrecorded", code: "check_provider" });
       await asService((q) => q("select public.finish_job($1, $2, false, 'auth', true)", [job.id, job.lease]));
       expect(await toldCheck(id)).toEqual([owner.id, admin.id, issuer.id].sort());
@@ -970,7 +993,9 @@ describe("issuing through the invoice provider", () => {
                                                  ('app', 'audit_log_credit_reason_erase'), ('app', 'invoice_credit_hand_room'),
                                                  ('app', 'invoice_issue_cap_take'), ('app', 'invoice_issue_caps_of'),
                                                  ('app', 'invoice_issue_hourly_cap_default'), ('app', 'invoice_issue_daily_cap_default'),
-                                                 ('public', 'platform_set_invoice_issue_cap'), ('public', 'platform_invoice_issue_cap'))
+                                                 ('public', 'platform_set_invoice_issue_cap'), ('public', 'platform_invoice_issue_cap'),
+                                                 ('app', 'invoice_issue_match_of'), ('app', 'invoice_request_customer_ref'),
+                                                 ('app', 'invoice_kept_client_id'))
                 order by 1`,
             )
           ).rows,

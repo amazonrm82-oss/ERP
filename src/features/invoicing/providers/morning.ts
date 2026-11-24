@@ -7,21 +7,26 @@
 // stored or returned. On every new token the adapter asks Morning which business the key belongs to and compares it with the
 // account ref the connection was made with (DOC-11's binding): another account = an auth failure, nothing is read or issued.
 //
-// DOC-09: Morning has no idempotency key we know of, so issueDocument and creditDocument first look the request's id up
-// (findDocument) and answer the document an earlier try made; only when the WHOLE search was read and nothing was found do
-// they issue (review H1: a search cut short answers a retry, never "not found"). Our request id is written on the document
-// (morning-api.ts, REQUEST_REF_FIELD). Review M1: every call takes the handler's AbortSignal; once it fired nothing more is
-// sent (checked before every request), so a try the handler gave up on never posts a document after the next try began.
+// DOC-09: Morning has no idempotency key we know of, so issueDocument and creditDocument first look for the document an
+// earlier try made and answer it; only when the WHOLE search was read and nothing was found do they issue (review H1: a search
+// cut short answers a retry, never "not found"). Owner (477) ג, 24 November 2026: nothing of our request is written on the
+// document any more (Morning prints every field it keeps), so the lookup matches by customer, the document's date (that day
+// only), type and total, and answers a document only when exactly ONE matches and it is not recorded here already; two or
+// more = a retry (lookup_incomplete), never a guess and never a new issue. A reference written before (the old "Mexuz: <uuid>"
+// or "אסמכתא: <10 hex>") is still read first. Review M1: every call takes the handler's AbortSignal; once it fired nothing more
+// is sent (checked before every request), so a try the handler gave up on never posts a document after the next try began.
 
 import type {
   CallOptions,
   CreditRequest,
+  DocumentMatch,
   DocumentsPage,
   InvoiceCustomer,
   InvoiceProduct,
   InvoiceProvider,
   IssueRequest,
   ListDocumentsQuery,
+  LookupHints,
   ProviderDocument,
   ProviderFailure,
   ProviderResult,
@@ -31,9 +36,12 @@ import {
   creditBody,
   documentBody,
   documentClient,
+  documentMatchVerdict,
   failureFor,
   isLastPage,
   itemBody,
+  matchCanDecide,
+  type MatchCriteria,
   morningAccountRef,
   morningChequeAccountMissing,
   morningSendsPaymentMethod,
@@ -80,43 +88,7 @@ export type MorningInvoiceProvider = InvoiceProvider & {
   readonly cacheKey: string;
   upsertCustomer(customer: InvoiceCustomer, knownId?: string | null, options?: CallOptions): Promise<ProviderResult<{ providerCustomerId: string }>>;
   upsertProduct(product: InvoiceProduct, knownId?: string | null, options?: CallOptions): Promise<ProviderResult<{ providerProductId: string }>>;
-  /**
-   * TEMP-DOC06-PROBE (owner (500) א): one raw call for the platform owner's sandbox probe (src/features/invoicing/probe/),
-   * answering Morning's status and JSON as they came. Remove after DOC-06 sandbox checks are verified.
-   */
-  probeRequest(method: "GET" | "POST" | "PUT" | "DELETE", path: string, body: unknown, options?: CallOptions): Promise<ProbeAnswer | ProviderFailure>;
-  /**
-   * TEMP-DOC06-PROBE: a document's PDF by the https link Morning answered (no key or token is sent with it), only from
-   * Morning's own hosts (probeHostAllowed), redirects followed by hand (each hop judged again, at most 3), at most 10 MB.
-   */
-  probeDownload(url: string, options?: CallOptions): Promise<ProbeDownload | ProviderFailure>;
 };
-
-/** TEMP-DOC06-PROBE: a raw answer (status and parsed JSON, null when the body was not JSON). */
-export type ProbeAnswer = { ok: true; status: number; json: unknown };
-/** TEMP-DOC06-PROBE: a download's outcome; `note` says why there are no bytes (a host refused, too large, a redirect loop). */
-export type ProbeDownload = { status: number | null; bytes: Uint8Array | null; note?: string };
-
-/** TEMP-DOC06-PROBE (review L6): the probe's calls, exact (method, path shape) pairs only. */
-const PROBE_ID = "[A-Za-z0-9-]{1,64}";
-const PROBE_CALLS: { method: "GET" | "POST" | "PUT" | "DELETE"; path: RegExp }[] = [
-  { method: "POST", path: /^\/clients$/ },
-  { method: "PUT", path: new RegExp(`^/clients/${PROBE_ID}$`) },
-  { method: "DELETE", path: new RegExp(`^/clients/${PROBE_ID}$`) },
-  { method: "POST", path: /^\/documents$/ },
-  { method: "GET", path: new RegExp(`^/documents/${PROBE_ID}$`) },
-  { method: "GET", path: new RegExp(`^/documents/${PROBE_ID}/download/links$`) },
-];
-export const probeCallAllowed = (method: string, path: string) => PROBE_CALLS.some((c) => c.method === method && c.path.test(path));
-
-/** TEMP-DOC06-PROBE (review M1): Morning's own domains; a host is allowed when it IS one or ends with "." + one. */
-const PROBE_PDF_DOMAINS = ["greeninvoice.co.il", "morning.co", "morning.dev"] as const;
-export function probeHostAllowed(hostname: string): boolean {
-  const host = hostname.toLowerCase().replace(/\.$/, "");
-  return PROBE_PDF_DOMAINS.some((domain) => host === domain || host.endsWith(`.${domain}`));
-}
-export const PROBE_PDF_MAX_BYTES = 10 * 1024 * 1024;
-const PROBE_MAX_REDIRECTS = 3;
 
 type CachedToken = { token: string; expiresAtMs: number; accountRef: string };
 const tokens = new Map<string, CachedToken>();
@@ -241,58 +213,107 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
   }
 
   /**
-   * DOC-09 / review H1, delta M-a, M-b: the document an earlier try made with this key. `not_found` ONLY when the last page
+   * DOC-09 / review H1, delta M-a, M-b: the document an earlier try made for this request. `not_found` ONLY when the last page
    * of the search was read in full; any failure on the way, a 404 included (the search's or /businesses/me's), a page cut
    * short, a missing page count on a full page, or a matching item that cannot be read answers a retry `lookup_incomplete` /
    * `answer_unreadable`, so a late lookup never ends `not_at_provider` on a guess and an issue never goes out on one.
+   * Owner (477) ג: first a reference written before 021377 (the old full id answers at once; the short one only when it is the
+   * ONE such document); then, with `criteria`, the ONE unrecorded document of the request's customer, day, type and total.
+   * Without criteria that can decide (no customer known), a miss is never "not found".
    */
   async function lookup(
     idempotencyKey: string,
     range: { from: string; to: string },
     signal: AbortSignal | undefined,
-    clientId: string | null = null,
+    criteria: MatchCriteria | null,
   ): Promise<ProviderResult<{ document: ProviderDocument }>> {
-    // review M2: only a client id that could go in a path is sent as a filter (else the search is not narrowed)
-    const client = clientId === null ? null : safePathId(clientId);
-    // owner (477): a short reference ("אסמכתא: <10 hex>") could be shared by another request: it is answered only when it is
-    // the ONE such document of the whole search; two = lookup_incomplete, never a wrong document
+    // independent review H2: the search is never narrowed by client (a document made under a client id this try does not
+    // know is seen, and judged "near" unless its customer is proven ours)
+    const judged = criteria;
     const shortMatches: unknown[] = [];
+    const candidates: unknown[] = [];
+    let unreadable = false;
     const answerOne = (item: unknown): ProviderResult<{ document: ProviderDocument }> => {
       const document = parseDocument(item);
       // it is there but cannot be read: never skipped (an issue would follow), a retry
       return document ? { ok: true, document } : { ok: false, kind: "retry", code: "answer_unreadable" };
     };
     for (let page = 1; page <= LOOKUP_PAGES; page += 1) {
-      const answer = await call("POST", PATHS.documentsSearch, searchBody({ from: range.from, to: range.to, page, pageSize: LOOKUP_PAGE_SIZE, clientId: client }), signal);
+      const answer = await call("POST", PATHS.documentsSearch, searchBody({ from: range.from, to: range.to, page, pageSize: LOOKUP_PAGE_SIZE }), signal);
       if (!answer.ok) return answer.code === "not_found" ? INCOMPLETE : answer;
       const parsed = parseSearchPage(answer.json);
       if (!parsed) return { ok: false, kind: "retry", code: "answer_unreadable" };
       for (const item of parsed.items) {
-        const match = requestRefMatch(rawRequestRef(item), idempotencyKey);
+        const ref = rawRequestRef(item);
+        const match = requestRefMatch(ref, idempotencyKey);
         if (match === "exact") return answerOne(item);
-        if (match === "short") shortMatches.push(item);
+        if (match === "short") {
+          shortMatches.push(item);
+          continue;
+        }
+        // a document carrying another request's reference is that request's, never this one's
+        if (ref !== null || judged === null) continue;
+        const verdict = documentMatchVerdict(item, judged);
+        if (verdict === "match") candidates.push(item);
+        // an unreadable item, or one that could be ours but is not proven: never "not found", never a guess
+        else if (verdict === "unreadable" || verdict === "near") unreadable = true;
       }
       if (shortMatches.length > 1) return INCOMPLETE;
       if (isLastPage(parsed, LOOKUP_PAGE_SIZE)) {
-        return shortMatches.length === 1 ? answerOne(shortMatches[0]) : { ok: false, kind: "refused", code: "not_found" };
+        if (shortMatches.length === 1) return answerOne(shortMatches[0]);
+        // nothing on the document names the request: without a customer to match, a miss proves nothing
+        if (judged === null || !matchCanDecide(judged)) return INCOMPLETE;
+        if (unreadable || candidates.length > 1) return INCOMPLETE;
+        if (candidates.length === 1) return answerOne(candidates[0]);
+        return { ok: false, kind: "refused", code: "not_found" };
       }
     }
     return INCOMPLETE;
   }
 
-  /**
-   * Review M2: the day we sent with the request (the issue's pre-check, or a late lookup's document date) ± 1 day (a day
-   * boundary in another zone); no known day: ~14 months.
-   */
+  /** The day we sent ± 1 (review M2, M1: a match is judged on its own day, a neighbouring day is "near"); none: ~14 months. */
   const aroundRange = (date: string | null) => {
     const day = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? Date.parse(`${date}T12:00:00Z`) : NaN;
     return Number.isNaN(day) ? { from: addDays(now(), -400), to: addDays(now(), 31) } : { from: addDays(day, -1), to: addDays(day, 1) };
   };
 
+  /** A credit's client is its original's: read it (null when Morning answers no id). */
+  async function originalClient(originalId: string, signal: AbortSignal | undefined): Promise<ProviderResult<{ id: string | null; name: string | null; ref: string | null }>> {
+    const safe = safePathId(originalId);
+    if (safe === null) return { ok: false, kind: "refused", code: "original_not_found" };
+    const original = await call("GET", PATHS.document(safe), undefined, signal);
+    if (!original.ok) return original.code === "not_found" ? { ok: false, kind: "refused", code: "original_not_found" } : original;
+    const client = documentClient(original.json);
+    return { ok: true, id: client.id, name: client.name, ref: parseDocument(original.json)?.customerRef ?? null };
+  }
+
+  /** Owner (477) ג: a late lookup's match, from the claim (a credit's client read from its original first). */
+  async function lookupByMatch(idempotencyKey: string, match: DocumentMatch, signal: AbortSignal | undefined): Promise<ProviderResult<{ document: ProviderDocument }>> {
+    let clientIds = new Set<string>(match.keptClientId ? [match.keptClientId] : []);
+    let customerRef = match.customerRef;
+    if (match.type === "credit_invoice") {
+      if (!match.originalProviderDocumentId) return INCOMPLETE;
+      const original = await originalClient(match.originalProviderDocumentId, signal);
+      // the original cannot be read: nothing says the credit is not there
+      if (!original.ok) return original.code === "original_not_found" ? INCOMPLETE : original;
+      clientIds = new Set(original.id ? [original.id] : []);
+      customerRef = original.ref ?? customerRef;
+    }
+    const criteria: MatchCriteria = {
+      type: match.type,
+      date: match.date,
+      totalAgorot: match.totalAgorot,
+      clientIds,
+      customerRef,
+      recordedIds: new Set(match.recordedIds),
+    };
+    return lookup(idempotencyKey, aroundRange(match.date), signal, criteria);
+  }
+
   async function issued(answer: Answer): Promise<ProviderResult<{ document: ProviderDocument }>> {
     if (!answer.ok) return answer;
     const document = parseDocument(answer.json);
-    // the document may exist at Morning: never "refused"; the next try's lookup finds it by our request id
+    // the document may exist at Morning: never "refused"; the next try's lookup finds it by customer, day, type and total
     return document ? { ok: true, document } : { ok: false, kind: "retry", code: "answer_unreadable" };
   }
 
@@ -345,7 +366,7 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
       const result = await upsert(PATHS.items, PATHS.item, itemBody(product), knownId, callOptions?.signal);
       return result.ok ? { ok: true, providerProductId: result.id } : result;
     },
-    async issueDocument(request: IssueRequest, callOptions?: CallOptions & { lookupClientId?: string | null }) {
+    async issueDocument(request: IssueRequest, callOptions?: CallOptions & LookupHints) {
       const signal = callOptions?.signal;
       // owner (501): a payment of method "other" is never sent to Morning (the action refused it already; checked again)
       if ((request.payments ?? []).some((payment) => !morningSendsPaymentMethod(payment.method))) {
@@ -359,22 +380,48 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
       if ((request.type === "receipt" || request.type === "tax_invoice_receipt") && !paymentsCover(request.payments ?? [], request.totals.totalAgorot)) {
         return { ok: false, kind: "refused", code: "payment_missing" };
       }
-      const found = await lookup(request.idempotencyKey, aroundRange(request.date), signal, callOptions?.lookupClientId ?? null);
-      if (found.ok || found.code !== "not_found") return found;
+      // owner (477) ג: the document an earlier try made, by the request's customer (proven by a known client id or our ref), day, type
+      // and total; documents already recorded here are never taken
+      const kept = callOptions?.keptClientId ?? null;
+      const criteria: MatchCriteria = {
+        type: request.type,
+        date: request.date,
+        totalAgorot: request.totals.totalAgorot,
+        clientIds: new Set([kept, request.providerCustomerId ?? null].filter((id): id is string => typeof id === "string" && id !== "")),
+        customerRef: request.customer.externalRef,
+        recordedIds: new Set(callOptions?.recordedIds ?? []),
+      };
+      // lead: a first try cannot have reached Morning, so it looks nothing up (another document like it is not ours)
+      if (callOptions?.earlierTry !== false) {
+        const found = await lookup(request.idempotencyKey, aroundRange(request.date), signal, criteria);
+        if (found.ok || found.code !== "not_found") return found;
+      }
       return issued(await call("POST", PATHS.documents, documentBody(request), signal));
     },
-    async creditDocument(request: CreditRequest, callOptions?: CallOptions) {
+    async creditDocument(request: CreditRequest, callOptions?: CallOptions & Pick<LookupHints, "recordedIds" | "earlierTry">) {
       const signal = callOptions?.signal;
-      const originalId = safePathId(request.originalProviderDocumentId);
-      if (originalId === null) return { ok: false, kind: "refused", code: "original_not_found" };
-      const found = await lookup(request.idempotencyKey, aroundRange(request.date), signal);
-      if (found.ok || found.code !== "not_found") return found;
-      const original = await call("GET", PATHS.document(originalId), undefined, signal);
-      if (!original.ok) return original.code === "not_found" ? { ok: false, kind: "refused", code: "original_not_found" } : original;
-      return issued(await call("POST", PATHS.documents, creditBody(request, documentClient(original.json)), signal));
+      // owner (477) ג: the credit's client is the original's; the lookup matches by it, the day, the type and the total
+      const original = await originalClient(request.originalProviderDocumentId, signal);
+      if (!original.ok) return original;
+      const criteria: MatchCriteria = {
+        type: "credit_invoice",
+        date: request.date,
+        totalAgorot: request.totals.totalAgorot,
+        clientIds: new Set(original.id ? [original.id] : []),
+        customerRef: original.ref,
+        recordedIds: new Set(callOptions?.recordedIds ?? []),
+      };
+      if (callOptions?.earlierTry !== false) {
+        const found = await lookup(request.idempotencyKey, aroundRange(request.date), signal, criteria);
+        if (found.ok || found.code !== "not_found") return found;
+      }
+      return issued(await call("POST", PATHS.documents, creditBody(request, { id: original.id, name: original.name }), signal));
     },
     async findDocument(idempotencyKey, callOptions) {
-      return lookup(idempotencyKey, aroundRange(callOptions?.date ?? null), callOptions?.signal, callOptions?.clientId ?? null);
+      const match = callOptions?.match ?? null;
+      if (match) return lookupByMatch(idempotencyKey, match, callOptions?.signal);
+      // no match: only a reference written before 021377 can be found, and a miss is never "not found"
+      return lookup(idempotencyKey, aroundRange(callOptions?.date ?? null), callOptions?.signal, null);
     },
     async getDocument(providerDocumentId, callOptions) {
       const id = safePathId(providerDocumentId);
@@ -402,77 +449,6 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
     async verifyWebhook() {
       // Morning's webhooks are out of DOC-06's scope: nothing it is shown is accepted
       return false;
-    },
-    // TEMP-DOC06-PROBE: remove after DOC-06 sandbox checks are verified (the probe page and these two go together)
-    async probeRequest(method, path, body, callOptions) {
-      const signal = callOptions?.signal;
-      if (!probeCallAllowed(method, path)) return BAD_ID;
-      const t = await token(false, signal);
-      if (!t.ok) return t;
-      if (signal?.aborted) return ABORTED;
-      const answer = await http(`${base}${path}`, { method, token: t.token, body, signal });
-      return { ok: true, status: answer.status, json: answer.json };
-    },
-    async probeDownload(url, callOptions) {
-      // review M1: https on Morning's own hosts only, every hop judged again, the body read as a stream with a hard cap
-      const judge = (raw: string, relativeTo?: URL): URL | ProbeDownload | ProviderFailure => {
-        let parsed: URL;
-        try {
-          parsed = relativeTo ? new URL(raw, relativeTo) : new URL(raw);
-        } catch {
-          return BAD_ID;
-        }
-        if (parsed.protocol !== "https:" || parsed.username !== "" || parsed.password !== "") return BAD_ID;
-        if (!probeHostAllowed(parsed.hostname)) return { status: null, bytes: null, note: `host not allowed: ${parsed.hostname}` };
-        return parsed;
-      };
-      let target = judge(url);
-      const own = new AbortController();
-      const limit = AbortSignal.timeout(timeoutMs);
-      const signal = AbortSignal.any(callOptions?.signal ? [limit, own.signal, callOptions.signal] : [limit, own.signal]);
-      for (let hop = 0; hop <= PROBE_MAX_REDIRECTS; hop += 1) {
-        if (!(target instanceof URL)) return target;
-        if (signal.aborted) return ABORTED;
-        const response = await doFetch(target.toString(), { method: "GET", signal, cache: "no-store", redirect: "manual" });
-        if (response.status >= 300 && response.status < 400) {
-          const location = response.headers.get("location");
-          await response.body?.cancel().catch(() => undefined);
-          if (!location) return { status: response.status, bytes: null, note: "redirect without a location" };
-          target = judge(location, target);
-          continue;
-        }
-        if (!response.ok) {
-          await response.body?.cancel().catch(() => undefined);
-          return { status: response.status, bytes: null };
-        }
-        const length = Number(response.headers.get("content-length") ?? "0");
-        if (length > PROBE_PDF_MAX_BYTES || !response.body) {
-          own.abort();
-          return { status: response.status, bytes: null, note: length > PROBE_PDF_MAX_BYTES ? "larger than 10 MB" : "no body" };
-        }
-        const reader = response.body.getReader();
-        const chunks: Uint8Array[] = [];
-        let total = 0;
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          total += value.byteLength;
-          if (total > PROBE_PDF_MAX_BYTES) {
-            own.abort();
-            await reader.cancel().catch(() => undefined);
-            return { status: response.status, bytes: null, note: "larger than 10 MB" };
-          }
-          chunks.push(value);
-        }
-        const bytes = new Uint8Array(total);
-        let at = 0;
-        for (const chunk of chunks) {
-          bytes.set(chunk, at);
-          at += chunk.byteLength;
-        }
-        return { status: response.status, bytes };
-      }
-      return { status: null, bytes: null, note: "more than 3 redirects" };
     },
   };
 }

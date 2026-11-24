@@ -130,32 +130,23 @@ export const CREDIT_LINK_TYPE = "link";
 // ---------------------------------------------------------------------------------------------------------------------
 
 /**
- * Owner (477): our request id goes into a document field. Morning's document has no field that is kept but not printed
- * (spec, 24 November 2026; the sandbox PDFs show `remarks` printed), so it stays in `remarks`. findDocument looks only for
- * this field's value: never by customer, date or amount (owner (477): matching by them is refused).
+ * Owner (477) ג, 24 November 2026: Morning's document has no field that is kept but not printed (the sandbox showed
+ * `accountingKey`, `externalId`, `reference` and `internalRemarks` neither kept nor printed, and `remarks` printed), so NOTHING
+ * of our request is written on a document any more: no remarks, no reference. A request with no provider id is found by what
+ * its document would be (documentMatchVerdict, morning.ts lookup). The two forms written before, "Mexuz: <uuid>" and
+ * "אסמכתא: <first 10 hex>", are still READ from `remarks`, so documents already issued with one (in the sandbox) are still
+ * recognized as a request's own.
  */
 export const REQUEST_REF_FIELD: string = "remarks";
 const REF_PREFIX = "Mexuz: ";
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
-
-/**
- * Owner (477), 24 November 2026: with no hidden field, the printed reference is neutral and short, "אסמכתא: <ref>", where
- * ref = the first 10 hex characters of the request id, upper case, no dashes. One constant: "long" goes back to
- * "Mexuz: <uuid>". Documents already issued in the old form are still read (requestRefOf takes both).
- */
-export const REQUEST_REF_FORM: "short" | "long" = "short";
 const SHORT_PREFIX = "אסמכתא: ";
 const SHORT_LENGTH = 10;
 const SHORT_REF = /^[0-9A-F]{10}(?![0-9A-Za-z])/;
 
-/** The short reference of a request id (null when it is not a uuid). */
+/** The short reference of a request id, as documents issued before 021377 printed it (null when it is not a uuid). */
 export function shortRequestRef(idempotencyKey: string): string | null {
   return UUID.test(idempotencyKey) ? idempotencyKey.replace(/-/g, "").slice(0, SHORT_LENGTH).toUpperCase() : null;
-}
-
-export function requestRefText(idempotencyKey: string, form: "short" | "long" = REQUEST_REF_FORM): string {
-  const short = form === "short" ? shortRequestRef(idempotencyKey) : null;
-  return short ? `${SHORT_PREFIX}${short}` : `${REF_PREFIX}${idempotencyKey}`;
 }
 
 /**
@@ -294,17 +285,30 @@ export function paymentRows(payments: InvoicePayment[], totalAgorot: number): Re
 }
 
 /**
- * Owner (482) א: what a cheque line's bank field carries: our bank code (e.g. "12"), accepted by Morning's sandbox on
- * 24 November 2026 (owner: the code stays). "name" (the Hebrew name from ISRAELI_BANKS) is kept for the probe. A bank of
- * kind "other" always sends the name the person typed (`cheque_bank_name`).
+ * Owner (482), 24 November 2026: Morning prints "בנק " before a cheque line's `bankName` (the sandbox printed "בנק בנק הפועלים"
+ * for the full name and "בנק 12" for the code), so the line carries the bank's Hebrew name WITHOUT the word "בנק" ("הפועלים",
+ * "לאומי", "הבינלאומי"), mapped from our bank code (ISRAELI_BANKS); a leading "הבנק " is removed too. A name that does not start with the word is sent whole. A bank of kind
+ * "other" sends the name the person typed (`cheque_bank_name`), its leading "בנק " removed. "code" (our bank code) is kept as
+ * a one-line switch.
  */
-export const CHEQUE_BANK_VALUE: "code" | "name" = "code";
+export const CHEQUE_BANK_VALUE: "code" | "name" = "name";
+
+// review L4: "הבנק הבינלאומי" goes as "הבינלאומי" (a leading "הבנק " is the same word)
+const BANK_WORD = /^ה?בנק(?:\s+|$)/;
+
+/** A bank's name as Morning should get it: a leading "בנק " or "הבנק " removed and trimmed (null when nothing is left). */
+export function morningBankName(name: string | null): string | null {
+  if (name === null) return null;
+  const stripped = name.trim().replace(BANK_WORD, "").trim();
+  return stripped === "" ? null : stripped;
+}
 
 export function chequeBankValue(cheque: { bank: string | null; bankName: string | null }, mode: "code" | "name" = CHEQUE_BANK_VALUE): string | null {
   if (cheque.bank === null) return null;
-  if (cheque.bank === OTHER_BANK) return cheque.bankName && cheque.bankName.trim() !== "" ? cheque.bankName.trim() : null;
+  if (cheque.bank === OTHER_BANK) return morningBankName(cheque.bankName);
   if (mode === "code") return cheque.bank;
-  return ISRAELI_BANKS.find((b) => b.code === cheque.bank)?.name ?? cheque.bank;
+  const known = ISRAELI_BANKS.find((b) => b.code === cheque.bank);
+  return known ? morningBankName(known.name) : cheque.bank;
 }
 
 /** Whether the payments cover the total (a receipt is never sent with less; nothing is made up). */
@@ -322,7 +326,7 @@ export function documentBody(request: IssueRequest): Record<string, unknown> {
     lang: request.locale,
     currency: "ILS",
     vatType: documentVatType(request.lines),
-    [REQUEST_REF_FIELD]: requestRefText(request.idempotencyKey),
+    // owner (477) ג: no remarks and no reference of our request (Morning prints them); the lookup matches instead
     // VERIFY AGAINST SANDBOX: that Morning emails the document only when the client carries emails and attachment is true
     attachment: request.sendEmail,
     client: {
@@ -346,7 +350,7 @@ export function creditBody(request: CreditRequest, originalClient: { id: string 
     currency: "ILS",
     vatType: documentVatType(request.lines),
     description: request.reason,
-    [REQUEST_REF_FIELD]: requestRefText(request.idempotencyKey),
+    // owner (477) ג: no remarks and no reference of our request
     linkedDocumentIds: [request.originalProviderDocumentId],
     linkType: CREDIT_LINK_TYPE,
     attachment: false,
@@ -521,6 +525,67 @@ export function isLastPage(parsed: { items: unknown[]; page: number; pages: numb
 /** Delta review M-b: the request ref of a RAW search item, read before the item is parsed. */
 export function rawRequestRef(raw: unknown): string | null {
   return isObject(raw) ? requestRefOf(raw[REQUEST_REF_FIELD]) : null;
+}
+
+/**
+ * Owner (477) ג: what an earlier try's document would be. `clientIds` are the provider customer ids this try knows for the
+ * request's customer (the kept one, the one this try's upsert answered, a credit's original's); `customerRef` our ref as the
+ * client's accountingKey. The search is never narrowed by client (independent review H2): a document made under a client id
+ * this try does not know must still be seen.
+ */
+export type MatchCriteria = {
+  type: ProviderDocumentType;
+  date: string;
+  totalAgorot: number;
+  clientIds: ReadonlySet<string>;
+  customerRef: string | null;
+  recordedIds: ReadonlySet<string>;
+};
+
+/** Whether the criteria can tell a document is the request's at all (a customer is known); else a miss proves nothing. */
+export const matchCanDecide = (criteria: MatchCriteria) => criteria.clientIds.size > 0 || criteria.customerRef !== null;
+
+/** Lead, 24 November 2026: a total within this many agorot of ours may be ours rounded by Morning: never "not found". */
+export const MATCH_NEAR_AGOROT = 100;
+
+/** Whole days between two YYYY-MM-DD dates (null when either cannot be read). */
+function daysApart(a: string, b: string): number | null {
+  const x = Date.parse(`${a}T12:00:00Z`);
+  const y = Date.parse(`${b}T12:00:00Z`);
+  return Number.isNaN(x) || Number.isNaN(y) ? null : Math.round(Math.abs(x - y) / 86_400_000);
+}
+
+/**
+ * Owner (477) ג, the lead's rules and the independent review (H2, M1, M2): one search item (the search covers the day ± 1)
+ * against what the request's document would be. When in doubt on a retry the lookup answers lookup_incomplete, never
+ * "not found":
+ * - "match" ONLY for the same type, the same day and the same total with VAT (exact in agorot; a credit's amount as a
+ *   positive amount), not recorded here, whose customer is PROVEN the request's: its client id is one this try knows, or its
+ *   accountingKey is our ref;
+ * - "near" for an item of the same type, not recorded here, on the day or a day next to it, whose total is exact or within
+ *   1..100 agorot (MATCH_NEAR_AGOROT: Morning may round differently, owner (480) ג), that is not a "match" (another day, a
+ *   near total, or a customer not proven ours: no client id, an unknown one, no matching accountingKey): a retry;
+ * - "unreadable" for an item we cannot read whose amount could be ours: a retry;
+ * - "no" otherwise. An item carrying a reference of another request is never the request's (the caller skips it).
+ */
+export function documentMatchVerdict(raw: unknown, criteria: MatchCriteria): "match" | "near" | "unreadable" | "no" {
+  const document = parseDocument(raw);
+  if (!document) {
+    const amount = isObject(raw) ? toAgorot(raw.amount) : null;
+    return amount === null || Math.abs(Math.abs(amount) - criteria.totalAgorot) <= MATCH_NEAR_AGOROT ? "unreadable" : "no";
+  }
+  if (document.type !== criteria.type) return "no";
+  const apart = daysApart(document.date, criteria.date);
+  if (apart === null || apart > 1) return "no";
+  const off = Math.abs(document.totalAgorot - criteria.totalAgorot);
+  if (off > MATCH_NEAR_AGOROT) return "no";
+  if (criteria.recordedIds.has(document.providerDocumentId)) return "no";
+  const clientId = document.client?.providerClientId ?? null;
+  const ref = document.customerRef === null ? null : document.customerRef.toLowerCase();
+  const proven =
+    (clientId !== null && criteria.clientIds.has(clientId)) ||
+    (ref !== null && criteria.customerRef !== null && ref === criteria.customerRef.toLowerCase());
+  return proven && apart === 0 && off === 0 ? "match" : "near";
 }
 
 /** A PDF link: the Hebrew one, else the original. VERIFY AGAINST SANDBOX. */

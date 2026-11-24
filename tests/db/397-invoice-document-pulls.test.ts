@@ -45,7 +45,15 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.invoice_document_pulls_sweep": "427a3313cbe31c4c0d31fbfd043114a4",
   "app.invoice_document_shape": "3af5c3697c0a8f10bfb27958197281d6",
   // owner (477), _invoice_pull_short_ref.sql: 021355's body plus the short request ref (was a4198366f97df381af5fa0166244cdc9)
-  "app.invoice_document_take": "1a6971631bba9428fc4d2f811ea30169",
+  // owner (477) ג, _invoice_lookup_by_match.sql (was 1a6971631bba9428fc4d2f811ea30169): 021376's body plus one step before the
+  // number check: a document app.invoice_document_awaited names (an unrecorded live request of the same customer, day, type
+  // and a total within 100 agorot; delta review H-1: any customer unless it proves another; the same day) answers 'issued_here'.
+  // Nothing else changed (the comment above the step changed with it).
+  "app.invoice_document_take": "13a90ddb381285a1f7b0df941ab4c8f4",
+  // review H1 (total within 100 agorot), M4 (only a request whose job was claimed at least once), delta review H-1 (a) (the
+  // customer unless its accountingKey proves another customer of the business); re-review: the request's own day only
+  "app.invoice_document_awaited": "05a16689c47de883c11a10821ce7dc50",
+  "app.invoice_ref_customer_exists": "58ea9ee37ceb8a87e92ae70ee9fe9610",
   "app.invoice_inbox_phone": "d0d69d0a6f34cf0075561864d7752b06",
   "app.invoice_inbox_reader": "99de40d9023ae32f36c220d23e4e78a4",
   // 021345's list plus documents.pull and documents.import
@@ -54,7 +62,9 @@ const REVIEWED_MD5: Record<string, string> = {
   // 021345's body plus one branch: exactly {pull_id} for the two kinds
   // LND-13 sender (_landing_waitlist_sender.sql, owner (491) א, was 014c6e2d…): 021354's body plus one branch, exactly {waitlist_id}
   "app.job_payload_ok": "42245913e7cb66acad2619b845803c2c",
-  "app.queue_invoice_document_pulls": "0bf68f6e39618b6a1f84822734ca960b",
+  // 021377 (_invoice_lookup_by_match.sql, was 0bf68f6e39618b6a1f84822734ca960b): 021355's body; the periodic pull starts 2 days
+  // before the last done pull's last day (was 1), so a document held back while its issue request was live is read again.
+  "app.queue_invoice_document_pulls": "357ae20979cadad3bc4db3f6bccf1c52",
   // owner (472) ג: 021076's body plus `d.imported_at is null` only
   "app.scheduled_debt_overdue": "d0d58a59ff19518f1fbb661391034015",
   // owner (472) ג: 021226's body plus `d.imported_at is null` only
@@ -307,6 +317,159 @@ describe("pulling the provider's documents", () => {
     expect(await inboxRow(ambiguous.provider_document_id)).toBeUndefined();
     expect(await recordedOn(unknown.provider_document_id)).toMatchObject({ contact_id: byRef });
     expect(await recordedOn(notShort.provider_document_id)).toMatchObject({ contact_id: byRef });
+  });
+
+  // owner (477) ג (_invoice_lookup_by_match.sql): nothing of a request is printed on a Morning document any more, so a document
+  // that matches exactly an issue request of ours that is not recorded yet and may still be (same customer, day, type, total)
+  // is left to invoice.issue; the issue's lookup is handed the ids already recorded here (app.invoice_issue_match_of)
+  describe("owner (477) ג: an unrecorded live request of the same customer, day, type and total", () => {
+    const madeRequests: string[] = [];
+    // a request of this business with its invoice.issue job, as invoice_issue_open leaves it (the parts the rules read)
+    const request = (payload: Record<string, unknown>, over: { status?: string; error?: string | null; providerId?: string | null; jobStatus?: string; attempts?: number } = {}) =>
+      asAdmin(async (q) => {
+        const id = randomUUID();
+        const job = (await one<{ id: string }>(q, "select app.enqueue_job($1, 'invoice.issue', $2) as id", [org, JSON.stringify({ request_id: id })])).id;
+        // a request that may be at Morning was claimed at least once (review M4); attempts 0 = never tried
+        await q("update app.jobs set attempts = $1 where id = $2", [over.attempts ?? 1, job]);
+        if (over.jobStatus) await q("update app.jobs set status = $1, finished_at = now() where id = $2", [over.jobStatus, job]);
+        await q(
+          `insert into app.invoice_issue_requests (id, organization_id, idempotency_key, provider, requested_by, source, payload, status, error_code, provider_document_id, job_id)
+           values ($1, $2, gen_random_uuid(), 'fake', $3, '{}'::jsonb, $4, $5, $6, $7, $8)`,
+          [id, org, owner.id, JSON.stringify(payload), over.status ?? "pending", over.error ?? null, over.providerId ?? null, job],
+        );
+        madeRequests.push(id);
+        return id;
+      });
+    const payload = (contact: string, total = 23600, over: Record<string, unknown> = {}) => ({
+      doc_type: "tax_invoice",
+      doc_date: "2026-11-03",
+      totals: { net_agorot: total - 3600, vat_agorot: 3600, total_agorot: total, rate_bp: 1800, prices_include_vat: false },
+      customer: { external_ref: `contact:${contact}`, name: "x", tax_id: null, address: null, email: null, is_business: false },
+      ...over,
+    });
+    const matchOf = (id: string) =>
+      asAdmin(async (q) => (await one<{ m: Record<string, unknown> }>(q, "select app.invoice_issue_match_of(r) as m from app.invoice_issue_requests r where r.id = $1", [id])).m);
+
+    afterAll(() =>
+      asAdmin(async (q) => {
+        await q("update app.invoice_issue_requests set status = 'failed', error_code = 'test', finished_at = now() where id = any($1::uuid[])", [madeRequests]);
+        await q("update app.jobs set status = 'done', lease_id = null, locked_until = null, finished_at = now() where kind = 'invoice.issue' and payload ->> 'request_id' = any($1::text[])", [madeRequests]);
+      }),
+    );
+
+    it("one matching request, or two: the document is skipped, whatever its customer unless it proves another; a recorded, ended or different request does not hold it", async () => {
+      const keptClient = `cli_${randomUUID().slice(0, 8)}`;
+      await asAdmin((q) =>
+        q("insert into app.invoice_provider_customers (organization_id, provider, contact_id, provider_customer_id, details_sha256) values ($1, 'fake', $2, $3, $4)", [org, byTax, keptClient, "0".repeat(64)]),
+      );
+      await request(payload(byRef));
+      await request(payload(byPhone, 34000));
+      await request(payload(byPhone, 34000));
+      // the late state (closed while its job may still run a lookup) still holds it
+      await request(payload(byTax, 45000), { status: "unrecorded", error: "closed" });
+      // a request that already knows its provider id, or whose job can no longer run, or that ended final, holds nothing
+      await request(payload(byRef, 56000), { providerId: `fake_doc_known_${randomUUID().slice(0, 8)}` });
+      await request(payload(byRef, 67000), { jobStatus: "dead" });
+      await request(payload(byRef, 78000), { status: "unrecorded", error: "check_provider" });
+      // review H1: a total within 100 agorot of the request's (Morning may round differently) is held back too
+      await request(payload(byRef, 89000));
+      // review M4: a request whose job was never claimed cannot be at Morning: it holds nothing
+      await request(payload(byRef, 91000), { attempts: 0 });
+
+      const pull = await makePull();
+      const job = await claimJobOf(pull);
+      await claimOf(job);
+      const day = { date: "2026-11-03", net_agorot: null, vat_agorot: null, rate_bp: null };
+      const docs = {
+        one: doc({ ...day, total_agorot: 23600 }, { ref: `contact:${byRef}` }),
+        two: doc({ ...day, total_agorot: 34000 }, { ref: `contact:${byPhone}` }),
+        // matched by the provider customer id kept for the request's customer (no ref on it)
+        byClient: doc({ ...day, total_agorot: 45000 }, { provider_customer_id: keptClient }),
+        otherAmount: doc({ ...day, total_agorot: 23701 }, { ref: `contact:${byRef}` }),
+        // another day (only the request's own day is held)
+        otherDay: doc({ date: "2026-11-05", total_agorot: 23600, net_agorot: null, vat_agorot: null, rate_bp: null }, { ref: `contact:${byRef}` }),
+        // delta review H-1 (a): Morning does not echo our accountingKey: a document under a client we never learnt, or a ref of
+        // no customer here, is held back all the same; re-review: only on the request's own day (a neighbouring day is not held)
+        unknownClient: doc({ ...day, total_agorot: 23600 }, { provider_customer_id: `cli_unknown_${randomUUID().slice(0, 8)}` }),
+        unknownRef: doc({ ...day, total_agorot: 34000 }, { ref: `contact:${randomUUID()}` }),
+        adjacentDay: doc({ date: "2026-11-02", total_agorot: 23600, net_agorot: null, vat_agorot: null, rate_bp: null }, { name: "לקוח חדש" }),
+        otherType: doc({ ...day, type: "proforma", allocation_number: null, total_agorot: 23600 }, { ref: `contact:${byRef}` }),
+        otherCustomer: doc({ ...day, total_agorot: 23600 }, { ref: `contact:${byTax}` }),
+        known: doc({ ...day, total_agorot: 56000 }, { ref: `contact:${byRef}` }),
+        dead: doc({ ...day, total_agorot: 67000 }, { ref: `contact:${byRef}` }),
+        final: doc({ ...day, total_agorot: 78000 }, { ref: `contact:${byRef}` }),
+        near: doc({ ...day, total_agorot: 89050 }, { ref: `contact:${byRef}` }),
+        farther: doc({ ...day, total_agorot: 89101 }, { ref: `contact:${byRef}` }),
+        neverTried: doc({ ...day, total_agorot: 91000 }, { ref: `contact:${byRef}` }),
+      };
+      const answer = await record(job, { ok: true, documents: Object.values(docs), next_cursor: null });
+      expect(answer).toMatchObject({ recorded: 9, skipped: 6, to_assign: 1 });
+      await finish(job);
+      expect(await inboxRow(docs.adjacentDay.provider_document_id)).toMatchObject({ status: "open" });
+      for (const skipped of [docs.one, docs.two, docs.byClient, docs.near, docs.unknownClient, docs.unknownRef]) {
+        expect(await recordedOn(skipped.provider_document_id)).toBeUndefined();
+        expect(await inboxRow(skipped.provider_document_id)).toBeUndefined();
+      }
+      expect(await recordedOn(docs.otherAmount.provider_document_id)).toMatchObject({ contact_id: byRef });
+      expect(await recordedOn(docs.otherDay.provider_document_id)).toMatchObject({ contact_id: byRef });
+      expect(await recordedOn(docs.otherType.provider_document_id)).toMatchObject({ contact_id: byRef });
+      expect(await recordedOn(docs.otherCustomer.provider_document_id)).toMatchObject({ contact_id: byTax });
+      for (const taken of [docs.known, docs.dead, docs.final, docs.farther, docs.neverTried]) expect(await recordedOn(taken.provider_document_id)).toMatchObject({ contact_id: byRef });
+    });
+
+    it("re-review: a document held back while its request is live is recorded by a later pull once the request ended", async () => {
+      const id = await request(payload(byRef, 31300, { doc_date: "2026-11-12" }));
+      const held = doc({ date: "2026-11-12", total_agorot: 31300, net_agorot: null, vat_agorot: null, rate_bp: null }, { ref: `contact:${byRef}` });
+      const first = await makePull();
+      const job1 = await claimJobOf(first);
+      await claimOf(job1);
+      expect(await record(job1, { ok: true, documents: [held], next_cursor: null })).toMatchObject({ recorded: 0, skipped: 1 });
+      await finish(job1);
+      // nothing is kept of a held document: the next read takes it afresh
+      expect(await recordedOn(held.provider_document_id)).toBeUndefined();
+      expect(await inboxRow(held.provider_document_id)).toBeUndefined();
+      // the request ends (its job can no longer run)
+      await asAdmin(async (q) => {
+        await q("update app.invoice_issue_requests set status = 'unrecorded', error_code = 'check_provider', finished_at = now() where id = $1", [id]);
+        await q("update app.jobs set status = 'done', lease_id = null, locked_until = null, finished_at = now() where kind = 'invoice.issue' and payload ->> 'request_id' = $1", [id]);
+      });
+      const second = await makePull();
+      const job2 = await claimJobOf(second);
+      await claimOf(job2);
+      expect(await record(job2, { ok: true, documents: [held], next_cursor: null })).toMatchObject({ recorded: 1, skipped: 0 });
+      await finish(job2);
+      expect(await recordedOn(held.provider_document_id)).toMatchObject({ contact_id: byRef });
+    });
+
+    it("the claim's match lists only the provider ids other requests hold (business-wide, the day ± 1); never pulled or inbox documents", async () => {
+      const day = "2026-11-08";
+      const mine = await request(payload(byRef, 11800, { doc_date: day }));
+      // ids other issue requests of the business hold, whatever their customer: the day, the day before and after, listed;
+      // two days away or another type, not
+      const held = (tag: string) => `fake_doc_${tag}_${randomUUID().slice(0, 8)}`;
+      const ids = { sameDay: held("same"), dayBefore: held("before"), dayAfter: held("after"), twoDays: held("two"), otherType: held("type") };
+      await request(payload(byTax, 99900, { doc_date: day }), { status: "unrecorded", error: "cannot_record", providerId: ids.sameDay });
+      await request(payload(byPhone, 5000, { doc_date: "2026-11-07" }), { status: "failed", error: "x", providerId: ids.dayBefore });
+      await request(payload(byRef, 7000, { doc_date: "2026-11-09" }), { status: "failed", error: "x", providerId: ids.dayAfter });
+      await request(payload(byRef, 7000, { doc_date: "2026-11-10" }), { status: "failed", error: "x", providerId: ids.twoDays });
+      await request(payload(byRef, 7000, { doc_date: day, doc_type: "proforma" }), { status: "failed", error: "x", providerId: ids.otherType });
+      // delta review H-1 (b): a document the pull recorded, and one it keeps in the inbox, are never listed
+      const pull = await makePull();
+      const job = await claimJobOf(pull);
+      await claimOf(job);
+      const pulled = doc({ date: day, total_agorot: 55500, net_agorot: null, vat_agorot: null, rate_bp: null }, { ref: `contact:${byTax}` });
+      const inbox = doc({ date: day, total_agorot: 66600, net_agorot: null, vat_agorot: null, rate_bp: null }, { name: "לא ידוע", email: "nobody-477@example.com" });
+      expect(await record(job, { ok: true, documents: [pulled, inbox], next_cursor: null })).toMatchObject({ recorded: 1, to_assign: 1 });
+      await finish(job);
+      expect(await recordedOn(pulled.provider_document_id)).toMatchObject({ contact_id: byTax });
+      expect(await inboxRow(inbox.provider_document_id)).toMatchObject({ status: "open" });
+      const match = await matchOf(mine);
+      expect(match).toMatchObject({ type: "tax_invoice", date: day, total_agorot: 11800, customer_ref: `contact:${byRef}`, kept_client_id: null, original_provider_document_id: null });
+      expect([...(match.recorded_ids as string[])].sort()).toEqual([ids.sameDay, ids.dayBefore, ids.dayAfter].sort());
+      // once erased, the request names no customer
+      await asAdmin((q) => q("update app.invoice_issue_requests set customer_erased_at = now() where id = $1", [mine]));
+      expect((await matchOf(mine)).customer_ref).toBeNull();
+    });
   });
 
   it("app.invoice_request_ref_kind answers the shared fixture (requestRefKind in morning-api.ts reads the same file)", async () => {
@@ -717,13 +880,32 @@ describe("pulling the provider's documents", () => {
     expect(latest.body).toMatch(/^[0-9]+ מסמכים/);
   });
 
+  it("021377: the periodic pull starts 2 days before the last done pull's last day (a held document is read again)", async () => {
+    const saved = await asAdmin((q) => one<{ at: string }>(q, "select connected_at::text as at from public.invoice_provider_settings where organization_id = $1", [org]));
+    try {
+      await asAdmin(async (q) => {
+        await q("update public.invoice_provider_settings set connected_at = now() - interval '60 days' where organization_id = $1", [org]);
+        await q("update app.invoice_document_pulls set status = 'failed', error_code = 'test', finished_at = now() where status = 'open' and organization_id = $1", [org]);
+        await q("update app.invoice_document_pulls set created_at = now() - interval '2 hours' where organization_id = $1 and kind = 'pull'", [org]);
+        await q("update app.job_kind_seen set last_claimed_at = now() where kind = 'documents.pull'");
+      });
+      const lastTo = (await asAdmin((q) => one<{ d: string }>(q, "select max(to_date)::text as d from app.invoice_document_pulls where organization_id = $1 and kind = 'pull' and provider = 'fake' and status = 'done'", [org]))).d;
+      expect(lastTo).not.toBeNull();
+      await asAdmin((q) => q("select app.queue_invoice_document_pulls()"));
+      const made = await asAdmin((q) => one<{ from_date: string; expected: string }>(q, "select p.from_date::text, ($2::date - 2)::text as expected from app.invoice_document_pulls p where p.organization_id = $1 and p.kind = 'pull' and p.status = 'open'", [org, lastTo]));
+      expect(made.from_date).toBe(made.expected);
+    } finally {
+      await asAdmin((q) => q("update public.invoice_provider_settings set connected_at = $2::timestamptz where organization_id = $1", [org, saved.at]));
+    }
+  });
+
   it("pins the reviewed bodies (answer (55))", async () => {
     const rows = await asAdmin(async (q) =>
       (
         await q<{ name: string; md5: string }>(
           `select n.nspname || '.' || p.proname as name, md5(replace(pg_get_functiondef(p.oid), chr(13), '')) as md5
              from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-            where (n.nspname, p.proname) in (('public', 'invoice_documents_claim'), ('public', 'invoice_documents_record'), ('public', 'invoice_documents_import_start'), ('public', 'invoice_documents_sync_status'), ('public', 'invoice_document_assign'), ('public', 'invoice_document_dismiss'), ('public', 'accounting_document_imported_clear'), ('public', 'customer_debt_summary'), ('public', 'report_debt_aging'), ('public', 'collection_documents'), ('public', 'report_money_waiting'), ('app', 'invoice_document_take'), ('app', 'invoice_document_match'), ('app', 'invoice_document_shape'), ('app', 'invoice_document_insert'), ('app', 'invoice_document_pull_refusal'), ('app', 'queue_invoice_document_pulls'), ('app', 'job_payload_ok'), ('app', 'job_kinds'), ('app', 'invoice_document_pull_fail'), ('app', 'invoice_document_pulls_sweep'), ('app', 'invoice_document_lock'), ('app', 'invoice_inbox_reader'), ('app', 'invoice_document_inbox_remind'), ('app', 'contacts_invoice_inbox_clear'), ('app', 'invoice_inbox_phone'), ('app', 'scheduled_debt_overdue'), ('app', 'send_collection_reminders'), ('app', 'send_promise_breaks'), ('app', 'debt_document_sync'), ('app', 'digest_counts'), ('app', 'customer_open_documents'), ('app', 'invoice_document_pull_pause'), ('app', 'invoice_document_invalid_log'), ('app', 'invoice_inbox_clear_details'), ('app', 'leads_invoice_inbox_clear'), ('app', 'companies_invoice_inbox_clear'), ('app', 'document_pay_rows'), ('public', 'customer_ledger'), ('public', 'statement_staff_view'))
+            where (n.nspname, p.proname) in (('public', 'invoice_documents_claim'), ('public', 'invoice_documents_record'), ('public', 'invoice_documents_import_start'), ('public', 'invoice_documents_sync_status'), ('public', 'invoice_document_assign'), ('public', 'invoice_document_dismiss'), ('public', 'accounting_document_imported_clear'), ('public', 'customer_debt_summary'), ('public', 'report_debt_aging'), ('public', 'collection_documents'), ('public', 'report_money_waiting'), ('app', 'invoice_document_take'), ('app', 'invoice_document_awaited'), ('app', 'invoice_ref_customer_exists'), ('app', 'invoice_document_match'), ('app', 'invoice_document_shape'), ('app', 'invoice_document_insert'), ('app', 'invoice_document_pull_refusal'), ('app', 'queue_invoice_document_pulls'), ('app', 'job_payload_ok'), ('app', 'job_kinds'), ('app', 'invoice_document_pull_fail'), ('app', 'invoice_document_pulls_sweep'), ('app', 'invoice_document_lock'), ('app', 'invoice_inbox_reader'), ('app', 'invoice_document_inbox_remind'), ('app', 'contacts_invoice_inbox_clear'), ('app', 'invoice_inbox_phone'), ('app', 'scheduled_debt_overdue'), ('app', 'send_collection_reminders'), ('app', 'send_promise_breaks'), ('app', 'debt_document_sync'), ('app', 'digest_counts'), ('app', 'customer_open_documents'), ('app', 'invoice_document_pull_pause'), ('app', 'invoice_document_invalid_log'), ('app', 'invoice_inbox_clear_details'), ('app', 'leads_invoice_inbox_clear'), ('app', 'companies_invoice_inbox_clear'), ('app', 'document_pay_rows'), ('public', 'customer_ledger'), ('public', 'statement_staff_view'))
             order by 1`,
         )
       ).rows,

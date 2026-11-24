@@ -5585,7 +5585,7 @@ export type Database = {
       };
       // [{ id, title, description, status, published, sort_order, request_ids, votes, created_at, updated_at }]
       platform_list_roadmap_items: { Args: Record<string, never>; Returns: Json };
-      // TEMP-DOC06-PROBE: the Morning sandbox probe's two log lines (platform owner, aal2; ids and outcome codes only)
+      // DOC-06's removed sandbox probe (owner (500)): the function stays, executable by no client role since 021378
       platform_log_morning_probe: {
         Args: { p_org: string; p_phase: string; p_result: string | null; p_client_id: string | null; p_document_ids: string[] | null; p_steps: Json | null };
         Returns: undefined;

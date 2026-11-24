@@ -187,6 +187,39 @@ export type CreditRequest = {
   totals: InvoiceTotals;
 };
 
+/**
+ * Owner (477) ג, 24 November 2026: nothing of our request is written on the document (Morning keeps no unprinted field), so a
+ * request with no provider id (a crash, a timeout, a late request) is looked up by what its document would be: the customer,
+ * the document's date (that day only), its type and its total with VAT (exact in agorot). A document is answered only when it
+ * is the ONE such document and not already recorded here (`recordedIds`); two or more, or a search cut short, are a retry
+ * (`lookup_incomplete`), never a guess. From the worker's claim (`match`, app.invoice_issue_match_of).
+ */
+export type DocumentMatch = {
+  type: ProviderDocumentType;
+  date: string;
+  totalAgorot: number;
+  /** our customer ref ("contact:<id>" / "company:<id>"), as the provider keeps it (Morning: the client's accountingKey) */
+  customerRef: string | null;
+  /** the provider's customer id kept for the request's customer (DOC-13): proves a document is the customer's (never narrows the search) */
+  keptClientId: string | null;
+  /** DOC-14: the original a credit is against (its client is the credit's client) */
+  originalProviderDocumentId: string | null;
+  /** provider document ids already known here for that customer, date and type: never answered */
+  recordedIds: readonly string[];
+};
+
+/** Owner (477) ג: what the issue and credit pre-checks get from the claim beside the request itself. */
+export type LookupHints = {
+  keptClientId?: string | null;
+  recordedIds?: readonly string[];
+  /**
+   * Lead, 24 November 2026: false = this is the request's FIRST try, so nothing of it can be at the provider yet and no lookup
+   * runs (a document of the same customer, day, type and total is someone else's). Absent or true = an earlier try may have
+   * reached the provider: the lookup runs first (the safe default).
+   */
+  earlierTry?: boolean;
+};
+
 /** DOC-06's interface. Every method answers a result; none throws on a provider's refusal. */
 export interface InvoiceProvider {
   /** The provider code stored with each document (accounting_documents.provider, `^[a-z][a-z0-9_]{1,39}$`) */
@@ -201,20 +234,22 @@ export interface InvoiceProvider {
   /** DOC-13 (owner (410) ב): the product at the provider, made or updated with our details; its id there (`knownId` as above) */
   upsertProduct(product: InvoiceProduct, knownId?: string | null, options?: CallOptions): Promise<ProviderResult<{ providerProductId: string }>>;
   /**
-   * `lookupClientId`: the provider's customer id an earlier try of this request certainly used (a kept, current id), so the
-   * pre-check's search may be narrowed to it; null/absent = not narrowed.
+   * Owner (477) ג: `keptClientId` is the provider's customer id kept for the request's customer (a document carrying it is
+   * proven the customer's; the search is never narrowed); `recordedIds` are the provider document ids already recorded here for that customer, date and type (never
+   * answered as an earlier try's document).
    */
-  issueDocument(request: IssueRequest, options?: CallOptions & { lookupClientId?: string | null }): Promise<ProviderResult<{ document: ProviderDocument }>>;
+  issueDocument(request: IssueRequest, options?: CallOptions & LookupHints): Promise<ProviderResult<{ document: ProviderDocument }>>;
   getDocument(providerDocumentId: string, options?: CallOptions): Promise<ProviderResult<{ document: ProviderDocument }>>;
   /**
    * DOC-09: the document an earlier issueDocument made with this idempotency key, if any. A lookup only: it never issues.
    * Not found = `{ok: false, kind: "refused", code: "not_found"}`, ONLY when the whole search was read (review H1): a lookup
-   * that could not read everything answers a retry. `date` (the document's date, when known) narrows the search to that day
-   * ± 1; `clientId` (the provider's customer id the request certainly used, when known) narrows it to that customer.
+   * that could not read everything answers a retry. `match` (owner (477) ג): what the document would be (DocumentMatch); a
+   * provider that writes no reference on its documents (Morning) answers "not found" only with it, never on a reference alone.
+   * `date` (the document's date, when known) narrows a search without a match.
    */
   findDocument(
     idempotencyKey: string,
-    options?: CallOptions & { date?: string | null; clientId?: string | null },
+    options?: CallOptions & { date?: string | null; match?: DocumentMatch | null },
   ): Promise<ProviderResult<{ document: ProviderDocument }>>;
   /**
    * DOC-11 / DOC-12: one page of the documents dated within the range (sync and history). An adapter authenticates with the
@@ -224,7 +259,7 @@ export interface InvoiceProvider {
    */
   listDocuments(query: ListDocumentsQuery, options?: CallOptions): Promise<ProviderResult<DocumentsPage>>;
   /** DOC-14: a credit invoice that refers to the original */
-  creditDocument(request: CreditRequest, options?: CallOptions): Promise<ProviderResult<{ document: ProviderDocument }>>;
+  creditDocument(request: CreditRequest, options?: CallOptions & Pick<LookupHints, "recordedIds" | "earlierTry">): Promise<ProviderResult<{ document: ProviderDocument }>>;
   /** A link to the document's PDF at the provider, for a short time */
   pdfLink(providerDocumentId: string): Promise<ProviderResult<{ url: string }>>;
   /** DOC-11: a webhook's signature; false when it does not hold (the body is then never read further) */

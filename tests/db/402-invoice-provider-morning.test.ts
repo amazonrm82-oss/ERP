@@ -324,7 +324,9 @@ describe("DOC-06: Morning, per business", () => {
     await asAdmin((q) => q("update app.jobs set next_run_at = now() where id = $1", [job.id]));
     const late = await claimJob(id);
     const answer = await claimOf(late);
-    expect(Object.keys(answer).sort()).toEqual(["credentials", "doc_date", "late", "provider", "request_id"]);
+    // owner (477) ג: and the match (ids, codes and amounts only)
+    expect(Object.keys(answer).sort()).toEqual(["credentials", "doc_date", "late", "match", "provider", "request_id"]);
+    expect(Object.keys(answer.match as Record<string, unknown>).sort()).toEqual(["customer_ref", "date", "kept_client_id", "original_provider_document_id", "recorded_ids", "total_agorot", "type"]);
     await finishJob(late);
     await closeRequests();
   });
