@@ -474,6 +474,62 @@ describe("BIL-11: deleting a business 90 days after its subscription ended (OFF 
     expect(logs).toEqual([{ a: "subscription_end_deletion.failed", n: 3 }, { a: "subscription_end_deletion.gave_up", n: 1 }]);
   });
 
+  it("the REAL trial-end run and the REAL cancel-after-suspension run leave the marks the rule reads", async () => {
+    // both switches are global: remember them and put them back
+    const before = await asAdmin(async (q) =>
+      (
+        await q<{ te: boolean; tea: Date | null; sc: boolean; sca: Date | null }>(
+          `select t.enabled te, t.enabled_at tea, c.enabled sc, c.enabled_at sca
+             from app.trial_end_settings t, app.suspension_cancel_settings c where t.id and c.id`,
+        )
+      ).rows[0],
+    );
+    const owner = await createUser("bil11-real-owner");
+    const org = await createOrg(owner.id, "עסק שהניסיון שלו נגמר");
+    const since = () => asAdmin(async (q) => (await q<{ s: Date | null }>("select app.subscription_end_since($1) s", [org])).rows[0].s);
+    try {
+      await asAdmin(async (q) => {
+        await q("update public.subscriptions set trial_ends_at = now() - interval '30 days' where organization_id = $1", [org]);
+        await q("update app.trial_end_settings set enabled = true, enabled_at = now() - interval '60 days' where id");
+      });
+      // every run with its default p_now (= now(), as the cron calls it); between runs only the transition's planned
+      // moments are moved into the past, as the days would pass
+      const trialRun = () => asAdmin((q) => q("select app.run_trial_end(p_org => $1)", [org]));
+      await trialRun(); // the transition starts and the day-before notice goes out
+      await asAdmin((q) =>
+        q("update app.trial_end_transitions set notice_1_at = now() - interval '1 hour', read_only_at = now() - interval '1 minute' where organization_id = $1 and ended_at is null", [org]));
+      await trialRun(); // read-only
+      const ro = await asAdmin(async (q) => (await q<{ s: string }>("select status::text s from public.organizations where id = $1", [org])).rows[0].s);
+      expect(ro).toBe("read_only");
+      await asAdmin((q) =>
+        q("update app.trial_end_transitions set notice_close_1_at = now() - interval '1 hour', closes_at = now() - interval '1 minute' where organization_id = $1 and ended_at is null", [org]));
+      await trialRun(); // closed: suspended
+      const susp = await asAdmin(async (q) =>
+        (await q<{ s: string; at: Date }>(
+          "select o.status::text s, x.suspended_at at from public.organizations o join app.org_suspensions x on x.organization_id = o.id and x.ended_at is null where o.id = $1", [org])).rows[0]);
+      expect(susp.s).toBe("suspended");
+      expect((await since())?.getTime()).toBe(susp.at.getTime());
+
+      // BIL-09's run, also with its default p_now: plans the day, then (its days passed) cancels
+      await asAdmin((q) => q("update app.suspension_cancel_settings set enabled = true, enabled_at = coalesce(enabled_at, now()) where id"));
+      const cancelRun = () => asAdmin((q) => q("select app.run_suspension_cancel(p_org => $1)", [org]));
+      await cancelRun();
+      await asAdmin((q) =>
+        q("update app.org_suspensions set notice_14_at = now() - interval '2 hours', notice_3_at = now() - interval '1 hour', cancel_at = now() - interval '1 minute' where organization_id = $1 and ended_at is null", [org]));
+      await cancelRun();
+      const st = await asAdmin(async (q) => (await q<{ s: string }>("select status::text s from public.organizations where id = $1", [org])).rows[0].s);
+      expect(st).toBe("cancelled");
+      expect((await since())?.getTime()).toBe(susp.at.getTime());
+      await run(org, new Date());
+      expect((await rowOf(org)).closed_reason).toBeNull();
+    } finally {
+      await asAdmin(async (q) => {
+        await q("update app.trial_end_settings set enabled = $1, enabled_at = $2 where id", [before.te, before.tea]);
+        await q("update app.suspension_cancel_settings set enabled = $1, enabled_at = $2 where id", [before.sc, before.sca]);
+      });
+    }
+  });
+
   it("nothing is reachable by anon, authenticated or the service role besides the three platform functions", async () => {
     const owner = await createUser("bil11-reach");
     for (const sql of [
