@@ -1,0 +1,354 @@
+-- DOC-06 / DOC-09 / DOC-11, owner (477) ג, 24 November 2026: Morning keeps no field that is not printed, so nothing of our
+-- request goes on the document any more (no remarks, no reference). Our request row is kept before the call and the provider's
+-- document id when it answers; a request with no provider id (a crash, a timeout, a late request) is looked up at Morning by
+-- customer, the document's date (that day only), type and total with VAT, exact in agorot, and a document is answered only when
+-- exactly ONE matches and it is not already recorded here (morning.ts). The lead's rules (DECISIONS.md, "הרצה שנייה של בדיקת
+-- Morning"): two or more, or a search cut short = "check at the provider", never a guess and never a new issue.
+-- * app.invoice_request_customer_ref(req) (no grants): the request's customer as our ref ('contact:<id>' / 'company:<id>'):
+--   the stored customer's external_ref, or for a credit its original document's contact, else company; null once erased.
+-- * app.invoice_kept_client_id(org, provider, ref) (no grants): the provider's customer id kept for that ref (DOC-13), or null.
+-- * app.invoice_issue_match_of(req) (no grants): {type, date, total_agorot, customer_ref, kept_client_id (not for a credit: the
+--   adapter reads the original's client), original_provider_document_id (credits), recorded_ids}: the provider document ids
+--   already known here for that business, provider, date and type: documents recorded on that customer (a credit: also every
+--   credit against the same original), ids other requests hold, and the pull's inbox rows (at most 2,000). Ids only.
+-- * public.invoice_issue_claim (021360's body; pinned in test 381): the late answer and the last answer add `match`. Nothing
+--   else changed.
+-- * app.invoice_document_awaited(org, provider, doc) (no grants): a request of this business and provider with no provider id
+--   and no document, pending or in the late state (closed / stale), whose job can still run, of the document's type, date and
+--   total, whose customer is the document's (its accountingKey ref, or the provider customer id kept for it).
+-- * app.invoice_document_take (021376's body; pinned in test 397): such a document answers 'issued_here' (left to invoice.issue,
+--   one request or several) before the number check. The old ref guards stay, so documents already issued with a reference are
+--   still recognized.
+-- Safe to run twice.
+
+create or replace function app.invoice_request_customer_ref(p_req app.invoice_issue_requests) returns text
+language plpgsql stable security definer
+set search_path = ''
+as $$
+declare
+  v_ref text;
+  v_contact uuid;
+  v_company uuid;
+begin
+  if p_req.customer_erased_at is not null then
+    return null;
+  end if;
+  if p_req.payload ->> 'doc_type' = 'credit_invoice' then
+    select d.contact_id, d.company_id into v_contact, v_company from public.accounting_documents d
+     where d.organization_id = p_req.organization_id and d.id::text = p_req.payload ->> 'original_document_id';
+    return case when v_contact is not null then 'contact:' || v_contact::text
+                when v_company is not null then 'company:' || v_company::text end;
+  end if;
+  v_ref := lower(p_req.payload -> 'customer' ->> 'external_ref');
+  if v_ref ~ '^(contact|company):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+    return v_ref;
+  end if;
+  return null;
+end;
+$$;
+revoke all on function app.invoice_request_customer_ref(app.invoice_issue_requests) from public, anon, authenticated, service_role;
+
+create or replace function app.invoice_kept_client_id(p_org uuid, p_provider text, p_ref text) returns text
+language plpgsql stable security definer
+set search_path = ''
+as $$
+declare
+  v_id text;
+begin
+  if p_ref is null or p_ref !~ '^(contact|company):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+    return null;
+  end if;
+  if split_part(p_ref, ':', 1) = 'contact' then
+    select c.provider_customer_id into v_id from app.invoice_provider_customers c
+     where c.organization_id = p_org and c.provider = p_provider and c.contact_id = split_part(p_ref, ':', 2)::uuid;
+  else
+    select c.provider_customer_id into v_id from app.invoice_provider_customers c
+     where c.organization_id = p_org and c.provider = p_provider and c.company_id = split_part(p_ref, ':', 2)::uuid;
+  end if;
+  return v_id;
+end;
+$$;
+revoke all on function app.invoice_kept_client_id(uuid, text, text) from public, anon, authenticated, service_role;
+
+create or replace function app.invoice_issue_match_of(p_req app.invoice_issue_requests) returns jsonb
+language plpgsql stable security definer
+set search_path = ''
+as $$
+declare
+  v_type text := p_req.payload ->> 'doc_type';
+  v_date date;
+  v_total bigint;
+  v_ref text;
+  v_contact uuid;
+  v_company uuid;
+  v_ids jsonb;
+begin
+  begin
+    v_date := (p_req.payload ->> 'doc_date')::date;
+    v_total := (p_req.payload -> 'totals' ->> 'total_agorot')::bigint;
+  exception when others then
+    return null;
+  end;
+  if v_type is null or v_date is null or v_total is null then
+    return null;
+  end if;
+  v_ref := app.invoice_request_customer_ref(p_req);
+  if v_ref like 'contact:%' then
+    v_contact := split_part(v_ref, ':', 2)::uuid;
+  elsif v_ref like 'company:%' then
+    v_company := split_part(v_ref, ':', 2)::uuid;
+  end if;
+  select coalesce(jsonb_agg(x.id order by x.id), '[]'::jsonb) into v_ids
+    from (select k.id from (
+            select d.provider_document_id as id from public.accounting_documents d
+             where d.organization_id = p_req.organization_id and d.provider = p_req.provider
+               and d.provider_document_id is not null and d.doc_type = v_type and d.doc_date = v_date
+               and (d.contact_id = v_contact or d.company_id = v_company
+                    or (v_type = 'credit_invoice' and d.original_document_id::text = p_req.payload ->> 'original_document_id'))
+            union
+            select r.provider_document_id from app.invoice_issue_requests r
+             where r.organization_id = p_req.organization_id and r.provider = p_req.provider and r.id <> p_req.id
+               and r.provider_document_id is not null and r.payload ->> 'doc_type' = v_type
+               and r.payload ->> 'doc_date' = v_date::text
+            union
+            select i.provider_document_id from public.invoice_document_inbox i
+             where i.organization_id = p_req.organization_id and i.provider = p_req.provider
+               and i.doc_type = v_type and i.doc_date = v_date
+          ) k
+          order by k.id
+          limit 2000) x;
+  return jsonb_build_object(
+    'type', v_type, 'date', v_date, 'total_agorot', v_total, 'customer_ref', v_ref,
+    'kept_client_id', case when v_type <> 'credit_invoice' then app.invoice_kept_client_id(p_req.organization_id, p_req.provider, v_ref) end,
+    'original_provider_document_id', case when v_type = 'credit_invoice' then p_req.payload ->> 'original_provider_document_id' end,
+    'recorded_ids', v_ids);
+end;
+$$;
+revoke all on function app.invoice_issue_match_of(app.invoice_issue_requests) from public, anon, authenticated, service_role;
+
+create or replace function app.invoice_document_awaited(p_org uuid, p_provider text, p_doc jsonb) returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from app.invoice_issue_requests r
+     where r.organization_id = p_org and r.provider = p_provider
+       and r.provider_document_id is null and r.document_id is null and r.customer_erased_at is null
+       and (r.status = 'pending' or (r.status in ('unrecorded', 'stale') and r.error_code in ('closed', 'stale')))
+       and exists (select 1 from app.jobs j
+                    where j.id = r.job_id
+                      and (j.status in ('queued', 'running') or (j.status = 'failed' and j.attempts < app.job_max_attempts())))
+       and r.payload ->> 'doc_type' = p_doc ->> 'type'
+       and r.payload ->> 'doc_date' = p_doc ->> 'date'
+       and jsonb_typeof(r.payload -> 'totals' -> 'total_agorot') = 'number'
+       and jsonb_typeof(p_doc -> 'total_agorot') = 'number'
+       and (r.payload -> 'totals' ->> 'total_agorot')::numeric = (p_doc ->> 'total_agorot')::numeric
+       and ((p_doc ->> 'customer_ref') is not null and lower(p_doc ->> 'customer_ref') = app.invoice_request_customer_ref(r)
+            or (p_doc ->> 'provider_customer_id') is not null
+               and (p_doc ->> 'provider_customer_id')
+                   = app.invoice_kept_client_id(p_org, p_provider, app.invoice_request_customer_ref(r))))
+$$;
+revoke all on function app.invoice_document_awaited(uuid, text, jsonb) from public, anon, authenticated, service_role;
+
+-- ----------------------------------------------------------------------------
+-- The worker's claim: 021360's body plus `match` in the late and the last answers
+-- ----------------------------------------------------------------------------
+create or replace function public.invoice_issue_claim(p_job uuid, p_lease uuid) returns jsonb
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_job app.jobs;
+  v_req app.invoice_issue_requests;
+  v_code text;
+  v_late boolean;
+begin
+  select * into v_job from app.jobs j where j.id = p_job for update;
+  if v_job.id is null or v_job.kind <> 'invoice.issue' or v_job.status <> 'running' or v_job.lease_id is distinct from p_lease
+     or v_job.locked_until is null or v_job.locked_until < now() then
+    return jsonb_build_object('refused', 'stale');
+  end if;
+  if not app.job_payload_ok('invoice.issue', v_job.payload) then
+    return jsonb_build_object('refused', 'invalid');
+  end if;
+  select * into v_req from app.invoice_issue_requests r
+   where r.organization_id = v_job.organization_id and r.id = (v_job.payload ->> 'request_id')::uuid and r.job_id = v_job.id
+   for update;
+  if v_req.id is null then
+    return jsonb_build_object('refused', 'invalid');
+  end if;
+  v_late := v_req.status in ('unrecorded', 'stale') and v_req.error_code in ('closed', 'stale')
+            and v_req.provider_document_id is null and v_req.document_id is null and v_job.attempts > 1;
+  if v_req.status <> 'pending' and not v_late then
+    -- DOC-14: closed or marked stale before its first try: never sent to the provider (a credit stops reserving)
+    if v_req.status in ('unrecorded', 'stale') and v_req.error_code in ('closed', 'stale') and v_job.attempts <= 1
+       and v_req.provider_document_id is null and v_req.document_id is null and v_req.provider_absent_at is null then
+      update app.invoice_issue_requests r set provider_absent_at = now() where r.id = v_req.id;
+    end if;
+    return jsonb_build_object('refused', 'finished', 'status', v_req.status);
+  end if;
+  if v_late then
+    -- the worker only LOOKS UP what an earlier try may have issued with this key (never issues); nothing is looked up
+    -- while the business could not record it anyway
+    v_code := case
+      when v_req.customer_erased_at is not null then 'customer_erased'
+      when not app.invoice_provider_usable(v_req.provider) then 'invoice:provider'
+      when app.invoice_provider_of(v_req.organization_id) is distinct from v_req.provider then 'invoice:not_connected'
+      when not app.org_writable(v_req.organization_id) then 'org_not_writable'
+      when not app.org_has_feature(v_req.organization_id, 'documents') then 'feature:documents'
+    end;
+    if v_code is not null then
+      -- the lookup cannot be made: an earlier try may have issued it, so the people are told to check at the provider (the
+      -- request leaves the late state, final, and is listed until someone closes it)
+      update app.invoice_issue_requests r set status = 'unrecorded', error_code = 'check_provider', finished_at = now()
+       where r.id = v_req.id;
+      perform app.invoice_issue_late_notice(v_req, null, 'check_provider');
+      return jsonb_build_object('refused', v_code);
+    end if;
+    -- RVW-123: the lookup needs the request's id (the provider's idempotency key) and the provider only, never the stored
+    -- request with its customer block and lines; DOC-06: and the business's key for a provider that needs one
+    -- review H1: and the document's date, so the lookup searches that day only (never anything of the customer)
+    -- owner (477) ג, 021377: no reference is printed on the document any more, so the lookup matches by customer, date, type
+    -- and amount (`match`: ids, codes and amounts only, never the customer block)
+    return jsonb_build_object('request_id', v_req.id, 'provider', v_req.provider, 'late', true,
+                              'doc_date', v_req.payload ->> 'doc_date', 'match', app.invoice_issue_match_of(v_req))
+           || app.invoice_provider_credentials(v_req.organization_id, v_req.provider);
+  end if;
+  -- delta review M-c: the named payments' locks (after the job and request rows this path holds), in id order
+  perform app.invoice_payment_locks(v_req.organization_id, v_req.payload -> 'payment_ids');
+  v_code := case
+    when v_req.customer_erased_at is not null then 'customer_erased'
+    when not exists (select 1 from public.memberships m
+                      where m.organization_id = v_req.organization_id and m.user_id = v_req.requested_by and m.status = 'active')
+      then 'requester_gone'
+    -- an order cancelled after begin is billed by nothing (the rule of app.invoice_source)
+    when v_req.source ->> 'order_id' is not null
+         and exists (select 1 from public.orders o
+                      where o.organization_id = v_req.organization_id and o.id = (v_req.source ->> 'order_id')::uuid
+                        and o.status = 'cancelled') then 'invoice:order_cancelled'
+    -- DOC-14: a credit goes against its original only while that is still active and the provider's own document
+    when v_req.payload ->> 'doc_type' = 'credit_invoice'
+         and not exists (select 1 from public.accounting_documents d
+                          where d.organization_id = v_req.organization_id
+                            and d.id::text = v_req.payload ->> 'original_document_id'
+                            and d.status = 'active' and d.doc_type in ('tax_invoice', 'tax_invoice_receipt')
+                            and d.provider = v_req.provider
+                            and d.provider_document_id = v_req.payload ->> 'original_provider_document_id')
+      then 'invoice_credit:original'
+    -- owner (478) ב: the payments a receipt names still cover it (none cancelled, failed or refunded since begin)
+    when jsonb_typeof(v_req.payload -> 'payment_ids') = 'array' and not app.invoice_issue_payments_cover(v_req)
+      then 'invoice:payment_changed'
+    when not app.invoice_provider_usable(v_req.provider) then 'invoice:provider'
+    when app.invoice_provider_of(v_req.organization_id) is distinct from v_req.provider then 'invoice:not_connected'
+    when not app.org_writable(v_req.organization_id) then 'org_not_writable'
+    when not app.org_has_feature(v_req.organization_id, 'documents') then 'feature:documents'
+  end;
+  if v_code is not null then
+    -- the first try cannot have reached the provider; a later one may have
+    update app.invoice_issue_requests r
+       set status = case when v_job.attempts > 1 then 'unrecorded' else 'failed' end, error_code = v_code, finished_at = now()
+     where r.id = v_req.id;
+    if v_job.attempts > 1 then
+      perform app.invoice_issue_late_notice(v_req, null, 'check_provider');
+    end if;
+    return jsonb_build_object('refused', v_code);
+  end if;
+  -- DOC-13: the provider's customer id kept for this customer, and whether the details it was made with are the ones sent now
+  return jsonb_build_object('request_id', v_req.id, 'provider', v_req.provider, 'request', v_req.payload,
+                            'provider_customer', app.invoice_provider_customer_of(v_req),
+                            -- owner (410) ב: the products the lines name, our details, and the provider's kept ids
+                            'provider_products', app.invoice_provider_products_of(v_req),
+                            -- owner (478) ב: the payments a receipt or an invoice-receipt names, read again now
+                            'payments', app.invoice_issue_payments_of(v_req),
+                            -- owner (477) ג, 021377: what an earlier try's document looks like, and the ids already recorded
+                            'match', app.invoice_issue_match_of(v_req))
+         -- DOC-06: the business's key for a provider that needs one (INT-02 envelope only)
+         || app.invoice_provider_credentials(v_req.organization_id, v_req.provider);
+end;
+$$;
+revoke all on function public.invoice_issue_claim(uuid, uuid) from public, anon, authenticated;
+grant execute on function public.invoice_issue_claim(uuid, uuid) to service_role;
+
+-- ----------------------------------------------------------------------------
+-- The pull: 021376's body plus the awaited request
+-- ----------------------------------------------------------------------------
+create or replace function app.invoice_document_take(p_org uuid, p_provider text, p_pull uuid, p_raw jsonb, p_by uuid,
+                                                     p_imported_until date)
+returns text
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_doc jsonb := app.invoice_document_shape(p_raw);
+  v_customer text;
+  v_constraint text;
+begin
+  if v_doc is null then
+    return 'invalid';
+  end if;
+  perform app.invoice_document_lock(p_org, p_provider, v_doc ->> 'provider_document_id');
+  if exists (select 1 from public.accounting_documents d
+              where d.organization_id = p_org and d.provider = p_provider and d.provider_document_id = v_doc ->> 'provider_document_id')
+     or exists (select 1 from public.invoice_document_inbox i
+                 where i.organization_id = p_org and i.provider = p_provider and i.provider_document_id = v_doc ->> 'provider_document_id') then
+    return 'known';
+  end if;
+  -- a document this system asked for: invoice.issue records it (or tells the people to check at the provider)
+  if exists (select 1 from app.invoice_issue_requests r
+              where r.organization_id = p_org
+                and (r.provider_document_id = v_doc ->> 'provider_document_id'
+                     or (app.invoice_request_ref_kind(v_doc ->> 'request_ref') = 'exact' and r.id::text = v_doc ->> 'request_ref'))) then
+    return 'issued_here';
+  end if;
+  -- owner (477), 021376: the short reference "אסמכתא: <10 hex>" names one of this business's requests when exactly one id
+  -- starts with it; two or more is a shared prefix: the document is left to the issue path as well, never recorded on a guess
+  if app.invoice_request_ref_kind(v_doc ->> 'request_ref') = 'short'
+     and exists (select 1 from app.invoice_issue_requests r
+                  where r.organization_id = p_org
+                    and upper(left(replace(r.id::text, '-', ''), 10)) = v_doc ->> 'request_ref') then
+    return 'issued_here';
+  end if;
+  -- owner (477) ג, 021377: no reference is printed any more; a document that matches exactly an issue request of ours that is
+  -- not recorded yet and may still be (same customer, date, type and amount) is left to invoice.issue, one request or several
+  if app.invoice_document_awaited(p_org, p_provider, v_doc) then
+    return 'issued_here';
+  end if;
+  -- the same type and number recorded by hand already (DOC-01): never a second copy
+  if exists (select 1 from public.accounting_documents d
+              where d.organization_id = p_org and d.doc_type = v_doc ->> 'type' and d.number = v_doc ->> 'number') then
+    return 'number_taken';
+  end if;
+  v_customer := app.invoice_document_match(p_org, p_provider, v_doc);
+  if v_customer is not null then
+    begin
+      perform app.invoice_document_insert(p_org, p_provider, v_doc, v_customer, p_by,
+                                          coalesce((v_doc ->> 'date')::date <= p_imported_until, false));
+      return 'recorded';
+    exception
+      when deadlock_detected or serialization_failure then raise;
+      when unique_violation then
+        -- someone recorded it (or its type and number) meanwhile: never a second copy, never an inbox row
+        get stacked diagnostics v_constraint = constraint_name;
+        return case when v_constraint = 'accounting_documents_number_once' then 'number_taken' else 'known' end;
+      when others then
+        -- the customer's document refused (a rule of DOC-01/02): the person assigns it instead
+        null;
+    end;
+  end if;
+  if (select count(*) from public.invoice_document_inbox i where i.organization_id = p_org and i.status = 'open') >= 2000 then
+    return 'inbox_full';
+  end if;
+  insert into public.invoice_document_inbox
+    (organization_id, provider, provider_document_id, doc_type, number, doc_date, due_date, amount_agorot, net_agorot,
+     vat_agorot, vat_rate_bp, allocation_number, customer_name, customer_tax_id, customer_email, customer_phone,
+     customer_phone_e164, pull_id)
+  values
+    (p_org, p_provider, v_doc ->> 'provider_document_id', v_doc ->> 'type', v_doc ->> 'number', (v_doc ->> 'date')::date,
+     (v_doc ->> 'due_date')::date, (v_doc ->> 'total_agorot')::bigint, (v_doc ->> 'net_agorot')::bigint,
+     (v_doc ->> 'vat_agorot')::bigint, (v_doc ->> 'rate_bp')::integer, v_doc ->> 'allocation_number', v_doc ->> 'name',
+     v_doc ->> 'tax_id', v_doc ->> 'email', v_doc ->> 'phone', app.invoice_inbox_phone(v_doc ->> 'phone'), p_pull)
+  on conflict (organization_id, provider, provider_document_id) do nothing;
+  return case when found then 'to_assign' else 'known' end;
+end;
+$$;
+revoke all on function app.invoice_document_take(uuid, text, uuid, jsonb, uuid, date) from public, anon, authenticated, service_role;

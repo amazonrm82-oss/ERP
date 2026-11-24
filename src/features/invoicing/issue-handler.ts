@@ -12,6 +12,7 @@ import {
   ISSUABLE_DOCUMENT_TYPES,
   providerSource,
   type CreditRequest,
+  type DocumentMatch,
   type InvoicePayment,
   type InvoiceProvider,
   type InvoiceProviderSource,
@@ -125,6 +126,37 @@ export function claimedPayments(value: z.infer<typeof paymentsSchema>): InvoiceP
   }));
 }
 
+/**
+ * Owner (477) ג (021377, app.invoice_issue_match_of): what the request's document would be at the provider, and the provider
+ * document ids already recorded here for that customer, date and type. Ids, codes and amounts only.
+ */
+const matchSchema = z
+  .object({
+    type: z.enum([...ISSUABLE_DOCUMENT_TYPES, "credit_invoice"]),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    total_agorot: z.number().int(),
+    customer_ref: z.string().nullable(),
+    kept_client_id: z.string().nullable(),
+    original_provider_document_id: z.string().nullable(),
+    recorded_ids: z.array(z.string()),
+  })
+  .nullable()
+  .optional();
+
+export function claimedMatch(value: z.infer<typeof matchSchema>): DocumentMatch | null {
+  return value
+    ? {
+        type: value.type,
+        date: value.date,
+        totalAgorot: value.total_agorot,
+        customerRef: value.customer_ref,
+        keptClientId: value.kept_client_id,
+        originalProviderDocumentId: value.original_provider_document_id,
+        recordedIds: value.recorded_ids,
+      }
+    : null;
+}
+
 const claimSchema = z.union([
   z.object({ refused: z.string().regex(/^[a-z_:]{1,40}$/) }).passthrough(),
   z.object({
@@ -140,6 +172,7 @@ const claimSchema = z.union([
     provider_products: z
       .array(z.object({ product_id: z.string(), product: productSchema, kept: z.object({ id: z.string(), current: z.boolean() }).nullable() }))
       .optional(),
+    match: matchSchema,
   }),
   // RVW-123: a late claim (a request closed or marked stale after an earlier try) answers the request's id and provider only,
   // for a lookup by the request's id; never the stored request with the customer
@@ -150,6 +183,7 @@ const claimSchema = z.union([
     credentials: credentialsSchema,
     // review H1: the document's date, so the lookup searches that day only
     doc_date: z.string().nullable().optional(),
+    match: matchSchema,
   }),
 ]);
 
@@ -321,12 +355,11 @@ export function createInvoiceIssueHandler(deps: {
     }
     const provider = connected.provider;
     if (!("request" in answer)) {
-      return finish(await deps.calls.record(job, await lookUp(provider, answer.request_id, answer.doc_date ?? null, timeoutMs, overall)));
+      return finish(await deps.calls.record(job, await lookUp(provider, answer.request_id, answer.doc_date ?? null, timeoutMs, overall, claimedMatch(answer.match))));
     }
     // an answer of the shape before RVW-123 may still carry late with the request: a lookup all the same
     if (answer.late === true) {
-      // lead: a late lookup is never narrowed by customer either (a miss would end "not at provider")
-      return finish(await deps.calls.record(job, await lookUp(provider, answer.request_id, answer.request.doc_date, timeoutMs, overall)));
+      return finish(await deps.calls.record(job, await lookUp(provider, answer.request_id, answer.request.doc_date, timeoutMs, overall, claimedMatch(answer.match))));
     }
 
     // DOC-13: the customer at the provider, made or updated with OUR details whenever nothing is kept for them or the kept id
@@ -335,16 +368,15 @@ export function createInvoiceIssueHandler(deps: {
     const stored = answer.request;
     let providerCustomerId: string | null = null;
     let customerKept: string | null = null;
-    // review M2: the pre-check narrows its search to the customer only when the id was kept and current (an earlier try of
-    // this request used it); an id got by an upsert in this try is not narrowed on
-    const lookupClientId: string | null = null;
+    // owner (477) ג: the pre-check matches by customer, day, type and total, narrowed to the provider customer id kept for the
+    // request (here narrowing is the rule), never taking a document already recorded here
+    const match = claimedMatch(answer.match);
+    const hints = { keptClientId: match?.keptClientId ?? answer.provider_customer?.id ?? null, recordedIds: match?.recordedIds ?? [] };
     // a credit names the provider's original, which holds its customer: nothing is asked about the customer
     if (stored.doc_type !== "credit_invoice") {
       const kept = answer.provider_customer ?? null;
       if (kept && kept.current) {
         providerCustomerId = kept.id;
-        // lead: never narrowed by customer (a document made under an older customer id must still be found; a miss would
-        // issue twice), so lookupClientId stays null
       } else {
         const request = providerRequest(answer.request_id, stored);
         let upserted: Awaited<ReturnType<InvoiceProvider["upsertCustomer"]>> | "timeout" | "unreachable";
@@ -402,8 +434,8 @@ export function createInvoiceIssueHandler(deps: {
     const payments = claimedPayments(answer.payments);
     const call = (signal: AbortSignal) =>
       stored.doc_type === "credit_invoice"
-        ? provider.creditDocument(providerCreditRequest(answer.request_id, stored), { signal })
-        : provider.issueDocument({ ...providerRequest(answer.request_id, stored, productIds), providerCustomerId, payments }, { signal, lookupClientId });
+        ? provider.creditDocument(providerCreditRequest(answer.request_id, stored), { signal, recordedIds: hints.recordedIds })
+        : provider.issueDocument({ ...providerRequest(answer.request_id, stored, productIds), providerCustomerId, payments }, { signal, ...hints });
     let issued: Awaited<ReturnType<InvoiceProvider["issueDocument"]>> | "timeout" | "unreachable";
     try {
       issued = await withDeadline(call, timeoutMs, overall);
@@ -429,18 +461,21 @@ export function createInvoiceIssueHandler(deps: {
   }
 }
 
-/** A late request: LOOKUP ONLY by the request's id (the provider's idempotency key), never a new issue. */
+/**
+ * A late request: LOOKUP ONLY (by the request's id, the provider's idempotency key, and owner (477) ג's match), never a new
+ * issue.
+ */
 async function lookUp(
   provider: InvoiceProvider,
   requestId: string,
   date: string | null,
   timeoutMs: number,
   overall?: AbortSignal,
-  clientId: string | null = null,
+  match: DocumentMatch | null = null,
 ): Promise<Record<string, unknown>> {
   let found: Awaited<ReturnType<InvoiceProvider["findDocument"]>> | "timeout" | "unreachable";
   try {
-    found = await withDeadline((signal) => provider.findDocument(requestId, { signal, date, clientId }), timeoutMs, overall);
+    found = await withDeadline((signal) => provider.findDocument(requestId, { signal, date, match }), timeoutMs, overall);
   } catch {
     found = "unreachable";
   }

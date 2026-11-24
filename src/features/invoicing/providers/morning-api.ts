@@ -130,32 +130,23 @@ export const CREDIT_LINK_TYPE = "link";
 // ---------------------------------------------------------------------------------------------------------------------
 
 /**
- * Owner (477): our request id goes into a document field. Morning's document has no field that is kept but not printed
- * (spec, 24 November 2026; the sandbox PDFs show `remarks` printed), so it stays in `remarks`. findDocument looks only for
- * this field's value: never by customer, date or amount (owner (477): matching by them is refused).
+ * Owner (477) ג, 24 November 2026: Morning's document has no field that is kept but not printed (the sandbox showed
+ * `accountingKey`, `externalId`, `reference` and `internalRemarks` neither kept nor printed, and `remarks` printed), so NOTHING
+ * of our request is written on a document any more: no remarks, no reference. A request with no provider id is found by what
+ * its document would be (documentMatchVerdict, morning.ts lookup). The two forms written before, "Mexuz: <uuid>" and
+ * "אסמכתא: <first 10 hex>", are still READ from `remarks`, so documents already issued with one (in the sandbox) are still
+ * recognized as a request's own.
  */
 export const REQUEST_REF_FIELD: string = "remarks";
 const REF_PREFIX = "Mexuz: ";
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
-
-/**
- * Owner (477), 24 November 2026: with no hidden field, the printed reference is neutral and short, "אסמכתא: <ref>", where
- * ref = the first 10 hex characters of the request id, upper case, no dashes. One constant: "long" goes back to
- * "Mexuz: <uuid>". Documents already issued in the old form are still read (requestRefOf takes both).
- */
-export const REQUEST_REF_FORM: "short" | "long" = "short";
 const SHORT_PREFIX = "אסמכתא: ";
 const SHORT_LENGTH = 10;
 const SHORT_REF = /^[0-9A-F]{10}(?![0-9A-Za-z])/;
 
-/** The short reference of a request id (null when it is not a uuid). */
+/** The short reference of a request id, as documents issued before 021377 printed it (null when it is not a uuid). */
 export function shortRequestRef(idempotencyKey: string): string | null {
   return UUID.test(idempotencyKey) ? idempotencyKey.replace(/-/g, "").slice(0, SHORT_LENGTH).toUpperCase() : null;
-}
-
-export function requestRefText(idempotencyKey: string, form: "short" | "long" = REQUEST_REF_FORM): string {
-  const short = form === "short" ? shortRequestRef(idempotencyKey) : null;
-  return short ? `${SHORT_PREFIX}${short}` : `${REF_PREFIX}${idempotencyKey}`;
 }
 
 /**
@@ -334,7 +325,7 @@ export function documentBody(request: IssueRequest): Record<string, unknown> {
     lang: request.locale,
     currency: "ILS",
     vatType: documentVatType(request.lines),
-    [REQUEST_REF_FIELD]: requestRefText(request.idempotencyKey),
+    // owner (477) ג: no remarks and no reference of our request (Morning prints them); the lookup matches instead
     // VERIFY AGAINST SANDBOX: that Morning emails the document only when the client carries emails and attachment is true
     attachment: request.sendEmail,
     client: {
@@ -358,7 +349,7 @@ export function creditBody(request: CreditRequest, originalClient: { id: string 
     currency: "ILS",
     vatType: documentVatType(request.lines),
     description: request.reason,
-    [REQUEST_REF_FIELD]: requestRefText(request.idempotencyKey),
+    // owner (477) ג: no remarks and no reference of our request
     linkedDocumentIds: [request.originalProviderDocumentId],
     linkType: CREDIT_LINK_TYPE,
     attachment: false,
@@ -533,6 +524,47 @@ export function isLastPage(parsed: { items: unknown[]; page: number; pages: numb
 /** Delta review M-b: the request ref of a RAW search item, read before the item is parsed. */
 export function rawRequestRef(raw: unknown): string | null {
   return isObject(raw) ? requestRefOf(raw[REQUEST_REF_FIELD]) : null;
+}
+
+/**
+ * Owner (477) ג: what an earlier try's document would be. `clientIds` are the provider customer ids it may carry (the kept one,
+ * or the one this try's upsert answered); `customerRef` our ref as the client's accountingKey; `narrowed` = the search itself
+ * was narrowed to the kept client (Morning filtered by it), so a document that names no client is taken as that client's.
+ */
+export type MatchCriteria = {
+  type: ProviderDocumentType;
+  date: string;
+  totalAgorot: number;
+  clientIds: ReadonlySet<string>;
+  customerRef: string | null;
+  recordedIds: ReadonlySet<string>;
+  narrowed: boolean;
+};
+
+/** Whether the criteria can tell a document is the request's at all (a customer is known); else a miss proves nothing. */
+export const matchCanDecide = (criteria: MatchCriteria) => criteria.narrowed || criteria.clientIds.size > 0 || criteria.customerRef !== null;
+
+/**
+ * Owner (477) ג, lead's rules: one search item against what the request's document would be. "match" = same type, date (that
+ * day only) and total with VAT, exact in agorot (a credit's amount as a positive amount), the request's customer, and not
+ * already recorded here; "unreadable" = an item we cannot read whose amount could be ours (the lookup then answers a retry,
+ * never "not found"); else "no". An item carrying a reference of another request is never the request's (the caller skips it).
+ */
+export function documentMatchVerdict(raw: unknown, criteria: MatchCriteria): "match" | "unreadable" | "no" {
+  const document = parseDocument(raw);
+  if (!document) {
+    const amount = isObject(raw) ? toAgorot(raw.amount) : null;
+    return amount === null || Math.abs(amount) === criteria.totalAgorot ? "unreadable" : "no";
+  }
+  if (document.type !== criteria.type || document.date !== criteria.date || document.totalAgorot !== criteria.totalAgorot) return "no";
+  if (criteria.recordedIds.has(document.providerDocumentId)) return "no";
+  const clientId = document.client?.providerClientId ?? null;
+  if (clientId !== null && criteria.clientIds.has(clientId)) return "match";
+  const ref = document.customerRef === null ? null : document.customerRef.toLowerCase();
+  if (ref !== null && criteria.customerRef !== null && ref === criteria.customerRef.toLowerCase()) return "match";
+  // the search was narrowed to the kept client: Morning answered only that client's documents
+  if (criteria.narrowed && clientId === null) return "match";
+  return "no";
 }
 
 /** A PDF link: the Hebrew one, else the original. VERIFY AGAINST SANDBOX. */
