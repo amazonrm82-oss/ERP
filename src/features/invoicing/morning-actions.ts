@@ -37,7 +37,7 @@ const keySchema = z.object({
 });
 
 const UNAVAILABLE = "החיבור ל-Morning לא זמין כרגע.";
-const KEY_REFUSED = "Morning לא אישר את המפתח. בדקו את המזהה והסוד בהגדרות המפתחות ב-Morning ונסו שוב.";
+const KEY_REFUSED = "Morning לא אישר את המפתח. בדקו את המזהה והסוד בהגדרות המפתחות ב-Morning, ושלחשבון יש מינוי עם גישה ל-API, ונסו שוב.";
 const NOT_REACHED = "לא הצלחנו להגיע ל-Morning. נסו שוב בעוד כמה דקות.";
 const NO_ENCRYPTION = "שמירת מפתחות לא מוגדרת בשרת. פנו לתמיכה.";
 const TOO_MANY = "נסו שוב בעוד כמה דקות.";

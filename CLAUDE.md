@@ -798,8 +798,9 @@ and build this CRM here instead. The old code is preserved on the branch
   021359-021361; an independent review and three delta reviews): the first real invoice provider, Morning (Green Invoice), SANDBOX ONLY
   (`src/features/invoicing/providers/morning.ts`, `morning-api.ts` = the one module that knows Morning's field names, every unconfirmed
   one marked "VERIFY AGAINST SANDBOX", `morning-env.ts`: `INVOICE_PROVIDER=morning`, `MORNING_ENVIRONMENT` sandbox only, production
-  refused by a constant, `MORNING_API_BASE` must equal the sandbox base, never `/account/token`). OAuth client credentials at
-  `/idp/v1/oauth/token`; the token only in memory per connection (pruned, forgotten after a connect check), and every new token checks
+  refused by a constant, `MORNING_API_BASE` must equal the sandbox base, never `/account/token`). OAuth client credentials (JSON `grant_type`,
+  `client_id`, `client_secret`) at Morning's own OAuth domain, `https://api.sandbox.morning.dev/idp/v1/oauth/token` (sandbox) and
+  `https://api.morning.co/idp/v1/oauth/token` (production), never the API host (owner 24 November 2026, `tokenUrl()` refuses any other base); the token only in memory per connection (pruned, forgotten after a connect check), and every new token checks
   `/businesses/me` against the connection's account ref (`auth:account_mismatch`). Each business's id+secret is encrypted per INT-02
   (additional data business, `invoice-provider:morning:<environment>`, account ref) and kept as ciphertext only in
   `app.invoice_provider_secrets` (no grants) through `public.invoice_provider_secret_set` (owners/admins of a writable business with

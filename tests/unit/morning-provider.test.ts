@@ -9,8 +9,8 @@ import { encryptSecret, parseSecretKey } from "@/features/integrations/crypto";
 import { createInvoiceIssueHandler } from "@/features/invoicing/issue-handler";
 import { createInvoiceDocumentsHandler } from "@/features/invoicing/pull-handler";
 import { clearMorningTokens, createMorningInvoiceProvider, forgetMorningToken, morningTokenCount } from "@/features/invoicing/providers/morning";
-import { chequeBankValue, morningAccountRef, parseDocument, paymentRows, requestRefOf, requestRefText, safePathId } from "@/features/invoicing/providers/morning-api";
-import { MORNING_SANDBOX_BASE, morningBase } from "@/features/invoicing/providers/morning-env";
+import { chequeBankValue, morningAccountRef, parseDocument, paymentRows, requestRefOf, requestRefText, safePathId, tokenUrl } from "@/features/invoicing/providers/morning-api";
+import { MORNING_PRODUCTION_BASE, MORNING_SANDBOX_BASE, morningBase } from "@/features/invoicing/providers/morning-env";
 import { invoiceProviderFor, invoiceProviderName, invoiceProviderPerBusiness } from "@/features/invoicing/providers/select";
 import { invoiceKeyPlain, invoiceProviderSourceFor, invoiceSecretContext } from "@/features/invoicing/providers/source-server";
 import type { IssueRequest } from "@/features/invoicing/providers/types";
@@ -19,7 +19,7 @@ import type { ClaimedJob } from "@/features/jobs/registry";
 import R from "./fixtures/morning/responses.json";
 
 const BASE = MORNING_SANDBOX_BASE;
-const TOKEN_URL = "https://sandbox.d.greeninvoice.co.il/idp/v1/oauth/token";
+const TOKEN_URL = "https://api.sandbox.morning.dev/idp/v1/oauth/token";
 const CREDS = { id: "key-id-constructed", secret: "key-secret-constructed-XYZ" };
 const ACCOUNT = morningAccountRef("sandbox", R.business.id);
 const ORG = "11111111-1111-4111-8111-111111111111";
@@ -102,10 +102,20 @@ describe("DOC-06: Morning's environment (sandbox only for now)", () => {
 });
 
 describe("DOC-06: the token (OAuth 2.0 client credentials)", () => {
+  it("the token endpoint is on Morning's own OAuth domain, one per environment, never on the API host", () => {
+    expect(tokenUrl(MORNING_SANDBOX_BASE)).toBe("https://api.sandbox.morning.dev/idp/v1/oauth/token");
+    expect(tokenUrl(`${MORNING_SANDBOX_BASE}/`)).toBe("https://api.sandbox.morning.dev/idp/v1/oauth/token");
+    expect(tokenUrl(MORNING_PRODUCTION_BASE)).toBe("https://api.morning.co/idp/v1/oauth/token");
+    expect(MORNING_SANDBOX_BASE).toBe("https://sandbox.d.greeninvoice.co.il/api/v1");
+    expect(MORNING_PRODUCTION_BASE).toBe("https://api.greeninvoice.co.il/api/v1");
+    expect(() => tokenUrl("https://evil.example/api/v1")).toThrow();
+    expect(() => tokenUrl("https://sandbox.d.greeninvoice.co.il/api/v2")).toThrow();
+  });
+
   it("asks /idp/v1/oauth/token with the key as JSON, then sends Bearer; the secret goes nowhere else", async () => {
     const s = stub(...auth, emptySearch);
     expect(await provider(s.fetch).findDocument(REQ)).toEqual({ ok: false, kind: "refused", code: "not_found" });
-    expect(s.calls[0]).toMatchObject({ method: "POST", url: TOKEN_URL, body: { id: CREDS.id, secret: CREDS.secret, grant_type: "client_credentials" } });
+    expect(s.calls[0]).toMatchObject({ method: "POST", url: TOKEN_URL, body: { grant_type: "client_credentials", client_id: CREDS.id, client_secret: CREDS.secret } });
     for (const call of s.calls.slice(1)) {
       expect(call.headers.Authorization).toBe(`Bearer ${R.token.access_token}`);
       expect(JSON.stringify(call)).not.toContain(CREDS.secret);

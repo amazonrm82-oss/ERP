@@ -7,6 +7,12 @@ type Env = Record<string, string | undefined>;
 export const MORNING_SANDBOX_BASE = "https://sandbox.d.greeninvoice.co.il/api/v1";
 /** Named only so it can be refused by name; never called while MORNING_PRODUCTION_ALLOWED is false. */
 export const MORNING_PRODUCTION_BASE = "https://api.greeninvoice.co.il/api/v1";
+/**
+ * OAuth 2.0 token endpoints (developers.morning.co/api, owner 24 November 2026): on their own domain, not the API's host.
+ * The API itself stays on MORNING_SANDBOX_BASE / MORNING_PRODUCTION_BASE.
+ */
+export const MORNING_SANDBOX_TOKEN_URL = "https://api.sandbox.morning.dev/idp/v1/oauth/token";
+export const MORNING_PRODUCTION_TOKEN_URL = "https://api.morning.co/idp/v1/oauth/token";
 /** The owner's decision of 23 November 2026: sandbox only. Turning production on is a code change with its own review. */
 export const MORNING_PRODUCTION_ALLOWED = false;
 

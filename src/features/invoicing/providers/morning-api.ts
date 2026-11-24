@@ -23,17 +23,27 @@ import type {
   ProviderDocumentType,
   ProviderFailure,
 } from "./types";
+import {
+  MORNING_PRODUCTION_BASE,
+  MORNING_PRODUCTION_TOKEN_URL,
+  MORNING_SANDBOX_BASE,
+  MORNING_SANDBOX_TOKEN_URL,
+} from "./morning-env";
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Endpoints
 // ---------------------------------------------------------------------------------------------------------------------
 
 /**
- * OAuth 2.0 client credentials: POST /idp/v1/oauth/token on the API's host (not under /api/v1).
- * VERIFY AGAINST SANDBOX: that the token path sits on the same host as the API base.
+ * OAuth 2.0 client credentials (developers.morning.co/api): the token endpoint is on its own domain, one per environment
+ * (sandbox api.sandbox.morning.dev, production api.morning.co), never on the API's host. Only the two known API bases have a
+ * token endpoint; any other base is refused (a key never goes to an unknown host).
  */
 export function tokenUrl(base: string): string {
-  return `${new URL(base).origin}/idp/v1/oauth/token`;
+  const b = base.replace(/\/+$/, "");
+  if (b === MORNING_SANDBOX_BASE) return MORNING_SANDBOX_TOKEN_URL;
+  if (b === MORNING_PRODUCTION_BASE) return MORNING_PRODUCTION_TOKEN_URL;
+  throw new Error("morning: no token endpoint for this API base");
 }
 
 /**

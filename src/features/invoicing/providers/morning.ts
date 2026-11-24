@@ -153,7 +153,7 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
     tokens.delete(options.cacheKey);
     const answer = await http(tokenUrl(base), {
       method: "POST",
-      body: { id: options.credentials.id, secret: options.credentials.secret, grant_type: "client_credentials" },
+      body: { grant_type: "client_credentials", client_id: options.credentials.id, client_secret: options.credentials.secret },
       signal,
     });
     if (answer.status < 200 || answer.status >= 300) return failureFor(answer.status, "token");
