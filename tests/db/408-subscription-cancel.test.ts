@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { addMember, asAdmin, asUser, closePool, createOrg, createUser, pgError } from "./helpers";
+import { addMember, asAdmin, asMfaUser, asUser, closePool, createOrg, createUser, pgError } from "./helpers";
 
 // BIL-10 (owner, 24 November 2026, answer (494) ב): the owner cancels a paid subscription. Monthly and annual end at the
 // end of the paid period with no refund; then 30 days read-only; then the business is closed ('cancelled') by the run's
@@ -10,8 +10,11 @@ type U = { id: string; email: string };
 type Answer = Record<string, unknown>;
 const DAY = 86_400_000;
 
+const staffIds: string[] = [];
+
 afterAll(async () => {
   await asAdmin(async (q) => {
+    await q("delete from app.platform_staff where user_id = any($1)", [staffIds]);
     await q("update app.subscription_end_deletion_settings set enabled = false where id");
     await q("update app.subscription_end_deletions set closed_at = now(), closed_reason = 'switch_off' where closed_at is null");
   });
@@ -82,11 +85,12 @@ const notices = (org: string, userId: string) =>
         `select title from public.notifications
           where organization_id = $1 and user_id = $2 and type = 'system'
             and (title like 'המנוי יבוטל ב-%' or title like 'תזכורת: המנוי יסתיים ב-%' or title = 'ביטול המנוי בוטל'
+                 or title like 'בעוד שבוע הגישה לעסק תיסגר: %'
                  or title = 'המנוי הסתיים: העסק במצב קריאה בלבד' or title = 'הגישה לעסק נסגרה')
           order by created_at, id`,
         [org, userId],
       )
-    ).rows.map((r) => r.title.replace(/ב-\d\d\/\d\d\/\d{4}$/, "ב-<date>")),
+    ).rows.map((r) => r.title.replace(/\d\d\/\d\d\/\d{4}$/, "<date>")),
   );
 const marks = (org: string) =>
   asAdmin(async (q) =>
@@ -105,15 +109,41 @@ const noMoney = (org: string) =>
 const since = (org: string) =>
   asAdmin(async (q) => (await q<{ s: Date | null }>("select app.subscription_end_since($1) s", [org])).rows[0].s);
 
-/** Schedules as the owner and runs the end of the period and the 30 days. */
+/** Schedules as the owner and runs the end of the period, the week's notice and the end of the 30 days. */
 async function throughClosure(org: string, owner: U) {
   await schedule(owner, org);
   const row = await rowOf(org);
   await run(org, new Date(row.period_end.getTime() + 3_600_000));
   const ro = await rowOf(org);
+  await run(org, new Date((ro.closes_at as Date).getTime() - 7 * DAY + 60_000));
   await run(org, new Date((ro.closes_at as Date).getTime() + 60_000));
   return rowOf(org);
 }
+
+/** A paid purchase through billing's own path (app.billing_apply_paid), as the worker's record would apply it. */
+const payPurchase = (org: string) =>
+  asAdmin(async (q) => {
+    const id = (
+      await q<{ id: string }>(
+        `insert into app.billing_requests (organization_id, kind, purpose, status, plan_key, billing_cycle, seats, period_start,
+                                           period_end, net_agorot, vat_rate_bp, vat_agorot, total_agorot, provider, finished_at)
+         select s.organization_id, 'charge', 'purchase', 'paid', s.plan_key, 'monthly', 3, app.billing_today(s.organization_id),
+                app.billing_today(s.organization_id) + 30, 10000, 1800, 1800, 11800, 'fake', now()
+           from public.subscriptions s where s.organization_id = $1
+         returning id`,
+        [org],
+      )
+    ).rows[0].id;
+    await q("select app.billing_apply_paid(r) from app.billing_requests r where r.id = $1", [id]);
+  });
+
+const bil11Row = (org: string) =>
+  asAdmin(async (q) => {
+    await q("update app.subscription_end_deletion_settings set enabled = true, enabled_at = now() where id");
+    await q("select app.run_subscription_end_deletions(now(), 50, $1)", [org]);
+    await q("update app.subscription_end_deletion_settings set enabled = false where id");
+    return (await q<{ closed_reason: string | null }>("select closed_reason from app.subscription_end_deletions where organization_id = $1 order by id desc limit 1", [org])).rows[0];
+  });
 
 describe("BIL-10: cancelling a paid subscription", () => {
   let other: { org: string; owner: U };
@@ -248,15 +278,16 @@ describe("BIL-10: cancelling a paid subscription", () => {
     const m = await marks(org);
     expect(m.map((x) => x.action)).toEqual(["billing.cancel_read_only", "billing.cancel_closed"]);
     expect(m[1].created_at.getTime()).toBe((closed.closed_at as Date).getTime());
-    // the run went straight to the end, so the week's reminder was not sent late
+    // the run went straight to the end, so the week's reminder was not sent late; the closure's notice came a week before
     expect(await notices(org, owner.id)).toEqual([
       "המנוי יבוטל ב-<date>",
       "המנוי הסתיים: העסק במצב קריאה בלבד",
+      "בעוד שבוע הגישה לעסק תיסגר: <date>",
       "הגישה לעסק נסגרה",
     ]);
     // once
     expect(await run(org, new Date(Date.now() + 400 * DAY))).toMatchObject({ closed: 0, read_only: 0 });
-    expect((await notices(org, owner.id)).length).toBe(3);
+    expect((await notices(org, owner.id)).length).toBe(4);
     expect(await noMoney(org)).toEqual({ requests: 0, invoices: 0 });
     // the owner keeps reading the plan screen
     expect((await summary(owner, org)).cancellation).toMatchObject({ state: "closed", can_withdraw: false });
@@ -355,5 +386,155 @@ describe("BIL-10: cancelling a paid subscription", () => {
     expect((await rowOf(other.org)).read_only_at).toBeNull();
     // the other owner's screen shows only their own cancel
     expect(((await summary(other.owner, other.org)).cancellation as Answer).state).toBe("scheduled");
+  });
+
+  it("(503) scheduling a cancel drops a scheduled change, and the notice says so", async () => {
+    const { org, owner } = await paidOrg("bil10-drop", 12);
+    await asAdmin((q) => q("insert into app.billing_accounts (organization_id, next_seats, next_set_at) values ($1, 2, now()) on conflict (organization_id) do update set next_seats = 2, next_set_at = now()", [org]));
+    expect((await summary(owner, org)).next).not.toBeNull();
+    expect(await schedule(owner, org)).toMatchObject({ status: "scheduled", change_dropped: true });
+    expect((await summary(owner, org)).next).toBeNull();
+    const body = await asAdmin(async (q) => (await q<{ body: string }>("select body from public.notifications where organization_id = $1 and user_id = $2 and title like 'המנוי יבוטל ב-%'", [org, owner.id])).rows[0].body);
+    expect(body).toContain("השינוי שתוכנן בחבילה למחזור הבא בוטל");
+  });
+
+  it("(504) while a cancel is scheduled no change is quoted or made, and no cancel is made while a charge is open", async () => {
+    const { org, owner } = await paidOrg("bil10-nochange", 12);
+    const plan = await asAdmin(async (q) => (await q<{ p: string }>("select plan_key p from public.subscriptions where organization_id = $1", [org])).rows[0].p);
+    // an open charge first: the cancel waits
+    await asAdmin((q) =>
+      q(
+        `insert into app.billing_requests (organization_id, kind, purpose, status, plan_key, billing_cycle, seats, period_start,
+                                           period_end, net_agorot, vat_rate_bp, vat_agorot, total_agorot, provider)
+         values ($1, 'charge', 'seats', 'pending', $2, 'monthly', 4, current_date, current_date + 10, 100, 1800, 18, 118, 'fake')`,
+        [org, plan],
+      ),
+    );
+    expect(await hint(schedule(owner, org))).toBe("billing:busy");
+    await asAdmin((q) => q("update app.billing_requests set status = 'failed', finished_at = now() where organization_id = $1", [org]));
+    await schedule(owner, org);
+    const quote = await asUser(owner.id, async (q) => (await q<{ r: Answer }>("select public.billing_quote($1, $2, 'monthly', 5) r", [org, plan])).rows[0].r);
+    expect(quote).toMatchObject({ allowed: true, refused: "billing:cancel_scheduled" });
+    expect(
+      await hint(asUser(owner.id, (q) => q("select public.billing_change_begin($1, gen_random_uuid(), $2, 'monthly', 5, 0)", [org, plan]))),
+    ).toBe("billing:cancel_scheduled");
+    // after withdrawing, the change is quoted again
+    await withdraw(owner, org);
+    const again = await asUser(owner.id, async (q) => (await q<{ r: Answer }>("select public.billing_quote($1, $2, 'monthly', 5) r", [org, plan])).rows[0].r);
+    expect(again.refused).toBeUndefined();
+  });
+
+  it("(506) the week's notice before the closure comes once; a late run sends it first and moves the closure", async () => {
+    const { org, owner } = await paidOrg("bil10-late-close", 12);
+    await schedule(owner, org);
+    const row = await rowOf(org);
+    await run(org, new Date(row.period_end.getTime() + 3_600_000));
+    const ro = await rowOf(org);
+    // the job was down until after the closure day: the notice first, the closure a week later
+    const late = new Date((ro.closes_at as Date).getTime() + DAY);
+    expect(await run(org, late)).toMatchObject({ reminders: 1, closed: 0 });
+    const warned = await rowOf(org);
+    expect((warned.closes_at as Date).getTime()).toBeGreaterThan(late.getTime() + 6 * DAY);
+    expect(await run(org, new Date(late.getTime() + DAY))).toMatchObject({ reminders: 0, closed: 0 });
+    expect((await state(org)).org).toBe("read_only");
+    expect(await run(org, new Date((warned.closes_at as Date).getTime() + 60_000))).toMatchObject({ closed: 1 });
+    expect((await notices(org, owner.id)).filter((t) => t.startsWith("בעוד שבוע")).length).toBe(1);
+  });
+
+  it("M1/M2: BIL-11 counts staff touches from scheduled_at; one before the owner's cancel does not exclude it", async () => {
+    // before the cancel: still the owner's own
+    const before = await paidOrg("bil10-before", 12);
+    await asAdmin((q) => q("insert into app.platform_assignments (organization_id, assigned_at, kind) values ($1, now() - interval '1 day', 'subscription') on conflict (organization_id) do update set assigned_at = excluded.assigned_at", [before.org]));
+    await asAdmin((q) => q("insert into app.platform_log (actor_id, action, organization_id, details, created_at) values (null, 'organization.status', $1, '{}', now() - interval '1 day')", [before.org]));
+    const closedBefore = await throughClosure(before.org, before.owner);
+    expect(closedBefore.closed_at).not.toBeNull();
+    expect((await since(before.org))?.getTime()).toBe((closedBefore.closed_at as Date).getTime());
+
+    // between scheduled_at and closed_at (written afterwards with that date): not covered
+    for (const kind of ["assignment", "log"] as const) {
+      const made = await paidOrg(`bil10-between-${kind}`, 12);
+      const closed = await throughClosure(made.org, made.owner);
+      expect(await since(made.org)).not.toBeNull();
+      const between = (await asAdmin(async (q) => (await q<{ ts: Date }>("select scheduled_at + interval '1 minute' ts from app.billing_cancellations where id = $1", [closed.id])).rows[0].ts));
+      await asAdmin((q) =>
+        kind === "assignment"
+          ? q("insert into app.platform_assignments (organization_id, assigned_at, kind) values ($1, $2, 'status') on conflict (organization_id) do update set assigned_at = excluded.assigned_at", [made.org, between])
+          : q("insert into app.platform_log (actor_id, action, organization_id, details, created_at) values (null, 'organization.status', $1, '{}', $2)", [made.org, between]),
+      );
+      expect(await since(made.org)).toBeNull();
+      expect(await asAdmin(async (q) => (await q<{ r: boolean }>("select app.billing_reopenable($1) r", [made.org])).rows[0].r)).toBe(false);
+    }
+  });
+
+  it("(L5) a paid purchase during the read-only days opens the business through billing's path and clears the flag", async () => {
+    const { org, owner } = await paidOrg("bil10-buy-ro", 12);
+    await schedule(owner, org);
+    const row = await rowOf(org);
+    await run(org, new Date(row.period_end.getTime() + 3_600_000));
+    expect(await state(org)).toEqual({ org: "read_only", sub: "cancelled", flag: true });
+    await payPurchase(org);
+    expect(await state(org)).toEqual({ org: "active", sub: "active", flag: false });
+    expect(await rowOf(org)).toMatchObject({ ended_reason: "reopened" });
+    expect((await summary(owner, org)).cancellation).toBeNull();
+  });
+
+  it("(505) the owner pays to reopen a business the run closed; its BIL-11 row closes; a hand-cancelled business cannot", async () => {
+    const { org, owner } = await paidOrg("bil10-buy-closed", 12);
+    await throughClosure(org, owner);
+    expect(await bil11Row(org)).toMatchObject({ closed_reason: null });
+    const s = await summary(owner, org);
+    expect(s.open).toBe(true);
+    const plan = await asAdmin(async (q) => (await q<{ p: string }>("select plan_key p from public.subscriptions where organization_id = $1", [org])).rows[0].p);
+    const quote = await asUser(owner.id, async (q) => (await q<{ r: Answer }>("select public.billing_quote($1, $2, 'monthly', 3) r", [org, plan])).rows[0].r);
+    expect(quote).toMatchObject({ allowed: true, action: "purchase" });
+    await payPurchase(org);
+    expect(await state(org)).toEqual({ org: "active", sub: "active", flag: false });
+    expect(await rowOf(org)).toMatchObject({ ended_reason: "reopened" });
+    expect(
+      await asAdmin(async (q) => (await q<{ closed_reason: string }>("select closed_reason from app.subscription_end_deletions where organization_id = $1 order by id desc limit 1", [org])).rows[0].closed_reason),
+    ).toBe("reopened");
+    expect(await since(org)).toBeNull();
+    expect((await marks(org)).map((m) => m.action)).toEqual(["billing.cancel_read_only", "billing.cancel_closed"]);
+
+    // cancelled by staff's hand: no payment opens it
+    const hand = await paidOrg("bil10-buy-hand", 12);
+    await asAdmin((q) => q("update public.organizations set status = 'cancelled' where id = $1", [hand.org]));
+    expect(await hint(asUser(hand.owner.id, (q) => q("select public.billing_change_begin($1, gen_random_uuid(), $2, 'monthly', 3, 0)", [hand.org, plan])))).toBe("billing:closed");
+    expect((await summary(hand.owner, hand.org)).open).toBe(false);
+    await payPurchase(hand.org);
+    expect((await state(hand.org)).org).toBe("cancelled");
+  });
+
+  it("(M3) a stopped cancel keeps the flag and is shown to platform finance as needing care", async () => {
+    const finance = await createUser("bil10-finance");
+    staffIds.push(finance.id);
+    await asAdmin((q) => q("insert into app.platform_staff (user_id, role) values ($1, 'finance') on conflict (user_id) do update set role = excluded.role", [finance.id]));
+    const stopped = await paidOrg("bil10-m3-stopped", 12);
+    await schedule(stopped.owner, stopped.org);
+    await asAdmin((q) => q("insert into app.platform_assignments (organization_id, assigned_at, kind) values ($1, now(), 'subscription') on conflict (organization_id) do update set assigned_at = excluded.assigned_at", [stopped.org]));
+    const row = await rowOf(stopped.org);
+    await run(stopped.org, new Date(row.period_end.getTime() + 3_600_000));
+    expect(await state(stopped.org)).toMatchObject({ org: "active", flag: true });
+    const live = await paidOrg("bil10-m3-live", 12);
+    await schedule(live.owner, live.org);
+    // the screen lists businesses with a billing account
+    await asAdmin(async (q) => {
+      for (const o of [stopped.org, live.org]) await q("insert into app.billing_accounts (organization_id) values ($1) on conflict do nothing", [o]);
+    });
+    const list = await asMfaUser(finance.id, async (q) => (await q<{ r: { items: Answer[] } }>("select public.platform_billing_businesses('cancel_stopped', 500) r")).rows[0].r);
+    const ids = list.items.map((i) => i.organization_id);
+    expect(ids).toContain(stopped.org);
+    expect(ids).not.toContain(live.org);
+    const attention = await asMfaUser(finance.id, async (q) => (await q<{ r: { items: Answer[] } }>("select public.platform_billing_businesses('attention', 500) r")).rows[0].r);
+    expect(attention.items.find((i) => i.organization_id === stopped.org)).toMatchObject({ cancel_stopped: true });
+  });
+
+  it("(L1) a deleted business's row is never picked", async () => {
+    const { org, owner } = await paidOrg("bil10-deleted", 12);
+    await schedule(owner, org);
+    const row = await rowOf(org);
+    await asAdmin((q) => q("update public.organizations set deleted_at = now() where id = $1", [org]));
+    expect(await run(org, new Date(row.period_end.getTime() + 3_600_000))).toMatchObject({ read_only: 0, stopped: 0, skipped: 0, failed: 0 });
+    expect((await rowOf(org)).read_only_at).toBeNull();
   });
 });

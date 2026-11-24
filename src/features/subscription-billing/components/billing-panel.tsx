@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState, useTransition } from "react";
 
 import { Badge } from "@/components/ui/badge";
@@ -10,6 +11,7 @@ import { FormError, FormNotice } from "@/components/ui/feedback";
 import { SelectField, TextField } from "@/components/ui/field";
 import { Table, Td, Th, Tr } from "@/components/ui/table";
 import { formatDate, formatMoney, formatNumber } from "@/lib/format";
+import { paths } from "@/lib/paths";
 
 import {
   billingCancelAction,
@@ -36,8 +38,14 @@ const lastDay = (end: string) => {
 };
 
 // BIL-10 (owner (494) ב): what the cancel means, in the owner's words. DRAFT wording until the lawyer approves it.
-function cancellationText(c: NonNullable<BillingSummary["cancellation"]>): string[] {
-  if (c.state === "closed") return ["המנוי בוטל ו-30 ימי הקריאה בלבד הסתיימו. הגישה לעסק סגורה. כדי לפתוח אותו מחדש, פנו לתמיכה."];
+function cancellationText(c: NonNullable<BillingSummary["cancellation"]>, open: boolean): string[] {
+  if (c.state === "closed") {
+    return [
+      open
+        ? "המנוי בוטל ו-30 ימי הקריאה בלבד הסתיימו. הגישה לעסק סגורה. כדי לפתוח אותו מחדש, בחרו חבילה ושלמו עליה."
+        : "המנוי בוטל ו-30 ימי הקריאה בלבד הסתיימו. הגישה לעסק סגורה. כדי לפתוח אותו מחדש, פנו לתמיכה.",
+    ];
+  }
   if (c.state === "read_only") {
     return [
       "המנוי בוטל והתקופה ששולמה הסתיימה. העסק במצב קריאה בלבד: אפשר לצפות בנתונים ולהוריד אותם, אבל לא לשנות.",
@@ -187,14 +195,14 @@ export function BillingPanel({ orgId, summary, providerReady, plans }: Props) {
           </section>
 
           {cancellation ? (
-            <section aria-labelledby="cancel-title" className="space-y-2">
+            <section id="billing-cancel" aria-labelledby="cancel-title" className="scroll-mt-20 space-y-2">
               <h3 id="cancel-title" className="flex flex-wrap items-center gap-2 font-semibold">
                 ביטול המנוי
                 <Badge tone={cancellation.state === "scheduled" ? "accent" : "danger"}>
                   {cancellation.state === "scheduled" ? "מתוכנן" : cancellation.state === "read_only" ? "קריאה בלבד" : "הגישה נסגרה"}
                 </Badge>
               </h3>
-              {cancellationText(cancellation)
+              {cancellationText(cancellation, summary.open)
                 .filter(Boolean)
                 .map((line) => (
                   <p key={line} className="text-md">
@@ -205,6 +213,18 @@ export function BillingPanel({ orgId, summary, providerReady, plans }: Props) {
                 <Button variant="secondary" onClick={withdrawCancel} loading={pending}>
                   חזרה מהביטול
                 </Button>
+              ) : null}
+              {cancellation.state !== "scheduled" && summary.owner ? (
+                <p className="flex flex-wrap gap-x-4 gap-y-1 text-md">
+                  <Link className="font-medium text-accent underline" href={paths.fullExport(orgId)}>
+                    הורדת כל הנתונים
+                  </Link>
+                  {canAct ? (
+                    <a className="font-medium text-accent underline" href="#billing-change">
+                      בחירת חבילה ותשלום
+                    </a>
+                  ) : null}
+                </p>
               ) : null}
             </section>
           ) : null}
@@ -231,7 +251,7 @@ export function BillingPanel({ orgId, summary, providerReady, plans }: Props) {
           ) : null}
 
           {canAct ? (
-            <section aria-labelledby="change-title" className="space-y-3">
+            <section id="billing-change" aria-labelledby="change-title" className="scroll-mt-20 space-y-3">
               <h3 id="change-title" className="font-semibold">בחירת חבילה</h3>
               <div className="grid gap-3 sm:grid-cols-3">
                 <SelectField label="חבילה" value={plan} onChange={(e) => { setPlan(e.target.value); setView(null); }}>
@@ -320,6 +340,12 @@ export function BillingPanel({ orgId, summary, providerReady, plans }: Props) {
             </section>
           ) : null}
           <FormError message={error} />
+          {/* (504) ב: a change refused while a cancel is scheduled points at the withdraw button */}
+          {error && cancellation?.can_withdraw ? (
+            <a className="text-md font-medium text-accent underline" href={`${paths.settingsPlan(orgId)}#billing-cancel`}>
+              מעבר לחזרה מהביטול
+            </a>
+          ) : null}
           <FormNotice message={notice} />
         </CardBody>
       </Card>
