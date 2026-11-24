@@ -99,18 +99,28 @@ export function documentVatType(lines: readonly { vatExempt: boolean }[]): numbe
   if (exempt === 0) return DOCUMENT_VAT.default;
   return exempt === lines.length ? DOCUMENT_VAT.exempt : DOCUMENT_VAT.mixed;
 }
+
 /**
- * Owner (478) ב: our payment methods as Morning's payment types, from OUR payment record. VERIFY AGAINST SANDBOX: 1 cash,
- * 2 cheque, 3 credit card, 4 bank transfer, 10 payment app, 11 other; a standing order sent as a bank transfer.
+ * Owner (501): a payment of method "other" is never sent to Morning. The issue action refuses it before the request is
+ * queued (the person is told to change the payment's method), and the adapter refuses it again before any call.
  */
-export const PAYMENT_TYPES: Record<PaymentMethod, number> = {
+export type MorningPaymentMethod = Exclude<PaymentMethod, "other">;
+export function morningSendsPaymentMethod(method: string): method is MorningPaymentMethod {
+  return Object.hasOwn(PAYMENT_TYPES, method);
+}
+
+/**
+ * Owner (478) ב: our payment methods as Morning's payment types (PaymentGroup in Morning's OpenAPI spec), from OUR payment
+ * record: 1 cash, 2 cheque, 3 credit card, 4 bank transfer, 10 payment app. A standing order goes as a bank transfer (owner
+ * (483) א); Bit / PayBox goes as a payment app with no appType (owner (501) א). "other" is never sent (owner (501)).
+ */
+export const PAYMENT_TYPES: Record<MorningPaymentMethod, number> = {
   cash: 1,
   cheque: 2,
   credit: 3,
   transfer: 4,
   standing_order: 4,
   bit_paybox: 10,
-  other: 11,
 };
 /** VERIFY AGAINST SANDBOX: how a credit invoice links to the original it credits. */
 export const CREDIT_LINK_TYPE = "link";
@@ -202,6 +212,8 @@ export function paymentRows(payments: InvoicePayment[], totalAgorot: number): Re
   let left = totalAgorot;
   for (const payment of payments) {
     if (left <= 0) break;
+    // owner (501): issueDocument refused such a request before any call; never sent, never printed as something else
+    if (!morningSendsPaymentMethod(payment.method)) throw new Error("morning: a payment of this method is never sent");
     const amount = Math.min(left, payment.amountAgorot);
     if (amount <= 0) continue;
     left -= amount;

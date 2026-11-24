@@ -2,6 +2,8 @@
 // from Morning's public description, not captured). No real key and no network: every call goes to a fetch stub.
 
 import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 import { beforeEach, describe, expect, it } from "vitest";
 
@@ -9,7 +11,9 @@ import { encryptSecret, parseSecretKey } from "@/features/integrations/crypto";
 import { createInvoiceIssueHandler } from "@/features/invoicing/issue-handler";
 import { createInvoiceDocumentsHandler } from "@/features/invoicing/pull-handler";
 import { clearMorningTokens, createMorningInvoiceProvider, forgetMorningToken, morningTokenCount } from "@/features/invoicing/providers/morning";
-import { chequeBankValue, documentVatType, morningAccountRef, parseDocument, paymentRows, requestRefOf, requestRefText, safePathId, tokenUrl } from "@/features/invoicing/providers/morning-api";
+import { issueEndedText } from "@/features/invoicing/issue";
+import { MORNING_PAYMENT_OTHER } from "@/features/invoicing/morning-texts";
+import { chequeBankValue, documentVatType, morningAccountRef, morningSendsPaymentMethod, parseDocument, paymentRows, requestRefOf, requestRefText, safePathId, tokenUrl } from "@/features/invoicing/providers/morning-api";
 import { MORNING_PRODUCTION_BASE, MORNING_SANDBOX_BASE, morningBase } from "@/features/invoicing/providers/morning-env";
 import { invoiceProviderFor, invoiceProviderName, invoiceProviderPerBusiness } from "@/features/invoicing/providers/select";
 import { invoiceKeyPlain, invoiceProviderSourceFor, invoiceSecretContext } from "@/features/invoicing/providers/source-server";
@@ -581,6 +585,43 @@ describe("DOC-06 review fixes", () => {
     expect(await p.getDocument("..")).toEqual({ ok: false, kind: "refused", code: "bad_id" });
     expect(await p.pdfLink("a/b")).toEqual({ ok: false, kind: "refused", code: "bad_id" });
     expect(s.calls.length).toBe(before);
+  });
+});
+
+describe("DOC-06, owner (501): a payment of method 'other' is never sent to Morning", () => {
+  it("only our six other methods are sent; Bit / PayBox as a payment app (10) with no appType", () => {
+    for (const method of ["cash", "cheque", "credit", "transfer", "standing_order", "bit_paybox"]) expect(morningSendsPaymentMethod(method)).toBe(true);
+    expect(morningSendsPaymentMethod("other")).toBe(false);
+    expect(morningSendsPaymentMethod("toString")).toBe(false);
+    const row = paymentRows([{ method: "bit_paybox", amountAgorot: 500, date: "2026-11-01", installments: null, cheque: null }], 500)[0];
+    expect(row).toEqual({ type: 10, price: 5, currency: "ILS", date: "2026-11-01" });
+    expect(() => paymentRows([{ method: "other", amountAgorot: 500, date: "2026-11-01", installments: null, cheque: null }], 500)).toThrow();
+  });
+
+  it("the adapter refuses before any call to Morning", async () => {
+    const s = stub(...auth, emptySearch, on("POST", "/documents", 200, R.receipt));
+    const answer = await provider(s.fetch).issueDocument(
+      issue({
+        type: "receipt",
+        dueDate: null,
+        payments: [
+          { method: "cash", amountAgorot: 5000, date: "2026-11-19", installments: null, cheque: null },
+          { method: "other", amountAgorot: 6800, date: "2026-11-19", installments: null, cheque: null },
+        ],
+      }),
+    );
+    expect(answer).toEqual({ ok: false, kind: "refused", code: "payment_method_other" });
+    expect(s.calls).toHaveLength(0);
+  });
+
+  it("the person is told to change the payment's method: before queueing, and on a request that ended for it", () => {
+    expect(MORNING_PAYMENT_OTHER).toContain('"אחר"');
+    expect(MORNING_PAYMENT_OTHER).toContain("שנו את אמצעי התשלום");
+    expect(issueEndedText("failed", "payment_method_other", null)).toContain("שנו את אמצעי התשלום");
+    const action = readFileSync(join(process.cwd(), "src/features/invoicing/issue-actions.ts"), "utf8");
+    const check = action.indexOf("fail(MORNING_PAYMENT_OTHER");
+    expect(check).toBeGreaterThan(0);
+    expect(check).toBeLessThan(action.indexOf("await beginIssue("));
   });
 });
 
