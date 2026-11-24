@@ -76,7 +76,19 @@ export type MorningInvoiceProvider = InvoiceProvider & {
   readonly cacheKey: string;
   upsertCustomer(customer: InvoiceCustomer, knownId?: string | null, options?: CallOptions): Promise<ProviderResult<{ providerCustomerId: string }>>;
   upsertProduct(product: InvoiceProduct, knownId?: string | null, options?: CallOptions): Promise<ProviderResult<{ providerProductId: string }>>;
+  /**
+   * TEMP-DOC06-PROBE (owner (500) א): one raw call for the platform owner's sandbox probe (src/features/invoicing/probe/),
+   * answering Morning's status and JSON as they came. Remove after DOC-06 sandbox checks are verified.
+   */
+  probeRequest(method: "GET" | "POST" | "PUT" | "DELETE", path: string, body: unknown, options?: CallOptions): Promise<ProbeAnswer | ProviderFailure>;
+  /** TEMP-DOC06-PROBE: a document's PDF by the https link Morning answered (no key or token is sent with it). */
+  probeDownload(url: string, options?: CallOptions): Promise<{ status: number; bytes: Uint8Array | null } | ProviderFailure>;
 };
+
+/** TEMP-DOC06-PROBE: a raw answer (status and parsed JSON, null when the body was not JSON). */
+export type ProbeAnswer = { ok: true; status: number; json: unknown };
+const PROBE_PATH = /^\/(clients|documents)(\/[A-Za-z0-9-]{1,64}){0,1}(\/download\/links)?$/;
+const PROBE_PDF_MAX_BYTES = 15 * 1024 * 1024;
 
 type CachedToken = { token: string; expiresAtMs: number; accountRef: string };
 const tokens = new Map<string, CachedToken>();
@@ -317,6 +329,38 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
     async verifyWebhook() {
       // Morning's webhooks are out of DOC-06's scope: nothing it is shown is accepted
       return false;
+    },
+    // TEMP-DOC06-PROBE: remove after DOC-06 sandbox checks are verified (the probe page and these two go together)
+    async probeRequest(method, path, body, callOptions) {
+      const signal = callOptions?.signal;
+      if (!PROBE_PATH.test(path)) return BAD_ID;
+      const t = await token(false, signal);
+      if (!t.ok) return t;
+      if (signal?.aborted) return ABORTED;
+      const answer = await http(`${base}${path}`, { method, token: t.token, body, signal });
+      return { ok: true, status: answer.status, json: answer.json };
+    },
+    async probeDownload(url, callOptions) {
+      let parsed: URL;
+      try {
+        parsed = new URL(url);
+      } catch {
+        return BAD_ID;
+      }
+      if (parsed.protocol !== "https:" || parsed.username !== "" || parsed.password !== "") return BAD_ID;
+      if (callOptions?.signal?.aborted) return ABORTED;
+      const limit = AbortSignal.timeout(timeoutMs);
+      const response = await doFetch(parsed.toString(), {
+        method: "GET",
+        signal: callOptions?.signal ? AbortSignal.any([limit, callOptions.signal]) : limit,
+        cache: "no-store",
+        redirect: "follow",
+      });
+      if (!response.ok) return { status: response.status, bytes: null };
+      const length = Number(response.headers.get("content-length") ?? "0");
+      if (length > PROBE_PDF_MAX_BYTES) return { status: response.status, bytes: null };
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      return { status: response.status, bytes: bytes.byteLength > PROBE_PDF_MAX_BYTES ? null : bytes };
     },
   };
 }
