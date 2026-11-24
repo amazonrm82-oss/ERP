@@ -43,7 +43,8 @@ import { getSupabaseEnv } from "@/lib/env";
  *   while the email channel has a provider, digest.send (USR-11 / WAB-03, owner (267) א, (375) ב), for which it calls
  *   only public.digest_job_compose() (the daily summary's counts under the recipient's own read rules), report.send
  *   (public.scheduled_report_compose(), RPT-03), invite.send (public.invitation_job_compose(), USR-09), signup.send
- *   (public.signup_job_compose(), WEB-05) and invoice.issue
+ *   (public.signup_job_compose(), WEB-05), waitlist.send in its own pass (public.waitlist_claim_jobs(),
+ *   public.waitlist_job_compose() and public.waitlist_job_sent(), LND-13's sender, owner (491) א) and invoice.issue
  *   (public.invoice_issue_claim() and public.invoice_issue_record(), DOC-07);
  * - the payment provider's webhook (src/features/payment-links/webhook-server.ts, route
  *   /api/payments/<provider>/webhook; LNK-04, wave 3 use (2)): the client is made only after the
@@ -119,6 +120,8 @@ import { getSupabaseEnv } from "@/lib/env";
  *     and privacy_request_submit() only;
  *   - the landing page's "notify me" for a coming-soon plan (LND-13, owner 13 October 2026)
  *     (src/features/landing/waitlist-server.ts): public.landing_waitlist_submit() only;
+ *   - the unsubscribe link of that list's one email (LND-13's sender, owner (491) א)
+ *     (src/features/landing/waitlist-stop-server.ts): public.landing_waitlist_stop() only;
  *   - the landing page's cookieless counters (LND-14, owner's answer (388) א)
  *     (src/features/landing/measure-server.ts): public.landing_event() only;
  *   - the customer's preferences page and unsubscribe link (CNS-09 / CNS-10, owner's answer (225) א)

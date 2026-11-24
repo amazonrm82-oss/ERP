@@ -4588,6 +4588,13 @@ export type Database = {
       landing_waitlist_submit: { Args: { p_email: string; p_plan: string; p_consent: boolean; p_wording_version: string; p_ip_hash: string | null }; Returns: Json };
       platform_landing_waitlist_counts: { Args: Record<string, never>; Returns: Json };
       platform_landing_waitlist: { Args: { p_plan: string }; Returns: Json };
+      // LND-13 sender (owner (491) א, service_role only): the waitlist.send claim ([{id, lease, kind, payload, attempt}], no
+      // business), the composer on the live lease ({to, plan_key, plan_name, unsubscribe_token} or {refused}), the provider's
+      // answer ('sent' | 'ended' | 'stale' | 'gone') and the stop link ({status: listed|removed|not_found, plan} or {rate_limited})
+      waitlist_claim_jobs: { Args: { p_limit?: number; p_lease_seconds?: number }; Returns: Json };
+      waitlist_job_compose: { Args: { p_job: string; p_lease: string }; Returns: Json };
+      waitlist_job_sent: { Args: { p_job: string; p_lease: string; p_sent?: boolean; p_code?: string | null }; Returns: string };
+      landing_waitlist_stop: { Args: { p_token: string; p_ip_hash?: string | null; p_stop?: boolean }; Returns: Json };
       // LND-14: service_role only; counts a landing-page event ({counted}); kind visit|signup_click|signup
       landing_event: { Args: { p_kind: string; p_source: string; p_ip_hash: string | null }; Returns: Json };
       // LND-14: the platform screen ({from, to, days, rows: [{day, source, visits, signup_clicks, signups}]}); owner/support/readonly

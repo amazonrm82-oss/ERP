@@ -299,6 +299,8 @@ const RERUN = [
   // SMS-06 follow-ups redefine public.job_message_may_send(), app.sms_balance_charge(), app.sms_segments() and the SMS
   // channel choosers last
   migrationFile("_sms_packs_followups.sql"),
+  // LND-13's sender (owner (491) א) redefines app.job_kinds() and app.job_payload_ok() last (waitlist.send)
+  migrationFile("_landing_waitlist_sender.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

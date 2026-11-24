@@ -79,7 +79,13 @@ describe("landing page notify-me (LND-13)", () => {
     expect(rows.first).toEqual({ status: "received" });
     expect(rows.again).toEqual({ status: "received" });
     expect(rows.stored).toHaveLength(1);
-    expect(Object.keys(rows.stored[0]).sort()).toEqual(["consent", "consent_wording_version", "created_at", "email", "id", "plan_key"]);
+    // LND-13's sender (_landing_waitlist_sender.sql, owner (491) א) adds its own server-only columns; the visitor's write fills
+    // only the six above, the sender's columns stay empty
+    expect(Object.keys(rows.stored[0]).sort()).toEqual([
+      "consent", "consent_wording_version", "created_at", "email", "ended_at", "ended_reason", "id", "job_id", "plan_key", "queued_at",
+      "sent_at", "stop_token_hash", "stop_token_plain", "stop_window_count", "stop_window_started_at", "unsubscribed_at",
+    ]);
+    expect(rows.stored[0]).toMatchObject({ queued_at: null, job_id: null, sent_at: null, unsubscribed_at: null, ended_at: null, stop_token_hash: null, stop_token_plain: null, stop_window_count: 0 });
     expect(rows.stored[0]).toMatchObject({ email: "dana@example.co", plan_key: "business", consent: true, consent_wording_version: VERSION });
   });
 

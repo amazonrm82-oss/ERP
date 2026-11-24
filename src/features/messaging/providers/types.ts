@@ -55,7 +55,10 @@ export type OutgoingMessage = {
   // src/features/digest/send-handler.ts from public.digest_job_compose)
   // USR-09: "invitation" = a staff invitation (recordId = the invitation's id; emailContent is built by
   // src/features/invitations/send-handler.ts from public.invitation_job_compose)
-  recordType: "lead" | "contact" | "sender_check" | "user" | "invitation";
+  // LND-13's sender (owner (491) א): "waitlist" = the one email to an address of the landing page's "notify me" list
+  // (recordId = the list row's id; organizationId is empty: the address belongs to no business; emailContent is built by
+  // src/features/landing/waitlist-send.ts from public.waitlist_job_compose)
+  recordType: "lead" | "contact" | "sender_check" | "user" | "invitation" | "waitlist";
   recordId: string;
   // EML-02: an email a person sent from a record's card: the template, the deal it was sent from (the record is then the
   // deal's contact), the record files and the content-library files to attach (told apart by their own payload keys) and

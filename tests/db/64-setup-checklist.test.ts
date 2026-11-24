@@ -1033,6 +1033,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       // _sms_packs.sql, app.automation_send_sms(), app.meeting_customer_template(), app.punch_card_notice_template() and
       // app.signature_customer_template() last
       "_sms_packs_followups.sql",
+      // LND-13's sender (owner (491) א) redefines app.job_kinds() and app.job_payload_ok() of _invoice_documents_job_kinds.sql
+      // last (waitlist.send, exactly {waitlist_id})
+      "_landing_waitlist_sender.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
