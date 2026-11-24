@@ -1,5 +1,5 @@
 -- =============================================================================
--- 021370 BIL-10 (owner, 24 November 2026, answer (494) ב): the owner cancels a paid subscription.
+-- 021371 BIL-10 (owner, 24 November 2026, answer (494) ב): the owner cancels a paid subscription.
 -- =============================================================================
 -- Monthly and annual alike: the subscription ends at the end of the period already paid, with NO refund of any kind (no
 -- pro-rata, nothing returned; nothing here charges or refunds). From the end the business is read-only for 30 days, then it is

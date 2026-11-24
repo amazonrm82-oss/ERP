@@ -12,7 +12,7 @@ const DAY = 86_400_000;
 
 const staffIds: string[] = [];
 
-// BIL-10 (021370): the rule of a business the cancel run closed, and billing's rules it changed; md5(pg_get_functiondef)
+// BIL-10 (021371): the rule of a business the cancel run closed, and billing's rules it changed; md5(pg_get_functiondef)
 // without carriage returns. A change needs a fresh independent review.
 const REVIEWED_MD5: Record<string, string> = {
   "app.billing_cancel_closed_since": "7c0679a8de6203d71a1d351d2fda525c",

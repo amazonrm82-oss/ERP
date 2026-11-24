@@ -25,7 +25,7 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.billing_apply_paid": "395bb37c4eca3aeaee163f500c482d0a",
   "app.billing_charge_end": "6af8c0c3feb83567cd3ea9a00ddf19c2",
   "app.billing_close_for_payment": "ec659c363b054b4c0e1283ca01ec4e91",
-  // BIL-10 (021370, owner (505) ב): also reopens a business the cancel run closed, ends its cancel row and clears the flag
+  // BIL-10 (021371, owner (505) ב): also reopens a business the cancel run closed, ends its cancel row and clears the flag
   // (its BIL-11 row is left to BIL-11's own run); needs a fresh review
   "app.billing_reopen": "7697f3216e14a1f6b69cd8369a865ead",
   "app.billing_save_method": "62728d1ca638dd8a19a75616c87b6bfe",
@@ -35,7 +35,7 @@ const REVIEWED_MD5: Record<string, string> = {
   // review of 40ad5ce7: the try rule, the reopen rule and the counted-failure step
   "app.billing_try_counts": "e070c6b3bfa16adaecd6d2899f492451",
   "app.billing_our_code": "3e7a896bf537d99443ec224ce54889e0",
-  // BIL-10 (021370, owner (505) ב): a business the cancel run closed (app.billing_cancel_reopenable); needs a fresh review
+  // BIL-10 (021371, owner (505) ב): a business the cancel run closed (app.billing_cancel_reopenable); needs a fresh review
   "app.billing_reopenable": "4904edb0c96fed97b50f2200aec85b6a",
   "app.billing_status_ok": "0ad26708a686f98d6c8fe091781a09f3",
   "app.billing_renewal_failed": "29b7f2c254961aff7128493fb052e8a0",
@@ -47,7 +47,7 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.billing_token_bound": "55fc1aa07b3281797c9ae347d4c81dae",
   "app.billing_page_hosts": "f3854ed9bae528beda1248ca3fcf8856",
   "app.billing_our_failure_days": "ee33e2ebc70a71229c579b7586e69f2e",
-  // BIL-10 (021370, owner (504) ב): raises billing:cancel_scheduled; needs a fresh review
+  // BIL-10 (021371, owner (504) ב): raises billing:cancel_scheduled; needs a fresh review
   "public.billing_change_begin": "656b73279aa7da49be80797fa5d2ec92",
   // delta review M1: staff's resume of a stopped cycle
   "public.platform_billing_resume": "7ea36cbfe461db57ef9a16f1477101d5",
