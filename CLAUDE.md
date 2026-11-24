@@ -407,7 +407,7 @@ and build this CRM here instead. The old code is preserved on the branch
   pasted). `platform_landing_waitlist` and `platform_landing_waitlist_counts` (last redefined in 021367) leave out sent, unsubscribed and
   ended rows. `app.job_kinds` and `app.job_payload_ok` were last redefined in 021367; the new functions and the two platform reads are
   pinned by md5 in test 284 (tests 381, 387, 397 pins rechecked). In the eslint allow-list. 021367 applied by the courier and md5 checked
-  24 November 2026; 021368 waits for the owner's paste. The advisor's finding on `app.landing_waitlist_stop_counts` is expected.
+  24 November 2026; 021368 pasted by hand by the owner, md5 checked 24 November 2026. The advisor's finding on `app.landing_waitlist_stop_counts` is expected.
   In use (LND-14, owner 16 November 2026, answer (388) א, LND-13's pattern; migrations 021287 and 021288 (021288 pasted by hand,
   md5 checked 16 November 2026); an independent review and a delta review): cookieless counters on the landing page (`src/features/landing/measure-server.ts`),
   which calls only `public.landing_event()` (definer, service_role only; kind visit|signup_click|signup; source = utm_source folded by
