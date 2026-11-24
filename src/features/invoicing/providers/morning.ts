@@ -202,7 +202,7 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
   ): Promise<ProviderResult<{ document: ProviderDocument }>> {
     const key = idempotencyKey.toLowerCase();
     for (let page = 1; page <= LOOKUP_PAGES; page += 1) {
-      const answer = await call("POST", PATHS.documentsSearch, searchBody({ from: range.from, to: range.to, page, pageSize: LOOKUP_PAGE_SIZE, newestFirst: true }), signal);
+      const answer = await call("POST", PATHS.documentsSearch, searchBody({ from: range.from, to: range.to, page, pageSize: LOOKUP_PAGE_SIZE }), signal);
       if (!answer.ok) return answer.code === "not_found" ? INCOMPLETE : answer;
       const parsed = parseSearchPage(answer.json);
       if (!parsed) return { ok: false, kind: "retry", code: "answer_unreadable" };

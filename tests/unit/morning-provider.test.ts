@@ -9,7 +9,7 @@ import { encryptSecret, parseSecretKey } from "@/features/integrations/crypto";
 import { createInvoiceIssueHandler } from "@/features/invoicing/issue-handler";
 import { createInvoiceDocumentsHandler } from "@/features/invoicing/pull-handler";
 import { clearMorningTokens, createMorningInvoiceProvider, forgetMorningToken, morningTokenCount } from "@/features/invoicing/providers/morning";
-import { chequeBankValue, morningAccountRef, parseDocument, paymentRows, requestRefOf, requestRefText, safePathId, tokenUrl } from "@/features/invoicing/providers/morning-api";
+import { chequeBankValue, documentVatType, morningAccountRef, parseDocument, paymentRows, requestRefOf, requestRefText, safePathId, tokenUrl } from "@/features/invoicing/providers/morning-api";
 import { MORNING_PRODUCTION_BASE, MORNING_SANDBOX_BASE, morningBase } from "@/features/invoicing/providers/morning-env";
 import { invoiceProviderFor, invoiceProviderName, invoiceProviderPerBusiness } from "@/features/invoicing/providers/select";
 import { invoiceKeyPlain, invoiceProviderSourceFor, invoiceSecretContext } from "@/features/invoicing/providers/source-server";
@@ -375,8 +375,10 @@ describe("DOC-06 review fixes", () => {
     const p = provider(s.fetch);
     expect(await p.findDocument(REQ)).toEqual({ ok: false, kind: "retry", code: "lookup_incomplete" });
     expect(s.calls.filter((c) => c.url.endsWith("/documents/search"))).toHaveLength(5);
-    // the lookup reads the newest made first (verify the field names against the sandbox)
-    expect(s.calls.find((c) => c.url.endsWith("/documents/search"))?.body).toMatchObject({ sort: "creationDate", order: "desc" });
+    // only the spec's search fields: sort by documentDate (no creationDate sort, no `order` field)
+    const searched = s.calls.find((c) => c.url.endsWith("/documents/search"))?.body as Record<string, unknown>;
+    expect(Object.keys(searched).sort()).toEqual(["fromDate", "page", "pageSize", "sort", "toDate", "type"]);
+    expect(searched.sort).toBe("documentDate");
     expect(await p.issueDocument(issue())).toEqual({ ok: false, kind: "retry", code: "lookup_incomplete" });
     expect(s.calls.some((c) => c.method === "POST" && c.url === `${BASE}/documents`)).toBe(false);
   });
@@ -579,5 +581,33 @@ describe("DOC-06 review fixes", () => {
     expect(await p.getDocument("..")).toEqual({ ok: false, kind: "refused", code: "bad_id" });
     expect(await p.pdfLink("a/b")).toEqual({ ok: false, kind: "refused", code: "bad_id" });
     expect(s.calls.length).toBe(before);
+  });
+});
+
+describe("DOC-06: fields from Morning's OpenAPI spec", () => {
+  it("DocumentVatType: every line exempt = 1, exempt and taxable mixed = 2, else 0", () => {
+    expect(documentVatType([])).toBe(0);
+    expect(documentVatType([{ vatExempt: false }, { vatExempt: false }])).toBe(0);
+    expect(documentVatType([{ vatExempt: true }, { vatExempt: true }])).toBe(1);
+    expect(documentVatType([{ vatExempt: true }, { vatExempt: false }])).toBe(2);
+  });
+
+  it("the document carries the document-level VAT type of its lines", async () => {
+    const line = (vatExempt: boolean) => ({ description: "x", quantity: 1, unitPriceAgorot: 100, discountAgorot: 0, vatExempt });
+    const bodyOf = async (lines: ReturnType<typeof line>[]) => {
+      const s = stub(...auth, emptySearch, on("POST", "/documents", 200, R.taxInvoice));
+      await provider(s.fetch).issueDocument(issue({ lines }));
+      return s.calls.find((c) => c.method === "POST" && c.url === `${BASE}/documents`)?.body as Record<string, unknown>;
+    };
+    expect((await bodyOf([line(false)])).vatType).toBe(0);
+    expect((await bodyOf([line(true), line(true)])).vatType).toBe(1);
+    expect((await bodyOf([line(true), line(false)])).vatType).toBe(2);
+  });
+
+  it("the pull's search sends only the spec's fields, sorted by documentDate", async () => {
+    const s = stub(...auth, emptySearch);
+    await provider(s.fetch).listDocuments({ from: "2026-01-01", to: "2026-01-31", pageSize: 50, cursor: null });
+    const body = s.calls.find((c) => c.url.endsWith("/documents/search"))?.body as Record<string, unknown>;
+    expect(body).toEqual({ page: 1, pageSize: 50, fromDate: "2026-01-01", toDate: "2026-01-31", type: [300, 305, 320, 330, 400], sort: "documentDate" });
   });
 });

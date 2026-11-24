@@ -87,8 +87,18 @@ const TYPE_BY_CODE = new Map<number, ProviderDocumentType>(
 
 /** Per income row. VERIFY AGAINST SANDBOX: 0 = price before VAT, 1 = price includes VAT, 2 = exempt. */
 export const ROW_VAT = { beforeVat: 0, includesVat: 1, exempt: 2 } as const;
-/** Per document. VERIFY AGAINST SANDBOX: 0 = by the rows / the business default. */
-export const DOCUMENT_VAT_DEFAULT = 0;
+/**
+ * Per document (Morning's OpenAPI spec, DocumentVatType): 0 = default (by the business type), 1 = exempt (every row VAT-free),
+ * 2 = mixed (both exempt and taxable rows).
+ */
+export const DOCUMENT_VAT = { default: 0, exempt: 1, mixed: 2 } as const;
+
+/** The document-level VAT type of these lines: all exempt = 1, exempt and taxable together = 2, else (none exempt, or no lines) 0. */
+export function documentVatType(lines: readonly { vatExempt: boolean }[]): number {
+  const exempt = lines.filter((line) => line.vatExempt).length;
+  if (exempt === 0) return DOCUMENT_VAT.default;
+  return exempt === lines.length ? DOCUMENT_VAT.exempt : DOCUMENT_VAT.mixed;
+}
 /**
  * Owner (478) ב: our payment methods as Morning's payment types, from OUR payment record. VERIFY AGAINST SANDBOX: 1 cash,
  * 2 cheque, 3 credit card, 4 bank transfer, 10 payment app, 11 other; a standing order sent as a bank transfer.
@@ -241,7 +251,7 @@ export function documentBody(request: IssueRequest): Record<string, unknown> {
     ...(request.dueDate && (request.type === "tax_invoice" || request.type === "proforma") ? { dueDate: request.dueDate } : {}),
     lang: request.locale,
     currency: "ILS",
-    vatType: DOCUMENT_VAT_DEFAULT,
+    vatType: documentVatType(request.lines),
     [REQUEST_REF_FIELD]: requestRefText(request.idempotencyKey),
     // VERIFY AGAINST SANDBOX: that Morning emails the document only when the client carries emails and attachment is true
     attachment: request.sendEmail,
@@ -264,7 +274,7 @@ export function creditBody(request: CreditRequest, originalClient: { id: string 
     date: request.date,
     lang: "he",
     currency: "ILS",
-    vatType: DOCUMENT_VAT_DEFAULT,
+    vatType: documentVatType(request.lines),
     description: request.reason,
     [REQUEST_REF_FIELD]: requestRefText(request.idempotencyKey),
     linkedDocumentIds: [request.originalProviderDocumentId],
@@ -300,18 +310,19 @@ export function itemBody(product: InvoiceProduct): Record<string, unknown> {
 }
 
 /**
- * One page of documents dated within the range. VERIFY AGAINST SANDBOX: field names, the type filter, and the sort fields:
- * the pull reads by document date (a stable order); a lookup reads the newest made first (review H1), so the document a
- * retry looks for is on the first page.
+ * One page of documents dated within the range. Only fields of Morning's OpenAPI spec (SearchDocumentsRequest): page,
+ * pageSize, fromDate, toDate, type and sort, where sort takes documentDate | dueDate | client and has no direction field
+ * (there is no creationDate sort and no `order`). The pull and a lookup both read by document date; a lookup still reads the
+ * whole search before it answers "not found" (morning.ts, review H1), so the order never decides its answer.
  */
-export function searchBody(query: { from: string; to: string; page: number; pageSize: number; newestFirst?: boolean }): Record<string, unknown> {
+export function searchBody(query: { from: string; to: string; page: number; pageSize: number }): Record<string, unknown> {
   return {
     page: query.page,
     pageSize: query.pageSize,
     fromDate: query.from,
     toDate: query.to,
     type: [...new Set(Object.values(DOCUMENT_TYPE_CODES))],
-    ...(query.newestFirst ? { sort: "creationDate", order: "desc" } : { sort: "documentDate" }),
+    sort: "documentDate",
   };
 }
 
