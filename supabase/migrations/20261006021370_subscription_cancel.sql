@@ -4,11 +4,13 @@
 -- Monthly and annual alike: the subscription ends at the end of the period already paid, with NO refund of any kind (no
 -- pro-rata, nothing returned; nothing here charges or refunds). From the end the business is read-only for 30 days, then it is
 -- closed: status 'cancelled' (the lead's note on (489): "ביטול המנוי, 494 ב, יעביר אותו לבוטל אחרי 30 יום קריאה בלבד").
--- 'cancelled' and not 'suspended' because the owner asked for the end: it is BIL-08/BIL-09's closed state that cannot be
--- reopened by paying (app.billing_org_open refuses it; the owner keeps the role to read the plan screen and take the full
--- export, as app.membership_role gives the owner in every closed business), BIL-09's cancel-after-suspension run never
--- reads it (suspended businesses only), and BIL-11 can cover it (below). Customer-facing wording is a DRAFT until the
--- lawyer approves it.
+-- 'cancelled' and not 'suspended' because the owner asked for the end: it is BIL-08/BIL-09's closed state (the owner keeps
+-- the role to read the plan screen and take the full export, as app.membership_role gives the owner in every closed
+-- business), BIL-09's cancel-after-suspension run never reads it (suspended businesses only), and BIL-11 can cover it
+-- (below). Only a business THIS run closed may still pay to reopen ((505) ב, below); one staff cancelled by hand cannot.
+-- Customer-facing wording is a DRAFT until the lawyer approves it.
+-- Correction of 021369's header (applied, not edited): "Not ended: billing's read-only ... billing never suspends it
+-- (follow-up: BIL-10)" is now: BIL-10's read-only is still not ended, but BIL-10's closure ('cancelled') is, as below.
 --
 -- Built on what exists: public.subscriptions.cancel_at_period_end (foundation) is THE flag; BIL-04's renewal scan
 -- (app.queue_billing_renewals) already skips such a subscription and public.billing_claim answers 'changed' for a renewal
@@ -28,10 +30,9 @@
 -- * public.billing_cancel_withdraw(org) (same rights): while the period has not ended (else billing:cancel_ended) the flag is
 --   cleared and the open row ended 'withdrawn' (the renewal then runs as usual), audit 'billing_cancel_withdraw', a notice.
 --   After the end there is nothing to withdraw: during the 30 read-only days the owner buys a plan again on the plan screen.
---   The read-only step sets app.billing_accounts.payment_closed_at, so app.billing_reopenable / billing_status_ok (pinned,
---   unchanged) let the owner pay, app.billing_plan_change answers a 'purchase' (the subscription is no longer active), and the
---   paid purchase opens the business through app.billing_reopen's own rules (never after a staff status change, never once
---   the business is 'cancelled', which billing never charges).
+--   The read-only step sets app.billing_accounts.payment_closed_at, so app.billing_reopenable / billing_status_ok let the owner
+--   pay, app.billing_plan_change answers a 'purchase' (the subscription is no longer active), and the paid purchase opens the
+--   business through app.billing_reopen's own rules (never after a staff status change; once 'cancelled', only per (505) ב).
 -- * pg_cron 'crm-billing-cancellations' (hourly at :29) runs app.run_billing_cancellations(now, 200, null): due rows in
 --   turns (oldest last_turn_at first), at most 200 a run, each in its own exception block (a failure counts on the row and is
 --   logged 'billing.cancel_failed' with the SQLSTATE only; a clean turn resets the count; 3 in a row = given up, logged once
@@ -39,7 +40,8 @@
 --   cancellation row (the owner functions and app.billing_apply_paid -> app.billing_reopen -> the status trigger take the same).
 --     Stops first: a staff hand assignment (app.platform_assignments) or an 'organization.status' platform-log entry at or after
 --     scheduled_at ends the row 'staff' (BIL-08's rule; staff never set the status in this flow); a cleared flag ends it
---     'changed'. A business with an ADM-03 deletion pending is only skipped.
+--     'changed'. A business with an ADM-03 deletion pending, or deleted, is left out of the selection before any lock and
+--     judged again once the locks are held (nothing moves meanwhile).
 --     Reminder: 7 days before the end, once, only when the cancel was made earlier than that.
 --     Read-only (at the end): the business 'active'/'past_due' -> 'read_only', the subscription 'cancelled', payment_closed_at,
 --     read_only_at = now() and the platform-log mark 'billing.cancel_read_only' at the same now(); closes_at = the start of the
@@ -48,11 +50,12 @@
 --     now(); one notice. The row stays open (ended_at null) as the record of the closure.
 -- * Trigger organizations_billing_cancel_status (after update of status; app.billing_cancel_status, definer): any status change
 --   the run did not make itself (transaction setting app.billing_cancel_step = the business) ends the business's open row:
---   'reopened' (read-only -> active, a payment) else 'status_changed'. So an open row with closed_at set means the business has
---   stayed in the status the run gave it.
+--   'reopened' only when app.billing_reopen made it (its transaction setting app.billing_reopening = the business; it also
+--   ends the row itself first), else 'status_changed'. So an open row with closed_at set means the business has stayed in the
+--   status the run gave it.
 -- * BIL-11: app.subscription_end_since (redefined from 021369, its body unchanged after the new branch) also counts a
 --   'cancelled' business whose open BIL-10 row has closed_at and a 'billing.cancel_closed' mark at that very time; the end is
---   closed_at; the same staff-touch exclusion (an assignment or an 'organization.status' entry at or after it) and ADM-03's
+--   closed_at; a staff touch (an assignment or an 'organization.status' entry) at or after scheduled_at (M1, below) and ADM-03's
 --   pending deletion leave it out. A hand change never counts: it carries no mark and ends the row.
 -- * public.billing_summary (redefined from 021347, one key added): 'cancellation' {state scheduled|read_only|closed,
 --   automatic, period_end, closes_on, can_withdraw} and 'can_cancel'.
@@ -67,11 +70,18 @@
 --   one or one whose ADM-03 deletion is pending). One rule, app.billing_cancel_closed_since: an open row with closed_at, the
 --   run's 'billing.cancel_closed' mark at that very time, and no staff touch since scheduled_at. app.billing_org_open lets
 --   such a business be billed, app.billing_reopenable (pinned, redefined from 021346) answers true for it, and
---   app.billing_reopen (pinned, redefined from 021346) also opens 'cancelled', ends the cancel row 'reopened', clears the
---   flag and closes the business's waiting BIL-11 row ('reopened') so it is never deleted.
--- * (506) ב: one notice 7 days before the closure (close_notice_at), linking to the plan screen, where the read-only section
+--   app.billing_reopen (pinned, redefined from 021346) also opens 'cancelled', ends the cancel row 'reopened' and clears the
+--   flag. A waiting BIL-11 row is NOT touched here (lock order: BIL-11 takes its row, then the business): BIL-11's own run
+--   closes it 'reopened' on its next pass, and its deletion branch judges the business again under the business's lock.
+--   Accepted: a charge claimed before a BIL-11/ADM-03 purge may be charged on a business then deleted (as for suspended).
+--   app.subscription_end_notify (redefined from 021369): a business that may still pay is told to choose a plan and pay on
+--   the plan screen, not to contact support.
+-- * (506) ב: one notice a week before the closure (close_notice_at; due from 8 days before, the start of the local day
+--   that leaves 7 full days), linking to the plan screen, where the read-only section
 --   links to the full export and to choosing a plan. The closure waits for that notice: a run that is late sends it first
---   and moves the closure to at least 7 local days after it, so the date it shows is the real one.
+--   and moves the closure to the start of the local day today + 8 (7 full days, as BIL-11), so the date it shows is the real
+--   one. The notice counts only when it reached an active owner; otherwise the next run tries again, and a business with no
+--   active owner at all is closed on its schedule (there is nobody to tell, and keeping it open would keep it free).
 -- * M1: BIL-11's staff checks on a BIL-10 closure count from scheduled_at, not closed_at.
 -- * M2 (lead's choice): a staff touch BEFORE the owner scheduled the cancel does not exclude the business: the cancel and
 --   everything after it are the owner's own; only a touch at or after scheduled_at hands the business to staff.
@@ -79,7 +89,7 @@
 --   never charged again by itself; public.platform_billing_businesses (redefined from 021366) shows it as "ביטול נעצר – דורש
 --   טיפול" (cancel_stopped, state 'cancel_stopped', part of 'attention').
 -- * L1 / L2: the run's selection leaves out deleted businesses and businesses with an ADM-03 deletion pending, before any
---   lock is taken.
+--   lock is taken; a pending deletion is judged again after the locks.
 -- No line drops anything, no row is deleted, nothing is granted to anon. Safe to run twice.
 
 create table if not exists app.billing_cancellations (
@@ -192,7 +202,8 @@ begin
      and coalesce(current_setting('app.billing_cancel_step', true), '') is distinct from new.id::text then
     update app.billing_cancellations c
        set ended_at = now(),
-           ended_reason = case when old.status = 'read_only' and new.status = 'active' then 'reopened' else 'status_changed' end
+           ended_reason = case when coalesce(current_setting('app.billing_reopening', true), '') = new.id::text
+                               then 'reopened' else 'status_changed' end
      where c.organization_id = new.id and c.ended_at is null;
   end if;
   return null;
@@ -322,7 +333,7 @@ begin
        and ((c.read_only_at is null and p_now >= c.period_end - interval '7 days'
              and (p_now >= c.period_end or (c.reminder_due and c.reminder_at is null)))
             or (c.read_only_at is not null
-                and (p_now >= c.closes_at or (c.close_notice_at is null and p_now >= c.closes_at - interval '7 days'))))
+                and (p_now >= c.closes_at or (c.close_notice_at is null and p_now >= c.closes_at - interval '8 days'))))
        -- L2: ADM-03's deletion is on its way: nothing moves, and no lock is taken
        and not app.org_deletion_pending(c.organization_id)
      order by c.last_turn_at nulls first, c.id
@@ -339,6 +350,11 @@ begin
        where o.id = t.organization_id and o.deleted_at is null for update;
       select * into v_row from app.billing_cancellations c where c.id = t.id for update;
       if v_status is null or v_row.ended_at is not null or v_row.closed_at is not null or v_row.gave_up_at is not null then
+        continue;
+      end if;
+      -- L4: judged again under the locks
+      if app.org_deletion_pending(t.organization_id) then
+        v_skipped := v_skipped + 1;
         continue;
       end if;
       -- staff took the business by hand (BIL-08's rule)
@@ -396,19 +412,25 @@ begin
             || ' (כולל), ואחר כך יעבור למצב קריאה בלבד ל-30 יום. אין החזר כספי. עד אז אפשר לחזור בכם במסך החבילה.');
           v_reminders := v_reminders + 1;
         end if;
-      elsif v_row.close_notice_at is null then
-        -- (506) ב: 7 days before the closure, once; a late run moves the closure so 7 full local days follow the notice
+      elsif v_row.close_notice_at is null
+            and exists (select 1 from public.memberships m
+                         where m.organization_id = t.organization_id and m.status = 'active' and m.role = 'owner') then
+        -- (506) ב: 7 days before the closure, once; a late run moves the closure to the start of the local day today + 8
+        -- (7 full days after the notice's day, as BIL-11)
         v_closes := greatest(v_row.closes_at,
-                             app.billing_day_start(t.organization_id, app.billing_day_of(t.organization_id, p_now) + 7));
-        update app.billing_cancellations c set close_notice_at = now(), closes_at = v_closes where c.id = t.id;
+                             app.billing_day_start(t.organization_id, app.billing_day_of(t.organization_id, p_now) + 8));
         -- DRAFT wording
-        perform app.billing_cancel_notice(t.organization_id,
-          'בעוד שבוע הגישה לעסק תיסגר: ' || app.billing_cancel_day(app.billing_day_of(t.organization_id, v_closes)),
-          'המנוי בוטל, והעסק במצב קריאה בלבד. ב-' || app.billing_cancel_day(app.billing_day_of(t.organization_id, v_closes))
-          || ' הגישה לעסק תיסגר. עד אז אפשר להוריד את כל הנתונים (הגדרות, ייבוא וייצוא, ייצוא מלא), '
-          || 'או לחדש את המנוי: בחרו חבילה ושלמו עליה במסך החבילה.');
-        v_reminders := v_reminders + 1;
+        if app.billing_cancel_notice(t.organization_id,
+             'בעוד שבוע הגישה לעסק תיסגר: ' || app.billing_cancel_day(app.billing_day_of(t.organization_id, v_closes)),
+             'המנוי בוטל, והעסק במצב קריאה בלבד. ב-' || app.billing_cancel_day(app.billing_day_of(t.organization_id, v_closes))
+             || ' הגישה לעסק תיסגר. עד אז אפשר להוריד את כל הנתונים (הגדרות, ייבוא וייצוא, ייצוא מלא), '
+             || 'או לחדש את המנוי: בחרו חבילה ושלמו עליה במסך החבילה.') > 0 then
+          -- counted only when it reached an active owner; otherwise the next run tries again
+          update app.billing_cancellations c set close_notice_at = now(), closes_at = v_closes where c.id = t.id;
+          v_reminders := v_reminders + 1;
+        end if;
       elsif p_now >= v_row.closes_at then
+        -- (with no active owner at all there is nobody to tell: closed on its schedule)
         -- 30 read-only days are over: closed
         perform set_config('app.billing_cancel_step', t.organization_id::text, true);
         update public.organizations o set status = 'cancelled' where o.id = t.organization_id and o.status = 'read_only';
@@ -511,6 +533,38 @@ begin
 end;
 $$;
 revoke all on function app.subscription_end_since(uuid) from public, anon, authenticated, service_role;
+
+-- BIL-11's notice (redefined from 021369; DRAFT wording): a business BIL-10 closed is told to pay on the plan screen
+create or replace function app.subscription_end_notify(p_org uuid, p_days integer, p_at timestamptz) returns integer
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_day text := app.org_deletion_day(p_org, p_at);
+  v_status public.org_status;
+  v_title text;
+  v_body text;
+  v_n integer;
+begin
+  select o.status into v_status from public.organizations o where o.id = p_org;
+  v_title := case when p_days = 30 then 'העסק יימחק ב-' else 'תזכורת: העסק יימחק ב-' end || v_day;
+  v_body := 'המנוי של העסק הסתיים. ב-' || v_day || ' יימחקו כל נתוני העסק וקבציו, ואי אפשר יהיה לשחזר אותם. '
+    || case when v_status = 'cancelled' and not app.billing_cancel_reopenable(p_org)
+            then 'כדי שהעסק לא יימחק, פנו לתמיכה לפני כן. '
+            -- BIL-10 (505) ב: a business the cancel run closed may still pay to reopen
+            when v_status = 'cancelled'
+            then 'כדי שהעסק לא יימחק, בחרו חבילה ושלמו עליה במסך החבילה. '
+            else 'כדי שהעסק לא יימחק, חדשו את המנוי במסך החבילה. ' end
+    || 'עד אז אפשר להוריד את כל הנתונים.';
+  insert into public.notifications (organization_id, user_id, type, title, body, entity_type, entity_id)
+  select m.organization_id, m.user_id, 'system', v_title, v_body, 'subscription', m.organization_id
+    from public.memberships m
+   where m.organization_id = p_org and m.status = 'active' and m.role = 'owner';
+  get diagnostics v_n = row_count;
+  return v_n;
+end;
+$$;
+revoke all on function app.subscription_end_notify(uuid, integer, timestamptz) from public, anon, authenticated, service_role;
 
 -- ----------------------------------------------------------------------------
 -- The billing screen's read (redefined from 021347; adds 'cancellation' and 'can_cancel')
@@ -637,18 +691,19 @@ begin
   if v_status is null or not app.billing_reopenable(p_org) then
     return false;
   end if;
-  -- BIL-10: a payment ends an open cancel ('reopened', before the status change, so the status trigger finds no open row),
-  -- clears its flag, and keeps a business it had closed from BIL-11's deletion
+  -- BIL-10: a payment ends an open cancel ('reopened', before the status change) and clears its flag. A waiting BIL-11 row
+  -- is left to BIL-11's own run (lock order), which closes it 'reopened'.
   update app.billing_cancellations c set ended_at = now(), ended_reason = 'reopened'
    where c.organization_id = p_org and c.ended_at is null;
   if found then
     update public.subscriptions s set cancel_at_period_end = false, updated_at = now()
      where s.organization_id = p_org and s.cancel_at_period_end;
   end if;
-  update app.subscription_end_deletions r set closed_at = now(), closed_reason = 'reopened'
-   where r.organization_id = p_org and r.closed_at is null;
+  -- the status trigger labels a change it sees here 'reopened' (L5)
+  perform set_config('app.billing_reopening', p_org::text, true);
   update public.organizations o set status = 'active'
    where o.id = p_org and o.status in ('read_only', 'suspended', 'cancelled');
+  perform set_config('app.billing_reopening', '', true);
   update app.billing_accounts a set payment_closed_at = null, updated_at = now() where a.organization_id = p_org;
   update app.trial_end_transitions tr set ended_at = now(), ended_reason = 'manual'
    where tr.organization_id = p_org and tr.ended_at is null;

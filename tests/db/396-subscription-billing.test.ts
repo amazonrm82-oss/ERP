@@ -25,9 +25,9 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.billing_apply_paid": "395bb37c4eca3aeaee163f500c482d0a",
   "app.billing_charge_end": "6af8c0c3feb83567cd3ea9a00ddf19c2",
   "app.billing_close_for_payment": "ec659c363b054b4c0e1283ca01ec4e91",
-  // BIL-10 (021370, owner (505) ב): also reopens a business the cancel run closed, ends its cancel row, clears the flag
-  // and closes its waiting BIL-11 row; needs a fresh review
-  "app.billing_reopen": "89c0228aac7bb9d3c6e523452fc23638",
+  // BIL-10 (021370, owner (505) ב): also reopens a business the cancel run closed, ends its cancel row and clears the flag
+  // (its BIL-11 row is left to BIL-11's own run); needs a fresh review
+  "app.billing_reopen": "7697f3216e14a1f6b69cd8369a865ead",
   "app.billing_save_method": "62728d1ca638dd8a19a75616c87b6bfe",
   // owner (461) ב: the payment-method page under the owner's own session (authenticated definers, no service key)
   "public.billing_method_begin": "9f9d9fcaa29c191cd4d8e74c3cbe056b",

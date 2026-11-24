@@ -12,6 +12,15 @@ const DAY = 86_400_000;
 
 const staffIds: string[] = [];
 
+// BIL-10 (021370): the rule of a business the cancel run closed, and billing's rules it changed; md5(pg_get_functiondef)
+// without carriage returns. A change needs a fresh independent review.
+const REVIEWED_MD5: Record<string, string> = {
+  "app.billing_cancel_closed_since": "7c0679a8de6203d71a1d351d2fda525c",
+  "app.billing_cancel_reopenable": "b89b0fcfec51aedc85947c3c95986351",
+  "app.billing_org_open": "5a9dc54e080ecbb59ccbbe06868ed7eb",
+  "app.billing_plan_change": "e9a2499d6f17f802a2225deeb17a105d",
+};
+
 afterAll(async () => {
   await asAdmin(async (q) => {
     await q("delete from app.platform_staff where user_id = any($1)", [staffIds]);
@@ -115,7 +124,7 @@ async function throughClosure(org: string, owner: U) {
   const row = await rowOf(org);
   await run(org, new Date(row.period_end.getTime() + 3_600_000));
   const ro = await rowOf(org);
-  await run(org, new Date((ro.closes_at as Date).getTime() - 7 * DAY + 60_000));
+  await run(org, new Date((ro.closes_at as Date).getTime() - 8 * DAY + 60_000));
   await run(org, new Date((ro.closes_at as Date).getTime() + 60_000));
   return rowOf(org);
 }
@@ -434,7 +443,9 @@ describe("BIL-10: cancelling a paid subscription", () => {
     const late = new Date((ro.closes_at as Date).getTime() + DAY);
     expect(await run(org, late)).toMatchObject({ reminders: 1, closed: 0 });
     const warned = await rowOf(org);
-    expect((warned.closes_at as Date).getTime()).toBeGreaterThan(late.getTime() + 6 * DAY);
+    // L3: the start of the local day today + 8 (7 full days after the notice's day)
+    const expected = await asAdmin(async (q) => (await q<{ t: Date }>("select app.billing_day_start($1, app.billing_day_of($1, $2::timestamptz) + 8) t", [org, late.toISOString()])).rows[0].t);
+    expect((warned.closes_at as Date).getTime()).toBe(expected.getTime());
     expect(await run(org, new Date(late.getTime() + DAY))).toMatchObject({ reminders: 0, closed: 0 });
     expect((await state(org)).org).toBe("read_only");
     expect(await run(org, new Date((warned.closes_at as Date).getTime() + 60_000))).toMatchObject({ closed: 1 });
@@ -490,10 +501,13 @@ describe("BIL-10: cancelling a paid subscription", () => {
     await payPurchase(org);
     expect(await state(org)).toEqual({ org: "active", sub: "active", flag: false });
     expect(await rowOf(org)).toMatchObject({ ended_reason: "reopened" });
+    // M-A: the payment does not touch BIL-11's row; BIL-11's own next run closes it 'reopened' and deletes nothing
     expect(
-      await asAdmin(async (q) => (await q<{ closed_reason: string }>("select closed_reason from app.subscription_end_deletions where organization_id = $1 order by id desc limit 1", [org])).rows[0].closed_reason),
-    ).toBe("reopened");
+      await asAdmin(async (q) => (await q<{ closed_reason: string | null }>("select closed_reason from app.subscription_end_deletions where organization_id = $1 order by id desc limit 1", [org])).rows[0].closed_reason),
+    ).toBeNull();
     expect(await since(org)).toBeNull();
+    expect(await bil11Row(org)).toMatchObject({ closed_reason: "reopened" });
+    expect(await asAdmin(async (q) => (await q("select 1 from public.organizations where id = $1 and deleted_at is null", [org])).rowCount)).toBe(1);
     expect((await marks(org)).map((m) => m.action)).toEqual(["billing.cancel_read_only", "billing.cancel_closed"]);
 
     // cancelled by staff's hand: no payment opens it
@@ -536,5 +550,96 @@ describe("BIL-10: cancelling a paid subscription", () => {
     await asAdmin((q) => q("update public.organizations set deleted_at = now() where id = $1", [org]));
     expect(await run(org, new Date(row.period_end.getTime() + 3_600_000))).toMatchObject({ read_only: 0, stopped: 0, skipped: 0, failed: 0 });
     expect((await rowOf(org)).read_only_at).toBeNull();
+  });
+
+  it("(M-B) BIL-11's notice tells a business BIL-10 closed to pay on the plan screen, and others to contact support", async () => {
+    const closed = await paidOrg("bil10-notify-closed", 12);
+    await throughClosure(closed.org, closed.owner);
+    const hand = await paidOrg("bil10-notify-hand", 12);
+    await asAdmin((q) => q("update public.organizations set status = 'cancelled' where id = $1", [hand.org]));
+    const body = (org: string, userId: string) =>
+      asAdmin(async (q) => {
+        await q("select app.subscription_end_notify($1, 30, now() + interval '30 days')", [org]);
+        return (await q<{ body: string }>("select body from public.notifications where organization_id = $1 and user_id = $2 and title like 'העסק יימחק ב-%' order by created_at desc limit 1", [org, userId])).rows[0].body;
+      });
+    const paid = await body(closed.org, closed.owner.id);
+    expect(paid).toContain("בחרו חבילה ושלמו עליה במסך החבילה");
+    expect(paid).not.toContain("פנו לתמיכה");
+    expect(await body(hand.org, hand.owner.id)).toContain("פנו לתמיכה");
+  });
+
+  it("(L6) a BIL-10-closed business with ADM-03's deletion pending cannot pay to reopen", async () => {
+    const { org, owner } = await paidOrg("bil10-adm03", 12);
+    await throughClosure(org, owner);
+    const plan = await asAdmin(async (q) => (await q<{ p: string }>("select plan_key p from public.subscriptions where organization_id = $1", [org])).rows[0].p);
+    await asAdmin((q) => q("insert into app.org_deletions (organization_id, requested_by, confirmed_at, scheduled_for) values ($1, $2, now(), now() + interval '7 days')", [org, owner.id]));
+    const facts = await asAdmin(async (q) => (await q<{ open: boolean; re: boolean }>("select app.billing_org_open($1) open, app.billing_reopenable($1) re", [org])).rows[0]);
+    expect(facts).toEqual({ open: false, re: false });
+    expect(await hint(asUser(owner.id, (q) => q("select public.billing_change_begin($1, gen_random_uuid(), $2, 'monthly', 3, 0)", [org, plan])))).toBe("billing:closed");
+    await payPurchase(org);
+    expect((await state(org)).org).toBe("cancelled");
+    await asAdmin((q) => q("update app.org_deletions set cancelled_at = now() where organization_id = $1 and cancelled_at is null", [org]));
+  });
+
+  it("(L6) a staff touch or a status round-trip after the closure, or a forged closure without the mark, never reopens by paying", async () => {
+    const plans = async (org: string) => (await asAdmin(async (q) => (await q<{ p: string }>("select plan_key p from public.subscriptions where organization_id = $1", [org])).rows[0].p));
+    const refused = async (org: string, owner: U) => {
+      expect(await asAdmin(async (q) => (await q<{ re: boolean; open: boolean }>("select app.billing_reopenable($1) re, app.billing_org_open($1) open", [org])).rows[0])).toEqual({ re: false, open: false });
+      const p = await plans(org);
+      expect(await hint(asUser(owner.id, (q) => q("select public.billing_change_begin($1, gen_random_uuid(), $2, 'monthly', 3, 0)", [org, p])))).toBe("billing:closed");
+      await payPurchase(org);
+      expect((await state(org)).org).toBe("cancelled");
+    };
+
+    const touched = await paidOrg("bil10-l6-assign", 12);
+    await throughClosure(touched.org, touched.owner);
+    await asAdmin((q) => q("insert into app.platform_assignments (organization_id, assigned_at, kind) values ($1, now(), 'subscription') on conflict (organization_id) do update set assigned_at = excluded.assigned_at", [touched.org]));
+    await refused(touched.org, touched.owner);
+
+    const logged = await paidOrg("bil10-l6-log", 12);
+    await throughClosure(logged.org, logged.owner);
+    await asAdmin((q) => q("insert into app.platform_log (actor_id, action, organization_id, details) values (null, 'organization.status', $1, '{}')", [logged.org]));
+    await refused(logged.org, logged.owner);
+
+    const round = await paidOrg("bil10-l6-round", 12);
+    await throughClosure(round.org, round.owner);
+    await asAdmin(async (q) => {
+      await q("update public.organizations set status = 'active' where id = $1", [round.org]);
+      await q("update public.organizations set status = 'cancelled' where id = $1", [round.org]);
+    });
+    expect(await rowOf(round.org)).toMatchObject({ ended_reason: "status_changed" });
+    await refused(round.org, round.owner);
+
+    // a row with closed_at but no mark of the run (written by hand)
+    const forged = await paidOrg("bil10-l6-forged", 12);
+    await asAdmin(async (q) => {
+      await q("update public.organizations set status = 'cancelled' where id = $1", [forged.org]);
+      await q(
+        `insert into app.billing_cancellations (organization_id, scheduled_at, period_end, read_only_at, closes_at, closed_at)
+         values ($1, now() - interval '40 days', now() - interval '31 days', now() - interval '31 days', now() - interval '1 day', now())`,
+        [forged.org],
+      );
+    });
+    await refused(forged.org, forged.owner);
+  });
+
+  it("(L5) only billing_reopen's own change counts 'reopened'; a staff change from read-only to active is 'status_changed'", async () => {
+    const { org, owner } = await paidOrg("bil10-label", 12);
+    await schedule(owner, org);
+    const row = await rowOf(org);
+    await run(org, new Date(row.period_end.getTime() + 3_600_000));
+    await asAdmin((q) => q("update public.organizations set status = 'active' where id = $1", [org]));
+    expect(await rowOf(org)).toMatchObject({ ended_reason: "status_changed" });
+  });
+
+  it("pins the reviewed BIL-10 rules (a change needs a fresh review)", async () => {
+    const rows = await asAdmin((q) =>
+      q<{ f: string; md5: string }>(
+        `select n.nspname || '.' || p.proname as f, md5(replace(pg_get_functiondef(p.oid), chr(13), '')) as md5
+           from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+          where n.nspname = 'app' and p.proname in ('billing_cancel_closed_since', 'billing_cancel_reopenable', 'billing_org_open', 'billing_plan_change')`,
+      ),
+    );
+    expect(Object.fromEntries(rows.rows.map((r) => [r.f, r.md5]))).toEqual(REVIEWED_MD5);
   });
 });
