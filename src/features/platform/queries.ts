@@ -121,6 +121,7 @@ export type SubscriptionEndItem = {
   told30: boolean;
   told7: boolean;
   failures: number;
+  gaveUp: boolean;
 };
 
 /** BIL-11: the switch that deletes a business 90 days after its subscription ended, and what it covers. */
@@ -165,6 +166,7 @@ export async function getSubscriptionEndStatus(): Promise<SubscriptionEndStatus>
         told30: typeof item.notice_30_at === "string",
         told7: typeof item.notice_7_at === "string",
         failures: n(item.failures),
+        gaveUp: typeof item.gave_up_at === "string",
       };
     }),
   };

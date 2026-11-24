@@ -257,7 +257,7 @@ function SubscriptionEndCard({ status, canEdit }: { status: SubscriptionEndStatu
                 <span>
                   {item.business}: נסגר ב-{formatDate(item.endedAt)}, יימחק ב-{formatDate(item.deleteAt)}
                   {item.told7 ? " (נשלחה תזכורת)" : item.told30 ? " (נשלחה הודעה)" : ""}
-                  {item.failures > 0 ? `, ${formatNumber(item.failures)} כשלים` : ""}
+                  {item.gaveUp ? ", ההרצה הפסיקה לנסות אחרי 3 כשלים (נדרש טיפול)" : item.failures > 0 ? `, ${formatNumber(item.failures)} כשלים` : ""}
                 </span>
                 <ConfirmButton
                   variant="secondary"

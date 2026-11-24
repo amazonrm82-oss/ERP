@@ -20,8 +20,8 @@ afterAll(async () => {
 
 const DAY = 86_400_000;
 
-/** A business with an owner and an admin, suspended `daysAgo` days ago (the trial end's closure). */
-async function suspendedOrg(label: string, daysAgo: number) {
+/** A business with an owner and an admin, suspended `daysAgo` days ago by hand: no marker of the trial-end run. */
+async function unmarkedOrg(label: string, daysAgo: number) {
   const owner = await createUser(`${label}-owner`);
   const org = await createOrg(owner.id, `עסק ${label}`);
   const admin = await addMember(org, owner.id, "admin", `${label}-admin`);
@@ -31,6 +31,42 @@ async function suspendedOrg(label: string, daysAgo: number) {
   });
   return { org, owner, admin };
 }
+
+/** The same, closed `daysAgo` days ago by BIL-08's trial-end run: its log entry and transition carry the same time. */
+async function suspendedOrg(label: string, daysAgo: number) {
+  const made = await unmarkedOrg(label, daysAgo);
+  await markTrialClosed(made.org);
+  return made;
+}
+
+/** The trial-end run's marks on the open suspension. */
+async function markTrialClosed(org: string) {
+  const made = { org };
+  await asAdmin(async (q) => {
+    await q(
+      `insert into app.platform_log (actor_id, action, organization_id, details, created_at)
+       select null, 'trial_end.closed', s.organization_id, '{}'::jsonb, s.suspended_at
+         from app.org_suspensions s where s.organization_id = $1 and s.ended_at is null`,
+      [made.org],
+    );
+    await q(
+      `insert into app.trial_end_transitions (organization_id, grace_starts_at, read_only_at, closes_at, read_only_done_at,
+                                              closed_done_at, ended_at, ended_reason)
+       select s.organization_id, s.suspended_at - interval '21 days', s.suspended_at - interval '7 days', s.suspended_at,
+              s.suspended_at - interval '7 days', s.suspended_at, s.suspended_at, 'closed'
+         from app.org_suspensions s where s.organization_id = $1 and s.ended_at is null`,
+      [made.org],
+    );
+  });
+}
+
+/** BIL-09's run cancels a suspended business: its own marks, in one transaction. */
+const autoCancel = (org: string) =>
+  asAdmin(async (q) => {
+    await q("update app.org_suspensions set cancelled_at = now() where organization_id = $1 and ended_at is null", [org]);
+    await q("update public.organizations set status = 'cancelled' where id = $1", [org]);
+    await q("insert into app.platform_log (actor_id, action, organization_id, details) values (null, 'suspension.cancelled', $1, '{}')", [org]);
+  });
 
 const run = (org: string, at: Date) =>
   asAdmin(async (q) => (await q<{ r: Record<string, unknown> }>("select app.run_subscription_end_deletions($1::timestamptz, 50, $2) as r", [at.toISOString(), org])).rows[0].r);
@@ -165,10 +201,10 @@ describe("BIL-11: deleting a business 90 days after its subscription ended (OFF 
     expect(users).toBe(2);
   });
 
-  it("the end is the start of the closed spell; a cancelled business counts from its suspension", async () => {
+  it("the end is the start of the closed spell; a business BIL-09 cancelled counts from its suspension", async () => {
     const { org } = await suspendedOrg("cancelled", 50);
     const since = await asAdmin(async (q) => (await q<{ s: Date }>("select suspended_at s from app.org_suspensions where organization_id = $1", [org])).rows[0].s);
-    await asAdmin((q) => q("update public.organizations set status = 'cancelled' where id = $1", [org]));
+    await autoCancel(org);
     await run(org, new Date());
     const row = await rowOf(org);
     expect(row.ended_at.getTime()).toBe(since.getTime());
@@ -205,7 +241,11 @@ describe("BIL-11: deleting a business 90 days after its subscription ended (OFF 
     expect((await rowOf(org)).closed_reason).toBe("reopened");
     expect(await notices(org, owner.id)).toHaveLength(2);
     // closed again: a new spell, new notices from the start
+    // by hand: no marker, not covered; closed by the trial-end run: covered
     await asAdmin((q) => q("update public.organizations set status = 'suspended' where id = $1", [org]));
+    await run(org, new Date());
+    expect((await rowOf(org)).closed_reason).toBe("reopened");
+    await markTrialClosed(org);
     await run(org, new Date());
     const fresh = await rowOf(org);
     expect(fresh.closed_reason).toBeNull();
@@ -276,7 +316,7 @@ describe("BIL-11: deleting a business 90 days after its subscription ended (OFF 
     expect(Number(status.waiting)).toBeGreaterThanOrEqual(1);
     expect(Number(status.deleted)).toBeGreaterThanOrEqual(1);
     const item = (status.items as Record<string, unknown>[]).find((i) => i.organization_id === org);
-    expect(Object.keys(item ?? {}).sort()).toEqual(["business", "delete_at", "ended_at", "failures", "notice_30_at", "notice_7_at", "organization_id", "status"]);
+    expect(Object.keys(item ?? {}).sort()).toEqual(["business", "delete_at", "ended_at", "failures", "gave_up_at", "notice_30_at", "notice_7_at", "organization_id", "status"]);
     const logged = await asAdmin(async (q) => (await q("select 1 from app.platform_log where actor_id = $1 and action = 'subscription_end_deletion.read'", [pFinance.id])).rowCount);
     expect(logged).toBeGreaterThanOrEqual(1);
   });
@@ -295,6 +335,143 @@ describe("BIL-11: deleting a business 90 days after its subscription ended (OFF 
     expect(fresh.closed_reason).toBeNull();
     expect(fresh.notice_30_at).toBeNull();
     expect(await notices(org, owner.id)).toHaveLength(2);
+  });
+
+  it("no marker, no deletion: a suspension set by hand (or backfilled) and a cancellation by hand are never covered", async () => {
+    const { org: hand } = await unmarkedOrg("unmarked", 200);
+    const { org: handCancel } = await suspendedOrg("hand-cancel", 200);
+    await asAdmin((q) => q("update public.organizations set status = 'cancelled' where id = $1", [handCancel]));
+    for (const org of [hand, handCancel]) {
+      await run(org, new Date());
+      await run(org, new Date(Date.now() + 400 * DAY));
+      expect(await rowOf(org), org).toBeUndefined();
+      expect(await exists(org)).toBe(true);
+    }
+  });
+
+  it("a staff status change on a cancelled spell stops it", async () => {
+    const { org } = await suspendedOrg("cancel-staff", 100);
+    await autoCancel(org);
+    await run(org, new Date());
+    expect((await rowOf(org)).closed_reason).toBeNull();
+    await asMfaUser(pOwner.id, (q) => q("select public.platform_set_org_status($1, 'cancelled', 'בדיקה')", [org]));
+    await run(org, new Date(Date.now() + 400 * DAY));
+    expect((await rowOf(org)).closed_reason).toBe("staff");
+    expect(await exists(org)).toBe(true);
+  });
+
+  it("an ADM-03 deletion pending leaves it to ADM-03; once the owner cancels it the spell is covered again", async () => {
+    const { org, owner } = await suspendedOrg("adm03", 100);
+    await run(org, new Date());
+    await asAdmin((q) =>
+      q("insert into app.org_deletions (organization_id, requested_by, confirmed_at, scheduled_for) values ($1, $2, now(), now() + interval '30 days')", [org, owner.id]));
+    await run(org, new Date());
+    expect((await rowOf(org)).closed_reason).toBe("owner_deletion");
+    await asAdmin((q) => q("update app.org_deletions set cancelled_at = now() where organization_id = $1 and cancelled_at is null", [org]));
+    await run(org, new Date());
+    const fresh = await rowOf(org);
+    expect(fresh.closed_reason).toBeNull();
+    expect(fresh.notice_30_at).toBeNull();
+  });
+
+  it("no deletion without the 7-day notice, even when the day has passed", async () => {
+    const { org, owner } = await suspendedOrg("no-notice", 100);
+    await run(org, new Date());
+    const past = (o: string) =>
+      asAdmin((q) => q("update app.subscription_end_deletions set delete_at = now() - interval '1 day' where organization_id = $1 and closed_at is null", [o]));
+    await past(org);
+    const now = new Date();
+    await run(org, now);
+    let row = await rowOf(org);
+    expect(await exists(org)).toBe(true);
+    expect(row.notice_30_at).not.toBeNull();
+    expect(row.delete_at.getTime()).toBeGreaterThanOrEqual(now.getTime() + 30 * DAY);
+    await past(org);
+    await run(org, now);
+    row = await rowOf(org);
+    expect(await exists(org)).toBe(true);
+    expect(row.notice_7_at).not.toBeNull();
+    // at least 7 full local days after the notice's day
+    expect(row.delete_at.getTime()).toBeGreaterThanOrEqual(now.getTime() + 7 * DAY);
+    expect(await notices(org, owner.id)).toHaveLength(2);
+  });
+
+  it("a notice that reaches no active owner is not counted, and the business waits", async () => {
+    const { org, owner } = await suspendedOrg("nobody", 100);
+    await run(org, new Date());
+    const row = await rowOf(org);
+    await asAdmin((q) => q("update public.memberships set status = 'suspended' where organization_id = $1 and user_id = $2", [org, owner.id]));
+    const r = await run(org, new Date(row.delete_at.getTime() - 30 * DAY));
+    expect(r.unreached).toBe(1);
+    expect((await rowOf(org)).notice_30_at).toBeNull();
+    await run(org, new Date(row.delete_at.getTime() + 400 * DAY));
+    expect(await exists(org)).toBe(true);
+  });
+
+  it("the cancelled wording asks to contact support; the suspended one to renew", async () => {
+    const { org: s1, owner: o1 } = await suspendedOrg("word-s", 100);
+    const { org: c1, owner: o2 } = await suspendedOrg("word-c", 100);
+    await autoCancel(c1);
+    for (const org of [s1, c1]) {
+      await run(org, new Date());
+      const row = await rowOf(org);
+      await run(org, new Date(row.delete_at.getTime() - 30 * DAY));
+    }
+    const body = (org: string, user: string) =>
+      asAdmin(async (q) => (await q<{ b: string }>("select body b from public.notifications where organization_id = $1 and user_id = $2 and title like 'העסק יימחק ב-%'", [org, user])).rows[0].b);
+    expect(await body(s1, o1.id)).toContain("חדשו את המנוי");
+    expect(await body(c1, o2.id)).toContain("פנו לתמיכה");
+    expect(await body(c1, o2.id)).not.toContain("חדשו");
+  });
+
+  it("the purge missing: nothing is deleted, the row waits", async () => {
+    const { org } = await suspendedOrg("no-purge", 100);
+    await run(org, new Date());
+    const row = await throughNotices(org);
+    const r = await asAdmin(async (q) => {
+      await q("alter function app.org_deletion_purge(uuid) rename to org_deletion_purge_hidden");
+      const res = (await q<{ r: Record<string, unknown> }>("select app.run_subscription_end_deletions($1::timestamptz, 50, $2) as r", [row.delete_at.toISOString(), org])).rows[0].r;
+      await q("alter function app.org_deletion_purge_hidden(uuid) rename to org_deletion_purge");
+      return res;
+    });
+    expect(r.waiting_purge).toBe(1);
+    expect(r.deleted).toBe(0);
+    expect(await exists(org)).toBe(true);
+    expect(await asAdmin(async (q) => (await q("select 1 from app.org_deletions where organization_id = $1", [org])).rowCount)).toBe(0);
+    expect((await rowOf(org)).closed_reason).toBeNull();
+  });
+
+  it("a failing purge is counted and rolled back; after 3 in a row the row is given up, logged once", async () => {
+    const { org } = await suspendedOrg("purge-fails", 100);
+    await run(org, new Date());
+    const row = await throughNotices(org);
+    const failingRun = () =>
+      asAdmin(async (q) => {
+        await q("create function public.bil11_test_boom() returns trigger language plpgsql as $$ begin raise exception 'boom'; end $$");
+        await q(`create trigger bil11_test_boom before delete on public.organizations for each row when (old.id = '${org}') execute function public.bil11_test_boom()`);
+        const res = (await q<{ r: Record<string, unknown> }>("select app.run_subscription_end_deletions($1::timestamptz, 50, $2) as r", [row.delete_at.toISOString(), org])).rows[0].r;
+        await q("drop trigger bil11_test_boom on public.organizations");
+        await q("drop function public.bil11_test_boom()");
+        return res;
+      });
+    const first = await failingRun();
+    expect(first.failed).toBe(1);
+    expect(await exists(org)).toBe(true);
+    expect(await asAdmin(async (q) => (await q("select 1 from app.org_deletions where organization_id = $1", [org])).rowCount)).toBe(0);
+    expect((await rowOf(org)).failures).toBe(1);
+    await failingRun();
+    const third = await failingRun();
+    expect(third.gave_up).toBe(1);
+    const gave = await asAdmin(async (q) => (await q<{ g: Date | null }>("select gave_up_at g from app.subscription_end_deletions where organization_id = $1 and closed_at is null", [org])).rows[0].g);
+    expect(gave).not.toBeNull();
+    // given up: not tried again, not deleted
+    const after = await run(org, new Date(row.delete_at.getTime() + DAY));
+    expect(after.failed).toBe(0);
+    expect(after.deleted).toBe(0);
+    expect(await exists(org)).toBe(true);
+    const logs = await asAdmin(async (q) =>
+      (await q<{ a: string; n: number }>("select action a, count(*)::int n from app.platform_log where organization_id = $1 and action like 'subscription_end_deletion.%' group by 1 order by 1", [org])).rows);
+    expect(logs).toEqual([{ a: "subscription_end_deletion.failed", n: 3 }, { a: "subscription_end_deletion.gave_up", n: 1 }]);
   });
 
   it("nothing is reachable by anon, authenticated or the service role besides the three platform functions", async () => {
