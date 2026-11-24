@@ -16,6 +16,8 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { url: url(paths.features), changeFrequency: "monthly" },
     // VRT-02: the industry pages
     ...INDUSTRY_PAGE_KEYS.map((key) => ({ url: url(paths.industry(key)), changeFrequency: "monthly" as const })),
+    // WEB-06: the status page
+    { url: url(paths.status), changeFrequency: "always" },
     { url: url(paths.help), changeFrequency: "monthly" },
     { url: url(paths.roadmap), changeFrequency: "monthly" },
     ...PUBLIC_HELP_ARTICLES.map((article) => ({ url: url(paths.helpArticle(article.slug)), changeFrequency: "monthly" as const })),

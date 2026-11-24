@@ -32,6 +32,7 @@ describe("sitemap", () => {
     const expected = [
       `${SITE}/`,
       `${SITE}/features`,
+      `${SITE}/status`,
       ...INDUSTRY_PAGE_KEYS.map((key) => `${SITE}/industries/${key}`),
       `${SITE}/help`,
       `${SITE}/help/roadmap`,
