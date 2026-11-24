@@ -592,7 +592,7 @@ describe("DOC-06 review fixes", () => {
         record: async (_job, result) => (recorded.push(result), { status: "issued" }),
       },
     });
-    await handler({ id: "j", lease: "l", kind: "invoice.issue", organization_id: ORG, payload: {}, attempt: 1 });
+    await handler({ id: "j", lease: "l", kind: "invoice.issue", organization_id: ORG, payload: {}, attempt: 2 });
     expect(recorded[0]).toMatchObject({ ok: true, provider_totals: { total_agorot: 11801, net_agorot: 10000, vat_agorot: 1801 } });
     // owner (477) ג: the pre-check searches that day only, narrowed to the kept client
     const body = s.calls.find((c) => c.url.endsWith("/documents/search"))?.body as Record<string, unknown>;
@@ -608,7 +608,7 @@ describe("DOC-06 review fixes", () => {
         record: async () => ({ status: "issued" }),
       },
     });
-    await handler({ id: "j", lease: "l", kind: "invoice.issue", organization_id: ORG, payload: {}, attempt: 1 });
+    await handler({ id: "j", lease: "l", kind: "invoice.issue", organization_id: ORG, payload: {}, attempt: 2 });
     const search = s.calls.find((c) => c.url.endsWith("/documents/search"))?.body as Record<string, unknown>;
     expect(search).toMatchObject({ clientId: "cli-old" });
   });
@@ -956,7 +956,7 @@ describe("DOC-06, owner (477) ג: a request with no provider id is found by cust
 
   it("zero matches after the whole search: not found, so the issue goes out", async () => {
     const others = [
-      plain("doc-amount", { amount: 118.01 }),
+      plain("doc-amount", { amount: 119.01 }),
       plain("doc-day", { documentDate: "2026-11-21" }),
       plain("doc-type", { type: 320 }),
       plain("doc-client", { client: { id: "cli-other", name: "אחר", accountingKey: "contact:22222222-2222-4222-8222-222222222222" } }),
@@ -1108,5 +1108,99 @@ describe("DOC-06, owner (477) ג: a request with no provider id is found by cust
     await handler({ id: "j", lease: "l", kind: "invoice.issue", organization_id: ORG, payload: {}, attempt: 2 });
     expect(recorded[0]).toMatchObject({ ok: true, provider_document_id: "doc-ours" });
     expect(posted(s)).toBe(false);
+  });
+});
+
+describe("DOC-06, lead's answers of 24 November 2026: rounding and the first try", () => {
+  const plain = (id: string, over: Record<string, unknown> = {}) => {
+    const document: Record<string, unknown> = { ...R.taxInvoice, id, ...over };
+    delete document.remarks;
+    return document;
+  };
+  const posted = (s: ReturnType<typeof stub>) => s.calls.some((c) => c.method === "POST" && c.url === `${BASE}/documents`);
+  const searched = (s: ReturnType<typeof stub>) => s.calls.some((c) => c.url.endsWith("/documents/search"));
+  const searchOf = (items: unknown[]) => on("POST", "/documents/search", 200, { items, page: 1, pages: 1 });
+
+  it("a total 1..100 agorot from ours (same customer, day, type) is lookup_incomplete; 101 or more is not ours", async () => {
+    // ours is 118.00
+    for (const amount of [118.01, 117.99, 119, 117]) {
+      clearMorningTokens();
+      const s = stub(...auth, searchOf([plain("doc-near", { amount })]), on("POST", "/documents", 200, R.taxInvoice));
+      expect(await provider(s.fetch).issueDocument(issue()), String(amount)).toEqual({ ok: false, kind: "retry", code: "lookup_incomplete" });
+      expect(posted(s)).toBe(false);
+    }
+    for (const amount of [119.01, 116.99]) {
+      clearMorningTokens();
+      const s = stub(...auth, searchOf([plain("doc-far", { amount })]), on("POST", "/documents", 200, R.taxInvoice));
+      expect(await provider(s.fetch).issueDocument(issue()), String(amount)).toMatchObject({ ok: true, document: { providerDocumentId: "doc-constructed-0001" } });
+      expect(posted(s)).toBe(true);
+    }
+    // an exact one beside a near one: still never a guess
+    const t = stub(...auth, searchOf([plain("doc-exact"), plain("doc-near", { amount: 118.5 })]));
+    expect(await provider(t.fetch).findDocument(REQ, { match: MATCH })).toEqual({ ok: false, kind: "retry", code: "lookup_incomplete" });
+    // a near one of another customer, day or type, or already recorded, does not count
+    const u = stub(...auth, searchOf([
+      plain("doc-other", { amount: 118.01, client: { id: "cli-other", name: "x", accountingKey: "contact:22222222-2222-4222-8222-222222222222" } }),
+      plain("doc-day", { amount: 118.01, documentDate: "2026-11-21" }),
+      plain("doc-type", { amount: 118.01, type: 320 }),
+      plain("doc-recorded", { amount: 118.01 }),
+    ]));
+    expect(await provider(u.fetch, { cacheKey: "u" }).findDocument(REQ, { match: { ...MATCH, keptClientId: null, recordedIds: ["doc-recorded"] } })).toEqual({ ok: false, kind: "refused", code: "not_found" });
+  });
+
+  it("a first try looks nothing up and issues; a later try looks first", async () => {
+    const s = stub(...auth, searchOf([plain("doc-like-ours")]), on("POST", "/documents", 200, R.taxInvoice));
+    expect(await provider(s.fetch).issueDocument(issue(), { earlierTry: false })).toMatchObject({ ok: true, document: { providerDocumentId: "doc-constructed-0001" } });
+    expect(searched(s)).toBe(false);
+    const t = stub(...auth, searchOf([plain("doc-like-ours")]), on("POST", "/documents", 200, R.taxInvoice));
+    expect(await provider(t.fetch, { cacheKey: "t" }).issueDocument(issue(), { earlierTry: true })).toMatchObject({ ok: true, document: { providerDocumentId: "doc-like-ours" } });
+    expect(posted(t)).toBe(false);
+    // a credit too: the first try reads the original (its client) and posts
+    const credit = {
+      idempotencyKey: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", originalProviderDocumentId: "doc-constructed-0001", date: "2026-11-22", reason: "x",
+      lines: [{ description: "שירות", quantity: 1, unitPriceAgorot: 5000, discountAgorot: 0, vatExempt: false }],
+      totals: { netAgorot: 5000, vatAgorot: 900, totalAgorot: 5900, rateBp: 1800, pricesIncludeVat: false },
+    };
+    const u = stub(...auth, on("GET", "/documents/doc-constructed-0001", 200, R.taxInvoice), searchOf([]), on("POST", "/documents", 200, R.credit));
+    expect(await provider(u.fetch, { cacheKey: "u" }).creditDocument(credit, { earlierTry: false })).toMatchObject({ ok: true });
+    expect(searched(u)).toBe(false);
+  });
+
+  it("the handler: the first claim (attempt 1) never looks; attempt 2 looks; a late lookup always looks", async () => {
+    const run = async (attempt: number) => {
+      clearMorningTokens();
+      const s = stub(...auth, searchOf([plain("doc-like-ours")]), on("POST", "/documents", 200, R.taxInvoice));
+      const recorded: Record<string, unknown>[] = [];
+      const handler = createInvoiceIssueHandler({
+        provider: { name: "morning", connect: async () => ({ ok: true, provider: provider(s.fetch) }) },
+        calls: {
+          claim: async () => ({
+            request_id: REQ,
+            provider: "morning",
+            request: { doc_type: "tax_invoice", doc_date: "2026-11-20", due_date: null, locale: "he", send_email: false, customer: { external_ref: MATCH.customerRef, name: "n", tax_id: null, address: null, email: null, is_business: false }, lines: [{ description: "x", quantity: 1, unit_price_agorot: 10000, discount_agorot: 0, vat_exempt: false }], totals: { net_agorot: 10000, vat_agorot: 1800, total_agorot: 11800, rate_bp: 1800, prices_include_vat: false } },
+            provider_customer: { id: R.client.id, current: true },
+            match: { type: "tax_invoice", date: "2026-11-20", total_agorot: 11800, customer_ref: MATCH.customerRef, kept_client_id: R.client.id, original_provider_document_id: null, recorded_ids: [] },
+          }),
+          record: async (_j, r) => (recorded.push(r), { status: "issued" }),
+        },
+      });
+      await handler({ id: "j", lease: "l", kind: "invoice.issue", organization_id: ORG, payload: {}, attempt });
+      return { recorded: recorded[0], searched: searched(s), posted: posted(s) };
+    };
+    expect(await run(1)).toMatchObject({ searched: false, posted: true, recorded: { ok: true, provider_document_id: "doc-constructed-0001" } });
+    expect(await run(2)).toMatchObject({ searched: true, posted: false, recorded: { ok: true, provider_document_id: "doc-like-ours" } });
+    // late: the claim's late answer, whatever the attempt number
+    clearMorningTokens();
+    const s = stub(...auth, searchOf([plain("doc-like-ours")]));
+    const recorded: Record<string, unknown>[] = [];
+    const handler = createInvoiceIssueHandler({
+      provider: { name: "morning", connect: async () => ({ ok: true, provider: provider(s.fetch) }) },
+      calls: {
+        claim: async () => ({ request_id: REQ, provider: "morning", late: true, doc_date: "2026-11-20", match: { type: "tax_invoice", date: "2026-11-20", total_agorot: 11800, customer_ref: MATCH.customerRef, kept_client_id: R.client.id, original_provider_document_id: null, recorded_ids: [] } }),
+        record: async (_j, r) => (recorded.push(r), { status: "issued" }),
+      },
+    });
+    await handler({ id: "j", lease: "l", kind: "invoice.issue", organization_id: ORG, payload: {}, attempt: 1 });
+    expect(recorded[0]).toMatchObject({ ok: true, provider_document_id: "doc-like-ours" });
   });
 });

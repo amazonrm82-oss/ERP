@@ -19,6 +19,13 @@
 -- * app.invoice_document_take (021376's body; pinned in test 397): such a document answers 'issued_here' (left to invoice.issue,
 --   one request or several) before the number check. The old ref guards stay, so documents already issued with a reference are
 --   still recognized.
+-- Lead's choices (24 November 2026, kept after review):
+-- * The excluded ids are broader than "recorded on that customer": they also take the provider ids other requests hold and
+--   every inbox row of that day and type. A document the pull recorded on ANOTHER contact can still be matched; the record
+--   then fails (cannot_record, the people are told), never a second issue.
+-- * A "live" request for the pull is one invoice.issue may still record: its job can still run. A request ended
+--   unrecorded / check_provider holds nothing, so the pull may record its document (the people were told to check it).
+-- * The worker (not this file): a first try looks nothing up; a total 1..100 agorot from ours is "check at the provider".
 -- Safe to run twice.
 
 create or replace function app.invoice_request_customer_ref(p_req app.invoice_issue_requests) returns text

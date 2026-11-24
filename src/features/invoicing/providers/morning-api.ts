@@ -544,27 +544,35 @@ export type MatchCriteria = {
 /** Whether the criteria can tell a document is the request's at all (a customer is known); else a miss proves nothing. */
 export const matchCanDecide = (criteria: MatchCriteria) => criteria.narrowed || criteria.clientIds.size > 0 || criteria.customerRef !== null;
 
+/** Lead, 24 November 2026: a total within this many agorot of ours (1..100) may be ours rounded by Morning: never "not found". */
+export const MATCH_NEAR_AGOROT = 100;
+
 /**
  * Owner (477) ג, lead's rules: one search item against what the request's document would be. "match" = same type, date (that
  * day only) and total with VAT, exact in agorot (a credit's amount as a positive amount), the request's customer, and not
  * already recorded here; "unreadable" = an item we cannot read whose amount could be ours (the lookup then answers a retry,
- * never "not found"); else "no". An item carrying a reference of another request is never the request's (the caller skips it).
+ * never "not found"); "near" = the same customer, day and type, not recorded, whose total differs from ours by 1..100 agorot
+ * (MATCH_NEAR_AGOROT: Morning may round differently, owner (480) ג; also a retry, never a second issue); else "no". An item carrying a reference of another request is never the request's (the caller skips it).
  */
-export function documentMatchVerdict(raw: unknown, criteria: MatchCriteria): "match" | "unreadable" | "no" {
+export function documentMatchVerdict(raw: unknown, criteria: MatchCriteria): "match" | "near" | "unreadable" | "no" {
   const document = parseDocument(raw);
   if (!document) {
     const amount = isObject(raw) ? toAgorot(raw.amount) : null;
     return amount === null || Math.abs(amount) === criteria.totalAgorot ? "unreadable" : "no";
   }
-  if (document.type !== criteria.type || document.date !== criteria.date || document.totalAgorot !== criteria.totalAgorot) return "no";
+  if (document.type !== criteria.type || document.date !== criteria.date) return "no";
+  const off = Math.abs(document.totalAgorot - criteria.totalAgorot);
+  if (off > MATCH_NEAR_AGOROT) return "no";
   if (criteria.recordedIds.has(document.providerDocumentId)) return "no";
   const clientId = document.client?.providerClientId ?? null;
-  if (clientId !== null && criteria.clientIds.has(clientId)) return "match";
   const ref = document.customerRef === null ? null : document.customerRef.toLowerCase();
-  if (ref !== null && criteria.customerRef !== null && ref === criteria.customerRef.toLowerCase()) return "match";
-  // the search was narrowed to the kept client: Morning answered only that client's documents
-  if (criteria.narrowed && clientId === null) return "match";
-  return "no";
+  const ours =
+    (clientId !== null && criteria.clientIds.has(clientId)) ||
+    (ref !== null && criteria.customerRef !== null && ref === criteria.customerRef.toLowerCase()) ||
+    // the search was narrowed to the kept client: Morning answered only that client's documents
+    (criteria.narrowed && clientId === null);
+  if (!ours) return "no";
+  return off === 0 ? "match" : "near";
 }
 
 /** A PDF link: the Hebrew one, else the original. VERIFY AGAINST SANDBOX. */

@@ -371,7 +371,10 @@ export function createInvoiceIssueHandler(deps: {
     // owner (477) ג: the pre-check matches by customer, day, type and total, narrowed to the provider customer id kept for the
     // request (here narrowing is the rule), never taking a document already recorded here
     const match = claimedMatch(answer.match);
-    const hints = { keptClientId: match?.keptClientId ?? answer.provider_customer?.id ?? null, recordedIds: match?.recordedIds ?? [] };
+    // lead, 24 November 2026: only a request this job already tried (its second claim on) may be at the provider, so only then
+    // does the pre-check look; a late lookup (above) always looks
+    const earlierTry = job.attempt > 1;
+    const hints = { keptClientId: match?.keptClientId ?? answer.provider_customer?.id ?? null, recordedIds: match?.recordedIds ?? [], earlierTry };
     // a credit names the provider's original, which holds its customer: nothing is asked about the customer
     if (stored.doc_type !== "credit_invoice") {
       const kept = answer.provider_customer ?? null;
@@ -434,7 +437,7 @@ export function createInvoiceIssueHandler(deps: {
     const payments = claimedPayments(answer.payments);
     const call = (signal: AbortSignal) =>
       stored.doc_type === "credit_invoice"
-        ? provider.creditDocument(providerCreditRequest(answer.request_id, stored), { signal, recordedIds: hints.recordedIds })
+        ? provider.creditDocument(providerCreditRequest(answer.request_id, stored), { signal, recordedIds: hints.recordedIds, earlierTry })
         : provider.issueDocument({ ...providerRequest(answer.request_id, stored, productIds), providerCustomerId, payments }, { signal, ...hints });
     let issued: Awaited<ReturnType<InvoiceProvider["issueDocument"]>> | "timeout" | "unreachable";
     try {

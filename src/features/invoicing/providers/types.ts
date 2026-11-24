@@ -209,7 +209,16 @@ export type DocumentMatch = {
 };
 
 /** Owner (477) ג: what the issue and credit pre-checks get from the claim beside the request itself. */
-export type LookupHints = { keptClientId?: string | null; recordedIds?: readonly string[] };
+export type LookupHints = {
+  keptClientId?: string | null;
+  recordedIds?: readonly string[];
+  /**
+   * Lead, 24 November 2026: false = this is the request's FIRST try, so nothing of it can be at the provider yet and no lookup
+   * runs (a document of the same customer, day, type and total is someone else's). Absent or true = an earlier try may have
+   * reached the provider: the lookup runs first (the safe default).
+   */
+  earlierTry?: boolean;
+};
 
 /** DOC-06's interface. Every method answers a result; none throws on a provider's refusal. */
 export interface InvoiceProvider {
@@ -250,7 +259,7 @@ export interface InvoiceProvider {
    */
   listDocuments(query: ListDocumentsQuery, options?: CallOptions): Promise<ProviderResult<DocumentsPage>>;
   /** DOC-14: a credit invoice that refers to the original */
-  creditDocument(request: CreditRequest, options?: CallOptions & { recordedIds?: readonly string[] }): Promise<ProviderResult<{ document: ProviderDocument }>>;
+  creditDocument(request: CreditRequest, options?: CallOptions & Pick<LookupHints, "recordedIds" | "earlierTry">): Promise<ProviderResult<{ document: ProviderDocument }>>;
   /** A link to the document's PDF at the provider, for a short time */
   pdfLink(providerDocumentId: string): Promise<ProviderResult<{ url: string }>>;
   /** DOC-11: a webhook's signature; false when it does not hold (the body is then never read further) */

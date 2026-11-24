@@ -256,7 +256,8 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
         if (ref !== null || judged === null) continue;
         const verdict = documentMatchVerdict(item, judged);
         if (verdict === "match") candidates.push(item);
-        else if (verdict === "unreadable") unreadable = true;
+        // an unreadable item, or one within rounding of our total: never "not found", never a guess
+        else if (verdict === "unreadable" || verdict === "near") unreadable = true;
       }
       if (shortMatches.length > 1) return INCOMPLETE;
       if (isLastPage(parsed, LOOKUP_PAGE_SIZE)) {
@@ -396,11 +397,14 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
         recordedIds: new Set(callOptions?.recordedIds ?? []),
         narrowed: false,
       };
-      const found = await lookup(request.idempotencyKey, dayRange(request.date), signal, criteria, kept);
-      if (found.ok || found.code !== "not_found") return found;
+      // lead: a first try cannot have reached Morning, so it looks nothing up (another document like it is not ours)
+      if (callOptions?.earlierTry !== false) {
+        const found = await lookup(request.idempotencyKey, dayRange(request.date), signal, criteria, kept);
+        if (found.ok || found.code !== "not_found") return found;
+      }
       return issued(await call("POST", PATHS.documents, documentBody(request), signal));
     },
-    async creditDocument(request: CreditRequest, callOptions?: CallOptions & { recordedIds?: readonly string[] }) {
+    async creditDocument(request: CreditRequest, callOptions?: CallOptions & Pick<LookupHints, "recordedIds" | "earlierTry">) {
       const signal = callOptions?.signal;
       // owner (477) ג: the credit's client is the original's; the lookup matches by it, the day, the type and the total
       const original = await originalClient(request.originalProviderDocumentId, signal);
@@ -414,8 +418,10 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
         recordedIds: new Set(callOptions?.recordedIds ?? []),
         narrowed: false,
       };
-      const found = await lookup(request.idempotencyKey, dayRange(request.date), signal, criteria, original.id);
-      if (found.ok || found.code !== "not_found") return found;
+      if (callOptions?.earlierTry !== false) {
+        const found = await lookup(request.idempotencyKey, dayRange(request.date), signal, criteria, original.id);
+        if (found.ok || found.code !== "not_found") return found;
+      }
       return issued(await call("POST", PATHS.documents, creditBody(request, { id: original.id, name: original.name }), signal));
     },
     async findDocument(idempotencyKey, callOptions) {
