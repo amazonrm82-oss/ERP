@@ -180,7 +180,7 @@ export default async function AccountPage({ params }: { params: Promise<{ orgId:
           action={
             sessions.length > 1 ? (
               <ActionButton action={signOutOthersAction.bind(null, orgId)} pendingText="מנתקים…" variant="danger-ghost" confirm="לנתק את כל המכשירים האחרים?">
-                ניתוק מכל המכשירים האחרים
+                ניתוק כל המכשירים האחרים
               </ActionButton>
             ) : null
           }
