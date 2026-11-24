@@ -200,7 +200,7 @@ export type DocumentMatch = {
   totalAgorot: number;
   /** our customer ref ("contact:<id>" / "company:<id>"), as the provider keeps it (Morning: the client's accountingKey) */
   customerRef: string | null;
-  /** the provider's customer id kept for the request's customer (DOC-13): the search is narrowed to it */
+  /** the provider's customer id kept for the request's customer (DOC-13): proves a document is the customer's (never narrows the search) */
   keptClientId: string | null;
   /** DOC-14: the original a credit is against (its client is the credit's client) */
   originalProviderDocumentId: string | null;
@@ -234,8 +234,8 @@ export interface InvoiceProvider {
   /** DOC-13 (owner (410) ב): the product at the provider, made or updated with our details; its id there (`knownId` as above) */
   upsertProduct(product: InvoiceProduct, knownId?: string | null, options?: CallOptions): Promise<ProviderResult<{ providerProductId: string }>>;
   /**
-   * Owner (477) ג: `keptClientId` is the provider's customer id kept for the request's customer (the pre-check's search is
-   * narrowed to it); `recordedIds` are the provider document ids already recorded here for that customer, date and type (never
+   * Owner (477) ג: `keptClientId` is the provider's customer id kept for the request's customer (a document carrying it is
+   * proven the customer's; the search is never narrowed); `recordedIds` are the provider document ids already recorded here for that customer, date and type (never
    * answered as an earlier try's document).
    */
   issueDocument(request: IssueRequest, options?: CallOptions & LookupHints): Promise<ProviderResult<{ document: ProviderDocument }>>;

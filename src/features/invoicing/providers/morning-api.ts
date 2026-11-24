@@ -287,15 +287,16 @@ export function paymentRows(payments: InvoicePayment[], totalAgorot: number): Re
 /**
  * Owner (482), 24 November 2026: Morning prints "בנק " before a cheque line's `bankName` (the sandbox printed "בנק בנק הפועלים"
  * for the full name and "בנק 12" for the code), so the line carries the bank's Hebrew name WITHOUT the word "בנק" ("הפועלים",
- * "לאומי"), mapped from our bank code (ISRAELI_BANKS). A name that does not start with the word is sent whole. A bank of kind
+ * "לאומי", "הבינלאומי"), mapped from our bank code (ISRAELI_BANKS); a leading "הבנק " is removed too. A name that does not start with the word is sent whole. A bank of kind
  * "other" sends the name the person typed (`cheque_bank_name`), its leading "בנק " removed. "code" (our bank code) is kept as
  * a one-line switch.
  */
 export const CHEQUE_BANK_VALUE: "code" | "name" = "name";
 
-const BANK_WORD = /^בנק(?:\s+|$)/;
+// review L4: "הבנק הבינלאומי" goes as "הבינלאומי" (a leading "הבנק " is the same word)
+const BANK_WORD = /^ה?בנק(?:\s+|$)/;
 
-/** A bank's name as Morning should get it: a leading "בנק " removed and trimmed (null when nothing is left). */
+/** A bank's name as Morning should get it: a leading "בנק " or "הבנק " removed and trimmed (null when nothing is left). */
 export function morningBankName(name: string | null): string | null {
   if (name === null) return null;
   const stripped = name.trim().replace(BANK_WORD, "").trim();
@@ -527,9 +528,10 @@ export function rawRequestRef(raw: unknown): string | null {
 }
 
 /**
- * Owner (477) ג: what an earlier try's document would be. `clientIds` are the provider customer ids it may carry (the kept one,
- * or the one this try's upsert answered); `customerRef` our ref as the client's accountingKey; `narrowed` = the search itself
- * was narrowed to the kept client (Morning filtered by it), so a document that names no client is taken as that client's.
+ * Owner (477) ג: what an earlier try's document would be. `clientIds` are the provider customer ids this try knows for the
+ * request's customer (the kept one, the one this try's upsert answered, a credit's original's); `customerRef` our ref as the
+ * client's accountingKey. The search is never narrowed by client (independent review H2): a document made under a client id
+ * this try does not know must still be seen.
  */
 export type MatchCriteria = {
   type: ProviderDocumentType;
@@ -538,41 +540,52 @@ export type MatchCriteria = {
   clientIds: ReadonlySet<string>;
   customerRef: string | null;
   recordedIds: ReadonlySet<string>;
-  narrowed: boolean;
 };
 
 /** Whether the criteria can tell a document is the request's at all (a customer is known); else a miss proves nothing. */
-export const matchCanDecide = (criteria: MatchCriteria) => criteria.narrowed || criteria.clientIds.size > 0 || criteria.customerRef !== null;
+export const matchCanDecide = (criteria: MatchCriteria) => criteria.clientIds.size > 0 || criteria.customerRef !== null;
 
-/** Lead, 24 November 2026: a total within this many agorot of ours (1..100) may be ours rounded by Morning: never "not found". */
+/** Lead, 24 November 2026: a total within this many agorot of ours may be ours rounded by Morning: never "not found". */
 export const MATCH_NEAR_AGOROT = 100;
 
+/** Whole days between two YYYY-MM-DD dates (null when either cannot be read). */
+function daysApart(a: string, b: string): number | null {
+  const x = Date.parse(`${a}T12:00:00Z`);
+  const y = Date.parse(`${b}T12:00:00Z`);
+  return Number.isNaN(x) || Number.isNaN(y) ? null : Math.round(Math.abs(x - y) / 86_400_000);
+}
+
 /**
- * Owner (477) ג, lead's rules: one search item against what the request's document would be. "match" = same type, date (that
- * day only) and total with VAT, exact in agorot (a credit's amount as a positive amount), the request's customer, and not
- * already recorded here; "unreadable" = an item we cannot read whose amount could be ours (the lookup then answers a retry,
- * never "not found"); "near" = the same customer, day and type, not recorded, whose total differs from ours by 1..100 agorot
- * (MATCH_NEAR_AGOROT: Morning may round differently, owner (480) ג; also a retry, never a second issue); else "no". An item carrying a reference of another request is never the request's (the caller skips it).
+ * Owner (477) ג, the lead's rules and the independent review (H2, M1, M2): one search item (the search covers the day ± 1)
+ * against what the request's document would be. When in doubt on a retry the lookup answers lookup_incomplete, never
+ * "not found":
+ * - "match" ONLY for the same type, the same day and the same total with VAT (exact in agorot; a credit's amount as a
+ *   positive amount), not recorded here, whose customer is PROVEN the request's: its client id is one this try knows, or its
+ *   accountingKey is our ref;
+ * - "near" for an item of the same type, not recorded here, on the day or a day next to it, whose total is exact or within
+ *   1..100 agorot (MATCH_NEAR_AGOROT: Morning may round differently, owner (480) ג), that is not a "match" (another day, a
+ *   near total, or a customer not proven ours: no client id, an unknown one, no matching accountingKey): a retry;
+ * - "unreadable" for an item we cannot read whose amount could be ours: a retry;
+ * - "no" otherwise. An item carrying a reference of another request is never the request's (the caller skips it).
  */
 export function documentMatchVerdict(raw: unknown, criteria: MatchCriteria): "match" | "near" | "unreadable" | "no" {
   const document = parseDocument(raw);
   if (!document) {
     const amount = isObject(raw) ? toAgorot(raw.amount) : null;
-    return amount === null || Math.abs(amount) === criteria.totalAgorot ? "unreadable" : "no";
+    return amount === null || Math.abs(Math.abs(amount) - criteria.totalAgorot) <= MATCH_NEAR_AGOROT ? "unreadable" : "no";
   }
-  if (document.type !== criteria.type || document.date !== criteria.date) return "no";
+  if (document.type !== criteria.type) return "no";
+  const apart = daysApart(document.date, criteria.date);
+  if (apart === null || apart > 1) return "no";
   const off = Math.abs(document.totalAgorot - criteria.totalAgorot);
   if (off > MATCH_NEAR_AGOROT) return "no";
   if (criteria.recordedIds.has(document.providerDocumentId)) return "no";
   const clientId = document.client?.providerClientId ?? null;
   const ref = document.customerRef === null ? null : document.customerRef.toLowerCase();
-  const ours =
+  const proven =
     (clientId !== null && criteria.clientIds.has(clientId)) ||
-    (ref !== null && criteria.customerRef !== null && ref === criteria.customerRef.toLowerCase()) ||
-    // the search was narrowed to the kept client: Morning answered only that client's documents
-    (criteria.narrowed && clientId === null);
-  if (!ours) return "no";
-  return off === 0 ? "match" : "near";
+    (ref !== null && criteria.customerRef !== null && ref === criteria.customerRef.toLowerCase());
+  return proven && apart === 0 && off === 0 ? "match" : "near";
 }
 
 /** A PDF link: the Hebrew one, else the original. VERIFY AGAINST SANDBOX. */

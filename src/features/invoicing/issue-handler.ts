@@ -368,8 +368,8 @@ export function createInvoiceIssueHandler(deps: {
     const stored = answer.request;
     let providerCustomerId: string | null = null;
     let customerKept: string | null = null;
-    // owner (477) ג: the pre-check matches by customer, day, type and total, narrowed to the provider customer id kept for the
-    // request (here narrowing is the rule), never taking a document already recorded here
+    // owner (477) ג: the pre-check matches by customer, day, type and total (the kept provider customer id proves a customer;
+    // the search is never narrowed, review H2), never taking a document already recorded here
     const match = claimedMatch(answer.match);
     // lead, 24 November 2026: only a request this job already tried (its second claim on) may be at the provider, so only then
     // does the pre-check look; a late lookup (above) always looks

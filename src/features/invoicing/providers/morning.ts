@@ -226,11 +226,10 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
     range: { from: string; to: string },
     signal: AbortSignal | undefined,
     criteria: MatchCriteria | null,
-    narrowClientId: string | null,
   ): Promise<ProviderResult<{ document: ProviderDocument }>> {
-    // review M2: only a client id that could go in a path is sent as a filter (else the search is not narrowed)
-    const client = narrowClientId === null ? null : safePathId(narrowClientId);
-    const judged = criteria ? { ...criteria, narrowed: client !== null } : null;
+    // independent review H2: the search is never narrowed by client (a document made under a client id this try does not
+    // know is seen, and judged "near" unless its customer is proven ours)
+    const judged = criteria;
     const shortMatches: unknown[] = [];
     const candidates: unknown[] = [];
     let unreadable = false;
@@ -240,7 +239,7 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
       return document ? { ok: true, document } : { ok: false, kind: "retry", code: "answer_unreadable" };
     };
     for (let page = 1; page <= LOOKUP_PAGES; page += 1) {
-      const answer = await call("POST", PATHS.documentsSearch, searchBody({ from: range.from, to: range.to, page, pageSize: LOOKUP_PAGE_SIZE, clientId: client }), signal);
+      const answer = await call("POST", PATHS.documentsSearch, searchBody({ from: range.from, to: range.to, page, pageSize: LOOKUP_PAGE_SIZE }), signal);
       if (!answer.ok) return answer.code === "not_found" ? INCOMPLETE : answer;
       const parsed = parseSearchPage(answer.json);
       if (!parsed) return { ok: false, kind: "retry", code: "answer_unreadable" };
@@ -256,7 +255,7 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
         if (ref !== null || judged === null) continue;
         const verdict = documentMatchVerdict(item, judged);
         if (verdict === "match") candidates.push(item);
-        // an unreadable item, or one within rounding of our total: never "not found", never a guess
+        // an unreadable item, or one that could be ours but is not proven: never "not found", never a guess
         else if (verdict === "unreadable" || verdict === "near") unreadable = true;
       }
       if (shortMatches.length > 1) return INCOMPLETE;
@@ -272,12 +271,11 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
     return INCOMPLETE;
   }
 
-  /** Owner (477) ג: the search of a match is that day only; without one, the day we sent ± 1 (review M2), else ~14 months. */
+  /** The day we sent ± 1 (review M2, M1: a match is judged on its own day, a neighbouring day is "near"); none: ~14 months. */
   const aroundRange = (date: string | null) => {
     const day = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? Date.parse(`${date}T12:00:00Z`) : NaN;
     return Number.isNaN(day) ? { from: addDays(now(), -400), to: addDays(now(), 31) } : { from: addDays(day, -1), to: addDays(day, 1) };
   };
-  const dayRange = (date: string) => ({ from: date, to: date });
 
   /** A credit's client is its original's: read it (null when Morning answers no id). */
   async function originalClient(originalId: string, signal: AbortSignal | undefined): Promise<ProviderResult<{ id: string | null; name: string | null; ref: string | null }>> {
@@ -292,7 +290,6 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
   /** Owner (477) ג: a late lookup's match, from the claim (a credit's client read from its original first). */
   async function lookupByMatch(idempotencyKey: string, match: DocumentMatch, signal: AbortSignal | undefined): Promise<ProviderResult<{ document: ProviderDocument }>> {
     let clientIds = new Set<string>(match.keptClientId ? [match.keptClientId] : []);
-    let narrow = match.keptClientId;
     let customerRef = match.customerRef;
     if (match.type === "credit_invoice") {
       if (!match.originalProviderDocumentId) return INCOMPLETE;
@@ -300,7 +297,6 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
       // the original cannot be read: nothing says the credit is not there
       if (!original.ok) return original.code === "original_not_found" ? INCOMPLETE : original;
       clientIds = new Set(original.id ? [original.id] : []);
-      narrow = original.id;
       customerRef = original.ref ?? customerRef;
     }
     const criteria: MatchCriteria = {
@@ -310,9 +306,8 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
       clientIds,
       customerRef,
       recordedIds: new Set(match.recordedIds),
-      narrowed: false,
     };
-    return lookup(idempotencyKey, dayRange(match.date), signal, criteria, narrow);
+    return lookup(idempotencyKey, aroundRange(match.date), signal, criteria);
   }
 
   async function issued(answer: Answer): Promise<ProviderResult<{ document: ProviderDocument }>> {
@@ -385,7 +380,7 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
       if ((request.type === "receipt" || request.type === "tax_invoice_receipt") && !paymentsCover(request.payments ?? [], request.totals.totalAgorot)) {
         return { ok: false, kind: "refused", code: "payment_missing" };
       }
-      // owner (477) ג: the document an earlier try made, by the request's customer (narrowed to the kept client), day, type
+      // owner (477) ג: the document an earlier try made, by the request's customer (proven by a known client id or our ref), day, type
       // and total; documents already recorded here are never taken
       const kept = callOptions?.keptClientId ?? null;
       const criteria: MatchCriteria = {
@@ -395,11 +390,10 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
         clientIds: new Set([kept, request.providerCustomerId ?? null].filter((id): id is string => typeof id === "string" && id !== "")),
         customerRef: request.customer.externalRef,
         recordedIds: new Set(callOptions?.recordedIds ?? []),
-        narrowed: false,
       };
       // lead: a first try cannot have reached Morning, so it looks nothing up (another document like it is not ours)
       if (callOptions?.earlierTry !== false) {
-        const found = await lookup(request.idempotencyKey, dayRange(request.date), signal, criteria, kept);
+        const found = await lookup(request.idempotencyKey, aroundRange(request.date), signal, criteria);
         if (found.ok || found.code !== "not_found") return found;
       }
       return issued(await call("POST", PATHS.documents, documentBody(request), signal));
@@ -416,10 +410,9 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
         clientIds: new Set(original.id ? [original.id] : []),
         customerRef: original.ref,
         recordedIds: new Set(callOptions?.recordedIds ?? []),
-        narrowed: false,
       };
       if (callOptions?.earlierTry !== false) {
-        const found = await lookup(request.idempotencyKey, dayRange(request.date), signal, criteria, original.id);
+        const found = await lookup(request.idempotencyKey, aroundRange(request.date), signal, criteria);
         if (found.ok || found.code !== "not_found") return found;
       }
       return issued(await call("POST", PATHS.documents, creditBody(request, { id: original.id, name: original.name }), signal));
@@ -428,7 +421,7 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
       const match = callOptions?.match ?? null;
       if (match) return lookupByMatch(idempotencyKey, match, callOptions?.signal);
       // no match: only a reference written before 021377 can be found, and a miss is never "not found"
-      return lookup(idempotencyKey, aroundRange(callOptions?.date ?? null), callOptions?.signal, null, null);
+      return lookup(idempotencyKey, aroundRange(callOptions?.date ?? null), callOptions?.signal, null);
     },
     async getDocument(providerDocumentId, callOptions) {
       const id = safePathId(providerDocumentId);

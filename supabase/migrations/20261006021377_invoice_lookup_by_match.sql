@@ -1,8 +1,8 @@
 -- DOC-06 / DOC-09 / DOC-11, owner (477) ג, 24 November 2026: Morning keeps no field that is not printed, so nothing of our
 -- request goes on the document any more (no remarks, no reference). Our request row is kept before the call and the provider's
 -- document id when it answers; a request with no provider id (a crash, a timeout, a late request) is looked up at Morning by
--- customer, the document's date (that day only), type and total with VAT, exact in agorot, and a document is answered only when
--- exactly ONE matches and it is not already recorded here (morning.ts). The lead's rules (DECISIONS.md, "הרצה שנייה של בדיקת
+-- customer, the document's date, type and total with VAT, and a document is answered only when exactly ONE matches exactly
+-- (that day, exact in agorot, the customer proven ours) and it is not already recorded here (morning.ts). The lead's rules (DECISIONS.md, "הרצה שנייה של בדיקת
 -- Morning"): two or more, or a search cut short = "check at the provider", never a guess and never a new issue.
 -- * app.invoice_request_customer_ref(req) (no grants): the request's customer as our ref ('contact:<id>' / 'company:<id>'):
 --   the stored customer's external_ref, or for a credit its original document's contact, else company; null once erased.
@@ -14,8 +14,10 @@
 -- * public.invoice_issue_claim (021360's body; pinned in test 381): the late answer and the last answer add `match`. Nothing
 --   else changed.
 -- * app.invoice_document_awaited(org, provider, doc) (no grants): a request of this business and provider with no provider id
---   and no document, pending or in the late state (closed / stale), whose job can still run, of the document's type, date and
---   total, whose customer is the document's (its accountingKey ref, or the provider customer id kept for it).
+--   and no document, pending or in the late state (closed / stale), whose job was claimed at least once (attempts >= 1: only a
+--   tried request can be at Morning; review M4) and can still run, of the document's type and date, whose total is within
+--   0..100 agorot of the document's (Morning may round differently; review H1, the worker's MATCH_NEAR_AGOROT), whose
+--   customer is the document's (its accountingKey ref, or the provider customer id kept for it).
 -- * app.invoice_document_take (021376's body; pinned in test 397): such a document answers 'issued_here' (left to invoice.issue,
 --   one request or several) before the number check. The old ref guards stay, so documents already issued with a reference are
 --   still recognized.
@@ -25,7 +27,11 @@
 --   then fails (cannot_record, the people are told), never a second issue.
 -- * A "live" request for the pull is one invoice.issue may still record: its job can still run. A request ended
 --   unrecorded / check_provider holds nothing, so the pull may record its document (the people were told to check it).
--- * The worker (not this file): a first try looks nothing up; a total 1..100 agorot from ours is "check at the provider".
+-- * The worker (not this file): a first try looks nothing up; on a retry it reads the day ± 1, never narrowed by client, and
+--   answers only a proven-customer exact match on the day; anything of the same type, not recorded, within 0..100 agorot whose
+--   customer is not proven or that sits on a next day is "check at the provider" (lookup_incomplete), never "not found".
+-- * Accepted (review M3): two of our requests matching one document clash at the record; the loser ends unrecorded /
+--   check_provider, never a second issue.
 -- Safe to run twice.
 
 create or replace function app.invoice_request_customer_ref(p_req app.invoice_issue_requests) returns text
@@ -144,12 +150,13 @@ as $$
        and (r.status = 'pending' or (r.status in ('unrecorded', 'stale') and r.error_code in ('closed', 'stale')))
        and exists (select 1 from app.jobs j
                     where j.id = r.job_id
+                      and j.attempts >= 1
                       and (j.status in ('queued', 'running') or (j.status = 'failed' and j.attempts < app.job_max_attempts())))
        and r.payload ->> 'doc_type' = p_doc ->> 'type'
        and r.payload ->> 'doc_date' = p_doc ->> 'date'
        and jsonb_typeof(r.payload -> 'totals' -> 'total_agorot') = 'number'
        and jsonb_typeof(p_doc -> 'total_agorot') = 'number'
-       and (r.payload -> 'totals' ->> 'total_agorot')::numeric = (p_doc ->> 'total_agorot')::numeric
+       and abs((r.payload -> 'totals' ->> 'total_agorot')::numeric - (p_doc ->> 'total_agorot')::numeric) <= 100
        and ((p_doc ->> 'customer_ref') is not null and lower(p_doc ->> 'customer_ref') = app.invoice_request_customer_ref(r)
             or (p_doc ->> 'provider_customer_id') is not null
                and (p_doc ->> 'provider_customer_id')
@@ -315,8 +322,9 @@ begin
                     and upper(left(replace(r.id::text, '-', ''), 10)) = v_doc ->> 'request_ref') then
     return 'issued_here';
   end if;
-  -- owner (477) ג, 021377: no reference is printed any more; a document that matches exactly an issue request of ours that is
-  -- not recorded yet and may still be (same customer, date, type and amount) is left to invoice.issue, one request or several
+  -- owner (477) ג, 021377: no reference is printed any more; a document that matches an issue request of ours that is not
+  -- recorded yet and may still be (same customer, date and type, a total within 100 agorot) is left to invoice.issue, one
+  -- request or several
   if app.invoice_document_awaited(p_org, p_provider, v_doc) then
     return 'issued_here';
   end if;

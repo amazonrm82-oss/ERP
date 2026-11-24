@@ -47,9 +47,10 @@ const REVIEWED_MD5: Record<string, string> = {
   // owner (477), _invoice_pull_short_ref.sql: 021355's body plus the short request ref (was a4198366f97df381af5fa0166244cdc9)
   // owner (477) ג, _invoice_lookup_by_match.sql (was 1a6971631bba9428fc4d2f811ea30169): 021376's body plus one step before the
   // number check: a document app.invoice_document_awaited names (an unrecorded live request of the same customer, day, type
-  // and total) answers 'issued_here'. Nothing else changed.
-  "app.invoice_document_take": "91be742de4c5d45da29e62df2e7420f5",
-  "app.invoice_document_awaited": "31274789b20d8a053e8a9c06913b1e48",
+  // and a total within 100 agorot) answers 'issued_here'. Nothing else changed.
+  "app.invoice_document_take": "0985b283905b01bdbff11cd6424e52ea",
+  // review H1 (total within 100 agorot) and M4 (only a request whose job was claimed at least once)
+  "app.invoice_document_awaited": "1d11ed8ee078044ae1deac130e29a462",
   "app.invoice_inbox_phone": "d0d69d0a6f34cf0075561864d7752b06",
   "app.invoice_inbox_reader": "99de40d9023ae32f36c220d23e4e78a4",
   // 021345's list plus documents.pull and documents.import
@@ -319,10 +320,12 @@ describe("pulling the provider's documents", () => {
   describe("owner (477) ג: an unrecorded live request of the same customer, day, type and total", () => {
     const madeRequests: string[] = [];
     // a request of this business with its invoice.issue job, as invoice_issue_open leaves it (the parts the rules read)
-    const request = (payload: Record<string, unknown>, over: { status?: string; error?: string | null; providerId?: string | null; jobStatus?: string } = {}) =>
+    const request = (payload: Record<string, unknown>, over: { status?: string; error?: string | null; providerId?: string | null; jobStatus?: string; attempts?: number } = {}) =>
       asAdmin(async (q) => {
         const id = randomUUID();
         const job = (await one<{ id: string }>(q, "select app.enqueue_job($1, 'invoice.issue', $2) as id", [org, JSON.stringify({ request_id: id })])).id;
+        // a request that may be at Morning was claimed at least once (review M4); attempts 0 = never tried
+        await q("update app.jobs set attempts = $1 where id = $2", [over.attempts ?? 1, job]);
         if (over.jobStatus) await q("update app.jobs set status = $1, finished_at = now() where id = $2", [over.jobStatus, job]);
         await q(
           `insert into app.invoice_issue_requests (id, organization_id, idempotency_key, provider, requested_by, source, payload, status, error_code, provider_document_id, job_id)
@@ -363,6 +366,10 @@ describe("pulling the provider's documents", () => {
       await request(payload(byRef, 56000), { providerId: `fake_doc_known_${randomUUID().slice(0, 8)}` });
       await request(payload(byRef, 67000), { jobStatus: "dead" });
       await request(payload(byRef, 78000), { status: "unrecorded", error: "check_provider" });
+      // review H1: a total within 100 agorot of the request's (Morning may round differently) is held back too
+      await request(payload(byRef, 89000));
+      // review M4: a request whose job was never claimed cannot be at Morning: it holds nothing
+      await request(payload(byRef, 91000), { attempts: 0 });
 
       const pull = await makePull();
       const job = await claimJobOf(pull);
@@ -373,18 +380,21 @@ describe("pulling the provider's documents", () => {
         two: doc({ ...day, total_agorot: 34000 }, { ref: `contact:${byPhone}` }),
         // matched by the provider customer id kept for the request's customer (no ref on it)
         byClient: doc({ ...day, total_agorot: 45000 }, { provider_customer_id: keptClient }),
-        otherAmount: doc({ ...day, total_agorot: 23601 }, { ref: `contact:${byRef}` }),
+        otherAmount: doc({ ...day, total_agorot: 23701 }, { ref: `contact:${byRef}` }),
         otherDay: doc({ date: "2026-11-04", total_agorot: 23600, net_agorot: null, vat_agorot: null, rate_bp: null }, { ref: `contact:${byRef}` }),
         otherType: doc({ ...day, type: "proforma", allocation_number: null, total_agorot: 23600 }, { ref: `contact:${byRef}` }),
         otherCustomer: doc({ ...day, total_agorot: 23600 }, { ref: `contact:${byTax}` }),
         known: doc({ ...day, total_agorot: 56000 }, { ref: `contact:${byRef}` }),
         dead: doc({ ...day, total_agorot: 67000 }, { ref: `contact:${byRef}` }),
         final: doc({ ...day, total_agorot: 78000 }, { ref: `contact:${byRef}` }),
+        near: doc({ ...day, total_agorot: 89050 }, { ref: `contact:${byRef}` }),
+        farther: doc({ ...day, total_agorot: 89101 }, { ref: `contact:${byRef}` }),
+        neverTried: doc({ ...day, total_agorot: 91000 }, { ref: `contact:${byRef}` }),
       };
       const answer = await record(job, { ok: true, documents: Object.values(docs), next_cursor: null });
-      expect(answer).toMatchObject({ recorded: 7, skipped: 3 });
+      expect(answer).toMatchObject({ recorded: 9, skipped: 4 });
       await finish(job);
-      for (const skipped of [docs.one, docs.two, docs.byClient]) {
+      for (const skipped of [docs.one, docs.two, docs.byClient, docs.near]) {
         expect(await recordedOn(skipped.provider_document_id)).toBeUndefined();
         expect(await inboxRow(skipped.provider_document_id)).toBeUndefined();
       }
@@ -392,7 +402,7 @@ describe("pulling the provider's documents", () => {
       expect(await recordedOn(docs.otherDay.provider_document_id)).toMatchObject({ contact_id: byRef });
       expect(await recordedOn(docs.otherType.provider_document_id)).toMatchObject({ contact_id: byRef });
       expect(await recordedOn(docs.otherCustomer.provider_document_id)).toMatchObject({ contact_id: byTax });
-      for (const taken of [docs.known, docs.dead, docs.final]) expect(await recordedOn(taken.provider_document_id)).toMatchObject({ contact_id: byRef });
+      for (const taken of [docs.known, docs.dead, docs.final, docs.farther, docs.neverTried]) expect(await recordedOn(taken.provider_document_id)).toMatchObject({ contact_id: byRef });
     });
 
     it("the claim's match names the request's document and the ids already recorded for that customer, day and type", async () => {
@@ -402,8 +412,8 @@ describe("pulling the provider's documents", () => {
       const pull = await makePull();
       const job = await claimJobOf(pull);
       await claimOf(job);
-      // (another amount: one of 11800 would be left to the request itself)
-      const recordedHere = doc({ date: day, total_agorot: 11900, net_agorot: null, vat_agorot: null, rate_bp: null }, { ref: `contact:${byRef}` });
+      // (more than 100 agorot away: one within 100 of 11800 would be left to the request itself)
+      const recordedHere = doc({ date: day, total_agorot: 11901, net_agorot: null, vat_agorot: null, rate_bp: null }, { ref: `contact:${byRef}` });
       const otherCustomer = doc({ date: day }, { ref: `contact:${byTax}` });
       const otherDay = doc({ date: "2026-11-06" }, { ref: `contact:${byRef}` });
       const otherType = doc({ date: day, type: "proforma", allocation_number: null }, { ref: `contact:${byRef}` });
