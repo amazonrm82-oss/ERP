@@ -1,13 +1,20 @@
 import "server-only";
 
+import { headers } from "next/headers";
+
+import { recordDeviceLabel } from "@/features/account/device-label-server";
+import { deviceLabel } from "@/features/account/devices";
 import { createClient } from "@/lib/supabase/server";
 import { must } from "@/lib/db-read";
 import { needsSecondStep } from "@/lib/errors";
 
-export type SessionItem = { id: string; createdAt: string; lastActiveAt: string; userAgent: string | null; ip: string | null; isCurrent: boolean };
+// USR-13: the address is never answered (021372); `label` is the device name our server stored when the session began
+export type SessionItem = { id: string; createdAt: string; lastActiveAt: string; userAgent: string | null; label: string | null; isCurrent: boolean };
 
-/** The device list, or "second step needed" when this session has not passed it (RVW-13). */
-export type SessionsResult = { ok: true; sessions: SessionItem[] } | { ok: false; reason: "second_step" };
+/** The device list, or why there is none: "second step needed" (RVW-13), or staff inside a support session (USR-13). */
+export type SessionsResult = { ok: true; sessions: SessionItem[] } | { ok: false; reason: "second_step" | "support" };
+
+export const SUPPORT_SESSION_HINT = "account:support_session";
 
 export async function listMySessions(): Promise<SessionsResult> {
   const supabase = await createClient();
@@ -15,8 +22,21 @@ export async function listMySessions(): Promise<SessionsResult> {
   if (result.error && needsSecondStep(result.error)) {
     return { ok: false, reason: "second_step" };
   }
-  const data = must(result, "my_sessions");
-  return { ok: true, sessions: parseSessions(data) };
+  if (result.error?.code === "42501" && result.error.hint === SUPPORT_SESSION_HINT) {
+    return { ok: false, reason: "support" };
+  }
+  const sessions = parseSessions(must(result, "my_sessions"));
+  // a session made before USR-13 (or by a path that did not name it) gets this device's name now; shown at once
+  const current = sessions.find((s) => s.isCurrent);
+  if (current && !current.label) {
+    const userAgent = (await headers()).get("user-agent");
+    const label = deviceLabel(userAgent);
+    if (label) {
+      await recordDeviceLabel(supabase, userAgent);
+      current.label = label;
+    }
+  }
+  return { ok: true, sessions };
 }
 
 /** The rows of my_sessions(), shaped for the page. */
@@ -27,17 +47,9 @@ export function parseSessions(data: unknown): SessionItem[] {
     createdAt: String(r.created_at),
     lastActiveAt: String(r.last_active_at),
     userAgent: typeof r.user_agent === "string" ? r.user_agent : null,
-    ip: typeof r.ip === "string" ? r.ip : null,
+    label: typeof r.label === "string" && r.label !== "" ? r.label : null,
     isCurrent: r.is_current === true,
   }));
-}
-
-/** "Chrome on Windows" from a user agent, roughly. */
-export function describeDevice(userAgent: string | null): string {
-  if (!userAgent) return "מכשיר לא מזוהה";
-  const browser = /Edg\//.test(userAgent) ? "Edge" : /Chrome\//.test(userAgent) ? "Chrome" : /Firefox\//.test(userAgent) ? "Firefox" : /Safari\//.test(userAgent) ? "Safari" : "דפדפן";
-  const os = /iPhone|iPad/.test(userAgent) ? "iPhone" : /Android/.test(userAgent) ? "Android" : /Windows/.test(userAgent) ? "Windows" : /Mac OS X/.test(userAgent) ? "Mac" : /Linux/.test(userAgent) ? "Linux" : "";
-  return os ? `${browser} ב-${os}` : browser;
 }
 
 /** How many unused backup codes the signed-in user has left (0 without two-step verification). */

@@ -3,9 +3,10 @@ import Link from "next/link";
 
 import { ActionButton } from "@/components/action-button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
-import { signOutOthersAction } from "@/features/account/actions";
+import { signOutDeviceAction, signOutOthersAction } from "@/features/account/actions";
 import { MfaSettings } from "@/features/account/components/mfa-settings";
-import { describeDevice, getRecoveryCodesLeft, listMySessions } from "@/features/account/queries";
+import { describeDevice } from "@/features/account/devices";
+import { getRecoveryCodesLeft, listMySessions } from "@/features/account/queries";
 import { NewPasswordForm } from "@/features/auth/components/new-password-form";
 import { getCalendarSettings } from "@/features/calendar-days/queries";
 import { CalendarFeedCard } from "@/features/calendar-feed/components/calendar-feed-card";
@@ -171,6 +172,7 @@ export default async function AccountPage({ params }: { params: Promise<{ orgId:
         </Card>
       ) : null}
 
+      {/* USR-13: the person's own open sessions; one can be signed out, or all the others */}
       <Card aria-labelledby="account-sessions" className="lg:col-span-2">
         <CardHeader
           id="account-sessions"
@@ -178,31 +180,42 @@ export default async function AccountPage({ params }: { params: Promise<{ orgId:
           action={
             sessions.length > 1 ? (
               <ActionButton action={signOutOthersAction.bind(null, orgId)} pendingText="מנתקים…" variant="danger-ghost" confirm="לנתק את כל המכשירים האחרים?">
-                ניתוק כל המכשירים האחרים
+                ניתוק מכל המכשירים האחרים
               </ActionButton>
             ) : null
           }
         />
         <ul className="divide-y divide-line">
-          {sessions.map((s) => (
-            <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-5">
-              <span>
-                <span className="font-medium">{describeDevice(s.userAgent)}</span>
-                {s.isCurrent ? <span className="ms-2 rounded-md bg-accent-soft px-2 py-0.5 text-sm text-accent-strong">המכשיר הזה</span> : null}
-              </span>
-              <span className="text-sm text-ink-soft">
-                פעיל לאחרונה {formatDateTime(s.lastActiveAt)}
-                {s.ip ? (
-                  <>
-                    {" · "}
-                    <span dir="ltr">{s.ip}</span>
-                  </>
-                ) : null}
-              </span>
-            </li>
-          ))}
+          {sessions.map((s) => {
+            const name = describeDevice(s.label, s.userAgent);
+            return (
+              <li key={s.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3 sm:px-5">
+                <span className="min-w-0">
+                  <span className="font-medium">{name}</span>
+                  {s.isCurrent ? <span className="ms-2 rounded-md bg-accent-soft px-2 py-0.5 text-sm text-accent-strong">המכשיר הזה</span> : null}
+                  <span className="block text-sm text-ink-soft">
+                    נכנס {formatDateTime(s.createdAt)} · פעיל לאחרונה {formatDateTime(s.lastActiveAt)}
+                  </span>
+                </span>
+                {s.isCurrent ? null : (
+                  <ActionButton
+                    action={signOutDeviceAction.bind(null, orgId, s.id)}
+                    pendingText="מנתקים…"
+                    variant="danger-ghost"
+                    confirm="לנתק את המכשיר הזה? מי שמשתמש בו יצטרך להתחבר שוב."
+                    confirmLabel="ניתוק"
+                    srLabel={name}
+                  >
+                    ניתוק
+                  </ActionButton>
+                )}
+              </li>
+            );
+          })}
         </ul>
-        {!sessionsResult.ok ? (
+        {!sessionsResult.ok && sessionsResult.reason === "support" ? (
+          <p className="px-4 py-5 text-ink-soft sm:px-5">בזמן כניסת תמיכה לא מנהלים מכשירים מחוברים.</p>
+        ) : !sessionsResult.ok ? (
           <p className="px-4 py-5 text-ink-soft sm:px-5">
             כדי לראות את המכשירים המחוברים צריך להשלים את האימות הדו-שלבי בכניסה הזו.{" "}
             <Link href={`${paths.loginMfa}?next=${encodeURIComponent(paths.settingsAccount(orgId))}`} className="text-accent-strong underline underline-offset-4">

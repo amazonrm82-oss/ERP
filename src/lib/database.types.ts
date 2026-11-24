@@ -5096,6 +5096,9 @@ export type Database = {
       // MSG-05 (135) ב: owners/admins cancel a channel's marketing messages waiting for the cap; answers how many
       message_cancel_waiting: { Args: { p_org: string; p_channel: string }; Returns: number };
       my_sessions: { Args: Record<string, never>; Returns: Json };
+      // USR-13 connected devices (migration 021372)
+      account_session_label: { Args: { p_label: string }; Returns: boolean };
+      account_session_sign_out: { Args: { p_session: string }; Returns: Json };
       org_login_events: { Args: { p_org: string; p_limit?: number }; Returns: Json };
       // privacy erasure (migration 0027)
       audit_erase_candidates: { Args: { p_org: string; p_query: string }; Returns: Json };

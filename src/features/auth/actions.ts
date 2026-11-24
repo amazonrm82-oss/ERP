@@ -3,6 +3,7 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
+import { recordDeviceLabel } from "@/features/account/device-label-server";
 import { carriedSource, isNewSignupAccount, LANDING_SOURCE_FIELD, SIGNUP_PLAN_FIELD, signupPlanKey } from "@/features/landing/measure";
 import { recordLandingEvent } from "@/features/landing/measure-server";
 import { LEGAL_VERSION } from "@/features/legal/documents";
@@ -64,6 +65,8 @@ export async function signInAction(_prev: FormState, formData: FormData): Promis
     return fail(authErrorMessage(error, "לא הצלחנו לחבר אתכם. נסו שוב."), { values: formValues(formData) });
   }
   await recordLoginOutcome(parsed.data.email, "success", reservation);
+  // USR-13: the new session's device name for the device list (never throws)
+  await recordDeviceLabel(await createClient(), (await headers()).get("user-agent"));
 
   const next = safeNextPath(formData.get("next")?.toString());
   // a verified authenticator on the account: the code comes next
