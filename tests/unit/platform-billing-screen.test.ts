@@ -59,6 +59,7 @@ describe("platform billing screen", () => {
       payment_closed_at: "2026-11-20T00:00:00Z",
       invoices_pending: 0,
       last_paid_at: null,
+      cancel_stopped: false,
     };
     expect(businessBillingNotes(b)).toEqual(["יש חיוב בבדיקה מול ספק הסליקה", "החיוב סגר את העסק לקריאה בלבד", "ניסיונות חידוש שלא עברו במחזור הנוכחי: 2 מתוך 3"]);
     expect(businessBillingNotes({ ...b, open_charge: null, failed_tries: 0, payment_closed_at: null, has_method: false })).toEqual(["אין אמצעי תשלום שמור"]);

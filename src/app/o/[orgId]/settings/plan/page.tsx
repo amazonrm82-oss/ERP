@@ -28,6 +28,7 @@ const STATUS: Record<string, string> = {
   active: "פעילה",
   past_due: "התשלום לא עבר",
   canceled: "בוטלה",
+  cancelled: "בוטלה",
 };
 
 // FXU-04: the plan and its usage; BIL-02..BIL-07: choosing and paying for the plan (while a billing provider is offered).

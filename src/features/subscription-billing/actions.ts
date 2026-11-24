@@ -127,3 +127,23 @@ export async function billingScheduledCancelAction(orgId: string): Promise<Actio
   revalidatePath(planPath(orgId));
   return ok();
 }
+
+/** BIL-10 (owner (494) ב): the owner cancels the subscription at the end of the paid period (no refund). */
+export async function billingCancelAction(orgId: string): Promise<ActionResult> {
+  const context = await actionContext(orgId);
+  if (!context.ok) return context;
+  const { error } = await context.supabase.rpc("billing_cancel_schedule", { p_org: orgId });
+  if (error) return fail(dbErrorMessage(error));
+  revalidatePath(planPath(orgId));
+  return ok();
+}
+
+/** BIL-10: the owner withdraws the cancel before the paid period ends. */
+export async function billingCancelWithdrawAction(orgId: string): Promise<ActionResult> {
+  const context = await actionContext(orgId);
+  if (!context.ok) return context;
+  const { error } = await context.supabase.rpc("billing_cancel_withdraw", { p_org: orgId });
+  if (error) return fail(dbErrorMessage(error));
+  revalidatePath(planPath(orgId));
+  return ok();
+}

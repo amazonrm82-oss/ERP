@@ -258,6 +258,9 @@ export const ACTION_LABELS: Record<string, string> = {
   billing_schedule_cancel: "ביטול שינוי חבילה מתוכנן",
   billing_method: "בקשה לאמצעי תשלום",
   billing_method_saved: "אמצעי תשלום נשמר",
+  // BIL-10 (owner (494) ב): the owner cancels the subscription at the end of the paid period, or withdraws the cancel
+  billing_cancel: "ביטול המנוי בסוף התקופה",
+  billing_cancel_withdraw: "חזרה מביטול המנוי",
 };
 
 export const LOGIN_ACTION_LABELS: Record<string, string> = {

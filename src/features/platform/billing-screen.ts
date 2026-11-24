@@ -27,6 +27,7 @@ export const BUSINESS_STATES = {
   payment_closed: "נסגר בגלל תשלום",
   invoices_pending: "חשבוניות ממתינות",
   no_method: "בלי אמצעי תשלום",
+  cancel_stopped: "ביטול נעצר",
 } as const;
 export type BusinessState = keyof typeof BUSINESS_STATES;
 
@@ -147,6 +148,8 @@ const businessSchema = z.object({
   payment_closed_at: z.string().nullable(),
   invoices_pending: num,
   last_paid_at: z.string().nullable(),
+  // BIL-10 M3: the owner cancelled, the automatic steps stopped; the business is never charged by itself
+  cancel_stopped: z.boolean(),
 });
 
 const listing = <T extends z.ZodTypeAny>(item: T) => z.object({ items: z.array(item), more: z.boolean(), counts: counts.optional() });
@@ -170,6 +173,7 @@ export const parseBillingBusinesses = parse(businessSchema);
 /** One line on what a business's billing needs, in the order staff should look at it. */
 export function businessBillingNotes(b: PlatformBillingBusiness): string[] {
   const notes: string[] = [];
+  if (b.cancel_stopped) notes.push("ביטול נעצר – דורש טיפול");
   if (b.open_charge === "unrecorded") notes.push("יש חיוב בבדיקה מול ספק הסליקה");
   if (b.our_stop) notes.push("החידוש נעצר אחרי שלושה ימים של תקלה אצלנו");
   if (b.payment_closed_at) notes.push("החיוב סגר את העסק לקריאה בלבד");

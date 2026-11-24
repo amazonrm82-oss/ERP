@@ -44,6 +44,17 @@ export const billingSummarySchema = z.object({
     period_start: z.string().nullable(),
     period_end: z.string().nullable(),
   }),
+  // BIL-10 (owner (494) ב): the scheduled cancel, the end of the paid period and the read-only days
+  can_cancel: z.boolean(),
+  cancellation: z
+    .object({
+      state: z.enum(["scheduled", "read_only", "closed"]),
+      automatic: z.boolean(),
+      period_end: z.string().nullable(),
+      closes_on: z.string().nullable(),
+      can_withdraw: z.boolean(),
+    })
+    .nullable(),
   method: z.object({ last4: z.string(), exp_month: z.number(), exp_year: z.number(), set_at: z.string() }).nullable(),
   next: z.object({ plan_key: z.string().nullable(), seats: z.number().nullable(), billing_cycle: z.string().nullable() }).nullable(),
   requests: z.array(requestSchema),
