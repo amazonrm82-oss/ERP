@@ -46,6 +46,7 @@ import {
   parseToken,
   PATHS,
   rawRequestRef,
+  requestRefMatch,
   paymentsCover,
   safePathId,
   searchBody,
@@ -250,21 +251,30 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
     signal: AbortSignal | undefined,
     clientId: string | null = null,
   ): Promise<ProviderResult<{ document: ProviderDocument }>> {
-    const key = idempotencyKey.toLowerCase();
     // review M2: only a client id that could go in a path is sent as a filter (else the search is not narrowed)
     const client = clientId === null ? null : safePathId(clientId);
+    // owner (477): a short reference ("אסמכתא: <10 hex>") could be shared by another request: it is answered only when it is
+    // the ONE such document of the whole search; two = lookup_incomplete, never a wrong document
+    const shortMatches: unknown[] = [];
+    const answerOne = (item: unknown): ProviderResult<{ document: ProviderDocument }> => {
+      const document = parseDocument(item);
+      // it is there but cannot be read: never skipped (an issue would follow), a retry
+      return document ? { ok: true, document } : { ok: false, kind: "retry", code: "answer_unreadable" };
+    };
     for (let page = 1; page <= LOOKUP_PAGES; page += 1) {
       const answer = await call("POST", PATHS.documentsSearch, searchBody({ from: range.from, to: range.to, page, pageSize: LOOKUP_PAGE_SIZE, clientId: client }), signal);
       if (!answer.ok) return answer.code === "not_found" ? INCOMPLETE : answer;
       const parsed = parseSearchPage(answer.json);
       if (!parsed) return { ok: false, kind: "retry", code: "answer_unreadable" };
       for (const item of parsed.items) {
-        if (rawRequestRef(item) !== key) continue;
-        const document = parseDocument(item);
-        // it is there but cannot be read: never skipped (an issue would follow), a retry
-        return document ? { ok: true, document } : { ok: false, kind: "retry", code: "answer_unreadable" };
+        const match = requestRefMatch(rawRequestRef(item), idempotencyKey);
+        if (match === "exact") return answerOne(item);
+        if (match === "short") shortMatches.push(item);
       }
-      if (isLastPage(parsed, LOOKUP_PAGE_SIZE)) return { ok: false, kind: "refused", code: "not_found" };
+      if (shortMatches.length > 1) return INCOMPLETE;
+      if (isLastPage(parsed, LOOKUP_PAGE_SIZE)) {
+        return shortMatches.length === 1 ? answerOne(shortMatches[0]) : { ok: false, kind: "refused", code: "not_found" };
+      }
     }
     return INCOMPLETE;
   }

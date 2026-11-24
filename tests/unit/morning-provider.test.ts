@@ -13,7 +13,7 @@ import { createInvoiceDocumentsHandler } from "@/features/invoicing/pull-handler
 import { clearMorningTokens, createMorningInvoiceProvider, forgetMorningToken, morningTokenCount } from "@/features/invoicing/providers/morning";
 import { issueEndedText } from "@/features/invoicing/issue";
 import { MORNING_CHEQUE_ACCOUNT, MORNING_PAYMENT_OTHER } from "@/features/invoicing/morning-texts";
-import { chequeBankValue, documentVatType, existingClientId, morningAccountRef, morningChequeAccountMissing, morningSendsPaymentMethod, parseDocument, paymentRows, requestRefOf, requestRefText, safePathId, tokenUrl } from "@/features/invoicing/providers/morning-api";
+import { chequeBankValue, documentVatType, existingClientId, morningAccountRef, morningChequeAccountMissing, morningSendsPaymentMethod, parseDocument, paymentRows, REQUEST_REF_FORM, requestRefMatch, requestRefOf, requestRefText, safePathId, shortRequestRef, tokenUrl } from "@/features/invoicing/providers/morning-api";
 import { MORNING_PRODUCTION_BASE, MORNING_SANDBOX_BASE, morningBase } from "@/features/invoicing/providers/morning-env";
 import { invoiceProviderFor, invoiceProviderName, invoiceProviderPerBusiness } from "@/features/invoicing/providers/select";
 import { invoiceKeyPlain, invoiceProviderSourceFor, invoiceSecretContext } from "@/features/invoicing/providers/source-server";
@@ -763,6 +763,74 @@ describe("DOC-06 (sandbox, 24 November 2026): a client Morning already has (400 
     const product = await provider(s.fetch).upsertProduct({ name: "x", description: null, priceAgorot: 100, vatExempt: false, sku: null } as never, null);
     expect(product.ok).toBe(false);
     expect(s.calls.some((c) => c.method === "PUT")).toBe(false);
+  });
+});
+
+describe("DOC-06, owner (477): the printed reference is short and neutral; the old form is still read", () => {
+  const SHORT = "AAAAAAAAAA";
+  const at = (id: string, remarks: string) => ({ ...R.taxInvoice, id, remarks });
+
+  it("the default form is 'אסמכתא: <first 10 hex, upper case, no dashes>'; 'long' is the old one", () => {
+    expect(REQUEST_REF_FORM).toBe("short");
+    expect(shortRequestRef("0f1e2d3c-4b5a-4968-8776-655443322110")).toBe("0F1E2D3C4B");
+    expect(shortRequestRef("not-a-uuid")).toBeNull();
+    expect(requestRefText(REQ)).toBe(`אסמכתא: ${SHORT}`);
+    expect(requestRefText(REQ, "long")).toBe(`Mexuz: ${REQ}`);
+  });
+
+  it("requestRefOf reads both forms; the short one only as exactly 10 hex characters", () => {
+    expect(requestRefOf(`Mexuz: ${REQ}`)).toBe(REQ);
+    expect(requestRefOf(`הערה כלשהי · אסמכתא: ${SHORT}`)).toBe(SHORT);
+    expect(requestRefOf(`אסמכתא: ${SHORT}1`)).toBeNull();
+    expect(requestRefOf("אסמכתא: AAAAAAAAA")).toBeNull();
+    expect(requestRefOf("אסמכתא: aaaaaaaaaa")).toBeNull();
+    expect(requestRefOf(`אסמכתא: ${SHORT}X`)).toBeNull();
+    expect(requestRefOf(`אסמכתא: ${SHORT} `)).toBe(SHORT);
+    expect(requestRefMatch(REQ, REQ)).toBe("exact");
+    expect(requestRefMatch(SHORT, REQ)).toBe("short");
+    expect(requestRefMatch("BBBBBBBBBB", REQ)).toBeNull();
+    expect(requestRefMatch(null, REQ)).toBeNull();
+    expect(parseDocument(at("doc-short", `אסמכתא: ${SHORT}`))?.requestRef).toBe(SHORT);
+  });
+
+  it("the issue sends the short form, and finds a document of either form", async () => {
+    let s = stub(...auth, emptySearch, on("POST", "/documents", 200, R.taxInvoice));
+    await provider(s.fetch).issueDocument(issue());
+    expect((s.calls.find((c) => c.method === "POST" && c.url === `${BASE}/documents`)?.body as Record<string, unknown>).remarks).toBe(`אסמכתא: ${SHORT}`);
+    for (const remarks of [`Mexuz: ${REQ}`, `אסמכתא: ${SHORT}`]) {
+      s = stub(...auth, on("POST", "/documents/search", 200, { items: [R.receipt, at("doc-found", remarks)], page: 1, pages: 1 }));
+      expect(await provider(s.fetch).issueDocument(issue())).toMatchObject({ ok: true, document: { providerDocumentId: "doc-found" } });
+      expect(s.calls.some((c) => c.method === "POST" && c.url === `${BASE}/documents`)).toBe(false);
+    }
+  });
+
+  it("two documents with the same short ref: lookup_incomplete, never a wrong document and never a second issue", async () => {
+    const s = stub(
+      ...auth,
+      on("POST", "/documents/search", 200, { items: [at("doc-a", `אסמכתא: ${SHORT}`), at("doc-b", `אסמכתא: ${SHORT}`)], page: 1, pages: 1 }),
+      on("POST", "/documents", 200, R.taxInvoice),
+    );
+    const answer = await provider(s.fetch).issueDocument(issue());
+    expect(answer).toMatchObject({ ok: false, code: "lookup_incomplete" });
+    expect(s.calls.some((c) => c.method === "POST" && c.url === `${BASE}/documents`)).toBe(false);
+  });
+
+  it("a short match on one page and another on a later page: lookup_incomplete; the full old id wins over a short match", async () => {
+    let s = stub(...auth, (call) =>
+      call.url.endsWith("/documents/search")
+        ? { status: 200, json: { items: [at(`doc-p${(call.body as { page: number }).page}`, `אסמכתא: ${SHORT}`)], page: (call.body as { page: number }).page, pages: 2 } }
+        : undefined,
+    );
+    expect(await provider(s.fetch).issueDocument(issue())).toMatchObject({ ok: false, code: "lookup_incomplete" });
+    s = stub(...auth, on("POST", "/documents/search", 200, { items: [at("doc-short", `אסמכתא: ${SHORT}`), at("doc-long", `Mexuz: ${REQ}`)], page: 1, pages: 1 }));
+    expect(await provider(s.fetch).issueDocument(issue())).toMatchObject({ ok: true, document: { providerDocumentId: "doc-long" } });
+    // one short match, but pages left unread past the limit: never answered as found
+    s = stub(...auth, (call) =>
+      call.url.endsWith("/documents/search")
+        ? { status: 200, json: { items: (call.body as { page: number }).page === 1 ? [at("doc-one", `אסמכתא: ${SHORT}`)] : [R.receipt], page: (call.body as { page: number }).page, pages: 40 } }
+        : undefined,
+    );
+    expect(await provider(s.fetch).issueDocument(issue())).toMatchObject({ ok: false, code: "lookup_incomplete" });
   });
 });
 

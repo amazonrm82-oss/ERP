@@ -130,25 +130,60 @@ export const CREDIT_LINK_TYPE = "link";
 // ---------------------------------------------------------------------------------------------------------------------
 
 /**
- * Owner (477) ב: our request id goes into a document field that is NOT printed for the customer.
- * VERIFY AGAINST SANDBOX: a field not printed to the customer. Until the sandbox shows one, the fallback is `remarks`
- * (printed, as "Mexuz: <id>"). findDocument looks only for this field's value: never by customer, date or amount (owner
- * (477): matching by them is refused).
+ * Owner (477): our request id goes into a document field. Morning's document has no field that is kept but not printed
+ * (spec, 24 November 2026; the sandbox PDFs show `remarks` printed), so it stays in `remarks`. findDocument looks only for
+ * this field's value: never by customer, date or amount (owner (477): matching by them is refused).
  */
 export const REQUEST_REF_FIELD: string = "remarks";
 const REF_PREFIX = "Mexuz: ";
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
-export function requestRefText(idempotencyKey: string): string {
-  return `${REF_PREFIX}${idempotencyKey}`;
+/**
+ * Owner (477), 24 November 2026: with no hidden field, the printed reference is neutral and short, "אסמכתא: <ref>", where
+ * ref = the first 10 hex characters of the request id, upper case, no dashes. One constant: "long" goes back to
+ * "Mexuz: <uuid>". Documents already issued in the old form are still read (requestRefOf takes both).
+ */
+export const REQUEST_REF_FORM: "short" | "long" = "short";
+const SHORT_PREFIX = "אסמכתא: ";
+const SHORT_LENGTH = 10;
+const SHORT_REF = /^[0-9A-F]{10}(?![0-9A-Za-z])/;
+
+/** The short reference of a request id (null when it is not a uuid). */
+export function shortRequestRef(idempotencyKey: string): string | null {
+  return UUID.test(idempotencyKey) ? idempotencyKey.replace(/-/g, "").slice(0, SHORT_LENGTH).toUpperCase() : null;
 }
 
+export function requestRefText(idempotencyKey: string, form: "short" | "long" = REQUEST_REF_FORM): string {
+  const short = form === "short" ? shortRequestRef(idempotencyKey) : null;
+  return short ? `${SHORT_PREFIX}${short}` : `${REF_PREFIX}${idempotencyKey}`;
+}
+
+/**
+ * The request reference a document carries: the full id of the old form ("Mexuz: <uuid>", lower case), else the 10-character
+ * short ref of the new form ("אסמכתא: <REF>", upper case), else null.
+ */
 export function requestRefOf(text: unknown): string | null {
   if (typeof text !== "string") return null;
   const at = text.indexOf(REF_PREFIX);
-  if (at < 0) return null;
-  const match = UUID.exec(text.slice(at + REF_PREFIX.length, at + REF_PREFIX.length + 36));
-  return match && match.index === 0 ? match[0].toLowerCase() : null;
+  if (at >= 0) {
+    const match = UUID.exec(text.slice(at + REF_PREFIX.length, at + REF_PREFIX.length + 36));
+    if (match && match.index === 0) return match[0].toLowerCase();
+  }
+  const short = text.indexOf(SHORT_PREFIX);
+  if (short < 0) return null;
+  const match = SHORT_REF.exec(text.slice(short + SHORT_PREFIX.length));
+  return match ? match[0] : null;
+}
+
+/**
+ * Whether a document's reference names this request: "exact" for the old form's full id, "short" for the new form's 10
+ * characters (which another request could share: the lookup answers it only when it is the ONE such document), else null.
+ */
+export function requestRefMatch(ref: string | null, idempotencyKey: string): "exact" | "short" | null {
+  if (ref === null) return null;
+  if (ref === idempotencyKey.toLowerCase()) return "exact";
+  const short = shortRequestRef(idempotencyKey);
+  return short !== null && ref.length === SHORT_LENGTH && ref === short ? "short" : null;
 }
 
 /** DOC-11's binding: the Morning business a key belongs to, as a SHA-256 (never the id itself in our database). */
