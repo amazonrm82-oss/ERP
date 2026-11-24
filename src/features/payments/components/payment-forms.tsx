@@ -14,7 +14,7 @@ import type { FormState } from "@/lib/action-result";
 
 import { advanceLinkValue, type AdvanceTarget } from "../advance";
 import { cancelPaymentAction, correctPaymentAction, recordPaymentAction, setPaymentStatusAction } from "../actions";
-import { CHEQUE_BANK_NAME_MAX, CHEQUE_NUMBER_MAX, CHEQUE_STATUS_LABELS, CHEQUE_STATUSES, ISRAELI_BANKS, OTHER_BANK, OTHER_BANK_LABEL } from "../cheques";
+import { CHEQUE_ACCOUNT_MAX, CHEQUE_BANK_NAME_MAX, CHEQUE_NUMBER_MAX, CHEQUE_STATUS_LABELS, CHEQUE_STATUSES, ISRAELI_BANKS, OTHER_BANK, OTHER_BANK_LABEL } from "../cheques";
 import type { MoneySubject } from "../money-subject";
 import {
   CANCEL_REASON_MAX,
@@ -45,6 +45,7 @@ export type PaymentFormValues = {
   cheque_bank?: string;
   cheque_bank_name?: string;
   cheque_branch?: string;
+  cheque_account?: string;
   cheque_due_date?: string;
   cheque_status?: string;
 };
@@ -106,6 +107,16 @@ export function ChequeFieldsInputs({
         defaultValue={values?.cheque_branch ?? ""}
         hint={bank === OTHER_BANK ? "3 ספרות, אפשר להשאיר ריק." : "3 ספרות."}
         error={errors.cheque_branch}
+      />
+      <TextField
+        label="מספר חשבון"
+        name="cheque_account"
+        dir="ltr"
+        inputMode="numeric"
+        maxLength={CHEQUE_ACCOUNT_MAX}
+        defaultValue={values?.cheque_account ?? ""}
+        hint="רשות. נדרש להפקת קבלה ב-Morning."
+        error={errors.cheque_account}
       />
       <DateField label="תאריך פירעון" name="cheque_due_date" required defaultValue={values?.cheque_due_date ?? today} error={errors.cheque_due_date} />
       {withStatus ? (

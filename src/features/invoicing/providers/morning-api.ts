@@ -203,9 +203,18 @@ export function incomeRows(lines: InvoiceLine[], pricesIncludeVat: boolean): Rec
 }
 
 /**
+ * Owner (502): Morning refuses a receipt whose cheque row has no `bankAccount` (sandbox, 24 November 2026: 400, errorCode
+ * 2443). A cheque payment without an account number is never sent: the issue action refuses it before queueing
+ * (MORNING_CHEQUE_ACCOUNT) and the adapter again (code cheque_account_missing).
+ */
+export function morningChequeAccountMissing(payment: Pick<InvoicePayment, "method" | "cheque">): boolean {
+  return payment.method === "cheque" && !(payment.cheque?.account && /^\d{1,20}$/.test(payment.cheque.account));
+}
+
+/**
  * Owner (478) ב: the payment lines of a receipt from our payments, oldest first, each up to what is left of the document's
- * total (the payments may cover more). VERIFY AGAINST SANDBOX: the line fields (chequeNum, bankName, bankBranch,
- * numPayments) and that a cheque's line date is its due date.
+ * total (the payments may cover more). Checked in the sandbox (24 November 2026): chequeNum, bankName, bankBranch and
+ * bankAccount on a cheque row; a cheque's line date is its due date.
  */
 export function paymentRows(payments: InvoicePayment[], totalAgorot: number): Record<string, unknown>[] {
   const rows: Record<string, unknown>[] = [];
@@ -214,6 +223,8 @@ export function paymentRows(payments: InvoicePayment[], totalAgorot: number): Re
     if (left <= 0) break;
     // owner (501): issueDocument refused such a request before any call; never sent, never printed as something else
     if (!morningSendsPaymentMethod(payment.method)) throw new Error("morning: a payment of this method is never sent");
+    // owner (502): issueDocument refused such a request before any call
+    if (morningChequeAccountMissing(payment)) throw new Error("morning: a cheque is never sent without its account number");
     const amount = Math.min(left, payment.amountAgorot);
     if (amount <= 0) continue;
     left -= amount;
@@ -228,6 +239,7 @@ export function paymentRows(payments: InvoicePayment[], totalAgorot: number): Re
             ...(payment.cheque.number ? { chequeNum: payment.cheque.number } : {}),
             ...(chequeBankValue(payment.cheque) ? { bankName: chequeBankValue(payment.cheque) } : {}),
             ...(payment.cheque.branch ? { bankBranch: payment.cheque.branch } : {}),
+            ...(payment.cheque.account ? { bankAccount: payment.cheque.account } : {}),
           }
         : {}),
     });
@@ -236,9 +248,9 @@ export function paymentRows(payments: InvoicePayment[], totalAgorot: number): Re
 }
 
 /**
- * Owner (482) א: what a cheque line's bank field carries. VERIFY AGAINST SANDBOX: the field's type. "code" sends our bank code
- * (e.g. "12"); if Morning expects text, switch to "name" (the Hebrew name from ISRAELI_BANKS) by changing this one line. A
- * bank of kind "other" always sends the name the person typed (`cheque_bank_name`).
+ * Owner (482) א: what a cheque line's bank field carries: our bank code (e.g. "12"), accepted by Morning's sandbox on
+ * 24 November 2026 (owner: the code stays). "name" (the Hebrew name from ISRAELI_BANKS) is kept for the probe. A bank of
+ * kind "other" always sends the name the person typed (`cheque_bank_name`).
  */
 export const CHEQUE_BANK_VALUE: "code" | "name" = "code";
 

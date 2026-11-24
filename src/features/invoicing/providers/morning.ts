@@ -35,6 +35,7 @@ import {
   isLastPage,
   itemBody,
   morningAccountRef,
+  morningChequeAccountMissing,
   morningSendsPaymentMethod,
   parseBusinessId,
   parseDocument,
@@ -310,6 +311,10 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
       // owner (501): a payment of method "other" is never sent to Morning (the action refused it already; checked again)
       if ((request.payments ?? []).some((payment) => !morningSendsPaymentMethod(payment.method))) {
         return { ok: false, kind: "refused", code: "payment_method_other" };
+      }
+      // owner (502): a cheque is never sent without its account number (Morning refuses the row; the action refused it already)
+      if ((request.payments ?? []).some(morningChequeAccountMissing)) {
+        return { ok: false, kind: "refused", code: "cheque_account_missing" };
       }
       // owner (478) ב: a receipt prints the payments it is for; never sent without them (nothing is made up)
       if ((request.type === "receipt" || request.type === "tax_invoice_receipt") && !paymentsCover(request.payments ?? [], request.totals.totalAgorot)) {

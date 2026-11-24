@@ -23,7 +23,8 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.invoice_document_pulls_verify": "ca5af5839e77278d1a6ea492beddb2dd",
   "app.invoice_issue_payment_ids": "342fe63a6f44307d6016a2f0ff4097c1",
   "app.invoice_issue_payments_cover": "867e1fc9c1dbf10e17e38c1c9abf150e",
-  "app.invoice_issue_payments_of": "1801949efc272073d843851705c14a89",
+  // owner (502), _cheque_account.sql: 021360's body plus the cheque's account number (was 1801949efc272073d843851705c14a89)
+  "app.invoice_issue_payments_of": "083ad2891520139155ce8bb6f4ed5c3b",
   "app.invoice_issue_requests_verify": "18c701df162d10f57c4c9ae006f9f468",
   "app.invoice_provider_credentials": "49f63e0d7894cc1cec2002b789fcbd2b",
   "app.invoice_provider_holder_open": "4e8f924312c8fb1df99b2af0a5092dd7",

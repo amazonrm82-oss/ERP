@@ -12,8 +12,8 @@ import { createInvoiceIssueHandler } from "@/features/invoicing/issue-handler";
 import { createInvoiceDocumentsHandler } from "@/features/invoicing/pull-handler";
 import { clearMorningTokens, createMorningInvoiceProvider, forgetMorningToken, morningTokenCount } from "@/features/invoicing/providers/morning";
 import { issueEndedText } from "@/features/invoicing/issue";
-import { MORNING_PAYMENT_OTHER } from "@/features/invoicing/morning-texts";
-import { chequeBankValue, documentVatType, morningAccountRef, morningSendsPaymentMethod, parseDocument, paymentRows, requestRefOf, requestRefText, safePathId, tokenUrl } from "@/features/invoicing/providers/morning-api";
+import { MORNING_CHEQUE_ACCOUNT, MORNING_PAYMENT_OTHER } from "@/features/invoicing/morning-texts";
+import { chequeBankValue, documentVatType, morningAccountRef, morningChequeAccountMissing, morningSendsPaymentMethod, parseDocument, paymentRows, requestRefOf, requestRefText, safePathId, tokenUrl } from "@/features/invoicing/providers/morning-api";
 import { MORNING_PRODUCTION_BASE, MORNING_SANDBOX_BASE, morningBase } from "@/features/invoicing/providers/morning-env";
 import { invoiceProviderFor, invoiceProviderName, invoiceProviderPerBusiness } from "@/features/invoicing/providers/select";
 import { invoiceKeyPlain, invoiceProviderSourceFor, invoiceSecretContext } from "@/features/invoicing/providers/source-server";
@@ -602,13 +602,13 @@ describe("DOC-06 review fixes", () => {
     expect(
       paymentRows(
         [
-          { method: "cheque", amountAgorot: 5000, date: "2026-11-01", installments: null, cheque: { number: "123", bank: "12", bankName: null, branch: "600", dueDate: "2026-12-01" } },
+          { method: "cheque", amountAgorot: 5000, date: "2026-11-01", installments: null, cheque: { number: "123", bank: "12", bankName: null, branch: "600", account: "123456", dueDate: "2026-12-01" } },
           { method: "credit", amountAgorot: 9000, date: "2026-11-02", installments: 3, cheque: null },
         ],
         11800,
       ),
     ).toEqual([
-      { type: 2, price: 50, currency: "ILS", date: "2026-12-01", chequeNum: "123", bankName: "12", bankBranch: "600" },
+      { type: 2, price: 50, currency: "ILS", date: "2026-12-01", chequeNum: "123", bankName: "12", bankBranch: "600", bankAccount: "123456" },
       { type: 3, price: 68, currency: "ILS", date: "2026-11-02", numPayments: 3 },
     ]);
   });
@@ -619,8 +619,8 @@ describe("DOC-06 review fixes", () => {
     expect(chequeBankValue({ bank: "other", bankName: null })).toBeNull();
     expect(chequeBankValue({ bank: "12", bankName: null }, "name")).toBe("בנק הפועלים");
     expect(
-      paymentRows([{ method: "cheque", amountAgorot: 100, date: "2026-11-01", installments: null, cheque: { number: "9", bank: "other", bankName: "Bank X", branch: null, dueDate: null } }], 100),
-    ).toEqual([{ type: 2, price: 1, currency: "ILS", date: "2026-11-01", chequeNum: "9", bankName: "Bank X" }]);
+      paymentRows([{ method: "cheque", amountAgorot: 100, date: "2026-11-01", installments: null, cheque: { number: "9", bank: "other", bankName: "Bank X", branch: null, account: "77", dueDate: null } }], 100),
+    ).toEqual([{ type: 2, price: 1, currency: "ILS", date: "2026-11-01", chequeNum: "9", bankName: "Bank X", bankAccount: "77" }]);
     // owner (483) א: a standing order goes as a bank transfer
     expect(paymentRows([{ method: "standing_order", amountAgorot: 100, date: "2026-11-01", installments: null, cheque: null }], 100)[0]).toMatchObject({ type: 4 });
   });
@@ -673,6 +673,46 @@ describe("DOC-06, owner (501): a payment of method 'other' is never sent to Morn
     expect(issueEndedText("failed", "payment_method_other", null)).toContain("שנו את אמצעי התשלום");
     const action = readFileSync(join(process.cwd(), "src/features/invoicing/issue-actions.ts"), "utf8");
     const check = action.indexOf("fail(MORNING_PAYMENT_OTHER");
+    expect(check).toBeGreaterThan(0);
+    expect(check).toBeLessThan(action.indexOf("await beginIssue("));
+  });
+});
+
+describe("DOC-06, owner (502): a cheque is never sent to Morning without its account number", () => {
+  const cheque = (account: string | null | undefined) => ({
+    method: "cheque" as const,
+    amountAgorot: 5000,
+    date: "2026-11-19",
+    installments: null,
+    cheque: { number: "1001", bank: "12", bankName: null, branch: "001", ...(account === undefined ? {} : { account }), dueDate: "2026-11-30" },
+  });
+
+  it("the rule: a cheque needs 1..20 digits; other methods never", () => {
+    expect(morningChequeAccountMissing(cheque("123456"))).toBe(false);
+    expect(morningChequeAccountMissing(cheque(null))).toBe(true);
+    expect(morningChequeAccountMissing(cheque(undefined))).toBe(true);
+    expect(morningChequeAccountMissing(cheque(""))).toBe(true);
+    expect(morningChequeAccountMissing(cheque("12-34"))).toBe(true);
+    expect(morningChequeAccountMissing({ method: "cash", cheque: null })).toBe(false);
+    expect(morningChequeAccountMissing({ method: "cheque", cheque: null })).toBe(true);
+    expect(() => paymentRows([cheque(null)], 5000)).toThrow();
+    expect(paymentRows([cheque("123456")], 5000)[0]).toEqual({
+      type: 2, price: 50, currency: "ILS", date: "2026-11-30", chequeNum: "1001", bankName: "12", bankBranch: "001", bankAccount: "123456",
+    });
+  });
+
+  it("the adapter refuses before any call to Morning", async () => {
+    const s = stub(...auth, emptySearch, on("POST", "/documents", 200, R.receipt));
+    const answer = await provider(s.fetch).issueDocument(issue({ type: "receipt", dueDate: null, payments: [cheque(null), { ...cheque("1"), amountAgorot: 6800 }] }));
+    expect(answer).toEqual({ ok: false, kind: "refused", code: "cheque_account_missing" });
+    expect(s.calls).toHaveLength(0);
+  });
+
+  it("the person is told before queueing, and on a request that ended for it", () => {
+    expect(MORNING_CHEQUE_ACCOUNT).toContain("כדי להפיק קבלה ב-Morning צריך למלא מספר חשבון בצ'ק");
+    expect(issueEndedText("failed", "cheque_account_missing", null)).toContain("מספר חשבון בצ'ק");
+    const action = readFileSync(join(process.cwd(), "src/features/invoicing/issue-actions.ts"), "utf8");
+    const check = action.indexOf("fail(MORNING_CHEQUE_ACCOUNT");
     expect(check).toBeGreaterThan(0);
     expect(check).toBeLessThan(action.indexOf("await beginIssue("));
   });

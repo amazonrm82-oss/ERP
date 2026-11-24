@@ -301,6 +301,8 @@ const RERUN = [
   migrationFile("_sms_packs_followups.sql"),
   // LND-13's sender (owner (491) א) redefines app.job_kinds() and app.job_payload_ok() last (waitlist.send)
   migrationFile("_landing_waitlist_sender.sql"),
+  // DOC-06 (owner (502)) redefines app.payments_cheque(), public.quick_sale() and app.invoice_issue_payments_of() last
+  migrationFile("_cheque_account.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

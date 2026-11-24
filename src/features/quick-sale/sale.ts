@@ -112,6 +112,7 @@ export type SaleCheque = {
   cheque_bank: string;
   cheque_bank_name: string | null;
   cheque_branch: string | null;
+  cheque_account: string | null;
   cheque_due_date: string;
   cheque_status: (typeof QUICK_SALE_CHEQUE_STATUSES)[number];
   amount_agorot: number;

@@ -1036,6 +1036,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       // LND-13's sender (owner (491) א) redefines app.job_kinds() and app.job_payload_ok() of _invoice_documents_job_kinds.sql
       // last (waitlist.send, exactly {waitlist_id})
       "_landing_waitlist_sender.sql",
+      // DOC-06 (owner (502)) redefines app.payments_cheque() of _cheques.sql, public.quick_sale() and
+      // app.invoice_issue_payments_of() last (the cheque's account number)
+      "_cheque_account.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

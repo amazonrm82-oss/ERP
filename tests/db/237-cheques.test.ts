@@ -384,4 +384,56 @@ describe("cheques (PAY-04)", () => {
     expect((await row(other.id)).cheque_number).toBe("880002");
     await asAdmin((q) => q("update public.organizations set timezone = 'Asia/Jerusalem' where id = $1", [org]));
   });
+
+  // DOC-06, owner (502): the cheque's account number (migration _cheque_account.sql)
+  it("the account number: optional digits 1..20, never on another method, an owner's correction, emptied by an erasure", async () => {
+    const acct = (id: string) => asAdmin(async (q) => (await one<{ cheque_account: string | null }>(q, "select cheque_account from public.payments where id = $1", [id])).cheque_account);
+    const withAccount = (u: U, account: string, on: string = contact) =>
+      run(u, async (q) =>
+        (
+          await one<{ id: string }>(
+            q,
+            `insert into public.payments (organization_id, contact_id, amount_agorot, method, cheque_number, cheque_bank, cheque_branch, cheque_account, cheque_due_date, cheque_status)
+             values ($1, $2, 25000, 'cheque', $3, '12', '601', $4, '2026-12-01', 'in_hand') returning id`,
+            [org, on, String(5000 + ++n), account],
+          )
+        ).id,
+      );
+    // the earlier reminder test leaves the first manager suspended
+    const recorder = await addMember(org, owner.id, "manager", "chq-manager-2");
+    const manager = recorder;
+    // optional: a cheque without one still records
+    const none = await cheque(manager);
+    expect(await acct(none.id)).toBeNull();
+    // the recorder sets it on insert, trimmed; blank = none
+    const c = await withAccount(manager, " 123456 ");
+    expect(await acct(c)).toBe("123456");
+    expect(await acct(await withAccount(manager, "  "))).toBeNull();
+    expect((await pgError(withAccount(manager, "12-34"))).hint).toBe("cheque:account");
+    expect((await pgError(withAccount(manager, "1".repeat(21)))).hint).toBe("cheque:account");
+    // never on another method (constraint payments_cheque_account_shape)
+    const cash = await pgError(
+      run(owner, (q) => q("insert into public.payments (organization_id, contact_id, amount_agorot, method, cheque_account) values ($1, $2, 100, 'cash', '1')", [org, contact])),
+    );
+    expect(cash.code).toBe("23514");
+    // a later change is an owner's or admin's correction
+    expect((await pgError(run(manager, (q) => q("update public.payments set cheque_account = '9' where id = $1", [c])))).hint).toBe("payment:correction");
+    await run(owner, (q) => q("update public.payments set cheque_account = '654321' where id = $1", [c]));
+    expect(await acct(c)).toBe("654321");
+    await run(owner, (q) => q("update public.payments set cheque_account = '777' where id = $1", [none.id]));
+    expect(await acct(none.id)).toBe("777");
+    // a cancelled payment's account never changes
+    await run(owner, (q) => q("update public.payments set status = 'cancelled', cancel_reason = 'נרשם בטעות' where id = $1", [none.id]));
+    expect((await pgError(run(owner, (q) => q("update public.payments set cheque_account = '1' where id = $1", [none.id])))).hint).toBe("payment:cancelled");
+    // an erasure empties the account number with the cheque's number
+    const person = await run(owner, async (q) => (await one<{ id: string }>(q, "insert into public.contacts (organization_id, first_name) values ($1, 'חשבון למחיקה') returning id", [org])).id);
+    const erased = await withAccount(owner, "998877", person);
+    await run(owner, async (q) => {
+      await q("update public.contacts set deleted_at = now() where id = $1", [person]);
+      await q("delete from public.contacts where id = $1", [person]);
+    });
+    await run(owner, (q) => q("select public.audit_erase_record($1, 'contacts', $2)", [org, person]));
+    expect(await row(erased)).toMatchObject({ cheque_number: null, cheque_bank: "12", cheque_branch: "601" });
+    expect(await acct(erased)).toBeNull();
+  });
 });

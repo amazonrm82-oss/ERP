@@ -312,17 +312,18 @@ describe("quick sale (GAP-08)", () => {
       cheque_status: status,
       amount_agorot: amount,
     });
-    const three = [row(1, 7868), row(2, 7866), row(3, 7866, "cleared")];
+    // DOC-06 (owner (502)): a cheque may carry its account number
+    const three = [{ ...row(1, 7868), cheque_account: "123456" }, row(2, 7866), row(3, 7866, "cleared")];
     const result = await sale(owner, body({ payment: { method: "cheque", reference: "סדרה", cheques: three } }));
     expect((result as unknown as { payment_ids: string[] }).payment_ids).toHaveLength(3);
     const pays = await asAdmin(
       async (q) =>
-        (await q("select amount_agorot, cheque_number, status, reference from public.payments where deal_id = $1 order by cheque_number", [result.deal_id])).rows,
+        (await q("select amount_agorot, cheque_number, cheque_account, status, reference from public.payments where deal_id = $1 order by cheque_number", [result.deal_id])).rows,
     );
     expect(pays).toEqual([
-      { amount_agorot: "7868", cheque_number: "3001", status: "recorded", reference: "סדרה" },
-      { amount_agorot: "7866", cheque_number: "3002", status: "recorded", reference: "סדרה" },
-      { amount_agorot: "7866", cheque_number: "3003", status: "confirmed", reference: "סדרה" },
+      { amount_agorot: "7868", cheque_number: "3001", cheque_account: "123456", status: "recorded", reference: "סדרה" },
+      { amount_agorot: "7866", cheque_number: "3002", cheque_account: null, status: "recorded", reference: "סדרה" },
+      { amount_agorot: "7866", cheque_number: "3003", cheque_account: null, status: "confirmed", reference: "סדרה" },
     ]);
     // one agora short
     expect((await pgError(sale(owner, body({ payment: { method: "cheque", cheques: [row(1, 7868), row(2, 7866), row(3, 7865)] } })))).hint).toBe("quick_sale:cheques_total");

@@ -154,6 +154,7 @@ const ENDED_REASON: Record<string, string> = {
   "invoice:payment_changed": "התשלומים שהמסמך מאשר בוטלו או השתנו מאז הבקשה",
   payment_missing: "חסרים התשלומים שהמסמך מאשר",
   payment_method_other: 'תשלום באמצעי "אחר" לא נשלח ל-Morning; שנו את אמצעי התשלום ברישום התשלום',
+  cheque_account_missing: "כדי להפיק קבלה ב-Morning צריך למלא מספר חשבון בצ'ק",
   "invoice:not_connected": "העסק כבר לא מחובר לספק החשבוניות",
   retries_spent: "הספק לא ענה גם אחרי כמה ניסיונות",
   job_dead: "הניסיונות לפנות לספק נגמרו",

@@ -44,6 +44,8 @@ export type Payment = {
     bank: string | null;
     bankName: string | null;
     branch: string | null;
+    /** DOC-06, owner (502) */
+    account: string | null;
     dueDate: string | null;
     status: ChequeStatus;
     unbounceReason: string | null;
@@ -83,7 +85,7 @@ export async function listRecordPayments(orgId: string, subject: PaymentsSubject
     await supabase
       .from("payments")
       .select(
-        "id, amount_agorot, paid_on, method, installments, reference, note, status, cancel_reason, cancelled_at, cancelled_by, created_by, updated_by, created_at, updated_at, cheque_number, cheque_bank, cheque_bank_name, cheque_branch, cheque_due_date, cheque_status, cheque_unbounce_reason, is_advance, advance_quote_id, advance_order_id",
+        "id, amount_agorot, paid_on, method, installments, reference, note, status, cancel_reason, cancelled_at, cancelled_by, created_by, updated_by, created_at, updated_at, cheque_number, cheque_bank, cheque_bank_name, cheque_branch, cheque_account, cheque_due_date, cheque_status, cheque_unbounce_reason, is_advance, advance_quote_id, advance_order_id",
       )
       .eq("organization_id", orgId)
       .eq(MONEY_SUBJECT_COLUMN[subject.kind], subject.id)
@@ -118,6 +120,7 @@ export async function listRecordPayments(orgId: string, subject: PaymentsSubject
                   bank: row.cheque_bank,
                   bankName: row.cheque_bank_name,
                   branch: row.cheque_branch,
+                  account: row.cheque_account,
                   dueDate: row.cheque_due_date,
                   status: row.cheque_status,
                   unbounceReason: row.cheque_unbounce_reason,

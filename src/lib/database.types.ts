@@ -2713,6 +2713,8 @@ export type PaymentRow = {
   cheque_bank: string | null;
   cheque_bank_name: string | null;
   cheque_branch: string | null;
+  // DOC-06, owner (502): the cheque's account number (optional; Morning needs it)
+  cheque_account: string | null;
   cheque_due_date: string | null;
   cheque_status: string | null;
   cheque_unbounce_reason: string | null;
@@ -4267,6 +4269,7 @@ export type Database = {
           cheque_bank?: string | null;
           cheque_bank_name?: string | null;
           cheque_branch?: string | null;
+          cheque_account?: string | null;
           cheque_due_date?: string | null;
           cheque_status?: string | null;
           is_advance?: boolean;
@@ -4286,6 +4289,7 @@ export type Database = {
           cheque_bank?: string | null;
           cheque_bank_name?: string | null;
           cheque_branch?: string | null;
+          cheque_account?: string | null;
           cheque_due_date?: string | null;
           cheque_status?: string | null;
           cheque_unbounce_reason?: string | null;
