@@ -390,6 +390,48 @@ describe("the landing waitlist's one email (LND-13 sender, owner (491) א)", () 
     expect(result.gone).toBeUndefined();
   });
 
+  it("the hour's cap still counts the jobs of rows already removed", async () => {
+    const result = await rolledBack(async (q) => {
+      await arrange(q);
+      await q("select set_config('app.landing_waitlist_send_per_hour', '3', true)");
+      for (let i = 0; i < 3; i++) await addRow(q, `gone${i}@example.co`);
+      const first = await queue(q);
+      // the three rows are done and removed; their jobs stay
+      await q("update app.landing_waitlist set sent_at = now()");
+      const removed = await q<{ n: number }>("select app.landing_waitlist_remove_done() as n").then((r) => r.rows[0].n);
+      await addRow(q, "late@example.co");
+      const afterRemoval = await queue(q);
+      return { first, removed, afterRemoval };
+    });
+    expect(result.first).toBe(3);
+    expect(result.removed).toBe(3);
+    expect(result.afterRemoval).toBe(0);
+  });
+
+  it("the platform reads leave out sent, unsubscribed and ended rows: their addresses are never answered", async () => {
+    const owner = await createUser("waitlist-sender-platform");
+    const result = await rolledBack(async (q) => {
+      await q("insert into app.platform_staff (user_id, role) values ($1, 'owner')", [owner.id]);
+      await arrange(q, { available: false });
+      await addRow(q, "waiting@example.co");
+      const sentRow = await addRow(q, "sent@example.co");
+      const unsubRow = await addRow(q, "unsub@example.co");
+      const endedRow = await addRow(q, "ended@example.co");
+      await q("update app.landing_waitlist set queued_at = now(), sent_at = now() where id = $1", [sentRow]);
+      await q("update app.landing_waitlist set unsubscribed_at = now() where id = $1", [unsubRow]);
+      await q("update app.landing_waitlist set queued_at = now(), ended_at = now(), ended_reason = 'http_400' where id = $1", [endedRow]);
+      await q("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: owner.id, role: "authenticated", aal: "aal2" })]);
+      await q("set local role authenticated");
+      const counts = (await q<{ r: Record<string, number> }>("select public.platform_landing_waitlist_counts() as r")).rows[0].r;
+      const list = (await q<{ r: Array<Record<string, unknown>> }>("select public.platform_landing_waitlist('business') as r")).rows[0].r;
+      await q("reset role");
+      return { counts, list };
+    });
+    expect(result.counts.business).toBe(1);
+    expect(result.list.map((r) => r.email)).toEqual(["waiting@example.co"]);
+    expect(JSON.stringify(result.list)).not.toMatch(/sent@|unsub@|ended@/);
+  });
+
   it("the job ids are uuids and the claim answer carries no business", async () => {
     const result = await rolledBack(async (q) => {
       await arrange(q);

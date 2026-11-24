@@ -792,7 +792,7 @@ describe("background job queue (OPS-04)", () => {
   // pinned there).
   // DOC-11 / DOC-12: documents.pull and documents.import, owner's answer (270) (2) א, 11 November 2026 (test
   // 397-invoice-document-pulls; its functions are pinned there).
-  // LND-13 sender: waitlist.send, owner's answer (491) א (test 405-landing-waitlist-sender; queued only while a worker asked
+  // LND-13 sender: waitlist.send, owner's answer (491) א (test 406-landing-waitlist-sender; queued only while a worker asked
   // for it; the only kind without a business, claimed only by public.waitlist_claim_jobs; its functions are pinned below).
   it("(55) א: the job kinds are exactly {message.send, import.run, export.run, digest.send, report.send, invite.send, invoice.issue, payment_link.create, payment_link.refund, signup.send, billing.charge, documents.pull, documents.import, waitlist.send}", async () => {
     const kinds = await asAdmin(async (q) => (await q<{ k: string[] }>("select app.job_kinds() as k")).rows[0].k);
@@ -961,7 +961,8 @@ describe("background job queue (OPS-04)", () => {
                                                ('public', 'waitlist_job_sent'), ('public', 'landing_waitlist_stop'),
                                                ('app', 'queue_landing_waitlist_emails'), ('app', 'run_landing_waitlist_cleanup'),
                                                ('app', 'landing_waitlist_send_limits'), ('app', 'landing_waitlist_remove_done'),
-                                               ('app', 'job_channel_asked'))
+                                               ('app', 'job_channel_asked'), ('public', 'platform_landing_waitlist'),
+                                               ('public', 'platform_landing_waitlist_counts'))
               order by 1`,
           )
         ).rows,
@@ -970,9 +971,13 @@ describe("background job queue (OPS-04)", () => {
       "app.job_channel_asked": "72b077d87883234406d7c9bc1b7cb800",
       "app.landing_waitlist_remove_done": "afce4f0abc0bc7a2cd8ab7be76643bde",
       "app.landing_waitlist_send_limits": "af87d0c1f20af1e05b211e317d50dd94",
-      "app.queue_landing_waitlist_emails": "6abed2079ea0d695b38acc09f0f9bfc9",
+      // review of 9aa8f1e8: the hour's cap counts the kind's jobs made in the last hour (or the rows queued in it, the larger)
+      "app.queue_landing_waitlist_emails": "176ff7a3be0b7063c10d720e77e57c80",
       "app.run_landing_waitlist_cleanup": "e82d9d15cb5e7395668484a32502a8e5",
       "public.landing_waitlist_stop": "3bdd592704488d5562da9caabcb86599",
+      // review of 9aa8f1e8: 021250's platform reads, leaving out sent, unsubscribed and ended rows (no address of them)
+      "public.platform_landing_waitlist": "a64c4fec6a29faa6bfae54367833695a",
+      "public.platform_landing_waitlist_counts": "d1ffe99d121035873491983f13782eec",
       "public.waitlist_claim_jobs": "6ec7d987d4d8cb24a09baa29cbacd259",
       "public.waitlist_job_compose": "2bfdbc5a4c6f029672197642bfd8e1f9",
       "public.waitlist_job_sent": "ebfda1d27a0617c8d3e8af41846b8d16",

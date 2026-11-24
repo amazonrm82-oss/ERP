@@ -36,6 +36,9 @@
 --   hourly), a no-op for the delete until that file is pasted; it also ends rows whose job ended without a send and clears
 --   their plain stop token. Until it is pasted a sent or unsubscribed row is never queued again, and 021251's 12-month purge
 --   still applies.
+-- * The platform reads (021250's public.platform_landing_waitlist_counts and public.platform_landing_waitlist) leave out
+--   rows that were sent, unsubscribed or ended (review): an address taken off the list is never shown again, even before it
+--   is removed; the counts keep their shape (waiting rows per plan).
 -- * app.job_kinds() (021354's list) gains 'waitlist.send'; app.job_payload_ok() (021354's body, one more branch) takes exactly
 --   {waitlist_id}.
 -- Every statement is safe to run twice. No statement removes a row; no drop statement.
@@ -423,8 +426,13 @@ begin
   end if;
   select * into v_limits from app.landing_waitlist_send_limits();
   v_limit := least(greatest(coalesce(p_limit, v_limits.per_run), 0), v_limits.per_run,
-                   greatest(v_limits.per_hour - (select count(*)::integer from app.landing_waitlist w
-                                                  where w.queued_at > now() - interval '1 hour'), 0));
+                   -- review: the jobs made in the last hour (a removed row leaves its job behind), or the rows queued in it,
+                   -- whichever is larger
+                   greatest(v_limits.per_hour - greatest(
+                              (select count(*)::integer from app.jobs j
+                                where j.kind = 'waitlist.send' and j.created_at > now() - interval '1 hour'),
+                              (select count(*)::integer from app.landing_waitlist w
+                                where w.queued_at > now() - interval '1 hour')), 0));
   for v_row in
     select w.id
       from app.landing_waitlist w
@@ -718,3 +726,46 @@ end;
 $$;
 revoke all on function public.landing_waitlist_stop(text, text, boolean) from public, anon, authenticated;
 grant execute on function public.landing_waitlist_stop(text, text, boolean) to service_role;
+
+-- ----------------------------------------------------------------------------
+-- The platform reads (021250's bodies): only rows still waiting for their email
+-- ----------------------------------------------------------------------------
+-- how many addresses wait per plan (any platform role; counts only); sent, unsubscribed and ended rows are left out
+create or replace function public.platform_landing_waitlist_counts() returns jsonb
+language plpgsql stable security definer
+set search_path = ''
+as $$
+begin
+  perform app.require_platform(array['support', 'finance', 'readonly']);
+  return coalesce((
+    select jsonb_object_agg(w.plan_key, w.n)
+      from (select plan_key, count(*) as n from app.landing_waitlist
+             where sent_at is null and unsubscribed_at is null and ended_at is null
+             group by plan_key) w), '{}'::jsonb);
+end;
+$$;
+revoke all on function public.platform_landing_waitlist_counts() from public, anon, authenticated, service_role;
+grant execute on function public.platform_landing_waitlist_counts() to authenticated;
+
+-- the addresses of one plan still waiting for their email, for the platform owner only; every read is logged (plan and
+-- count, no address); an address that was sent, unsubscribed or ended is never answered
+create or replace function public.platform_landing_waitlist(p_plan text) returns jsonb
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_rows jsonb;
+begin
+  perform app.require_platform(array[]::text[]);
+  select coalesce(jsonb_agg(jsonb_build_object('email', w.email, 'consent_wording_version', w.consent_wording_version,
+                                               'created_at', w.created_at) order by w.created_at), '[]'::jsonb)
+    into v_rows
+    from app.landing_waitlist w
+   where w.plan_key = p_plan
+     and w.sent_at is null and w.unsubscribed_at is null and w.ended_at is null;
+  perform app.log_platform('landing_waitlist.read', null, jsonb_build_object('plan', p_plan, 'count', jsonb_array_length(v_rows)));
+  return v_rows;
+end;
+$$;
+revoke all on function public.platform_landing_waitlist(text) from public, anon, authenticated, service_role;
+grant execute on function public.platform_landing_waitlist(text) to authenticated;

@@ -81,7 +81,9 @@ export function createWaitlistHandler(deps: {
       },
     });
     if (result.ok) {
-      // sent_at only after the provider answered sent; a failed record never sends the email again (the row stays queued once)
+      // sent_at only after the provider answered sent. If this record AND finish_job both fail, the job is claimed again once its
+      // lease runs out and the email may go a second time (at least once, like every other kind; Resend's idempotency key,
+      // the job id, usually stops the repeat within 24 hours)
       try {
         await deps.record(job, true, null);
       } catch {
