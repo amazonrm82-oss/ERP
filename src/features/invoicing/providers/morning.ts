@@ -88,43 +88,7 @@ export type MorningInvoiceProvider = InvoiceProvider & {
   readonly cacheKey: string;
   upsertCustomer(customer: InvoiceCustomer, knownId?: string | null, options?: CallOptions): Promise<ProviderResult<{ providerCustomerId: string }>>;
   upsertProduct(product: InvoiceProduct, knownId?: string | null, options?: CallOptions): Promise<ProviderResult<{ providerProductId: string }>>;
-  /**
-   * TEMP-DOC06-PROBE (owner (500) א): one raw call for the platform owner's sandbox probe (src/features/invoicing/probe/),
-   * answering Morning's status and JSON as they came. Remove after DOC-06 sandbox checks are verified.
-   */
-  probeRequest(method: "GET" | "POST" | "PUT" | "DELETE", path: string, body: unknown, options?: CallOptions): Promise<ProbeAnswer | ProviderFailure>;
-  /**
-   * TEMP-DOC06-PROBE: a document's PDF by the https link Morning answered (no key or token is sent with it), only from
-   * Morning's own hosts (probeHostAllowed), redirects followed by hand (each hop judged again, at most 3), at most 10 MB.
-   */
-  probeDownload(url: string, options?: CallOptions): Promise<ProbeDownload | ProviderFailure>;
 };
-
-/** TEMP-DOC06-PROBE: a raw answer (status and parsed JSON, null when the body was not JSON). */
-export type ProbeAnswer = { ok: true; status: number; json: unknown };
-/** TEMP-DOC06-PROBE: a download's outcome; `note` says why there are no bytes (a host refused, too large, a redirect loop). */
-export type ProbeDownload = { status: number | null; bytes: Uint8Array | null; note?: string };
-
-/** TEMP-DOC06-PROBE (review L6): the probe's calls, exact (method, path shape) pairs only. */
-const PROBE_ID = "[A-Za-z0-9-]{1,64}";
-const PROBE_CALLS: { method: "GET" | "POST" | "PUT" | "DELETE"; path: RegExp }[] = [
-  { method: "POST", path: /^\/clients$/ },
-  { method: "PUT", path: new RegExp(`^/clients/${PROBE_ID}$`) },
-  { method: "DELETE", path: new RegExp(`^/clients/${PROBE_ID}$`) },
-  { method: "POST", path: /^\/documents$/ },
-  { method: "GET", path: new RegExp(`^/documents/${PROBE_ID}$`) },
-  { method: "GET", path: new RegExp(`^/documents/${PROBE_ID}/download/links$`) },
-];
-export const probeCallAllowed = (method: string, path: string) => PROBE_CALLS.some((c) => c.method === method && c.path.test(path));
-
-/** TEMP-DOC06-PROBE (review M1): Morning's own domains; a host is allowed when it IS one or ends with "." + one. */
-const PROBE_PDF_DOMAINS = ["greeninvoice.co.il", "morning.co", "morning.dev"] as const;
-export function probeHostAllowed(hostname: string): boolean {
-  const host = hostname.toLowerCase().replace(/\.$/, "");
-  return PROBE_PDF_DOMAINS.some((domain) => host === domain || host.endsWith(`.${domain}`));
-}
-export const PROBE_PDF_MAX_BYTES = 10 * 1024 * 1024;
-const PROBE_MAX_REDIRECTS = 3;
 
 type CachedToken = { token: string; expiresAtMs: number; accountRef: string };
 const tokens = new Map<string, CachedToken>();
@@ -486,77 +450,6 @@ export function createMorningInvoiceProvider(options: MorningOptions): MorningIn
     async verifyWebhook() {
       // Morning's webhooks are out of DOC-06's scope: nothing it is shown is accepted
       return false;
-    },
-    // TEMP-DOC06-PROBE: remove after DOC-06 sandbox checks are verified (the probe page and these two go together)
-    async probeRequest(method, path, body, callOptions) {
-      const signal = callOptions?.signal;
-      if (!probeCallAllowed(method, path)) return BAD_ID;
-      const t = await token(false, signal);
-      if (!t.ok) return t;
-      if (signal?.aborted) return ABORTED;
-      const answer = await http(`${base}${path}`, { method, token: t.token, body, signal });
-      return { ok: true, status: answer.status, json: answer.json };
-    },
-    async probeDownload(url, callOptions) {
-      // review M1: https on Morning's own hosts only, every hop judged again, the body read as a stream with a hard cap
-      const judge = (raw: string, relativeTo?: URL): URL | ProbeDownload | ProviderFailure => {
-        let parsed: URL;
-        try {
-          parsed = relativeTo ? new URL(raw, relativeTo) : new URL(raw);
-        } catch {
-          return BAD_ID;
-        }
-        if (parsed.protocol !== "https:" || parsed.username !== "" || parsed.password !== "") return BAD_ID;
-        if (!probeHostAllowed(parsed.hostname)) return { status: null, bytes: null, note: `host not allowed: ${parsed.hostname}` };
-        return parsed;
-      };
-      let target = judge(url);
-      const own = new AbortController();
-      const limit = AbortSignal.timeout(timeoutMs);
-      const signal = AbortSignal.any(callOptions?.signal ? [limit, own.signal, callOptions.signal] : [limit, own.signal]);
-      for (let hop = 0; hop <= PROBE_MAX_REDIRECTS; hop += 1) {
-        if (!(target instanceof URL)) return target;
-        if (signal.aborted) return ABORTED;
-        const response = await doFetch(target.toString(), { method: "GET", signal, cache: "no-store", redirect: "manual" });
-        if (response.status >= 300 && response.status < 400) {
-          const location = response.headers.get("location");
-          await response.body?.cancel().catch(() => undefined);
-          if (!location) return { status: response.status, bytes: null, note: "redirect without a location" };
-          target = judge(location, target);
-          continue;
-        }
-        if (!response.ok) {
-          await response.body?.cancel().catch(() => undefined);
-          return { status: response.status, bytes: null };
-        }
-        const length = Number(response.headers.get("content-length") ?? "0");
-        if (length > PROBE_PDF_MAX_BYTES || !response.body) {
-          own.abort();
-          return { status: response.status, bytes: null, note: length > PROBE_PDF_MAX_BYTES ? "larger than 10 MB" : "no body" };
-        }
-        const reader = response.body.getReader();
-        const chunks: Uint8Array[] = [];
-        let total = 0;
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          total += value.byteLength;
-          if (total > PROBE_PDF_MAX_BYTES) {
-            own.abort();
-            await reader.cancel().catch(() => undefined);
-            return { status: response.status, bytes: null, note: "larger than 10 MB" };
-          }
-          chunks.push(value);
-        }
-        const bytes = new Uint8Array(total);
-        let at = 0;
-        for (const chunk of chunks) {
-          bytes.set(chunk, at);
-          at += chunk.byteLength;
-        }
-        return { status: response.status, bytes };
-      }
-      return { status: null, bytes: null, note: "more than 3 redirects" };
     },
   };
 }

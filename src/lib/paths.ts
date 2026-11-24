@@ -116,8 +116,6 @@ export const paths = {
   roadmap: "/help/roadmap",
   orgRoadmap: (orgId: string) => `/o/${orgId}/roadmap`,
   adminRoadmap: "/admin/roadmap",
-  // TEMP-DOC06-PROBE: the Morning sandbox probe (platform owner); remove after DOC-06 sandbox checks are verified
-  adminMorningProbe: "/admin/morning-probe",
   // USR-12: what's new, and the support request form
   whatsNew: (orgId: string) => `/o/${orgId}/whats-new`,
   // UX-05: the help center inside the business (the same articles as the public /help)

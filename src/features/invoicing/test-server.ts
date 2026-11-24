@@ -1,12 +1,8 @@
 import "server-only";
 
-import { randomUUID } from "node:crypto";
-
 import { secretKeyring } from "@/features/integrations/keys-server";
-import { zoneDate } from "@/lib/format";
 import { createServiceClient } from "@/lib/supabase/service";
 
-import { probeSandboxAllowed, runMorningProbeSteps, type ProbeReport } from "./probe/morning-probe";
 import { forgetMorningToken, type MorningInvoiceProvider } from "./providers/morning";
 import { morningFromCredentials } from "./providers/source-server";
 
@@ -19,11 +15,6 @@ import { morningFromCredentials } from "./providers/source-server";
  * public.invoice_provider_test_finish() (writes only verified_at, through the binding rule, and last_error_code). The key is
  * decrypted in memory for one check against Morning (a token and /businesses/me, compared with the stored account ref) and
  * never logged, stored or returned; nothing of Morning's answer is kept but a code.
- *
- * TEMP-DOC06-PROBE (owner (500) א): runMorningSandboxProbe, the platform owner's sandbox probe, goes through the SAME claim,
- * lease and finish (no other function, no new service-key use) and is called only by morningProbeAction
- * (src/features/invoicing/probe/probe-actions.ts) after the platform owner's session was checked (aal2, by the database).
- * Remove it after DOC-06 sandbox checks are verified.
  */
 
 export type MorningTestOutcome =
@@ -42,10 +33,6 @@ type Claim = {
 
 const REFUSALS = new Set(["not_found", "read_only", "feature", "switched_off", "not_connected", "no_secret", "rate"]);
 const TEST_TIMEOUT_MS = 10_000;
-/** TEMP-DOC06-PROBE: the probe's steps, counted from the end of the key check (whose code is recorded within the lease). */
-const PROBE_TIMEOUT_MS = 50_000;
-/** TEMP-DOC06-PROBE: kept for the test client's clean-up (step f). */
-const PROBE_CLEANUP_MS = 10_000;
 
 type Claimed =
   | { ok: true; finish: (code: string) => Promise<MorningTestOutcome>; provider: MorningInvoiceProvider }
@@ -112,50 +99,4 @@ export async function runMorningConnectionTest(orgId: string, userId: string): P
     forgetMorningToken(claimed.provider.cacheKey);
   }
   return claimed.finish(code);
-}
-
-export type MorningProbeOutcome = { ok: true; check: MorningTestOutcome; report: ProbeReport } | { ok: false; code: string; retrySeconds?: number };
-
-/**
- * TEMP-DOC06-PROBE: the stored key checked as "בדיקת חיבור" does, then (only when it passed) the probe's steps against the
- * SANDBOX; the finish records the key check's code only, right after it, within the lease. Remove after DOC-06 sandbox
- * checks are verified.
- */
-export async function runMorningSandboxProbe(orgId: string, userId: string): Promise<MorningProbeOutcome> {
-  // checked again here, before the claim: never against production, never with MORNING_API_BASE unset
-  if (!probeSandboxAllowed()) return { ok: false, code: "not_sandbox" };
-  const claimed = await claimStoredMorning(orgId, userId);
-  if (!claimed.ok) {
-    return claimed.outcome.ok ? { ok: false, code: "error" } : { ok: false, code: claimed.outcome.code, retrySeconds: claimed.outcome.retrySeconds };
-  }
-  let check: MorningTestOutcome;
-  try {
-    const code = await checkAccount(claimed.provider);
-    // the key check's code is recorded at once, while the claim's lease still holds
-    check = await claimed.finish(code);
-    if (code !== "ok") return { ok: false, code: check.ok ? code : check.code };
-    // review L1: the probe's time starts after the key check. Steps (a) to (e) stop PROBE_CLEANUP_MS before the end, so
-    // the test client's clean-up (f) is still tried with the time left
-    const steps = new AbortController();
-    const cleanup = new AbortController();
-    const stepsTimer = setTimeout(() => steps.abort(), PROBE_TIMEOUT_MS - PROBE_CLEANUP_MS);
-    const cleanupTimer = setTimeout(() => cleanup.abort(), PROBE_TIMEOUT_MS);
-    try {
-      const report = await runMorningProbeSteps(claimed.provider, {
-        today: zoneDate(new Date()),
-        signal: steps.signal,
-        cleanupSignal: cleanup.signal,
-        invoiceRef: randomUUID(),
-        receiptRef: randomUUID(),
-        receiptNameRef: randomUUID(),
-        fieldsRef: randomUUID(),
-      });
-      return { ok: true, check, report };
-    } finally {
-      clearTimeout(stepsTimer);
-      clearTimeout(cleanupTimer);
-    }
-  } finally {
-    forgetMorningToken(claimed.provider.cacheKey);
-  }
 }
