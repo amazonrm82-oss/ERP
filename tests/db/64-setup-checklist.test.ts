@@ -1044,6 +1044,15 @@ describe("setup checklist and sample data (USR-04)", () => {
       // DOC-06 (owner (477) ג) redefines public.invoice_issue_claim() of _invoice_issue_payments.sql, app.invoice_document_take()
       // of _invoice_pull_short_ref.sql and app.queue_invoice_document_pulls() of _invoice_document_pulls.sql last
       "_invoice_lookup_by_match.sql",
+      // RVW-138 redefines app.document_delivery_send_email() of _document_delivery_provider.sql and public.invoice_issue_claim()
+      // of _invoice_lookup_by_match.sql last (the provider's email judged against blocks and the sending pause)
+      "_provider_email_consent.sql",
+      // RVW-139 redefines app.organizations_sms_balance_clear() of _sms_packs.sql last (BIL-10's closure keeps the balance)
+      "_sms_balance_billing_close.sql",
+      // RVW-140 adds accounting_documents_company_shape of _invoice_document_pulls.sql again (a company alone), not valid,
+      // and validates it in its own file (RVW-136)
+      "_accounting_documents_company_only.sql",
+      "_accounting_documents_company_only_validate.sql",
       // SUB-02 / LNK-04 server requests redefine app.invoice_issue_open(), app.invoice_customer(), app.invoice_issue_late_notice()
       // and public.invoice_issue_record() of _invoice_issue_payments.sql and earlier files, app.document_message_notice() and
       // public.invoice_issue_claim() of _invoice_lookup_by_match.sql last

@@ -308,6 +308,13 @@ const RERUN = [
   // DOC-06 (owner (477) ג) redefines public.invoice_issue_claim(), app.invoice_document_take() and
   // app.queue_invoice_document_pulls() last (the lookup's match, the pull's 2-day overlap)
   migrationFile("_invoice_lookup_by_match.sql"),
+  // RVW-138 redefines app.document_delivery_send_email() and public.invoice_issue_claim() last (blocks and the sending pause)
+  migrationFile("_provider_email_consent.sql"),
+  // RVW-139 redefines app.organizations_sms_balance_clear() last (BIL-10's closure keeps the balance)
+  migrationFile("_sms_balance_billing_close.sql"),
+  // RVW-140 adds accounting_documents_company_shape again (a company alone), not valid, and validates it in its own file
+  migrationFile("_accounting_documents_company_only.sql"),
+  migrationFile("_accounting_documents_company_only_validate.sql"),
   // SUB-02 / LNK-04 server requests redefine app.invoice_issue_open(), app.invoice_customer(), the two notices, the claim and
   // the record last
   migrationFile("_invoice_issue_server_requests.sql"),

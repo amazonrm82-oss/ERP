@@ -151,9 +151,12 @@ const REVIEWED_MD5: Record<string, string> = {
   // owner (477) ג (_invoice_lookup_by_match.sql, was 51291e33a02b57b00e3ec582d05505b4): 021360's body; the late and the last
   // answers add `match` (app.invoice_issue_match_of: type, date, total, our customer ref, the kept provider customer id, a
   // credit's original provider id and the provider document ids already recorded; ids, codes and amounts only). Nothing else changed.
-  // SUB-02 / LNK-04 server requests (_invoice_issue_server_requests.sql, 25 November 2026; was 769bad08…): 021379's body (RVW-138, branch claude/blissful-thompson-giftdn) plus no requester_gone for a server request. Needs a fresh review.
-  // lead's review M2 (was 813b45ae…): a recurring cycle's server request is refused (recurring_cycle:closed) unless
-  // app.invoice_issue_cycle_open holds. Nothing else changed.
+  // RVW-138 (_provider_email_consent.sql, was 769bad088ec9ff059ab9771eaf33e263): 021377's body plus one step before the last
+  // answer: a request stored with send_email true whose address app.document_provider_may_email refuses now (blocked, erased,
+  // or the business pauses its customer sending) is rewritten to send_email false and answered so. Nothing else changed.
+  // SUB-02 / LNK-04 server requests (_invoice_issue_server_requests.sql, 25 November 2026; was 5ffbe4b6…, 021379's): 021379's
+  // body plus no requester_gone for a server request, and (lead's review M2) a recurring cycle's server request refused
+  // (recurring_cycle:closed) unless app.invoice_issue_cycle_open holds. Nothing else changed. Needs a fresh review.
   "public.invoice_issue_claim": "f5de59e7946b4363d4114b39488af6f1",
   // owner (477) ג (_invoice_lookup_by_match.sql): the lookup's match, and its two helpers (no grants)
   // delta review H-1 (b), M-1: recorded_ids = the provider ids other issue requests hold, business-wide, the day ± 1 (never
@@ -1903,6 +1906,108 @@ describe("issuing through the invoice provider", () => {
       );
       expect(erased.reason).toBe("הסיבה נמחקה (מחיקת פרטיות)");
       expect((erased.lines as { description: string }[])[0].description).toBe("הפריט נמחק (מחיקת פרטיות)");
+    });
+  });
+
+  // RVW-138: under 'provider' the provider is asked to email the document only while the address is not blocked and the
+  // business does not pause its customer sending, judged again by the claim; otherwise the document takes our path (the
+  // queue's own consent and pause rules), which marks it "לא נשלח ללקוח" when it does not send it.
+  describe("the provider's email and the business's blocks (RVW-138)", () => {
+    const mailed = (email: string) =>
+      run(owner, async (q) =>
+        (await one<{ id: string }>(q, "insert into public.contacts (organization_id, first_name, last_name, email, owner_id) values ($1, 'רות', 'בר', $2, $3) returning id", [org, email, owner.id])).id,
+      );
+    const stored = (request: string) =>
+      asAdmin(async (q) => (await one<{ s: boolean }>(q, "select (payload ->> 'send_email')::boolean as s from app.invoice_issue_requests where id = $1", [request])).s);
+    const claimSendEmail = async (request: string) => {
+      const job = await claimJob(request);
+      const claim = await claimOf(job);
+      expect(claim.refused, JSON.stringify(claim)).toBeUndefined();
+      return { job, sendEmail: (claim.request as { send_email: boolean }).send_email };
+    };
+    const ourJobs = (document: string) =>
+      asAdmin(async (q) => (await q<{ id: string }>("select id from app.jobs where kind = 'message.send' and payload ->> 'document_id' = $1", [document])).rows);
+    const blocked = (email: string) =>
+      asAdmin(async (q) => (await one<{ b: boolean | null }>(q, "select app.consent_service_blocked($1, 'email', $2) as b", [org, email])).b);
+    const opened = async (c: string) => {
+      const r = await begin(owner, randomUUID(), "contact", c);
+      expect((r.request as { send_email: boolean }).send_email).toBe(true);
+      return r.request_id as string;
+    };
+
+    it("a plain address: the provider is asked to email it, and we queue nothing", async () => {
+      const request = await opened(await mailed("rvw138-plain@example.test"));
+      const { job, sendEmail } = await claimSendEmail(request);
+      expect(sendEmail).toBe(true);
+      expect(await stored(request)).toBe(true);
+      const out = await record(job, { ok: true, ...result() });
+      await asService((q) => q("select public.finish_job($1, $2, true)", [job.id, job.lease]));
+      expect(out.status).toBe("issued");
+      expect(await ourJobs(out.document_id as string)).toEqual([]);
+    });
+
+    it("an address blocked after the request: the claim asks no email, the document goes our way and our queue refuses it", async () => {
+      const email = "rvw138-listed@example.test";
+      const c = await mailed(email);
+      const request = await opened(c);
+      await run(owner, (q) => q("select public.consent_blocklist_add($1, 'all', $2, 'complaint')", [org, [email]]));
+      expect(await blocked(email)).toBe(true);
+      const { job, sendEmail } = await claimSendEmail(request);
+      expect(sendEmail).toBe(false);
+      expect(await stored(request)).toBe(false);
+      const out = await record(job, { ok: true, ...result() });
+      await asService((q) => q("select public.finish_job($1, $2, true)", [job.id, job.lease]));
+      expect(out.status).toBe("issued");
+      // ours was queued by the stored choice; the queue's send check refuses it (consent), so it is never sent
+      const [mine] = await ourJobs(out.document_id as string);
+      expect(mine).toBeDefined();
+      const claimed = await asService(async (q) => (await one<{ r: Job[] }>(q, "select public.claim_jobs(array['message.send'], 100) as r")).r);
+      for (const other of claimed.filter((x) => x.id !== mine.id)) {
+        await asService((q) => q("select public.finish_job($1, $2, false, null, false, false)", [other.id, other.lease]));
+      }
+      const ownJob = claimed.find((x) => x.id === mine.id) as Job;
+      expect(ownJob).toBeDefined();
+      const check = await asService(async (q) => (await one<{ r: Record<string, unknown> }>(q, "select public.job_message_may_send($1, $2) as r", [ownJob.id, ownJob.lease])).r);
+      expect(check.may_send, JSON.stringify(check)).toBe(false);
+      // a new request on that address is stored with no provider email from the start
+      const again = await begin(owner, randomUUID(), "contact", c);
+      expect((again.request as { send_email: boolean }).send_email).toBe(false);
+    });
+
+    it("an erasure's do-not-contact on the address stops the provider's email too", async () => {
+      const email = "rvw138-erased@example.test";
+      const request = await opened(await mailed(email));
+      // another record of the same address was erased at the person's request
+      const gone = await mailed(email);
+      await asAdmin((q) => q("insert into public.consents (organization_id, contact_id, channel, state, source) values ($1, $2, 'email', 'withdrawn', 'erasure')", [org, gone]));
+      expect(await blocked(email)).toBe(true);
+      const { sendEmail } = await claimSendEmail(request);
+      expect(sendEmail).toBe(false);
+      expect(await stored(request)).toBe(false);
+    });
+
+    it("a business that pauses its customer sending: no provider email; a request turned false never turns true again", async () => {
+      const c = await mailed("rvw138-paused@example.test");
+      const request = await opened(c);
+      await asAdmin((q) =>
+        q("insert into public.org_sending_pauses (organization_id, paused, reason) values ($1, true, 'יום אבל') on conflict (organization_id) do update set paused = true, reason = excluded.reason", [org]),
+      );
+      try {
+        const { job, sendEmail } = await claimSendEmail(request);
+        expect(sendEmail).toBe(false);
+        expect(await stored(request)).toBe(false);
+        // the issue page says the provider will not email it
+        const plan = await run(owner, async (q) => (await one<{ p: Record<string, unknown> }>(q, "select public.document_delivery_plan($1, 'contact', $2) as p", [org, c])).p);
+        expect(plan).toMatchObject({ allowed: true, delivery: "provider" });
+        expect(plan.channel).not.toBe("provider");
+        // the try ends without an answer; the job is tried again
+        await asAdmin((q) => q("update app.jobs set status = 'queued', lease_id = null, locked_until = null, next_run_at = now() where id = $1", [job.id]));
+      } finally {
+        await asAdmin((q) => q("update public.org_sending_pauses set paused = false, reason = null where organization_id = $1", [org]));
+      }
+      // the pause lifted: the request keeps its stored false
+      const { sendEmail: later } = await claimSendEmail(request);
+      expect(later).toBe(false);
     });
   });
 });
