@@ -335,6 +335,22 @@ and build this CRM here instead. The old code is preserved on the branch
   that used the token (`turnstileTokenUsed`). CSP (`src/lib/csp.ts`, `proxy.ts`) adds `https://challenges.cloudflare.com` to script-src and
   frame-src on every page but `/f/` while the site key is set (client navigation keeps the first page's policy). Supabase's own CAPTCHA
   protection stays OFF.
+  In use (CAP-12 flood CAPTCHA, owner (509) א, 25 November 2026; migration 021386, applied and md5 checked 25 November 2026; an
+  independent review): Turnstile on the public lead form `/f/<token>`, the site widget's form, the business card and the business page,
+  ONLY while `public.public_form_captcha_needed(kind, token, ip_hash)` (definer, stable, service_role only, a boolean only) says the form
+  is flooded: in the last 10 minutes 5 submissions by the sender (scoped as intake_submit sees it: as is, or
+  `app.site_widget_sender`/`business_card_sender`/`business_page_sender`) or 50 on the form (`app.public_form_captcha_sender_at|form_at`,
+  no grants; `form_submissions`, spam counted). Called only by the four allow-listed public-server files (no new service-key file;
+  `src/features/intake/flood-captcha-server.ts` holds the decision and is handed only a function that asks, RVW-104). The page draws the
+  widget; the route requires a valid token for that request, bound to the form by Turnstile cData (first 16 hex of sha256 of kind and
+  token; actions `public_form`, `widget_form`, `card_form`, `page_form`, verified by `turnstile-server.ts`, still the only reader of
+  `TURNSTILE_SECRET_KEY`, through `verifyTurnstileFor`). The submit's not found, rate-limit and closed answers come before the CAPTCHA
+  refusal; a refused fetch answers 403 with the site key, a refused classic HTML post 303 to `/f/<token>`; a refused send is handed to
+  the submit as empty spam, so the flood holds. Missing or malformed token = refused; Cloudflare unreachable = passes (logs
+  `turnstile.unavailable`); flood read fails = no CAPTCHA (one redacted line); without both keys nothing is shown, checked or asked. The
+  landing contact form passes `captchaChecked`. CSP: the Turnstile origin only on `FLOOD_CAPTCHA_PAGES` (`/f/<32hex>`,
+  `/f/(widget|card|biz)/<32hex>`). Accepted: during a flood a form post from a customer's own site that cannot show the widget is
+  refused. Tests: db 400, unit flood-captcha, public-rate-limits.
   In use (USR-13, owner 13 November 2026, answers (364) א and (370) א; migrations 021270 and 021271 (021271 pasted by hand, md5 checked 13 November 2026); an
   independent review and two delta reviews): the sign-in lockout (`src/features/auth/login-guard-server.ts`, called only by the sign-in
   action in `src/features/auth/actions.ts`) calls only `public.login_guard()` (definer, service_role only) with two keyed hashes made
