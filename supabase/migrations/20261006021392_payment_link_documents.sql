@@ -54,7 +54,7 @@ comment on column public.org_document_settings.payment_link_document is
 -- deadlock, a serialization failure or a lock not taken: the sweep tries again) or 'failed'. Never raises. Delta review 2
 -- M-1: it waits at most 2 seconds for a lock (lock_timeout, this function only), so the webhook never waits long.
 -- ----------------------------------------------------------------------------
-create or replace function app.payment_link_issue_document(p_link public.payment_links, p_notify boolean default true) returns text
+create or replace function app.payment_link_issue_document(p_link public.payment_links, p_notify boolean) returns text
 language plpgsql volatile security definer
 set search_path = ''
 set lock_timeout = '2s'
@@ -186,7 +186,7 @@ set search_path = ''
 as $$
 begin
   begin
-    if app.payment_link_issue_document(new) = 'retry' then
+    if app.payment_link_issue_document(new, true) = 'retry' then
       insert into app.payment_link_document_retries (organization_id, payment_id, link_id, next_at)
       values (new.organization_id, new.payment_id, new.id, now() + interval '5 minutes')
       on conflict (organization_id, payment_id) do nothing;
@@ -256,7 +256,7 @@ begin
          set tries = r.tries + 1, done_at = now(), outcome = v_out
        where r.organization_id = v_row.organization_id and r.payment_id = v_row.payment_id;
       v_done := v_done + 1;
-      if v_out in ('gave_up', 'not_made') then
+      if v_out in ('gave_up', 'not_made', 'failed') then
         v_key := v_row.organization_id::text;
         v_ended := v_ended || jsonb_build_object(v_key, coalesce((v_ended ->> v_key)::integer, 0) + 1);
       end if;
@@ -289,7 +289,7 @@ begin
         end if;
         update public.tasks tk
            set description = 'המסמך למחזור לא הופק דרך ספק החשבוניות. יש להפיק אותו ידנית, לרשום אותו במסמכים ולשייך אותו למחזור בדף החיוב החוזר. אם נוצרה טיוטת הזמנה, לבדוק ולאשר אותה.'
-         where tk.organization_id = v_cycle.organization_id
+         where tk.organization_id = v_cycle.organization_id and tk.status = 'open'
            and tk.id = (select c.task_id from public.recurring_billing_cycles c
                          where c.organization_id = v_cycle.organization_id and c.id = v_cycle.cycle_id);
         v_key := v_cycle.organization_id::text;

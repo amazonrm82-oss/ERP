@@ -106,12 +106,12 @@ describe("a provider document after a paid payment link (LNK-04)", () => {
     expect(await hook({ ...event, event_id: `ev_${randomUUID()}` })).toEqual({ status: "duplicate" });
     expect(await requestsOf(l)).toHaveLength(1);
     // asked again directly, the payment's key answers the same request
-    expect(await asAdmin(async (q) => (await one<{ r: string }>(q, "select app.payment_link_issue_document(l) as r from public.payment_links l where l.id = $1", [l])).r)).toBe("requested");
+    expect(await asAdmin(async (q) => (await one<{ r: string }>(q, "select app.payment_link_issue_document(l, true) as r from public.payment_links l where l.id = $1", [l])).r)).toBe("requested");
     expect(await requestsOf(l)).toHaveLength(1);
     // no claims are set for it, and the server's mark is cleared after the call
     expect(
       await asAdmin(async (q) => {
-        await q("select app.payment_link_issue_document(l) from public.payment_links l where l.id = $1", [l]);
+        await q("select app.payment_link_issue_document(l, true) from public.payment_links l where l.id = $1", [l]);
         return (await one<{ u: string | null; m: string | null }>(q, "select auth.uid() as u, nullif(current_setting('app.invoice_issue_server', true), '') as m"));
       }),
     ).toEqual({ u: null, m: null });
