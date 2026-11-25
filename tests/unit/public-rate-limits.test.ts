@@ -109,16 +109,16 @@ export const PUBLIC_ENTRY_POINTS: Record<string, Entry> = {
   "/f/embed.js": { guard: "static", limit: "the same script for everyone, cached a day by browsers and CDNs", refusal: "none" },
   "/f/[token]": {
     guard: "database",
-    functions: ["intake_form", "link_preview_public"],
-    limit: "300 views per sender per form in 10 min (app.form_view_limit, app.form_view_counts), counted after the token lookup; " + PREVIEW,
+    functions: ["intake_form", "link_preview_public", "public_form_captcha_needed"],
+    limit: "300 views per sender per form in 10 min (app.form_view_limit, app.form_view_counts), counted after the token lookup; CAP-12: during a flood (public_form_captcha_needed: 5 by the sender or 50 on the form in 10 min) Turnstile is drawn; " + PREVIEW,
     refusal: PAGE_TEXT,
     sender: { leftOut: OUT_42 },
   },
   "/f/[token]/qr": { guard: "database", functions: ["intake_form"], limit: "the form page's view limit (shared counter)", refusal: PAGE_TEXT, sender: { leftOut: OUT_42 } },
   "/api/forms/[token]": {
     guard: "database",
-    functions: ["intake_form", "intake_submit"],
-    limit: "10 per sender per form in 10 min and 500 per form an hour (spam and too-large bodies counted), after the token lookup",
+    functions: ["intake_form", "intake_submit", "public_form_captcha_needed"],
+    limit: "10 per sender per form in 10 min and 500 per form an hour (spam and too-large bodies counted), after the token lookup; CAP-12: during a flood (public_form_captcha_needed: 5 by the sender or 50 on the form in 10 min) a send needs a valid Turnstile token (passes while Cloudflare cannot be asked; a refused send counted as spam)",
     refusal: JSON_429 + " (CORS headers kept)",
     sender: { leftOut: OUT_42 },
   },
@@ -175,15 +175,15 @@ export const PUBLIC_ENTRY_POINTS: Record<string, Entry> = {
   },
   "/f/card/[token]": {
     guard: "database",
-    functions: ["business_card_public", "link_preview_public"],
-    limit: "60 views per sender per card in 10 min, after the lookup; " + PREVIEW,
+    functions: ["business_card_public", "link_preview_public", "public_form_captcha_needed"],
+    limit: "60 views per sender per card in 10 min, after the lookup; CAP-12: during a flood (public_form_captcha_needed: 5 by the sender or 50 on the form in 10 min) Turnstile is drawn; " + PREVIEW,
     refusal: PAGE_TEXT,
     sender: { leftOut: OUT_42 },
   },
   "/api/forms/card/[token]": {
     guard: "database",
-    functions: ["business_card_submit"],
-    limit: "business_card_submit goes through intake_submit in the database: its limits on the card's own form (sender scoped per card)",
+    functions: ["business_card_submit", "public_form_captcha_needed"],
+    limit: "business_card_submit goes through intake_submit in the database: its limits on the card's own form (sender scoped per card); CAP-12: during a flood (public_form_captcha_needed: 5 by the sender or 50 on the form in 10 min) a send needs a valid Turnstile token (passes while Cloudflare cannot be asked; a refused send counted as spam)",
     refusal: JSON_429,
     sender: { leftOut: OUT_42 },
   },
@@ -197,22 +197,22 @@ export const PUBLIC_ENTRY_POINTS: Record<string, Entry> = {
   // BIZ-01 (owner, 11 November 2026, answer (271) ב): the business page, published to everyone like the card
   "/f/biz/[token]": {
     guard: "database",
-    functions: ["business_page_public", "link_preview_public"],
-    limit: "60 views per sender per page (keyed IP hash, scope bizpage, re-scoped per page) in 10 min, after the lookup; no page-wide cap (like the card and the widget); " + PREVIEW,
+    functions: ["business_page_public", "link_preview_public", "public_form_captcha_needed"],
+    limit: "60 views per sender per page (keyed IP hash, scope bizpage, re-scoped per page) in 10 min, after the lookup; no page-wide cap (like the card and the widget); CAP-12: during a flood (public_form_captcha_needed: 5 by the sender or 50 on the form in 10 min) Turnstile is drawn; " + PREVIEW,
     refusal: PAGE_TEXT,
     sender: { leftOut: OUT_42 },
   },
   "/api/forms/biz/[token]": {
     guard: "database",
-    functions: ["business_page_submit"],
-    limit: "business_page_submit goes through intake_submit in the database: its limits on the page's own form (sender scoped per page)",
+    functions: ["business_page_submit", "public_form_captcha_needed"],
+    limit: "business_page_submit goes through intake_submit in the database: its limits on the page's own form (sender scoped per page); CAP-12: during a flood (public_form_captcha_needed: 5 by the sender or 50 on the form in 10 min) a send needs a valid Turnstile token (passes while Cloudflare cannot be asked; a refused send counted as spam)",
     refusal: JSON_429,
     sender: { leftOut: OUT_42 },
   },
   "/f/widget/[token]": {
     guard: "database",
-    functions: ["site_widget_public"],
-    limit: "60 views per sender per widget in 10 min, after the lookup",
+    functions: ["site_widget_public", "public_form_captcha_needed"],
+    limit: "60 views per sender per widget in 10 min, after the lookup; CAP-12: during a flood (public_form_captcha_needed: 5 by the sender or 50 on the form in 10 min) Turnstile is drawn",
     refusal: PAGE_TEXT,
     sender: { leftOut: OUT_42 },
   },
@@ -225,8 +225,8 @@ export const PUBLIC_ENTRY_POINTS: Record<string, Entry> = {
   },
   "/api/forms/widget/[token]": {
     guard: "database",
-    functions: ["site_widget_submit"],
-    limit: "site_widget_submit goes through intake_submit in the database: its limits on the widget's own form (sender scoped per widget)",
+    functions: ["site_widget_submit", "public_form_captcha_needed"],
+    limit: "site_widget_submit goes through intake_submit in the database: its limits on the widget's own form (sender scoped per widget); CAP-12: during a flood (public_form_captcha_needed: 5 by the sender or 50 on the form in 10 min) a send needs a valid Turnstile token (passes while Cloudflare cannot be asked; a refused send counted as spam)",
     refusal: JSON_429,
     sender: { leftOut: OUT_42 },
   },
@@ -622,6 +622,19 @@ describe("OPS-02: every public path has a named limit", () => {
     }
   });
 
+  const factsByFunction = new Map<string, { defined: boolean; grantedToService: boolean }>();
+  const migrationFacts = (fn: string) => {
+    let facts = factsByFunction.get(fn);
+    if (!facts) {
+      facts = {
+        defined: new RegExp(`function public\\.${fn}\\s*\\(`).test(migrations),
+        grantedToService: new RegExp(`grant execute on function public\\.${fn}\\s*\\([^)]*\\) to service_role`).test(migrations),
+      };
+      factsByFunction.set(fn, facts);
+    }
+    return facts;
+  };
+
   it("a database-limited entry names functions that exist and are for the service role only", () => {
     for (const [path, entry] of Object.entries(PUBLIC_ENTRY_POINTS)) {
       expect(entry.limit.length, path).toBeGreaterThan(10);
@@ -692,10 +705,9 @@ describe("OPS-02: every public path has a named limit", () => {
       for (const fn of entry.functions ?? []) {
         // the page or route really reaches it: an .rpc("<fn>" call in the file or in what it imports
         expect(new RegExp(`\\.rpc\\(\\s*"${fn}"`).test(code), `${path} calls .rpc("${fn}"`).toBe(true);
-        expect(migrations, `${path}: public.${fn}`).toMatch(new RegExp(`function public\\.${fn}\\s*\\(`));
-        expect(migrations, `${path}: public.${fn} granted to service_role`).toMatch(
-          new RegExp(`grant execute on function public\\.${fn}\\s*\\([^)]*\\) to service_role`),
-        );
+        // judged once per function across the entries (the joined migrations are large; a function is named by many entries)
+        expect(migrationFacts(fn).defined, `${path}: public.${fn}`).toBe(true);
+        expect(migrationFacts(fn).grantedToService, `${path}: public.${fn} granted to service_role`).toBe(true);
       }
     }
   });

@@ -10,7 +10,8 @@ import { logoPublicUrl } from "@/features/branding/logo";
 import { publicBookingPath } from "@/features/booking/paths";
 import { businessPageSubmitPath } from "@/features/business-page/paths";
 import { websiteLabel } from "@/features/business-page/public";
-import { getPublicBusinessPage } from "@/features/business-page/public-server";
+import { businessPageFloodCaptcha, getPublicBusinessPage } from "@/features/business-page/public-server";
+import { TURNSTILE_ACTIONS } from "@/features/auth/turnstile";
 import { PublicCardForm } from "@/features/business-cards/components/public-card-form";
 import { PublicPrivacyNotice } from "@/features/privacy-center/components/public-privacy-notice";
 import { BotPreviewPage } from "@/features/link-preview/components/bot-preview-page";
@@ -60,6 +61,8 @@ export default async function PublicBusinessPage({ params }: Props) {
   }
 
   const logoUrl = logoPublicUrl(page.brand.logoPath);
+  // CAP-12: Turnstile only while the page's form is flooded (and both keys are set)
+  const captchaSiteKey = page.form ? await businessPageFloodCaptcha(token, clientIp(await headers())) : null;
   const hasContact = page.phone || page.whatsapp || page.website;
   return (
     // FLD-04 / DSN-17: the business's colour (corrected for contrast) on its own page
@@ -147,7 +150,7 @@ export default async function PublicBusinessPage({ params }: Props) {
             <h2 id="biz-form" className="text-lead font-semibold">
               צרו קשר
             </h2>
-            <PublicCardForm token={token} rep={page.business} submitPath={businessPageSubmitPath(token)} doneLine="נחזור אליכם בהקדם." />
+            <PublicCardForm token={token} rep={page.business} submitPath={businessPageSubmitPath(token)} doneLine="נחזור אליכם בהקדם." captchaSiteKey={captchaSiteKey} captchaAction={TURNSTILE_ACTIONS.businessPage} />
             {/* LEGAL-2 (4): the privacy notice (section 11); the phone only when the page shows it */}
             <PublicPrivacyNotice contact={{ business: page.business, email: null, phone: page.phone }} className="text-sm leading-relaxed text-ink-soft" />
           </section>

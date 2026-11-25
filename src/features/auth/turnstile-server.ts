@@ -22,6 +22,9 @@ import { CAPTCHA_FAILED, CAPTCHA_UNAVAILABLE, TURNSTILE_FIELD, type TurnstileAct
 // make our server's call fail), sign-up and the
 // reset email are refused with "try again in a minute" (owner (319) א). That case logs event `turnstile.unavailable`.
 // The address is only sent to Cloudflare (remoteip); it is never stored, logged or kept in memory past the request.
+// CAP-12 (owner (509) א): the four public forms (actions public_form, widget_form, card_form, page_form) call
+// verifyTurnstileFor() only while the database says the form is flooded (src/features/intake/flood-captcha-server.ts); like
+// the sign-in they pass while Cloudflare cannot be asked, and a missing or malformed token is refused.
 
 export const TURNSTILE_VERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 export const TURNSTILE_TIMEOUT_MS = 3_000;
@@ -136,8 +139,13 @@ export async function checkTurnstileToken({ secret, token, ip, action, hostnames
  * (owner (340) ב; its honeypot and intake_submit's limits still apply); sign-up, its "send again" and the reset email do not
  * (owner (319) א). Either way the case logs `turnstile.unavailable`. */
 export function passesWhenUnavailable(action: TurnstileAction): boolean {
-  return action === "login" || action === "contact";
+  return action === "login" || action === "contact" || FLOOD_FORM_ACTIONS.has(action);
 }
+
+// CAP-12 (owner (509) א): the public forms ask only during a flood, and then pass while Cloudflare cannot be asked (as the
+// sign-in): the flood is ours to judge, an outage of Cloudflare's is not the visitor's fault. A missing or malformed token
+// is still refused.
+const FLOOD_FORM_ACTIONS: ReadonlySet<TurnstileAction> = new Set(["public_form", "widget_form", "card_form", "page_form"]);
 
 // one line per reason and form a minute, so an attack does not flood the log
 const lastLogged = new Map<string, number>();
@@ -168,9 +176,24 @@ export async function verifyTurnstile(formData: FormData, action: TurnstileActio
 
 /** verifyTurnstile for an action that takes the token as an argument (sign-up's "send again"). */
 export async function verifyTurnstileToken(token: unknown, action: TurnstileAction, fetchImpl?: typeof fetch): Promise<{ ok: true } | { ok: false; message: string }> {
+  const check = await verifyTurnstileFor(token, action, clientIp(await headers())?.trim() ?? null, fetchImpl);
+  return check.ok ? check : { ok: false, message: check.message };
+}
+
+/**
+ * The same check with the sender's address handed in (CAP-12: the public form routes read it from their own request).
+ * Answers `refused` too, so a route can tell a refusal from a pass: ok while the check is off, passed, or (for the forms of
+ * passesWhenUnavailable) Cloudflare cannot be asked.
+ */
+export async function verifyTurnstileFor(
+  token: unknown,
+  action: TurnstileAction,
+  ipAddress: string | null,
+  fetchImpl?: typeof fetch,
+): Promise<{ ok: true } | { ok: false; message: string; missing: boolean }> {
   const keys = currentKeys();
   if ("off" in keys) return { ok: true };
-  const ip = clientIp(await headers())?.trim() ?? null;
+  const ip = ipAddress?.trim() || null;
   const outcome = await checkTurnstileToken({
     secret: keys.secret,
     token,
@@ -183,8 +206,8 @@ export async function verifyTurnstileToken(token: unknown, action: TurnstileActi
   if (outcome.result === "unavailable") {
     const passes = passesWhenUnavailable(action);
     await noteOutcome(outcome, action);
-    return passes ? { ok: true } : { ok: false, message: CAPTCHA_UNAVAILABLE };
+    return passes ? { ok: true } : { ok: false, message: CAPTCHA_UNAVAILABLE, missing: false };
   }
   await noteOutcome(outcome, action);
-  return { ok: false, message: CAPTCHA_FAILED };
+  return { ok: false, message: CAPTCHA_FAILED, missing: outcome.reason === "missing_token" };
 }

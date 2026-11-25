@@ -10,7 +10,7 @@ import { logoPublicUrl } from "@/features/branding/logo";
 import { PublicCardForm } from "@/features/business-cards/components/public-card-form";
 import { PublicPrivacyNotice } from "@/features/privacy-center/components/public-privacy-notice";
 import { cardVCardPath } from "@/features/business-cards/paths";
-import { getPublicCard } from "@/features/business-cards/public-server";
+import { cardFloodCaptcha, getPublicCard } from "@/features/business-cards/public-server";
 import { clientIp } from "@/lib/keyed-ip-hash";
 import { BotPreviewPage } from "@/features/link-preview/components/bot-preview-page";
 import { botPreviewMetadata } from "@/features/link-preview/bot-preview";
@@ -59,6 +59,8 @@ export default async function PublicCardPage({ params }: Props) {
       </main>
     );
   }
+  // CAP-12: Turnstile only while the card's form is flooded (and both keys are set)
+  const captchaSiteKey = card.form ? await cardFloodCaptcha(token, clientIp(await headers())) : null;
 
   const logoUrl = logoPublicUrl(card.brand.logoPath);
   return (
@@ -116,7 +118,7 @@ export default async function PublicCardPage({ params }: Props) {
             <h2 id="card-form" className="text-lead font-semibold">
               השאירו פרטים
             </h2>
-            <PublicCardForm token={token} rep={card.name} />
+            <PublicCardForm token={token} rep={card.name} captchaSiteKey={captchaSiteKey} />
             {/* LEGAL-2 (4): the privacy notice (section 11); the card's own contact details */}
             <PublicPrivacyNotice contact={{ business: card.business, email: card.email, phone: card.phone }} className="text-sm leading-relaxed text-ink-soft" />
           </section>

@@ -21,7 +21,8 @@ type Options = {
   publicForm: boolean;
   // owner (275) א: while the Turnstile site key is set, every page but the customer pages under /f/ (turnstileAllowed in
   // src/lib/supabase/proxy.ts): the widget's script and challenge frame come from TURNSTILE_ORIGIN, and a client-side move
-  // into the sign-in, sign-up or forgot-password page keeps the policy of the first page loaded
+  // into the sign-in, sign-up or forgot-password page keeps the policy of the first page loaded. CAP-12 (owner (509) א): of
+  // the customer pages, only the four public form pages that draw the widget during a flood (FLOOD_CAPTCHA_PAGES there)
   turnstile?: boolean;
   // OPS-05: the Sentry ingest origin of the browser DSN (https://<host>, from sentryIngestOrigin), only where Sentry may load:
   // production with a DSN, never a customer page under /f/. connect-src only, never a wider pattern than that host.

@@ -8,6 +8,9 @@
 export const CAPTCHA_FAILED = "בדיקת האבטחה לא הושלמה. חכו שהבדיקה מעל הכפתור תסתיים ונסו שוב.";
 export const CAPTCHA_UNAVAILABLE = "לא הצלחנו להשלים את בדיקת האבטחה כרגע. נסו שוב בעוד דקה.";
 
+/** CAP-12: a public form asks for the check while it receives many inquiries (shown above the widget, after a refused send). */
+export const FLOOD_CAPTCHA_NEEDED = "הטופס מקבל הרבה פניות כרגע. השלימו את בדיקת האבטחה שמעל הכפתור ושלחו שוב.";
+
 /** The official script, explicit rendering (the widget is drawn by ./components/turnstile-widget.tsx). */
 export const TURNSTILE_SCRIPT_URL = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
 
@@ -29,6 +32,13 @@ export const TURNSTILE_ACTIONS = {
   resend: "resend",
   contact: "contact",
   magicLink: "magic_link",
+  // CAP-12 (owner (509) א): the four public forms, only while the database says the form is flooded
+  // (public.public_form_captcha_needed; src/features/intake/flood-captcha-server.ts); like sign-in they pass while Cloudflare
+  // cannot be asked
+  publicForm: "public_form",
+  siteWidget: "widget_form",
+  businessCard: "card_form",
+  businessPage: "page_form",
 } as const;
 
 export type TurnstileAction = (typeof TURNSTILE_ACTIONS)[keyof typeof TURNSTILE_ACTIONS];

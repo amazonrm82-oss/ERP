@@ -7,6 +7,7 @@ import { clientIp, keyedIpHash as keyedHash } from "@/lib/keyed-ip-hash";
 import { serverLog } from "@/lib/log-server";
 import { RATE_LIMITED_TEXT, rateLimitedJson } from "@/lib/public-rate-limit";
 import { createServiceClient } from "@/lib/supabase/service";
+import { floodCaptchaCheck, floodCaptchaSiteKey } from "@/features/intake/flood-captcha-server";
 
 import { publicBusinessPageFrom, type PublicBusinessPage } from "./public";
 import { errorCode } from "@/lib/db-read";
@@ -42,6 +43,17 @@ export async function getPublicBusinessPage(token: string, ip: string | null): P
   return publicBusinessPageFrom(data) ?? "not-found";
 }
 
+/**
+ * CAP-12 (owner (509) א): the Turnstile site key while the page's form is flooded (public.public_form_captcha_needed, service_role
+ * only, a boolean), else null: the page then draws the widget. Not a view: nothing is counted.
+ */
+export async function businessPageFloodCaptcha(token: string, ip: string | null): Promise<string | null> {
+  if (!TOKEN.test(token)) return null;
+  const service = createServiceClient();
+  if (!service) return null;
+  return floodCaptchaSiteKey("page", () => service.rpc("public_form_captcha_needed", { p_kind: "page", p_token: token, p_ip_hash: keyedIpHash(ip) }));
+}
+
 const MESSAGES = {
   notFound: "הדף לא נמצא או שאינו פעיל.",
   notConfigured: "הדף אינו זמין כרגע.",
@@ -53,7 +65,8 @@ const MESSAGES = {
   error: "משהו השתבש. נסו שוב בעוד רגע.",
 } as const;
 
-export type BusinessPageReply = { ok: true } | { ok: false; message: string };
+// captcha: CAP-12, the Turnstile site key while the form is flooded and this send carried no valid token
+export type BusinessPageReply = { ok: true } | { ok: false; message: string; captcha?: string };
 
 const json = (status: number, reply: BusinessPageReply) => Response.json(reply, { status, headers: { "Cache-Control": "no-store" } });
 
@@ -90,13 +103,24 @@ export async function handleBusinessPageSubmit(request: Request, token: string):
   };
   if (!payload.full_name || (!payload.phone && !payload.email)) return json(400, { ok: false, message: MESSAGES.missing });
 
+  // CAP-12: only while the form is flooded, the send needs a valid Turnstile token. A refused send is still handed to the
+  // submit as spam with nothing in it (counted against the sender, nothing kept), so the flood holds while refused sends keep coming
+  const ipHash = keyedIpHash(clientIp(request.headers));
+  const flood = await floodCaptchaCheck(
+    "page",
+    () => service.rpc("public_form_captcha_needed", { p_kind: "page", p_token: token, p_ip_hash: ipHash }),
+    body,
+    clientIp(request.headers),
+  );
+
   const { error } = await service.rpc("business_page_submit", {
     p_token: token,
-    p_payload: payload as unknown as Json,
-    p_ip_hash: keyedIpHash(clientIp(request.headers)),
-    p_user_agent: request.headers.get("user-agent")?.slice(0, 300) ?? null,
-    p_is_spam: isSpam,
+    p_payload: (flood.ok ? payload : {}) as unknown as Json,
+    p_ip_hash: ipHash,
+    p_user_agent: flood.ok ? (request.headers.get("user-agent")?.slice(0, 300) ?? null) : null,
+    p_is_spam: !flood.ok || isSpam,
   });
+  if (!flood.ok) return json(403, { ok: false, message: flood.message, captcha: flood.captcha });
   if (error) {
     if (error.code === "P0002") return json(404, { ok: false, message: MESSAGES.notFound });
     if (error.hint === "rate_limited") return rateLimitedJson({ ok: false, message: MESSAGES.rateLimited });

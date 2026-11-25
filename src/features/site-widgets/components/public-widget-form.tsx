@@ -8,18 +8,25 @@ import { CheckIcon } from "@/components/ui/icons";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { collectAttribution } from "@/features/intake/attribution";
 import { HONEYPOT_FIELD, STARTED_AT_FIELD } from "@/features/intake/fields";
+import { FloodCaptcha } from "@/features/intake/components/flood-captcha";
+import { TURNSTILE_ACTIONS, TURNSTILE_FIELD, type TurnstileAction } from "@/features/auth/turnstile";
 
 import { widgetSubmitPath } from "../paths";
 
-type Reply = { ok: true } | { ok: false; message: string };
+type Reply = { ok: true } | { ok: false; message: string; captcha?: string };
 
 /** SPD-07: the site widget's short form; posts to /api/forms/widget/<token>, and the lead goes through intake_submit. */
-export function PublicWidgetForm({ token, business }: { token: string; business: string }) {
+// captchaSiteKey: CAP-12, the Turnstile site key when the page was drawn while the form is flooded, else null
+export function PublicWidgetForm({ token, business, captchaSiteKey = null }: { token: string; business: string; captchaSiteKey?: string | null }) {
+  const captchaAction: TurnstileAction = TURNSTILE_ACTIONS.siteWidget;
   const [startedAt] = useState(() => Date.now());
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [done, setDone] = useState(false);
+  // CAP-12: the widget's site key while the form asks for the check, and the last answer (which used the widget's token)
+  const [captchaKey, setCaptchaKey] = useState<string | null>(captchaSiteKey);
+  const [answer, setAnswer] = useState<{ ok: boolean } | null>(null);
   const doneRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (done) doneRef.current?.focus();
@@ -54,11 +61,17 @@ export function PublicWidgetForm({ token, business }: { token: string; business:
           message: value("message"),
           [HONEYPOT_FIELD]: value(HONEYPOT_FIELD),
           [STARTED_AT_FIELD]: startedAt,
+          // CAP-12: the widget's token, only while it is drawn
+          ...(captchaKey ? { [TURNSTILE_FIELD]: value(TURNSTILE_FIELD) } : {}),
         }),
       });
       const reply = (await res.json()) as Reply;
+      setAnswer({ ok: reply.ok });
       if (reply.ok) setDone(true);
-      else setError(reply.message);
+      else {
+        setError(reply.message);
+        if (reply.captcha) setCaptchaKey(reply.captcha);
+      }
     } catch {
       setError("אין חיבור לשרת כרגע. בדקו את החיבור לאינטרנט ונסו שוב.");
     } finally {
@@ -92,6 +105,7 @@ export function PublicWidgetForm({ token, business }: { token: string; business:
           <input type="text" name={HONEYPOT_FIELD} tabIndex={-1} autoComplete="off" />
         </label>
       </div>
+      <FloodCaptcha siteKey={captchaKey} action={captchaAction} answer={answer} />
       <SubmitButton pending={pending} pendingText="שולחים…" className="w-full">
         שליחת הפרטים
       </SubmitButton>

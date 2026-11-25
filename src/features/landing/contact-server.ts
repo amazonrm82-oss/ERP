@@ -58,5 +58,5 @@ export async function handleContact(request: Request): Promise<Response> {
     const value = request.headers.get(name);
     if (value) forwarded.set(name, value);
   }
-  return handleIntake(new Request(request.url, { method: "POST", headers: forwarded, body: JSON.stringify(intakeBody) }), token, "form");
+  return handleIntake(new Request(request.url, { method: "POST", headers: forwarded, body: JSON.stringify(intakeBody) }), token, "form", { captchaChecked: true });
 }

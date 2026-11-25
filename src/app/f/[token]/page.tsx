@@ -7,7 +7,7 @@ import { PublicBrandHeader, PublicPageFooter } from "@/features/branding/compone
 import { logoPublicUrl } from "@/features/branding/logo";
 import { PublicLeadForm } from "@/features/intake/components/public-lead-form";
 import { PublicPrivacyNotice } from "@/features/privacy-center/components/public-privacy-notice";
-import { getPublicForm, INACTIVE_FORM_TEXT } from "@/features/intake/public-form";
+import { getPublicForm, getPublicFormFloodCaptcha, INACTIVE_FORM_TEXT } from "@/features/intake/public-form";
 import { cn } from "@/lib/cn";
 import { BotPreviewPage } from "@/features/link-preview/components/bot-preview-page";
 import { botPreviewMetadata } from "@/features/link-preview/bot-preview";
@@ -50,6 +50,8 @@ export default async function PublicFormPage({ params, searchParams }: Props) {
   const form = await loadForm(token);
   const found = form !== null && typeof form === "object" ? form : null;
   const logoUrl = found ? logoPublicUrl(found.brand.logoPath) : null;
+  // CAP-12: Turnstile only while the form is flooded (and both keys are set)
+  const captchaSiteKey = found ? await getPublicFormFloodCaptcha(token, await headers()) : null;
 
   return (
     // FLD-04 / DSN-17: the business's colour (corrected for contrast) on its own page
@@ -66,7 +68,7 @@ export default async function PublicFormPage({ params, searchParams }: Props) {
               {found.intro ? <p className="mt-1 whitespace-pre-wrap text-ink-soft">{found.intro}</p> : null}
             </PublicBrandHeader>
             <div className="mt-6">
-              <PublicLeadForm token={token} fields={found.fields} submitLabel={found.submitLabel} whatsappUrl={found.thanks.whatsappUrl} callback={found.callback} channelChoice={found.channelChoice} localeChoice={found.localeChoice} products={found.products} marketingConsent={found.marketingConsent} />
+              <PublicLeadForm token={token} fields={found.fields} submitLabel={found.submitLabel} whatsappUrl={found.thanks.whatsappUrl} callback={found.callback} channelChoice={found.channelChoice} localeChoice={found.localeChoice} products={found.products} marketingConsent={found.marketingConsent} captchaSiteKey={captchaSiteKey} />
             </div>
             {/* LEGAL-2 (4): the privacy notice (section 11) */}
             <PublicPrivacyNotice contact={found.notice ?? { business: null, email: null, phone: null }} />

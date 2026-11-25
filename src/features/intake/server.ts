@@ -15,6 +15,7 @@ import { HONEYPOT_FIELD, STARTED_AT_FIELD, type IntakeField } from "./fields";
 import { INACTIVE_FORM_TEXT, readPublicForm } from "./public-form";
 import { checkSubmission, wrongField, type RawValues } from "./public-validate";
 import { serverLog } from "@/lib/log-server";
+import { floodCaptchaCheck } from "./flood-captcha-server";
 
 export type IntakeKind = "form" | "webhook";
 
@@ -159,7 +160,8 @@ function nonNull(values: Record<string, string | null>): RawValues {
 }
 
 // field: which form field was wrong, so the hosted form can mark it (FXA-02)
-type Reply = { ok: boolean; message: string; redirectUrl?: string | null; field?: string };
+// captcha: CAP-12, the Turnstile site key while the form is flooded and this send carried no valid token
+type Reply = { ok: boolean; message: string; redirectUrl?: string | null; field?: string; captcha?: string };
 
 const MESSAGES = {
   notConfigured: "קליטת הלידים עוד לא הוגדרה במערכת.",
@@ -179,7 +181,13 @@ const MESSAGES = {
  * One submission from a public form (kind 'form') or a webhook (kind 'webhook').
  * Answers JSON, or a redirect for a classic HTML form post from another site.
  */
-export async function handleIntake(request: Request, token: string, kind: IntakeKind): Promise<Response> {
+export async function handleIntake(
+  request: Request,
+  token: string,
+  kind: IntakeKind,
+  // LND-20's contact route checked Turnstile itself (always, action contact), so the flood check is not asked again
+  options: { captchaChecked?: boolean } = {},
+): Promise<Response> {
   const wantsRedirect = kind === "form" && (request.headers.get("accept") ?? "").includes("text/html");
   const respond = (status: number, reply: Reply) => {
     if (wantsRedirect && reply.ok && reply.redirectUrl) {
@@ -208,6 +216,21 @@ export async function handleIntake(request: Request, token: string, kind: Intake
   }
   if (!body) {
     return respond(400, { ok: false, message: MESSAGES.badRequest });
+  }
+
+  // CAP-12 (owner (509) א): only while the database calls this form flooded, the send needs a valid Turnstile token. A refused
+  // send is counted like spam (nothing of it is kept), so the flood holds while refused sends keep coming.
+  if (kind === "form" && !options.captchaChecked) {
+    const flood = await floodCaptchaCheck(
+      "form",
+      () => service.rpc("public_form_captcha_needed", { p_kind: "form", p_token: token, p_ip_hash: ipHash }),
+      body,
+      clientIp(request.headers),
+    );
+    if (!flood.ok) {
+      await service.rpc("intake_submit", { p_token: token, p_kind: kind, p_payload: {}, p_ip_hash: ipHash, p_user_agent: null, p_is_spam: true });
+      return respond(403, { ok: false, message: flood.message, captcha: flood.captcha });
+    }
   }
 
   // Spam checks of the hosted form: a hidden field a person never fills, and

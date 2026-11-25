@@ -8,21 +8,42 @@ import { CheckIcon } from "@/components/ui/icons";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { collectAttribution } from "@/features/intake/attribution";
 import { HONEYPOT_FIELD, STARTED_AT_FIELD } from "@/features/intake/fields";
+import { FloodCaptcha } from "@/features/intake/components/flood-captcha";
+import { TURNSTILE_ACTIONS, TURNSTILE_FIELD, type TurnstileAction } from "@/features/auth/turnstile";
 
 import { cardSubmitPath } from "../paths";
 
-type Reply = { ok: true } | { ok: false; message: string };
+type Reply = { ok: true } | { ok: false; message: string; captcha?: string };
 
 /**
  * BIZ-02: "leave details" on a business card; posts to /api/forms/card/<token>, and the lead goes to the card's rep.
  * BIZ-01 reuses it on the business page with its own route (`submitPath`) and thank-you line (`doneLine`).
  */
-export function PublicCardForm({ token, rep, submitPath, doneLine }: { token: string; rep: string; submitPath?: string; doneLine?: string }) {
+// captchaSiteKey: CAP-12, the Turnstile site key when the page was drawn while the form is flooded, else null; captchaAction:
+// the business page's own action when it reuses this form
+export function PublicCardForm({
+  token,
+  rep,
+  submitPath,
+  doneLine,
+  captchaSiteKey = null,
+  captchaAction = TURNSTILE_ACTIONS.businessCard,
+}: {
+  token: string;
+  rep: string;
+  submitPath?: string;
+  doneLine?: string;
+  captchaSiteKey?: string | null;
+  captchaAction?: TurnstileAction;
+}) {
   const [startedAt] = useState(() => Date.now());
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [done, setDone] = useState(false);
+  // CAP-12: the widget's site key while the form asks for the check, and the last answer (which used the widget's token)
+  const [captchaKey, setCaptchaKey] = useState<string | null>(captchaSiteKey);
+  const [answer, setAnswer] = useState<{ ok: boolean } | null>(null);
   const doneRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (done) doneRef.current?.focus();
@@ -57,11 +78,17 @@ export function PublicCardForm({ token, rep, submitPath, doneLine }: { token: st
           message: value("message"),
           [HONEYPOT_FIELD]: value(HONEYPOT_FIELD),
           [STARTED_AT_FIELD]: startedAt,
+          // CAP-12: the widget's token, only while it is drawn
+          ...(captchaKey ? { [TURNSTILE_FIELD]: value(TURNSTILE_FIELD) } : {}),
         }),
       });
       const reply = (await res.json()) as Reply;
+      setAnswer({ ok: reply.ok });
       if (reply.ok) setDone(true);
-      else setError(reply.message);
+      else {
+        setError(reply.message);
+        if (reply.captcha) setCaptchaKey(reply.captcha);
+      }
     } catch {
       setError("אין חיבור לשרת כרגע. בדקו את החיבור לאינטרנט ונסו שוב.");
     } finally {
@@ -95,6 +122,7 @@ export function PublicCardForm({ token, rep, submitPath, doneLine }: { token: st
           <input type="text" name={HONEYPOT_FIELD} tabIndex={-1} autoComplete="off" />
         </label>
       </div>
+      <FloodCaptcha siteKey={captchaKey} action={captchaAction} answer={answer} />
       <SubmitButton pending={pending} pendingText="שולחים…" className="w-full">
         שליחת הפרטים
       </SubmitButton>
