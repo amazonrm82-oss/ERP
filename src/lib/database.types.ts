@@ -5040,6 +5040,8 @@ export type Database = {
       // USR-09
       invitation_job_compose: { Args: { p_job: string; p_lease: string }; Returns: Json };
       signup_job_compose: { Args: { p_job: string; p_lease: string }; Returns: Json };
+      // BIL-09 (owner (511) א): the email to the owners when a charge fails
+      billing_notice_compose: { Args: { p_job: string; p_lease: string }; Returns: Json };
       invitation_email_queue: { Args: { p_org: string; p_invitation: string }; Returns: Json };
       invitation_email_status: { Args: { p_org: string }; Returns: Json };
       scheduled_report_create: {

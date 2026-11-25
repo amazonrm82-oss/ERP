@@ -58,10 +58,12 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.invoice_inbox_reader": "99de40d9023ae32f36c220d23e4e78a4",
   // 021345's list plus documents.pull and documents.import
   // LND-13 sender (_landing_waitlist_sender.sql, owner (491) א, was 9c9ed264…): waitlist.send added, every other kind unchanged
-  "app.job_kinds": "f15b089422a968c7439d9ee21861f97c",
+  // BIL-09 (_billing_notice_emails.sql, owner (511) א, was f15b0894…): billing.notice added, every other kind unchanged
+  "app.job_kinds": "72c60811673c56bc9a9c1024d136d66c",
   // 021345's body plus one branch: exactly {pull_id} for the two kinds
   // LND-13 sender (_landing_waitlist_sender.sql, owner (491) א, was 014c6e2d…): 021354's body plus one branch, exactly {waitlist_id}
-  "app.job_payload_ok": "42245913e7cb66acad2619b845803c2c",
+  // BIL-09 (_billing_notice_emails.sql, owner (511) א, was 42245913…): 021367's body plus one branch, exactly {request_id, user_id, kind}
+  "app.job_payload_ok": "d40451171b4aba7463c529a2f3baf6af",
   // 021377 (_invoice_lookup_by_match.sql, was 0bf68f6e39618b6a1f84822734ca960b): 021355's body; the periodic pull starts 2 days
   // before the last done pull's last day (was 1), so a document held back while its issue request was live is read again.
   "app.queue_invoice_document_pulls": "357ae20979cadad3bc4db3f6bccf1c52",
