@@ -1044,6 +1044,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       // DOC-06 (owner (477) ג) redefines public.invoice_issue_claim() of _invoice_issue_payments.sql, app.invoice_document_take()
       // of _invoice_pull_short_ref.sql and app.queue_invoice_document_pulls() of _invoice_document_pulls.sql last
       "_invoice_lookup_by_match.sql",
+      // RVW-138 redefines app.document_delivery_send_email() of _document_delivery_provider.sql and public.invoice_issue_claim()
+      // of _invoice_lookup_by_match.sql last (the provider's email judged against blocks and the sending pause)
+      "_provider_email_consent.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
