@@ -1074,6 +1074,34 @@ and build this CRM here instead. The old code is preserved on the branch
   server at sign-in (`recordDeviceLabel`, never throws; Auth sees only `mexuz-server`). A signed-out device keeps API access until its
   access token expires (about an hour), as "ניתוק כל המכשירים האחרים". The advisor's findings on the two definers and the two app
   tables are expected.
+  Unpaid suspension (BIL-09, owner (511) א; migration 021383, applied by the courier and md5 checked 25 November 2026; an independent
+  review and two delta reviews): a business billing made read-only after 3 failed charges (`app.billing_unpaid_read_only_since`: the
+  `billing.read_only` mark at exactly `payment_closed_at`, no staff touch since, no open BIL-10 cancel) is suspended by pg_cron
+  `crm-billing-unpaid-suspensions` (hourly :37, `app.run_billing_unpaid_suspensions`, one run at a time, rows in
+  `app.billing_unpaid_suspensions`) 30 days later, never before 7 full days after the run first sees it, with a week's bell notice (retried
+  while it reaches no owner, then on schedule) and the mark `billing.unpaid_suspended`; BIL-11 covers it (`app.subscription_end_since`, last
+  redefined there); paying reopens it through `app.billing_reopenable` (unchanged). `cancel_open` is unreachable in practice (accepted).
+  In use (BIL-09 failed-charge email, owner 25 November 2026, answer (511) א; migration 021384, applied by the courier and md5 checked
+  25 November 2026; an independent review and two delta reviews): the OPS-04 worker (same route and secret) claims `billing.notice`
+  (payload `{request_id, user_id, kind}` only, kind charge_failed|renewal_failed|renewal_final), queued by pg_cron `crm-billing-notices`
+  (`app.queue_billing_notices`, every 10 minutes, one run at a time) only while a worker asked for the kind in the last day: a charge request
+  of Mexuz's own billing that ended in the last 2 days (`app.billing_notice_ended_at` = closed_at, else finished_at; index
+  `billing_requests_notice_ended_idx`) as the customer's failed try (`app.billing_notice_kind` over `app.billing_try_counts`), one job per
+  active owner of an open business, once per request and person (`app.billing_notice_sends`); caps `app.billing_notice_limits` (10 a
+  business and 5 a person a day, 500 a run). With the service key the worker calls only `public.billing_notice_compose()` (service_role,
+  live lease): re-checks the queued row, the failed try and kind, that no later paid charge settled it (`paid_since`: for a renewal email a
+  renewal of the same cycle or a purchase, never a pack, seats or upgrade; for charge_failed the same purpose), renewal_final only while
+  billing's read-only closure stands, the open business, the active owner with a plain address; answers only `{to, first_name,
+  business_name, kind, amount_agorot, day}` or `{refused}`; never card data, token, provider id or error code. DRAFT text
+  `billing-notice-draft-1`, service only, from "מקסוז" `<RESEND_FROM>`. `app.job_kinds` / `app.job_payload_ok` last redefined in 021384.
+  Pinned by md5 in test 284. The advisor's finding on `app.billing_notice_sends` is expected.
+  SMS pack purchase (SMS-04/BIL-13, owner (510) א; migrations 021385 and 021387 (validate), applied by the courier and md5 checked
+  25 November 2026; an independent review and two delta reviews): the owner (`app.billing_owner_check`) buys a pack (300/1,000/5,000) on
+  `/settings/plan` through `public.billing_sms_pack_begin` (price from `app.sms_packs()` plus VAT recomputed under lock, saved method, one
+  open charge, refused when closed, without `sms`, or while a BIL-10 cancel is scheduled); `public.billing_sms_pack_quote` for owners/admins;
+  a paid pack is granted once (`app.billing_sms_grants`) through `app.sms_balance_move('purchase')` and never reopens a business.
+  `public.billing_claim`, `app.billing_apply_paid`, `app.billing_charge_end` (pins in test 396) and `public.platform_billing_requests` were
+  last redefined in 021385. Fake billing provider only. The advisor's findings on the two definers and the two app tables are expected.
   In use (OPS-04, owner 26 October 2026, answer (א) and wave 3 use (1); conditions of 2 November 2026, answers (52)-(55); migration
    `_jobs_queue.sql`): the background job worker (`src/features/jobs/run-server.ts`, route `POST /api/jobs/run`, public prefix in
    `src/lib/supabase/proxy.ts`), woken by `app.wake_job_worker()` (pg_cron `crm-jobs-wake`, pg_net; `app.settings` `jobs_run_url`,
