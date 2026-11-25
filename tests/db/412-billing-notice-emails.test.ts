@@ -159,13 +159,43 @@ describe("BIL-09: billing.notice emails (021384)", () => {
     const finalJob = await claimNotice(rows.find((r) => r.request_id === final)!.job_id);
     expect(await compose(finalJob)).toEqual({ refused: "not_read_only" });
     await asService((q) => q("select public.finish_job($1, $2, false, null, true)", [finalJob.id, finalJob.lease]));
-    // a later paid charge of the same purpose answers charge_failed; any later paid charge answers a renewal email
+    // a later paid charge of the same purpose answers charge_failed
     await failed(org, owner.id, { purpose: "seats", status: "paid", code: "none" });
-    for (const id of [seats, renewal]) {
-      const job = await claimNotice(rows.find((r) => r.request_id === id)!.job_id);
-      expect(await compose(job)).toEqual({ refused: "paid_since" });
-      await asService((q) => q("select public.finish_job($1, $2, false, null, true)", [job.id, job.lease]));
-    }
+    const seatsJob = await claimNotice(rows.find((r) => r.request_id === seats)!.job_id);
+    expect(await compose(seatsJob)).toEqual({ refused: "paid_since" });
+    await asService((q) => q("select public.finish_job($1, $2, false, null, true)", [seatsJob.id, seatsJob.lease]));
+    // delta review: seats or an SMS pack paid later never settle a failed renewal; a purchase does
+    await asAdmin((q) =>
+      q(
+        `insert into app.billing_requests (organization_id, kind, purpose, status, sms_pack, net_agorot, vat_rate_bp, vat_agorot, total_agorot, provider, created_at)
+         values ($1, 'charge', 'sms_pack', 'paid', 300, 3500, 1800, 630, 4130, 'fake', clock_timestamp())`,
+        [org],
+      ),
+    );
+    const renewalRow = rows.find((r) => r.request_id === renewal)!;
+    let job = await claimNotice(renewalRow.job_id);
+    expect(await compose(job)).toMatchObject({ kind: "renewal_failed", to: owner.email });
+    // the composer answered; the send failed and the job is tried again: by then a purchase settled it
+    await asService((q) => q("select public.finish_job($1, $2, false, null, false)", [job.id, job.lease]));
+    await failed(org, owner.id, { purpose: "purchase", status: "paid", code: "none" });
+    job = await claimNotice(renewalRow.job_id);
+    expect(await compose(job)).toEqual({ refused: "paid_since" });
+    await asService((q) => q("select public.finish_job($1, $2, false, null, true)", [job.id, job.lease]));
+  });
+
+  it("delta review: a later paid renewal of the same cycle settles a renewal email; another cycle's does not", async () => {
+    const { owner, org } = await paidOrg("bilnote-k");
+    const r1 = await failed(org, owner.id, { purpose: "renewal", start: "2026-05-01", attempt: 1 });
+    await queue();
+    const row = (await sends(org)).find((r) => r.request_id === r1)!;
+    await failed(org, owner.id, { purpose: "renewal", start: "2026-06-01", status: "paid", code: "none" });
+    let job = await claimNotice(row.job_id);
+    expect(await compose(job)).toMatchObject({ kind: "renewal_failed" });
+    await asService((q) => q("select public.finish_job($1, $2, false, null, false)", [job.id, job.lease]));
+    await failed(org, owner.id, { purpose: "renewal", start: "2026-05-01", status: "paid", code: "none", attempt: 2 });
+    job = await claimNotice(row.job_id);
+    expect(await compose(job)).toEqual({ refused: "paid_since" });
+    await asService((q) => q("select public.finish_job($1, $2, false, null, true)", [job.id, job.lease]));
   });
 
   it("review 1: renewal_final goes while billing made the business read-only", async () => {

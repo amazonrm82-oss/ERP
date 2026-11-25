@@ -16,6 +16,9 @@
 --   last_turn_at; ended_at / ended_reason (paid | staff | status_changed | changed | cancel_open: a BIL-10 cancel opened).
 --   suspend_at is never sooner than the start of the local day 8 days after the run first saw the closure, so even a
 --   closure older than 30 days at the first run (or one with no owner to tell) keeps 7 full days after the notice try.
+--   cancel_open is unreachable in practice (public.billing_cancel_schedule needs an active paid period, which a business
+--   billing made read-only has not); kept as a guard. A closure ended that way stays unsuspended even when the cancel
+--   ends later (accepted: a new closure gets its own row).
 -- * The one rule of such a closure: app.billing_unpaid_read_only_since(org) = payment_closed_at while the business is
 --   'read_only', not deleted, the mark 'billing.read_only' is at exactly that time, no staff touch at or after it (any
 --   app.platform_assignments row or an 'organization.status' entry: BIL-11's rule) and no BIL-10 cancel is open (a cancel's
@@ -31,7 +34,7 @@
 --        pending, or deleted, is left out before any lock and judged again under the locks. Everything is judged again
 --        under the locks (the rule above).
 --        A week before (from 8 days before suspend_at): one bell notice to the active owners; counted only when it reached
---        one (else tried again next run); a late notice moves the suspension to the start of the local day today + 8, so the
+--        one (else tried again on every run; if it still reached nobody 7 days after suspend_at, suspended on schedule); a late notice moves the suspension to the start of the local day today + 8, so the
 --        date it names holds (7 full days). With no active owner at all the business is suspended on its schedule.
 --        At suspend_at: 'read_only' -> 'suspended', suspend_done_at = now() and the mark 'billing.unpaid_suspended' at the same
 --        now() (organizations_track_suspension opens the org_suspensions row with the same now()); one notice.
@@ -234,7 +237,10 @@ begin
         continue;
       end if;
 
+      -- delta review: while an active owner exists the notice is tried on every run; if it still reached nobody 7 days after
+      -- the (unmoved) suspension day, the business is suspended on schedule, as when there is no owner to tell
       if v_row.notice_at is null
+         and p_now < v_row.suspend_at + interval '7 days'
          and exists (select 1 from public.memberships m
                       where m.organization_id = t.organization_id and m.status = 'active' and m.role = 'owner') then
         -- a week before, once; a late run moves the suspension to the start of the local day today + 8
@@ -249,7 +255,10 @@ begin
           update app.billing_unpaid_suspensions r set notice_at = p_now, suspend_at = v_at where r.id = t.id;
           v_notices := v_notices + 1;
         end if;
-      elsif p_now >= v_row.suspend_at then
+      elsif p_now >= v_row.suspend_at
+            and (v_row.notice_at is not null or p_now >= v_row.suspend_at + interval '7 days'
+                 or not exists (select 1 from public.memberships m
+                                 where m.organization_id = t.organization_id and m.status = 'active' and m.role = 'owner')) then
         update public.organizations o set status = 'suspended' where o.id = t.organization_id and o.status = 'read_only';
         if not found then
           update app.billing_unpaid_suspensions r set ended_at = p_now, ended_reason = 'status_changed' where r.id = t.id;

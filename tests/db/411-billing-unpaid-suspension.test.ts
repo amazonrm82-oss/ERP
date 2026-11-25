@@ -150,6 +150,30 @@ describe("BIL-09: suspended 30 days after billing made the business read-only (0
     expect(await orgStatus(org)).toBe("suspended");
   });
 
+  it("delta review: an owner exists but the notice reaches nobody: tried every run, then suspended 7 days after the day", async () => {
+    const { org } = await paidOrg("bil09j");
+    await closeForPayment(org, 31);
+    // inside one transaction, a trigger drops every new notice of this business (taken away before the commit)
+    const answers = await asAdmin(async (q) => {
+      await q(`create function pg_temp.bil09_drop_notice() returns trigger language plpgsql as $f$
+               begin if new.organization_id = '${org}'::uuid then return null; end if; return new; end $f$`);
+      await q("create trigger bil09_drop_notice before insert on public.notifications for each row execute function pg_temp.bil09_drop_notice()");
+      const at = (days: number) => new Date(Date.now() + days * DAY).toISOString();
+      const call = async (days: number) =>
+        (await one<{ r: Answer }>(q, "select app.run_billing_unpaid_suspensions($1::timestamptz, 200, $2) as r", [at(days), org])).r;
+      const out = [await call(0), await call(9), await call(16)];
+      await q("drop trigger bil09_drop_notice on public.notifications");
+      await q("drop function pg_temp.bil09_drop_notice()");
+      return out;
+    });
+    expect(answers[0]).toMatchObject({ opened: 1, notices: 0, suspended: 0 });
+    // past the day, still within its 7 days: tried again, not suspended
+    expect(answers[1]).toMatchObject({ notices: 0, suspended: 0 });
+    expect(answers[2]).toMatchObject({ notices: 0, suspended: 1 });
+    expect(await orgStatus(org)).toBe("suspended");
+    expect((await rowOf(org)).notice_at).toBeNull();
+  });
+
   it("a BIL-10 cancel opened meanwhile ends the row 'cancel_open'", async () => {
     const { org } = await paidOrg("bil09i");
     await closeForPayment(org, 31);

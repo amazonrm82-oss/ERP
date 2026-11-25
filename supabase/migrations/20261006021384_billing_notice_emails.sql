@@ -20,8 +20,9 @@
 --   status active) of a business that is not deleted and has no ADM-03 deletion pending. Caps (app.billing_notice_limits; a
 --   transaction may only lower them): 10 a business in 24 hours, 5 a person in 24 hours, 500 a run; one run at a time.
 -- * public.billing_notice_compose(job, lease) (service_role, the live lease only): re-checks the queued row is this job's,
---   the request is still a customer's failed try of that business, no later charge was paid since (any charge for a renewal
---   email, the same purpose for charge_failed: 'paid_since'), renewal_final only while billing's read-only closure stands
+--   the request is still a customer's failed try of that business, no later paid charge settled it ('paid_since': for a
+--   renewal email a renewal of the same cycle or a purchase, never a pack, seats or an upgrade; for charge_failed the same
+--   purpose), renewal_final only while billing's read-only closure stands
 --   (app.billing_unpaid_read_only_since, 021383: 'not_read_only'), the business is not deleted and has no deletion pending,
 --   the person is still its active owner with a plain sign-in address, and answers ONLY {to, first_name, business_name,
 --   kind, amount_agorot, day} or {refused}; a refusal is final, nothing is sent. Never a card detail, a token, a provider id
@@ -506,12 +507,15 @@ begin
   if v_req.id is null or app.billing_notice_kind(v_req) is distinct from v_kind then
     return jsonb_build_object('refused', 'changed');
   end if;
-  -- review 1: a renewal email is old news once a later charge of the business was paid; a charge the owner asked for, once
-  -- a later charge of the same purpose was paid
+  -- review 1 (and its delta review): an email is old news once a later PAID charge settled what failed: for a renewal email
+  -- a renewal of the same cycle or a purchase (the purchase that reopens the business), never an SMS pack, seats or an
+  -- upgrade; for a charge the owner asked for, a later paid charge of the same purpose
   if exists (select 1 from app.billing_requests r
               where r.organization_id = v_req.organization_id and r.kind = 'charge' and r.status = 'paid'
                 and (r.created_at, r.id) > (v_req.created_at, v_req.id)
-                and (v_kind <> 'charge_failed' or r.purpose = v_req.purpose)) then
+                and case when v_kind = 'charge_failed' then r.purpose = v_req.purpose
+                         else r.purpose = 'purchase'
+                              or (r.purpose = 'renewal' and r.period_start = v_req.period_start) end) then
     return jsonb_build_object('refused', 'paid_since');
   end if;
   -- review 1: "the business is read-only" only while billing's closure still stands

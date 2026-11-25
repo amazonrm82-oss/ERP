@@ -1013,7 +1013,8 @@ describe("background job queue (OPS-04)", () => {
       "app.billing_notice_kind": "b28c224507333c4e4a855391d6a0b254",
       "app.billing_notice_limits": "0662de2a51703bf0a130474d3cc2586d",
       "app.queue_billing_notices": "e362b9f0cf5bd28c20acacb6f17ae55f",
-      "public.billing_notice_compose": "19e51438aef774b2970740685a6d9a78",
+      // delta review: paid_since for a renewal email only by a paid renewal of the same cycle or a purchase
+      "public.billing_notice_compose": "7f790ba083293bc788a939136aa20702",
     });
   });
 
