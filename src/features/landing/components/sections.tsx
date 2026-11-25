@@ -417,6 +417,9 @@ export function LandingFooter() {
         <nav aria-label="מידע ומסמכים">
           <ul>
             <li>
+              <Link href={paths.about}>אודות</Link>
+            </li>
+            <li>
               <Link href={paths.help}>מרכז עזרה</Link>
             </li>
             <li>
