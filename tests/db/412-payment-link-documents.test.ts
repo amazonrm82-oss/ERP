@@ -106,7 +106,7 @@ describe("a provider document after a paid payment link (LNK-04)", () => {
     expect(await hook({ ...event, event_id: `ev_${randomUUID()}` })).toEqual({ status: "duplicate" });
     expect(await requestsOf(l)).toHaveLength(1);
     // asked again directly, the payment's key answers the same request
-    expect(await asAdmin(async (q) => (await one<{ r: boolean }>(q, "select app.payment_link_issue_document(l) as r from public.payment_links l where l.id = $1", [l])).r)).toBe(true);
+    expect(await asAdmin(async (q) => (await one<{ r: string }>(q, "select app.payment_link_issue_document(l) as r from public.payment_links l where l.id = $1", [l])).r)).toBe("requested");
     expect(await requestsOf(l)).toHaveLength(1);
     // no claims are set for it, and the server's mark is cleared after the call
     expect(
@@ -178,6 +178,50 @@ describe("a provider document after a paid payment link (LNK-04)", () => {
     } finally {
       await asAdmin((q) => q("update public.organizations set status = 'active' where id = $1", [org]));
     }
+  });
+
+  it("a lock not taken in the webhook is kept for the sweep, which opens the request once", async () => {
+    await setting("receipt");
+    const l = await link("contact_id", await contact(), 1800);
+    // another transaction holds the business's issue-cap lock; the webhook's transaction waits at most 200 ms (55P03)
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let locked!: () => void;
+    const lockTaken = new Promise<void>((resolve) => (locked = resolve));
+    const holder = asAdmin(async (q) => {
+      await q("select pg_advisory_xact_lock(hashtextextended('invoice_issue_cap:' || $1::text, 0))", [org]);
+      locked();
+      await held;
+    });
+    await lockTaken;
+    let answer: Record<string, unknown>;
+    try {
+      answer = await asService(async (q) => {
+        await q("set local lock_timeout = '200ms'");
+        return (await one<{ r: Record<string, unknown> }>(q, "select public.payment_link_webhook('fake', $1) as r", [JSON.stringify(paid(l, 1800))])).r;
+      });
+    } finally {
+      release();
+      await holder;
+    }
+    expect(answer).toEqual({ status: "recorded" });
+    expect(await requestsOf(l)).toHaveLength(0);
+    const payment = await paymentOf(l);
+    const waiting = () =>
+      asAdmin((q) => one<{ tries: number; done: boolean; outcome: string | null }>(q, "select tries, done_at is not null as done, outcome from app.payment_link_document_retries where payment_id = $1", [payment]));
+    expect(await waiting()).toEqual({ tries: 0, done: false, outcome: null });
+    // not due yet: the sweep leaves it
+    await asAdmin((q) => q("select app.retry_payment_link_documents()"));
+    expect((await waiting()).done).toBe(false);
+    // due: the sweep opens the request, once
+    await asAdmin((q) => q("update app.payment_link_document_retries set next_at = now() - interval '1 minute' where payment_id = $1", [payment]));
+    await asAdmin((q) => q("select app.retry_payment_link_documents()"));
+    expect(await waiting()).toEqual({ tries: 1, done: true, outcome: "requested" });
+    expect(await requestsOf(l)).toHaveLength(1);
+    await asAdmin((q) => q("update app.payment_link_document_retries set next_at = now() - interval '1 minute', done_at = null where payment_id = $1", [payment]));
+    await asAdmin((q) => q("select app.retry_payment_link_documents()"));
+    expect(await requestsOf(l)).toHaveLength(1);
+    await setting("invoice_receipt");
   });
 
   it("a request that cannot be opened never fails the webhook and tells the maker", async () => {

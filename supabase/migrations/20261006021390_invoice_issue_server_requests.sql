@@ -4,7 +4,8 @@
 -- The recurring cycle (SUB-02) and the paid payment link (LNK-04) open an issue request with no session. No member's JWT is
 -- ever set for it. The request is the server's:
 -- * app.invoice_issue_requests.requested_by may be null; requested_by_server ('recurring_cycle' | 'payment_link') says the
---   server made it, and exactly one of the two is set (constraint invoice_issue_requests_requester_shape). notify_user_id is
+--   server made it, and exactly one of the two is set (constraint invoice_issue_requests_requester_shape, added not valid
+--   here and validated in 021393, RVW-136's rule). notify_user_id is
 --   an ordinary id of the person to tell (the cycle's rep, the link's maker), never an actor: nothing is recorded in their
 --   name.
 -- * app.invoice_issue_open_server(org, key, source, doc, kind, notify) (definer, NO role may execute it, called only by the
@@ -14,8 +15,13 @@
 -- * app.invoice_issue_open (021360's body): the new branch only, every person's line unchanged: a server request skips
 --   app.invoice_issuer_check (the business must still be writable and have `documents`) and the 15-minute reload rule (its
 --   key is per cycle or payment), the known-key check compares requested_by_server, and it is counted by
---   app.invoice_issue_cap_take_server (the business's daily cap and an hourly cap shared by all its server requests, under
---   the same per-business lock) and inserted with requested_by null.
+--   app.invoice_issue_cap_take_server and inserted with requested_by null.
+-- * Caps (lead's review M1): server requests have their own caps per business, 500 a calendar day and 200 an hour
+--   (app.invoice_issue_server_daily_cap / _hourly_cap), counted among server requests only; app.invoice_issue_cap_take
+--   (021333's body) now counts only people's requests against the staff daily cap, so the server never starves the staff.
+-- * The claim (lead's review M2) judges a recurring cycle's request again before the provider is asked: refused, as any
+--   claim refusal (`recurring_cycle:closed`), when the cycle is no longer waiting without a document, its billing is not
+--   active, the business set recurring_cycle_document to none, or lost the recurring_billing key.
 -- * app.invoice_customer (021297's body): also for the server's own request of this business (the mark) beside a member.
 -- * public.invoice_issue_claim: the body of 021379 (branch claude/blissful-thompson-giftdn, RVW-138: the provider email judged
 --   again; app.document_provider_may_email copied from that file unchanged, as it needs it) plus no `requester_gone` for a
@@ -34,7 +40,7 @@ begin
     alter table app.invoice_issue_requests add constraint invoice_issue_requests_requester_shape
       check ((requested_by is null) = (requested_by_server is not null)
              and (requested_by_server is null or requested_by_server in ('recurring_cycle', 'payment_link'))
-             and (notify_user_id is null or requested_by_server is not null));
+             and (notify_user_id is null or requested_by_server is not null)) not valid;
   end if;
 end;
 $$;
@@ -99,7 +105,49 @@ revoke all on function app.invoice_issue_open_server(uuid, uuid, jsonb, jsonb, t
 
 -- The caps of a server request: the business's daily cap (app.invoice_issue_cap_take's rule) and the hourly cap shared by all
 -- the business's server requests, under the same per-business lock
+create or replace function app.invoice_issue_server_daily_cap() returns integer
+language sql immutable
+set search_path = ''
+as $$ select 500 $$;
+revoke all on function app.invoice_issue_server_daily_cap() from public, anon, authenticated, service_role;
+
+create or replace function app.invoice_issue_server_hourly_cap() returns integer
+language sql immutable
+set search_path = ''
+as $$ select 200 $$;
+revoke all on function app.invoice_issue_server_hourly_cap() from public, anon, authenticated, service_role;
+
 create or replace function app.invoice_issue_cap_take_server(p_org uuid) returns void
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_zone text;
+  v_day_start timestamptz;
+begin
+  if p_org is null or auth.uid() is not null then
+    raise exception 'not permitted' using errcode = '42501';
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('invoice_issue_cap:' || p_org::text, 0));
+  if (select count(*) from app.invoice_issue_requests r
+       where r.organization_id = p_org and r.requested_by_server is not null
+         and r.created_at > now() - interval '1 hour') >= app.invoice_issue_server_hourly_cap() then
+    raise exception 'too many server invoice requests this hour' using errcode = 'P0001', hint = 'invoice_issue:rate';
+  end if;
+  select app.intake_zone(o.timezone) into v_zone from public.organizations o where o.id = p_org;
+  v_zone := coalesce(v_zone, 'Asia/Jerusalem');
+  v_day_start := ((now() at time zone v_zone)::date)::timestamp at time zone v_zone;
+  if (select count(*) from app.invoice_issue_requests r
+       where r.organization_id = p_org and r.requested_by_server is not null
+         and r.created_at >= v_day_start) >= app.invoice_issue_server_daily_cap() then
+    raise exception 'the business reached its daily server invoice requests' using errcode = 'P0001', hint = 'invoice_issue:daily';
+  end if;
+end;
+$$;
+revoke all on function app.invoice_issue_cap_take_server(uuid) from public, anon, authenticated, service_role;
+
+-- app.invoice_issue_cap_take: 021333's body; the staff daily cap counts people's requests only (lead's review M1)
+create or replace function app.invoice_issue_cap_take(p_org uuid) returns void
 language plpgsql volatile security definer
 set search_path = ''
 as $$
@@ -108,25 +156,46 @@ declare
   v_zone text;
   v_day_start timestamptz;
 begin
-  if p_org is null or auth.uid() is not null then
+  if p_org is null or auth.uid() is null then
     raise exception 'not permitted' using errcode = '42501';
   end if;
   perform pg_advisory_xact_lock(hashtextextended('invoice_issue_cap:' || p_org::text, 0));
   select * into v_caps from app.invoice_issue_caps_of(p_org);
   if (select count(*) from app.invoice_issue_requests r
-       where r.organization_id = p_org and r.requested_by_server is not null and r.created_at > now() - interval '1 hour') >= v_caps.hourly then
+       where r.organization_id = p_org and r.requested_by = auth.uid() and r.created_at > now() - interval '1 hour') >= v_caps.hourly then
     raise exception 'too many invoice requests this hour' using errcode = 'P0001', hint = 'invoice_issue:rate';
   end if;
   select app.intake_zone(o.timezone) into v_zone from public.organizations o where o.id = p_org;
   v_zone := coalesce(v_zone, 'Asia/Jerusalem');
   v_day_start := ((now() at time zone v_zone)::date)::timestamp at time zone v_zone;
   if (select count(*) from app.invoice_issue_requests r
-       where r.organization_id = p_org and r.created_at >= v_day_start) >= v_caps.daily then
+       where r.organization_id = p_org and r.created_at >= v_day_start
+         -- lead's review M1: the server's own requests have their own caps
+         and r.requested_by_server is null) >= v_caps.daily then
     raise exception 'the business reached its daily invoice requests' using errcode = 'P0001', hint = 'invoice_issue:daily';
   end if;
 end;
 $$;
-revoke all on function app.invoice_issue_cap_take_server(uuid) from public, anon, authenticated, service_role;
+revoke all on function app.invoice_issue_cap_take(uuid) from public, anon, authenticated, service_role;
+
+-- Lead's review M2: whether a recurring cycle may still get its server document (no grants)
+create or replace function app.invoice_issue_cycle_open(p_org uuid, p_cycle text) returns boolean
+language plpgsql stable security definer
+set search_path = ''
+as $$
+begin
+  -- plpgsql: org_document_settings.recurring_cycle_document is added by the next file (021391)
+  return coalesce((
+    select c.status = 'due' and c.accounting_document_id is null and b.status = 'active'
+           and coalesce((select s.recurring_cycle_document from public.org_document_settings s
+                          where s.organization_id = p_org), 'none') <> 'none'
+           and app.org_has_feature(p_org, 'recurring_billing')
+      from public.recurring_billing_cycles c
+      join public.recurring_billings b on b.organization_id = c.organization_id and b.id = c.billing_id
+     where c.organization_id = p_org and c.id::text = p_cycle), false);
+end;
+$$;
+revoke all on function app.invoice_issue_cycle_open(uuid, text) from public, anon, authenticated, service_role;
 
 -- RVW-138 (021379 on branch claude/blissful-thompson-giftdn), copied unchanged: the claim below needs it
 create or replace function app.document_provider_may_email(p_org uuid, p_email text) returns boolean
@@ -607,6 +676,11 @@ begin
     -- owner (478) ב: the payments a receipt names still cover it (none cancelled, failed or refunded since begin)
     when jsonb_typeof(v_req.payload -> 'payment_ids') = 'array' and not app.invoice_issue_payments_cover(v_req)
       then 'invoice:payment_changed'
+    -- lead's review M2: a recurring cycle's server request only while its cycle still waits without a document, its billing
+    -- is active and the business still asks for cycle documents with the recurring_billing key
+    when v_req.requested_by_server = 'recurring_cycle'
+         and not app.invoice_issue_cycle_open(v_req.organization_id, v_req.source ->> 'id')
+      then 'recurring_cycle:closed'
     when not app.invoice_provider_usable(v_req.provider) then 'invoice:provider'
     when app.invoice_provider_of(v_req.organization_id) is distinct from v_req.provider then 'invoice:not_connected'
     when not app.org_writable(v_req.organization_id) then 'org_not_writable'

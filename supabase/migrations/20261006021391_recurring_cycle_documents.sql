@@ -27,7 +27,9 @@
 --   gets one `system` notice naming the billing only. An opened one is `document_requested`, and the cycle's task says the
 --   document is on its way and will be linked by itself.
 -- * When the request's document is recorded, the cycle is linked to it as the server (trigger
---   invoice_issue_requests_zz_recurring_cycle; a cycle already documented or skipped is left as it is; never fails the record).
+--   invoice_issue_requests_zz_recurring_cycle, only for a server request of kind recurring_cycle and a document of the
+--   billing's own customer; a cycle already documented or skipped is left as it is; never fails the record but for a
+--   deadlock, a serialization failure or a lock not taken, which the queue retries).
 -- Every statement is safe to run twice. No drop statement, no row removal, no escaped code points.
 
 alter table public.org_document_settings add column if not exists recurring_cycle_document text not null default 'none';
@@ -53,7 +55,8 @@ alter table public.recurring_billing_events add constraint recurring_billing_eve
 
 -- ----------------------------------------------------------------------------
 -- A server-made issue request (no grants): app.invoice_issue_open_server (021390), never a person's claims. Never raises:
--- answers app.invoice_issue_open's answer, or {status: 'refused', code} (its hint, else its SQLSTATE). p_notify is the person
+-- answers app.invoice_issue_open's answer, or {status: 'refused', code} (its hint, else its SQLSTATE); only 40P01, 40001 and
+-- 55P03 are raised again (lead's review L1). p_notify is the person
 -- to tell (an ordinary id, never the actor).
 -- ----------------------------------------------------------------------------
 create or replace function app.auto_invoice_issue(p_org uuid, p_key uuid, p_source jsonb, p_doc jsonb, p_kind text, p_notify uuid)
@@ -70,6 +73,11 @@ begin
     v_res := app.invoice_issue_open_server(p_org, p_key, p_source, p_doc, p_kind, p_notify);
   exception when others then
     get stacked diagnostics v_state = returned_sqlstate, v_hint = pg_exception_hint;
+    -- lead's review L1: a deadlock, a serialization failure or a lock not taken goes back to the caller (the recurring job's
+    -- per-billing retry; the payment link's retry sweep, 021392)
+    if v_state in ('40P01', '40001', '55P03') then
+      raise;
+    end if;
     v_res := jsonb_build_object('status', 'refused', 'code', left(coalesce(nullif(v_hint, ''), v_state), 64));
   end;
   return coalesce(v_res, '{}'::jsonb);
@@ -177,6 +185,10 @@ begin
               then m.user_id = p_rep else m.role::text in ('owner', 'admin') end;
   return false;
 exception when others then
+  -- lead's review L1: the job's per-billing block retries a deadlock, a serialization failure or a lock not taken
+  if sqlstate in ('40P01', '40001', '55P03') then
+    raise;
+  end if;
   raise warning 'crm-recurring-billings: cycle % document request not made (SQLSTATE %)', p_cycle, sqlstate;
   return false;
 end;
@@ -283,8 +295,19 @@ begin
      where c.organization_id = new.organization_id and c.id::text = new.source ->> 'id'
        and c.status = 'due' and c.accounting_document_id is null
        and exists (select 1 from public.accounting_documents d
-                    where d.organization_id = new.organization_id and d.id = new.document_id and d.status = 'active');
+                      join public.recurring_billings b on b.organization_id = c.organization_id and b.id = c.billing_id
+                    where d.organization_id = new.organization_id and d.id = new.document_id and d.status = 'active'
+                      -- lead's review L2: the billing's own customer (app.recurring_billing_cycles_check's rule)
+                      and ((b.contact_id is not null and d.contact_id = b.contact_id)
+                           or (b.company_id is not null
+                               and (d.company_id = b.company_id
+                                    or exists (select 1 from public.contacts ct
+                                                where ct.organization_id = d.organization_id and ct.id = d.contact_id
+                                                  and ct.company_id = b.company_id)))));
   exception when others then
+    if sqlstate in ('40P01', '40001', '55P03') then
+      raise;
+    end if;
     raise warning 'invoice_issue: cycle % not linked to its document (SQLSTATE %)', new.source ->> 'id', sqlstate;
   end;
   perform set_config('request.jwt.claims', coalesce(v_claims, ''), true);
@@ -296,5 +319,6 @@ revoke all on function app.invoice_issue_requests_recurring_cycle() from public,
 
 create or replace trigger invoice_issue_requests_zz_recurring_cycle after update of document_id on app.invoice_issue_requests
   for each row
-  when (old.document_id is null and new.document_id is not null and new.source ->> 'kind' = 'recurring_cycle')
+  when (old.document_id is null and new.document_id is not null and new.requested_by_server = 'recurring_cycle'
+        and new.source ->> 'kind' = 'recurring_cycle')
   execute function app.invoice_issue_requests_recurring_cycle();

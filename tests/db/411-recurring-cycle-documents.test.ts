@@ -147,7 +147,7 @@ describe("a document for each recurring billing cycle (SUB-02)", () => {
     expect(await asAdmin(async (q) => (await one<{ s: string }>(q, "select status as s from public.tasks where id = $1", [cycle.task_id])).s)).toBe("done");
   });
 
-  it("a server request's notices go to the person it names, and its hourly cap is the business's", async () => {
+  it("a server request's notices go to the person it names", async () => {
     const id = await billing();
     await runJob();
     const [request] = await requestsOf((await cycleOf(id)).id);
@@ -156,16 +156,70 @@ describe("a document for each recurring billing cycle (SUB-02)", () => {
     const before = await told();
     await asAdmin((q) => q("select app.invoice_issue_late_notice(r, null, 'check_provider') from app.invoice_issue_requests r where r.id = $1", [request.id]));
     expect(await told()).toBe(before + 1);
-    // the hourly cap counts the business's server requests together, whoever is told
-    const made = await asAdmin((q) => count(q, "select 1 from app.invoice_issue_requests where organization_id = $1 and requested_by_server is not null and created_at > now() - interval '1 hour'", [org]));
-    await asAdmin((q) => q("insert into app.invoice_issue_caps (organization_id, daily_cap, hourly_cap) values ($1, 10000, $2) on conflict (organization_id) do update set hourly_cap = excluded.hourly_cap", [org, made]));
+  });
+
+  it("server requests have their own caps: 40 cycles on one day all get a request, and the staff's daily cap is untouched", async () => {
+    // the staff's daily cap at 1: the server's requests neither use it nor are stopped by it
+    await asAdmin((q) => q("insert into app.invoice_issue_caps (organization_id, daily_cap, hourly_cap) values ($1, 1, null) on conflict (organization_id) do update set daily_cap = 1, hourly_cap = null", [org]));
     try {
-      const capped = await billing({ name: "חיוב במכסה" });
+      const ids: string[] = [];
+      for (let i = 0; i < 40; i++) ids.push(await billing({ name: `מנוי ${i}` }));
       await runJob();
-      expect(await requestsOf((await cycleOf(capped)).id)).toHaveLength(0);
-      expect(await events(capped)).toContain("document_not_made");
+      for (const id of ids) {
+        expect(await requestsOf((await cycleOf(id)).id), id).toHaveLength(1);
+      }
+      expect(await asAdmin((q) => one<{ d: number; h: number }>(q, "select app.invoice_issue_server_daily_cap() as d, app.invoice_issue_server_hourly_cap() as h"))).toEqual({ d: 500, h: 200 });
+      // a person may still issue today (the staff's daily count leaves the server's requests out)
+      const out = await run(owner, async (q) =>
+        (await one<{ r: { status: string } }>(q, "select public.invoice_issue_begin($1, gen_random_uuid(), 'contact', $2, $3) as r", [org, contact, JSON.stringify({ doc_type: "proforma", prices_include_vat: false, lines: [{ description: "x", quantity: 1, unit_price_agorot: 100, discount_agorot: 0, vat_exempt: false }] })])).r,
+      );
+      expect(out.status).toBe("pending");
     } finally {
       await asAdmin((q) => q("update app.invoice_issue_caps set hourly_cap = null, daily_cap = null where organization_id = $1", [org]));
+    }
+  });
+
+  it("the claim refuses a cycle's request that no longer stands, before the provider is asked", async () => {
+    const claimFor = async (request: { id: string; job_id: string }) => {
+      const jobs = await asService(async (q) => (await one<{ r: { id: string; lease: string }[] }>(q, "select public.claim_jobs(array['invoice.issue'], 100) as r")).r);
+      for (const other of jobs.filter((j) => j.id !== request.job_id)) {
+        await asService((q) => q("select public.finish_job($1, $2, false, null, false, false)", [other.id, other.lease]));
+      }
+      const job = jobs.find((j) => j.id === request.job_id)!;
+      const claim = await asService(async (q) => (await one<{ r: Record<string, unknown> }>(q, "select public.invoice_issue_claim($1, $2) as r", [job.id, job.lease])).r);
+      await asService((q) => q("select public.finish_job($1, $2, true)", [job.id, job.lease]));
+      return claim;
+    };
+    const fresh = async () => {
+      const id = await billing();
+      await runJob();
+      const [request] = await requestsOf((await cycleOf(id)).id);
+      return { id, request };
+    };
+    // the billing paused
+    const a = await fresh();
+    await run(owner, (q) => q("update public.recurring_billings set status = 'paused' where id = $1", [a.id]));
+    expect(await claimFor(a.request)).toEqual({ refused: "recurring_cycle:closed" });
+    expect((await requestsOf((await cycleOf(a.id)).id))[0].status).toBe("failed");
+    // the cycle skipped by hand
+    const b = await fresh();
+    await run(owner, (q) => q("update public.recurring_billing_cycles set status = 'skipped' where billing_id = $1", [b.id]));
+    expect(await claimFor(b.request)).toEqual({ refused: "recurring_cycle:closed" });
+    // the business switched the setting off
+    const c = await fresh();
+    await setting("none");
+    try {
+      expect(await claimFor(c.request)).toEqual({ refused: "recurring_cycle:closed" });
+    } finally {
+      await setting("tax_invoice");
+    }
+    // the business lost the recurring_billing key
+    const d = await fresh();
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [org, JSON.stringify({ ...FEATURES, recurring_billing: false })]));
+    try {
+      expect(await claimFor(d.request)).toEqual({ refused: "recurring_cycle:closed" });
+    } finally {
+      await asAdmin((q) => q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [org, JSON.stringify(FEATURES)]));
     }
   });
 

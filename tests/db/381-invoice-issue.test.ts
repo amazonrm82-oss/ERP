@@ -73,13 +73,20 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.invoice_issue_open": "fed44f169a2d8aec07694a9c64991e9f",
   // RVW-124: the caps (30 per person an hour, 200 per business a day; app.invoice_issue_caps overrides) under one advisory lock per
   // business, and the platform owner's setter (aal2, logged numbers only) and the staff reader
-  "app.invoice_issue_cap_take": "055132b0e753ce3f2840b1b3f8c6ff55",
+  // SUB-02 / LNK-04, lead's review M1 (_invoice_issue_server_requests.sql, was 055132b0…): 021333's body; the staff daily
+  // count leaves the server's requests out (they have their own caps). Needs a fresh review.
+  "app.invoice_issue_cap_take": "957afb2714b89783002f08a1bf86b895",
   "app.invoice_issue_caps_of": "0b9598cd515acea330c79963f925aa98",
   // SUB-02 / LNK-04 (_invoice_issue_server_requests.sql): the server's entry point (no role may run it), its mark (only
   // without a session) and its caps (the business's, never a person's). Needs a fresh review.
   "app.invoice_issue_open_server": "f504d29eb5a39bc331500ee9fc791a66",
   "app.invoice_issue_server_marker": "684f9ad799582ca50d79fb1a398b06fd",
-  "app.invoice_issue_cap_take_server": "752c1077ae9299cd7edf5d4b23e6d2d4",
+  // lead's review M1 (was 752c1077…): the server's own caps, 500 a day and 200 an hour, counted among server requests only
+  "app.invoice_issue_cap_take_server": "0d939d9c2aed76ed309d0232955cad37",
+  "app.invoice_issue_server_daily_cap": "bbb48771bfce43368717bf8c65a6eb4e",
+  "app.invoice_issue_server_hourly_cap": "e0d3e276a16c6c053730fb17e44d2d03",
+  // lead's review M2: whether a recurring cycle may still get its server document
+  "app.invoice_issue_cycle_open": "6ea84b778a5845eb129c1963ca879caf",
   // DOC-15 part 3 (021339's body) plus the person a server request names (coalesce(requested_by, notify_user_id))
   "app.document_message_notice": "291176e1f90bf600149a9c4c9a4f80f8",
   "app.invoice_issue_daily_cap_default": "3ed9bd981451bf98b4b76bd57713b06c",
@@ -145,7 +152,9 @@ const REVIEWED_MD5: Record<string, string> = {
   // answers add `match` (app.invoice_issue_match_of: type, date, total, our customer ref, the kept provider customer id, a
   // credit's original provider id and the provider document ids already recorded; ids, codes and amounts only). Nothing else changed.
   // SUB-02 / LNK-04 server requests (_invoice_issue_server_requests.sql, 25 November 2026; was 769bad08…): 021379's body (RVW-138, branch claude/blissful-thompson-giftdn) plus no requester_gone for a server request. Needs a fresh review.
-  "public.invoice_issue_claim": "813b45ae62309bab6c48dad7c92b2a2d",
+  // lead's review M2 (was 813b45ae…): a recurring cycle's server request is refused (recurring_cycle:closed) unless
+  // app.invoice_issue_cycle_open holds. Nothing else changed.
+  "public.invoice_issue_claim": "f5de59e7946b4363d4114b39488af6f1",
   // owner (477) ג (_invoice_lookup_by_match.sql): the lookup's match, and its two helpers (no grants)
   // delta review H-1 (b), M-1: recorded_ids = the provider ids other issue requests hold, business-wide, the day ± 1 (never
   // pulled or inbox documents)
@@ -1009,7 +1018,8 @@ describe("issuing through the invoice provider", () => {
                                                  ('app', 'invoice_issue_match_of'), ('app', 'invoice_request_customer_ref'),
                                                  ('app', 'invoice_kept_client_id'), ('app', 'invoice_issue_open_server'),
                                                  ('app', 'invoice_issue_server_marker'), ('app', 'invoice_issue_cap_take_server'),
-                                                 ('app', 'document_message_notice'))
+                                                 ('app', 'document_message_notice'), ('app', 'invoice_issue_server_daily_cap'),
+                                                 ('app', 'invoice_issue_server_hourly_cap'), ('app', 'invoice_issue_cycle_open'))
                 order by 1`,
             )
           ).rows,
