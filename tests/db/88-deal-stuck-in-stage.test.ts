@@ -315,6 +315,8 @@ const RERUN = [
   // RVW-140 adds accounting_documents_company_shape again (a company alone), not valid, and validates it in its own file
   migrationFile("_accounting_documents_company_only.sql"),
   migrationFile("_accounting_documents_company_only_validate.sql"),
+  // GAP-12 redefines app.import_record_worked(), public.undo_import() and undo_own_import() last (imported punch cards)
+  migrationFile("_import_punch_cards.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

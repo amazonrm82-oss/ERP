@@ -1053,6 +1053,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       // and validates it in its own file (RVW-136)
       "_accounting_documents_company_only.sql",
       "_accounting_documents_company_only_validate.sql",
+      // GAP-12 redefines app.import_record_worked() of _invoice_requests_work_closed.sql and public.undo_import() /
+      // undo_own_import() of _opening_import_undo.sql last (an imported punch card is part of the import)
+      "_import_punch_cards.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
