@@ -4,6 +4,8 @@ import { Detail, DetailList } from "@/components/detail-list";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { TextLink } from "@/components/ui/text-link";
 import { OrgLogo } from "@/features/branding/components/org-logo";
+import { AutoDocumentsForm } from "@/features/auto-documents/components/auto-documents-form";
+import { getAutoDocumentSettings } from "@/features/auto-documents/queries";
 import { DocumentDeliveryForm } from "@/features/document-links/components/delivery-form";
 import { getDocumentDelivery } from "@/features/document-links/queries";
 import { getOrgBranding } from "@/features/branding/queries";
@@ -38,13 +40,14 @@ function chargesText(value: boolean | null): string {
 export default async function DocumentSettingsPage({ params }: Props) {
   const { orgId } = await params;
   const { role, canWrite, org } = await getOrgContext(orgId);
-  const [tax, details, branding, rates, pricesIncludeVat, delivery] = await Promise.all([
+  const [tax, details, branding, rates, pricesIncludeVat, delivery, autoDocuments] = await Promise.all([
     getTaxSettings(orgId),
     getDocumentDetails(orgId),
     getOrgBranding(orgId),
     getVatRates(),
     getPricesIncludeVat(orgId),
     getDocumentDelivery(orgId),
+    getAutoDocumentSettings(orgId),
   ]);
   const charges = chargesVat(tax.vatStatus, tax.otherChargesVat);
   const ratesCard = <VatRatesCard rates={rates} today={zoneDate(new Date(), org.timeZone)} charges={charges} />;
@@ -84,6 +87,13 @@ export default async function DocumentSettingsPage({ params }: Props) {
           <CardHeader id="doc-delivery-title" title="שליחת מסמכים ללקוח" />
           <CardBody>
             <DocumentDeliveryForm orgId={orgId} value={delivery} />
+          </CardBody>
+        </Card>
+        {/* SUB-02 */}
+        <Card aria-labelledby="doc-auto-title">
+          <CardHeader id="doc-auto-title" title="הפקת מסמכים אוטומטית" />
+          <CardBody>
+            <AutoDocumentsForm orgId={orgId} settings={autoDocuments} />
           </CardBody>
         </Card>
         {logoCard}

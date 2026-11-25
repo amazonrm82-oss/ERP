@@ -1,0 +1,217 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { addMember, asAdmin, asService, asUser, closePool, count, createOrg, createUser, type Query } from "./helpers";
+
+afterAll(closePool);
+
+type U = { id: string; email: string };
+
+/**
+ * SUB-02 (owner (352) ב, the rest): each recurring billing cycle also opens an issue request for the business's chosen
+ * document through the person's own path (app.invoice_issue_open), once per cycle, only with the setting on, the keys and a
+ * usable provider; the recorded document becomes the cycle's record.
+ */
+describe("a document for each recurring billing cycle (SUB-02)", () => {
+  let owner: U, member: U;
+  let org: string;
+  let contact: string;
+  let zone: string;
+  const FEATURES = { recurring_billing: true, products: true, documents: true, payments: true, discounts: true, orders: true, granular_permissions: true };
+
+  const one = async <T extends object>(q: Query, sql: string, params: unknown[] = []) => (await q<T>(sql, params)).rows[0];
+  const run = <T>(u: U, fn: (q: Query) => Promise<T>) => asUser(u.id, fn);
+  const today = () => new Date().toLocaleDateString("en-CA", { timeZone: zone });
+
+  const setting = (value: string) =>
+    run(owner, (q) => q("update public.org_document_settings set recurring_cycle_document = $2 where organization_id = $1", [org, value]));
+  const billing = async (values: { contact?: string | null; company?: string | null; name?: string } = {}) => {
+    const id = await run(owner, async (q) =>
+      (
+        await one<{ id: string }>(
+          q,
+          "insert into public.recurring_billings (organization_id, contact_id, company_id, name, cycle, start_date, billing_day) values ($1, $2, $3, $4, 'monthly', $5, 5) returning id",
+          [org, values.contact === undefined ? contact : values.contact, values.company ?? null, values.name ?? "ריטיינר", today()],
+        )
+      ).id,
+    );
+    await run(owner, (q) =>
+      q("insert into public.recurring_billing_lines (organization_id, billing_id, description, quantity, unit_price_agorot, discount_bp) values ($1, $2, 'דמי ניהול', 3, 3333, 1250)", [org, id]),
+    );
+    await run(owner, (q) => q("insert into public.recurring_billing_lines (organization_id, billing_id, description, unit_price_agorot) values ($1, $2, 'שירות', 5000)", [org, id]));
+    await asAdmin(async (q) => {
+      await q("select set_config('app.recurring_billing_server', $1, true)", [org]);
+      await q("update public.recurring_billings set next_cycle_on = $2 where id = $1", [id, today()]);
+    });
+    return id;
+  };
+  const cycleOf = (id: string) =>
+    asAdmin((q) => one<{ id: string; task_id: string; net_agorot: string; vat_agorot: string; total_agorot: string; status: string; accounting_document_id: string | null }>(
+      q, "select id, task_id, net_agorot, vat_agorot, total_agorot, status, accounting_document_id from public.recurring_billing_cycles where billing_id = $1", [id]));
+  const requestsOf = (cycle: string) =>
+    asAdmin(async (q) => (await q<{ id: string; requested_by: string; payload: Record<string, unknown>; job_id: string; status: string }>(
+      "select id, requested_by, payload, job_id, status from app.invoice_issue_requests where source ->> 'kind' = 'recurring_cycle' and source ->> 'id' = $1", [cycle])).rows);
+  const events = (id: string) =>
+    asAdmin(async (q) => (await q<{ kind: string }>("select kind from public.recurring_billing_events where billing_id = $1 order by created_at, kind", [id])).rows.map((r) => r.kind));
+  const runJob = () => asAdmin((q) => q("select app.run_recurring_billings($1)", [[org]]));
+
+  beforeAll(async () => {
+    const zones = ["Asia/Jerusalem", "Europe/London", "America/New_York", "America/Los_Angeles", "Asia/Tokyo", "Pacific/Auckland"];
+    zone = zones.find((z) => {
+      const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: z, hour: "2-digit", hour12: false }).format(new Date()));
+      return hour >= 9 && hour <= 22;
+    })!;
+    owner = await createUser("sub02-owner");
+    org = await createOrg(owner.id, "עסק המנויים והמסמכים");
+    member = await addMember(org, owner.id, "member", "sub02-member");
+    await asAdmin(async (q) => {
+      await q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [org, JSON.stringify(FEATURES)]);
+      await q("update public.organizations set timezone = $2 where id = $1", [org, zone]);
+      await q("update app.settings set value = 'on' where key = 'invoice_provider_fake'");
+    });
+    await run(owner, (q) => q("insert into public.org_document_settings (organization_id, vat_status) values ($1, 'licensed')", [org]));
+    await run(owner, (q) => q("select public.invoice_provider_connect($1, 'fake')", [org]));
+    contact = await run(owner, async (q) =>
+      (await one<{ id: string }>(q, "insert into public.contacts (organization_id, first_name, last_name, owner_id) values ($1, 'מנוי', 'קבוע', $2) returning id", [org, member.id])).id,
+    );
+  });
+
+  it("is off by default: a cycle makes its task and order only, as before", async () => {
+    expect(await asAdmin(async (q) => (await one<{ v: string }>(q, "select recurring_cycle_document as v from public.org_document_settings where organization_id = $1", [org])).v)).toBe("none");
+    const id = await billing();
+    await runJob();
+    const cycle = await cycleOf(id);
+    expect(cycle).toBeDefined();
+    expect(await requestsOf(cycle.id)).toHaveLength(0);
+    expect(await events(id)).not.toContain("document_requested");
+    const task = await asAdmin((q) => one<{ description: string }>(q, "select description from public.tasks where id = $1", [cycle.task_id]));
+    expect(task.description).toContain("להפיק מסמך ללקוח במערכת החשבונות");
+  });
+
+  it("only owners and admins change the setting, to a closed list", async () => {
+    expect(await run(member, async (q) => (await q("update public.org_document_settings set recurring_cycle_document = 'tax_invoice' where organization_id = $1", [org])).rowCount)).toBe(0);
+    await expect(setting("tax_invoice_receipt")).rejects.toThrow();
+  });
+
+  it("opens one request per cycle through the person's path, totals by the database, and links the recorded document", async () => {
+    await setting("tax_invoice");
+    const id = await billing();
+    await runJob();
+    const cycle = await cycleOf(id);
+    const requests = await requestsOf(cycle.id);
+    expect(requests).toHaveLength(1);
+    const [request] = requests;
+    // the rep (the contact's owner, a member without the issuing key) cannot issue: the request is in the owner's name
+    expect(request.requested_by).toBe(owner.id);
+    expect(request.status).toBe("pending");
+    const payload = request.payload as { doc_type: string; totals: Record<string, number>; lines: unknown[]; delivery: string };
+    expect(payload.doc_type).toBe("tax_invoice");
+    expect(payload.lines).toHaveLength(2);
+    // the same totals as the cycle (made today, at today's rate)
+    expect(Number(payload.totals.net_agorot)).toBe(Number(cycle.net_agorot));
+    expect(Number(payload.totals.total_agorot)).toBe(Number(cycle.total_agorot));
+    expect(payload.delivery).toBe("system");
+    expect(await asAdmin((q) => count(q, "select 1 from app.jobs where id = $1 and kind = 'invoice.issue'", [request.job_id]))).toBe(1);
+    expect(await events(id)).toContain("document_requested");
+    const task = await asAdmin((q) => one<{ description: string }>(q, "select description from public.tasks where id = $1", [cycle.task_id]));
+    expect(task.description).toContain("נשלחה לספק החשבוניות");
+
+    // once per cycle: asked again, the cycle's key answers the same request
+    expect(await asAdmin(async (q) => (await one<{ r: boolean }>(q, "select app.recurring_cycle_issue_document($1, $2, $3) as r", [org, cycle.id, member.id])).r)).toBe(true);
+    expect(await requestsOf(cycle.id)).toHaveLength(1);
+    // the claims are put back: nothing after the call runs as the named person
+    expect(
+      await asAdmin(async (q) => {
+        await q("select app.recurring_cycle_issue_document($1, $2, $3)", [org, cycle.id, member.id]);
+        return (await one<{ u: string | null }>(q, "select auth.uid() as u")).u;
+      }),
+    ).toBeNull();
+
+    // the worker issues it: the document is recorded and becomes the cycle's record (the task closes with it)
+    const jobs = await asService(async (q) => (await one<{ r: { id: string; lease: string }[] }>(q, "select public.claim_jobs(array['invoice.issue'], 100) as r")).r);
+    const job = jobs.find((j) => j.id === request.job_id)!;
+    for (const other of jobs.filter((j) => j.id !== request.job_id)) {
+      await asService((q) => q("select public.finish_job($1, $2, false, null, false, false)", [other.id, other.lease]));
+    }
+    const claim = await asService(async (q) => (await one<{ r: Record<string, unknown> }>(q, "select public.invoice_issue_claim($1, $2) as r", [job.id, job.lease])).r);
+    expect(claim.refused).toBeUndefined();
+    const recorded = await asService(async (q) =>
+      (await one<{ r: { status: string; document_id: string } }>(q, "select public.invoice_issue_record($1, $2, $3) as r", [job.id, job.lease, JSON.stringify({ ok: true, provider_document_id: "sub02_doc_1", number: "70001" })])).r,
+    );
+    expect(recorded.status).toBe("issued");
+    await asService((q) => q("select public.finish_job($1, $2, true)", [job.id, job.lease]));
+    const after = await cycleOf(id);
+    expect(after).toMatchObject({ status: "documented", accounting_document_id: recorded.document_id });
+    expect(await asAdmin(async (q) => (await one<{ s: string }>(q, "select status as s from public.tasks where id = $1", [cycle.task_id])).s)).toBe("done");
+  });
+
+  it("is in the rep's name when the rep may issue", async () => {
+    await run(owner, (q) => q("select public.set_member_permissions($1, $2, $3)", [org, member.id, ["issue_documents"]]));
+    const id = await billing();
+    await runJob();
+    const [request] = await requestsOf((await cycleOf(id)).id);
+    expect(request.requested_by).toBe(member.id);
+    await run(owner, (q) => q("select public.set_member_permissions($1, $2, $3)", [org, member.id, []]));
+  });
+
+  it("asks nothing without a usable provider, the documents key, or a writable business", async () => {
+    // the fake is not offered
+    await asAdmin((q) => q("update app.settings set value = '' where key = 'invoice_provider_fake'"));
+    try {
+      const id = await billing();
+      await runJob();
+      const cycle = await cycleOf(id);
+      expect(await requestsOf(cycle.id)).toHaveLength(0);
+      expect(await events(id)).not.toContain("document_not_made");
+    } finally {
+      await asAdmin((q) => q("update app.settings set value = 'on' where key = 'invoice_provider_fake'"));
+    }
+    // disconnected
+    await run(owner, (q) => q("select public.invoice_provider_disconnect($1)", [org]));
+    try {
+      const id = await billing();
+      await runJob();
+      expect(await requestsOf((await cycleOf(id)).id)).toHaveLength(0);
+    } finally {
+      await run(owner, (q) => q("select public.invoice_provider_connect($1, 'fake')", [org]));
+    }
+    // no documents key
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [org, JSON.stringify({ ...FEATURES, documents: false })]));
+    try {
+      const id = await billing();
+      await runJob();
+      expect(await requestsOf((await cycleOf(id)).id)).toHaveLength(0);
+    } finally {
+      await asAdmin((q) => q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [org, JSON.stringify(FEATURES)]));
+    }
+    // a business that cannot write (the job itself skips it; the step judges it again)
+    const id = await billing();
+    await runJob();
+    const cycle = await cycleOf(id);
+    const before = (await requestsOf(cycle.id)).length;
+    await asAdmin((q) => q("update public.organizations set status = 'read_only' where id = $1", [org]));
+    try {
+      const fresh = await asAdmin(async (q) =>
+        (await one<{ id: string }>(q, "insert into public.recurring_billing_cycles (organization_id, billing_id, cycle_on, period_end, net_agorot, vat_agorot, total_agorot) values ($1, $2, current_date - 400, current_date - 370, 1, 0, 1) returning id", [org, id])).id,
+      );
+      expect(await asAdmin(async (q) => (await one<{ r: boolean }>(q, "select app.recurring_cycle_issue_document($1, $2, null) as r", [org, fresh])).r)).toBe(false);
+      expect(await requestsOf(fresh)).toHaveLength(0);
+    } finally {
+      await asAdmin((q) => q("update public.organizations set status = 'active' where id = $1", [org]));
+    }
+    expect((await requestsOf(cycle.id)).length).toBe(before);
+  });
+
+  it("a request that cannot be opened leaves the cycle, records why and tells the rep", async () => {
+    // a company customer without a tax id or address: the customer block is missing details
+    const company = await run(owner, async (q) => (await one<{ id: string }>(q, "insert into public.companies (organization_id, name, owner_id) values ($1, 'חברה בלי פרטים', $2) returning id", [org, member.id])).id);
+    const id = await billing({ contact: null, company, name: "חיוב חברה" });
+    await runJob();
+    const cycle = await cycleOf(id);
+    expect(cycle.task_id).not.toBeNull();
+    expect(await requestsOf(cycle.id)).toHaveLength(0);
+    expect(await events(id)).toContain("document_not_made");
+    expect(
+      await asAdmin((q) => count(q, "select 1 from public.notifications where organization_id = $1 and user_id = $2 and title = 'לא נפתחה בקשה להפקת מסמך למחזור חיוב' and body like '%חיוב חברה%'", [org, member.id])),
+    ).toBe(1);
+  });
+});

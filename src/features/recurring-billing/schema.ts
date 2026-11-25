@@ -46,6 +46,9 @@ export const EVENT_LABELS: Record<string, string> = {
   cycles_skipped: "מחזורים שלא נוצרו בזמן שהחיוב לא יכול היה לרוץ",
   no_lines: "לא נוצר מחזור: אין שורות בחיוב",
   order_not_made: "לא נוצרה טיוטת הזמנה למחזור (המשימה נוצרה)",
+  // SUB-02: the cycle's document through the invoice provider
+  document_requested: "נשלחה לספק החשבוניות בקשה להפקת מסמך למחזור",
+  document_not_made: "לא נפתחה בקשה להפקת מסמך למחזור (המשימה נוצרה)",
   // deal_unlinked: billingEventLabel() in ./texts.ts, which names the deal in the business's words (RVW-94)
 };
 
