@@ -61,9 +61,21 @@ export const PUBLIC_PATTERNS: readonly RegExp[] = [
   /^\/api\/billing\/[a-z0-9_-]+\/webhook$/,
 ];
 
-/** Whether a page's policy allows Cloudflare Turnstile: the site key is set and the page is not a customer page under /f/. */
+/**
+ * CAP-12 (owner (509) א): the four public form pages that draw Turnstile during a flood: the hosted lead form, the site widget's
+ * form, the business card and the business page. Exact shapes only (a 32-hex token): no other customer page under /f/ (quotes,
+ * statements, signing, the QR scan page and the rest) gets the Turnstile origin.
+ */
+export const FLOOD_CAPTCHA_PAGES: readonly RegExp[] = [/^\/f\/[0-9a-f]{32}$/, /^\/f\/(?:widget|card|biz)\/[0-9a-f]{32}$/];
+
+/**
+ * Whether a page's policy allows Cloudflare Turnstile: the site key is set and the page is not a customer page under /f/,
+ * except the four public form pages of FLOOD_CAPTCHA_PAGES (CAP-12).
+ */
 export function turnstileAllowed(pathname: string, siteKey: string | undefined): boolean {
-  return Boolean(siteKey?.trim()) && !pathname.startsWith("/f/") && pathname !== "/f";
+  if (!siteKey?.trim()) return false;
+  if (FLOOD_CAPTCHA_PAGES.some((page) => page.test(pathname))) return true;
+  return !pathname.startsWith("/f/") && pathname !== "/f";
 }
 
 export function isPublicPath(pathname: string): boolean {
@@ -93,7 +105,8 @@ export async function updateSession(request: NextRequest): Promise<NextResponse>
     // owner (275) א: Turnstile's script and frame, only while its site key is set, on every page of the app but the customer
     // pages under /f/. Not only the three forms that render it: the policy is the one of the document first loaded, and the
     // forms are often reached by a client-side navigation (a link from the landing page, the redirect after signing out), which
-    // keeps that document's policy; a policy on the three pages alone would block the widget there.
+    // keeps that document's policy; a policy on the three pages alone would block the widget there. CAP-12: also the four public
+    // form pages that draw the widget during a flood (FLOOD_CAPTCHA_PAGES), and no other customer page under /f/.
     turnstile: turnstileAllowed(request.nextUrl.pathname, process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY),
     // OPS-05: the browser may send error events to Sentry's ingest host of the DSN, only where Sentry may load at all
     sentryOrigin: sentryConnectOrigin(request.nextUrl.pathname),

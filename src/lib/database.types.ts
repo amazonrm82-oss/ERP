@@ -4990,6 +4990,8 @@ export type Database = {
       // OPS-02 (owner (40) ב, (42) ד): the secret-link pages' shared per-sender limit of "not found" answers (service_role only)
       public_sender_check: { Args: { p_sender: string }; Returns: boolean };
       public_sender_miss: { Args: { p_sender: string }; Returns: number | null };
+      // CAP-12: whether a public form is flooded, so its page shows Turnstile and its route asks for a token (service_role only)
+      public_form_captcha_needed: { Args: { p_kind: string; p_token: string; p_ip_hash?: string | null }; Returns: boolean };
       // INT-02: the server stores a connection's encrypted secret (owners/admins)
       integration_secret_set: { Args: { p_org: string; p_integration: string; p_ciphertext: string; p_key_version: number }; Returns: string };
       // CAP-11: the Meta webhook's functions (service_role only) and the settings screen's counts (owners/admins)

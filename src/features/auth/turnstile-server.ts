@@ -22,6 +22,9 @@ import { CAPTCHA_FAILED, CAPTCHA_UNAVAILABLE, TURNSTILE_FIELD, type TurnstileAct
 // make our server's call fail), sign-up and the
 // reset email are refused with "try again in a minute" (owner (319) א). That case logs event `turnstile.unavailable`.
 // The address is only sent to Cloudflare (remoteip); it is never stored, logged or kept in memory past the request.
+// CAP-12 (owner (509) א): the four public forms (actions public_form, widget_form, card_form, page_form) call
+// verifyTurnstileFor() only while the database says the form is flooded (src/features/intake/flood-captcha-server.ts); like
+// the sign-in they pass while Cloudflare cannot be asked, and a missing or malformed token is refused.
 
 export const TURNSTILE_VERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 export const TURNSTILE_TIMEOUT_MS = 3_000;
@@ -30,6 +33,8 @@ export const TURNSTILE_FIXED_HOSTS = ["mexuzsystem.com", "erp-3yft.vercel.app"] 
 // a token is at most 2,048 characters (Cloudflare); printable ASCII, no spaces
 const TOKEN = /^[\x21-\x7e]{1,2048}$/;
 const SITE_KEY = /^[A-Za-z0-9_-]{8,100}$/;
+// Turnstile's cData: up to 255 of [A-Za-z0-9_-]
+const CDATA = /^[A-Za-z0-9_-]{1,255}$/;
 
 type OffReason = "keys_not_set" | "site_key_missing" | "secret_key_missing" | "site_key_invalid";
 
@@ -75,7 +80,7 @@ export function allowedHostnames(siteUrl: string | undefined): string[] {
 
 export type TurnstileOutcome =
   | { result: "pass" }
-  | { result: "refused"; reason: "missing_token" | "bad_token" | "not_success" | "wrong_hostname" | "wrong_action"; code?: string }
+  | { result: "refused"; reason: "missing_token" | "bad_token" | "not_success" | "wrong_hostname" | "wrong_action" | "wrong_cdata"; code?: string }
   | { result: "unavailable"; reason: "timeout" | "network" | "http_error" | "bad_answer" | "internal_error" | "secret_rejected"; code?: string };
 
 type CheckInput = {
@@ -84,6 +89,8 @@ type CheckInput = {
   ip: string | null;
   action: TurnstileAction;
   hostnames: string[];
+  // CAP-12: the form the token must have been made on (Turnstile's cData, echoed by siteverify as `cdata`); unchecked when absent
+  cData?: string;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
 };
@@ -91,7 +98,7 @@ type CheckInput = {
 const SECRET_CODES = new Set(["missing-input-secret", "invalid-input-secret"]);
 
 /** One siteverify call and its judgement. Never throws; never returns the token or the secret. */
-export async function checkTurnstileToken({ secret, token, ip, action, hostnames, fetchImpl = fetch, timeoutMs = TURNSTILE_TIMEOUT_MS }: CheckInput): Promise<TurnstileOutcome> {
+export async function checkTurnstileToken({ secret, token, ip, action, hostnames, cData, fetchImpl = fetch, timeoutMs = TURNSTILE_TIMEOUT_MS }: CheckInput): Promise<TurnstileOutcome> {
   if (typeof token !== "string" || token.length === 0) return { result: "refused", reason: "missing_token" };
   if (!TOKEN.test(token)) return { result: "refused", reason: "bad_token" };
   const body = new URLSearchParams({ secret, response: token });
@@ -129,6 +136,7 @@ export async function checkTurnstileToken({ secret, token, ip, action, hostnames
   const hostname = typeof a.hostname === "string" ? a.hostname.toLowerCase() : "";
   if (!hostnames.includes(hostname)) return { result: "refused", reason: "wrong_hostname" };
   if (a.action !== action) return { result: "refused", reason: "wrong_action" };
+  if (cData !== undefined && a.cdata !== cData) return { result: "refused", reason: "wrong_cdata" };
   return { result: "pass" };
 }
 
@@ -136,8 +144,13 @@ export async function checkTurnstileToken({ secret, token, ip, action, hostnames
  * (owner (340) ב; its honeypot and intake_submit's limits still apply); sign-up, its "send again" and the reset email do not
  * (owner (319) א). Either way the case logs `turnstile.unavailable`. */
 export function passesWhenUnavailable(action: TurnstileAction): boolean {
-  return action === "login" || action === "contact";
+  return action === "login" || action === "contact" || FLOOD_FORM_ACTIONS.has(action);
 }
+
+// CAP-12 (owner (509) א): the public forms ask only during a flood, and then pass while Cloudflare cannot be asked (as the
+// sign-in): the flood is ours to judge, an outage of Cloudflare's is not the visitor's fault. A missing or malformed token
+// is still refused.
+const FLOOD_FORM_ACTIONS: ReadonlySet<TurnstileAction> = new Set(["public_form", "widget_form", "card_form", "page_form"]);
 
 // one line per reason and form a minute, so an attack does not flood the log
 const lastLogged = new Map<string, number>();
@@ -168,23 +181,46 @@ export async function verifyTurnstile(formData: FormData, action: TurnstileActio
 
 /** verifyTurnstile for an action that takes the token as an argument (sign-up's "send again"). */
 export async function verifyTurnstileToken(token: unknown, action: TurnstileAction, fetchImpl?: typeof fetch): Promise<{ ok: true } | { ok: false; message: string }> {
+  const check = await verifyTurnstileFor(token, action, clientIp(await headers())?.trim() ?? null, fetchImpl);
+  return check.ok ? check : { ok: false, message: check.message };
+}
+
+/**
+ * The same check with the sender's address handed in (CAP-12: the public form routes read it from their own request).
+ * Answers `refused` too, so a route can tell a refusal from a pass: ok while the check is off, passed, or (for the forms of
+ * passesWhenUnavailable) Cloudflare cannot be asked.
+ */
+export async function verifyTurnstileFor(
+  token: unknown,
+  action: TurnstileAction,
+  ipAddress: string | null,
+  fetchImpl?: typeof fetch,
+  // CAP-12: the four public forms bind a token to one form (cData = floodCaptchaBinding); required for their actions
+  cData?: string,
+): Promise<{ ok: true } | { ok: false; message: string; missing: boolean }> {
   const keys = currentKeys();
   if ("off" in keys) return { ok: true };
-  const ip = clientIp(await headers())?.trim() ?? null;
+  // a public form's action without its binding is never checked loosely: refused as a wrong token
+  if (FLOOD_FORM_ACTIONS.has(action) && !(typeof cData === "string" && CDATA.test(cData))) {
+    await noteOutcome({ result: "refused", reason: "wrong_cdata" }, action);
+    return { ok: false, message: CAPTCHA_FAILED, missing: false };
+  }
+  const ip = ipAddress?.trim() || null;
   const outcome = await checkTurnstileToken({
     secret: keys.secret,
     token,
     ip,
     action,
     hostnames: allowedHostnames(process.env.NEXT_PUBLIC_SITE_URL),
+    cData: FLOOD_FORM_ACTIONS.has(action) ? cData : undefined,
     fetchImpl,
   });
   if (outcome.result === "pass") return { ok: true };
   if (outcome.result === "unavailable") {
     const passes = passesWhenUnavailable(action);
     await noteOutcome(outcome, action);
-    return passes ? { ok: true } : { ok: false, message: CAPTCHA_UNAVAILABLE };
+    return passes ? { ok: true } : { ok: false, message: CAPTCHA_UNAVAILABLE, missing: false };
   }
   await noteOutcome(outcome, action);
-  return { ok: false, message: CAPTCHA_FAILED };
+  return { ok: false, message: CAPTCHA_FAILED, missing: outcome.reason === "missing_token" };
 }

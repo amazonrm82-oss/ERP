@@ -54,9 +54,10 @@ describe("business page answer (BIZ-01)", () => {
     expect(hoursLines({ mon: { start: "09:00", end: "17:00" } })?.[1]).toEqual({ day: "שני", ranges: ["09:00–17:00"] });
   });
 
-  it("the server file calls only the two page functions", () => {
+  // CAP-12 (owner (509) א): plus the flood read (a boolean, service_role only) on the page and before the submit
+  it("the server file calls only the two page functions and the flood read", () => {
     const source = readFileSync("src/features/business-page/public-server.ts", "utf8");
-    expect([...source.matchAll(/\.rpc\("([a-z_]+)"/g)].map((m) => m[1]).sort()).toEqual(["business_page_public", "business_page_submit"]);
+    expect([...source.matchAll(/\.rpc\("([a-z_]+)"/g)].map((m) => m[1]).sort()).toEqual(["business_page_public", "business_page_submit", "public_form_captcha_needed", "public_form_captcha_needed"]);
     expect(source).not.toMatch(/\.from\(/);
   });
 });

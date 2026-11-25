@@ -16,6 +16,7 @@ import { formProductsFrom, type FormProduct } from "./product";
 import { noticeContactFrom, type PublicNoticeContact } from "@/features/privacy-center/wordings";
 import type { PublicField } from "./public-validate";
 import { whatsappChatUrl } from "./whatsapp";
+import { floodCaptchaSiteKey, type FloodCaptcha } from "./flood-captcha-server";
 
 export type PublicForm = {
   title: string;
@@ -155,4 +156,16 @@ export async function getPublicForm(
     return "not-configured";
   }
   return readPublicForm(service, token, headers ? keyedIpHash(clientIp(headers), "intake", token) : null);
+}
+
+/**
+ * CAP-12 (owner (509) א): the Turnstile site key while the hosted form is flooded (public.public_form_captcha_needed, service_role
+ * only, a boolean; the sender as the submit route sends it), else null: the page then draws the widget. Not a view.
+ */
+export async function getPublicFormFloodCaptcha(token: string, headers: Headers): Promise<FloodCaptcha | null> {
+  if (!/^[0-9a-f]{32}$/.test(token)) return null;
+  const service = createServiceClient();
+  if (!service) return null;
+  const sender = keyedIpHash(clientIp(headers), "intake", token);
+  return floodCaptchaSiteKey("form", token, () => service.rpc("public_form_captcha_needed", { p_kind: "form", p_token: token, p_ip_hash: sender }));
 }

@@ -22,6 +22,7 @@ type RenderOptions = {
   "error-callback": () => void;
   "expired-callback": () => void;
   callback: (token: string) => void;
+  cData?: string;
 };
 
 type TurnstileApi = {
@@ -65,9 +66,12 @@ export function TurnstileWidget({
   action,
   resetSignal,
   onToken,
+  cData,
 }: {
   siteKey: string;
   action: TurnstileAction;
+  // CAP-12: the public form's binding, echoed by siteverify and checked by our server
+  cData?: string;
   resetSignal?: ResetSignal;
   onToken?: (token: string | null) => void;
 }) {
@@ -88,6 +92,7 @@ export function TurnstileWidget({
           api.render(container.current, {
             sitekey: siteKey,
             action,
+            ...(cData ? { cData } : {}),
             theme: turnstileTheme(document.documentElement.getAttribute("data-theme")),
             language: "he",
             size: "flexible",
@@ -112,7 +117,7 @@ export function TurnstileWidget({
       if (widgetId.current && window.turnstile) window.turnstile.remove(widgetId.current);
       widgetId.current = null;
     };
-  }, [siteKey, action]);
+  }, [siteKey, action, cData]);
 
   // a fresh token after every answer that used the last one (not after a field-validation failure)
   const first = useRef(true);
