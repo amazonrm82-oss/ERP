@@ -1102,6 +1102,25 @@ and build this CRM here instead. The old code is preserved on the branch
   a paid pack is granted once (`app.billing_sms_grants`) through `app.sms_balance_move('purchase')` and never reopens a business.
   `public.billing_claim`, `app.billing_apply_paid`, `app.billing_charge_end` (pins in test 396) and `public.platform_billing_requests` were
   last redefined in 021385. Fake billing provider only. The advisor's findings on the two definers and the two app tables are expected.
+  Server issue requests (SUB-02 owner (352) ב, LNK-04; migrations 021390-021393, applied by the courier and md5 checked 25 November 2026;
+  an independent review and three delta reviews): an issue request may be the SERVER's (`invoice_issue_requests.requested_by_server`
+  'recurring_cycle'|'payment_link', `requested_by` null, `notify_user_id` the person to tell, never the actor; constraint
+  `invoice_issue_requests_requester_shape`). Made only through `app.invoice_issue_open_server` (no role may execute it; refused with a
+  session; marks one call by the transaction setting `app.invoice_issue_server`, read by `app.invoice_issue_server_marker` only without a
+  session); NEVER by setting a member's claims. Server caps per business and kind (`app.invoice_issue_cap_take_server`, its own lock;
+  recurring 1,500/day 600/h, payment link 500/day 200/h), apart from the person caps; the claim skips `requester_gone` for them and re-judges
+  a cycle's request (`app.invoice_issue_cycle_open`, `recurring_cycle:closed`); documents recorded with no maker. SUB-02:
+  `org_document_settings.recurring_cycle_document` none|tax_invoice|proforma (default none); each cycle (`app.recurring_billing_make_cycle`,
+  `app.run_recurring_billings` last redefined in 021391; 40P01/40001/55P03 retried next run, not counted) opens one request (key per cycle),
+  linked back to the cycle (by contact, or by deal for a company-only billing) when recorded. LNK-04: `org_document_settings.
+  payment_link_document` none|receipt|invoice_receipt (default none; an existing invoice always gets a receipt): a paid link opens one
+  request (key per payment) inside the webhook's own savepoint with `lock_timeout` 2s, never failing it. Waits (cap, lock, temporary
+  states) go to `app.payment_link_document_retries` / `app.recurring_cycle_document_retries` (RLS on, no grants), swept by pg_cron
+  `crm-server-documents-retry` (`app.retry_server_documents`, every 5 minutes, 30 tries, done rows kept and marked); one summary notice per
+  business and run; a cycle that ends without a request gets `document_not_made` and its open task says to issue by hand.
+  `app.invoice_issue_open`, `app.invoice_customer`, `public.invoice_issue_claim`, `public.invoice_issue_record`, `app.invoice_issue_cap_take`,
+  `app.invoice_issue_late_notice`, `app.document_message_notice` last redefined in 021390 (pins in test 381). The advisor's findings on the
+  two retry tables are expected.
   In use (OPS-04, owner 26 October 2026, answer (א) and wave 3 use (1); conditions of 2 November 2026, answers (52)-(55); migration
    `_jobs_queue.sql`): the background job worker (`src/features/jobs/run-server.ts`, route `POST /api/jobs/run`, public prefix in
    `src/lib/supabase/proxy.ts`), woken by `app.wake_job_worker()` (pg_cron `crm-jobs-wake`, pg_net; `app.settings` `jobs_run_url`,
