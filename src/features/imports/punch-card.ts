@@ -102,6 +102,34 @@ export function punchResultWarning(result: PunchResult | undefined, product: str
   }
 }
 
+/** public.import_punch_cards' caps: items and imported (already used) entries per call. */
+export const PUNCH_CALL_ITEMS_MAX = 1000;
+export const PUNCH_CALL_USED_MAX = 20_000;
+
+/**
+ * The calls a chunk's cards are sent in: at most PUNCH_CALL_ITEMS_MAX cards, and the entries known to be used (total minus
+ * remaining, when the file gives the total) at most PUNCH_CALL_USED_MAX. A card without a total takes the product's
+ * entries in the database, unknown here; a call the database refuses for that (import_punch_card:too_many_entries) is
+ * split in two and sent again (server.ts).
+ */
+export function punchCallSlices<T extends { card: ImportPunchCard }>(work: readonly T[]): T[][] {
+  const slices: T[][] = [];
+  let current: T[] = [];
+  let used = 0;
+  for (const w of work) {
+    const own = w.card.total === null ? 0 : w.card.total - w.card.remaining;
+    if (current.length > 0 && (current.length >= PUNCH_CALL_ITEMS_MAX || used + own > PUNCH_CALL_USED_MAX)) {
+      slices.push(current);
+      current = [];
+      used = 0;
+    }
+    current.push(w);
+    used += own;
+  }
+  if (current.length > 0) slices.push(current);
+  return slices;
+}
+
 /** How many rows of the file carry a card (the wizard's preview count). */
 export function punchRowCount(rows: readonly string[][], mapping: readonly string[]): number {
   const column = mapping.indexOf("punch_card");

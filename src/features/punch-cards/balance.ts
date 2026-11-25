@@ -89,6 +89,11 @@ export function refundSuggestion(remaining: number, total: number, priceAgorot: 
   return Math.round((Math.min(remaining, total) * priceAgorot) / total);
 }
 
+/** GAP-12: the one line for the entries a card had used in the previous system (imported uses, never given back). */
+export function importedUsesText(count: number): string {
+  return count === 1 ? "כניסה אחת נוצלה לפני הייבוא" : `${count} כניסות נוצלו לפני הייבוא`;
+}
+
 /** "120.5" from agorot, for a money input. */
 export function moneyInput(agorot: number): string {
   return agorot % 100 === 0 ? String(agorot / 100) : (agorot / 100).toFixed(2);

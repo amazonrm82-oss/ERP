@@ -17,7 +17,10 @@
 -- * the same file imported again: a contact that already holds an active imported card of this product answers 'exists';
 -- * no notice about an existing state (owner (140)): an imported card that already meets a punch card alert is marked done
 --   (baseline), as app.punch_card_alert_baseline does for a business the job first sees.
--- At most 1,000 items a call; one answer per item: written | exists | refused | invalid | product | product_ambiguous |
+-- The contact row is locked (for update) before the "exists" check. Imported entries are never given back
+-- (public.punch_card_use_return, redefined below, hint punch_card_use:imported). The alert baseline reads only the cards
+-- the call opened (app.punch_card_alert_candidates_of_cards).
+-- At most 1,000 items and 20,000 imported entries a call (hint import_punch_card:too_many_entries); one answer per item: written | exists | refused | invalid | product | product_ambiguous |
 -- entries | date. Cards carry `import_job_id` (server only: punch_cards has no client write). Undoing the import
 -- (undo_import, undo_own_import, both copied from their latest bodies in 021078 with the GAP-12 card lines added) cancels
 -- the job's cards that nobody used, moved or changed since ("בוטל עם ביטול הייבוא"; an owner's or admin's undo only, as the
@@ -32,6 +35,68 @@ create index if not exists punch_cards_import_job_idx on public.punch_cards (org
 
 -- an entry the previous system had already used, written by public.import_punch_cards (never with a meeting)
 alter table public.punch_card_uses add column if not exists imported boolean not null default false;
+
+-- The alert candidates of the given cards only (review): app.punch_card_alert_candidates' body (021178) for one business,
+-- the business's stored numbers, binned contacts included (a baseline's reading), and the card filter pushed into the
+-- pending step, so the import's baseline reads only the cards it just opened. Keep the two in step (test 415 compares them).
+create or replace function app.punch_card_alert_candidates_of_cards(p_org uuid, p_cards uuid[])
+returns table (
+  organization_id uuid, card_id uuid, contact_id uuid, name text, entries_total integer, expires_on date,
+  today date, zone text, remaining integer, used integer, kind text, customer_messages boolean,
+  writable boolean, after_eight boolean, last_attempt_at timestamptz
+)
+language sql stable security definer
+set search_path = ''
+as $$
+  with orgs as materialized (
+    select o.id, app.intake_zone(o.timezone) as zone,
+           (now() at time zone app.intake_zone(o.timezone))::date as today,
+           coalesce(null::integer, s.low_entries, 2) as low_entries, coalesce(null::integer, s.expiry_days, 14) as expiry_days,
+           coalesce(s.customer_messages, false) as customer_messages,
+           app.org_writable(o.id) as writable,
+           (now() at time zone app.intake_zone(o.timezone))::time >= time '08:00' as after_eight
+      from public.organizations o
+      left join public.punch_card_alert_settings s on s.organization_id = o.id
+     where o.id = p_org
+       and o.deleted_at is null
+       and app.org_has_feature(o.id, 'punch_cards')
+       and (coalesce(null::integer, s.low_entries, 2) > 0 or coalesce(null::integer, s.expiry_days, 14) > 0)
+  ),
+  pending as materialized (
+    select c.organization_id, c.id, c.contact_id, c.name, c.entries_total, c.expires_on,
+           (c.activated_at at time zone og.zone)::date as activated_on,
+           og.today, og.zone, og.low_entries, og.expiry_days, og.customer_messages, og.writable, og.after_eight
+      from orgs og
+      join public.punch_cards c on c.organization_id = og.id
+      join public.contacts ct on ct.organization_id = c.organization_id and ct.id = c.contact_id
+                             and true
+     where c.status = 'active' and c.id = any (p_cards)
+       and (c.expires_on is null or c.expires_on >= og.today)
+       -- both kinds done or given up: nothing to count
+       and (select count(*) from app.punch_card_alerts_sent s
+             where s.card_id = c.id and (s.done_at is not null or s.failures >= 3)) < 2
+  ),
+  cards as materialized (
+    select p.*, (select count(*) from public.punch_card_uses u
+                  where u.organization_id = p.organization_id and u.card_id = p.id and u.returned_at is null)::integer as used
+      from pending p
+  )
+  select c.organization_id, c.id, c.contact_id, c.name, c.entries_total, c.expires_on, c.today, c.zone,
+         greatest(c.entries_total - c.used, 0), c.used, k.kind, c.customer_messages, c.writable, c.after_eight, s.last_attempt_at
+    from cards c
+    cross join lateral (values ('low'), ('expiry')) k(kind)
+    left join app.punch_card_alerts_sent s on s.card_id = c.id and s.kind = k.kind
+   where (s.card_id is null or (s.done_at is null and s.failures < 3))
+     and case k.kind
+           -- (139) 0 left included
+           when 'low' then c.low_entries > 0 and c.entries_total - c.used <= c.low_entries
+           -- owner (131): the last day is near, an entry is left, and the card was activated before the window opened
+           else c.entries_total - c.used > 0 and c.expiry_days > 0 and c.expires_on is not null
+                and c.expires_on - c.today <= c.expiry_days
+                and c.activated_on < c.expires_on - c.expiry_days
+         end
+$$;
+revoke all on function app.punch_card_alert_candidates_of_cards(uuid, uuid[]) from public, anon, authenticated, service_role;
 
 create or replace function public.import_punch_cards(p_org uuid, p_job uuid, p_items jsonb) returns jsonb
 language plpgsql
@@ -55,6 +120,7 @@ declare
   v_ok boolean;
   v_card uuid;
   v_cards uuid[] := '{}';
+  v_used integer := 0;
 begin
   if auth.uid() is null or p_org is null or p_job is null or not coalesce(app.can_import(p_org), false) then
     raise exception 'not permitted' using errcode = '42501';
@@ -128,10 +194,12 @@ begin
       end if;
     end if;
     if v_result is null then
+      -- the contact row is locked first, so two calls for the same contact cannot both pass the "exists" check below
       select true into v_ok from public.contacts t
        where t.organization_id = p_org and t.id = v_record and t.deleted_at is null
          and (t.import_job_id = p_job
-              or (v_job.duplicate_mode = 'update' and app.can_edit_record(t.organization_id, t.owner_id, t.team_id)));
+              or (v_job.duplicate_mode = 'update' and app.can_edit_record(t.organization_id, t.owner_id, t.team_id)))
+         for update;
       if not coalesce(v_ok, false) then
         v_result := 'refused';
       end if;
@@ -186,6 +254,11 @@ begin
               coalesce(v_day, app.punch_card_expires_on(v_today, v_product.punch_validity_count, v_product.punch_validity_unit)),
               app.punch_product_price(p_org, v_product.id), p_job)
       returning id into v_card;
+      -- review: at most 20,000 imported entries a call (the app splits its calls to stay under it); the whole call fails
+      v_used := v_used + (v_total - v_remaining);
+      if v_used > 20000 then
+        raise exception 'too many used entries in one call' using errcode = 'P0001', hint = 'import_punch_card:too_many_entries';
+      end if;
       if v_total > v_remaining then
         insert into public.punch_card_uses (organization_id, card_id, meeting_id, used_on, imported)
         select p_org, v_card, null, v_today, true from generate_series(1, v_total - v_remaining);
@@ -200,8 +273,7 @@ begin
   if cardinality(v_cards) > 0 then
     insert into app.punch_card_alerts_sent (organization_id, card_id, kind, done_at, baseline)
     select c.organization_id, c.card_id, c.kind, now(), true
-      from app.punch_card_alert_candidates(array[p_org], true) c
-     where c.card_id = any (v_cards)
+      from app.punch_card_alert_candidates_of_cards(p_org, v_cards) c
     on conflict (card_id, kind) do update set done_at = excluded.done_at, baseline = true
       where app.punch_card_alerts_sent.done_at is null;
   end if;
@@ -612,3 +684,45 @@ end;
 $$;
 revoke all on function public.undo_own_import(uuid, uuid) from public, anon;
 grant execute on function public.undo_own_import(uuid, uuid) to authenticated;
+
+-- public.punch_card_use_return: 021168's body; only the GAP-12 lines added. An entry the previous system had used (written
+-- by the import) is never given back: it is not a visit in this system, and undo's "untouched card" rule reads it as
+-- part of the import (review).
+create or replace function public.punch_card_use_return(p_org uuid, p_use uuid, p_reason text) returns void
+language plpgsql security definer
+set search_path = ''
+as $$
+declare
+  v_contact uuid;
+  v_returned timestamptz;
+  v_imported boolean;
+  v_reason text := btrim(coalesce(p_reason, ''));
+begin
+  if not (coalesce(app.role_in(p_org)::text in ('owner', 'admin', 'manager'), false) and app.org_writable(p_org)) then
+    raise exception 'not allowed' using errcode = '42501';
+  end if;
+  select c.contact_id, u.returned_at, u.imported into v_contact, v_returned, v_imported
+    from public.punch_card_uses u
+    join public.punch_cards c on c.organization_id = u.organization_id and c.id = u.card_id
+   where u.organization_id = p_org and u.id = p_use
+   for update of u;
+  if not found or not app.punch_card_contact_ok(p_org, v_contact) then
+    raise exception 'not allowed' using errcode = '42501';
+  end if;
+  if v_returned is not null then
+    raise exception 'the entry was given back already' using errcode = 'P0001', hint = 'punch_card_use:returned';
+  end if;
+  -- GAP-12: an entry imported from the previous system is not given back
+  if v_imported then
+    raise exception 'an imported entry is not given back' using errcode = 'P0001', hint = 'punch_card_use:imported';
+  end if;
+  if char_length(v_reason) not between 1 and 500 then
+    raise exception 'a reason of 1 to 500 characters' using errcode = 'P0001', hint = 'punch_card:reason';
+  end if;
+  update public.punch_card_uses u
+     set returned_at = now(), returned_by = auth.uid(), return_kind = 'manual', return_reason = v_reason
+   where u.organization_id = p_org and u.id = p_use;
+end;
+$$;
+revoke all on function public.punch_card_use_return(uuid, uuid, text) from public, anon;
+grant execute on function public.punch_card_use_return(uuid, uuid, text) to authenticated;

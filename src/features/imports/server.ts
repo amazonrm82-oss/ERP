@@ -37,7 +37,7 @@ import { importOpening, OPENING_ROW_SKIPPED, openingFailure, type ImportOpening 
 import { importNote, NOTE_FAILED, NOTE_ROW_SKIPPED, ORIGINAL_DATE_ON_UPDATE, originalCreatedOn, type ImportNote } from "./history";
 import { LinkLookupFailed, loadOwners, orgTimeZone, ownerMatch, type Owners } from "./link-lookups";
 import { OWNER_LEFT_EMPTY } from "./list-names";
-import { importPunchCard, PUNCH_FAILED, PUNCH_ROW_SKIPPED, punchResultWarning, type ImportPunchCard, type PunchResult } from "./punch-card";
+import { importPunchCard, punchCallSlices, PUNCH_FAILED, PUNCH_ROW_SKIPPED, punchResultWarning, type ImportPunchCard, type PunchResult } from "./punch-card";
 import { nameKey } from "./record-cells";
 
 type Client = SupabaseClient<Database>;
@@ -751,33 +751,40 @@ async function writeChunk(ctx: ImportContext, look: Lookups, prepared: Prepared[
 }
 
 type PunchWork = { outcome: RowOutcome; recordId: string; card: ImportPunchCard };
-const PUNCH_CALL_MAX = 1000;
-
 /**
  * GAP-12: the written rows' punch cards, through public.import_punch_cards (the database checks the job, the caller (an
  * owner or admin), the plan key and the contact, finds the product by SKU else by name, and opens one active card with the
- * remaining entries). A card not opened leaves its row imported, with the reason.
+ * remaining entries). A card not opened leaves its row imported, with the reason. Calls stay under the database's caps
+ * (punchCallSlices); a call refused for its used entries (a product's entries the file did not give) is split in two.
  */
 async function recordPunchCards(ctx: ImportContext, jobId: string, work: PunchWork[]): Promise<void> {
-  for (let i = 0; i < work.length; i += PUNCH_CALL_MAX) {
-    const slice = work.slice(i, i + PUNCH_CALL_MAX);
-    const { data, error } = await ctx.supabase.rpc("import_punch_cards", {
-      p_org: ctx.orgId,
-      p_job: jobId,
-      p_items: slice.map((w) => ({
-        record_id: w.recordId,
-        product: w.card.product,
-        remaining: String(w.card.remaining),
-        total: w.card.total === null ? null : String(w.card.total),
-        expires_on: w.card.expiresOn,
-      })),
-    });
-    const results = (data ?? []) as PunchResult[];
-    slice.forEach((w, k) => {
-      const note = error ? dbErrorMessage(error, PUNCH_FAILED) : punchResultWarning(results[k], w.card.product);
-      if (note) w.outcome.warning = joinWarnings(w.outcome.warning, note) ?? undefined;
-    });
+  for (const slice of punchCallSlices(work)) await sendPunchCards(ctx, jobId, slice);
+}
+
+async function sendPunchCards(ctx: ImportContext, jobId: string, slice: PunchWork[]): Promise<void> {
+  const { data, error } = await ctx.supabase.rpc("import_punch_cards", {
+    p_org: ctx.orgId,
+    p_job: jobId,
+    p_items: slice.map((w) => ({
+      record_id: w.recordId,
+      product: w.card.product,
+      remaining: String(w.card.remaining),
+      total: w.card.total === null ? null : String(w.card.total),
+      expires_on: w.card.expiresOn,
+    })),
+  });
+  // the whole call was refused (nothing written): send its halves
+  if (error?.hint === "import_punch_card:too_many_entries" && slice.length > 1) {
+    const half = Math.ceil(slice.length / 2);
+    await sendPunchCards(ctx, jobId, slice.slice(0, half));
+    await sendPunchCards(ctx, jobId, slice.slice(half));
+    return;
   }
+  const results = (data ?? []) as PunchResult[];
+  slice.forEach((w, k) => {
+    const note = error ? dbErrorMessage(error, PUNCH_FAILED) : punchResultWarning(results[k], w.card.product);
+    if (note) w.outcome.warning = joinWarnings(w.outcome.warning, note) ?? undefined;
+  });
 }
 
 type OpeningWork = { outcome: RowOutcome; recordId: string; opening: ImportOpening };

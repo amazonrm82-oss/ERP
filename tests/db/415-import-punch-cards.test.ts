@@ -204,6 +204,61 @@ describe("punch card balances in an import (GAP-12)", () => {
     expect(await asAdmin(async (q) => (await one<{ binned: boolean }>(q, "select deleted_at is not null as binned from public.contacts where id = $1", [used])).binned)).toBe(false);
   });
 
+  it("at most 20,000 imported entries a call, all or nothing; an imported entry is never given back", async () => {
+    const job = await newJob(owner);
+    const many: string[] = [];
+    for (let i = 0; i < 21; i++) many.push(await importedContact(owner, job, `רבים ${i}`));
+    // 21 x 999 used entries: over the cap, so the whole call is refused and nothing stays
+    expect(
+      await pgError(cards(owner, job, many.map((id) => ({ record_id: id, product: "PIL-10", remaining: "1", total: "1000" })))),
+    ).toMatchObject({ hint: "import_punch_card:too_many_entries" });
+    expect(await cardOf(many[0])).toEqual([]);
+    // 20 x 999 fits
+    expect(await cards(owner, job, many.slice(0, 20).map((id) => ({ record_id: id, product: "PIL-10", remaining: "1", total: "1000" })))).toEqual(
+      Array.from({ length: 20 }, () => "written"),
+    );
+    const [card] = await cardOf(many[0]);
+    expect(card.left).toBe(1);
+    const imported = await asAdmin(async (q) => (await one<{ id: string }>(q, "select id from public.punch_card_uses where card_id = $1 limit 1", [card.id])).id);
+    expect(await pgError(asUser(owner.id, (q) => q("select public.punch_card_use_return($1, $2, 'טעות')", [org, imported])))).toMatchObject({
+      hint: "punch_card_use:imported",
+    });
+    // a real use is still given back
+    const real = await asAdmin(async (q) =>
+      (await one<{ id: string }>(q, "insert into public.punch_card_uses (organization_id, card_id, used_on) values ($1, $2, current_date) returning id", [org, card.id])).id,
+    );
+    await asUser(owner.id, (q) => q("select public.punch_card_use_return($1, $2, 'טעות')", [org, real]));
+    await finish(owner, job);
+  });
+
+  it("the import's alert baseline reads the same candidates as the job, for the given cards only", async () => {
+    const job = await newJob(owner);
+    const a = await importedContact(owner, job, "בדיקה א");
+    const b = await importedContact(owner, job, "בדיקה ב");
+    await cards(owner, job, [
+      { record_id: a, product: "PIL-10", remaining: "8" },
+      { record_id: b, product: "PIL-10", remaining: "9" },
+    ]);
+    await finish(owner, job);
+    const ids = [(await cardOf(a))[0].id, (await cardOf(b))[0].id];
+    // low_entries 9: both cards meet "few left" now; compare the two readings before anything marks them
+    await asAdmin((q) => q("insert into public.punch_card_alert_settings (organization_id, low_entries) values ($1, 9) on conflict (organization_id) do update set low_entries = 9", [org]));
+    try {
+      const both = await asAdmin(async (q) => {
+        await q("delete from app.punch_card_alerts_sent where card_id = any ($1)", [ids]);
+        const of = (await q("select card_id, kind, remaining, used from app.punch_card_alert_candidates_of_cards($1, $2) order by card_id, kind", [org, ids])).rows;
+        const all = (
+          await q("select card_id, kind, remaining, used from app.punch_card_alert_candidates(array[$1]::uuid[], true) where card_id = any ($2) order by card_id, kind", [org, ids])
+        ).rows;
+        return { of, all };
+      });
+      expect(both.of.length).toBe(2);
+      expect(both.of).toEqual(both.all);
+    } finally {
+      await asAdmin((q) => q("update public.punch_card_alert_settings set low_entries = 2 where organization_id = $1", [org]));
+    }
+  });
+
   it("a card imported at or under the alert number tells no one (an existing state)", async () => {
     const job = await newJob(owner);
     const few = await importedContact(owner, job, "מעט");

@@ -4,7 +4,9 @@ import { IMPORT_TARGETS } from "@/features/imports/fields";
 import {
   importPunchCard,
   mapsPunchCards,
+  PUNCH_CALL_USED_MAX,
   PUNCH_FAILED,
+  punchCallSlices,
   PUNCH_KEYS,
   PUNCH_NO_PRODUCT,
   PUNCH_NO_REMAINING,
@@ -14,6 +16,7 @@ import {
   punchRowCount,
   punchRowsText,
 } from "@/features/imports/punch-card";
+import { importedUsesText } from "@/features/punch-cards/balance";
 
 // GAP-12 (owner's answer (2) ג): a punch card balance in a contacts import.
 describe("import: punch card balances (GAP-12)", () => {
@@ -44,6 +47,20 @@ describe("import: punch card balances (GAP-12)", () => {
     expect(importPunchCard("פילאטיס", "5", "1001", "").card).toBeNull();
     expect(importPunchCard("פילאטיס", "5", "", "מחר").card).toBeNull();
     expect(importPunchCard("פילאטיס", "5", "", "מחר").warning).toContain("מחר");
+  });
+
+  it("splits a chunk's cards so each call stays under 1,000 cards and 20,000 known used entries", () => {
+    const w = (remaining: number, total: number | null) => ({ card: { product: "P", remaining, total, expiresOn: null } });
+    // 21 cards using 999 each: 20 in the first call, 1 in the second
+    expect(punchCallSlices(Array.from({ length: 21 }, () => w(1, 1000))).map((s) => s.length)).toEqual([20, 1]);
+    // no total known: only the item cap applies (the database's refusal splits further)
+    expect(punchCallSlices(Array.from({ length: 2500 }, () => w(3, null))).map((s) => s.length)).toEqual([1000, 1000, 500]);
+    expect(punchCallSlices([])).toEqual([]);
+    for (const slice of punchCallSlices(Array.from({ length: 300 }, (_, i) => w(1, (i % 7) * 100 + 1)))) {
+      expect(slice.reduce((sum, x) => sum + (x.card.total ?? 0) - x.card.remaining, 0)).toBeLessThanOrEqual(PUNCH_CALL_USED_MAX);
+    }
+    expect(importedUsesText(1)).toBe("כניסה אחת נוצלה לפני הייבוא");
+    expect(importedUsesText(6)).toBe("6 כניסות נוצלו לפני הייבוא");
   });
 
   it("names the database's answers and the undo", () => {
