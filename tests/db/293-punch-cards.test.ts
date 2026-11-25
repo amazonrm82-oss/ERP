@@ -1162,6 +1162,8 @@ describe("punch cards (PKG-01)", () => {
         ).rows,
       );
       expect(granted).toEqual([
+        // GAP-12: called by public.undo_import (invoker); it acts only on the caller's own undone import job (test 415)
+        { name: "import_punch_cards_cancel", anon: false, authenticated: true, service: false },
         { name: "punch_card_report_facts", anon: false, authenticated: true, service: false },
         { name: "punch_card_used_counts", anon: false, authenticated: true, service: false },
       ]);

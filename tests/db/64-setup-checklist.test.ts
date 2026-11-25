@@ -1062,6 +1062,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_invoice_issue_server_requests.sql",
       // SUB-02 redefines app.recurring_billing_make_cycle() of _recurring_billing_job.sql last (the cycle's issue request)
       "_recurring_cycle_documents.sql",
+      // GAP-12 redefines app.import_record_worked() of _invoice_requests_work_closed.sql and public.undo_import() /
+      // undo_own_import() of _opening_import_undo.sql last (an imported punch card is part of the import)
+      "_import_punch_cards.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

@@ -49,6 +49,7 @@ import {
 } from "../consent";
 import { HISTORY_HINTS, mapsHistory } from "../history";
 import { mapsOpeningBalance, OPENING_HINTS, OPENING_KEYS } from "../opening-balance";
+import { mapsPunchCards, PUNCH_HINTS, PUNCH_KEYS, PUNCH_MAPPING_INCOMPLETE, punchMappingComplete, punchRowCount, punchRowsText } from "../punch-card";
 import { columnValues } from "../new-field";
 import { moreRowsText, warnedRowsTitle } from "../wording";
 import { presetFor, presetMapping, presetMarkText, sourceSystem, SOURCE_SYSTEMS, type PresetMark } from "../source-systems";
@@ -67,6 +68,8 @@ type Props = {
   canImportProducts: boolean;
   // GAP-12: owners and admins of a business with documents import an opening balance column
   canOpeningBalance?: boolean;
+  // GAP-12: owners and admins of a business with punch cards import a punch card balance
+  canPunchCards?: boolean;
   initialEntity?: ImportEntityKey;
   terms?: OrgTerms;
   // IMP-04: the server can run a large file in the background (the browser path stays for every size)
@@ -144,6 +147,7 @@ export function ImportWizard({
   canCreateFields,
   canImportProducts,
   canOpeningBalance = false,
+  canPunchCards = false,
   initialEntity = "lead",
   terms = DEFAULT_TERMS,
   canBackground = false,
@@ -179,7 +183,7 @@ export function ImportWizard({
   const fileId = useId();
 
   const targets = [
-    ...IMPORT_TARGETS[entity].filter((t) => canOpeningBalance || !OPENING_KEYS.has(t.key)),
+    ...IMPORT_TARGETS[entity].filter((t) => (canOpeningBalance || !OPENING_KEYS.has(t.key)) && (canPunchCards || !PUNCH_KEYS.has(t.key))),
     ...customFields[entity].map((f) => ({ key: `${CUSTOM_PREFIX}${f.key}`, label: `${f.label} (שדה מותאם)`, synonyms: [f.label] })),
   ];
 
@@ -386,6 +390,8 @@ export function ImportWizard({
   const withConsent = (entity === "lead" || entity === "contact") && mapsConsent(mapping);
   const declaration = consentDeclarationSchema.safeParse({ method: consentMethod, note: consentNote });
   const missingDeclaration = withConsent && !declaration.success;
+  // GAP-12: a punch card balance needs both the product and the remaining entries
+  const missingPunch = mapsPunchCards(mapping) && !punchMappingComplete(mapping);
   const listHref = isProduct ? productsPath(orgId) : RECORD_TYPES[entity].list(orgId);
 
   // CHN-05: the preset applies only when the system has one for the object being imported
@@ -630,10 +636,27 @@ export function ImportWizard({
               ))}
             </div>
           ) : null}
+          {mapsPunchCards(mapping) ? (
+            <div className="space-y-1 rounded-lg border border-line bg-surface p-4 text-sm text-ink-soft sm:p-5">
+              <p className="font-medium text-ink">יתרות כרטיסייה</p>
+              {punchMappingComplete(mapping) ? (
+                <p>{punchRowsText(punchRowCount(sheet.rows, mapping))}</p>
+              ) : (
+                <p className="text-ink">{PUNCH_MAPPING_INCOMPLETE}</p>
+              )}
+              {PUNCH_HINTS.map((hint) => (
+                <p key={hint}>{hint}</p>
+              ))}
+            </div>
+          ) : null}
           {required && missingRequired ? <p className="text-sm text-ink-soft">{required.hint}</p> : null}
           {missingDeclaration ? <p className="text-sm text-ink-soft">כדי לייבא הסכמות, בחרו איך התקבלו וכתבו פרטים.</p> : null}
           <div className="flex flex-wrap gap-2">
-            <Button onClick={check} disabled={busy || mappedCount === 0 || missingRequired || missingDeclaration} aria-busy={busy || undefined}>
+            <Button
+              onClick={check}
+              disabled={busy || mappedCount === 0 || missingRequired || missingDeclaration || missingPunch}
+              aria-busy={busy || undefined}
+            >
               {busy ? "בודקים…" : "בדיקת 20 השורות הראשונות"}
             </Button>
             <Button variant="ghost" onClick={reset}>

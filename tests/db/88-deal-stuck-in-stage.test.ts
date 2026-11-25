@@ -322,6 +322,8 @@ const RERUN = [
   migrationFile("_invoice_issue_server_requests.sql"),
   // SUB-02 redefines app.recurring_billing_make_cycle() last (the cycle's issue request)
   migrationFile("_recurring_cycle_documents.sql"),
+  // GAP-12 redefines app.import_record_worked(), public.undo_import() and undo_own_import() last (imported punch cards)
+  migrationFile("_import_punch_cards.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

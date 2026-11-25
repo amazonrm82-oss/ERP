@@ -38,6 +38,8 @@ export type MoneyRecordRow = {
   ownerId: string | null;
   // the contact WhatsApp goes to
   contactId: string | null;
+  // MNY-02 (wave 3): a debt row's document and its open balance (agorot, with VAT)
+  document?: { id: string; title: string; balance: number };
 };
 
 /**
@@ -445,6 +447,7 @@ function DebtsCard({
                   name,
                   ownerId: debt.ownerId,
                   contactId: debtContact(debt),
+                  document: { id: debt.id, title: doc, balance: debt.balance },
                 })
               : null}
           </li>

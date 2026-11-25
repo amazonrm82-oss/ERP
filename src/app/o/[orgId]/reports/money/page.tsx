@@ -3,14 +3,20 @@ import type { Metadata } from "next";
 import { EmptyState, FormError } from "@/components/ui/feedback";
 import { PageHeader } from "@/components/ui/page-header";
 import { Tabs } from "@/components/ui/tabs";
-import { debtContact, MoneyView, ROWS_SHOWN } from "@/features/money-waiting/components/money-view";
+import { getCollectionAccess } from "@/features/collection/queries";
+import { agorotInput } from "@/features/deals/recurring";
+import type { DebtCollectTarget } from "@/features/money-waiting/components/debt-collect";
+import { debtContact, MoneyView, ROWS_SHOWN, type MoneyRecordRow } from "@/features/money-waiting/components/money-view";
 import { RowActions } from "@/features/money-waiting/components/row-actions";
 import { getMoneyWaiting, getRowActionSetup, type MoneyWaiting } from "@/features/money-waiting/queries";
-import { rowActions } from "@/features/money-waiting/row-actions";
+import { rowActions, type CollectTools } from "@/features/money-waiting/row-actions";
+import { getPaymentLinksAccess } from "@/features/payment-links/queries";
+import { addDays, PAYMENT_LINK_DAYS_DEFAULT, PAYMENT_LINK_DAYS_MAX } from "@/features/payment-links/schema";
 import { withReportShape } from "@/features/reports/schemas";
 import { orgHasFeature } from "@/features/settings/queries";
 import { canEditRecordHint, getOrgContext } from "@/features/shell/queries";
 import { recordTemplateValues } from "@/features/whatsapp/templates";
+import { formatMoney, zoneDate } from "@/lib/format";
 import { paths } from "@/lib/paths";
 import { firstParam } from "@/lib/search";
 
@@ -44,6 +50,23 @@ export default async function MoneyWaitingPage({ params, searchParams }: Props) 
     ...value.renewals.slice(0, ROWS_SHOWN).map((renewal) => renewal.contactId),
   ];
   const setup = money.ok && money.value ? await getRowActionSetup(orgId, canAct, shownContacts(money.value)) : null;
+  // MNY-02 (wave 3): a debt row's reminder (COL-04's WhatsApp, the collection keys) and payment link (LNK-02); hints only
+  const [collection, links] = canAct && (money.ok ? (money.value?.debts ?? []).length > 0 : false)
+    ? await Promise.all([getCollectionAccess(orgId), getPaymentLinksAccess(orgId)])
+    : [null, null];
+  const collect: CollectTools = { reminder: Boolean(collection?.canOpen), link: Boolean(links?.canCreate) };
+  const today = zoneDate(new Date(), context.org.timeZone);
+  const debtTarget = (document: NonNullable<MoneyRecordRow["document"]>): DebtCollectTarget => ({
+    documentId: document.id,
+    title: document.title,
+    balanceInput: agorotInput(document.balance),
+    balanceText: formatMoney(document.balance),
+    tools: collect,
+    today,
+    defaultLastDay: addDays(today, PAYMENT_LINK_DAYS_DEFAULT),
+    lastDayMax: addDays(today, PAYMENT_LINK_DAYS_MAX),
+    whatsapp: { orgId, userName: context.user.displayName, businessName: context.org.name },
+  });
   const canReassign = (ownerId: string | null) => context.role !== "member" && canEditRecordHint(context, ownerId);
 
   return (
@@ -52,7 +75,7 @@ export default async function MoneyWaitingPage({ params, searchParams }: Props) 
         title="כסף שמחכה"
         description={
           withActions
-            ? "כמה כסף אפשר להכניס אם מטפלים במה שכבר נמצא במערכת. לכל שורה יש פעולה: משימה, הקצאה לנציג או WhatsApp."
+            ? "כמה כסף אפשר להכניס אם מטפלים במה שכבר נמצא במערכת. לכל שורה יש פעולה: משימה, הקצאה לנציג או WhatsApp, ולחוב גם תזכורת או קישור תשלום."
             : "כמה כסף אפשר להכניס אם מטפלים במה שכבר נמצא במערכת. בחבילה הנוכחית המסך לקריאה בלבד: את הפעולות עושים מדף הרשומה."
         }
         back={{ href: paths.reports(orgId), label: "דוחות" }}
@@ -98,6 +121,7 @@ export default async function MoneyWaitingPage({ params, searchParams }: Props) 
               phoneE164: row.kind === "company" ? null : (person?.phoneE164 ?? null),
               values: recordTemplateValues({ firstName: person?.firstName, fullName: person?.fullName ?? null }, context),
               personName: person?.fullName || row.name,
+              debt: row.group === "debts" && row.document && (collect.reminder || collect.link) ? debtTarget(row.document) : undefined,
             };
             const actions = rowActions({
               kind: row.kind,
@@ -107,6 +131,7 @@ export default async function MoneyWaitingPage({ params, searchParams }: Props) 
               // a quote's owner is not its deal's owner: the deal is handed over from its own page
               canReassign: row.group !== "quotes" && canReassign(row.ownerId),
               reminder: row.group === "debts",
+              collect: target.debt ? collect : undefined,
             });
             return <RowActions orgId={orgId} target={target} actions={actions} owners={setup?.owners ?? []} />;
           }}

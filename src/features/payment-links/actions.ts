@@ -42,7 +42,12 @@ function sourcePath(orgId: string, source: PaymentLinkSource): string {
 }
 
 /** A new link for an amount (in shekels), a maximum of instalments and a last day. */
-export async function createPaymentLinkAction(orgId: string, source: PaymentLinkSource, _prev: FormState, formData: FormData): Promise<FormState> {
+export async function createPaymentLinkAction(
+  orgId: string,
+  source: PaymentLinkSource,
+  _prev: FormState<{ id: string }>,
+  formData: FormData,
+): Promise<FormState<{ id: string }>> {
   if (!validArg(sourceSchema, source)) return fail(INVALID_ARGS);
   const provider = paymentProviderCode();
   if (!provider) return fail(UNAVAILABLE);
@@ -69,7 +74,8 @@ export async function createPaymentLinkAction(orgId: string, source: PaymentLink
   if (error) return fail(writeError(error), { values: formValues(formData) });
   if (!data || data.length === 0) return fail(CANNOT, { values: formValues(formData) });
   revalidatePath(sourcePath(orgId, source));
-  return { ok: true, message: "קישור התשלום נוצר." };
+  // MNY-02: the new link's id, so a window that made it can show its page once the provider made it
+  return { ok: true, message: "קישור התשלום נוצר.", data: { id: data[0].id } };
 }
 
 /** Cancels a pending link (never deleted; the database refuses any other change). */

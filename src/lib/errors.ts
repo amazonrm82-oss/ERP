@@ -917,6 +917,11 @@ const LIMIT_MESSAGES: Record<string, string> = {
   "import:original_date_fixed": "תאריך היצירה המקורי נכתב רק בייבוא, ואי אפשר לשנות אותו.",
   "import_note:too_many": "נשלחו יותר מדי הערות בבת אחת. נסו שוב.",
   "import_note:items": "ההערות שנשלחו אינן תקינות. נסו שוב.",
+  // GAP-12: punch card balances in an import (public.import_punch_cards)
+  "import_punch_card:too_many": "נשלחו יותר מדי כרטיסיות בבת אחת. נסו שוב.",
+  "import_punch_card:items": "הכרטיסיות שנשלחו אינן תקינות. נסו שוב.",
+  "import_punch_card:too_many_entries": "נשלחו יותר מדי כניסות שנוצלו בבת אחת. נסו שוב.",
+  "punch_card_use:imported": "כניסה שנוצלה לפני הייבוא לא מוחזרת.",
   // CAL-13: the meetings card asks about at most 200 meetings at once
   "meeting_order_draft:too_many": "יותר מדי פגישות בבת אחת. רעננו את הדף.",
   // WAB-06: the share flow always sends the mark; a direct write without it

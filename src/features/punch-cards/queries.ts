@@ -80,6 +80,8 @@ export type PunchCardItem = {
   // owner (84) ב: the payment a refund goes on, its method, and the unused part's suggested refund
   refund: { paymentId: string; method: PaymentMethod; suggestedAgorot: number } | null;
   uses: PunchCardUseItem[];
+  // GAP-12: entries the previous system had used, imported with the card (one summary line, never given back)
+  importedUses: number;
 };
 
 /** A contact's cards (newest first) with their balance by the business's today. */
@@ -102,7 +104,7 @@ export async function listContactPunchCards(orgId: string, contactId: string, ti
       must(
         await supabase
         .from("punch_card_uses")
-        .select("id, card_id, meeting_id, used_on, returned_at, return_kind, return_reason, returned_by")
+        .select("id, card_id, meeting_id, used_on, returned_at, return_kind, return_reason, returned_by, imported")
         .eq("organization_id", orgId)
         .in("card_id", ids)
         .order("used_on", { ascending: false })
@@ -147,7 +149,8 @@ export async function listContactPunchCards(orgId: string, contactId: string, ti
         card.payment_id && method && card.payment_void_at === null
           ? { paymentId: card.payment_id, method, suggestedAgorot: refundSuggestion(balance.remaining, balance.total, card.price_agorot) }
           : null,
-      uses: own.map((u) => ({
+      importedUses: own.filter((u) => u.imported && u.returned_at === null).length,
+      uses: own.filter((u) => !u.imported).map((u) => ({
         id: u.id,
         usedOn: u.used_on,
         meetingTitle: u.meeting_id ? (titles.get(u.meeting_id) ?? null) : null,

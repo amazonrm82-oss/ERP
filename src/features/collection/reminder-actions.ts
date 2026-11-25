@@ -1,7 +1,10 @@
 "use server";
 
+import type { SupabaseClient } from "@supabase/supabase-js";
+
 import { isGender, type Gender } from "@/features/gender/gender";
 import { actionContext } from "@/lib/action-context";
+import type { Database } from "@/lib/database.types";
 import { fail, ok, type ActionResult } from "@/lib/action-result";
 import { dbErrorMessage } from "@/lib/errors";
 import type { TimelineSubject } from "@/features/activities/schema";
@@ -41,7 +44,7 @@ const NOT_ALLOWED = "תזכורות גבייה שולחים בעלים, מנהל
 export async function loadCollectionReminderAction(orgId: string, taskId: string): Promise<ActionResult<CollectionReminderMessage>> {
   const context = await actionContext(orgId, taskId);
   if (!context.ok) return context;
-  const { supabase } = context;
+  const supabase = context.supabase;
   // as the collection screen: the plan keys (collection, documents, payments) and BAL-01's rule
   const access = await getCollectionAccess(orgId);
   if (!access.canOpen) return fail(NOT_ALLOWED);
@@ -50,7 +53,22 @@ export async function loadCollectionReminderAction(orgId: string, taskId: string
   if (task.error) return fail(dbErrorMessage(task.error));
   const documentId = task.data?.collection_document_id;
   if (!documentId) return fail(NOT_AVAILABLE);
+  return documentReminder(orgId, supabase, documentId);
+}
 
+/**
+ * MNY-02: the same reminder for a debt row of "כסף שמחכה" (a document with a balance), with the same rights: the plan keys
+ * and whoever records payments, the user's session reading the document and its customer.
+ */
+export async function loadDocumentReminderAction(orgId: string, documentId: string): Promise<ActionResult<CollectionReminderMessage>> {
+  const context = await actionContext(orgId, documentId);
+  if (!context.ok) return context;
+  const access = await getCollectionAccess(orgId);
+  if (!access.canOpen) return fail(NOT_ALLOWED);
+  return documentReminder(orgId, context.supabase, documentId);
+}
+
+async function documentReminder(orgId: string, supabase: SupabaseClient<Database>, documentId: string): Promise<ActionResult<CollectionReminderMessage>> {
   const doc = await supabase
     .from("accounting_documents")
     .select("id, doc_type, number, doc_date, due_date, status, deal_id, contact_id, company_id")

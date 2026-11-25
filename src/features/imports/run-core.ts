@@ -22,6 +22,7 @@ import {
 } from "./fields";
 import { mapsOpeningBalance, OPENING_ADMINS_ONLY } from "./opening-balance";
 import { loadProductLookups, processProductChunk, ProductImportStopped, type ProductImportContext } from "./product-server";
+import { mapsPunchCards, PUNCH_ADMINS_ONLY, PUNCH_MAPPING_INCOMPLETE, punchMappingComplete } from "./punch-card";
 import { ImportStopped, loadLookups, processChunk, type ImportContext, type RowOutcome } from "./server";
 import { loadTaskLookups, processTaskChunk, TaskImportStopped, type TaskImportContext } from "./task-server";
 
@@ -140,6 +141,13 @@ export async function importContext(session: ImportSession, orgId: string, entit
   if (mapsOpeningBalance(mapping)) {
     const role = await myRole(session.supabase, orgId, session.userId);
     if (role !== "owner" && role !== "admin") return fail(OPENING_ADMINS_ONLY);
+  }
+  // GAP-12: punch card balances are for owners and admins only (public.import_punch_cards refuses anyone else too, and
+  // judges the plan key); both the product and the remaining entries must be mapped
+  if (mapsPunchCards(mapping)) {
+    if (!punchMappingComplete(mapping)) return fail(PUNCH_MAPPING_INCOMPLETE);
+    const role = await myRole(session.supabase, orgId, session.userId);
+    if (role !== "owner" && role !== "admin") return fail(PUNCH_ADMINS_ONLY);
   }
   const ctx: ImportContext = { supabase: session.supabase, orgId, userId: session.userId, entity, mode, mapping, definitions };
   return { ok: true as const, ctx };

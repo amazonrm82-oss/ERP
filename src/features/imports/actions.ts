@@ -15,6 +15,7 @@ import { consentsUndoneText } from "./consent";
 import { LIST_CELL_MAX, MAX_DISTINCT_VALUES, NAMES_ASK_ADMIN, type CreatedNames, type ListCells, type MissingNames } from "./list-names";
 import { checkListNames, createListNames } from "./list-names-server";
 import { openingsUndoneText } from "./opening-balance";
+import { punchCardsUndoneText } from "./punch-card";
 import { ProductImportStopped, processProductChunk } from "./product-server";
 import {
   cellsSchema,
@@ -247,12 +248,22 @@ export async function undoImportAction(orgId: string, jobId: string): Promise<Ac
   if (entity !== "product" && (await myRole(context.supabase, orgId, context.user.id)) === "member") {
     const { data, error } = await context.supabase.rpc("undo_own_import", { p_org: orgId, p_job: jobId });
     if (error) return fail(dbErrorMessage(error, "לא הצלחנו לבטל את הייבוא."));
-    const result = data as { done?: number; kept?: number; consents?: number; opening_balances?: number } | null;
+    const result = data as {
+      done?: number;
+      kept?: number;
+      consents?: number;
+      opening_balances?: number;
+      punch_cards?: number;
+      punch_cards_kept?: number;
+    } | null;
     const kept = result?.kept ?? 0;
     revalidatePath(paths.imports(orgId));
     revalidatePath(paths.org(orgId), "layout");
     const message = kept > 0 ? `הייבוא בוטל. לא בוטלו: ${kept}, כי שונו אחרי הייבוא.` : "הייבוא בוטל.";
-    return { ok: true, message: `${message}${consentsUndoneText(result?.consents)}${openingsUndoneText(result?.opening_balances)}` };
+    return {
+      ok: true,
+      message: `${message}${consentsUndoneText(result?.consents)}${openingsUndoneText(result?.opening_balances)}${punchCardsUndoneText(result?.punch_cards, result?.punch_cards_kept)}`,
+    };
   }
   if (entity === "product") {
     const removeError = await removeImportedProducts(context.supabase, orgId, jobId);
@@ -281,7 +292,7 @@ export async function undoImportAction(orgId: string, jobId: string): Promise<Ac
   }
   revalidatePath(paths.imports(orgId));
   revalidatePath(paths.org(orgId), "layout");
-  const counts = undone as { consents?: number; opening_balances?: number } | null;
-  const extra = `${consentsUndoneText(counts?.consents)}${openingsUndoneText(counts?.opening_balances)}`;
+  const counts = undone as { consents?: number; opening_balances?: number; punch_cards?: number; punch_cards_kept?: number } | null;
+  const extra = `${consentsUndoneText(counts?.consents)}${openingsUndoneText(counts?.opening_balances)}${punchCardsUndoneText(counts?.punch_cards, counts?.punch_cards_kept)}`;
   return extra ? { ok: true, message: `הייבוא בוטל.${extra}` } : ok();
 }

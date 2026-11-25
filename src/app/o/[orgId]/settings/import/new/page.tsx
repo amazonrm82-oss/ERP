@@ -29,7 +29,7 @@ export default async function NewImportPage({ params, searchParams }: Props) {
     notFound();
   }
   const catalog = canEditCatalog(role, granted);
-  const [lead, contact, company, deal, terms, documents] = await Promise.all([
+  const [lead, contact, company, deal, terms, documents, punchCards] = await Promise.all([
     listFieldDefinitions(orgId, "lead"),
     listFieldDefinitions(orgId, "contact"),
     listFieldDefinitions(orgId, "company"),
@@ -38,6 +38,8 @@ export default async function NewImportPage({ params, searchParams }: Props) {
     getOrgTerms(orgId),
     // GAP-12: the opening balance column needs the documents key
     orgHasFeature(orgId, "documents"),
+    // GAP-12: the punch card balance columns need the punch_cards key
+    orgHasFeature(orgId, "punch_cards"),
   ]);
   const short = (defs: typeof lead) => defs.map((d) => ({ key: d.key, label: d.label }));
 
@@ -50,6 +52,7 @@ export default async function NewImportPage({ params, searchParams }: Props) {
         canCreateFields={isAdminRole(role)}
         canImportProducts={catalog}
         canOpeningBalance={documents && isAdminRole(role)}
+        canPunchCards={punchCards && isAdminRole(role)}
         initialEntity={initialEntity === "product" && !catalog ? "lead" : initialEntity}
         terms={terms}
         canBackground={backgroundJobsReady()}

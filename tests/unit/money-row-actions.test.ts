@@ -19,6 +19,18 @@ describe("money waiting row actions (MNY-02)", () => {
     expect(rowActions({ ...base, kind: "deal" })).toEqual(["task", "whatsapp", "assign"]);
   });
 
+  it("a debt row offers the reminder or payment link first; the collection reminder replaces the plain WhatsApp (wave 3)", () => {
+    const debt = { ...base, kind: "contact" as const, reminder: true };
+    expect(rowActions({ ...debt, collect: { reminder: true, link: true } })).toEqual(["collect", "task", "assign"]);
+    // a payment link only: the plain WhatsApp stays
+    expect(rowActions({ ...debt, collect: { reminder: false, link: true } })).toEqual(["collect", "task", "whatsapp", "assign"]);
+    // neither tool: as before
+    expect(rowActions({ ...debt, collect: { reminder: false, link: false } })).toEqual(["whatsapp", "task", "assign"]);
+    // a debt with no owner is still handed to a rep first
+    expect(rowActions({ ...debt, ownerId: null, collect: { reminder: true, link: false } })[0]).toBe("assign");
+    expect(rowActions({ ...debt, canWrite: false, collect: { reminder: true, link: true } })).toEqual([]);
+  });
+
   it("only what the user may do", () => {
     expect(rowActions({ ...base, canWrite: false })).toEqual([]);
     // a rep cannot hand a record to someone else; without a phone there is no WhatsApp

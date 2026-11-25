@@ -6,6 +6,7 @@ import { DEFAULT_TERMS, type OrgTerms } from "@/features/terminology/terms";
 import { CONSENT_TARGETS } from "./consent";
 import { HISTORY_TARGETS } from "./history";
 import { OPENING_TARGETS } from "./opening-balance";
+import { PUNCH_TARGETS } from "./punch-card";
 
 export const IMPORT_ENTITIES = [
   { value: "lead", label: "לידים" },
@@ -128,6 +129,8 @@ export const IMPORT_TARGETS: Record<ImportEntityKey, ImportTarget[]> = {
     ...HISTORY_TARGETS,
     // GAP-12: the opening balance (owners and admins only)
     ...OPENING_TARGETS,
+    // GAP-12: the punch card balance (owners and admins of a business with punch cards)
+    ...PUNCH_TARGETS,
   ],
   company: [
     { key: "name", label: "שם החברה", synonyms: [...COMPANY, "שם"] },

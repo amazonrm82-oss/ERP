@@ -3173,6 +3173,8 @@ export type PunchCardRow = {
   opened_for_other_payer: boolean;
   // PKG-06 (owner (168) ב, (173) ב): server only, the contact a merge made both the payer and the holder (its own purchase)
   payer_holder_id: string | null;
+  // GAP-12: server only, the import that opened it with the previous system's balance
+  import_job_id: string | null;
   created_by: string | null;
   created_at: string;
   updated_at: string;
@@ -3190,6 +3192,8 @@ export type PunchCardUseRow = {
   returned_by: string | null;
   return_kind: string | null;
   return_reason: string | null;
+  // GAP-12: an entry the previous system had already used, written by an import (no meeting)
+  imported: boolean;
   created_at: string;
   updated_at: string;
 };
@@ -5140,6 +5144,11 @@ export type Database = {
       import_record_notes: {
         Args: { p_org: string; p_job: string; p_items: Json };
         Returns: Array<"written" | "exists" | "refused" | "invalid">;
+      };
+      // GAP-12: punch card balances of a contacts import (definer; the caller's own running job, an owner or admin)
+      import_punch_cards: {
+        Args: { p_org: string; p_job: string; p_items: Json };
+        Returns: Array<"written" | "exists" | "refused" | "invalid" | "product" | "product_ambiguous" | "entries" | "date">;
       };
       // WAB-07: an exported WhatsApp chat as one import note on a lead, contact or deal the caller may edit; definer
       whatsapp_chat_import: {

@@ -37,6 +37,7 @@ import { importOpening, OPENING_ROW_SKIPPED, openingFailure, type ImportOpening 
 import { importNote, NOTE_FAILED, NOTE_ROW_SKIPPED, ORIGINAL_DATE_ON_UPDATE, originalCreatedOn, type ImportNote } from "./history";
 import { LinkLookupFailed, loadOwners, orgTimeZone, ownerMatch, type Owners } from "./link-lookups";
 import { OWNER_LEFT_EMPTY } from "./list-names";
+import { importPunchCard, punchCallSlices, PUNCH_FAILED, PUNCH_ROW_SKIPPED, punchResultWarning, type ImportPunchCard, type PunchResult } from "./punch-card";
 import { nameKey } from "./record-cells";
 
 type Client = SupabaseClient<Database>;
@@ -196,6 +197,8 @@ type Prepared = {
   note: ImportNote | null;
   // GAP-12: the customer's opening balance (contacts and companies; owners and admins)
   opening: ImportOpening | null;
+  // GAP-12: the customer's punch card balance (contacts; owners and admins)
+  punch: ImportPunchCard | null;
 };
 
 const joinWarnings = (...parts: Array<string | null | undefined>) => parts.filter(Boolean).join(" ") || null;
@@ -329,7 +332,12 @@ function prepareRow(ctx: ImportContext, lookups: Lookups, cells: string[], row: 
     ctx.entity === "contact" || ctx.entity === "company"
       ? importOpening(raw.opening_balance, raw.opening_balance_date, raw.opening_balance_due, today)
       : { opening: null, warning: null };
-  warning = joinWarnings(warning, original.warning, noted.warning, opened.warning);
+  // GAP-12: the punch card balance (contacts only; the mapping is limited to owners and admins)
+  const punched =
+    ctx.entity === "contact"
+      ? importPunchCard(raw.punch_card, raw.punch_remaining, raw.punch_total, raw.punch_expires_on)
+      : { card: null, warning: null };
+  warning = joinWarnings(warning, original.warning, noted.warning, opened.warning, punched.warning);
 
   // HEB-01: a gender from the closed list (leads and contacts); any other value is reported, never guessed
   if ((ctx.entity === "lead" || ctx.entity === "contact") && raw.gender) {
@@ -380,6 +388,7 @@ function prepareRow(ctx: ImportContext, lookups: Lookups, cells: string[], row: 
     consents,
     note: noted.note,
     opening: opened.opening,
+    punch: punched.card,
   };
 }
 
@@ -578,6 +587,8 @@ async function writeChunk(ctx: ImportContext, look: Lookups, prepared: Prepared[
   const noteWork: NoteWork[] = [];
   // GAP-12: rows written whose opening balance replaces the customer's at the end of the chunk
   const openingWork: OpeningWork[] = [];
+  // GAP-12: rows written whose punch card opens at the end of the chunk
+  const punchWork: PunchWork[] = [];
   const seen: Prepared[] = [];
   for (const row of prepared) {
     // a repeat of an earlier row in the same chunk counts as a duplicate too
@@ -594,6 +605,7 @@ async function writeChunk(ctx: ImportContext, look: Lookups, prepared: Prepared[
       if (dropped > 0 && ctx.consentDeclared !== false) outcome.warning = joinWarnings(outcome.warning, CONSENT_ROW_SKIPPED) ?? undefined;
       if (row.note) outcome.warning = joinWarnings(outcome.warning, NOTE_ROW_SKIPPED) ?? undefined;
       if (row.opening) outcome.warning = joinWarnings(outcome.warning, OPENING_ROW_SKIPPED) ?? undefined;
+      if (row.punch) outcome.warning = joinWarnings(outcome.warning, PUNCH_ROW_SKIPPED) ?? undefined;
       if (denied.length > 0 && match && jobId) consentWork.push({ outcome, row, recordId: match.id, consents: denied });
     } else if (match && ctx.mode === "update") {
       const ambiguous = ctx.entity === "company" ? ambiguousTaxId(existing, row, countries) : null;
@@ -663,6 +675,7 @@ async function writeChunk(ctx: ImportContext, look: Lookups, prepared: Prepared[
         consentWork.push({ outcome, row, recordId: match.id, consents: row.consents });
         if (row.note) noteWork.push({ outcome, recordId: match.id, note: row.note });
         if (row.opening) openingWork.push({ outcome, recordId: match.id, opening: row.opening });
+        if (row.punch) punchWork.push({ outcome, recordId: match.id, card: row.punch });
       }
     } else {
       // a new company without a country in the file gets the default, Israel
@@ -696,6 +709,7 @@ async function writeChunk(ctx: ImportContext, look: Lookups, prepared: Prepared[
     const newId = newIds.get(row.row);
     if (row.note && newId) noteWork.push({ outcome, recordId: newId, note: row.note });
     if (row.opening && newId) openingWork.push({ outcome, recordId: newId, opening: row.opening });
+    if (row.punch && newId) punchWork.push({ outcome, recordId: newId, card: row.punch });
     if (id) consentWork.push({ outcome, row, recordId: id, consents: row.consents });
     // a new record that could not be told apart: its consents are not guessed onto another one
     else if (wantIds && row.consents.length > 0) outcome.warning = joinWarnings(outcome.warning, CONSENTS_FAILED) ?? undefined;
@@ -732,7 +746,45 @@ async function writeChunk(ctx: ImportContext, look: Lookups, prepared: Prepared[
   await recordConsents(ctx, jobId, consentWork);
   await recordNotes(ctx, jobId, noteWork);
   await recordOpenings(ctx, jobId, openingWork);
+  await recordPunchCards(ctx, jobId, punchWork);
   return outcomes.sort((a, b) => a.row - b.row);
+}
+
+type PunchWork = { outcome: RowOutcome; recordId: string; card: ImportPunchCard };
+/**
+ * GAP-12: the written rows' punch cards, through public.import_punch_cards (the database checks the job, the caller (an
+ * owner or admin), the plan key and the contact, finds the product by SKU else by name, and opens one active card with the
+ * remaining entries). A card not opened leaves its row imported, with the reason. Calls stay under the database's caps
+ * (punchCallSlices); a call refused for its used entries (a product's entries the file did not give) is split in two.
+ */
+async function recordPunchCards(ctx: ImportContext, jobId: string, work: PunchWork[]): Promise<void> {
+  for (const slice of punchCallSlices(work)) await sendPunchCards(ctx, jobId, slice);
+}
+
+async function sendPunchCards(ctx: ImportContext, jobId: string, slice: PunchWork[]): Promise<void> {
+  const { data, error } = await ctx.supabase.rpc("import_punch_cards", {
+    p_org: ctx.orgId,
+    p_job: jobId,
+    p_items: slice.map((w) => ({
+      record_id: w.recordId,
+      product: w.card.product,
+      remaining: String(w.card.remaining),
+      total: w.card.total === null ? null : String(w.card.total),
+      expires_on: w.card.expiresOn,
+    })),
+  });
+  // the whole call was refused (nothing written): send its halves
+  if (error?.hint === "import_punch_card:too_many_entries" && slice.length > 1) {
+    const half = Math.ceil(slice.length / 2);
+    await sendPunchCards(ctx, jobId, slice.slice(0, half));
+    await sendPunchCards(ctx, jobId, slice.slice(half));
+    return;
+  }
+  const results = (data ?? []) as PunchResult[];
+  slice.forEach((w, k) => {
+    const note = error ? dbErrorMessage(error, PUNCH_FAILED) : punchResultWarning(results[k], w.card.product);
+    if (note) w.outcome.warning = joinWarnings(w.outcome.warning, note) ?? undefined;
+  });
 }
 
 type OpeningWork = { outcome: RowOutcome; recordId: string; opening: ImportOpening };

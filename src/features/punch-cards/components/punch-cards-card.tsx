@@ -3,7 +3,7 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Meter } from "@/components/ui/chart";
 import { formatDate, zoneDate } from "@/lib/format";
 
-import { PUNCH_STATE_LABELS, PUNCH_STATE_TONE, remainingText } from "../balance";
+import { importedUsesText, PUNCH_STATE_LABELS, PUNCH_STATE_TONE, remainingText } from "../balance";
 import { getPunchAccess, listContactPayments, listContactPunchCards, listPunchProducts, type PunchCardItem } from "../queries";
 import {
   ActivatePunchCardButton,
@@ -115,10 +115,13 @@ export async function PunchCardsCard({ orgId, contactId, timeZone }: { orgId: st
                     </>
                   ) : null}
                 </div>
-                {card.uses.length > 0 ? (
+                {card.uses.length > 0 || card.importedUses > 0 ? (
                   <details className="text-sm">
-                    <summary className="cursor-pointer text-ink-soft">כניסות שנוצלו ({card.uses.filter((u) => !u.returned).length})</summary>
+                    <summary className="cursor-pointer text-ink-soft">
+                      כניסות שנוצלו ({card.uses.filter((u) => !u.returned).length + card.importedUses})
+                    </summary>
                     <ul className="mt-2 space-y-2">
+                      {card.importedUses > 0 ? <li>{importedUsesText(card.importedUses)}</li> : null}
                       {card.uses.map((use) => (
                         <li key={use.id} className="space-y-1">
                           <p className={use.returned ? "text-ink-soft line-through" : undefined}>

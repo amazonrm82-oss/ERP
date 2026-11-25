@@ -13,6 +13,7 @@ import { WhatsappButton } from "@/features/whatsapp/components/whatsapp-button";
 import type { TemplateValues } from "@/features/whatsapp/templates";
 
 import { ROW_ACTION_LABELS, type RowAction } from "../row-actions";
+import { DebtCollect, type DebtCollectTarget } from "./debt-collect";
 
 export type RowActionTarget = {
   kind: "lead" | "deal" | "contact" | "company";
@@ -24,6 +25,8 @@ export type RowActionTarget = {
   values: TemplateValues;
   // the person the message goes to, for the window's title
   personName: string;
+  // MNY-02 (wave 3): a debt row's document, for "שליחת תזכורת או קישור תשלום"
+  debt?: DebtCollectTarget;
 };
 
 type Props = {
@@ -42,7 +45,7 @@ type Props = {
  * timeline). All with the user's session; the database decides.
  */
 export function RowActions({ orgId, target, actions, owners }: Props) {
-  const [open, setOpen] = useState<"task" | "assign" | null>(null);
+  const [open, setOpen] = useState<"task" | "assign" | "collect" | null>(null);
   if (actions.length === 0) return null;
   // the best action looks primary; WhatsappButton has no primary look, so when WhatsApp comes
   // first the primary style goes to the next action
@@ -60,7 +63,7 @@ export function RowActions({ orgId, target, actions, owners }: Props) {
             name={target.personName}
             values={target.values}
           />
-        ) : action === "whatsapp" ? null : (
+        ) : action === "whatsapp" || (action === "collect" && !target.debt) ? null : (
           <Button
             key={action}
             size="sm"
@@ -76,6 +79,11 @@ export function RowActions({ orgId, target, actions, owners }: Props) {
       <Dialog open={open === "task"} onClose={() => setOpen(null)} title="משימה חדשה" description={target.name} variant="sheet">
         {open === "task" ? <RecordTaskForm orgId={orgId} subject={{ kind: target.kind, id: target.id }} /> : null}
       </Dialog>
+      {target.debt ? (
+        <Dialog open={open === "collect"} onClose={() => setOpen(null)} title={ROW_ACTION_LABELS.collect} description={`${target.debt.title} · ${target.name}`} variant="sheet">
+          {open === "collect" ? <DebtCollect orgId={orgId} target={target.debt} onClose={() => setOpen(null)} /> : null}
+        </Dialog>
+      ) : null}
       <Dialog open={open === "assign"} onClose={() => setOpen(null)} title="הקצאה לנציג" description={target.name} variant="sheet">
         {open === "assign" ? <AssignForm orgId={orgId} target={target} owners={owners} onDone={() => setOpen(null)} onCancel={() => setOpen(null)} /> : null}
       </Dialog>
