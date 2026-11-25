@@ -1047,6 +1047,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // RVW-138 redefines app.document_delivery_send_email() of _document_delivery_provider.sql and public.invoice_issue_claim()
       // of _invoice_lookup_by_match.sql last (the provider's email judged against blocks and the sending pause)
       "_provider_email_consent.sql",
+      // RVW-139 redefines app.organizations_sms_balance_clear() of _sms_packs.sql last (BIL-10's closure keeps the balance)
+      "_sms_balance_billing_close.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

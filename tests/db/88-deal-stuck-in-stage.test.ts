@@ -310,6 +310,8 @@ const RERUN = [
   migrationFile("_invoice_lookup_by_match.sql"),
   // RVW-138 redefines app.document_delivery_send_email() and public.invoice_issue_claim() last (blocks and the sending pause)
   migrationFile("_provider_email_consent.sql"),
+  // RVW-139 redefines app.organizations_sms_balance_clear() last (BIL-10's closure keeps the balance)
+  migrationFile("_sms_balance_billing_close.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
