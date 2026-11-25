@@ -63,6 +63,10 @@ export const ACTION_LABELS: Record<string, string> = {
   "billing.cancel_stopped": "ביטול המנוי נעצר: הצוות טיפל בעסק ידנית",
   "billing.cancel_failed": "צעד אוטומטי בביטול מנוי נכשל",
   "billing.cancel_gave_up": "ביטול מנוי נעצר אחרי שלושה כישלונות",
+  // BIL-09 (owner (511) א): suspended 30 days after billing made the business read-only
+  "billing.unpaid_suspended": "הגישה לעסק נסגרה: 30 יום בקריאה בלבד אחרי חידוש שלא עבר",
+  "billing.unpaid_suspension_failed": "צעד אוטומטי בסגירת עסק שלא שילם נכשל",
+  "billing.unpaid_suspension_gave_up": "סגירת עסק שלא שילם נעצרה אחרי שלושה כישלונות",
   // ADM-02: the billing screen
   "billing.requests_read": "צפייה ברשימת חיובי המנוי",
   "billing.invoices_read": "צפייה ברשימת החשבוניות של Mexuz",
