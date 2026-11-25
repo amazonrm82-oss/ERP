@@ -74,7 +74,8 @@ export function CreatePaymentLinkButton({
   );
 }
 
-function CreateForm({
+/** The new link's form (amount, instalments, last day); MNY-02's debt window uses it too and gets the new link's id. */
+export function CreateForm({
   orgId,
   source,
   defaultAmount,
@@ -94,13 +95,13 @@ function CreateForm({
   lastDayMax: string;
   amountHint: string;
   picks: AmountPick[];
-  onDone: () => void;
+  onDone: (linkId: string | null) => void;
   onCancel: () => void;
 }) {
   const action = createPaymentLinkAction.bind(null, orgId, source);
-  const [state, formAction] = useActionState<FormState, FormData>(async (prev, formData) => {
+  const [state, formAction] = useActionState<FormState<{ id: string }>, FormData>(async (prev, formData) => {
     const result = await action(prev, formData);
-    if (result?.ok) onDone();
+    if (result?.ok) onDone(result.data?.id ?? null);
     return result;
   }, null);
   const failure = state && !state.ok ? state : null;
