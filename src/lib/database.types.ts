@@ -231,6 +231,12 @@ export type OrgDocumentSettingsRow = {
   // DOC-15 (owner (413) ג, migration document_links): text with a check: system | provider (how a document goes to the
   // customer by email: our email with the link, or the invoicing provider); default system
   document_delivery: string;
+  // SUB-02 (migration recurring_cycle_documents): text with a check: none | tax_invoice | proforma (the document each
+  // recurring billing cycle asks the invoice provider for); default none
+  recurring_cycle_document: string;
+  // LNK-04 (migration payment_link_documents): text with a check: none | receipt | invoice_receipt (the document a payment
+  // made through a payment link asks the invoice provider for); default none
+  payment_link_document: string;
   updated_by: string | null;
   created_at: string;
   updated_at: string;
@@ -381,6 +387,8 @@ type OrgDocumentSettingsWrite = {
   collection_customer_reminder?: boolean;
   collection_customer_stages?: number[];
   document_delivery?: "system" | "provider";
+  recurring_cycle_document?: "none" | "tax_invoice" | "proforma";
+  payment_link_document?: "none" | "receipt" | "invoice_receipt";
   legal_name?: string | null;
   tax_id?: string | null;
   address_line?: string | null;

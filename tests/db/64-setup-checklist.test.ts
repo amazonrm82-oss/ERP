@@ -1056,6 +1056,12 @@ describe("setup checklist and sample data (USR-04)", () => {
       // BIL-09 (owner (511) א) redefines app.job_kinds() and app.job_payload_ok() of _landing_waitlist_sender.sql last
       // (billing.notice, exactly {request_id, user_id, kind})
       "_billing_notice_emails.sql",
+      // SUB-02 / LNK-04 server requests redefine app.invoice_issue_open(), app.invoice_customer(), app.invoice_issue_late_notice()
+      // and public.invoice_issue_record() of _invoice_issue_payments.sql and earlier files, app.document_message_notice() and
+      // public.invoice_issue_claim() of _invoice_lookup_by_match.sql last
+      "_invoice_issue_server_requests.sql",
+      // SUB-02 redefines app.recurring_billing_make_cycle() of _recurring_billing_job.sql last (the cycle's issue request)
+      "_recurring_cycle_documents.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

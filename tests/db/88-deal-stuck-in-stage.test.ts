@@ -317,6 +317,11 @@ const RERUN = [
   migrationFile("_accounting_documents_company_only_validate.sql"),
   // BIL-09 (owner (511) א) redefines app.job_kinds() and app.job_payload_ok() last (billing.notice)
   migrationFile("_billing_notice_emails.sql"),
+  // SUB-02 / LNK-04 server requests redefine app.invoice_issue_open(), app.invoice_customer(), the two notices, the claim and
+  // the record last
+  migrationFile("_invoice_issue_server_requests.sql"),
+  // SUB-02 redefines app.recurring_billing_make_cycle() last (the cycle's issue request)
+  migrationFile("_recurring_cycle_documents.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

@@ -161,6 +161,8 @@ const ENDED_REASON: Record<string, string> = {
   issued_after_close: "הבקשה נסגרה, אבל ניסיון קודם כבר הפיק את המסמך אצל הספק",
   provider_changed: "ספק החשבוניות של העסק התחלף",
   "invoice_credit:original": "המסמך המקורי בוטל, או שכבר לא הופק אצל הספק שהעסק מחובר אליו",
+  // SUB-02 (lead's review M2): the claim refuses a recurring cycle's server request that no longer stands
+  "recurring_cycle:closed": "המסמך לא הופק: החיוב החוזר כבר לא פעיל או שהמחזור טופל",
 };
 
 export type IssueRequestState = "pending" | "issued" | "unrecorded" | "failed" | "stale";
