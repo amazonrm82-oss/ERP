@@ -1049,6 +1049,10 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_provider_email_consent.sql",
       // RVW-139 redefines app.organizations_sms_balance_clear() of _sms_packs.sql last (BIL-10's closure keeps the balance)
       "_sms_balance_billing_close.sql",
+      // RVW-140 adds accounting_documents_company_shape of _invoice_document_pulls.sql again (a company alone), not valid,
+      // and validates it in its own file (RVW-136)
+      "_accounting_documents_company_only.sql",
+      "_accounting_documents_company_only_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
