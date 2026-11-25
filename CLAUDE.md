@@ -1041,6 +1041,13 @@ and build this CRM here instead. The old code is preserved on the branch
   `public.billing_change_begin` and `public.billing_summary`. Pinned by md5 in tests 396 and 409. DRAFT wording until the lawyer. Accepted:
   a charge claimed before a BIL-11/ADM-03 purge may be charged on a business then deleted (as for suspended). The advisor's findings on
   the two owner definers and `app.billing_cancellations` are expected.
+  Weekly review 2026-11-25 fixes (migrations 021379-021382, applied by the courier and md5 checked 25 November 2026; an independent
+  review): RVW-138 under `document_delivery = 'provider'` the provider is asked to email only while `app.document_provider_may_email`
+  (`app.consent_service_blocked` false and `app.customer_sending_paused` false; null = no) holds, judged in
+  `app.document_delivery_send_email` and again in `public.invoice_issue_claim` (last redefined in 021379, test 381 pin), else the request
+  goes our own way; RVW-139 / owner (517) א `app.organizations_sms_balance_clear` (last redefined in 021380) keeps the SMS balance through
+  BIL-10's closure, cleared on deletion; RVW-140 `accounting_documents_company_shape` = a company only without a deal or contact (021381 not
+  valid, 021382 validated).
   Connected devices (USR-13, owner (497) א; migrations 021372 (applied by the courier, md5 checked 24 November 2026) and 021373
   (pasted by hand by the owner, md5 checked 24 November 2026); an independent review): `public.my_sessions()` (redefined from 0071; no IP any more; refused in a
   support session, `app.account_in_support_session`, kept in step with `app.support_session`), `public.account_session_label` (the
