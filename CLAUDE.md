@@ -3133,6 +3133,18 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   (object_type `punch_report`, constraint `list_preferences_punch_report_shape`). Report key `punch_cards`; `log_export` refuses it
   with 42501 to other roles; `public.log_export` was last redefined in 021169 (test 64's list ends with `_punch_card_report.sql`).
   A report definition with `managers: true` is filtered by `reportRoleAllows()`; one with `filters: []` has no filter bar.
+- Punch card balances in an import (GAP-12, migration 021394; owner's answer (2) ג; an independent review): a contacts import may map
+  כרטיסייה (product SKU, else name), כניסות שנותרו and optionally סה"כ כניסות and תוקף עד. `public.import_punch_cards(org, job, items)`
+  (definer, authenticated: the caller's own running contacts job, `app.can_import`, an owner or admin, the `punch_cards` key; 1,000 items
+  and 20,000 imported entries a call, hint `import_punch_card:too_many_entries`) opens one active manual card per row on a contact the job
+  created or the caller may edit (contact locked first; the same active imported card of the product answers `exists`); used entries are
+  `punch_card_uses` rows with `imported = true` (never returned: `punch_card_use_return`, last redefined there, hint
+  `punch_card_use:imported`); cards carry server-only `import_job_id`; alerts are baselined through
+  `app.punch_card_alert_candidates_of_cards` (keep in step with `app.punch_card_alert_candidates`, test 415). Undo (owners/admins) cancels
+  the job's untouched cards (`app.import_punch_cards_cancel`) and reports the kept ones; `app.import_record_worked`, `public.undo_import`
+  and `public.undo_own_import` were last redefined in 021394. The advisor's finding on `import_punch_cards` is expected.
+  MNY-02 (no migration): a debt row of "כסף שמחכה" offers COL-04's WhatsApp reminder or LNK-02's payment link for the balance, with the
+  user's session.
 - Files on documents and payments (DOC-01/PAY-01 follow-ups, migrations 020640, 020645; owner 20 October 2026): `files.accounting_document_id`
   and `files.payment_id` (composite FKs cascade; `files_one_subject` counts six columns; never on a note). Read follows the document/payment;
   adding needs `app.can_record_documents` / `app.can_record_payments`, a writable business and the flag; PDF or image only
