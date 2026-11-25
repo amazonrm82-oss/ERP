@@ -568,6 +568,41 @@ describe("BIL-10: cancelling a paid subscription", () => {
     expect(await body(hand.org, hand.owner.id)).toContain("פנו לתמיכה");
   });
 
+  it("RVW-139: the run's closure keeps the SMS balance, a reopen finds it; a hand cancel and a deletion still clear it", async () => {
+    const balance = (org: string) =>
+      asAdmin(async (q) => (await q<{ b: number }>("select balance b from app.sms_balances where organization_id = $1", [org])).rows[0]?.b ?? 0);
+    const load = (org: string) => asAdmin((q) => q("select app.sms_balance_move($1, 'grant', 300, null, 300, null, null)", [org]));
+    const { org, owner } = await paidOrg("rvw139-closed", 12);
+    await load(org);
+    await throughClosure(org, owner);
+    expect((await state(org)).org).toBe("cancelled");
+    expect(await balance(org)).toBe(300);
+    await payPurchase(org);
+    expect((await state(org)).org).toBe("active");
+    expect(await balance(org)).toBe(300);
+
+    // a hand move to cancelled (staff) clears it, as before (owner (439) א)
+    const hand = await paidOrg("rvw139-hand", 12);
+    await load(hand.org);
+    await asAdmin((q) => q("update public.organizations set status = 'cancelled' where id = $1", [hand.org]));
+    expect(await balance(hand.org)).toBe(0);
+    // the setting naming another business never spares this one
+    const other = await paidOrg("rvw139-other", 12);
+    await load(other.org);
+    await asAdmin(async (q) => {
+      await q("select set_config('app.billing_cancel_step', $1, true)", [org]);
+      await q("update public.organizations set status = 'cancelled' where id = $1", [other.org]);
+    });
+    expect(await balance(other.org)).toBe(0);
+    // a business the run closed loses it when it is deleted
+    const gone = await paidOrg("rvw139-deleted", 12);
+    await load(gone.org);
+    await throughClosure(gone.org, gone.owner);
+    expect(await balance(gone.org)).toBe(300);
+    await asAdmin((q) => q("update public.organizations set deleted_at = now() where id = $1", [gone.org]));
+    expect(await balance(gone.org)).toBe(0);
+  });
+
   it("(L6) a BIL-10-closed business with ADM-03's deletion pending cannot pay to reopen", async () => {
     const { org, owner } = await paidOrg("bil10-adm03", 12);
     await throughClosure(org, owner);
