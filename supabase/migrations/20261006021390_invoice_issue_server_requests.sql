@@ -16,15 +16,15 @@
 --   app.invoice_issuer_check (the business must still be writable and have `documents`) and the 15-minute reload rule (its
 --   key is per cycle or payment), the known-key check compares requested_by_server, and it is counted by
 --   app.invoice_issue_cap_take_server and inserted with requested_by null.
--- * Caps (lead's review M1): server requests have their own caps per business, 500 a calendar day and 200 an hour
---   (app.invoice_issue_server_daily_cap / _hourly_cap), counted among server requests only; app.invoice_issue_cap_take
+-- * Caps (lead's review M1, delta review M-a/M-b): each server kind has its own bucket per business, recurring_cycle 1,500 a
+--   calendar day and 600 an hour, payment_link 500 and 200 (app.invoice_issue_server_daily_cap / _hourly_cap(kind)); a cap
+--   refusal is temporary (the callers keep the item for app.retry_server_documents, 021392); app.invoice_issue_cap_take
 --   (021333's body) now counts only people's requests against the staff daily cap, so the server never starves the staff.
 -- * The claim (lead's review M2) judges a recurring cycle's request again before the provider is asked: refused, as any
 --   claim refusal (`recurring_cycle:closed`), when the cycle is no longer waiting without a document, its billing is not
 --   active, the business set recurring_cycle_document to none, or lost the recurring_billing key.
 -- * app.invoice_customer (021297's body): also for the server's own request of this business (the mark) beside a member.
--- * public.invoice_issue_claim: the body of 021379 (branch claude/blissful-thompson-giftdn, RVW-138: the provider email judged
---   again; app.document_provider_may_email copied from that file unchanged, as it needs it) plus no `requester_gone` for a
+-- * public.invoice_issue_claim: 021379's body (RVW-138: the provider email judged again) plus no `requester_gone` for a
 --   server request. public.invoice_issue_record (021360's body): the same, and a server request's document has no maker.
 -- * app.invoice_issue_late_notice (021297's body) and app.document_message_notice (021339's body) tell
 --   coalesce(requested_by, notify_user_id) while an active member, else (as before) the owners and admins.
@@ -105,19 +105,22 @@ revoke all on function app.invoice_issue_open_server(uuid, uuid, jsonb, jsonb, t
 
 -- The caps of a server request: the business's daily cap (app.invoice_issue_cap_take's rule) and the hourly cap shared by all
 -- the business's server requests, under the same per-business lock
-create or replace function app.invoice_issue_server_daily_cap() returns integer
+-- Delta review M-a/M-b: each server kind has its own bucket. The recurring job makes up to 200 cycles of a business a run
+-- (app.recurring_billing_per_org), so its hourly cap is well above that.
+create or replace function app.invoice_issue_server_daily_cap(p_kind text) returns integer
 language sql immutable
 set search_path = ''
-as $$ select 500 $$;
-revoke all on function app.invoice_issue_server_daily_cap() from public, anon, authenticated, service_role;
+as $$ select case p_kind when 'recurring_cycle' then 1500 when 'payment_link' then 500 else 0 end $$;
+revoke all on function app.invoice_issue_server_daily_cap(text) from public, anon, authenticated, service_role;
 
-create or replace function app.invoice_issue_server_hourly_cap() returns integer
+create or replace function app.invoice_issue_server_hourly_cap(p_kind text) returns integer
 language sql immutable
 set search_path = ''
-as $$ select 200 $$;
-revoke all on function app.invoice_issue_server_hourly_cap() from public, anon, authenticated, service_role;
+as $$ select case p_kind when 'recurring_cycle' then 600 when 'payment_link' then 200 else 0 end $$;
+revoke all on function app.invoice_issue_server_hourly_cap(text) from public, anon, authenticated, service_role;
 
-create or replace function app.invoice_issue_cap_take_server(p_org uuid) returns void
+-- A cap refusal (invoice_issue:rate / invoice_issue:daily) is temporary for both callers: they keep the item for the sweep
+create or replace function app.invoice_issue_cap_take_server(p_org uuid, p_kind text) returns void
 language plpgsql volatile security definer
 set search_path = ''
 as $$
@@ -125,26 +128,26 @@ declare
   v_zone text;
   v_day_start timestamptz;
 begin
-  if p_org is null or auth.uid() is not null then
+  if p_org is null or auth.uid() is not null or p_kind is null or p_kind not in ('recurring_cycle', 'payment_link') then
     raise exception 'not permitted' using errcode = '42501';
   end if;
   perform pg_advisory_xact_lock(hashtextextended('invoice_issue_cap:' || p_org::text, 0));
   if (select count(*) from app.invoice_issue_requests r
-       where r.organization_id = p_org and r.requested_by_server is not null
-         and r.created_at > now() - interval '1 hour') >= app.invoice_issue_server_hourly_cap() then
+       where r.organization_id = p_org and r.requested_by_server = p_kind
+         and r.created_at > now() - interval '1 hour') >= app.invoice_issue_server_hourly_cap(p_kind) then
     raise exception 'too many server invoice requests this hour' using errcode = 'P0001', hint = 'invoice_issue:rate';
   end if;
   select app.intake_zone(o.timezone) into v_zone from public.organizations o where o.id = p_org;
   v_zone := coalesce(v_zone, 'Asia/Jerusalem');
   v_day_start := ((now() at time zone v_zone)::date)::timestamp at time zone v_zone;
   if (select count(*) from app.invoice_issue_requests r
-       where r.organization_id = p_org and r.requested_by_server is not null
-         and r.created_at >= v_day_start) >= app.invoice_issue_server_daily_cap() then
+       where r.organization_id = p_org and r.requested_by_server = p_kind
+         and r.created_at >= v_day_start) >= app.invoice_issue_server_daily_cap(p_kind) then
     raise exception 'the business reached its daily server invoice requests' using errcode = 'P0001', hint = 'invoice_issue:daily';
   end if;
 end;
 $$;
-revoke all on function app.invoice_issue_cap_take_server(uuid) from public, anon, authenticated, service_role;
+revoke all on function app.invoice_issue_cap_take_server(uuid, text) from public, anon, authenticated, service_role;
 
 -- app.invoice_issue_cap_take: 021333's body; the staff daily cap counts people's requests only (lead's review M1)
 create or replace function app.invoice_issue_cap_take(p_org uuid) returns void
@@ -197,15 +200,6 @@ end;
 $$;
 revoke all on function app.invoice_issue_cycle_open(uuid, text) from public, anon, authenticated, service_role;
 
--- RVW-138 (021379 on branch claude/blissful-thompson-giftdn), copied unchanged: the claim below needs it
-create or replace function app.document_provider_may_email(p_org uuid, p_email text) returns boolean
-language sql stable security definer
-set search_path = ''
-as $$
-  select coalesce(app.consent_service_blocked(p_org, 'email', p_email) = false, false)
-     and not coalesce(app.customer_sending_paused(p_org), true)
-$$;
-revoke all on function app.document_provider_may_email(uuid, text) from public, anon, authenticated, service_role;
 
 -- app.invoice_customer: 021297's body plus the server's own request
 create or replace function app.invoice_customer(p_org uuid, p_contact uuid, p_company uuid) returns jsonb
@@ -480,7 +474,7 @@ begin
   values (p_org, p_key, auth.uid(), v_provider, p_source, v_payload)
   returning id into v_id;
   else
-    perform app.invoice_issue_cap_take_server(p_org);
+    perform app.invoice_issue_cap_take_server(p_org, v_server_kind);
     insert into app.invoice_issue_requests (organization_id, idempotency_key, requested_by, requested_by_server, notify_user_id,
                                             provider, source, payload)
     values (p_org, p_key, null, v_server_kind, v_notify, v_provider, p_source, v_payload)
@@ -588,7 +582,7 @@ $$;
 revoke all on function app.document_message_notice(public.accounting_documents, app.invoice_issue_requests, text)
   from public, anon, authenticated, service_role;
 
--- public.invoice_issue_claim: 021379's body (RVW-138) plus no requester_gone for a server request
+-- public.invoice_issue_claim: 021379's body (RVW-138) plus no requester_gone for a server request and the cycle rule (M2)
 create or replace function public.invoice_issue_claim(p_job uuid, p_lease uuid) returns jsonb
 language plpgsql volatile security definer
 set search_path = ''

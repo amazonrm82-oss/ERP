@@ -113,10 +113,10 @@ describe("a document for each recurring billing cycle (SUB-02)", () => {
     expect(await asAdmin((q) => count(q, "select 1 from app.jobs where id = $1 and kind = 'invoice.issue'", [request.job_id]))).toBe(1);
     expect(await events(id)).toContain("document_requested");
     const task = await asAdmin((q) => one<{ description: string }>(q, "select description from public.tasks where id = $1", [cycle.task_id]));
-    expect(task.description).toContain("נשלחה לספק החשבוניות");
+    expect(task.description).toContain("יופק דרך ספק החשבוניות");
 
     // once per cycle: asked again, the cycle's key answers the same request
-    expect(await asAdmin(async (q) => (await one<{ r: boolean }>(q, "select app.recurring_cycle_issue_document($1, $2, $3) as r", [org, cycle.id, member.id])).r)).toBe(true);
+    expect(await asAdmin(async (q) => (await one<{ r: string }>(q, "select app.recurring_cycle_issue_document($1, $2, $3) as r", [org, cycle.id, member.id])).r)).toBe("requested");
     expect(await requestsOf(cycle.id)).toHaveLength(1);
     // no claims are ever set for it, and the server's mark is cleared after the call
     expect(
@@ -168,7 +168,14 @@ describe("a document for each recurring billing cycle (SUB-02)", () => {
       for (const id of ids) {
         expect(await requestsOf((await cycleOf(id)).id), id).toHaveLength(1);
       }
-      expect(await asAdmin((q) => one<{ d: number; h: number }>(q, "select app.invoice_issue_server_daily_cap() as d, app.invoice_issue_server_hourly_cap() as h"))).toEqual({ d: 500, h: 200 });
+      expect(
+        await asAdmin((q) =>
+          one<{ d: number; h: number; pd: number; ph: number }>(
+            q,
+            "select app.invoice_issue_server_daily_cap('recurring_cycle') as d, app.invoice_issue_server_hourly_cap('recurring_cycle') as h, app.invoice_issue_server_daily_cap('payment_link') as pd, app.invoice_issue_server_hourly_cap('payment_link') as ph",
+          ),
+        ),
+      ).toEqual({ d: 1500, h: 600, pd: 500, ph: 200 });
       // a person may still issue today (the staff's daily count leaves the server's requests out)
       const out = await run(owner, async (q) =>
         (await one<{ r: { status: string } }>(q, "select public.invoice_issue_begin($1, gen_random_uuid(), 'contact', $2, $3) as r", [org, contact, JSON.stringify({ doc_type: "proforma", prices_include_vat: false, lines: [{ description: "x", quantity: 1, unit_price_agorot: 100, discount_agorot: 0, vat_exempt: false }] })])).r,
@@ -225,7 +232,7 @@ describe("a document for each recurring billing cycle (SUB-02)", () => {
 
   it("the server's entry point: no role may run it, a session is refused, a person never sees its mark", async () => {
     for (const role of ["anon", "authenticated", "service_role"]) {
-      for (const fn of ["app.invoice_issue_open_server(uuid, uuid, jsonb, jsonb, text, uuid)", "app.invoice_issue_server_marker(uuid, uuid)", "app.invoice_issue_cap_take_server(uuid)"]) {
+      for (const fn of ["app.invoice_issue_open_server(uuid, uuid, jsonb, jsonb, text, uuid)", "app.invoice_issue_server_marker(uuid, uuid)", "app.invoice_issue_cap_take_server(uuid, text)"]) {
         expect(await asAdmin(async (q) => (await one<{ ok: boolean }>(q, `select has_function_privilege($1, '${fn}', 'execute') as ok`, [role])).ok), `${role} ${fn}`).toBe(false);
       }
     }
@@ -282,7 +289,7 @@ describe("a document for each recurring billing cycle (SUB-02)", () => {
       const fresh = await asAdmin(async (q) =>
         (await one<{ id: string }>(q, "insert into public.recurring_billing_cycles (organization_id, billing_id, cycle_on, period_end, net_agorot, vat_agorot, total_agorot) values ($1, $2, current_date - 400, current_date - 370, 1, 0, 1) returning id", [org, id])).id,
       );
-      expect(await asAdmin(async (q) => (await one<{ r: boolean }>(q, "select app.recurring_cycle_issue_document($1, $2, null) as r", [org, fresh])).r)).toBe(false);
+      expect(await asAdmin(async (q) => (await one<{ r: string }>(q, "select app.recurring_cycle_issue_document($1, $2, null) as r", [org, fresh])).r)).toBe("off");
       expect(await requestsOf(fresh)).toHaveLength(0);
     } finally {
       await asAdmin((q) => q("update public.organizations set status = 'active' where id = $1", [org]));
@@ -290,17 +297,79 @@ describe("a document for each recurring billing cycle (SUB-02)", () => {
     expect((await requestsOf(cycle.id)).length).toBe(before);
   });
 
-  it("a request that cannot be opened leaves the cycle, records why and tells the rep", async () => {
+  it("a request that cannot be opened leaves the cycle, records why, and the run sends one summary notice", async () => {
     // a company customer without a tax id or address: the customer block is missing details
     const company = await run(owner, async (q) => (await one<{ id: string }>(q, "insert into public.companies (organization_id, name, owner_id) values ($1, 'חברה בלי פרטים', $2) returning id", [org, member.id])).id);
     const id = await billing({ contact: null, company, name: "חיוב חברה" });
+    const second = await billing({ contact: null, company, name: "חיוב חברה 2" });
+    const summaries = () =>
+      asAdmin((q) => count(q, "select 1 from public.notifications where organization_id = $1 and user_id = $2 and title = 'לא נפתחו בקשות להפקת מסמכים למחזורי חיוב'", [org, owner.id]));
+    const before = await summaries();
+    await runJob();
+    for (const b of [id, second]) {
+      const cycle = await cycleOf(b);
+      expect(cycle.task_id).not.toBeNull();
+      expect(await requestsOf(cycle.id)).toHaveLength(0);
+      expect(await events(b)).toContain("document_not_made");
+    }
+    // one summary for the run, counting both; nothing per billing
+    expect(await summaries()).toBe(before + 1);
+    expect(
+      await asAdmin(async (q) => (await one<{ body: string }>(q, "select body from public.notifications where organization_id = $1 and user_id = $2 and title = 'לא נפתחו בקשות להפקת מסמכים למחזורי חיוב' order by created_at desc limit 1", [org, owner.id])).body),
+    ).toContain("ל-2 מחזורים");
+    expect(await asAdmin((q) => count(q, "select 1 from public.notifications where organization_id = $1 and body like '%חיוב חברה%'", [org]))).toBe(0);
+  });
+
+  it("a lock not taken in the job leaves nothing behind and is not counted as the billing's failure", async () => {
+    const id = await billing({ name: "חיוב עם נעילה" });
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let locked!: () => void;
+    const lockTaken = new Promise<void>((resolve) => (locked = resolve));
+    const holder = asAdmin(async (q) => {
+      await q("select pg_advisory_xact_lock(hashtextextended('invoice_issue_cap:' || $1::text, 0))", [org]);
+      locked();
+      await held;
+    });
+    await lockTaken;
+    try {
+      await asAdmin(async (q) => {
+        await q("set local lock_timeout = '200ms'");
+        await q("select app.run_recurring_billings($1)", [[org]]);
+      });
+    } finally {
+      release();
+      await holder;
+    }
+    expect(await asAdmin((q) => count(q, "select 1 from public.recurring_billing_cycles where billing_id = $1", [id]))).toBe(0);
+    expect(await asAdmin((q) => count(q, "select 1 from app.recurring_billing_failures where billing_id = $1 and failures > 0", [id]))).toBe(0);
+    expect(await asAdmin((q) => count(q, "select 1 from public.tasks where organization_id = $1 and title like '%חיוב עם נעילה%'", [org]))).toBe(0);
+    // the next run makes it, with its request
+    await runJob();
+    expect(await requestsOf((await cycleOf(id)).id)).toHaveLength(1);
+  });
+
+  it("a cap refusal waits for the sweep, which opens the request once", async () => {
+    // the recurring bucket full for this hour (inert rows: failed, no job)
+    await asAdmin((q) =>
+      q(
+        "insert into app.invoice_issue_requests (organization_id, idempotency_key, requested_by, requested_by_server, provider, source, payload, status) select $1, gen_random_uuid(), null, 'recurring_cycle', 'fake', '{}'::jsonb, '{}'::jsonb, 'failed' from generate_series(1, app.invoice_issue_server_hourly_cap('recurring_cycle'))",
+        [org],
+      ),
+    );
+    const id = await billing({ name: "חיוב במכסה" });
     await runJob();
     const cycle = await cycleOf(id);
-    expect(cycle.task_id).not.toBeNull();
     expect(await requestsOf(cycle.id)).toHaveLength(0);
-    expect(await events(id)).toContain("document_not_made");
-    expect(
-      await asAdmin((q) => count(q, "select 1 from public.notifications where organization_id = $1 and user_id = $2 and title = 'לא נפתחה בקשה להפקת מסמך למחזור חיוב' and body like '%חיוב חברה%'", [org, member.id])),
-    ).toBe(1);
+    expect(await events(id)).not.toContain("document_not_made");
+    const waiting = () => asAdmin((q) => one<{ done: boolean; outcome: string | null }>(q, "select done_at is not null as done, outcome from app.recurring_cycle_document_retries where cycle_id = $1", [cycle.id]));
+    expect(await waiting()).toEqual({ done: false, outcome: null });
+    // the hour passes (the filler rows move back), the row is due: the sweep asks again
+    await asAdmin((q) => q("update app.invoice_issue_requests set created_at = now() - interval '2 days' where organization_id = $1 and source = '{}'::jsonb", [org]));
+    await asAdmin((q) => q("update app.recurring_cycle_document_retries set next_at = now() - interval '1 minute' where cycle_id = $1", [cycle.id]));
+    await asAdmin((q) => q("select app.retry_server_documents()"));
+    expect(await waiting()).toEqual({ done: true, outcome: "requested" });
+    expect(await requestsOf(cycle.id)).toHaveLength(1);
+    expect(await events(id)).toContain("document_requested");
   });
 });

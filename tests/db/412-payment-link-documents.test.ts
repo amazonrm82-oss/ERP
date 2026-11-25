@@ -211,16 +211,60 @@ describe("a provider document after a paid payment link (LNK-04)", () => {
       asAdmin((q) => one<{ tries: number; done: boolean; outcome: string | null }>(q, "select tries, done_at is not null as done, outcome from app.payment_link_document_retries where payment_id = $1", [payment]));
     expect(await waiting()).toEqual({ tries: 0, done: false, outcome: null });
     // not due yet: the sweep leaves it
-    await asAdmin((q) => q("select app.retry_payment_link_documents()"));
+    await asAdmin((q) => q("select app.retry_server_documents()"));
     expect((await waiting()).done).toBe(false);
     // due: the sweep opens the request, once
     await asAdmin((q) => q("update app.payment_link_document_retries set next_at = now() - interval '1 minute' where payment_id = $1", [payment]));
-    await asAdmin((q) => q("select app.retry_payment_link_documents()"));
+    await asAdmin((q) => q("select app.retry_server_documents()"));
     expect(await waiting()).toEqual({ tries: 1, done: true, outcome: "requested" });
     expect(await requestsOf(l)).toHaveLength(1);
     await asAdmin((q) => q("update app.payment_link_document_retries set next_at = now() - interval '1 minute', done_at = null where payment_id = $1", [payment]));
-    await asAdmin((q) => q("select app.retry_payment_link_documents()"));
+    await asAdmin((q) => q("select app.retry_server_documents()"));
     expect(await requestsOf(l)).toHaveLength(1);
+    await setting("invoice_receipt");
+  });
+
+  it("the sweep answers off and stops for a cancelled payment or a closed business (rows kept, marked done)", async () => {
+    await setting("receipt");
+    const keep = async (linkId: string) => {
+      const payment = await paymentOf(linkId);
+      await asAdmin((q) =>
+        q("insert into app.payment_link_document_retries (organization_id, payment_id, link_id, next_at) values ($1, $2, $3, now() - interval '1 minute')", [org, payment, linkId]),
+      );
+      return payment;
+    };
+    const row = (payment: string) =>
+      asAdmin((q) => one<{ done: boolean; outcome: string | null }>(q, "select done_at is not null as done, outcome from app.payment_link_document_retries where payment_id = $1", [payment]));
+    // made while the provider was disconnected (no request), then the payment cancelled
+    await run(owner, (q) => q("select public.invoice_provider_disconnect($1)", [org]));
+    const cancelled = await link("contact_id", await contact(), 1200);
+    const closed = await link("contact_id", await contact(), 1300);
+    try {
+      await hook(paid(cancelled, 1200));
+      await hook(paid(closed, 1300));
+    } finally {
+      await run(owner, (q) => q("select public.invoice_provider_connect($1, 'fake')", [org]));
+    }
+
+    const p1 = await keep(cancelled);
+    expect(await run(owner, async (q) => (await q("update public.payments set status = 'cancelled', cancel_reason = 'בדיקה' where id = $1", [p1])).rowCount)).toBe(1);
+    expect(await asAdmin((q) => one<{ s: string }>(q, "select status as s from public.payments where id = $1", [p1]))).toEqual({ s: 'cancelled' });
+    await asAdmin((q) => q("select app.retry_server_documents()"));
+    expect(await row(p1)).toEqual({ done: true, outcome: "off" });
+    expect(await requestsOf(cancelled)).toHaveLength(0);
+    // a closed business
+    const p2 = await keep(closed);
+    await asAdmin((q) => q("update public.organizations set status = 'read_only' where id = $1", [org]));
+    try {
+      await asAdmin((q) => q("select app.retry_server_documents()"));
+    } finally {
+      await asAdmin((q) => q("update public.organizations set status = 'active' where id = $1", [org]));
+    }
+    expect(await row(p2)).toEqual({ done: true, outcome: "off" });
+    expect(await requestsOf(closed)).toHaveLength(0);
+    // done rows are not tried again
+    await asAdmin((q) => q("select app.retry_server_documents()"));
+    expect(await requestsOf(closed)).toHaveLength(0);
     await setting("invoice_receipt");
   });
 

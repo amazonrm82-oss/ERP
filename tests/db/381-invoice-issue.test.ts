@@ -70,7 +70,8 @@ const REVIEWED_MD5: Record<string, string> = {
   // payment ids (app.invoice_issue_payment_ids, ids only in the payload); every other line unchanged. Needs DOC-06's review.
   // delta review M-c: the named payments' locks first (app.invoice_payment_locks) and `payment_uses` beside the ids
   // SUB-02 / LNK-04 server requests (_invoice_issue_server_requests.sql, 25 November 2026; was 8c89d0ff…): 021360's body plus the server branch only (no issuer check but writable + documents, no reload rule, the known key by requested_by_server, app.invoice_issue_cap_take_server, requested_by null); every person's line unchanged. Needs a fresh review.
-  "app.invoice_issue_open": "fed44f169a2d8aec07694a9c64991e9f",
+  // delta review M-a/M-b (was fed44f16…): the server branch passes its kind to app.invoice_issue_cap_take_server. Nothing else changed.
+  "app.invoice_issue_open": "e1c54e78d2be130d3138cfc65b0a561e",
   // RVW-124: the caps (30 per person an hour, 200 per business a day; app.invoice_issue_caps overrides) under one advisory lock per
   // business, and the platform owner's setter (aal2, logged numbers only) and the staff reader
   // SUB-02 / LNK-04, lead's review M1 (_invoice_issue_server_requests.sql, was 055132b0…): 021333's body; the staff daily
@@ -82,9 +83,11 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.invoice_issue_open_server": "f504d29eb5a39bc331500ee9fc791a66",
   "app.invoice_issue_server_marker": "684f9ad799582ca50d79fb1a398b06fd",
   // lead's review M1 (was 752c1077…): the server's own caps, 500 a day and 200 an hour, counted among server requests only
-  "app.invoice_issue_cap_take_server": "0d939d9c2aed76ed309d0232955cad37",
-  "app.invoice_issue_server_daily_cap": "bbb48771bfce43368717bf8c65a6eb4e",
-  "app.invoice_issue_server_hourly_cap": "e0d3e276a16c6c053730fb17e44d2d03",
+  // delta review M-a/M-b (was 0d939d9c…): (org, kind): each server kind its own bucket
+  "app.invoice_issue_cap_take_server": "293b30d8a1bb7a497f4d4f0cbf73de25",
+  // delta review M-a/M-b (were bbb48771…, e0d3e276…): per kind, recurring_cycle 1,500 / 600, payment_link 500 / 200
+  "app.invoice_issue_server_daily_cap": "7826e22eae5d5c783933e0d11c6de059",
+  "app.invoice_issue_server_hourly_cap": "7d0a39bfd1d0f8488fb9da0e3d49011f",
   // lead's review M2: whether a recurring cycle may still get its server document
   "app.invoice_issue_cycle_open": "6ea84b778a5845eb129c1963ca879caf",
   // DOC-15 part 3 (021339's body) plus the person a server request names (coalesce(requested_by, notify_user_id))

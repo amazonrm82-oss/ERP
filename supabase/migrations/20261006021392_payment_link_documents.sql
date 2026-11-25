@@ -19,10 +19,12 @@
 -- * Once per payment: the idempotency key is md5('payment_link_document:' || payment id) as a uuid; the link becomes paid once.
 -- * Never fails the webhook: every error is caught in the step's own block (one warning). A request not opened tells the
 --   maker (else the owners and admins) once, with the link's title only (app.payment_link_notice). Lead's review L1: a
---   deadlock, a serialization failure or a lock not taken is not a refusal: the payment is kept in
---   app.payment_link_document_retries (ids only) and pg_cron `crm-payment-link-documents` (every 5 minutes,
---   app.retry_payment_link_documents) tries again, the same key so at most one request per payment, 5 minutes then 15 then
---   hourly, given up after 10 tries (the maker, else the owners and admins, told once).
+--   deadlock, a serialization failure or a lock not taken is not a refusal, nor (delta review M-a/M-b) a cap refusal: the
+--   payment is kept in app.payment_link_document_retries (ids only) and pg_cron `crm-server-documents-retry` (every 5
+--   minutes, app.retry_server_documents, which also retries the recurring cycles of 021391) tries again, the same key so at
+--   most one request per payment, 5 minutes then 15 then hourly, given up after 30 tries. Rows are kept when done (done_at,
+--   outcome): removing them needs a hand-pasted delete. Each sweep run sends at most one summary notice per business for what
+--   it gave up or found refused.
 -- Every statement is safe to run twice. No drop statement, no row removal, no escaped code points.
 
 alter table public.org_document_settings add column if not exists payment_link_document text not null default 'none';
@@ -119,10 +121,13 @@ begin
     return 'requested';
   end if;
   v_code := coalesce(v_res ->> 'code', v_status);
+  -- delta review M-a/M-b: a cap is temporary; the sweep asks again with the same key
+  if v_code in ('invoice_issue:rate', 'invoice_issue:daily') then
+    return 'retry';
+  end if;
   v_why := case
     when v_status = 'blocked' then 'חסרים פרטי לקוח שנדרשים במסמך'
     when v_code = 'invoice:parent' then 'התשלום לא משויך ללקוח'
-    when v_code in ('invoice_issue:rate', 'invoice_issue:daily') then 'הגעתם למכסת הבקשות להפקת מסמכים'
     when v_code = 'invoice:type_exempt' then 'עסק שלא גובה מע"מ לא מפיק חשבונית מס/קבלה'
     when v_code = 'invoice:vat_unknown' then 'מעמד העסק במע"מ עוד לא נקבע'
     else 'הבקשה לא התקבלה' end;
@@ -186,17 +191,23 @@ create or replace trigger payment_links_zz_issue_document after update of status
   when (new.status = 'paid' and old.status is distinct from 'paid' and new.payment_id is not null)
   execute function app.payment_links_issue_document();
 
--- The sweep (pg_cron `crm-payment-link-documents`): due rows, skip locked, each in its own block
-create or replace function app.retry_payment_link_documents(p_limit integer default 200) returns integer
+-- The sweep (pg_cron `crm-server-documents-retry`): the due payment links and recurring cycles, skip locked, each in its own
+-- block; at most 30 tries; one summary notice per business and run for what ended without a request
+create or replace function app.retry_server_documents(p_limit integer default 200) returns integer
 language plpgsql security definer
 set search_path = ''
 as $$
 declare
   v_row app.payment_link_document_retries;
+  v_cycle app.recurring_cycle_document_retries;
   v_link public.payment_links;
   v_out text;
   v_done integer := 0;
+  v_ended jsonb := '{}'::jsonb;
+  v_cycles_ended jsonb := '{}'::jsonb;
+  v_key text;
 begin
+  -- the payment links
   for v_row in
     select * from app.payment_link_document_retries r
      where r.done_at is null and r.next_at <= now()
@@ -204,6 +215,7 @@ begin
      limit greatest(coalesce(p_limit, 200), 1)
      for update skip locked
   loop
+    v_link := null;
     begin
       select * into v_link from public.payment_links l
        where l.organization_id = v_row.organization_id and l.id = v_row.link_id
@@ -216,11 +228,8 @@ begin
     exception when others then
       v_out := 'retry';
     end;
-    if v_out = 'retry' and v_row.tries + 1 >= 10 then
+    if v_out = 'retry' and v_row.tries + 1 >= 30 then
       v_out := 'gave_up';
-      perform app.payment_link_notice(v_row.organization_id, v_link.created_by, 'לא נפתחה בקשה להפקת מסמך לתשלום בקישור',
-        left('הלקוח שילם בקישור' || coalesce(' "' || left(v_link.title, 120) || '"', '')
-             || ' והתשלום נרשם, אבל בקשת ההפקה אצל ספק החשבוניות לא נפתחה אחרי כמה ניסיונות. הפיקו את המסמך ידנית.', 1000));
     end if;
     if v_out = 'retry' then
       update app.payment_link_document_retries r
@@ -232,18 +241,64 @@ begin
          set tries = r.tries + 1, done_at = now(), outcome = v_out
        where r.organization_id = v_row.organization_id and r.payment_id = v_row.payment_id;
       v_done := v_done + 1;
+      if v_out = 'gave_up' then
+        v_key := v_row.organization_id::text;
+        v_ended := v_ended || jsonb_build_object(v_key, coalesce((v_ended ->> v_key)::integer, 0) + 1);
+      end if;
     end if;
-    v_link := null;
   end loop;
+
+  -- the recurring cycles (021391)
+  for v_cycle in
+    select * from app.recurring_cycle_document_retries r
+     where r.done_at is null and r.next_at <= now()
+     order by r.next_at
+     limit greatest(coalesce(p_limit, 200), 1)
+     for update skip locked
+  loop
+    begin
+      v_out := app.recurring_cycle_issue_document(v_cycle.organization_id, v_cycle.cycle_id, v_cycle.rep_id);
+    exception when others then
+      v_out := 'waiting';
+    end;
+    if v_out = 'waiting' and v_cycle.tries + 1 >= 30 then
+      v_out := 'gave_up';
+      insert into public.recurring_billing_events (organization_id, billing_id, kind, effective_on)
+      select v_cycle.organization_id, v_cycle.billing_id, 'document_not_made', c.cycle_on
+        from public.recurring_billing_cycles c where c.organization_id = v_cycle.organization_id and c.id = v_cycle.cycle_id;
+    end if;
+    if v_out = 'waiting' then
+      update app.recurring_cycle_document_retries r
+         set tries = r.tries + 1,
+             next_at = now() + case when r.tries = 0 then interval '15 minutes' else interval '1 hour' end
+       where r.organization_id = v_cycle.organization_id and r.cycle_id = v_cycle.cycle_id;
+    else
+      update app.recurring_cycle_document_retries r
+         set tries = r.tries + 1, done_at = coalesce(r.done_at, now()), outcome = coalesce(r.outcome, v_out)
+       where r.organization_id = v_cycle.organization_id and r.cycle_id = v_cycle.cycle_id;
+      v_done := v_done + 1;
+      if v_out in ('gave_up', 'not_made') then
+        v_key := v_cycle.organization_id::text;
+        v_cycles_ended := v_cycles_ended || jsonb_build_object(v_key, coalesce((v_cycles_ended ->> v_key)::integer, 0) + 1);
+      end if;
+    end if;
+  end loop;
+
+  -- one summary notice per business and run
+  perform app.payment_link_notice(e.key::uuid, null, 'לא נפתחו בקשות להפקת מסמכים לתשלומים בקישור',
+            case when e.value::integer = 1 then 'לתשלום אחד' else 'ל-' || e.value || ' תשלומים' end
+            || ' בקישור תשלום לא נפתחה בקשת הפקה אצל ספק החשבוניות אחרי כמה ניסיונות. התשלומים נרשמו; הפיקו את המסמכים ידנית.')
+     from jsonb_each_text(v_ended) e;
+  perform app.recurring_document_summary(e.key::uuid, e.value::integer) from jsonb_each_text(v_cycles_ended) e;
   return v_done;
 end;
 $$;
-revoke all on function app.retry_payment_link_documents(integer) from public, anon, authenticated, service_role;
+revoke all on function app.retry_server_documents(integer) from public, anon, authenticated, service_role;
 
 do $$
 begin
   if exists (select 1 from pg_extension where extname = 'pg_cron') then
-    perform cron.schedule('crm-payment-link-documents', '*/5 * * * *', 'select app.retry_payment_link_documents();');
+    perform cron.schedule('crm-server-documents-retry', '*/5 * * * *', 'select app.retry_server_documents();');
   end if;
 end;
 $$;

@@ -15,21 +15,27 @@
 --   app.invoice_provider_usable); else nothing new happens (as before).
 -- * The request is the server's (021390's app.invoice_issue_open_server, never a person's claims): requested_by null,
 --   requested_by_server 'recurring_cycle', and the cycle's rep stored as the person to tell (notify_user_id) while an active
---   member; the provider-side notices go to them, else the owners and admins. Its caps are the business's.
+--   member; the provider-side notices go to them, else the owners and admins. Its caps are its own bucket per business (021390).
 -- * Once per cycle: the idempotency key is md5('recurring_cycle_document:' || cycle id) as a uuid, and the source is
 --   {kind: 'recurring_cycle', id: the cycle} (so two cycles of one billing never share a request through the 15-minute
 --   reload rule), with the billing's live deal (the draft order's rule), contact and company.
 -- * The lines are the billing's lines (description cut to 500, quantity, unit price, the line discount in agorot: a
 --   percentage discount turned into agorot by app.document_totals' own rounding, vat_exempt, product), the billing's price
 --   mode. The document is dated the day it is made, as the draft order.
--- * A request not opened (missing customer details, no deal or contact, a cap, a type the business cannot issue) leaves the
---   cycle, its task and its order; the billing's history says so (`document_not_made`) and the rep (else the owners and admins)
---   gets one `system` notice naming the billing only. An opened one is `document_requested`, and the cycle's task says the
---   document is on its way and will be linked by itself.
+-- * A request not opened for good (missing customer details, no deal or contact, a type the business cannot issue) leaves the
+--   cycle, its task and its order; the billing's history says so (`document_not_made`), and the job (and the sweep) sends ONE
+--   summary `system` notice per business and run to its active owners and admins (app.recurring_document_summary, counts
+--   only). A cap refusal is temporary (delta review M-a/M-b): the cycle waits in app.recurring_cycle_document_retries for
+--   app.retry_server_documents (021392). An opened one is `document_requested`; the cycle's task says the document is on its
+--   way and will be linked by itself (also while it waits).
+-- * A deadlock, a serialization failure or a lock not taken goes back to the job's per-billing block, which rolls the
+--   billing back and tries it again on the next run without counting a failure (app.run_recurring_billings, 021257's body
+--   plus that line and the summary).
 -- * When the request's document is recorded, the cycle is linked to it as the server (trigger
 --   invoice_issue_requests_zz_recurring_cycle, only for a server request of kind recurring_cycle and a document of the
---   billing's own customer; a cycle already documented or skipped is left as it is; never fails the record but for a
---   deadlock, a serialization failure or a lock not taken, which the queue retries).
+--   billing's own customer, or, for a company's billing with no contact, of the billing's deal; a cycle already documented or
+--   skipped is left as it is; never fails the record but for a deadlock, a serialization failure or a lock not taken, which
+--   the queue retries).
 -- Every statement is safe to run twice. No drop statement, no row removal, no escaped code points.
 
 alter table public.org_document_settings add column if not exists recurring_cycle_document text not null default 'none';
@@ -85,11 +91,58 @@ end;
 $$;
 revoke all on function app.auto_invoice_issue(uuid, uuid, jsonb, jsonb, text, uuid) from public, anon, authenticated, service_role;
 
+-- Delta review M-a/M-b: cycles whose request a cap refused for now (ids only; RLS on, no grants); retried by
+-- app.retry_server_documents (021392). Kept after they are done (done_at, outcome): removing rows needs a hand-pasted delete.
+create table if not exists app.recurring_cycle_document_retries (
+  organization_id uuid not null references public.organizations (id) on delete cascade,
+  cycle_id        uuid not null,
+  billing_id      uuid not null,
+  rep_id          uuid,
+  tries           integer not null default 0,
+  next_at         timestamptz not null default now(),
+  done_at         timestamptz,
+  outcome         text check (outcome is null or outcome in ('requested', 'off', 'not_made', 'gave_up')),
+  created_at      timestamptz not null default now(),
+  primary key (organization_id, cycle_id),
+  constraint recurring_cycle_document_retries_cycle_fk foreign key (organization_id, cycle_id)
+    references public.recurring_billing_cycles (organization_id, id) on delete cascade,
+  constraint recurring_cycle_document_retries_billing_fk foreign key (organization_id, billing_id)
+    references public.recurring_billings (organization_id, id) on delete cascade
+);
+create index if not exists recurring_cycle_document_retries_billing_idx on app.recurring_cycle_document_retries (organization_id, billing_id);
+create index if not exists recurring_cycle_document_retries_due_idx on app.recurring_cycle_document_retries (next_at) where done_at is null;
+alter table app.recurring_cycle_document_retries enable row level security;
+revoke all on app.recurring_cycle_document_retries from public, anon, authenticated, service_role;
+
+-- Delta review M-a/M-b: ONE summary notice per business and run (the job, the sweep): how many cycles got no request; to the
+-- active owners and admins; nothing of a customer
+create or replace function app.recurring_document_summary(p_org uuid, p_count integer) returns void
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+begin
+  if coalesce(p_count, 0) <= 0 then
+    return;
+  end if;
+  insert into public.notifications (organization_id, user_id, type, title, body)
+  select m.organization_id, m.user_id, 'system', 'לא נפתחו בקשות להפקת מסמכים למחזורי חיוב',
+         case when p_count = 1 then 'למחזור אחד של חיוב חוזר'
+              else 'ל-' || p_count::text || ' מחזורים של חיוב חוזר' end
+         || ' לא נפתחה בקשת הפקה אצל ספק החשבוניות (למשל חסרים פרטי לקוח). הפיקו את המסמכים ידנית לפי המשימות של המחזורים.'
+    from public.memberships m
+   where m.organization_id = p_org and m.status = 'active' and m.role::text in ('owner', 'admin');
+end;
+$$;
+revoke all on function app.recurring_document_summary(uuid, integer) from public, anon, authenticated, service_role;
+
 -- ----------------------------------------------------------------------------
--- SUB-02: one cycle's issue request (no grants). Answers true when a request is open for the cycle (new or the key's own),
--- false when the setting is off or nothing could be asked. Never raises.
+-- SUB-02: one cycle's issue request (no grants). Answers 'requested' (a request is open for the cycle, new or the key's
+-- own), 'waiting' (a cap refused it for now: kept in app.recurring_cycle_document_retries for the sweep, delta review
+-- M-a/M-b), 'not_made' (refused for good: the history says document_not_made; the job sends one summary notice per business
+-- and run) or 'off' (the setting, the keys, the provider or the cycle no longer ask for it). Raises only 40P01, 40001 and
+-- 55P03 (the job's per-billing block retries them).
 -- ----------------------------------------------------------------------------
-create or replace function app.recurring_cycle_issue_document(p_org uuid, p_cycle uuid, p_rep uuid) returns boolean
+create or replace function app.recurring_cycle_issue_document(p_org uuid, p_cycle uuid, p_rep uuid) returns text
 language plpgsql volatile security definer
 set search_path = ''
 as $$
@@ -105,22 +158,25 @@ declare
   v_res jsonb;
   v_status text;
   v_code text;
-  v_why text;
 begin
   select s.recurring_cycle_document into v_type from public.org_document_settings s where s.organization_id = p_org;
   if coalesce(v_type, 'none') not in ('tax_invoice', 'proforma') then
-    return false;
+    return 'off';
   end if;
   if not (app.org_writable(p_org) and app.org_has_feature(p_org, 'documents') and app.org_has_feature(p_org, 'recurring_billing')) then
-    return false;
+    return 'off';
   end if;
   v_provider := app.invoice_provider_of(p_org);
   if v_provider is null or not app.invoice_provider_usable(v_provider) then
-    return false;
+    return 'off';
   end if;
   select * into v_cycle from public.recurring_billing_cycles c where c.organization_id = p_org and c.id = p_cycle;
   if v_cycle.id is null then
-    return false;
+    return 'off';
+  end if;
+  -- the claim's rule (app.invoice_issue_cycle_open): a cycle still waiting without a document, of an active billing
+  if not app.invoice_issue_cycle_open(p_org, p_cycle::text) then
+    return 'off';
   end if;
   select * into v_b from public.recurring_billings b where b.organization_id = p_org and b.id = v_cycle.billing_id;
   -- the draft order's rule (app.recurring_cycle_order): the billing's live deal of the same customer
@@ -161,36 +217,30 @@ begin
   if v_status in ('pending', 'issued') then
     insert into public.recurring_billing_events (organization_id, billing_id, kind, effective_on)
     values (p_org, v_b.id, 'document_requested', v_cycle.cycle_on);
-    return true;
+    update app.recurring_cycle_document_retries r set done_at = now(), outcome = 'requested'
+     where r.organization_id = p_org and r.cycle_id = p_cycle and r.done_at is null;
+    return 'requested';
   end if;
   v_code := coalesce(v_res ->> 'code', v_status);
+  -- delta review M-a/M-b: a cap is temporary; the sweep asks again with the same key
+  if v_code in ('invoice_issue:rate', 'invoice_issue:daily') then
+    insert into app.recurring_cycle_document_retries (organization_id, cycle_id, billing_id, rep_id, next_at)
+    values (p_org, p_cycle, v_b.id, p_rep, now() + interval '15 minutes')
+    on conflict (organization_id, cycle_id) do nothing;
+    return 'waiting';
+  end if;
   insert into public.recurring_billing_events (organization_id, billing_id, kind, effective_on)
   values (p_org, v_b.id, 'document_not_made', v_cycle.cycle_on);
-  v_why := case
-    when v_status = 'blocked' then 'חסרים פרטי לקוח שנדרשים במסמך'
-    when v_code = 'invoice:parent' then 'לחיוב אין לקוח שאפשר להפיק לו מסמך'
-    when v_code in ('invoice_issue:rate', 'invoice_issue:daily') then 'הגעתם למכסת הבקשות להפקת מסמכים'
-    when v_code = 'invoice:type_exempt' then 'עסק שלא גובה מע"מ לא מפיק חשבונית מס'
-    when v_code = 'invoice:vat_unknown' then 'מעמד העסק במע"מ עוד לא נקבע'
-    else 'הבקשה לא התקבלה' end;
-  -- the rep while an active member, else the active owners and admins
-  insert into public.notifications (organization_id, user_id, type, title, body)
-  select m.organization_id, m.user_id, 'system', 'לא נפתחה בקשה להפקת מסמך למחזור חיוב',
-         left('בחיוב החוזר "' || left(v_b.name, 120) || '" נוצר מחזור, אבל בקשת ההפקה אצל ספק החשבוניות לא נפתחה ('
-              || v_why || '). הפיקו את המסמך ידנית לפי המשימה של המחזור.', 1000)
-    from public.memberships m
-   where m.organization_id = p_org and m.status = 'active'
-     and case when exists (select 1 from public.memberships r
-                            where r.organization_id = p_org and r.user_id = p_rep and r.status = 'active')
-              then m.user_id = p_rep else m.role::text in ('owner', 'admin') end;
-  return false;
+  update app.recurring_cycle_document_retries r set done_at = now(), outcome = 'not_made'
+   where r.organization_id = p_org and r.cycle_id = p_cycle and r.done_at is null;
+  return 'not_made';
 exception when others then
   -- lead's review L1: the job's per-billing block retries a deadlock, a serialization failure or a lock not taken
   if sqlstate in ('40P01', '40001', '55P03') then
     raise;
   end if;
   raise warning 'crm-recurring-billings: cycle % document request not made (SQLSTATE %)', p_cycle, sqlstate;
-  return false;
+  return 'off';
 end;
 $$;
 revoke all on function app.recurring_cycle_issue_document(uuid, uuid, uuid) from public, anon, authenticated, service_role;
@@ -211,7 +261,7 @@ declare
   v_task uuid;
   v_order uuid;
   v_rep uuid;
-  v_requested boolean := false;
+  v_requested text := 'off';
 begin
   select * into v_b from public.recurring_billings b where b.organization_id = p_org and b.id = p_billing;
   v_zone := app.intake_zone((select o.timezone from public.organizations o where o.id = p_org));
@@ -247,9 +297,9 @@ begin
     insert into public.tasks (organization_id, title, description, task_type, due_at, priority, owner_id, deal_id, contact_id, company_id)
     values (p_org,
             left('חיוב חוזר: ' || v_b.name || ' · מחזור ' || to_char(p_on, 'DD/MM/YYYY'), 300),
-            case when v_requested
+            case when v_requested in ('requested', 'waiting')
               -- SUB-02
-              then 'בקשה להפקת מסמך למחזור נשלחה לספק החשבוניות. כשהמסמך יופק הוא יירשם במסמכים וישויך למחזור מעצמו. אם נוצרה טיוטת הזמנה, לבדוק ולאשר אותה.'
+              then 'המסמך למחזור יופק דרך ספק החשבוניות. כשהמסמך יופק הוא יירשם במסמכים וישויך למחזור מעצמו. אם נוצרה טיוטת הזמנה, לבדוק ולאשר אותה.'
               else 'להפיק מסמך ללקוח במערכת החשבונות, לרשום אותו במסמכים ולשייך אותו למחזור בדף החיוב החוזר. אם נוצרה טיוטת הזמנה, לבדוק ולאשר אותה.' end,
             'todo', greatest(now(), (p_on + time '12:00') at time zone v_zone), 2, v_rep,
             (select dl.id from public.deals dl where dl.organization_id = p_org and dl.id = v_b.deal_id and dl.deleted_at is null),
@@ -275,6 +325,142 @@ end;
 $$;
 revoke all on function app.recurring_billing_make_cycle(uuid, uuid, date) from public, anon, authenticated, service_role;
 
+-- The job: 021257's body; delta review L-3 (a re-raised 40P01 / 40001 / 55P03 is not counted as the billing's failure) and
+-- M-a/M-b (one summary notice per business and run) marked
+create or replace function app.run_recurring_billings(p_orgs uuid[] default null) returns integer
+language plpgsql security definer
+set search_path = ''
+as $$
+declare
+  v_row record;
+  v_on date;
+  v_skipped integer;
+  v_done integer := 0;
+  v_failures integer;
+  v_served uuid[] := '{}'::uuid[];
+  -- cycles made per business in this run (a make-up counts each of its cycles against the per-business cap)
+  v_counts jsonb := '{}'::jsonb;
+  v_made integer;
+  -- the cycle date being made when the block failed (delta review 2: the failure is kept under the date really tried)
+  v_trying date;
+begin
+  for v_row in
+    select z.* from (
+      select b.organization_id, b.id, b.cycle, b.start_date, b.billing_day, b.end_date, b.next_cycle_on, b.make_up_until,
+             t0.today, f.last_attempt_at, coalesce(f.failures, 0) as failures, tn.served_at,
+             row_number() over (partition by b.organization_id order by f.last_attempt_at nulls first, b.next_cycle_on, b.id) as n
+        from public.recurring_billings b
+        join public.organizations o on o.id = b.organization_id
+        cross join lateral (select app.intake_zone(o.timezone) as zone, (now() at time zone app.intake_zone(o.timezone))::date as today) t0
+        left join app.recurring_billing_failures f on f.billing_id = b.id and f.cycle_on = b.next_cycle_on
+        left join app.recurring_billing_turns tn on tn.organization_id = b.organization_id
+       where (p_orgs is null or b.organization_id = any (p_orgs))
+         and b.status = 'active'
+         and b.next_cycle_on is not null
+         and b.next_cycle_on <= current_date + 1
+         and b.next_cycle_on <= t0.today
+         and (now() at time zone t0.zone)::time >= time '08:00'
+         and app.org_writable(b.organization_id)
+         and app.org_has_feature(b.organization_id, 'recurring_billing')
+         and not exists (select 1 from public.contacts ct where ct.organization_id = b.organization_id and ct.id = b.contact_id and ct.deleted_at is not null)
+         and not exists (select 1 from public.companies co where co.organization_id = b.organization_id and co.id = b.company_id and co.deleted_at is not null)
+    ) z
+     where z.n <= app.recurring_billing_per_org()
+     order by z.n, z.served_at nulls first, z.organization_id, z.last_attempt_at nulls first, z.next_cycle_on, z.id
+     limit app.recurring_billing_limit()
+  loop
+    if not (v_row.organization_id = any (v_served)) then
+      v_served := v_served || v_row.organization_id;
+    end if;
+    v_made := coalesce((v_counts ->> v_row.organization_id::text)::integer, 0);
+    if v_made >= app.recurring_billing_per_org() then
+      continue;
+    end if;
+    begin
+      perform set_config('app.recurring_billing_server', v_row.organization_id::text, true);
+      v_on := v_row.next_cycle_on;
+      v_trying := null;
+      -- review L2: after a gap (the business could not write, the key was off, the customer in the bin) the missed cycles are
+      -- not made: one event counts them and the billing goes on from the first billing date from today. Owner (353) ג: a resume
+      -- that chose to make them up (make_up_until) makes every one, each counted against the per-business cap.
+      -- delta review L-b: a cycle that failed (fewer than 3 times) is tried again on its own date, alone; delta review 2: the
+      -- gap rule then applies from the date after it, so a retry never makes the cycles that passed meanwhile
+      if v_row.failures > 0 and v_on < v_row.today and not (v_row.make_up_until is not null and v_on <= v_row.make_up_until)
+         and not (v_row.end_date is not null and v_on > v_row.end_date) then
+        v_trying := v_on;
+        v_on := app.recurring_billing_make_cycle(v_row.organization_id, v_row.id, v_on);
+        v_trying := null;
+        v_made := v_made + 1;
+      end if;
+      if v_on is not null and v_on < v_row.today and not (v_row.make_up_until is not null and v_on <= v_row.make_up_until) then
+        v_skipped := app.recurring_cycles_between(v_row.start_date, v_row.cycle, v_row.billing_day, v_on,
+                       least(v_row.today, coalesce(v_row.end_date + 1, v_row.today)));
+        v_on := app.recurring_next_cycle(v_row.start_date, v_row.cycle, v_row.billing_day, v_row.today);
+        if v_skipped > 0 then
+          insert into public.recurring_billing_events (organization_id, billing_id, kind, skipped_cycles, effective_on)
+          values (v_row.organization_id, v_row.id, 'cycles_skipped', v_skipped, v_on);
+        end if;
+      end if;
+      loop
+        exit when v_on is null or v_on > v_row.today or (v_row.end_date is not null and v_on > v_row.end_date)
+                  or v_made >= app.recurring_billing_per_org();
+        v_trying := v_on;
+        v_on := app.recurring_billing_make_cycle(v_row.organization_id, v_row.id, v_on);
+        v_trying := null;
+        v_made := v_made + 1;
+      end loop;
+      if v_row.end_date is not null and v_on > v_row.end_date then
+        v_on := null;
+      end if;
+      update public.recurring_billings b
+         set next_cycle_on = v_on,
+             make_up_until = case when v_on is null or b.make_up_until is null or v_on > b.make_up_until then null else b.make_up_until end
+       where b.organization_id = v_row.organization_id and b.id = v_row.id;
+      -- review L1: a billing that went through clears its failure count
+      update app.recurring_billing_failures f set failures = 0, last_attempt_at = null
+       where f.organization_id = v_row.organization_id and f.billing_id = v_row.id and f.failures > 0;
+      perform set_config('app.recurring_billing_server', '', true);
+      v_counts := v_counts || jsonb_build_object(v_row.organization_id::text, v_made);
+      v_done := v_done + 1;
+    exception when others then
+      -- delta review L-3 (SUB-02): a deadlock, a serialization failure or a lock not taken is not the billing's failure: the
+      -- block rolled back, the billing keeps its date and the next run tries it again, uncounted
+      if sqlstate in ('40P01', '40001', '55P03') then
+        perform set_config('app.recurring_billing_server', '', true);
+        raise warning 'crm-recurring-billings: billing % waits for the next run (SQLSTATE %)', v_row.id, sqlstate;
+        continue;
+      end if;
+      insert into app.recurring_billing_failures (organization_id, billing_id, cycle_on, failures, last_attempt_at)
+      values (v_row.organization_id, v_row.id, coalesce(v_trying, v_row.next_cycle_on), 1, now())
+      on conflict (billing_id, cycle_on)
+        do update set failures = app.recurring_billing_failures.failures + 1, last_attempt_at = excluded.last_attempt_at
+      returning failures into v_failures;
+      if v_failures >= 3 then
+        perform set_config('app.recurring_billing_server', v_row.organization_id::text, true);
+        -- delta review 2 (L): a failed billing keeps no pending make-up (its resume asks again)
+        update public.recurring_billings b set status = 'failed', make_up_until = null
+         where b.organization_id = v_row.organization_id and b.id = v_row.id and b.status = 'active';
+      end if;
+      perform set_config('app.recurring_billing_server', '', true);
+      raise warning 'crm-recurring-billings: billing % failed (SQLSTATE %)%', v_row.id, sqlstate,
+        case when v_failures >= 3 then ', marked failed after 3 failures' else '' end;
+    end;
+  end loop;
+
+  insert into app.recurring_billing_turns (organization_id, served_at)
+  select o, clock_timestamp() from unnest(v_served) o
+  on conflict (organization_id) do update set served_at = excluded.served_at;
+  -- SUB-02, delta review M-a/M-b: one summary notice per business for the cycles of this run that got no document request
+  perform app.recurring_document_summary(x.organization_id, x.n)
+     from (select e.organization_id, count(*)::integer as n
+             from public.recurring_billing_events e
+            where e.organization_id = any (v_served) and e.kind = 'document_not_made' and e.created_at = now()
+            group by e.organization_id) x;
+  return v_done;
+end;
+$$;
+revoke all on function app.run_recurring_billings(uuid[]) from public, anon, authenticated, service_role;
+
 -- ----------------------------------------------------------------------------
 -- SUB-02: the recorded document becomes the cycle's record, as the server (no person's claims during the write). Only a
 -- cycle still waiting with no document; any failure is caught, so a record never fails here.
@@ -299,6 +485,8 @@ begin
                     where d.organization_id = new.organization_id and d.id = new.document_id and d.status = 'active'
                       -- lead's review L2: the billing's own customer (app.recurring_billing_cycles_check's rule)
                       and ((b.contact_id is not null and d.contact_id = b.contact_id)
+                           -- delta review L-2: a company's billing with no contact: the document of the billing's deal
+                           or (b.contact_id is null and b.deal_id is not null and d.deal_id = b.deal_id)
                            or (b.company_id is not null
                                and (d.company_id = b.company_id
                                     or exists (select 1 from public.contacts ct
