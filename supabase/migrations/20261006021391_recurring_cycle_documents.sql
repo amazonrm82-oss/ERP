@@ -8,17 +8,14 @@
 --   business through column grants, like the other document settings). An invoice-receipt or a receipt needs a recorded
 --   payment (owner (478) ב), and a cycle has none when it is made, so neither is offered here.
 -- * When on, each cycle the job makes (app.recurring_billing_make_cycle, 021257's body plus the lines marked SUB-02) opens ONE
---   issue request through the person's own path, app.invoice_issue_open (pinned in test 381, unchanged): the same checks,
+--   issue request through app.invoice_issue_open (its server branch, 021390; pinned in test 381): the same checks,
 --   the totals by the database, the caps, the queue's invoice.issue job, the payload's delivery (DOC-15 part 3), so an issued
 --   document reaches the customer exactly as any other issued document. Only while the business is writable, has the
 --   `documents` and `recurring_billing` keys and a connected provider that is usable now (app.invoice_provider_of,
 --   app.invoice_provider_usable); else nothing new happens (as before).
--- * The request is the server's, made in the name of one person who may issue (app.auto_invoice_actor: the cycle's rep when
---   they may issue by app.can_issue_documents' rule for that user, else the business's first active owner). The person is
---   named because the path is the person's: the requester gets the provider-side notices (app.invoice_issue_late_notice) and
---   must stay an active member for the claim and the record (`requester_gone`), as for any request. app.auto_invoice_issue
---   sets that person's claims for the one call only (aal2: the decision is the business's setting, not a session's) and puts
---   the previous claims back on every path; nothing else runs under them.
+-- * The request is the server's (021390's app.invoice_issue_open_server, never a person's claims): requested_by null,
+--   requested_by_server 'recurring_cycle', and the cycle's rep stored as the person to tell (notify_user_id) while an active
+--   member; the provider-side notices go to them, else the owners and admins. Its caps are the business's.
 -- * Once per cycle: the idempotency key is md5('recurring_cycle_document:' || cycle id) as a uuid, and the source is
 --   {kind: 'recurring_cycle', id: the cycle} (so two cycles of one billing never share a request through the 15-minute
 --   reload rule), with the billing's live deal (the draft order's rule), contact and company.
@@ -26,7 +23,7 @@
 --   percentage discount turned into agorot by app.document_totals' own rounding, vat_exempt, product), the billing's price
 --   mode. The document is dated the day it is made, as the draft order.
 -- * A request not opened (missing customer details, no deal or contact, a cap, a type the business cannot issue) leaves the
---   cycle, its task and its order; the billing's history says so (`document_not_made`) and the rep (else the named person)
+--   cycle, its task and its order; the billing's history says so (`document_not_made`) and the rep (else the owners and admins)
 --   gets one `system` notice naming the billing only. An opened one is `document_requested`, and the cycle's task says the
 --   document is on its way and will be linked by itself.
 -- * When the request's document is recorded, the cycle is linked to it as the server (trigger
@@ -55,68 +52,30 @@ alter table public.recurring_billing_events add constraint recurring_billing_eve
                   'cycles_skipped', 'no_lines', 'order_not_made', 'deal_unlinked', 'document_requested', 'document_not_made'));
 
 -- ----------------------------------------------------------------------------
--- Who a server-made issue request is in the name of (no grants). app.can_issue_documents' rule for a named user: an active
--- owner or admin, or an active manager or member holding the PRM-01 key `issue_documents` while the plan has
--- granular_permissions (app.has_grant). Keep in step with app.can_issue_documents. The preferred person when they may issue,
--- else the business's first active owner (who always may).
+-- A server-made issue request (no grants): app.invoice_issue_open_server (021390), never a person's claims. Never raises:
+-- answers app.invoice_issue_open's answer, or {status: 'refused', code} (its hint, else its SQLSTATE). p_notify is the person
+-- to tell (an ordinary id, never the actor).
 -- ----------------------------------------------------------------------------
-create or replace function app.auto_invoice_actor(p_org uuid, p_preferred uuid) returns uuid
-language sql stable security definer
-set search_path = ''
-as $$
-  select coalesce(
-    (select m.user_id from public.memberships m
-      where m.organization_id = p_org and m.user_id = p_preferred and m.status = 'active'
-        and (m.role::text in ('owner', 'admin')
-             or (m.role::text in ('manager', 'member')
-                 and app.org_has_feature(p_org, 'granular_permissions')
-                 and exists (select 1 from public.member_permissions mp
-                              where mp.organization_id = p_org and mp.user_id = m.user_id
-                                and 'issue_documents' = any (mp.permissions))))),
-    (select m.user_id from public.memberships m
-      where m.organization_id = p_org and m.status = 'active' and m.role::text = 'owner'
-      order by m.created_at, m.user_id
-      limit 1));
-$$;
-revoke all on function app.auto_invoice_actor(uuid, uuid) from public, anon, authenticated, service_role;
-
--- ----------------------------------------------------------------------------
--- A server-made issue request through the person's path (no grants). Never raises: answers app.invoice_issue_open's answer,
--- or {status: 'refused', code} (its hint, else its SQLSTATE), with `actor`. The named person's claims are set for this one
--- call and the previous ones put back on every path (an exception inside is caught first, so the restore always runs).
--- ----------------------------------------------------------------------------
-create or replace function app.auto_invoice_issue(p_org uuid, p_key uuid, p_source jsonb, p_doc jsonb, p_preferred uuid)
+create or replace function app.auto_invoice_issue(p_org uuid, p_key uuid, p_source jsonb, p_doc jsonb, p_kind text, p_notify uuid)
 returns jsonb
 language plpgsql volatile security definer
 set search_path = ''
 as $$
 declare
-  v_actor uuid;
-  v_claims text := current_setting('request.jwt.claims', true);
-  v_sub text := current_setting('request.jwt.claim.sub', true);
   v_res jsonb;
   v_state text;
   v_hint text;
 begin
-  v_actor := app.auto_invoice_actor(p_org, p_preferred);
-  if v_actor is null then
-    return jsonb_build_object('status', 'refused', 'code', 'no_issuer');
-  end if;
-  perform set_config('request.jwt.claims',
-    jsonb_build_object('sub', v_actor, 'role', 'authenticated', 'aal', 'aal2', 'crm_server_issue', true)::text, true);
-  perform set_config('request.jwt.claim.sub', v_actor::text, true);
   begin
-    v_res := app.invoice_issue_open(p_org, p_key, p_source, p_doc);
+    v_res := app.invoice_issue_open_server(p_org, p_key, p_source, p_doc, p_kind, p_notify);
   exception when others then
     get stacked diagnostics v_state = returned_sqlstate, v_hint = pg_exception_hint;
     v_res := jsonb_build_object('status', 'refused', 'code', left(coalesce(nullif(v_hint, ''), v_state), 64));
   end;
-  perform set_config('request.jwt.claims', coalesce(v_claims, ''), true);
-  perform set_config('request.jwt.claim.sub', coalesce(v_sub, ''), true);
-  return coalesce(v_res, '{}'::jsonb) || jsonb_build_object('actor', v_actor);
+  return coalesce(v_res, '{}'::jsonb);
 end;
 $$;
-revoke all on function app.auto_invoice_issue(uuid, uuid, jsonb, jsonb, uuid) from public, anon, authenticated, service_role;
+revoke all on function app.auto_invoice_issue(uuid, uuid, jsonb, jsonb, text, uuid) from public, anon, authenticated, service_role;
 
 -- ----------------------------------------------------------------------------
 -- SUB-02: one cycle's issue request (no grants). Answers true when a request is open for the cycle (new or the key's own),
@@ -138,7 +97,6 @@ declare
   v_res jsonb;
   v_status text;
   v_code text;
-  v_to uuid;
   v_why text;
 begin
   select s.recurring_cycle_document into v_type from public.org_document_settings s where s.organization_id = p_org;
@@ -190,7 +148,7 @@ begin
     jsonb_build_object('kind', 'recurring_cycle', 'id', p_cycle, 'deal_id', v_deal, 'contact_id', v_contact,
                        'company_id', v_company, 'order_id', null, 'quote_id', null),
     jsonb_build_object('doc_type', v_type, 'prices_include_vat', v_b.prices_include_vat, 'lines', v_lines),
-    p_rep);
+    'recurring_cycle', p_rep);
   v_status := v_res ->> 'status';
   if v_status in ('pending', 'issued') then
     insert into public.recurring_billing_events (organization_id, billing_id, kind, effective_on)
@@ -207,14 +165,16 @@ begin
     when v_code = 'invoice:type_exempt' then 'עסק שלא גובה מע"מ לא מפיק חשבונית מס'
     when v_code = 'invoice:vat_unknown' then 'מעמד העסק במע"מ עוד לא נקבע'
     else 'הבקשה לא התקבלה' end;
-  v_to := coalesce(p_rep, nullif(v_res ->> 'actor', '')::uuid);
-  if v_to is not null and exists (select 1 from public.memberships m
-                                   where m.organization_id = p_org and m.user_id = v_to and m.status = 'active') then
-    insert into public.notifications (organization_id, user_id, type, title, body)
-    values (p_org, v_to, 'system', 'לא נפתחה בקשה להפקת מסמך למחזור חיוב',
-            left('בחיוב החוזר "' || left(v_b.name, 120) || '" נוצר מחזור, אבל בקשת ההפקה אצל ספק החשבוניות לא נפתחה ('
-                 || v_why || '). הפיקו את המסמך ידנית לפי המשימה של המחזור.', 1000));
-  end if;
+  -- the rep while an active member, else the active owners and admins
+  insert into public.notifications (organization_id, user_id, type, title, body)
+  select m.organization_id, m.user_id, 'system', 'לא נפתחה בקשה להפקת מסמך למחזור חיוב',
+         left('בחיוב החוזר "' || left(v_b.name, 120) || '" נוצר מחזור, אבל בקשת ההפקה אצל ספק החשבוניות לא נפתחה ('
+              || v_why || '). הפיקו את המסמך ידנית לפי המשימה של המחזור.', 1000)
+    from public.memberships m
+   where m.organization_id = p_org and m.status = 'active'
+     and case when exists (select 1 from public.memberships r
+                            where r.organization_id = p_org and r.user_id = p_rep and r.status = 'active')
+              then m.user_id = p_rep else m.role::text in ('owner', 'admin') end;
   return false;
 exception when others then
   raise warning 'crm-recurring-billings: cycle % document request not made (SQLSTATE %)', p_cycle, sqlstate;

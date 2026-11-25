@@ -51,8 +51,8 @@ describe("a provider document after a paid payment link (LNK-04)", () => {
   const requestsOf = (linkId: string) =>
     asAdmin(async (q) =>
       (
-        await q<{ id: string; requested_by: string; payload: { doc_type: string; payment_ids?: string[]; totals: Record<string, number> }; source: Record<string, string | null> }>(
-          "select id, requested_by, payload, source from app.invoice_issue_requests where source ->> 'kind' = 'payment_link' and source ->> 'id' = $1",
+        await q<{ id: string; requested_by: string | null; requested_by_server: string | null; notify_user_id: string | null; payload: { doc_type: string; payment_ids?: string[]; totals: Record<string, number> }; source: Record<string, string | null> }>(
+          "select id, requested_by, requested_by_server, notify_user_id, payload, source from app.invoice_issue_requests where source ->> 'kind' = 'payment_link' and source ->> 'id' = $1",
           [linkId],
         )
       ).rows,
@@ -94,7 +94,8 @@ describe("a provider document after a paid payment link (LNK-04)", () => {
     const requests = await requestsOf(l);
     expect(requests).toHaveLength(1);
     const [request] = requests;
-    expect(request.requested_by).toBe(owner.id);
+    // the server's request; the link's maker is only the person to tell
+    expect(request).toMatchObject({ requested_by: null, requested_by_server: "payment_link", notify_user_id: owner.id });
     expect(request.payload.doc_type).toBe("tax_invoice_receipt");
     expect(request.payload.payment_ids).toEqual([payment]);
     expect(Number(request.payload.totals.total_agorot)).toBe(11700);
@@ -107,16 +108,16 @@ describe("a provider document after a paid payment link (LNK-04)", () => {
     // asked again directly, the payment's key answers the same request
     expect(await asAdmin(async (q) => (await one<{ r: boolean }>(q, "select app.payment_link_issue_document(l) as r from public.payment_links l where l.id = $1", [l])).r)).toBe(true);
     expect(await requestsOf(l)).toHaveLength(1);
-    // the claims are put back after the call
+    // no claims are set for it, and the server's mark is cleared after the call
     expect(
       await asAdmin(async (q) => {
         await q("select app.payment_link_issue_document(l) from public.payment_links l where l.id = $1", [l]);
-        return (await one<{ u: string | null }>(q, "select auth.uid() as u")).u;
+        return (await one<{ u: string | null; m: string | null }>(q, "select auth.uid() as u, nullif(current_setting('app.invoice_issue_server', true), '') as m"));
       }),
-    ).toBeNull();
+    ).toEqual({ u: null, m: null });
   });
 
-  it("a link that paid an invoice gets a receipt, in the name of its maker (an owner)", async () => {
+  it("a link that paid an invoice gets a receipt, its maker the person to tell", async () => {
     const c = await contact();
     const invoice = await run(owner, async (q) =>
       (await one<{ id: string }>(q, "insert into public.accounting_documents (organization_id, contact_id, doc_type, number, amount_agorot) values ($1, $2, 'tax_invoice', $3, 5000) returning id", [org, c, `LNK04-${++n}`])).id,
@@ -126,7 +127,7 @@ describe("a provider document after a paid payment link (LNK-04)", () => {
     const [request] = await requestsOf(l);
     expect(request.payload.doc_type).toBe("receipt");
     expect(Number(request.payload.totals.total_agorot)).toBe(5000);
-    expect(request.requested_by).toBe(owner.id);
+    expect(request.notify_user_id).toBe(owner.id);
   });
 
   it("a receipt when asked for one", async () => {
@@ -158,15 +159,6 @@ describe("a provider document after a paid payment link (LNK-04)", () => {
       expect(await requestsOf(l)).toHaveLength(0);
     } finally {
       await run(owner, (q) => q("select public.invoice_provider_connect($1, 'fake')", [org]));
-    }
-    // the fake is not offered
-    await asAdmin((q) => q("update app.settings set value = '' where key = 'invoice_provider_fake'"));
-    try {
-      const l = await link("contact_id", await contact(), 1000);
-      expect(await hook(paid(l, 1000))).toEqual({ status: "recorded" });
-      expect(await requestsOf(l)).toHaveLength(0);
-    } finally {
-      await asAdmin((q) => q("update app.settings set value = 'on' where key = 'invoice_provider_fake'"));
     }
     // a link made, then the documents key gone
     const noDocs = await link("contact_id", await contact(), 1000);

@@ -6,9 +6,9 @@
 --   business through column grants).
 -- * When a payment link becomes paid with a recorded payment (public.payment_link_webhook, pinned in test 386 and unchanged:
 --   its own update of the link to 'paid' fires the AFTER trigger payment_links_zz_issue_document), ONE issue request is
---   opened for that payment (payment_ids = [the payment], owner (478) ב) through the person's own path, app.invoice_issue_open
---   (pinned in test 381 and unchanged), by 021390's app.auto_invoice_issue: in the name of the link's maker when they may
---   issue, else the business's first active owner; totals by the database; the payload's delivery (DOC-15 part 3), so the
+--   opened for that payment (payment_ids = [the payment], owner (478) ב) through app.invoice_issue_open's server branch
+--   (021390, pinned in test 381) by 021391's app.auto_invoice_issue: a server request (requested_by_server 'payment_link',
+--   never a person's claims), the link's maker stored only as the person to tell; totals by the database; the payload's delivery (DOC-15 part 3), so the
 --   customer gets the document as any issued document. Only while the business is writable, has the `documents`, `payments`
 --   and `payment_links` keys and a connected provider that is usable now; else nothing new happens (as before).
 -- * The type: a receipt, or a tax invoice-receipt; a link that paid an existing document (an invoice) always gets a receipt,
@@ -109,7 +109,7 @@ begin
       'lines', jsonb_build_array(jsonb_build_object(
         'description', left('תשלום בקישור' || coalesce(': ' || nullif(btrim(regexp_replace(p_link.title, '[[:cntrl:]]', ' ', 'g')), ''), ''), 500),
         'quantity', 1, 'unit_price_agorot', v_pay.amount_agorot, 'discount_agorot', 0, 'vat_exempt', false))),
-    p_link.created_by);
+    'payment_link', p_link.created_by);
   v_status := v_res ->> 'status';
   if v_status in ('pending', 'issued') then
     return true;

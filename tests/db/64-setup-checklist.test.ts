@@ -1044,6 +1044,10 @@ describe("setup checklist and sample data (USR-04)", () => {
       // DOC-06 (owner (477) ג) redefines public.invoice_issue_claim() of _invoice_issue_payments.sql, app.invoice_document_take()
       // of _invoice_pull_short_ref.sql and app.queue_invoice_document_pulls() of _invoice_document_pulls.sql last
       "_invoice_lookup_by_match.sql",
+      // SUB-02 / LNK-04 server requests redefine app.invoice_issue_open(), app.invoice_customer(), app.invoice_issue_late_notice()
+      // and public.invoice_issue_record() of _invoice_issue_payments.sql and earlier files, app.document_message_notice() and
+      // public.invoice_issue_claim() of _invoice_lookup_by_match.sql last
+      "_invoice_issue_server_requests.sql",
       // SUB-02 redefines app.recurring_billing_make_cycle() of _recurring_billing_job.sql last (the cycle's issue request)
       "_recurring_cycle_documents.sql",
     ].map((suffix) => {

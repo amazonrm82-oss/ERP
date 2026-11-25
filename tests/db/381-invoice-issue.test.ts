@@ -52,10 +52,12 @@ const REVIEWED_MD5: Record<string, string> = {
   // owner (411) ב (was 10e21d5f…): also answers mixed, the lines' price mode and what is left of each line
   // third review (was d9124584…): the reserving rows say whether their job can still run (job_waiting)
   "app.invoice_credit_room_of": "d18755928b5e6d940ff7d5f79b2613b0",
-  "app.invoice_customer": "ed6e671201d300d02e7c3b2698a950c5",
+  // SUB-02 / LNK-04 server requests (_invoice_issue_server_requests.sql, 25 November 2026; was ed6e6712…): 021297's body; the member check is skipped only for the server's own request of this business (app.invoice_issue_server_marker), judged first. Needs a fresh review.
+  "app.invoice_customer": "d838e1e0523b8f55a0da9e3f9e1eacbf",
   // DOC-13 (migration invoice_provider_customers): the hash of the customer block a request sends
   "app.invoice_customer_details_hash": "507dba4f9b7ffb23d2de9363fe9ca3ab",
-  "app.invoice_issue_late_notice": "3090ce52d01375b74fe5bf366f167d09",
+  // SUB-02 / LNK-04 server requests (_invoice_issue_server_requests.sql, 25 November 2026; was 3090ce52…): 021297's body; tells coalesce(requested_by, notify_user_id) beside the owners and admins. Needs a fresh review.
+  "app.invoice_issue_late_notice": "4fd48f9e7dfc1eef1090da7d28ae6bf2",
   "app.invoice_issue_mark_stale": "e07b2752013f0150e394ae229b03a566",
   // owner (410) ב (migration invoice_provider_customers; was 23c6faeec798694d0fbd551aa9d17a8d): 021297's body, a line may
   // name a product of this business (kept in the stored request); every other rule unchanged
@@ -67,11 +69,19 @@ const REVIEWED_MD5: Record<string, string> = {
   // DOC-06, owner (478) ב (_invoice_issue_payments.sql, was 9d81d638450d1667d4b07bf83e3ac776): 021342's body plus the receipt's
   // payment ids (app.invoice_issue_payment_ids, ids only in the payload); every other line unchanged. Needs DOC-06's review.
   // delta review M-c: the named payments' locks first (app.invoice_payment_locks) and `payment_uses` beside the ids
-  "app.invoice_issue_open": "8c89d0ffcc7ec0795a56b3ec98b76918",
+  // SUB-02 / LNK-04 server requests (_invoice_issue_server_requests.sql, 25 November 2026; was 8c89d0ff…): 021360's body plus the server branch only (no issuer check but writable + documents, no reload rule, the known key by requested_by_server, app.invoice_issue_cap_take_server, requested_by null); every person's line unchanged. Needs a fresh review.
+  "app.invoice_issue_open": "fed44f169a2d8aec07694a9c64991e9f",
   // RVW-124: the caps (30 per person an hour, 200 per business a day; app.invoice_issue_caps overrides) under one advisory lock per
   // business, and the platform owner's setter (aal2, logged numbers only) and the staff reader
   "app.invoice_issue_cap_take": "055132b0e753ce3f2840b1b3f8c6ff55",
   "app.invoice_issue_caps_of": "0b9598cd515acea330c79963f925aa98",
+  // SUB-02 / LNK-04 (_invoice_issue_server_requests.sql): the server's entry point (no role may run it), its mark (only
+  // without a session) and its caps (the business's, never a person's). Needs a fresh review.
+  "app.invoice_issue_open_server": "f504d29eb5a39bc331500ee9fc791a66",
+  "app.invoice_issue_server_marker": "684f9ad799582ca50d79fb1a398b06fd",
+  "app.invoice_issue_cap_take_server": "752c1077ae9299cd7edf5d4b23e6d2d4",
+  // DOC-15 part 3 (021339's body) plus the person a server request names (coalesce(requested_by, notify_user_id))
+  "app.document_message_notice": "291176e1f90bf600149a9c4c9a4f80f8",
   "app.invoice_issue_daily_cap_default": "3ed9bd981451bf98b4b76bd57713b06c",
   "app.invoice_issue_hourly_cap_default": "df43693564fe5837883e428500c2e1a0",
   "public.platform_invoice_issue_cap": "9081afe710e4bf97af07367755e4fa25",
@@ -134,7 +144,8 @@ const REVIEWED_MD5: Record<string, string> = {
   // owner (477) ג (_invoice_lookup_by_match.sql, was 51291e33a02b57b00e3ec582d05505b4): 021360's body; the late and the last
   // answers add `match` (app.invoice_issue_match_of: type, date, total, our customer ref, the kept provider customer id, a
   // credit's original provider id and the provider document ids already recorded; ids, codes and amounts only). Nothing else changed.
-  "public.invoice_issue_claim": "769bad088ec9ff059ab9771eaf33e263",
+  // SUB-02 / LNK-04 server requests (_invoice_issue_server_requests.sql, 25 November 2026; was 769bad08…): 021379's body (RVW-138, branch claude/blissful-thompson-giftdn) plus no requester_gone for a server request. Needs a fresh review.
+  "public.invoice_issue_claim": "813b45ae62309bab6c48dad7c92b2a2d",
   // owner (477) ג (_invoice_lookup_by_match.sql): the lookup's match, and its two helpers (no grants)
   // delta review H-1 (b), M-1: recorded_ids = the provider ids other issue requests hold, business-wide, the day ± 1 (never
   // pulled or inbox documents)
@@ -171,7 +182,8 @@ const REVIEWED_MD5: Record<string, string> = {
   // DOC-06, owner (480) ג (_invoice_issue_payments.sql, was 1a208baa739a1d60c0ed7908a3d78af9): 021343's body plus the
   // provider's own totals: a different total is recorded as the provider's, ours kept in expected_total_agorot, the document
   // marked rounding_review_at and app.invoice_rounding_notice told; every other line unchanged. Needs DOC-06's review.
-  "public.invoice_issue_record": "b7d89f5eabc498670b5b5360b9de5f3a",
+  // SUB-02 / LNK-04 server requests (_invoice_issue_server_requests.sql, 25 November 2026; was b7d89f5e…): 021360's body plus no requester_gone for a server request (its document has no maker). Needs a fresh review.
+  "public.invoice_issue_record": "2ca92d1ad69ae47804c65c18f17e6c09",
   // DOC-14 third review (migration invoice_credit; was a3568e808238728700c48a0fc061a4be): 021297's body without a released
   // credit request (credit_released_at). Nothing else changed.
   "public.invoice_issue_requests_open": "ea7683d93eec4d906b6d4ec61610d484",
@@ -995,7 +1007,9 @@ describe("issuing through the invoice provider", () => {
                                                  ('app', 'invoice_issue_hourly_cap_default'), ('app', 'invoice_issue_daily_cap_default'),
                                                  ('public', 'platform_set_invoice_issue_cap'), ('public', 'platform_invoice_issue_cap'),
                                                  ('app', 'invoice_issue_match_of'), ('app', 'invoice_request_customer_ref'),
-                                                 ('app', 'invoice_kept_client_id'))
+                                                 ('app', 'invoice_kept_client_id'), ('app', 'invoice_issue_open_server'),
+                                                 ('app', 'invoice_issue_server_marker'), ('app', 'invoice_issue_cap_take_server'),
+                                                 ('app', 'document_message_notice'))
                 order by 1`,
             )
           ).rows,

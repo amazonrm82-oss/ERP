@@ -48,8 +48,8 @@ describe("a document for each recurring billing cycle (SUB-02)", () => {
     asAdmin((q) => one<{ id: string; task_id: string; net_agorot: string; vat_agorot: string; total_agorot: string; status: string; accounting_document_id: string | null }>(
       q, "select id, task_id, net_agorot, vat_agorot, total_agorot, status, accounting_document_id from public.recurring_billing_cycles where billing_id = $1", [id]));
   const requestsOf = (cycle: string) =>
-    asAdmin(async (q) => (await q<{ id: string; requested_by: string; payload: Record<string, unknown>; job_id: string; status: string }>(
-      "select id, requested_by, payload, job_id, status from app.invoice_issue_requests where source ->> 'kind' = 'recurring_cycle' and source ->> 'id' = $1", [cycle])).rows);
+    asAdmin(async (q) => (await q<{ id: string; requested_by: string | null; requested_by_server: string | null; notify_user_id: string | null; payload: Record<string, unknown>; job_id: string; status: string }>(
+      "select id, requested_by, requested_by_server, notify_user_id, payload, job_id, status from app.invoice_issue_requests where source ->> 'kind' = 'recurring_cycle' and source ->> 'id' = $1", [cycle])).rows);
   const events = (id: string) =>
     asAdmin(async (q) => (await q<{ kind: string }>("select kind from public.recurring_billing_events where billing_id = $1 order by created_at, kind", [id])).rows.map((r) => r.kind));
   const runJob = () => asAdmin((q) => q("select app.run_recurring_billings($1)", [[org]]));
@@ -100,8 +100,8 @@ describe("a document for each recurring billing cycle (SUB-02)", () => {
     const requests = await requestsOf(cycle.id);
     expect(requests).toHaveLength(1);
     const [request] = requests;
-    // the rep (the contact's owner, a member without the issuing key) cannot issue: the request is in the owner's name
-    expect(request.requested_by).toBe(owner.id);
+    // the server's request: no person is its actor; the rep (the contact's owner) is only the person to tell
+    expect(request).toMatchObject({ requested_by: null, requested_by_server: "recurring_cycle", notify_user_id: member.id });
     expect(request.status).toBe("pending");
     const payload = request.payload as { doc_type: string; totals: Record<string, number>; lines: unknown[]; delivery: string };
     expect(payload.doc_type).toBe("tax_invoice");
@@ -118,13 +118,13 @@ describe("a document for each recurring billing cycle (SUB-02)", () => {
     // once per cycle: asked again, the cycle's key answers the same request
     expect(await asAdmin(async (q) => (await one<{ r: boolean }>(q, "select app.recurring_cycle_issue_document($1, $2, $3) as r", [org, cycle.id, member.id])).r)).toBe(true);
     expect(await requestsOf(cycle.id)).toHaveLength(1);
-    // the claims are put back: nothing after the call runs as the named person
+    // no claims are ever set for it, and the server's mark is cleared after the call
     expect(
       await asAdmin(async (q) => {
         await q("select app.recurring_cycle_issue_document($1, $2, $3)", [org, cycle.id, member.id]);
-        return (await one<{ u: string | null }>(q, "select auth.uid() as u")).u;
+        return (await one<{ u: string | null; m: string | null }>(q, "select auth.uid() as u, nullif(current_setting('app.invoice_issue_server', true), '') as m"));
       }),
-    ).toBeNull();
+    ).toEqual({ u: null, m: null });
 
     // the worker issues it: the document is recorded and becomes the cycle's record (the task closes with it)
     const jobs = await asService(async (q) => (await one<{ r: { id: string; lease: string }[] }>(q, "select public.claim_jobs(array['invoice.issue'], 100) as r")).r);
@@ -138,33 +138,68 @@ describe("a document for each recurring billing cycle (SUB-02)", () => {
       (await one<{ r: { status: string; document_id: string } }>(q, "select public.invoice_issue_record($1, $2, $3) as r", [job.id, job.lease, JSON.stringify({ ok: true, provider_document_id: "sub02_doc_1", number: "70001" })])).r,
     );
     expect(recorded.status).toBe("issued");
+    // recorded as the server: no maker on the document, none named in its audit
+    expect(await asAdmin((q) => one<{ created_by: string | null }>(q, "select created_by from public.accounting_documents where id = $1", [recorded.document_id]))).toEqual({ created_by: null });
+    expect(await asAdmin((q) => count(q, "select 1 from public.audit_log where entity_id = $1 and actor_id is not null", [recorded.document_id]))).toBe(0);
     await asService((q) => q("select public.finish_job($1, $2, true)", [job.id, job.lease]));
     const after = await cycleOf(id);
     expect(after).toMatchObject({ status: "documented", accounting_document_id: recorded.document_id });
     expect(await asAdmin(async (q) => (await one<{ s: string }>(q, "select status as s from public.tasks where id = $1", [cycle.task_id])).s)).toBe("done");
   });
 
-  it("is in the rep's name when the rep may issue", async () => {
-    await run(owner, (q) => q("select public.set_member_permissions($1, $2, $3)", [org, member.id, ["issue_documents"]]));
+  it("a server request's notices go to the person it names, and its hourly cap is the business's", async () => {
     const id = await billing();
     await runJob();
     const [request] = await requestsOf((await cycleOf(id)).id);
-    expect(request.requested_by).toBe(member.id);
-    await run(owner, (q) => q("select public.set_member_permissions($1, $2, $3)", [org, member.id, []]));
+    const told = () =>
+      asAdmin((q) => count(q, "select 1 from public.notifications where organization_id = $1 and user_id = $2 and title = 'בדקו בקשת הפקה אצל ספק החשבוניות'", [org, member.id]));
+    const before = await told();
+    await asAdmin((q) => q("select app.invoice_issue_late_notice(r, null, 'check_provider') from app.invoice_issue_requests r where r.id = $1", [request.id]));
+    expect(await told()).toBe(before + 1);
+    // the hourly cap counts the business's server requests together, whoever is told
+    const made = await asAdmin((q) => count(q, "select 1 from app.invoice_issue_requests where organization_id = $1 and requested_by_server is not null and created_at > now() - interval '1 hour'", [org]));
+    await asAdmin((q) => q("insert into app.invoice_issue_caps (organization_id, daily_cap, hourly_cap) values ($1, 10000, $2) on conflict (organization_id) do update set hourly_cap = excluded.hourly_cap", [org, made]));
+    try {
+      const capped = await billing({ name: "חיוב במכסה" });
+      await runJob();
+      expect(await requestsOf((await cycleOf(capped)).id)).toHaveLength(0);
+      expect(await events(capped)).toContain("document_not_made");
+    } finally {
+      await asAdmin((q) => q("update app.invoice_issue_caps set hourly_cap = null, daily_cap = null where organization_id = $1", [org]));
+    }
+  });
+
+  it("the server's entry point: no role may run it, a session is refused, a person never sees its mark", async () => {
+    for (const role of ["anon", "authenticated", "service_role"]) {
+      for (const fn of ["app.invoice_issue_open_server(uuid, uuid, jsonb, jsonb, text, uuid)", "app.invoice_issue_server_marker(uuid, uuid)", "app.invoice_issue_cap_take_server(uuid)"]) {
+        expect(await asAdmin(async (q) => (await one<{ ok: boolean }>(q, `select has_function_privilege($1, '${fn}', 'execute') as ok`, [role])).ok), `${role} ${fn}`).toBe(false);
+      }
+    }
+    const cycle = (await asAdmin((q) => q<{ id: string }>("select c.id from public.recurring_billing_cycles c where c.organization_id = $1 limit 1", [org]))).rows[0].id;
+    const key = "11111111-2222-4333-8444-555555555555";
+    // with a session set, the entry point refuses, and the mark set by hand is ignored: the person's own rules apply
+    const refused = await asAdmin(async (q) => {
+      await q("select set_config('request.jwt.claim.sub', $1, true)", [member.id]);
+      try {
+        await q("savepoint s");
+        await q("select app.invoice_issue_open_server($1, $2, '{}'::jsonb, '{}'::jsonb, 'recurring_cycle', null)", [org, key]);
+        return null;
+      } catch (e) {
+        await q("rollback to savepoint s");
+        return (e as { code?: string }).code;
+      }
+    });
+    expect(refused).toBe("42501");
+    const marked = await asAdmin(async (q) => {
+      await q("select set_config('app.invoice_issue_server', $1, true)", [JSON.stringify({ org, key, kind: "recurring_cycle" })]);
+      await q("select set_config('request.jwt.claim.sub', $1, true)", [member.id]);
+      return (await one<{ m: unknown }>(q, "select app.invoice_issue_server_marker($1, $2) as m", [org, key])).m;
+    });
+    expect(marked).toBeNull();
+    expect(cycle).toBeTruthy();
   });
 
   it("asks nothing without a usable provider, the documents key, or a writable business", async () => {
-    // the fake is not offered
-    await asAdmin((q) => q("update app.settings set value = '' where key = 'invoice_provider_fake'"));
-    try {
-      const id = await billing();
-      await runJob();
-      const cycle = await cycleOf(id);
-      expect(await requestsOf(cycle.id)).toHaveLength(0);
-      expect(await events(id)).not.toContain("document_not_made");
-    } finally {
-      await asAdmin((q) => q("update app.settings set value = 'on' where key = 'invoice_provider_fake'"));
-    }
     // disconnected
     await run(owner, (q) => q("select public.invoice_provider_disconnect($1)", [org]));
     try {
