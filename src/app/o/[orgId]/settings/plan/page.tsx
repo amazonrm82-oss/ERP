@@ -9,7 +9,7 @@ import { listPlanCards } from "@/features/plans/queries";
 import { isAdminRole } from "@/features/settings/permissions";
 import { getPlanUsage } from "@/features/settings/plan-usage";
 import { SmsBalanceCard } from "@/features/sms-balance/components/sms-balance-card";
-import { getSmsBalance } from "@/features/sms-balance/queries";
+import { getSmsBalance, getSmsPackOffers } from "@/features/sms-balance/queries";
 import { getOrgContextForOwner } from "@/features/shell/queries";
 import { trialEndBannerText } from "@/features/trial-end/notice";
 import { getTrialEndNotice } from "@/features/trial-end/queries";
@@ -48,11 +48,12 @@ export default async function PlanUsagePage({ params }: Props) {
     return null;
   }
   const trialDays = plan.status === "trialing" ? daysUntil(plan.trialEndsAt) : null;
-  const [cards, trialEnd, smsBalance, billing] = await Promise.all([
+  const [cards, trialEnd, smsBalance, billing, smsOffers] = await Promise.all([
     listPlanCards(orgId, plan.planKey),
     getTrialEndNotice(orgId),
     getSmsBalance(orgId),
     getBillingSummary(orgId),
+    getSmsPackOffers(orgId),
   ]);
   // BIL-02: only available plans are offered (the current one too, to change its seats or cycle)
   const billingPlans = cards
@@ -137,7 +138,17 @@ export default async function PlanUsagePage({ params }: Props) {
       </Card>
 
       {/* SMS-06 (owner, 18 November 2026): SMS is paid from a prepaid balance of segments, not from the plan */}
-      {smsBalance ? <SmsBalanceCard balance={smsBalance} /> : null}
+      {/* SMS-04 / BIL-13 (owner (510) א): the owner buys a pack here, through the billing layer */}
+      {smsBalance ? (
+        <SmsBalanceCard
+          balance={smsBalance}
+          purchase={
+            billing
+              ? { orgId, providerReady: billing.providerReady, owner: billing.summary.owner, hasMethod: billing.summary.method !== null, offers: smsOffers }
+              : null
+          }
+        />
+      ) : null}
     </div>
   );
 }

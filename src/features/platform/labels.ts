@@ -67,6 +67,8 @@ export const ACTION_LABELS: Record<string, string> = {
   "billing.unpaid_suspended": "הגישה לעסק נסגרה: 30 יום בקריאה בלבד אחרי חידוש שלא עבר",
   "billing.unpaid_suspension_failed": "צעד אוטומטי בסגירת עסק שלא שילם נכשל",
   "billing.unpaid_suspension_gave_up": "סגירת עסק שלא שילם נעצרה אחרי שלושה כישלונות",
+  // SMS-04 / BIL-13 (owner (510) א): an SMS pack the owner bought
+  "sms.purchase": "רכישת חבילת SMS",
   // ADM-02: the billing screen
   "billing.requests_read": "צפייה ברשימת חיובי המנוי",
   "billing.invoices_read": "צפייה ברשימת החשבוניות של Mexuz",

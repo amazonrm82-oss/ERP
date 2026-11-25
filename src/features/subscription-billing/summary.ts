@@ -98,6 +98,8 @@ export const PURPOSE_LABELS: Record<string, string> = {
   seats: "משתמשים נוספים",
   upgrade: "שדרוג חבילה",
   renewal: "חידוש",
+  // SMS-04 / BIL-13 (owner (510) א)
+  sms_pack: "חבילת SMS",
 };
 
 export const STATUS_LABELS: Record<string, string> = {
