@@ -36,7 +36,7 @@ describe("skip link (WCAG 2.4.1)", () => {
     expect(nav).toMatch(/<header className=\{styles\.nav\}>\s*(\{\/\*[^]*?\*\/\}\s*)?<SkipLink \/>/);
     const shell = read("src/components/public-shell.tsx");
     expect(shell).toMatch(/<div className="flex min-h-dvh flex-col bg-surface">\s*<SkipLink \/>/);
-    for (const page of ["src/app/page.tsx", "src/app/features/page.tsx", `${LANDING}/industry-page.tsx`, "src/components/public-shell.tsx"]) {
+    for (const page of ["src/app/page.tsx", "src/app/features/page.tsx", "src/app/about/page.tsx", `${LANDING}/industry-page.tsx`, "src/components/public-shell.tsx"]) {
       expect(read(page), page).toMatch(/<main id=\{MAIN_CONTENT_ID\}/);
     }
   });
@@ -106,7 +106,7 @@ describe("no cookie banner: the public site sets no cookie and keeps nothing in 
   });
 
   it("the proxy answers an anonymous visitor of every public page without Set-Cookie", async () => {
-    for (const path of ["/", "/features", "/industries/clinic", "/industries/studio", "/help", "/help/roadmap", "/legal/accessibility", "/login", "/signup", "/forgot-password", "/?utm_source=facebook"]) {
+    for (const path of ["/", "/features", "/about", "/industries/clinic", "/industries/studio", "/help", "/help/roadmap", "/legal/accessibility", "/login", "/signup", "/forgot-password", "/?utm_source=facebook"]) {
       const response = await updateSession(new NextRequest(`https://mexuzsystem.com${path}`));
       expect(response.headers.get("set-cookie"), path).toBeNull();
       expect(response.cookies.getAll(), path).toEqual([]);
@@ -115,7 +115,7 @@ describe("no cookie banner: the public site sets no cookie and keeps nothing in 
   });
 
   it("no code of the public pages writes a cookie or browser storage", () => {
-    const sources = [...files("src/features/landing", /\.tsx?$/), ...files("src/app/industries", /\.tsx$/), ...files("src/app/help", /\.tsx$/), ...files("src/app/legal", /\.tsx$/), "src/app/page.tsx", "src/app/features/page.tsx", "src/components/public-shell.tsx"];
+    const sources = [...files("src/features/landing", /\.tsx?$/), ...files("src/app/industries", /\.tsx$/), ...files("src/app/help", /\.tsx$/), ...files("src/app/legal", /\.tsx$/), "src/app/page.tsx", "src/app/features/page.tsx", "src/app/about/page.tsx", "src/components/public-shell.tsx"];
     for (const file of sources) {
       const code = read(file);
       expect(code, file).not.toMatch(/document\.cookie|localStorage|sessionStorage|indexedDB|cookies\(\)\.set|\.cookies\.set\(/);

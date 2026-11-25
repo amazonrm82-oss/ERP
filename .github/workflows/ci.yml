@@ -133,6 +133,10 @@ jobs:
           echo "::error::the app did not answer on port 3000"; cat "$E2E_ARTIFACTS/app.log"; exit 1
       - name: Browser flow
         run: npm run test:e2e
+      # DSN-20: LCP and JS transferred of the public pages (/, /features, /about, /status and a lead form the flow made)
+      # at a phone's size with the CPU slowed down; over a budget in tests/e2e/perf-budget.mjs fails the job.
+      - name: Performance budget of the public pages
+        run: node tests/e2e/perf-budget.mjs
       # DSN-18: the main screens and the design gallery at 360px and 1280px against the baselines
       # committed in tests/visual/baseline (made by this job on the runner); same stack and server.
       # A change in appearance fails the job, so promote does not move production.

@@ -32,6 +32,7 @@ describe("sitemap", () => {
     const expected = [
       `${SITE}/`,
       `${SITE}/features`,
+      `${SITE}/about`,
       `${SITE}/status`,
       ...INDUSTRY_PAGE_KEYS.map((key) => `${SITE}/industries/${key}`),
       `${SITE}/help`,
@@ -84,6 +85,7 @@ describe("robots", () => {
 const PUBLIC_PAGES: Array<{ file: string; path: string | null; indexed: boolean }> = [
   { file: "src/app/page.tsx", path: "paths.landing", indexed: true },
   { file: "src/app/features/page.tsx", path: "paths.features", indexed: true },
+  { file: "src/app/about/page.tsx", path: "paths.about", indexed: true },
   { file: "src/app/help/page.tsx", path: "paths.help", indexed: true },
   { file: "src/app/help/roadmap/page.tsx", path: "paths.roadmap", indexed: true },
   { file: "src/app/help/[slug]/page.tsx", path: null, indexed: true },
