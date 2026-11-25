@@ -31,7 +31,9 @@ describe("the fixed texts (billing-notice-draft-1)", () => {
     }
     expect(buildBillingNoticeEmail({ ...base, kind: "renewal_final" })!.subject).toBe("החיוב לא עבר, וסטודיו דנה עבר למצב קריאה בלבד");
     expect(buildBillingNoticeEmail({ ...base, kind: "renewal_final" })!.text).toContain("בתוך 30 יום");
-    expect(buildBillingNoticeEmail({ ...base, kind: "renewal_failed" })!.text).toContain("ננסה לחייב שוב");
+    expect(buildBillingNoticeEmail({ ...base, kind: "renewal_failed" })!.text).toContain("ננסה לחייב שוב מחר");
+    // neutral for a monthly and an annual subscription alike
+    for (const kind of BILLING_NOTICE_KINDS) expect(buildBillingNoticeEmail({ ...base, kind })!.text).not.toContain("החודשי");
     expect(buildBillingNoticeEmail({ ...base, kind: "charge_failed" })!.text).toContain("לא חויבתם");
   });
 

@@ -8,7 +8,8 @@
 -- calls stay public.billing_claim() / public.billing_record() (pinned, test 396).
 --
 -- * app.billing_requests: purpose 'sms_pack' with sms_pack (300 | 1000 | 5000); such a charge names no plan, cycle, seats or
---   period (billing_requests_charge_shape, redefined). One open charge per business still holds (the unique index).
+--   period (billing_requests_charge_shape, redefined). The three checks are added NOT VALID here (no long lock on a hosted
+--   apply) and validated in their own file, 021387. One open charge per business still holds (the unique index).
 -- * app.billing_sms_pack_refusal(org) (the one rule): the business is open to billing (app.billing_org_open /
 --   app.billing_status_ok: not deleted, cancelled or waiting for its deletion), it can work (status trial, active or
 --   past_due: a read-only or suspended business pays its subscription first, it cannot send SMS anyway), the plan holds the
@@ -26,17 +27,20 @@
 --   request; then app.sms_balance_move(org, 'purchase', pack, ...), the same balance move platform_sms_grant uses, with the
 --   requester as the actor; logged 'sms.purchase' with the pack and the balance after), never reopens a business (only a
 --   subscription payment does), and makes Mexuz's own invoice like every other charge.
--- * app.billing_description (redefined from 021346): "חבילת SMS, <n> מקטעים".
+-- * app.billing_description (redefined from 021346): "חבילת SMS של Mexuz, <n> מקטעים".
+-- * app.billing_charge_end (redefined from 021348; pinned): a failed, ours-failed or unclear pack charge tells the owners in a
+--   pack's own words (DRAFT), never "the subscription".
+-- * public.platform_billing_requests (redefined from 021366): the purpose filter takes 'sms_pack'; each row names its pack.
 -- Both pinned bodies change only as said; tests 396 (pins) and 411 cover them. No line drops anything, no row is deleted,
 -- nothing is granted to anon. Safe to run twice.
 
 alter table app.billing_requests add column if not exists sms_pack integer;
 alter table app.billing_requests drop constraint if exists billing_requests_sms_pack_known;
 alter table app.billing_requests add constraint billing_requests_sms_pack_known
-  check (sms_pack is null or sms_pack in (300, 1000, 5000));
+  check (sms_pack is null or sms_pack in (300, 1000, 5000)) not valid;
 alter table app.billing_requests drop constraint if exists billing_requests_purpose_check;
 alter table app.billing_requests add constraint billing_requests_purpose_check
-  check (purpose in ('method', 'purchase', 'seats', 'upgrade', 'renewal', 'sms_pack'));
+  check (purpose in ('method', 'purchase', 'seats', 'upgrade', 'renewal', 'sms_pack')) not valid;
 alter table app.billing_requests drop constraint if exists billing_requests_charge_shape;
 alter table app.billing_requests add constraint billing_requests_charge_shape check (
   kind = 'setup' and purpose = 'method' and plan_key is null and total_agorot is null and sms_pack is null
@@ -47,7 +51,7 @@ alter table app.billing_requests add constraint billing_requests_charge_shape ch
   or kind = 'charge' and purpose = 'sms_pack' and sms_pack is not null and plan_key is null and billing_cycle is null
      and seats is null and period_start is null and period_end is null
      and net_agorot is not null and vat_rate_bp is not null and vat_agorot is not null
-     and total_agorot = net_agorot + vat_agorot and total_agorot > 0);
+     and total_agorot = net_agorot + vat_agorot and total_agorot > 0) not valid;
 
 -- one grant per paid pack request (schema app: RLS on, no grants; cascades with the business)
 create table if not exists app.billing_sms_grants (
@@ -405,5 +409,133 @@ end;
 $$;
 revoke all on function public.billing_claim(uuid, uuid) from public, anon, authenticated;
 grant execute on function public.billing_claim(uuid, uuid) to service_role;
+
+-- ----------------------------------------------------------------------------
+-- A failed pack charge's bell texts (redefined from 021348; pinned in test 396): a pack's own words, never "the subscription"
+-- ----------------------------------------------------------------------------
+create or replace function app.billing_charge_end(p_req app.billing_requests, p_status text, p_code text) returns void
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+begin
+  update app.billing_requests r set status = p_status, error_code = p_code, finished_at = now() where r.id = p_req.id;
+  if p_status = 'failed' and app.billing_our_code(p_code) then
+    perform app.log_platform('billing.our_failure', p_req.organization_id,
+      jsonb_build_object('request_id', p_req.id, 'purpose', p_req.purpose, 'code', p_code));
+    -- delta review NEW-1 (b), L3, L4: the third calendar day of our failures on one cycle stops its tries and alarms staff,
+    -- once per cycle and resume
+    if p_req.purpose = 'renewal' and app.billing_our_failure_days(p_req.organization_id, p_req.period_start) >= 3
+       and not exists (select 1 from app.platform_log l
+                        where l.organization_id = p_req.organization_id and l.action = 'billing.our_failure_alarm'
+                          and (l.details ->> 'period_start')::date = p_req.period_start
+                          and l.created_at > coalesce((select a.our_failures_resumed_at from app.billing_accounts a
+                                                        where a.organization_id = p_req.organization_id), '-infinity'::timestamptz)) then
+      perform app.log_platform('billing.our_failure_alarm', p_req.organization_id,
+        jsonb_build_object('period_start', p_req.period_start, 'code', p_code));
+    end if;
+    if p_req.purpose = 'sms_pack' then
+      -- SMS-04 (021385): a pack's own words (DRAFT)
+      perform app.billing_notice(p_req.organization_id, 'חבילת ה-SMS לא נרכשה',
+        'בגלל תקלה אצלנו לא ביצענו את החיוב של ' || app.billing_amount_text(p_req.total_agorot) || ' על חבילת SMS. לא חויבתם. נסו שוב מאוחר יותר במסך החבילה.');
+    elsif p_req.purpose <> 'renewal' then
+      perform app.billing_notice(p_req.organization_id, 'החיוב של המנוי לא בוצע',
+        'בגלל תקלה אצלנו לא ביצענו את החיוב של ' || app.billing_amount_text(p_req.total_agorot) || '. לא חויבתם. נסו שוב מאוחר יותר במסך החבילה.');
+    end if;
+  elsif p_status = 'failed' and p_req.purpose = 'renewal' then
+    if app.billing_try_counts(p_status, p_code) then
+      perform app.billing_renewal_failed(p_req);
+    end if;
+  elsif p_status = 'failed' and coalesce(p_code, '') in ('changed', 'billing:closed', 'requester_gone') then
+    -- refused before the provider because the subscription, the business or the requester changed: no card failure
+    null;
+  elsif p_status = 'failed' and p_req.purpose = 'sms_pack' then
+    perform app.billing_notice(p_req.organization_id, 'החיוב על חבילת ה-SMS לא עבר',
+      'החיוב של ' || app.billing_amount_text(p_req.total_agorot) || ' על חבילת SMS לא עבר, והחבילה לא נטענה. אפשר לעדכן את אמצעי התשלום ולנסות שוב במסך החבילה.');
+  elsif p_status = 'failed' then
+    perform app.billing_notice(p_req.organization_id, 'החיוב של המנוי לא עבר',
+      'החיוב של ' || app.billing_amount_text(p_req.total_agorot) || ' על המנוי ב-Mexuz לא עבר. אפשר לעדכן את אמצעי התשלום ולנסות שוב במסך החבילה.');
+  elsif p_req.purpose = 'sms_pack' then
+    perform app.billing_notice(p_req.organization_id, 'אנחנו בודקים חיוב של חבילת SMS',
+      'לא קיבלנו תשובה ברורה מספק הסליקה על החיוב של ' || app.billing_amount_text(p_req.total_agorot) || ' על חבילת SMS. אנחנו בודקים מולו. לא תחויבו פעמיים.');
+  else
+    perform app.billing_notice(p_req.organization_id, 'אנחנו בודקים חיוב של המנוי',
+      'לא קיבלנו תשובה ברורה מספק הסליקה על החיוב של ' || app.billing_amount_text(p_req.total_agorot) || '. אנחנו בודקים מולו. לא תחויבו פעמיים.');
+  end if;
+end;
+$$;
+revoke all on function app.billing_charge_end(app.billing_requests, text, text) from public, anon, authenticated, service_role;
+
+
+-- ----------------------------------------------------------------------------
+-- The platform billing list takes the pack purpose (redefined from 021366; one purpose and one field added)
+-- ----------------------------------------------------------------------------
+create or replace function public.platform_billing_requests(
+  p_status  text default null,
+  p_purpose text default null,
+  p_org     uuid default null,
+  p_limit   integer default 100
+) returns jsonb
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_limit integer := least(greatest(coalesce(p_limit, 100), 1), 500);
+  v_items jsonb;
+  v_more boolean;
+begin
+  perform app.require_platform(array['finance']);
+  if p_status is not null and p_status not in ('pending', 'page_ready', 'saved', 'paid', 'failed', 'unrecorded', 'released') then
+    raise exception 'unknown status' using errcode = '22023';
+  end if;
+  if p_purpose is not null and p_purpose not in ('method', 'purchase', 'seats', 'upgrade', 'renewal', 'sms_pack') then
+    raise exception 'unknown purpose' using errcode = '22023';
+  end if;
+  perform app.log_platform('billing.requests_read', p_org,
+    jsonb_strip_nulls(jsonb_build_object('status', p_status, 'purpose', p_purpose)));
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'id', r.id, 'organization_id', r.organization_id,
+           'business', (select o.name from public.organizations o where o.id = r.organization_id),
+           'kind', r.kind, 'purpose', r.purpose, 'attempt', r.attempt, 'status', r.status,
+           'plan_key', r.plan_key, 'billing_cycle', r.billing_cycle, 'seats', r.seats, 'sms_pack', r.sms_pack,
+           'period_start', r.period_start, 'period_end', r.period_end,
+           'net_agorot', r.net_agorot, 'vat_agorot', r.vat_agorot, 'total_agorot', r.total_agorot,
+           'error_code', r.error_code,
+           'our_side', r.status in ('failed', 'released') and app.billing_our_code(r.error_code),
+           'provider_reported', r.provider_reported,
+           'created_at', r.created_at, 'finished_at', r.finished_at, 'closed_at', r.closed_at,
+           'closed_by_staff', r.closed_by is not null) order by r.created_at desc, r.id), '[]'::jsonb),
+         coalesce(count(*) > v_limit, false)
+    into v_items, v_more
+    from (select q.* from app.billing_requests q
+           where (p_org is null or q.organization_id = p_org)
+             and (p_status is null or q.status = p_status)
+             and (p_purpose is null or q.purpose = p_purpose)
+           order by q.created_at desc, q.id
+           limit v_limit + 1) r;
+  if v_more then
+    v_items := (select coalesce(jsonb_agg(e order by n), '[]'::jsonb)
+                  from jsonb_array_elements(v_items) with ordinality x(e, n) where n <= v_limit);
+  end if;
+
+  return jsonb_build_object(
+    'items', v_items,
+    'more', v_more,
+    'counts', (select jsonb_build_object(
+        'total', count(*),
+        'pending', count(*) filter (where c.status = 'pending'),
+        'page_ready', count(*) filter (where c.status = 'page_ready'),
+        'saved', count(*) filter (where c.status = 'saved'),
+        'paid', count(*) filter (where c.status = 'paid'),
+        'failed', count(*) filter (where c.status = 'failed'),
+        'failed_ours', count(*) filter (where c.status in ('failed', 'released') and app.billing_our_code(c.error_code)),
+        'unrecorded', count(*) filter (where c.status = 'unrecorded'),
+        'released', count(*) filter (where c.status = 'released'))
+      from app.billing_requests c where p_org is null or c.organization_id = p_org));
+end;
+$$;
+revoke all on function public.platform_billing_requests(text, text, uuid, integer) from public, anon;
+grant execute on function public.platform_billing_requests(text, text, uuid, integer) to authenticated;
+
 
 notify pgrst, 'reload schema';

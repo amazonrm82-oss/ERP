@@ -27,7 +27,9 @@ const REVIEWED_MD5: Record<string, string> = {
   // SMS-04 / BIL-13 (021385, owner (510) א): a paid pack grants its segments once (app.billing_sms_grants,
   // app.sms_balance_move 'purchase') and never reopens the business; needs a fresh review
   "app.billing_apply_paid": "59fbce5d0576c4980736b160c2121669",
-  "app.billing_charge_end": "6af8c0c3feb83567cd3ea9a00ddf19c2",
+  // SMS-04 / BIL-13 (021385, the lead's review): a failed, ours-failed or unclear SMS pack charge tells the owners in a
+  // pack's own words (three new branches before the subscription ones, which are unchanged); needs a delta review
+  "app.billing_charge_end": "12ec2af86021aa63df5bacf20cfc2a6c",
   "app.billing_close_for_payment": "ec659c363b054b4c0e1283ca01ec4e91",
   // BIL-10 (021371, owner (505) ב): also reopens a business the cancel run closed, ends its cancel row and clears the flag
   // (its BIL-11 row is left to BIL-11's own run); needs a fresh review

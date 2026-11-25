@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { addMember, asAdmin, asService, asUser, closePool, count, createOrg, createUser, pgError, type Query } from "./helpers";
+import { addMember, asAdmin, asMfaUser, asService, asUser, closePool, count, createOrg, createUser, pgError, type Query } from "./helpers";
 
 afterAll(closePool);
 
@@ -159,6 +159,40 @@ describe("SMS-04: buying an SMS pack (021385)", () => {
     });
     expect(await orgStatus(org)).toBe("read_only");
     expect(await balance(org)).toBe(300);
+  });
+
+  it("review 4: a failed pack charge tells the owners in a pack's own words, never 'the subscription'", async () => {
+    const { owner, org } = await paidOrg("smspack-f");
+    const titles = await asAdmin(async (q) => {
+      for (const [status, code] of [["failed", "card_declined"], ["failed", "secret_key_missing"], ["unrecorded", "retries_spent"]]) {
+        const r = await one<{ id: string }>(
+          q,
+          `insert into app.billing_requests (organization_id, kind, purpose, status, sms_pack, net_agorot, vat_rate_bp, vat_agorot, total_agorot, provider, requested_by)
+           values ($1, 'charge', 'sms_pack', 'released', 300, 3500, 1800, 630, 4130, 'fake', $2) returning id`,
+          [org, owner.id],
+        );
+        await q("select app.billing_charge_end(r, $2, $3) from app.billing_requests r where r.id = $1", [r.id, status, code]);
+      }
+      return (await q<{ t: string; b: string }>("select title as t, body as b from public.notifications where organization_id = $1 order by created_at", [org])).rows;
+    });
+    expect(titles.map((n) => n.t)).toEqual(["החיוב על חבילת ה-SMS לא עבר", "חבילת ה-SMS לא נרכשה", "אנחנו בודקים חיוב של חבילת SMS"]);
+    for (const n of titles) expect(`${n.t} ${n.b}`).not.toContain("המנוי");
+  });
+
+  it("review 5: the platform's billing list filters by the pack purpose", async () => {
+    const { owner, org } = await paidOrg("smspack-g");
+    const finance = await createUser("smspack-finance");
+    await asAdmin(async (q) => {
+      await q("insert into app.platform_staff (user_id, role) values ($1, 'finance') on conflict (user_id) do update set role = excluded.role", [finance.id]);
+      await q(
+        `insert into app.billing_requests (organization_id, kind, purpose, status, sms_pack, net_agorot, vat_rate_bp, vat_agorot, total_agorot, provider, requested_by)
+         values ($1, 'charge', 'sms_pack', 'failed', 1000, 9900, 1800, 1782, 11682, 'fake', $2)`,
+        [org, owner.id],
+      );
+    });
+    const listed = await asMfaUser(finance.id, async (q) => (await one<{ r: Answer }>(q, "select public.platform_billing_requests(null, 'sms_pack', $1) as r", [org])).r);
+    expect((listed.items as Answer[]).map((i) => [i.purpose, i.sms_pack])).toEqual([["sms_pack", 1000]]);
+    await asAdmin((q) => q("delete from app.platform_staff where user_id = $1", [finance.id]));
   });
 
   it("a pack request names no plan or period; a subscription charge names no pack", async () => {

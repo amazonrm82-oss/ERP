@@ -146,6 +146,68 @@ describe("BIL-09: billing.notice emails (021384)", () => {
     await asService((q) => q("select public.finish_job($1, $2, false, null, true)", [job.id, job.lease]));
   });
 
+  it("review 1: no email once a later charge was paid; renewal_final only while billing's closure stands", async () => {
+    const { owner, org } = await paidOrg("bilnote-h");
+    const seats = await failed(org, owner.id, { purpose: "seats" });
+    const renewal = await failed(org, owner.id, { purpose: "renewal", start: "2026-09-01", attempt: 1 });
+    await failed(org, owner.id, { purpose: "renewal", start: "2026-09-01", attempt: 2 });
+    const final = await failed(org, owner.id, { purpose: "renewal", start: "2026-09-01", attempt: 3 });
+    await queue();
+    const rows = await sends(org);
+    expect(rows.find((r) => r.request_id === final)?.kind).toBe("renewal_final");
+    // the business is not read-only by billing: the final email is not sent
+    const finalJob = await claimNotice(rows.find((r) => r.request_id === final)!.job_id);
+    expect(await compose(finalJob)).toEqual({ refused: "not_read_only" });
+    await asService((q) => q("select public.finish_job($1, $2, false, null, true)", [finalJob.id, finalJob.lease]));
+    // a later paid charge of the same purpose answers charge_failed; any later paid charge answers a renewal email
+    await failed(org, owner.id, { purpose: "seats", status: "paid", code: "none" });
+    for (const id of [seats, renewal]) {
+      const job = await claimNotice(rows.find((r) => r.request_id === id)!.job_id);
+      expect(await compose(job)).toEqual({ refused: "paid_since" });
+      await asService((q) => q("select public.finish_job($1, $2, false, null, true)", [job.id, job.lease]));
+    }
+  });
+
+  it("review 1: renewal_final goes while billing made the business read-only", async () => {
+    const { owner, org } = await paidOrg("bilnote-i");
+    await failed(org, owner.id, { purpose: "renewal", start: "2026-08-01", attempt: 1 });
+    await failed(org, owner.id, { purpose: "renewal", start: "2026-08-01", attempt: 2 });
+    const final = await failed(org, owner.id, { purpose: "renewal", start: "2026-08-01", attempt: 3 });
+    await asAdmin((q) => q("select app.billing_close_for_payment($1)", [org]));
+    await queue();
+    const row = (await sends(org)).find((r) => r.request_id === final)!;
+    const job = await claimNotice(row.job_id);
+    expect(await compose(job)).toMatchObject({ kind: "renewal_final", to: owner.email });
+    await asService((q) => q("select public.finish_job($1, $2, true, null, false)", [job.id, job.lease]));
+  });
+
+  it("review 2: a released try is dated by when staff closed it, and the sweep can read through its index", async () => {
+    const { owner, org } = await paidOrg("bilnote-j");
+    const fresh = await failed(org, owner.id, { purpose: "renewal", start: "2026-07-01", status: "released", code: "none" });
+    const old = await failed(org, owner.id, { purpose: "renewal", start: "2026-06-01", status: "released", code: "none" });
+    await asAdmin(async (q) => {
+      await q("update app.billing_requests set finished_at = now() - interval '10 days', closed_at = now() where id = $1", [fresh]);
+      await q("update app.billing_requests set finished_at = now(), closed_at = now() - interval '3 days' where id = $1", [old]);
+    });
+    await queue();
+    expect((await sends(org)).map((r) => r.request_id)).toEqual([fresh]);
+    const plan = await asAdmin(async (q) => {
+      await q("set local enable_seqscan = off");
+      const rows = await q<{ "QUERY PLAN": string }>(
+        `explain select r.id from app.billing_requests r
+          where r.kind = 'charge' and r.status in ('failed', 'released')
+            and app.billing_notice_ended_at(r.closed_at, r.finished_at, r.created_at) > now() - interval '2 days'
+            and app.billing_notice_ended_at(r.closed_at, r.finished_at, r.created_at) <= now()`,
+      );
+      return rows.rows.map((r) => r["QUERY PLAN"]).join("\n");
+    });
+    expect(plan).toContain("billing_requests_notice_ended_idx");
+    // the sweep's own text holds the same predicate
+    const src = await asAdmin(async (q) => (await one<{ s: string }>(q, "select prosrc as s from pg_proc where oid = 'app.queue_billing_notices(integer, timestamptz)'::regprocedure")).s);
+    expect(src).toContain("app.billing_notice_ended_at(r.closed_at, r.finished_at, r.created_at) > v_now - interval '2 days'");
+    expect(src).toContain("r.kind = 'charge' and r.status in ('failed', 'released')");
+  });
+
   it("only service_role composes", async () => {
     const { owner } = await paidOrg("bilnote-g");
     const e = await pgError(asUser(owner.id, (q) => q("select public.billing_notice_compose($1, $2)", [randomUUID(), randomUUID()])));

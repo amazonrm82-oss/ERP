@@ -38,6 +38,8 @@ export function smsPurchaseBlockedText(input: { providerReady: boolean; owner: b
     if (refused.refused === "feature:sms") return "שליחת SMS אינה כלולה בחבילה הנוכחית.";
     return "אי אפשר לרכוש חבילת SMS כרגע.";
   }
+  // a quote that could not be read (logged by getSmsPackOffers): no buy button
+  if (input.offers.length === 0) return "אי אפשר לרכוש חבילת SMS כרגע. נסו שוב מאוחר יותר.";
   if (!input.hasMethod) return "כדי לרכוש חבילה, שמרו קודם אמצעי תשלום בחלק \"תשלום\" במסך הזה.";
   return null;
 }

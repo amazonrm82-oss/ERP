@@ -40,6 +40,8 @@ describe("the pack quote", () => {
     expect(smsPurchaseBlockedText({ providerReady: true, owner: true, hasMethod: false, offers })).toContain("אמצעי תשלום");
     expect(smsPurchaseBlockedText({ providerReady: true, owner: true, hasMethod: true, offers: [{ pack: 300, ok: false, refused: "billing:cancel_scheduled" }] })).toContain("ביטול המנוי");
     expect(smsPurchaseBlockedText({ providerReady: false, owner: true, hasMethod: true, offers })).not.toBeNull();
+    // review 6: no quote could be read: no buy button
+    expect(smsPurchaseBlockedText({ providerReady: true, owner: true, hasMethod: true, offers: [] })).toContain("נסו שוב מאוחר יותר");
   });
 
   it("every refusal the purchase raises has a Hebrew message", () => {

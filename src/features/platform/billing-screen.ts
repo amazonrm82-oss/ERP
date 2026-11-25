@@ -13,7 +13,8 @@ export type BillingView = keyof typeof BILLING_VIEWS;
 export const REQUEST_STATUSES = ["unrecorded", "failed", "paid", "pending", "page_ready", "saved", "released"] as const;
 export type RequestStatus = (typeof REQUEST_STATUSES)[number];
 
-export const REQUEST_PURPOSES = ["purchase", "seats", "upgrade", "renewal", "method"] as const;
+// SMS-04 / BIL-13: an SMS pack the owner bought (= public.platform_billing_requests' purpose list)
+export const REQUEST_PURPOSES = ["purchase", "seats", "upgrade", "renewal", "method", "sms_pack"] as const;
 export type RequestPurpose = (typeof REQUEST_PURPOSES)[number];
 
 export const INVOICE_STATUSES = { pending: "ממתינה להפקה", issued: "הופקה" } as const;

@@ -999,17 +999,21 @@ describe("background job queue (OPS-04)", () => {
                     md5(p.prosrc || '|' || p.prosecdef::text || '|' || coalesce(p.proconfig::text, '') || '|' || pg_get_function_identity_arguments(p.oid)) as md5
                from pg_proc p join pg_namespace n on n.oid = p.pronamespace
               where (n.nspname, p.proname) in (('public', 'billing_notice_compose'), ('app', 'queue_billing_notices'),
-                                               ('app', 'billing_notice_limits'), ('app', 'billing_notice_kind'))
+                                               ('app', 'billing_notice_limits'), ('app', 'billing_notice_kind'),
+                                               ('app', 'billing_notice_ended_at'))
               order by 1`,
           )
         ).rows,
     );
-    // written with 021384; needs the lead's independent review
+    // written with 021384; the lead's review (25 November 2026): a later paid charge ends the email ('paid_since'),
+    // renewal_final only while billing's closure stands, a released try dated by closed_at through
+    // app.billing_notice_ended_at (the sweep's index); needs a delta review
     expect(Object.fromEntries(rows.map((r) => [r.name, r.md5]))).toEqual({
+      "app.billing_notice_ended_at": "46ed6e4f298f6756e20658bb6d4c50b8",
       "app.billing_notice_kind": "b28c224507333c4e4a855391d6a0b254",
       "app.billing_notice_limits": "0662de2a51703bf0a130474d3cc2586d",
-      "app.queue_billing_notices": "93b88ec3fc58742952bcd8ccbfb04398",
-      "public.billing_notice_compose": "73c9783174089f4f43f63b0ccdba92c7",
+      "app.queue_billing_notices": "e362b9f0cf5bd28c20acacb6f17ae55f",
+      "public.billing_notice_compose": "19e51438aef774b2970740685a6d9a78",
     });
   });
 

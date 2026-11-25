@@ -13,7 +13,9 @@
 --   made (organization_id, read_only_at = that payment_closed_at, unique), at most one open (ended_at null). suspend_at = the
 --   start of the business's local day 30 days after the read-only day; notice_at (the week's notice); suspend_done_at (= the
 --   status change, the platform-log mark and the org_suspensions row, one now()); failures / gave_up_at / last_failure_at /
---   last_turn_at; ended_at / ended_reason (paid | staff | status_changed | changed).
+--   last_turn_at; ended_at / ended_reason (paid | staff | status_changed | changed | cancel_open: a BIL-10 cancel opened).
+--   suspend_at is never sooner than the start of the local day 8 days after the run first saw the closure, so even a
+--   closure older than 30 days at the first run (or one with no owner to tell) keeps 7 full days after the notice try.
 -- * The one rule of such a closure: app.billing_unpaid_read_only_since(org) = payment_closed_at while the business is
 --   'read_only', not deleted, the mark 'billing.read_only' is at exactly that time, no staff touch at or after it (any
 --   app.platform_assignments row or an 'organization.status' entry: BIL-11's rule) and no BIL-10 cancel is open (a cancel's
@@ -21,6 +23,7 @@
 -- * pg_cron 'crm-billing-unpaid-suspensions' (hourly at :37) runs app.run_billing_unpaid_suspensions(now, 200, null):
 --     1. rows whose closure is over are ended (paid: the business is active again; staff; status_changed; changed);
 --     2. new closures get their row (at most the run's limit);
+--     (one run at a time: a transaction advisory lock, else {busy:true})
 --     3. due rows in turns (oldest last_turn_at first), at most 200 a run, each in its own exception block (a failure counts
 --        on the row, logged 'billing.unpaid_suspension_failed' with the SQLSTATE only; a clean turn resets it; 3 in a row =
 --        given up, logged once 'billing.unpaid_suspension_gave_up', never acted on again). Lock order: the subscription, the
@@ -56,7 +59,7 @@ create table if not exists app.billing_unpaid_suspensions (
   created_at      timestamptz not null default now(),
   constraint billing_unpaid_suspensions_reason check (
     (ended_at is null) = (ended_reason is null)
-    and (ended_reason is null or ended_reason in ('paid', 'staff', 'status_changed', 'changed'))),
+    and (ended_reason is null or ended_reason in ('paid', 'staff', 'status_changed', 'changed', 'cancel_open'))),
   constraint billing_unpaid_suspensions_failures check (failures >= 0),
   constraint billing_unpaid_suspensions_one unique (organization_id, read_only_at)
 );
@@ -140,11 +143,17 @@ declare
   v_failed integer := 0;
   v_gave_up integer := 0;
 begin
+  -- review 7: one run at a time
+  if not pg_try_advisory_xact_lock(hashtextextended('billing_unpaid_suspensions', 0)) then
+    return jsonb_build_object('busy', true);
+  end if;
   -- 1. closures that are over: paid (active again), taken by staff, another status, or a new closure
   with over as (
     select r.id,
            case when o.id is null or o.deleted_at is not null then 'status_changed'
                 when o.status in ('trial', 'active', 'past_due') and a.payment_closed_at is null then 'paid'
+                when exists (select 1 from app.billing_cancellations c
+                              where c.organization_id = r.organization_id and c.ended_at is null) then 'cancel_open'
                 when app.suspension_by_staff(r.organization_id, r.read_only_at)
                      or exists (select 1 from app.platform_log l
                                  where l.organization_id = r.organization_id and l.action = 'organization.status'
@@ -165,7 +174,10 @@ begin
   -- 2. new closures (the rule decides; a business with an open row keeps it)
   insert into app.billing_unpaid_suspensions (organization_id, read_only_at, suspend_at)
   select a.organization_id, a.payment_closed_at,
-         app.billing_day_start(a.organization_id, app.billing_day_of(a.organization_id, a.payment_closed_at) + 30)
+         -- review 8: never sooner than 7 full days after the run first sees the closure (the week's notice window), also
+         -- for a closure older than 30 days when this run starts, and when no owner can be told
+         greatest(app.billing_day_start(a.organization_id, app.billing_day_of(a.organization_id, a.payment_closed_at) + 30),
+                  app.billing_day_start(a.organization_id, app.billing_day_of(a.organization_id, p_now) + 8))
     from app.billing_accounts a
     join public.organizations o on o.id = a.organization_id and o.deleted_at is null and o.status = 'read_only'
    where a.payment_closed_at is not null
@@ -212,6 +224,10 @@ begin
         update app.billing_unpaid_suspensions r
            set ended_at = p_now,
                ended_reason = case when v_status <> 'read_only' then 'status_changed'
+                                   when v_since is null
+                                        and exists (select 1 from app.billing_cancellations c
+                                                     where c.organization_id = t.organization_id and c.ended_at is null)
+                                     then 'cancel_open'
                                    when v_since is null then 'staff' else 'changed' end
          where r.id = t.id;
         v_ended := v_ended + 1;

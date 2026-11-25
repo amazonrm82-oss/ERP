@@ -20,7 +20,9 @@
 --   status active) of a business that is not deleted and has no ADM-03 deletion pending. Caps (app.billing_notice_limits; a
 --   transaction may only lower them): 10 a business in 24 hours, 5 a person in 24 hours, 500 a run; one run at a time.
 -- * public.billing_notice_compose(job, lease) (service_role, the live lease only): re-checks the queued row is this job's,
---   the request is still a customer's failed try of that business, the business is not deleted and has no deletion pending,
+--   the request is still a customer's failed try of that business, no later charge was paid since (any charge for a renewal
+--   email, the same purpose for charge_failed: 'paid_since'), renewal_final only while billing's read-only closure stands
+--   (app.billing_unpaid_read_only_since, 021383: 'not_read_only'), the business is not deleted and has no deletion pending,
 --   the person is still its active owner with a plain sign-in address, and answers ONLY {to, first_name, business_name,
 --   kind, amount_agorot, day} or {refused}; a refusal is final, nothing is sent. Never a card detail, a token, a provider id
 --   or an error code. The first name and the business name go through WEB-05's rules (app.signup_first_name /
@@ -344,8 +346,17 @@ create index if not exists billing_notice_sends_job_idx on app.billing_notice_se
 alter table app.billing_notice_sends enable row level security;
 revoke all on app.billing_notice_sends from public, anon, authenticated, service_role;
 
--- the sweep reads the charges that ended as failed (or released) lately
-create index if not exists billing_requests_failed_idx on app.billing_requests (finished_at)
+-- the sweep reads the charges that ended as failed (or released) lately, by the moment the try ended: a released try by
+-- when staff closed it, as the renewal queue dates it (app.billing_notice_ended_at); this index matches the sweep's
+-- predicate, so no run reads the whole table
+create or replace function app.billing_notice_ended_at(p_closed timestamptz, p_finished timestamptz, p_created timestamptz)
+returns timestamptz
+language sql immutable
+set search_path = ''
+as $$ select coalesce(p_closed, p_finished, p_created) $$;
+revoke all on function app.billing_notice_ended_at(timestamptz, timestamptz, timestamptz) from public, anon, authenticated, service_role;
+create index if not exists billing_requests_notice_ended_idx
+  on app.billing_requests (app.billing_notice_ended_at(closed_at, finished_at, created_at))
   where kind = 'charge' and status in ('failed', 'released');
 
 -- the caps: emails a business in 24 hours, a person in 24 hours, queued a run (a transaction-local setting may only lower a
@@ -416,11 +427,11 @@ begin
       join public.organizations o on o.id = r.organization_id and o.deleted_at is null
       join public.memberships m on m.organization_id = r.organization_id and m.role = 'owner' and m.status = 'active'
      where r.kind = 'charge' and r.status in ('failed', 'released')
-       and coalesce(r.finished_at, r.closed_at, r.created_at) > v_now - interval '2 days'
-       and coalesce(r.finished_at, r.closed_at, r.created_at) <= v_now
+       and app.billing_notice_ended_at(r.closed_at, r.finished_at, r.created_at) > v_now - interval '2 days'
+       and app.billing_notice_ended_at(r.closed_at, r.finished_at, r.created_at) <= v_now
        and not app.org_deletion_pending(r.organization_id)
        and not exists (select 1 from app.billing_notice_sends x where x.request_id = r.id and x.user_id = m.user_id)
-     order by coalesce(r.finished_at, r.closed_at, r.created_at), r.id, m.user_id
+     order by app.billing_notice_ended_at(r.closed_at, r.finished_at, r.created_at), r.id, m.user_id
   loop
     exit when v_queued >= v_limit;
     continue when v_row.kind is null;
@@ -495,6 +506,18 @@ begin
   if v_req.id is null or app.billing_notice_kind(v_req) is distinct from v_kind then
     return jsonb_build_object('refused', 'changed');
   end if;
+  -- review 1: a renewal email is old news once a later charge of the business was paid; a charge the owner asked for, once
+  -- a later charge of the same purpose was paid
+  if exists (select 1 from app.billing_requests r
+              where r.organization_id = v_req.organization_id and r.kind = 'charge' and r.status = 'paid'
+                and (r.created_at, r.id) > (v_req.created_at, v_req.id)
+                and (v_kind <> 'charge_failed' or r.purpose = v_req.purpose)) then
+    return jsonb_build_object('refused', 'paid_since');
+  end if;
+  -- review 1: "the business is read-only" only while billing's closure still stands
+  if v_kind = 'renewal_final' and app.billing_unpaid_read_only_since(v_req.organization_id) is null then
+    return jsonb_build_object('refused', 'not_read_only');
+  end if;
   select * into v_org from public.organizations o where o.id = v_job.organization_id;
   if v_org.id is null or v_org.deleted_at is not null or app.org_deletion_pending(v_org.id) then
     return jsonb_build_object('refused', 'business_closed');
@@ -515,7 +538,8 @@ begin
     'business_name', app.signup_business_name(v_org.name),
     'kind', v_kind,
     'amount_agorot', coalesce(v_req.total_agorot, 0),
-    'day', to_char(app.billing_day_of(v_org.id, coalesce(v_req.finished_at, v_req.closed_at, v_req.created_at)), 'YYYY-MM-DD'));
+    'day', to_char(app.billing_day_of(v_org.id, app.billing_notice_ended_at(v_req.closed_at, v_req.finished_at, v_req.created_at)),
+                   'YYYY-MM-DD'));
 end;
 $$;
 revoke all on function public.billing_notice_compose(uuid, uuid) from public, anon, authenticated;

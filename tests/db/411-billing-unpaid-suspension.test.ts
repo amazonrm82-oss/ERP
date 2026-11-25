@@ -137,12 +137,26 @@ describe("BIL-09: suspended 30 days after billing made the business read-only (0
     expect(await orgStatus(a.org)).toBe("read_only");
   });
 
-  it("with no active owner the business is suspended on its schedule (nobody to tell)", async () => {
+  it("review 8: the first run never suspends a closure older than 30 days at once, even with no owner to tell", async () => {
     const { owner, org } = await paidOrg("bil09g");
-    await closeForPayment(org, 31);
+    await closeForPayment(org, 45);
     await asAdmin((q) => q("update public.memberships set role = 'admin' where organization_id = $1 and user_id = $2", [org, owner.id]));
-    expect(await run(org)).toMatchObject({ suspended: 1, notices: 0 });
+    expect(await run(org)).toMatchObject({ opened: 1, notices: 0, suspended: 0 });
+    expect(await orgStatus(org)).toBe("read_only");
+    expect((await rowOf(org)).suspend_at.getTime()).toBeGreaterThan(Date.now() + 7 * DAY);
+    expect(await run(org, new Date(Date.now() + 6 * DAY))).toMatchObject({ suspended: 0 });
+    // with nobody to tell, it is suspended on its (moved) schedule
+    expect(await run(org, new Date(Date.now() + 9 * DAY))).toMatchObject({ suspended: 1, notices: 0 });
     expect(await orgStatus(org)).toBe("suspended");
+  });
+
+  it("a BIL-10 cancel opened meanwhile ends the row 'cancel_open'", async () => {
+    const { org } = await paidOrg("bil09i");
+    await closeForPayment(org, 31);
+    await run(org);
+    await asAdmin((q) => q("insert into app.billing_cancellations (organization_id, period_end) values ($1, now() + interval '5 days')", [org]));
+    await run(org);
+    expect((await rowOf(org)).ended_reason).toBe("cancel_open");
   });
 
   it("is in no API role's reach", async () => {
