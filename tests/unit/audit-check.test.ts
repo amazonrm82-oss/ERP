@@ -21,7 +21,8 @@ const readJson = (path: string) => JSON.parse(readFileSync(join(ROOT, path), "ut
 // lockfile entries around them
 const AUDIT = readJson("tests/unit/fixtures/audit/sentry-build-time.json");
 const LOCK = readJson("tests/unit/fixtures/audit/lock-subset.json");
-const ALLOWLIST = readJson("scripts/audit-allowlist.json");
+// the allowlist as it stood on 18 November 2026 (the live one was emptied when @sentry/nextjs 11.12.0 removed the findings)
+const ALLOWLIST = readJson("tests/unit/fixtures/audit/allowlist-2026-11-18.json");
 // published versions on that day: glob and minimatch have fixes, but only a newer dependent accepts them
 const PUBLISHED = {
   glob: ["13.0.6", "13.0.7", "14.0.1", "14.0.2", "14.0.6", "15.0.0-rc.1"],
