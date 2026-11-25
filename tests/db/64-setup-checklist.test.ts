@@ -1053,6 +1053,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       // and validates it in its own file (RVW-136)
       "_accounting_documents_company_only.sql",
       "_accounting_documents_company_only_validate.sql",
+      // BIL-09 (owner (511) א) redefines app.job_kinds() and app.job_payload_ok() of _landing_waitlist_sender.sql last
+      // (billing.notice, exactly {request_id, user_id, kind})
+      "_billing_notice_emails.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

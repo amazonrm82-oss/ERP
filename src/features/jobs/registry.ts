@@ -22,7 +22,9 @@
 // LND-13's sender (owner (491) א): waitlist.send, the one email to an address of the landing page's "notify me" list
 // (src/features/landing/waitlist-send.ts). The only kind without a business: claim_jobs never takes it; the worker claims it
 // in its own pass through public.waitlist_claim_jobs, while the email channel has a provider.
-export const JOB_KINDS = ["message.send", "import.run", "export.run", "digest.send", "report.send", "invite.send", "invoice.issue", "payment_link.create", "payment_link.refund", "signup.send", "billing.charge", "documents.pull", "documents.import", "waitlist.send"] as const;
+// BIL-09 (owner (511) א): billing.notice, the service email to a business's owners when a charge of Mexuz's own billing
+// fails (src/features/billing-notices/send-handler.ts), in the staff pass beside signup.send while the email channel has a provider.
+export const JOB_KINDS = ["message.send", "import.run", "export.run", "digest.send", "report.send", "invite.send", "invoice.issue", "payment_link.create", "payment_link.refund", "signup.send", "billing.charge", "documents.pull", "documents.import", "waitlist.send", "billing.notice"] as const;
 export type JobKind = (typeof JOB_KINDS)[number];
 
 export function isJobKind(value: unknown): value is JobKind {

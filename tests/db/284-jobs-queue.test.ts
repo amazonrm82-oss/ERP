@@ -794,9 +794,11 @@ describe("background job queue (OPS-04)", () => {
   // 397-invoice-document-pulls; its functions are pinned there).
   // LND-13 sender: waitlist.send, owner's answer (491) א (test 406-landing-waitlist-sender; queued only while a worker asked
   // for it; the only kind without a business, claimed only by public.waitlist_claim_jobs; its functions are pinned below).
-  it("(55) א: the job kinds are exactly {message.send, import.run, export.run, digest.send, report.send, invite.send, invoice.issue, payment_link.create, payment_link.refund, signup.send, billing.charge, documents.pull, documents.import, waitlist.send}", async () => {
+  // BIL-09: billing.notice, owner's answer (511) א, 25 November 2026 (test 412-billing-notice-emails; queued only while a
+  // worker asked for it; its functions are pinned below).
+  it("(55) א: the job kinds are exactly {message.send, import.run, export.run, digest.send, report.send, invite.send, invoice.issue, payment_link.create, payment_link.refund, signup.send, billing.charge, documents.pull, documents.import, waitlist.send, billing.notice}", async () => {
     const kinds = await asAdmin(async (q) => (await q<{ k: string[] }>("select app.job_kinds() as k")).rows[0].k);
-    expect(kinds).toEqual(["message.send", "import.run", "export.run", "digest.send", "report.send", "invite.send", "invoice.issue", "payment_link.create", "payment_link.refund", "signup.send", "billing.charge", "documents.pull", "documents.import", "waitlist.send"]);
+    expect(kinds).toEqual(["message.send", "import.run", "export.run", "digest.send", "report.send", "invite.send", "invoice.issue", "payment_link.create", "payment_link.refund", "signup.send", "billing.charge", "documents.pull", "documents.import", "waitlist.send", "billing.notice"]);
   });
 
   // USR-11 / WAB-03 (owner (267) א, (375) ב): the daily summary's worker path, pinned like the queue's own functions (body,
@@ -981,6 +983,38 @@ describe("background job queue (OPS-04)", () => {
       "public.waitlist_claim_jobs": "6ec7d987d4d8cb24a09baa29cbacd259",
       "public.waitlist_job_compose": "2bfdbc5a4c6f029672197642bfd8e1f9",
       "public.waitlist_job_sent": "ebfda1d27a0617c8d3e8af41846b8d16",
+    });
+  });
+
+  // BIL-09 (owner (511) א): the failed-charge email to the business's owners, pinned like the sign-up emails'. A change needs a
+  // fresh independent review (ids and a kind only in the queue; a service text only; once per request and owner; only the
+  // customer's failed try; the composer re-checks the request, the business and its active owner on the live lease and answers
+  // only the address, the first name, the business name, the kind, the amount and the day).
+  it("BIL-09: the billing.notice functions are the reviewed ones", async () => {
+    const rows = await asAdmin(
+      async (q) =>
+        (
+          await q<{ name: string; md5: string }>(
+            `select n.nspname || '.' || p.proname as name,
+                    md5(p.prosrc || '|' || p.prosecdef::text || '|' || coalesce(p.proconfig::text, '') || '|' || pg_get_function_identity_arguments(p.oid)) as md5
+               from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+              where (n.nspname, p.proname) in (('public', 'billing_notice_compose'), ('app', 'queue_billing_notices'),
+                                               ('app', 'billing_notice_limits'), ('app', 'billing_notice_kind'),
+                                               ('app', 'billing_notice_ended_at'))
+              order by 1`,
+          )
+        ).rows,
+    );
+    // written with 021384; the lead's review (25 November 2026): a later paid charge ends the email ('paid_since'),
+    // renewal_final only while billing's closure stands, a released try dated by closed_at through
+    // app.billing_notice_ended_at (the sweep's index); needs a delta review
+    expect(Object.fromEntries(rows.map((r) => [r.name, r.md5]))).toEqual({
+      "app.billing_notice_ended_at": "46ed6e4f298f6756e20658bb6d4c50b8",
+      "app.billing_notice_kind": "b28c224507333c4e4a855391d6a0b254",
+      "app.billing_notice_limits": "0662de2a51703bf0a130474d3cc2586d",
+      "app.queue_billing_notices": "e362b9f0cf5bd28c20acacb6f17ae55f",
+      // delta review: paid_since for a renewal email only by a paid renewal of the same cycle or a purchase
+      "public.billing_notice_compose": "7f790ba083293bc788a939136aa20702",
     });
   });
 

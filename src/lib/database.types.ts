@@ -4740,6 +4740,9 @@ export type Database = {
       // BIL-02..BIL-07 (owner (419) א): Mexuz's own billing of the business (definer; owners act, owners and admins read)
       billing_summary: { Args: { p_org: string }; Returns: Json };
       billing_quote: { Args: { p_org: string; p_plan: string; p_cycle: string; p_seats: number }; Returns: Json };
+      // SMS-04 / BIL-13 (owner (510) א): the owner buys an SMS pack through the billing layer
+      billing_sms_pack_quote: { Args: { p_org: string; p_pack: number }; Returns: Json };
+      billing_sms_pack_begin: { Args: { p_org: string; p_key: string; p_pack: number; p_shown_total: number }; Returns: Json };
       billing_change_begin: {
         Args: { p_org: string; p_key: string; p_plan: string; p_cycle: string; p_seats: number; p_shown_total: number };
         Returns: Json;
@@ -5042,6 +5045,8 @@ export type Database = {
       // USR-09
       invitation_job_compose: { Args: { p_job: string; p_lease: string }; Returns: Json };
       signup_job_compose: { Args: { p_job: string; p_lease: string }; Returns: Json };
+      // BIL-09 (owner (511) א): the email to the owners when a charge fails
+      billing_notice_compose: { Args: { p_job: string; p_lease: string }; Returns: Json };
       invitation_email_queue: { Args: { p_org: string; p_invitation: string }; Returns: Json };
       invitation_email_status: { Args: { p_org: string }; Returns: Json };
       scheduled_report_create: {

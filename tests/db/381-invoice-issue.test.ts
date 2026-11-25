@@ -100,13 +100,15 @@ const REVIEWED_MD5: Record<string, string> = {
   // BIL-04 (migration _billing_job_kind.sql, was bae046b3…): billing.charge added, every other kind unchanged
   // DOC-11 / DOC-12 (_invoice_documents_job_kinds.sql, was bf0adb09…): documents.pull and documents.import added, every other kind unchanged
   // LND-13 sender (_landing_waitlist_sender.sql, owner (491) א, was 9c9ed264…): waitlist.send added, every other kind unchanged
-  "app.job_kinds": "f15b089422a968c7439d9ee21861f97c",
+  // BIL-09 (_billing_notice_emails.sql, owner (511) א, was f15b0894…): billing.notice added, every other kind unchanged
+  "app.job_kinds": "72c60811673c56bc9a9c1024d136d66c",
   // DOC-15 part 3 (_document_message_payload.sql, was 1ef8d4ac…): document_id added (a requested_document to a contact by email only, nothing else)
   // DOC-15 (owner (453) ב, was d3707195…): document_id also on an automatic SMS (channel sms without reply_to_user_id)
   // BIL-04 (_billing_job_kind.sql, was 68cb0bad…, settled at merge 23 November 2026): DOC-15's body plus the billing.charge branch only
   // DOC-11 / DOC-12 (_invoice_documents_job_kinds.sql, was 02468b45…): 021345's body plus one branch, exactly {pull_id} for the two kinds
   // LND-13 sender (_landing_waitlist_sender.sql, owner (491) א, was 014c6e2d…): 021354's body plus one branch, exactly {waitlist_id}
-  "app.job_payload_ok": "42245913e7cb66acad2619b845803c2c",
+  // BIL-09 (_billing_notice_emails.sql, owner (511) א, was 42245913…): 021367's body plus one branch, exactly {request_id, user_id, kind}
+  "app.job_payload_ok": "d40451171b4aba7463c529a2f3baf6af",
   "app.merge_invoice_issue_requests": "1cd6caad6241cf0e7e225ae508862f6e",
   "public.invoice_credit_begin": "b078292f9cd4aac6ec416ee597fe0d7e",
   // delta review (was 89d27137…): refuses a request the provider issued; stamps credit_released_at / _by only

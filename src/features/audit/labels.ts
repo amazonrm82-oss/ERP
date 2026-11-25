@@ -261,6 +261,8 @@ export const ACTION_LABELS: Record<string, string> = {
   // BIL-10 (owner (494) ב): the owner cancels the subscription at the end of the paid period, or withdraws the cancel
   billing_cancel: "ביטול המנוי בסוף התקופה",
   billing_cancel_withdraw: "חזרה מביטול המנוי",
+  // SMS-04 / BIL-13 (owner (510) א): the owner bought an SMS pack (the pack and the amount; never a card detail)
+  billing_sms_pack: "רכישת חבילת SMS",
 };
 
 export const LOGIN_ACTION_LABELS: Record<string, string> = {
