@@ -19,7 +19,7 @@ import { formInputName, HONEYPOT_FIELD, STARTED_AT_FIELD } from "../fields";
 import { checkSubmission, type PublicField, type RawValues } from "../public-validate";
 import { TURNSTILE_ACTIONS } from "@/features/auth/turnstile";
 
-import { FloodCaptcha } from "./flood-captcha";
+import { FloodCaptcha, type FloodCaptchaKey } from "./flood-captcha";
 
 // whatsappUrl: CAP-05, the thank-you state's chat with the business (wa.me), or null for no button
 // callback: SPD-05, what the form offered when the page was made, or null when the form does not ask
@@ -38,7 +38,7 @@ type Props = {
   // CAP-07 / CNS-04: the unticked marketing-consent boxes, or null for none
   marketingConsent?: MarketingConsentOffer | null;
   // CAP-12: the Turnstile site key when the page was drawn while the form is flooded, else null (no widget)
-  captchaSiteKey?: string | null;
+  captchaSiteKey?: FloodCaptchaKey | null;
 };
 
 /** The form's inputs by name; a name sent more than once (a multiple choice) becomes a list. */
@@ -63,7 +63,7 @@ export function PublicLeadForm({ token, fields, submitLabel, whatsappUrl, callba
   const [done, setDone] = useState<string | null>(null);
   // CAP-12: the widget's site key while the form asks for the check (from the page, or from a refused send), and the last
   // answer, which used the widget's token
-  const [captchaKey, setCaptchaKey] = useState<string | null>(captchaSiteKey);
+  const [captchaKey, setCaptchaKey] = useState<FloodCaptchaKey | null>(captchaSiteKey);
   const [answer, setAnswer] = useState<{ ok: boolean } | null>(null);
   // SPD-05: a refused call-back choice empties the select (the offer is fetched again)
   const [callbackRound, setCallbackRound] = useState(0);
@@ -91,9 +91,9 @@ export function PublicLeadForm({ token, fields, submitLabel, whatsappUrl, callba
         // CAP-02: UTM, click ids, referrer and landing page, from this page's address
         body: JSON.stringify({ ...collectAttribution(window.location.href, document.referrer), ...body, [STARTED_AT_FIELD]: startedAt }),
       });
-      const reply = (await res.json()) as { ok: boolean; message: string; redirectUrl?: string | null; field?: string; captcha?: string };
+      const reply = (await res.json()) as { ok: boolean; message: string; redirectUrl?: string | null; field?: string; captcha?: FloodCaptchaKey };
       setAnswer({ ok: reply.ok });
-      if (!reply.ok && typeof reply.captcha === "string" && reply.captcha) setCaptchaKey(reply.captcha);
+      if (!reply.ok && reply.captcha && typeof reply.captcha.siteKey === "string") setCaptchaKey(reply.captcha);
       if (!reply.ok && reply.field && (reply.field === CALLBACK_INPUT || reply.field === PRODUCT_INPUT || fields.some((field) => formInputName(field.key) === reply.field))) {
         setFieldErrors({ [reply.field]: reply.message });
         // SPD-05: the call-back times on the page are stale (a slot ended, midnight passed):
@@ -193,7 +193,7 @@ export function PublicLeadForm({ token, fields, submitLabel, whatsappUrl, callba
           <input type="text" name={HONEYPOT_FIELD} tabIndex={-1} autoComplete="off" />
         </label>
       </div>
-      <FloodCaptcha siteKey={captchaKey} action={TURNSTILE_ACTIONS.publicForm} answer={answer} />
+      <FloodCaptcha captcha={captchaKey} action={TURNSTILE_ACTIONS.publicForm} answer={answer} />
       <SubmitButton pending={pending} pendingText="שולחים…" className="w-full">
         {submitLabel}
       </SubmitButton>

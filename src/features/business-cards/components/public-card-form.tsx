@@ -8,12 +8,12 @@ import { CheckIcon } from "@/components/ui/icons";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { collectAttribution } from "@/features/intake/attribution";
 import { HONEYPOT_FIELD, STARTED_AT_FIELD } from "@/features/intake/fields";
-import { FloodCaptcha } from "@/features/intake/components/flood-captcha";
+import { FloodCaptcha, type FloodCaptchaKey } from "@/features/intake/components/flood-captcha";
 import { TURNSTILE_ACTIONS, TURNSTILE_FIELD, type TurnstileAction } from "@/features/auth/turnstile";
 
 import { cardSubmitPath } from "../paths";
 
-type Reply = { ok: true } | { ok: false; message: string; captcha?: string };
+type Reply = { ok: true } | { ok: false; message: string; captcha?: FloodCaptchaKey };
 
 /**
  * BIZ-02: "leave details" on a business card; posts to /api/forms/card/<token>, and the lead goes to the card's rep.
@@ -33,7 +33,7 @@ export function PublicCardForm({
   rep: string;
   submitPath?: string;
   doneLine?: string;
-  captchaSiteKey?: string | null;
+  captchaSiteKey?: FloodCaptchaKey | null;
   captchaAction?: TurnstileAction;
 }) {
   const [startedAt] = useState(() => Date.now());
@@ -42,7 +42,7 @@ export function PublicCardForm({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [done, setDone] = useState(false);
   // CAP-12: the widget's site key while the form asks for the check, and the last answer (which used the widget's token)
-  const [captchaKey, setCaptchaKey] = useState<string | null>(captchaSiteKey);
+  const [captchaKey, setCaptchaKey] = useState<FloodCaptchaKey | null>(captchaSiteKey);
   const [answer, setAnswer] = useState<{ ok: boolean } | null>(null);
   const doneRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -122,7 +122,7 @@ export function PublicCardForm({
           <input type="text" name={HONEYPOT_FIELD} tabIndex={-1} autoComplete="off" />
         </label>
       </div>
-      <FloodCaptcha siteKey={captchaKey} action={captchaAction} answer={answer} />
+      <FloodCaptcha captcha={captchaKey} action={captchaAction} answer={answer} />
       <SubmitButton pending={pending} pendingText="שולחים…" className="w-full">
         שליחת הפרטים
       </SubmitButton>

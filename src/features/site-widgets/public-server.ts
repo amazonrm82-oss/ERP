@@ -7,7 +7,7 @@ import type { Json } from "@/lib/database.types";
 import { clientIp, keyedIpHash as keyedHash } from "@/lib/keyed-ip-hash";
 import { RATE_LIMITED_TEXT, rateLimitedJson } from "@/lib/public-rate-limit";
 import { createServiceClient } from "@/lib/supabase/service";
-import { floodCaptchaCheck, floodCaptchaSiteKey } from "@/features/intake/flood-captcha-server";
+import { floodCaptchaCheck, floodCaptchaSiteKey, type FloodCaptcha } from "@/features/intake/flood-captcha-server";
 
 import { isWidgetToken, widgetFormPath } from "./paths";
 import { publicWidgetFrom, type PublicWidget } from "./public";
@@ -77,11 +77,11 @@ export async function handleWidgetScript(token: string): Promise<Response> {
  * CAP-12 (owner (509) א): the Turnstile site key while the widget's form is flooded (public.public_form_captcha_needed, service_role
  * only, a boolean), else null: the page then draws the widget. Not a view: nothing is counted.
  */
-export async function widgetFloodCaptcha(token: string, ip: string | null): Promise<string | null> {
+export async function widgetFloodCaptcha(token: string, ip: string | null): Promise<FloodCaptcha | null> {
   if (!isWidgetToken(token)) return null;
   const service = createServiceClient();
   if (!service) return null;
-  return floodCaptchaSiteKey("widget", () => service.rpc("public_form_captcha_needed", { p_kind: "widget", p_token: token, p_ip_hash: keyedIpHash(ip) }));
+  return floodCaptchaSiteKey("widget", token, () => service.rpc("public_form_captcha_needed", { p_kind: "widget", p_token: token, p_ip_hash: keyedIpHash(ip) }));
 }
 
 const MESSAGES = {
@@ -96,7 +96,7 @@ const MESSAGES = {
 } as const;
 
 // captcha: CAP-12, the Turnstile site key while the form is flooded and this send carried no valid token
-export type WidgetReply = { ok: true } | { ok: false; message: string; captcha?: string };
+export type WidgetReply = { ok: true } | { ok: false; message: string; captcha?: FloodCaptcha };
 
 const json = (status: number, reply: WidgetReply) => Response.json(reply, { status, headers: { "Cache-Control": "no-store" } });
 
@@ -138,6 +138,7 @@ export async function handleWidgetSubmit(request: Request, token: string): Promi
   const ipHash = keyedIpHash(clientIp(request.headers));
   const flood = await floodCaptchaCheck(
     "widget",
+    token,
     () => service.rpc("public_form_captcha_needed", { p_kind: "widget", p_token: token, p_ip_hash: ipHash }),
     body,
     clientIp(request.headers),
@@ -150,14 +151,17 @@ export async function handleWidgetSubmit(request: Request, token: string): Promi
     p_user_agent: flood.ok ? (request.headers.get("user-agent")?.slice(0, 300) ?? null) : null,
     p_is_spam: !flood.ok || isSpam,
   });
-  if (!flood.ok) return json(403, { ok: false, message: flood.message, captcha: flood.captcha });
+  // CAP-12 (review): the submit's own "not found", "closed" and rate-limit answers win over the CAPTCHA refusal
+  const captchaRefusal = () => json(403, { ok: false, message: (flood as { message: string }).message, captcha: (flood as { captcha: FloodCaptcha }).captcha });
   if (error) {
     if (error.code === "P0002") return json(404, { ok: false, message: MESSAGES.notFound });
     if (error.hint === "rate_limited") return rateLimitedJson({ ok: false, message: MESSAGES.rateLimited });
     if (error.code === "22023") return json(400, { ok: false, message: /email/i.test(error.message) ? MESSAGES.email : MESSAGES.missing });
+    if (!flood.ok) return error.code === "P0001" ? json(503, { ok: false, message: MESSAGES.notConfigured }) : captchaRefusal();
     await serverLog("error", "site_widget.submit_failed", { code: error.code, error: error.message });
     return json(500, { ok: false, message: MESSAGES.error });
   }
+  if (!flood.ok) return captchaRefusal();
   // spam is answered like the rest
   return json(200, { ok: true });
 }

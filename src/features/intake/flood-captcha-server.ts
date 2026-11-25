@@ -1,5 +1,7 @@
 import "server-only";
 
+import { createHash } from "node:crypto";
+
 import { turnstileSiteKey, verifyTurnstileFor } from "@/features/auth/turnstile-server";
 import { FLOOD_CAPTCHA_NEEDED, TURNSTILE_ACTIONS, TURNSTILE_FIELD, type TurnstileAction } from "@/features/auth/turnstile";
 import { serverLog } from "@/lib/log-server";
@@ -27,6 +29,18 @@ export const FLOOD_ACTIONS: Record<FloodFormKind, TurnstileAction> = {
   page: TURNSTILE_ACTIONS.businessPage,
 };
 
+/**
+ * The token's form (Turnstile's cData): the first 16 hex of SHA-256 of the kind and the link's token. It reveals nothing the
+ * link does not already carry, and a token made on one form is refused on every other (verifyTurnstileFor compares siteverify's
+ * `cdata` with it).
+ */
+export function floodCaptchaBinding(kind: FloodFormKind, token: string): string {
+  return createHash("sha256").update(`cap12:${kind}:${token}`, "utf8").digest("hex").slice(0, 16);
+}
+
+/** What a public form needs to draw the widget: the site key and the form's binding. */
+export type FloodCaptcha = { siteKey: string; cData: string };
+
 /** The answer of public_form_captcha_needed, as PostgREST gives it. */
 export type FloodAnswer = { data: unknown; error: { code?: string } | null };
 
@@ -42,14 +56,14 @@ export async function floodedFrom(answer: FloodAnswer, kind: FloodFormKind): Pro
   return answer.data === true;
 }
 
-/** The site key for the page's widget while the form is flooded and both keys are set, else null (no widget). */
-export async function floodCaptchaSiteKey(kind: FloodFormKind, asked: FloodAsk): Promise<string | null> {
+/** The widget's site key and binding while the form is flooded and both keys are set, else null (no widget). */
+export async function floodCaptchaSiteKey(kind: FloodFormKind, token: string, asked: FloodAsk): Promise<FloodCaptcha | null> {
   const siteKey = turnstileSiteKey();
   if (!siteKey) return null;
-  return (await floodedFrom(await asked(), kind)) ? siteKey : null;
+  return (await floodedFrom(await asked(), kind)) ? { siteKey, cData: floodCaptchaBinding(kind, token) } : null;
 }
 
-export type FloodCheck = { ok: true } | { ok: false; message: string; captcha: string; missing: boolean };
+export type FloodCheck = { ok: true } | { ok: false; message: string; captcha: FloodCaptcha; missing: boolean };
 
 /**
  * The submit route's check, before the submission reaches intake_submit: ok while the keys are not set or the form is not
@@ -58,6 +72,7 @@ export type FloodCheck = { ok: true } | { ok: false; message: string; captcha: s
  */
 export async function floodCaptchaCheck(
   kind: FloodFormKind,
+  token: string,
   asked: FloodAsk,
   body: Record<string, unknown>,
   ip: string | null,
@@ -66,9 +81,10 @@ export async function floodCaptchaCheck(
   const siteKey = turnstileSiteKey();
   if (!siteKey) return { ok: true };
   if (!(await floodedFrom(await asked(), kind))) return { ok: true };
-  const check = await verifyTurnstileFor(body[TURNSTILE_FIELD], FLOOD_ACTIONS[kind], ip, fetchImpl);
+  const cData = floodCaptchaBinding(kind, token);
+  const check = await verifyTurnstileFor(body[TURNSTILE_FIELD], FLOOD_ACTIONS[kind], ip, fetchImpl, cData);
   if (check.ok) return { ok: true };
-  return { ok: false, message: check.missing ? FLOOD_CAPTCHA_NEEDED : check.message, captcha: siteKey, missing: check.missing };
+  return { ok: false, message: check.missing ? FLOOD_CAPTCHA_NEEDED : check.message, captcha: { siteKey, cData }, missing: check.missing };
 }
 
 const lastLogged = new Map<string, number>();

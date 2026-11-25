@@ -7,7 +7,7 @@ import { clientIp, keyedIpHash as keyedHash } from "@/lib/keyed-ip-hash";
 import { serverLog } from "@/lib/log-server";
 import { RATE_LIMITED_TEXT, rateLimitedJson } from "@/lib/public-rate-limit";
 import { createServiceClient } from "@/lib/supabase/service";
-import { floodCaptchaCheck, floodCaptchaSiteKey } from "@/features/intake/flood-captcha-server";
+import { floodCaptchaCheck, floodCaptchaSiteKey, type FloodCaptcha } from "@/features/intake/flood-captcha-server";
 
 import { publicBusinessPageFrom, type PublicBusinessPage } from "./public";
 import { errorCode } from "@/lib/db-read";
@@ -47,11 +47,11 @@ export async function getPublicBusinessPage(token: string, ip: string | null): P
  * CAP-12 (owner (509) א): the Turnstile site key while the page's form is flooded (public.public_form_captcha_needed, service_role
  * only, a boolean), else null: the page then draws the widget. Not a view: nothing is counted.
  */
-export async function businessPageFloodCaptcha(token: string, ip: string | null): Promise<string | null> {
+export async function businessPageFloodCaptcha(token: string, ip: string | null): Promise<FloodCaptcha | null> {
   if (!TOKEN.test(token)) return null;
   const service = createServiceClient();
   if (!service) return null;
-  return floodCaptchaSiteKey("page", () => service.rpc("public_form_captcha_needed", { p_kind: "page", p_token: token, p_ip_hash: keyedIpHash(ip) }));
+  return floodCaptchaSiteKey("page", token, () => service.rpc("public_form_captcha_needed", { p_kind: "page", p_token: token, p_ip_hash: keyedIpHash(ip) }));
 }
 
 const MESSAGES = {
@@ -66,7 +66,7 @@ const MESSAGES = {
 } as const;
 
 // captcha: CAP-12, the Turnstile site key while the form is flooded and this send carried no valid token
-export type BusinessPageReply = { ok: true } | { ok: false; message: string; captcha?: string };
+export type BusinessPageReply = { ok: true } | { ok: false; message: string; captcha?: FloodCaptcha };
 
 const json = (status: number, reply: BusinessPageReply) => Response.json(reply, { status, headers: { "Cache-Control": "no-store" } });
 
@@ -108,6 +108,7 @@ export async function handleBusinessPageSubmit(request: Request, token: string):
   const ipHash = keyedIpHash(clientIp(request.headers));
   const flood = await floodCaptchaCheck(
     "page",
+    token,
     () => service.rpc("public_form_captcha_needed", { p_kind: "page", p_token: token, p_ip_hash: ipHash }),
     body,
     clientIp(request.headers),
@@ -120,7 +121,8 @@ export async function handleBusinessPageSubmit(request: Request, token: string):
     p_user_agent: flood.ok ? (request.headers.get("user-agent")?.slice(0, 300) ?? null) : null,
     p_is_spam: !flood.ok || isSpam,
   });
-  if (!flood.ok) return json(403, { ok: false, message: flood.message, captcha: flood.captcha });
+  // CAP-12 (review): the submit's own "not found", "closed" and rate-limit answers win over the CAPTCHA refusal
+  const captchaRefusal = () => json(403, { ok: false, message: (flood as { message: string }).message, captcha: (flood as { captcha: FloodCaptcha }).captcha });
   if (error) {
     if (error.code === "P0002") return json(404, { ok: false, message: MESSAGES.notFound });
     if (error.hint === "rate_limited") return rateLimitedJson({ ok: false, message: MESSAGES.rateLimited });
@@ -128,9 +130,11 @@ export async function handleBusinessPageSubmit(request: Request, token: string):
     // intake_submit's own refusal of the business (e.g. org:read_only when it stops taking leads between the page's check and
     // the submit): the same neutral answer as a page that is not available, never a 500
     if (error.code === "P0001") return json(503, { ok: false, message: MESSAGES.notConfigured });
+    if (!flood.ok) return captchaRefusal();
     await serverLog("error", "business_page.submit_failed", { code: error.code, error: error.message });
     return json(500, { ok: false, message: MESSAGES.error });
   }
+  if (!flood.ok) return captchaRefusal();
   // spam is answered like the rest
   return json(200, { ok: true });
 }

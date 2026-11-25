@@ -8,16 +8,16 @@ import { CheckIcon } from "@/components/ui/icons";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { collectAttribution } from "@/features/intake/attribution";
 import { HONEYPOT_FIELD, STARTED_AT_FIELD } from "@/features/intake/fields";
-import { FloodCaptcha } from "@/features/intake/components/flood-captcha";
+import { FloodCaptcha, type FloodCaptchaKey } from "@/features/intake/components/flood-captcha";
 import { TURNSTILE_ACTIONS, TURNSTILE_FIELD, type TurnstileAction } from "@/features/auth/turnstile";
 
 import { widgetSubmitPath } from "../paths";
 
-type Reply = { ok: true } | { ok: false; message: string; captcha?: string };
+type Reply = { ok: true } | { ok: false; message: string; captcha?: FloodCaptchaKey };
 
 /** SPD-07: the site widget's short form; posts to /api/forms/widget/<token>, and the lead goes through intake_submit. */
 // captchaSiteKey: CAP-12, the Turnstile site key when the page was drawn while the form is flooded, else null
-export function PublicWidgetForm({ token, business, captchaSiteKey = null }: { token: string; business: string; captchaSiteKey?: string | null }) {
+export function PublicWidgetForm({ token, business, captchaSiteKey = null }: { token: string; business: string; captchaSiteKey?: FloodCaptchaKey | null }) {
   const captchaAction: TurnstileAction = TURNSTILE_ACTIONS.siteWidget;
   const [startedAt] = useState(() => Date.now());
   const [pending, setPending] = useState(false);
@@ -25,7 +25,7 @@ export function PublicWidgetForm({ token, business, captchaSiteKey = null }: { t
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [done, setDone] = useState(false);
   // CAP-12: the widget's site key while the form asks for the check, and the last answer (which used the widget's token)
-  const [captchaKey, setCaptchaKey] = useState<string | null>(captchaSiteKey);
+  const [captchaKey, setCaptchaKey] = useState<FloodCaptchaKey | null>(captchaSiteKey);
   const [answer, setAnswer] = useState<{ ok: boolean } | null>(null);
   const doneRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -105,7 +105,7 @@ export function PublicWidgetForm({ token, business, captchaSiteKey = null }: { t
           <input type="text" name={HONEYPOT_FIELD} tabIndex={-1} autoComplete="off" />
         </label>
       </div>
-      <FloodCaptcha siteKey={captchaKey} action={captchaAction} answer={answer} />
+      <FloodCaptcha captcha={captchaKey} action={captchaAction} answer={answer} />
       <SubmitButton pending={pending} pendingText="שולחים…" className="w-full">
         שליחת הפרטים
       </SubmitButton>

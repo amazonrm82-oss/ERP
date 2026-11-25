@@ -15,7 +15,7 @@ import { HONEYPOT_FIELD, STARTED_AT_FIELD, type IntakeField } from "./fields";
 import { INACTIVE_FORM_TEXT, readPublicForm } from "./public-form";
 import { checkSubmission, wrongField, type RawValues } from "./public-validate";
 import { serverLog } from "@/lib/log-server";
-import { floodCaptchaCheck } from "./flood-captcha-server";
+import { floodCaptchaCheck, type FloodCaptcha } from "./flood-captcha-server";
 
 export type IntakeKind = "form" | "webhook";
 
@@ -161,7 +161,7 @@ function nonNull(values: Record<string, string | null>): RawValues {
 
 // field: which form field was wrong, so the hosted form can mark it (FXA-02)
 // captcha: CAP-12, the Turnstile site key while the form is flooded and this send carried no valid token
-type Reply = { ok: boolean; message: string; redirectUrl?: string | null; field?: string; captcha?: string };
+type Reply = { ok: boolean; message: string; redirectUrl?: string | null; field?: string; captcha?: FloodCaptcha };
 
 const MESSAGES = {
   notConfigured: "קליטת הלידים עוד לא הוגדרה במערכת.",
@@ -223,12 +223,19 @@ export async function handleIntake(
   if (kind === "form" && !options.captchaChecked) {
     const flood = await floodCaptchaCheck(
       "form",
+      token,
       () => service.rpc("public_form_captcha_needed", { p_kind: "form", p_token: token, p_ip_hash: ipHash }),
       body,
       clientIp(request.headers),
     );
     if (!flood.ok) {
-      await service.rpc("intake_submit", { p_token: token, p_kind: kind, p_payload: {}, p_ip_hash: ipHash, p_user_agent: null, p_is_spam: true });
+      const { error } = await service.rpc("intake_submit", { p_token: token, p_kind: kind, p_payload: {}, p_ip_hash: ipHash, p_user_agent: null, p_is_spam: true });
+      // review: the submit's own "not found", "closed" and rate-limit answers win over the CAPTCHA refusal
+      if (error?.code === "P0002") return respond(404, { ok: false, message: MESSAGES.notFound });
+      if (error?.code === "P0001" && error.hint === "rate_limited") return rateLimited();
+      if (error?.code === "P0001") return respond(403, { ok: false, message: MESSAGES.unavailable });
+      // a classic HTML post (another site's own form) cannot draw the widget: back to the hosted form, which draws it
+      if (wantsRedirect) return Response.redirect(new URL(`/f/${token}`, request.url).toString(), 303);
       return respond(403, { ok: false, message: flood.message, captcha: flood.captcha });
     }
   }
