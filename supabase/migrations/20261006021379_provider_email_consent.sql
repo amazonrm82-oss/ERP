@@ -6,7 +6,7 @@
 --   no) and app.customer_sending_paused(org) is false (null = no).
 -- * app.document_delivery_send_email (021342's body plus that rule): the request's stored choice is judged when it is opened
 --   (app.invoice_issue_open) and for the issue page (app.document_delivery_plan_of), unchanged callers.
--- * public.invoice_issue_claim (021377's body; pinned in tests 381 and 402) judges it again right before the provider is
+-- * public.invoice_issue_claim (021377's body; pinned in test 381) judges it again right before the provider is
 --   asked: a request stored with send_email true whose address is now blocked, or whose business pauses its customer
 --   sending, is rewritten to send_email false (the request row is already held FOR UPDATE) and the claim hands the worker
 --   that payload, so the provider is not asked to email. The recorded document then takes OUR path by the stored choice
