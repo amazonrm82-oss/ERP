@@ -103,9 +103,7 @@ end;
 $$;
 revoke all on function app.invoice_issue_open_server(uuid, uuid, jsonb, jsonb, text, uuid) from public, anon, authenticated, service_role;
 
--- The caps of a server request: the business's daily cap (app.invoice_issue_cap_take's rule) and the hourly cap shared by all
--- the business's server requests, under the same per-business lock
--- Delta review M-a/M-b: each server kind has its own bucket. The recurring job makes up to 200 cycles of a business a run
+-- The caps of a server request (delta review M-a/M-b): each server kind has its own bucket and its own lock. The recurring job makes up to 200 cycles of a business a run
 -- (app.recurring_billing_per_org), so its hourly cap is well above that.
 create or replace function app.invoice_issue_server_daily_cap(p_kind text) returns integer
 language sql immutable
@@ -131,7 +129,8 @@ begin
   if p_org is null or auth.uid() is not null or p_kind is null or p_kind not in ('recurring_cycle', 'payment_link') then
     raise exception 'not permitted' using errcode = '42501';
   end if;
-  perform pg_advisory_xact_lock(hashtextextended('invoice_issue_cap:' || p_org::text, 0));
+  -- delta review 2 M-1: one lock per business and kind (the person path keeps its own per-business lock)
+  perform pg_advisory_xact_lock(hashtextextended('invoice_issue_cap:' || p_org::text || ':' || p_kind, 0));
   if (select count(*) from app.invoice_issue_requests r
        where r.organization_id = p_org and r.requested_by_server = p_kind
          and r.created_at > now() - interval '1 hour') >= app.invoice_issue_server_hourly_cap(p_kind) then

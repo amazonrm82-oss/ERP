@@ -138,9 +138,10 @@ revoke all on function app.recurring_document_summary(uuid, integer) from public
 -- ----------------------------------------------------------------------------
 -- SUB-02: one cycle's issue request (no grants). Answers 'requested' (a request is open for the cycle, new or the key's
 -- own), 'waiting' (a cap refused it for now: kept in app.recurring_cycle_document_retries for the sweep, delta review
--- M-a/M-b), 'not_made' (refused for good: the history says document_not_made; the job sends one summary notice per business
--- and run) or 'off' (the setting, the keys, the provider or the cycle no longer ask for it). Raises only 40P01, 40001 and
--- 55P03 (the job's per-billing block retries them).
+-- M-a/M-b), 'not_made' (refused for good: the history says document_not_made, counted for the run's one summary notice),
+-- 'unavailable' (for now: the business cannot write, a key is missing, the provider is not usable; the job asks nothing new,
+-- the sweep keeps waiting) or 'off' (final: the business is cancelled or deleted, the setting is off, or the cycle no longer
+-- waits). Raises only 40P01, 40001 and 55P03 (the job's per-billing block retries them).
 -- ----------------------------------------------------------------------------
 create or replace function app.recurring_cycle_issue_document(p_org uuid, p_cycle uuid, p_rep uuid) returns text
 language plpgsql volatile security definer
@@ -159,26 +160,32 @@ declare
   v_status text;
   v_code text;
 begin
+  -- final: the business is cancelled or deleted, the setting is off, or the cycle no longer waits (handled, or its billing
+  -- not active)
+  if exists (select 1 from public.organizations o where o.id = p_org and (o.deleted_at is not null or o.status = 'cancelled')) then
+    return 'off';
+  end if;
   select s.recurring_cycle_document into v_type from public.org_document_settings s where s.organization_id = p_org;
   if coalesce(v_type, 'none') not in ('tax_invoice', 'proforma') then
-    return 'off';
-  end if;
-  if not (app.org_writable(p_org) and app.org_has_feature(p_org, 'documents') and app.org_has_feature(p_org, 'recurring_billing')) then
-    return 'off';
-  end if;
-  v_provider := app.invoice_provider_of(p_org);
-  if v_provider is null or not app.invoice_provider_usable(v_provider) then
     return 'off';
   end if;
   select * into v_cycle from public.recurring_billing_cycles c where c.organization_id = p_org and c.id = p_cycle;
   if v_cycle.id is null then
     return 'off';
   end if;
-  -- the claim's rule (app.invoice_issue_cycle_open): a cycle still waiting without a document, of an active billing
-  if not app.invoice_issue_cycle_open(p_org, p_cycle::text) then
+  select * into v_b from public.recurring_billings b where b.organization_id = p_org and b.id = v_cycle.billing_id;
+  if v_cycle.status <> 'due' or v_cycle.accounting_document_id is not null or v_b.status is distinct from 'active' then
     return 'off';
   end if;
-  select * into v_b from public.recurring_billings b where b.organization_id = p_org and b.id = v_cycle.billing_id;
+  -- delta review 2 M-2: for now only (the business cannot write, a key is missing, the provider is not usable): the job asks
+  -- nothing new; a cycle the sweep holds keeps waiting
+  if not (app.org_writable(p_org) and app.org_has_feature(p_org, 'documents') and app.org_has_feature(p_org, 'recurring_billing')) then
+    return 'unavailable';
+  end if;
+  v_provider := app.invoice_provider_of(p_org);
+  if v_provider is null or not app.invoice_provider_usable(v_provider) then
+    return 'unavailable';
+  end if;
   -- the draft order's rule (app.recurring_cycle_order): the billing's live deal of the same customer
   select d.id into v_deal from public.deals d
    where d.organization_id = p_org and d.id = v_b.deal_id and d.deleted_at is null
@@ -233,6 +240,12 @@ begin
   values (p_org, v_b.id, 'document_not_made', v_cycle.cycle_on);
   update app.recurring_cycle_document_retries r set done_at = now(), outcome = 'not_made'
    where r.organization_id = p_org and r.cycle_id = p_cycle and r.done_at is null;
+  -- delta review 2 L-3: counted for the run's one summary notice (rolled back with the billing's block)
+  perform set_config('app.recurring_documents_not_made',
+    (coalesce(nullif(current_setting('app.recurring_documents_not_made', true), '')::jsonb, '{}'::jsonb)
+     || jsonb_build_object(p_org::text,
+          coalesce((nullif(current_setting('app.recurring_documents_not_made', true), '')::jsonb ->> p_org::text)::integer, 0) + 1))::text,
+    true);
   return 'not_made';
 exception when others then
   -- lead's review L1: the job's per-billing block retries a deadlock, a serialization failure or a lock not taken
@@ -344,6 +357,7 @@ declare
   -- the cycle date being made when the block failed (delta review 2: the failure is kept under the date really tried)
   v_trying date;
 begin
+  perform set_config('app.recurring_documents_not_made', '', true);
   for v_row in
     select z.* from (
       select b.organization_id, b.id, b.cycle, b.start_date, b.billing_day, b.end_date, b.next_cycle_on, b.make_up_until,
@@ -450,12 +464,11 @@ begin
   insert into app.recurring_billing_turns (organization_id, served_at)
   select o, clock_timestamp() from unnest(v_served) o
   on conflict (organization_id) do update set served_at = excluded.served_at;
-  -- SUB-02, delta review M-a/M-b: one summary notice per business for the cycles of this run that got no document request
-  perform app.recurring_document_summary(x.organization_id, x.n)
-     from (select e.organization_id, count(*)::integer as n
-             from public.recurring_billing_events e
-            where e.organization_id = any (v_served) and e.kind = 'document_not_made' and e.created_at = now()
-            group by e.organization_id) x;
+  -- SUB-02, delta review M-a/M-b and 2 L-3: one summary notice per business for the cycles of this run that got no document
+  -- request, counted by app.recurring_cycle_issue_document as they were refused
+  perform app.recurring_document_summary(x.key::uuid, x.value::integer)
+     from jsonb_each_text(coalesce(nullif(current_setting('app.recurring_documents_not_made', true), '')::jsonb, '{}'::jsonb)) x;
+  perform set_config('app.recurring_documents_not_made', '', true);
   return v_done;
 end;
 $$;

@@ -289,7 +289,7 @@ describe("a document for each recurring billing cycle (SUB-02)", () => {
       const fresh = await asAdmin(async (q) =>
         (await one<{ id: string }>(q, "insert into public.recurring_billing_cycles (organization_id, billing_id, cycle_on, period_end, net_agorot, vat_agorot, total_agorot) values ($1, $2, current_date - 400, current_date - 370, 1, 0, 1) returning id", [org, id])).id,
       );
-      expect(await asAdmin(async (q) => (await one<{ r: string }>(q, "select app.recurring_cycle_issue_document($1, $2, null) as r", [org, fresh])).r)).toBe("off");
+      expect(await asAdmin(async (q) => (await one<{ r: string }>(q, "select app.recurring_cycle_issue_document($1, $2, null) as r", [org, fresh])).r)).toBe("unavailable");
       expect(await requestsOf(fresh)).toHaveLength(0);
     } finally {
       await asAdmin((q) => q("update public.organizations set status = 'active' where id = $1", [org]));
@@ -327,7 +327,7 @@ describe("a document for each recurring billing cycle (SUB-02)", () => {
     let locked!: () => void;
     const lockTaken = new Promise<void>((resolve) => (locked = resolve));
     const holder = asAdmin(async (q) => {
-      await q("select pg_advisory_xact_lock(hashtextextended('invoice_issue_cap:' || $1::text, 0))", [org]);
+      await q("select pg_advisory_xact_lock(hashtextextended('invoice_issue_cap:' || $1::text || ':recurring_cycle', 0))", [org]);
       locked();
       await held;
     });
@@ -349,7 +349,7 @@ describe("a document for each recurring billing cycle (SUB-02)", () => {
     expect(await requestsOf((await cycleOf(id)).id)).toHaveLength(1);
   });
 
-  it("a cap refusal waits for the sweep, which opens the request once", async () => {
+  it("a cap refusal waits for the sweep, which opens the request once, or gives up after 30 tries", async () => {
     // the recurring bucket full for this hour (inert rows: failed, no job)
     await asAdmin((q) =>
       q(
@@ -358,18 +358,88 @@ describe("a document for each recurring billing cycle (SUB-02)", () => {
       ),
     );
     const id = await billing({ name: "חיוב במכסה" });
+    const late = await billing({ name: "חיוב שמוותר" });
     await runJob();
     const cycle = await cycleOf(id);
+    const lateCycle = await cycleOf(late);
     expect(await requestsOf(cycle.id)).toHaveLength(0);
     expect(await events(id)).not.toContain("document_not_made");
-    const waiting = () => asAdmin((q) => one<{ done: boolean; outcome: string | null }>(q, "select done_at is not null as done, outcome from app.recurring_cycle_document_retries where cycle_id = $1", [cycle.id]));
-    expect(await waiting()).toEqual({ done: false, outcome: null });
+    const waiting = (c: string) => asAdmin((q) => one<{ done: boolean; outcome: string | null }>(q, "select done_at is not null as done, outcome from app.recurring_cycle_document_retries where cycle_id = $1", [c]));
+    expect(await waiting(cycle.id)).toEqual({ done: false, outcome: null });
+    // still capped at its 30th try: given up, with its history, its task and one summary
+    const summaries = () =>
+      asAdmin((q) => count(q, "select 1 from public.notifications where organization_id = $1 and user_id = $2 and title = 'לא נפתחו בקשות להפקת מסמכים למחזורי חיוב'", [org, owner.id]));
+    const before = await summaries();
+    await asAdmin((q) => q("update app.recurring_cycle_document_retries set tries = 29, next_at = now() - interval '1 minute' where cycle_id = $1", [lateCycle.id]));
+    await asAdmin((q) => q("select app.retry_server_documents()"));
+    expect(await waiting(lateCycle.id)).toEqual({ done: true, outcome: "gave_up" });
+    expect(await events(late)).toContain("document_not_made");
+    expect(await summaries()).toBe(before + 1);
+    expect((await asAdmin((q) => one<{ d: string }>(q, "select description as d from public.tasks where id = $1", [lateCycle.task_id]))).d).toContain("יש להפיק אותו ידנית");
+    expect(await requestsOf(lateCycle.id)).toHaveLength(0);
     // the hour passes (the filler rows move back), the row is due: the sweep asks again
     await asAdmin((q) => q("update app.invoice_issue_requests set created_at = now() - interval '2 days' where organization_id = $1 and source = '{}'::jsonb", [org]));
     await asAdmin((q) => q("update app.recurring_cycle_document_retries set next_at = now() - interval '1 minute' where cycle_id = $1", [cycle.id]));
     await asAdmin((q) => q("select app.retry_server_documents()"));
-    expect(await waiting()).toEqual({ done: true, outcome: "requested" });
+    expect(await waiting(cycle.id)).toEqual({ done: true, outcome: "requested" });
     expect(await requestsOf(cycle.id)).toHaveLength(1);
     expect(await events(id)).toContain("document_requested");
+    // a business that cannot write for now keeps a waiting cycle waiting; a cancelled one ends it
+    const third = await billing({ name: "חיוב שממתין" });
+    await runJob();
+    const thirdCycle = await cycleOf(third);
+    await asAdmin((q) => q("insert into app.recurring_cycle_document_retries (organization_id, cycle_id, billing_id, next_at) values ($1, $2, $3, now() - interval '1 minute') on conflict (organization_id, cycle_id) do nothing", [org, thirdCycle.id, third]));
+    await asAdmin((q) => q("update public.organizations set status = 'read_only' where id = $1", [org]));
+    try {
+      await asAdmin((q) => q("select app.retry_server_documents()"));
+      expect(await waiting(thirdCycle.id)).toEqual({ done: false, outcome: null });
+    } finally {
+      await asAdmin((q) => q("update public.organizations set status = 'active' where id = $1", [org]));
+    }
+  });
+
+  it("a company's billing with no contact is linked to the document of its deal", async () => {
+    const company = await run(owner, async (q) =>
+      (await one<{ id: string }>(q, "insert into public.companies (organization_id, name, owner_id, tax_id, billing_address) values ($1, 'חברת הדיל', $2, '000000026', 'הרצל 1, תל אביב') returning id", [org, member.id])).id,
+    );
+    const deal = await run(owner, async (q) => {
+      const pipe = await one<{ p: string; open: string }>(
+        q,
+        "select p.id as p, (select s.id from public.stages s where s.pipeline_id = p.id and s.kind = 'open' order by s.position limit 1) as open from public.pipelines p where p.organization_id = $1 and p.is_default",
+        [org],
+      );
+      return (await one<{ id: string }>(q, "insert into public.deals (organization_id, name, pipeline_id, stage_id, company_id, owner_id) values ($1, 'עסקת מנוי', $2, $3, $4, $5) returning id", [org, pipe.p, pipe.open, company, member.id])).id;
+    });
+    const id = await run(owner, async (q) =>
+      (
+        await one<{ id: string }>(
+          q,
+          "insert into public.recurring_billings (organization_id, contact_id, company_id, deal_id, name, cycle, start_date, billing_day) values ($1, null, $2, $3, 'חיוב העסקה', 'monthly', $4, 5) returning id",
+          [org, company, deal, today()],
+        )
+      ).id,
+    );
+    await run(owner, (q) => q("insert into public.recurring_billing_lines (organization_id, billing_id, description, unit_price_agorot) values ($1, $2, 'שירות', 5000)", [org, id]));
+    await asAdmin(async (q) => {
+      await q("select set_config('app.recurring_billing_server', $1, true)", [org]);
+      await q("update public.recurring_billings set next_cycle_on = $2 where id = $1", [id, today()]);
+    });
+    await runJob();
+    const cycle = await cycleOf(id);
+    const [request] = await requestsOf(cycle.id);
+    expect(request).toBeDefined();
+    const jobs = await asService(async (q) => (await one<{ r: { id: string; lease: string }[] }>(q, "select public.claim_jobs(array['invoice.issue'], 100) as r")).r);
+    for (const other of jobs.filter((j) => j.id !== request.job_id)) {
+      await asService((q) => q("select public.finish_job($1, $2, false, null, false, false)", [other.id, other.lease]));
+    }
+    const job = jobs.find((j) => j.id === request.job_id)!;
+    expect((await asService(async (q) => (await one<{ r: Record<string, unknown> }>(q, "select public.invoice_issue_claim($1, $2) as r", [job.id, job.lease])).r)).refused).toBeUndefined();
+    const recorded = await asService(async (q) =>
+      (await one<{ r: { status: string; document_id: string } }>(q, "select public.invoice_issue_record($1, $2, $3) as r", [job.id, job.lease, JSON.stringify({ ok: true, provider_document_id: "sub02_deal_1", number: "70100" })])).r,
+    );
+    await asService((q) => q("select public.finish_job($1, $2, true)", [job.id, job.lease]));
+    expect(recorded.status).toBe("issued");
+    expect(await asAdmin((q) => one<{ deal_id: string; contact_id: string | null }>(q, "select deal_id, contact_id from public.accounting_documents where id = $1", [recorded.document_id]))).toEqual({ deal_id: deal, contact_id: null });
+    expect(await cycleOf(id)).toMatchObject({ status: "documented", accounting_document_id: recorded.document_id });
   });
 });

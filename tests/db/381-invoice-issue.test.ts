@@ -84,7 +84,8 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.invoice_issue_server_marker": "684f9ad799582ca50d79fb1a398b06fd",
   // lead's review M1 (was 752c1077…): the server's own caps, 500 a day and 200 an hour, counted among server requests only
   // delta review M-a/M-b (was 0d939d9c…): (org, kind): each server kind its own bucket
-  "app.invoice_issue_cap_take_server": "293b30d8a1bb7a497f4d4f0cbf73de25",
+  // delta review 2 M-1 (was 293b30d8…): the lock is per business and kind
+  "app.invoice_issue_cap_take_server": "4833cdf1f9b8e5e545741e27c26b1431",
   // delta review M-a/M-b (were bbb48771…, e0d3e276…): per kind, recurring_cycle 1,500 / 600, payment_link 500 / 200
   "app.invoice_issue_server_daily_cap": "7826e22eae5d5c783933e0d11c6de059",
   "app.invoice_issue_server_hourly_cap": "7d0a39bfd1d0f8488fb9da0e3d49011f",
