@@ -2,7 +2,7 @@ import "server-only";
 
 import { timingSafeEqual } from "node:crypto";
 
-import webpush from "web-push";
+import { sendNotification } from "web-push";
 
 import { createServiceClient } from "@/lib/supabase/service";
 
@@ -80,7 +80,7 @@ export async function dispatchPush(request: Request): Promise<Response> {
         .filter((s) => s.user_id === notification.user_id)
         .map(async (s) => {
           try {
-            await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, options);
+            await sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, options);
             sent += 1;
           } catch (err) {
             const status = (err as { statusCode?: number }).statusCode;
