@@ -612,6 +612,12 @@ and build this CRM here instead. The old code is preserved on the branch
    from the sign route after a signature, and `public.signature_pdf_store()` for an owner or admin after `signature_pdf_allowed` with
    their session; it uploads (upsert off) only to the path the database answers, which checks the object before keeping a `files`
    row (`files.signature_document_id`, read by owners and admins only, no person adds or removes it; SHA-256 checked when served).
+   Since 021398 (SGN-05; two independent reviews) the sign call (and SGN-07's `signature_in_person_sign`) also takes the signer's field
+   values in request header `x-crm-signer-fields` (base64url JSON, at most 8,000 characters, set only by our server; read by
+   `app.signer_field_input`); every value is judged in the database by its closed kind, kept on `signature_signatures.field_values`
+   (owners/admins) inside the signed fingerprint (`fields_sha256`), printed on the signed PDF, and written back only into EMPTY record
+   fields of a closed target list (`app.signature_fields_write`, record locked `nowait`, own exception block, JWT claims set aside: a
+   busy or failed write leaves the field `skipped`, never fails the signature). No new public function.
    Never framed, no-referrer; shared not-found limit; preview bots read nothing. In the eslint allow-list. The advisor's findings on
    the six staff `signature_*` definers (cancel, draft, link, send, documents_naming, pdf_allowed) and the six `app.signature_*` tables are expected.
    In use (PRK-02, owner 26 October 2026, wave 3 use (3), migration 021147): the public privacy-request page
@@ -3921,6 +3927,27 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   and `app.payment_links_erase` are pinned in test 386. The refund requests and webhook events name their link through a composite FK
   set null. Accepted (review): a pending link paid during its contact's purge can still cascade (locking would only move it into a 40P01).
   The advisor's findings on the two platform definers and `app.invoice_issue_caps` are expected.
+- Validation rules (FLD-11, migration 021397; owner (527) ב: plan key `validation_rules` from Pro up; an independent review): `public.validation_rules`
+  (record type lead|contact|company|deal fixed after insert; 1..5 AND parts in FLD-09's grammar plus gt/lt on numbers; a one-line Hebrew
+  message 1..200; members read, owners/admins of a writable business write through column grants; audited; 100 per business, hint
+  `validation_rules:max`; key `feature:validation_rules` for adding, editing and switching on, never for switching off or deleting). The
+  invoker trigger `<table>_zzzz_validation_rules` (`app.validation_rules_enforce`, last BEFORE trigger by name) judges only a person's
+  write (`current_user = 'authenticated'`, invoker RPCs such as `quick_sale` and `quote_win_deal` included) and refuses only a change
+  that makes a rule hold (a record that already breaks it stays editable); P0001 with the rule id, static hint `validation_rule:blocked`
+  and the business's own text as DETAIL (`dbErrorMessage` shows it). Rules are read first (`app.validation_rules_for_write`, definer, members
+  only) and a business without rules returns at once. Accepted risk: a person who may import skips the rules on their own inserts and
+  updates for 2 hours of their own running job (`app.validation_import_insert_running`, `app.import_write_running`). Pure rule
+  `app.validation_conditions_hold` = `src/features/validation-rules/rules.ts` (shared fixture). Settings `/settings/validation-rules`;
+  forms pre-check with `ValidationRulesCheck`. `public.plans_public` and `app.plan_key_defaults` were last redefined in 021397.
+- Signer fields (SGN-05, migration 021398; two independent reviews): `document_templates.signer_fields` (at most 10: key, kind
+  text|id_number|address|date|checkbox|choice, label, required, options, optional target = a closed built-in column per record type or an
+  active non-unique `cf:` field of a fitting type; never on a `health_declaration` template until PRV-05), copied onto the document at
+  creation (`signature_documents.signer_fields`, server only) and part of the fingerprint only when present (documents without fields hash
+  as before). Values travel and are kept as hard rule 5 "In use (SGN-02 …)" says; text 200 characters and 500 bytes. Outcomes per field
+  written|same|kept|skipped|none (codes only on the timeline, labels never values); erasure empties `field_values` and stamps
+  `fields_erased_at`. Write-back runs also in a business that is not writable (like intake). `app.document_templates_guard`,
+  `app.signature_fingerprint`, `public.signature_public(_sign)`, `public.signature_in_person_sign` and `app.signature_pdf_source` were last
+  redefined in 021398. Tests 64 and 88 end with `_validation_rules.sql`, `_signature_signer_fields.sql`.
 - Document templates (SGN-01, migration 021200; owner (67) ג, (200) א, (201) ב, (202) ב; independent review): plan key
   `signatures` (personal off; basic, pro, business on) and `max_signatures_per_month` (0 / 20 / 100 / no cap; counted by SGN-02,
   nothing counts it yet); `app.plan_key_defaults` was last redefined in 021200. `public.document_templates` (managed list: members
