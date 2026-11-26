@@ -7,6 +7,7 @@
 
 import type { ClaimedJob, JobHandler } from "@/features/jobs/registry";
 import type { MessagingProvider } from "@/features/messaging/providers/types";
+import { emailSiteOriginOk } from "@/lib/email-site-origin";
 
 import { buildWaitlistEmail, parseWaitlistComposed } from "./waitlist-email";
 
@@ -47,7 +48,7 @@ export function createWaitlistHandler(deps: {
 }): JobHandler {
   return async (job) => {
     const origin = deps.siteOrigin();
-    if (!/^https?:\/\/[^\s/]+$/.test(origin)) return { status: "failed", error: "site url missing" };
+    if (!emailSiteOriginOk(origin)) return { status: "failed", error: "site url missing" };
     const waitlistId = typeof job.payload.waitlist_id === "string" ? job.payload.waitlist_id : "";
     if (job.kind !== "waitlist.send" || !UUID.test(waitlistId)) {
       return { status: "failed", error: "bad job", final: true, receipt: { provider: null, errorCode: "invalid" } };

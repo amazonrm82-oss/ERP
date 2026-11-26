@@ -59,6 +59,11 @@ describe("the fixed text (DRAFT, waitlist-draft-1)", () => {
   it("refuses a malformed origin, plan key or token; a plan name is cleaned and cut", () => {
     expect(buildWaitlistEmail({ origin: "mexuzsystem.com", planKey: "business", planName: "x", stopToken: TOKEN })).toBeNull();
     expect(buildWaitlistEmail({ origin: "https://mexuzsystem.com/", planKey: "business", planName: "x", stopToken: TOKEN })).toBeNull();
+    // RVW-145: https only, http only for this machine (the database composers' rule)
+    expect(buildWaitlistEmail({ origin: "http://mexuzsystem.com", planKey: "business", planName: "x", stopToken: TOKEN })).toBeNull();
+    expect(buildWaitlistEmail({ origin: "http://127.0.0.1:3000", planKey: "business", planName: "x", stopToken: TOKEN })?.listUnsubscribe).toBe(
+      `http://127.0.0.1:3000/api/forms/waitlist-stop/${TOKEN}`,
+    );
     expect(buildWaitlistEmail({ origin: "https://mexuzsystem.com", planKey: "Bad Key", planName: "x", stopToken: TOKEN })).toBeNull();
     expect(buildWaitlistEmail({ origin: "https://mexuzsystem.com", planKey: "business", planName: "x", stopToken: "short" })).toBeNull();
     expect(waitlistPlanName("  עסקי\u200f\n  פלוס ")).toBe("עסקי פלוס");
@@ -134,6 +139,9 @@ describe("the handler", () => {
     expect(stale).toEqual({ status: "failed", error: "stale lease" });
     const noSite = await createWaitlistHandler({ ...base, siteOrigin: () => "", provider: provider({ ok: true, providerId: "p" }, sent), compose: async () => answer })(job);
     expect(noSite).toMatchObject({ status: "failed" });
+    // RVW-145: an http site address (other than this machine) sends nothing and is tried again
+    const insecure = await createWaitlistHandler({ ...base, siteOrigin: () => "http://mexuzsystem.com", provider: provider({ ok: true, providerId: "p" }, sent), compose: async () => answer })(job);
+    expect(insecure).toEqual({ status: "failed", error: "site url missing" });
     expect(sent).toHaveLength(0);
     expect(records).toEqual([]);
     const final = await createWaitlistHandler({ ...base, provider: provider({ ok: false, error: "resend http_400", code: "http_400", final: true }), compose: async () => answer })(job);

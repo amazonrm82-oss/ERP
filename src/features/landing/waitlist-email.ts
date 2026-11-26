@@ -3,6 +3,8 @@
 // imports). The text is fixed (no business edits it), Mexuz's own, and a DRAFT until the language editor and the lawyer go
 // over it (WAITLIST_EMAIL_WORDING names the version). It carries the address's own stop link and the RFC 8058 header.
 
+import { emailSiteOriginOk } from "@/lib/email-site-origin";
+
 /** The version of the fixed text below (DRAFT). */
 export const WAITLIST_EMAIL_WORDING = "waitlist-draft-1";
 
@@ -53,7 +55,7 @@ export type WaitlistEmail = {
  * http(s) origin or a part is malformed (the handler then sends nothing).
  */
 export function buildWaitlistEmail(input: { origin: string; planKey: string; planName: string; stopToken: string }): WaitlistEmail | null {
-  if (!/^https?:\/\/[^\s/?#]+$/.test(input.origin)) return null;
+  if (!emailSiteOriginOk(input.origin)) return null;
   if (!PLAN_KEY.test(input.planKey) || !WAITLIST_STOP_TOKEN.test(input.stopToken)) return null;
   const plan = waitlistPlanName(input.planName);
   const signup = `${input.origin}/signup?plan=${input.planKey}`;

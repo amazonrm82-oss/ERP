@@ -70,7 +70,11 @@ export async function handleWaitlistStop(request: Request, token: string): Promi
     await serverLog("error", "waitlist.stop_failed", {});
     return oneClick ? text(500, WAITLIST_STOP_TEXTS.error) : json(500, { ok: false, message: WAITLIST_STOP_TEXTS.error });
   }
-  if (answer.kind === "not-found") return notFound();
+  // RVW-143: the hourly cleanup removes a row soon after its one email went out, so a mail program's one-click post of a
+  // well-formed token that is not found answers like a removal (200, nothing to remove; the same answer for every such
+  // token, so nothing about the list leaks) and is not a miss of OPS-02's shared limit. The database's own per-sender
+  // limit (60 calls in 10 minutes, counted before the lookup) still bounds it. The page's button keeps the 404.
+  if (answer.kind === "not-found") return oneClick ? text(200, WAITLIST_STOP_TEXTS.removed) : notFound();
   if (answer.kind === "rate-limited") return oneClick ? rateLimitedText(RATE_LIMITED_TEXT) : rateLimitedJson({ ok: false, message: RATE_LIMITED_TEXT });
   if (answer.kind === "not-configured") return oneClick ? text(503, WAITLIST_STOP_TEXTS.notConfigured) : json(503, { ok: false, message: WAITLIST_STOP_TEXTS.notConfigured });
   return oneClick ? text(200, WAITLIST_STOP_TEXTS.removed) : json(200, { ok: true });

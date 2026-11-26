@@ -351,7 +351,7 @@ describe("the landing waitlist's one email (LND-13 sender, owner (491) א)", () 
       const byRow = (id: string) => claimed.find((j) => j.payload.waitlist_id === id) as Claimed;
       // sent
       const s = byRow(sentOne);
-      await compose(q, s.id, s.lease);
+      const sentToken = (await compose(q, s.id, s.lease)).unsubscribe_token as string;
       await sent(q, s.id, s.lease);
       await finish(q, s.id, s.lease, true);
       // dead without a send (its lease ran out on the last try)
@@ -366,8 +366,12 @@ describe("the landing waitlist's one email (LND-13 sender, owner (491) א)", () 
         sent: await row(q, sentOne),
         fresh: await row(q, fresh),
       };
-      return { removed, states };
+      // RVW-143: the email's link after the cleanup removed its row answers not_found (the route answers a mail program's
+      // one-click post of it like a removal and counts no miss, tests/unit/waitlist-stop-oneclick.test.ts)
+      const afterCleanup = await stop(q, sentToken, null, true);
+      return { removed, states, afterCleanup };
     });
+    expect(result.afterCleanup).toEqual({ status: "not_found" });
     expect(result.states.waiting).toMatchObject({ ended_at: null, sent_at: null });
     expect(result.states.fresh).toMatchObject({ queued_at: null });
     // the pasted remove file is part of the migrations here, so done rows are removed; waiting and never-queued rows stay

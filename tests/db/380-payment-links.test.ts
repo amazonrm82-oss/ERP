@@ -154,6 +154,15 @@ describe("payment links (LNK-02)", () => {
     expect(await hint(link(owner, "accounting_document_id", r, 100))).toBe("payment_link:source_state");
   });
 
+  it("RVW-142: a document of the history import (DOC-12) takes no payment link until the mark is cleared", async () => {
+    const c = await contact();
+    const d = await invoice(c, 5000);
+    await asAdmin((q) => q("update public.accounting_documents set imported_at = now() where id = $1", [d]));
+    expect(await hint(link(owner, "accounting_document_id", d, 1000))).toBe("payment_link:source_state");
+    await run(owner, (q) => q("select public.accounting_document_imported_clear($1, $2)", [org, d]));
+    expect((await link(owner, "accounting_document_id", d, 1000)).status).toBe("pending");
+  });
+
   it("the last day is today up to 90 days; exactly one source; at most 20 pending per source", async () => {
     const c = await contact();
     expect(await hint(link(owner, "contact_id", c, 100, -1))).toBe("payment_link:expires");

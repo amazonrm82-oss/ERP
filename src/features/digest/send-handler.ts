@@ -4,6 +4,7 @@
 // the job's day): a refusal sends nothing and ends the job. The queue holds ids only; the address, the counts and the token are
 // never logged or kept.
 
+import { emailSiteOriginOk } from "@/lib/email-site-origin";
 import { paths } from "@/lib/paths";
 
 import type { ClaimedJob, JobHandler } from "@/features/jobs/registry";
@@ -37,7 +38,7 @@ export function createDigestHandler(deps: {
   return async (job) => {
     const origin = deps.siteOrigin();
     // the links need the site's address; without it the job waits and is tried again
-    if (!/^https?:\/\/[^\s/]+$/.test(origin)) return { status: "failed", error: "site url missing" };
+    if (!emailSiteOriginOk(origin)) return { status: "failed", error: "site url missing" };
     const composed = parseDigestComposed(await deps.compose(job));
     if (!composed) return { status: "failed", error: "compose answered an unexpected shape" };
     if (!composed.ok) {

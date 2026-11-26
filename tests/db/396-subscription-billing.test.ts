@@ -22,7 +22,10 @@ const REVIEWED_MD5: Record<string, string> = {
   // app.billing_sms_pack_refusal no longer holds; needs a fresh review
   "public.billing_claim": "1f16d91e79b87aab480ba0cb4095ae5d",
   "public.billing_record": "9f25f1d7f01d0f336f7737092e4ebbe2",
-  "public.billing_webhook": "c839a1891295d12471b7dbbc8a076213",
+  // RVW-141 (021395): token.saved for a setup request is refused (the request ends failed) when the request is more than
+  // an hour old or its requester is no longer an active owner; rechecked: nothing else in the body changed, the token is
+  // still judged by app.billing_token_ok before the rate and the event id, and the charge branch is unchanged
+  "public.billing_webhook": "3e329513eecf7786e6a361b2dc1f4d59",
   "app.billing_job_request": "31a45c29623fc4252bd87e2792095073",
   // SMS-04 / BIL-13 (021385, owner (510) א): a paid pack grants its segments once (app.billing_sms_grants,
   // app.sms_balance_move 'purchase') and never reopens the business; needs a fresh review
@@ -45,7 +48,9 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.billing_reopenable": "4904edb0c96fed97b50f2200aec85b6a",
   "app.billing_status_ok": "0ad26708a686f98d6c8fe091781a09f3",
   "app.billing_renewal_failed": "29b7f2c254961aff7128493fb052e8a0",
-  "app.billing_mark_stale": "c31544ff585ad604fe7594f9b94cbf36",
+  // RVW-141 (021395): the last update also ends 'page_ready' setup requests older than an hour (no money moves; a setup
+  // has no job); rechecked: the charge and invoice loops are unchanged
+  "app.billing_mark_stale": "41c7218223a9cb5cb027bbd6d1b5baab",
   "public.platform_billing_close": "dd2d3152a28258f186ace512a4a6029b",
   // delta review: the token's shape and binding, the page hosts, our failure days
   "app.billing_token_ok": "bfd1b47160b06f1636d36db7ab233f6e",
@@ -599,6 +604,48 @@ describe("subscription billing (BIL-02..BIL-07)", () => {
     await asAdmin((q) => q("update app.settings set value = 'off' where key = 'billing_fake'"));
     expect(await webhook({ event_id: `ev_${randomUUID()}`, type: "charge.failed", request_id: randomUUID() })).toEqual({ status: "ignored" });
     await asAdmin((q) => q("update app.settings set value = 'on' where key = 'billing_fake'"));
+  });
+
+  it("RVW-141: only the owner gets the setup page; an old page or a requester no longer owner saves nothing", async () => {
+    // room under the five-setups-an-hour cap: finished setups of this business are dated earlier
+    await asAdmin((q) =>
+      q("update app.billing_requests set created_at = created_at - interval '2 hours' where organization_id = $1 and kind = 'setup' and status not in ('pending', 'page_ready')", [org]),
+    );
+    const methodBefore = (await summary(owner)).method;
+    const pageReady = async (n: string) => {
+      const begun = await methodBegin(owner);
+      expect(await methodRecord(owner, begun.request_id as string, { ok: true, provider_page_id: `fake_page_${n}`, hosted_url: `https://pay.fake-billing.invalid/p/${n}` })).toEqual({ status: "page_ready" });
+      return begun.request_id as string;
+    };
+    const saved = (id: string) => ({ event_id: `ev_${randomUUID()}`, type: "token.saved", request_id: id, token: bound(id, { ...token, last4: "7777" }) });
+
+    // the admin sees that a setup waits, never its link; the owner gets the link
+    const a = await pageReady("rvw141a");
+    expect(((await summary(admin)).requests as Answer[]).find((x) => x.id === a)).toMatchObject({ status: "page_ready", hosted_url: null });
+    expect(((await summary(owner)).requests as Answer[]).find((x) => x.id === a)).toMatchObject({ hosted_url: "https://pay.fake-billing.invalid/p/rvw141a" });
+
+    // the person who opened the page is no longer an active owner: the token is not kept and the request ends
+    await asAdmin((q) => q("update app.billing_requests set requested_by = $2 where id = $1", [a, admin.id]));
+    expect(await webhook(saved(a))).toEqual({ status: "ignored" });
+    expect(await request(a)).toMatchObject({ status: "failed", code: "requester_not_owner" });
+
+    // a page opened more than an hour ago: refused, ended abandoned
+    const b = await pageReady("rvw141b");
+    await asAdmin((q) => q("update app.billing_requests set created_at = now() - interval '61 minutes' where id = $1", [b]));
+    expect(await webhook(saved(b))).toEqual({ status: "ignored" });
+    expect(await request(b)).toMatchObject({ status: "failed", code: "abandoned" });
+    expect((await summary(owner)).method).toEqual(methodBefore);
+
+    // the hourly sweep ends an old page nobody finished
+    const c = await pageReady("rvw141c");
+    await asAdmin((q) => q("update app.billing_requests set created_at = now() - interval '2 hours' where id = $1", [c]));
+    await asAdmin((q) => q("select app.billing_mark_stale()"));
+    expect(await request(c)).toMatchObject({ status: "failed", code: "abandoned" });
+
+    // a fresh page of the owner is still taken
+    const d = await pageReady("rvw141d");
+    expect(await webhook(saved(d))).toEqual({ status: "recorded" });
+    expect((await summary(owner)).method).toMatchObject({ last4: "7777" });
   });
 
   it("platform staff read a business's billing at aal2, logged", async () => {
