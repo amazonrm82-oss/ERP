@@ -23,24 +23,28 @@
 -- * The rule (pure, immutable): app.validation_values(type, row) = the row's custom_fields plus the catalog's built-in
 --   columns by key (a built-in number of 0 counts as empty: a deal's amount is never null, 0 is "no amount");
 --   app.validation_conditions_hold(conditions, values) = every part holds (app.validation_part_holds);
---   mirrored by conditionsHold() in rules.ts; both run tests/unit/fixtures/validation-rules.json (unit test and db test 416).
+--   mirrored by conditionsHold() in rules.ts; both run tests/unit/fixtures/validation-rules.json (unit test and db test 417).
 -- * Enforcement: BEFORE INSERT OR UPDATE triggers `<table>_zzzz_validation_rules` on leads, contacts, companies and deals
 --   (named to run after every other BEFORE trigger, so the merged custom fields, defaults, derived stage status and amount
 --   are judged as they will be stored), function app.validation_rules_enforce (invoker: current_user tells a person's
---   write from a server write). Judged only for a person's write (current_user = 'authenticated': the record forms, an
---   invoker RPC, inline edits, bulk, board moves), never for a server write (intake, booking, automations, merges,
---   conversion, transfers, sample data: definer or service paths). An import is a person's write but is not judged: a row
---   tagged with a running import job on insert (import_job_id, guarded by app.guard_import_tag), or an update-mode
---   import's update (app.import_write_running), because one refused row would fail its whole chunk; the data arrives as
---   it was in the file. A save is refused when an active rule holds for the row as it will be stored AND (it is an
+--   write from a server write). Judged only for a person's write (current_user = 'authenticated': the record forms,
+--   inline edits, bulk, board moves, and every INVOKER RPC that writes these tables, e.g. public.quick_sale and
+--   public.quote_win_deal, which a rule may therefore refuse), never for a server write (intake, booking, automations,
+--   merges, conversion, transfers, sample data: definer or service paths). An import is a person's write but is not
+--   judged, because one refused row would fail its whole chunk and the data arrives as it was in the file: an insert
+--   tagged with the caller's own RUNNING import job of the same record type created within the last 2 hours (the window
+--   of app.import_write_running; app.validation_import_insert_running), or an update-mode import's update
+--   (app.import_write_running). Accepted risk (as REC-03's import note): a person who may import can skip the rules on
+--   their own inserts and updates for the length of their own running job. A save is refused when an active rule holds for the row as it will be stored AND (it is an
 --   insert, or the rule did not hold before the update): a rule added later never freezes records that already break it
 --   (moving one to the bin, restoring it, renaming it pass); only a change that makes the rule hold is refused. Refusal:
 --   P0001 "validation rule <id> refused the save", static hint `validation_rule:blocked` and the rule's own message in
 --   the DETAIL (OPS-05: the error message holds ids and codes only); the app shows the detail (dbErrorMessage), so every
---   save path shows the business's text. Rules are read through app.validation_rules_for_write (definer, granted to
---   authenticated for the trigger only; answers nothing to a non-member, without the key, or for an import's update):
+--   save path shows the business's text. Rules are read first, through app.validation_rules_for_write (definer, granted
+--   to authenticated for the trigger only; answers nothing to a non-member, without the key, or for an import's update):
 --   the active rules of the type whose every custom field still exists and is active (a rule on a removed or hidden
---   field is not judged; the settings screen says so).
+--   field is not judged; the settings screen says so). A business with no rule (or without the key) pays that one call
+--   per write: nothing else is built.
 -- Every statement is safe to run twice; no statement deletes.
 
 -- ----------------------------------------------------------------------------
@@ -494,6 +498,23 @@ $$;
 revoke all on function app.validation_rules_for_write(uuid, text, boolean) from public, anon;
 grant execute on function app.validation_rules_for_write(uuid, text, boolean) to authenticated;
 
+-- An insert tagged with this person's own running import job of the record type, made within the last 2 hours (the
+-- window of app.import_write_running; any duplicate mode, as an insert of every import job is tagged). Definer, for the
+-- invoker trigger below only.
+create or replace function app.validation_import_insert_running(p_org uuid, p_type text, p_job uuid) returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select auth.uid() is not null and p_org is not null and p_job is not null
+     and exists (select 1 from public.import_jobs j
+                  where j.organization_id = p_org and j.id = p_job
+                    and j.created_by = auth.uid() and j.status = 'running'
+                    and j.entity_type = p_type
+                    and j.created_at > now() - interval '2 hours')
+$$;
+revoke all on function app.validation_import_insert_running(uuid, text, uuid) from public, anon;
+grant execute on function app.validation_import_insert_running(uuid, text, uuid) to authenticated;
+
 -- security invoker on purpose: current_user tells a person's write ('authenticated') from a server write
 create or replace function app.validation_rules_enforce() returns trigger
 language plpgsql
@@ -501,17 +522,13 @@ set search_path = ''
 as $$
 declare
   v_type text;
+  v_rules jsonb;
   v_new jsonb;
   v_old jsonb;
-  v_rule record;
+  v_rule jsonb;
   v_rule_id uuid;
 begin
   if current_user <> 'authenticated' then
-    return new;
-  end if;
-  v_new := to_jsonb(new);
-  -- a row a running import job of this person creates (the tag is guarded by app.guard_import_tag)
-  if tg_op = 'INSERT' and (v_new ->> 'import_job_id') is not null then
     return new;
   end if;
   v_type := case tg_table_name
@@ -523,18 +540,31 @@ begin
   if v_type is null then
     return new;
   end if;
+  -- the rules first: a business with none (or without the key) builds nothing more
+  select jsonb_agg(jsonb_build_object('id', r.id, 'conditions', r.conditions, 'message', r.message))
+    into v_rules
+    from app.validation_rules_for_write(new.organization_id, v_type, tg_op = 'UPDATE') r;
+  if v_rules is null then
+    return new;
+  end if;
+  v_new := to_jsonb(new);
+  -- a row this person's own running import job creates (see the header: an accepted risk)
+  if tg_op = 'INSERT' and (v_new ->> 'import_job_id') is not null
+     and app.validation_import_insert_running(new.organization_id, v_type, (v_new ->> 'import_job_id')::uuid) then
+    return new;
+  end if;
   if tg_op = 'UPDATE' then
     v_old := app.validation_values(v_type, to_jsonb(old));
   end if;
   v_new := app.validation_values(v_type, v_new);
-  for v_rule in select r.id, r.conditions, r.message from app.validation_rules_for_write(new.organization_id, v_type, tg_op = 'UPDATE') r loop
-    if app.validation_conditions_hold(v_rule.conditions, v_new)
-       and (tg_op = 'INSERT' or not app.validation_conditions_hold(v_rule.conditions, v_old)) then
-      v_rule_id := v_rule.id;
+  for v_rule in select e from jsonb_array_elements(v_rules) e loop
+    if app.validation_conditions_hold(v_rule -> 'conditions', v_new)
+       and (tg_op = 'INSERT' or not app.validation_conditions_hold(v_rule -> 'conditions', v_old)) then
+      v_rule_id := (v_rule ->> 'id')::uuid;
       -- OPS-05: the message names the rule by id only and the hint is one static code; the business's own text (its
       -- configuration, never a record's value) travels in the detail for the app to show
       raise exception 'validation rule % refused the save', v_rule_id
-        using errcode = 'P0001', hint = 'validation_rule:blocked', detail = v_rule.message;
+        using errcode = 'P0001', hint = 'validation_rule:blocked', detail = v_rule ->> 'message';
     end if;
   end loop;
   return new;
