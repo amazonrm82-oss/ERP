@@ -203,6 +203,30 @@ describe("document automations (DOC-18)", () => {
     expect((await events("document_paid", soloDoc)).map((e) => e.entity_type)).toEqual(["contact"]);
   });
 
+  it("RVW-142: a document of the history import (DOC-12) paid in full writes no event, nor a proforma it bills", async () => {
+    const contact = await newContact();
+    const c = { contact, deal: null };
+    const doc = await invoice(c);
+    await asAdmin((q) => q("update public.accounting_documents set imported_at = now() where id = $1", [doc]));
+    await allocate(await payment(c, 10000), doc, 10000);
+    expect(await events("document_paid", doc)).toEqual([]);
+    expect(await asAdmin(async (q) => (await one<{ v: boolean }>(q, "select app.document_paid_now($1, $2) as v", [org, doc])).v)).toBe(false);
+    // a proforma billed by an imported invoice is judged by the invoice: nothing either
+    const proforma = await invoice(c, "proforma");
+    await allocate(await payment(c, 4000), proforma, 4000);
+    const billing = await insert(
+      "insert into public.accounting_documents (organization_id, contact_id, doc_type, number, amount_agorot, proforma_id) values ($1, $2, 'tax_invoice', $3, 10000, $4) returning id",
+      [org, contact, `D-${++n}`, proforma],
+    );
+    await asAdmin((q) => q("update public.accounting_documents set imported_at = now() where id = $1", [billing]));
+    await allocate(await payment(c, 6000), billing, 6000);
+    expect(await events("document_paid", billing)).toEqual([]);
+    expect(await events("document_paid", proforma)).toEqual([]);
+    // cleared by an owner: an ordinary document again, and its next counted allocation is judged
+    await own((q) => q("select public.accounting_document_imported_clear($1, $2)", [org, doc]));
+    expect(await asAdmin(async (q) => (await one<{ v: boolean }>(q, "select app.document_paid_now($1, $2) as v", [org, doc])).v)).toBe(true);
+  });
+
   it("a proforma billed by a tax invoice is judged by the invoice; a paid-rule needs documents and payments; a retry holds while paid", async () => {
     const auto = await rule("contact", "document_paid");
     const contact = await newContact();

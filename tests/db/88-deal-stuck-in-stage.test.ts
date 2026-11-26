@@ -324,6 +324,8 @@ const RERUN = [
   migrationFile("_recurring_cycle_documents.sql"),
   // GAP-12 redefines app.import_record_worked(), public.undo_import() and undo_own_import() last (imported punch cards)
   migrationFile("_import_punch_cards.sql"),
+  // RVW-142 redefines app.document_paid_now() last (an imported document is never paid now)
+  migrationFile("_imported_documents_no_paid_no_link.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
