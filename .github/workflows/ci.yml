@@ -19,6 +19,11 @@ on:
 permissions:
   contents: read
 
+# Since the repository became private (26 November 2026) its runners have less memory, and Node's default heap (about 2 GB)
+# ran out in the typecheck and the build. Every Node process of every job gets 4 GB.
+env:
+  NODE_OPTIONS: --max-old-space-size=4096
+
 jobs:
   checks:
     runs-on: ubuntu-latest
