@@ -182,6 +182,7 @@ export function BillingPanel({ orgId, summary, providerReady, plans }: Props) {
             ) : (
               <p className="text-md text-ink-soft">עוד לא נשמר אמצעי תשלום. הפרטים נשמרים בדף של ספק הסליקה, לא אצלנו.</p>
             )}
+            {!summary.owner && setupWaiting ? <p className="text-md text-ink-soft">הבעלים של העסק התחילו לשמור אמצעי תשלום. רק הם יכולים להשלים את זה.</p> : null}
             {summary.owner && setupWaiting?.hosted_url ? (
               <a className="text-md font-medium text-accent underline" href={setupWaiting.hosted_url} rel="noreferrer">
                 מעבר לדף התשלום של ספק הסליקה
