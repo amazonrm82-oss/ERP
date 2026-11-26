@@ -1,0 +1,492 @@
+[
+ {
+  "name": "filled on text",
+  "conditions": [
+   {
+    "field": "a",
+    "op": "filled"
+   }
+  ],
+  "values": {
+   "a": "x"
+  },
+  "holds": true
+ },
+ {
+  "name": "filled on blank string",
+  "conditions": [
+   {
+    "field": "a",
+    "op": "filled"
+   }
+  ],
+  "values": {
+   "a": "  \t"
+  },
+  "holds": false
+ },
+ {
+  "name": "empty on missing",
+  "conditions": [
+   {
+    "field": "a",
+    "op": "empty"
+   }
+  ],
+  "values": {},
+  "holds": true
+ },
+ {
+  "name": "empty on null",
+  "conditions": [
+   {
+    "field": "a",
+    "op": "empty"
+   }
+  ],
+  "values": {
+   "a": null
+  },
+  "holds": true
+ },
+ {
+  "name": "empty on empty array",
+  "conditions": [
+   {
+    "field": "a",
+    "op": "empty"
+   }
+  ],
+  "values": {
+   "a": []
+  },
+  "holds": true
+ },
+ {
+  "name": "empty on zero",
+  "conditions": [
+   {
+    "field": "a",
+    "op": "empty"
+   }
+  ],
+  "values": {
+   "a": 0
+  },
+  "holds": false
+ },
+ {
+  "name": "empty on false",
+  "conditions": [
+   {
+    "field": "a",
+    "op": "empty"
+   }
+  ],
+  "values": {
+   "a": false
+  },
+  "holds": false
+ },
+ {
+  "name": "equals string",
+  "conditions": [
+   {
+    "field": "a",
+    "op": "equals",
+    "value": "x"
+   }
+  ],
+  "values": {
+   "a": "x"
+  },
+  "holds": true
+ },
+ {
+  "name": "equals other string",
+  "conditions": [
+   {
+    "field": "a",
+    "op": "equals",
+    "value": "x"
+   }
+  ],
+  "values": {
+   "a": "y"
+  },
+  "holds": false
+ },
+ {
+  "name": "equals on missing",
+  "conditions": [
+   {
+    "field": "a",
+    "op": "equals",
+    "value": "x"
+   }
+  ],
+  "values": {},
+  "holds": false
+ },
+ {
+  "name": "not_equals on missing",
+  "conditions": [
+   {
+    "field": "a",
+    "op": "not_equals",
+    "value": "x"
+   }
+  ],
+  "values": {},
+  "holds": true
+ },
+ {
+  "name": "equals number",
+  "conditions": [
+   {
+    "field": "a",
+    "op": "equals",
+    "value": 3
+   }
+  ],
+  "values": {
+   "a": 3
+  },
+  "holds": true
+ },
+ {
+  "name": "equals number vs string",
+  "conditions": [
+   {
+    "field": "a",
+    "op": "equals",
+    "value": 3
+   }
+  ],
+  "values": {
+   "a": "3"
+  },
+  "holds": false
+ },
+ {
+  "name": "equals false on unticked",
+  "conditions": [
+   {
+    "field": "a",
+    "op": "equals",
+    "value": false
+   }
+  ],
+  "values": {},
+  "holds": true
+ },
+ {
+  "name": "equals false on false",
+  "conditions": [
+   {
+    "field": "a",
+    "op": "equals",
+    "value": false
+   }
+  ],
+  "values": {
+   "a": false
+  },
+  "holds": true
+ },
+ {
+  "name": "equals true on unticked",
+  "conditions": [
+   {
+    "field": "a",
+    "op": "equals",
+    "value": true
+   }
+  ],
+  "values": {},
+  "holds": false
+ },
+ {
+  "name": "not_equals false on unticked",
+  "conditions": [
+   {
+    "field": "a",
+    "op": "not_equals",
+    "value": false
+   }
+  ],
+  "values": {
+   "a": null
+  },
+  "holds": false
+ },
+ {
+  "name": "equals in array",
+  "conditions": [
+   {
+    "field": "a",
+    "op": "equals",
+    "value": "x"
+   }
+  ],
+  "values": {
+   "a": [
+    "y",
+    "x"
+   ]
+  },
+  "holds": true
+ },
+ {
+  "name": "not_equals in array",
+  "conditions": [
+   {
+    "field": "a",
+    "op": "not_equals",
+    "value": "x"
+   }
+  ],
+  "values": {
+   "a": [
+    "y",
+    "x"
+   ]
+  },
+  "holds": false
+ },
+ {
+  "name": "in scalar",
+  "conditions": [
+   {
+    "field": "a",
+    "op": "in",
+    "value": [
+     "x",
+     "y"
+    ]
+   }
+  ],
+  "values": {
+   "a": "y"
+  },
+  "holds": true
+ },
+ {
+  "name": "in scalar miss",
+  "conditions": [
+   {
+    "field": "a",
+    "op": "in",
+    "value": [
+     "x",
+     "y"
+    ]
+   }
+  ],
+  "values": {
+   "a": "z"
+  },
+  "holds": false
+ },
+ {
+  "name": "in array overlap",
+  "conditions": [
+   {
+    "field": "a",
+    "op": "in",
+    "value": [
+     "x",
+     "y"
+    ]
+   }
+  ],
+  "values": {
+   "a": [
+    "z",
+    "x"
+   ]
+  },
+  "holds": true
+ },
+ {
+  "name": "in array no overlap",
+  "conditions": [
+   {
+    "field": "a",
+    "op": "in",
+    "value": [
+     "x"
+    ]
+   }
+  ],
+  "values": {
+   "a": [
+    "z"
+   ]
+  },
+  "holds": false
+ },
+ {
+  "name": "in on null",
+  "conditions": [
+   {
+    "field": "a",
+    "op": "in",
+    "value": [
+     "x"
+    ]
+   }
+  ],
+  "values": {
+   "a": null
+  },
+  "holds": false
+ },
+ {
+  "name": "in numbers",
+  "conditions": [
+   {
+    "field": "a",
+    "op": "in",
+    "value": [
+     1,
+     2
+    ]
+   }
+  ],
+  "values": {
+   "a": 2
+  },
+  "holds": true
+ },
+ {
+  "name": "gt",
+  "conditions": [
+   {
+    "field": "a",
+    "op": "gt",
+    "value": 100
+   }
+  ],
+  "values": {
+   "a": 150
+  },
+  "holds": true
+ },
+ {
+  "name": "gt equal",
+  "conditions": [
+   {
+    "field": "a",
+    "op": "gt",
+    "value": 100
+   }
+  ],
+  "values": {
+   "a": 100
+  },
+  "holds": false
+ },
+ {
+  "name": "lt",
+  "conditions": [
+   {
+    "field": "a",
+    "op": "lt",
+    "value": 100
+   }
+  ],
+  "values": {
+   "a": -5
+  },
+  "holds": true
+ },
+ {
+  "name": "gt on string",
+  "conditions": [
+   {
+    "field": "a",
+    "op": "gt",
+    "value": 100
+   }
+  ],
+  "values": {
+   "a": "150"
+  },
+  "holds": false
+ },
+ {
+  "name": "gt on null",
+  "conditions": [
+   {
+    "field": "a",
+    "op": "gt",
+    "value": 100
+   }
+  ],
+  "values": {
+   "a": null
+  },
+  "holds": false
+ },
+ {
+  "name": "lt decimal",
+  "conditions": [
+   {
+    "field": "a",
+    "op": "lt",
+    "value": 2.5
+   }
+  ],
+  "values": {
+   "a": 2.25
+  },
+  "holds": true
+ },
+ {
+  "name": "and both",
+  "conditions": [
+   {
+    "field": "builtin:stage",
+    "op": "equals",
+    "value": "s1"
+   },
+   {
+    "field": "builtin:amount",
+    "op": "empty"
+   }
+  ],
+  "values": {
+   "builtin:stage": "s1",
+   "builtin:amount": null
+  },
+  "holds": true
+ },
+ {
+  "name": "and one fails",
+  "conditions": [
+   {
+    "field": "builtin:stage",
+    "op": "equals",
+    "value": "s1"
+   },
+   {
+    "field": "builtin:amount",
+    "op": "empty"
+   }
+  ],
+  "values": {
+   "builtin:stage": "s1",
+   "builtin:amount": 5000
+  },
+  "holds": false
+ },
+ {
+  "name": "empty list never holds",
+  "conditions": [],
+  "values": {
+   "a": "x"
+  },
+  "holds": false
+ }
+]

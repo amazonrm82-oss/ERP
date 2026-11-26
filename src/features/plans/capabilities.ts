@@ -88,6 +88,8 @@ export const PLAN_CAPABILITIES: readonly PlanCapability[] = [
   { feature: "custom_roles", label: "תפקידים מותאמים", built: false },
   // PRM-01
   { feature: "granular_permissions", label: "הרשאות נקודתיות למשתמש", built: true },
+  // FLD-11 (owner, 26 November 2026, answer (527) ב): pro and up
+  { feature: "validation_rules", label: "כללי אימות: תנאי שחוסם שמירה, עם הודעה שלכם", built: true },
   { feature: "view_seats", label: "מושבי צפייה", built: true },
   { feature: "telephony", label: "טלפוניה", built: false },
   { feature: "custom_objects", label: "אובייקטים מותאמים", built: false },

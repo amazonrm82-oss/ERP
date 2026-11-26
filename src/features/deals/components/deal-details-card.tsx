@@ -28,6 +28,7 @@ import { paths } from "@/lib/paths";
 import { updateDealAction } from "../actions";
 import { dealValueHint, dealValueNote } from "../recurring";
 import { RecurringFields } from "./recurring-fields";
+import { ValidationRulesCheck } from "@/features/validation-rules/components/validation-rules-check";
 
 type Option = { id: string; name: string };
 
@@ -278,6 +279,7 @@ function DealEditForm({ orgId, deal, companies, lossReasons, onDone, terms }: Ed
             />
           )}
           <CustomFieldInputs definitions={deal.custom.definitions} stored={deal.custom.values} submitted={values} errors={errors} objectType="deal" record={{ object: "deal", id: deal.id }} builtins={deal.custom.builtins} />
+          <ValidationRulesCheck orgId={orgId} objectType="deal" stored={deal.custom.values} builtins={deal.custom.builtins} />
           <div className="flex flex-wrap gap-2 pt-1">
             <SubmitButton size="sm">שמירה</SubmitButton>
             <Button variant="ghost" size="sm" onClick={() => onDone()}>

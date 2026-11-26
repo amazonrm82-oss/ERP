@@ -478,6 +478,10 @@ const LIMIT_MESSAGES: Record<string, string> = {
   "feature:campaign_costs": "עלויות קמפיינים ודוח ההחזר על ההשקעה אינם כלולים בחבילה הנוכחית. בעלי העסק רואים את השימוש ב\"הגדרות > חבילה ושימוש\", ושם גם איך מגדילים את החבילה.",
   // PKG-01, PKG-02 (migrations punch_cards, punch_card_uses)
   "feature:signatures": "תבניות מסמך אינן כלולות בחבילה הנוכחית. בעלי העסק רואים את השימוש ב\"הגדרות > חבילה ושימוש\", ושם גם איך מגדילים את החבילה.",
+  // FLD-11 (migration validation_rules)
+  "feature:validation_rules": "כללי אימות אינם כלולים בחבילה הנוכחית. בעלי העסק רואים את השימוש ב\"הגדרות > חבילה ושימוש\", ושם גם איך מגדילים את החבילה.",
+  "validation_rules:max": "אפשר לשמור עד 100 כללי אימות. מחקו כלל שלא בשימוש כדי להוסיף חדש.",
+  "validation_rules:invalid": "אי אפשר לשמור את הכלל: אחד התנאים לא מתאים לשדה שלו, או שהשדה מוסתר. רעננו את הדף ונסו שוב.",
   "feature:recurring_billing": "חיובים חוזרים אינם כלולים בחבילה הנוכחית. בעלי העסק רואים את השימוש ב\"הגדרות > חבילה ושימוש\", ושם גם איך מגדילים את החבילה.",
   "recurring_billing:fixed": "הלקוח, המחזור ותאריך ההתחלה של חיוב חוזר לא משתנים. אפשר לבטל אותו וליצור חיוב חדש.",
   "recurring_billing:cancelled": "החיוב החוזר בוטל, ולכן אי אפשר לשנות אותו. אפשר ליצור חיוב חדש ללקוח.",
@@ -1120,6 +1124,11 @@ export function dbErrorMessage(error: unknown, fallback: string = GENERIC_ERROR)
 
   if (code === "P0001") {
     const hint = (e.hint ?? "").trim();
+    // FLD-11: a validation rule refused the save; the business's own text travels in the detail
+    if (hint === "validation_rule:blocked") {
+      const own = (e.details ?? e.detail ?? "").trim();
+      return own !== "" ? own : "השמירה נחסמה על ידי כלל אימות של העסק. בדקו את הערכים ונסו שוב.";
+    }
     // DOC-14, owner (412) א: a hand credit above what is left names what is left (agorot in the detail)
     if (hint === "invoice_credit:hand_over") {
       const left = (e.details ?? e.detail ?? "").trim();

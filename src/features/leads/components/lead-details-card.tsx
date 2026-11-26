@@ -37,6 +37,7 @@ import { genderLabel } from "@/features/gender/gender";
 
 import { LeadChannelField } from "./lead-channel-field";
 import { LeadLocaleField } from "./lead-locale-field";
+import { ValidationRulesCheck } from "@/features/validation-rules/components/validation-rules-check";
 
 export type LeadDetailsView = {
   id: string;
@@ -298,6 +299,7 @@ function LeadEditForm({ orgId, lead, sources, onDone, terms }: EditProps) {
             locked={lock ? { campaign: lock.campaign, utm: lock.utm } : null}
           />
           <CustomFieldInputs definitions={lead.custom.definitions} stored={lead.custom.values} submitted={values} errors={errors} objectType="lead" record={{ object: "lead", id: lead.id }} builtins={lead.custom.builtins} />
+          <ValidationRulesCheck orgId={orgId} objectType="lead" stored={lead.custom.values} builtins={lead.custom.builtins} />
           <div className="flex flex-wrap gap-2">
             <SubmitButton size="sm">שמירה</SubmitButton>
             <Button variant="ghost" size="sm" onClick={onDone}>

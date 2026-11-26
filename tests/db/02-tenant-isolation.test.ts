@@ -285,6 +285,10 @@ describe("tenant isolation", () => {
       await q("insert into public.memberships (organization_id, user_id, role) values ($1, $2, 'member')", [orgA, helper.id]);
     });
     await asUser(a.id, (q) => q("select public.set_member_permissions($1, $2, '{export}')", [orgA, helper.id]));
+    // FLD-11: a validation rule of A, switched off so it judges no save in these tests
+    await asAdmin((q) =>
+      q("insert into public.validation_rules (organization_id, object_type, conditions, message, is_active) values ($1, 'lead', '[{\"field\": \"builtin:phone\", \"op\": \"empty\"}]', 'כלל של א', false)", [orgA]),
+    );
     // QUO-09: a customer's decision is written only by public.quote_public_decide (no client grant)
     await asAdmin((q) =>
       q("insert into public.quote_decisions (organization_id, quote_id, decision, content_sha256, ip) values ($1, $2, 'rejected', repeat('0', 64), '203.0.113.7')", [orgA, ids.quoteA]),
@@ -541,6 +545,8 @@ describe("tenant isolation", () => {
     "message_templates",
     // SGN-01, also seeded
     "document_templates",
+    // FLD-11
+    "validation_rules",
     // BIZ-05, also seeded
     "prefill_forms",
     // DEAL-03, also seeded
@@ -838,6 +844,7 @@ describe("tenant isolation", () => {
       whatsapp_templates: "name = name",
       message_templates: "name = name",
       document_templates: "name = name",
+      validation_rules: "message = message",
       prefill_forms: "name = name",
       deal_loss_reasons: "name = name",
       deal_contact_roles: "name = name",
@@ -1049,6 +1056,7 @@ describe("tenant isolation", () => {
       ["insert into public.whatsapp_templates (organization_id, name, body) values ($1, 'x', 'x')", [orgA]],
       ["insert into public.message_templates (organization_id, name, channel, message_type, body) values ($1, 'x', 'sms', 'marketing', 'x')", [orgA]],
       ["insert into public.document_templates (organization_id, name, record_type, body) values ($1, 'x', 'contact', 'x')", [orgA]],
+      ["insert into public.validation_rules (organization_id, object_type, conditions, message) values ($1, 'lead', '[{\"field\": \"builtin:phone\", \"op\": \"empty\"}]', 'x')", [orgA]],
       ["insert into public.prefill_forms (organization_id, name, record_type, title, fields) values ($1, 'x', 'contact', 'x', '{email}')", [orgA]],
       ["insert into public.deal_loss_reasons (organization_id, name) values ($1, 'x')", [orgA]],
       ["insert into public.deal_contact_roles (organization_id, name) values ($1, 'x')", [orgA]],
@@ -1216,6 +1224,7 @@ describe("tenant isolation", () => {
       ["whatsapp_templates", "body = 'HACKED'", "body = 'HACKED'"],
       ["message_templates", "body = 'HACKED'", "body = 'HACKED'"],
       ["document_templates", "body = 'HACKED'", "body = 'HACKED'"],
+      ["validation_rules", "message = 'HACKED'", "message = 'HACKED'"],
       ["prefill_forms", "title = 'HACKED'", "title = 'HACKED'"],
       ["deal_loss_reasons", "is_active = false", "not is_active"],
       ["deal_contact_roles", "is_active = false", "not is_active"],

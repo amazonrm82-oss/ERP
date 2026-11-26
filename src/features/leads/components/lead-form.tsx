@@ -28,6 +28,7 @@ import { GenderField } from "@/features/gender/components/gender-field";
 import { LeadChannelField } from "./lead-channel-field";
 import { LeadLocaleField } from "./lead-locale-field";
 import type { LeadSourceOption, LeadStatusOption } from "../queries";
+import { ValidationRulesCheck } from "@/features/validation-rules/components/validation-rules-check";
 
 // reasons: the organization's active "not relevant" reasons (LEAD-03); empty: typed in freely
 // products: LEAD-04, the requested product picker shows when the plan has the product catalog
@@ -259,6 +260,7 @@ export function LeadForm({ orgId, statuses, sources, fields, reasons, products =
         error={errors.message}
       />
       <CustomFieldInputs definitions={fields} submitted={failure?.values} errors={errors} objectType="lead" />
+      <ValidationRulesCheck orgId={orgId} objectType="lead" />
       <div className="flex flex-wrap gap-2 pt-1">
         <SubmitButton pendingText="יוצרים ליד…">יצירת ליד</SubmitButton>
         <ButtonLink href={paths.leads(orgId)} variant="ghost">

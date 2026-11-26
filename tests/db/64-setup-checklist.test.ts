@@ -1067,6 +1067,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_import_punch_cards.sql",
       // RVW-142 redefines app.document_paid_now() of _document_automations.sql last (an imported document is never paid now)
       "_imported_documents_no_paid_no_link.sql",
+      // FLD-11 redefines app.plan_key_defaults() and public.plans_public() of _quote_reminders.sql last
+      "_validation_rules.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

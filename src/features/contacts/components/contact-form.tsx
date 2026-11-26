@@ -19,6 +19,7 @@ import { paths } from "@/lib/paths";
 import { createContactAction, createContactStayAction } from "../actions";
 import type { NewContact } from "../actions";
 import { ContactFields } from "./contact-fields";
+import { ValidationRulesCheck } from "@/features/validation-rules/components/validation-rules-check";
 
 /** New contact form. On success the action redirects to the contact's page. */
 export function ContactForm({
@@ -72,6 +73,7 @@ export function ContactForm({
       {failure?.fieldErrors?.allow_duplicate ? <DuplicateNotice href={failure.fieldErrors.allow_duplicate} createLabel="ליצור איש קשר חדש בכל זאת" /> : null}
       <ContactFields values={values} errors={failure?.fieldErrors ?? {}} companies={companies} types={types} />
       <CustomFieldInputs definitions={fields} submitted={failure?.values} errors={failure?.fieldErrors} objectType="contact" />
+      <ValidationRulesCheck orgId={orgId} objectType="contact" />
       <BillingSection subject="contact" values={failure?.values ?? {}} errors={failure?.fieldErrors ?? {}} priceLists={priceLists} fromCompanyHint />
       <div className="flex flex-wrap gap-2 pt-1">
         <SubmitButton pendingText="יוצרים איש קשר…">יצירת איש קשר</SubmitButton>
