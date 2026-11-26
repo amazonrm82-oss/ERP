@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 
 import { PageHeader } from "@/components/ui/page-header";
 import { NoteText } from "@/features/activities/components/note-text";
+import { signerFieldsFrom } from "@/features/document-templates/signer-fields";
 import { InPersonDocumentSign } from "@/features/in-person-signing/components/in-person-document";
 import { IN_PERSON_HAND_OVER, recordPathOf } from "@/features/in-person-signing/texts";
 import { signatureDayText } from "@/features/signatures/public";
@@ -29,7 +30,7 @@ export default async function InPersonDocumentPage({ params }: Props) {
   const doc = must(
     await supabase
       .from("signature_documents")
-      .select("id, title, body, status, expires_at, content_sha256, erased_at, lead_id, contact_id, company_id, deal_id")
+      .select("id, title, body, status, expires_at, content_sha256, erased_at, lead_id, contact_id, company_id, deal_id, signer_fields")
       .eq("organization_id", orgId)
       .eq("id", docId)
       .maybeSingle(),
@@ -58,7 +59,7 @@ export default async function InPersonDocumentPage({ params }: Props) {
       <article className="rounded-lg border border-line bg-surface p-4 sm:p-6">
         <NoteText text={doc.body} className="text-md text-ink" />
       </article>
-      {waiting && context.canWrite ? <InPersonDocumentSign orgId={orgId} docId={doc.id} fingerprint={doc.content_sha256} back={back} /> : null}
+      {waiting && context.canWrite ? <InPersonDocumentSign orgId={orgId} docId={doc.id} fingerprint={doc.content_sha256} fields={signerFieldsFrom(doc.signer_fields)} back={back} /> : null}
     </div>
   );
 }

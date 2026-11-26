@@ -10,6 +10,8 @@ import { ltr, type PdfBlock, type PdfDocument, type PdfLine, type PdfLogo } from
 import { checkSignaturePng, inPersonLine, signedAtText, type SignatureProblem } from "@/features/quotes/signed-pdf";
 import { SIGNATURE_IMAGE, SIGNATURE_IMAGE_MAX } from "@/features/quotes/decision";
 
+import { SIGNER_FIELDS_ERASED_LINE } from "@/features/document-templates/signer-fields";
+
 import { TEXT_ERASED_LINE } from "./states";
 
 
@@ -38,6 +40,11 @@ export type SignedDocumentSource = {
     fingerprint: string;
     // SGN-07: signed face to face on the rep's device, and the rep's name (null when the profile has none)
     inPerson: { repName: string | null } | null;
+    // SGN-05: what the signer filled in (label and value as printed; null = left empty), the fingerprint of the document
+    // with those values, and whether an erasure removed them
+    fields: { label: string; value: string | null }[];
+    fieldsFingerprint: string | null;
+    fieldsErased: boolean;
   };
 };
 
@@ -64,6 +71,9 @@ const sourceSchema = z.object({
     fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
     in_person: z.boolean().optional(),
     in_person_by_name: z.string().min(1).max(200).nullable().optional(),
+    fields: z.array(z.object({ label: z.string().min(1).max(80), value: z.string().max(300).nullable() })).max(10).optional(),
+    fields_fingerprint: z.string().regex(/^[0-9a-f]{64}$/).nullable().optional(),
+    fields_erased: z.boolean().optional(),
   }),
 });
 
@@ -99,6 +109,9 @@ export function readSignedDocumentSource(raw: unknown): { source: SignedDocument
         wording: r.signature.wording ?? null,
         fingerprint: r.signature.fingerprint,
         inPerson: r.signature.in_person === true ? { repName: r.signature.in_person_by_name ?? null } : null,
+        fields: r.signature.fields ?? [],
+        fieldsFingerprint: r.signature.fields_fingerprint ?? null,
+        fieldsErased: r.signature.fields_erased === true,
       },
     },
   };
@@ -149,11 +162,18 @@ export function signedDocumentPdf(source: SignedDocumentSource, logo: PdfLogo | 
   const wording = s.wording ? `נוסח האישור (גרסה ${ltr(s.wordingVersion)}): ${s.wording}` : `גרסת נוסח האישור: ${ltr(s.wordingVersion)}`;
   const facts: PdfLine[] = [{ text: `שם החותם: ${s.signerName}`, bold: true }];
   if (s.idNumber) facts.push({ text: `תעודת זהות: ${ltr(s.idNumber)}` });
+  // SGN-05: the fields the signer filled in, as signed
+  if (s.fieldsErased) {
+    facts.push({ text: SIGNER_FIELDS_ERASED_LINE });
+  } else {
+    for (const field of s.fields) facts.push({ text: `${field.label}: ${field.value ?? "—"}` });
+  }
   facts.push(
     { text: `נחתם ב-${signedAtText(s.signedAt, s.timeZone)}` },
     ...(s.inPerson ? [{ text: inPersonLine(s.inPerson) }] : []),
     { text: wording, muted: true, size: 8.5 },
     { text: `טביעת האצבע של המסמך, SHA-256: ${ltr(s.fingerprint)}`, muted: true, size: 7.5 },
+    ...(s.fieldsFingerprint ? [{ text: `טביעת האצבע של המסמך עם הפרטים שמולאו, SHA-256: ${ltr(s.fieldsFingerprint)}`, muted: true, size: 7.5 }] : []),
   );
   return {
     title: `${source.title} (חתום)`,

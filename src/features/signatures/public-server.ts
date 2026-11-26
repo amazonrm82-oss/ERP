@@ -10,7 +10,10 @@ import { rateLimitedJson, rateLimitedText } from "@/lib/public-rate-limit";
 import { serverLog } from "@/lib/log-server";
 import { createServiceClient } from "@/lib/supabase/service";
 
+import { SIGNER_FIELDS_HEADER } from "@/features/document-templates/signer-fields";
+
 import { storeSignedDocumentPdfForCustomer } from "./pdf-server";
+import { signerHeaderValue } from "./signer-header";
 import {
   isSignStatus,
   publicSignatureFrom,
@@ -80,6 +83,10 @@ export async function handleSignatureSign(request: Request, token: string): Prom
     return reply(400, { ok: false, status: "invalid", message: SIGN_MESSAGES.invalid });
   }
 
+  // SGN-05: the signer's values go to the database in a request header (app.signer_field_input), so the function keeps its
+  // signature; too long for the header = invalid, nothing is called
+  const fieldsHeader = signerHeaderValue(parsed.fields ?? {});
+  if (fieldsHeader === null) return reply(400, { ok: false, status: "invalid", message: SIGN_MESSAGES.invalid });
   const { data, error } = await service.rpc("signature_public_sign", {
     p_token: token,
     p_fingerprint: parsed.fingerprint,
@@ -91,7 +98,7 @@ export async function handleSignatureSign(request: Request, token: string): Prom
     p_agreed: parsed.agreed,
     p_ip: clientIp(request.headers)?.slice(0, 64) ?? null,
     p_user_agent: request.headers.get("user-agent")?.slice(0, 500) ?? null,
-  });
+  }).setHeader(SIGNER_FIELDS_HEADER, fieldsHeader);
   if (error) {
     if (error.code === "P0002") return markNotFound(reply(404, { ok: false, message: NOT_FOUND }));
     void serverLog("error", "signature.sign_failed", { code: error.code });

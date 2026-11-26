@@ -5,7 +5,7 @@ import { EmptyState } from "@/components/ui/feedback";
 import { FormIcon } from "@/components/ui/icons";
 import { DocumentTemplatePreview } from "@/features/document-templates/components/template-preview";
 import { AddDocumentTemplateForm, DocumentTemplateList, type RecordTypeLabels } from "@/features/document-templates/components/templates-editor";
-import { listDocumentTemplates } from "@/features/document-templates/queries";
+import { listDocumentTemplates, listSignerCustomFields } from "@/features/document-templates/queries";
 import { DOCUMENT_TEMPLATES_PER_ORG } from "@/features/document-templates/templates";
 import { businessDocumentValues } from "@/features/document-templates/values";
 import { isAdminRole } from "@/features/settings/permissions";
@@ -33,7 +33,7 @@ type Props = { params: Promise<{ orgId: string }> };
 export default async function DocumentTemplatesPage({ params }: Props) {
   const { orgId } = await params;
   const supabase = await createClient();
-  const [context, templates, details, terms, inPlan, org, reminders] = await Promise.all([
+  const [context, templates, details, terms, inPlan, org, reminders, signerCustom] = await Promise.all([
     getOrgContext(orgId),
     listDocumentTemplates(orgId),
     getDocumentDetails(orgId),
@@ -41,6 +41,8 @@ export default async function DocumentTemplatesPage({ params }: Props) {
     orgHasFeature(orgId, "signatures"),
     supabase.from("organizations").select("phone").eq("id", orgId).maybeSingle(),
     getSignatureReminderSettings(orgId),
+    // SGN-05: the custom fields a signer field may fill
+    listSignerCustomFields(orgId),
   ]);
   const orgPhone = must(org, "organization phone")?.phone ?? null;
   const manageable = isAdminRole(context.role) && context.canWrite;
@@ -87,7 +89,7 @@ export default async function DocumentTemplatesPage({ params }: Props) {
         </CardBody>
         {templates.length > 0 ? (
           <div className="mt-3 border-t border-line">
-            <DocumentTemplateList orgId={orgId} templates={templates} editable={editable} removable={removable} labels={labels} />
+            <DocumentTemplateList orgId={orgId} templates={templates} editable={editable} removable={removable} labels={labels} custom={signerCustom} />
           </div>
         ) : (
           <EmptyState
@@ -100,7 +102,7 @@ export default async function DocumentTemplatesPage({ params }: Props) {
         )}
         {editable && templates.length < DOCUMENT_TEMPLATES_PER_ORG ? (
           <CardBody className="border-t border-line">
-            <AddDocumentTemplateForm orgId={orgId} labels={labels} />
+            <AddDocumentTemplateForm orgId={orgId} labels={labels} custom={signerCustom} />
           </CardBody>
         ) : null}
       </Card>

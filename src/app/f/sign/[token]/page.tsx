@@ -113,7 +113,7 @@ export default async function PublicSignaturePage({ params }: Props) {
         </article>
         {page.fingerprint ? (
           <>
-            <SignPanel token={token} fingerprint={page.fingerprint} />
+            <SignPanel token={token} fingerprint={page.fingerprint} fields={page.fields} />
             {/* LEGAL-2 (4): the privacy notice (section 11) */}
             <PublicPrivacyNotice contact={{ business: page.business, email: null, phone: page.phone }} className="text-sm leading-relaxed text-ink-soft" />
           </>

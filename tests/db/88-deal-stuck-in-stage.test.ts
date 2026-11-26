@@ -326,6 +326,9 @@ const RERUN = [
   migrationFile("_import_punch_cards.sql"),
   // RVW-142 redefines app.document_paid_now() last (an imported document is never paid now)
   migrationFile("_imported_documents_no_paid_no_link.sql"),
+  // SGN-05 redefines the signing functions, app.signature_pdf_source() and app.document_templates_guard() last, and gives
+  // the column grants on signer_fields
+  migrationFile("_signature_signer_fields.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

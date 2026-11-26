@@ -1462,6 +1462,8 @@ export type DocumentTemplateRow = {
   key: string | null;
   // SGN-04 (migration contract_renewals): months a signed document is valid when signed (1..120, null = none)
   default_validity_months: number | null;
+  // SGN-05 (migration signature_signer_fields): the fields the signer fills in (owners and admins write; the database judges them)
+  signer_fields: Json;
   created_at: string;
   updated_at: string;
 };
@@ -3067,6 +3069,8 @@ export type SignatureDocumentRow = {
   // (283) ב (migration signature_answers): when the renewal job found the last day had passed and closed its renewal tasks
   // (server only; cleared when the last day changes)
   contract_expired_at: string | null;
+  // SGN-05 (migration signature_signer_fields): the template's signer fields as they were when the document was made (server only)
+  signer_fields: Json;
   created_at: string;
   updated_at: string;
 };
@@ -3091,6 +3095,12 @@ export type SignatureSignatureRow = {
   // SGN-07 (migration in_person_signing): signed face to face on the rep's device, and that rep (both or neither)
   in_person: boolean | null;
   in_person_by: string | null;
+  // SGN-05 (migration signature_signer_fields): what the signer filled in, the outcome per field of the write back to the
+  // record (written | same | kept | skipped | none), the SHA-256 of the document with the values, and when an erasure emptied them
+  field_values: Json;
+  field_outcomes: Json;
+  fields_sha256: string | null;
+  fields_erased_at: string | null;
 };
 
 // CNS-06: the business's do-not-market list (migration consent_blocklist). Owners and admins read it; written only by
@@ -3744,8 +3754,8 @@ export type Database = {
       // SGN-01: the organization and draft_wording are fixed (column-level grants)
       document_templates: Table<
         DocumentTemplateRow,
-        { organization_id: string; name: string; kind?: string; record_type: string; body: string; is_active?: boolean; default_validity_months?: number | null },
-        { name?: string; kind?: string; record_type?: string; body?: string; is_active?: boolean; default_validity_months?: number | null }
+        { organization_id: string; name: string; kind?: string; record_type: string; body: string; is_active?: boolean; default_validity_months?: number | null; signer_fields?: Json },
+        { name?: string; kind?: string; record_type?: string; body?: string; is_active?: boolean; default_validity_months?: number | null; signer_fields?: Json }
       >;
       // MSG-02: the organization is fixed (column-level update grant)
       message_templates: Table<

@@ -10,6 +10,8 @@ import { ACCEPT_WORDING_VERSION, decisionBodySchema, DECISION_MESSAGES, isDecisi
 import { signaturePng } from "@/features/quotes/signed-pdf";
 import { readSignedDocumentSource } from "@/features/signatures/pdf";
 import { writeSignedDocumentPdfAsServer } from "@/features/signatures/pdf-server";
+import { signerHeaderValue } from "@/features/signatures/signer-header";
+import { SIGNER_FIELDS_HEADER } from "@/features/document-templates/signer-fields";
 import { isSignStatus, SIGN_MESSAGES, SIGN_WORDING_VERSION, signBodySchema } from "@/features/signatures/public";
 import { actionContext } from "@/lib/action-context";
 import { clientIp } from "@/lib/keyed-ip-hash";
@@ -46,6 +48,9 @@ export async function signDocumentInPersonAction(orgId: string, docId: string, b
   const sign = parsed.data;
   // the drawn image passes the same PNG checks as on the customer's page, before the database
   if (sign.signatureKind === "drawn" && (!sign.signatureImage || signaturePng(sign.signatureImage) === null)) return fail(SIGN_MESSAGES.invalid);
+  // SGN-05: the signer's values, in the request header the database reads (as the public sign route)
+  const fieldsHeader = signerHeaderValue(sign.fields ?? {});
+  if (fieldsHeader === null) return fail(SIGN_MESSAGES.invalid);
   const context = await actionContext(orgId, docId);
   if (!context.ok) return context;
   const { data, error } = await context.supabase.rpc("signature_in_person_sign", {
@@ -59,7 +64,9 @@ export async function signDocumentInPersonAction(orgId: string, docId: string, b
     p_wording_version: SIGN_WORDING_VERSION,
     p_agreed: sign.agreed,
     p_user_agent: await deviceUserAgent(),
-  }).setHeader(DEVICE_IP_HEADER, await deviceIp());
+  })
+    .setHeader(DEVICE_IP_HEADER, await deviceIp())
+    .setHeader(SIGNER_FIELDS_HEADER, fieldsHeader);
   if (error) return fail(rpcError(error));
   const status = (data as { status?: unknown } | null)?.status;
   if (!isSignStatus(status)) return fail("משהו השתבש. נסו שוב בעוד רגע.");
