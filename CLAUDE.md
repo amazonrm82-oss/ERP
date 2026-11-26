@@ -1000,7 +1000,9 @@ and build this CRM here instead. The old code is preserved on the branch
   id is the idempotency key), invoice mode makes Mexuz's own numbered invoice (`app.billing_invoices`, gap-free, kept after a business is
   deleted). Webhook `POST /api/billing/<provider>/webhook` (`webhook-server.ts`), refused before the database unless the adapter verifies
   the signature over the exact body, body never logged, calls only `public.billing_webhook()` (service_role; each event once, 3,000 a
-  minute; token.saved saves a waiting setup's method; charge events only note what the provider says about an unrecorded charge). The
+  minute; token.saved saves a waiting setup's method, only within an hour of the request and while its requester is an active owner (RVW-141,
+  021395; else the request ends `failed` `abandoned` | `requester_not_owner`; `billing_mark_stale` also ends old `page_ready` setups;
+  `billing_summary` answers `hosted_url` to the owner only); charge events only note what the provider says about an unrecorded charge). The
   owner (an active OWNER by `app.membership_role`, never a support session; a deleted, cancelled or deleting business refused) uses
   `billing_summary`, `billing_quote`, `billing_change_begin` (the price recomputed under lock, hint `billing:price_changed`),
   `billing_scheduled_cancel`, and (461) ב `billing_method_begin` / `billing_method_record`: the provider's hosted page made by a direct
@@ -2890,7 +2892,8 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   reading follows the source; a person only cancels a pending link (anyone who records payments, (395) א); no delete. Invoker trigger
   `payment_links_a_readable` fires first: an unreadable source = plain 42501, and a document's balance is judged under the caller's RLS
   (`public.money_allocation_state`, handed to the check tagged with the link id); a different definer view answers only
-  `payment_link:partial`. Definer `app.payment_links_check` (outsider guard on INSERT): the open rule `app.payment_link_source_open`
+  `payment_link:partial`. Definer `app.payment_links_check` (outsider guard on INSERT): the open rule `app.payment_link_source_open` (never an imported provider document, `imported_at`, RVW-142, 021396; nor does
+  `app.document_paid_now` fire `document_paid` for one)
   (also the job's), and under a per-business advisory lock the new link plus the source's pending and paid links never pass the quote's
   or order's total or the document's balance (an order's payments recorded outside links are not subtracted: follow-up); 20 pending per
   source. `provider = 'fake'` only while `app.settings` key `payment_links_fake` is 'on' (never set by a migration; unset on hosted).
