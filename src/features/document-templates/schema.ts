@@ -8,7 +8,7 @@ import { requiredText } from "@/lib/validation";
 
 import { DOCUMENT_RECORD_TYPES, unknownDocumentFields, type DocumentRecordType } from "./fields";
 import { LOCKED_PROBLEM_MESSAGES, lockedSegments } from "./locked";
-import { SIGNER_FIELDS_MESSAGES, signerFieldsFrom, signerFieldsProblem } from "./signer-fields";
+import { SIGNER_FIELDS_HEALTH, SIGNER_FIELDS_MESSAGES, signerFieldsFrom, signerFieldsProblem } from "./signer-fields";
 import { DOCUMENT_KINDS, DOCUMENT_TEMPLATE_BODY_MAX, DOCUMENT_TEMPLATE_NAME_MAX } from "./templates";
 
 const CONTROL_CHARACTER = /\p{Cc}/u;
@@ -67,6 +67,10 @@ export const documentTemplateSchema = z
   .superRefine((value, ctx) => {
     const message = documentBodyProblem(value.body, value.record_type);
     if (message) ctx.addIssue({ code: "custom", path: ["body"], message });
+    if (value.kind === "health_declaration" && value.signer_fields.length > 0) {
+      ctx.addIssue({ code: "custom", path: ["signer_fields"], message: SIGNER_FIELDS_HEALTH });
+      return;
+    }
     const fields = signerFieldsProblem(value.signer_fields, value.record_type, null);
     if (fields) ctx.addIssue({ code: "custom", path: ["signer_fields"], message: SIGNER_FIELDS_MESSAGES[fields] });
   })

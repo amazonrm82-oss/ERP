@@ -62,6 +62,17 @@
 --   (trigger signature_documents_fields_erase), the safe side: a value the signer typed may name the erased person.
 --   fields_erased_at says so on the PDF. The outcome codes stay (no personal data).
 -- * Limits and rate limits of the page and the sign call are unchanged.
+-- * Review of the first version (lead's fixes):
+--   1. app.signature_fields_write locks the record with FOR UPDATE NOWAIT inside its exception block: a purge locks the
+--      record and then the document, so a wait here could deadlock and fail the signature. A busy record (55P03) leaves
+--      every field that would write `skipped` (one warning line); the signature is recorded either way.
+--   3. The write-back runs whenever the signature is taken, also in a business that is not writable (read-only, suspended)
+--      while its public pages are open, as intake_submit takes leads then: the signer's values are the customer's own, and
+--      only empty fields are filled.
+--   5. A text or address value is at most 200 characters and 500 UTF-8 bytes, so ten fields JSON-escaped (at most about
+--      5,400 bytes) always fit the 8,000-character header in base64url; the header stays within one 8 KB gateway line.
+--   6. A template of kind health_declaration takes no signer fields until PRV-05 (hint document_template:signer_fields), so
+--      free-text health answers never enter field_values; the trigger also runs on a change of kind.
 -- Every statement is safe to run twice. No statement starts with drop, no row removal, no escaped code points.
 
 -- ----------------------------------------------------------------------------
@@ -239,8 +250,12 @@ begin
     return new;
   end if;
   if tg_op = 'UPDATE' and new.signer_fields is not distinct from old.signer_fields
-     and new.record_type is not distinct from old.record_type then
+     and new.record_type is not distinct from old.record_type and new.kind is not distinct from old.kind then
     return new;
+  end if;
+  -- review 6: a health declaration collects no signer fields until PRV-05 (sensitive data) is built
+  if new.kind = 'health_declaration' and jsonb_typeof(new.signer_fields) = 'array' and jsonb_array_length(new.signer_fields) > 0 then
+    raise exception 'a health declaration takes no signer fields yet' using errcode = 'P0001', hint = 'document_template:signer_fields';
   end if;
   v_problem := app.signer_fields_problem(new.organization_id, new.record_type, new.signer_fields);
   if v_problem = 'target' then
@@ -253,7 +268,7 @@ end;
 $$;
 revoke all on function app.document_templates_signer_fields() from public, anon, authenticated, service_role;
 
-create or replace trigger document_templates_signer_fields before insert or update of signer_fields, record_type on public.document_templates
+create or replace trigger document_templates_signer_fields before insert or update of signer_fields, record_type, kind on public.document_templates
   for each row execute function app.document_templates_signer_fields();
 
 -- ----------------------------------------------------------------------------
@@ -408,7 +423,9 @@ begin
       return null;
     end if;
     if v_kind in ('text', 'address') then
-      if char_length(v_text) > 200 then
+      -- review 5: 200 characters and 500 UTF-8 bytes (Hebrew is 2 bytes a letter, so 200 Hebrew letters fit; text of 4-byte
+      -- characters stops at 125), so 10 fields, JSON-escaped, always fit the 8,000-character header
+      if char_length(v_text) > 200 or octet_length(v_text) > 500 then
         return null;
       end if;
     elsif v_kind = 'id_number' then
@@ -496,8 +513,14 @@ begin
     return v_outcomes;
   end if;
   v_table := case v_type when 'lead' then 'leads' when 'contact' then 'contacts' when 'company' then 'companies' when 'deal' then 'deals' end;
-  -- the record, locked for the write (after the document, as every signing path)
-  execute format('select to_jsonb(r) from public.%I r where r.organization_id = $1 and r.id = $2 for update', v_table)
+  v_claims := current_setting('request.jwt.claims', true);
+  v_claim_sub := current_setting('request.jwt.claim.sub', true);
+  -- review 1: everything that touches the record is inside one exception block, so the record can never fail or hold up the
+  -- signature
+  begin
+  -- the record, locked for the write after the document, NOWAIT: a purge locks the record and then the document (the
+  -- *_signature_documents_detach triggers), so waiting here could deadlock; a busy record is skipped instead
+  execute format('select to_jsonb(r) from public.%I r where r.organization_id = $1 and r.id = $2 for update nowait', v_table)
     into v_row using p_doc.organization_id, v_id;
   v_live := v_row is not null and (v_row ->> 'deleted_at') is null and (v_type <> 'lead' or (v_row ->> 'converted_at') is null);
   v_custom_now := case when jsonb_typeof(v_row -> 'custom_fields') = 'object' then v_row -> 'custom_fields' else '{}'::jsonb end;
@@ -553,9 +576,6 @@ begin
   end if;
 
   -- the server's write: no person's claims, so the audit entry has no actor and the person-only triggers stand aside
-  v_claims := current_setting('request.jwt.claims', true);
-  v_claim_sub := current_setting('request.jwt.claim.sub', true);
-  begin
     if v_claims is not null then
       perform set_config('request.jwt.claims', '', true);
     end if;
@@ -578,16 +598,34 @@ begin
     if v_claim_sub is not null then
       perform set_config('request.jwt.claim.sub', v_claim_sub, true);
     end if;
-  exception when others then
-    if v_claims is not null then
-      perform set_config('request.jwt.claims', v_claims, true);
-    end if;
-    if v_claim_sub is not null then
-      perform set_config('request.jwt.claim.sub', v_claim_sub, true);
-    end if;
-    raise warning 'SGN-05: the signer fields of document % were not written back: %', p_doc.id, sqlstate;
-    select coalesce(jsonb_object_agg(o.key, case when o.value = '"written"'::jsonb then '"skipped"'::jsonb else o.value end), '{}'::jsonb)
-      into v_outcomes from jsonb_each(v_outcomes) o;
+  exception
+    when lock_not_available then
+      -- the record is busy (a person's edit, a purge, a merge): nothing was judged, every field that would write is skipped
+      if v_claims is not null then
+        perform set_config('request.jwt.claims', v_claims, true);
+      end if;
+      if v_claim_sub is not null then
+        perform set_config('request.jwt.claim.sub', v_claim_sub, true);
+      end if;
+      raise warning 'SGN-05: the record of document % was busy; the signer fields were not written back', p_doc.id;
+      v_outcomes := '{}'::jsonb;
+      for v_field in select e from jsonb_array_elements(coalesce(p_doc.signer_fields, '[]'::jsonb)) e loop
+        v_value := p_values -> (v_field ->> 'key');
+        v_outcomes := v_outcomes || jsonb_build_object(v_field ->> 'key',
+          case when v_field ->> 'target' is null or v_value is null or jsonb_typeof(v_value) = 'null'
+                    or (v_field ->> 'kind' = 'checkbox' and v_value is distinct from 'true'::jsonb) then 'none'
+               else 'skipped' end);
+      end loop;
+    when others then
+      if v_claims is not null then
+        perform set_config('request.jwt.claims', v_claims, true);
+      end if;
+      if v_claim_sub is not null then
+        perform set_config('request.jwt.claim.sub', v_claim_sub, true);
+      end if;
+      raise warning 'SGN-05: the signer fields of document % were not written back: %', p_doc.id, sqlstate;
+      select coalesce(jsonb_object_agg(o.key, case when o.value = '"written"'::jsonb then '"skipped"'::jsonb else o.value end), '{}'::jsonb)
+        into v_outcomes from jsonb_each(v_outcomes) o;
   end;
   return v_outcomes;
 end;

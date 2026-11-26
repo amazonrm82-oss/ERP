@@ -79,6 +79,10 @@ describe("SGN-05 signer fields", () => {
     expect(signerValuesProblem(FIELDS, { ...good, born: "1899-12-31" })).toBe("born");
     expect(signerValuesProblem(FIELDS, { ...good, plan: "ג" })).toBe("plan");
     expect(signerValuesProblem(FIELDS, { ...good, addr: "x".repeat(201) })).toBe("addr");
+    // review 5: 200 Hebrew letters fit (400 bytes); 4-byte characters stop at 125 (500 bytes)
+    expect(signerValuesProblem(FIELDS, { ...good, addr: "א".repeat(200) })).toBeNull();
+    expect(signerValuesProblem(FIELDS, { ...good, addr: String.fromCodePoint(0x1f600).repeat(125) })).toBeNull();
+    expect(signerValuesProblem(FIELDS, { ...good, addr: String.fromCodePoint(0x1f600).repeat(126) })).toBe("addr");
     expect(signerValuesProblem(FIELDS, { ...good, addr: `רחוב${String.fromCharCode(0x200f)}` })).toBe("addr");
     expect(signerValuesProblem(FIELDS, { ...good, other: "x" })).toBe("other");
     expect(signerValuesToSend(FIELDS, { id: " 000000018 ", addr: "  ", agree: true })).toEqual({ id: "000000018", agree: true });
@@ -142,5 +146,14 @@ describe("SGN-05 signer fields", () => {
     const erased = readSignedDocumentSource({ ...raw, signature: { ...raw.signature, fields: [{ label: "כתובת", value: null }], fields_erased: true } });
     if ("problem" in erased) throw new Error(erased.problem);
     expect(JSON.stringify(signedDocumentPdf(erased.source, null))).toContain("הוסרו");
+  });
+
+  it("ten fields at their largest, JSON-escaped, always fit the 8,000-character header", () => {
+    const ten: SignerField[] = Array.from({ length: 10 }, (_, i) => ({ key: `f${i}`.padEnd(30, "x"), kind: "text", label: "x", required: false }));
+    for (const value of [String.fromCodePoint(0x1f600).repeat(125), '"'.repeat(200), "\\".repeat(200), "א".repeat(200)]) {
+      const values = Object.fromEntries(ten.map((f) => [f.key, value]));
+      expect(signerValuesProblem(ten, values)).toBeNull();
+      expect(Buffer.from(JSON.stringify(values), "utf8").toString("base64url").length).toBeLessThanOrEqual(8000);
+    }
   });
 });

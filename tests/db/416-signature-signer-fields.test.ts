@@ -149,6 +149,22 @@ describe("signer fields (SGN-05)", () => {
     expect((await run(outsider, (q) => q("update public.document_templates set signer_fields = '[]' where id = $1 returning id", [template]))).rows).toHaveLength(0);
   });
 
+  it("a health declaration takes no signer fields until PRV-05 (review 6)", async () => {
+    const tpl = await run(owner, async (q) =>
+      (await one<{ id: string }>(q, "insert into public.document_templates (organization_id, name, kind, record_type, body) values ($1, 'טופס בריאות', 'other', 'contact', 'שלום') returning id", [org])).id,
+    );
+    const one_field = [{ key: "a", kind: "text", label: "x", required: false }];
+    // the server's own write (a person cannot make a health declaration at all: document_template:health_closed)
+    const asServer = (sql: string, params: unknown[]) => pgError(asAdmin((q) => q(sql, params)));
+    expect((await asServer("update public.document_templates set kind = 'health_declaration', signer_fields = $2 where id = $1", [tpl, JSON.stringify(one_field)])).hint).toBe(
+      "document_template:signer_fields",
+    );
+    await asAdmin((q) => q("update public.document_templates set signer_fields = $2 where id = $1", [tpl, JSON.stringify(one_field)]));
+    expect((await asServer("update public.document_templates set kind = 'health_declaration' where id = $1", [tpl])).hint).toBe("document_template:signer_fields");
+    await asAdmin((q) => q("update public.document_templates set signer_fields = '[]', kind = 'health_declaration' where id = $1", [tpl]));
+    expect((await asServer("update public.document_templates set signer_fields = $2 where id = $1", [tpl, JSON.stringify(one_field)])).hint).toBe("document_template:signer_fields");
+  });
+
   it("without the plan key, switching a template off may not change its fields", async () => {
     const tpl = await run(owner, async (q) =>
       (await one<{ id: string }>(q, "insert into public.document_templates (organization_id, name, kind, record_type, body) values ($1, 'טופס בדיקה', 'other', 'contact', 'שלום') returning id", [org])).id,
@@ -319,6 +335,23 @@ describe("signer fields (SGN-05)", () => {
       return r.o;
     });
     expect(outcomes.id).toBe("skipped");
+  });
+
+  it("a record held by someone else is skipped, never waited on: the signature is recorded (review 1)", async () => {
+    const contact = await newContact(member, org, "חן");
+    const sent = await send(member, org, template, contact);
+    const fp = (await page(sent.token)).fingerprint;
+    // another transaction holds the record as a person's edit does (FOR NO KEY UPDATE; the timeline's foreign key still reads it)
+    const status = await asAdmin(async (q) => {
+      await q("select 1 from public.contacts where id = $1 for no key update", [contact]);
+      return sign(sent.token, fp, { id: "000000018", agree: true, addr: "הנרקיס 2" });
+    });
+    expect(status).toBe("signed");
+    const sig = await signature(sent.id);
+    expect(sig.field_values).toMatchObject({ id: "000000018", addr: "הנרקיס 2" });
+    expect(sig.field_outcomes).toMatchObject({ id: "skipped", addr: "skipped", agree: "none", born: "none" });
+    const row = await asAdmin((q) => one<{ billing_tax_id: string | null }>(q, "select billing_tax_id from public.contacts where id = $1", [contact]));
+    expect(row.billing_tax_id).toBeNull();
   });
 
   it("in person: the rep's call takes the same header and checks, and writes as the server", async () => {

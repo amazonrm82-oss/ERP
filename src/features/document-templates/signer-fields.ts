@@ -28,6 +28,8 @@ export const SIGNER_OPTIONS_MIN = 2;
 export const SIGNER_OPTIONS_MAX = 20;
 /** text and address values (app.signer_field_values) */
 export const SIGNER_VALUE_MAX = 200;
+/** and at most this many UTF-8 bytes, so ten fields always fit the header (200 Hebrew letters fit; 4-byte characters stop at 125) */
+export const SIGNER_VALUE_BYTES = 500;
 
 /** = app.signer_field_builtin_targets(record type, kind) */
 export const SIGNER_BUILTIN_TARGETS: Record<DocumentRecordType, Partial<Record<SignerFieldKind, readonly string[]>>> = {
@@ -144,6 +146,9 @@ export function signerFieldsProblem(fields: readonly unknown[], type: DocumentRe
   return null;
 }
 
+/** Review 6: a health declaration collects no signer fields until PRV-05 (sensitive data). */
+export const SIGNER_FIELDS_HEALTH = "בהצהרת בריאות אי אפשר עדיין לבקש מהחותם למלא שדות, כי התשובות עלולות להכיל מידע רפואי רגיש.";
+
 export const SIGNER_FIELDS_MESSAGES: Record<SignerFieldsProblem, string> = {
   shape: "יש לבדוק את השדות שהחותם ממלא: לכל שדה שם עד 80 תווים, ולבחירה מרשימה 2 עד 20 אפשרויות שונות.",
   target: "אחד השדות שהחותם ממלא לא יכול לעדכן את השדה שנבחר ברשומה. בחרו שדה אחר, או ״רק במסמך״.",
@@ -180,7 +185,7 @@ export function signerValuesProblem(fields: readonly SignerField[], values: Read
     const text = value.trim();
     if (CONTROL.test(text) || INVISIBLE.test(text)) return field.key;
     if (field.kind === "text" || field.kind === "address") {
-      if (text.length > SIGNER_VALUE_MAX) return field.key;
+      if ([...text].length > SIGNER_VALUE_MAX || new TextEncoder().encode(text).length > SIGNER_VALUE_BYTES) return field.key;
     } else if (field.kind === "id_number") {
       if (israeliIdNumber(text) === null) return field.key;
     } else if (field.kind === "date") {
