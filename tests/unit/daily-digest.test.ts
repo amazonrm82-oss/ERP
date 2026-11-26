@@ -190,5 +190,14 @@ describe("the digest.send handler", () => {
     expect(noSite).toMatchObject({ status: "failed" });
     expect(asked).toBe(false);
     expect(sent).toHaveLength(1);
+    // RVW-145: an http site address (other than this machine) composes and sends nothing
+    for (const origin of ["http://mexuzsystem.com", "https://mexuzsystem.com/", "https://Mexuz.com", "ftp://mexuzsystem.com"]) {
+      const insecure = await createDigestHandler({ provider, siteOrigin: () => origin, compose: async () => ((asked = true), answer) })(job);
+      expect(insecure).toEqual({ status: "failed", error: "site url missing" });
+    }
+    expect(asked).toBe(false);
+    const local = await createDigestHandler({ provider, siteOrigin: () => "http://localhost:3000", compose: async () => answer })(job);
+    expect(local).toMatchObject({ status: "done" });
+    expect(sent).toHaveLength(2);
   });
 });
