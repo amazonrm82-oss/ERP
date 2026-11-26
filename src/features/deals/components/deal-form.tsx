@@ -17,6 +17,7 @@ import { paths } from "@/lib/paths";
 import { createDealAction } from "../actions";
 import type { StageOption } from "../queries";
 import { RecurringFields } from "./recurring-fields";
+import { ValidationRulesCheck } from "@/features/validation-rules/components/validation-rules-check";
 
 type Props = {
   orgId: string;
@@ -112,6 +113,7 @@ export function DealForm({ orgId, pipelineId, stages, companies, defaultContact,
       </div>
       <RecurringFields initial={{ kind: null, amount: "", start: "", renewal: "" }} submitted={failure?.values} errors={errors} />
       <CustomFieldInputs definitions={fields} submitted={failure?.values} errors={errors} objectType="deal" />
+      <ValidationRulesCheck orgId={orgId} objectType="deal" />
       <div className="flex flex-wrap gap-2 pt-1">
         <SubmitButton pendingText="יוצרים עסקה…">יצירת עסקה</SubmitButton>
         <ButtonLink href={paths.deals(orgId)} variant="ghost">

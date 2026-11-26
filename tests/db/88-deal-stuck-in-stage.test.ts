@@ -326,6 +326,8 @@ const RERUN = [
   migrationFile("_import_punch_cards.sql"),
   // RVW-142 redefines app.document_paid_now() last (an imported document is never paid now)
   migrationFile("_imported_documents_no_paid_no_link.sql"),
+  // FLD-11 redefines app.plan_key_defaults() and public.plans_public() last
+  migrationFile("_validation_rules.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

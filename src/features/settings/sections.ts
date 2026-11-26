@@ -27,6 +27,7 @@ import { cardLayoutSettingsPath } from "@/features/card-layout/paths";
 import { consentBlocklistPath } from "@/features/consent-blocklist/paths";
 import { conversionMapSettingsPath } from "@/features/conversion-map/paths";
 import { leadScoreSettingsPath } from "@/features/lead-score/paths";
+import { validationRulesPath } from "@/features/validation-rules/paths";
 import { retentionSettingsPath } from "@/features/lead-retention/paths";
 import { orgDeletionPath } from "@/features/org-deletion/paths";
 import { privacyCenterPath } from "@/features/privacy-center/paths";
@@ -216,6 +217,8 @@ export function settingsGroups(orgId: string, access: SettingsAccess): SettingsG
               { href: cardLayoutSettingsPath(orgId), label: "תצוגת כרטיס", description: "קבוצות של שדות בכרטיס של כל רשומה, בסדר שלכם", icon: FormIcon },
               { href: conversionMapSettingsPath(orgId), label: "שדות בהמרת ליד", description: "לאיזה שדה של איש קשר ועסקה עובר כל שדה של ליד", icon: InboxIcon },
               { href: completenessSettingsPath(orgId), label: "שדות חשובים", description: "מה חשוב למלא בכל רשומה, ומה חסר", icon: CheckSquareIcon },
+              // FLD-11
+              { href: validationRulesPath(orgId), label: "כללי אימות", description: "תנאי שחוסם שמירה של רשומה, עם הודעה שאתם כותבים", icon: CheckSquareIcon },
               { href: paths.settingsTags(orgId), label: "תגיות", description: "סימון רשומות וסינון לפיהן", icon: TagIcon },
               { href: whatsappTemplatesPath(orgId), label: "תבניות WhatsApp", description: "הודעות מוכנות שנפתחות מכרטיס הרשומה", icon: ChatIcon },
               // MSG-02

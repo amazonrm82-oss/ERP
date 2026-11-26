@@ -17,6 +17,7 @@ import { paths } from "@/lib/paths";
 
 import { createCompanyAction } from "../actions";
 import { CompanyFields } from "./company-fields";
+import { ValidationRulesCheck } from "@/features/validation-rules/components/validation-rules-check";
 
 /** New company form. On success the action redirects to the company's page. */
 export function CompanyForm({ orgId, fields, types, priceLists }: { orgId: string; fields: FieldDefinition[]; types: RecordType[]; priceLists: BillingPriceList[] }) {
@@ -30,6 +31,7 @@ export function CompanyForm({ orgId, fields, types, priceLists }: { orgId: strin
       {failure?.fieldErrors?.allow_duplicate ? <DuplicateNotice href={failure.fieldErrors.allow_duplicate} createLabel="ליצור חברה חדשה בכל זאת" /> : null}
       <CompanyFields values={failure?.values ?? {}} errors={failure?.fieldErrors ?? {}} types={types} parent={{ orgId, companyId: "", initial: null }} />
       <CustomFieldInputs definitions={fields} submitted={failure?.values} errors={failure?.fieldErrors} objectType="company" />
+      <ValidationRulesCheck orgId={orgId} objectType="company" />
       <BillingSection subject="company" values={failure?.values ?? {}} errors={failure?.fieldErrors ?? {}} priceLists={priceLists} />
       <div className="flex flex-wrap gap-2 pt-1">
         <SubmitButton pendingText="יוצרים חברה…">יצירת חברה</SubmitButton>

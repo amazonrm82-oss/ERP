@@ -27,7 +27,11 @@ afterAll(closePool);
 // QUO-18 reminders (migration 20261006021284_quote_reminders.sql; 27e0dca8bbc00d361135784b1a4b6001 before): 021281's body with
 // 'quote_reminders' added to the closed landing list after 'quotes' (owner (384) ב, a built capability of PLAN_CAPABILITIES);
 // rechecked: nothing else changed (no new field, table, argument or grant; the grants re-asserted: anon and authenticated only).
-const REVIEWED_BODY_MD5 = "5b88297851fa0fedc55dc486460225a4";
+// FLD-11 (migration 20261006021397_validation_rules.sql; 5b88297851fa0fedc55dc486460225a4 before): 021284's body with
+// 'validation_rules' added to the closed landing list after 'granular_permissions' (owner (527) ב, a built capability of
+// PLAN_CAPABILITIES); rechecked: nothing else changed (no new field, table, argument or grant; the grants re-asserted: anon
+// and authenticated only).
+const REVIEWED_BODY_MD5 = "c8aee8bd993f940ad85bccbf83871cf0";
 
 type PublicPlan = Record<string, unknown> & { key: string; availability: string; limits: Record<string, unknown>; features: string[] };
 

@@ -112,6 +112,11 @@ export const FIELD_TYPE_SWITCHES: Record<string, SwitchPlace> = {
     decisions: { rich_text: "excluded", duration: "excluded", status: "excluded" , ...B_EXCLUDED },
     note: "mirrors the database: 'filled' / 'empty' only. Part B: 'filled' / 'empty' only",
   },
+  "src/features/validation-rules/rules.ts": {
+    what: "validation rule operators and form values (FLD-11)",
+    decisions: { rich_text: "handled", duration: "handled", status: "handled", address: "handled", record_link: "handled", file: "handled" },
+    note: "mirrors app.validation_rules_shape: a status is a select (equals / in), a duration takes gt / lt (a typed duration is left to the database in the browser), rich text, an address, a record link and a file are filled / empty only",
+  },
   "src/features/automations/set-field.ts": {
     what: "set_field value (AUT-01)",
     decisions: { rich_text: "handled", duration: "handled", status: "handled", ...B_ADDRESS_ONLY },

@@ -24,6 +24,7 @@ import { countryName, ISRAEL } from "../countries";
 import type { CompanyParent } from "../queries";
 import { CompanyFields, type CompanyValues } from "./company-fields";
 import type { ParentChoice } from "./parent-company-picker";
+import { ValidationRulesCheck } from "@/features/validation-rules/components/validation-rules-check";
 
 export type CompanyDetailsView = CompanyValues & {
   id: string;
@@ -161,6 +162,7 @@ function CompanyEditForm({ orgId, company, types, onDone }: { orgId: string; com
             submitted={failure?.values}
             errors={failure?.fieldErrors}
           />
+          <ValidationRulesCheck orgId={orgId} objectType="company" stored={company.custom.values} builtins={company.custom.builtins} />
           <div className="flex flex-wrap gap-2 pt-1">
             <SubmitButton size="sm">שמירה</SubmitButton>
             <Button variant="ghost" size="sm" onClick={onDone}>

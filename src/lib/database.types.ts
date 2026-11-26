@@ -1466,6 +1466,19 @@ export type DocumentTemplateRow = {
   updated_at: string;
 };
 
+// FLD-11: a validation rule (migration validation_rules). object_type is fixed after insert; conditions = 1..5 parts
+// {field, op, value?} (src/features/validation-rules/rules.ts); message 1..200, one line.
+export type ValidationRuleRow = {
+  id: string;
+  organization_id: string;
+  object_type: string;
+  conditions: Json;
+  message: string;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
 // CON-02: the contact and company types an organization offers (migration record_types)
 export type RecordTypeObject = "contact" | "company";
 export type RecordTypeOptionRow = {
@@ -3746,6 +3759,12 @@ export type Database = {
         DocumentTemplateRow,
         { organization_id: string; name: string; kind?: string; record_type: string; body: string; is_active?: boolean; default_validity_months?: number | null },
         { name?: string; kind?: string; record_type?: string; body?: string; is_active?: boolean; default_validity_months?: number | null }
+      >;
+      // FLD-11: the organization and the record type are fixed (column-level grants)
+      validation_rules: Table<
+        ValidationRuleRow,
+        { organization_id: string; object_type: string; conditions: Json; message: string; is_active?: boolean },
+        { conditions?: Json; message?: string; is_active?: boolean }
       >;
       // MSG-02: the organization is fixed (column-level update grant)
       message_templates: Table<

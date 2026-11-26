@@ -28,6 +28,7 @@ import { updateContactAction } from "../actions";
 import { channelTypeLabel, draftsFrom, type ChannelKind } from "../channels";
 import { channelDetail, localeLabel } from "../preferences";
 import { ContactFields, type ContactValues } from "./contact-fields";
+import { ValidationRulesCheck } from "@/features/validation-rules/components/validation-rules-check";
 
 export type ContactDetailsView = ContactValues & {
   id: string;
@@ -176,6 +177,7 @@ function ContactEditForm({ orgId, contact, companies, types, onDone, terms }: Ed
             submitted={failure?.values}
             errors={failure?.fieldErrors}
           />
+          <ValidationRulesCheck orgId={orgId} objectType="contact" stored={contact.custom.values} builtins={contact.custom.builtins} />
           <div className="flex flex-wrap gap-2 pt-1">
             <SubmitButton size="sm">שמירה</SubmitButton>
             <Button variant="ghost" size="sm" onClick={onDone}>

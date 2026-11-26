@@ -62,6 +62,8 @@ export const ENTITY_LABELS: Record<string, string> = {
   // MSG-02
   message_templates: "תבנית הודעה",
   document_templates: "תבנית מסמך",
+  // FLD-11
+  validation_rules: "כלל אימות",
   // BIZ-05
   prefill_forms: "טופס השלמת פרטים",
   // GOL-01
