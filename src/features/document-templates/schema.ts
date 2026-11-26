@@ -8,6 +8,7 @@ import { requiredText } from "@/lib/validation";
 
 import { DOCUMENT_RECORD_TYPES, unknownDocumentFields, type DocumentRecordType } from "./fields";
 import { LOCKED_PROBLEM_MESSAGES, lockedSegments } from "./locked";
+import { SIGNER_FIELDS_HEALTH, SIGNER_FIELDS_MESSAGES, signerFieldsFrom, signerFieldsProblem } from "./signer-fields";
 import { DOCUMENT_KINDS, DOCUMENT_TEMPLATE_BODY_MAX, DOCUMENT_TEMPLATE_NAME_MAX } from "./templates";
 
 const CONTROL_CHARACTER = /\p{Cc}/u;
@@ -52,10 +53,28 @@ export const documentTemplateSchema = z
     is_active: z.preprocess((value) => value === "on" || value === "true", z.boolean()),
     // SGN-04: months a signed document is valid (fills its last day when signed); "" = none
     default_validity_months: defaultValidityField,
+    // SGN-05: the fields the signer fills in, as the editor's JSON ("" = none); the database judges the targets again
+    signer_fields: z.preprocess((value) => {
+      if (value === undefined || value === null || value === "") return [];
+      if (typeof value !== "string") return value;
+      try {
+        return JSON.parse(value) as unknown;
+      } catch {
+        return null;
+      }
+    }, z.array(z.unknown(), { error: SIGNER_FIELDS_MESSAGES.shape })),
   })
   .superRefine((value, ctx) => {
     const message = documentBodyProblem(value.body, value.record_type);
     if (message) ctx.addIssue({ code: "custom", path: ["body"], message });
-  });
+    if (value.kind === "health_declaration" && value.signer_fields.length > 0) {
+      ctx.addIssue({ code: "custom", path: ["signer_fields"], message: SIGNER_FIELDS_HEALTH });
+      return;
+    }
+    const fields = signerFieldsProblem(value.signer_fields, value.record_type, null);
+    if (fields) ctx.addIssue({ code: "custom", path: ["signer_fields"], message: SIGNER_FIELDS_MESSAGES[fields] });
+  })
+  // the checked fields, in the stored shape
+  .transform((value) => ({ ...value, signer_fields: signerFieldsFrom(value.signer_fields) }));
 
 export type DocumentTemplateInput = z.output<typeof documentTemplateSchema>;

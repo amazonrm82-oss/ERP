@@ -172,6 +172,11 @@ export const FIELD_TYPE_SWITCHES: Record<string, SwitchPlace> = {
     decisions: { rich_text: "excluded", duration: "excluded", status: "excluded" , ...B_ADDRESS_ONLY },
     note: "FORM_EXCLUDED_TYPES (app.prefill_excluded_types). Part B: an address takes a plain one-line text input; the others are never on a prefill form",
   },
+  "src/features/document-templates/signer-fields.ts": {
+    what: "custom fields a signer field may fill (SGN-05)",
+    decisions: { rich_text: "excluded", duration: "excluded", status: "excluded", ...B_ADDRESS_ONLY },
+    note: "SIGNER_CF_TYPES = app.signer_field_cf_types: text, long_text, il_id, date, checkbox, select. Part B: an address kind may fill an address field; a record link or file is never filled from a public page",
+  },
   "src/features/intake/public-validate.ts": {
     what: "public form messages",
     decisions: { rich_text: "excluded", duration: "excluded", status: "excluded" , ...B_ADDRESS_ONLY },

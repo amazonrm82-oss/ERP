@@ -1069,6 +1069,11 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_imported_documents_no_paid_no_link.sql",
       // FLD-11 redefines app.plan_key_defaults() and public.plans_public() of _quote_reminders.sql last
       "_validation_rules.sql",
+      // SGN-05 redefines app.signature_fingerprint(), public.signature_public() / signature_public_sign() of
+      // _signature_documents.sql and _signature_erase_named.sql, public.signature_in_person_sign() of _signature_answers.sql,
+      // app.signature_pdf_source() of _in_person_signing.sql and app.document_templates_guard() of _contract_renewals.sql last,
+      // and gives the column grants on signer_fields after _signature_documents.sql's revoke all
+      "_signature_signer_fields.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

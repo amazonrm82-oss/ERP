@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { signerFieldsFrom, type SignerField } from "@/features/document-templates/signer-fields";
 import { SIGNATURE_IMAGE, SIGNATURE_IMAGE_MAX } from "@/features/quotes/decision";
 import { RATE_LIMITED_TEXT } from "@/lib/public-rate-limit";
 
@@ -36,6 +37,8 @@ const pageSchema = z.object({
     expires_at: at.nullable(),
     // (234) ב: signed, and a person's erasure changed its text since
     text_erased: z.boolean().optional(),
+    // SGN-05: the fields the signer fills in, while the document waits for its signature
+    fields: z.array(z.unknown()).max(10).optional(),
   }),
   business: z.object({ name: text(200), phone: z.string().max(40).nullable() }),
   brand: z.object({ logo: z.string().max(300).nullable(), color: z.string().max(20).nullable() }),
@@ -73,6 +76,8 @@ export type PublicSignatureDocument = {
   fingerprint: string | null;
   // (234) ב: signed, and a person's erasure changed its text since
   textErased: boolean;
+  // SGN-05: the fields the signer fills in ([] once signed)
+  fields: SignerField[];
 };
 
 export type StatusSignatureDocument = {
@@ -105,6 +110,7 @@ export function publicSignatureFrom(raw: unknown): PublicSignatureDocument | nul
     timeZone: p.time_zone ?? "Asia/Jerusalem",
     fingerprint: p.fingerprint,
     textErased: p.document.text_erased === true,
+    fields: signerFieldsFrom(p.document.fields ?? []),
   };
 }
 
@@ -124,6 +130,8 @@ export const signBodySchema = z.object({
   signatureKind: z.enum(["drawn", "typed"]),
   signatureImage: z.string().max(SIGNATURE_IMAGE_MAX).regex(SIGNATURE_IMAGE).nullable(),
   agreed: z.literal(true),
+  // SGN-05: the values of the signer fields (the database judges each one by its kind)
+  fields: z.record(z.string().max(30), z.union([z.string().max(300), z.boolean()])).optional(),
 });
 export type SignBody = z.infer<typeof signBodySchema>;
 
@@ -135,7 +143,7 @@ export const SIGN_MESSAGES: Record<SignStatus, string> = {
   already_signed: "המסמך הזה כבר נחתם.",
   closed: "המסמך כבר לא מחכה לחתימה. רעננו את הדף.",
   changed: "המסמך התעדכן בזמן שהדף היה פתוח. רעננו את הדף ונסו שוב.",
-  invalid: "חלק מהפרטים לא תקינים. בדקו את השם, תעודת הזהות והחתימה.",
+  invalid: "חלק מהפרטים לא תקינים. בדקו את השם, תעודת הזהות, השדות שמילאתם והחתימה.",
   rate_limited: RATE_LIMITED_TEXT,
 };
 

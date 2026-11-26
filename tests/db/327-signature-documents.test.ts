@@ -198,7 +198,7 @@ describe("documents for signature (SGN-02)", () => {
     const shown = await page(sent.token);
     expect(Object.keys(shown).sort()).toEqual(["brand", "built_with", "business", "document", "fingerprint", "time_zone"]);
     expect(shown.time_zone).toBe("Asia/Jerusalem");
-    expect(Object.keys(shown.document ?? {}).sort()).toEqual(["body", "expires_at", "sent_at", "signed_at", "status", "text_erased", "title"]);
+    expect(Object.keys(shown.document ?? {}).sort()).toEqual(["body", "expires_at", "fields", "sent_at", "signed_at", "status", "text_erased", "title"]);
     expect(Object.keys(shown.business ?? {}).sort()).toEqual(["name", "phone"]);
     expect(Object.keys(shown.brand ?? {}).sort()).toEqual(["color", "logo"]);
     expect(JSON.stringify(shown)).not.toMatch(UUID);
