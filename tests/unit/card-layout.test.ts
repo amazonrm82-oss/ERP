@@ -37,7 +37,8 @@ describe("card layout (FLD-08)", () => {
     const known = [...CARD_LAYOUT_BUILT_IN.deal.map((f) => f.key), ...many.map((d) => `cf:${d.key}`)];
     const resolved = resolveLayout(layout, known);
     // a saved layout keeps the cap: the rest show in the final group
-    expect(resolved.map((g) => g.fields.length)).toEqual([60, 23]);
+    // 14 built-in deal fields (BRN-01 added the branch) + 70 custom = 84: 60 in the first group, 24 in the last
+    expect(resolved.map((g) => g.fields.length)).toEqual([60, 24]);
     expect(resolved[1].title).toBe(MORE_FIELDS_TITLE);
   });
 

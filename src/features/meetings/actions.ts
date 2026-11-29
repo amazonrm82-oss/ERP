@@ -1,5 +1,6 @@
 "use server";
 
+import { branchFromForm } from "@/features/branches/model";
 import { revalidatePath } from "next/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -117,6 +118,11 @@ async function parseMeeting(supabase: Client, orgId: string, formData: FormData)
   if (!participants.success) {
     return { ok: false as const, state: fail(INVALID_ARGS, { values: formValues(formData) }) };
   }
+  // BRN-01: the branch (only when the form has the field)
+  const branch = branchFromForm(formData);
+  if (!branch.ok) {
+    return { ok: false as const, state: fail(branch.message, { fieldErrors: { branch_id: branch.message }, values: formValues(formData) }) };
+  }
   const timeZone = await orgTimeZone(supabase, orgId);
   if (!timeZone) {
     return { ok: false as const, state: fail(NOT_FOUND_OR_FORBIDDEN, { values: formValues(formData) }) };
@@ -143,6 +149,7 @@ async function parseMeeting(supabase: Client, orgId: string, formData: FormData)
       // CAL-10: the meeting's own buffers; null = the type's (filled by the database)
       buffer_before_minutes: data.buffer_before_minutes,
       buffer_after_minutes: data.buffer_after_minutes,
+      ...branch.patch,
     },
   };
 }

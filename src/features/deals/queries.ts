@@ -1,6 +1,8 @@
 import "server-only";
 
 import { withComputedValues } from "@/features/computed-fields/values-server";
+import { listBranchOptions } from "@/features/branches/queries";
+import { branchName } from "@/features/branches/model";
 import { getUserNames } from "@/features/shell/queries";
 import { OWNER_SORT_MAX_ROWS, withOwnerSortGuard } from "@/features/list-sort/owner-sort";
 import type { Json, StageKind } from "@/lib/database.types";
@@ -363,7 +365,7 @@ export async function getDeal(orgId: string, dealId: string) {
   const { data, error } = await supabase
     .from("deals")
     .select(
-      "id, name, amount_agorot, pipeline_id, stage_id, status, expected_close_date, closed_at, lost_reason, lost_reason_id, competitor, contact_id, company_id, owner_id, created_at, original_created_on, custom_fields, tag_ids, snoozed_until, previous_deal_id, billing_kind, recurring_amount_agorot, recurring_start_date, renewal_date, amount_auto, amount_source, recurring_amount_auto, amount_quote_id",
+      "id, name, amount_agorot, pipeline_id, stage_id, status, expected_close_date, closed_at, lost_reason, lost_reason_id, competitor, contact_id, company_id, owner_id, created_at, original_created_on, custom_fields, tag_ids, snoozed_until, previous_deal_id, billing_kind, recurring_amount_agorot, recurring_start_date, renewal_date, amount_auto, amount_source, recurring_amount_auto, amount_quote_id, branch_id",
     )
     .eq("organization_id", orgId)
     .eq("id", dealId)
@@ -406,6 +408,8 @@ export async function getDeal(orgId: string, dealId: string) {
 
 export type DealListItem = {
   id: string;
+  // BRN-01: the branch's name
+  branchName?: string | null;
   name: string;
   amountAgorot: number;
   currency: string;
@@ -471,7 +475,7 @@ export async function listDeals(
   const filtered = () => {
     let query = supabase
       .from("deals")
-      .select("id, name, amount_agorot, currency, stage_id, status, contact_id, company_id, owner_id, expected_close_date, billing_kind, recurring_amount_agorot, recurring_amount_auto, recurring_start_date, renewal_date, created_at, original_created_on, custom_fields")
+      .select("id, name, amount_agorot, currency, stage_id, status, contact_id, company_id, owner_id, expected_close_date, billing_kind, recurring_amount_agorot, recurring_amount_auto, recurring_start_date, renewal_date, created_at, original_created_on, custom_fields, branch_id")
       .eq("organization_id", orgId)
       .eq("pipeline_id", options.pipelineId)
       .is("deleted_at", null);
@@ -510,10 +514,12 @@ export async function listDeals(
 
   const contactIds = [...new Set(rows.map((row) => row.contact_id).filter((id): id is string => Boolean(id)))];
   const companyIds = [...new Set(rows.map((row) => row.company_id).filter((id): id is string => Boolean(id)))];
-  const [owners, contacts, companies] = await Promise.all([
+  const [owners, contacts, companies, branches] = await Promise.all([
     getUserNames(rows.map((row) => row.owner_id)),
     contactIds.length > 0 ? supabase.from("contacts").select("id, full_name, email, phone").eq("organization_id", orgId).in("id", contactIds) : Promise.resolve({ data: [] }),
     companyIds.length > 0 ? supabase.from("companies").select("id, name").eq("organization_id", orgId).in("id", companyIds) : Promise.resolve({ data: [] }),
+    // BRN-01: read only when a row has a branch
+    rows.some((row) => row.branch_id) ? listBranchOptions(orgId) : Promise.resolve([]),
   ]);
   const contactName = new Map((contacts.data ?? []).map((c) => [c.id, c.full_name || c.email || c.phone || "איש קשר ללא שם"]));
   const companyName = new Map((companies.data ?? []).map((c) => [c.id, c.name]));
@@ -544,6 +550,7 @@ export async function listDeals(
       createdAt: row.created_at,
       originalCreatedOn: row.original_created_on,
       customFields: row.custom_fields,
+      branchName: branchName(branches, row.branch_id),
     }))),
   };
 }

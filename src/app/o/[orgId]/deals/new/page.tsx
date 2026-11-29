@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { getBranchPicker } from "@/features/branches/queries";
 import { Card, CardBody } from "@/components/ui/card";
 import { BoardIcon } from "@/components/ui/icons";
 import { EmptyState } from "@/components/ui/feedback";
@@ -43,13 +44,15 @@ export default async function NewDealPage({ params, searchParams }: Props) {
 
   const query = await searchParams;
   const contactParam = firstParam(query.contact);
-  const [pipeline, defaultContact, companies, fields] = await Promise.all([
+  const [pipeline, defaultContact, companies, fields, branchPicker] = await Promise.all([
     getPipeline(orgId, firstParam(query.pipeline)),
     // only preselect a contact the user may read and that is not in the bin
     getContactChoice(orgId, contactParam),
     // LEAD-08: with companies switched off there is no company field (null)
     getOrgModules(orgId).then((modules) => (modules.companies ? listCompanyOptions(orgId) : null)),
     listFieldDefinitions(orgId, "deal"),
+    // BRN-01
+    getBranchPicker(orgId),
   ]);
   const companyParam = firstParam(query.company);
   const defaultCompanyId = isUuid(companyParam) && companies?.some((company) => company.id === companyParam) ? companyParam : "";
@@ -68,6 +71,7 @@ export default async function NewDealPage({ params, searchParams }: Props) {
               defaultContact={defaultContact}
               defaultCompanyId={defaultCompanyId}
               fields={fields}
+              branches={branchPicker.pick ? branchPicker.options : undefined}
             />
           </CardBody>
         ) : (

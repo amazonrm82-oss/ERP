@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { listFieldDefinitions } from "@/features/custom-fields/queries";
 import { activeReasonNames } from "@/features/disqualify-reasons/queries";
 import { LeadForm } from "@/features/leads/components/lead-form";
+import { getBranchPicker } from "@/features/branches/queries";
 import { getLeadLookups } from "@/features/leads/queries";
 import { requestedProductEnabled } from "@/features/requested-product/queries";
 import { ReadOnlyNotice } from "@/features/shell/components/read-only-notice";
@@ -34,12 +35,14 @@ export default async function NewLeadPage({ params }: Props) {
     );
   }
 
-  const [{ statuses, sources }, fields, reasons, products] = await Promise.all([
+  const [{ statuses, sources }, fields, reasons, products, branchPicker] = await Promise.all([
     getLeadLookups(orgId),
     listFieldDefinitions(orgId, "lead"),
     activeReasonNames(orgId),
     // LEAD-04
     requestedProductEnabled(orgId),
+    // BRN-01
+    getBranchPicker(orgId),
   ]);
 
   return (
@@ -47,7 +50,7 @@ export default async function NewLeadPage({ params }: Props) {
       <PageHeader title={term.newOne} back={back} />
       <Card>
         <CardBody>
-          <LeadForm orgId={orgId} userId={user.id} statuses={statuses} sources={sources} fields={fields} reasons={reasons} products={products} />
+          <LeadForm orgId={orgId} userId={user.id} statuses={statuses} sources={sources} fields={fields} reasons={reasons} products={products} branches={branchPicker.pick ? branchPicker.options : undefined} />
         </CardBody>
       </Card>
     </div>

@@ -1,5 +1,7 @@
 import { Suspense } from "react";
 
+import { getBranchPicker } from "@/features/branches/queries";
+import { branchName } from "@/features/branches/model";
 import { TextLink } from "@/components/ui/text-link";
 
 import { getOrgTerms } from "@/features/terminology/queries";
@@ -141,7 +143,7 @@ export default async function DealPage({ params, searchParams }: Props) {
     orders: (await getOrdersAccess(orgId)).on,
   };
   // DEAL-11: the deal this one continues and its follow-ups; the pipelines for a new deal (writers only)
-  const [links, pipelines, lines, hasProducts, hasDiscounts, hasQuotes] = await Promise.all([
+  const [links, pipelines, lines, hasProducts, hasDiscounts, hasQuotes, branchPicker] = await Promise.all([
     getDealLinks(orgId, deal.id, deal.previous_deal_id),
     context.canWrite ? listPipelines(orgId) : Promise.resolve(null),
     listDealLines(orgId, deal.id),
@@ -149,6 +151,8 @@ export default async function DealPage({ params, searchParams }: Props) {
     orgHasFeature(orgId, "discounts"),
     // QUO-01
     orgHasFeature(orgId, "quotes"),
+    // BRN-01
+    getBranchPicker(orgId),
   ]);
   // DLI-01, PL-03: the day, the VAT and the customer's price list the lines are priced by
   const linesPricing = await getDealPricing(orgId, { contactId: deal.contact_id, companyId: deal.company_id }, lines, context.org.timeZone);
@@ -381,6 +385,7 @@ export default async function DealPage({ params, searchParams }: Props) {
               lostReason: lossReason?.name ?? deal.lost_reason,
               lossReason: lossReason ? { id: lossReason.id, name: lossReason.name } : null,
               competitor: deal.competitor,
+              branch: { id: deal.branch_id, name: branchName(branchPicker.options, deal.branch_id), pick: branchPicker.pick, options: branchPicker.options },
               amountText: formatMoney(amount),
               // a one-time deal's 0 is "empty" (DEAL-07): left empty, a deal made recurring gets its first-year value
               amountInput: amount === 0 && !deal.billing_kind ? "" : agorotInput(amount),

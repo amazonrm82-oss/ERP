@@ -64,6 +64,9 @@ export const ENTITY_LABELS: Record<string, string> = {
   document_templates: "תבנית מסמך",
   // FLD-11
   validation_rules: "כלל אימות",
+  // BRN-01
+  branches: "סניף",
+  member_default_branches: "סניף ברירת מחדל",
   // BIZ-05
   prefill_forms: "טופס השלמת פרטים",
   // GOL-01
@@ -323,6 +326,9 @@ export const FIELD_LABELS: Record<string, string> = {
   former_months: "חודשים עד לקוח לשעבר",
   // PRK-06
   privacy_officer_id: "אחראי פרטיות",
+  // BRN-01
+  branch_id: "סניף",
+  contact_user_id: "אחראי על הסניף",
   // PRK-01
   privacy_class: "סימון מידע אישי",
   // CAP-08

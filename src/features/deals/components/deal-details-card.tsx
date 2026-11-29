@@ -1,5 +1,7 @@
 "use client";
 
+import { BranchField } from "@/features/branches/components/branch-field";
+import type { BranchOption } from "@/features/branches/model";
 import Link from "next/link";
 import { useActionState, useState } from "react";
 
@@ -45,6 +47,8 @@ export type DealDetailsView = {
   // DEAL-03: the reason picked from the list (null for old free text), and the competitor
   lossReason: LossReasonOption | null;
   competitor: string | null;
+  // BRN-01: the stored branch (its name for reading), and the choices when the field may be set
+  branch?: { id: string | null; name: string | null; pick: boolean; options: BranchOption[] };
   // formatted on the server so server and browser output cannot differ
   amountText: string;
   amountInput: string;
@@ -168,6 +172,8 @@ export function DealDetailsCard({ orgId, deal, companies, lossReasons, canEdit, 
             lost_reason: deal.status === "lost" ? { value: deal.lostReason } : null,
             competitor: deal.competitor || deal.status === "lost" ? { value: deal.competitor } : null,
             owner_id: { value: deal.ownerName },
+            // BRN-01: shown only when the deal has a branch
+            branch_id: deal.branch?.name ? { value: deal.branch.name } : null,
             created_at: { value: deal.createdAtText },
           }}
         />
@@ -278,6 +284,7 @@ function DealEditForm({ orgId, deal, companies, lossReasons, onDone, terms }: Ed
               error={errors.competitor}
             />
           )}
+          {deal.branch?.pick ? <BranchField options={deal.branch.options} value={values?.branch_id ?? deal.branch.id ?? ""} error={errors.branch_id} /> : null}
           <CustomFieldInputs definitions={deal.custom.definitions} stored={deal.custom.values} submitted={values} errors={errors} objectType="deal" record={{ object: "deal", id: deal.id }} builtins={deal.custom.builtins} />
           <ValidationRulesCheck orgId={orgId} objectType="deal" stored={deal.custom.values} builtins={deal.custom.builtins} />
           <div className="flex flex-wrap gap-2 pt-1">

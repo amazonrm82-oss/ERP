@@ -1085,6 +1085,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       // SGN-05 (536)-(539) redefines app.signer_fields_problem(), app.signature_fields_write() and
       // app.activities_signature_entry_guard() of _signature_signer_fields.sql and _signature_documents.sql last
       "_signer_fields_answers.sql",
+      // BRN-01 redefines app.plan_key_defaults(), public.plans_public() of _computed_fields.sql and
+      // app.card_layout_builtin_keys() of _gender.sql last, and gives the branch_id column grants
+      "_branches.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

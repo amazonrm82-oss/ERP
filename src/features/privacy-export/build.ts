@@ -167,6 +167,8 @@ export const PERSON_EXPORT_LEFT_OUT: Readonly<Record<string, string>> = {
   message_templates: "the business's shared message texts (MSG-02); not about any person",
   document_templates: "the business's document texts (SGN-01); not about any person, nothing filled is stored",
   validation_rules: "the business's validation rules (FLD-11); not about any person",
+  branches: "the business's branches (BRN-01); not about any customer (a record's branch id is in its row)",
+  member_default_branches: "a staff member's default branch (BRN-01); not about any customer",
   invoice_document_inbox:
     "DOC-11: an open row is linked to no record (it matched no one); its customer details are kept until it is handled, cleared when assigned (the document itself is in) or dismissed, and when a contact holding the same tax id, email or phone is purged",
 };

@@ -28,6 +28,7 @@ import { consentBlocklistPath } from "@/features/consent-blocklist/paths";
 import { conversionMapSettingsPath } from "@/features/conversion-map/paths";
 import { leadScoreSettingsPath } from "@/features/lead-score/paths";
 import { validationRulesPath } from "@/features/validation-rules/paths";
+import { branchesPath } from "@/features/branches/paths";
 import { retentionSettingsPath } from "@/features/lead-retention/paths";
 import { orgDeletionPath } from "@/features/org-deletion/paths";
 import { privacyCenterPath } from "@/features/privacy-center/paths";
@@ -144,6 +145,8 @@ export function settingsGroups(orgId: string, access: SettingsAccess): SettingsG
         { href: paths.settingsBusiness(orgId), label: "פרטי העסק", description: "שם, ענף, טלפון, אבטחה וגישת תמיכה", icon: BuildingIcon },
         { href: paths.settingsUsers(orgId), label: "משתמשים", description: "הזמנת עובדים, תפקידים והרשאות", icon: UsersIcon },
         { href: paths.settingsTeams(orgId), label: "צוותים", description: "מנהל צוות רואה את הרשומות של הצוות שלו", icon: UsersIcon },
+        // BRN-01: everyone reads the list and sets their own default branch; owners and admins manage it
+        { href: branchesPath(orgId), label: "סניפים", description: "שם, כתובת, טלפון ושעות לכל סניף, וסניף ברירת מחדל לכל משתמש", icon: BuildingIcon },
         { href: calendarSettingsPath(orgId), label: "שעות וימי מנוחה", description: "שעות העבודה של העסק, הימים שהוא לא עובד בהם והחגים", icon: CalendarIcon },
         // CAL-08: everyone reads the list; owners and admins edit it
         { href: meetingTypesPath(orgId), label: "סוגי פגישה", description: "משך, מיקום, מרווח וצבע לכל סוג של פגישה", icon: CalendarIcon },

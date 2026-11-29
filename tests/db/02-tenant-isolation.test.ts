@@ -289,6 +289,11 @@ describe("tenant isolation", () => {
     await asAdmin((q) =>
       q("insert into public.validation_rules (organization_id, object_type, conditions, message, is_active) values ($1, 'lead', '[{\"field\": \"builtin:phone\", \"op\": \"empty\"}]', 'כלל של א', false)", [orgA]),
     );
+    // BRN-01: a branch of A and A's owner's default branch (the superuser writes, no plan key asked)
+    await asAdmin(async (q) => {
+      ids.branchA = (await q<{ id: string }>("insert into public.branches (organization_id, name) values ($1, 'סניף של א') returning id", [orgA])).rows[0].id;
+      await q("insert into public.member_default_branches (organization_id, user_id, branch_id) values ($1, $2, $3)", [orgA, a.id, ids.branchA]);
+    });
     // QUO-09: a customer's decision is written only by public.quote_public_decide (no client grant)
     await asAdmin((q) =>
       q("insert into public.quote_decisions (organization_id, quote_id, decision, content_sha256, ip) values ($1, $2, 'rejected', repeat('0', 64), '203.0.113.7')", [orgA, ids.quoteA]),
@@ -547,6 +552,9 @@ describe("tenant isolation", () => {
     "document_templates",
     // FLD-11
     "validation_rules",
+    // BRN-01
+    "branches",
+    "member_default_branches",
     // BIZ-05, also seeded
     "prefill_forms",
     // DEAL-03, also seeded
@@ -845,6 +853,8 @@ describe("tenant isolation", () => {
       message_templates: "name = name",
       document_templates: "name = name",
       validation_rules: "message = message",
+      branches: "name = name",
+      member_default_branches: "branch_id = branch_id",
       prefill_forms: "name = name",
       deal_loss_reasons: "name = name",
       deal_contact_roles: "name = name",
@@ -1057,6 +1067,8 @@ describe("tenant isolation", () => {
       ["insert into public.message_templates (organization_id, name, channel, message_type, body) values ($1, 'x', 'sms', 'marketing', 'x')", [orgA]],
       ["insert into public.document_templates (organization_id, name, record_type, body) values ($1, 'x', 'contact', 'x')", [orgA]],
       ["insert into public.validation_rules (organization_id, object_type, conditions, message) values ($1, 'lead', '[{\"field\": \"builtin:phone\", \"op\": \"empty\"}]', 'x')", [orgA]],
+      ["insert into public.branches (organization_id, name) values ($1, 'x')", [orgA]],
+      ["insert into public.member_default_branches (organization_id, user_id, branch_id) values ($1, $2, $3)", [orgA, b.id, ids.branchA]],
       ["insert into public.prefill_forms (organization_id, name, record_type, title, fields) values ($1, 'x', 'contact', 'x', '{email}')", [orgA]],
       ["insert into public.deal_loss_reasons (organization_id, name) values ($1, 'x')", [orgA]],
       ["insert into public.deal_contact_roles (organization_id, name) values ($1, 'x')", [orgA]],
@@ -1225,6 +1237,9 @@ describe("tenant isolation", () => {
       ["message_templates", "body = 'HACKED'", "body = 'HACKED'"],
       ["document_templates", "body = 'HACKED'", "body = 'HACKED'"],
       ["validation_rules", "message = 'HACKED'", "message = 'HACKED'"],
+      ["branches", "name = 'HACKED'", "name = 'HACKED'"],
+      // touch_row stamps updated_at on any update the policy lets through
+      ["member_default_branches", "branch_id = branch_id", "updated_at > created_at"],
       ["prefill_forms", "title = 'HACKED'", "title = 'HACKED'"],
       ["deal_loss_reasons", "is_active = false", "not is_active"],
       ["deal_contact_roles", "is_active = false", "not is_active"],

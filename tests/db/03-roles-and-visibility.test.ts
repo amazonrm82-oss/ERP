@@ -1566,6 +1566,8 @@ describe("roles and record visibility", () => {
       "insert into public.message_templates (organization_id, name, channel, message_type, body) values ($1, 'x', 'sms', 'marketing', 'x')",
       // SGN-01
       "insert into public.document_templates (organization_id, name, record_type, body) values ($1, 'x', 'contact', 'x')",
+      // BRN-01
+      "insert into public.branches (organization_id, name) values ($1, 'x')",
       // FLD-11
       "insert into public.validation_rules (organization_id, object_type, conditions, message) values ($1, 'lead', '[{\"field\": \"builtin:phone\", \"op\": \"empty\"}]', 'x')",
       // BIZ-05

@@ -157,6 +157,8 @@ export type MeetingDetails = {
   participants: { userId: string; name: string }[];
   // the record it is on, for refreshing that record's page after a change; null = an internal meeting
   subject: TimelineSubject | null;
+  // BRN-01
+  branchId: string | null;
 };
 
 /**
@@ -172,7 +174,7 @@ export async function meetingDetailsAction(orgId: string, meetingId: string): Pr
   const { supabase } = context;
   const { data: row, error } = await supabase
     .from("meetings")
-    .select("id, title, meeting_type, meeting_type_id, series_index, starts_at, ends_at, location, video_url, description, status, outcome, reminder_minutes, buffer_before_minutes, buffer_after_minutes, lead_id, contact_id, company_id, deal_id")
+    .select("id, title, meeting_type, meeting_type_id, series_index, starts_at, ends_at, location, video_url, description, status, outcome, reminder_minutes, buffer_before_minutes, buffer_after_minutes, lead_id, contact_id, company_id, deal_id, branch_id")
     .eq("organization_id", orgId)
     .eq("id", meetingId)
     .maybeSingle();
@@ -219,6 +221,7 @@ export async function meetingDetailsAction(orgId: string, meetingId: string): Pr
       bufferAfter: row.buffer_after_minutes,
       participants: ids.map((id) => ({ userId: id, name: names.get(id) ?? "משתמש" })),
       subject: subjectOf(row),
+      branchId: row.branch_id,
     },
   };
 }

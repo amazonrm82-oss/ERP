@@ -1,5 +1,6 @@
 "use server";
 
+import { branchFromForm } from "@/features/branches/model";
 import { genderFromForm } from "@/features/gender/gender";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -106,6 +107,11 @@ async function saveNewLead(orgId: string, formData: FormData): Promise<Created> 
   if (!gender.ok) {
     return fail(gender.message, { fieldErrors: { gender: gender.message }, values: formValues(formData) });
   }
+  // BRN-01: the branch (only when the form has the field)
+  const branch = branchFromForm(formData);
+  if (!branch.ok) {
+    return fail(branch.message, { fieldErrors: { branch_id: branch.message }, values: formValues(formData) });
+  }
 
   // A repeat lead (same phone or email as a lead or contact the user can see)
   // is pointed out first; the user may still create a new one.
@@ -131,6 +137,7 @@ async function saveNewLead(orgId: string, formData: FormData): Promise<Created> 
       ...channel.patch,
       ...locale.patch,
       ...gender.patch,
+      ...branch.patch,
       ...customFieldsPatch(custom.customFields),
     })
     .select("id")
@@ -190,10 +197,15 @@ export async function updateLeadAction(
   if (!gender.ok) {
     return fail(gender.message, { fieldErrors: { gender: gender.message }, values: formValues(formData) });
   }
+  // BRN-01: the branch (only when the form has the field)
+  const branch = branchFromForm(formData);
+  if (!branch.ok) {
+    return fail(branch.message, { fieldErrors: { branch_id: branch.message }, values: formValues(formData) });
+  }
 
   const { data, error } = await context.supabase
     .from("leads")
-    .update({ ...parsed.data, ...campaignPatch, ...product.patch, ...channel.patch, ...locale.patch, ...gender.patch, ...customFieldsPatch(custom.customFields) })
+    .update({ ...parsed.data, ...campaignPatch, ...product.patch, ...channel.patch, ...locale.patch, ...gender.patch, ...branch.patch, ...customFieldsPatch(custom.customFields) })
     .eq("organization_id", orgId)
     .eq("id", leadId)
     .is("deleted_at", null)

@@ -27,6 +27,8 @@ const BUILT_IN: Record<ListObject, { columns: CatalogColumn[]; defaults: string[
       { key: "last_contact", label: "מגע אחרון" },
       // LEAD-04: the requested product from the catalog
       { key: "product", label: "מוצר מבוקש" },
+      // BRN-01: the branch (display only)
+      { key: "branch", label: "סניף" },
       { key: "created", label: "נוצר" },
       // GAP-12: the creation date in the system the record was imported from
       { key: "original_created", label: "תאריך יצירה מקורי" },
@@ -101,6 +103,8 @@ const BUILT_IN: Record<ListObject, { columns: CatalogColumn[]; defaults: string[
       { key: "contact", label: "איש קשר" },
       { key: "company", label: "חברה" },
       { key: "owner", label: "אחראי" },
+      // BRN-01: the branch (display only)
+      { key: "branch", label: "סניף" },
       { key: "expected_close", label: "צפי סגירה" },
       // DEAL-07: recurring revenue
       { key: "billing_kind", label: "סוג עסקה" },

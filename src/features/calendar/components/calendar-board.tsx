@@ -1,5 +1,6 @@
 "use client";
 
+import type { BranchOption } from "@/features/branches/model";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -101,6 +102,8 @@ type Props = {
   members: MemberOption[];
   // CAL-08: the organization's meeting types, for the meeting form
   meetingTypes: MeetingTypeChoice[];
+  // BRN-01: the business's branches when the meeting form shows the field
+  branches?: BranchOption[];
 };
 
 type DragMode = "time" | "month";
@@ -186,7 +189,7 @@ function itemClasses(item: CalendarEntry): string {
  * item is also a button that opens its details with a "move" form, so moving
  * works from the keyboard and with a screen reader.
  */
-export function CalendarBoard({ orgId, view, focusDay, days, today, items, timeZone, canMove, scope, people, autoView, holidays, members, meetingTypes }: Props) {
+export function CalendarBoard({ orgId, view, focusDay, days, today, items, timeZone, canMove, scope, people, autoView, holidays, members, meetingTypes, branches }: Props) {
   const router = useRouter();
   const [shown, showMoved] = useOptimistic(items, (state, moved: { id: string; startsAt: string; endsAt: string | null }) =>
     state.map((item) => (item.id === moved.id ? { ...item, startsAt: moved.startsAt, endsAt: moved.endsAt } : item)),
@@ -453,6 +456,7 @@ export function CalendarBoard({ orgId, view, focusDay, days, today, items, timeZ
             canMove={canMove}
             members={members}
             meetingTypes={meetingTypes}
+            branches={branches}
             onMove={(date, time) => {
               setOpenId(null);
               move(opened, date, time);
@@ -851,6 +855,7 @@ function ItemDetails({
   canMove,
   members,
   meetingTypes,
+  branches,
   onMove,
   onChanged,
   onBlockChanged,
@@ -861,6 +866,7 @@ function ItemDetails({
   canMove: boolean;
   members: MemberOption[];
   meetingTypes: MeetingTypeChoice[];
+  branches?: BranchOption[];
   onMove: (date: string, time: string) => void;
   onChanged: (change: MeetingChange, message?: string) => void;
   onBlockChanged: (message: string) => void;
@@ -989,6 +995,7 @@ function ItemDetails({
           subject={meeting.subject}
           members={members}
           meetingTypes={meetingTypes}
+          branches={branches}
           timeZone={timeZone}
           meetingId={meeting.id}
           title={meeting.title}
@@ -1007,6 +1014,7 @@ function ItemDetails({
             reminder_minutes: reminderChoice(meeting.reminderMinutes),
             buffer_before_minutes: String(meeting.bufferBefore),
             buffer_after_minutes: String(meeting.bufferAfter),
+            branch_id: meeting.branchId ?? "",
           }}
           onChanged={onChanged}
         />

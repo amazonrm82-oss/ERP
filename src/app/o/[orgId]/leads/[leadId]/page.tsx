@@ -1,5 +1,7 @@
 import { Suspense } from "react";
 
+import { getBranchPicker } from "@/features/branches/queries";
+import { branchName } from "@/features/branches/model";
 import { RecordConsents } from "@/features/consents/components/record-consents";
 import { RecordSignaturesCard } from "@/features/signatures/components/record-signatures-card";
 import { LibraryLinksCard } from "@/features/library-links/components/library-links-card";
@@ -114,13 +116,15 @@ export default async function LeadPage({ params, searchParams }: Props) {
   // FLD-06 part B: the names of the record links and files this record holds, as this viewer may read them
   const fields = await withFieldRefs(orgId, fieldDefs, [lead.custom_fields]);
   // LEAD-04: the requested product, and whether the plan has the product catalog
-  const [tags, owners, productsEnabled, requestedProduct, hasQuotes] = await Promise.all([
+  const [tags, owners, productsEnabled, requestedProduct, hasQuotes, branchPicker] = await Promise.all([
     listTags(orgId),
     getUserNames([lead.owner_id]),
     requestedProductEnabled(orgId),
     getRequestedProduct(orgId, lead.requested_product_id),
     // QUO-01
     orgHasFeature(orgId, "quotes"),
+    // BRN-01
+    getBranchPicker(orgId),
   ]);
 
   const name = leadDisplayName({ fullName: lead.full_name, email: lead.email, phone: lead.phone });
@@ -320,6 +324,7 @@ export default async function LeadPage({ params, searchParams }: Props) {
               preferredChannelSource: lead.preferred_channel_source,
               preferredLocale: lead.preferred_locale,
               gender: lead.gender,
+              branch: { id: lead.branch_id, name: branchName(branchPicker.options, lead.branch_id), pick: branchPicker.pick, options: branchPicker.options },
               // SEG-02 / DQL-04
               lastSource: lead.last_source_at
                 ? sourceRows({

@@ -96,6 +96,9 @@ export const EXPORT_TABLES: ReadonlyArray<ExportTable> = [
   { table: "document_templates", file: "document_templates.csv" },
   // FLD-11
   { table: "validation_rules", file: "validation_rules.csv" },
+  // BRN-01
+  { table: "branches", file: "branches.csv" },
+  { table: "member_default_branches", file: "member_default_branches.csv" },
   { table: "pipelines", file: "pipelines.csv" },
   { table: "stages", file: "stages.csv" },
   { table: "lead_statuses", file: "lead_statuses.csv" },

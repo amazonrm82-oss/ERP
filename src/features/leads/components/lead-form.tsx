@@ -24,6 +24,8 @@ import { RequestedProductPicker } from "@/features/requested-product/components/
 
 import { LeadCampaignFields } from "./lead-campaign-fields";
 import { GenderField } from "@/features/gender/components/gender-field";
+import { BranchField } from "@/features/branches/components/branch-field";
+import type { BranchOption } from "@/features/branches/model";
 
 import { LeadChannelField } from "./lead-channel-field";
 import { LeadLocaleField } from "./lead-locale-field";
@@ -45,6 +47,8 @@ type Props = {
   onCreated?: (id: string) => void;
   // UX-03: the signed-in user; with it the form remembers this user's last source and status in this business
   userId?: string;
+  // BRN-01: the business's branches when the field is shown (the plan holds `branches` and a branch is active)
+  branches?: BranchOption[];
 };
 
 // UX-03: how long typing must pause before the duplicate check asks
@@ -73,7 +77,7 @@ function readStored(key: string | null): string | null {
 }
 
 /** New lead form. On success the action redirects to the lead's page, or hands the new id to `onCreated`. */
-export function LeadForm({ orgId, statuses, sources, fields, reasons, products = false, prefill, onCreated, userId }: Props) {
+export function LeadForm({ orgId, statuses, sources, fields, reasons, products = false, prefill, onCreated, userId, branches }: Props) {
   // which action is fixed when the form mounts (the share screen always passes onCreated)
   const [stay] = useState(() => onCreated !== undefined);
   const [state, formAction] = useActionState<FormState<{ id: string }>, FormData>(
@@ -250,6 +254,7 @@ export function LeadForm({ orgId, statuses, sources, fields, reasons, products =
       <LeadChannelField value={values.preferred_channel ?? ""} error={errors.preferred_channel} />
       <LeadLocaleField value={values.preferred_locale ?? ""} error={errors.preferred_locale} />
       <GenderField value={values.gender ?? ""} error={errors.gender} className="sm:max-w-xs" />
+      {branches ? <BranchField options={branches} value={values.branch_id ?? ""} error={errors.branch_id} hint="בלי בחירה: סניף ברירת המחדל של האחראי." /> : null}
       <LeadCampaignFields values={values} errors={errors} />
       <TextareaField
         label="הודעה או הערה ראשונה"

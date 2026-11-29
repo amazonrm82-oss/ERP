@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { getBranchPicker } from "@/features/branches/queries";
 import { Badge } from "@/components/ui/badge";
 import { buttonClasses } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
@@ -83,9 +84,11 @@ export async function RecordDocumentsCard({ orgId, subject }: Props) {
   const promises = collection.inPlan ? await listPromises(orgId, ids) : { effective: new Map(), own: new Map() };
   const numbers = new Map(documents.map((d) => [d.id, d.number]));
   // DOC-02: each document's lines, and what a new document may name as its source or original
-  const [lines, sources] = await Promise.all([
+  const [lines, sources, branchPicker] = await Promise.all([
     listDocumentLines(orgId, ids),
     access.canRecord ? listDocumentSources(orgId, subject, documents) : Promise.resolve({ quotes: [], originals: [] }),
+    // BRN-01: the branch of a new document
+    getBranchPicker(orgId),
   ]);
   const titles = new Map(documents.map((d) => [d.id, documentTitle(d)]));
   // DOC-15: the customer's link to each document, for whoever records or issues documents; where a new link cannot be made
@@ -127,6 +130,7 @@ export async function RecordDocumentsCard({ orgId, subject }: Props) {
               // GAP-12: an opening balance is a contact's (or a company's, on its own card), never a deal's or an order's
               canOpening={access.canOpening && subject.kind === "contact"}
               sources={sources}
+              branches={branchPicker.pick ? branchPicker.options : undefined}
             /> : null}
           </span>
         }

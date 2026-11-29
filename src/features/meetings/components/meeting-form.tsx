@@ -1,5 +1,7 @@
 "use client";
 
+import { BranchField } from "@/features/branches/components/branch-field";
+import type { BranchOption } from "@/features/branches/model";
 import { useActionState, useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -38,6 +40,8 @@ export type MeetingFormValues = {
   buffer_after_minutes: string;
   // CAL-09: the meeting's place in its weekly series; absent or null = a single meeting
   series_index?: number | null;
+  // BRN-01: the meeting's branch, "" = none
+  branch_id?: string;
 };
 
 type Props = {
@@ -50,6 +54,8 @@ type Props = {
   members: MemberOption[];
   // CAL-08: the organization's meeting types (the form offers the active ones and the meeting's own)
   meetingTypes?: MeetingTypeChoice[];
+  // BRN-01: the business's branches when the field is shown
+  branches?: BranchOption[];
   timeZone: string;
   // message: the meeting was saved but something next to it was not (participants)
   onDone: (message?: string) => void;
@@ -65,7 +71,7 @@ function anHourLater(time: string): string {
 }
 
 /** New or edited meeting (CAL-01): what, when, where, who comes. */
-export function MeetingForm({ orgId, subject, meetingId, initial, members, meetingTypes = [], timeZone, onDone, onCancel }: Props) {
+export function MeetingForm({ orgId, subject, meetingId, initial, members, meetingTypes = [], branches, timeZone, onDone, onCancel }: Props) {
   const action = meetingId ? updateMeetingAction.bind(null, orgId, meetingId, subject) : createMeetingAction.bind(null, orgId, subject);
   const [state, formAction] = useActionState<MeetingFormState, FormData>(action, null);
   const failure = state && !state.ok ? state : null;
@@ -250,6 +256,14 @@ export function MeetingForm({ orgId, subject, meetingId, initial, members, meeti
           </option>
         ))}
       </SelectField>
+      {branches ? (
+        <BranchField
+          options={branches}
+          value={values?.branch_id ?? initial.branch_id ?? ""}
+          error={errors.branch_id}
+          hint={meetingId ? undefined : "בלי בחירה: סניף ברירת המחדל של המארגן."}
+        />
+      ) : null}
       {meetingId ? null : (
         <div className="space-y-3 rounded-md border border-line p-3">
           <Checkbox

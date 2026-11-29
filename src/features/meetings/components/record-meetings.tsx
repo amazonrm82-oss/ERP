@@ -1,4 +1,5 @@
 import { Badge } from "@/components/ui/badge";
+import { getBranchPicker } from "@/features/branches/queries";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import type { TimelineSubject } from "@/features/activities/schema";
 import { InviteFileLink } from "@/features/calendar-feed/components/invite-file-link";
@@ -33,7 +34,7 @@ type Props = {
  * meeting is a stacked block; forms open as a bottom sheet.
  */
 export async function RecordMeetings({ orgId, subject, canWrite, timeZone, userId }: Props) {
-  const [meetings, members, meetingTypes, punchBalances, orders, products] = await Promise.all([
+  const [meetings, members, meetingTypes, punchBalances, orders, products, branchPicker] = await Promise.all([
     listRecordMeetings(orgId, subject),
     canWrite ? listMembers(orgId) : Promise.resolve([]),
     listMeetingTypeChoices(orgId),
@@ -41,7 +42,10 @@ export async function RecordMeetings({ orgId, subject, canWrite, timeZone, userI
     subject.kind === "contact" ? usablePunchBalances(orgId, subject.id, timeZone) : Promise.resolve([]),
     getOrdersAccess(orgId),
     orgHasFeature(orgId, "products"),
+    // BRN-01
+    getBranchPicker(orgId),
   ]);
+  const branches = canWrite && branchPicker.pick ? branchPicker.options : undefined;
   // CAL-13: a held meeting's draft order (the button, the link, or why not), while orders and products are on; a meeting
   // that left "held" keeps the link to its draft. The database answers only for held meetings and meetings with a draft.
   const draftStates: Map<string, MeetingOrderDraftState> =
@@ -128,6 +132,7 @@ export async function RecordMeetings({ orgId, subject, canWrite, timeZone, userI
           subject={subject}
           members={options}
           meetingTypes={meetingTypes}
+          branches={branches}
           timeZone={timeZone}
           meetingId={meeting.id}
           title={meeting.title}
@@ -146,6 +151,7 @@ export async function RecordMeetings({ orgId, subject, canWrite, timeZone, userI
             reminder_minutes: reminderChoice(meeting.reminderMinutes),
             buffer_before_minutes: String(meeting.bufferBefore),
             buffer_after_minutes: String(meeting.bufferAfter),
+            branch_id: meeting.branchId ?? "",
           }}
         />
       ) : null}
@@ -159,7 +165,7 @@ export async function RecordMeetings({ orgId, subject, canWrite, timeZone, userI
       <CardHeader id="record-meetings-title" title={meetings.length > 0 ? `פגישות (${meetings.length})` : "פגישות"} />
       <CardBody className="space-y-4">
         {punchNote ? <p className="text-sm text-ink-soft">{punchNote}</p> : null}
-        {canWrite ? <NewMeetingButton orgId={orgId} subject={subject} members={options} meetingTypes={meetingTypes} timeZone={timeZone} initial={blank} note={punchNote} /> : null}
+        {canWrite ? <NewMeetingButton orgId={orgId} subject={subject} members={options} meetingTypes={meetingTypes} branches={branches} timeZone={timeZone} initial={blank} note={punchNote} /> : null}
         {meetings.length === 0 ? <p className="text-md text-ink-soft">אין עדיין פגישות עם הרשומה הזו.</p> : null}
         {upcoming.length > 0 ? (
           <section aria-labelledby="meetings-upcoming">

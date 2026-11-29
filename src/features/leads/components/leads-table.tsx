@@ -175,6 +175,9 @@ export function LeadsTable({ orgId, leads, statuses, sources, columns, catalog, 
               ) : null;
             case "product":
               return lead.requestedProductName ?? null;
+            // BRN-01
+            case "branch":
+              return lead.branchName ?? null;
             case "owner":
               return (
                 <InlineEdit

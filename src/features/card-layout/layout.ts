@@ -59,6 +59,8 @@ export const CARD_LAYOUT_BUILT_IN: Record<CardLayoutType, Array<{ key: string; l
     // HEB-01
     { key: "gender", label: "מגדר" },
     { key: "owner_id", label: "אחראי" },
+    // BRN-01
+    { key: "branch_id", label: "סניף" },
     { key: "budget", label: "תקציב" },
     { key: "last_contacted_at", label: "מגע אחרון" },
     { key: "created_at", label: "נוצר" },
@@ -107,6 +109,8 @@ export const CARD_LAYOUT_BUILT_IN: Record<CardLayoutType, Array<{ key: string; l
     { key: "lost_reason", label: "סיבת הפסד" },
     { key: "competitor", label: "מתחרה" },
     { key: "owner_id", label: "אחראי" },
+    // BRN-01
+    { key: "branch_id", label: "סניף" },
     { key: "created_at", label: "נוצרה" },
   ],
 };

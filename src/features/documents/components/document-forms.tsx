@@ -1,5 +1,7 @@
 "use client";
 
+import { BranchField } from "@/features/branches/components/branch-field";
+import type { BranchOption } from "@/features/branches/model";
 import { useActionState, useState, useTransition } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -114,6 +116,7 @@ function RecordForm({
   credit,
   canOpening,
   sources,
+  branches,
   onDone,
   onCancel,
 }: {
@@ -123,6 +126,7 @@ function RecordForm({
   credit: number;
   canOpening: boolean;
   sources: DocumentSources;
+  branches?: BranchOption[];
   onDone: (message: string | null) => void;
   onCancel: () => void;
 }) {
@@ -201,6 +205,7 @@ function RecordForm({
           error={errors.due_date}
         />
       ) : null}
+      {branches && !opening ? <BranchField options={branches} value={values?.branch_id ?? ""} error={errors.branch_id} hint="בלי בחירה: סניף ברירת המחדל שלך." /> : null}
       {isDocumentType(docType) && !opening ? <DetailsFields docType={docType} sources={sources} errors={errors} values={values} /> : null}
       {credit > 0 && hasBalance ? (
         // PAY-03: the customer's credit is allocated to the new document, oldest payment first, up to its amount
@@ -229,6 +234,7 @@ export function RecordDocumentButton({
   credit = 0,
   canOpening = false,
   sources = NO_SOURCES,
+  branches,
 }: {
   orgId: string;
   subject: Subject;
@@ -238,6 +244,8 @@ export function RecordDocumentButton({
   canOpening?: boolean;
   // DOC-02: the accepted quotes and the invoices a new document may name as its source or original
   sources?: DocumentSources;
+  // BRN-01: the business's branches when the field is shown
+  branches?: BranchOption[];
 }) {
   const [open, setOpen] = useState(false);
   // PAY-03: what the last save said (the credit it allocated), shown beside the button after the window closes
@@ -269,6 +277,7 @@ export function RecordDocumentButton({
             credit={credit}
             canOpening={canOpening}
             sources={sources}
+            branches={branches}
             onDone={(message) => {
               setOpen(false);
               setNotice(message && message !== "המסמך נרשם." ? message : null);

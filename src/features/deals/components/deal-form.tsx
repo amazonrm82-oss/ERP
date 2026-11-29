@@ -1,5 +1,7 @@
 "use client";
 
+import { BranchField } from "@/features/branches/components/branch-field";
+import type { BranchOption } from "@/features/branches/model";
 import { useActionState } from "react";
 
 import { ButtonLink } from "@/components/ui/button";
@@ -30,10 +32,12 @@ type Props = {
   defaultContact: SearchPickerChoice;
   defaultCompanyId: string;
   fields: FieldDefinition[];
+  // BRN-01: the business's branches when the field is shown
+  branches?: BranchOption[];
 };
 
 /** New deal form. On success the action redirects to the board. */
-export function DealForm({ orgId, pipelineId, stages, companies, defaultContact, defaultCompanyId, fields }: Props) {
+export function DealForm({ orgId, pipelineId, stages, companies, defaultContact, defaultCompanyId, fields, branches }: Props) {
   const [state, formAction] = useActionState<FormState, FormData>(createDealAction.bind(null, orgId), null);
   const failure = state && !state.ok ? state : null;
   const values = failure?.values ?? {};
@@ -111,6 +115,7 @@ export function DealForm({ orgId, pipelineId, stages, companies, defaultContact,
           error={errors.expected_close_date}
         />
       </div>
+      {branches ? <BranchField options={branches} value={values.branch_id ?? ""} error={errors.branch_id} hint="בלי בחירה: סניף ברירת המחדל של האחראי." /> : null}
       <RecurringFields initial={{ kind: null, amount: "", start: "", renewal: "" }} submitted={failure?.values} errors={errors} />
       <CustomFieldInputs definitions={fields} submitted={failure?.values} errors={errors} objectType="deal" />
       <ValidationRulesCheck orgId={orgId} objectType="deal" />

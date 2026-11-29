@@ -33,6 +33,8 @@ import { channelDetail, localeLabel } from "@/features/contacts/preferences";
 
 import { LeadCampaignFields } from "./lead-campaign-fields";
 import { GenderField } from "@/features/gender/components/gender-field";
+import { BranchField } from "@/features/branches/components/branch-field";
+import type { BranchOption } from "@/features/branches/model";
 import { genderLabel } from "@/features/gender/gender";
 
 import { LeadChannelField } from "./lead-channel-field";
@@ -70,6 +72,8 @@ export type LeadDetailsView = {
   preferredLocale?: string | null;
   // HEB-01: the stored gender code
   gender?: string | null;
+  // BRN-01: the stored branch (its name for reading), and the choices when the field may be set
+  branch?: { id: string | null; name: string | null; pick: boolean; options: BranchOption[] };
   // SEG-02: the latest automatic inquiry's source, campaign, UTM and time; empty when none arrived
   lastSource?: AttributionRow[];
   // DQL-04: the set parts of the first source this user may not change (null: owner or admin, nothing locked)
@@ -135,6 +139,8 @@ export function LeadDetailsCard({ orgId, lead, sources, canWrite, focus, layout 
             // HEB-01
             gender: { value: genderLabel(lead.gender) },
             owner_id: { value: lead.ownerName },
+            // BRN-01: shown only when the lead has a branch
+            branch_id: lead.branch?.name ? { value: lead.branch.name } : null,
             budget: { value: lead.budgetAgorot != null ? formatMoney(lead.budgetAgorot) : null },
             last_contacted_at: { value: lead.lastContactText ?? "אין עדיין" },
             created_at: { value: lead.createdAtText },
@@ -280,6 +286,7 @@ function LeadEditForm({ orgId, lead, sources, onDone, terms }: EditProps) {
           <LeadChannelField value={values?.preferred_channel ?? lead.preferredChannel ?? ""} error={errors.preferred_channel} />
           <LeadLocaleField value={values?.preferred_locale ?? lead.preferredLocale ?? ""} error={errors.preferred_locale} />
           <GenderField value={values?.gender ?? lead.gender ?? ""} error={errors.gender} className="sm:max-w-xs" />
+          {lead.branch?.pick ? <BranchField options={lead.branch.options} value={values?.branch_id ?? lead.branch.id ?? ""} error={errors.branch_id} /> : null}
           <TextareaField
             label="הודעה"
             name="message"

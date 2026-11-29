@@ -125,6 +125,9 @@ export function DealsTable({ orgId, deals, stages, columns, catalog, fields, sor
               ) : null;
             case "company":
               return deal.companyName;
+            // BRN-01
+            case "branch":
+              return deal.branchName ?? null;
             case "owner":
               return (
                 <InlineEdit

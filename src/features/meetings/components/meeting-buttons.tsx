@@ -1,5 +1,6 @@
 "use client";
 
+import type { BranchOption } from "@/features/branches/model";
 import { useCallback, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -22,6 +23,8 @@ type Common = {
   timeZone: string;
   // CAL-08: the organization's meeting types
   meetingTypes?: MeetingTypeChoice[];
+  // BRN-01: the business's branches when the field is shown
+  branches?: BranchOption[];
 };
 
 /** "פגישה חדשה" on a record's meetings card: the form opens as a sheet on a phone. */
@@ -31,6 +34,7 @@ export function NewMeetingButton({
   members,
   timeZone,
   meetingTypes,
+  branches,
   initial,
   note,
 }: Common & { initial: MeetingFormValues; note?: string | null }) {
@@ -67,6 +71,7 @@ export function NewMeetingButton({
             initial={initial}
             members={members}
             meetingTypes={meetingTypes}
+            branches={branches}
             timeZone={timeZone}
             onDone={saved}
             onCancel={close}
@@ -94,7 +99,7 @@ type ItemProps = Omit<Common, "subject"> & {
 export type MeetingChange = "edit" | "status" | "delete";
 
 /** The two things done to a meeting after it is set: say how it went, or change its details. */
-export function MeetingItemButtons({ orgId, subject, members, timeZone, meetingTypes, meetingId, title, status, outcome, initial, onChanged }: ItemProps) {
+export function MeetingItemButtons({ orgId, subject, members, timeZone, meetingTypes, branches, meetingId, title, status, outcome, initial, onChanged }: ItemProps) {
   const [open, setOpen] = useState<"status" | "edit" | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
   const close = useCallback(() => setOpen(null), []);
@@ -142,6 +147,7 @@ export function MeetingItemButtons({ orgId, subject, members, timeZone, meetingT
               initial={initial}
               members={members}
               meetingTypes={meetingTypes}
+              branches={branches}
               timeZone={timeZone}
               onDone={edited}
               onCancel={close}

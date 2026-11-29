@@ -405,6 +405,8 @@ export type MeetingStatus = "planned" | "held" | "cancelled" | "no_show";
 export type MeetingRow = {
   id: string;
   organization_id: string;
+  // BRN-01: the branch (display only; removing the branch clears it)
+  branch_id: string | null;
   title: string;
   meeting_type: string;
   starts_at: string;
@@ -440,6 +442,8 @@ export type MeetingRow = {
 };
 
 export type MeetingInsert = {
+  // BRN-01
+  branch_id?: string | null;
   organization_id: string;
   title: string;
   meeting_type?: MeetingType;
@@ -1468,6 +1472,30 @@ export type DocumentTemplateRow = {
   updated_at: string;
 };
 
+// BRN-01: a branch of the business (migration branches); display only, no rights. working_hours = CAP-09's shape.
+export type BranchRow = {
+  id: string;
+  organization_id: string;
+  name: string;
+  address: string | null;
+  phone: string | null;
+  working_hours: Json | null;
+  contact_user_id: string | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+// BRN-01: a member's default branch (one row per member)
+export type MemberDefaultBranchRow = {
+  id: string;
+  organization_id: string;
+  user_id: string;
+  branch_id: string;
+  created_at: string;
+  updated_at: string;
+};
+
 // FLD-11: a validation rule (migration validation_rules). object_type is fixed after insert; conditions = 1..5 parts
 // {field, op, value?} (src/features/validation-rules/rules.ts); message 1..200, one line.
 export type ValidationRuleRow = {
@@ -2079,6 +2107,8 @@ export type ContactInsert = {
 export type LeadRow = {
   id: string;
   organization_id: string;
+  // BRN-01: the branch (display only; removing the branch clears it)
+  branch_id: string | null;
   full_name: string | null;
   email: string | null;
   phone: string | null;
@@ -2141,6 +2171,8 @@ export type LeadRow = {
 };
 
 export type LeadInsert = {
+  // BRN-01
+  branch_id?: string | null;
   organization_id: string;
   import_job_id?: string | null;
   // GAP-12: written by an import only
@@ -2798,6 +2830,8 @@ export type PaymentCreditCompanyRow = {
 // accounting_documents). Never deleted; cancelled with a reason.
 export type AccountingDocumentRow = {
   id: string;
+  // BRN-01: the branch (display only; removing the branch clears it)
+  branch_id: string | null;
   // DOC-14 (owner (409) ב): a credit invoice's reason, written by the provider layer (server only)
   credit_reason: string | null;
   organization_id: string;
@@ -3458,6 +3492,8 @@ export type GoalRow = {
 export type DealRow = {
   id: string;
   organization_id: string;
+  // BRN-01: the branch (display only; removing the branch clears it)
+  branch_id: string | null;
   name: string;
   amount_agorot: number;
   currency: string;
@@ -3513,6 +3549,8 @@ export type DealRow = {
 };
 
 export type DealInsert = {
+  // BRN-01
+  branch_id?: string | null;
   organization_id: string;
   name: string;
   pipeline_id: string;
@@ -3771,6 +3809,18 @@ export type Database = {
         DocumentTemplateRow,
         { organization_id: string; name: string; kind?: string; record_type: string; body: string; is_active?: boolean; default_validity_months?: number | null; signer_fields?: Json },
         { name?: string; kind?: string; record_type?: string; body?: string; is_active?: boolean; default_validity_months?: number | null; signer_fields?: Json }
+      >;
+      // BRN-01: the organization is fixed (column-level grants)
+      branches: Table<
+        BranchRow,
+        { organization_id: string; name: string; address?: string | null; phone?: string | null; working_hours?: Json | null; contact_user_id?: string | null; is_active?: boolean },
+        { name?: string; address?: string | null; phone?: string | null; working_hours?: Json | null; contact_user_id?: string | null; is_active?: boolean }
+      >;
+      // BRN-01: the organization and the member are fixed
+      member_default_branches: Table<
+        MemberDefaultBranchRow,
+        { organization_id: string; user_id: string; branch_id: string },
+        { branch_id?: string }
       >;
       // FLD-11: the organization and the record type are fixed (column-level grants)
       validation_rules: Table<
@@ -4347,6 +4397,8 @@ export type Database = {
         AccountingDocumentRow,
         {
           organization_id: string;
+          // BRN-01: set when the document is recorded (insert-only grant)
+          branch_id?: string | null;
           deal_id?: string | null;
           contact_id?: string | null;
           order_id?: string | null;

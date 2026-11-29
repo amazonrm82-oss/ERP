@@ -1,5 +1,6 @@
 "use server";
 
+import { branchFromForm } from "@/features/branches/model";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { ZodError } from "zod";
@@ -105,6 +106,11 @@ export async function createDealAction(orgId: string, _prev: FormState, formData
   if (!custom.ok) {
     return custom;
   }
+  // BRN-01: the branch (only when the form has the field)
+  const branch = branchFromForm(formData);
+  if (!branch.ok) {
+    return fail(branch.message, { fieldErrors: { branch_id: branch.message }, values: formValues(formData) });
+  }
 
   // status / probability / closed_at are set by the database from the stage;
   // owner_id defaults to the creator.
@@ -118,6 +124,7 @@ export async function createDealAction(orgId: string, _prev: FormState, formData
     contact_id: parsed.data.contact_id,
     company_id: parsed.data.company_id,
     expected_close_date: parsed.data.expected_close_date,
+    ...branch.patch,
     ...customFieldsPatch(custom.customFields),
   }).select("id").single();
   if (error) {
@@ -433,6 +440,11 @@ export async function updateDealAction(
   if (!loss.ok) {
     return loss.state;
   }
+  // BRN-01: the branch (only when the form has the field)
+  const branch = branchFromForm(formData);
+  if (!branch.ok) {
+    return fail(branch.message, { fieldErrors: { branch_id: branch.message }, values: formValues(formData) });
+  }
   const { name, contact_id, company_id, expected_close_date } = parsed.data;
   // PL-03: a new contact or company prices only new lines; a deal with lines says so after the save
   const { data: before, error: beforeError } = await context.supabase
@@ -447,7 +459,7 @@ export async function updateDealAction(
   const customerChanged = before !== null && (before.contact_id !== contact_id || before.company_id !== company_id);
   const { data, error } = await context.supabase
     .from("deals")
-    .update({ name, contact_id, company_id, expected_close_date, amount_agorot: parsed.amount, ...(parsed.recurring ?? {}), ...(loss.loss ?? {}), ...customFieldsPatch(custom.customFields) })
+    .update({ name, contact_id, company_id, expected_close_date, amount_agorot: parsed.amount, ...(parsed.recurring ?? {}), ...(loss.loss ?? {}), ...branch.patch, ...customFieldsPatch(custom.customFields) })
     .eq("organization_id", orgId)
     .eq("id", dealId)
     .is("deleted_at", null)

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { getBranchPicker } from "@/features/branches/queries";
 import Form from "next/form";
 import Link from "next/link";
 
@@ -125,11 +126,13 @@ export default async function CalendarPage({ params, searchParams }: Props) {
   // `done` rides along on every link of the screen
   const done = showDone || undefined;
 
-  const [allMembers, teamData, meetingTypes, activityTypes] = await Promise.all([
+  const [allMembers, teamData, meetingTypes, activityTypes, branchPicker] = await Promise.all([
     listMembers(orgId),
     listCalendarTeams(orgId),
     listMeetingTypeChoices(orgId),
     listActivityTypes(orgId),
+    // BRN-01
+    getBranchPicker(orgId),
   ]);
   const typeById = new Map(meetingTypes.map((type) => [type.id, type]));
   const members = allMembers.filter((member) => member.status === "active").map((member) => ({ id: member.userId, name: member.name }));
@@ -323,6 +326,7 @@ export default async function CalendarPage({ params, searchParams }: Props) {
           holidays={holidays}
           members={context.canWrite ? members.map((member) => ({ userId: member.id, name: member.id === me ? `${member.name} (אני)` : member.name })) : []}
           meetingTypes={context.canWrite ? meetingTypes : []}
+          branches={context.canWrite && branchPicker.pick ? branchPicker.options : undefined}
         />
       </div>
 

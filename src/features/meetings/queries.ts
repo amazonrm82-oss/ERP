@@ -28,6 +28,8 @@ export type MeetingItem = {
   ownerId: string | null;
   ownerName: string | null;
   participants: { userId: string; name: string }[];
+  // BRN-01
+  branchId: string | null;
 };
 
 // a record's card shows this many; the calendar (CAL-02) shows the rest
@@ -39,7 +41,7 @@ export async function listRecordMeetings(orgId: string, subject: TimelineSubject
   const rows = must(
     await supabase
       .from("meetings")
-      .select("id, title, meeting_type, meeting_type_id, series_index, starts_at, ends_at, location, video_url, description, status, outcome, owner_id, reminder_minutes, buffer_before_minutes, buffer_after_minutes")
+      .select("id, title, meeting_type, meeting_type_id, series_index, starts_at, ends_at, location, video_url, description, status, outcome, owner_id, reminder_minutes, buffer_before_minutes, buffer_after_minutes, branch_id")
       .eq("organization_id", orgId)
       .eq(SUBJECT_COLUMN[subject.kind], subject.id)
       .order("starts_at", { ascending: false })
@@ -79,6 +81,7 @@ export async function listRecordMeetings(orgId: string, subject: TimelineSubject
     bufferAfter: row.buffer_after_minutes,
     ownerId: row.owner_id,
     ownerName: row.owner_id ? (names.get(row.owner_id) ?? null) : null,
+    branchId: row.branch_id,
     participants: participants
       .filter((p) => p.meeting_id === row.id)
       .map((p) => ({ userId: p.user_id, name: names.get(p.user_id) ?? "משתמש" })),

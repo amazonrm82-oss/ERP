@@ -1,6 +1,8 @@
 import "server-only";
 
 import { withComputedValues } from "@/features/computed-fields/values-server";
+import { listBranchOptions } from "@/features/branches/queries";
+import { branchName } from "@/features/branches/model";
 import { cache } from "react";
 
 import type { TimelineRow } from "@/features/activities/queries";
@@ -58,6 +60,8 @@ export type LeadListItem = {
   sourceId: string | null;
   // LEAD-04: the requested product's name (listLeads only)
   requestedProductName?: string | null;
+  // BRN-01: the branch's name (listLeads only)
+  branchName?: string | null;
   ownerId: string | null;
   ownerName: string | null;
   // LEAD-02: the last contact entry a person logged on the lead's timeline
@@ -125,7 +129,7 @@ export async function listLeads(
   const filtered = () => {
     let query = supabase
       .from("leads")
-      .select("id, full_name, phone, phone_e164, email, company_name, status_id, source_id, requested_product_id, owner_id, last_contacted_at, score, created_at, original_created_on, custom_fields, last_source_id, last_campaign, last_source_at")
+      .select("id, full_name, phone, phone_e164, email, company_name, status_id, source_id, requested_product_id, branch_id, owner_id, last_contacted_at, score, created_at, original_created_on, custom_fields, last_source_id, last_campaign, last_source_at")
       .eq("organization_id", orgId)
       .is("deleted_at", null);
 
@@ -166,9 +170,11 @@ export async function listLeads(
 
   const rows = data.slice(0, size);
   // LEAD-04: product names only when a row has one
-  const [owners, productNames] = await Promise.all([
+  const [owners, productNames, branches] = await Promise.all([
     getUserNames(rows.map((row) => row.owner_id)),
     requestedProductNames(orgId, rows.map((row) => row.requested_product_id)),
+    // BRN-01: read only when a row has a branch
+    rows.some((row) => row.branch_id) ? listBranchOptions(orgId) : Promise.resolve([]),
   ]);
 
   return {
@@ -187,6 +193,7 @@ export async function listLeads(
       statusId: row.status_id,
       sourceId: row.source_id,
       requestedProductName: row.requested_product_id ? (productNames.get(row.requested_product_id) ?? null) : null,
+      branchName: branchName(branches, row.branch_id),
       ownerId: row.owner_id,
       ownerName: row.owner_id ? (owners.get(row.owner_id) ?? null) : null,
       lastContactedAt: row.last_contacted_at,
@@ -209,7 +216,7 @@ export async function getLead(orgId: string, leadId: string) {
   const { data, error } = await supabase
     .from("leads")
     .select(
-      "id, full_name, phone, phone_e164, email, company_name, job_title, status_id, source_id, requested_product_id, preferred_channel, preferred_channel_source, preferred_locale, gender, message, disqualify_reason, owner_id, last_contacted_at, created_at, original_created_on, converted_at, converted_contact_id, converted_deal_id, custom_fields, tag_ids, campaign, utm, budget_agorot, referrer_url, landing_url, gclid, fbclid, ctwa_clid, meta_lead_id, last_source_id, last_campaign, last_utm, last_source_at",
+      "id, full_name, phone, phone_e164, email, company_name, job_title, status_id, source_id, requested_product_id, preferred_channel, preferred_channel_source, preferred_locale, gender, branch_id, message, disqualify_reason, owner_id, last_contacted_at, created_at, original_created_on, converted_at, converted_contact_id, converted_deal_id, custom_fields, tag_ids, campaign, utm, budget_agorot, referrer_url, landing_url, gclid, fbclid, ctwa_clid, meta_lead_id, last_source_id, last_campaign, last_utm, last_source_at",
     )
     .eq("organization_id", orgId)
     .eq("id", leadId)

@@ -1,5 +1,6 @@
 "use server";
 
+import { branchFromForm } from "@/features/branches/model";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
@@ -75,6 +76,9 @@ export async function recordDocumentAction(orgId: string, subject: Subject, _pre
   if (!details.ok) return fail(FORM_INVALID, { fieldErrors: details.fieldErrors, values: formValues(formData) });
   const lines = parseDocumentLines(text("lines"));
   if (!lines.ok) return fail(lines.message, { values: formValues(formData) });
+  // BRN-01: the branch (only when the form has the field)
+  const branch = branchFromForm(formData);
+  if (!branch.ok) return fail(branch.message, { fieldErrors: { branch_id: branch.message }, values: formValues(formData) });
   const { data: createdId, error } = await context.supabase.rpc("accounting_document_record", {
     p_org: orgId,
     p_document: {
@@ -91,6 +95,7 @@ export async function recordDocumentAction(orgId: string, subject: Subject, _pre
       vat_rate_bp: details.details.vatRateBp,
       quote_id: details.details.quoteId,
       original_document_id: details.details.originalDocumentId,
+      ...branch.patch,
     },
     p_lines: lines.lines.map((line) => ({
       description: line.description,
