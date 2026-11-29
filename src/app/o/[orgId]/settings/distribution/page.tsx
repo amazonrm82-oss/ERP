@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { getBranchPicker } from "@/features/branches/queries";
 import { Detail, DetailList } from "@/components/detail-list";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { TextLink } from "@/components/ui/text-link";
@@ -20,11 +21,13 @@ type Props = { params: Promise<{ orgId: string }> };
 export default async function DistributionSettingsPage({ params }: Props) {
   const { orgId } = await params;
   const { role, canWrite } = await getOrgContext(orgId);
-  const [settings, rules, members, canChoose] = await Promise.all([
+  const [settings, rules, members, canChoose, branchPicker] = await Promise.all([
     getDistributionSettings(orgId),
     listRoutingRules(orgId),
     listMembers(orgId),
     orgHasFeature(orgId, DISTRIBUTION_FEATURE),
+    // BRN-02: a rule on the lead's branch
+    getBranchPicker(orgId),
   ]);
   const choices = await getRuleChoices(orgId, rules);
   const editable = isAdminRole(role) && canWrite;
@@ -33,6 +36,8 @@ export default async function DistributionSettingsPage({ params }: Props) {
   const ruleChoices = {
     ...choices,
     people: members.filter((m) => m.status === "active" && m.role !== "viewer").map((m) => ({ id: m.userId, name: m.name })),
+    branches: branchPicker.options,
+    pickBranch: branchPicker.pick,
   };
   const method = effectiveMethod(settings.method, canChoose);
 

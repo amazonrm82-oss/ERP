@@ -1088,6 +1088,10 @@ describe("setup checklist and sample data (USR-04)", () => {
       // BRN-01 redefines app.plan_key_defaults(), public.plans_public() of _computed_fields.sql and
       // app.card_layout_builtin_keys() of _gender.sql last, and gives the branch_id column grants
       "_branches.sql",
+      // BRN-02 redefines app.branch_default_fill() of _branches.sql and app.lead_rule_match() / lead_routing_context() /
+      // lead_routing_rules_check() last; it widens lead_routing_rules_condition NOT VALID, which the next file validates
+      "_branch_routing_booking.sql",
+      "_branch_routing_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

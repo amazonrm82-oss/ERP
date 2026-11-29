@@ -98,16 +98,18 @@ export type RoutingRule = {
   locale: string | null;
   fieldKey: string | null;
   fieldValue: string | null;
+  // BRN-02: the lead's branch
+  branchId?: string | null;
   // a team or one person, exactly one of the two
   teamId: string | null;
   userId: string | null;
 };
 
-type ConditionNames = { source?: string; product?: string; field?: string };
+type ConditionNames = { source?: string; product?: string; field?: string; branch?: string };
 
 /** "ליד מהמקור X שמבקש את המוצר Y" in words; a missing name reads as "שנמחק". */
 export function ruleConditionText(
-  rule: Pick<RoutingRule, "sourceId" | "productId"> & Partial<Pick<RoutingRule, "locale" | "fieldKey" | "fieldValue">>,
+  rule: Pick<RoutingRule, "sourceId" | "productId"> & Partial<Pick<RoutingRule, "locale" | "fieldKey" | "fieldValue" | "branchId">>,
   names: ConditionNames = {},
 ): string {
   const parts: string[] = [];
@@ -115,6 +117,7 @@ export function ruleConditionText(
   if (rule.productId) parts.push(`שמבקש את המוצר "${names.product ?? "שנמחק"}"`);
   if (rule.locale) parts.push(`שמעדיף ${localeLabel(rule.locale) ?? rule.locale}`);
   if (rule.fieldKey) parts.push(`שב"${names.field ?? "שדה שנמחק"}" נבחר "${rule.fieldValue ?? ""}"`);
+  if (rule.branchId) parts.push(`מהסניף "${names.branch ?? "שנמחק"}"`);
   return `ליד ${parts.join(" ו")}`;
 }
 

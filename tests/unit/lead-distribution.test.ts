@@ -84,11 +84,13 @@ describe("lead distribution settings", () => {
     expect(ruleSchema.safeParse({ source_id: A, product_id: "", locale: "", field: "", target: "" }).success).toBe(false);
     expect(ruleSchema.safeParse({ source_id: A, product_id: "", locale: "", field: "", target: `group:${B}` }).success).toBe(false);
     expect(ruleSchema.safeParse({ source_id: A, product_id: "", locale: "", field: "", target: team }).data).toEqual({
-      source_id: A, product_id: null, locale: null, field_key: null, field_value: null, team_id: B, user_id: null,
+      source_id: A, product_id: null, locale: null, field_key: null, field_value: null, branch_id: null, team_id: B, user_id: null,
     });
     expect(ruleSchema.safeParse({ source_id: "", product_id: "", locale: "ar", field: "area|צפון", target: `user:${A}` }).data).toEqual({
-      source_id: null, product_id: null, locale: "ar", field_key: "area", field_value: "צפון", team_id: null, user_id: A,
+      source_id: null, product_id: null, locale: "ar", field_key: "area", field_value: "צפון", branch_id: null, team_id: null, user_id: A,
     });
+    // BRN-02: the lead's branch alone is a condition
+    expect(ruleSchema.safeParse({ source_id: "", product_id: "", locale: "", field: "", branch_id: B, target: team }).data?.branch_id).toBe(B);
     expect(ruleSchema.safeParse({ source_id: "", product_id: "", locale: "xx", field: "", target: team }).success).toBe(false);
     expect(ruleSchema.safeParse({ source_id: "", product_id: "", locale: "", field: "Area|x", target: team }).success).toBe(false);
     expect(ruleSchema.safeParse({ source_id: "", product_id: "", locale: "", field: "area|", target: team }).success).toBe(false);

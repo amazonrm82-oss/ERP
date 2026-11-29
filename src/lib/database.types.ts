@@ -306,6 +306,8 @@ export type LeadRoutingRuleRow = {
   locale: string | null;
   field_key: string | null;
   field_value: string | null;
+  // BRN-02: the lead's branch (removing the branch removes the rule)
+  branch_id: string | null;
   // a team or one person, exactly one of the two
   team_id: string | null;
   user_id: string | null;
@@ -320,6 +322,7 @@ type LeadRoutingRuleWrite = {
   locale?: string | null;
   field_key?: string | null;
   field_value?: string | null;
+  branch_id?: string | null;
   team_id?: string | null;
   user_id?: string | null;
 };
@@ -841,6 +844,8 @@ export type QrCodeWrite = {
 export type BookingPageRow = {
   id: string;
   organization_id: string;
+  // BRN-02: meetings booked through the page get this branch
+  branch_id: string | null;
   // the rep the page books with
   user_id: string;
   // the secret link (server-made)
@@ -864,6 +869,8 @@ export type BookingPageRow = {
 
 export type BookingPageInsert = {
   organization_id: string;
+  // BRN-02
+  branch_id?: string | null;
   user_id: string;
   title: string;
   intro?: string | null;
@@ -1583,6 +1590,8 @@ export type AssignMode = "owner" | "round_robin";
 export type FormRow = {
   id: string;
   organization_id: string;
+  // BRN-02: a new lead from the form gets this branch
+  branch_id: string | null;
   kind: string;
   name: string;
   // forms: public id in the embed code; webhooks: the secret in the URL
@@ -3897,6 +3906,8 @@ export type Database = {
         FormRow,
         {
           organization_id: string;
+          // BRN-02
+          branch_id?: string | null;
           kind?: FormKind;
           name: string;
           title?: string | null;
@@ -3948,6 +3959,8 @@ export type Database = {
           product_ids?: string[] | null;
           product_category_ids?: string[] | null;
           marketing_consent_channels?: string[];
+          // BRN-02
+          branch_id?: string | null;
         }
       >;
       // written only by intake_submit()

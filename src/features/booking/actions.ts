@@ -1,5 +1,6 @@
 "use server";
 
+import { branchFromForm } from "@/features/branches/model";
 import { randomUUID } from "node:crypto";
 
 import { revalidatePath } from "next/cache";
@@ -30,8 +31,13 @@ function parsePage(formData: FormData, userId: string) {
   if (!questions.ok) {
     return { ok: false as const, state: fail(questions.message, { values: formValues(formData) }) };
   }
+  // BRN-02: the page's branch (only when the form has the field)
+  const branch = branchFromForm(formData);
+  if (!branch.ok) {
+    return { ok: false as const, state: fail(branch.message, { fieldErrors: { branch_id: branch.message }, values: formValues(formData) }) };
+  }
   const { user_id, ...rest } = parsed.data;
-  const row: Omit<BookingPageInsert, "organization_id"> = { ...rest, user_id: user_id ?? userId, questions: questions.questions as unknown as Json };
+  const row: Omit<BookingPageInsert, "organization_id"> = { ...rest, ...branch.patch, user_id: user_id ?? userId, questions: questions.questions as unknown as Json };
   return { ok: true as const, row };
 }
 

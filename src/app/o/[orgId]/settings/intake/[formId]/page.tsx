@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { getBranchPicker } from "@/features/branches/queries";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
@@ -41,7 +42,7 @@ export default async function IntakeItemPage({ params }: Props) {
   if (!isUuid(formId) || !isAdminRole(role)) {
     notFound();
   }
-  const [intake, submissions, lookups, members, teams, origin, definitions, organization, productsOn, instantReplyOn] = await Promise.all([
+  const [intake, submissions, lookups, members, teams, origin, definitions, organization, productsOn, instantReplyOn, branchPicker] = await Promise.all([
     getIntake(orgId, formId),
     listSubmissions(orgId, formId),
     getLeadLookups(orgId),
@@ -54,6 +55,8 @@ export default async function IntakeItemPage({ params }: Props) {
     requestedProductEnabled(orgId),
     // SPD-04: the instant reply needs the instant_reply plan key
     orgHasFeature(orgId, "instant_reply"),
+    // BRN-02: the form's branch
+    getBranchPicker(orgId),
   ]);
   if (!intake) {
     notFound();
@@ -183,6 +186,7 @@ export default async function IntakeItemPage({ params }: Props) {
               businessName={organization?.name ?? ""}
               productChoices={productChoices}
               instantReplyAvailable={instantReplyOn && intake.kind === "form"}
+              branches={branchPicker.pick && (intake.kind === "form" || intake.kind === "webhook") ? branchPicker.options : undefined}
             />
           ) : (
             <p className="text-md text-ink-soft">העסק במצב קריאה בלבד.</p>

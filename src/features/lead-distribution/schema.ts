@@ -85,10 +85,12 @@ export const ruleSchema = z
     product_id: optionalId,
     locale: optionalLocale,
     field: optionalField,
+    // BRN-02: the lead's branch (offered while the plan holds `branches` and the business has an active branch)
+    branch_id: optionalId,
     target,
   })
-  .refine((rule) => rule.source_id !== null || rule.product_id !== null || rule.locale !== null || rule.field !== null, {
-    error: "יש לבחור לפחות תנאי אחד: מקור, מוצר, שפה או שדה.",
+  .refine((rule) => rule.source_id !== null || rule.product_id !== null || rule.locale !== null || rule.field !== null || rule.branch_id !== null, {
+    error: "יש לבחור לפחות תנאי אחד: מקור, מוצר, שפה, שדה או סניף.",
     path: ["source_id"],
   })
   .transform((rule) => ({
@@ -97,8 +99,9 @@ export const ruleSchema = z
     locale: rule.locale,
     field_key: rule.field?.key ?? null,
     field_value: rule.field?.option ?? null,
+    branch_id: rule.branch_id,
     team_id: rule.target.kind === "team" ? rule.target.id : null,
     user_id: rule.target.kind === "user" ? rule.target.id : null,
   }));
 
-export const RULE_FIELD_NAMES = ["source_id", "product_id", "locale", "field", "target"] as const;
+export const RULE_FIELD_NAMES = ["source_id", "product_id", "locale", "field", "branch_id", "target"] as const;

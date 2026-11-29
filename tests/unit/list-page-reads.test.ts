@@ -94,7 +94,8 @@ describe("list page lookups are read once per request (FXC-09)", () => {
     expect(editing.owners).toEqual([{ value: "u1", label: "דנה" }]);
     expect(lookups.statuses).toHaveLength(1);
     expect(tags).toHaveLength(1);
-    expect([...reads].sort()).toEqual(["lead_sources", "lead_statuses", "memberships", "profiles", "tags"]);
+    // BRN-02: the leads' branch filter reads the branches once too
+    expect([...reads].sort()).toEqual(["branches", "lead_sources", "lead_statuses", "memberships", "profiles", "tags"]);
   });
 
   it("each list type reads its own choices once", async () => {

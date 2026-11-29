@@ -224,6 +224,8 @@ export type CalendarQuery = {
   people?: string[];
   // CAL-02: also show done tasks and cancelled / no-show meetings (`done=1`)
   done?: boolean;
+  // BRN-02: only the meetings of one branch (`branch=<id>`; tasks have no branch and are left out)
+  branch?: string;
 };
 
 /** `done=1` in the URL: the calendar also shows what was done or cancelled. Anything else: hidden. */
@@ -253,6 +255,7 @@ export function calendarPath(orgId: string, query?: CalendarQuery): string {
   if (query.team) params.set("team", query.team);
   for (const person of query.people ?? []) params.append("p", person);
   if (query.done) params.set("done", "1");
+  if (query.branch) params.set("branch", query.branch);
   const qs = params.toString();
   return qs ? `${base}?${qs}` : base;
 }

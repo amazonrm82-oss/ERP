@@ -61,6 +61,8 @@ export async function listCalendarItems(
   range: { from: string; to: string },
   people: string[] | null,
   showDone = false,
+  // BRN-02: only the meetings of this branch; tasks (no branch) are left out
+  branchId: string | null = null,
 ): Promise<{ items: CalendarItem[]; truncated: boolean }> {
   if (people && people.length === 0) return { items: [], truncated: false };
   const supabase = await createClient();
@@ -83,10 +85,11 @@ export async function listCalendarItems(
     .lt("starts_at", range.to)
     .gt("ends_at", range.from);
   if (!showDone) meetingQuery = meetingQuery.not("status", "in", `(${HIDDEN_MEETING_STATUSES.join(",")})`);
+  if (branchId) meetingQuery = meetingQuery.eq("branch_id", branchId);
 
   const [meetingResult, taskResult] = await Promise.all([
     meetingQuery.order("starts_at").limit(CALENDAR_LIMIT + 1),
-    taskQuery.order("due_at").limit(CALENDAR_LIMIT + 1),
+    branchId ? Promise.resolve({ data: [], error: null }) : taskQuery.order("due_at").limit(CALENDAR_LIMIT + 1),
   ]);
   const meetingRows = must(meetingResult, "calendar meetings");
   const taskRows = must(taskResult, "calendar tasks");

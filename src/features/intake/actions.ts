@@ -1,5 +1,6 @@
 "use server";
 
+import { branchFromForm } from "@/features/branches/model";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
@@ -119,6 +120,9 @@ async function updateIntake(orgId: string, formId: string, _prev: FormState, for
   if (!parsed.success) {
     return invalid(parsed.error, formData);
   }
+  // BRN-02: the form's branch (only when the editor showed the field)
+  const branch = branchFromForm(formData);
+  if (!branch.ok) return fail(FORM_INVALID, { values: formValues(formData), fieldErrors: { branch_id: branch.message } });
   const { data: current, error: currentError } = await context.supabase
     .from("forms")
     .select("kind, product_choice, product_ids, product_category_ids")
@@ -208,7 +212,7 @@ async function updateIntake(orgId: string, formId: string, _prev: FormState, for
   const save = (patch: ProductPatch | Record<string, never>) =>
     context.supabase
       .from("forms")
-      .update({ ...settings, ...thanks, ...formOnly, ...patch, ...(fields !== undefined ? { fields } : {}) })
+      .update({ ...settings, ...thanks, ...formOnly, ...branch.patch, ...patch, ...(fields !== undefined ? { fields } : {}) })
       .eq("organization_id", orgId)
       .eq("id", formId)
       .select("id");

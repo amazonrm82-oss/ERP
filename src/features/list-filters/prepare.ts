@@ -1,5 +1,6 @@
 import "server-only";
 
+import { listBranchOptions } from "@/features/branches/queries";
 import { listActivityTypes } from "@/features/activity-types/queries";
 import { moneyColumnsEnabled } from "@/features/allocations/queries";
 import { debtColumnsEnabled } from "@/features/balances/queries";
@@ -35,6 +36,8 @@ function filterLookups(orgId: string, object: FilterObject) {
     object === "contact" || object === "company" ? debtColumnsEnabled(orgId) : false,
     // CON-11: "סטטוס לקוח" for owners and admins
     object === "contact" || object === "company" ? customerColumnsEnabled(orgId) : false,
+    // BRN-02: "סניף" on leads, deals and documents
+    object === "lead" || object === "deal" || object === "document" ? listBranchOptions(orgId) : [],
   ]);
 }
 
@@ -66,7 +69,7 @@ export async function prepareListFilter(
   extra: { stages?: Array<{ id: string; name: string }> } = {},
 ): Promise<PreparedFilter> {
   // memoized per request: the page has already read the context, and started the rest (startListFilterLookups)
-  const [context, [lookups, members, tags, types, activityTypes, money, debt, customer], companies, [categories, units]] = await Promise.all([
+  const [context, [lookups, members, tags, types, activityTypes, money, debt, customer, branches], companies, [categories, units]] = await Promise.all([
     getOrgContext(orgId),
     filterLookups(orgId, object),
     // CON-05: the primary company of a contact
@@ -86,6 +89,7 @@ export async function prepareListFilter(
     money,
     debt,
     customer,
+    branches: branches.map((b) => ({ value: b.id, label: b.isActive ? b.name : `${b.name} (כבוי)` })),
     members: members.map((m) => ({ value: m.userId, label: m.name })),
     tags: tags.map((t) => ({ value: t.id, label: t.name })),
     fields: customFields,

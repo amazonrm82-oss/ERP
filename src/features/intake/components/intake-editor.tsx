@@ -1,5 +1,7 @@
 "use client";
 
+import { BranchField } from "@/features/branches/components/branch-field";
+import type { BranchOption } from "@/features/branches/model";
 import { useActionState, useId, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
@@ -84,6 +86,8 @@ type EditProps = {
   productChoices?: ProductChoices | null;
   // SPD-04: whether the business has the instant_reply plan key (the switch shows only then)
   instantReplyAvailable?: boolean;
+  // BRN-02: the business's branches when the field is shown
+  branches?: BranchOption[];
 };
 
 /** LEAD-04 / CAP-08: the product question's lists and counts, read by the settings page. */
@@ -119,6 +123,7 @@ export function IntakeSettingsForm({
   businessName = "",
   productChoices = null,
   instantReplyAvailable = false,
+  branches,
 }: EditProps) {
   const [state, formAction] = useActionState<FormState, FormData>(updateIntakeAction.bind(null, orgId, intake.id), null);
   const failure = state && !state.ok ? state : null;
@@ -222,6 +227,14 @@ export function IntakeSettingsForm({
             ))}
           </SelectField>
         </div>
+        {branches ? (
+          <BranchField
+            options={branches}
+            value={values?.branch_id ?? intake.branchId ?? ""}
+            error={errors.branch_id}
+            hint="ליד חדש מהטופס מקבל את הסניף הזה, וכללי החלוקה לפי סניף חלים עליו. בלי סניף: סניף ברירת המחדל של האחראי."
+          />
+        ) : null}
       </fieldset>
       <label className="flex items-center gap-2.5 text-md">
         <input type="checkbox" name="is_active" defaultChecked={values ? values.is_active === "on" : intake.isActive} className="size-4.5 accent-accent" />

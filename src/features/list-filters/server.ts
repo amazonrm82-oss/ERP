@@ -78,6 +78,8 @@ type Lookups = {
   debt?: boolean;
   // CON-11: contacts and companies offer "סטטוס לקוח" only to owners and admins (the business-wide kept facts)
   customer?: boolean;
+  // BRN-02: leads, deals and documents offer "סניף" while the business has a branch (hidden ones too: records keep them)
+  branches?: Option[];
   members: Option[];
   tags: Option[];
   fields: FieldDefinition[];
@@ -107,6 +109,9 @@ export function filterFields(object: FilterObject, lookups: Lookups): ServerFiel
       : []),
   ];
 
+  // BRN-02: the record's branch; "ריק" = no branch
+  const branch: ServerField[] = lookups.branches && lookups.branches.length > 0 ? [{ key: "branch", label: "סניף", kind: "select", column: "branch_id", options: lookups.branches }] : [];
+
   // CON-11: the computed field public.customer_status (owners and admins); "ריק" = not a customer
   const customerStatus: ServerField = { key: "customer_status", label: "סטטוס לקוח", kind: "select", column: "customer_status", plain: true, options: [...CUSTOMER_STATUS_OPTIONS] };
 
@@ -125,6 +130,7 @@ export function filterFields(object: FilterObject, lookups: Lookups): ServerFiel
       text("last_campaign", "קמפיין אחרון", "last_campaign"),
       { key: "last_inquiry", label: "פנייה אחרונה", kind: "date", column: "last_source_at" },
       owner,
+      ...branch,
       tag,
       // LEAD-05: the score the business's rules give
       { key: "score", label: "ציון", kind: "number", column: "score" },
@@ -195,6 +201,7 @@ export function filterFields(object: FilterObject, lookups: Lookups): ServerFiel
         ],
       },
       owner,
+      ...branch,
       tag,
       { key: "expected_close", label: "צפי סגירה", kind: "day", column: "expected_close_date" },
       // DEAL-07: "not empty" = a recurring deal (a filter by kind needs its values in app.export_choice_values(); follow-up)
@@ -275,6 +282,7 @@ export function filterFields(object: FilterObject, lookups: Lookups): ServerFiel
       { key: "amount", label: "סכום (₪)", kind: "number", column: "amount_agorot", scale: 100 },
       { key: "status", label: "מצב", kind: "select", column: "status", plain: true, options: DOCUMENT_LIST_STATUSES.map((s) => ({ value: s, label: DOCUMENT_LIST_STATUS_LABELS[s] })) },
       { ...owner, key: "recorder", label: "נרשם על ידי", column: "created_by" },
+      ...branch,
       { ...created, label: "תאריך הרישום" },
     ],
     // LST-09: the payments (no tags or custom fields; the note is not filtered: it stays on the record's card)

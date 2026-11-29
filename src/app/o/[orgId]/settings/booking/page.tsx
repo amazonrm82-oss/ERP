@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { getBranchPicker } from "@/features/branches/queries";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/feedback";
 import { CalendarIcon } from "@/components/ui/icons";
@@ -23,13 +24,15 @@ export default async function BookingPagesPage({ params }: Props) {
   const { role, canWrite, user } = await getOrgContext(orgId);
   const admin = isAdminRole(role);
   const manager = role === "manager";
-  const [pages, types, lookups, members, origin, allowed] = await Promise.all([
+  const [pages, types, lookups, members, origin, allowed, branchPicker] = await Promise.all([
     listBookingPages(orgId),
     listMeetingTypeChoices(orgId),
     getLeadLookups(orgId),
     admin || manager ? listMembers(orgId) : Promise.resolve([]),
     siteOrigin(),
     orgHasFeature(orgId, "booking_page"),
+    // BRN-02: a page per branch
+    getBranchPicker(orgId),
   ]);
   const managed = manager ? await managedBookingReps(orgId, user.id) : null;
   const hours = await repHasHours(orgId, [...new Set(pages.map((p) => p.userId))]);
@@ -44,6 +47,7 @@ export default async function BookingPagesPage({ params }: Props) {
         ? members.filter((m) => m.status === "active" && m.role === "member" && managed.has(m.userId)).map((m) => ({ id: m.userId, name: m.name }))
         : null,
     linkBase: `${origin}${publicBookingPath("")}`,
+    branches: branchPicker.pick ? branchPicker.options : undefined,
   };
 
   return (

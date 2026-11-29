@@ -25,7 +25,7 @@ export async function listRoutingRules(orgId: string): Promise<RoutingRule[]> {
   const rows = must(
     await supabase
       .from("lead_routing_rules")
-      .select("id, position, is_active, source_id, product_id, locale, field_key, field_value, team_id, user_id")
+      .select("id, position, is_active, source_id, product_id, locale, field_key, field_value, branch_id, team_id, user_id")
       .eq("organization_id", orgId)
       .order("position", { ascending: true })
       .order("created_at", { ascending: true })
@@ -41,6 +41,7 @@ export async function listRoutingRules(orgId: string): Promise<RoutingRule[]> {
     locale: row.locale,
     fieldKey: row.field_key,
     fieldValue: row.field_value,
+    branchId: row.branch_id,
     teamId: row.team_id,
     userId: row.user_id,
   }));

@@ -1,5 +1,7 @@
 "use client";
 
+import { BranchField } from "@/features/branches/components/branch-field";
+import type { BranchOption } from "@/features/branches/model";
 import { useActionState, useCallback, useEffect, useId, useState } from "react";
 
 import { ActionButton } from "@/components/action-button";
@@ -43,6 +45,8 @@ type Shared = {
   reps: BookingOption[] | null;
   // the public link's start, e.g. https://app.example/f/book/
   linkBase: string;
+  // BRN-02: the business's branches when the field is shown
+  branches?: BranchOption[];
 };
 
 /** CAL-10: the booking pages the user may see, each with its link. */
@@ -169,7 +173,7 @@ export function AddBookingPageButton(shared: Shared) {
   );
 }
 
-function BookingPageForm({ orgId, types, sources, reps, page, onDone }: Shared & { page: BookingPageItem | null; onDone: () => void }) {
+function BookingPageForm({ orgId, types, sources, reps, branches, page, onDone }: Shared & { page: BookingPageItem | null; onDone: () => void }) {
   const action = page ? updateBookingPageAction.bind(null, orgId, page.id) : addBookingPageAction.bind(null, orgId);
   const [state, formAction] = useActionState<FormState, FormData>(action, null);
   const failure = state && !state.ok ? state : null;
@@ -287,6 +291,14 @@ function BookingPageForm({ orgId, types, sources, reps, page, onDone }: Shared &
           ))}
         </SelectField>
       </div>
+      {branches ? (
+        <BranchField
+          options={branches}
+          value={values?.branch_id ?? page?.branchId ?? ""}
+          error={errors.branch_id}
+          hint="פגישה שנקבעת בדף מקבלת את הסניף הזה, וגם ליד חדש שנוצר ממנה."
+        />
+      ) : null}
       <SelectField
         label="ביטול או שינוי בקישור האישי"
         name="cancel_notice_hours"

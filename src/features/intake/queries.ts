@@ -65,6 +65,8 @@ export type IntakeDetails = {
   sourceId: string | null;
   ownerId: string | null;
   teamId: string | null;
+  // BRN-02: a new lead from this form gets this branch
+  branchId: string | null;
   assignMode: "owner" | "round_robin";
   isActive: boolean;
   // CAP-05: the thank-you state's WhatsApp button; phone null = the business phone
@@ -92,7 +94,7 @@ export async function getIntake(orgId: string, formId: string): Promise<IntakeDe
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("forms")
-    .select("id, kind, name, token, title, intro, submit_label, success_message, redirect_url, fields, source_id, owner_id, team_id, assign_mode, is_active, whatsapp_button, whatsapp_phone, whatsapp_text, callback_choice, callback_slots_off, channel_choice, locale_choice, instant_reply, product_choice, product_ids, product_category_ids, marketing_consent_channels")
+    .select("id, kind, name, token, title, intro, submit_label, success_message, redirect_url, fields, source_id, owner_id, team_id, assign_mode, is_active, whatsapp_button, whatsapp_phone, whatsapp_text, callback_choice, callback_slots_off, channel_choice, locale_choice, instant_reply, product_choice, product_ids, product_category_ids, marketing_consent_channels, branch_id")
     .eq("organization_id", orgId)
     .eq("id", formId)
     // BIZ-02 / SPD-07: a business card's or site widget's form is managed with its card or widget, not here
@@ -118,6 +120,7 @@ export async function getIntake(orgId: string, formId: string): Promise<IntakeDe
     sourceId: data.source_id,
     ownerId: data.owner_id,
     teamId: data.team_id,
+    branchId: data.branch_id,
     assignMode: data.assign_mode === "round_robin" ? "round_robin" : "owner",
     isActive: data.is_active,
     whatsappButton: data.whatsapp_button,

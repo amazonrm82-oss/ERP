@@ -148,15 +148,19 @@ export default async function CalendarPage({ params, searchParams }: Props) {
   const teammate = pool.find((member) => member.id === whoParam && member.id !== me);
   // "who" on links: undefined = mine (or the whole team when a team is chosen)
   const who = teammate ? teammate.id : whoParam === "all" && !team ? "all" : undefined;
-  const scope: Pick<CalendarQuery, "who" | "team" | "done"> = { who, team: team?.id, done };
+  // BRN-02: one branch's meetings (a branch of the business; tasks have no branch)
+  const branchParam = firstParam(query.branch);
+  const branchFilter = branchPicker.options.find((option) => option.id === branchParam) ?? null;
+  const branch = branchFilter?.id;
+  const scope: Pick<CalendarQuery, "who" | "team" | "done" | "branch"> = { who, team: team?.id, done, branch };
 
   const side = view === "people" ? pickPeople({ requested: parsePeople(query.p), pool, me, teammates: teammatesOf(me, teamData.memberships), teamChosen: team !== null }) : null;
   // whose items to read; null = everyone the user can see
   const people = side ? side.people.map((p) => p.id) : teammate ? [teammate.id] : team ? pool.map((p) => p.id) : who === "all" ? null : [me];
-  const linkScope: CalendarQuery = view === "people" ? { team: team?.id, people: parsePeople(query.p).length > 0 ? side?.people.map((p) => p.id) : undefined, done } : scope;
+  const linkScope: CalendarQuery = view === "people" ? { team: team?.id, people: parsePeople(query.p).length > 0 ? side?.people.map((p) => p.id) : undefined, done, branch } : scope;
 
   const days = viewDays(view, day);
-  const { items, truncated } = await listCalendarItems(orgId, rangeBounds(days, timeZone), people, showDone);
+  const { items, truncated } = await listCalendarItems(orgId, rangeBounds(days, timeZone), people, showDone, branch ?? null);
   const entries = items.map((item) => entry(orgId, item, typeById, activityTypes));
   const holidays = Object.fromEntries(holidaysByDay(days[0], days[days.length - 1]));
 
@@ -173,13 +177,14 @@ export default async function CalendarPage({ params, searchParams }: Props) {
           : who === "all"
             ? " של כל מי שאני רואה"
             : " שלי";
+  const whereText = branchFilter ? ` בסניף ${branchFilter.name} (פגישות בלבד)` : "";
 
   return (
     <>
       <PrintHeader orgName={context.org.name} timeZone={timeZone} />
       <PageHeader
         title="יומן"
-        description={`פגישות ומשימות עם מועד${whose}.`}
+        description={`פגישות ומשימות עם מועד${whose}${whereText}.`}
         actions={
           <>
             {/* GAP-11: the shown days as a plain list on paper */}
@@ -233,6 +238,16 @@ export default async function CalendarPage({ params, searchParams }: Props) {
               ))}
             </SelectField>
           ) : null}
+          {branchPicker.options.length > 0 ? (
+            <SelectField label="סניף" name="branch" defaultValue={branch ?? ""} className="min-w-0 w-44">
+              <option value="">כל הסניפים</option>
+              {branchPicker.options.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.isActive ? option.name : `${option.name} (כבוי)`}
+                </option>
+              ))}
+            </SelectField>
+          ) : null}
           {view === "people" ? null : (
             <SelectField label="של מי" name="who" defaultValue={who ?? ""} className="min-w-0 w-48">
               {team ? (
@@ -276,6 +291,7 @@ export default async function CalendarPage({ params, searchParams }: Props) {
             {day !== today ? <input type="hidden" name="date" value={day} /> : null}
             {team ? <input type="hidden" name="team" value={team.id} /> : null}
             {showDone ? <input type="hidden" name="done" value="1" /> : null}
+            {branch ? <input type="hidden" name="branch" value={branch} /> : null}
             <fieldset>
               <legend className="mb-2 text-sm text-ink-soft">עד {formatNumber(PEOPLE_MAX)} אנשים{team ? ` מצוות ${team.name}` : ""}.</legend>
               <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
