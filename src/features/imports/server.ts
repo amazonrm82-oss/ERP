@@ -11,6 +11,7 @@ import { companySchema } from "@/features/companies/schema";
 import { companyTaxId, foreignCompanyNumber } from "@/features/companies/tax-id";
 import { parseCustomFields } from "@/features/custom-fields/values";
 import { inputName, type FieldDefinition } from "@/features/custom-fields/types";
+import { VALIDATION_HINT } from "@/features/validation-rules/rules";
 import type { Database, Json } from "@/lib/database.types";
 import { dbErrorMessage } from "@/lib/errors";
 import { normalizePhone } from "@/lib/phone";
@@ -469,7 +470,7 @@ function matchExisting(entity: ImportEntityKey, existing: Existing[], row: Prepa
 }
 
 /** Company ids by name for contacts. Missing companies are created, tagged with the import, so undoing it removes them. */
-async function resolveCompanies(ctx: ImportContext, rows: Prepared[], jobId: string): Promise<Map<string, string>> {
+async function resolveCompanies(ctx: ImportContext, rows: Prepared[], jobId: string, refused?: Map<string, string>): Promise<Map<string, string>> {
   const names = present(rows.map((r) => r.companyName));
   const ids = new Map<string, string>();
   if (names.length === 0) return ids;
@@ -481,16 +482,38 @@ async function resolveCompanies(ctx: ImportContext, rows: Prepared[], jobId: str
   for (const c of found) if (c.name && names.some((n) => same(n, c.name))) ids.set(key(c.name), c.id);
   const missing = names.filter((n) => !ids.has(key(n)));
   if (missing.length) {
-    const { data: created, error } = await ctx.supabase
-      .from("companies")
-      .insert(missing.map((n) => ({ organization_id: ctx.orgId, name: n, import_job_id: jobId })))
-      .select("id, name");
+    const make = (list: string[]) =>
+      ctx.supabase
+        .from("companies")
+        .insert(list.map((n) => ({ organization_id: ctx.orgId, name: n, import_job_id: jobId })))
+        .select("id, name");
+    const { data: created, error } = await make(missing);
+    if (error && isValidationRefusal(error)) {
+      // FLD-11 (534) ב: a validation rule of companies refused one of them: made one by one, and a refused name leaves its
+      // rows without a company, each saying why
+      for (const name of missing) {
+        const { data: one, error: oneError } = await make([name]);
+        if (oneError && isValidationRefusal(oneError)) refused?.set(key(name), dbErrorMessage(oneError, "החברה לא נוצרה."));
+        else if (oneError?.code === "P0001") throw new ImportStopped(dbErrorMessage(oneError, "הגעתם למגבלת החבילה."));
+        else if (oneError) throw new LookupFailed(oneError.message);
+        else for (const c of one) ids.set(key(c.name), c.id);
+      }
+      return ids;
+    }
     if (error?.code === "P0001") throw new ImportStopped(dbErrorMessage(error, "הגעתם למגבלת החבילה."));
     if (error) throw new LookupFailed(error.message);
     for (const c of created) ids.set(key(c.name), c.id);
   }
   return ids;
 }
+
+/** FLD-11: a validation rule refused the write (its own text is in the detail); it fails that row only. */
+export function isValidationRefusal(error: { code?: string; hint?: string | null }): boolean {
+  return error.code === "P0001" && error.hint === VALIDATION_HINT;
+}
+
+/** FLD-11 (534) ב: a contact imported without the company a validation rule kept from being created. */
+export const COMPANY_REFUSED = (name: string, reason: string) => `החברה "${name}" לא נוצרה ולכן לא שויכה: ${reason}`;
 
 export class ImportStopped extends Error {}
 
@@ -690,7 +713,13 @@ async function writeChunk(ctx: ImportContext, look: Lookups, prepared: Prepared[
     return outcomes.sort((a, b) => a.row - b.row);
   }
 
-  const companies = ctx.entity === "contact" ? await resolveCompanies(ctx, toInsert, jobId) : new Map<string, string>();
+  // FLD-11: names a validation rule kept from being created, with the rule's text
+  const refusedCompanies = new Map<string, string>();
+  const companies = ctx.entity === "contact" ? await resolveCompanies(ctx, toInsert, jobId, refusedCompanies) : new Map<string, string>();
+  for (const row of toInsert) {
+    const reason = row.companyName ? refusedCompanies.get(key(row.companyName)) : undefined;
+    if (reason && row.companyName) row.warning = joinWarnings(row.warning, COMPANY_REFUSED(row.companyName, reason));
+  }
   // GAP-12: every new record gets its id here, so a row's note reaches its own record (every row of one insert sends
   // the same columns)
   const newIds = new Map(toInsert.map((row) => [row.row, randomUUID()]));
@@ -730,14 +759,15 @@ async function writeChunk(ctx: ImportContext, look: Lookups, prepared: Prepared[
     const { ids, error } = await insert(toInsert);
     if (!error) {
       toInsert.forEach((row, i) => created(row, ids[i]));
-    } else if (error.code === "P0001") {
+    } else if (error.code === "P0001" && !isValidationRefusal(error)) {
       // a plan limit: stop the whole import, nothing after this will fit either
       throw new ImportStopped(dbErrorMessage(error, "הגעתם למגבלת החבילה."));
     } else {
-      // one bad row fails the batch: insert one by one to find it
+      // one bad row fails the batch (FLD-11 (534) ב: a validation rule's refusal too): insert one by one, each request its
+      // own statement, so the refused row fails alone with its reason (the rule's own text) and the others are written
       for (const row of toInsert) {
         const { ids: one, error: rowError } = await insert([row]);
-        if (rowError?.code === "P0001") throw new ImportStopped(dbErrorMessage(rowError, "הגעתם למגבלת החבילה."));
+        if (rowError?.code === "P0001" && !isValidationRefusal(rowError)) throw new ImportStopped(dbErrorMessage(rowError, "הגעתם למגבלת החבילה."));
         if (rowError) outcomes.push({ row: row.row, status: "failed", message: dbErrorMessage(rowError, "השמירה נכשלה.") });
         else created(row, one[0]);
       }

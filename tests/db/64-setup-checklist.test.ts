@@ -1074,6 +1074,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       // app.signature_pdf_source() of _in_person_signing.sql and app.document_templates_guard() of _contract_renewals.sql last,
       // and gives the column grants on signer_fields after _signature_documents.sql's revoke all
       "_signature_signer_fields.sql",
+      // FLD-11 (534) ב redefines app.validation_rules_for_write() and app.validation_rules_enforce() of _validation_rules.sql
+      // last (an import's rows are judged too) and takes the grant of app.validation_import_insert_running() away
+      "_validation_rules_imports.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
