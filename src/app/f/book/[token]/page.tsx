@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { hoursLines } from "@/features/branches/model";
+import { WEEKDAYS } from "@/features/profile/working-hours";
 import { headers } from "next/headers";
 import Link from "next/link";
 import { cache } from "react";
@@ -94,6 +96,22 @@ export default async function PublicBookingPage({ params, searchParams }: Props)
           subtitle={`${page.business}${page.rep && page.rep !== page.business ? ` · עם ${page.rep}` : ""}`}
         />
         <p className="mt-1 text-md text-ink-soft">{details.join(" · ")}</p>
+        {page.branch ? (
+          // BRN-02 (546 א): the branch the meeting is at
+          <section aria-labelledby="booking-branch" className="mt-3 rounded-lg border border-line bg-surface p-4 text-md">
+            <h2 id="booking-branch" className="font-semibold">
+              סניף {page.branch.name}
+            </h2>
+            {page.branch.address ? <p className="mt-1 break-words text-ink-soft">{page.branch.address}</p> : null}
+            {hoursLines(page.branch.hours, WEEKDAYS).length > 0 ? (
+              <ul className="mt-2 space-y-0.5 text-sm text-ink-soft" aria-label="שעות פעילות">
+                {hoursLines(page.branch.hours, WEEKDAYS).map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            ) : null}
+          </section>
+        ) : null}
         {page.intro ? <p className="mt-3 whitespace-pre-wrap">{page.intro}</p> : null}
 
         {picked ? (

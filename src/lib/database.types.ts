@@ -4744,10 +4744,10 @@ export type Database = {
         Returns: Json;
       };
       // reports (migration 0011): security invoker, RLS decides what is counted; all return jsonb
-      report_leads_by_source: { Args: { p_org: string; p_from: string; p_to: string; p_owner?: string | null }; Returns: Json };
+      report_leads_by_source: { Args: { p_org: string; p_from: string; p_to: string; p_owner?: string | null; p_branch?: string | null }; Returns: Json };
       report_funnel: { Args: { p_org: string; p_from: string; p_to: string; p_owner?: string | null; p_pipeline?: string | null }; Returns: Json };
-      report_response_time: { Args: { p_org: string; p_from: string; p_to: string; p_owner?: string | null }; Returns: Json };
-      report_response_breakdown: { Args: { p_org: string; p_from: string; p_to: string; p_owner?: string | null }; Returns: Json };
+      report_response_time: { Args: { p_org: string; p_from: string; p_to: string; p_owner?: string | null; p_branch?: string | null }; Returns: Json };
+      report_response_breakdown: { Args: { p_org: string; p_from: string; p_to: string; p_owner?: string | null; p_branch?: string | null }; Returns: Json };
       report_rep_performance: { Args: { p_org: string; p_from: string; p_to: string; p_pipeline?: string | null }; Returns: Json };
       report_activity: { Args: { p_org: string; p_from: string; p_to: string; p_owner?: string | null }; Returns: Json };
       report_forecast: { Args: { p_org: string; p_pipeline?: string | null; p_owner?: string | null }; Returns: Json };
@@ -4757,7 +4757,7 @@ export type Database = {
       report_stuck_deals: { Args: { p_org: string; p_pipeline?: string | null; p_owner?: string | null; p_days?: number }; Returns: Json };
       // DEAL-02: report_stuck_deals' rows for the listed deals, no cap
       deal_attention: { Args: { p_org: string; p_deals: string[] }; Returns: Json };
-      report_revenue: { Args: { p_org: string; p_from: string; p_to: string; p_pipeline?: string | null; p_owner?: string | null }; Returns: Json };
+      report_revenue: { Args: { p_org: string; p_from: string; p_to: string; p_pipeline?: string | null; p_owner?: string | null; p_branch?: string | null }; Returns: Json };
       // RPT-01: the won deals' lines by product and billing
       report_revenue_by_product: { Args: { p_org: string; p_from: string; p_to: string; p_pipeline?: string | null; p_owner?: string | null }; Returns: Json };
       // SEG-02: revenue of won deals by first source and campaign

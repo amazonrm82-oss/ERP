@@ -35,7 +35,8 @@ import { responseTargetLabels } from "./response-target";
 import { parseReportData, type ReportFunction } from "./schemas";
 import { must, errorCode } from "@/lib/db-read";
 
-export type ReportFilters = { period: Period; ownerId: string | null; pipelineId: string | null };
+// BRN-02 (544 א): branchId on the reports that offer "branch" (absent = every branch)
+export type ReportFilters = { period: Period; ownerId: string | null; pipelineId: string | null; branchId?: string | null };
 
 type Obj = Record<string, unknown>;
 
@@ -233,11 +234,12 @@ export async function buildReport(orgId: string, key: string, filters: ReportFil
   const newLeads = `${L.plural} ${byGender(L, "חדשים", "חדשות")}`;
   const averageDeal = `${D.singular} ${byGender(D, "ממוצע", "ממוצעת")}`;
   const { period, ownerId, pipelineId } = filters;
+  const branchId = filters.branchId ?? null;
   const range = { p_org: orgId, p_from: period.from, p_to: period.to };
 
   switch (key) {
     case "sources": {
-      const rows = list(await rpc("report_leads_by_source", { ...range, p_owner: ownerId }));
+      const rows = list(await rpc("report_leads_by_source", { ...range, p_owner: ownerId, p_branch: branchId }));
       const supabase = await createClient();
       const sources = must(await supabase.from("lead_sources").select("id, name").eq("organization_id", orgId), "lead_sources");
       const sourceName = new Map((sources ?? []).map((s) => [s.id, s.name]));
@@ -351,8 +353,8 @@ export async function buildReport(orgId: string, key: string, filters: ReportFil
 
     case "response": {
       const [ownerData, breakdownData] = await Promise.all([
-        rpc("report_response_time", { ...range, p_owner: ownerId }),
-        rpc("report_response_breakdown", { ...range, p_owner: ownerId }),
+        rpc("report_response_time", { ...range, p_owner: ownerId, p_branch: branchId }),
+        rpc("report_response_breakdown", { ...range, p_owner: ownerId, p_branch: branchId }),
       ]);
       const rows = list(ownerData);
       const breakdown = obj(breakdownData);
@@ -823,7 +825,7 @@ export async function buildReport(orgId: string, key: string, filters: ReportFil
     }
 
     case "revenue": {
-      const data = obj(await rpc("report_revenue", { ...range, p_pipeline: pipelineId, p_owner: ownerId }));
+      const data = obj(await rpc("report_revenue", { ...range, p_pipeline: pipelineId, p_owner: ownerId, p_branch: branchId }));
       const byMonth = list(data.by_month as Json);
       const byOwner = list(data.by_owner as Json);
       const byCustomer = list(data.by_customer as Json);

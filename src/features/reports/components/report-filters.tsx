@@ -21,10 +21,13 @@ type Props = {
   pipelines: Option[];
   // what "no pipeline chosen" means for this report
   pipelineEmptyLabel: string;
+  // BRN-02 (544 א): the business's branches (none = no branch filter)
+  branchId?: string;
+  branches?: Option[];
 };
 
 /** A plain GET form: the filters live in the URL, so a report can be bookmarked or shared. */
-export function ReportFilters({ filters, period, ownerId, ownerLabel = "אחראי", owners, pipelineId, pipelines, pipelineEmptyLabel }: Props) {
+export function ReportFilters({ filters, period, ownerId, ownerLabel = "אחראי", owners, pipelineId, pipelines, pipelineEmptyLabel, branchId = "", branches = [] }: Props) {
   const [periodKey, setPeriodKey] = useState(period.key);
   // PKG-07: a report of the present state with nothing to choose has no filter bar
   if (filters.length === 0) return null;
@@ -61,6 +64,16 @@ export function ReportFilters({ filters, period, ownerId, ownerLabel = "אחרא
         <SelectField label="תהליך מכירה" name="pipeline" defaultValue={pipelineId} className="w-44">
           <option value="">{pipelineEmptyLabel}</option>
           {pipelines.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </SelectField>
+      ) : null}
+      {filters.includes("branch") && branches.length > 0 ? (
+        <SelectField label="סניף" name="branch" defaultValue={branchId} className="w-44">
+          <option value="">כל הסניפים</option>
+          {branches.map((option) => (
             <option key={option.value} value={option.value}>
               {option.label}
             </option>

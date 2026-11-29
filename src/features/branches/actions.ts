@@ -1,5 +1,8 @@
 "use server";
 
+import { listRoutingRules } from "@/features/lead-distribution/queries";
+import { ruleConditionText } from "@/features/lead-distribution/settings";
+import { listBranchOptions } from "./queries";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
@@ -94,6 +97,21 @@ export async function updateBranchAction(orgId: string, branchId: string, _prev:
   return ok();
 }
 
+/** "The rule 'ליד מהסניף X הולך ל...' uses the branch", with where to change it; the plain message when the rule is unreadable. */
+async function inRuleMessage(orgId: string, ruleId: string): Promise<string> {
+  const plain = dbErrorMessage({ code: "P0001", hint: "branch:in_rule" });
+  if (!uuid.safeParse(ruleId.trim()).success) return plain;
+  try {
+    const [rules, choices] = await Promise.all([listRoutingRules(orgId), listBranchOptions(orgId)]);
+    const rule = rules.find((r) => r.id === ruleId.trim());
+    if (!rule) return plain;
+    const condition = ruleConditionText(rule, { branch: rule.branchId ? choices.find((b) => b.id === rule.branchId)?.name : undefined });
+    return `אי אפשר למחוק את הסניף: הכלל "${condition}" (כלל מספר ${rules.indexOf(rule) + 1}) בהגדרות חלוקת הלידים משתמש בו. שנו או מחקו את הכלל, ואז מחקו את הסניף, או כבו את הסניף במקום זה.`;
+  } catch {
+    return plain;
+  }
+}
+
 /** A branch switched off stays on its records and leaves the pickers. */
 export async function setBranchActiveAction(orgId: string, branchId: string, isActive: boolean): Promise<ActionResult> {
   if (!validArg(booleanArg, isActive)) return fail(INVALID_ARGS);
@@ -116,6 +134,8 @@ export async function deleteBranchAction(orgId: string, branchId: string): Promi
   const context = await actionContext(orgId, branchId);
   if (!context.ok) return context;
   const { data, error } = await context.supabase.from("branches").delete().eq("organization_id", orgId).eq("id", branchId).select("id");
+  // BRN-02 (owner (545) ב): a branch a distribution rule uses stays; the message names the rule
+  if (error?.hint === "branch:in_rule") return fail(await inRuleMessage(orgId, error.details ?? ""));
   if (error) return fail(dbErrorMessage(error));
   if (data.length === 0) return fail(NOT_FOUND_OR_FORBIDDEN);
   revalidateBranches(orgId);

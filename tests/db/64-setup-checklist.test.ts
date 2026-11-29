@@ -1092,6 +1092,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // lead_routing_rules_check() last; it widens lead_routing_rules_condition NOT VALID, which the next file validates
       "_branch_routing_booking.sql",
       "_branch_routing_validate.sql",
+      // the owner's answers 544-546 redefine public.booking_page_public() of _privacy_notice_public_pages.sql last
+      "_branch_answers.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

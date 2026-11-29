@@ -1,5 +1,6 @@
 // CAL-10: the public booking page's data, parsed from public.booking_page_public() / booking_submit(). Pure (unit-tested).
 
+import { readWorkingHours, type WorkingHours } from "@/features/profile/working-hours";
 import { isHexColor } from "@/features/branding/color";
 import { isLogoPath } from "@/features/branding/logo";
 import { builtWithVisible } from "@/features/built-with/visibility";
@@ -27,6 +28,8 @@ export type PublicBooking = {
   slots: string[];
   // LEGAL-2 (4): the business's name and contact for the privacy notice under the booking form (null before the migration)
   notice: PublicNoticeContact | null;
+  // BRN-02 (546 א): the page's branch (name, address, weekly hours); null without one
+  branch: { name: string; address: string | null; hours: WorkingHours | null } | null;
 };
 
 export type BookingConfirmation = {
@@ -97,7 +100,16 @@ export function publicBookingFrom(data: unknown): PublicBooking | null {
     from: data.from as string,
     slots: Array.isArray(data.slots) ? data.slots.filter((s): s is string => typeof s === "string" && !Number.isNaN(Date.parse(s))) : [],
     notice: noticeContactFrom(data.notice),
+    branch: branchFrom(data.branch),
   };
+}
+
+/** BRN-02 (546 א): the page's branch as booking_page_public() answers it; null for none or a malformed one. */
+function branchFrom(value: unknown): PublicBooking["branch"] {
+  if (!isObject(value)) return null;
+  const name = text(value.name);
+  if (!name) return null;
+  return { name, address: text(value.address), hours: readWorkingHours(value.working_hours) };
 }
 
 /** The reply of booking_submit() for a booking that was made; null otherwise. */

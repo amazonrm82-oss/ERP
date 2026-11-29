@@ -12,6 +12,8 @@ describe("branches in distribution, forms and booking pages (BRN-02)", () => {
   let org: string, north: string, south: string, token: string, formId: string;
   const setFeatures = (features: Record<string, boolean>) =>
     asAdmin((q) => q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [org, JSON.stringify(features)]));
+  const setFeaturesOf = (id: string, features: Record<string, boolean>) =>
+    asAdmin((q) => q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [id, JSON.stringify(features)]));
   const submit = (phone: string) =>
     asService(async (q) => (await q<{ r: { lead_id: string } }>("select public.intake_submit($1, 'webhook', $2) as r", [token, JSON.stringify({ full_name: "פונה", phone })])).rows[0].r.lead_id);
   const leadRow = (id: string) =>
@@ -72,13 +74,30 @@ describe("branches in distribution, forms and booking pages (BRN-02)", () => {
     await setFeatures({ branches: true, lead_distribution: true });
   });
 
-  it("a rule needs a condition; removing its branch removes the rule", async () => {
+  it("a rule needs a condition; a branch a rule uses is not removed (owner (545) ב)", async () => {
     expect((await pgError(asUser(owner.id, (q) => q("insert into public.lead_routing_rules (organization_id, user_id) values ($1, $2)", [org, repA.id])))).code).toBe("23514");
-    await asUser(owner.id, (q) => q("insert into public.lead_routing_rules (organization_id, branch_id, user_id) values ($1, $2, $3)", [org, south, repA.id]));
-    expect(await asAdmin((q) => count(q, "select 1 from public.lead_routing_rules where branch_id = $1", [south]))).toBe(1);
-    await asUser(owner.id, (q) => q("delete from public.branches where id = $1", [south]));
-    expect(await asAdmin((q) => count(q, "select 1 from public.lead_routing_rules where organization_id = $1 and branch_id is null and source_id is null and product_id is null and locale is null and field_key is null", [org]))).toBe(0);
+    const rule = await asUser(owner.id, async (q) =>
+      (await q<{ id: string }>("insert into public.lead_routing_rules (organization_id, branch_id, user_id) values ($1, $2, $3) returning id", [org, south, repA.id])).rows[0].id,
+    );
+    const refused = (await pgError(asUser(owner.id, (q) => q("delete from public.branches where id = $1", [south])))) as { hint?: string; detail?: string };
+    expect(refused.hint).toBe("branch:in_rule");
+    expect(refused.detail).toBe(rule);
+    // the server's own delete is refused the same way; the rule's removal frees the branch
+    expect((await pgError(asAdmin((q) => q("delete from public.branches where id = $1", [south])))).hint).toBe("branch:in_rule");
+    await asUser(owner.id, (q) => q("delete from public.lead_routing_rules where id = $1", [rule]));
+    expect((await asUser(owner.id, (q) => q("delete from public.branches where id = $1", [south]))).rowCount).toBe(1);
     south = await asUser(owner.id, async (q) => (await q<{ id: string }>("insert into public.branches (organization_id, name) values ($1, 'דרום') returning id", [org])).rows[0].id);
+  });
+
+  it("deleting the business takes its branches and their rules", async () => {
+    const other = await createOrg(owner.id, "עסק נמחק");
+    await setFeaturesOf(other, { branches: true, lead_distribution: true });
+    await asUser(owner.id, async (q) => {
+      const b = (await q<{ id: string }>("insert into public.branches (organization_id, name) values ($1, 'סניף') returning id", [other])).rows[0].id;
+      await q("insert into public.lead_routing_rules (organization_id, branch_id, user_id) values ($1, $2, $3)", [other, b, owner.id]);
+    });
+    await asAdmin((q) => q("delete from public.organizations where id = $1", [other]));
+    expect(await asAdmin((q) => count(q, "select 1 from public.branches where organization_id = $1", [other]))).toBe(0);
   });
 
   it("a booking through a page gives its meeting, and the lead it made, the page's branch", async () => {

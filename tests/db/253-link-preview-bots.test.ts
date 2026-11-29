@@ -536,7 +536,10 @@ describe("link previews for preview bots (WAB-05)", () => {
     "public.order_public(text,text)": "477cbe3ea6f34183de905026816b843f",
     // LEGAL-2 (privacy_notice_public_pages) adds only `notice` to the full answer; the not-found, unavailable and rate-limited
     // branches are unchanged (rechecked 12 November 2026 against the matrix above)
-    "public.booking_page_public(text,date,text)": "6f165e5c46ac541ad83b25601367d368",
+    // BRN-02 (branch_answers, owner (546) א) adds only `branch` (name, address, working hours of the page's active branch,
+    // while the business holds `branches`) to the full answer; the not-found, unavailable and rate-limited branches are
+    // unchanged (rechecked 29 November 2026 against the matrix above)
+    "public.booking_page_public(text,date,text)": "76d9e53d97973ee69a37d4b8197aed0c",
     "public.booking_manage_public(text,date,text)": "8b489cfee0bed9f5ea592d22df63a70a",
     "public.business_card_public(text,text)": "3ec340a7db5b5d5cf50f79bd49f8a1d4",
     // BIZ-01 (021237): kind 'page'; its not-found rule is app.business_page_open, shared with link_preview_public (test 348)

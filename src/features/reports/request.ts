@@ -15,10 +15,12 @@ type SearchParams = Record<string, string | string[] | undefined>;
 export function reportFilters(definition: ReportDefinition, params: SearchParams): ReportFilters {
   const owner = firstParam(params.owner);
   const pipeline = firstParam(params.pipeline);
+  const branch = firstParam(params.branch);
   return {
     period: parsePeriod({ period: firstParam(params.period), from: firstParam(params.from), to: firstParam(params.to) }),
     ownerId: definition.filters.includes("owner") && isUuid(owner) ? owner : null,
     pipelineId: definition.filters.includes("pipeline") && isUuid(pipeline) ? pipeline : null,
+    branchId: definition.filters.includes("branch") && isUuid(branch) ? branch : null,
   };
 }
 
@@ -31,6 +33,7 @@ export function filtersQuery(filters: ReportFilters): string {
   }
   if (filters.ownerId) query.set("owner", filters.ownerId);
   if (filters.pipelineId) query.set("pipeline", filters.pipelineId);
+  if (filters.branchId) query.set("branch", filters.branchId);
   return query.toString();
 }
 

@@ -1,5 +1,8 @@
 import type { Metadata } from "next";
 
+import { TextLink } from "@/components/ui/text-link";
+import { listRoutingRules } from "@/features/lead-distribution/queries";
+import { distributionSettingsPath } from "@/features/lead-distribution/paths";
 import { ActionButton } from "@/components/action-button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
@@ -26,13 +29,16 @@ type Props = { params: Promise<{ orgId: string }> };
  */
 export default async function BranchesPage({ params }: Props) {
   const { orgId } = await params;
-  const [context, branches, defaults, members, inPlan] = await Promise.all([
+  const [context, branches, defaults, members, inPlan, rules] = await Promise.all([
     getOrgContext(orgId),
     listBranches(orgId),
     listMemberDefaultBranches(orgId),
     listMembers(orgId),
     orgHasFeature(orgId, "branches"),
+    // BRN-02 (owner (545) ב): a branch a distribution rule uses cannot be removed
+    listRoutingRules(orgId),
   ]);
+  const ruleCount = (branchId: string) => rules.filter((rule) => rule.branchId === branchId).length;
   const admin = isAdminRole(context.role);
   const manageable = admin && context.canWrite;
   const editable = manageable && inPlan;
@@ -91,6 +97,15 @@ export default async function BranchesPage({ params }: Props) {
                       <div>
                         <dt className="inline">אחראי: </dt>
                         <dd className="inline">{contact}</dd>
+                      </div>
+                    ) : null}
+                    {ruleCount(branch.id) > 0 ? (
+                      <div>
+                        <dt className="inline">כללי חלוקה: </dt>
+                        <dd className="inline">
+                          {ruleCount(branch.id) === 1 ? "כלל אחד משתמש בסניף" : `${ruleCount(branch.id)} כללים משתמשים בסניף`} (
+                          <TextLink href={distributionSettingsPath(orgId)}>לכללי החלוקה</TextLink>). כדי למחוק את הסניף צריך קודם לשנות או למחוק אותם.
+                        </dd>
                       </div>
                     ) : null}
                     {lines.length > 0 ? (

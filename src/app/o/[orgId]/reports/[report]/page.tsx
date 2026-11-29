@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { listBranchOptions } from "@/features/branches/queries";
 import { notFound } from "next/navigation";
 
 import { buttonClasses } from "@/components/ui/button";
@@ -71,7 +72,7 @@ export default async function ReportPage({ params, searchParams }: Props) {
   // PKG-07 (owner (117) ב): the user's kept "expiring" window
   const punchDays = definition.key === "punch_cards" ? await getPunchReportDays(orgId) : undefined;
 
-  const [view, members, pipelines] = await Promise.all([
+  const [view, members, pipelines, branchOptions] = await Promise.all([
     // COL-06: the link to the debt aging report only for those who may open it
     withReportShape(async () =>
       buildReport(orgId, definition.key, filters, {
@@ -83,6 +84,8 @@ export default async function ReportPage({ params, searchParams }: Props) {
     ),
     definition.filters.includes("owner") ? listMembers(orgId) : Promise.resolve([]),
     definition.filters.includes("pipeline") ? listPipelines(orgId) : Promise.resolve([]),
+    // BRN-02 (544 א): the branches, hidden ones too (records keep them)
+    definition.filters.includes("branch") ? listBranchOptions(orgId) : Promise.resolve([]),
   ]);
   // GOL-04: the overdue deals of the forecast, with a new date, a win or a loss for those the user may change
   const overdue = view.ok && view.value.overdueDeals ? view.value.overdueDeals : null;
@@ -142,6 +145,8 @@ export default async function ReportPage({ params, searchParams }: Props) {
         pipelineId={filters.pipelineId ?? ""}
         pipelines={pipelines.map((p) => ({ value: p.id, label: p.isDefault ? `${p.name} (ברירת מחדל)` : p.name }))}
         pipelineEmptyLabel={definition.key === "funnel" ? "ברירת המחדל" : "כל תהליכי המכירה"}
+        branchId={filters.branchId ?? ""}
+        branches={branchOptions.map((b) => ({ value: b.id, label: b.isActive ? b.name : `${b.name} (כבוי)` }))}
       />
       {view.ok ? (
         <ReportBody

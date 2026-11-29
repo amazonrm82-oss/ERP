@@ -116,8 +116,10 @@ describe("public booking page (CAL-10)", () => {
   it("the public page answers only its public fields", async () => {
     const r = await publicPage(token);
     expect(Object.keys(r).sort()).toEqual(
-      ["brand", "built_with", "business", "from", "intro", "last_day", "meeting", "notice", "questions", "rep", "slots", "time_zone", "title", "today"].sort(),
+      ["branch", "brand", "built_with", "business", "from", "intro", "last_day", "meeting", "notice", "questions", "rep", "slots", "time_zone", "title", "today"].sort(),
     );
+    // BRN-02 (owner (546) א): the page's branch, null here (no branch, no `branches` key); test 422 covers a branch
+    expect(r.branch).toBeNull();
     // LEGAL-2 (4): the privacy notice's business details only (display name, document email and phone), never the rep's
     expect(Object.keys(r.notice as object).sort()).toEqual(["email", "name", "phone"]);
     expect((r.notice as { name: string }).name).toBe("עסק התורים");
