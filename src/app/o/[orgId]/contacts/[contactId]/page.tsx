@@ -31,6 +31,8 @@ import { RecordSummaryCard } from "@/features/record-summary/components/record-s
 import { listFieldDefinitions } from "@/features/custom-fields/queries";
 import { withFieldRefs } from "@/features/custom-fields/refs";
 import { asCustomValues } from "@/features/custom-fields/types";
+// FLD-12: the formula and roll-up values, under the user's RLS
+import { computedValues } from "@/features/computed-fields/values-server";
 import { listCompanyOptions } from "@/features/companies/queries";
 import { getOrgModules } from "@/features/modules/queries";
 import { ContactCompaniesCard } from "@/features/contact-companies/components/contact-companies-card";
@@ -274,7 +276,7 @@ export default async function ContactPage({ params, searchParams }: Props) {
                 ? sourceRows({ name: contact.lastSourceName, campaign: contact.last_campaign, utm: contact.last_utm, atText: formatDateTime(contact.last_source_at) })
                 : [],
               birthDateText: contact.birth_date ? formatDate(contact.birth_date) : null,
-              custom: { definitions: fields, values: asCustomValues(contact.custom_fields), builtins: { "builtin:type": contact.type_id } },
+              custom: { definitions: fields, values: { ...asCustomValues(contact.custom_fields), ...(await computedValues(orgId, "contact", [contact.id]))[contact.id] }, builtins: { "builtin:type": contact.type_id } },
             }}
             terms={terms}
           />

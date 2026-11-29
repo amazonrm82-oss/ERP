@@ -1,5 +1,6 @@
 import "server-only";
 
+import { withComputedValues } from "@/features/computed-fields/values-server";
 import { getUserNames } from "@/features/shell/queries";
 import { OWNER_SORT_MAX_ROWS, withOwnerSortGuard } from "@/features/list-sort/owner-sort";
 import type { Json, StageKind } from "@/lib/database.types";
@@ -522,7 +523,8 @@ export async function listDeals(
     sort: guarded.sort,
     ownerSortBlocked: guarded.ownerSortBlocked,
     ownerSortFellBack: guarded.ownerSortFellBack,
-    deals: rows.map((row) => ({
+    // FLD-12: the formula and roll-up values, under the user's RLS
+    deals: await withComputedValues(orgId, "deal", rows.map((row) => ({
       id: row.id,
       name: row.name,
       amountAgorot: row.amount_agorot,
@@ -542,7 +544,7 @@ export async function listDeals(
       createdAt: row.created_at,
       originalCreatedOn: row.original_created_on,
       customFields: row.custom_fields,
-    })),
+    }))),
   };
 }
 

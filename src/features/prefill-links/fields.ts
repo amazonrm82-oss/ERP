@@ -1,4 +1,4 @@
-import { FORM_EXCLUDED_TYPES } from "@/features/intake/fields";
+import { FORM_NEVER_TYPES } from "@/features/intake/fields";
 import type { FieldDefinition, FieldType } from "@/features/custom-fields/types";
 
 // BIZ-05: the fields a prefill form may ask. Mirrors app.prefill_builtin_keys, app.prefill_builtin_label,
@@ -43,7 +43,7 @@ export function prefillFieldProblem(recordType: PrefillRecordType, key: string, 
   if (PREFILL_BUILT_IN[recordType].some((field) => field.key === key)) return null;
   if (!/^cf:[a-z][a-z0-9_]{0,39}$/.test(key)) return "field";
   const definition = definitions.find((d) => d.key === key.slice(3));
-  if (!definition || !definition.isActive || (FORM_EXCLUDED_TYPES as readonly FieldType[]).includes(definition.type)) return "field";
+  if (!definition || !definition.isActive || (FORM_NEVER_TYPES as readonly FieldType[]).includes(definition.type)) return "field";
   if (definition.privacyClass === "sensitive") return "sensitive";
   return null;
 }

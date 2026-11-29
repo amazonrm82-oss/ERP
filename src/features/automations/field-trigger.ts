@@ -107,7 +107,10 @@ export function isFieldTriggerEntity(entity: string): entity is FieldTriggerEnti
 /** The fields a rule on this record type may watch: the built-in ones, then the active custom fields in their order. */
 export function watchChoices(entity: Entity, lookups: Pick<FieldTriggerLookups, "fields">): WatchChoice[] {
   if (!isFieldTriggerEntity(entity)) return [];
-  const custom = (lookups.fields[entity] ?? []).map((field) => ({ key: `${CUSTOM_PREFIX}${field.key}`, label: field.label }));
+  // FLD-12: a formula or roll-up is never stored and a running number never changes, so none is watched
+  const custom = (lookups.fields[entity] ?? [])
+    .filter((field) => field.type !== "formula" && field.type !== "rollup" && field.type !== "autonumber")
+    .map((field) => ({ key: `${CUSTOM_PREFIX}${field.key}`, label: field.label }));
   return [...WATCH_FIELDS[entity].map(({ key, label }) => ({ key, label })), ...custom];
 }
 

@@ -331,6 +331,10 @@ const RERUN = [
   // SGN-05 redefines the signing functions, app.signature_pdf_source() and app.document_templates_guard() last, and gives
   // the column grants on signer_fields
   migrationFile("_signature_signer_fields.sql"),
+  // FLD-12 redefines app.plan_key_defaults(), public.plans_public(), app.custom_value_ok() and app.check_custom_fields() last,
+  // and widens the field type check (validated by _computed_fields_validate.sql)
+  migrationFile("_computed_fields.sql"),
+  migrationFile("_computed_fields_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

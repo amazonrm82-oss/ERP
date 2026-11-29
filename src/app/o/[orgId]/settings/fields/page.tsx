@@ -72,7 +72,7 @@ export default async function FieldsSettingsPage({ params, searchParams }: Props
         <Card aria-labelledby="new-field-title">
           <CardHeader id="new-field-title" title="שדה חדש" />
           <CardBody>
-            <CreateFieldForm key={objectType} orgId={orgId} objectType={objectType} />
+            <CreateFieldForm key={objectType} orgId={orgId} objectType={objectType} fields={fields} />
           </CardBody>
         </Card>
       ) : null}

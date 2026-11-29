@@ -19,8 +19,11 @@ export function canBeUnique(type: FieldType): boolean {
  * (each names one record's own thing; the database refuses it, hint custom_field:default).
  */
 export function canHaveDefault(type: FieldType): boolean {
-  return type !== "user" && type !== "record_link" && type !== "file";
+  // FLD-12: nor a computed field (the database works it out; hint computed_field:settings)
+  return type !== "user" && type !== "record_link" && type !== "file" && !COMPUTED.includes(type);
 }
+
+const COMPUTED: readonly FieldType[] = ["formula", "rollup", "autonumber"];
 
 /**
  * Every type may be required. FLD-06 part B follow-up (owner, 26 October 2026): a file field too, but a file is uploaded on
@@ -29,8 +32,8 @@ export function canHaveDefault(type: FieldType): boolean {
  * condition (FLD-09) asks for it there too, and a required file is replaced, never removed (fileFieldRequired).
  */
 export function canBeRequired(type: FieldType): boolean {
-  void type;
-  return true;
+  // FLD-12: a computed field is never typed in, so it is never required
+  return !COMPUTED.includes(type);
 }
 
 /** The required file fields that hold no file on this record (FLD-06 part B follow-up; the edit card's save only). */

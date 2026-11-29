@@ -1,5 +1,5 @@
 import { CHANNEL_OPTIONS, isContactChannel, isContactLocale, LOCALE_OPTIONS } from "@/features/contacts/preferences";
-import { inputName, type FieldDefinition } from "@/features/custom-fields/types";
+import { inputName, isComputedField, type FieldDefinition } from "@/features/custom-fields/types";
 import { displayCustomFields, durationInput, parseCustomFields } from "@/features/custom-fields/values";
 import { isCalendarDate } from "@/lib/calendar-date";
 import type { Json } from "@/lib/database.types";
@@ -32,7 +32,7 @@ export function setFieldChoices(entity: Entity, lookups: Pick<SetFieldLookups, "
 
 /** FLD-06 part B: whether a step may set this custom field (a record link and a file are a person's choice). */
 export function automationSettable(definition: Pick<FieldDefinition, "type">): boolean {
-  return definition.type !== "record_link" && definition.type !== "file";
+  return definition.type !== "record_link" && definition.type !== "file" && !isComputedField(definition);
 }
 
 /** The custom field a "cf:<key>" names, among the active ones of the record type. */

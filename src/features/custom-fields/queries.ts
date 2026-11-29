@@ -7,6 +7,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
 import { createClient } from "@/lib/supabase/server";
 
+import { isComputedType, parseComputedConfig, withRollupFormat } from "@/features/computed-fields/config";
+
 import { parseCondition } from "./conditions";
 import { parseOptionColors } from "./status-colors";
 import { parseFieldUsage } from "./usage";
@@ -24,7 +26,7 @@ export async function listFieldDefinitions(
   const supabase = options.client ?? (await createClient());
   let query = supabase
     .from("field_definitions")
-    .select("id, key, label, field_type, options, is_required, is_active, help_text, position, is_unique, is_read_only, default_value, condition, condition_removed_at, option_colors, link_target, privacy_class")
+    .select("id, key, label, field_type, options, is_required, is_active, help_text, position, is_unique, is_read_only, default_value, condition, condition_removed_at, option_colors, link_target, privacy_class, computed")
     .eq("organization_id", orgId)
     .eq("object_type", objectType);
   if (!options.includeInactive) {
@@ -57,6 +59,8 @@ export async function listFieldDefinitions(
       // FLD-06 part B
       ...(row.field_type === "record_link" ? { linkTarget: isLinkTarget(row.link_target) ? row.link_target : null } : {}),
       ...(row.field_type === "record_link" || row.field_type === "file" ? { orgId } : {}),
+      // FLD-12
+      ...(isComputedType(row.field_type) ? { computed: withRollupFormat(objectType, parseComputedConfig(row.computed)) } : {}),
       };
     });
   // a "user" field picks one of the business's members (FLD-01); a former member keeps their name

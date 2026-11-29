@@ -193,3 +193,68 @@ export const FIELD_TYPE_SWITCHES: Record<string, SwitchPlace> = {
     note: "select fields only, as the database. Part B: select fields only",
   },
 };
+
+// FLD-12: the three computed types (formula, rollup, autonumber), place by place. A formula and a roll-up are worked out
+// when read (public.computed_field_values) and never stored; a running number is a stored number given by the database
+// on insert and never changed. None is ever typed in, defaulted, required, unique, a condition, a rule or a form field.
+const C_HANDLED = { formula: "handled", rollup: "handled", autonumber: "handled" } as const;
+const C_EXCLUDED = { formula: "excluded", rollup: "excluded", autonumber: "excluded" } as const;
+// a running number is a stored number: it behaves as one where only the stored value matters
+const C_NUMBER_ONLY = { formula: "excluded", rollup: "excluded", autonumber: "handled" } as const;
+
+const FLD12: Record<string, { decisions: Record<"formula" | "rollup" | "autonumber", TypeDecision>; note: string }> = {
+  "sql:app.custom_value_ok": { decisions: C_HANDLED, note: "FLD-12: false for every value of the three, so conversion, set_field and defaults never write one" },
+  "sql:field_definitions_field_type_check": { decisions: C_HANDLED, note: "FLD-12: accepted (widened NOT VALID, validated in 021402)" },
+  "sql:field_definitions_option_colors_check": { decisions: C_EXCLUDED, note: "FLD-12: no colours (computed_field:settings)" },
+  "sql:app.field_settings_check (unique)": { decisions: C_EXCLUDED, note: "FLD-12: never unique (computed_field:settings)" },
+  "sql:app.field_condition_check (equals/in)": { decisions: C_EXCLUDED, note: "FLD-12: never a controller (field_definitions_computed_check, computed_field:not_allowed)" },
+  "sql:app.lead_score_rule_check": { decisions: C_EXCLUDED, note: "FLD-12: never scored (lead_score_rules_computed)" },
+  "sql:lead_routing_rules (select field)": { decisions: C_EXCLUDED, note: "FLD-12: select fields only" },
+  "sql:app.date_trigger fields": { decisions: C_EXCLUDED, note: "FLD-12: date and datetime only" },
+  "src/features/custom-fields/types.ts": { decisions: C_HANDLED, note: "FLD-12: labels; a formula or roll-up does not sort (sortableField)" },
+  "src/features/custom-fields/values.ts": { decisions: C_HANDLED, note: "FLD-12: never read from a form; shown through formatComputed" },
+  "src/features/lead-peek/queries.ts": { decisions: C_EXCLUDED, note: "FLD-12: the panel does not read formula and roll-up values; they belong on the full page" },
+  "src/features/custom-fields/components/custom-field-inputs.tsx": { decisions: C_HANDLED, note: "FLD-12: left out of every form" },
+  "src/features/custom-fields/components/custom-field-value.tsx": { decisions: C_HANDLED, note: "FLD-12: the formatted text" },
+  "src/features/custom-fields/components/field-editor.tsx": { decisions: C_HANDLED, note: "FLD-12: ComputedSettings; no unique, read-only, default or condition" },
+  "src/features/custom-fields/conditions.ts": { decisions: C_EXCLUDED, note: "FLD-12: never a controller (opsForType answers none)" },
+  "src/features/custom-fields/live-conditions.ts": { decisions: C_EXCLUDED, note: "FLD-12: never a controller, no input to read" },
+  "src/features/custom-fields/server.ts": { decisions: C_EXCLUDED, note: "FLD-12: no input, nothing typed to keep" },
+  "src/features/custom-fields/settings.ts": { decisions: C_EXCLUDED, note: "FLD-12: never unique, never required, no default (canBeRequired, canHaveDefault)" },
+  "src/features/list-filters/server.ts": { decisions: C_NUMBER_ONLY, note: "FLD-12: a formula or roll-up is not stored, so a list cannot filter by it; a running number filters as a number" },
+  "src/features/list-columns/components/list-table.tsx": { decisions: C_HANDLED, note: "FLD-12: the list queries add the formula and roll-up values (withComputedValues); only a running number sorts" },
+  "src/features/deals/components/deal-card-fields.tsx": { decisions: C_NUMBER_ONLY, note: "FLD-12: boardCatalog leaves out a formula and a roll-up (the board does not read them); a running number is stored" },
+  "src/features/lead-score/rules.ts": { decisions: C_EXCLUDED, note: "FLD-12: customFieldOps answers none" },
+  "src/features/validation-rules/rules.ts": { decisions: C_EXCLUDED, note: "FLD-12: opsForFieldType answers none (validation_rules_computed refuses it)" },
+  "src/features/automations/set-field.ts": { decisions: C_EXCLUDED, note: "FLD-12: never set (automationSettable; app.custom_value_ok refuses every value)" },
+  "src/features/automations/field-trigger.ts": { decisions: C_EXCLUDED, note: "FLD-12: never watched (watchChoices leaves them out): not stored, or never changed" },
+  "src/features/automations/components/rule-builder.tsx": { decisions: C_EXCLUDED, note: "FLD-12: never offered" },
+  "src/features/deals/copy.ts": { decisions: C_EXCLUDED, note: "FLD-12: not copied (parseCustomFields skips them); a copy gets its own running number" },
+  "src/features/imports/new-field.ts": { decisions: C_EXCLUDED, note: "FLD-12: never guessed; createImportFieldAction refuses them" },
+  "src/features/industry-templates/templates.ts": { decisions: C_EXCLUDED, note: "FLD-12: the templates use the older types only" },
+  "src/features/industry-templates/kits.ts": { decisions: C_EXCLUDED, note: "FLD-12: the kits use the older types only" },
+  "src/features/intake/fields.ts": { decisions: C_EXCLUDED, note: "FLD-12: FORM_EXCLUDED_TYPES; the database strips or keeps any value sent for one" },
+  "src/features/intake/components/form-fields-builder.tsx": { decisions: C_EXCLUDED, note: "FLD-12: FORM_EXCLUDED_TYPES" },
+  "src/features/intake/components/public-lead-form.tsx": { decisions: C_EXCLUDED, note: "FLD-12: FORM_EXCLUDED_TYPES" },
+  "src/features/prefill-links/components/public-prefill-form.tsx": { decisions: C_EXCLUDED, note: "FLD-12: FORM_EXCLUDED_TYPES; the database strips or keeps any value sent for one" },
+  "src/features/document-templates/signer-fields.ts": { decisions: C_EXCLUDED, note: "FLD-12: SIGNER_CF_TYPES is closed" },
+  "src/features/intake/public-validate.ts": { decisions: C_EXCLUDED, note: "FLD-12: FORM_EXCLUDED_TYPES" },
+  "src/features/intake/schema.ts": { decisions: C_EXCLUDED, note: "FLD-12: FORM_EXCLUDED_TYPES" },
+  "src/features/lead-distribution/queries.ts": { decisions: C_EXCLUDED, note: "FLD-12: select fields only" },
+};
+for (const [place, extra] of Object.entries(FLD12)) {
+  const entry = FIELD_TYPE_SWITCHES[place];
+  // a place missing here fails the unit test field-type-switches (its decisions would lack the three types)
+  if (!entry) continue;
+  Object.assign(entry.decisions, extra.decisions);
+  entry.note = entry.note ? `${entry.note}. ${extra.note}` : extra.note;
+}
+// FLD-12's own file: which custom field types a formula reads (FORMULA_INPUT_TYPES)
+FIELD_TYPE_SWITCHES["src/features/computed-fields/config.ts"] = {
+  what: "the types a formula reads (FLD-12)",
+  decisions: {
+    rich_text: "excluded", duration: "handled", status: "excluded", address: "excluded", record_link: "excluded", file: "excluded",
+    ...C_EXCLUDED,
+  },
+  note: "numbers, amounts, percents, ratings, durations (minutes) and dates only (= app.formula_input_kind); never another computed field",
+};

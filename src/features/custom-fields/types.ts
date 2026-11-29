@@ -3,6 +3,8 @@ import { RECORD_TYPES } from "@/lib/record-types";
 
 import type { PrivacyClass } from "@/features/privacy-center/classes";
 
+import type { ComputedConfig } from "@/features/computed-fields/config";
+
 import type { FieldCondition } from "./conditions";
 
 // Objects that carry custom fields (field_definitions.object_type).
@@ -24,6 +26,8 @@ export const FIELD_TYPES = [
   "date", "datetime", "phone", "email", "url", "il_id", "il_company_id", "user",
   "rich_text", "duration", "status",
   "address", "record_link", "file",
+  // FLD-12: computed (src/features/computed-fields/config.ts); never typed into a form
+  "formula", "rollup", "autonumber",
 ] as const;
 export type FieldType = (typeof FIELD_TYPES)[number];
 
@@ -51,6 +55,9 @@ export const FIELD_TYPE_LABELS: Record<FieldType, string> = {
   address: "כתובת",
   record_link: "קישור לרשומה",
   file: "קובץ",
+  formula: "נוסחה (מחושב)",
+  rollup: "סיכום מרשומות מקושרות (מחושב)",
+  autonumber: "מספור רץ (מחושב)",
 };
 
 // FLD-06 part B: what a record_link field may point at (field_definitions.link_target, constraint
@@ -101,6 +108,8 @@ export type FieldDefinition = {
   conditionRemovedAt?: string | null;
   // PRK-01: marked as personal or sensitive information (privacy center); absent or null = not marked
   privacyClass?: PrivacyClass | null;
+  // FLD-12: a computed field's settings (formula, rollup, autonumber); absent for every other type
+  computed?: ComputedConfig | null;
 };
 
 export function isFieldType(value: string): value is FieldType {
@@ -118,7 +127,15 @@ export function asCustomValues(value: Json): CustomValues {
   return value && typeof value === "object" && !Array.isArray(value) ? value : {};
 }
 
-/** FLD-06 part B: a list sorts by a custom field's stored value; a record link or a file holds an id, so it does not sort. */
+/**
+ * FLD-06 part B: a list sorts by a custom field's stored value; a record link or a file holds an id, so it does not sort.
+ * FLD-12: a formula or a roll-up is worked out when read (never stored), so it does not sort; a running number does.
+ */
 export function sortableField(field: Pick<FieldDefinition, "type">): boolean {
-  return field.type !== "record_link" && field.type !== "file";
+  return field.type !== "record_link" && field.type !== "file" && field.type !== "formula" && field.type !== "rollup";
+}
+
+/** FLD-12: a formula, a roll-up or a running number: shown, never typed in. */
+export function isComputedField(field: Pick<FieldDefinition, "type">): boolean {
+  return field.type === "formula" || field.type === "rollup" || field.type === "autonumber";
 }

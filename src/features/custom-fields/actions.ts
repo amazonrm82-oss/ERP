@@ -22,6 +22,8 @@ import { canBeRequired, canBeUnique, canHaveDefault, fieldSettingsProblem } from
 import { colorsForOptions } from "./status-colors";
 import { FIELD_OBJECTS, inputName, isFieldType, TYPES_WITH_OPTIONS, type FieldObject, type FieldType } from "./types";
 import { fieldDeleteBlockedText } from "./usage";
+import { isComputedType, parseComputedConfig, type ComputedType } from "@/features/computed-fields/config";
+import { computedFromForm } from "@/features/computed-fields/form";
 import { parseCustomFields } from "./values";
 import { saveOrder } from "@/lib/reorder";
 
@@ -60,6 +62,8 @@ type NewField = {
   link_target?: FieldObject;
   // PRK-01
   privacy_class?: PrivacyClass | null;
+  // FLD-12: a computed field's settings (computedFromForm)
+  computed?: Json | null;
 };
 type Context = Extract<Awaited<ReturnType<typeof actionContext>>, { ok: true }>;
 
@@ -84,8 +88,9 @@ async function insertField(context: Context, orgId: string, field: NewField): Pr
     is_required: field.is_required && canBeRequired(field.field_type),
     is_unique: field.is_unique === true && canBeUnique(field.field_type),
     link_target: field.field_type === "record_link" ? (field.link_target ?? null) : null,
-    is_read_only: field.is_read_only === true,
+    is_read_only: field.is_read_only === true && !isComputedType(field.field_type),
     privacy_class: field.privacy_class ?? null,
+    computed: isComputedType(field.field_type) ? (field.computed ?? null) : null,
     help_text: field.help_text,
     position: count ?? 0,
   });
@@ -104,7 +109,17 @@ export async function createFieldAction(orgId: string, _prev: FormState, formDat
   if (!parsed.success) {
     return invalid(parsed.error, formData);
   }
-  const created = await insertField(context, orgId, { ...parsed.data, privacy_class: privacyClassFromForm(formData.get("privacy_class")) });
+  // FLD-12: a computed field's settings, checked against the fields it may read
+  let computed: Json | null = null;
+  if (isComputedType(parsed.data.field_type)) {
+    const definitions = await listFieldDefinitions(orgId, parsed.data.object_type, { includeInactive: true });
+    const settings = computedFromForm(parsed.data.field_type, parsed.data.object_type, formData, definitions);
+    if (settings && !settings.ok) {
+      return fail(settings.message, { fieldErrors: { [settings.input]: settings.message }, values: formValues(formData) });
+    }
+    computed = settings?.computed ?? null;
+  }
+  const created = await insertField(context, orgId, { ...parsed.data, computed, privacy_class: privacyClassFromForm(formData.get("privacy_class")) });
   if (created.error !== null) {
     return fail(created.error, { values: formValues(formData) });
   }
@@ -150,7 +165,8 @@ export async function createImportFieldAction(
     return fail("אי אפשר ליצור שדה מסוג משתמש מתוך ייבוא.");
   }
   // FLD-06 part B: a record link and a file are not values a file of rows carries
-  if (parsed.data.field_type === "record_link" || parsed.data.field_type === "file") {
+  if (parsed.data.field_type === "record_link" || parsed.data.field_type === "file" || isComputedType(parsed.data.field_type)) {
+    // FLD-12: a computed field holds no value a file of rows carries
     return fail("אי אפשר ליצור שדה מהסוג הזה מתוך ייבוא.");
   }
   const created = await insertField(context, orgId, parsed.data);
@@ -172,13 +188,17 @@ export async function updateFieldAction(orgId: string, fieldId: string, _prev: F
   }
   const { data: field, error: fieldError } = await context.supabase
     .from("field_definitions")
-    .select("field_type, key, object_type")
+    .select("field_type, key, object_type, computed")
     .eq("organization_id", orgId)
     .eq("id", fieldId)
     .maybeSingle();
   if (fieldError) return fail(dbErrorMessage(fieldError));
   if (!field) {
     return fail(NOT_FOUND_OR_FORBIDDEN);
+  }
+  // FLD-12: a computed field keeps only its name, help text, privacy mark and its own settings
+  if (isComputedType(field.field_type) && (FIELD_OBJECTS as readonly string[]).includes(field.object_type)) {
+    return updateComputedField(context, orgId, fieldId, field as { field_type: ComputedType; object_type: FieldObject; computed: Json | null }, parsed.data, formData);
   }
   if (TYPES_WITH_OPTIONS.includes(field.field_type as FieldType) && parsed.data.options.length === 0) {
     return fail("יש לכתוב לפחות אפשרות אחת, כל אחת בשורה.", {
@@ -242,6 +262,43 @@ export async function updateFieldAction(orgId: string, fieldId: string, _prev: F
     return fail(dbErrorMessage(error, "לא הצלחנו לשמור את השדה. נסו שוב."), { values: formValues(formData) });
   }
   if (data.length === 0) {
+    return fail(NOT_FOUND_OR_FORBIDDEN);
+  }
+  revalidateFields(orgId);
+  return { ok: true };
+}
+
+/** FLD-12: saves a computed field's name, help text, privacy mark and settings (a running number's start never changes). */
+async function updateComputedField(
+  context: Context,
+  orgId: string,
+  fieldId: string,
+  field: { field_type: ComputedType; object_type: FieldObject; computed: Json | null },
+  data: { label: string; help_text: string | null },
+  formData: FormData,
+): Promise<FormState> {
+  const definitions = await listFieldDefinitions(orgId, field.object_type, { includeInactive: true });
+  const stored = parseComputedConfig(field.computed);
+  const settings = computedFromForm(field.field_type, field.object_type, formData, definitions, stored?.kind === "autonumber" ? stored.start : undefined);
+  if (settings && !settings.ok) {
+    return fail(settings.message, { fieldErrors: { [settings.input]: settings.message }, values: formValues(formData) });
+  }
+  const { data: saved, error } = await context.supabase
+    .from("field_definitions")
+    .update({
+      label: data.label,
+      help_text: data.help_text,
+      ...(formData.has("privacy_class") ? { privacy_class: privacyClassFromForm(formData.get("privacy_class")) } : {}),
+      // unchanged settings are not sent again, so renaming never needs the plan key
+      ...(settings && JSON.stringify(settings.computed) !== JSON.stringify(field.computed) ? { computed: settings.computed } : {}),
+    })
+    .eq("organization_id", orgId)
+    .eq("id", fieldId)
+    .select("id");
+  if (error) {
+    return fail(dbErrorMessage(error, "לא הצלחנו לשמור את השדה. נסו שוב."), { values: formValues(formData) });
+  }
+  if (saved.length === 0) {
     return fail(NOT_FOUND_OR_FORBIDDEN);
   }
   revalidateFields(orgId);

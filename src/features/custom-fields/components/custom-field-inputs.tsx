@@ -11,7 +11,7 @@ import { conditionApplies, fieldState, hasConditions, shownMarkerName, type Cond
 import { readConditionValues } from "../live-conditions";
 import { FieldFileInput } from "./field-file-input";
 import { RecordLinkPicker } from "./record-link-picker";
-import { inputName, type CustomValues, type FieldDefinition, type FieldObject } from "../types";
+import { inputName, isComputedField, type CustomValues, type FieldDefinition, type FieldObject } from "../types";
 import { isEmptyCustomValue } from "../settings";
 import { displayCustomFields, inputValue, RECORD_LINK_FALLBACK } from "../values";
 
@@ -45,7 +45,9 @@ function ReadOnlyValue({ field, values }: { field: FieldDefinition; values: Cust
 }
 
 /** Inputs for a record's active custom fields. Renders nothing when there are none. */
-export function CustomFieldInputs({ definitions, stored, submitted, errors = {}, objectType, builtins, record }: Props) {
+export function CustomFieldInputs({ definitions: allDefinitions, stored, submitted, errors = {}, objectType, builtins, record }: Props) {
+  // FLD-12: a computed field is shown on the card, never typed in (the database refuses a person's value)
+  const definitions = allDefinitions.filter((field) => !isComputedField(field));
   const editing = stored !== undefined;
   // FLD-07: a create form starts with the fields' default values
   const initial: CustomValues = editing
@@ -344,6 +346,11 @@ function fieldInput(
       );
     case "file":
       // drawn above (it is not an input of the form)
+      return null;
+    // FLD-12: left out of the form above (computed by the database)
+    case "formula":
+    case "rollup":
+    case "autonumber":
       return null;
     default: {
       // every type has its own input: a new type fails the build here until it gets one

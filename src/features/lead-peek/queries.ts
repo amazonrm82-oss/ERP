@@ -112,7 +112,8 @@ export async function getPeekLead(orgId: string, leadId: string): Promise<PeekLe
   const status = statusOf(lead.status_id);
   const custom = displayCustomFields(
     // a checkbox always has a value ("לא"), and files, links and rich text belong on the full page
-    fields.filter((field) => field.isActive && !["checkbox", "file", "record_link", "rich_text"].includes(field.type)),
+    // FLD-12: computed fields belong on the full page (the panel does not read formula and roll-up values)
+    fields.filter((field) => field.isActive && !["checkbox", "file", "record_link", "rich_text", "formula", "rollup", "autonumber"].includes(field.type)),
     asCustomValues(lead.custom_fields),
   );
 

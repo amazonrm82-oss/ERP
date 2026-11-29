@@ -3,6 +3,8 @@ import "server-only";
 import { z } from "zod";
 
 import { listFieldDefinitions } from "@/features/custom-fields/queries";
+// FLD-12: a computed field is never an important field (completeness_settings_computed refuses it)
+import { withoutComputed } from "@/features/computed-fields/config";
 import { must } from "@/lib/db-read";
 import { createClient } from "@/lib/supabase/server";
 
@@ -26,7 +28,7 @@ const incompleteSchema = z.object({
 
 /** The catalog of one type: built-in fields and the type's active custom fields. */
 export async function completenessCatalogFor(orgId: string, type: CompletenessType): Promise<CompletenessField[]> {
-  return completenessCatalog(type, await listFieldDefinitions(orgId, type));
+  return completenessCatalog(type, withoutComputed(await listFieldDefinitions(orgId, type)));
 }
 
 /** The important keys per type, as saved (a type without a row has none). */

@@ -1074,6 +1074,11 @@ describe("setup checklist and sample data (USR-04)", () => {
       // app.signature_pdf_source() of _in_person_signing.sql and app.document_templates_guard() of _contract_renewals.sql last,
       // and gives the column grants on signer_fields after _signature_documents.sql's revoke all
       "_signature_signer_fields.sql",
+      // FLD-12 redefines app.plan_key_defaults() and public.plans_public() of _validation_rules.sql, app.custom_value_ok() of
+      // _field_types_part_b.sql and app.check_custom_fields() of _error_messages_without_values.sql last, and widens the field
+      // type check (NOT VALID), validated by _computed_fields_validate.sql
+      "_computed_fields.sql",
+      "_computed_fields_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

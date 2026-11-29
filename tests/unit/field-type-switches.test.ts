@@ -27,9 +27,9 @@ function sourceFiles(dir: string): string[] {
 const SWITCH = /"(multi_select|long_text|rich_text|il_company_id)"|eq\("field_type"|Record<FieldType\b/;
 
 describe("field type decisions (FLD-06)", () => {
-  it("the baseline is part of FIELD_TYPES; part A added rich_text, duration and status, part B address, record_link and file", () => {
+  it("the baseline is part of FIELD_TYPES; part A added rich_text, duration and status, part B address, record_link and file, FLD-12 formula, rollup and autonumber", () => {
     for (const type of BASELINE_FIELD_TYPES) expect(FIELD_TYPES).toContain(type);
-    expect(ADDED).toEqual(["rich_text", "duration", "status", "address", "record_link", "file"]);
+    expect(ADDED).toEqual(["rich_text", "duration", "status", "address", "record_link", "file", "formula", "rollup", "autonumber"]);
   });
 
   it("every listed place decides for every added type, and nothing else", () => {
@@ -55,7 +55,8 @@ describe("field type decisions (FLD-06)", () => {
   it("the database accepts exactly FIELD_TYPES, and its value check handles every added type", () => {
     const sql = latestMigrationText("field_definitions_field_type_check check")!;
     const list = sql.slice(sql.indexOf("field_definitions_field_type_check check"));
-    const types = [...list.slice(0, list.indexOf("));")).matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
+    // up to the list's end: "));", or ")) not valid;" for a widened check validated later (FLD-12)
+    const types = [...list.slice(0, list.indexOf("))")).matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
     expect(types).toEqual([...FIELD_TYPES]);
     const body = latestMigrationText("create or replace function app.custom_value_ok")!;
     for (const type of ADDED) expect(body, type).toContain(`'${type}'`);

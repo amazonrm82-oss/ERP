@@ -1,5 +1,6 @@
 import { MENTION_MAX } from "@/features/mentions/token";
 import { VARIANT_PROBLEM_MESSAGES } from "@/features/whatsapp/variants";
+import { FORMULA_ERROR_TEXT, FORMULA_ERRORS, type FormulaError } from "@/features/computed-fields/formula";
 import { formatMoney } from "@/lib/format";
 import { SUPPORT_LINE } from "@/lib/support-phone";
 
@@ -88,7 +89,17 @@ const LIMIT_MESSAGES: Record<string, string> = {
   "file:document_type": "למסמך או לתשלום אפשר לצרף רק PDF או תמונה. שמרו את הקובץ כ-PDF או כתמונה ונסו שוב.",
   // FLD-06 part B (migration field_types_part_b)
   "file:field": "הקובץ שייך לשדה מסוג קובץ. החליפו או הסירו אותו מהשדה עצמו, ברשומה שמותר לכם לערוך.",
-  "custom_field:type_locked": "אי אפשר לשנות את הסוג של שדה קישור לרשומה או שדה קובץ, ולא את סוג הרשומה שהקישור מצביע עליה. אפשר להוסיף שדה חדש.",
+  "custom_field:type_locked": "אי אפשר לשנות את הסוג של שדה קישור לרשומה, שדה קובץ או שדה מחושב, ולא את סוג הרשומה שהקישור מצביע עליה. אפשר להוסיף שדה חדש.",
+  // FLD-12 (migration computed_fields)
+  "custom_field:computed": "שדה מחושב מתמלא לבד. אי אפשר לכתוב בו ערך.",
+  "feature:computed_fields": "שדות מחושבים אינם כלולים בחבילה הנוכחית. בעלי העסק רואים את השימוש ב\"הגדרות > חבילה ושימוש\", ושם גם איך מגדילים את החבילה.",
+  "computed_fields:max": "אפשר להגדיר עד 20 שדות מחושבים לכל סוג רשומה.",
+  "computed_fields:too_many": "יש יותר מדי רשומות בבקשה אחת. נסו שוב.",
+  "computed_field:invalid": "ההגדרות של השדה המחושב אינן תקינות. רעננו את הדף ונסו שוב.",
+  "computed_field:rollup": "יש לבחור סיכום מהרשימה.",
+  "computed_field:start_fixed": "המספר הראשון של מספור רץ לא משתנה אחרי שמוסיפים את השדה. אפשר להוסיף שדה מספור חדש.",
+  "computed_field:settings": "לשדה מחושב אין ערך ברירת מחדל, תנאי, חובה, ייחודיות או אפשרויות. רעננו את הדף ונסו שוב.",
+  "computed_field:not_allowed": "אי אפשר להשתמש כאן בשדה מחושב. בחרו שדה אחר.",
   "custom_field:automation": "אוטומציה לא מעדכנת שדה של קישור לרשומה או של קובץ. בחרו שדה אחר לשלב הזה.",
   "file:kept": "קובץ של מסמך או של תשלום לא נמחק. אפשר להעלות גרסה חדשה (הקודמת נשמרת), או לבטל את המסמך או התשלום עם סיבה.",
   // wave 2 plan keys (migration wave2_plan_keys; src/lib/plan-keys.ts)
@@ -1128,6 +1139,13 @@ export function dbErrorMessage(error: unknown, fallback: string = GENERIC_ERROR)
 
   if (code === "P0001") {
     const hint = (e.hint ?? "").trim();
+    // FLD-12: a formula the database refused; its code travels in the detail
+    if (hint === "computed_field:formula") {
+      const code = (e.details ?? e.detail ?? "").trim();
+      return (FORMULA_ERRORS as readonly string[]).includes(code)
+        ? FORMULA_ERROR_TEXT[code as FormulaError]
+        : "הנוסחה אינה תקינה. בדקו אותה ונסו שוב.";
+    }
     // FLD-11: a validation rule refused the save; the business's own text travels in the detail
     if (hint === "validation_rule:blocked") {
       const own = (e.details ?? e.detail ?? "").trim();

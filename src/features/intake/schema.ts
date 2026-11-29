@@ -5,7 +5,7 @@ import { checkbox, optionalId, optionalText, requiredText } from "@/lib/validati
 import { CALLBACK_SLOT_STARTS, slotInputName, type CallbackSlotStart } from "./callback";
 
 import {
-  FORM_EXCLUDED_TYPES,
+  FORM_NEVER_TYPES,
   isFormFieldKey,
   MAX_FORM_FIELDS,
   MAX_HELP_LENGTH,
@@ -111,7 +111,7 @@ export function checkFormFields(
   const fields: FormFieldConfig[] = [];
   for (const item of input) {
     const option = byKey.get(item.key);
-    if (!option || !isFormFieldKey(item.key) || (option.type && FORM_EXCLUDED_TYPES.includes(option.type))) {
+    if (!option || !isFormFieldKey(item.key) || (option.type && FORM_NEVER_TYPES.includes(option.type))) {
       return { ok: false, message: "אחד השדות כבר לא קיים. רעננו את הדף ונסו שוב." };
     }
     if (fields.some((field) => field.key === item.key)) {

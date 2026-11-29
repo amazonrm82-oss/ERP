@@ -1,0 +1,421 @@
+[
+  {
+    "name": "a number",
+    "expression": "42",
+    "result": 42
+  },
+  {
+    "name": "precedence",
+    "expression": "1 + 2 * 3",
+    "result": 7
+  },
+  {
+    "name": "parentheses",
+    "expression": "(1 + 2) * 3",
+    "result": 9
+  },
+  {
+    "name": "left to right",
+    "expression": "10 - 4 - 3",
+    "result": 3
+  },
+  {
+    "name": "division",
+    "expression": "10 / 4",
+    "result": 2.5
+  },
+  {
+    "name": "a third",
+    "expression": "1 / 3",
+    "result": 0.333333
+  },
+  {
+    "name": "decimals add",
+    "expression": "0.1 + 0.2",
+    "result": 0.3
+  },
+  {
+    "name": "unary minus",
+    "expression": "-5 + 2",
+    "result": -3
+  },
+  {
+    "name": "double minus",
+    "expression": "--5",
+    "result": 5
+  },
+  {
+    "name": "minus binds tighter than times",
+    "expression": "-2 * 3",
+    "result": -6
+  },
+  {
+    "name": "fields",
+    "expression": "{f_price} * {f_qty}",
+    "types": {
+      "f_price": "number",
+      "f_qty": "number"
+    },
+    "values": {
+      "f_price": 12.5,
+      "f_qty": 4
+    },
+    "result": 50
+  },
+  {
+    "name": "an empty field makes it empty",
+    "expression": "{f_price} * {f_qty}",
+    "types": {
+      "f_price": "number",
+      "f_qty": "number"
+    },
+    "values": {
+      "f_price": 12.5
+    },
+    "result": null
+  },
+  {
+    "name": "if_empty fills",
+    "expression": "{f_price} * if_empty({f_qty}, 1)",
+    "types": {
+      "f_price": "number",
+      "f_qty": "number"
+    },
+    "values": {
+      "f_price": 12.5
+    },
+    "result": 12.5
+  },
+  {
+    "name": "if_empty keeps a zero",
+    "expression": "if_empty({f_qty}, 7)",
+    "types": {
+      "f_qty": "number"
+    },
+    "values": {
+      "f_qty": 0
+    },
+    "result": 0
+  },
+  {
+    "name": "division by zero is empty",
+    "expression": "5 / {f_qty}",
+    "types": {
+      "f_qty": "number"
+    },
+    "values": {
+      "f_qty": 0
+    },
+    "result": null
+  },
+  {
+    "name": "round",
+    "expression": "round(2.5)",
+    "result": 3
+  },
+  {
+    "name": "round negative half",
+    "expression": "round(-2.5)",
+    "result": -3
+  },
+  {
+    "name": "round digits",
+    "expression": "round(1.005, 2)",
+    "result": 1.01
+  },
+  {
+    "name": "round a third",
+    "expression": "round(10 / 3, 1)",
+    "result": 3.3
+  },
+  {
+    "name": "round in capitals",
+    "expression": "ROUND(7.49, 0)",
+    "result": 7
+  },
+  {
+    "name": "days between",
+    "expression": "days({f_start}, {f_end})",
+    "types": {
+      "f_start": "date",
+      "f_end": "date"
+    },
+    "values": {
+      "f_start": "2026-02-27",
+      "f_end": "2026-03-02"
+    },
+    "result": 3
+  },
+  {
+    "name": "days backwards",
+    "expression": "days({f_end}, {f_start})",
+    "types": {
+      "f_start": "date",
+      "f_end": "date"
+    },
+    "values": {
+      "f_start": "2026-02-27",
+      "f_end": "2026-03-02"
+    },
+    "result": -3
+  },
+  {
+    "name": "days since, with today",
+    "expression": "days({builtin:created_on}, today())",
+    "types": {
+      "builtin:created_on": "date"
+    },
+    "values": {
+      "builtin:created_on": "2026-11-01"
+    },
+    "today": "2026-11-29",
+    "result": 28
+  },
+  {
+    "name": "days with an empty date",
+    "expression": "days({f_start}, today())",
+    "types": {
+      "f_start": "date"
+    },
+    "values": {},
+    "today": "2026-11-29",
+    "result": null
+  },
+  {
+    "name": "an impossible day is empty",
+    "expression": "days({f_start}, today())",
+    "types": {
+      "f_start": "date"
+    },
+    "values": {
+      "f_start": "2026-02-30"
+    },
+    "today": "2026-11-29",
+    "result": null
+  },
+  {
+    "name": "minus zero is zero",
+    "expression": "-0 * 5",
+    "result": 0
+  },
+  {
+    "name": "if_empty on dates",
+    "expression": "days(if_empty({f_start}, {builtin:created_on}), today())",
+    "types": {
+      "f_start": "date",
+      "builtin:created_on": "date"
+    },
+    "values": {
+      "builtin:created_on": "2026-11-20"
+    },
+    "today": "2026-11-29",
+    "result": 9
+  },
+  {
+    "name": "spaces and new lines",
+    "expression": " ( {f_a}\n+\t1 ) ",
+    "types": {
+      "f_a": "number"
+    },
+    "values": {
+      "f_a": 1
+    },
+    "result": 2
+  },
+  {
+    "name": "an amount in shekels times a percent",
+    "expression": "{f_price} * {f_vat} / 100",
+    "types": {
+      "f_price": "number",
+      "f_vat": "number"
+    },
+    "values": {
+      "f_price": 199.9,
+      "f_vat": 18
+    },
+    "result": 35.982
+  },
+  {
+    "name": "too big is empty",
+    "expression": "999999999999999 * 10",
+    "result": null
+  },
+  {
+    "name": "a negative past the cap is empty",
+    "expression": "-999999999999999 - 2",
+    "result": null
+  },
+  {
+    "name": "too long",
+    "expression": "1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1",
+    "error": "too_long"
+  },
+  {
+    "name": "too many tokens",
+    "expression": "1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1",
+    "error": "too_many_tokens"
+  },
+  {
+    "name": "an unknown character",
+    "expression": "1 % 2",
+    "error": "syntax"
+  },
+  {
+    "name": "an unclosed brace",
+    "expression": "{f_a + 1",
+    "error": "syntax"
+  },
+  {
+    "name": "a label instead of a key",
+    "expression": "{מחיר}",
+    "error": "syntax"
+  },
+  {
+    "name": "a number with two dots",
+    "expression": "1.2.3",
+    "error": "syntax"
+  },
+  {
+    "name": "sixteen digits",
+    "expression": "1234567890123456",
+    "error": "syntax"
+  },
+  {
+    "name": "a trailing dot",
+    "expression": "1.",
+    "error": "syntax"
+  },
+  {
+    "name": "a missing operand",
+    "expression": "1 +",
+    "error": "syntax"
+  },
+  {
+    "name": "two operands",
+    "expression": "1 2",
+    "error": "syntax"
+  },
+  {
+    "name": "unary plus",
+    "expression": "+1",
+    "error": "syntax"
+  },
+  {
+    "name": "an unclosed parenthesis",
+    "expression": "(1 + 2",
+    "error": "syntax"
+  },
+  {
+    "name": "empty",
+    "expression": "",
+    "error": "syntax"
+  },
+  {
+    "name": "a comma outside a function",
+    "expression": "1, 2",
+    "error": "syntax"
+  },
+  {
+    "name": "an unknown function",
+    "expression": "sum(1, 2)",
+    "error": "unknown_function"
+  },
+  {
+    "name": "a name without parentheses",
+    "expression": "round",
+    "error": "syntax"
+  },
+  {
+    "name": "round with three",
+    "expression": "round(1, 2, 3)",
+    "error": "arity"
+  },
+  {
+    "name": "round with none",
+    "expression": "round()",
+    "error": "arity"
+  },
+  {
+    "name": "today with one",
+    "expression": "today(1)",
+    "error": "arity"
+  },
+  {
+    "name": "round digits from a field",
+    "expression": "round(1, {f_a})",
+    "types": {
+      "f_a": "number"
+    },
+    "error": "round_digits"
+  },
+  {
+    "name": "round five digits",
+    "expression": "round(1, 5)",
+    "error": "round_digits"
+  },
+  {
+    "name": "round half a digit",
+    "expression": "round(1, 1.5)",
+    "error": "round_digits"
+  },
+  {
+    "name": "too deep",
+    "expression": "((((((((((((((((((((((1))))))))))))))))))))))",
+    "error": "too_deep"
+  },
+  {
+    "name": "deep enough",
+    "expression": "((((((((((((((((((((1))))))))))))))))))))",
+    "result": 1
+  },
+  {
+    "name": "too many fields",
+    "expression": "{a}+{a}+{a}+{a}+{a}+{a}+{a}+{a}+{a}+{a}+{a}+{a}+{a}+{a}+{a}+{a}+{a}+{a}+{a}+{a}+{a}",
+    "types": {
+      "a": "number"
+    },
+    "error": "too_many_fields"
+  },
+  {
+    "name": "an unknown field",
+    "expression": "{f_missing} + 1",
+    "types": {
+      "f_a": "number"
+    },
+    "error": "unknown_field"
+  },
+  {
+    "name": "a date in a sum",
+    "expression": "{f_start} + 1",
+    "types": {
+      "f_start": "date"
+    },
+    "error": "type"
+  },
+  {
+    "name": "a negative date",
+    "expression": "-{f_start}",
+    "types": {
+      "f_start": "date"
+    },
+    "error": "type"
+  },
+  {
+    "name": "days of numbers",
+    "expression": "days(1, 2)",
+    "error": "type"
+  },
+  {
+    "name": "if_empty of two types",
+    "expression": "if_empty({f_start}, 1)",
+    "types": {
+      "f_start": "date"
+    },
+    "error": "type"
+  },
+  {
+    "name": "a date result",
+    "expression": "today()",
+    "error": "result_type"
+  }
+]

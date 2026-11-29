@@ -1531,6 +1531,8 @@ export type FieldDefinitionRow = {
   link_target: string | null;
   // PRK-01: null | personal | sensitive (check field_definitions_privacy_class_check); information only
   privacy_class: string | null;
+  // FLD-12: a formula, rollup or autonumber field's settings (app.field_definitions_computed_check); null for every other type
+  computed: Json | null;
 };
 
 export type SavedViewRow = {
@@ -3826,6 +3828,7 @@ export type Database = {
           option_colors?: Json;
           link_target?: string | null;
           privacy_class?: string | null;
+          computed?: Json | null;
         }
       >;
       saved_views: Table<
@@ -5232,6 +5235,8 @@ export type Database = {
       // FLD-07 (migration field_settings): records holding a unique field's value another record holds
       // FLD (owner, 9 November 2026): what keeps each field of a record type from being deleted (owners/admins; counts only)
       custom_field_usage: { Args: { p_org: string; p_object: string }; Returns: Json };
+      // FLD-12: {record id: {field key: value}} of the formula and roll-up fields, under the caller's RLS (at most 1,000 ids)
+      computed_field_values: { Args: { p_org: string; p_type: string; p_ids: string[] }; Returns: Json };
       custom_unique_clashes: {
         Args: { p_org: string; p_type: string; p_ids: string[] };
         Returns: Array<{ record_id: string; field_key: string; field_label: string; other_id: string | null }>;

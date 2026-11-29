@@ -1,5 +1,6 @@
 import "server-only";
 
+import { withComputedValues } from "@/features/computed-fields/values-server";
 import { OWNER_SORT_MAX_ROWS, withOwnerSortGuard } from "@/features/list-sort/owner-sort";
 import type { Json } from "@/lib/database.types";
 
@@ -174,7 +175,8 @@ export async function listContacts(
     sort: guarded.sort,
     ownerSortBlocked: guarded.ownerSortBlocked,
     ownerSortFellBack: guarded.ownerSortFellBack,
-    contacts: rows.map((row) => ({
+    // FLD-12: the formula and roll-up values, under the user's RLS
+    contacts: await withComputedValues(orgId, "contact", rows.map((row) => ({
       id: row.id,
       fullName: row.full_name,
       firstName: row.first_name,
@@ -198,7 +200,7 @@ export async function listContacts(
       lastSourceName: row.last_source_id ? (sources.get(row.last_source_id) ?? null) : null,
       lastCampaign: row.last_campaign,
       lastSourceAt: row.last_source_at,
-    })),
+    }))),
   };
 }
 
