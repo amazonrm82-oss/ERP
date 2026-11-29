@@ -19,6 +19,8 @@ import { RecordSummaryCard } from "@/features/record-summary/components/record-s
 import { listFieldDefinitions } from "@/features/custom-fields/queries";
 import { withFieldRefs } from "@/features/custom-fields/refs";
 import { asCustomValues } from "@/features/custom-fields/types";
+// FLD-12: the formula and roll-up values, under the user's RLS
+import { computedValues } from "@/features/computed-fields/values-server";
 import { trashCompanyAction } from "@/features/companies/actions";
 import { getCardLayout } from "@/features/card-layout/queries";
 import { CompanyDetailsCard } from "@/features/companies/components/company-details-card";
@@ -171,7 +173,7 @@ export default async function CompanyPage({ params, searchParams }: Props) {
               // GAP-12: an imported record shows its original creation day first
               createdAtText: createdLineText(formatDateTime(company.created_at), company.original_created_on ? formatDate(company.original_created_on) : null),
               parent: family.parent,
-              custom: { definitions: fields, values: asCustomValues(company.custom_fields), builtins: { "builtin:type": company.type_id } },
+              custom: { definitions: fields, values: { ...asCustomValues(company.custom_fields), ...(await computedValues(orgId, "company", [company.id]))[company.id] }, builtins: { "builtin:type": company.type_id } },
             }}
           />
           {contactDomain ? (

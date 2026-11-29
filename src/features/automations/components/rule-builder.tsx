@@ -904,6 +904,10 @@ function SetFieldValue({
     // FLD-06 part B: never offered (setFieldChoices leaves them out; the database refuses them in a run)
     case "record_link":
     case "file":
+    // FLD-12: never offered (automationSettable; app.custom_value_ok refuses every value of a computed field)
+    case "formula":
+    case "rollup":
+    case "autonumber":
       return null;
     default: {
       // every type has its own input: a new type fails the build here until it gets one

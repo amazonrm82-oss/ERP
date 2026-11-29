@@ -20,6 +20,8 @@ import { FIELD_OBJECT_LABELS, FIELD_TYPE_LABELS, FIELD_TYPES, LINK_TARGETS, TYPE
 import { fieldDeleteBlockedText, USAGE_UNKNOWN_LINE } from "../usage";
 import { displayCustomFields } from "../values";
 import { ConditionEditor } from "./condition-editor";
+import { ComputedSettings, computedSummary } from "@/features/computed-fields/components/computed-settings";
+import { isComputedType } from "@/features/computed-fields/config";
 import { CustomFieldInputs } from "./custom-field-inputs";
 
 const UNIQUE_HINT = "שתי רשומות לא יכולות לקבל אותו ערך. סל המחזור ושדה מוסתר לא נבדקים. ליד מטופס באתר נשמר תמיד, ומסומן אם הערך כבר קיים.";
@@ -63,7 +65,8 @@ function SettingBoxes({ type, unique, onUnique, readOnly }: { type: FieldType; u
   );
 }
 
-export function CreateFieldForm({ orgId, objectType }: { orgId: string; objectType: FieldObject }) {
+// fields: the record type's fields (FLD-12: a formula names them by label)
+export function CreateFieldForm({ orgId, objectType, fields = [] }: { orgId: string; objectType: FieldObject; fields?: FieldDefinition[] }) {
   const [state, formAction] = useActionState<FormState, FormData>(createFieldAction.bind(null, orgId), null);
   const failure = state && !state.ok ? state : null;
   const values = failure?.values;
@@ -124,6 +127,8 @@ export function CreateFieldForm({ orgId, objectType }: { orgId: string; objectTy
         </SelectField>
       ) : null}
       {type === "file" ? <p className="text-sm text-ink-soft">קובץ אחד לשדה, עד 25 MB, נספר בנפח האחסון. מצרפים אותו בכרטיס אחרי שהרשומה נשמרה.</p> : null}
+      {/* FLD-12 */}
+      <ComputedSettings type={type as FieldType} objectType={objectType} fields={fields} values={values} errors={errors} />
       <TextField label="הסבר קצר (לא חובה)" name="help_text" maxLength={200} autoComplete="off" defaultValue={values?.help_text} error={errors.help_text} />
       {canBeRequired(type as FieldType) ? (
         <label className="flex items-center gap-2.5 text-md">
@@ -131,10 +136,12 @@ export function CreateFieldForm({ orgId, objectType }: { orgId: string; objectTy
           שדה חובה
         </label>
       ) : null}
-      <SettingBoxes type={type as FieldType} unique={unique} onUnique={setUnique} readOnly={values?.is_read_only === "on"} />
+      {isComputedType(type) ? null : <SettingBoxes type={type as FieldType} unique={unique} onUnique={setUnique} readOnly={values?.is_read_only === "on"} />}
       {errors.is_unique ? <p className="text-sm text-danger">{errors.is_unique}</p> : null}
       <PrivacyClassSelect value={values?.privacy_class ?? ""} />
-      <p className="text-sm text-ink-soft">ערך ברירת מחדל, ומתי השדה מופיע או חובה, קובעים בכפתור &quot;עריכה&quot; של השדה, אחרי שמוסיפים אותו.</p>
+      {isComputedType(type) ? null : (
+        <p className="text-sm text-ink-soft">ערך ברירת מחדל, ומתי השדה מופיע או חובה, קובעים בכפתור &quot;עריכה&quot; של השדה, אחרי שמוסיפים אותו.</p>
+      )}
       <SubmitButton pendingText="מוסיפים…">הוספת שדה</SubmitButton>
     </form>
   );
@@ -267,6 +274,11 @@ function FieldRow({ orgId, objectType, fields, builtins, field, editable, hideWa
         </p>
       ) : null}
       {field.condition && !editing ? <p className="text-sm text-ink-soft">{describeCondition(field.condition, fields, objectType, builtins)}</p> : null}
+      {field.computed && !editing ? (
+        <p className="text-sm text-ink-soft" dir="auto">
+          {computedSummary(field, objectType, fields)}
+        </p>
+      ) : null}
       {reminder ? <p className="text-sm text-warning">{reminder}</p> : null}
       {editable && deleteBlocked ? <p className="text-sm text-ink-soft">{deleteBlocked}</p> : null}
       {editing ? <EditFieldForm orgId={orgId} objectType={objectType} fields={fields} builtins={builtins} field={field} onDone={() => setEditing(false)} /> : null}
@@ -321,6 +333,8 @@ function EditFieldForm({ orgId, objectType, fields, builtins, field, onDone }: E
       {field.type === "record_link" && field.linkTarget ? (
         <p className="text-sm text-ink-soft">מקשר אל: {FIELD_OBJECT_LABELS[field.linkTarget]}</p>
       ) : null}
+      {/* FLD-12 */}
+      <ComputedSettings type={field.type} objectType={objectType} fields={fields} current={field.computed} values={values} errors={errors} />
       {canBeRequired(field.type) ? (
         <label className="flex items-center gap-2.5 text-md">
           <input
@@ -332,12 +346,16 @@ function EditFieldForm({ orgId, objectType, fields, builtins, field, onDone }: E
           שדה חובה
         </label>
       ) : null}
-      <SettingBoxes type={field.type} unique={unique} onUnique={setUnique} readOnly={values ? values.is_read_only === "on" : field.isReadOnly === true} />
+      {isComputedType(field.type) ? null : (
+        <SettingBoxes type={field.type} unique={unique} onUnique={setUnique} readOnly={values ? values.is_read_only === "on" : field.isReadOnly === true} />
+      )}
       {canHaveDefault(field.type) && !unique ? (
         <CustomFieldInputs definitions={[defaultInput]} stored={{ [field.key]: field.defaultValue ?? null }} submitted={values} errors={errors} />
       ) : null}
       <PrivacyClassSelect value={values ? (values.privacy_class ?? "") : (field.privacyClass ?? "")} />
-      <ConditionEditor field={field} definitions={fields} objectType={objectType} builtins={builtins} submitted={values} error={errors.condition} />
+      {isComputedType(field.type) ? null : (
+        <ConditionEditor field={field} definitions={fields} objectType={objectType} builtins={builtins} submitted={values} error={errors.condition} />
+      )}
       <div className="flex gap-2">
         <SubmitButton size="sm">שמירה</SubmitButton>
         <Button variant="ghost" size="sm" onClick={onDone}>

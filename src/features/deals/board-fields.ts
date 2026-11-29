@@ -34,7 +34,8 @@ export const MAX_BOARD_FIELDS = 8;
 /** Every field a card can show: the built-in ones, then the organization's deal custom fields. */
 export function boardCatalog(fields: Array<{ key: string; label: string; type?: string }>): CatalogColumn[] {
   // FLD-06 part B: a record link or a file is not a card line (a dragged card does not read other records' names)
-  const shown = fields.filter((field) => field.type !== "record_link" && field.type !== "file");
+  // FLD-12: nor a formula or a roll-up (worked out when read; the board does not read them); a running number is stored
+  const shown = fields.filter((field) => field.type !== "record_link" && field.type !== "file" && field.type !== "formula" && field.type !== "rollup");
   return [...BOARD_FIELDS, ...shown.map((field) => ({ key: `${CUSTOM_PREFIX}${field.key}`, label: field.label }))];
 }
 

@@ -11,7 +11,7 @@ import { createServiceClient } from "@/lib/supabase/service";
 
 import { callbackOfferFrom, type CallbackOffer } from "./callback";
 import { marketingConsentFrom, type MarketingConsentOffer } from "./marketing-consent";
-import { FORM_EXCLUDED_TYPES, INTAKE_FIELD_LABELS, isIntakeField, parseFieldsConfig } from "./fields";
+import { FORM_NEVER_TYPES, INTAKE_FIELD_LABELS, isIntakeField, parseFieldsConfig } from "./fields";
 import { formProductsFrom, type FormProduct } from "./product";
 import { noticeContactFrom, type PublicNoticeContact } from "@/features/privacy-center/wordings";
 import type { PublicField } from "./public-validate";
@@ -81,7 +81,7 @@ export function publicFormFrom(data: Json): PublicForm | null {
     }
     const item = byKey.get(field.key);
     const type = typeof item?.type === "string" ? item.type : "";
-    if (!item || !isFieldType(type) || FORM_EXCLUDED_TYPES.includes(type) || typeof item.label !== "string") {
+    if (!item || !isFieldType(type) || FORM_NEVER_TYPES.includes(type) || typeof item.label !== "string") {
       continue;
     }
     const options = Array.isArray(item.options) ? item.options.filter((o): o is string => typeof o === "string") : [];

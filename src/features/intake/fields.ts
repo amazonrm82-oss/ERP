@@ -24,6 +24,10 @@ export const MAX_SHOW_VALUE_LENGTH = 200;
 // address is a plain line a visitor types (on forms); a record link names a record of the business and a file needs the
 // record first, so neither is a visitor's.
 export const FORM_EXCLUDED_TYPES: readonly FieldType[] = ["user", "rich_text", "duration", "status", "record_link", "file"];
+// FLD-12: nor a computed field (formula, roll-up, running number). Kept apart from FORM_EXCLUDED_TYPES, which mirrors the
+// database's lists (app.prefill_excluded_types, the industry kits' form step): the database never stores a value a form
+// sends for a computed field (trigger *_custom_fields_computed), so those lists stay as they are.
+export const FORM_NEVER_TYPES: readonly FieldType[] = [...FORM_EXCLUDED_TYPES, "formula", "rollup", "autonumber"];
 
 /** Shown only when an earlier field has a value (any value when `value` is null, else that choice). */
 export type ShowIf = { field: string; value: string | null };
@@ -104,7 +108,7 @@ export function formFieldOptions(definitions: FieldDefinition[]): FormFieldOptio
   return [
     ...INTAKE_FIELDS.map((key) => ({ key, label: INTAKE_FIELD_LABELS[key], type: null, options: [], isActive: true })),
     ...definitions
-      .filter((definition) => !FORM_EXCLUDED_TYPES.includes(definition.type))
+      .filter((definition) => !FORM_NEVER_TYPES.includes(definition.type))
       .map((definition) => ({
         key: `${CUSTOM_PREFIX}${definition.key}`,
         label: definition.label,

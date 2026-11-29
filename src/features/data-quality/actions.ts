@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { listFieldDefinitions } from "@/features/custom-fields/queries";
+import { withoutComputed } from "@/features/computed-fields/config";
 import { actionContext } from "@/lib/action-context";
 import { INVALID_ARGS, validArg } from "@/lib/action-args";
 import { fail, type FormState } from "@/lib/action-result";
@@ -24,7 +25,7 @@ export async function saveCompletenessFieldsAction(orgId: string, type: string, 
     return fail(INVALID_ARGS);
   }
   const picked = formData.getAll("field").filter((value): value is string => typeof value === "string");
-  const catalog = completenessCatalog(type, await listFieldDefinitions(orgId, type));
+  const catalog = completenessCatalog(type, withoutComputed(await listFieldDefinitions(orgId, type)));
   const fields = pickedKeys(catalog, picked);
   if (!completenessFieldsSchema.safeParse(fields).success) {
     return fail(INVALID_ARGS);

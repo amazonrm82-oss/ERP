@@ -93,6 +93,8 @@ const KIND_OPS: Record<BuiltinKind, ValidationOp[]> = {
 /** The ops a custom field's type takes (= app.validation_rules_shape). */
 export function opsForFieldType(type: FieldType): ValidationOp[] {
   const ops: ValidationOp[] = [];
+  // FLD-12: a computed field is never judged (validation_rules_computed refuses it)
+  if (type === "formula" || type === "rollup" || type === "autonumber") return ops;
   if (["select", "multi_select", "checkbox", "rating", "status"].includes(type)) ops.push("equals", "not_equals");
   if (["select", "multi_select", "rating", "status"].includes(type)) ops.push("in");
   if (type !== "checkbox") ops.push("filled", "empty");

@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/ui/page-header";
 import { getOrgTerms } from "@/features/terminology/queries";
 import { listFieldDefinitions } from "@/features/custom-fields/queries";
+import { withoutComputed } from "@/features/computed-fields/config";
 import { backgroundJobsReady } from "@/features/background/user-token";
 import { ImportWizard } from "@/features/imports/components/import-wizard";
 import { canEditCatalog, canImportWith } from "@/features/permissions/keys";
@@ -30,10 +31,11 @@ export default async function NewImportPage({ params, searchParams }: Props) {
   }
   const catalog = canEditCatalog(role, granted);
   const [lead, contact, company, deal, terms, documents, punchCards] = await Promise.all([
-    listFieldDefinitions(orgId, "lead"),
-    listFieldDefinitions(orgId, "contact"),
-    listFieldDefinitions(orgId, "company"),
-    listFieldDefinitions(orgId, "deal"),
+    // FLD-12: a computed field is never a column of a file of rows
+    listFieldDefinitions(orgId, "lead").then(withoutComputed),
+    listFieldDefinitions(orgId, "contact").then(withoutComputed),
+    listFieldDefinitions(orgId, "company").then(withoutComputed),
+    listFieldDefinitions(orgId, "deal").then(withoutComputed),
     // FLD-10: the business's words for leads, contacts and deals
     getOrgTerms(orgId),
     // GAP-12: the opening balance column needs the documents key

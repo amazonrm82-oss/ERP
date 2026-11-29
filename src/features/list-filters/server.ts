@@ -44,6 +44,11 @@ const FILTER_KINDS: Record<FieldType, FilterKind | null> = {
   address: "text",
   record_link: "presence",
   file: "presence",
+  // FLD-12: a formula and a roll-up are worked out when read, never stored, so a list cannot filter by them; a running
+  // number is a stored number
+  formula: null,
+  rollup: null,
+  autonumber: "number",
 };
 
 export type FilterObject = ListObject;

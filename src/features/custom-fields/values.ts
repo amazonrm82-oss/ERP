@@ -3,7 +3,9 @@ import { formatDate, formatDateTime, formatMoney, formatNumber, parseMoneyToAgor
 import { notePlainText, sanitizeNote } from "@/features/activities/markdown";
 
 import { statusTone, type StatusColor } from "./status-colors";
-import { inputName, type CustomValues, type FieldDefinition } from "./types";
+import { formatComputed } from "@/features/computed-fields/display";
+
+import { inputName, isComputedField, type CustomValues, type FieldDefinition } from "./types";
 import { isCalendarDate } from "@/lib/calendar-date";
 import { israeliIdNumber } from "@/lib/israeli-id";
 import { isUuid } from "@/lib/paths";
@@ -75,6 +77,8 @@ export function parseCustomFields(
   for (const field of definitions) {
     // FLD-06 part B: a file is uploaded and set on its own (field-file actions), never through the record's form
     if (field.type === "file") continue;
+    // FLD-12: a computed field is never read from a form (the database refuses a person's value)
+    if (isComputedField(field)) continue;
     const name = inputName(field.key);
     const raw = formData.get(name);
     const text = typeof raw === "string" ? raw.trim() : "";
@@ -287,7 +291,10 @@ export function displayCustomFields(definitions: FieldDefinition[], values: Cust
   return definitions.map((field) => {
     const value = values[field.key];
     let text: string | null = null;
-    if (value !== null && value !== undefined && value !== "") {
+    if (isComputedField(field)) {
+      // FLD-12: a formula's or roll-up's value comes from public.computed_field_values, a running number is stored
+      text = formatComputed(field.computed, value);
+    } else if (value !== null && value !== undefined && value !== "") {
       if (field.type === "checkbox") text = value === true ? "כן" : "לא";
       else if (field.type === "number" && typeof value === "number") text = formatNumber(value);
       else if (field.type === "currency" && typeof value === "number") text = formatMoney(value);

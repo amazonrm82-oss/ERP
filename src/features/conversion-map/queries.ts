@@ -1,6 +1,7 @@
 import "server-only";
 
 import { listFieldDefinitions } from "@/features/custom-fields/queries";
+import { withoutComputed } from "@/features/computed-fields/config";
 import { must } from "@/lib/db-read";
 import { createClient } from "@/lib/supabase/server";
 
@@ -24,9 +25,10 @@ const asMapField = (f: { id: string; label: string; type: string; isActive: bool
 export async function getConversionMap(orgId: string): Promise<ConversionMapData> {
   const supabase = await createClient();
   const [lead, contact, deal, result] = await Promise.all([
-    listFieldDefinitions(orgId, "lead", { includeInactive: true }),
-    listFieldDefinitions(orgId, "contact", { includeInactive: true }),
-    listFieldDefinitions(orgId, "deal", { includeInactive: true }),
+    // FLD-12: a computed field is never copied on conversion (app.custom_value_ok refuses every value)
+    listFieldDefinitions(orgId, "lead", { includeInactive: true }).then(withoutComputed),
+    listFieldDefinitions(orgId, "contact", { includeInactive: true }).then(withoutComputed),
+    listFieldDefinitions(orgId, "deal", { includeInactive: true }).then(withoutComputed),
     supabase
       .from("conversion_field_maps")
       .select("id, lead_field_id, target_type, mode, target_field_id, target_removed")

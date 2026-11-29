@@ -31,7 +31,11 @@ afterAll(closePool);
 // 'validation_rules' added to the closed landing list after 'granular_permissions' (owner (527) ב, a built capability of
 // PLAN_CAPABILITIES); rechecked: nothing else changed (no new field, table, argument or grant; the grants re-asserted: anon
 // and authenticated only).
-const REVIEWED_BODY_MD5 = "c8aee8bd993f940ad85bccbf83871cf0";
+// FLD-12 (migration 20261006021401_computed_fields.sql; c8aee8bd993f940ad85bccbf83871cf0 before): 021397's body with
+// 'computed_fields' added to the closed landing list after 'validation_rules' (owner (527) ב, a built capability of
+// PLAN_CAPABILITIES); rechecked: nothing else changed (no new field, table, argument or grant; the grants re-asserted: anon
+// and authenticated only). The branches worker's 'branches' lands beside it at merge.
+const REVIEWED_BODY_MD5 = "3c9a63846630800ed2359d0f3b1b2252";
 
 type PublicPlan = Record<string, unknown> & { key: string; availability: string; limits: Record<string, unknown>; features: string[] };
 

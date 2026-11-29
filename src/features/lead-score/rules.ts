@@ -66,6 +66,8 @@ const NUMBER_TYPES: readonly FieldType[] = ["number", "currency", "percent", "ra
 
 /** The operators a custom field of this type takes (none: the type cannot be scored). */
 export function customFieldOps(type: FieldType): readonly ScoreOp[] {
+  // FLD-12: a computed field is never scored (lead_score_rules_computed refuses it)
+  if (type === "formula" || type === "rollup" || type === "autonumber") return [];
   if (type === "checkbox") return ["eq"];
   if (type === "select" || type === "multi_select") return ["filled", "empty", "eq", "neq"];
   if (NUMBER_TYPES.includes(type)) return ["filled", "empty", "gte", "lte"];
@@ -121,7 +123,7 @@ export function scoreFieldChoices(lookups: ScoreLookups): ScoreFieldChoice[] {
     };
   });
   const custom = lookups.fields
-    .filter((field) => field.isActive)
+    .filter((field) => field.isActive && customFieldOps(field.type).length > 0)
     .map((field): ScoreFieldChoice => ({
       key: `${CF_PREFIX}${field.key}`,
       label: field.label,

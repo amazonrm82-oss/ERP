@@ -34,6 +34,8 @@ import { RecordMeetings } from "@/features/meetings/components/record-meetings";
 import { listFieldDefinitions } from "@/features/custom-fields/queries";
 import { withFieldRefs } from "@/features/custom-fields/refs";
 import { asCustomValues } from "@/features/custom-fields/types";
+// FLD-12: the formula and roll-up values, under the user's RLS
+import { computedValues } from "@/features/computed-fields/values-server";
 import { trashLeadAction } from "@/features/leads/actions";
 import { ConvertLeadPanel } from "@/features/leads/components/convert-lead-panel";
 import { attributionRows } from "@/features/intake/attribution";
@@ -308,7 +310,7 @@ export default async function LeadPage({ params, searchParams }: Props) {
               // GAP-12: an imported record shows its original creation day first
               createdAtText: createdLineText(formatDateTime(lead.created_at), lead.original_created_on ? formatDate(lead.original_created_on) : null),
               lastContactText: lead.last_contacted_at ? formatDateTime(lead.last_contacted_at) : null,
-              custom: { definitions: fields, values: asCustomValues(lead.custom_fields), builtins: { "builtin:status": lead.status_id, "builtin:source": lead.source_id } },
+              custom: { definitions: fields, values: { ...asCustomValues(lead.custom_fields), ...(await computedValues(orgId, "lead", [lead.id]))[lead.id] }, builtins: { "builtin:status": lead.status_id, "builtin:source": lead.source_id } },
               attribution: attributionRows(lead),
               campaign: lead.campaign,
               budgetAgorot: lead.budget_agorot,

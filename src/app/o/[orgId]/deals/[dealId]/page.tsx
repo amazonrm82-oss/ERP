@@ -27,6 +27,8 @@ import { RecordMeetings } from "@/features/meetings/components/record-meetings";
 import { listFieldDefinitions } from "@/features/custom-fields/queries";
 import { withFieldRefs } from "@/features/custom-fields/refs";
 import { asCustomValues } from "@/features/custom-fields/types";
+// FLD-12: the formula and roll-up values, under the user's RLS
+import { computedValues } from "@/features/computed-fields/values-server";
 import { listCompanyOptions } from "@/features/companies/queries";
 import { getOrgModules } from "@/features/modules/queries";
 import { trashDealAction } from "@/features/deals/actions";
@@ -403,7 +405,7 @@ export default async function DealPage({ params, searchParams }: Props) {
               ownerName: deal.ownerName,
               // GAP-12: an imported record shows its original creation day first
               createdAtText: createdLineText(formatDateTime(deal.created_at), deal.original_created_on ? formatDate(deal.original_created_on) : null),
-              custom: { definitions: fields, values: asCustomValues(deal.custom_fields), builtins: { "builtin:stage": deal.stage_id, "builtin:pipeline": deal.pipeline_id } },
+              custom: { definitions: fields, values: { ...asCustomValues(deal.custom_fields), ...(await computedValues(orgId, "deal", [deal.id]))[deal.id] }, builtins: { "builtin:stage": deal.stage_id, "builtin:pipeline": deal.pipeline_id } },
             }}
             terms={terms}
           />

@@ -79,6 +79,8 @@ const IN_TYPES: readonly FieldType[] = ["select", "multi_select", "rating"];
 export function opsForType(type: FieldType | "builtin"): ConditionOp[] {
   if (type === "builtin") return ["equals", "not_equals", "in", "filled", "empty"];
   const ops: ConditionOp[] = [];
+  // FLD-12: a computed field never controls another (field_definitions_computed_check refuses it)
+  if (type === "formula" || type === "rollup" || type === "autonumber") return ops;
   if (EQUALS_TYPES.includes(type)) ops.push("equals", "not_equals");
   if (IN_TYPES.includes(type)) ops.push("in");
   if (type !== "checkbox") ops.push("filled", "empty");

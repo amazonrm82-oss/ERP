@@ -1,5 +1,6 @@
 import "server-only";
 
+import { withComputedValues } from "@/features/computed-fields/values-server";
 import { cache } from "react";
 
 import type { TimelineRow } from "@/features/activities/queries";
@@ -175,7 +176,8 @@ export async function listLeads(
     sort: guarded.sort,
     ownerSortBlocked: guarded.ownerSortBlocked,
     ownerSortFellBack: guarded.ownerSortFellBack,
-    leads: rows.map((row) => ({
+    // FLD-12: the formula and roll-up values, under the user's RLS
+    leads: await withComputedValues(orgId, "lead", rows.map((row) => ({
       id: row.id,
       fullName: row.full_name,
       phone: row.phone,
@@ -195,7 +197,7 @@ export async function listLeads(
       createdAt: row.created_at,
       originalCreatedOn: row.original_created_on,
       customFields: row.custom_fields,
-    })),
+    }))),
   };
 }
 
