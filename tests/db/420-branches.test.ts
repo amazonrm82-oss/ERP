@@ -161,7 +161,8 @@ describe("branches (BRN-01)", () => {
   });
 
   it("an outsider writing into the business gets RLS's plain refusal, never a hint about its plan or branches", async () => {
-    const north = await addBranch(owner.id, "צפון");
+    await asAdmin((q) => q("delete from public.member_default_branches where organization_id = $1", [org]));
+    const north = await addBranch(owner.id, "מערב");
     await asUser(owner.id, (q) => q("insert into public.member_default_branches (organization_id, user_id, branch_id) values ($1, $2, $3)", [org, owner.id, north]));
     const outsider = await createUser("brn-outsider");
     await createOrg(outsider.id);
@@ -174,7 +175,7 @@ describe("branches (BRN-01)", () => {
     }
     await setFeatures({ branches: true, documents: true });
     await asAdmin((q) => q("delete from public.member_default_branches where organization_id = $1", [org]));
-    await asAdmin((q) => q("delete from public.branches where organization_id = $1", [org]));
+    await asAdmin((q) => q("delete from public.branches where id = $1", [north]));
   });
 
   it("conversion gives the new deal the lead's branch", async () => {
