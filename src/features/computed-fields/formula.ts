@@ -13,7 +13,8 @@
 // from zero), days(from, to) = whole days from one date to the other, if_empty(x, y) = x unless it is empty, today() =
 // the business's day. Two types: number and date; + - * / take numbers only; the result must be a number.
 // Empty: an empty input makes every operation empty (if_empty excepted); dividing by zero is empty; any step past
-// 10^15 in size is empty. Limits: 500 characters, 200 tokens, nesting 20, 20 field references.
+// 10^15 in size is empty; a stored input past 10^15 is empty and an input counts to 10 decimals, so no record's data can
+// make the evaluation fail. Limits: 500 characters, 200 tokens, nesting 20, 20 field references.
 
 export const FORMULA_MAX_LENGTH = 500;
 export const FORMULA_MAX_TOKENS = 200;
@@ -57,7 +58,7 @@ export class FormulaFailure extends Error {
   }
 }
 
-type Token = { t: "num"; v: number } | { t: "ref"; k: string } | { t: "id"; v: string } | { t: "+" | "-" | "*" | "/" | "(" | ")" | "," };
+type Token = { t: "num"; v: number; raw: string } | { t: "ref"; k: string } | { t: "id"; v: string } | { t: "+" | "-" | "*" | "/" | "(" | ")" | "," };
 
 const REF_RE = /^(builtin:[a-z_]{1,40}|[a-z][a-z0-9_]{0,39})$/;
 const NUMBER_RE = /^[0-9]{1,15}(\.[0-9]{1,15})?/;
@@ -84,7 +85,7 @@ function tokenize(text: string): Token[] {
       const match = NUMBER_RE.exec(text.slice(pos))!;
       const next = text[pos + match[0].length];
       if (next !== undefined && ((next >= "0" && next <= "9") || next === ".")) throw new FormulaFailure("syntax");
-      tokens.push({ t: "num", v: Number(match[0]) });
+      tokens.push({ t: "num", v: Number(match[0]), raw: match[0] });
       pos += match[0].length;
     } else if (NAME_RE.test(c)) {
       const match = NAME_RE.exec(text.slice(pos))!;
@@ -113,6 +114,8 @@ export function parseFormula(text: string): { ast: FormulaNode } | { error: Form
     if ([...text].length > FORMULA_MAX_LENGTH) throw new FormulaFailure("too_long");
     const tokens = tokenize(text);
     let pos = 0;
+    // the text of each number literal (round's digits must be written as a whole number: 2, never 2.0)
+    const literal = new WeakMap<FormulaNode, string>();
     const peek = () => tokens[pos];
     const expect = (t: Token["t"]) => {
       if (peek()?.t !== t) throw new FormulaFailure("syntax");
@@ -149,7 +152,11 @@ export function parseFormula(text: string): { ast: FormulaNode } | { error: Form
       const token = peek();
       if (!token) throw new FormulaFailure("syntax");
       pos += 1;
-      if (token.t === "num") return { t: "num", v: token.v };
+      if (token.t === "num") {
+        const node: FormulaNode = { t: "num", v: token.v };
+        literal.set(node, token.raw);
+        return node;
+      }
       if (token.t === "ref") return { t: "ref", k: token.k };
       if (token.t === "(") {
         const inner = expr(depth + 1);
@@ -178,7 +185,7 @@ export function parseFormula(text: string): { ast: FormulaNode } | { error: Form
         if (args.length < min || args.length > max) throw new FormulaFailure("arity");
         if (f === "round" && args.length === 2) {
           const digits = args[1];
-          if (digits.t !== "num" || !Number.isInteger(digits.v) || digits.v > 4) throw new FormulaFailure("round_digits");
+          if (digits.t !== "num" || !/^[0-9]+$/.test(literal.get(digits) ?? "") || Number(literal.get(digits)) > 4) throw new FormulaFailure("round_digits");
         }
         return { t: "fn", f, args };
       }
@@ -260,8 +267,12 @@ export function checkFormula(ast: FormulaNode, types: Record<string, FormulaValu
 /** Half away from zero to n decimals, on the shortest decimal form of the number (so 1.005 rounds to 1.01, as numeric). */
 export function roundHalfAway(value: number, digits: number): number {
   const abs = Math.abs(value);
-  const shifted = Math.round(Number(`${abs.toPrecision(15)}e${digits}`));
-  const result = Number(`${shifted}e-${digits}`);
+  // the shortest decimal form may carry its own exponent (1.00000000000000e+15): shift that exponent
+  const [mantissa, exponent = "0"] = abs.toPrecision(15).split("e");
+  const shifted = Math.round(Number(`${mantissa}e${Number(exponent) + digits}`));
+  // shifted back the same way, through the decimal text (dividing would add float noise: 1e25 / 1e10)
+  const [back, backExponent = "0"] = String(shifted).split("e");
+  const result = Number(`${back}e${Number(backExponent) - digits}`);
   return value < 0 && result !== 0 ? -result : result;
 }
 
@@ -288,7 +299,11 @@ export function evaluateFormula(ast: FormulaNode, values: FormulaInputs, today: 
         return node.v;
       case "ref": {
         const value = Object.prototype.hasOwnProperty.call(values, node.k) ? values[node.k] : null;
-        return value === undefined ? null : value;
+        if (typeof value === "number") {
+          // a stored value past 10^15 (or not finite) is empty; inputs count to 10 decimals (= app.formula_eval)
+          return Number.isFinite(value) && Math.abs(value) <= FORMULA_MAX_ABS ? roundHalfAway(value, 10) : null;
+        }
+        return typeof value === "string" ? value : null;
       }
       case "neg": {
         const a = run(node.a);

@@ -13,6 +13,8 @@ import {
   FORMULA_INPUT_TYPES,
 } from "@/features/computed-fields/config";
 import { formatComputed } from "@/features/computed-fields/display";
+import type { FieldDefinition } from "@/features/custom-fields/types";
+import { copyCustomFields } from "@/features/deals/copy";
 import {
   checkFormula,
   evaluateFormula,
@@ -75,6 +77,16 @@ describe("computed fields (FLD-12)", () => {
     expect(roundHalfAway(2.675, 2)).toBe(2.68);
     expect(roundHalfAway(0.30000000000000004, 4)).toBe(0.3);
     expect(roundHalfAway(-0.4, 0)).toBe(0);
+    // a number whose shortest form carries an exponent
+    expect(roundHalfAway(1e15, 10)).toBe(1e15);
+    expect(roundHalfAway(1.5e-7, 6)).toBe(0);
+  });
+
+  it("a duplicated deal neither copies nor reports a computed field (review low 6)", () => {
+    const field = (key: string, type: FieldDefinition["type"]): FieldDefinition =>
+      ({ id: key, key, label: key, type, options: [], isRequired: false, isActive: true, helpText: null }) as FieldDefinition;
+    const copied = copyCustomFields({ num: 1042, total: 5, qty: 3 }, [field("num", "autonumber"), field("total", "formula"), field("qty", "number")]);
+    expect(copied).toEqual({ values: { qty: 3 }, skipped: [] });
   });
 
   it("the roll-ups, the formula inputs and built-ins equal the migration", () => {

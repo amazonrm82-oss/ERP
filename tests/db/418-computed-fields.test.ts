@@ -5,6 +5,7 @@ import { checkFormula, evaluateFormula, parseFormula, roundHalfAway, type Formul
 import fixture from "../unit/fixtures/computed-formulas.json";
 
 import { addMember, asAdmin, asService, asUser, closePool, createOrg, createUser, defaultLeadStatus, defaultPipeline, pgError } from "./helpers";
+import { migrationFile, rerunClosure } from "./rerun";
 
 afterAll(closePool);
 
@@ -201,7 +202,7 @@ describe("computed fields (FLD-12)", () => {
     expect((await values(member.id, "deal", [deal.id]))[deal.id]).toEqual({ total: 1999, vat: 22.2 });
     await asAdmin((q) => q("update public.field_definitions set is_active = true where organization_id = $1 and key = 'start'", [org]));
     // too many ids
-    const many = Array.from({ length: 1001 }, () => deal.id);
+    const many = Array.from({ length: 201 }, () => deal.id);
     expect((await pgError(values(member.id, "deal", many))).hint).toBe("computed_fields:too_many");
   });
 
@@ -248,5 +249,84 @@ describe("computed fields (FLD-12)", () => {
       q("update public.completeness_settings set fields = array['cf:total'] where organization_id = $1 and object_type = 'deal'", [org])))).hint).toBe("computed_field:not_allowed");
     // an automation's set_field and conversion never write one: app.custom_value_ok refuses every value
     expect(await asAdmin(async (q) => (await q<{ ok: boolean }>("select app.custom_value_ok('autonumber', '[]', '5') and app.custom_value_ok('formula', '[]', 'null') as ok")).rows[0].ok)).toBe(false);
+  });
+
+  it("review M1: integer settings written as 2.0 are refused, and a stored one never fails a read or an insert", async () => {
+    for (const [fieldType, key, computed] of [
+      ["formula", "m1a", { kind: "formula", expression: "1", format: "number", decimals: 2.0 }],
+      ["autonumber", "m1b", { kind: "autonumber", prefix: "", start: 5.0 }],
+    ] as const) {
+      // pg sends JSON text; write the point explicitly
+      const text = JSON.stringify(computed).replace(/"decimals":2/, '"decimals":2.0').replace(/"start":5/, '"start":5.0');
+      const error = await pgError(asUser(admin.id, (q) => q(FIELD, [org, "lead", key, key, fieldType, text])));
+      expect(error.hint, key).toBe("computed_field:invalid");
+    }
+    const error = await pgError(addField(admin.id, "lead", "m1c", "formula", { kind: "formula", expression: "round(1, 2.0)", format: "number", decimals: 0 }));
+    expect([error.hint, (error as { detail?: string }).detail]).toEqual(["computed_field:formula", "round_digits"]);
+    // bad values stored past the checks (as by an old build): reads and inserts still work
+    await addField(admin.id, "lead", "m1n", "autonumber", { kind: "autonumber", prefix: "", start: 7 });
+    await addField(admin.id, "lead", "m1f", "formula", { kind: "formula", expression: "round(10 / 3, 2)", format: "number", decimals: 1 });
+    await asAdmin(async (q) => {
+      await q("set local session_replication_role = replica");
+      await q(`update public.field_definitions set computed = '{"kind": "autonumber", "prefix": "", "start": 7.0}'::jsonb where organization_id = $1 and key = 'm1n'`, [org]);
+      await q(`update public.field_definitions set computed = '{"kind": "formula", "expression": "round(10 / 3, 2)", "format": "number", "decimals": 1.0}'::jsonb where organization_id = $1 and key = 'm1f'`, [org]);
+    });
+    const lead = await asUser(owner.id, async (q) => (await q<{ id: string; cf: Record<string, unknown> }>("insert into public.leads (organization_id, status_id, full_name) values ($1, $2, 'ו') returning id, custom_fields as cf", [org, status])).rows[0]);
+    expect(lead.cf.m1n).toBe(1);
+    expect((await values(owner.id, "lead", [lead.id]))[lead.id].m1f).toBe(3);
+    // a round(.., 2.0) tree stored by hand reads its digits as 0
+    expect(await asAdmin(async (q) => (await q<{ v: unknown }>(`select app.formula_eval('{"t":"fn","f":"round","args":[{"t":"num","v":3.33},{"t":"num","v":2.0}]}'::jsonb, '{}', current_date) as v`)).rows[0].v)).toBe(3);
+  });
+
+  it("review M2: a record's huge or tiny stored number never fails a read", async () => {
+    const deal = await asAdmin(async (q) => (await q<{ id: string }>(
+      `insert into public.deals (organization_id, name, pipeline_id, stage_id, custom_fields)
+       values ($1, 'ענקית', $2, $3, '{"qty": 1e70000, "price": 100}'::jsonb) returning id`, [org, pipeline.pipelineId, stage("open")])).rows[0].id);
+    await addField(admin.id, "deal", "sq", "formula", { kind: "formula", expression: "{qty} * {qty}", format: "number", decimals: 0 });
+    await addField(admin.id, "deal", "one", "formula", { kind: "formula", expression: "{qty}", format: "number", decimals: 0 });
+    const got = (await values(owner.id, "deal", [deal]))[deal];
+    expect(got.sq).toBeUndefined();
+    expect(got.one).toBeUndefined();
+    // if_empty takes over an input that is too big
+    expect(got.total).toBe(100);
+    await asAdmin((q) => q(`update public.deals set custom_fields = '{"qty": 1e-16000, "price": 100}'::jsonb where id = $1`, [deal]));
+    const tiny = (await values(owner.id, "deal", [deal]))[deal];
+    expect([tiny.sq, tiny.one]).toEqual([0, 0]);
+  });
+
+  it("review M3: 20 computed fields over 200 records within the bound", async () => {
+    const BOUND_MS = 2000;
+    const bigOwner = await createUser("cf-perf");
+    const big = await createOrg(bigOwner.id, "עסק גדול");
+    const bigPipeline = await defaultPipeline(big);
+    await asAdmin(async (q) => {
+      await q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [big, JSON.stringify({ computed_fields: true })]);
+      await q("insert into public.field_definitions (organization_id, object_type, key, label, field_type) values ($1, 'deal', 'a', 'א', 'number'), ($1, 'deal', 'b', 'ב', 'currency')", [big]);
+    });
+    // a formula of about 180 tokens and 20 field references (the limits)
+    const long = Array.from({ length: 10 }, (_, i) => `round({a} * ${i + 1} / if_empty({b}, 1) - 1, 2)`).join(" + ");
+    for (let i = 0; i < 10; i += 1) {
+      await asUser(bigOwner.id, (q) => q(FIELD, [big, "deal", `f${i}`, `f${i}`, "formula", JSON.stringify({ kind: "formula", expression: long, format: "number", decimals: 2 })]));
+      await asUser(bigOwner.id, (q) => q(FIELD, [big, "deal", `r${i}`, `r${i}`, "rollup", JSON.stringify({ kind: "rollup", rollup: i % 2 ? "open_tasks_count" : "contacts_count" })]));
+    }
+    const ids = await asAdmin(async (q) => (await q<{ id: string }>(
+      `insert into public.deals (organization_id, name, pipeline_id, stage_id, custom_fields)
+       select $1, 'עסקה ' || g, $2, $3, jsonb_build_object('a', g, 'b', g * 100) from generate_series(1, 200) g returning id`,
+      [big, bigPipeline.pipelineId, bigPipeline.stages.find((s) => s.kind === "open")!.id])).rows.map((row) => row.id));
+    const started = Date.now();
+    const result = await asUser(bigOwner.id, async (q) => (await q<{ v: Record<string, Record<string, number>> }>("select public.computed_field_values($1, 'deal', $2::uuid[]) as v", [big, ids])).rows[0].v);
+    const took = Date.now() - started;
+    console.info(`FLD-12 computed_field_values, 20 fields x 200 deals: ${took} ms`);
+    expect(Object.keys(result)).toHaveLength(200);
+    expect(Object.keys(result[ids[0]])).toHaveLength(20);
+    expect(took).toBeLessThan(BOUND_MS);
+  });
+
+  it("review low 7: a re-run of 021401 brings 021402 after it", () => {
+    const { files } = rerunClosure([migrationFile("_computed_fields.sql")]);
+    const first = files.findIndex((f) => f.endsWith("_computed_fields.sql"));
+    const validate = files.findIndex((f) => f.endsWith("_computed_fields_validate.sql"));
+    expect(first).toBeGreaterThanOrEqual(0);
+    expect(validate).toBeGreaterThan(first);
   });
 });

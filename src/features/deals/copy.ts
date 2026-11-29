@@ -83,6 +83,8 @@ export function copyCustomFields(values: Json, definitions: FieldDefinition[]): 
     if (value === null || value === undefined) continue;
     // FLD-06 part B: a file belongs to the original deal; it is not copied (and not a value that "no longer fits")
     if (field.type === "file") continue;
+    // FLD-12: a computed field is worked out (a formula, a roll-up) or given anew (a running number), never copied
+    if (field.type === "formula" || field.type === "rollup" || field.type === "autonumber") continue;
     const name = inputName(field.key);
     const form = new FormData();
     if (field.type === "multi_select") {

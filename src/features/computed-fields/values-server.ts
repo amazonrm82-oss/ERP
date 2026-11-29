@@ -9,7 +9,8 @@ import { asCustomValues, type CustomValues, type FieldObject } from "@/features/
 // FLD-12: the formula and roll-up values of records, from public.computed_field_values with the user's session (the
 // records and every linked row are read under the user's RLS). A failed read shows the fields empty and logs one line;
 // it never breaks the page.
-const MAX_IDS = 1000;
+// at most 200 ids a call (the database's cap); longer lists (an export chunk) are asked in parts
+const MAX_IDS = 200;
 
 /** {record id: {field key: value}}; empty when the business has no formula or roll-up field of the type. */
 export async function computedValues(orgId: string, type: FieldObject, ids: string[]): Promise<Record<string, CustomValues>> {

@@ -24,8 +24,16 @@
 --   won and open deals' amounts (agorot). Worked out when read, by public.computed_field_values, UNDER THE READER'S RLS
 --   (app.computed_rollup_values is invoker): a person sees the total of the linked records they may read, never a total
 --   that includes rows hidden from them. Chosen over a total kept by the server: such a total, shown on the record, would
---   tell every reader of the record about deals and tasks they may not read. Bounded: at most 1,000 records a call
---   (hint computed_fields:too_many), one grouped indexed query per roll-up kind.
+--   tell every reader of the record about deals and tasks they may not read. Bounded: at most 200 records a call
+--   (hint computed_fields:too_many; the app pages its lists), one grouped indexed query per roll-up kind, and each record's
+--   answer built once and aggregated (test 418 holds a time bound).
+-- * A read never fails because of a record's data or a stored setting: a stored number past 10^15 is an empty input and an
+--   input counts to 10 decimals (so no operation overflows), dividing by zero is empty, and every integer setting (round's
+--   digits, decimals, a running number's start) must be written as a whole number and is read through a pattern check,
+--   never a bare cast (a bad stored value reads as 0, or a start of 1).
+-- * Accepted (review lows 4, 5): an automation condition or a saved list filter that names a formula or roll-up key is never
+--   true (the value is not stored); and a new computed field that reuses the key of a deleted field inherits rules still
+--   naming that key (only owners and admins write fields and rules).
 -- * autonumber {kind: 'autonumber', prefix 0..10 characters, start 1..999,999,999}: a running number per business and
 --   field, stored in custom_fields as a number (so lists sort and filter it). Given by the database to every record created
 --   while the field is active (trigger <table>_custom_fields_computed, definer, from app.custom_field_numbers under its row
@@ -338,8 +346,9 @@ begin
     end if;
     if v_name = 'round' and v_count = 2 then
       v_digits := v_args -> 1;
+      -- written as a whole number (2, never 2.0): the readers cast the text to an integer
       if v_digits ->> 't' <> 'num'
-         or (v_digits ->> 'v')::numeric <> trunc((v_digits ->> 'v')::numeric)
+         or (v_digits ->> 'v') !~ '^[0-9]+$'
          or (v_digits ->> 'v')::numeric > 4 then
         raise exception 'formula:round_digits';
       end if;
@@ -515,7 +524,16 @@ begin
       return p_node -> 'v';
     when 'ref' then
       v_a := p_values -> (p_node ->> 'k');
-      return case when jsonb_typeof(v_a) in ('number', 'string') then v_a end;
+      if jsonb_typeof(v_a) = 'number' then
+        -- a stored value past 10^15 is empty, and an input counts to 10 decimals, so no record's data can make an
+        -- operation overflow or fail
+        v_x := (v_a #>> '{}')::numeric;
+        if abs(v_x) > 1e15 then
+          return null;
+        end if;
+        return to_jsonb(round(v_x, 10));
+      end if;
+      return case when jsonb_typeof(v_a) = 'string' then v_a end;
     when 'neg' then
       v_a := app.formula_eval(p_node -> 'a', p_values, p_today);
       if jsonb_typeof(v_a) is distinct from 'number' then
@@ -544,7 +562,8 @@ begin
         if jsonb_typeof(v_a) is distinct from 'number' then
           return null;
         end if;
-        v_r := round((v_a #>> '{}')::numeric, coalesce((p_node -> 'args' -> 1 ->> 'v')::integer, 0));
+        v_r := round((v_a #>> '{}')::numeric,
+                     case when (p_node -> 'args' -> 1 ->> 'v') ~ '^[0-4]$' then (p_node -> 'args' -> 1 ->> 'v')::integer else 0 end);
       elsif p_node ->> 'f' = 'days' then
         v_a := app.formula_eval(p_node -> 'args' -> 0, p_values, p_today);
         v_b := app.formula_eval(p_node -> 'args' -> 1, p_values, p_today);
@@ -666,7 +685,8 @@ declare
 begin
   for v_key, v_field_type in select e.key, e.value #>> '{}' from jsonb_each(coalesce(p_fields, '{}'::jsonb)) e loop
     v_value := p_row -> 'custom_fields' -> v_key;
-    if app.formula_input_kind(v_field_type) = 'number' and jsonb_typeof(v_value) = 'number' then
+    if app.formula_input_kind(v_field_type) = 'number' and jsonb_typeof(v_value) = 'number'
+       and abs((v_value #>> '{}')::numeric) <= 1e15 then
       v_out := v_out || jsonb_build_object(v_key, case when v_field_type = 'currency'
                                                       then to_jsonb((v_value #>> '{}')::numeric / 100) else v_value end);
     elsif app.formula_input_kind(v_field_type) = 'date' and app.formula_date(v_value) is not null then
@@ -834,7 +854,8 @@ begin
        or coalesce(jsonb_typeof(v_c -> 'expression'), '') <> 'string'
        or coalesce(v_c ->> 'format', '') not in ('number', 'currency', 'percent')
        or coalesce(jsonb_typeof(v_c -> 'decimals'), '') <> 'number'
-       or (v_c ->> 'decimals')::numeric not in (0, 1, 2, 3, 4) then
+       -- a whole number written as such (2, never 2.0): the readers cast the text
+       or (v_c ->> 'decimals') !~ '^[0-4]$' then
       raise exception 'malformed formula settings' using errcode = 'P0001', hint = 'computed_field:invalid';
     end if;
     v_parsed := app.formula_parse(v_c ->> 'expression');
@@ -859,8 +880,8 @@ begin
        or (v_c ->> 'prefix') ~ '[[:cntrl:]]'
        or (v_c ->> 'prefix') <> btrim(v_c ->> 'prefix')
        or coalesce(jsonb_typeof(v_c -> 'start'), '') <> 'number'
-       or (v_c ->> 'start')::numeric <> trunc((v_c ->> 'start')::numeric)
-       or (v_c ->> 'start')::numeric not between 1 and 999999999 then
+       -- a whole number written as such (5, never 5.0): the insert trigger casts the text
+       or (v_c ->> 'start') !~ '^[1-9][0-9]{0,8}$' then
       raise exception 'malformed running number settings' using errcode = 'P0001', hint = 'computed_field:invalid';
     end if;
     if tg_op = 'UPDATE' and old.computed ->> 'start' is distinct from v_c ->> 'start' then
@@ -998,7 +1019,9 @@ begin
       if v_field.is_active then
         v_number := null;
         insert into app.custom_field_numbers as n (organization_id, field_id, last_number)
-        values (new.organization_id, v_field.id, greatest(1, coalesce((v_field.computed ->> 'start')::bigint, 1)))
+        -- a stored start that is not a whole number 1..999,999,999 counts from 1 (an insert never fails over a setting)
+        values (new.organization_id, v_field.id,
+                case when (v_field.computed ->> 'start') ~ '^[1-9][0-9]{0,8}$' then (v_field.computed ->> 'start')::bigint else 1 end)
         on conflict (organization_id, field_id) do update set last_number = n.last_number + 1
          where n.last_number < 999999999999
         returning n.last_number into v_number;
@@ -1028,7 +1051,8 @@ create or replace trigger deals_custom_fields_computed before insert or update o
 -- ----------------------------------------------------------------------------
 -- Values when read
 -- ----------------------------------------------------------------------------
--- {record id: {field key: value}} of the active formula and roll-up fields, for the records of p_ids the caller reads.
+-- {record id: {field key: value}} of the active formula and roll-up fields, for the records of p_ids (at most 200) the
+-- caller reads.
 -- Security invoker: the records, the definitions and every linked row are read under the caller's RLS. A formula that no
 -- longer fits its inputs (a field removed, hidden or retyped) gives nothing. A formula's value is rounded to its decimals
 -- (a currency formula answers agorot); a roll-up answers a count or agorot (0 when nothing linked is readable).
@@ -1041,26 +1065,30 @@ declare
                               when 'company' then 'companies' when 'deal' then 'deals' end;
   v_fields jsonb;
   v_formulas jsonb := '[]'::jsonb;
+  v_rollups jsonb := '[]'::jsonb;
   v_field jsonb;
   v_types jsonb;
   v_inputs_types jsonb;
   v_zone text;
   v_today date;
   v_parsed jsonb;
+  v_rows jsonb[] := '{}';
   v_row jsonb;
   v_inputs jsonb;
   v_values jsonb;
   v_value jsonb;
-  v_out jsonb := '{}'::jsonb;
   v_ids uuid[] := '{}';
+  v_keys text[] := '{}';
+  v_objects jsonb[] := '{}';
+  v_maps jsonb := '{}'::jsonb;
   v_rollup text;
-  v_map jsonb;
   v_id uuid;
+  v_decimals integer;
 begin
   if v_table is null or p_org is null or p_ids is null or cardinality(p_ids) = 0 then
     return '{}'::jsonb;
   end if;
-  if cardinality(p_ids) > 1000 then
+  if cardinality(p_ids) > 200 then
     raise exception 'too many records' using errcode = 'P0001', hint = 'computed_fields:too_many';
   end if;
   select jsonb_agg(jsonb_build_object('key', d.key, 'type', d.field_type, 'computed', d.computed) order by d.position, d.created_at)
@@ -1073,24 +1101,45 @@ begin
   select o.timezone into v_zone from public.organizations o where o.id = p_org;
   v_today := (now() at time zone coalesce(v_zone, 'Asia/Jerusalem'))::date;
 
-  -- each formula parsed and checked once
+  -- each formula parsed and checked once; a stored setting read only as a whole number 0..4, else 0 (never a failed cast)
   v_types := app.formula_types(p_org, p_type);
   select coalesce(jsonb_object_agg(d.key, d.field_type), '{}'::jsonb) into v_inputs_types
     from public.field_definitions d
    where d.organization_id = p_org and d.object_type = p_type and d.is_active
      and app.formula_input_kind(d.field_type) is not null;
-  for v_field in select f from jsonb_array_elements(v_fields) f where f ->> 'type' = 'formula' loop
-    v_parsed := app.formula_parse(v_field -> 'computed' ->> 'expression');
-    if v_parsed ? 'ast' and app.formula_check(v_parsed -> 'ast', v_types) is null then
-      v_formulas := v_formulas || jsonb_build_array(v_field || jsonb_build_object('ast', v_parsed -> 'ast'));
+  for v_field in select f from jsonb_array_elements(v_fields) f loop
+    if v_field ->> 'type' = 'formula' then
+      v_parsed := app.formula_parse(v_field -> 'computed' ->> 'expression');
+      if v_parsed ? 'ast' and app.formula_check(v_parsed -> 'ast', v_types) is null then
+        v_decimals := case when (v_field -> 'computed' ->> 'decimals') ~ '^[0-4]$' then (v_field -> 'computed' ->> 'decimals')::integer else 0 end;
+        v_formulas := v_formulas || jsonb_build_array(jsonb_build_object(
+          'key', v_field ->> 'key', 'ast', v_parsed -> 'ast', 'decimals', v_decimals,
+          'currency', v_field -> 'computed' ->> 'format' = 'currency'));
+      end if;
+    else
+      v_rollups := v_rollups || jsonb_build_array(jsonb_build_object('key', v_field ->> 'key', 'rollup', v_field -> 'computed' ->> 'rollup'));
     end if;
   end loop;
 
+  -- the records the caller reads (RLS), once
   for v_row in execute format('select to_jsonb(t) from public.%I t where t.organization_id = $1 and t.id = any ($2)', v_table)
     using p_org, p_ids
   loop
+    v_rows := v_rows || v_row;
+    v_ids := v_ids || (v_row ->> 'id')::uuid;
+  end loop;
+  if cardinality(v_ids) = 0 then
+    return '{}'::jsonb;
+  end if;
+
+  -- each roll-up kind once, over the records the caller reads: {rollup: {id: n}}
+  for v_rollup in select distinct r ->> 'rollup' from jsonb_array_elements(v_rollups) r loop
+    v_maps := v_maps || jsonb_build_object(v_rollup, app.computed_rollup_values(p_org, p_type, v_rollup, v_ids));
+  end loop;
+
+  -- each record's object built once, then aggregated (M3: never a jsonb_set on the growing answer)
+  foreach v_row in array v_rows loop
     v_id := (v_row ->> 'id')::uuid;
-    v_ids := v_ids || v_id;
     v_values := '{}'::jsonb;
     if jsonb_array_length(v_formulas) > 0 then
       v_inputs := app.formula_inputs(p_type, v_row, v_inputs_types, v_zone);
@@ -1098,26 +1147,20 @@ begin
         v_value := app.formula_eval(v_field -> 'ast', v_inputs, v_today);
         if jsonb_typeof(v_value) = 'number' then
           v_values := v_values || jsonb_build_object(v_field ->> 'key',
-            case when v_field -> 'computed' ->> 'format' = 'currency'
+            case when (v_field ->> 'currency')::boolean
                  then round((v_value #>> '{}')::numeric * 100)
-                 else round((v_value #>> '{}')::numeric, coalesce((v_field -> 'computed' ->> 'decimals')::integer, 0)) end);
+                 else round((v_value #>> '{}')::numeric, (v_field ->> 'decimals')::integer) end);
         end if;
       end loop;
     end if;
-    v_out := v_out || jsonb_build_object(v_id::text, v_values);
-  end loop;
-
-  -- each roll-up kind once, over the records the caller reads
-  for v_rollup in select distinct f -> 'computed' ->> 'rollup' from jsonb_array_elements(v_fields) f where f ->> 'type' = 'rollup' loop
-    v_map := app.computed_rollup_values(p_org, p_type, v_rollup, v_ids);
-    for v_field in select f from jsonb_array_elements(v_fields) f
-                    where f ->> 'type' = 'rollup' and f -> 'computed' ->> 'rollup' = v_rollup loop
-      foreach v_id in array v_ids loop
-        v_out := jsonb_set(v_out, array[v_id::text, v_field ->> 'key'], coalesce(v_map -> v_id::text, '0'::jsonb));
-      end loop;
+    for v_field in select r from jsonb_array_elements(v_rollups) r loop
+      v_values := v_values || jsonb_build_object(v_field ->> 'key',
+        coalesce(v_maps -> (v_field ->> 'rollup') -> v_id::text, '0'::jsonb));
     end loop;
+    v_keys := v_keys || v_id::text;
+    v_objects := v_objects || v_values;
   end loop;
-  return v_out;
+  return coalesce((select jsonb_object_agg(k, o) from unnest(v_keys, v_objects) as u(k, o)), '{}'::jsonb);
 end;
 $$;
 revoke all on function public.computed_field_values(uuid, text, uuid[]) from public, anon;

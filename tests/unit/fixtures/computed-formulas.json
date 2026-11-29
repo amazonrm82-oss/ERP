@@ -359,6 +359,49 @@
     "error": "round_digits"
   },
   {
+    "name": "round digits written with a point",
+    "expression": "round(1, 2.0)",
+    "error": "round_digits"
+  },
+  {
+    "name": "round digits with a leading zero",
+    "expression": "round(1.25, 01)",
+    "result": 1.3
+  },
+  {
+    "name": "a stored input past the cap is empty",
+    "expression": "{f_a} + 1",
+    "types": {
+      "f_a": "number"
+    },
+    "values": {
+      "f_a": 10000000000000000
+    },
+    "result": null
+  },
+  {
+    "name": "an input at the cap counts",
+    "expression": "{f_a} - 1",
+    "types": {
+      "f_a": "number"
+    },
+    "values": {
+      "f_a": 1000000000000000
+    },
+    "result": 999999999999999
+  },
+  {
+    "name": "an input counts to 10 decimals",
+    "expression": "{f_a} * 1000000",
+    "types": {
+      "f_a": "number"
+    },
+    "values": {
+      "f_a": 1e-11
+    },
+    "result": 0
+  },
+  {
     "name": "too deep",
     "expression": "((((((((((((((((((((((1))))))))))))))))))))))",
     "error": "too_deep"
