@@ -533,7 +533,8 @@ begin
         end if;
         return to_jsonb(round(v_x, 10));
       end if;
-      return case when jsonb_typeof(v_a) = 'string' then v_a end;
+      -- text is a value only as a date (a text stored in a number field is empty, so if_empty falls back)
+      return case when app.formula_date(v_a) is not null then v_a end;
     when 'neg' then
       v_a := app.formula_eval(p_node -> 'a', p_values, p_today);
       if jsonb_typeof(v_a) is distinct from 'number' then
@@ -1116,7 +1117,8 @@ begin
           'key', v_field ->> 'key', 'ast', v_parsed -> 'ast', 'decimals', v_decimals,
           'currency', v_field -> 'computed' ->> 'format' = 'currency'));
       end if;
-    else
+    -- a roll-up whose stored kind is missing or unknown (possible only past the checks) gives nothing, never a failed call
+    elsif app.computed_rollups(p_type) ? coalesce(v_field -> 'computed' ->> 'rollup', '') then
       v_rollups := v_rollups || jsonb_build_array(jsonb_build_object('key', v_field ->> 'key', 'rollup', v_field -> 'computed' ->> 'rollup'));
     end if;
   end loop;

@@ -391,6 +391,29 @@
     "result": 999999999999999
   },
   {
+    "name": "text in a number field is empty, so if_empty falls back",
+    "expression": "if_empty({f_qty}, 1) * 2",
+    "types": {
+      "f_qty": "number"
+    },
+    "values": {
+      "f_qty": "abc"
+    },
+    "result": 2
+  },
+  {
+    "name": "text that is not a day is empty",
+    "expression": "days(if_empty({f_start}, today()), today())",
+    "types": {
+      "f_start": "date"
+    },
+    "values": {
+      "f_start": "soon"
+    },
+    "today": "2026-11-29",
+    "result": 0
+  },
+  {
     "name": "an input counts to 10 decimals",
     "expression": "{f_a} * 1000000",
     "types": {

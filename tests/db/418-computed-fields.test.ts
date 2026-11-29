@@ -274,6 +274,20 @@ describe("computed fields (FLD-12)", () => {
     const lead = await asUser(owner.id, async (q) => (await q<{ id: string; cf: Record<string, unknown> }>("insert into public.leads (organization_id, status_id, full_name) values ($1, $2, 'ו') returning id, custom_fields as cf", [org, status])).rows[0]);
     expect(lead.cf.m1n).toBe(1);
     expect((await values(owner.id, "lead", [lead.id]))[lead.id].m1f).toBe(3);
+    // a roll-up stored without its kind, or with an unknown one, gives nothing and fails no call (delta review 1)
+    await addField(admin.id, "lead", "m1r", "rollup", { kind: "rollup", rollup: "open_tasks_count" });
+    await asAdmin(async (q) => {
+      await q("set local session_replication_role = replica");
+      await q(`update public.field_definitions set computed = '{"kind": "rollup"}'::jsonb where organization_id = $1 and key = 'm1r'`, [org]);
+    });
+    const read = (await values(owner.id, "lead", [lead.id]))[lead.id];
+    expect(read.m1r).toBeUndefined();
+    expect(read.m1f).toBe(3);
+    await asAdmin(async (q) => {
+      await q("set local session_replication_role = replica");
+      await q(`update public.field_definitions set computed = '{"kind": "rollup", "rollup": "nope"}'::jsonb where organization_id = $1 and key = 'm1r'`, [org]);
+    });
+    expect((await values(owner.id, "lead", [lead.id]))[lead.id].m1r).toBeUndefined();
     // a round(.., 2.0) tree stored by hand reads its digits as 0
     expect(await asAdmin(async (q) => (await q<{ v: unknown }>(`select app.formula_eval('{"t":"fn","f":"round","args":[{"t":"num","v":3.33},{"t":"num","v":2.0}]}'::jsonb, '{}', current_date) as v`)).rows[0].v)).toBe(3);
   });
@@ -313,10 +327,16 @@ describe("computed fields (FLD-12)", () => {
       `insert into public.deals (organization_id, name, pipeline_id, stage_id, custom_fields)
        select $1, 'עסקה ' || g, $2, $3, jsonb_build_object('a', g, 'b', g * 100) from generate_series(1, 200) g returning id`,
       [big, bigPipeline.pipelineId, bigPipeline.stages.find((s) => s.kind === "open")!.id])).rows.map((row) => row.id));
-    const started = Date.now();
-    const result = await asUser(bigOwner.id, async (q) => (await q<{ v: Record<string, Record<string, number>> }>("select public.computed_field_values($1, 'deal', $2::uuid[]) as v", [big, ids])).rows[0].v);
-    const took = Date.now() - started;
-    console.info(`FLD-12 computed_field_values, 20 fields x 200 deals: ${took} ms`);
+    // the median of three runs, so one slow moment on a shared CI runner does not fail it (about 800 ms here)
+    const runs: number[] = [];
+    let result: Record<string, Record<string, number>> = {};
+    for (let run = 0; run < 3; run += 1) {
+      const started = Date.now();
+      result = await asUser(bigOwner.id, async (q) => (await q<{ v: Record<string, Record<string, number>> }>("select public.computed_field_values($1, 'deal', $2::uuid[]) as v", [big, ids])).rows[0].v);
+      runs.push(Date.now() - started);
+    }
+    const took = [...runs].sort((a, b) => a - b)[1];
+    console.info(`FLD-12 computed_field_values, 20 fields x 200 deals: ${runs.join(", ")} ms (median ${took})`);
     expect(Object.keys(result)).toHaveLength(200);
     expect(Object.keys(result[ids[0]])).toHaveLength(20);
     expect(took).toBeLessThan(BOUND_MS);

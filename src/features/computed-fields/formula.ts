@@ -303,7 +303,8 @@ export function evaluateFormula(ast: FormulaNode, values: FormulaInputs, today: 
           // a stored value past 10^15 (or not finite) is empty; inputs count to 10 decimals (= app.formula_eval)
           return Number.isFinite(value) && Math.abs(value) <= FORMULA_MAX_ABS ? roundHalfAway(value, 10) : null;
         }
-        return typeof value === "string" ? value : null;
+        // text is a value only as a date (a text stored in a number field is empty, so if_empty falls back)
+        return typeof value === "string" && dayNumber(value) !== null ? value : null;
       }
       case "neg": {
         const a = run(node.a);
