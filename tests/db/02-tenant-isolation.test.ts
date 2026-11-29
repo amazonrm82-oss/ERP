@@ -1238,8 +1238,9 @@ describe("tenant isolation", () => {
       ["document_templates", "body = 'HACKED'", "body = 'HACKED'"],
       ["validation_rules", "message = 'HACKED'", "message = 'HACKED'"],
       ["branches", "name = 'HACKED'", "name = 'HACKED'"],
-      // touch_row stamps updated_at on any update the policy lets through
-      ["member_default_branches", "branch_id = branch_id", "updated_at > created_at"],
+      // touch_row stamps updated_at on any update the policy lets through; the SET reads no column, so the update policy
+      // alone decides (a read like branch_id = branch_id would bring in the select policy and hide a weak update one)
+      ["member_default_branches", `branch_id = '${ids.branchA}'`, "updated_at > created_at"],
       ["prefill_forms", "title = 'HACKED'", "title = 'HACKED'"],
       ["deal_loss_reasons", "is_active = false", "not is_active"],
       ["deal_contact_roles", "is_active = false", "not is_active"],

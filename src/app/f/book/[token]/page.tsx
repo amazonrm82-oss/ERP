@@ -100,7 +100,7 @@ export default async function PublicBookingPage({ params, searchParams }: Props)
           // BRN-02 (546 א): the branch the meeting is at
           <section aria-labelledby="booking-branch" className="mt-3 rounded-lg border border-line bg-surface p-4 text-md">
             <h2 id="booking-branch" className="font-semibold">
-              סניף {page.branch.name}
+              {/^ה?סניף\s/.test(page.branch.name) ? page.branch.name : `סניף ${page.branch.name}`}
             </h2>
             {page.branch.address ? <p className="mt-1 break-words text-ink-soft">{page.branch.address}</p> : null}
             {hoursLines(page.branch.hours, WEEKDAYS).length > 0 ? (

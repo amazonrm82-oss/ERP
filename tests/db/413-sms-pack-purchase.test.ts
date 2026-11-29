@@ -175,7 +175,8 @@ describe("SMS-04: buying an SMS pack (021385)", () => {
       }
       return (await q<{ t: string; b: string }>("select title as t, body as b from public.notifications where organization_id = $1 order by created_at", [org])).rows;
     });
-    expect(titles.map((n) => n.t)).toEqual(["החיוב על חבילת ה-SMS לא עבר", "חבילת ה-SMS לא נרכשה", "אנחנו בודקים חיוב של חבילת SMS"]);
+    // one transaction: every notice has the same created_at, so the order is not fixed
+    expect(titles.map((n) => n.t).sort()).toEqual(["החיוב על חבילת ה-SMS לא עבר", "חבילת ה-SMS לא נרכשה", "אנחנו בודקים חיוב של חבילת SMS"].sort());
     for (const n of titles) expect(`${n.t} ${n.b}`).not.toContain("המנוי");
   });
 

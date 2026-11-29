@@ -154,7 +154,27 @@ describe("branches (BRN-01)", () => {
     expect((await pgError(asUser(member.id, (q) => q("update public.member_default_branches set branch_id = $2 where organization_id = $1 and user_id = $3", [org, south, member.id])))).hint).toBe("feature:branches");
     await setFeatures({ branches: true, documents: true });
     expect((await asUser(member.id, (q) => q("update public.member_default_branches set branch_id = $2 where organization_id = $1 and user_id = $3", [org, south, member.id]))).rowCount).toBe(1);
+    // a member never changes a colleague's default (the update policy, not only the select one)
+    expect((await asUser(member.id, (q) => q("update public.member_default_branches set branch_id = $2 where organization_id = $1 and user_id = $3", [org, north, owner.id]))).rowCount).toBe(0);
+    expect(await asAdmin(async (q) => (await q<{ b: string }>("select branch_id as b from public.member_default_branches where organization_id = $1 and user_id = $2", [org, owner.id])).rows[0].b)).toBe(south);
     expect((await asUser(member.id, (q) => q("delete from public.member_default_branches where organization_id = $1 and user_id = $2", [org, member.id]))).rowCount).toBe(1);
+  });
+
+  it("an outsider writing into the business gets RLS's plain refusal, never a hint about its plan or branches", async () => {
+    const north = await addBranch(owner.id, "צפון");
+    await asUser(owner.id, (q) => q("insert into public.member_default_branches (organization_id, user_id, branch_id) values ($1, $2, $3)", [org, owner.id, north]));
+    const outsider = await createUser("brn-outsider");
+    await createOrg(outsider.id);
+    for (const branches of [true, false]) {
+      await setFeatures({ branches, documents: true });
+      const withBranch = await pgError(asUser(outsider.id, (q) => q("insert into public.leads (organization_id, full_name, branch_id) values ($1, 'x', $2)", [org, north])));
+      expect([withBranch.code, withBranch.hint ?? null]).toEqual(["42501", null]);
+      const withOwner = await pgError(asUser(outsider.id, (q) => q("insert into public.leads (organization_id, full_name, owner_id) values ($1, 'x', $2)", [org, owner.id])));
+      expect([withOwner.code, withOwner.hint ?? null]).toEqual(["42501", null]);
+    }
+    await setFeatures({ branches: true, documents: true });
+    await asAdmin((q) => q("delete from public.member_default_branches where organization_id = $1", [org]));
+    await asAdmin((q) => q("delete from public.branches where organization_id = $1", [org]));
   });
 
   it("conversion gives the new deal the lead's branch", async () => {

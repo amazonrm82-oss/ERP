@@ -323,19 +323,19 @@ do $$
 begin
   if not exists (select 1 from pg_constraint where conname = 'leads_branch_fkey' and conrelid = 'public.leads'::regclass) then
     alter table public.leads add constraint leads_branch_fkey foreign key (organization_id, branch_id)
-      references public.branches (organization_id, id) on delete set null (branch_id);
+      references public.branches (organization_id, id) on delete set null (branch_id) not valid;
   end if;
   if not exists (select 1 from pg_constraint where conname = 'deals_branch_fkey' and conrelid = 'public.deals'::regclass) then
     alter table public.deals add constraint deals_branch_fkey foreign key (organization_id, branch_id)
-      references public.branches (organization_id, id) on delete set null (branch_id);
+      references public.branches (organization_id, id) on delete set null (branch_id) not valid;
   end if;
   if not exists (select 1 from pg_constraint where conname = 'meetings_branch_fkey' and conrelid = 'public.meetings'::regclass) then
     alter table public.meetings add constraint meetings_branch_fkey foreign key (organization_id, branch_id)
-      references public.branches (organization_id, id) on delete set null (branch_id);
+      references public.branches (organization_id, id) on delete set null (branch_id) not valid;
   end if;
   if not exists (select 1 from pg_constraint where conname = 'accounting_documents_branch_fkey' and conrelid = 'public.accounting_documents'::regclass) then
     alter table public.accounting_documents add constraint accounting_documents_branch_fkey foreign key (organization_id, branch_id)
-      references public.branches (organization_id, id) on delete set null (branch_id);
+      references public.branches (organization_id, id) on delete set null (branch_id) not valid;
   end if;
 end;
 $$;
@@ -363,6 +363,10 @@ language plpgsql
 set search_path = ''
 as $$
 begin
+  -- an outsider gets RLS's plain 42501, never a hint about another business's plan or branches (RVW-23)
+  if auth.uid() is not null and not app.is_member(new.organization_id) then
+    return new;
+  end if;
   if current_user <> 'authenticated' or new.branch_id is null then
     return new;
   end if;
@@ -393,6 +397,9 @@ declare
   v_user uuid;
   v_branch uuid;
 begin
+  if auth.uid() is not null and not app.is_member(new.organization_id) then
+    return new;
+  end if;
   if new.branch_id is not null or not coalesce(app.org_has_feature(new.organization_id, 'branches'), false) then
     return new;
   end if;
