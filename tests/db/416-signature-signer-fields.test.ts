@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { addMember, asAdmin, asService, asUser, closePool, createOrg, createUser, pgError, type Query } from "./helpers";
+import { addMember, asAdmin, asService, asUser, closePool, createOrg, createUser, defaultPipeline, pgError, type Query } from "./helpers";
 
 afterAll(closePool);
 
@@ -354,7 +354,7 @@ describe("signer fields (SGN-05)", () => {
     expect(row.billing_tax_id).toBeNull();
   });
 
-  it("in person: the rep's call takes the same header and checks, and writes as the server", async () => {
+  it("in person: the rep's call takes the same header and checks, and writes as the server, naming the rep in the audit (539) ב", async () => {
     const contact = await newContact(member, org, "טל");
     const sent = await send(member, org, template, contact);
     const fp = await asAdmin(async (q) => (await one<{ h: string }>(q, "select content_sha256 as h from public.signature_documents where id = $1", [sent.id])).h);
@@ -374,10 +374,154 @@ describe("signer fields (SGN-05)", () => {
     expect(await inPerson({ id: "000000018", agree: true })).toBe("signed");
     const row = await asAdmin((q) => one<{ billing_tax_id: string }>(q, "select billing_tax_id from public.contacts where id = $1", [contact]));
     expect(row.billing_tax_id).toBe("000000018");
+    // (539) ב: the rep who typed the values is the entry's actor, beside the mark that the customer signed
     const audit = await asAdmin((q) =>
-      q<{ actor_id: string | null }>("select actor_id from public.audit_log where entity_id = $1 and action = 'update' and changes ? 'billing_tax_id'", [contact]),
+      q<{ actor_id: string | null; mark: unknown }>(
+        "select actor_id, changes -> 'signer_fields' as mark from public.audit_log where entity_id = $1 and action = 'update' and changes ? 'billing_tax_id'",
+        [contact],
+      ),
     );
-    expect(audit.rows).toEqual([{ actor_id: null }]);
+    expect(audit.rows).toEqual([{ actor_id: member.id, mark: { document_id: sent.id, customer_signed: true, in_person: true } }]);
+  });
+
+  it("(536) א: a value the record keeps with another value is said on the record's timeline, labels only, never written", async () => {
+    const contact = await newContact(member, org, "יעל", { job_title: "מנהלת", city: "חיפה" });
+    const sent = await send(member, org, template, contact);
+    const fp = (await page(sent.token)).fingerprint;
+    expect(await sign(sent.token, fp, { id: "000000018", agree: true, note: "מעצבת" })).toBe("signed");
+    expect((await signature(sent.id)).field_outcomes.note).toBe("kept");
+    const kept = await asAdmin((q) =>
+      q<{ id: string; body: string; created_by: string | null; metadata: Record<string, string> }>(
+        "select id, body, created_by, metadata from public.activities where contact_id = $1 and metadata ->> 'kind' = 'signature_fields_kept'",
+        [contact],
+      ),
+    );
+    expect(kept.rows).toHaveLength(1);
+    expect(kept.rows[0].body).toContain("תפקיד");
+    expect(kept.rows[0].body).not.toContain("מעצבת");
+    expect(kept.rows[0].body).not.toContain("מנהלת");
+    expect(kept.rows[0].created_by).toBeNull();
+    expect(kept.rows[0].metadata).toMatchObject({ signature_document_id: sent.id, document_record_type: "contact", document_record_id: contact });
+    expect((await asAdmin((q) => one<{ job_title: string }>(q, "select job_title from public.contacts where id = $1", [contact]))).job_title).toBe("מנהלת");
+    // the audit entry of the write is the server's, marked as the customer's signature (no actor on the customer's link)
+    const audit = await asAdmin((q) =>
+      q<{ actor_id: string | null; mark: unknown }>(
+        "select actor_id, changes -> 'signer_fields' as mark from public.audit_log where entity_id = $1 and action = 'update' and changes ? 'billing_tax_id'",
+        [contact],
+      ),
+    );
+    expect(audit.rows).toEqual([{ actor_id: null, mark: { document_id: sent.id, customer_signed: true, in_person: false } }]);
+    // a person never writes, changes or removes such an entry
+    expect((await pgError(run(owner, (q) => q("delete from public.activities where id = $1", [kept.rows[0].id])))).hint).toBe("activity:signature_entry");
+    expect((await pgError(run(owner, (q) => q("update public.activities set body = 'x' where id = $1", [kept.rows[0].id])))).hint).toBe("activity:signature_entry");
+  });
+
+  it("the audit stamp needs a signature made in this transaction: the setting alone proves nothing", async () => {
+    const contact = await newContact(member, org, "אלון");
+    const sent = await send(member, org, template, contact);
+    const fp = (await page(sent.token)).fingerprint;
+    expect(await sign(sent.token, fp, { id: "000000018", agree: true })).toBe("signed");
+    const mark = await asAdmin(async (q) => {
+      await q("select set_config('app.signer_fields_doc', $1, true)", [sent.id]);
+      await q("update public.contacts set city = 'עכו' where id = $1", [contact]);
+      return (await q<{ mark: unknown }>("select changes -> 'signer_fields' as mark from public.audit_log where entity_id = $1 and action = 'update' and changes ? 'city'", [contact])).rows;
+    });
+    expect(mark).toEqual([{ mark: null }]);
+  });
+
+  it("(538) ב: the sender and owners/admins read the values on the card; another member and an outsider do not", async () => {
+    const other = await addMember(org, owner.id, "member", "sf-other");
+    const contact = await newContact(member, org, "מאיה");
+    const sent = await send(member, org, template, contact);
+    const fp = (await page(sent.token)).fingerprint;
+    expect(await sign(sent.token, fp, { id: "000000018", agree: true, born: "1990-05-17" })).toBe("signed");
+    type Values = Record<string, { key: string; label: string; value: string | null; outcome: string }[]>;
+    const values = (u: U, orgId = org) => run(u, async (q) => (await one<{ v: Values }>(q, "select public.signature_signer_values($1, $2) as v", [orgId, [sent.id]])).v);
+    const mine = await values(member);
+    expect(mine[sent.id]).toContainEqual({ key: "born", label: "תאריך לידה", value: "17.05.1990", outcome: "written" });
+    expect(mine[sent.id]).toContainEqual({ key: "id", label: "תעודת זהות", value: "000000018", outcome: "written" });
+    expect((await values(owner))[sent.id]).toHaveLength(FIELDS.length);
+    // another member who did not send it (and who reads the record or not) gets nothing; nor does an outsider
+    expect(await values(other)).toEqual({});
+    expect(await values(outsider)).toEqual({});
+    expect(await values(outsider, otherOrg)).toEqual({});
+    // the values go with an erasure of the signer's details
+    await asAdmin((q) => q("update public.signature_signatures set signer_name = null, erased_at = now() where document_id = $1", [sent.id]));
+    expect(await values(owner)).toEqual({});
+  });
+
+  it("(537) ב: a deal's document also fills empty fields of the deal's contact, judged by the contact's rules", async () => {
+    const dealTpl = await run(owner, async (q) =>
+      (await one<{ id: string }>(q, "insert into public.document_templates (organization_id, name, kind, record_type, body) values ($1, 'חוזה עסקה', 'contract', 'deal', 'חוזה') returning id", [org])).id,
+    );
+    const refused = async (fields: unknown) => expect((await pgError(setFields(owner, dealTpl, fields))).hint).toBe("document_template:signer_target");
+    await refused([{ key: "a", kind: "text", label: "x", required: false, target: "contact:email" }]);
+    await refused([{ key: "a", kind: "text", label: "x", required: false, target: "contact:cf:code" }]);
+    await refused([{ key: "a", kind: "text", label: "x", required: false, target: "contact:cf:secret" }]);
+    await refused([{ key: "a", kind: "text", label: "x", required: false, target: "contact:contact:city" }]);
+    // the prefix is a deal template's only
+    expect((await pgError(setFields(owner, template, [{ key: "a", kind: "text", label: "x", required: false, target: "contact:city" }]))).hint).toBe(
+      "document_template:signer_target",
+    );
+    await setFields(owner, dealTpl, [
+      { key: "id", kind: "id_number", label: "תעודת זהות", required: true, target: "contact:billing_tax_id" },
+      { key: "addr", kind: "address", label: "כתובת", required: false, target: "contact:address_line" },
+      { key: "plan", kind: "choice", label: "מסלול", required: false, options: ["בסיסי", "מורחב"], target: "contact:cf:plan" },
+      { key: "role", kind: "text", label: "תפקיד", required: false, target: "contact:job_title" },
+    ]);
+    const pipeline = await defaultPipeline(org);
+    const open = pipeline.stages.find((stage) => stage.kind === "open")?.id as string;
+    const contact = await newContact(member, org, "ניר", { job_title: "מנהל" });
+    const newDeal = (name: string, contactId: string | null) =>
+      run(member, async (q) =>
+        (
+          await one<{ id: string }>(q, "insert into public.deals (organization_id, name, pipeline_id, stage_id, owner_id, contact_id) values ($1, $2, $3, $4, $5, $6) returning id", [
+            org,
+            name,
+            pipeline.pipelineId,
+            open,
+            member.id,
+            contactId,
+          ])
+        ).id,
+      );
+    const sendDeal = (deal: string) =>
+      run(member, async (q) => {
+        const d = (await one<{ d: { segments: { text: string }[] } }>(q, "select public.signature_document_draft($1, $2, 'deal', $3) as d", [org, dealTpl, deal])).d;
+        const body = d.segments.map((x) => x.text).join("\n");
+        return (await one<{ r: { id: string; token: string } }>(q, "select public.signature_document_send($1, $2, 'deal', $3, '', $4, null) as r", [org, dealTpl, deal, body])).r;
+      });
+    const deal = await newDeal("עסקת ניר", contact);
+    const sent = await sendDeal(deal);
+    // the customer's page never shows a target
+    const shown = await page(sent.token);
+    expect(JSON.stringify(shown.document.fields)).not.toContain("contact:");
+    expect(await sign(sent.token, shown.fingerprint, { id: "000000018", addr: "הדקל 4", plan: "מורחב", role: "יועץ" })).toBe("signed");
+    expect((await signature(sent.id)).field_outcomes).toEqual({ id: "written", addr: "written", plan: "written", role: "kept" });
+    const row = await asAdmin((q) =>
+      one<{ billing_tax_id: string; address_line: string; job_title: string; custom_fields: Record<string, unknown> }>(
+        q,
+        "select billing_tax_id, address_line, job_title, custom_fields from public.contacts where id = $1",
+        [contact],
+      ),
+    );
+    expect(row).toMatchObject({ billing_tax_id: "000000018", address_line: "הדקל 4", job_title: "מנהל" });
+    expect(row.custom_fields).toMatchObject({ plan: "מורחב" });
+    // the contact's kept entry links to the deal's document
+    const kept = await asAdmin((q) => one<{ metadata: Record<string, string> }>(q, "select metadata from public.activities where contact_id = $1 and metadata ->> 'kind' = 'signature_fields_kept'", [contact]));
+    expect(kept.metadata).toMatchObject({ signature_document_id: sent.id, document_record_type: "deal", document_record_id: deal });
+    // the contact's audit entry is marked as the customer's signature
+    const audit = await asAdmin((q) =>
+      q<{ mark: unknown }>("select changes -> 'signer_fields' as mark from public.audit_log where entity_id = $1 and action = 'update' and changes ? 'billing_tax_id'", [contact]),
+    );
+    expect(audit.rows).toEqual([{ mark: { document_id: sent.id, customer_signed: true, in_person: false } }]);
+
+    // a deal without a contact: the contact's fields are skipped, the signature stands
+    const lonely = await newDeal("עסקה בלי איש קשר", null);
+    const sent2 = await sendDeal(lonely);
+    const shown2 = await page(sent2.token);
+    expect(await sign(sent2.token, shown2.fingerprint, { id: "000000018" })).toBe("signed");
+    expect((await signature(sent2.id)).field_outcomes).toEqual({ id: "skipped", addr: "none", plan: "none", role: "none" });
   });
 
   it("an erasure removes the values: the signer's details, or any change to the document's text", async () => {

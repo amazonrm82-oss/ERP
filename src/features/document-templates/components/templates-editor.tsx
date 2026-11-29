@@ -138,6 +138,7 @@ function TemplateFields({
         initial={shownType === initial.recordType ? initial.signerFields : []}
         failed={shownType === (values?.record_type ?? initial.recordType) ? values?.signer_fields : undefined}
         custom={custom[shownType]}
+        contact={shownType === "deal" ? { word: labels.contact, custom: custom.contact } : undefined}
         error={errors?.signer_fields}
       />
       <SelectField

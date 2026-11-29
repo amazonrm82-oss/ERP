@@ -1079,6 +1079,12 @@ describe("setup checklist and sample data (USR-04)", () => {
       // type check (NOT VALID), validated by _computed_fields_validate.sql
       "_computed_fields.sql",
       "_computed_fields_validate.sql",
+      // FLD-11 (534) ב redefines app.validation_rules_for_write() and app.validation_rules_enforce() of _validation_rules.sql
+      // last (an import's rows are judged too) and takes the grant of app.validation_import_insert_running() away
+      "_validation_rules_imports.sql",
+      // SGN-05 (536)-(539) redefines app.signer_fields_problem(), app.signature_fields_write() and
+      // app.activities_signature_entry_guard() of _signature_signer_fields.sql and _signature_documents.sql last
+      "_signer_fields_answers.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

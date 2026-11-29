@@ -12,7 +12,7 @@ import { isWhatsappImport } from "@/features/whatsapp/chat-import";
 
 import { moneyEntryKind, moneyEntryLabel } from "./money-entries";
 import { quoteEntryBy, quoteEntryKind, quoteEntryText } from "./quote-entries";
-import { conversionText, recordLinkRemovedText, responsePassText, stageChangeText } from "./system-entries";
+import { conversionText, recordLinkRemovedText, responsePassText, signedDocumentLink, stageChangeText } from "./system-entries";
 import { CALL_OUTCOME_LABEL, managesTeamChain, SUBJECT_COLUMN, type TimelineFilter, type TimelineSubject } from "./schema";
 
 export type TimelineItem = {
@@ -40,6 +40,8 @@ export type TimelineItem = {
   chatImport: boolean;
   // WAB-06: a note saved from a share; drawn with its own icon
   shareNote: boolean;
+  // SGN-05 (536) א: a link the entry carries (the signed document on its record's card)
+  link?: { href: string; label: string } | null;
 };
 
 const TYPE_LABELS: Record<string, string> = {
@@ -213,6 +215,9 @@ export async function getTimeline(
       // in the business's words (the stored text keeps today's words)
       text = recordLinkRemovedText(metaString(activity.metadata, "target_type"), terms) ?? text;
       isUserContent = false;
+    } else if (activity.type === "system" && metaString(activity.metadata, "kind") === "signature_fields_kept") {
+      // SGN-05 (536) א: written by the database when the signer filled another value than the record holds (labels only)
+      isUserContent = false;
     } else if (activity.type === "system" && metaString(activity.metadata, "kind") === "snooze_cleared") {
       // written by the database when a move to another stage cancels a postponement
       isUserContent = false;
@@ -272,6 +277,10 @@ export async function getTimeline(
       isPrivate: activity.is_private,
       chatImport: isWhatsappImport(activity.type, metaString(activity.metadata, "kind")),
       shareNote: activity.type === "share_note",
+      link:
+        activity.type === "system" && metaString(activity.metadata, "kind") === "signature_fields_kept"
+          ? signedDocumentLink(orgId, metaString(activity.metadata, "document_record_type"), metaString(activity.metadata, "document_record_id"), metaString(activity.metadata, "signature_document_id"))
+          : null,
     };
   });
 }

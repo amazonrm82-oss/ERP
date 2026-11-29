@@ -10,6 +10,7 @@ import {
   nextSignerKey,
   SIGNER_BUILTIN_LABELS,
   SIGNER_BUILTIN_TARGETS,
+  SIGNER_CONTACT_PREFIX,
   SIGNER_FIELD_KIND_LABELS,
   SIGNER_FIELD_KINDS,
   SIGNER_FIELDS_MAX,
@@ -59,6 +60,7 @@ export function SignerFieldsEditor({
   initial,
   failed,
   custom,
+  contact,
   error,
 }: {
   recordType: DocumentRecordType;
@@ -66,16 +68,19 @@ export function SignerFieldsEditor({
   // the posted JSON after a failed save
   failed?: string;
   custom: SignerCustomField[];
+  // (537) ב: on a deal template, the deal's contact: the business's word for it and its custom fields
+  contact?: ContactTargets;
   error?: string;
 }) {
   const [rows, setRows] = useState<Row[]>(() => initialRows(initial, failed));
+  const choicesOf = (kind: SignerFieldKind) => targetChoices(recordType, kind, custom, contact);
   const change = (index: number, patch: Partial<Row>) =>
     setRows((current) =>
       current.map((row, i) => {
         if (i !== index) return row;
         const next = { ...row, ...patch };
         // a new kind keeps the target only when it may still take it
-        if (patch.kind && !targetChoices(recordType, next.kind, custom).some((choice) => choice.value === next.target)) next.target = "";
+        if (patch.kind && !choicesOf(next.kind).some((choice) => choice.value === next.target)) next.target = "";
         return next;
       }),
     );
@@ -118,7 +123,7 @@ export function SignerFieldsEditor({
               />
             ) : null}
             <SelectField label="נכנס לרשומה בשדה" value={row.target} onChange={(event) => change(index, { target: event.currentTarget.value })}>
-              {targetChoices(recordType, row.kind, custom).map((choice) => (
+              {choicesOf(row.kind).map((choice) => (
                 <option key={choice.value} value={choice.value}>
                   {choice.label}
                 </option>
@@ -157,11 +162,20 @@ export function SignerFieldsEditor({
   );
 }
 
-/** "Only on the document", then the record's built-in columns the kind may fill, then its suitable custom fields. */
-function targetChoices(type: DocumentRecordType, kind: SignerFieldKind, custom: SignerCustomField[]): { value: string; label: string }[] {
+export type ContactTargets = { word: string; custom: SignerCustomField[] };
+
+/**
+ * "Only on the document", then the record's built-in columns the kind may fill, then its suitable custom fields; on a deal
+ * template also the deal's contact's (SGN-05 (537) ב, targets "contact:...").
+ */
+function targetChoices(type: DocumentRecordType, kind: SignerFieldKind, custom: SignerCustomField[], contact?: ContactTargets): { value: string; label: string }[] {
+  const own = (on: DocumentRecordType, fields: SignerCustomField[], prefix: string, word: string) => [
+    ...(SIGNER_BUILTIN_TARGETS[on][kind] ?? []).map((column) => ({ value: `${prefix}${column}`, label: `${word}${SIGNER_BUILTIN_LABELS[column] ?? column}` })),
+    ...targetCustomFields(kind, fields).map((field) => ({ value: `${prefix}cf:${field.key}`, label: `${word}${field.label}` })),
+  ];
   return [
     { value: "", label: "רק במסמך" },
-    ...(SIGNER_BUILTIN_TARGETS[type][kind] ?? []).map((column) => ({ value: column, label: SIGNER_BUILTIN_LABELS[column] ?? column })),
-    ...targetCustomFields(kind, custom).map((field) => ({ value: `cf:${field.key}`, label: field.label })),
+    ...own(type, custom, "", ""),
+    ...(type === "deal" && contact ? own("contact", contact.custom, SIGNER_CONTACT_PREFIX, `${contact.word}: `) : []),
   ];
 }

@@ -25,3 +25,14 @@ export function viaBackgroundJob(changes: Json): boolean {
   const job = changes.background;
   return Boolean(job && typeof job === "object" && !Array.isArray(job) && typeof job.request_id === "string");
 }
+
+/**
+ * SGN-05 (539) ב: a change written back from a signed document's fields carries changes.signer_fields (trigger
+ * audit_log_signer_fields). In person the entry's actor is the rep who typed the values; this says the customer signed.
+ */
+export function signerFieldsNote(changes: Json): string | null {
+  if (!changes || typeof changes !== "object" || Array.isArray(changes)) return null;
+  const mark = changes.signer_fields;
+  if (!mark || typeof mark !== "object" || Array.isArray(mark) || mark.customer_signed !== true) return null;
+  return mark.in_person === true ? "הנציג הקליד את הערכים, והלקוח חתם על המסמך במקום" : "מהערכים שהלקוח מילא וחתם עליהם במסמך";
+}

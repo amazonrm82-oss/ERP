@@ -5486,6 +5486,8 @@ export type Database = {
       signature_document_cancel: { Args: { p_org: string; p_doc: string }; Returns: boolean };
       // SGN-04: a signed document's last day and renewal day (whoever may edit its record)
       signature_document_set_validity: { Args: { p_org: string; p_doc: string; p_valid_until: string | null; p_renewal_on: string | null }; Returns: Json };
+      // SGN-05 (538) ב: the values the signer filled in, for the sender and owners/admins (021404)
+      signature_signer_values: { Args: { p_org: string; p_docs: string[] }; Returns: Json };
       signature_public: { Args: { p_token: string; p_ip_hash?: string | null }; Returns: Json };
       signature_public_sign: {
         Args: {

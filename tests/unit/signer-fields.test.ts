@@ -6,19 +6,28 @@ import { describe, expect, it } from "vitest";
 import {
   SIGNER_BUILTIN_TARGETS,
   SIGNER_CF_TYPES,
+  SIGNER_CONTACT_PREFIX,
+  SIGNER_OUTCOME_LABELS,
   signerFieldsFrom,
   signerFieldsProblem,
+  signerFilledValuesFrom,
+  signerTargetLabel,
+  signerTargetRecord,
   signerValuesProblem,
   signerValuesToSend,
   signerValueText,
   type SignerCustomField,
   type SignerField,
 } from "@/features/document-templates/signer-fields";
+import { signedDocumentLink } from "@/features/activities/system-entries";
+import { signerFieldsNote } from "@/features/audit/automation-name";
+import { signatureDocAnchor } from "@/features/signatures/paths";
 import { readSignedDocumentSource, signedDocumentPdf } from "@/features/signatures/pdf";
 import { publicSignatureFrom, signBodySchema } from "@/features/signatures/public";
 
 const migrationsDir = path.join(process.cwd(), "supabase/migrations");
 const migration = readFileSync(path.join(migrationsDir, readdirSync(migrationsDir).find((f) => f.endsWith("_signature_signer_fields.sql"))!), "utf8");
+const answers = readFileSync(path.join(migrationsDir, readdirSync(migrationsDir).find((f) => f.endsWith("_signer_fields_answers.sql"))!), "utf8");
 
 /** The array[...] of one `when` line of a SQL case, by its record type and kind. */
 function sqlTargets(type: string, kind: string): string[] {
@@ -66,6 +75,57 @@ describe("SGN-05 signer fields", () => {
     expect(signerFieldsProblem([{ ...FIELDS[1], kind: "text", target: "cf:code" }], "contact", null)).toBeNull();
     expect(signerFieldsFrom([{ key: "x" }])).toEqual([]);
     expect(signerFieldsFrom(FIELDS)).toEqual(FIELDS);
+  });
+
+  it("(537) ב: a deal template's `contact:` targets are judged by the contact's targets, and only on a deal", () => {
+    const onContact = FIELDS.map((field) => (field.target ? { ...field, target: `${SIGNER_CONTACT_PREFIX}${field.target}` } : field));
+    expect(signerFieldsProblem(onContact, "deal", [], CUSTOM)).toBeNull();
+    // the same target on the deal itself is not a deal's column
+    expect(signerFieldsProblem([FIELDS[0]], "deal", [], CUSTOM)).toBe("target");
+    expect(signerFieldsProblem([{ ...FIELDS[0], target: "contact:email" }], "deal", [], CUSTOM)).toBe("target");
+    expect(signerFieldsProblem([{ ...FIELDS[1], kind: "text", target: "contact:cf:code" }], "deal", [], CUSTOM)).toBe("target");
+    expect(signerFieldsProblem([{ ...FIELDS[0], target: "contact:contact:billing_tax_id" }], "deal", [], CUSTOM)).toBe("target");
+    // never on another record type
+    expect(signerFieldsProblem([{ ...FIELDS[0], target: "contact:billing_tax_id" }], "contact", CUSTOM, CUSTOM)).toBe("target");
+    // the deal's own and the contact's same column are two targets
+    expect(signerFieldsProblem([{ ...FIELDS[4] }, { ...FIELDS[4], key: "plan2", target: "contact:cf:plan" }], "deal", [CUSTOM[0]], CUSTOM)).toBeNull();
+    // null leaves the contact's custom fields to the database
+    expect(signerFieldsProblem([{ ...FIELDS[1], kind: "text", target: "contact:cf:code" }], "deal", null)).toBeNull();
+    expect(signerTargetRecord("deal", "contact:cf:plan")).toEqual({ type: "contact", target: "cf:plan" });
+    expect(signerTargetRecord("contact", "contact:cf:plan")).toEqual({ type: "contact", target: "contact:cf:plan" });
+    expect(signerTargetLabel("contact:billing_tax_id", [], { word: "לקוח", custom: CUSTOM })).toBe("לקוח: תעודת זהות לחיוב");
+    expect(signerTargetLabel("contact:cf:plan", [], { word: "לקוח", custom: CUSTOM })).toBe("לקוח: מסלול");
+    // the database's prefix
+    expect(answers).toContain(`v_target like '${SIGNER_CONTACT_PREFIX}%'`);
+  });
+
+  it("(538) ב: the card reads the values the database answers, and drops anything malformed", () => {
+    const docId = "8b3a8f3e-1111-4222-8333-944444444444";
+    const read = signerFilledValuesFrom({ [docId]: [{ key: "id", label: "תעודת זהות", value: "000000018", outcome: "kept" }, { key: 1 }, { key: "b", label: "x", value: null, outcome: "none" }] });
+    expect(read.get(docId)).toEqual([
+      { key: "id", label: "תעודת זהות", value: "000000018", outcome: "kept" },
+      { key: "b", label: "x", value: null, outcome: "none" },
+    ]);
+    expect(signerFilledValuesFrom(null).size).toBe(0);
+    expect(signerFilledValuesFrom([]).size).toBe(0);
+    expect(SIGNER_OUTCOME_LABELS.kept).toContain("הרשומה לא שונתה");
+    expect(SIGNER_OUTCOME_LABELS.none).toBeNull();
+  });
+
+  it("(536) א: the timeline's link goes to the document on its record's card", () => {
+    const doc = "8b3a8f3e-1111-4222-8333-944444444444";
+    const deal = "7c3a8f3e-1111-4222-8333-944444444444";
+    expect(signedDocumentLink("org", "deal", deal, doc)).toEqual({ href: `/o/org/deals/${deal}#${signatureDocAnchor(doc)}`, label: "למסמך החתום" });
+    expect(signedDocumentLink("org", "task", deal, doc)).toBeNull();
+    expect(signedDocumentLink("org", "deal", "x", doc)).toBeNull();
+    expect(signedDocumentLink("org", "deal", deal, null)).toBeNull();
+  });
+
+  it("(539) ב: the audit line says the values came from the customer's signature, and who typed them in person", () => {
+    expect(signerFieldsNote({ signer_fields: { document_id: "d", customer_signed: true, in_person: true } })).toContain("הנציג הקליד");
+    expect(signerFieldsNote({ signer_fields: { document_id: "d", customer_signed: true, in_person: false } })).toContain("הלקוח מילא");
+    expect(signerFieldsNote({ signer_fields: { old: 1, new: 2 } })).toBeNull();
+    expect(signerFieldsNote({ city: { old: null, new: "x" } })).toBeNull();
   });
 
   it("judges the signer's values as the database does, and sends them trimmed", () => {

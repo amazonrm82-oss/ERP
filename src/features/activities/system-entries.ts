@@ -1,7 +1,20 @@
 // FLD-10 part three: timeline entries the app draws itself, in the business's words (pure; unit tested).
 
 import { byGender, type OrgTerms } from "@/features/terminology/terms";
-import { recordTypeNames } from "@/lib/record-types";
+import { recordPage, recordTypeNames } from "@/lib/record-types";
+import { signatureDocAnchor } from "@/features/signatures/paths";
+
+const SIGNED_DOCUMENT_RECORD_TYPES = ["lead", "contact", "company", "deal"] as const;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * SGN-05 (536) א: the signed document's place on its record's card ("למסמך החתום"), from the metadata of a
+ * signature_fields_kept entry {document_record_type, document_record_id, signature_document_id}; null when it names none.
+ */
+export function signedDocumentLink(orgId: string, type: string | null, recordId: string | null, docId: string | null): { href: string; label: string } | null {
+  if (!type || !(SIGNED_DOCUMENT_RECORD_TYPES as readonly string[]).includes(type) || !recordId || !UUID.test(recordId) || !docId || !UUID.test(docId)) return null;
+  return { href: `${recordPage(type as (typeof SIGNED_DOCUMENT_RECORD_TYPES)[number], orgId, recordId)}#${signatureDocAnchor(docId)}`, label: "למסמך החתום" };
+}
 
 /**
  * SPD-03: a lead nobody answered in time went to the next rep (app.check_lead_responses writes the entry with

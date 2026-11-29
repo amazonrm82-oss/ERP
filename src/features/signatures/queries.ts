@@ -5,6 +5,7 @@ import { PAGE_SIZE } from "@/lib/search";
 import { createClient } from "@/lib/supabase/server";
 
 import type { DocumentRecordType } from "@/features/document-templates/fields";
+import { signerFilledValuesFrom, type SignerFilledValue } from "@/features/document-templates/signer-fields";
 
 import { CONVERTED_LEADS_MAX, recordDocumentsFilter } from "./record-filter";
 import { signatureCustomerReminderOf, signatureReminderDaysOf, type SignatureReminderSettings } from "./reminder";
@@ -137,6 +138,19 @@ export async function listRecordSignatureDocuments(orgId: string, kind: Document
       : [],
   );
   return { docs, moreConvertedLeads: converted.more };
+}
+
+/**
+ * SGN-05 (538) ב: what the signer filled in on these signed documents, for the person who sent each one and for owners and
+ * admins (public.signature_signer_values: the documents are read under the user's RLS, the definer behind it checks the
+ * sender or the role). Anyone else gets an empty map. A failed read shows nothing rather than breaking the card.
+ */
+export async function listSignerFilledValues(orgId: string, docIds: string[]): Promise<Map<string, SignerFilledValue[]>> {
+  if (docIds.length === 0) return new Map();
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("signature_signer_values", { p_org: orgId, p_docs: docIds.slice(0, 50) });
+  if (error) return new Map();
+  return signerFilledValuesFrom(data);
 }
 
 export type DetachedSignatureDocument = RecordSignatureDocument & { body: string; customerDeletedAt: string };

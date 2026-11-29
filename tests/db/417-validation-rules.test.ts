@@ -191,32 +191,38 @@ describe("validation rules (FLD-11)", () => {
     }
   });
 
-  it("server writes, imports and switched-off rules or rules on a hidden field are not judged", async () => {
+  it("server writes and switched-off rules or rules on a hidden field are not judged; an import's rows are (534) ב", async () => {
     await addRule(admin.id, "lead", [{ field: "builtin:phone", op: "empty" }], "חסר טלפון");
     try {
       // a server write (a definer path, or the superuser here)
       await asAdmin((q) => q("insert into public.leads (organization_id, status_id, full_name) values ($1, $2, 'מהשרת')", [org, status]));
-      // a row of the person's own running import
+      // FLD-11 (534) ב: a row of the person's own running import is judged like any other write
       const job = await asUser(admin.id, async (q) =>
-        (await q<{ id: string }>("insert into public.import_jobs (organization_id, entity_type, file_name, duplicate_mode) values ($1, 'lead', 'leads.csv', 'skip') returning id", [org])).rows[0].id,
+        (await q<{ id: string }>("insert into public.import_jobs (organization_id, entity_type, file_name, duplicate_mode) values ($1, 'lead', 'leads.csv', 'update') returning id", [org])).rows[0].id,
       );
-      await asUser(admin.id, (q) => q("insert into public.leads (organization_id, status_id, full_name, import_job_id) values ($1, $2, 'מייבוא', $3)", [org, status, job]));
-      // only within the window of the job's first 2 hours (an accepted risk, kept short)
-      // (touch_row keeps created_at, so the triggers are put aside for this one fixture write)
-      await asAdmin(async (q) => {
-        await q("set local session_replication_role = replica");
-        await q("update public.import_jobs set created_at = now() - interval '3 hours' where id = $1", [job]);
+      const refused = await pgError(
+        asUser(admin.id, (q) => q("insert into public.leads (organization_id, status_id, full_name, import_job_id) values ($1, $2, 'מייבוא', $3)", [org, status, job])),
+      );
+      expect(refused.code).toBe("P0001");
+      expect(refused.hint).toBe("validation_rule:blocked");
+      expect((refused as { detail?: string }).detail).toBe("חסר טלפון");
+      // a row that keeps the rule is written under the same job
+      await asUser(admin.id, (q) => q("insert into public.leads (organization_id, status_id, full_name, phone, import_job_id) values ($1, $2, 'מייבוא עם טלפון', '0501234567', $3)", [org, status, job]));
+      // an update-mode import's update (the x-crm-import header of the person's own running job) is judged too
+      const lead = await asAdmin(async (q) => (await q<{ id: string }>("select id from public.leads where organization_id = $1 and full_name = 'מייבוא עם טלפון'", [org])).rows[0].id);
+      const update = await pgError(
+        asUser(admin.id, async (q) => {
+          await q("select set_config('request.headers', $1, true)", [JSON.stringify({ "x-crm-import": job })]);
+          return q("update public.leads set phone = null where id = $1", [lead]);
+        }),
+      );
+      expect(update.hint).toBe("validation_rule:blocked");
+      // (535) א holds for an import too: a change that does not make the rule hold passes
+      await asUser(admin.id, async (q) => {
+        await q("select set_config('request.headers', $1, true)", [JSON.stringify({ "x-crm-import": job })]);
+        return q("update public.leads set full_name = 'מייבוא שעודכן' where id = $1", [lead]);
       });
-      const late = await pgError(
-        asUser(admin.id, (q) => q("insert into public.leads (organization_id, status_id, full_name, import_job_id) values ($1, $2, 'מייבוא מאוחר', $3)", [org, status, job])),
-      );
-      expect(late.code).toBe("P0001");
-      // another person's job never exempts (the import tag refuses it, or the rule does)
-      const otherJob = await asUser(owner.id, async (q) =>
-        (await q<{ id: string }>("insert into public.import_jobs (organization_id, entity_type, file_name, duplicate_mode) values ($1, 'lead', 'leads.csv', 'skip') returning id", [org])).rows[0].id,
-      );
-      expect((await pgError(asUser(admin.id, (q) => q("insert into public.leads (organization_id, status_id, full_name, import_job_id) values ($1, $2, 'של אחר', $3)", [org, status, otherJob])))).code).toBeDefined();
-      expect(await asAdmin((q) => count(q, "select 1 from public.leads where organization_id = $1 and full_name in ('מייבוא מאוחר', 'של אחר')", [org]))).toBe(0);
+      expect(await asAdmin((q) => count(q, "select 1 from public.leads where organization_id = $1 and full_name = 'מייבוא'", [org]))).toBe(0);
     } finally {
       await removeAll();
     }

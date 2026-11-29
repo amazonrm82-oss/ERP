@@ -335,6 +335,10 @@ const RERUN = [
   // and widens the field type check (validated by _computed_fields_validate.sql)
   migrationFile("_computed_fields.sql"),
   migrationFile("_computed_fields_validate.sql"),
+  // FLD-11 (534) ב redefines app.validation_rules_for_write() and app.validation_rules_enforce() last (imports are judged)
+  migrationFile("_validation_rules_imports.sql"),
+  // SGN-05 (536)-(539) redefines app.signer_fields_problem(), app.signature_fields_write() and the signature entry guard last
+  migrationFile("_signer_fields_answers.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
