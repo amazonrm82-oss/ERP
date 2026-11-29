@@ -3935,8 +3935,10 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   write (`current_user = 'authenticated'`, invoker RPCs such as `quick_sale` and `quote_win_deal` included) and refuses only a change
   that makes a rule hold (a record that already breaks it stays editable); P0001 with the rule id, static hint `validation_rule:blocked`
   and the business's own text as DETAIL (`dbErrorMessage` shows it). Rules are read first (`app.validation_rules_for_write`, definer, members
-  only) and a business without rules returns at once. Accepted risk: a person who may import skips the rules on their own inserts and
-  updates for 2 hours of their own running job (`app.validation_import_insert_running`, `app.import_write_running`). Pure rule
+  only) and a business without rules returns at once. Since 021403 (owner (534) ב) import rows are judged too: the import actions send a
+  refused chunk row by row, and a row refused by hint `validation_rule:blocked` is marked failed with the rule's text while any other P0001
+  still stops the import (`isValidationRefusal`); `app.validation_rules_for_write` and `app.validation_rules_enforce` were last redefined
+  there, and `app.validation_import_insert_running` has no caller and no grant. Pure rule
   `app.validation_conditions_hold` = `src/features/validation-rules/rules.ts` (shared fixture). Settings `/settings/validation-rules`;
   forms pre-check with `ValidationRulesCheck`. `public.plans_public` and `app.plan_key_defaults` were last redefined in 021397.
 - Computed fields (FLD-12, migrations 021401-021402; owner (527) ב: plan key `computed_fields` from Pro up, (541) א; two independent reviews and a
@@ -3964,7 +3966,17 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   written|same|kept|skipped|none (codes only on the timeline, labels never values); erasure empties `field_values` and stamps
   `fields_erased_at`. Write-back runs also in a business that is not writable (like intake). `app.document_templates_guard`,
   `app.signature_fingerprint`, `public.signature_public(_sign)`, `public.signature_in_person_sign` and `app.signature_pdf_source` were last
-  redefined in 021398. Tests 64 and 88 end with `_validation_rules.sql`, `_signature_signer_fields.sql`.
+  redefined in 021398. Since 021404 (owner (536) א, (537) ב, (538) ב, (539) ב; an independent review): a deal template's target may be
+  `contact:<column>` or `contact:cf:<key>` (the deal's `contact_id` at signing, by the contact's own rules; in person only a contact the rep
+  reads); a signer value that differs from a filled field (`kept`) writes one `system` entry of kind `signature_fields_kept` on that record
+  (labels only, a link to the document, guarded by `app.activities_signature_entry_guard`); the sender and owners/admins read the values
+  through `public.signature_signer_values(org, docs)` (invoker, 50 documents) over definer `app.signature_signer_values_of` (membership,
+  sender or admin, not erased; it trusts `sent_by`, so a sender later demoted still sees values on records they read: accepted, owner (538));
+  an in-person write-back's audit entry names the rep as actor with `changes.signer_fields = {document_id, customer_signed, in_person}`
+  (BEFORE INSERT trigger `audit_log_signer_fields`, only for an actor-less entry of the document's record or its deal's contact while the
+  transaction-local `app.signer_fields_doc` names a document signed in this transaction). `app.signer_fields_problem`,
+  `app.signature_fields_write` (now a dispatcher over `app.signature_fields_write_to`) and `app.activities_signature_entry_guard` were last
+  redefined in 021404. Tests 64 and 88 end with `_validation_rules_imports.sql`, `_signer_fields_answers.sql`.
 - Document templates (SGN-01, migration 021200; owner (67) ג, (200) א, (201) ב, (202) ב; independent review): plan key
   `signatures` (personal off; basic, pro, business on) and `max_signatures_per_month` (0 / 20 / 100 / no cap; counted by SGN-02,
   nothing counts it yet); `app.plan_key_defaults` was last redefined in 021200. `public.document_templates` (managed list: members
