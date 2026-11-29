@@ -2,6 +2,7 @@ import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { buttonClasses } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import type { DocumentRecordType } from "@/features/document-templates/fields";
+import { SIGNER_OUTCOME_LABELS, type SignerFilledValue } from "@/features/document-templates/signer-fields";
 import { isAdminRole } from "@/features/settings/permissions";
 import { orgHasFeature } from "@/features/settings/queries";
 import { getOrgContext } from "@/features/shell/queries";
@@ -10,8 +11,9 @@ import { formatDate, zoneDate } from "@/lib/format";
 import { paths } from "@/lib/paths";
 import { recordTypeNames } from "@/lib/record-types";
 
+import { signatureDocAnchor } from "../paths";
 import { signatureDayText } from "../public";
-import { getContractRenewalDays, listRecordSignatureDocuments, listSendableTemplates } from "../queries";
+import { getContractRenewalDays, listRecordSignatureDocuments, listSendableTemplates, listSignerFilledValues } from "../queries";
 import { convertedLeadsNote, fromLeadLine } from "../record-filter";
 import { awaitsSignature, SIGNATURE_STATE_LABELS, shownSignatureState, signatureDatesLine, TEXT_ERASED_LINE, type ShownSignatureState } from "../states";
 import { contractExpired, endsSoon, validityLine } from "../validity";
@@ -57,6 +59,11 @@ export async function RecordSignaturesCard({ orgId, kind, recordId, canEdit, pho
   const isAdmin = isAdminRole(context.role);
   // SGN-04: the alert's lead time, for the "ending soon" mark (read only when a signed document has a last day)
   const renewalDays = docs.some((doc) => doc.validUntil) ? await getContractRenewalDays(orgId) : 0;
+  // SGN-05 (538) ב: what the signer filled in, for the sender and owners/admins (the database decides who)
+  const filled = await listSignerFilledValues(
+    orgId,
+    docs.filter((doc) => doc.status === "signed" && !doc.erased).map((doc) => doc.id),
+  );
   const today = zoneDate(new Date(), context.org.timeZone);
   const titleId = `signatures-${recordId}`;
   return (
@@ -68,7 +75,7 @@ export async function RecordSignaturesCard({ orgId, kind, recordId, canEdit, pho
             {docs.map((doc) => {
               const state = shownSignatureState(doc);
               return (
-                <li key={doc.id} className="py-2 first:pt-0">
+                <li key={doc.id} id={signatureDocAnchor(doc.id)} className="scroll-mt-20 py-2 first:pt-0">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-medium text-ink">
                       <bdi>{doc.title}</bdi>
@@ -80,6 +87,7 @@ export async function RecordSignaturesCard({ orgId, kind, recordId, canEdit, pho
                   </p>
                   {doc.fromLead ? <p className="text-sm text-ink-soft">{fromLeadLine(leadSingular)}</p> : null}
                   {doc.textErased ? <p className="text-sm text-ink-soft">{TEXT_ERASED_LINE}</p> : null}
+                  {filled.get(doc.id)?.length ? <SignerValuesList values={filled.get(doc.id) ?? []} /> : null}
                   {state === "signed" && validityLine(doc.validUntil, doc.renewalOn) ? (
                     <p className="flex flex-wrap items-center gap-2 text-sm text-ink">
                       <span>{validityLine(doc.validUntil, doc.renewalOn)}</span>
@@ -147,5 +155,22 @@ export async function RecordSignaturesCard({ orgId, kind, recordId, canEdit, pho
         ) : null}
       </CardBody>
     </Card>
+  );
+}
+
+/** SGN-05 (538) ב: the signer's values as signed, and what became of each on the record (labels and values only). */
+function SignerValuesList({ values }: { values: SignerFilledValue[] }) {
+  return (
+    <dl className="mt-1.5 space-y-0.5 text-sm" aria-label="מה החותם מילא">
+      {values.map((item) => (
+        <div key={item.key} className="flex flex-wrap gap-x-1.5">
+          <dt className="text-ink-soft">{item.label}:</dt>
+          <dd className="text-ink">
+            <bdi>{item.value ?? "לא מולא"}</bdi>
+            {SIGNER_OUTCOME_LABELS[item.outcome] ? <span className="text-ink-soft"> · {SIGNER_OUTCOME_LABELS[item.outcome]}</span> : null}
+          </dd>
+        </div>
+      ))}
+    </dl>
   );
 }

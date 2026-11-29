@@ -50,6 +50,18 @@ export const SIGNER_BUILTIN_TARGETS: Record<DocumentRecordType, Partial<Record<S
   deal: {},
 };
 
+/**
+ * SGN-05 (537) ב: on a DEAL template, a target that starts with this names the deal's contact ("contact:billing_tax_id",
+ * "contact:cf:<key>"), judged by the contact's targets. = the prefix of app.signer_fields_problem (021404).
+ */
+export const SIGNER_CONTACT_PREFIX = "contact:";
+
+/** The record a target fills and the target on it: the deal's contact for a prefixed target of a deal template. */
+export function signerTargetRecord(type: DocumentRecordType, target: string): { type: DocumentRecordType; target: string } {
+  if (type === "deal" && target.startsWith(SIGNER_CONTACT_PREFIX)) return { type: "contact", target: target.slice(SIGNER_CONTACT_PREFIX.length) };
+  return { type, target };
+}
+
 /** The built-in columns in Hebrew, for the template editor. */
 export const SIGNER_BUILTIN_LABELS: Record<string, string> = {
   company_name: "שם החברה",
@@ -115,8 +127,14 @@ export type SignerFieldsProblem = "shape" | "target";
 /**
  * = app.signer_fields_problem() for the shape and the targets; a custom field target is judged against the business's
  * fields given here (the database judges it again against its own); custom = null leaves custom field targets to the database.
+ * contactCustom: the contact's custom fields, for a deal template's `contact:cf:` targets ((537) ב; null = the database).
  */
-export function signerFieldsProblem(fields: readonly unknown[], type: DocumentRecordType, custom: readonly SignerCustomField[] | null = []): SignerFieldsProblem | null {
+export function signerFieldsProblem(
+  fields: readonly unknown[],
+  type: DocumentRecordType,
+  custom: readonly SignerCustomField[] | null = [],
+  contactCustom: readonly SignerCustomField[] | null = custom === null ? null : [],
+): SignerFieldsProblem | null {
   if (fields.length > SIGNER_FIELDS_MAX) return "shape";
   const keys = new Set<string>();
   const targets = new Set<string>();
@@ -136,10 +154,12 @@ export function signerFieldsProblem(fields: readonly unknown[], type: DocumentRe
     if (target === null) continue;
     if (targets.has(target)) return "target";
     targets.add(target);
-    if ((SIGNER_BUILTIN_TARGETS[type][field.kind] ?? []).includes(target)) continue;
-    if (!/^cf:[a-z][a-z0-9_]{0,39}$/.test(target)) return "target";
-    if (custom === null) continue;
-    const def = custom.find((c) => c.key === target.slice(3));
+    const on = signerTargetRecord(type, target);
+    if ((SIGNER_BUILTIN_TARGETS[on.type][field.kind] ?? []).includes(on.target)) continue;
+    if (!/^cf:[a-z][a-z0-9_]{0,39}$/.test(on.target)) return "target";
+    const defs = on.type === type ? custom : contactCustom;
+    if (defs === null) continue;
+    const def = defs.find((c) => c.key === on.target.slice(3));
     if (!def || def.unique || def.sensitive || !SIGNER_CF_TYPES[field.kind].includes(def.type)) return "target";
     if (field.kind === "choice" && !(field.options ?? []).every((option) => def.options.includes(option))) return "target";
   }
@@ -236,9 +256,43 @@ export function nextSignerKey(fields: readonly { key: string }[]): string {
   return `f${Date.now() % 100000}`;
 }
 
-/** The target's name in the editor. */
-export function signerTargetLabel(target: string | null | undefined, custom: readonly SignerCustomField[]): string {
+/** The target's name in the editor (a deal's contact target is named with the business's word for a contact). */
+export function signerTargetLabel(
+  target: string | null | undefined,
+  custom: readonly SignerCustomField[],
+  contact?: { word: string; custom: readonly SignerCustomField[] },
+): string {
   if (!target) return "רק במסמך";
+  if (contact && target.startsWith(SIGNER_CONTACT_PREFIX)) return `${contact.word}: ${signerTargetLabel(target.slice(SIGNER_CONTACT_PREFIX.length), contact.custom)}`;
   if (target.startsWith("cf:")) return custom.find((c) => c.key === target.slice(3))?.label ?? "שדה שכבר לא קיים";
   return SIGNER_BUILTIN_LABELS[target] ?? target;
+}
+
+/** SGN-05 (538) ב: how the card names a field's outcome after the signature (none = nothing to say). */
+export const SIGNER_OUTCOME_LABELS: Record<string, string | null> = {
+  written: "נשמר ברשומה",
+  same: "זהה למה שברשומה",
+  kept: "שונה ממה שברשומה (הרשומה לא שונתה)",
+  skipped: "לא נשמר ברשומה",
+  none: null,
+};
+
+/** One value the signer filled in, as public.signature_signer_values answers it. */
+export type SignerFilledValue = { key: string; label: string; value: string | null; outcome: string };
+
+/** The answer of public.signature_signer_values: per document, its values (anything malformed is left out). */
+export function signerFilledValuesFrom(raw: unknown): Map<string, SignerFilledValue[]> {
+  const out = new Map<string, SignerFilledValue[]>();
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  for (const [doc, list] of Object.entries(raw as Record<string, unknown>)) {
+    if (!Array.isArray(list)) continue;
+    const values = list.flatMap((item): SignerFilledValue[] => {
+      if (!item || typeof item !== "object") return [];
+      const { key, label, value, outcome } = item as Record<string, unknown>;
+      if (typeof key !== "string" || typeof label !== "string" || typeof outcome !== "string") return [];
+      return [{ key, label, value: typeof value === "string" ? value : null, outcome }];
+    });
+    out.set(doc, values);
+  }
+  return out;
 }

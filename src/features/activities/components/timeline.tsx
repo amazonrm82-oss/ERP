@@ -166,6 +166,11 @@ export async function Timeline({ orgId, subject, canWrite, filter: filterParam, 
                     {item.text}
                   </p>
                 ) : null}
+                {item.link ? (
+                  <a href={item.link.href} className="mt-1 inline-block text-sm text-accent-strong underline-offset-4 hover:underline print:hidden">
+                    {item.link.label}
+                  </a>
+                ) : null}
                 {noteFiles.get(item.id)?.length ? (
                   <ul className="mt-1.5 flex flex-wrap gap-2" aria-label="קבצים מצורפים">
                     {noteFiles.get(item.id)!.map((file) => {

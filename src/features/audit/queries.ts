@@ -1,7 +1,7 @@
 import "server-only";
 
 import { MEMBER_PERMISSIONS } from "@/features/permissions/keys";
-import { automationNameOf, viaBackgroundJob } from "./automation-name";
+import { automationNameOf, signerFieldsNote, viaBackgroundJob } from "./automation-name";
 import { getUserNames } from "@/features/shell/queries";
 import type { Json } from "@/lib/database.types";
 import { createClient } from "@/lib/supabase/server";
@@ -28,6 +28,8 @@ export type AuditItem = {
   automationName: string | null;
   // IMP-04: the person made it through a background job ("דרך עבודה ברקע")
   viaBackground: boolean;
+  // SGN-05 (539) ב: written back from what the customer signed (in person: the actor is the rep who typed the values)
+  signerFields?: string | null;
 };
 
 export type AuditFilters = { entityType: string | null; actorId: string | null; from: string | null; to: string | null; page: number };
@@ -124,6 +126,7 @@ export async function listAudit(orgId: string, filters: AuditFilters): Promise<{
       note: auditEntryNote(r.action, r.changes, terms),
     automationName: isErased(r.changes) ? null : automationNameOf(r.changes),
     viaBackground: !isErased(r.changes) && viaBackgroundJob(r.changes),
+    signerFields: isErased(r.changes) ? null : signerFieldsNote(r.changes),
     })),
     more: data.length > AUDIT_PAGE,
     days,
@@ -156,6 +159,7 @@ export async function listRecordHistory(orgId: string, entityType: string, entit
     note: auditEntryNote(r.action, r.changes),
     automationName: isErased(r.changes) ? null : automationNameOf(r.changes),
     viaBackground: !isErased(r.changes) && viaBackgroundJob(r.changes),
+    signerFields: isErased(r.changes) ? null : signerFieldsNote(r.changes),
   }));
 }
 

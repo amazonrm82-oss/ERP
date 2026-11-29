@@ -46,6 +46,7 @@ export function AuditEntries({ items, names, showEntity = true }: Props) {
               {formatDateTime(item.createdAt)} ·{" "}
               {item.automationName ? `שונה על ידי האוטומציה: ${item.automationName}` : (item.actorName ?? "המערכת")}
               {item.viaBackground ? " (דרך עבודה ברקע)" : ""}
+              {item.signerFields ? ` (${item.signerFields})` : ""}
             </p>
             {item.erased ? <p className="mt-1.5 text-sm text-ink-soft">הפרטים נמחקו לבקשת פרטיות.</p> : null}
             {item.note ? <p className="mt-1.5 break-words text-sm">{item.note}</p> : null}
