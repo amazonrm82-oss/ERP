@@ -3939,6 +3939,23 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   updates for 2 hours of their own running job (`app.validation_import_insert_running`, `app.import_write_running`). Pure rule
   `app.validation_conditions_hold` = `src/features/validation-rules/rules.ts` (shared fixture). Settings `/settings/validation-rules`;
   forms pre-check with `ValidationRulesCheck`. `public.plans_public` and `app.plan_key_defaults` were last redefined in 021397.
+- Computed fields (FLD-12, migrations 021401-021402; owner (527) ב: plan key `computed_fields` from Pro up, (541) א; two independent reviews and a
+  delta review): three custom field types with settings in `field_definitions.computed`: `formula` (closed grammar: numbers, + - * /,
+  parentheses, round, days, if_empty, today; `{key}` references to the record's own number/currency/percent/rating/duration/date fields and
+  `{builtin:amount|expected_close_date|created_on}`; 500 characters, 200 tokens, depth 20, 20 references, every step capped at 1e15 and a
+  stored value past it or not a number reads as empty, so a read never raises; parsed and evaluated by `app.formula_*` = 
+  `src/features/computed-fields/formula.ts`, shared fixture `computed-formulas.json`), `rollup` (closed list `app.computed_rollups` =
+  `ROLLUPS`, read under the caller's RLS) and `autonumber` (prefix, start; numbered on insert by definer `app.custom_fields_computed`, counter
+  in `app.custom_field_numbers`, RLS on, no grants, its advisor finding is expected; gaps allowed; the stored number is put back on every
+  update). Values of formulas and roll-ups are worked out when read by `public.computed_field_values(org, type, ids)` (invoker, at most
+  200 ids, hint `computed_fields:too_many`; the app chunks). Definitions are checked by definer `app.field_definitions_computed_check`
+  (outsider guard first; 20 per business and type; the type never changes to or from computed; the key gates add, settings change and
+  switch-on). People never write a computed key (`app.check_custom_fields`, hint `custom_field:computed`), `app.custom_value_ok` refuses
+  every value of the three types, and conditions, score rules, validation rules and important fields refuse them (hint
+  `computed_field:not_allowed`); an automation condition or saved filter on one is never true. `app.check_custom_fields`,
+  `app.custom_value_ok`, `app.plan_key_defaults` and `public.plans_public` (test 344's pin) were last redefined in 021401. Owner answers
+  (540) ב, (542) ב and (543) ב (stored formula values, background numbering and refresh through the job queue, stored roll-ups only for a
+  viewer who sees every record of the type) are a follow-up, not built yet.
 - Signer fields (SGN-05, migration 021398; two independent reviews): `document_templates.signer_fields` (at most 10: key, kind
   text|id_number|address|date|checkbox|choice, label, required, options, optional target = a closed built-in column per record type or an
   active non-unique `cf:` field of a fitting type; never on a `health_declaration` template until PRV-05), copied onto the document at
