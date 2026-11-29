@@ -292,7 +292,8 @@ describe("pulling the provider's documents", () => {
     const hex = (n: number) => randomUUID().replace(/-/g, "").slice(0, n);
     // a request id whose first 10 hex are the given prefix (8 + 2 of the second group)
     const idWith = (prefix: string) => `${prefix.slice(0, 8)}-${prefix.slice(8, 10)}${hex(2)}-4${hex(3)}-8${hex(3)}-${hex(12)}`.toLowerCase();
-    const single = hex(10).toUpperCase();
+    // always holds a letter, so its lower-case form below differs (ten digits made the test fail about 1 run in 100)
+    const single = `A${hex(9)}`.toUpperCase();
     const shared = hex(10).toUpperCase();
     const ids = [idWith(single), idWith(shared), idWith(shared)];
     await asAdmin((q) =>
