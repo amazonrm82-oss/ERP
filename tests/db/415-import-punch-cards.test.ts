@@ -106,8 +106,9 @@ describe("punch card balances in an import (GAP-12)", () => {
     const [cardA] = await cardOf(a);
     expect(cardA).toMatchObject({ status: "active", total: 10, manual: true, payment_id: null, job, left: 4 });
     expect(await asAdmin(async (q) => (await one<{ p: string }>(q, "select product_id as p from public.punch_cards where id = $1", [cardA.id])).p)).toBe(product);
-    // the product's validity from today
-    expect(cardA.expires_on).toBe(await asAdmin(async (q) => (await one<{ d: string }>(q, "select (current_date + interval '6 months')::date::text as d")).d));
+    // the product's validity from today in the business's zone (not the server's date: near midnight they differ)
+    expect(cardA.expires_on).toBe(await asAdmin(async (q) => (await one<{ d: string }>(q,
+      "select ((now() at time zone o.timezone)::date + interval '6 months')::date::text as d from public.organizations o where o.id = $1", [org])).d));
     const [cardB] = await cardOf(b);
     expect(cardB).toMatchObject({ total: 12, left: 7, expires_on: future });
     // the used entries are imported uses with no meeting
