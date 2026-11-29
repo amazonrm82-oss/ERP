@@ -3958,6 +3958,24 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `app.custom_value_ok`, `app.plan_key_defaults` and `public.plans_public` (test 344's pin) were last redefined in 021401. Owner answers
   (540) ב, (542) ב and (543) ב (stored formula values, background numbering and refresh through the job queue, stored roll-ups only for a
   viewer who sees every record of the type) are a follow-up, not built yet.
+- Branches (BRN-01, BRN-02, migrations 021405-021408, applied by the courier and md5 checked 29 November 2026; owner (527) ב: plan key
+  `branches`, Business plan only, (544) א, (545) ב, (546) א; an independent review): `public.branches` (name, address, phone, CAP-09 working
+  hours, a responsible member, `is_active`; display only, a branch gives and takes no right; members read, owners/admins of a writable
+  business write, 50, audited; the key for an insert, change or switch-on, never for switching off or removing) and
+  `public.member_default_branches` (one per member; the member or an owner/admin writes). Nullable `branch_id` (composite FK set null of the
+  column, NOT VALID in 021405 and validated in 021407) on leads, deals, meetings (insert and update grants) and accounting_documents (insert
+  only), forms and booking_pages. A person's pick is judged by `app.branch_pick_check` (invoker; outsider guard first, then the key and an
+  active branch, hints `feature:branches|branch:inactive`); a new row takes the form's branch (intake), else its owner's default, else the
+  writer's (`app.branch_default_fill`, definer, outsider guard first); a conversion's deal takes the lead's; a booking's meeting and new lead
+  the page's (`app.booking_links_branch` on `app.booking_manage_links`). CAP-08 rules take a branch condition (`lead_routing_rules.branch_id`,
+  plain FK); removing a branch a rule uses is refused (`app.branches_in_rule`, hint `branch:in_rule`, the rule id in DETAIL; the business's
+  own deletion passes). `report_revenue`, `report_leads_by_source`, `report_response_time` and `report_response_breakdown` take a last
+  `p_branch uuid default null` (still invoker; the old signatures retired as `<name>_021408_retired` in schema app). `public.booking_page_public`
+  answers `branch {name, address, working_hours}` only while the key holds and the branch is active (test 253's pin and test 125's list).
+  `app.plan_key_defaults` and `public.plans_public` (test 344's pin), `app.card_layout_builtin_keys`, `public.accounting_document_record`,
+  `app.lead_rule_match`, `app.lead_routing_context` and `app.lead_routing_rules_check` were last redefined there. Follow-ups: merge picks;
+  deleting a branch with many records sets them null in one statement (audit and outbox burst); a booking writes the branch in an extra
+  audited update.
 - Signer fields (SGN-05, migration 021398; two independent reviews): `document_templates.signer_fields` (at most 10: key, kind
   text|id_number|address|date|checkbox|choice, label, required, options, optional target = a closed built-in column per record type or an
   active non-unique `cf:` field of a fitting type; never on a `health_declaration` template until PRV-05), copied onto the document at
