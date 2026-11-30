@@ -569,7 +569,8 @@ describe("stored computed values and numbering existing records (FLD-12)", () =>
     expect(fabricated).toBeNull();
     const ownRow = await asAdmin(async (q) => (await q<{ id: string }>("select id from public.leads where organization_id = $1 and owner_id = $2 limit 1", [big, bigMember.id])).rows[0].id);
     expect(await asUser(bigMember.id, async (q) => (await q<{ v: unknown }>("select app.stored_formula_of($1, 'lead', $2) as v", [big, ownRow])).rows[0].v)).not.toBeNull();
-  });
+    // the 10,000-lead fixture alone takes most of the default 30 s on the slower CI runner; the bound is the timed sorts
+  }, 120_000);
 
   it("the job path is the reviewed one (md5 of body, security definer, settings and arguments)", async () => {
     const rows = await asAdmin(
