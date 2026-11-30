@@ -3,6 +3,7 @@ import { BUSINESS_DAYS_FREE_MAX } from "@/features/calendar-days/business-days";
 import type { Json } from "@/lib/database.types";
 
 import { conditionsFromDb, conditionsToDb, type ConditionItem } from "./conditions";
+import { FLOW_PROBLEM_TEXT, WAIT_MAX, flowProblem, hasFlowBlocks } from "./flow";
 import { DEBT_OVERDUE_MAX_DAYS, FEATURE_MISSING, TRIGGERS, docTypesProblem, isPrepareDocumentType, paymentLinkServiceOnly, triggerFlags, triggerOf, type Entity } from "./definitions";
 import type { Lookups } from "./queries";
 import type { Rule } from "./schema";
@@ -194,7 +195,28 @@ export function toDbRule(rule: Rule, lookups: Lookups): DbRule | string {
       const target = (lookups.automations ?? []).find((a) => a.id === action.automation_id);
       if (!target || target.entity !== entity) return "האוטומציה שנבחרה להפעלה לא קיימת או שהיא לסוג רשומה אחר.";
       actions.push({ type: "run_automation", automation_id: action.automation_id });
+    } else {
+      // AUT-10: a wait (a fixed time, or until conditions hold) or a branch marker; all need automation_flows (583 ב)
+      if (!lookups.automationFlows) return FEATURE_MISSING_FLOWS;
+      const out: Record<string, Json> = { type: action.type === "wait_until" ? "wait" : action.type };
+      if (action.type === "wait" || action.type === "wait_until") {
+        if (action.amount > WAIT_MAX[action.unit]) return FLOW_PROBLEM_TEXT.wait;
+        out.amount = action.amount;
+        out.unit = action.unit;
+      }
+      if (action.type === "wait_until" || action.type === "branch_if" || action.type === "branch_elif") {
+        const stored = conditionsToDb(action.conditions as ConditionItem[], entity, lookups);
+        if (typeof stored === "string") return stored;
+        if (stored.length === 0) return FLOW_PROBLEM_TEXT.conditions;
+        out.conditions = stored as unknown as Json;
+      }
+      actions.push(out);
     }
+  }
+  // AUT-10: the whole list's shape (= app.automation_flow_parse)
+  if (hasFlowBlocks(actions)) {
+    const problem = flowProblem(actions);
+    if (problem) return FLOW_PROBLEM_TEXT[problem];
   }
 
   return { name: rule.name, entity_type: entity, trigger_type: trigger.type, trigger_config, conditions, actions };
@@ -226,6 +248,7 @@ export type BuilderInitial = {
 };
 
 const str = (value: unknown) => (value === undefined || value === null ? "" : String(value));
+type DbConditions = Parameters<typeof conditionsFromDb>[0];
 
 export function fromDbRule(
   rule: {
@@ -301,6 +324,21 @@ export function fromDbRule(
         return [{ type: "prepare_document", document_type: isPrepareDocumentType(a.document_type) ? a.document_type : "" }];
       case "run_automation":
         return [{ type: "run_automation", automation_id: str(a.automation_id) }];
+      // AUT-10: a wait with conditions is the builder's "wait until"; conditions travel as JSON in the draft
+      case "wait":
+        return [
+          Array.isArray(a.conditions)
+            ? { type: "wait_until", amount: str(a.amount), unit: str(a.unit), conditions: JSON.stringify(conditionsFromDb(a.conditions as DbConditions, trigger.entity)) }
+            : { type: "wait", amount: str(a.amount), unit: str(a.unit) },
+        ];
+      case "branch_if":
+      case "branch_elif":
+        return [{ type: a.type, conditions: JSON.stringify(conditionsFromDb(Array.isArray(a.conditions) ? (a.conditions as DbConditions) : [], trigger.entity)) }];
+      case "wait_else":
+      case "wait_end":
+      case "branch_else":
+      case "branch_end":
+        return [{ type: a.type }];
       default:
         return [];
     }

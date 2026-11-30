@@ -96,8 +96,8 @@ export const PLAN_CAPABILITIES: readonly PlanCapability[] = [
   { feature: "computed_fields", label: "שדות מחושבים: נוסחה, סיכום מרשומות מקושרות ומספור רץ", built: true },
   // BRN-01, BRN-02 (owner, 26 November 2026, answer (527) ב): the business plan only
   { feature: "branches", label: "סניפים: סניף על לידים, עסקאות, פגישות ומסמכים, וחלוקת לידים לפי סניף", built: true },
-  // AUT-10..AUT-12 (owner, 30 November 2026, answer (583) ב): pro and up; built when AUT-10 merges
-  { feature: "automation_flows", label: "אוטומציות מתקדמות: שרשור, המתנה ופיצול לענפים", built: false },
+  // AUT-10..AUT-12 (owner, 30 November 2026, answer (583) ב): pro and up
+  { feature: "automation_flows", label: "אוטומציות מתקדמות: שרשור, המתנה ופיצול לענפים", built: true },
   { feature: "view_seats", label: "מושבי צפייה", built: true },
   { feature: "telephony", label: "טלפוניה", built: false },
   { feature: "custom_objects", label: "אובייקטים מותאמים", built: false },

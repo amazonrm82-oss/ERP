@@ -1,0 +1,118 @@
+[
+  { "name": "plain steps", "problem": null, "actions": [{ "type": "create_note", "body": "x" }] },
+  { "name": "a fixed wait", "problem": null, "actions": [{ "type": "wait", "amount": 3, "unit": "days" }, { "type": "create_note", "body": "x" }] },
+  { "name": "365 days", "problem": null, "actions": [{ "type": "wait", "amount": 365, "unit": "days" }] },
+  { "name": "366 days", "problem": "wait", "actions": [{ "type": "wait", "amount": 366, "unit": "days" }] },
+  { "name": "8761 hours", "problem": "wait", "actions": [{ "type": "wait", "amount": 8761, "unit": "hours" }] },
+  { "name": "525600 minutes", "problem": null, "actions": [{ "type": "wait", "amount": 525600, "unit": "minutes" }] },
+  { "name": "zero", "problem": "wait", "actions": [{ "type": "wait", "amount": 0, "unit": "minutes" }] },
+  { "name": "a fraction", "problem": "wait", "actions": [{ "type": "wait", "amount": 1.5, "unit": "hours" }] },
+  { "name": "a text amount", "problem": "wait", "actions": [{ "type": "wait", "amount": "3", "unit": "days" }] },
+  { "name": "an unknown unit", "problem": "wait", "actions": [{ "type": "wait", "amount": 1, "unit": "weeks" }] },
+  {
+    "name": "if / else if / else",
+    "problem": null,
+    "actions": [
+      { "type": "branch_if", "conditions": [{ "field": "email", "op": "not_empty" }] },
+      { "type": "create_note", "body": "a" },
+      { "type": "branch_elif", "conditions": [{ "field": "phone", "op": "not_empty" }] },
+      { "type": "branch_else" },
+      { "type": "create_note", "body": "c" },
+      { "type": "branch_end" }
+    ]
+  },
+  {
+    "name": "five sections and otherwise",
+    "problem": null,
+    "actions": [
+      { "type": "branch_if", "conditions": [{ "field": "email", "op": "not_empty" }] },
+      { "type": "branch_elif", "conditions": [{ "field": "email", "op": "not_empty" }] },
+      { "type": "branch_elif", "conditions": [{ "field": "email", "op": "not_empty" }] },
+      { "type": "branch_elif", "conditions": [{ "field": "email", "op": "not_empty" }] },
+      { "type": "branch_elif", "conditions": [{ "field": "email", "op": "not_empty" }] },
+      { "type": "branch_else" },
+      { "type": "branch_end" }
+    ]
+  },
+  {
+    "name": "six sections",
+    "problem": "branches",
+    "actions": [
+      { "type": "branch_if", "conditions": [{ "field": "email", "op": "not_empty" }] },
+      { "type": "branch_elif", "conditions": [{ "field": "email", "op": "not_empty" }] },
+      { "type": "branch_elif", "conditions": [{ "field": "email", "op": "not_empty" }] },
+      { "type": "branch_elif", "conditions": [{ "field": "email", "op": "not_empty" }] },
+      { "type": "branch_elif", "conditions": [{ "field": "email", "op": "not_empty" }] },
+      { "type": "branch_elif", "conditions": [{ "field": "email", "op": "not_empty" }] },
+      { "type": "branch_end" }
+    ]
+  },
+  { "name": "if without end", "problem": "shape", "actions": [{ "type": "branch_if", "conditions": [{ "field": "email", "op": "not_empty" }] }] },
+  { "name": "end without if", "problem": "shape", "actions": [{ "type": "branch_end" }] },
+  {
+    "name": "else if after else",
+    "problem": "shape",
+    "actions": [
+      { "type": "branch_if", "conditions": [{ "field": "email", "op": "not_empty" }] },
+      { "type": "branch_else" },
+      { "type": "branch_elif", "conditions": [{ "field": "email", "op": "not_empty" }] },
+      { "type": "branch_end" }
+    ]
+  },
+  { "name": "if without conditions", "problem": "conditions", "actions": [{ "type": "branch_if" }, { "type": "branch_end" }] },
+  { "name": "if with no condition", "problem": "conditions", "actions": [{ "type": "branch_if", "conditions": [] }, { "type": "branch_end" }] },
+  {
+    "name": "wait until, with otherwise",
+    "problem": null,
+    "actions": [
+      { "type": "wait", "amount": 2, "unit": "days", "conditions": [{ "field": "email", "op": "not_empty" }] },
+      { "type": "wait_else" },
+      { "type": "create_note", "body": "x" },
+      { "type": "wait_end" },
+      { "type": "create_note", "body": "y" }
+    ]
+  },
+  {
+    "name": "wait until, no otherwise",
+    "problem": null,
+    "actions": [{ "type": "wait", "amount": 2, "unit": "days", "conditions": [{ "field": "email", "op": "not_empty" }] }, { "type": "wait_end" }]
+  },
+  {
+    "name": "a step between the until-wait and its end",
+    "problem": "wait_shape",
+    "actions": [
+      { "type": "wait", "amount": 2, "unit": "days", "conditions": [{ "field": "email", "op": "not_empty" }] },
+      { "type": "create_note", "body": "x" },
+      { "type": "wait_end" }
+    ]
+  },
+  { "name": "an until-wait with no end", "problem": "wait_shape", "actions": [{ "type": "wait", "amount": 2, "unit": "days", "conditions": [{ "field": "email", "op": "not_empty" }] }] },
+  { "name": "a lone wait end", "problem": "wait_shape", "actions": [{ "type": "wait_end" }] },
+  {
+    "name": "two levels",
+    "problem": null,
+    "actions": [
+      { "type": "branch_if", "conditions": [{ "field": "email", "op": "not_empty" }] },
+      { "type": "wait", "amount": 1, "unit": "hours", "conditions": [{ "field": "phone", "op": "not_empty" }] },
+      { "type": "wait_end" },
+      { "type": "branch_end" }
+    ]
+  },
+  {
+    "name": "three levels",
+    "problem": "depth",
+    "actions": [
+      { "type": "branch_if", "conditions": [{ "field": "email", "op": "not_empty" }] },
+      { "type": "branch_if", "conditions": [{ "field": "email", "op": "not_empty" }] },
+      { "type": "branch_if", "conditions": [{ "field": "email", "op": "not_empty" }] },
+      { "type": "branch_end" },
+      { "type": "branch_end" },
+      { "type": "branch_end" }
+    ]
+  },
+  {
+    "name": "a branch closed by a wait end",
+    "problem": "wait_shape",
+    "actions": [{ "type": "branch_if", "conditions": [{ "field": "email", "op": "not_empty" }] }, { "type": "wait_end" }]
+  }
+]

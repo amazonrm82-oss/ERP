@@ -1102,6 +1102,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       // AUT-12 redefines app.plan_key_defaults() of _branches.sql and the automation engine (app.execute_automation,
       // app.process_outbox, app.retry_automation_run, app.automation_runs_retry_plan) last
       "_automation_chaining.sql",
+      // AUT-10 redefines public.plans_public() of _report_builder.sql and app.automation_run_steps() /
+      // app.automations_flow_check() of _automation_chaining.sql last
+      "_automation_waits_branches.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

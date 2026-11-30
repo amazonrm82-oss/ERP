@@ -7,6 +7,7 @@ import { DATE_DIRECTIONS, DATE_TRIGGER_MAX_DAYS } from "./date-trigger";
 import { LINKS } from "./condition-match";
 import { countLeaves, knownConditionKey, MAX_CONDITION_ITEMS, MAX_CONDITION_LEAVES, MAX_GROUP_ITEMS, type ConditionItem } from "./conditions";
 import { CONDITIONS, PREPARE_DOCUMENT_TYPES, TASK_TYPES, TRIGGERS } from "./definitions";
+import { MAX_FLOW_STEPS, MAX_PLAIN_STEPS, WAIT_UNITS, isBuilderFlowType } from "./flow";
 
 const id = z.guid({ error: "יש לבחור ערך." });
 const text = (max: number, missing: string) => z.string().trim().min(1, { error: missing }).max(max, { error: "הטקסט ארוך מדי." });
@@ -20,6 +21,19 @@ const conditionLeaf = z.object({
   value: z.string().max(100).optional(),
   on: z.enum(LINKS).optional(),
 });
+
+// AUT-05: a list of conditions (the rule's own "if", and AUT-10's branch and until-wait conditions)
+const conditionsList = z
+  .array(z.union([z.object({ any: z.array(conditionLeaf).min(2, { error: "בקבוצת \"או\" יש לפחות 2 תנאים." }).max(MAX_GROUP_ITEMS, { error: `בקבוצת "או" עד ${MAX_GROUP_ITEMS} תנאים.` }) }), conditionLeaf]))
+  .max(MAX_CONDITION_ITEMS, { error: `עד ${MAX_CONDITION_ITEMS} תנאים.` })
+  .refine((items) => countLeaves(items as ConditionItem[]) <= MAX_CONDITION_LEAVES, { error: `עד ${MAX_CONDITION_LEAVES} תנאים בסך הכול, כולל אלה שבתוך קבוצות "או".` });
+// AUT-10: a branch's or an until-wait's conditions (at least one)
+const stepConditions = conditionsList.refine((items) => items.length > 0, { error: "יש להוסיף לפחות תנאי אחד לפיצול או להמתנה." });
+// AUT-10 (owner (576) ב): a wait of 1 minute .. 365 days (the unit's own maximum is checked in toDbRule)
+const waitFields = {
+  amount: z.coerce.number({ error: "יש להזין משך המתנה." }).int({ error: "משך ההמתנה הוא מספר שלם." }).min(1, { error: "משך ההמתנה הוא לפחות 1." }).max(525_600),
+  unit: z.enum(WAIT_UNITS, { error: "יש לבחור יחידת זמן להמתנה." }),
+};
 
 const actionSchema = z.discriminatedUnion("type", [
   z.object({
@@ -83,6 +97,15 @@ const actionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("prepare_document"), document_type: z.enum(PREPARE_DOCUMENT_TYPES, { error: "יש לבחור סוג מסמך." }) }),
   // AUT-12: another rule of the business, of the same record type (checked against the business's rules in toDbRule)
   z.object({ type: z.literal("run_automation"), automation_id: z.guid({ error: "יש לבחור אוטומציה להפעלה." }) }),
+  // AUT-10: waits and branches (the shape of the whole list is checked in toDbRule, flowProblem())
+  z.object({ type: z.literal("wait"), ...waitFields }),
+  z.object({ type: z.literal("wait_until"), ...waitFields, conditions: stepConditions }),
+  z.object({ type: z.literal("wait_else") }),
+  z.object({ type: z.literal("wait_end") }),
+  z.object({ type: z.literal("branch_if"), conditions: stepConditions }),
+  z.object({ type: z.literal("branch_elif"), conditions: stepConditions }),
+  z.object({ type: z.literal("branch_else") }),
+  z.object({ type: z.literal("branch_end") }),
 ]);
 
 export type RuleAction = z.infer<typeof actionSchema>;
@@ -111,13 +134,14 @@ export const ruleSchema = z
     // PAY-07: the minimum payment in shekels as typed (checked in toDbRule)
     trigger_min: z.string().max(30, { error: "הסכום ארוך מדי." }).optional(),
     // AUT-05: a condition, or an "or" group of conditions; a condition may test a linked record or the time
-    conditions: z
-      .array(z.union([z.object({ any: z.array(conditionLeaf).min(2, { error: "בקבוצת \"או\" יש לפחות 2 תנאים." }).max(MAX_GROUP_ITEMS, { error: `בקבוצת "או" עד ${MAX_GROUP_ITEMS} תנאים.` }) }), conditionLeaf]))
-      .max(MAX_CONDITION_ITEMS, { error: `עד ${MAX_CONDITION_ITEMS} תנאים.` })
-      .refine((items) => countLeaves(items as ConditionItem[]) <= MAX_CONDITION_LEAVES, { error: `עד ${MAX_CONDITION_LEAVES} תנאים בסך הכול, כולל אלה שבתוך קבוצות "או".` }),
-    actions: z.array(actionSchema).min(1, { error: "יש להוסיף לפחות פעולה אחת." }).max(10, { error: "עד 10 פעולות." }),
+    conditions: conditionsList,
+    // AUT-10: up to 60 steps with waits and branches; a rule without them keeps its 10 (superRefine)
+    actions: z.array(actionSchema).min(1, { error: "יש להוסיף לפחות פעולה אחת." }).max(MAX_FLOW_STEPS, { error: `עד ${MAX_FLOW_STEPS} צעדים.` }),
   })
   .superRefine((rule, ctx) => {
+    if (rule.actions.length > MAX_PLAIN_STEPS && !rule.actions.some((action) => isBuilderFlowType(action.type))) {
+      ctx.addIssue({ code: "custom", path: ["actions"], message: `עד ${MAX_PLAIN_STEPS} פעולות.` });
+    }
     rule.actions.forEach((action, index) => {
       const needsUser =
         ((action.type === "create_task" || action.type === "create_deal") && action.assign === "user") ||

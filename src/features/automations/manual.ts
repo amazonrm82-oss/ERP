@@ -25,6 +25,8 @@ const STATUS_MESSAGES: Record<string, string> = {
   success: "האוטומציה רצה: כל הפעולות בוצעו.",
   partial: "האוטומציה רצה, אבל חלק מהפעולות נכשלו.",
   failed: "האוטומציה רצה, והפעולות נכשלו.",
+  // AUT-10: the run reached a wait; it continues by itself later
+  waiting: "האוטומציה התחילה לרוץ וממתינה. היא תמשיך לבד בזמן שנקבע.",
 };
 
 const REASON_MESSAGES: Record<string, string> = {

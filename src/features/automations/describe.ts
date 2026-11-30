@@ -3,6 +3,7 @@ import { DOCUMENT_TYPE_LABELS } from "@/features/documents/schema";
 import { ACTION_LABELS, isPrepareDocumentType, triggerOf, type ActionType, type Entity } from "./definitions";
 import type { Lookups } from "./queries";
 import { describeConditions } from "./conditions";
+import { FLOW_STEP_LABELS, waitText } from "./flow";
 import { describeCreateDeal, describeCreateQuote } from "./create-records";
 import { describeDateTrigger } from "./date-trigger";
 import { describeFieldTrigger } from "./field-trigger";
@@ -113,6 +114,20 @@ export function describeRule(
       case "run_automation":
         // AUT-12: another rule of the same record type
         return `${label}: "${nameIn(lookups.automations ?? [], a.automation_id)}"`;
+      // AUT-10: waits and branches
+      case "wait": {
+        if (!Array.isArray(a.conditions)) return `${FLOW_STEP_LABELS.wait}: ${waitText(a.amount, a.unit)}`;
+        const conditions = describeConditions(a.conditions as Json[], lookups).join(" וגם ");
+        return `${FLOW_STEP_LABELS.wait_until}: ${conditions} (עד ${waitText(a.amount, a.unit)})`;
+      }
+      case "branch_if":
+      case "branch_elif":
+        return `${FLOW_STEP_LABELS[a.type]}: ${describeConditions(Array.isArray(a.conditions) ? (a.conditions as Json[]) : [], lookups).join(" וגם ")}`;
+      case "wait_else":
+      case "wait_end":
+      case "branch_else":
+      case "branch_end":
+        return FLOW_STEP_LABELS[a.type];
       default:
         return label;
     }
@@ -193,6 +208,10 @@ export const STEP_ERRORS: Record<string, string> = {
   "the automation to run no longer exists": "האוטומציה שנבחרה להפעלה נמחקה או שהיא לסוג רשומה אחר",
   "the automation to run is off": "האוטומציה שנבחרה להפעלה כבויה",
   "the automation to run was skipped": "האוטומציה שנבחרה להפעלה דולגה. הסיבה ביומן ההרצות שלה",
+  // AUT-10: waits and branches
+  "the waits and branches of the automation are not valid": "המבנה של ההמתנות והפיצולים לא תקין. כדאי לערוך את האוטומציה",
+  "the automation was switched off while waiting": "נעצר: האוטומציה כובתה בזמן ההמתנה",
+  "the business is closed": "נעצר: העסק סגור או לקריאה בלבד",
 };
 
 /**

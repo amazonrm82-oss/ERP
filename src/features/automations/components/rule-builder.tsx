@@ -29,6 +29,19 @@ import { ACTION_LABELS, actionOffered, actionsFor, DOC_TYPE_TRIGGERS, PREPARE_DO
 import type { Lookups } from "../queries";
 import { CHANNEL_CHOICES, isDateSetField, LOCALE_CHOICES, RELATIVE_DATE_MAX_DAYS, setFieldChoices, type SetFieldChoice } from "../set-field";
 
+import {
+  BUILDER_FLOW_TYPES,
+  FLOW_STEP_LABELS,
+  MAX_FLOW_STEPS,
+  MAX_PLAIN_STEPS,
+  WAIT_MAX,
+  WAIT_UNIT_LABELS,
+  WAIT_UNITS,
+  flowDepths,
+  isBuilderFlowType,
+  type BuilderFlowType,
+} from "../flow";
+
 import { ConditionsEditor } from "./conditions-editor";
 
 type Draft = Record<string, string>;
@@ -41,8 +54,43 @@ const ENTITY_GROUPS = [
   { entity: "task", label: "משימות" },
 ] as const;
 
-function blankAction(type: ActionType): Draft {
+// AUT-10: how far a step sits inside branches and waits (a block inside a block at most)
+const DEPTH_CLASS = ["", "ms-4 sm:ms-8", "ms-8 sm:ms-16"] as const;
+
+/** AUT-10: a branch's or an until-wait's conditions, kept as JSON in the draft. */
+function draftConditions(draft: Draft): ConditionItem[] {
+  try {
+    const parsed: unknown = JSON.parse(draft.conditions || "[]");
+    return Array.isArray(parsed) ? (parsed as ConditionItem[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** What the builder sends for one step: empty values dropped, a flow step's conditions as the list. */
+function stepPayload(draft: Draft): Record<string, unknown> {
+  const out: Record<string, unknown> = clean(draft);
+  if (draft.type === "wait_until" || draft.type === "branch_if" || draft.type === "branch_elif") {
+    out.conditions = conditionsPayload(draftConditions(draft));
+  }
+  return out;
+}
+
+function blankAction(type: ActionType | BuilderFlowType): Draft {
   switch (type) {
+    // AUT-10: waits and branches
+    case "wait":
+      return { type, amount: "1", unit: "days" };
+    case "wait_until":
+      return { type, amount: "3", unit: "days", conditions: "[]" };
+    case "branch_if":
+    case "branch_elif":
+      return { type, conditions: "[]" };
+    case "wait_else":
+    case "wait_end":
+    case "branch_else":
+    case "branch_end":
+      return { type };
     case "create_task":
       return { type, title: "", due_amount: "0", due_unit: "none", assign: "owner", user_id: "", task_type: "todo" };
     case "notify":
@@ -118,7 +166,7 @@ export function RuleBuilder({ orgId, lookups, edit }: Props) {
   const [weekdays, setWeekdays] = useState<number[]>(initial?.triggerWeekdays ?? [0, 1, 2, 3, 4]);
   const [conditions, setConditions] = useState<ConditionItem[]>(initial?.conditions ?? []);
   const [actions, setActions] = useState<Draft[]>(
-    initial?.actions.length ? initial.actions.map((a) => ({ ...blankAction(a.type as ActionType), ...a })) : [blankAction("create_task")],
+    initial?.actions.length ? initial.actions.map((a) => ({ ...blankAction(a.type as ActionType | BuilderFlowType), ...a })) : [blankAction("create_task")],
   );
   // an existing rule keeps its record type
   const fixedEntity = initial ? TRIGGERS.find((t) => t.key === initial.trigger)?.entity : undefined;
@@ -141,15 +189,28 @@ export function RuleBuilder({ orgId, lookups, edit }: Props) {
     setConditions((list) => fitConditions(list, next.entity));
     setActions((list) => {
       const kept = list
-        .filter((a) => actionsFor(next.entity).includes(a.type as ActionType))
+        .filter((a) => isBuilderFlowType(a.type) || actionsFor(next.entity).includes(a.type as ActionType))
         // AUT-01: a field of another record type is picked again
-        .map((a) => (a.type === "set_field" && next.entity !== entity ? blankAction("set_field") : a));
+        .map((a) => (a.type === "set_field" && next.entity !== entity ? blankAction("set_field") : a))
+        // AUT-10: a branch's or a wait's conditions keep what fits the new record type
+        .map((a) => (a.conditions !== undefined ? { ...a, conditions: JSON.stringify(fitConditions(draftConditions(a), next.entity)) } : a));
       return kept.length > 0 ? kept : [blankAction("create_task")];
     });
   }
 
   const updateAction = (index: number, patch: Draft) =>
     setActions((list) => list.map((action, i) => (i === index ? { ...action, ...patch } : action)));
+  // AUT-10: the steps' depth in branches and waits, and whether the rule has any
+  const depths = flowDepths(actions.map((a) => a.type));
+  const hasFlow = actions.some((a) => isBuilderFlowType(a.type));
+  // AUT-10: a new branch or until-wait brings its end marker right after it
+  const changeStepType = (index: number, type: string) =>
+    setActions((list) => {
+      const next = list.map((a, i) => (i === index ? blankAction(type as ActionType | BuilderFlowType) : a));
+      if (type === "branch_if") next.splice(index + 1, 0, blankAction("branch_end"));
+      if (type === "wait_until") next.splice(index + 1, 0, blankAction("wait_end"));
+      return next;
+    });
 
   const payload = JSON.stringify({
     name,
@@ -170,7 +231,7 @@ export function RuleBuilder({ orgId, lookups, edit }: Props) {
       ? { trigger_frequency: frequency, trigger_time: `${hour}:${minute}`, ...(frequency === "weekly" ? { trigger_weekdays: weekdays } : {}) }
       : {}),
     conditions: conditionsPayload(conditions),
-    actions: actions.map(clean),
+    actions: actions.map(stepPayload),
   });
 
   return (
@@ -397,21 +458,28 @@ export function RuleBuilder({ orgId, lookups, edit }: Props) {
         <CardHeader id="then-title" title="אז" />
         <CardBody className="space-y-4">
           {actions.map((action, index) => (
-            <fieldset key={index} className="space-y-3 rounded-md border border-line p-3">
-              <legend className="px-1 text-sm font-medium">פעולה {index + 1}</legend>
+            <fieldset key={index} className={`space-y-3 rounded-md border border-line p-3 ${DEPTH_CLASS[Math.min(depths[index] ?? 0, 2)]}`}>
+              <legend className="px-1 text-sm font-medium">
+                {isBuilderFlowType(action.type) ? "צעד" : "פעולה"} {index + 1}
+              </legend>
               <div className="flex flex-wrap items-start gap-2">
                 <div className="w-full sm:w-56">
-                  <Select
-                    aria-label={`סוג פעולה ${index + 1}`}
-                    controlSize="sm"
-                    value={action.type}
-                    onChange={(e) => setActions((list) => list.map((a, i) => (i === index ? blankAction(e.target.value as ActionType) : a)))}
-                  >
+                  <Select aria-label={`סוג פעולה ${index + 1}`} controlSize="sm" value={action.type} onChange={(e) => changeStepType(index, e.target.value)}>
                     {actionOptions.filter((type) => actionOffered(type, lookups, action.type)).map((type) => (
                       <option key={type} value={type}>
                         {ACTION_LABELS[type]}
                       </option>
                     ))}
+                    {/* AUT-10 (owner (583) ב): waits and branches only with the plan's automation_flows key */}
+                    {lookups.automationFlows || isBuilderFlowType(action.type) ? (
+                      <optgroup label="המתנה ופיצול">
+                        {BUILDER_FLOW_TYPES.filter((type) => lookups.automationFlows || type === action.type).map((type) => (
+                          <option key={type} value={type}>
+                            {FLOW_STEP_LABELS[type]}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ) : null}
                   </Select>
                 </div>
                 {actions.length > 1 ? (
@@ -423,10 +491,16 @@ export function RuleBuilder({ orgId, lookups, edit }: Props) {
               <ActionFields orgId={orgId} entity={entity} action={action} index={index} lookups={lookups} selfId={edit?.id} onChange={(patch) => updateAction(index, patch)} />
             </fieldset>
           ))}
-          {actions.length < 10 ? (
+          {actions.length < (hasFlow ? MAX_FLOW_STEPS : MAX_PLAIN_STEPS) ? (
             <Button variant="secondary" size="sm" onClick={() => setActions((list) => [...list, blankAction(actionOptions[0])])}>
               הוספת פעולה
             </Button>
+          ) : null}
+          {lookups.automationFlows ? (
+            <p className="text-sm text-ink-soft">
+              המתנה ופיצול: בוחרים אותם בסוג הפעולה. &quot;פיצול: אם&quot; מוסיף גם &quot;סוף הפיצול&quot;, וביניהם שמים את הפעולות של הענף. &quot;אחרת
+              אם&quot; ו&quot;אחרת&quot; פותחים ענף נוסף באותו פיצול, עד 5 ענפים עם תנאי. הרצה שממתינה ממשיכה לפי הגרסה שבה התחילה.
+            </p>
           ) : null}
           <p className="text-sm text-ink-soft">בכותרות, בשם העסקה ובהערה אפשר לכתוב {"{{name}}"} במקום שם הרשומה.</p>
         </CardBody>
@@ -476,6 +550,63 @@ function ActionFields({ orgId, entity, action, index, lookups, selfId, onChange 
   );
 
   switch (action.type) {
+    // AUT-10: waits and branches
+    case "wait":
+    case "wait_until": {
+      const unit = (WAIT_UNITS as readonly string[]).includes(action.unit) ? (action.unit as (typeof WAIT_UNITS)[number]) : "days";
+      return (
+        <div className="space-y-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <TextField
+              label={`כמה זמן (צעד ${n})`}
+              value={action.amount}
+              onChange={(e) => onChange({ amount: e.target.value })}
+              dir="ltr"
+              inputMode="numeric"
+              controlSize="sm"
+            />
+            <SelectField label="יחידה" value={unit} onChange={(e) => onChange({ unit: e.target.value })} controlSize="sm">
+              {WAIT_UNITS.map((u) => (
+                <option key={u} value={u}>
+                  {WAIT_UNIT_LABELS[u]} (עד {WAIT_MAX[u].toLocaleString("he-IL")})
+                </option>
+              ))}
+            </SelectField>
+          </div>
+          {action.type === "wait_until" ? (
+            <>
+              <ConditionsEditor entity={entity} lookups={lookups} items={draftConditions(action)} onChange={(items) => onChange({ conditions: JSON.stringify(items) })} />
+              <p className="text-sm text-ink-soft">
+                התנאי נבדק מיד וכל 5 דקות. כשהוא מתקיים, ממשיכים לצעדים שאחרי &quot;סוף ההמתנה&quot;. אם הזמן נגמר והתנאי לא התקיים, רצים הצעדים
+                שבין &quot;אם התנאי לא התקיים עד הסוף&quot; לבין &quot;סוף ההמתנה&quot;, וההרצה מסתיימת.
+              </p>
+            </>
+          ) : (
+            <p className="text-sm text-ink-soft">ההרצה ממשיכה לבד אחרי הזמן הזה, עד 5 דקות אחריו. כיבוי האוטומציה עוצר הרצות שממתינות.</p>
+          )}
+        </div>
+      );
+    }
+    case "branch_if":
+    case "branch_elif":
+      return (
+        <div className="space-y-2">
+          <ConditionsEditor entity={entity} lookups={lookups} items={draftConditions(action)} onChange={(items) => onChange({ conditions: JSON.stringify(items) })} />
+          <p className="text-sm text-ink-soft">
+            {action.type === "branch_if"
+              ? "הענף הראשון שהתנאים שלו מתקיימים רץ, ואחריו ממשיכים לצעדים שאחרי \"סוף הפיצול\"."
+              : "נבדק רק אם הענפים שלפניו לא התאימו."}
+          </p>
+        </div>
+      );
+    case "branch_else":
+      return <p className="text-sm text-ink-soft">רץ כשאף ענף עם תנאי לא התאים.</p>;
+    case "branch_end":
+      return <p className="text-sm text-ink-soft">כאן נגמר הפיצול. הצעדים שאחריו רצים בכל מקרה.</p>;
+    case "wait_else":
+      return <p className="text-sm text-ink-soft">הצעדים מכאן ועד &quot;סוף ההמתנה&quot; רצים רק אם התנאי לא התקיים עד סוף ההמתנה.</p>;
+    case "wait_end":
+      return <p className="text-sm text-ink-soft">כאן נגמרת ההמתנה. הצעדים שאחריה רצים כשהתנאי התקיים.</p>;
     case "create_task":
       return (
         <div className="grid gap-3 sm:grid-cols-2">

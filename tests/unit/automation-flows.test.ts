@@ -6,9 +6,15 @@ import { actionOffered, actionsFor } from "@/features/automations/definitions";
 import { manualRunResult } from "@/features/automations/manual";
 import type { Lookups } from "@/features/automations/queries";
 import { ruleSchema } from "@/features/automations/schema";
+import { FLOW_PROBLEM_TEXT, flowDepths, flowLogText, flowProblem, waitText } from "@/features/automations/flow";
+import { fieldConditionsFor } from "@/features/automations/conditions";
 import { KEPT_VERSIONS, parseVersions, restoreMessage, versionSaver } from "@/features/automations/versions";
+
+import flowFixture from "./fixtures/automation-flows.json";
 import { dbErrorMessage } from "@/lib/errors";
 
+// a lead condition that needs no value (e.g. "has an email")
+const CONDITION_KEY = fieldConditionsFor("lead").find((option) => option.input === "none")!.key;
 const LEAD_RULE = "11111111-1111-4111-8111-111111111111";
 const CONTACT_RULE = "22222222-2222-4222-8222-222222222222";
 
@@ -78,6 +84,80 @@ describe("AUT-12: the run_automation step", () => {
     expect(dbErrorMessage({ code: "P0001", message: "x", hint: "feature:automation_flows" })).toContain("שרשור אוטומציות");
     expect(dbErrorMessage({ code: "P0001", message: "x", hint: "automation:run_automation" })).toContain("לא יכולה להפעיל את עצמה");
     expect(manualRunResult({ ok: false, reason: "limit", detail: "feature" }).message).toContain("אינם כלולים בחבילה");
+  });
+});
+
+describe("AUT-10: waits and branches", () => {
+  const emailFilled = [{ key: CONDITION_KEY, value: "" }];
+
+  it("flowProblem answers as the database's parser on the shared fixture", () => {
+    for (const c of flowFixture as Array<{ name: string; problem: string | null; actions: unknown[] }>) {
+      expect(flowProblem(c.actions), c.name).toBe(c.problem);
+    }
+    expect(flowProblem(Array.from({ length: 61 }, () => ({ type: "branch_else" })))).toBe("too_many");
+    expect(flowProblem("x")).toBe("shape");
+  });
+
+  it("the builder's steps become the stored flat list, and back", () => {
+    const built = build([
+      { type: "branch_if", conditions: emailFilled },
+      { type: "create_note", body: "יש" },
+      { type: "branch_else" },
+      { type: "wait", amount: "2", unit: "hours" },
+      { type: "branch_end" },
+      { type: "wait_until", amount: "3", unit: "days", conditions: emailFilled },
+      { type: "wait_else" },
+      { type: "create_note", body: "לא הגיע" },
+      { type: "wait_end" },
+    ]);
+    if (typeof built === "string") throw new Error(built);
+    const stored = (built.actions as Array<Record<string, unknown>>).map((a) => a.type);
+    expect(stored).toEqual(["branch_if", "create_note", "branch_else", "wait", "branch_end", "wait", "wait_else", "create_note", "wait_end"]);
+    expect(built.actions[3]).toEqual({ type: "wait", amount: 2, unit: "hours" });
+    expect(built.actions[5]).toMatchObject({ type: "wait", amount: 3, unit: "days" });
+    expect(Array.isArray(built.actions[5].conditions)).toBe(true);
+    const back = fromDbRule({ name: "x", entity: "lead", triggerType: "created", triggerConfig: {}, conditions: [], actions: built.actions as Array<Record<string, unknown>> });
+    expect(back?.actions.map((a) => a.type)).toEqual(["branch_if", "create_note", "branch_else", "wait", "branch_end", "wait_until", "wait_else", "create_note", "wait_end"]);
+    expect(JSON.parse(back!.actions[0].conditions)).toEqual(emailFilled);
+    expect(back?.actions[5]).toMatchObject({ amount: "3", unit: "days" });
+  });
+
+  it("refuses a broken shape, a wait over 365 days, an empty condition and a plan without the key", () => {
+    expect(build([{ type: "branch_if", conditions: emailFilled }, { type: "create_note", body: "x" }])).toBe(FLOW_PROBLEM_TEXT.shape);
+    expect(build([{ type: "wait", amount: "366", unit: "days" }])).toBe(FLOW_PROBLEM_TEXT.wait);
+    expect(build([{ type: "wait", amount: "8761", unit: "hours" }])).toBe(FLOW_PROBLEM_TEXT.wait);
+    expect(build([{ type: "branch_if", conditions: [] }, { type: "branch_end" }])).toBe("schema: יש להוסיף לפחות תנאי אחד לפיצול או להמתנה.");
+    expect(build([{ type: "wait", amount: "1", unit: "days" }], { ...lookups, automationFlows: false })).toBe(FEATURE_MISSING_FLOWS);
+    // without waits or branches a rule keeps its 10 steps
+    expect(build(Array.from({ length: 11 }, () => ({ type: "create_note", body: "x" })))).toBe("schema: עד 10 פעולות.");
+  });
+
+  it("describes the steps, indents them, and reads the run log", () => {
+    const actions = [
+      { type: "branch_if", conditions: [{ field: "email", op: "not_empty" }] },
+      { type: "wait", amount: 1, unit: "days" },
+      { type: "branch_end" },
+    ];
+    const text = describeRule({ entity: "lead", triggerType: "created", triggerConfig: {}, conditions: [], actions }, lookups).actions;
+    expect(text[0].startsWith("פיצול: אם: ")).toBe(true);
+    expect(text.slice(1)).toEqual(["המתנה: יום אחד", "סוף הפיצול"]);
+    expect(flowDepths(["create_note", "branch_if", "wait_until", "wait_else", "create_note", "wait_end", "branch_else", "branch_end", "create_note"])).toEqual([
+      0, 0, 1, 1, 2, 1, 0, 0, 0,
+    ]);
+    const when = (iso: string) => `[${iso}]`;
+    expect(flowLogText({ action: "branch", branch: 2 }, when)).toBe("נבחר ענף 2");
+    expect(flowLogText({ action: "branch", branch: "else" }, when)).toBe('נבחר הענף "אחרת"');
+    expect(flowLogText({ action: "branch", branch: "none" }, when)).toBe("אף ענף לא התאים");
+    expect(flowLogText({ action: "wait", until: "t" }, when)).toBe("המתנה עד [t]");
+    expect(flowLogText({ action: "wait", held: false }, when)).toBe("התנאי לא התקיים עד הסוף");
+    expect(flowLogText({ action: "create_note" }, when)).toBeNull();
+    expect(waitText(3, "days")).toBe("3 ימים");
+    expect(waitText(1, "hours")).toBe("שעה אחת");
+    for (const key of ["the waits and branches of the automation are not valid", "the automation was switched off while waiting", "the business is closed"]) {
+      expect(STEP_ERRORS[key], key).toBeTruthy();
+    }
+    expect(dbErrorMessage({ code: "P0001", message: "x", hint: "automation:flow" })).toContain("ההמתנות והפיצולים");
+    expect(manualRunResult({ ok: true, status: "waiting" }).message).toContain("ממתינה");
   });
 });
 

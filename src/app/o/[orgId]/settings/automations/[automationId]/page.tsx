@@ -16,6 +16,7 @@ import { actionsMissingReason } from "@/features/automations/convert";
 import { describeRule, quotaSkipLabel, retryLine, STEP_ERRORS, stepWarningTexts } from "@/features/automations/describe";
 import { getAutomation, getDormantCount, getLookups, listRuns, listTestRecords, listVersions } from "@/features/automations/queries";
 import { KEPT_VERSIONS, versionSaver } from "@/features/automations/versions";
+import { FLOW_LOG_LABELS, flowLogText } from "@/features/automations/flow";
 import { canManageAutomations } from "@/features/permissions/keys";
 import { getMyPermissions } from "@/features/permissions/queries";
 import { ruleAuthorshipLine } from "@/features/automations/authorship";
@@ -35,6 +36,9 @@ const RUN_STATUS = {
   partial: { label: "חלקית", tone: "warning" },
   failed: { label: "נכשלה", tone: "danger" },
   skipped: { label: "דולגה", tone: "neutral" },
+  // AUT-10: a run at a wait, and one a wait ended without continuing (the rule was switched off, the record left ...)
+  waiting: { label: "ממתינה", tone: "accent" },
+  stopped: { label: "נעצרה", tone: "neutral" },
 } as const;
 
 const RECORD_PATH = { lead: paths.lead, contact: paths.contact, company: paths.company, deal: paths.deal } as const;
@@ -186,16 +190,16 @@ export default async function AutomationPage({ params, searchParams }: Props) {
                       </Link>
                     ) : null}
                   </p>
-                  {run.steps.some((s) => s.status !== "ok" || s.warning) ? (
+                  {run.steps.some((s) => s.status !== "ok" || s.warning || s.action === "wait" || s.action === "branch") ? (
                     <ul className="text-sm">
                       {run.steps.map((step, i) => (
                         <li key={i} className={step.status !== "ok" ? "text-danger" : step.warning ? "text-warning" : "text-ink-soft"}>
-                          {ACTION_LABELS[step.action as ActionType] ?? "הרצה"}:{" "}
+                          {ACTION_LABELS[step.action as ActionType] ?? FLOW_LOG_LABELS[step.action ?? ""] ?? "הרצה"}:{" "}
                           {step.status !== "ok"
                             ? (STEP_ERRORS[step.error ?? ""] ?? step.error ?? "נכשל")
                             : step.warning
                               ? stepWarningTexts(step).join(" · ")
-                              : "בוצע"}
+                              : (flowLogText(step, formatDateTime) ?? "בוצע")}
                           {step.attempt ? ` (ניסיון ${step.attempt})` : null}
                         </li>
                       ))}

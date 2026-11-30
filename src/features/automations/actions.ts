@@ -21,6 +21,8 @@ const RUN_MESSAGES: Record<string, string> = {
   partial: "הבדיקה הסתיימה: חלק מהפעולות נכשלו. הפרטים ביומן.",
   failed: "הבדיקה נכשלה. הפרטים ביומן.",
   skipped: "דולג: האוטומציה כבר רצה 20 פעמים היום על הרשומה הזו.",
+  // AUT-10: the test run reached a wait; it continues by itself later
+  waiting: "הבדיקה התחילה והגיעה להמתנה. ההמשך ירוץ לבד בזמן שנקבע, והתוצאה תופיע ביומן.",
 };
 
 /** RET-01 (64) ג: the rule's page, asking about customers already dormant when a dormant rule was just switched on. */

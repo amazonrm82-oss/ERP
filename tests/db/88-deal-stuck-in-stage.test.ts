@@ -350,6 +350,8 @@ const RERUN = [
   migrationFile("_report_builder.sql"),
   // AUT-12 redefines app.plan_key_defaults() and the automation engine last
   migrationFile("_automation_chaining.sql"),
+  // AUT-10 redefines public.plans_public(), app.automation_run_steps() and app.automations_flow_check() last
+  migrationFile("_automation_waits_branches.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

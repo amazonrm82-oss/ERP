@@ -294,6 +294,10 @@ export type RunItem = {
     warningName?: string;
     warningCount?: number;
     attempt?: number;
+    // AUT-10: a branch's chosen section (1..5, "else", "none"), a wait's end time, an until-wait's outcome
+    branch?: number | string;
+    until?: string;
+    held?: boolean;
   }>;
   // AUT-06: retries of the failed steps
   retryCount: number;
@@ -330,6 +334,9 @@ export async function listRuns(orgId: string, automationId: string): Promise<Run
       warningName: typeof s.warning_name === "string" ? s.warning_name : undefined,
       warningCount: typeof s.warning_count === "number" ? s.warning_count : undefined,
       attempt: typeof s.attempt === "number" ? s.attempt : undefined,
+      branch: typeof s.branch === "number" || typeof s.branch === "string" ? s.branch : undefined,
+      until: typeof s.until === "string" ? s.until : undefined,
+      held: typeof s.held === "boolean" ? s.held : undefined,
     })),
     retryCount: row.retry_count ?? 0,
     nextRetryAt: row.next_retry_at ?? null,
