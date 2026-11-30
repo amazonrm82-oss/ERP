@@ -1129,6 +1129,29 @@ and build this CRM here instead. The old code is preserved on the branch
   `app.invoice_issue_open`, `app.invoice_customer`, `public.invoice_issue_claim`, `public.invoice_issue_record`, `app.invoice_issue_cap_take`,
   `app.invoice_issue_late_notice`, `app.document_message_notice` last redefined in 021390 (pins in test 381). The advisor's findings on the
   two retry tables are expected.
+  In use (FLD-12 follow-up, owner 29 and 30 November 2026, answers (540) ב, (542) ב, (543) ב, (547) ב; migration 021410, applied in six
+  statement-boundary parts by the lead with the owner's approval of 30 November 2026 and md5 checked (37 functions); an independent review
+  and three delta reviews): two OPS-04 job kinds done wholly in the database, `computed.refresh` (payload `{object_type}`) and
+  `computed.number` (payload `{numbering_id}`). The worker (same route and secret) claims them in their own pass (2 a claim, 10 s) and calls
+  with the service key only `public.computed_refresh_run()` / `public.computed_number_run()` (service_role, the live lease only; one bounded
+  batch; `{status: done|more|wait}` or `{refused}`; more and wait hand the job back uncounted with the next run set by the function). No new
+  service-key file. The refresh writes only `public.stored_formula_values` / `stored_rollup_values` / `computed_field_states`, never a
+  record; its rows stage walks by id twice (`rows_cursor`, `rows_pass`), a complete type keeps its rows across a generation bump, and a
+  record's missing rows are made again on any edit of it. The numbering writes each record's running number once, through the ordinary
+  update as the server (an audit entry per record, the outbox marked as an automation's, `updated_at`/`updated_by` kept by
+  `*_zzzzz_computed_number_keep` so an import stays undoable; a change only to running numbers marks no formula stale), only for a field a
+  person whose `app.membership_role` is owner or admin created (`app.computed_numberings`, unique per field; never a support session, a
+  manager or member, or a server write without a session), never touching sample records, a savepoint per record (failures counted in
+  `skipped`), waiting while the business cannot write or the field is off; `app.custom_fields_computed` honours the write only with no
+  session (`app.computed_number = '<field>:<record>'`, a record with no number yet). Cap 2,000 records a minute per business, counting the
+  rows written and at least a tenth of the ids walked (`app.computed_work_minutes`); sweep `app.queue_computed_jobs` (pg_cron
+  `crm-computed-fields`, every minute, 500 a run; a dead job queued again after an hour). Reads: the inlined wrappers `stored_formulas` /
+  `stored_rollups` over definer readers `app.stored_formula_of` / `app.stored_rollup_of`, which re-read the record's owner and team by
+  primary key and apply its read rule (`app.stored_record_readable`: `app.can_read_record`, else the HEB-08 deputy rule); a roll-up only
+  when `app.can_read_record(org, null, null)` (= reads_all); table reads through `stored_rollup_values_select`. `app.job_kinds` and
+  `app.job_payload_ok` were last redefined in 021410 (pins in tests 381, 387, 397); the twelve job-path and reader functions are pinned by
+  md5 in test 424; a change needs a fresh review. The advisor's findings on `stored_formulas` / `stored_rollups`, `computed_numbering_status`
+  and `app.computed_numberings` / `app.computed_work_minutes` are expected.
   In use (OPS-04, owner 26 October 2026, answer (א) and wave 3 use (1); conditions of 2 November 2026, answers (52)-(55); migration
    `_jobs_queue.sql`): the background job worker (`src/features/jobs/run-server.ts`, route `POST /api/jobs/run`, public prefix in
    `src/lib/supabase/proxy.ts`), woken by `app.wake_job_worker()` (pg_cron `crm-jobs-wake`, pg_net; `app.settings` `jobs_run_url`,
@@ -3982,6 +4005,8 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   guard first) refuses a cycle (hint `team:parent_cycle`, looked for first up to 64 steps) and a tree deeper than 5 levels counting the moved
   subtree (`team:parent_depth`, = `TEAM_MAX_DEPTH`); outside read committed it reads ancestors FOR SHARE (40001 instead of a cycle). Existing rows
   are not judged again. Tests 90 and 191 insert deeper chains as old data (`session_replication_role = replica`). Questions 548-550 built as (א).
+  Owner (549) ב, (550) ב (no migration): the deals board's team filter matches the team picked and every team below it
+  (`teamFilterIds`, read with the user's session); the calendar's team picker also offers a team manager each team below theirs.
 - Signer fields (SGN-05, migration 021398; two independent reviews): `document_templates.signer_fields` (at most 10: key, kind
   text|id_number|address|date|checkbox|choice, label, required, options, optional target = a closed built-in column per record type or an
   active non-unique `cf:` field of a fitting type; never on a `health_declaration` template until PRV-05), copied onto the document at

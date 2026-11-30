@@ -20,12 +20,15 @@ const lines = readFileSync(file, "utf8").split("\n");
 // statements: runs of lines ending with ';' outside a $$ body
 const statements = [];
 let current = [];
-let inBody = false;
+// the open dollar quote ($$ or $tag$, e.g. $function$ from pg_get_functiondef), null outside a body
+let openTag = null;
 for (const line of lines) {
   current.push(line);
-  const dollars = (line.match(/\$\$/g) ?? []).length;
-  if (dollars % 2 === 1) inBody = !inBody;
-  if (!inBody && /;\s*(--.*)?$/.test(line)) {
+  for (const tag of line.match(/\$[A-Za-z_][A-Za-z0-9_]*\$|\$\$/g) ?? []) {
+    if (openTag === null) openTag = tag;
+    else if (tag === openTag) openTag = null;
+  }
+  if (openTag === null && /;\s*(--.*)?$/.test(line)) {
     statements.push(current.join("\n"));
     current = [];
   }
