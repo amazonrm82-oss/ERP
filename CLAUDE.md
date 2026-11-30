@@ -4023,7 +4023,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   (test 344's pin) was last redefined in 021411. Pages `/reports/custom`, `/reports/dashboards`. Not built: CSV export of a builder report,
   formula and roll-up fields in the builder, the quota on the plan page.
 - Sensitive mode, view log, access log and privacy report (PRV-05, PRK-03, PRK-05, migrations 021412-021416, applied and md5 checked
-  30 November 2026 except 021413, which the owner pastes by hand; owner answers 552-559; an independent review and two delta reviews;
+  30 November 2026; 021413 pasted by hand by the owner, md5 checked 30 November 2026; owner answers 552-559; an independent review and two delta reviews;
   privacy, every plan): `org_privacy_settings.sensitive_mode` (server only) through `public.sensitive_mode_set` (owners/admins, turning on
   needs the caller's aal2 and sets `require_mfa`; turning off leaves it); trigger `organizations_sensitive_mfa` refuses `require_mfa` off
   while on (hint `sensitive_mode:mfa`). `public.record_views` (one row per person, record, kind card|file|over_cap and UTC hour; ids and
