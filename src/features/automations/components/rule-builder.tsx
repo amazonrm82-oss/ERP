@@ -473,7 +473,12 @@ export function RuleBuilder({ orgId, lookups, edit }: Props) {
                     {/* AUT-10 (owner (583) ב): waits and branches only with the plan's automation_flows key */}
                     {lookups.automationFlows || isBuilderFlowType(action.type) ? (
                       <optgroup label="המתנה ופיצול">
-                        {BUILDER_FLOW_TYPES.filter((type) => lookups.automationFlows || type === action.type).map((type) => (
+                        {BUILDER_FLOW_TYPES.filter(
+                          (type) =>
+                            type === action.type ||
+                            // a button's rule never waits
+                            (lookups.automationFlows && !(trigger.manual && (type === "wait" || type === "wait_until"))),
+                        ).map((type) => (
                           <option key={type} value={type}>
                             {FLOW_STEP_LABELS[type]}
                           </option>

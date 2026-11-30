@@ -31,7 +31,13 @@ const conditionsList = z
 const stepConditions = conditionsList.refine((items) => items.length > 0, { error: "יש להוסיף לפחות תנאי אחד לפיצול או להמתנה." });
 // AUT-10 (owner (576) ב): a wait of 1 minute .. 365 days (the unit's own maximum is checked in toDbRule)
 const waitFields = {
-  amount: z.coerce.number({ error: "יש להזין משך המתנה." }).int({ error: "משך ההמתנה הוא מספר שלם." }).min(1, { error: "משך ההמתנה הוא לפחות 1." }).max(525_600),
+  // digits only, as the engine (app.automation_wait_interval refuses 5.0)
+  amount: z
+    .string({ error: "יש להזין משך המתנה." })
+    .trim()
+    .regex(/^[0-9]{1,6}$/, { error: "משך ההמתנה הוא מספר שלם." })
+    .transform(Number)
+    .pipe(z.number().int().min(1, { error: "משך ההמתנה הוא לפחות 1." }).max(525_600)),
   unit: z.enum(WAIT_UNITS, { error: "יש לבחור יחידת זמן להמתנה." }),
 };
 

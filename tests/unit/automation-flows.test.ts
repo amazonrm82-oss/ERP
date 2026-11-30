@@ -6,7 +6,7 @@ import { actionOffered, actionsFor } from "@/features/automations/definitions";
 import { manualRunResult } from "@/features/automations/manual";
 import type { Lookups } from "@/features/automations/queries";
 import { ruleSchema } from "@/features/automations/schema";
-import { FLOW_PROBLEM_TEXT, flowDepths, flowLogText, flowProblem, waitText } from "@/features/automations/flow";
+import { FLOW_PROBLEM_TEXT, MANUAL_WAIT_TEXT, flowDepths, flowLogText, flowProblem, waitText } from "@/features/automations/flow";
 import { fieldConditionsFor } from "@/features/automations/conditions";
 import { KEPT_VERSIONS, parseVersions, restoreMessage, versionSaver } from "@/features/automations/versions";
 
@@ -73,8 +73,9 @@ describe("AUT-12: the run_automation step", () => {
   it("the engine's chain errors, the plan hint and the button's answer read in Hebrew", () => {
     for (const key of [
       "advanced automations are not in the plan",
-      "automation chain loop",
       "automation chain too deep",
+      "the automation to run is not in the plan",
+      "a button automation cannot wait",
       "the automation to run no longer exists",
       "the automation to run is off",
       "the automation to run was skipped",
@@ -130,6 +131,16 @@ describe("AUT-10: waits and branches", () => {
     expect(build([{ type: "wait", amount: "1", unit: "days" }], { ...lookups, automationFlows: false })).toBe(FEATURE_MISSING_FLOWS);
     // without waits or branches a rule keeps its 10 steps
     expect(build(Array.from({ length: 11 }, () => ({ type: "create_note", body: "x" })))).toBe("schema: עד 10 פעולות.");
+    // a flow may hold more than 10 steps
+    const long = build([{ type: "branch_if", conditions: emailFilled }, ...Array.from({ length: 11 }, () => ({ type: "create_note", body: "x" })), { type: "branch_end" }]);
+    expect(typeof long === "string" ? long : long.actions.length).toBe(13);
+    // digits only, as the engine: 5.0 is refused in both
+    expect(build([{ type: "wait", amount: "5.0", unit: "days" }])).toBe("schema: משך ההמתנה הוא מספר שלם.");
+    expect(flowProblem([{ type: "wait", amount: 5.5, unit: "days" }])).toBe("wait");
+    // a button's rule never waits (and the builder does not offer it)
+    const manual = ruleSchema.safeParse({ name: "כפתור", trigger: "lead:manual", conditions: [], actions: [{ type: "wait", amount: "1", unit: "days" }] });
+    expect(manual.success && toDbRule(manual.data, lookups)).toBe(MANUAL_WAIT_TEXT);
+    expect(dbErrorMessage({ code: "P0001", message: "x", hint: "automation:manual_wait" })).toContain("כפתור");
   });
 
   it("describes the steps, indents them, and reads the run log", () => {

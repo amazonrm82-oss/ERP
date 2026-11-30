@@ -122,6 +122,9 @@ describe("automation versions (AUT-11)", () => {
     expect(kept).toHaveLength(20);
     expect(kept[0]).toBe(6);
     expect(kept[19]).toBe(25);
+    // the prune function's delete exists in this build (021422): the table itself holds exactly 20 rows of the rule
+    expect(await asAdmin((q) => count(q, "select 1 from pg_proc where proname = 'automation_versions_prune' and prosrc like '%delete from app.automation_versions%'"))).toBe(1);
+    expect(await asAdmin((q) => count(q, "select 1 from app.automation_versions where automation_id = $1", [auto]))).toBe(20);
   });
 
   it("no rule is left without a version", async () => {

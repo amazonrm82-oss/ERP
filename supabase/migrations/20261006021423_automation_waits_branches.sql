@@ -23,7 +23,11 @@
 --   steps in all, 20 that do work (anything but a wait or a marker), 10 waits; a block inside a block is allowed, a third
 --   level is not ("depth").
 -- * A person's save: app.automations_flow_check (021420's body) also refuses a list the parser refuses (hint
---   automation:flow).
+--   automation:flow), and a wait in a rule of the trigger 'manual' (hint automation:manual_wait; it is judged on a change
+--   of the steps or of the trigger): after a wait the rest of a run has no session, so a button run's checks of the person
+--   who pressed (the collection right, the presser's hourly limits, who pressed) could not hold. The engine refuses it too.
+-- * The steps' size: the constraint automations_actions_check (0009: 1..10 steps) becomes 1..60 steps, and still at most
+--   10 for a rule without a wait or a branch (app.automation_has_flow_blocks), for every writer.
 --
 -- Running:
 -- * app.automation_run_steps (021420's body for a rule without waits or branches, unchanged) runs a rule with them through
@@ -36,13 +40,18 @@
 --   needs a hand-pasted delete; follow-up). It cascades with its run and its rule.
 -- * pg_cron 'crm-automation-waits' (every 5 minutes) runs app.resume_automation_waits(100, 1000): due waits (a time that
 --   came, or an until-wait whose check time came), the oldest first, at most 100 per business and 1,000 a pass, each in its
---   own exception block (3 errors end the wait, note 'error'). It first ends the waits of rules that were switched off or
---   deleted, of businesses that cannot write, and of businesses without the key (at most 1,000 a pass).
+--   own exception block (3 errors end the wait, note 'error'), within 60 seconds a pass. It first ends the waits of rules
+--   that were switched off, of businesses that cannot write, and of businesses without the key (at most 1,000 a pass);
+--   then the waits whose time came (fixed waits, and until-waits at their deadline) get the pass first; condition checks
+--   take what is left. An until-wait is checked 5 minutes after it starts, then 15 minutes later, then every hour, never
+--   past its deadline (next_check_at <= resume_at).
 -- * app.automation_resume_wait(wait) (row FOR UPDATE SKIP LOCKED): the rule must still be on (a rule switched off stops its
 --   waiting runs), the business writable and holding the key, the record live (not in the recycle bin); else the run ends
 --   with a step that says why and the status 'stopped' (no "automation failed" notice). An until-wait whose conditions do
 --   not hold yet and whose deadline has not come is checked again in 5 minutes. A resumed run continues with the run's own
 --   chain (AUT-12) and is not counted again by AUT-07 (it was counted when it started); its steps are added to the run's log.
+--   The rule's trigger must still be in the plan (app.automation_trigger_flags_ok of the trigger the run STARTED with, kept
+--   on the wait with its settings), and the steps run with that trigger and its settings, not the rule's current ones.
 -- * automation_runs.status takes 'waiting' and 'stopped'.
 -- * The capability: public.plans_public (021411's body plus 'automation_flows' after 'branches'; test 344's pin rechecked).
 -- Every statement is safe to run twice. No drops but the status constraint's own replacement, no row removal.
@@ -64,6 +73,9 @@ create table if not exists app.automation_waits (
   entity_id       uuid not null,
   version_no      integer,
   actions         jsonb not null,
+  -- the trigger the run started with (its steps are judged with it on resume)
+  trigger_type    text not null,
+  trigger_config  jsonb not null default '{}'::jsonb,
   kind            text not null check (kind in ('time', 'until')),
   -- 'time': when to continue; 'until': the deadline
   resume_at       timestamptz not null,
@@ -75,6 +87,8 @@ create table if not exists app.automation_waits (
   else_pc         integer,
   else_stop       integer,
   next_check_at   timestamptz not null default now(),
+  -- until: how many times the conditions were checked (the back-off: 5 minutes, 15 minutes, then hourly)
+  checks          integer not null default 0,
   attempts        integer not null default 0,
   created_at      timestamptz not null default now(),
   ended_at        timestamptz,
@@ -85,7 +99,7 @@ create table if not exists app.automation_waits (
 );
 create index if not exists automation_waits_automation_idx on app.automation_waits (organization_id, automation_id);
 create index if not exists automation_waits_run_idx on app.automation_waits (organization_id, run_id);
-create index if not exists automation_waits_due_idx on app.automation_waits (resume_at) where ended_at is null and kind = 'time';
+create index if not exists automation_waits_due_idx on app.automation_waits (resume_at) where ended_at is null;
 create index if not exists automation_waits_check_idx on app.automation_waits (next_check_at) where ended_at is null and kind = 'until';
 create index if not exists automation_waits_open_idx on app.automation_waits (organization_id) where ended_at is null;
 alter table app.automation_waits enable row level security;
@@ -258,6 +272,23 @@ $$;
 revoke all on function app.automation_has_flow_blocks(jsonb) from public, anon, service_role;
 grant execute on function app.automation_has_flow_blocks(jsonb) to authenticated;
 
+-- whether a rule's steps hold a wait (of either kind)
+create or replace function app.automation_has_wait(p_actions jsonb) returns boolean
+language sql immutable
+set search_path = ''
+as $$
+  select jsonb_typeof(p_actions) = 'array'
+     and exists (select 1 from jsonb_array_elements(p_actions) a where jsonb_typeof(a) = 'object' and a ->> 'type' = 'wait')
+$$;
+revoke all on function app.automation_has_wait(jsonb) from public, anon, service_role;
+grant execute on function app.automation_has_wait(jsonb) to authenticated;
+
+-- 0009's 1..10 steps: up to 60 with waits or branches, still 10 without (every writer)
+alter table public.automations drop constraint if exists automations_actions_check;
+alter table public.automations add constraint automations_actions_check
+  check (jsonb_typeof(actions) = 'array' and jsonb_array_length(actions) between 1 and 60
+         and (jsonb_array_length(actions) <= 10 or app.automation_has_flow_blocks(actions)));
+
 -- ----------------------------------------------------------------------------
 -- A person's save (021420's body plus the shape of waits and branches)
 -- ----------------------------------------------------------------------------
@@ -271,10 +302,17 @@ begin
   if current_user <> 'authenticated' or not coalesce(app.is_member(new.organization_id), false) then
     return new;
   end if;
-  if tg_op = 'UPDATE' and new.actions is not distinct from old.actions then
+  if tg_op = 'UPDATE' and new.actions is not distinct from old.actions and new.trigger_type is not distinct from old.trigger_type then
     return new;
   end if;
   if not app.automation_uses_flow(new.actions) then
+    return new;
+  end if;
+  -- AUT-10: a button's rule never waits (after a wait the run has no session: the presser's checks could not hold)
+  if new.trigger_type = 'manual' and app.automation_has_wait(new.actions) then
+    raise exception 'a button automation cannot wait' using errcode = 'P0001', hint = 'automation:manual_wait';
+  end if;
+  if tg_op = 'UPDATE' and new.actions is not distinct from old.actions then
     return new;
   end if;
   if not app.org_has_feature(new.organization_id, 'automation_flows') then
@@ -301,6 +339,10 @@ end;
 $$;
 revoke all on function app.automations_flow_check() from public, anon, service_role;
 grant execute on function app.automations_flow_check() to authenticated;
+
+-- the check judges a change of the trigger too (a rule turned into a button rule while it holds a wait)
+create or replace trigger automations_flow_check before insert or update of actions, trigger_type on public.automations
+  for each row execute function app.automations_flow_check();
 
 -- ----------------------------------------------------------------------------
 -- Running a flow from a position
@@ -377,13 +419,19 @@ begin
     elsif v_type in ('branch_end', 'wait_end') then
       v_pc := v_pc + 1;
 
+    elsif v_type = 'wait' and p_auto.trigger_type = 'manual' then
+      -- a button's rule never waits (the person's checks could not hold after it); a person cannot save one
+      v_steps := v_steps || jsonb_build_array(jsonb_build_object('action', 'wait', 'status', 'error',
+               'error', 'a button automation cannot wait'));
+      exit;
+
     elsif v_type = 'wait' then
       v_interval := app.automation_wait_interval(v_step);
       if not (v_step ? 'conditions') then
-        insert into app.automation_waits (organization_id, automation_id, run_id, entity_type, entity_id, version_no, actions, kind,
-                                          resume_at, next_pc, next_stop)
-        values (p_auto.organization_id, p_auto.id, p_run, p_auto.entity_type, p_entity_id, v_version, p_actions, 'time',
-                now() + v_interval, v_pc + 1, p_stop);
+        insert into app.automation_waits (organization_id, automation_id, run_id, entity_type, entity_id, version_no, actions,
+                                          trigger_type, trigger_config, kind, resume_at, next_pc, next_stop)
+        values (p_auto.organization_id, p_auto.id, p_run, p_auto.entity_type, p_entity_id, v_version, p_actions,
+                p_auto.trigger_type, coalesce(p_auto.trigger_config, '{}'::jsonb), 'time', now() + v_interval, v_pc + 1, p_stop);
         v_steps := v_steps || jsonb_build_array(jsonb_build_object('action', 'wait', 'status', 'ok', 'until', now() + v_interval));
         return jsonb_build_object('steps', v_steps, 'waiting', true);
       end if;
@@ -398,12 +446,14 @@ begin
         v_steps := v_steps || jsonb_build_array(jsonb_build_object('action', 'wait', 'status', 'ok', 'held', true));
         v_pc := (v_block ->> 'end')::integer + 1;
       else
-        insert into app.automation_waits (organization_id, automation_id, run_id, entity_type, entity_id, version_no, actions, kind,
-                                          resume_at, conditions, next_pc, next_stop, else_pc, else_stop, next_check_at)
-        values (p_auto.organization_id, p_auto.id, p_run, p_auto.entity_type, p_entity_id, v_version, p_actions, 'until',
+        insert into app.automation_waits (organization_id, automation_id, run_id, entity_type, entity_id, version_no, actions,
+                                          trigger_type, trigger_config, kind, resume_at, conditions, next_pc, next_stop, else_pc,
+                                          else_stop, next_check_at)
+        values (p_auto.organization_id, p_auto.id, p_run, p_auto.entity_type, p_entity_id, v_version, p_actions,
+                p_auto.trigger_type, coalesce(p_auto.trigger_config, '{}'::jsonb), 'until',
                 now() + v_interval, v_step -> 'conditions', (v_block ->> 'end')::integer + 1, p_stop,
                 case when v_block -> 'else' <> 'null'::jsonb then (v_block ->> 'else')::integer + 1 end,
-                (v_block ->> 'end')::integer, now() + interval '5 minutes');
+                (v_block ->> 'end')::integer, least(now() + v_interval, now() + interval '5 minutes'));
         v_steps := v_steps || jsonb_build_array(jsonb_build_object('action', 'wait', 'status', 'ok', 'until', now() + v_interval, 'kind', 'until'));
         return jsonb_build_object('steps', v_steps, 'waiting', true);
       end if;
@@ -548,7 +598,8 @@ begin
     perform app.automation_wait_end(v_wait, 'org_closed');
     return 'ended';
   end if;
-  if not app.org_has_feature(v_wait.organization_id, 'automation_flows') then
+  if not app.org_has_feature(v_wait.organization_id, 'automation_flows')
+     or not app.automation_trigger_flags_ok(v_wait.organization_id, v_wait.trigger_type) then
     perform app.automation_wait_end(v_wait, 'feature_off');
     return 'ended';
   end if;
@@ -572,13 +623,19 @@ begin
     v_from := v_wait.else_pc;
     v_stop := v_wait.else_stop;
   else
-    update app.automation_waits set next_check_at = now() + interval '5 minutes' where id = v_wait.id;
+    -- the back-off: 15 minutes after the first check, then hourly, never past the deadline
+    update app.automation_waits
+       set checks = checks + 1,
+           next_check_at = least(resume_at, now() + case when checks = 0 then interval '15 minutes' else interval '1 hour' end)
+     where id = v_wait.id;
     return 'checked';
   end if;
 
   update app.automation_waits set ended_at = now(), end_reason = 'resumed' where id = v_wait.id;
-  -- the run's version of the steps (579 א), with the rule's own identity
+  -- the run's version of the steps (579 א) and the trigger it started with, with the rule's own identity
   v_auto.actions := v_wait.actions;
+  v_auto.trigger_type := v_wait.trigger_type;
+  v_auto.trigger_config := v_wait.trigger_config;
   perform set_config('app.automation_running', 'on', true);
   perform set_config('app.automation_chain', coalesce(v_run.chain, jsonb_build_array(v_run.automation_id::text))::text, true);
   perform set_config('app.automation_chain_parent', '', true);
@@ -624,6 +681,8 @@ declare
   v_wait app.automation_waits%rowtype;
   v_id uuid;
   v_count integer := 0;
+  v_done integer := 0;
+  v_start timestamptz := clock_timestamp();
 begin
   -- the waits of rules switched off, of businesses that cannot write or lost the key (whenever they were due); the business
   -- checks run once per business that has open waits
@@ -640,6 +699,7 @@ begin
      limit p_limit
      for update skip locked
   loop
+    exit when clock_timestamp() - v_start > interval '60 seconds';
     begin
       perform app.automation_wait_end(v_wait,
         case when not exists (select 1 from public.automations a where a.organization_id = v_wait.organization_id and a.id = v_wait.automation_id and a.is_active)
@@ -651,20 +711,31 @@ begin
     end;
   end loop;
 
+  -- first the waits whose time came (fixed waits; until-waits at their deadline), then the condition checks with what is
+  -- left of the pass; at most p_per_org per business in each part
   for v_id in
-    select x.id from (
-      select w.id, w.organization_id,
-             case when w.kind = 'time' then w.resume_at else w.next_check_at end as due,
-             row_number() over (partition by w.organization_id
-                                order by case when w.kind = 'time' then w.resume_at else w.next_check_at end, w.id) as n
-        from app.automation_waits w
-       where w.ended_at is null
-         and ((w.kind = 'time' and w.resume_at <= now()) or (w.kind = 'until' and w.next_check_at <= now()))
-    ) x
-     where x.n <= p_per_org
-     order by x.due, x.id
-     limit p_limit
+    (select x.id from (
+       select w.id, w.resume_at as due,
+              row_number() over (partition by w.organization_id order by w.resume_at, w.id) as n
+         from app.automation_waits w
+        where w.ended_at is null and w.resume_at <= now() and (w.kind = 'time' or w.next_check_at <= now())
+     ) x
+      where x.n <= p_per_org
+      order by x.due, x.id
+      limit p_limit)
+    union all
+    (select y.id from (
+       select w.id, w.next_check_at as due,
+              row_number() over (partition by w.organization_id order by w.next_check_at, w.id) as n
+         from app.automation_waits w
+        where w.ended_at is null and w.kind = 'until' and w.next_check_at <= now() and w.resume_at > now()
+     ) y
+      where y.n <= p_per_org
+      order by y.due, y.id
+      limit p_limit)
   loop
+    exit when v_done >= p_limit or clock_timestamp() - v_start > interval '60 seconds';
+    v_done := v_done + 1;
     begin
       if app.automation_resume_wait(v_id) is not null then
         v_count := v_count + 1;
@@ -690,8 +761,8 @@ begin
   return v_count;
 end;
 $$;
-revoke all on function app.resume_automation_waits(integer, integer) from public, anon, authenticated;
-grant execute on function app.resume_automation_waits(integer, integer) to service_role;
+-- pg_cron runs it as the owner: no API role executes it
+revoke all on function app.resume_automation_waits(integer, integer) from public, anon, authenticated, service_role;
 
 do $$
 begin

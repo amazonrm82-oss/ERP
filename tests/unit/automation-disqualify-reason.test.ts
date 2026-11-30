@@ -142,6 +142,8 @@ describe("run log warnings", () => {
       "an email was already sent today by this rule",
       // DOC-18: app.automation_prepare_document makes one open task per record and document type
       "an open task to prepare this document already exists",
+      // AUT-12 (582) ב: the run_automation step past depth 3
+      "automation chain too deep",
       // SMS-02: a send_sms step queued while customer sending is paused (HEB-09)
       "customer sending is paused",
       "no reason is set",
@@ -150,6 +152,7 @@ describe("run log warnings", () => {
       // AUT-12: the run_automation step
       "the automation to run did not run: its conditions do not hold",
       "the automation to run had steps that failed",
+      "the automation to run is already in this chain",
       "the business-day offset is invalid",
       "the customer is on hold",
       "the customer's company is on hold",

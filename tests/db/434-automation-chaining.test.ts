@@ -66,7 +66,7 @@ describe("automation chaining (AUT-12)", () => {
   beforeAll(async () => {
     owner = await createUser("chain-owner");
     org = await createOrg(owner.id, "עסק השרשראות");
-    for (const key of ["a1", "a2", "a3", "a4", "p1", "p2", "x1"]) await field(key);
+    for (const key of ["a1", "a2", "a3", "a4", "p1", "p2", "x1", "w1"]) await field(key);
   });
 
   it("the plan key: pro and business on, personal and basic off", async () => {
@@ -147,23 +147,44 @@ describe("automation chaining (AUT-12)", () => {
     await drain();
     expect((await runsOf(r4, again)).map((r) => r.error)).toEqual(["automation chain too deep"]);
     expect(await stopNotices(r4)).toBe(1);
+    // a depth stop is not a failure: no retry planned, no "automation failed" notice
+    expect(await asAdmin((q) => count(q, "select 1 from public.automation_runs where automation_id = $1 and next_retry_at is not null", [r4]))).toBe(0);
+    expect(await asAdmin((q) => count(q, "select 1 from public.notifications where entity_id = $1 and type = 'automation_failed'", [r4]))).toBe(0);
+    // and it does not count toward the 20 runs a day per rule and record
+    await asAdmin((q) =>
+      q(
+        `insert into public.automation_runs (organization_id, automation_id, entity_type, entity_id, run_key, status, steps)
+         select $1, $2, 'lead', $3, 'event:depth-' || g, 'skipped', '[{"action": null, "status": "error", "error": "automation chain too deep"}]'
+           from generate_series(1, 20) g`,
+        [org, r4, lead],
+      ),
+    );
+    const now = await own(async (q) => (await one<{ a: { status: string } }>(q, "select public.run_automation_now($1, $2) as a", [r4, lead])).a);
+    expect(now.status).toBe("success");
     for (const id of [r1, r2, r3, r4]) await off(id);
   });
 
-  it("a loop stops: a rule the chain already ran is logged as skipped, with one notice", async () => {
+  it("owner (591) ב: an automation's change never starts that same automation again: silent, no run row, no notice", async () => {
+    // a rule that writes the field it watches: one run, nothing else
+    const self = await rule("field_changed", { field: "cf:w1" }, [{ type: "set_field", field: "cf:w1", value: "מהכלל" }]);
+    const one1 = await insertLead(owner.id, org, { full_name: "ליד שדה עצמי" });
+    await drain();
+    await setCf(one1, "w1", "אדם");
+    await drain();
+    expect((await runsOf(self, one1)).map((r) => [r.status, r.error])).toEqual([["success", null]]);
+    expect(await stopNotices(self)).toBe(0);
+    await off(self);
+    // A -> B -> A: the second A is the same automation again, so silent too
     const l1 = await rule("field_changed", { field: "cf:p1" }, [{ type: "set_field", field: "cf:p2", value: "מהראשון" }]);
     const l2 = await rule("field_changed", { field: "cf:p2" }, [{ type: "set_field", field: "cf:p1", value: "מהשני" }]);
     const lead = await insertLead(owner.id, org, { full_name: "ליד לולאה" });
     await drain();
     await setCf(lead, "p1", "אדם");
     await drain();
-    const runs = await runsOf(l1, lead);
-    expect(runs.map((r) => [r.status, r.error])).toEqual([
-      ["success", null],
-      ["skipped", "automation chain loop"],
-    ]);
+    expect((await runsOf(l1, lead)).map((r) => [r.status, r.error])).toEqual([["success", null]]);
     expect((await runsOf(l2, lead)).map((r) => [r.status, r.chain])).toEqual([["success", [l1, l2]]]);
-    expect(await stopNotices(l1)).toBe(1);
+    expect(await stopNotices(l1)).toBe(0);
+    expect(await stopNotices(l2)).toBe(0);
     await off(l1);
     await off(l2);
   });
@@ -186,17 +207,46 @@ describe("automation chaining (AUT-12)", () => {
       "the automation to run is off",
     );
     await off(caller);
+    // a target whose trigger is not in the plan: the step says so
+    const paid = await asAdmin(async (q) =>
+      (
+        await one<{ id: string }>(
+          q,
+          "insert into public.automations (organization_id, name, entity_type, trigger_type, actions) values ($1, 'תשלום', 'lead', 'payment_received', '[{\"type\": \"create_note\", \"body\": \"x\"}]') returning id",
+          [org],
+        )
+      ).id,
+    );
+    const caller2 = await rule("created", {}, [{ type: "run_automation", automation_id: paid }]);
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"payments\": false}' where organization_id = $1", [org]));
+    try {
+      const third = await insertLead(owner.id, org, { full_name: "ליד מפעיל 3" });
+      await drain();
+      expect(await asAdmin(async (q) => (await one<{ e: string }>(q, "select steps -> 0 ->> 'error' as e from public.automation_runs where automation_id = $1 and entity_id = $2", [caller2, third])).e)).toBe(
+        "the automation to run is not in the plan",
+      );
+    } finally {
+      await asAdmin((q) => q("update public.subscriptions set feature_overrides = feature_overrides - 'payments' where organization_id = $1", [org]));
+    }
+    await off(caller2);
+    await off(paid);
   });
 
-  it("the step that would run a rule already in the chain fails, with the notice", async () => {
+  it("the step that would run a rule already in the chain does not run it: a warning, no notice, not a failure", async () => {
     const back = await rule("manual", {}, [{ type: "create_note", body: "לא אמור לרוץ" }]);
     const caller = await rule("created", {}, [{ type: "run_automation", automation_id: back }]);
     await asAdmin((q) => q("update public.automations set actions = $2 where id = $1", [back, JSON.stringify([{ type: "run_automation", automation_id: caller }])]));
     const lead = await insertLead(owner.id, org, { full_name: "ליד מפעיל לולאה" });
     await drain();
-    const backRun = await asAdmin(async (q) => (await one<{ e: string; chain: string[] }>(q, "select steps -> 0 ->> 'error' as e, chain from public.automation_runs where automation_id = $1 and entity_id = $2", [back, lead])));
-    expect(backRun).toEqual({ e: "automation chain loop", chain: [caller, back] });
-    expect(await stopNotices(back)).toBe(1);
+    const backRun = await asAdmin(async (q) =>
+      one<{ status: string; s: string; w: string; chain: string[] }>(
+        q,
+        "select status, steps -> 0 ->> 'status' as s, steps -> 0 ->> 'warning' as w, chain from public.automation_runs where automation_id = $1 and entity_id = $2",
+        [back, lead],
+      ),
+    );
+    expect(backRun).toEqual({ status: "success", s: "ok", w: "the automation to run is already in this chain", chain: [caller, back] });
+    expect(await stopNotices(back)).toBe(0);
     await off(caller);
     await off(back);
   });

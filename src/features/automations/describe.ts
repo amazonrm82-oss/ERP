@@ -203,8 +203,9 @@ export const STEP_ERRORS: Record<string, string> = {
   "documents are not in the plan": "מסמכים אינם כלולים בחבילה של העסק",
   // AUT-12: chaining (owner (581) א, (582) ב, (583) ב)
   "advanced automations are not in the plan": "לא רץ: שרשור, המתנה ופיצול לענפים אינם כלולים בחבילה של העסק",
-  "automation chain loop": "נעצר: האוטומציה הייתה מפעילה את עצמה שוב בשרשרת של אוטומציות",
+  // a run past the chain's depth (owner (582) ב); a rule already in the chain is skipped silently (591 ב)
   "automation chain too deep": "נעצר: שרשרת האוטומציות הגיעה ל-3 אוטומציות זו אחר זו",
+  "the automation to run is not in the plan": "הטריגר של האוטומציה שנבחרה להפעלה אינו כלול בחבילה של העסק",
   "the automation to run no longer exists": "האוטומציה שנבחרה להפעלה נמחקה או שהיא לסוג רשומה אחר",
   "the automation to run is off": "האוטומציה שנבחרה להפעלה כבויה",
   "the automation to run was skipped": "האוטומציה שנבחרה להפעלה דולגה. הסיבה ביומן ההרצות שלה",
@@ -212,6 +213,8 @@ export const STEP_ERRORS: Record<string, string> = {
   "the waits and branches of the automation are not valid": "המבנה של ההמתנות והפיצולים לא תקין. כדאי לערוך את האוטומציה",
   "the automation was switched off while waiting": "נעצר: האוטומציה כובתה בזמן ההמתנה",
   "the business is closed": "נעצר: העסק סגור או לקריאה בלבד",
+  // a button's rule never waits (the person's checks could not hold after a wait)
+  "a button automation cannot wait": "אוטומציה של כפתור לא יכולה להמתין. כדאי להסיר את ההמתנה מהאוטומציה",
 };
 
 /**
@@ -261,6 +264,9 @@ export const STEP_WARNINGS: Record<string, string> = {
   // AUT-12: the explicit "run another automation" step
   "the automation to run did not run: its conditions do not hold": "האוטומציה שנבחרה לא רצה: הרשומה לא עומדת בתנאים שלה",
   "the automation to run had steps that failed": "האוטומציה שנבחרה רצה, אבל חלק מהפעולות שלה נכשלו. הפרטים ביומן שלה",
+  // owner (591) ב: an automation in this chain is not run again; (582) ב: past depth 3 the step stops (the owners hear)
+  "the automation to run is already in this chain": "האוטומציה שנבחרה כבר רצה בשרשרת הזו, ולכן לא הופעלה שוב",
+  "automation chain too deep": "לא הופעלה: שרשרת האוטומציות הגיעה ל-3 אוטומציות זו אחר זו",
 };
 
 /** "שורה אחת" / "3 שורות" / "חלק מהשורות" (no count). */

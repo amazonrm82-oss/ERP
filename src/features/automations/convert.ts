@@ -3,7 +3,7 @@ import { BUSINESS_DAYS_FREE_MAX } from "@/features/calendar-days/business-days";
 import type { Json } from "@/lib/database.types";
 
 import { conditionsFromDb, conditionsToDb, type ConditionItem } from "./conditions";
-import { FLOW_PROBLEM_TEXT, WAIT_MAX, flowProblem, hasFlowBlocks } from "./flow";
+import { FLOW_PROBLEM_TEXT, MANUAL_WAIT_TEXT, WAIT_MAX, flowProblem, hasFlowBlocks } from "./flow";
 import { DEBT_OVERDUE_MAX_DAYS, FEATURE_MISSING, TRIGGERS, docTypesProblem, isPrepareDocumentType, paymentLinkServiceOnly, triggerFlags, triggerOf, type Entity } from "./definitions";
 import type { Lookups } from "./queries";
 import type { Rule } from "./schema";
@@ -200,6 +200,7 @@ export function toDbRule(rule: Rule, lookups: Lookups): DbRule | string {
       if (!lookups.automationFlows) return FEATURE_MISSING_FLOWS;
       const out: Record<string, Json> = { type: action.type === "wait_until" ? "wait" : action.type };
       if (action.type === "wait" || action.type === "wait_until") {
+        if (trigger.manual) return MANUAL_WAIT_TEXT;
         if (action.amount > WAIT_MAX[action.unit]) return FLOW_PROBLEM_TEXT.wait;
         out.amount = action.amount;
         out.unit = action.unit;

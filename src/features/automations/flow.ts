@@ -24,6 +24,8 @@ export const MAX_BRANCH_SECTIONS = 5;
 export const MAX_FLOW_DEPTH = 2;
 /** Without a wait or a branch a rule keeps the old limit of 10 steps. */
 export const MAX_PLAIN_STEPS = 10;
+/** A button's rule never waits: after a wait the run has no session, so the presser's checks could not hold. */
+export const MANUAL_WAIT_TEXT = "אוטומציה של כפתור לא יכולה להמתין: אחרי המתנה ההמשך רץ בלי מי שלחץ. אפשר להשתמש בפיצול בלי המתנה.";
 
 export type FlowProblem = "shape" | "too_many" | "depth" | "conditions" | "wait" | "wait_shape" | "branches";
 

@@ -21,13 +21,13 @@ describe("automation waits and branches (AUT-10)", () => {
 
   const one = async <T extends object>(q: Query, sql: string, params: unknown[] = []) => (await q<T>(sql, params)).rows[0];
   const own = <T>(fn: (q: Query) => Promise<T>) => asUser(owner.id, fn);
-  const rule = (trigger: string, actions: unknown[]) =>
+  const rule = (trigger: string, actions: unknown[], config: Record<string, unknown> = {}) =>
     own(async (q) =>
       (
         await one<{ id: string }>(
           q,
-          "insert into public.automations (organization_id, name, entity_type, trigger_type, actions) values ($1, $2, 'lead', $3, $4) returning id",
-          [org, `זרימה ${++n}`, trigger, JSON.stringify(actions)],
+          "insert into public.automations (organization_id, name, entity_type, trigger_type, trigger_config, actions) values ($1, $2, 'lead', $3, $4, $5) returning id",
+          [org, `זרימה ${++n}`, trigger, JSON.stringify(config), JSON.stringify(actions)],
         )
       ).id,
     );
@@ -103,6 +103,76 @@ describe("automation waits and branches (AUT-10)", () => {
     // at most 20 steps that do work and 10 waits
     expect(await parse(Array.from({ length: 21 }, () => set("b", "1")))).toEqual({ problem: "too_many" });
     expect(await parse(Array.from({ length: 11 }, () => ({ type: "wait", amount: 1, unit: "minutes" })))).toEqual({ problem: "too_many" });
+  });
+
+  it("a wait amount is a whole JSON number: 5.0 is refused, as the builder refuses it", async () => {
+    const raw = (text: string) => asAdmin(async (q) => (await one<{ p: Record<string, unknown> }>(q, "select app.automation_flow_parse($1::jsonb) as p", [text])).p);
+    expect(await raw('[{"type": "wait", "amount": 5.0, "unit": "days"}]')).toEqual({ problem: "wait" });
+    expect(await raw('[{"type": "wait", "amount": 5, "unit": "days"}]')).toEqual({ blocks: {} });
+  });
+
+  it("more than 10 steps: a flow saves and runs; a rule without waits or branches keeps its 10", async () => {
+    const notes = Array.from({ length: 11 }, (_, i) => ({ type: "create_note", body: `הערה ${i}` }));
+    const auto = await rule("created", [{ type: "branch_if", conditions: emailFilled }, ...notes, { type: "branch_end" }]);
+    const lead = await insertLead(owner.id, org, { full_name: "ליד ארוך", email: "long@x.co" });
+    await drain();
+    expect((await runOf(auto, lead)).status).toBe("success");
+    expect(await asAdmin((q) => count(q, "select 1 from public.activities where lead_id = $1 and body like 'הערה %'", [lead]))).toBe(11);
+    await off(auto);
+    // every writer, the server too
+    expect(
+      await pgError(asAdmin((q) => q("insert into public.automations (organization_id, name, entity_type, trigger_type, actions) values ($1, 'ארוך', 'lead', 'created', $2)", [org, JSON.stringify(notes)]))),
+    ).toMatchObject({ code: "23514" });
+  });
+
+  it("a button's rule never waits: refused at save, and at run", async () => {
+    const wait = [{ type: "wait", amount: 1, unit: "days" }, set("c", "אחרי")];
+    expect(
+      await pgError(own((q) => q("insert into public.automations (organization_id, name, entity_type, trigger_type, actions) values ($1, 'כפתור', 'lead', 'manual', $2)", [org, JSON.stringify(wait)]))),
+    ).toMatchObject({ hint: "automation:manual_wait" });
+    // turning a waiting rule into a button rule is refused too
+    const auto = await rule("created", wait);
+    await off(auto);
+    expect(await pgError(own((q) => q("update public.automations set trigger_type = 'manual', trigger_config = '{}' where id = $1", [auto])))).toMatchObject({
+      hint: "automation:manual_wait",
+    });
+    // a server-written one stops at the wait
+    const button = await asAdmin(async (q) =>
+      (await one<{ id: string }>(q, "insert into public.automations (organization_id, name, entity_type, trigger_type, actions) values ($1, 'כפתור שרת', 'lead', 'manual', $2) returning id", [org, JSON.stringify(wait)])).id,
+    );
+    const lead = await insertLead(owner.id, org, { full_name: "ליד כפתור" });
+    await drain();
+    await own((q) => q("select public.run_manual_automation($1, $2, $3)", [org, button, lead]));
+    const run = await runOf(button, lead);
+    expect(run.status).toBe("failed");
+    expect(run.steps).toEqual([{ action: "wait", status: "error", error: "a button automation cannot wait" }]);
+    expect(await waitsOf(button, lead)).toEqual([]);
+    expect(await cf(lead, "c")).toBeNull();
+    await off(button);
+  });
+
+  it("an until-wait backs off: 5 minutes, 15 minutes, then hourly, never past its deadline; it keeps its trigger", async () => {
+    const auto = await rule("created", [{ type: "wait", amount: 2, unit: "hours", conditions: emailFilled }, { type: "wait_end" }, set("c", "הגיע")]);
+    const lead = await insertLead(owner.id, org, { full_name: "ליד בדיקות" });
+    await drain();
+    const gap = () =>
+      asAdmin((q) =>
+        one<{ minutes: number; checks: number; trigger: string; capped: boolean }>(
+          q,
+          "select round(extract(epoch from next_check_at - now()) / 60)::int as minutes, checks, trigger_type as trigger, next_check_at <= resume_at as capped from app.automation_waits where automation_id = $1 and entity_id = $2",
+          [auto, lead],
+        ),
+      );
+    expect(await gap()).toMatchObject({ minutes: 5, checks: 0, trigger: "created", capped: true });
+    await check(auto);
+    expect(await gap()).toMatchObject({ minutes: 15, checks: 1 });
+    await check(auto);
+    expect(await gap()).toMatchObject({ minutes: 60, checks: 2 });
+    // near the deadline the next check is the deadline itself
+    await asAdmin((q) => q("update app.automation_waits set resume_at = now() + interval '10 minutes' where automation_id = $1", [auto]));
+    await check(auto);
+    expect(await gap()).toMatchObject({ minutes: 10, checks: 3, capped: true });
+    await off(auto);
   });
 
   it("the parser answers as flowProblem() on the shared fixture", async () => {
@@ -259,7 +329,7 @@ describe("automation waits and branches (AUT-10)", () => {
   });
 
   it("a branch inside an otherwise section, and a test run of a waiting rule", async () => {
-    const auto = await rule("manual", [
+    const auto = await rule("field_changed", [
       { type: "wait", amount: 1, unit: "hours", conditions: emailFilled },
       { type: "wait_else" },
       { type: "branch_if", conditions: phoneFilled },
@@ -267,7 +337,7 @@ describe("automation waits and branches (AUT-10)", () => {
       { type: "branch_end" },
       { type: "wait_end" },
       set("c", "יש אימייל"),
-    ]);
+    ], { field: "cf:w" });
     const lead = await insertLead(owner.id, org, { full_name: "מקונן", phone: "0509998877" });
     const answer = await own(async (q) => (await one<{ a: Record<string, unknown> }>(q, "select public.run_automation_now($1, $2) as a", [auto, lead])).a);
     expect(answer.status).toBe("waiting");

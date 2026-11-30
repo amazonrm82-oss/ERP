@@ -1,10 +1,12 @@
 -- =============================================================================
--- AUT-12: chaining. A change made by an automation starts other automations, up to depth 3, with loop detection
+-- AUT-12: chaining. A change made by an automation starts other automations, up to depth 3
 -- =============================================================================
 -- Owner's answers (30 November 2026): (581) א a change an automation makes DOES start other automations, up to depth 3,
--- plus an explicit step "run automation" (another rule of the same business and record type); (582) ב a loop or going past
--- depth 3 stops the run, records it in the run log and sends one `system` notice to the active owners and admins (once per
--- rule and business day); (583) ב chaining, waits and branches are from Pro up: a new plan key `automation_flows`
+-- plus an explicit step "run automation" (another rule of the same business and record type); (582) ב going past depth 3
+-- stops the run, records it in the run log and sends one `system` notice to the active owners and admins (once per rule
+-- and business day); (591) ב a change an automation made never starts that same automation again: a rule already anywhere
+-- in the chain is skipped for the event SILENTLY (no run row, no notice), as before AUT-12. So A -> B -> A is silent too:
+-- the second A is "the same automation again". With that, the only stop that is logged and noticed is the depth; (583) ב chaining, waits and branches are from Pro up: a new plan key `automation_flows`
 -- (personal and basic off, pro and business on, the fallback off; mirrored by PLAN_VALUES / PLAN_KEY_FALLBACK). Without the
 -- key every existing automation works exactly as before; a rule holding a flow step (run_automation here; wait and branch
 -- with AUT-10) is refused at save (hint feature:automation_flows) and, at run time, logged 'skipped' with its reason.
@@ -18,19 +20,27 @@
 --   app.automation_rule_runs label). It reads the chain it continues from `app.automation_chain_parent`, which only
 --   app.process_outbox and the run_automation step set, around one call. A setting is only ever read as "a longer chain =
 --   stop sooner", so a session that set one itself could only stop its own runs.
--- * app.outbox_skip_internal (0039's body; the BEFORE INSERT trigger of outbox_events): an event an automation's step wrote
---   (`origin` 'automation') while `app.automation_chain` holds a chain is stamped `payload.chain` and left for the queue when
---   the business has `automation_flows`; every other automation event (no chain: transfer_records, sample data, the contact
---   stamp, every server path that marks its writes as an automation's) and every import event is written already handled,
---   exactly as before. The emitters are unchanged (app.emit_event and the commercial, payment and document emitters all
---   write through this trigger).
+-- * app.outbox_skip_internal (0039's body; the BEFORE INSERT trigger of outbox_events): an event with `origin`
+--   'automation' written while `app.automation_chain` holds a chain is stamped `payload.chain` and left for the queue when
+--   the business has `automation_flows`. The chain is set ONLY while a run's steps run (app.execute_automation, a retry,
+--   a resumed wait), so what carries it is: the step's own write, and every server write that write sets off inside the
+--   same step (triggers and server functions it fires: the contact stamp of a note the step adds, a conversion, the
+--   owner's task follow-up, notices' own writes, ...). Server writes OUTSIDE a run's steps never carry it, even when they
+--   mark themselves as an automation's (`app.automation_running` 'on'): transfer_records, sample data add/remove, the
+--   contact stamp of a person's own entry, the org reset, imports; they and every import event are written already
+--   handled, exactly as before. The emitters are unchanged (app.emit_event and the commercial, payment and document
+--   emitters all write through this trigger).
 -- * app.process_outbox (021352's body): a chained event runs the matching rules while the business has the key; a rule
---   already in the chain (a loop) or a chain of 3 (depth) is logged 'skipped' under the event's run key with the reason, and
---   noticed (app.automation_chain_stop). A rule whose conditions do not hold is neither run nor logged, as before.
+--   already in the chain is skipped silently (591 ב); past a chain of 3 the would-be run is logged 'skipped' under the
+--   event's run key with the reason 'automation chain too deep' and noticed (app.automation_chain_stop). Such a 'skipped'
+--   row is not a failure (no AUT-06 retry, no "automation failed" notice) and does not count toward the 20 runs a day per
+--   rule and record. A rule whose conditions do not hold is neither run nor logged, as before.
 -- * Step run_automation {automation_id}: an active rule of the same business and record type, never the rule itself (a
 --   person's save, trigger automations_flow_check, hint automation:run_automation). It runs through app.execute_automation
---   (its own conditions, the 20-a-day guard, AUT-07's count, its own run log, run key 'chain:<uuid>') with the chain. A
---   loop or the depth makes the step an error and sends the notice.
+--   (its own conditions, the 20-a-day guard, AUT-07's count, its own run log, run key 'chain:<uuid>') with the chain, while
+--   the target's trigger is in the plan (app.automation_trigger_flags_ok). A target already in the chain is not run (the
+--   step is ok with a warning, no notice); past depth 3 the step is ok with the warning 'automation chain too deep' and the
+--   notice is sent: neither makes the run fail.
 -- * app.automation_run_steps(rule, record, run): the one step runner. In this file: the rule's steps in order, the plain
 --   ones in batches through app.run_automation_actions (021362's body, unchanged), run_automation by itself. AUT-10
 --   redefines it for waits and branches. Answers {steps, waiting}.
@@ -225,7 +235,7 @@ grant execute on function app.automation_uses_flow(jsonb) to authenticated;
 
 -- A chain that stops (owner (582) ב): the would-be run is logged 'skipped' with the reason under its run key (none for the
 -- explicit step: its own step carries the error), and the active owners and admins hear once per rule and business day.
--- The reasons are the engine's codes: 'automation chain loop' / 'automation chain too deep'.
+-- The reason is the engine's code 'automation chain too deep' (591 ב: a rule already in the chain is skipped silently).
 create or replace function app.automation_chain_stop(p_auto public.automations, p_entity_id uuid, p_run_key text,
                                                       p_chain jsonb, p_reason text) returns void
 language plpgsql security definer
@@ -249,10 +259,7 @@ begin
   if found then
     insert into public.notifications (organization_id, user_id, type, title, body, entity_type, entity_id)
     select p_auto.organization_id, m.user_id, 'system', left('אוטומציה נעצרה: ' || p_auto.name, 200),
-           case when p_reason = 'automation chain loop'
-                then 'היא הייתה מפעילה את עצמה שוב בשרשרת של אוטומציות, ולכן נעצרה. אפשר לראות את ההרצה ביומן של האוטומציה.'
-                else 'שרשרת האוטומציות הגיעה ל-3 אוטומציות זו אחר זו, וזה המקסימום, ולכן היא נעצרה. אפשר לראות את ההרצה ביומן של האוטומציה.'
-           end,
+           'שרשרת האוטומציות הגיעה ל-3 אוטומציות זו אחר זו, וזה המקסימום, ולכן היא נעצרה. אפשר לראות את ההרצה ביומן של האוטומציה.',
            'automation', p_auto.id
       from public.memberships m
      where m.organization_id = p_auto.organization_id and m.status = 'active' and m.role in ('owner', 'admin');
@@ -318,14 +325,18 @@ begin
   if not v_target.is_active then
     return jsonb_build_object('action', 'run_automation', 'status', 'error', 'error', 'the automation to run is off');
   end if;
-  -- (582) ב: a loop or the depth stops here; the step says so and the owners hear (about this rule, whose log shows it)
-  if v_chain ? v_target.id::text then
-    perform app.automation_chain_stop(p_auto, p_entity_id, null, v_chain, 'automation chain loop');
-    return jsonb_build_object('action', 'run_automation', 'status', 'error', 'error', 'automation chain loop');
+  -- AUT-04 / LNK-05: the target's trigger must be in the plan, as for any of its runs
+  if not app.automation_trigger_flags_ok(p_auto.organization_id, v_target.trigger_type) then
+    return jsonb_build_object('action', 'run_automation', 'status', 'error', 'error', 'the automation to run is not in the plan');
   end if;
+  -- (591) ב: a rule already in the chain is not run again; no notice
+  if v_chain ? v_target.id::text then
+    return jsonb_build_object('action', 'run_automation', 'status', 'ok', 'warning', 'the automation to run is already in this chain');
+  end if;
+  -- (582) ב: past depth 3 the step stops; the owners hear (about this rule, whose log shows it); not a failed step
   if jsonb_array_length(v_chain) >= 3 then
     perform app.automation_chain_stop(p_auto, p_entity_id, null, v_chain, 'automation chain too deep');
-    return jsonb_build_object('action', 'run_automation', 'status', 'error', 'error', 'automation chain too deep');
+    return jsonb_build_object('action', 'run_automation', 'status', 'ok', 'warning', 'automation chain too deep');
   end if;
   perform set_config('app.automation_chain_parent', v_chain::text, true);
   v_status := app.execute_automation(v_target, p_entity_id, 'chain:' || gen_random_uuid());
@@ -427,10 +438,10 @@ begin
     return null;
   end if;
 
-  -- AUT-12 (582) ב: a rule already in the chain, or a chain of 3, never runs (the callers judge it first; kept here too)
+  -- AUT-12: a rule already in the chain never runs again, silently (591 ב), and a chain of 3 stops (582 ב); the callers
+  -- judge both first, kept here too
   if v_parent ? p_auto.id::text then
-    perform app.automation_chain_stop(p_auto, p_entity_id, p_run_key, v_parent, 'automation chain loop');
-    return 'skipped';
+    return null;
   end if;
   if jsonb_array_length(v_parent) >= 3 then
     perform app.automation_chain_stop(p_auto, p_entity_id, p_run_key, v_parent, 'automation chain too deep');
@@ -447,8 +458,10 @@ begin
   end if;
 
   -- loop guard: at most 20 runs of one rule on one record a day
+  -- AUT-12: a run stopped by the chain's depth never ran and does not count
   if (select count(*) from public.automation_runs r
-       where r.automation_id = p_auto.id and r.entity_id = p_entity_id and r.created_at > now() - interval '1 day') >= 20 then
+       where r.automation_id = p_auto.id and r.entity_id = p_entity_id and r.created_at > now() - interval '1 day'
+         and not (r.status = 'skipped' and coalesce(r.steps -> 0 ->> 'error', '') = 'automation chain too deep')) >= 20 then
     insert into public.automation_runs (organization_id, automation_id, entity_type, entity_id, run_key, status, steps)
     values (p_auto.organization_id, p_auto.id, p_auto.entity_type, p_entity_id, p_run_key, 'skipped',
             jsonb_build_array(jsonb_build_object('action', null, 'status', 'error', 'error', 'daily limit for this record reached')))
@@ -614,8 +627,7 @@ begin
             elsif (v_record ->> 'deleted_at') is not null or not app.automation_conditions_match(v_record, v_auto.conditions) then
               null; -- would not run: nothing to log, as for any event
             elsif v_chain ? v_auto.id::text then
-              -- AUT-12 (582) ב: a loop
-              perform app.automation_chain_stop(v_auto, v_event.entity_id, 'event:' || v_event.id, v_chain, 'automation chain loop');
+              null; -- AUT-12 (591) ב: an automation's change never starts that same automation again: silent, as before
             elsif jsonb_array_length(v_chain) >= 3 then
               -- AUT-12 (581) א: depth 3 at most
               perform app.automation_chain_stop(v_auto, v_event.entity_id, 'event:' || v_event.id, v_chain, 'automation chain too deep');
