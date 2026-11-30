@@ -103,6 +103,13 @@ function emailStepSql(): string {
   return sql.slice(start, sql.indexOf("$$;", sql.indexOf("as $$", start)));
 }
 
+// AUT-12: app.automation_run_other's body (the run_automation step), in the latest migration that defines it
+function runOtherStepSql(): string {
+  const sql = latestMigrationText("create or replace function app.automation_run_other")!;
+  const start = sql.indexOf("create or replace function app.automation_run_other");
+  return sql.slice(start, sql.indexOf("$$;", sql.indexOf("as $$", start)));
+}
+
 function prepareDocumentStepSql(): string {
   const sql = latestMigrationText("create or replace function app.automation_prepare_document")!;
   const start = sql.indexOf("create or replace function app.automation_prepare_document");
@@ -123,6 +130,8 @@ describe("run log warnings", () => {
       ...[...emailStepSql().matchAll(/return (?:case when [^\n]* then )?'((?:[^']|'')+)'/g)].map((m) => m[1].replaceAll("''", "'")),
       // DOC-18: app.automation_prepare_document answers its step warning the same way
       ...[...prepareDocumentStepSql().matchAll(/return '((?:[^']|'')+)'/g)].map((m) => m[1].replaceAll("''", "'")),
+      // AUT-12: app.automation_run_other answers the run_automation step with its warning
+      ...[...runOtherStepSql().matchAll(/'warning', '((?:[^']|'')+)'/g)].map((m) => m[1].replaceAll("''", "'")),
     ];
     expect([...new Set(written)].sort()).toEqual([
       // LNK-05 (owner (416) א): a payment link rule's template is judged again at send time
@@ -138,6 +147,9 @@ describe("run log warnings", () => {
       "no reason is set",
       "some lines were not copied",
       "some template lines were skipped",
+      // AUT-12: the run_automation step
+      "the automation to run did not run: its conditions do not hold",
+      "the automation to run had steps that failed",
       "the business-day offset is invalid",
       "the customer is on hold",
       "the customer's company is on hold",

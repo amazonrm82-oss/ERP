@@ -51,6 +51,10 @@ export type Lookups = {
   smsTemplates?: Array<{ id: string; name: string; messageType: string; isActive: boolean; missing?: string[] }>;
   // AUT-08: the business's email templates of a type an automation may send, for a "send email" step (inactive ones too)
   emailTemplates?: Array<{ id: string; name: string; messageType: string; isActive: boolean; missing?: string[] }>;
+  // AUT-12 (owner (583) ב): whether the plan has automation_flows (run another automation, waits and branches)
+  automationFlows?: boolean;
+  // AUT-12: the business's rules, for a "run another automation" step (same record type, never the rule itself)
+  automations?: Array<{ id: string; name: string; entity: string; isActive: boolean }>;
 };
 
 type ReadFailure = { message: string; code?: string | null };
@@ -69,8 +73,9 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
   let paymentLinks: boolean;
   let sms: boolean;
   let recordsPayments: boolean;
+  let automationFlows: boolean;
   try {
-    const [[lead, contact, company, deal], hasPayments, hasQuotes, hasDocuments, hasSms, context, granted, hasPaymentLinks] = await Promise.all([
+    const [[lead, contact, company, deal], hasPayments, hasQuotes, hasDocuments, hasSms, context, granted, hasPaymentLinks, hasFlows] = await Promise.all([
       Promise.all((["lead", "contact", "company", "deal"] as const).map((type) => listFieldDefinitions(orgId, type))),
       orgHasFeature(orgId, "payments"),
       orgHasFeature(orgId, "quotes"),
@@ -79,6 +84,7 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
       getOrgContext(orgId),
       getMyPermissions(orgId),
       orgHasFeature(orgId, "payment_links"),
+      orgHasFeature(orgId, "automation_flows"),
     ]);
     fields = { lead, contact, company, deal };
     paymentLinks = hasPaymentLinks;
@@ -86,11 +92,12 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
     quotes = hasQuotes;
     documents = hasDocuments;
     sms = hasSms;
+    automationFlows = hasFlows;
     recordsPayments = canRecordPayments(context.role, granted);
   } catch (error) {
     return { data: null, error: { message: error instanceof Error ? error.message : "field definitions query failed" } };
   }
-  const [statuses, sources, pipelines, stages, tags, members, teams, reasons, terms, templates, forms, smsTemplates, emailTemplates] = await Promise.all([
+  const [statuses, sources, pipelines, stages, tags, members, teams, reasons, terms, templates, forms, smsTemplates, emailTemplates, rules] = await Promise.all([
     supabase.from("lead_statuses").select("id, name, kind").eq("organization_id", orgId).order("position"),
     supabase.from("lead_sources").select("id, name").eq("organization_id", orgId).eq("is_active", true).order("name"),
     supabase.from("pipelines").select("id, name").eq("organization_id", orgId).is("deleted_at", null).order("position"),
@@ -131,6 +138,8 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
       .is("notice_kind", null)
       .order("name")
       .order("id"),
+    // AUT-12: the rules a "run another automation" step may name
+    supabase.from("automations").select("id, name, entity_type, is_active").eq("organization_id", orgId).order("name").order("id").limit(1000),
   ]);
   if (reasons.error) {
     return { data: null, error: reasons.error };
@@ -146,6 +155,9 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
   }
   if (emailTemplates.error) {
     return { data: null, error: emailTemplates.error };
+  }
+  if (rules.error) {
+    return { data: null, error: rules.error };
   }
   return {
     data: {
@@ -184,6 +196,8 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
         isActive: t.is_active,
         missing: cardUnfillableFields({ messageType: t.message_type, subject: t.subject, body: t.body }),
       })),
+      automationFlows,
+      automations: (rules.data ?? []).map((r) => ({ id: r.id, name: r.name, entity: r.entity_type, isActive: r.is_active })),
     },
     error: null,
   };

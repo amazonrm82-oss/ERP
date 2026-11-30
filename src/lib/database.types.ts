@@ -1751,6 +1751,8 @@ export type AutomationRunRow = {
   retry_note: string | null;
   // what the run saw, kept for the event check before a retry (server-written)
   event_facts: Json | null;
+  // AUT-12: the rule ids of the chain that led to the run, this run's rule last (server-written)
+  chain: Json | null;
 };
 
 export type NotificationRow = {

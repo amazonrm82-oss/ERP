@@ -110,6 +110,9 @@ export function describeRule(
       case "prepare_document":
         // DOC-18: a task to issue the document; nothing is issued by the rule
         return `${label}: ${isPrepareDocumentType(a.document_type) ? DOCUMENT_TYPE_LABELS[a.document_type] : "סוג לא ידוע"} (משימה לאחראי, בלי הפקה אוטומטית)`;
+      case "run_automation":
+        // AUT-12: another rule of the same record type
+        return `${label}: "${nameIn(lookups.automations ?? [], a.automation_id)}"`;
       default:
         return label;
     }
@@ -183,6 +186,13 @@ export const STEP_ERRORS: Record<string, string> = {
   "a document is prepared on a deal or a contact": "מסמך מוכן להפקה רק מעסקה או מאיש קשר",
   "the document type is invalid": "סוג המסמך שנבחר לא מוכר",
   "documents are not in the plan": "מסמכים אינם כלולים בחבילה של העסק",
+  // AUT-12: chaining (owner (581) א, (582) ב, (583) ב)
+  "advanced automations are not in the plan": "לא רץ: שרשור, המתנה ופיצול לענפים אינם כלולים בחבילה של העסק",
+  "automation chain loop": "נעצר: האוטומציה הייתה מפעילה את עצמה שוב בשרשרת של אוטומציות",
+  "automation chain too deep": "נעצר: שרשרת האוטומציות הגיעה ל-3 אוטומציות זו אחר זו",
+  "the automation to run no longer exists": "האוטומציה שנבחרה להפעלה נמחקה או שהיא לסוג רשומה אחר",
+  "the automation to run is off": "האוטומציה שנבחרה להפעלה כבויה",
+  "the automation to run was skipped": "האוטומציה שנבחרה להפעלה דולגה. הסיבה ביומן ההרצות שלה",
 };
 
 /**
@@ -229,6 +239,9 @@ export const STEP_WARNINGS: Record<string, string> = {
   "a payment link rule sends a service template only": "לא נשלח: כלל של קישור תשלום שולח רק תבנית שירות, והתבנית כבר לא כזו",
   // DOC-18: an open task to issue the same document on the same record already waits
   "an open task to prepare this document already exists": "לא נוצרה משימה: כבר יש משימה פתוחה להפקת המסמך הזה ברשומה",
+  // AUT-12: the explicit "run another automation" step
+  "the automation to run did not run: its conditions do not hold": "האוטומציה שנבחרה לא רצה: הרשומה לא עומדת בתנאים שלה",
+  "the automation to run had steps that failed": "האוטומציה שנבחרה רצה, אבל חלק מהפעולות שלה נכשלו. הפרטים ביומן שלה",
 };
 
 /** "שורה אחת" / "3 שורות" / "חלק מהשורות" (no count). */

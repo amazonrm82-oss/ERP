@@ -1099,6 +1099,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_computed_stored_values.sql",
       // RPT-04 / RPT-05 redefines public.plans_public() of _branches.sql last (custom_reports and dashboards on the landing list)
       "_report_builder.sql",
+      // AUT-12 redefines app.plan_key_defaults() of _branches.sql and the automation engine (app.execute_automation,
+      // app.process_outbox, app.retry_automation_run, app.automation_runs_retry_plan) last
+      "_automation_chaining.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

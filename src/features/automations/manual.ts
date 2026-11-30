@@ -33,6 +33,9 @@ const REASON_MESSAGES: Record<string, string> = {
   limit: "האוטומציה כבר רצה 20 פעמים היום על הרשומה הזו.",
 };
 
+// AUT-12 (owner (583) ב): a rule with chaining, a wait or a branch on a plan without the key
+const FEATURE_MESSAGE = "האוטומציה כוללת שרשור, המתנה או פיצול לענפים, שאינם כלולים בחבילה הנוכחית.";
+
 const QUOTA_MESSAGE = "ההרצות החודשיות של החבילה נוצלו. האוטומציה תוכל לרוץ שוב בתחילת החודש הבא או אחרי הגדלת החבילה.";
 
 /** public.run_manual_automation's answer -> {ok, message} in Hebrew. */
@@ -42,5 +45,6 @@ export function manualRunResult(data: unknown): { ok: boolean; message: string }
     return { ok: true, message: STATUS_MESSAGES[String(answer.status)] ?? "האוטומציה רצה." };
   }
   if (answer.reason === "limit" && answer.detail === "quota") return { ok: false, message: QUOTA_MESSAGE };
+  if (answer.reason === "limit" && answer.detail === "feature") return { ok: false, message: FEATURE_MESSAGE };
   return { ok: false, message: REASON_MESSAGES[String(answer.reason)] ?? "לא הצלחנו להפעיל את האוטומציה. נסו שוב." };
 }

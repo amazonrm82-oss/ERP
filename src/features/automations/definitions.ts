@@ -253,7 +253,9 @@ export type ActionType =
   // AUT-08: one email of the business's email template to the record (a deal: its contact)
   | "send_email"
   // DOC-18: a task to issue a document from the deal or the contact (never a document, never a request to the provider)
-  | "prepare_document";
+  | "prepare_document"
+  // AUT-12: run another rule of the same business and record type (plan key automation_flows)
+  | "run_automation";
 
 export const ACTION_LABELS: Record<ActionType, string> = {
   create_task: "יצירת משימה",
@@ -269,6 +271,7 @@ export const ACTION_LABELS: Record<ActionType, string> = {
   send_sms: "שליחת SMS",
   send_email: "שליחת אימייל",
   prepare_document: "הכנת מסמך להפקה",
+  run_automation: "הפעלת אוטומציה אחרת",
 };
 
 export function actionsFor(entity: Entity): ActionType[] {
@@ -286,6 +289,7 @@ export function actionsFor(entity: Entity): ActionType[] {
     "set_lead_status",
     "move_deal_stage",
     "set_field",
+    "run_automation",
   ];
   return all.filter(
     (type) =>
@@ -316,8 +320,14 @@ export type BuiltinSetField = "source_id" | "task_type" | "preferred_channel" | 
  * Whether the builder offers an action: a quote step only with the plan's quotes flag, an SMS step only with the sms flag
  * (SMS-02, review F1); a saved rule keeps its own.
  */
-export function actionOffered(type: ActionType, lookups: { quotes?: boolean; sms?: boolean; documents?: boolean }, current?: string): boolean {
+export function actionOffered(
+  type: ActionType,
+  lookups: { quotes?: boolean; sms?: boolean; documents?: boolean; automationFlows?: boolean },
+  current?: string,
+): boolean {
   if (type === current) return true;
+  // AUT-12 (owner (583) ב): chaining only with the plan's automation_flows key
+  if (type === "run_automation") return !!lookups.automationFlows;
   if (type === "create_quote") return !!lookups.quotes;
   // DOC-18: a document step only with the plan's documents key
   if (type === "prepare_document") return !!lookups.documents;

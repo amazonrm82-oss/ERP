@@ -16,6 +16,9 @@ import { customDefinition, setFieldDraft, setFieldRelativeDraft, setFieldValue }
 
 export const REASON_REQUIRED = "יש לבחור סיבה לסטטוס \"לא רלוונטי\".";
 
+/** AUT-12 (owner (583) ב): a chaining, wait or branch step on a plan without automation_flows. */
+export const FEATURE_MISSING_FLOWS = "שרשור אוטומציות, המתנה ופיצול לענפים אינם כלולים בחבילה הנוכחית.";
+
 /** A shekel amount as typed ("1,500", "₪ 99.90") in whole agorot, or null when it is not a non-negative amount. */
 export function shekelsToAgorot(value: string): number | null {
   const shekels = Number(value.replace(/[,\s₪]/g, ""));
@@ -185,6 +188,12 @@ export function toDbRule(rule: Rule, lookups: Lookups): DbRule | string {
       if (entity !== "deal" && entity !== "contact") return "הכנת מסמך מתאימה רק לעסקאות ולאנשי קשר.";
       if (!lookups.documents) return FEATURE_MISSING.documents;
       actions.push({ type: "prepare_document", document_type: action.document_type });
+    } else if (action.type === "run_automation") {
+      // AUT-12: an existing rule of the same record type (the database also refuses the rule itself)
+      if (!lookups.automationFlows) return FEATURE_MISSING_FLOWS;
+      const target = (lookups.automations ?? []).find((a) => a.id === action.automation_id);
+      if (!target || target.entity !== entity) return "האוטומציה שנבחרה להפעלה לא קיימת או שהיא לסוג רשומה אחר.";
+      actions.push({ type: "run_automation", automation_id: action.automation_id });
     }
   }
 
@@ -290,6 +299,8 @@ export function fromDbRule(
         return [sendEmailDraft(a)];
       case "prepare_document":
         return [{ type: "prepare_document", document_type: isPrepareDocumentType(a.document_type) ? a.document_type : "" }];
+      case "run_automation":
+        return [{ type: "run_automation", automation_id: str(a.automation_id) }];
       default:
         return [];
     }

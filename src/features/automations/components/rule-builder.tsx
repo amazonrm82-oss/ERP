@@ -69,6 +69,8 @@ function blankAction(type: ActionType): Draft {
       return { type, template_id: "" };
     case "prepare_document":
       return { type, document_type: "" };
+    case "run_automation":
+      return { type, automation_id: "" };
   }
 }
 
@@ -283,7 +285,8 @@ export function RuleBuilder({ orgId, lookups, edit }: Props) {
                 </SelectField>
               ) : null}
               <p className="text-sm text-ink-soft sm:col-span-2">
-                רץ פעם אחת לכל שינוי של השדה. שינוי שאוטומציה עשתה, או רשומה שנוצרה בייבוא, לא מפעילים אותו.
+                רץ פעם אחת לכל שינוי של השדה. רשומה שנוצרה בייבוא לא מפעילה אותו. שינוי שאוטומציה אחרת עשתה מפעיל אותו רק בחבילה עם שרשור
+                אוטומציות, עד 3 אוטומציות בשרשרת.
               </p>
             </div>
           ) : null}
@@ -417,7 +420,7 @@ export function RuleBuilder({ orgId, lookups, edit }: Props) {
                   </Button>
                 ) : null}
               </div>
-              <ActionFields orgId={orgId} entity={entity} action={action} index={index} lookups={lookups} onChange={(patch) => updateAction(index, patch)} />
+              <ActionFields orgId={orgId} entity={entity} action={action} index={index} lookups={lookups} selfId={edit?.id} onChange={(patch) => updateAction(index, patch)} />
             </fieldset>
           ))}
           {actions.length < 10 ? (
@@ -434,9 +437,18 @@ export function RuleBuilder({ orgId, lookups, edit }: Props) {
   );
 }
 
-type FieldsProps = { orgId: string; entity: Entity; action: Draft; index: number; lookups: Lookups; onChange: (patch: Draft) => void };
+type FieldsProps = {
+  orgId: string;
+  entity: Entity;
+  action: Draft;
+  index: number;
+  lookups: Lookups;
+  // AUT-12: the edited rule's own id (a rule never runs itself)
+  selfId?: string;
+  onChange: (patch: Draft) => void;
+};
 
-function ActionFields({ orgId, entity, action, index, lookups, onChange }: FieldsProps) {
+function ActionFields({ orgId, entity, action, index, lookups, selfId, onChange }: FieldsProps) {
   const n = index + 1;
   const memberSelect = (label: string) => (
     <SelectField label={label} value={action.user_id} onChange={(e) => onChange({ user_id: e.target.value })} controlSize="sm">
@@ -669,6 +681,32 @@ function ActionFields({ orgId, entity, action, index, lookups, onChange }: Field
           </p>
         </div>
       );
+    case "run_automation": {
+      // AUT-12: another rule of the same record type; it runs with its own conditions and counts in the monthly runs
+      const rules = (lookups.automations ?? []).filter((a) => a.entity === entity && a.id !== selfId);
+      return (
+        <div className="space-y-2">
+          {rules.length > 0 ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <SelectField label={`איזו אוטומציה (פעולה ${n})`} value={action.automation_id} onChange={(e) => onChange({ automation_id: e.target.value })} controlSize="sm">
+                <option value="">בחירה</option>
+                {rules.map((rule) => (
+                  <option key={rule.id} value={rule.id}>
+                    {rule.isActive ? rule.name : `${rule.name} (כבויה)`}
+                  </option>
+                ))}
+              </SelectField>
+            </div>
+          ) : (
+            <p className="text-sm text-ink-soft">אין עדיין אוטומציה אחרת לאותו סוג רשומה.</p>
+          )}
+          <p className="text-sm text-ink-soft">
+            האוטומציה שנבחרה רצה על אותה רשומה רק אם היא פעילה והרשומה עומדת בתנאים שלה. כל הרצה נספרת במכסה החודשית. שרשרת נעצרת אחרי 3
+            אוטומציות, או כשאוטומציה הייתה מפעילה את עצמה שוב, ואז בעלי העסק ומנהלי המערכת מקבלים התראה.
+          </p>
+        </div>
+      );
+    }
     case "send_email": {
       // AUT-08: one email of an email template to the record (a deal: its contact); the queue judges consent and the pause
       const templates = offeredEmailTemplates(lookups.emailTemplates ?? [], action.template_id);
