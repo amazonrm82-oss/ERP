@@ -4022,6 +4022,23 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `max_custom_reports`, `dashboards` (50 a business), 20 widgets a dashboard; the spec checked on every person's write. `public.plans_public`
   (test 344's pin) was last redefined in 021411. Pages `/reports/custom`, `/reports/dashboards`. Not built: CSV export of a builder report,
   formula and roll-up fields in the builder, the quota on the plan page.
+- Sensitive mode, view log, access log and privacy report (PRV-05, PRK-03, PRK-05, migrations 021412-021416, applied and md5 checked
+  30 November 2026 except 021413, which the owner pastes by hand; owner answers 552-559; an independent review and two delta reviews;
+  privacy, every plan): `org_privacy_settings.sensitive_mode` (server only) through `public.sensitive_mode_set` (owners/admins, turning on
+  needs the caller's aal2 and sets `require_mfa`; turning off leaves it); trigger `organizations_sensitive_mfa` refuses `require_mfa` off
+  while on (hint `sensitive_mode:mfa`). `public.record_views` (one row per person, record, kind card|file|over_cap and UTC hour; ids and
+  counts only, no FKs; 500 rows a person an hour then one over_cap row; kept 24 months, purge `app.record_views_purge_rows` in the pasted
+  021413 through `app.purge_old_record_views`, pg_cron `crm-record-views-purge`; kept through erasure, owner (555) א) written by
+  `public.record_view_log` (invoker, the record's select policy, SPD-01's `unowned_lead`) over definer `app.record_view_write` (granted to
+  authenticated; re-checks `app.can_read_record`, `app.deputy_readable`, `app.unowned_lead_visible`) from record pages, the lead side panel
+  and the file route (owner (553) א); read by owners/admins and the active privacy officer (`app.is_privacy_officer`, owner (556) ב).
+  `public.personal_data_access_log` (definer: owner/admin or the active officer; views, exports, deletes and erasures; up to 366 days on
+  every plan, owner (559) ב; full sort key with the row id, paged ≤100, offset ≤20,000; test 433 is its speed bound). PRK-05: page
+  `/settings/privacy/report`, `public.privacy_report_inactive_members` (definer, owners/admins: ids and last sign-in of active members),
+  pg_cron `crm-privacy-report` (`app.send_privacy_reports`, 1st-7th of the month from 09:00, a `system` notice with counts only to
+  owners/admins only when a count is above 0, owner (558) ב; `app.privacy_report_counts` definer, no grants). Re-running 021412, 021414 or
+  021415 needs 021416 after it. The advisor's findings on `sensitive_mode_set`, `privacy_report_inactive_members`,
+  `personal_data_access_log` and `app.privacy_report_months` are expected.
 - Signer fields (SGN-05, migration 021398; two independent reviews): `document_templates.signer_fields` (at most 10: key, kind
   text|id_number|address|date|checkbox|choice, label, required, options, optional target = a closed built-in column per record type or an
   active non-unique `cf:` field of a fitting type; never on a `health_declaration` template until PRV-05), copied onto the document at
