@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { asAdmin, asUser, closePool, count, createOrg, createUser, insertLead, pgError, type Query } from "./helpers";
+import { addMember, asAdmin, asService, asUser, closePool, count, createOrg, createUser, insertLead, pgError, type Query } from "./helpers";
 
 afterAll(closePool);
 
@@ -328,7 +328,7 @@ describe("automation waits and branches (AUT-10)", () => {
     await off(auto);
   });
 
-  it("a branch inside an otherwise section, and a test run of a waiting rule", async () => {
+  it("a branch inside an otherwise section (a run without a session waits)", async () => {
     const auto = await rule("field_changed", [
       { type: "wait", amount: 1, unit: "hours", conditions: emailFilled },
       { type: "wait_else" },
@@ -339,11 +339,101 @@ describe("automation waits and branches (AUT-10)", () => {
       set("c", "יש אימייל"),
     ], { field: "cf:w" });
     const lead = await insertLead(owner.id, org, { full_name: "מקונן", phone: "0509998877" });
-    const answer = await own(async (q) => (await one<{ a: Record<string, unknown> }>(q, "select public.run_automation_now($1, $2) as a", [auto, lead])).a);
-    expect(answer.status).toBe("waiting");
+    await drain();
+    await own((q) => q(`update public.leads set custom_fields = '{"$merge": {"w": "התחלה"}}' where id = $1`, [lead]));
+    await drain();
+    expect((await runOf(auto, lead)).status).toBe("waiting");
     await asAdmin((q) => q("update app.automation_waits set resume_at = now() - interval '1 second', next_check_at = now() - interval '1 second' where automation_id = $1", [auto]));
     await asAdmin((q) => q("select app.resume_automation_waits(100, 1000)"));
     expect([await cf(lead, "b"), await cf(lead, "c")]).toEqual(["טלפון בלי אימייל", null]);
     await off(auto);
+  });
+
+  it("a wait is never recorded in a run a person started: a button chaining into a waiting rule stops at the wait", async () => {
+    const member = await addMember(org, owner.id, "member", "flow-member");
+    // B is saved without a wait, A names it, then B gets a wait (allowed: the engine's rule stops it)
+    const b = await rule("field_changed", [set("c", "בלי מי שלחץ")], { field: "cf:w" });
+    const a = await rule("manual", [{ type: "run_automation", automation_id: b }]);
+    await own((q) => q("update public.automations set actions = $2 where id = $1", [b, JSON.stringify([{ type: "wait", amount: 5, unit: "minutes" }, set("c", "בלי מי שלחץ")])]));
+    // at save, a button rule may not name a rule that waits
+    expect(
+      await pgError(own((q) => q("insert into public.automations (organization_id, name, entity_type, trigger_type, actions) values ($1, 'כפתור 2', 'lead', 'manual', $2)", [org, JSON.stringify([{ type: "run_automation", automation_id: b }])]))),
+    ).toMatchObject({ hint: "automation:manual_wait" });
+    const lead = await insertLead(member.id, org, { full_name: "ליד לחיצה" });
+    await drain();
+    const answer = await asUser(member.id, async (q) => (await one<{ a: Record<string, unknown> }>(q, "select public.run_manual_automation($1, $2, $3) as a", [org, a, lead])).a);
+    expect(answer).toMatchObject({ ok: true });
+    const run = await runOf(b, lead);
+    expect(run.status).toBe("failed");
+    expect(run.steps).toEqual([{ action: "wait", status: "error", error: "a wait does not run in a run a person started" }]);
+    expect(await waitsOf(b, lead)).toEqual([]);
+    expect(await cf(lead, "c")).toBeNull();
+    // an admin's test run of a waiting rule stops the same way
+    const now = await own(async (q) => (await one<{ a: { status: string } }>(q, "select public.run_automation_now($1, $2) as a", [b, lead])).a);
+    expect(now.status).toBe("failed");
+    expect(await asAdmin((q) => count(q, "select 1 from app.automation_waits where automation_id = $1", [b]))).toBe(0);
+    await off(a);
+    await off(b);
+  });
+
+  it("every writer can write a rule: the step constraint is executable by service_role, and judges a server's steps too", async () => {
+    const auto = await rule("created", [set("c", "שרת")]);
+    await off(auto);
+    expect(await asService(async (q) => (await q("update public.automations set name = 'שם מהשרת' where id = $1", [auto])).rowCount)).toBe(1);
+    // a stray marker never lets more than 10 plain steps in
+    const notes = Array.from({ length: 11 }, (_, i) => ({ type: "create_note", body: `הערה ${i}` }));
+    expect(
+      await pgError(asAdmin((q) => q("insert into public.automations (organization_id, name, entity_type, trigger_type, actions) values ($1, 'סמן תועה', 'lead', 'created', $2)", [org, JSON.stringify([...notes, { type: "branch_end" }])]))),
+    ).toMatchObject({ code: "23514" });
+  });
+
+  it("a resumed wait checks the flags of the trigger it started with, and runs with that trigger", async () => {
+    // a payment_received rule waiting; payments leave the plan: the wait ends
+    const contact = await own(async (q) => (await one<{ id: string }>(q, "insert into public.contacts (organization_id, first_name) values ($1, 'לקוח ממתין') returning id", [org])).id);
+    const paid = await asAdmin(async (q) =>
+      (await one<{ id: string }>(q, "insert into public.automations (organization_id, name, entity_type, trigger_type, actions) values ($1, 'תשלום ממתין', 'contact', 'payment_received', $2) returning id", [org, JSON.stringify([{ type: "wait", amount: 5, unit: "minutes" }, { type: "create_note", body: "אחרי" }])])).id,
+    );
+    await asAdmin((q) => q("select app.execute_automation(a, $2, 'test:' || gen_random_uuid()) from public.automations a where a.id = $1", [paid, contact]));
+    expect(await asAdmin(async (q) => (await one<{ t: string }>(q, "select trigger_type as t from app.automation_waits where automation_id = $1", [paid])).t)).toBe("payment_received");
+    const payments = (on: boolean) =>
+      asAdmin((q) =>
+        q(
+          on
+            ? "update public.subscriptions set feature_overrides = feature_overrides - 'payments' where organization_id = $1"
+            : "update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"payments\": false}' where organization_id = $1",
+          [org],
+        ),
+      );
+    await payments(false);
+    try {
+      await wake(paid);
+      expect(await asAdmin(async (q) => (await one<{ r: string }>(q, "select end_reason as r from app.automation_waits where automation_id = $1", [paid])).r)).toBe("feature_off");
+      // a rule whose trigger changed while waiting resumes with the trigger it started with
+      const auto = await rule("created", [{ type: "wait", amount: 5, unit: "minutes" }, set("c", "לפי הטריגר שהתחיל")]);
+      const lead = await insertLead(owner.id, org, { full_name: "ליד טריגר" });
+      await drain();
+      await asAdmin((q) => q("update public.automations set trigger_type = 'payment_received' where id = $1", [auto]));
+      await wake(auto);
+      expect(await cf(lead, "c")).toBe("לפי הטריגר שהתחיל");
+      await off(auto);
+    } finally {
+      await payments(true);
+      await off(paid);
+    }
+  });
+
+  it("the job takes waits whose time came before condition checks", async () => {
+    const until = await rule("created", [{ type: "wait", amount: 2, unit: "hours", conditions: emailFilled }, { type: "wait_end" }, set("c", "תנאי")]);
+    const timed = await rule("created", [{ type: "wait", amount: 5, unit: "minutes" }, set("b", "זמן")]);
+    const lead = await insertLead(owner.id, org, { full_name: "ליד סדר" });
+    await drain();
+    // the condition check is due longer ago than the fixed wait
+    await asAdmin((q) => q("update app.automation_waits set next_check_at = now() - interval '1 hour' where automation_id = $1", [until]));
+    await asAdmin((q) => q("update app.automation_waits set resume_at = now() - interval '1 minute' where automation_id = $1", [timed]));
+    expect(await asAdmin(async (q) => (await one<{ c: number }>(q, "select app.resume_automation_waits(100, 1) as c")).c)).toBe(1);
+    expect((await runOf(timed, lead)).status).toBe("success");
+    expect(await asAdmin(async (q) => (await one<{ c: number }>(q, "select checks as c from app.automation_waits where automation_id = $1", [until])).c)).toBe(0);
+    await off(until);
+    await off(timed);
   });
 });

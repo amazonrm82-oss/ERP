@@ -55,7 +55,7 @@ export type Lookups = {
   // AUT-12 (owner (583) ב): whether the plan has automation_flows (run another automation, waits and branches)
   automationFlows?: boolean;
   // AUT-12: the business's rules, for a "run another automation" step (same record type, never the rule itself)
-  automations?: Array<{ id: string; name: string; entity: string; isActive: boolean }>;
+  automations?: Array<{ id: string; name: string; entity: string; isActive: boolean; triggerType?: string }>;
 };
 
 type ReadFailure = { message: string; code?: string | null };
@@ -140,7 +140,7 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
       .order("name")
       .order("id"),
     // AUT-12: the rules a "run another automation" step may name
-    supabase.from("automations").select("id, name, entity_type, is_active").eq("organization_id", orgId).order("name").order("id").limit(1000),
+    supabase.from("automations").select("id, name, entity_type, is_active, trigger_type").eq("organization_id", orgId).order("name").order("id").limit(1000),
   ]);
   if (reasons.error) {
     return { data: null, error: reasons.error };
@@ -198,7 +198,7 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
         missing: cardUnfillableFields({ messageType: t.message_type, subject: t.subject, body: t.body }),
       })),
       automationFlows,
-      automations: (rules.data ?? []).map((r) => ({ id: r.id, name: r.name, entity: r.entity_type, isActive: r.is_active })),
+      automations: (rules.data ?? []).map((r) => ({ id: r.id, name: r.name, entity: r.entity_type, isActive: r.is_active, triggerType: r.trigger_type })),
     },
     error: null,
   };

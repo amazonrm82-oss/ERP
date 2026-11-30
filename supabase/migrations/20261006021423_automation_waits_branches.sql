@@ -25,9 +25,17 @@
 -- * A person's save: app.automations_flow_check (021420's body) also refuses a list the parser refuses (hint
 --   automation:flow), and a wait in a rule of the trigger 'manual' (hint automation:manual_wait; it is judged on a change
 --   of the steps or of the trigger): after a wait the rest of a run has no session, so a button run's checks of the person
---   who pressed (the collection right, the presser's hourly limits, who pressed) could not hold. The engine refuses it too.
--- * The steps' size: the constraint automations_actions_check (0009: 1..10 steps) becomes 1..60 steps, and still at most
---   10 for a rule without a wait or a branch (app.automation_has_flow_blocks), for every writer.
+--   who pressed (the collection right, the presser's hourly limits, who pressed) could not hold. Likewise a button rule may
+--   not name, in a run_automation step, a rule that holds a wait (the same hint). Adding a wait to a rule that some button
+--   rule names is not refused at save: the engine's own rule below stops it.
+-- * THE RULE OF THE ENGINE: a wait is never recorded while the run has a session (auth.uid() is not null: a button press, an
+--   admin's test run, a run-now, and anything chained from them in the same transaction). Reaching a wait there stops the
+--   run at that step with the error 'a wait does not run in a run a person started' (no wait row), so nothing ever runs
+--   later without the person whose checks a step needs (the collection right, the 30-an-hour limits, pressed_by, the
+--   audit's actor). Runs without a session (the outbox, the schedules, a retry, a resumed wait) wait as designed.
+-- * The steps' size: the constraint automations_actions_check (0009: 1..10 steps) becomes app.automation_actions_ok
+--   (definer, pure, executable by authenticated and service_role so every writer can write a rule): 1..60 steps that the
+--   parser accepts, and at most 10 for a rule without a wait or a branch.
 --
 -- Running:
 -- * app.automation_run_steps (021420's body for a rule without waits or branches, unchanged) runs a rule with them through
@@ -101,7 +109,7 @@ create index if not exists automation_waits_automation_idx on app.automation_wai
 create index if not exists automation_waits_run_idx on app.automation_waits (organization_id, run_id);
 create index if not exists automation_waits_due_idx on app.automation_waits (resume_at) where ended_at is null;
 create index if not exists automation_waits_check_idx on app.automation_waits (next_check_at) where ended_at is null and kind = 'until';
-create index if not exists automation_waits_open_idx on app.automation_waits (organization_id) where ended_at is null;
+create index if not exists automation_waits_open_idx on app.automation_waits (organization_id, automation_id) where ended_at is null;
 alter table app.automation_waits enable row level security;
 revoke all on app.automation_waits from public, anon, authenticated, service_role;
 
@@ -259,6 +267,27 @@ $$;
 revoke all on function app.automation_flow_parse(jsonb) from public, anon, service_role;
 grant execute on function app.automation_flow_parse(jsonb) to authenticated;
 
+-- The steps a rule may hold, for every writer (the constraint automations_actions_check): 1..60 that the parser accepts, at
+-- most 10 without a wait or a branch. Definer and pure, so a writer needs execute on this one function only.
+create or replace function app.automation_actions_ok(p_actions jsonb) returns boolean
+language sql immutable security definer
+set search_path = ''
+as $$
+  select case
+    when jsonb_typeof(p_actions) is distinct from 'array' then false
+    when jsonb_array_length(p_actions) not between 1 and 60 then false
+    when app.automation_flow_parse(p_actions) ? 'problem' then false
+    else jsonb_array_length(p_actions) <= 10
+         or exists (select 1 from jsonb_array_elements(p_actions) a
+                     where a ->> 'type' in ('wait', 'wait_else', 'wait_end', 'branch_if', 'branch_elif', 'branch_else', 'branch_end'))
+  end
+$$;
+revoke all on function app.automation_actions_ok(jsonb) from public, anon;
+grant execute on function app.automation_actions_ok(jsonb) to authenticated, service_role;
+
+alter table public.automations drop constraint if exists automations_actions_check;
+alter table public.automations add constraint automations_actions_check check (app.automation_actions_ok(actions));
+
 -- whether a rule's steps hold a wait or a branch (a block or a wait step)
 create or replace function app.automation_has_flow_blocks(p_actions jsonb) returns boolean
 language sql immutable
@@ -283,12 +312,6 @@ $$;
 revoke all on function app.automation_has_wait(jsonb) from public, anon, service_role;
 grant execute on function app.automation_has_wait(jsonb) to authenticated;
 
--- 0009's 1..10 steps: up to 60 with waits or branches, still 10 without (every writer)
-alter table public.automations drop constraint if exists automations_actions_check;
-alter table public.automations add constraint automations_actions_check
-  check (jsonb_typeof(actions) = 'array' and jsonb_array_length(actions) between 1 and 60
-         and (jsonb_array_length(actions) <= 10 or app.automation_has_flow_blocks(actions)));
-
 -- ----------------------------------------------------------------------------
 -- A person's save (021420's body plus the shape of waits and branches)
 -- ----------------------------------------------------------------------------
@@ -312,10 +335,8 @@ begin
   if new.trigger_type = 'manual' and app.automation_has_wait(new.actions) then
     raise exception 'a button automation cannot wait' using errcode = 'P0001', hint = 'automation:manual_wait';
   end if;
-  if tg_op = 'UPDATE' and new.actions is not distinct from old.actions then
-    return new;
-  end if;
-  if not app.org_has_feature(new.organization_id, 'automation_flows') then
+  if not app.org_has_feature(new.organization_id, 'automation_flows')
+     and (tg_op = 'INSERT' or new.actions is distinct from old.actions) then
     raise exception 'advanced automation steps are not in the plan' using errcode = 'P0001', hint = 'feature:automation_flows';
   end if;
   for v_step in select * from jsonb_array_elements(new.actions) loop
@@ -326,6 +347,19 @@ begin
                          where a.organization_id = new.organization_id and a.id = (v_step ->> 'automation_id')::uuid
                            and a.entity_type = new.entity_type) then
         raise exception 'the automation to run is not valid' using errcode = 'P0001', hint = 'automation:run_automation';
+      end if;
+      -- a button rule runs only from a button (a person); only a button rule may name one
+      if new.trigger_type <> 'manual' and exists (
+           select 1 from public.automations a
+            where a.organization_id = new.organization_id and a.id = (v_step ->> 'automation_id')::uuid and a.trigger_type = 'manual') then
+        raise exception 'only a button automation may run a button automation' using errcode = 'P0001', hint = 'automation:run_manual';
+      end if;
+      -- a button run never waits: a button rule does not name a rule that waits
+      if new.trigger_type = 'manual' and exists (
+           select 1 from public.automations a
+            where a.organization_id = new.organization_id and a.id = (v_step ->> 'automation_id')::uuid
+              and app.automation_has_wait(a.actions)) then
+        raise exception 'a button automation cannot run an automation that waits' using errcode = 'P0001', hint = 'automation:manual_wait';
       end if;
     end if;
   end loop;
@@ -423,6 +457,13 @@ begin
       -- a button's rule never waits (the person's checks could not hold after it); a person cannot save one
       v_steps := v_steps || jsonb_build_array(jsonb_build_object('action', 'wait', 'status', 'error',
                'error', 'a button automation cannot wait'));
+      exit;
+
+    elsif v_type = 'wait' and auth.uid() is not null then
+      -- THE RULE: a wait is never recorded while the run has a session (a button press, a test run, a run-now, and what
+      -- they chain): the rest would run later without the person whose checks a step needs
+      v_steps := v_steps || jsonb_build_array(jsonb_build_object('action', 'wait', 'status', 'error',
+               'error', 'a wait does not run in a run a person started'));
       exit;
 
     elsif v_type = 'wait' then
@@ -686,18 +727,20 @@ declare
 begin
   -- the waits of rules switched off, of businesses that cannot write or lost the key (whenever they were due); the business
   -- checks run once per business that has open waits
+  -- driven from the rules (a small table) through the open-waits index, never a scan of every open wait
   for v_wait in
-    select w.* from app.automation_waits w
-     where w.ended_at is null
-       and (exists (select 1 from public.automations a
-                     where a.organization_id = w.organization_id and a.id = w.automation_id and not a.is_active)
-            or w.organization_id in (
-                 select o.organization_id
-                   from (select distinct x.organization_id from app.automation_waits x where x.ended_at is null) o
-                  where not app.org_writable(o.organization_id) or not app.org_has_feature(o.organization_id, 'automation_flows')))
+    select w.* from public.automations a
+      join app.automation_waits w on w.organization_id = a.organization_id and w.automation_id = a.id and w.ended_at is null
+     where not a.is_active
+        or a.organization_id in (
+             select o.organization_id
+               from (select distinct a2.organization_id from public.automations a2
+                      where exists (select 1 from app.automation_waits x
+                                     where x.organization_id = a2.organization_id and x.automation_id = a2.id and x.ended_at is null)) o
+              where not app.org_writable(o.organization_id) or not app.org_has_feature(o.organization_id, 'automation_flows'))
      order by w.created_at
      limit p_limit
-     for update skip locked
+     for update of w skip locked
   loop
     exit when clock_timestamp() - v_start > interval '60 seconds';
     begin
@@ -714,25 +757,28 @@ begin
   -- first the waits whose time came (fixed waits; until-waits at their deadline), then the condition checks with what is
   -- left of the pass; at most p_per_org per business in each part
   for v_id in
-    (select x.id from (
-       select w.id, w.resume_at as due,
-              row_number() over (partition by w.organization_id order by w.resume_at, w.id) as n
-         from app.automation_waits w
-        where w.ended_at is null and w.resume_at <= now() and (w.kind = 'time' or w.next_check_at <= now())
-     ) x
-      where x.n <= p_per_org
-      order by x.due, x.id
-      limit p_limit)
-    union all
-    (select y.id from (
-       select w.id, w.next_check_at as due,
-              row_number() over (partition by w.organization_id order by w.next_check_at, w.id) as n
-         from app.automation_waits w
-        where w.ended_at is null and w.kind = 'until' and w.next_check_at <= now() and w.resume_at > now()
-     ) y
-      where y.n <= p_per_org
-      order by y.due, y.id
-      limit p_limit)
+    select u.id from (
+      (select 1 as part, x.id, x.due from (
+         select w.id, w.resume_at as due,
+                row_number() over (partition by w.organization_id order by w.resume_at, w.id) as n
+           from app.automation_waits w
+          where w.ended_at is null and w.resume_at <= now() and (w.kind = 'time' or w.next_check_at <= now())
+       ) x
+        where x.n <= p_per_org
+        order by x.due, x.id
+        limit p_limit)
+      union all
+      (select 2 as part, y.id, y.due from (
+         select w.id, w.next_check_at as due,
+                row_number() over (partition by w.organization_id order by w.next_check_at, w.id) as n
+           from app.automation_waits w
+          where w.ended_at is null and w.kind = 'until' and w.next_check_at <= now() and w.resume_at > now()
+       ) y
+        where y.n <= p_per_org
+        order by y.due, y.id
+        limit p_limit)
+    ) u
+    order by u.part, u.due, u.id
   loop
     exit when v_done >= p_limit or clock_timestamp() - v_start > interval '60 seconds';
     v_done := v_done + 1;

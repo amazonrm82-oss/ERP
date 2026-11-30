@@ -493,7 +493,16 @@ export function RuleBuilder({ orgId, lookups, edit }: Props) {
                   </Button>
                 ) : null}
               </div>
-              <ActionFields orgId={orgId} entity={entity} action={action} index={index} lookups={lookups} selfId={edit?.id} onChange={(patch) => updateAction(index, patch)} />
+              <ActionFields
+                manual={!!trigger.manual}
+                orgId={orgId}
+                entity={entity}
+                action={action}
+                index={index}
+                lookups={lookups}
+                selfId={edit?.id}
+                onChange={(patch) => updateAction(index, patch)}
+              />
             </fieldset>
           ))}
           {actions.length < (hasFlow ? MAX_FLOW_STEPS : MAX_PLAIN_STEPS) ? (
@@ -517,6 +526,8 @@ export function RuleBuilder({ orgId, lookups, edit }: Props) {
 }
 
 type FieldsProps = {
+  // whether the rule is a button rule (AUT-12: only a button rule may run one)
+  manual?: boolean;
   orgId: string;
   entity: Entity;
   action: Draft;
@@ -527,7 +538,7 @@ type FieldsProps = {
   onChange: (patch: Draft) => void;
 };
 
-function ActionFields({ orgId, entity, action, index, lookups, selfId, onChange }: FieldsProps) {
+function ActionFields({ manual, orgId, entity, action, index, lookups, selfId, onChange }: FieldsProps) {
   const n = index + 1;
   const memberSelect = (label: string) => (
     <SelectField label={label} value={action.user_id} onChange={(e) => onChange({ user_id: e.target.value })} controlSize="sm">
@@ -819,7 +830,10 @@ function ActionFields({ orgId, entity, action, index, lookups, selfId, onChange 
       );
     case "run_automation": {
       // AUT-12: another rule of the same record type; it runs with its own conditions and counts in the monthly runs
-      const rules = (lookups.automations ?? []).filter((a) => a.entity === entity && a.id !== selfId);
+      // a button rule is offered only to a button rule (it runs only when a person presses)
+      const rules = (lookups.automations ?? []).filter(
+        (a) => a.entity === entity && a.id !== selfId && (manual || a.triggerType !== "manual" || a.id === action.automation_id),
+      );
       return (
         <div className="space-y-2">
           {rules.length > 0 ? (

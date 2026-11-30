@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { fromDbRule, FEATURE_MISSING_FLOWS, toDbRule } from "@/features/automations/convert";
+import { fromDbRule, FEATURE_MISSING_FLOWS, RUN_MANUAL_TEXT, toDbRule } from "@/features/automations/convert";
 import { describeRule, STEP_ERRORS } from "@/features/automations/describe";
 import { actionOffered, actionsFor } from "@/features/automations/definitions";
 import { manualRunResult } from "@/features/automations/manual";
@@ -53,6 +53,10 @@ describe("AUT-12: the run_automation step", () => {
     const ok = build([{ type: "run_automation", automation_id: LEAD_RULE }]);
     expect(typeof ok === "string" ? ok : ok.actions).toEqual([{ type: "run_automation", automation_id: LEAD_RULE }]);
     expect(build([{ type: "run_automation", automation_id: CONTACT_RULE }])).toBe("האוטומציה שנבחרה להפעלה לא קיימת או שהיא לסוג רשומה אחר.");
+    // a button rule may be named only by a button rule
+    const button = "44444444-4444-4444-8444-444444444444";
+    const withButton = { ...lookups, automations: [...(lookups.automations ?? []), { id: button, name: "כפתור", entity: "lead", isActive: true, triggerType: "manual" }] };
+    expect(build([{ type: "run_automation", automation_id: button }], withButton)).toBe(RUN_MANUAL_TEXT);
     expect(build([{ type: "run_automation", automation_id: "33333333-3333-4333-8333-333333333333" }])).toBe(
       "האוטומציה שנבחרה להפעלה לא קיימת או שהיא לסוג רשומה אחר.",
     );
@@ -76,6 +80,8 @@ describe("AUT-12: the run_automation step", () => {
       "automation chain too deep",
       "the automation to run is not in the plan",
       "a button automation cannot wait",
+      "a wait does not run in a run a person started",
+      "a button automation runs only from a button",
       "the automation to run no longer exists",
       "the automation to run is off",
       "the automation to run was skipped",
@@ -141,6 +147,7 @@ describe("AUT-10: waits and branches", () => {
     const manual = ruleSchema.safeParse({ name: "כפתור", trigger: "lead:manual", conditions: [], actions: [{ type: "wait", amount: "1", unit: "days" }] });
     expect(manual.success && toDbRule(manual.data, lookups)).toBe(MANUAL_WAIT_TEXT);
     expect(dbErrorMessage({ code: "P0001", message: "x", hint: "automation:manual_wait" })).toContain("כפתור");
+    expect(dbErrorMessage({ code: "P0001", message: "x", hint: "automation:run_manual" })).toContain("רק אוטומציה של כפתור");
   });
 
   it("describes the steps, indents them, and reads the run log", () => {

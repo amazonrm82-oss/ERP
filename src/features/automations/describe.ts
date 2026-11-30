@@ -215,6 +215,10 @@ export const STEP_ERRORS: Record<string, string> = {
   "the business is closed": "נעצר: העסק סגור או לקריאה בלבד",
   // a button's rule never waits (the person's checks could not hold after a wait)
   "a button automation cannot wait": "אוטומציה של כפתור לא יכולה להמתין. כדאי להסיר את ההמתנה מהאוטומציה",
+  // a wait is never recorded in a run a person started (a button, a test run): the rest would run without them
+  "a wait does not run in a run a person started": "נעצר בהמתנה: הרצה שאדם הפעיל (כפתור או בדיקה) לא ממתינה, כי ההמשך היה רץ בלעדיו",
+  // a button rule runs only from a button (a person)
+  "a button automation runs only from a button": "לא הופעלה: אוטומציה של כפתור רצה רק כשמישהו לוחץ על הכפתור",
 };
 
 /**

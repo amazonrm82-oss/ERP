@@ -66,7 +66,7 @@ describe("automation chaining (AUT-12)", () => {
   beforeAll(async () => {
     owner = await createUser("chain-owner");
     org = await createOrg(owner.id, "עסק השרשראות");
-    for (const key of ["a1", "a2", "a3", "a4", "p1", "p2", "x1", "w1"]) await field(key);
+    for (const key of ["a1", "a2", "a3", "a4", "p1", "p2", "x1", "w1", "z1"]) await field(key);
   });
 
   it("the plan key: pro and business on, personal and basic off", async () => {
@@ -190,7 +190,7 @@ describe("automation chaining (AUT-12)", () => {
   });
 
   it("the step run_automation runs another rule of the same record type, with the chain", async () => {
-    const target = await rule("manual", {}, [{ type: "set_field", field: "cf:a4", value: "מהמופעל" }]);
+    const target = await rule("field_changed", { field: "cf:z1" }, [{ type: "set_field", field: "cf:a4", value: "מהמופעל" }]);
     const caller = await rule("created", {}, [{ type: "run_automation", automation_id: target }]);
     const lead = await insertLead(owner.id, org, { full_name: "ליד מפעיל" });
     await drain();
@@ -232,8 +232,33 @@ describe("automation chaining (AUT-12)", () => {
     await off(paid);
   });
 
+  it("a button rule runs only from a button: refused at save from another rule, and at run from an event", async () => {
+    const button = await rule("manual", {}, [{ type: "set_field", field: "cf:a4", value: "מכפתור" }]);
+    expect(
+      (await pgError(own((q) => q("insert into public.automations (organization_id, name, entity_type, trigger_type, actions) values ($1, 'אירוע', 'lead', 'created', $2)", [org, JSON.stringify([{ type: "run_automation", automation_id: button }])])))).hint,
+    ).toBe("automation:run_manual");
+    // a server-written event rule naming it: the step refuses, the button rule does not run
+    const event = await asAdmin(async (q) =>
+      (await one<{ id: string }>(q, "insert into public.automations (organization_id, name, entity_type, trigger_type, actions) values ($1, 'אירוע שרת', 'lead', 'created', $2) returning id", [org, JSON.stringify([{ type: "run_automation", automation_id: button }])])).id,
+    );
+    const lead = await insertLead(owner.id, org, { full_name: "ליד כפתור מאירוע" });
+    await drain();
+    expect(await asAdmin(async (q) => (await one<{ e: string }>(q, "select steps -> 0 ->> 'error' as e from public.automation_runs where automation_id = $1 and entity_id = $2", [event, lead])).e)).toBe(
+      "a button automation runs only from a button",
+    );
+    expect(await runsOf(button, lead)).toHaveLength(0);
+    await off(event);
+    // a button rule may run another button rule when a person presses
+    const outer = await rule("manual", {}, [{ type: "run_automation", automation_id: button }]);
+    const answer = await own(async (q) => (await one<{ a: Record<string, unknown> }>(q, "select public.run_manual_automation($1, $2, $3) as a", [org, outer, lead])).a);
+    expect(answer).toMatchObject({ ok: true });
+    expect((await runsOf(button, lead)).map((r) => r.status)).toEqual(["success"]);
+    await off(outer);
+    await off(button);
+  });
+
   it("the step that would run a rule already in the chain does not run it: a warning, no notice, not a failure", async () => {
-    const back = await rule("manual", {}, [{ type: "create_note", body: "לא אמור לרוץ" }]);
+    const back = await rule("field_changed", { field: "cf:z1" }, [{ type: "create_note", body: "לא אמור לרוץ" }]);
     const caller = await rule("created", {}, [{ type: "run_automation", automation_id: back }]);
     await asAdmin((q) => q("update public.automations set actions = $2 where id = $1", [back, JSON.stringify([{ type: "run_automation", automation_id: caller }])]));
     const lead = await insertLead(owner.id, org, { full_name: "ליד מפעיל לולאה" });
@@ -252,7 +277,7 @@ describe("automation chaining (AUT-12)", () => {
   });
 
   it("a person's save: the step needs the plan key, an existing rule of the same type, never the rule itself", async () => {
-    const leadRule = await rule("manual", {}, [{ type: "create_note", body: "x" }]);
+    const leadRule = await rule("field_changed", { field: "cf:z1" }, [{ type: "create_note", body: "x" }]);
     const contactRule = await rule("manual", {}, [{ type: "create_note", body: "x" }], "contact");
     const bad = (actions: unknown[]) =>
       pgError(own((q) => q("insert into public.automations (organization_id, name, entity_type, trigger_type, actions) values ($1, 'רע', 'lead', 'created', $2)", [org, JSON.stringify(actions)])));
@@ -283,7 +308,7 @@ describe("automation chaining (AUT-12)", () => {
   });
 
   it("at run time a rule with a flow step is skipped without the key, and logged", async () => {
-    const target = await rule("manual", {}, [{ type: "create_note", body: "x" }]);
+    const target = await rule("field_changed", { field: "cf:z1" }, [{ type: "create_note", body: "x" }]);
     const caller = await rule("created", {}, [{ type: "run_automation", automation_id: target }]);
     const button = await rule("manual", {}, [{ type: "run_automation", automation_id: target }]);
     await setFlows(false);
@@ -304,7 +329,7 @@ describe("automation chaining (AUT-12)", () => {
   });
 
   it("a nested run keeps the outer run's settings: steps after the step still run as an automation", async () => {
-    const target = await rule("manual", {}, [{ type: "create_note", body: "פנימי" }]);
+    const target = await rule("field_changed", { field: "cf:z1" }, [{ type: "create_note", body: "פנימי" }]);
     const caller = await rule("created", {}, [{ type: "run_automation", automation_id: target }, { type: "set_field", field: "cf:p2", value: "אחרי" }]);
     const lead = await insertLead(owner.id, org, { full_name: "ליד הגדרות" });
     await drain();

@@ -38,7 +38,10 @@
 -- * Step run_automation {automation_id}: an active rule of the same business and record type, never the rule itself (a
 --   person's save, trigger automations_flow_check, hint automation:run_automation). It runs through app.execute_automation
 --   (its own conditions, the 20-a-day guard, AUT-07's count, its own run log, run key 'chain:<uuid>') with the chain, while
---   the target's trigger is in the plan (app.automation_trigger_flags_ok). A target already in the chain is not run (the
+--   the target's trigger is in the plan (app.automation_trigger_flags_ok). A target of the trigger 'manual' (a button rule)
+--   runs only while the run has a session (a person pressed or tested; auth.uid() is not null), never from an event,
+--   a schedule or a resumed wait; a rule that is not a button rule may not name one (a person's save, hint
+--   automation:run_manual, added by AUT-10's flow check). A target already in the chain is not run (the
 --   step is ok with a warning, no notice); past depth 3 the step is ok with the warning 'automation chain too deep' and the
 --   notice is sent: neither makes the run fail.
 -- * app.automation_run_steps(rule, record, run): the one step runner. In this file: the rule's steps in order, the plain
@@ -328,6 +331,10 @@ begin
   -- AUT-04 / LNK-05: the target's trigger must be in the plan, as for any of its runs
   if not app.automation_trigger_flags_ok(p_auto.organization_id, v_target.trigger_type) then
     return jsonb_build_object('action', 'run_automation', 'status', 'error', 'error', 'the automation to run is not in the plan');
+  end if;
+  -- a button rule runs only while a person pressed (or tested): never from a run without a session
+  if v_target.trigger_type = 'manual' and auth.uid() is null then
+    return jsonb_build_object('action', 'run_automation', 'status', 'error', 'error', 'a button automation runs only from a button');
   end if;
   -- (591) ב: a rule already in the chain is not run again; no notice
   if v_chain ? v_target.id::text then

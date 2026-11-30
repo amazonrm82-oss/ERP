@@ -17,6 +17,9 @@ import { customDefinition, setFieldDraft, setFieldRelativeDraft, setFieldValue }
 
 export const REASON_REQUIRED = "יש לבחור סיבה לסטטוס \"לא רלוונטי\".";
 
+/** A button rule runs only from a button, so only a button rule may run one (hint automation:run_manual). */
+export const RUN_MANUAL_TEXT = "אוטומציה של כפתור רצה רק כשמישהו לוחץ על הכפתור, ולכן רק אוטומציה של כפתור יכולה להפעיל אותה.";
+
 /** AUT-12 (owner (583) ב): a chaining, wait or branch step on a plan without automation_flows. */
 export const FEATURE_MISSING_FLOWS = "שרשור אוטומציות, המתנה ופיצול לענפים אינם כלולים בחבילה הנוכחית.";
 
@@ -194,6 +197,8 @@ export function toDbRule(rule: Rule, lookups: Lookups): DbRule | string {
       if (!lookups.automationFlows) return FEATURE_MISSING_FLOWS;
       const target = (lookups.automations ?? []).find((a) => a.id === action.automation_id);
       if (!target || target.entity !== entity) return "האוטומציה שנבחרה להפעלה לא קיימת או שהיא לסוג רשומה אחר.";
+      // a button rule runs only from a button: only a button rule may name one (the database refuses it too)
+      if (target.triggerType === "manual" && !trigger.manual) return RUN_MANUAL_TEXT;
       actions.push({ type: "run_automation", automation_id: action.automation_id });
     } else {
       // AUT-10: a wait (a fixed time, or until conditions hold) or a branch marker; all need automation_flows (583 ב)
