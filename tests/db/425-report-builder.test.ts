@@ -254,7 +254,8 @@ describe("running a report with the viewer's rights", () => {
     expect(r.current).toBe(3);
     expect(r.previous).toBe(1);
     // the dashboard's dates replace the report's own period
-    const day = (d: number) => new Date(Date.now() - d * 86400000).toISOString().slice(0, 10);
+    // business days, in the business zone (Asia/Jerusalem, the default): a UTC date is a day off after midnight in Israel
+    const day = (d: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jerusalem" }).format(new Date(Date.now() - d * 86400000));
     const ranged = await run(owner.id, org, { object: "lead", view: "number" }, { from: day(45), to: day(35) });
     expect(ranged.current).toBe(1);
     // and narrow the other views by the report's date field
@@ -483,7 +484,8 @@ describe("speed of the bounded objects", () => {
     await asAdmin((q) => q("analyze public.leads, public.meetings, public.tasks"));
   });
 
-  const day = (d: number) => new Date(Date.now() - d * 86400000).toISOString().slice(0, 10);
+  // business days, in the business zone (the default Asia/Jerusalem)
+  const day = (d: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jerusalem" }).format(new Date(Date.now() - d * 86400000));
 
   it("a bounded report says its period and reads only that range", async () => {
     const r = await run(owner.id, org, { object: "task", groups: ["status"] });
