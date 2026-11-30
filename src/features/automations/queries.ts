@@ -12,6 +12,7 @@ import { getOrgContext } from "@/features/shell/queries";
 import { RECORD_TYPES } from "@/lib/record-types";
 
 import { EMAIL_AUTOMATION_TYPES } from "./send-email";
+import { parseVersions, type AutomationVersion } from "./versions";
 import { SMS_AUTOMATION_TYPES } from "./send-sms";
 import { createClient } from "@/lib/supabase/server";
 import { must, errorCode } from "@/lib/db-read";
@@ -298,13 +299,15 @@ export type RunItem = {
   retryCount: number;
   nextRetryAt: string | null;
   retryNote: string | null;
+  // AUT-11: the version of the rule the run ran (null for a run logged before versions)
+  versionNo: number | null;
 };
 
 export async function listRuns(orgId: string, automationId: string): Promise<RunItem[]> {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("automation_runs")
-    .select("id, status, entity_type, entity_id, created_at, steps, retry_count, next_retry_at, retry_note")
+    .select("id, status, entity_type, entity_id, created_at, steps, retry_count, next_retry_at, retry_note, version_no")
     .eq("organization_id", orgId)
     .eq("automation_id", automationId)
     .order("created_at", { ascending: false })
@@ -331,7 +334,18 @@ export async function listRuns(orgId: string, automationId: string): Promise<Run
     retryCount: row.retry_count ?? 0,
     nextRetryAt: row.next_retry_at ?? null,
     retryNote: row.retry_note ?? null,
+    versionNo: row.version_no ?? null,
   }));
+}
+
+/** AUT-11: the newest 20 versions of a rule, newest first (public.automation_versions; a failed read throws). */
+export async function listVersions(orgId: string, automationId: string): Promise<AutomationVersion[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("automation_versions", { p_org: orgId, p_automation: automationId });
+  if (error) {
+    throw new Error(`automation versions query failed: ${errorCode(error)}`);
+  }
+  return parseVersions(data);
 }
 
 /** Recent records of a type, to pick one for a test run. */

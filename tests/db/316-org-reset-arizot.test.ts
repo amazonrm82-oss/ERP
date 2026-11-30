@@ -65,6 +65,9 @@ const KEPT = new Set([
   "app.punch_card_alert_orgs", "app.punch_card_alert_turns", "app.punch_card_template_seeds", "app.qr_external_blocks",
   "app.schedule_business_turns", "app.subprocessor_notices", "app.support_request_notes", "app.support_request_reads",
   "app.support_sessions", "app.trial_end_transitions",
+  // AUT-11 / AUT-12 (after the script): the kept automations keep their saved versions and the days a stopped chain was
+  // noticed; the script does not know the tables (app.automation_waits cascades with the removed runs, so it empties)
+  "app.automation_versions", "app.automation_chain_notices",
 ]);
 // kept tables whose content the reset changes by design: the record counter follows the removed records
 const KEPT_CHANGING = new Set(["public.org_usage"]);

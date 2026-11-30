@@ -7,14 +7,15 @@ import { Badge } from "@/components/ui/badge";
 import { buttonClasses } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { BackIcon } from "@/components/ui/icons";
-import { deleteAutomationAction, setAutomationActiveAction } from "@/features/automations/actions";
+import { deleteAutomationAction, restoreAutomationVersionAction, setAutomationActiveAction } from "@/features/automations/actions";
 import { DormantActivationDialog } from "@/features/automations/components/dormant-activation-dialog";
 import { TestRunForm } from "@/features/automations/components/test-run-form";
 import { DORMANT_ASK_PARAM, DORMANT_TRIGGER, shouldAskDormant } from "@/features/automations/dormant-activation";
 import { ACTION_LABELS, type ActionType } from "@/features/automations/definitions";
 import { actionsMissingReason } from "@/features/automations/convert";
 import { describeRule, quotaSkipLabel, retryLine, STEP_ERRORS, stepWarningTexts } from "@/features/automations/describe";
-import { getAutomation, getDormantCount, getLookups, listRuns, listTestRecords } from "@/features/automations/queries";
+import { getAutomation, getDormantCount, getLookups, listRuns, listTestRecords, listVersions } from "@/features/automations/queries";
+import { KEPT_VERSIONS, versionSaver } from "@/features/automations/versions";
 import { canManageAutomations } from "@/features/permissions/keys";
 import { getMyPermissions } from "@/features/permissions/queries";
 import { ruleAuthorshipLine } from "@/features/automations/authorship";
@@ -50,13 +51,15 @@ export default async function AutomationPage({ params, searchParams }: Props) {
   if (!automation) {
     notFound();
   }
-  const [lookups, runs, records, people] = await Promise.all([
+  const [lookups, runs, records, versions] = await Promise.all([
     getLookups(orgId),
     listRuns(orgId, automationId),
     listTestRecords(orgId, automation.entity),
-    // PRM-01: who made the rule and who changed it last
-    getUserNames([automation.createdBy, automation.updatedBy].filter((id): id is string => !!id)),
+    // AUT-11: the newest 20 versions
+    listVersions(orgId, automationId),
   ]);
+  // PRM-01: who made the rule and who changed it last; AUT-11: who saved each version
+  const people = await getUserNames([automation.createdBy, automation.updatedBy, ...versions.map((v) => v.savedBy)]);
   const description = describeRule(automation, lookups);
   // RET-01 (64) ג: right after a dormant rule is switched on, ask about the customers already dormant
   const today = zoneDate(new Date(), org.timeZone);
@@ -172,6 +175,7 @@ export default async function AutomationPage({ params, searchParams }: Props) {
                   <p className="flex flex-wrap items-center gap-2 text-sm">
                     <Badge tone={status.tone}>{quotaSkipLabel(run) ?? status.label}</Badge>
                     <span className="text-ink-soft">{formatDateTime(run.createdAt)}</span>
+                    {run.versionNo ? <span className="text-ink-soft">גרסה {run.versionNo}</span> : null}
                     {recordPath ? (
                       <Link href={recordPath(orgId, run.entityId)} className="text-accent underline underline-offset-4">
                         לרשומה
@@ -204,6 +208,59 @@ export default async function AutomationPage({ params, searchParams }: Props) {
           </ul>
         )}
       </Card>
+
+      {versions.length > 0 ? (
+        <Card aria-labelledby="versions-title">
+          <CardHeader id="versions-title" title="גרסאות" />
+          <p className="px-4 pt-3 text-sm text-ink-soft sm:px-5">
+            כל שמירה של האוטומציה נשמרת כגרסה, עד {KEPT_VERSIONS} הגרסאות האחרונות. חזרה לגרסה שומרת אותה כגרסה חדשה, והאוטומציה נשארת פעילה או
+            כבויה כמו עכשיו. הרצות שממתינות ממשיכות לפי הגרסה שבה התחילו.
+          </p>
+          <ul className="divide-y divide-line">
+            {versions.map((version, index) => {
+              const summary = describeRule(
+                { entity: automation.entity, triggerType: version.triggerType, triggerConfig: version.triggerConfig, conditions: version.conditions, actions: version.actions },
+                lookups,
+              );
+              return (
+                <li key={version.versionNo} className="space-y-1 px-4 py-3 sm:px-5">
+                  <p className="flex flex-wrap items-center gap-2 text-sm">
+                    <span className="font-semibold">גרסה {version.versionNo}</span>
+                    {index === 0 ? <Badge tone="success">הנוכחית</Badge> : null}
+                    <span className="text-ink-soft">
+                      {formatDateTime(version.savedAt)} · {versionSaver(version.savedBy, people)}
+                    </span>
+                    {version.restoredFrom ? <span className="text-ink-soft">(חזרה לגרסה {version.restoredFrom})</span> : null}
+                  </p>
+                  <details className="text-sm">
+                    <summary className="cursor-pointer text-accent">מה היה בגרסה</summary>
+                    <div className="mt-1 space-y-1 text-ink-soft">
+                      <p>שם: {version.name}</p>
+                      <p>כאשר {summary.when}</p>
+                      {summary.conditions.length > 0 ? <p>אם {summary.conditions.join(" · ")}</p> : null}
+                      <ol className="ms-5 list-decimal">
+                        {summary.actions.map((a, i) => (
+                          <li key={i}>{a}</li>
+                        ))}
+                      </ol>
+                    </div>
+                  </details>
+                  {canWrite && index > 0 ? (
+                    <ActionButton
+                      action={restoreAutomationVersionAction.bind(null, orgId, automation.id, version.versionNo)}
+                      pendingText="חוזרים לגרסה…"
+                      variant="secondary"
+                      confirm={`לחזור לגרסה ${version.versionNo}? מה שיש עכשיו יישמר כגרסה קודמת.`}
+                    >
+                      חזרה לגרסה {version.versionNo}
+                    </ActionButton>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        </Card>
+      ) : null}
 
       {canWrite ? (
         <ActionButton

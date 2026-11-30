@@ -1753,6 +1753,8 @@ export type AutomationRunRow = {
   event_facts: Json | null;
   // AUT-12: the rule ids of the chain that led to the run, this run's rule last (server-written)
   chain: Json | null;
+  // AUT-11: the version of the rule the run ran (server-written)
+  version_no: number | null;
 };
 
 export type NotificationRow = {
@@ -5961,6 +5963,10 @@ export type Database = {
       // AUT-03: the card's manual rules ([{id, name}]) and running one ({ok, status} | {ok: false, reason})
       manual_automations: { Args: { p_org: string; p_entity: string; p_record: string }; Returns: Json };
       run_manual_automation: { Args: { p_org: string; p_automation: string; p_record: string }; Returns: Json };
+      // AUT-11: the newest 20 versions of a rule ([{version_no, name, trigger_type, ..., saved_by, saved_at, restored_from}])
+      automation_versions: { Args: { p_org: string; p_automation: string }; Returns: Json };
+      // AUT-11: an ordinary save of a version under the caller's rights ({ok, unchanged} or {ok: false, reason})
+      automation_version_restore: { Args: { p_org: string; p_automation: string; p_version: number }; Returns: Json };
       convert_lead: {
         Args: {
           p_lead_id: string;

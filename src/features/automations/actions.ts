@@ -14,6 +14,7 @@ import { backfillMessage, DORMANT_ASK_PARAM, DORMANT_TRIGGER, parseBackfillAnswe
 import { readLookups } from "./queries";
 import { ruleSchema } from "./schema";
 import { TEMPLATES } from "./templates";
+import { restoreMessage } from "./versions";
 
 const RUN_MESSAGES: Record<string, string> = {
   success: "הבדיקה הסתיימה: כל הפעולות בוצעו.",
@@ -188,6 +189,26 @@ export async function runDormantBackfillAction(orgId: string, id: string): Promi
   revalidatePath(paths.settingsAutomation(orgId, id));
   const total = sumBackfill([answer]);
   return { ok: true, message: backfillMessage(total), data: { more: total.more } };
+}
+
+/** AUT-11: goes back to a saved version of the rule (an ordinary save under the person's rights, kept as a new version). */
+export async function restoreAutomationVersionAction(orgId: string, id: string, versionNo: number): Promise<ActionResult> {
+  if (!Number.isSafeInteger(versionNo) || versionNo < 1) return fail(INVALID_ARGS);
+  const context = await actionContext(orgId, id);
+  if (!context.ok) {
+    return context;
+  }
+  const { data, error } = await context.supabase.rpc("automation_version_restore", { p_org: orgId, p_automation: id, p_version: versionNo });
+  if (error) {
+    return fail(dbErrorMessage(error, "לא הצלחנו לחזור לגרסה. נסו שוב."));
+  }
+  const answer = restoreMessage(data);
+  if (!answer.ok) {
+    return fail(answer.message);
+  }
+  revalidatePath(paths.settingsAutomations(orgId));
+  revalidatePath(paths.settingsAutomation(orgId, id));
+  return { ok: true, message: answer.message };
 }
 
 export async function deleteAutomationAction(orgId: string, id: string): Promise<ActionResult> {

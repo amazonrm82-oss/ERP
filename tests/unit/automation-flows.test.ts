@@ -6,6 +6,7 @@ import { actionOffered, actionsFor } from "@/features/automations/definitions";
 import { manualRunResult } from "@/features/automations/manual";
 import type { Lookups } from "@/features/automations/queries";
 import { ruleSchema } from "@/features/automations/schema";
+import { KEPT_VERSIONS, parseVersions, restoreMessage, versionSaver } from "@/features/automations/versions";
 import { dbErrorMessage } from "@/lib/errors";
 
 const LEAD_RULE = "11111111-1111-4111-8111-111111111111";
@@ -77,5 +78,30 @@ describe("AUT-12: the run_automation step", () => {
     expect(dbErrorMessage({ code: "P0001", message: "x", hint: "feature:automation_flows" })).toContain("שרשור אוטומציות");
     expect(dbErrorMessage({ code: "P0001", message: "x", hint: "automation:run_automation" })).toContain("לא יכולה להפעיל את עצמה");
     expect(manualRunResult({ ok: false, reason: "limit", detail: "feature" }).message).toContain("אינם כלולים בחבילה");
+  });
+});
+
+describe("AUT-11: versions", () => {
+  it("parses the list, drops what is malformed, and names who saved", () => {
+    const versions = parseVersions([
+      { version_no: 3, name: "ג", trigger_type: "created", trigger_config: {}, conditions: [], actions: [{ type: "create_note", body: "x" }], is_active: true, saved_by: "u1", saved_at: "2026-11-30T10:00:00Z", restored_from: 1 },
+      { version_no: "2", name: "ב" },
+      null,
+    ]);
+    expect(versions).toEqual([
+      { versionNo: 3, name: "ג", triggerType: "created", triggerConfig: {}, conditions: [], actions: [{ type: "create_note", body: "x" }], isActive: true, savedBy: "u1", savedAt: "2026-11-30T10:00:00Z", restoredFrom: 1 },
+    ]);
+    expect(parseVersions("x")).toEqual([]);
+    const names = new Map([["u1", "דנה"]]);
+    expect(versionSaver("u1", names)).toBe("דנה");
+    expect(versionSaver(null, names)).toBe("המערכת");
+    expect(versionSaver("u2", names)).toBe("משתמש/ת שכבר לא בעסק");
+  });
+
+  it("the restore answer reads in Hebrew", () => {
+    expect(restoreMessage({ ok: true, unchanged: false })).toEqual({ ok: true, message: "האוטומציה חזרה לגרסה שנבחרה. השמירה נוספה כגרסה חדשה." });
+    expect(restoreMessage({ ok: true, unchanged: true }).ok).toBe(true);
+    expect(restoreMessage({ ok: false, reason: "not_found" }).ok).toBe(false);
+    expect(KEPT_VERSIONS).toBe(20);
   });
 });
