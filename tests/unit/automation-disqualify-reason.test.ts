@@ -153,6 +153,7 @@ describe("run log warnings", () => {
       "the automation to run did not run: its conditions do not hold",
       "the automation to run had steps that failed",
       "the automation to run is already in this chain",
+      "the automation to run stopped at a wait",
       "the business-day offset is invalid",
       "the customer is on hold",
       "the customer's company is on hold",

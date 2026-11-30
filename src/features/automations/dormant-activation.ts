@@ -37,6 +37,9 @@ export function dormantCheckboxLabel(count: number): string {
   return count === 1 ? "כן, להריץ את הכלל גם על הלקוח הרדום הקיים" : `כן, להריץ את הכלל גם על ${count} הלקוחות הרדומים הקיימים`;
 }
 
+/** AUT-10: a dormant rule that waits is not run on the customers already dormant; it runs on those who become dormant from now. */
+export const DORMANT_WAIT_LINE = "לכלל יש המתנה, ולכן אי אפשר להריץ אותו על הלקוחות שכבר רדומים. הוא ירוץ על מי שיהפוך לרדום מהיום.";
+
 export const DORMANT_NOT_ASKED_LINE = "בלי סימון, הכלל ירוץ רק על מי שיהפוך לרדום מהיום.";
 
 export type BackfillAnswer =
@@ -79,6 +82,8 @@ export function sumBackfill(answers: BackfillAnswer[]): { ran: number; skipped: 
 export function backfillMessage(total: ReturnType<typeof sumBackfill>): string {
   if (total.refused === "done" && total.ran === 0) return "הכלל כבר הורץ על הלקוחות הרדומים הקיימים.";
   if (total.refused === "inactive") return "האוטומציה כבויה. אפשר להפעיל אותה ולנסות שוב.";
+  // AUT-10: a rule that waits does not run on the customers already dormant (the run would start in your session)
+  if (total.refused === "wait") return DORMANT_WAIT_LINE;
   if (total.ran === 0 && total.skipped === 0 && !total.more && !total.quota) return "אין עוד לקוחות רדומים להריץ עליהם את הכלל.";
   const parts = [total.ran === 1 ? "הכלל הורץ על לקוח רדום אחד." : `הכלל הורץ על ${total.ran} לקוחות רדומים.`];
   if (total.quota) parts.push("חלק מהלקוחות לא טופלו, כי מכסת ההרצות החודשית של האוטומציות נגמרה.");

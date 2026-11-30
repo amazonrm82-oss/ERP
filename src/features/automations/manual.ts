@@ -38,12 +38,16 @@ const REASON_MESSAGES: Record<string, string> = {
 // AUT-12 (owner (583) ב): a rule with chaining, a wait or a branch on a plan without the key
 const FEATURE_MESSAGE = "האוטומציה כוללת שרשור, המתנה או פיצול לענפים, שאינם כלולים בחבילה הנוכחית.";
 
+const WAIT_STOPPED_MESSAGE = "האוטומציה רצה, אבל אוטומציה שהיא הפעילה נעצרה בהמתנה: הרצה מכפתור לא ממתינה. כדאי להסיר את ההמתנה מהאוטומציה ההיא.";
+
 const QUOTA_MESSAGE = "ההרצות החודשיות של החבילה נוצלו. האוטומציה תוכל לרוץ שוב בתחילת החודש הבא או אחרי הגדלת החבילה.";
 
 /** public.run_manual_automation's answer -> {ok, message} in Hebrew. */
 export function manualRunResult(data: unknown): { ok: boolean; message: string } {
   const answer = data && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, unknown>) : {};
   if (answer.ok === true) {
+    // AUT-10: a rule the press chained stopped at a wait (a run a person started never waits)
+    if (answer.warning === "wait") return { ok: true, message: WAIT_STOPPED_MESSAGE };
     return { ok: true, message: STATUS_MESSAGES[String(answer.status)] ?? "האוטומציה רצה." };
   }
   if (answer.reason === "limit" && answer.detail === "quota") return { ok: false, message: QUOTA_MESSAGE };

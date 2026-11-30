@@ -52,7 +52,8 @@
 --   for a run of the explicit step (run key 'chain:', as 'manual:'): the target's trigger never fired, so there is no event
 --   to judge again; nor for a rule holding a wait or a branch step (AUT-10: its steps do not line up with its actions).
 -- * AUT-07: every chained run goes through app.execute_automation and is counted (a manual test run still is not).
--- * public.run_manual_automation (021000's body): a skip for the plan key answers detail 'feature'.
+-- * public.run_manual_automation (021000's body): a skip for the plan key answers detail 'feature'; a press whose chained
+--   rule stopped at a wait (AUT-10) answers ok with warning 'wait'.
 -- * Every other reader of `app.automation_running` (notifications, the audit, the contact stamp, ...) is unchanged: a
 --   chained run runs with it 'on' exactly as a first run does. app.process_outbox is the only reader of payload.origin.
 -- Every statement is safe to run twice. No drops, no row removal.
@@ -311,6 +312,7 @@ declare
   v_chain jsonb := app.automation_chain_read('app.automation_chain');
   v_prev_parent text := current_setting('app.automation_chain_parent', true);
   v_status text;
+  v_refused text;
 begin
   if jsonb_array_length(v_chain) = 0 then
     v_chain := jsonb_build_array(p_auto.id::text);
@@ -346,8 +348,16 @@ begin
     return jsonb_build_object('action', 'run_automation', 'status', 'ok', 'warning', 'automation chain too deep');
   end if;
   perform set_config('app.automation_chain_parent', v_chain::text, true);
+  v_refused := current_setting('app.automation_wait_refused', true);
+  perform set_config('app.automation_wait_refused', '', true);
   v_status := app.execute_automation(v_target, p_entity_id, 'chain:' || gen_random_uuid());
   perform set_config('app.automation_chain_parent', coalesce(v_prev_parent, ''), true);
+  -- AUT-10: the chained run stopped at a wait (a run a person started never waits): the step says so; the mark stays on
+  -- for the press that started it
+  if current_setting('app.automation_wait_refused', true) = 'on' then
+    return jsonb_build_object('action', 'run_automation', 'status', 'ok', 'warning', 'the automation to run stopped at a wait');
+  end if;
+  perform set_config('app.automation_wait_refused', coalesce(v_refused, ''), true);
   return case
     when v_status is null then
       jsonb_build_object('action', 'run_automation', 'status', 'ok', 'warning', 'the automation to run did not run: its conditions do not hold')
@@ -832,6 +842,7 @@ begin
   if not found or app.manual_automation_record(p_org, v_auto.entity_type, p_record) is null then
     return jsonb_build_object('ok', false, 'reason', 'not_found');
   end if;
+  perform set_config('app.automation_wait_refused', '', true);
   v_status := app.execute_automation(v_auto, p_record, v_key);
   if v_status is null then
     return jsonb_build_object('ok', false, 'reason', 'conditions');
@@ -843,6 +854,10 @@ begin
       'detail', case when v_error = 'the monthly automation runs of the plan are used up' then 'quota'
                      when v_error = 'advanced automations are not in the plan' then 'feature'
                      else 'daily' end);
+  end if;
+  -- AUT-10: a rule it chained stopped at a wait (a press never waits): the answer carries the warning
+  if current_setting('app.automation_wait_refused', true) = 'on' then
+    return jsonb_build_object('ok', true, 'status', v_status, 'warning', 'wait');
   end if;
   return jsonb_build_object('ok', true, 'status', v_status);
 end;

@@ -33,6 +33,14 @@
 --   run at that step with the error 'a wait does not run in a run a person started' (no wait row), so nothing ever runs
 --   later without the person whose checks a step needs (the collection right, the 30-an-hour limits, pressed_by, the
 --   audit's actor). Runs without a session (the outbox, the schedules, a retry, a resumed wait) wait as designed.
+--   A press whose chained rule stopped this way still answers ok, with the warning 'wait' (public.run_manual_automation,
+--   021420; the transaction-local mark app.automation_wait_refused). Saving is refused for a button rule naming a rule
+--   that waits, for adding a wait to a rule a button rule names (automation:manual_wait), and for turning a rule into a
+--   button rule while a rule that is not a button rule names it (automation:run_manual).
+-- * Dormant backfill: public.run_dormant_backfill (021140's body) runs in the person's session, so it refuses a rule that
+--   holds a wait ({ok: false, reason: 'wait'}; the rule page does not offer it). Dormant-backfill runs (run keys
+--   'dormant:') are the only person-started runs AUT-06 may retry later without the session; that is how a dormant rule
+--   normally runs (its scan has no session either).
 -- * The steps' size: the constraint automations_actions_check (0009: 1..10 steps) becomes app.automation_actions_ok
 --   (definer, pure, executable by authenticated and service_role so every writer can write a rule): 1..60 steps that the
 --   parser accepts, and at most 10 for a rule without a wait or a branch.
@@ -328,6 +336,23 @@ begin
   if tg_op = 'UPDATE' and new.actions is not distinct from old.actions and new.trigger_type is not distinct from old.trigger_type then
     return new;
   end if;
+  -- the rule as a run_automation target of other rules (an update: the rule exists for others to name)
+  if tg_op = 'UPDATE' then
+    -- turned into a button rule while a rule that is not a button rule names it
+    if new.trigger_type = 'manual' and old.trigger_type is distinct from 'manual' and exists (
+         select 1 from public.automations a
+          where a.organization_id = new.organization_id and a.id <> new.id and a.trigger_type <> 'manual'
+            and a.actions @> jsonb_build_array(jsonb_build_object('type', 'run_automation', 'automation_id', new.id::text))) then
+      raise exception 'only a button automation may run a button automation' using errcode = 'P0001', hint = 'automation:run_manual';
+    end if;
+    -- a wait added to a rule that a button rule names
+    if app.automation_has_wait(new.actions) and not app.automation_has_wait(old.actions) and exists (
+         select 1 from public.automations a
+          where a.organization_id = new.organization_id and a.id <> new.id and a.trigger_type = 'manual'
+            and a.actions @> jsonb_build_array(jsonb_build_object('type', 'run_automation', 'automation_id', new.id::text))) then
+      raise exception 'a button automation cannot run an automation that waits' using errcode = 'P0001', hint = 'automation:manual_wait';
+    end if;
+  end if;
   if not app.automation_uses_flow(new.actions) then
     return new;
   end if;
@@ -464,6 +489,8 @@ begin
       -- they chain): the rest would run later without the person whose checks a step needs
       v_steps := v_steps || jsonb_build_array(jsonb_build_object('action', 'wait', 'status', 'error',
                'error', 'a wait does not run in a run a person started'));
+      -- told to the press that started it (public.run_manual_automation) and to the step that chained it
+      perform set_config('app.automation_wait_refused', 'on', true);
       exit;
 
     elsif v_type = 'wait' then
@@ -817,6 +844,114 @@ begin
   end if;
 end;
 $$;
+
+-- ----------------------------------------------------------------------------
+-- public.run_dormant_backfill: 021140's body; a rule that waits is refused up front
+-- ----------------------------------------------------------------------------
+create or replace function public.run_dormant_backfill(p_org uuid, p_automation uuid) returns jsonb
+language plpgsql security definer
+set search_path = ''
+as $$
+declare
+  v_auto public.automations%rowtype;
+  v_state app.dormant_backfills%rowtype;
+  v_months integer;
+  v_runs_cap integer := app.dormant_backfill_runs_cap();
+  v_rows_cap integer := app.dormant_backfill_rows_cap();
+  v_after uuid := '00000000-0000-0000-0000-000000000000';
+  v_row record;
+  v_key text;
+  v_status text;
+  v_examined integer := 0;
+  v_ran integer := 0;
+  v_skipped integer := 0;
+  v_quota boolean := false;
+  v_more boolean := false;
+begin
+  if not app.can_manage_automations(p_org) or not app.org_writable(p_org) then
+    raise exception 'not permitted' using errcode = '42501';
+  end if;
+  -- the rule, locked: two calls for one rule wait for each other
+  select a.* into v_auto from public.automations a
+   where a.organization_id = p_org and a.id = p_automation for update;
+  if not found then
+    raise exception 'not permitted' using errcode = '42501';
+  end if;
+  if v_auto.trigger_type is distinct from 'customer_dormant' or v_auto.entity_type not in ('contact', 'company') then
+    raise exception 'not a dormant customer rule' using errcode = '22023', hint = 'dormant_backfill:rule';
+  end if;
+  if not v_auto.is_active or v_auto.dormant_from is null then
+    return jsonb_build_object('ok', false, 'reason', 'inactive');
+  end if;
+  -- AUT-10: this call runs in the person's session, where a wait is never recorded; a rule that waits is refused up front
+  -- (the screen does not offer it), so no run of a customer is spent on a run that stops at its wait
+  if app.automation_has_wait(v_auto.actions) then
+    return jsonb_build_object('ok', false, 'reason', 'wait');
+  end if;
+  select * into v_state from app.dormant_backfills b where b.automation_id = v_auto.id;
+  if found and v_state.dormant_from = v_auto.dormant_from then
+    if v_state.done_at is not null then
+      return jsonb_build_object('ok', false, 'reason', 'done');
+    end if;
+    v_after := coalesce(v_state.after_id, v_after);
+  end if;
+  v_months := v_auto.dormant_from_months;
+  if v_months is null then
+    select m.dormant_months into v_months from app.customer_status_months(p_org) m;
+  end if;
+
+  -- by id from the cursor; every row reached counts toward the rows cap
+  for v_row in
+    select r.id, r.last_purchase_on from app.dormant_customer_rows(p_org, v_auto.entity_type, v_after, v_rows_cap) r
+  loop
+    if v_ran + v_skipped >= v_runs_cap then
+      v_more := true;
+      exit;
+    end if;
+    v_examined := v_examined + 1;
+    v_after := v_row.id;
+    -- only those already dormant when the rule was switched on: the others belong to the scan
+    continue when app.dormant_day(v_row.last_purchase_on, v_months) >= v_auto.dormant_from;
+    v_key := 'dormant:' || v_row.id || ':' || v_row.last_purchase_on;
+    continue when exists (select 1 from public.automation_runs r where r.automation_id = v_auto.id and r.run_key = v_key);
+    v_status := app.execute_automation(v_auto, v_row.id, v_key);
+    if v_status = 'skipped' then
+      v_skipped := v_skipped + 1;
+      -- AUT-07: the month's runs are used up; stop here
+      if exists (select 1 from public.automation_runs r
+                  where r.automation_id = v_auto.id and r.run_key = v_key and r.status = 'skipped'
+                    and r.steps -> 0 ->> 'error' = 'the monthly automation runs of the plan are used up') then
+        v_quota := true;
+        exit;
+      end if;
+    elsif v_status is not null then
+      v_ran := v_ran + 1;
+    end if;
+  end loop;
+  -- the rows cap reached: the list may go on
+  if not v_quota and v_examined >= v_rows_cap then
+    v_more := true;
+  end if;
+
+  insert into app.dormant_backfills as b (automation_id, organization_id, dormant_from, after_id, runs, done_at, updated_at)
+  values (v_auto.id, p_org, v_auto.dormant_from, v_after, v_ran, case when v_more or v_quota then null else now() end, now())
+  on conflict (automation_id) do update
+     set dormant_from = excluded.dormant_from,
+         after_id = excluded.after_id,
+         runs = case when b.dormant_from = excluded.dormant_from then b.runs else 0 end + excluded.runs,
+         done_at = excluded.done_at,
+         updated_at = now();
+
+  insert into public.audit_log (organization_id, actor_id, action, entity_type, entity_id, changes)
+  values (p_org, auth.uid(), 'dormant_backfill', 'automations', v_auto.id,
+          jsonb_build_object('count', v_ran, 'skipped', v_skipped, 'examined', v_examined, 'dormant_from', v_auto.dormant_from,
+                             'more', v_more, 'quota', v_quota));
+
+  return jsonb_build_object('ok', true, 'ran', v_ran, 'skipped', v_skipped, 'more', v_more, 'quota', v_quota);
+end;
+$$;
+revoke all on function public.run_dormant_backfill(uuid, uuid) from public, anon;
+grant execute on function public.run_dormant_backfill(uuid, uuid) to authenticated;
 
 -- ----------------------------------------------------------------------------
 -- public.plans_public: 021411's body plus 'automation_flows' (a built capability of PLAN_CAPABILITIES, after 'branches';

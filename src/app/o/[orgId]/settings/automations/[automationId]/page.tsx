@@ -10,7 +10,7 @@ import { BackIcon } from "@/components/ui/icons";
 import { deleteAutomationAction, restoreAutomationVersionAction, setAutomationActiveAction } from "@/features/automations/actions";
 import { DormantActivationDialog } from "@/features/automations/components/dormant-activation-dialog";
 import { TestRunForm } from "@/features/automations/components/test-run-form";
-import { DORMANT_ASK_PARAM, DORMANT_TRIGGER, shouldAskDormant } from "@/features/automations/dormant-activation";
+import { DORMANT_ASK_PARAM, DORMANT_TRIGGER, DORMANT_WAIT_LINE, shouldAskDormant } from "@/features/automations/dormant-activation";
 import { ACTION_LABELS, type ActionType } from "@/features/automations/definitions";
 import { actionsMissingReason } from "@/features/automations/convert";
 import { describeRule, quotaSkipLabel, retryLine, STEP_ERRORS, stepWarningTexts } from "@/features/automations/describe";
@@ -78,6 +78,7 @@ export default async function AutomationPage({ params, searchParams }: Props) {
     count: dormantCount,
   });
   const missingReason = actionsMissingReason(automation.actions, lookups);
+  const hasWait = automation.actions.some((a) => a.type === "wait");
 
   return (
     <div className="space-y-5">
@@ -94,7 +95,14 @@ export default async function AutomationPage({ params, searchParams }: Props) {
         <p className="mt-1 text-sm text-ink-soft">{ruleAuthorshipLine(automation.createdBy, automation.updatedBy, people)}</p>
       </div>
 
-      {askDormant && dormantCount ? <DormantActivationDialog orgId={orgId} automationId={automation.id} count={dormantCount} /> : null}
+      {/* AUT-10: a dormant rule that waits is not run on the customers already dormant (the run would be in this session) */}
+      {askDormant && dormantCount && hasWait ? (
+        <p role="note" className="rounded-md bg-warning-soft px-3 py-2.5 text-sm text-warning">
+          {DORMANT_WAIT_LINE}
+        </p>
+      ) : askDormant && dormantCount ? (
+        <DormantActivationDialog orgId={orgId} automationId={automation.id} count={dormantCount} />
+      ) : null}
 
       {missingReason.length > 0 ? (
         <p role="note" className="flex flex-wrap items-center gap-2 rounded-md bg-warning-soft px-3 py-2.5 text-sm text-warning">

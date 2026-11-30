@@ -4,6 +4,7 @@ import { fromDbRule, FEATURE_MISSING_FLOWS, RUN_MANUAL_TEXT, toDbRule } from "@/
 import { describeRule, STEP_ERRORS } from "@/features/automations/describe";
 import { actionOffered, actionsFor } from "@/features/automations/definitions";
 import { manualRunResult } from "@/features/automations/manual";
+import { backfillMessage, DORMANT_WAIT_LINE, sumBackfill } from "@/features/automations/dormant-activation";
 import type { Lookups } from "@/features/automations/queries";
 import { ruleSchema } from "@/features/automations/schema";
 import { FLOW_PROBLEM_TEXT, MANUAL_WAIT_TEXT, flowDepths, flowLogText, flowProblem, waitText } from "@/features/automations/flow";
@@ -91,6 +92,9 @@ describe("AUT-12: the run_automation step", () => {
     expect(dbErrorMessage({ code: "P0001", message: "x", hint: "feature:automation_flows" })).toContain("שרשור אוטומציות");
     expect(dbErrorMessage({ code: "P0001", message: "x", hint: "automation:run_automation" })).toContain("לא יכולה להפעיל את עצמה");
     expect(manualRunResult({ ok: false, reason: "limit", detail: "feature" }).message).toContain("אינם כלולים בחבילה");
+    // AUT-10: a press whose chained rule stopped at a wait
+    expect(manualRunResult({ ok: true, status: "success", warning: "wait" })).toEqual({ ok: true, message: expect.stringContaining("נעצרה בהמתנה") });
+    expect(backfillMessage(sumBackfill([{ ok: false, reason: "wait" }]))).toBe(DORMANT_WAIT_LINE);
   });
 });
 

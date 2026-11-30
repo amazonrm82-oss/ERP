@@ -269,6 +269,8 @@ export const STEP_WARNINGS: Record<string, string> = {
   "the automation to run did not run: its conditions do not hold": "האוטומציה שנבחרה לא רצה: הרשומה לא עומדת בתנאים שלה",
   "the automation to run had steps that failed": "האוטומציה שנבחרה רצה, אבל חלק מהפעולות שלה נכשלו. הפרטים ביומן שלה",
   // owner (591) ב: an automation in this chain is not run again; (582) ב: past depth 3 the step stops (the owners hear)
+  // AUT-10: the rule the step ran stopped at its wait (a run a person started never waits)
+  "the automation to run stopped at a wait": "האוטומציה שנבחרה נעצרה בהמתנה: הרצה שאדם הפעיל לא ממתינה",
   "the automation to run is already in this chain": "האוטומציה שנבחרה כבר רצה בשרשרת הזו, ולכן לא הופעלה שוב",
   "automation chain too deep": "לא הופעלה: שרשרת האוטומציות הגיעה ל-3 אוטומציות זו אחר זו",
 };

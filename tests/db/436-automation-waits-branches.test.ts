@@ -351,10 +351,13 @@ describe("automation waits and branches (AUT-10)", () => {
 
   it("a wait is never recorded in a run a person started: a button chaining into a waiting rule stops at the wait", async () => {
     const member = await addMember(org, owner.id, "member", "flow-member");
-    // B is saved without a wait, A names it, then B gets a wait (allowed: the engine's rule stops it)
+    // B is saved without a wait and A names it; a person may not then add a wait to B
     const b = await rule("field_changed", [set("c", "בלי מי שלחץ")], { field: "cf:w" });
     const a = await rule("manual", [{ type: "run_automation", automation_id: b }]);
-    await own((q) => q("update public.automations set actions = $2 where id = $1", [b, JSON.stringify([{ type: "wait", amount: 5, unit: "minutes" }, set("c", "בלי מי שלחץ")])]));
+    const waiting = JSON.stringify([{ type: "wait", amount: 5, unit: "minutes" }, set("c", "בלי מי שלחץ")]);
+    expect(await pgError(own((q) => q("update public.automations set actions = $2 where id = $1", [b, waiting])))).toMatchObject({ hint: "automation:manual_wait" });
+    // a server write can: the engine's rule stops it at run time
+    await asAdmin((q) => q("update public.automations set actions = $2 where id = $1", [b, waiting]));
     // at save, a button rule may not name a rule that waits
     expect(
       await pgError(own((q) => q("insert into public.automations (organization_id, name, entity_type, trigger_type, actions) values ($1, 'כפתור 2', 'lead', 'manual', $2)", [org, JSON.stringify([{ type: "run_automation", automation_id: b }])]))),
@@ -362,7 +365,9 @@ describe("automation waits and branches (AUT-10)", () => {
     const lead = await insertLead(member.id, org, { full_name: "ליד לחיצה" });
     await drain();
     const answer = await asUser(member.id, async (q) => (await one<{ a: Record<string, unknown> }>(q, "select public.run_manual_automation($1, $2, $3) as a", [org, a, lead])).a);
-    expect(answer).toMatchObject({ ok: true });
+    // the press answers ok, with the warning that a rule it chained stopped at its wait
+    expect(answer).toMatchObject({ ok: true, warning: "wait" });
+    expect((await runOf(a, lead)).steps).toEqual([{ action: "run_automation", status: "ok", warning: "the automation to run stopped at a wait" }]);
     const run = await runOf(b, lead);
     expect(run.status).toBe("failed");
     expect(run.steps).toEqual([{ action: "wait", status: "error", error: "a wait does not run in a run a person started" }]);
@@ -374,6 +379,36 @@ describe("automation waits and branches (AUT-10)", () => {
     expect(await asAdmin((q) => count(q, "select 1 from app.automation_waits where automation_id = $1", [b]))).toBe(0);
     await off(a);
     await off(b);
+  });
+
+  it("a rule a button rule names, or that another rule names, keeps those links valid at save", async () => {
+    const target = await rule("created", [set("c", "יעד")]);
+    await off(target);
+    const event = await rule("created", [{ type: "run_automation", automation_id: target }]);
+    await off(event);
+    // turned into a button rule while a rule that is not a button rule names it
+    expect(await pgError(own((q) => q("update public.automations set trigger_type = 'manual', trigger_config = '{}' where id = $1", [target])))).toMatchObject({
+      hint: "automation:run_manual",
+    });
+    // once nothing but button rules name it, it may become one
+    await own((q) => q("update public.automations set actions = $2 where id = $1", [event, JSON.stringify([set("c", "בלי שרשור")])]));
+    expect(await own(async (q) => (await q("update public.automations set trigger_type = 'manual', trigger_config = '{}' where id = $1", [target])).rowCount)).toBe(1);
+  });
+
+  it("dormant backfill: a rule that waits is refused up front, nothing runs", async () => {
+    const dormant = await own(async (q) =>
+      (
+        await one<{ id: string }>(
+          q,
+          "insert into public.automations (organization_id, name, entity_type, trigger_type, actions) values ($1, 'רדומים ממתין', 'contact', 'customer_dormant', $2) returning id",
+          [org, JSON.stringify([{ type: "wait", amount: 1, unit: "days" }, { type: "create_note", body: "אחרי" }])],
+        )
+      ).id,
+    );
+    const answer = await own(async (q) => (await one<{ a: Record<string, unknown> }>(q, "select public.run_dormant_backfill($1, $2) as a", [org, dormant])).a);
+    expect(answer).toEqual({ ok: false, reason: "wait" });
+    expect(await asAdmin((q) => count(q, "select 1 from public.automation_runs where automation_id = $1", [dormant]))).toBe(0);
+    await off(dormant);
   });
 
   it("every writer can write a rule: the step constraint is executable by service_role, and judges a server's steps too", async () => {
