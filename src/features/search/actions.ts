@@ -4,6 +4,7 @@ import { notePlainText } from "@/features/activities/markdown";
 import { withOrdersPlan } from "@/features/modules/modules";
 import { getOrgModules } from "@/features/modules/queries";
 import { getMyPermissions } from "@/features/permissions/queries";
+import { getPrivacyOfficerId } from "@/features/privacy-officer/queries";
 import { orgHasFeature } from "@/features/settings/queries";
 import { settingsAccessFor } from "@/features/settings/sections";
 import { getOrgContext } from "@/features/shell/queries";
@@ -69,13 +70,14 @@ export async function commandsAction(orgId: string): Promise<Command[]> {
   if (!isUuid(orgId)) return [];
   if (!(await sessionCheck()).ok) return [];
   try {
-    const { role, canWrite, canDelete } = await getOrgContext(orgId);
-    const [terms, storedModules, priceLists, punchCards, granted] = await Promise.all([
+    const { role, canWrite, canDelete, user } = await getOrgContext(orgId);
+    const [terms, storedModules, priceLists, punchCards, granted, officerId] = await Promise.all([
       getOrgTerms(orgId),
       getOrgModules(orgId),
       orgHasFeature(orgId, "price_lists"),
       orgHasFeature(orgId, "punch_cards"),
       getMyPermissions(orgId),
+      getPrivacyOfficerId(orgId),
     ]);
     // ORD-01: orders only while the plan holds them too, like the menu
     const ordersInPlan = storedModules.orders ? await orgHasFeature(orgId, "orders").catch(() => false) : false;
@@ -83,7 +85,7 @@ export async function commandsAction(orgId: string): Promise<Command[]> {
     return buildCommands(orgId, terms, modules, {
       canWrite,
       viewer: role === "viewer",
-      settings: settingsAccessFor({ role, canWrite, canDelete, priceLists, punchCards, granted }),
+      settings: settingsAccessFor({ role, canWrite, canDelete, priceLists, punchCards, privacyOfficer: officerId === user.id, granted }),
     });
   } catch {
     return [];

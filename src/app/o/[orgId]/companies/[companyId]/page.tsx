@@ -60,6 +60,7 @@ import { editFocusParam } from "@/features/data-quality/completeness";
 import { CompletenessCard } from "@/features/data-quality/components/completeness-card";
 import { BillingCard } from "@/features/billing/components/billing-card";
 import { getRecordBilling } from "@/features/billing/queries";
+import { logRecordView } from "@/features/record-views/log-server";
 
 export const metadata: Metadata = { title: "חברה" };
 
@@ -97,7 +98,8 @@ export default async function CompanyPage({ params, searchParams }: Props) {
     notFound();
   }
   // FLD-06 part B: the names of the record links and files this record holds, as this viewer may read them
-  const fields = await withFieldRefs(orgId, fieldDefs, [company.custom_fields]);
+  // PRV-05: a view of the company (logged only in sensitive information mode)
+  const [fields] = await Promise.all([withFieldRefs(orgId, fieldDefs, [company.custom_fields]), logRecordView(orgId, "company", company.id)]);
   // CON-07: the parent and the child companies the user may read
   // CON-09: the domain the company gets from its contacts' emails, when it has none of its own
   const [family, contactDomain] = await Promise.all([

@@ -9,6 +9,7 @@ import { SUPPORT_LINE } from "@/lib/support";
 import { isUuid } from "@/lib/paths";
 import { createClient } from "@/lib/supabase/server";
 import { serverLog } from "@/lib/log-server";
+import { logRecordView, type ViewedRecordType } from "@/features/record-views/log-server";
 
 type Context = { params: Promise<{ orgId: string; fileId: string }> };
 
@@ -34,7 +35,7 @@ export async function GET(request: NextRequest, { params }: Context) {
   const readFile = () =>
     supabase
       .from("files")
-      .select("name, mime_type, storage_path, unconfirmed_since, quote_id, order_id, signature_document_id, sha256")
+      .select("name, mime_type, storage_path, unconfirmed_since, quote_id, order_id, signature_document_id, sha256, lead_id, contact_id, company_id, deal_id")
       .eq("organization_id", orgId)
       .eq("id", fileId)
       .maybeSingle();
@@ -51,6 +52,18 @@ export async function GET(request: NextRequest, { params }: Context) {
       if (!file || file.unconfirmed_since !== null) return new NextResponse("לא נמצא", { status: 404 });
     }
   }
+  // PRV-05: opening a file of a lead, contact, company or deal is a view of that record (logged only in sensitive
+  // information mode); a file of anything else is not
+  const subject: [ViewedRecordType, string] | null = file.lead_id
+    ? ["lead", file.lead_id]
+    : file.contact_id
+      ? ["contact", file.contact_id]
+      : file.company_id
+        ? ["company", file.company_id]
+        : file.deal_id
+          ? ["deal", file.deal_id]
+          : null;
+  if (subject) await logRecordView(orgId, subject[0], subject[1], "file");
   const view = request.nextUrl.searchParams.get("view") === "1" && opensInBrowser(file.mime_type);
   // QUO-06 follow-up (owner, 26 October 2026): a quote's PDF is served only after its bytes match the SHA-256 the server
   // kept when it wrote the file; never through a signed link, so nothing else can be served in its place. A PDF kept before

@@ -875,6 +875,10 @@ const LIMIT_MESSAGES: Record<string, string> = {
   "branding:logo": "הלוגו לא נשמר. העלו אותו שוב.",
   // PRK-06 (trigger org_privacy_settings_check)
   "privacy_officer:member": "אחראי הפרטיות צריך להיות משתמש פעיל בעסק. בחרו משתמש אחר.",
+  // PRK-03: the access log shows at most 366 days at a time
+  "access_log:range": "אפשר להציג עד 366 ימים בפעם אחת. בחרו תקופה קצרה יותר.",
+  // PRV-05: the business is in sensitive information mode, which requires two-step verification of everyone
+  "sensitive_mode:mfa": "העסק במצב מידע רגיש, ובמצב הזה אימות דו-שלבי הוא חובה. אפשר לבטל את החובה אחרי שמכבים את מצב המידע הרגיש.",
   // PRK-02 (trigger privacy_requests_check; privacy_request_submit)
   "privacy_request:closed": "הבקשה כבר נסגרה, ואי אפשר לשנות אותה. אם האדם פונה שוב, שלחו לו את הקישור לבקשות שב\"הגדרות > בקשות פרטיות\", כדי שיגיש בקשה חדשה.",
   "privacy_request:verified": "אימות הזהות כבר סומן, ואי אפשר לשנות אותו.",

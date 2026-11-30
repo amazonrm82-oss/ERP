@@ -84,6 +84,7 @@ import { CustomerStatusSummary } from "@/features/customer-status/components/cus
 import { LedgerCard } from "@/features/balances/components/ledger-card";
 import { StatementLinkCard } from "@/features/statements/components/statement-link-card";
 import { orgHasFeature } from "@/features/settings/queries";
+import { logRecordView } from "@/features/record-views/log-server";
 
 // FLD-10: the tab title in the business's word
 export async function generateMetadata({ params }: Pick<Props, "params">): Promise<Metadata> {
@@ -130,7 +131,8 @@ export default async function ContactPage({ params, searchParams }: Props) {
     notFound();
   }
   // FLD-06 part B: the names of the record links and files this record holds, as this viewer may read them
-  const fields = await withFieldRefs(orgId, fieldDefs, [contact.custom_fields]);
+  // PRV-05: a view of the contact (logged only in sensitive information mode)
+  const [fields] = await Promise.all([withFieldRefs(orgId, fieldDefs, [contact.custom_fields]), logRecordView(orgId, "contact", contact.id)]);
   const canEdit = canEditRecordHint(context, contact.owner_id);
   // LEAD-08: with companies switched off, the company field, the companies card and the domain note are left out
   const modules = await getOrgModules(orgId);

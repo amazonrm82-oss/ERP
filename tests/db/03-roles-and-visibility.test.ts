@@ -3245,6 +3245,22 @@ describe("provider connections by role", () => {
       ).toBe("42501");
     }
   });
+
+  // PRV-05: the record view log is read by owners and admins only; no role writes it
+  it("owners and admins read the record view log; nobody else sees it, and no role writes it", async () => {
+    const lead = (await asUser(people.owner.id, (q) => q<{ id: string }>("insert into public.leads (organization_id, status_id, full_name) select $1, s.id, 'ליד' from public.lead_statuses s where s.organization_id = $1 limit 1 returning id", [org]))).rows[0].id;
+    await asAdmin((q) => q("insert into public.record_views (organization_id, user_id, entity_type, entity_id, kind, hour) values ($1, $2, 'lead', $3, 'card', date_trunc('hour', now()))", [org, people.member.id, lead]));
+    for (const role of ["owner", "admin", "manager", "member", "viewer"]) {
+      const seen = await asUser(people[role].id, (q) => count(q, "select 1 from public.record_views where organization_id = $1", [org]));
+      expect(seen, role).toBe(role === "owner" || role === "admin" ? 1 : 0);
+      expect((await pgError(asUser(people[role].id, (q) => q("update public.record_views set views = 9 where organization_id = $1", [org])))).code, role).toBe("42501");
+      expect((await pgError(asUser(people[role].id, (q) => q("delete from public.record_views where organization_id = $1", [org])))).code, role).toBe("42501");
+      expect(
+        (await pgError(asUser(people[role].id, (q) => q("insert into public.record_views (organization_id, user_id, entity_type, entity_id, kind, hour) values ($1, $2, 'lead', $3, 'card', now())", [org, people[role].id, lead])))).code,
+        role,
+      ).toBe("42501");
+    }
+  });
 });
 
 // TASK-06: checklist templates are a managed list (owners and admins write, everyone reads); a task's steps follow the

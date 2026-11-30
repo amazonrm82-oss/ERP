@@ -11,6 +11,7 @@ afterAll(closePool);
 // someone decides (meetings were missed once; BACKLOG follow-up of CAL-01).
 const LEFT_OUT: Record<string, string> = {
   audit_log: "history; the audit log screen exports it",
+  record_views: "PRV-05: a log of who viewed which record (ids and counts only), history like audit_log; the access log screen shows it",
   automations: "configuration that points at ids; not part of SPEC 12.4 yet",
   support_requests: "USR-12: the business's messages to the platform's support, not business data; the support page lists them",
   background_requests: "IMP-04: the person's own orders of background imports and exports (states and counts), not business data; the import page lists them",

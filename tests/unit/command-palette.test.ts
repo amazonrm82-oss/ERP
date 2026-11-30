@@ -37,7 +37,7 @@ describe("command palette (REC-09)", () => {
     expect(labels(matchCommands(ownerCommands, "ליד חדש"))[0]).toBe("ליד חדש");
     expect(labels(matchCommands(ownerCommands, "הגדרות"))[0]).toBe("הגדרות");
     expect(labels(matchCommands(ownerCommands, "חדש"))).toEqual(expect.arrayContaining(["ליד חדש", "משימה חדשה"]));
-    expect(labels(matchCommands(ownerCommands, "יומן"))).toEqual(["יומן", "יומן ביקורת"]);
+    expect(labels(matchCommands(ownerCommands, "יומן"))).toEqual(["יומן", "יומן ביקורת", "יומן גישה למידע אישי"]);
     // a word of a settings section's description finds it
     expect(labels(matchCommands(ownerCommands, "סיסמה"))).toEqual(["החשבון שלי"]);
     // final letters, niqqud and one attached letter do not matter

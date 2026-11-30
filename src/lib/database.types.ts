@@ -1288,9 +1288,33 @@ export type OrgPrivacySettingsRow = {
   organization_id: string;
   // an active member of the business; cleared when they are suspended or leave
   privacy_officer_id: string | null;
+  // PRV-05: sensitive information mode (server only, through public.sensitive_mode_set)
+  sensitive_mode: boolean;
+  sensitive_mode_at: string | null;
+  sensitive_mode_by: string | null;
   updated_by: string | null;
   created_at: string;
   updated_at: string;
+};
+
+// PRV-05: who viewed which record (one row per person, record, kind and UTC hour; ids and counts only). Written by the
+// server only (public.record_view_log); read by owners and admins.
+export type RecordViewKind = "card" | "file" | "over_cap";
+export type RecordViewRow = {
+  id: string;
+  organization_id: string;
+  user_id: string;
+  // lead | contact | company | deal (null only on an over_cap row)
+  entity_type: string | null;
+  entity_id: string | null;
+  // card | file | over_cap (RecordViewKind)
+  kind: string;
+  hour: string;
+  first_at: string;
+  last_at: string;
+  views: number;
+  support: boolean;
+  created_at: string;
 };
 
 export type PrivacyRequestType = "access" | "correction" | "erasure";
@@ -4613,6 +4637,8 @@ export type Database = {
       signature_documents: ReadOnlyTable<SignatureDocumentRow>;
       signature_signatures: ReadOnlyTable<SignatureSignatureRow>;
       quote_views: ReadOnlyTable<QuoteViewRow>;
+      // PRV-05: no client writes
+      record_views: ReadOnlyTable<RecordViewRow>;
       // FLD-12 (owner (542) ב, (543) ב): written by the server only
       computed_field_states: ReadOnlyTable<ComputedFieldStateRow>;
       stored_formula_values: ReadOnlyTable<StoredFormulaValueRow>;
@@ -5527,6 +5553,25 @@ export type Database = {
       order_link_status: { Args: { p_org: string; p_order: string }; Returns: Json };
       link_preview_public: { Args: { p_kind: string; p_token: string; p_ip_hash?: string | null }; Returns: Json };
       order_public: { Args: { p_token: string; p_ip_hash?: string | null }; Returns: Json };
+      // PRV-05: the switch (definer, owners/admins) and one view of a record (invoker, the user's session)
+      sensitive_mode_set: { Args: { p_org: string; p_on: boolean }; Returns: Json };
+      record_view_log: { Args: { p_org: string; p_type: string; p_id: string; p_kind?: string }; Returns: boolean };
+      // PRK-05: the active members who have not signed in for p_days (definer; owners and admins; ids and times only)
+      privacy_report_inactive_members: { Args: { p_org: string; p_days?: number }; Returns: Json };
+      // PRK-03: who viewed, exported and deleted personal information (invoker; owners and admins by RLS)
+      personal_data_access_log: {
+        Args: {
+          p_org: string;
+          p_from: string;
+          p_to: string;
+          p_user?: string | null;
+          p_type?: string | null;
+          p_kind?: string | null;
+          p_offset?: number;
+          p_limit?: number;
+        };
+        Returns: Json;
+      };
       // EML-02: an email from the record card (the person's call, invoker) and the card's list of them (definer, readers)
       record_email_send: {
         Args: { p_org: string; p_kind: string; p_record: string; p_template: string; p_files?: string[]; p_library_items?: string[] };

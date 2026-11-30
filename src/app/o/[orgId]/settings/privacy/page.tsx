@@ -12,7 +12,7 @@ import { getMemberPermissions } from "@/features/permissions/queries";
 import { PrintButton } from "@/features/print/components/print-button";
 import { PrintHeader } from "@/features/print/components/print-header";
 import { PRIVACY_CLASS_LABELS } from "@/features/privacy-center/classes";
-import { privacyWordingsPath } from "@/features/privacy-center/paths";
+import { personalDataAccessLogPath, privacyReportPath, privacyWordingsPath } from "@/features/privacy-center/paths";
 import { privacyRequestsPath } from "@/features/privacy-requests/paths";
 import { BUILT_IN_PERSONAL_FIELDS, OTHER_PERSONAL_DATA, type BuiltInPersonalField } from "@/features/privacy-center/personal-fields";
 import { activeRoleCounts, markedFields, personalDataGrants, withoutSecondStep } from "@/features/privacy-center/summary";
@@ -221,6 +221,22 @@ export default async function PrivacyCenterPage({ params }: Props) {
         <CardHeader id="privacy-requests" title="בקשות פרטיות" />
         <CardBody className="text-md">
           <TextLink href={privacyRequestsPath(orgId)}>בקשות לעיון, תיקון ומחיקה של מידע, והקישור שאנשים שולחים ממנו בקשה</TextLink>
+        </CardBody>
+      </Card>
+
+      {/* PRK-05 */}
+      <Card aria-labelledby="privacy-report" className="print:hidden">
+        <CardHeader id="privacy-report" title="דוח פרטיות" />
+        <CardBody className="text-md">
+          <TextLink href={privacyReportPath(orgId)}>משתמשים שלא נכנסו זמן רב, משתמשים בלי אימות דו-שלבי, ייצואים, שמירה ובקשות פתוחות</TextLink>
+        </CardBody>
+      </Card>
+
+      {/* PRK-03 */}
+      <Card aria-labelledby="privacy-access-log" className="print:hidden">
+        <CardHeader id="privacy-access-log" title="יומן גישה למידע אישי" />
+        <CardBody className="text-md">
+          <TextLink href={personalDataAccessLogPath(orgId)}>מי צפה, מי ייצא ומי מחק מידע על אנשים</TextLink>
         </CardBody>
       </Card>
 

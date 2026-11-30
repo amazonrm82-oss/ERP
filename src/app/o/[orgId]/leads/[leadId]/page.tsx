@@ -70,6 +70,7 @@ import { LeadReferralsCard } from "@/features/contact-relations/components/lead-
 import { listLeadReferrals, listRelationTypes } from "@/features/contact-relations/queries";
 import { REFERRAL_TYPE_KEY } from "@/features/contact-relations/types";
 import { getOrgTerms } from "@/features/terminology/queries";
+import { logRecordView } from "@/features/record-views/log-server";
 import { byGender, withPrefixThe } from "@/features/terminology/terms";
 
 // FLD-10: the tab title in the business's word
@@ -111,6 +112,8 @@ export default async function LeadPage({ params, searchParams }: Props) {
     // record visibility does not show it to them: read it, take it, nothing else
     const unowned = await getUnownedLead(orgId, leadId);
     if (!unowned) notFound();
+    // PRV-05: a view of the lead (logged only in sensitive information mode)
+    await logRecordView(orgId, "lead", leadId);
     return <TakeOnlyLead orgId={orgId} lead={unowned} statuses={lookups.statuses} sources={lookups.sources} terms={terms} canWrite={canWrite} />;
   }
   // FLD-06 part B: the names of the record links and files this record holds, as this viewer may read them
@@ -125,6 +128,8 @@ export default async function LeadPage({ params, searchParams }: Props) {
     orgHasFeature(orgId, "quotes"),
     // BRN-01
     getBranchPicker(orgId),
+    // PRV-05: a view of the lead (logged only in sensitive information mode)
+    logRecordView(orgId, "lead", leadId),
   ]);
 
   const name = leadDisplayName({ fullName: lead.full_name, email: lead.email, phone: lead.phone });

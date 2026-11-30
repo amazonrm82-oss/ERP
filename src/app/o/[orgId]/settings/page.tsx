@@ -8,6 +8,7 @@ import { conversionMapSettingsPath } from "@/features/conversion-map/paths";
 import { conversionMapNeedsFix } from "@/features/conversion-map/queries";
 import { TARGET_REMOVED_REMINDER } from "@/features/conversion-map/rules";
 import { getMyPermissions } from "@/features/permissions/queries";
+import { getPrivacyOfficerId } from "@/features/privacy-officer/queries";
 import { isAdminRole } from "@/features/settings/permissions";
 import { orgHasFeature } from "@/features/settings/queries";
 import { settingsAccessFor, settingsGroups } from "@/features/settings/sections";
@@ -21,11 +22,17 @@ type Props = { params: Promise<{ orgId: string }> };
 // FXU-13: the settings as one list in groups, instead of a row of tabs.
 export default async function SettingsPage({ params }: Props) {
   const { orgId } = await params;
-  const { canDelete, canWrite, role } = await getOrgContext(orgId);
+  const { canDelete, canWrite, role, user } = await getOrgContext(orgId);
   const admin = isAdminRole(role);
-  const [priceLists, punchCards, granted] = await Promise.all([orgHasFeature(orgId, "price_lists"), orgHasFeature(orgId, "punch_cards"), getMyPermissions(orgId)]);
+  const [priceLists, punchCards, granted, officerId] = await Promise.all([
+    orgHasFeature(orgId, "price_lists"),
+    orgHasFeature(orgId, "punch_cards"),
+    getMyPermissions(orgId),
+    getPrivacyOfficerId(orgId),
+  ]);
+  const privacyOfficer = officerId === user.id;
   // the owner also reaches the full export while the business is read-only; PRM-01: extra permissions
-  const groups = settingsGroups(orgId, settingsAccessFor({ role, canWrite, canDelete, priceLists, punchCards, granted }));
+  const groups = settingsGroups(orgId, settingsAccessFor({ role, canWrite, canDelete, priceLists, punchCards, privacyOfficer, granted }));
   // LEAD-06: a picked conversion target was deleted; owners and admins see it until someone chooses again
   const mappingNeedsFix = admin ? await conversionMapNeedsFix(orgId) : false;
 

@@ -31,7 +31,8 @@ import { validationRulesPath } from "@/features/validation-rules/paths";
 import { branchesPath } from "@/features/branches/paths";
 import { retentionSettingsPath } from "@/features/lead-retention/paths";
 import { orgDeletionPath } from "@/features/org-deletion/paths";
-import { privacyCenterPath } from "@/features/privacy-center/paths";
+import { personalDataAccessLogPath, privacyCenterPath, privacyReportPath } from "@/features/privacy-center/paths";
+import { sensitiveModePath } from "@/features/sensitive-mode/paths";
 import { privacyRequestsPath } from "@/features/privacy-requests/paths";
 import { meetingTypesPath } from "@/features/meeting-types/paths";
 import { priceListsPath } from "@/features/price-lists/paths";
@@ -95,6 +96,8 @@ export type SettingsAccess = {
   punchCards?: boolean;
   // ADM-03: only the business's owner asks to delete it
   owner?: boolean;
+  // PRK-06 / owner 556 ב: the business's active privacy officer reads the personal data access log
+  privacyOfficer?: boolean;
   // DOC-05: this deployment offers an invoice provider (INVOICE_PROVIDER); without one the section is hidden
   invoicing?: boolean;
 };
@@ -110,11 +113,12 @@ export function settingsAccessFor(input: {
   priceLists: boolean;
   punchCards?: boolean;
   invoicing?: boolean;
+  privacyOfficer?: boolean;
   granted: readonly string[];
 }): SettingsAccess {
   // DOC-05: read here (server only: every caller is a server component or action), so the settings page, its side list and
   // the command palette agree without each of them asking
-  const { role, canWrite, canDelete, priceLists, punchCards = false, invoicing = invoiceProviderName() !== null, granted } = input;
+  const { role, canWrite, canDelete, priceLists, punchCards = false, invoicing = invoiceProviderName() !== null, privacyOfficer = false, granted } = input;
   const admin = isAdminRole(role);
   return {
     admin,
@@ -129,6 +133,7 @@ export function settingsAccessFor(input: {
     keptQuotes: admin || role === "manager",
     owner: role === "owner",
     invoicing,
+    privacyOfficer,
   };
 }
 
@@ -302,9 +307,21 @@ export function settingsGroups(orgId: string, access: SettingsAccess): SettingsG
         ...(access.admin
           ? [{ href: privacyRequestsPath(orgId), label: "בקשות פרטיות", description: "בקשות לעיון, תיקון ומחיקה של מידע, עם מועד יעד, והקישור לבקשות", icon: LockIcon }]
           : []),
+        // PRK-05: owners and admins only (privacy, every plan); before the privacy center, whose path is its prefix
+        ...(access.admin
+          ? [{ href: privacyReportPath(orgId), label: "דוח פרטיות", description: "משתמשים שלא נכנסו, בלי אימות דו-שלבי, ייצואים, שמירה ובקשות פתוחות", icon: LockIcon }]
+          : []),
+        // PRK-03: owners and admins, and the active privacy officer (owner 556 ב; privacy, every plan); before the privacy center, whose path is its prefix
+        ...(access.admin || access.privacyOfficer
+          ? [{ href: personalDataAccessLogPath(orgId), label: "יומן גישה למידע אישי", description: "מי צפה, מי ייצא ומי מחק מידע על אנשים", icon: LockIcon }]
+          : []),
         // PRK-01: owners and admins only (privacy, every plan)
         ...(access.admin
           ? [{ href: privacyCenterPath(orgId), label: "מרכז פרטיות", description: "איזה מידע אישי נשמר, מי מגיע אליו, קבלני משנה ומדיניות שמירה", icon: LockIcon }]
+          : []),
+        // PRV-05: owners and admins only (privacy, every plan)
+        ...(access.admin
+          ? [{ href: sensitiveModePath(orgId), label: "מצב מידע רגיש", description: "אימות דו-שלבי חובה לכולם ויומן של מי צפה באילו רשומות", icon: LockIcon }]
           : []),
         // PRV-01: owners and admins only (privacy, every plan)
         ...(access.admin

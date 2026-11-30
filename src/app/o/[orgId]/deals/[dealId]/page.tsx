@@ -83,6 +83,7 @@ import { quoteAmountMark } from "@/features/quotes/accept-deal";
 import { getQuoteNumberDisplay } from "@/features/quotes/queries";
 import { getDealPricing, listDealLines } from "@/features/deal-lines/queries";
 import { orgHasFeature } from "@/features/settings/queries";
+import { logRecordView } from "@/features/record-views/log-server";
 
 // FLD-10: the tab title in the business's word
 export async function generateMetadata({ params }: Pick<Props, "params">): Promise<Metadata> {
@@ -123,7 +124,8 @@ export default async function DealPage({ params, searchParams }: Props) {
     notFound();
   }
   // FLD-06 part B: the names of the record links and files this record holds, as this viewer may read them
-  const fields = await withFieldRefs(orgId, fieldDefs, [deal.custom_fields]);
+  // PRV-05: a view of the deal (logged only in sensitive information mode)
+  const [fields] = await Promise.all([withFieldRefs(orgId, fieldDefs, [deal.custom_fields]), logRecordView(orgId, "deal", deal.id)]);
   const canEdit = canEditRecordHint(context, deal.owner_id);
   // LEAD-08: with companies switched off the deal's company field is left out (null)
   const modules = await getOrgModules(orgId);

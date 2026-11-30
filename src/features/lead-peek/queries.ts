@@ -15,6 +15,7 @@ import { must } from "@/lib/db-read";
 import { createClient } from "@/lib/supabase/server";
 
 import { defaultAskedFields, PEEK_TIMELINE_MAX, type PeekAskedField } from "./model";
+import { logRecordView } from "@/features/record-views/log-server";
 
 export type PeekLead = {
   id: string;
@@ -60,6 +61,8 @@ export async function getPeekLead(orgId: string, leadId: string): Promise<PeekLe
   if (!lead) {
     const offered = await getUnownedLead(orgId, leadId);
     if (!offered) return null;
+    // PRV-05: opening the side panel is a view of the lead (logged only in sensitive information mode)
+    await logRecordView(orgId, "lead", leadId);
     const read = await getUnownedLeadTimeline(orgId, leadId);
     const rows = read?.activities ?? [];
     const items = rows.length > 0 ? await getTimeline(orgId, { kind: "lead", id: leadId }, undefined, types, terms, rows) : [];
@@ -105,6 +108,8 @@ export async function getPeekLead(orgId: string, leadId: string): Promise<PeekLe
       .eq("is_private", false)
       .limit(1),
     getTimeline(orgId, { kind: "lead", id: leadId }, undefined, types, terms),
+    // PRV-05: opening the side panel is a view of the lead (logged only in sensitive information mode)
+    logRecordView(orgId, "lead", leadId),
   ]);
   const importJobId = must(extra, "lead import tag")?.import_job_id ?? null;
   const hasAnswer = must(answered, "lead answers").length > 0;

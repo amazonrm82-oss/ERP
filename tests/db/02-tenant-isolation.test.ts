@@ -310,6 +310,8 @@ describe("tenant isolation", () => {
     await asAdmin((q) => q("insert into public.invoice_document_inbox (organization_id, provider, provider_document_id, doc_type, number, doc_date, amount_agorot) values ($1, 'fake', 'fake_doc_tenant', 'tax_invoice', '1', '2026-11-01', 100)", [orgA]));
     // QUO-10: the customer opened A's quote (written by the server only)
     await asAdmin((q) => q("insert into public.quote_views (organization_id, quote_id) values ($1, $2)", [orgA, ids.quoteA]));
+    // PRV-05: the record view log (written by the server only)
+    await asAdmin((q) => q("insert into public.record_views (organization_id, user_id, entity_type, entity_id, kind, hour) values ($1, $2, 'lead', $3, 'card', date_trunc('hour', now()))", [orgA, a.id, ids.leadA]));
     // FLD-12 (542) ב, (543) ב: A's stored computed values of its lead and their state (written by the server only)
     await asAdmin(async (q) => {
       await q("insert into public.computed_field_states (organization_id, object_type) values ($1, 'lead') on conflict do nothing", [orgA]);
@@ -606,6 +608,8 @@ describe("tenant isolation", () => {
     "integrations",
     // INT-03: the connection's sync log (its "created" line is written by the trigger when A's connection is made)
     "integration_events",
+    // PRV-05: the record view log
+    "record_views",
     // CAP-11
     "meta_lead_forms",
     // TASK-06
@@ -901,6 +905,7 @@ describe("tenant isolation", () => {
       integrations: "name = name",
       // no client write grant at all (definer triggers write): a permission error is the expected outcome
       integration_events: "hits = hits",
+      record_views: "views = views",
       meta_lead_forms: "name = name",
       goals: "target = target",
       product_categories: "name = name",
@@ -1121,6 +1126,7 @@ describe("tenant isolation", () => {
       ["insert into public.site_widgets (organization_id, name) values ($1, 'x')", [orgA]],
       ["insert into public.integrations (organization_id, provider, external_id, name) values ($1, 'meta_lead_ads', '777000999', 'x')", [orgA]],
       ["insert into public.integration_events (organization_id, integration_id, connection_id, provider, kind, day) values ($1, $2, $2, 'meta_lead_ads', 'created', current_date)", [orgA, ids.integrationA]],
+      ["insert into public.record_views (organization_id, user_id, entity_type, entity_id, kind, hour) values ($1, $2, 'lead', $3, 'card', now())", [orgA, a.id, ids.leadA]],
       ["insert into public.meta_lead_forms (organization_id, integration_id, meta_form_id, name) values ($1, $2, '555000999', 'x')", [orgA, ids.integrationA]],
       ["insert into public.goals (organization_id, scope, period, period_start, metric, target) values ($1, 'org', 'month', '2026-11-01', 'won_deals', 1)", [orgA]],
       ["insert into public.product_categories (organization_id, name) values ($1, 'x')", [orgA]],
@@ -1296,6 +1302,7 @@ describe("tenant isolation", () => {
       ["site_widgets", "name = 'HACKED'", "name = 'HACKED'"],
       ["integrations", "name = 'HACKED'", "name = 'HACKED'"],
       ["integration_events", "hits = 777", "hits = 777"],
+      ["record_views", "views = 777", "views = 777"],
       ["meta_lead_forms", "name = 'HACKED'", "name = 'HACKED'"],
       ["task_checklist_items", "done = true", "done"],
       ["checklist_templates", "name = 'HACKED'", "name = 'HACKED'"],
