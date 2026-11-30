@@ -3976,6 +3976,12 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `app.lead_rule_match`, `app.lead_routing_context` and `app.lead_routing_rules_check` were last redefined there. Follow-ups: merge picks;
   deleting a branch with many records sets them null in one statement (audit and outbox burst); a booking writes the branch in an extra
   audited update.
+- Team hierarchy (PRM-05, migration 021409, applied and md5 checked 30 November 2026; an independent review and fixes): owners/admins set
+  `teams.parent_team_id` on the teams screens (`src/features/settings/team-tree.ts`, `setTeamParentAction`); the list shows the tree and pickers
+  label sub-teams. Constraint trigger `teams_parent_tree` (`app.teams_parent_tree`, definer, every writer, advisory lock per business, outsider
+  guard first) refuses a cycle (hint `team:parent_cycle`, looked for first up to 64 steps) and a tree deeper than 5 levels counting the moved
+  subtree (`team:parent_depth`, = `TEAM_MAX_DEPTH`); outside read committed it reads ancestors FOR SHARE (40001 instead of a cycle). Existing rows
+  are not judged again. Tests 90 and 191 insert deeper chains as old data (`session_replication_role = replica`). Questions 548-550 built as (א).
 - Signer fields (SGN-05, migration 021398; two independent reviews): `document_templates.signer_fields` (at most 10: key, kind
   text|id_number|address|date|checkbox|choice, label, required, options, optional target = a closed built-in column per record type or an
   active non-unique `cf:` field of a fitting type; never on a `health_declaration` template until PRV-05), copied onto the document at
