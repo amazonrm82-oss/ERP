@@ -368,7 +368,7 @@ describe("IMP-04: background imports and the full export", () => {
     expect(await asToken(claims, (q) => count(q, "select 1 from public.leads where id = $1", [theirLead]))).toBe(0);
     expect(await asToken(claims, (q) => count(q, "select 1 from public.leads where organization_id = $1", [otherOrg]))).toBe(0);
     expect(await asToken(claims, (q) => count(q, "select 1 from public.background_requests where organization_id = $1", [otherOrg]))).toBe(0);
-    expect((await pgError(asToken(claims, (q) => q("insert into public.leads (organization_id, status_id, full_name) values ($1, (select id from public.lead_statuses where organization_id = $1 limit 1), 'x')", [otherOrg])))).code).toBe("42501");
+    expect((await pgError(asToken(claims, (q) => q("insert into public.leads (organization_id, status_id, full_name) values ($1, (select id from public.lead_statuses where organization_id = $1 and is_default), 'x')", [otherOrg])))).code).toBe("42501");
     // a record of this business the person may not read: own-records visibility, owned by the owner
     await asAdmin((q) => q("update public.organizations set record_visibility = 'own' where id = $1", [org]));
     try {

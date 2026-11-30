@@ -91,7 +91,7 @@ describe("lead campaign fields (LEAD-01)", () => {
     expect((await pgError(ins([1]))).code).toBe("22023");
     // 200 code points (emoji are two UTF-16 units each) fit, as in the app
     expect(await ins({ utm_source: "😀".repeat(200), utm_medium: null })).toBeTruthy();
-    const status = await asAdmin(async (q) => (await q<{ id: string }>("select id from public.lead_statuses where organization_id = $1 limit 1", [org])).rows[0].id);
+    const status = await asAdmin(async (q) => (await q<{ id: string }>("select id from public.lead_statuses where organization_id = $1 and is_default", [org])).rows[0].id);
     expect(
       (await pgError(asService((q) => q("insert into public.leads (organization_id, status_id, full_name, utm) values ($1, $2, 'x', '{\"$merge\": {}}')", [org, status])))).code,
     ).toBe("22023");

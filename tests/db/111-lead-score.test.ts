@@ -77,7 +77,7 @@ describe("lead score (LEAD-05)", () => {
       await q("select app.recompute_lead_scores()");
       sourceId = (await q<{ id: string }>("select id from public.lead_sources where organization_id = $1 order by created_at limit 1", [org])).rows[0].id;
       otherSource = (await q<{ id: string }>("select id from public.lead_sources where organization_id = $1 limit 1", [otherOrg])).rows[0].id;
-      otherStatus = (await q<{ id: string }>("select id from public.lead_statuses where organization_id = $1 limit 1", [otherOrg])).rows[0].id;
+      otherStatus = (await q<{ id: string }>("select id from public.lead_statuses where organization_id = $1 and is_default", [otherOrg])).rows[0].id;
       tagId = (await q<{ id: string }>("insert into public.tags (organization_id, name) values ($1, 'חם') returning id", [org])).rows[0].id;
       await q(
         `insert into public.field_definitions (organization_id, object_type, key, label, field_type, options) values
