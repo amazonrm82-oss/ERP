@@ -346,6 +346,8 @@ const RERUN = [
   migrationFile("_branch_routing_validate.sql"),
   // FLD-12 (540) ב, (542) ב redefines app.job_kinds(), app.job_payload_ok() and app.custom_fields_computed() last
   migrationFile("_computed_stored_values.sql"),
+  // RPT-04 / RPT-05 redefines public.plans_public() last
+  migrationFile("_report_builder.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

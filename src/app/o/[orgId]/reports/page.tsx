@@ -12,6 +12,7 @@ import { paymentsPath } from "@/features/payments/paths";
 import { ManagerDashboard } from "@/features/reports/components/manager-dashboard";
 import { getDashboard } from "@/features/reports/dashboard";
 import { REPORTS, reportRoleAllows, reportTexts } from "@/features/reports/definitions";
+import { customReportsPath } from "@/features/report-builder/paths";
 import { reportSchedulesPath } from "@/features/report-schedules/paths";
 import { getOrgTerms } from "@/features/terminology/queries";
 import { withReportShape } from "@/features/reports/schemas";
@@ -50,7 +51,12 @@ export default async function ReportsPage({
   const features = [...new Set(REPORTS.flatMap((report) => (report.feature ? [report.feature] : [])))];
   const hasFeature = new Map(await Promise.all(features.map(async (key) => [key, await orgHasFeature(orgId, key)] as const)));
   // LST-09: the money lists, each while the plan has its key (owner, 21 October 2026: reached from here and the record cards)
-  const [hasDocuments, hasPayments] = await Promise.all([orgHasFeature(orgId, "documents"), orgHasFeature(orgId, "payments")]);
+  const [hasDocuments, hasPayments, hasCustomReports] = await Promise.all([
+    orgHasFeature(orgId, "documents"),
+    orgHasFeature(orgId, "payments"),
+    // RPT-04: the report builder and the saved reports
+    orgHasFeature(orgId, "custom_reports"),
+  ]);
   // LEAD-08: a leads-only report is left out while the leads module is off (the page itself still opens from a saved link)
   const modules = await getOrgModules(orgId);
   // FLD-10: report titles in the business's words
@@ -72,6 +78,11 @@ export default async function ReportsPage({
         description="כל דוח מציג רק את הרשומות שמותר לכם לראות."
         actions={
           <span className="flex flex-wrap gap-2">
+            {hasCustomReports ? (
+              <ButtonLink href={customReportsPath(orgId)} variant="secondary" size="sm">
+                דוחות מותאמים
+              </ButtonLink>
+            ) : null}
             {/* MNY-01 */}
             <ButtonLink href={paths.moneyWaiting(orgId)} variant="secondary" size="sm">
               כסף שמחכה

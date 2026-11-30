@@ -39,7 +39,10 @@ afterAll(closePool);
 // added to the closed landing list after 'computed_fields' (owner (527) ב, business only; a built capability of
 // PLAN_CAPABILITIES); rechecked: nothing else changed (no new field, table, argument or grant; the grants re-asserted: anon
 // and authenticated only).
-const REVIEWED_BODY_MD5 = "cb026a6c864b8e83d9bc2e2c7cdddeed";
+// RPT-04 / RPT-05 (migration 20261006021411_report_builder.sql; cb026a6c864b8e83d9bc2e2c7cdddeed before): 021405's body with
+// 'custom_reports' and 'dashboards' added to the closed landing list after 'orders' (built capabilities of PLAN_CAPABILITIES);
+// rechecked: nothing else changed (no new field, table, argument or grant; the grants re-asserted: anon and authenticated only).
+const REVIEWED_BODY_MD5 = "bec6d81e1424052513b10395030a2663";
 
 type PublicPlan = Record<string, unknown> & { key: string; availability: string; limits: Record<string, unknown>; features: string[] };
 

@@ -3463,3 +3463,50 @@ describe("scheduled reports by role (RPT-03)", () => {
     expect(await asUser(people.admin.id, async (q) => (await q("delete from public.report_schedules where id = $1", [schedule])).rowCount)).toBe(1);
   });
 });
+
+describe("saved reports and dashboards by role (RPT-04 / RPT-05)", () => {
+  let org: string;
+  let report: string;
+  let dashboard: string;
+  const people: Record<string, { id: string; email: string }> = {};
+
+  beforeAll(async () => {
+    const owner = await createUser("rbrole-owner");
+    org = await createOrg(owner.id);
+    people.owner = owner;
+    for (const role of ["admin", "manager", "member", "viewer"] as const) {
+      people[role] = await addMember(org, owner.id, role, `rbrole-${role}`);
+    }
+    report = await asUser(owner.id, async (q) =>
+      (await q<{ id: string }>(`insert into public.custom_reports (organization_id, name, spec, shared_roles) values ($1, 'לצוות', '{"object": "deal"}', '{member}') returning id`, [org])).rows[0].id,
+    );
+    dashboard = await asUser(owner.id, async (q) =>
+      (await q<{ id: string }>("insert into public.dashboards (organization_id, name, shared_roles) values ($1, 'לוח', '{manager}') returning id", [org])).rows[0].id,
+    );
+  });
+
+  it("owners and admins write; each role reads what is shared with it", async () => {
+    for (const [role, user] of Object.entries(people)) {
+      const admin = role === "owner" || role === "admin";
+      const insert = asUser(user.id, (q) => q(`insert into public.custom_reports (organization_id, name, spec) values ($1, $2, '{"object": "task"}')`, [org, `של ${role}`]));
+      if (admin) await insert;
+      else expect((await pgError(insert)).code, role).toBe("42501");
+      const seenReport = await asUser(user.id, (q) => count(q, "select 1 from public.custom_reports where id = $1", [report]));
+      // shared with members; the manager reads it through the dashboard the owner put it on in the first turn
+      expect(seenReport, role).toBe(admin || role === "member" || role === "manager" ? 1 : 0);
+      const seenDashboard = await asUser(user.id, (q) => count(q, "select 1 from public.dashboards where id = $1", [dashboard]));
+      expect(seenDashboard, role).toBe(admin || role === "manager" ? 1 : 0);
+      const renamed = await asUser(user.id, async (q) => (await q("update public.dashboards set name = $2 where id = $1", [dashboard, `לוח ${role}`])).rowCount);
+      expect(renamed, role).toBe(admin ? 1 : 0);
+      const widget = asUser(user.id, (q) => q("insert into public.dashboard_widgets (organization_id, dashboard_id, report_id) values ($1, $2, $3)", [org, dashboard, report]));
+      if (admin) await widget;
+      else expect((await pgError(widget)).code, role).toBe("42501");
+    }
+    // the manager reads the member's report through the dashboard it sits on, and the widgets with it
+    expect(await asUser(people.manager.id, (q) => count(q, "select 1 from public.custom_reports where id = $1", [report]))).toBe(1);
+    expect(await asUser(people.manager.id, (q) => count(q, "select 1 from public.dashboard_widgets where dashboard_id = $1", [dashboard]))).toBe(2);
+    expect(await asUser(people.member.id, (q) => count(q, "select 1 from public.dashboard_widgets where dashboard_id = $1", [dashboard]))).toBe(0);
+    expect(await asUser(people.member.id, async (q) => (await q("delete from public.custom_reports where id = $1", [report])).rowCount)).toBe(0);
+    expect(await asUser(people.admin.id, async (q) => (await q("delete from public.dashboards where id = $1", [dashboard])).rowCount)).toBe(1);
+  });
+});

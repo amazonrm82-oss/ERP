@@ -1097,6 +1097,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // FLD-12 (540) ב, (542) ב redefines app.job_kinds() and app.job_payload_ok() of _billing_notice_emails.sql and
       // app.custom_fields_computed() of _computed_fields.sql last (computed.refresh, computed.number; the numbering write)
       "_computed_stored_values.sql",
+      // RPT-04 / RPT-05 redefines public.plans_public() of _branches.sql last (custom_reports and dashboards on the landing list)
+      "_report_builder.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

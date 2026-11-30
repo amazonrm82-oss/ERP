@@ -198,6 +198,12 @@ describe("tenant isolation", () => {
         await q<{ id: string }>("insert into public.report_schedules (organization_id, report_key, period, frequency, weekday, enabled) values ($1, 'revenue', 'last_7', 'weekly', 1, false) returning id", [orgA])
       ).rows[0].id;
       await q("insert into public.report_schedule_recipients (organization_id, schedule_id, user_id) values ($1, $2, $3)", [orgA, ids.reportScheduleA, a.id]);
+      // RPT-04/RPT-05: a saved report of A on a dashboard of A
+      ids.customReportA = (
+        await q<{ id: string }>(`insert into public.custom_reports (organization_id, name, spec) values ($1, 'דוח של א', '{"object": "lead", "view": "table"}') returning id`, [orgA])
+      ).rows[0].id;
+      ids.dashboardA = (await q<{ id: string }>("insert into public.dashboards (organization_id, name) values ($1, 'לוח של א') returning id", [orgA])).rows[0].id;
+      await q("insert into public.dashboard_widgets (organization_id, dashboard_id, report_id) values ($1, $2, $3)", [orgA, ids.dashboardA, ids.customReportA]);
       // LIB-01: a link item and a file item of A, with the file item's file (the categories are seeded)
       ids.libraryCategoryA = (await q<{ id: string }>("select id from public.library_categories where organization_id = $1 order by position limit 1", [orgA])).rows[0].id;
       await q("insert into public.library_items (organization_id, category_id, kind, title, url) values ($1, $2, 'link', 'קטלוג של א', 'https://a.example.com/catalog')", [
@@ -579,6 +585,10 @@ describe("tenant isolation", () => {
     // RPT-03
     "report_schedules",
     "report_schedule_recipients",
+    // RPT-04/RPT-05
+    "custom_reports",
+    "dashboards",
+    "dashboard_widgets",
     // SEG-03
     "campaign_costs",
     // LIB-01, the categories seeded
@@ -877,6 +887,9 @@ describe("tenant isolation", () => {
       report_schedules: "send_at = send_at",
       // no update grant at all: a permission error is the expected outcome
       report_schedule_recipients: "user_id = user_id",
+      custom_reports: "name = name",
+      dashboards: "name = name",
+      dashboard_widgets: "position = position",
       campaign_costs: "note = note",
       library_categories: "name = name",
       library_items: "title = title",
@@ -1093,6 +1106,9 @@ describe("tenant isolation", () => {
       ["insert into public.segment_members (organization_id, segment_id, contact_id) values ($1, $2, $3)", [orgA, ids.segmentA, ids.contactA]],
       ["insert into public.report_schedules (organization_id, report_key, period) values ($1, 'revenue', 'last_7')", [orgA]],
       ["insert into public.report_schedule_recipients (organization_id, schedule_id, user_id) values ($1, $2, $3)", [orgA, ids.reportScheduleA, a.id]],
+      [`insert into public.custom_reports (organization_id, name, spec) values ($1, 'x', '{"object": "deal"}')`, [orgA]],
+      ["insert into public.dashboards (organization_id, name) values ($1, 'x')", [orgA]],
+      ["insert into public.dashboard_widgets (organization_id, dashboard_id, report_id) values ($1, $2, $3)", [orgA, ids.dashboardA, ids.customReportA]],
       ["insert into public.campaign_costs (organization_id, campaign, month, amount_agorot) values ($1, 'x', '2026-10-01', 100)", [orgA]],
       ["insert into public.library_categories (organization_id, name) values ($1, 'x')", [orgA]],
       ["insert into public.library_items (organization_id, kind, title, url) values ($1, 'link', 'x', 'https://example.com/')", [orgA]],
@@ -1268,6 +1284,9 @@ describe("tenant isolation", () => {
       ["segment_members", "created_at = '2001-01-01'", "created_at = '2001-01-01'"],
       ["report_schedules", "send_at = '21:45'", "send_at = '21:45'"],
       ["report_schedule_recipients", "created_at = '2001-01-01'", "created_at = '2001-01-01'"],
+      ["custom_reports", "name = 'HACKED'", "name = 'HACKED'"],
+      ["dashboards", "name = 'HACKED'", "name = 'HACKED'"],
+      ["dashboard_widgets", "position = 777", "position = 777"],
       ["campaign_costs", "amount_agorot = 777", "amount_agorot = 777"],
       ["library_categories", "position = 777", "position = 777"],
       ["library_items", "description = 'HACKED'", "description = 'HACKED'"],

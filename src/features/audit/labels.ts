@@ -153,6 +153,10 @@ export const ENTITY_LABELS: Record<string, string> = {
   invoice_document_inbox: "מסמך מהספק לשיוך",
   // RPT-03
   report_schedules: "דוח מתוזמן",
+  // RPT-04 / RPT-05
+  custom_reports: "דוח מותאם",
+  dashboards: "דשבורד",
+  dashboard_widgets: "דוח בדשבורד",
   report_schedule_recipients: "נמען של דוח מתוזמן",
   // RET-02
   review_request_settings: "בקשת ביקורת",

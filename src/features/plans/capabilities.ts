@@ -82,8 +82,10 @@ export const PLAN_CAPABILITIES: readonly PlanCapability[] = [
   { feature: "review_requests", label: "בקשת ביקורת ב-Google אחרי עסקה או פגישה", built: true },
   { feature: "orders", label: "מודול הזמנות", built: true },
   { feature: "api", label: "API ו-webhooks", built: false },
-  { feature: "custom_reports", label: "דוחות מותאמים", built: false },
-  { feature: "dashboards", label: "דשבורדים", built: false },
+  // RPT-04, RPT-06: the report builder and saved reports, counted against max_custom_reports
+  { feature: "custom_reports", label: "בונה דוחות ודוחות שמורים", built: true },
+  // RPT-05
+  { feature: "dashboards", label: "דשבורדים מדוחות שמורים, עם שיתוף לפי תפקיד", built: true },
   { feature: "goals_per_rep", label: "יעד לכל נציג ולכל צוות", built: true },
   { feature: "custom_roles", label: "תפקידים מותאמים", built: false },
   // PRM-01

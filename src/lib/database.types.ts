@@ -75,6 +75,41 @@ export type ReportScheduleRow = {
   updated_at: string;
 };
 
+// RPT-04: a saved report builder spec; shared_roles are manager | member | viewer (a check constraint)
+export type CustomReportRow = {
+  id: string;
+  organization_id: string;
+  name: string;
+  spec: Json;
+  shared_roles: string[];
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+// RPT-05
+export type DashboardRow = {
+  id: string;
+  organization_id: string;
+  name: string;
+  shared_roles: string[];
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type DashboardWidgetRow = {
+  id: string;
+  organization_id: string;
+  dashboard_id: string;
+  report_id: string;
+  position: number;
+  // 1 = half a row, 2 = a full row
+  width: number;
+  created_at: string;
+  updated_at: string;
+};
+
 export type ReportScheduleRecipientRow = {
   id: string;
   organization_id: string;
@@ -4089,6 +4124,18 @@ export type Database = {
         { organization_id: string; report_key: string; period?: string | null; frequency?: string; weekday?: number | null; send_at?: string; enabled?: boolean },
         { period?: string | null; frequency?: string; weekday?: number | null; send_at?: string; enabled?: boolean }
       >;
+      // RPT-04 / RPT-05: owners and admins write; created_by comes from the session
+      custom_reports: Table<
+        CustomReportRow,
+        { organization_id: string; name: string; spec: Json; shared_roles?: string[] },
+        { name?: string; spec?: Json; shared_roles?: string[] }
+      >;
+      dashboards: Table<DashboardRow, { organization_id: string; name: string; shared_roles?: string[] }, { name?: string; shared_roles?: string[] }>;
+      dashboard_widgets: Table<
+        DashboardWidgetRow,
+        { organization_id: string; dashboard_id: string; report_id: string; position?: number; width?: number },
+        { position?: number; width?: number }
+      >;
       // RPT-03: no update; an owner or admin removes anyone, a member themselves
       report_schedule_recipients: Table<ReportScheduleRecipientRow, { organization_id: string; schedule_id: string; user_id: string }, Record<string, never>>;
       // USR-11 / WAB-03: the person's own daily summary setting; no delete
@@ -5200,6 +5247,8 @@ export type Database = {
       billing_notice_compose: { Args: { p_job: string; p_lease: string }; Returns: Json };
       invitation_email_queue: { Args: { p_org: string; p_invitation: string }; Returns: Json };
       invitation_email_status: { Args: { p_org: string }; Returns: Json };
+      // RPT-04 / RPT-06: security invoker, RLS decides
+      custom_report_run: { Args: { p_org: string; p_spec: Json; p_filters?: Json }; Returns: Json };
       scheduled_report_create: {
         Args: { p_org: string; p_report: string; p_period: string | null; p_frequency: string; p_weekday: number | null; p_send_at: string; p_recipients: string[] };
         Returns: string;
