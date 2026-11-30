@@ -4,7 +4,7 @@
 -- Owner's answers (30 November 2026): (576) ב a wait may be up to 365 days; (577) ב a "wait until a condition holds" that did
 -- not hold by the end of its wait continues in its "otherwise" branch; (578) ב a branch step holds up to 5 branches judged in
 -- order, the first whose condition holds runs, plus an optional "otherwise"; (579) א a waiting run continues with the
--- version it started with; (583) ב waits and branches are from Pro up (the plan key automation_flows of 021420).
+-- version it started with; (583) ב waits and branches are from Pro up (the plan key automation_flows of 021417).
 --
 -- The shape: the steps stay ONE flat list (automations.actions), with marker steps that open and close a block, so every
 -- existing check that walks a rule's steps (the SMS and email collection rule, the payment-link service rule, ...) keeps
@@ -22,7 +22,7 @@
 -- * Bounds (app.automation_flow_parse, the one parser of the save check and the engine; = flowProblem() in TS): at most 60
 --   steps in all, 20 that do work (anything but a wait or a marker), 10 waits; a block inside a block is allowed, a third
 --   level is not ("depth").
--- * A person's save: app.automations_flow_check (021420's body) also refuses a list the parser refuses (hint
+-- * A person's save: app.automations_flow_check (021417's body) also refuses a list the parser refuses (hint
 --   automation:flow), and a wait in a rule of the trigger 'manual' (hint automation:manual_wait; it is judged on a change
 --   of the steps or of the trigger): after a wait the rest of a run has no session, so a button run's checks of the person
 --   who pressed (the collection right, the presser's hourly limits, who pressed) could not hold. Likewise a button rule may
@@ -34,7 +34,7 @@
 --   later without the person whose checks a step needs (the collection right, the 30-an-hour limits, pressed_by, the
 --   audit's actor). Runs without a session (the outbox, the schedules, a retry, a resumed wait) wait as designed.
 --   A press whose chained rule stopped this way still answers ok, with the warning 'wait' (public.run_manual_automation,
---   021420; the transaction-local mark app.automation_wait_refused). Saving is refused for a button rule naming a rule
+--   021417; the transaction-local mark app.automation_wait_refused). Saving is refused for a button rule naming a rule
 --   that waits, for adding a wait to a rule a button rule names (automation:manual_wait), and for turning a rule into a
 --   button rule while a rule that is not a button rule names it (automation:run_manual).
 -- * Dormant backfill: public.run_dormant_backfill (021140's body) runs in the person's session, so it refuses a rule that
@@ -46,7 +46,7 @@
 --   parser accepts, and at most 10 for a rule without a wait or a branch.
 --
 -- Running:
--- * app.automation_run_steps (021420's body for a rule without waits or branches, unchanged) runs a rule with them through
+-- * app.automation_run_steps (021417's body for a rule without waits or branches, unchanged) runs a rule with them through
 --   app.automation_flow_exec(rule, record, run, steps, from, stop): plain steps in batches through app.run_automation_actions,
 --   run_automation through app.automation_run_other, branches by their conditions; a wait writes one row of
 --   app.automation_waits and the run's status becomes 'waiting'.
@@ -321,7 +321,7 @@ revoke all on function app.automation_has_wait(jsonb) from public, anon, service
 grant execute on function app.automation_has_wait(jsonb) to authenticated;
 
 -- ----------------------------------------------------------------------------
--- A person's save (021420's body plus the shape of waits and branches)
+-- A person's save (021417's body plus the shape of waits and branches)
 -- ----------------------------------------------------------------------------
 create or replace function app.automations_flow_check() returns trigger
 language plpgsql security invoker
@@ -553,7 +553,7 @@ $$;
 revoke all on function app.automation_flow_exec(public.automations, uuid, uuid, jsonb, integer, integer) from public, anon, authenticated, service_role;
 
 -- ----------------------------------------------------------------------------
--- The step runner (021420's body for a rule without waits or branches; a flow from the start otherwise)
+-- The step runner (021417's body for a rule without waits or branches; a flow from the start otherwise)
 -- ----------------------------------------------------------------------------
 create or replace function app.automation_run_steps(p_auto public.automations, p_entity_id uuid, p_run uuid) returns jsonb
 language plpgsql security definer

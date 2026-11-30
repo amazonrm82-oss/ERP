@@ -12,7 +12,7 @@
 --   Switching a rule on or off is not a version (the screen's own button, audited as before). The automation row's own
 --   lock orders concurrent saves, so version_no = latest + 1 is safe.
 -- * Keeping 20: app.automation_versions_prune(org, rule) is called after each new version. Here it is a no-op; its body
---   that removes the versions older than the newest 20 is in 20261006021422_automation_versions_prune.sql, a file the
+--   that removes the versions older than the newest 20 is in 20261006021419_automation_versions_prune.sql, a file the
 --   owner pastes by hand (the connector stops on a delete). Until then every version is kept, which only costs space.
 -- * Every rule saved before this migration gets version 1 from its current state (who: its last editor, else its maker;
 --   when: its updated_at).
@@ -54,7 +54,7 @@ revoke all on app.automation_versions from public, anon, authenticated, service_
 -- the version a run ran (server only)
 alter table public.automation_runs add column if not exists version_no integer;
 
--- Keeping the newest 20 versions of a rule: a no-op here; 20261006021422_automation_versions_prune.sql (pasted by hand)
+-- Keeping the newest 20 versions of a rule: a no-op here; 20261006021419_automation_versions_prune.sql (pasted by hand)
 -- gives it the body that removes the older ones.
 create or replace function app.automation_versions_prune(p_org uuid, p_automation uuid) returns void
 language plpgsql security definer

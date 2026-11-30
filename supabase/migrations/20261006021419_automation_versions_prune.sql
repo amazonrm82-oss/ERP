@@ -2,7 +2,7 @@
 -- AUT-11: keep the newest 20 versions of each automation (owner's answer (580) א)
 -- =============================================================================
 -- TO BE PASTED BY HAND in the SQL Editor (the connector stops on a statement that removes rows; see CLAUDE.md,
--- "Migrations"). It only gives app.automation_versions_prune (a no-op since 021421) its body: after each new version of a
+-- "Migrations"). It only gives app.automation_versions_prune (a no-op since 021418) its body: after each new version of a
 -- rule, the versions older than its newest 20 are removed. A waiting run (AUT-10) keeps its own copy of the steps, so it
 -- never needs a removed version; a run keeps the number of the version it ran. Until this file runs, every version is
 -- kept, which only costs space. Safe to run twice.
