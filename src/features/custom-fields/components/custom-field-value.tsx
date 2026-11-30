@@ -49,5 +49,14 @@ export function customFieldValue(field: CustomFieldDisplay, options: { compact?:
   }
   if (field.tone && field.text) return <Badge tone={field.tone}>{field.text}</Badge>;
   if (field.markdown && !options.compact) return <NoteText text={field.markdown} />;
+  // FLD-12 (543) ב: a roll-up the reader sees only in part
+  if (field.note && !options.compact) {
+    return (
+      <span className="flex flex-wrap items-baseline gap-x-2">
+        <span>{field.text ?? "0"}</span>
+        <span className="text-sm text-ink-soft">{field.note}</span>
+      </span>
+    );
+  }
   return field.text;
 }

@@ -7,6 +7,7 @@ import { createDigestHandler } from "@/features/digest/send-handler";
 import { createReportHandler } from "@/features/report-schedules/send-handler";
 import { createInvitationHandler } from "@/features/invitations/send-handler";
 import { createBillingNoticeHandler } from "@/features/billing-notices/send-handler";
+import { createComputedJobHandler } from "@/features/computed-fields/job-handler";
 import { createSignupHandler } from "@/features/signup-emails/send-handler";
 import { createWaitlistHandler, parseWaitlistClaimed } from "@/features/landing/waitlist-send";
 import { createInvoiceIssueHandler } from "@/features/invoicing/issue-handler";
@@ -54,6 +55,9 @@ const DIGEST_BUDGET_MS = 15_000;
 // LND-13's sender: the landing waitlist's emails, claimed 10 at a time, for at most 10 seconds a run (after the summaries)
 const WAITLIST_BATCH = 10;
 const WAITLIST_BUDGET_MS = 10_000;
+// FLD-12: the computed values' batches (each one bounded in the database), claimed 2 at a time, for at most 10 seconds a run
+const COMPUTED_BATCH = 2;
+const COMPUTED_BUDGET_MS = 10_000;
 
 /** What is left for a job: the lesser of its lease (from its claim) and the run (from the route's start). */
 export function jobTimeLeftMs(now: number, claimedAt: number, routeStartedAt: number): number {
@@ -64,7 +68,7 @@ export function jobTimeLeftMs(now: number, claimedAt: number, routeStartedAt: nu
  * The background job worker (OPS-04), route POST /api/jobs/run. Called by the database (app.wake_job_worker, through
  * pg_net, every minute while work is due), never by a user: it carries the push dispatcher's shared secret, checked
  * timing-safe before anything else. With the service role it calls only public.claim_jobs(), public.finish_job() and,
- * for message.send, public.job_message_may_send() and, for a composing SMS provider (InforU, SMS-05), public.sms_job_compose() and public.sms_quota_return() (owner (326) ב), and for the composing email provider (Resend, EML-01, owner (195) א) public.email_job_compose() and public.email_quota_return(), for digest.send (USR-11 / WAB-03) only public.digest_job_compose(), for report.send (RPT-03) only public.scheduled_report_compose(), for invite.send (USR-09) only public.invitation_job_compose(), for signup.send (WEB-05, owner (418) ב) only public.signup_job_compose(), for billing.notice (BIL-09, owner (511) א) only public.billing_notice_compose(), for waitlist.send (LND-13's sender, owner (491) א; the only kind without a business, claimed in its own pass) only public.waitlist_claim_jobs(), public.waitlist_job_compose() and public.waitlist_job_sent(), for invoice.issue (DOC-07, owner (398) א) only public.invoice_issue_claim() and public.invoice_issue_record(), for documents.pull and documents.import (DOC-11 / DOC-12, owner (270) (2) א) only public.invoice_documents_claim() and public.invoice_documents_record(), for payment_link.create (LNK-02, owner (394) א) only public.payment_link_page_claim() and public.payment_link_page_record(), for payment_link.refund (LNK-07) only public.payment_link_refund_claim() and public.payment_link_refund_record(), for billing.charge (BIL-03/04/07, owner (419) א) only public.billing_claim() and public.billing_record(), reading Storage only at the paths the composer answered (email-attachments-server.ts); for import.run and export.run (IMP-04, owner (155) א, (160) א) only
+ * for message.send, public.job_message_may_send() and, for a composing SMS provider (InforU, SMS-05), public.sms_job_compose() and public.sms_quota_return() (owner (326) ב), and for the composing email provider (Resend, EML-01, owner (195) א) public.email_job_compose() and public.email_quota_return(), for digest.send (USR-11 / WAB-03) only public.digest_job_compose(), for report.send (RPT-03) only public.scheduled_report_compose(), for invite.send (USR-09) only public.invitation_job_compose(), for signup.send (WEB-05, owner (418) ב) only public.signup_job_compose(), for billing.notice (BIL-09, owner (511) א) only public.billing_notice_compose(), for waitlist.send (LND-13's sender, owner (491) א; the only kind without a business, claimed in its own pass) only public.waitlist_claim_jobs(), public.waitlist_job_compose() and public.waitlist_job_sent(), for invoice.issue (DOC-07, owner (398) א) only public.invoice_issue_claim() and public.invoice_issue_record(), for documents.pull and documents.import (DOC-11 / DOC-12, owner (270) (2) א) only public.invoice_documents_claim() and public.invoice_documents_record(), for payment_link.create (LNK-02, owner (394) א) only public.payment_link_page_claim() and public.payment_link_page_record(), for payment_link.refund (LNK-07) only public.payment_link_refund_claim() and public.payment_link_refund_record(), for billing.charge (BIL-03/04/07, owner (419) א) only public.billing_claim() and public.billing_record(), for computed.refresh and computed.number (FLD-12, owner (540) ב, (542) ב) only public.computed_refresh_run() and public.computed_number_run(), reading Storage only at the paths the composer answered (email-attachments-server.ts); for import.run and export.run (IMP-04, owner (155) א, (160) א) only
  * public.background_job_begin(), background_job_progress() and background_job_end(), and, through the token source it hands
  * this client to (src/features/background/user-token.ts), background_job_token() before every signing of the person's token. No table is read or written with
  * the service role, and Storage is read only in the one line that hands the attachment downloader a reader of record-files (CLAUDE.md hard rule 5, wave 3 use (1)): a background job's own work is done with a short-lived token
@@ -329,6 +333,25 @@ export async function runJobsRoute(request: Request): Promise<Response> {
       : null,
   });
 
+  // FLD-12 (owner (540) ב, (542) ב): the stored computed values' refresh and the numbering of existing records, done wholly
+  // in the database by one service_role function per kind (one bounded batch each); always registered (no provider)
+  const computedRegistry = createRegistry({
+    "computed.refresh": createComputedJobHandler({
+      run: async (job) => {
+        const { data, error } = await supabase.rpc("computed_refresh_run", { p_job: job.id, p_lease: job.lease });
+        if (error) throw new Error("run failed");
+        return data;
+      },
+    }),
+    "computed.number": createComputedJobHandler({
+      run: async (job) => {
+        const { data, error } = await supabase.rpc("computed_number_run", { p_job: job.id, p_lease: job.lease });
+        if (error) throw new Error("run failed");
+        return data;
+      },
+    }),
+  });
+
   // IMP-04: the background kinds, claimed in their own pass with a longer lease, one job at a time
   const background: BackgroundCalls = {
     begin: async (job: ClaimedJob) => {
@@ -429,19 +452,27 @@ export async function runJobsRoute(request: Request): Promise<Response> {
       waitlistLeft > 5_000 && waitlistRegistry.kinds.length > 0
         ? await runJobs(waitlistCalls, waitlistRegistry, { batch: WAITLIST_BATCH, budgetMs: Math.min(waitlistLeft - 5_000, WAITLIST_BUDGET_MS), log })
         : { claimed: 0, done: 0, failed: 0, ended: 0, released: 0, unconfirmed: 0 };
+    // FLD-12: the computed values' batches after the waitlist, one job a claim, in their own budget
+    const computedLeft = 50_000 - (Date.now() - startedAt);
+    const computed: RunSummary =
+      computedLeft > 5_000
+        ? await runJobs(calls(undefined, undefined), computedRegistry, { batch: COMPUTED_BATCH, budgetMs: Math.min(computedLeft - 5_000, COMPUTED_BUDGET_MS), log })
+        : { claimed: 0, done: 0, failed: 0, ended: 0, released: 0, unconfirmed: 0 };
     // what the messages and summaries left of the run's time; a background job that does not fit waits for the next run
     const left = 50_000 - (Date.now() - startedAt);
     const jobs: RunSummary =
       left > 5_000 && backgroundRegistry.kinds.length > 0
         ? await runJobs(calls(BACKGROUND_LEASE_SECONDS, undefined), backgroundRegistry, { batch: 1, budgetMs: Math.min(left, BACKGROUND_RUN_BUDGET_MS), log })
         : { claimed: 0, done: 0, failed: 0, ended: 0, released: 0, unconfirmed: 0 };
+    const passes = [messages, digests, waitlist, computed, jobs];
+    const total = (key: keyof RunSummary) => passes.reduce((sum, pass) => sum + pass[key], 0);
     const summary: RunSummary = {
-      claimed: messages.claimed + digests.claimed + waitlist.claimed + jobs.claimed,
-      done: messages.done + digests.done + waitlist.done + jobs.done,
-      failed: messages.failed + digests.failed + waitlist.failed + jobs.failed,
-      ended: messages.ended + digests.ended + waitlist.ended + jobs.ended,
-      released: messages.released + digests.released + waitlist.released + jobs.released,
-      unconfirmed: messages.unconfirmed + digests.unconfirmed + waitlist.unconfirmed + jobs.unconfirmed,
+      claimed: total("claimed"),
+      done: total("done"),
+      failed: total("failed"),
+      ended: total("ended"),
+      released: total("released"),
+      unconfirmed: total("unconfirmed"),
     };
     return json(200, summary);
   } catch {

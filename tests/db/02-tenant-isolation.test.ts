@@ -304,6 +304,12 @@ describe("tenant isolation", () => {
     await asAdmin((q) => q("insert into public.invoice_document_inbox (organization_id, provider, provider_document_id, doc_type, number, doc_date, amount_agorot) values ($1, 'fake', 'fake_doc_tenant', 'tax_invoice', '1', '2026-11-01', 100)", [orgA]));
     // QUO-10: the customer opened A's quote (written by the server only)
     await asAdmin((q) => q("insert into public.quote_views (organization_id, quote_id) values ($1, $2)", [orgA, ids.quoteA]));
+    // FLD-12 (542) ב, (543) ב: A's stored computed values of its lead and their state (written by the server only)
+    await asAdmin(async (q) => {
+      await q("insert into public.computed_field_states (organization_id, object_type) values ($1, 'lead') on conflict do nothing", [orgA]);
+      await q("insert into public.stored_formula_values (organization_id, object_type, lead_id) values ($1, 'lead', $2) on conflict do nothing", [orgA, ids.leadA]);
+      await q("insert into public.stored_rollup_values (organization_id, object_type, lead_id) values ($1, 'lead', $2) on conflict do nothing", [orgA, ids.leadA]);
+    });
     // LIB-02: a library link sent to A's lead (written only by public.library_link_create; no client write grant)
     await asAdmin((q) =>
       q("insert into public.library_links (organization_id, library_item_id, lead_id) values ($1, $2, $3)", [orgA, ids.libraryFileA, ids.leadA]),
@@ -662,6 +668,10 @@ describe("tenant isolation", () => {
     "quote_decisions",
     // QUO-10
     "quote_views",
+    // FLD-12
+    "computed_field_states",
+    "stored_formula_values",
+    "stored_rollup_values",
     // LIB-02
     "library_links",
     // PRK-02
@@ -934,6 +944,10 @@ describe("tenant isolation", () => {
       quote_decisions: "ip = ip",
       // no client write grant at all: a permission error is the expected outcome
       quote_views: "view_count = view_count",
+      // FLD-12: no write grant at all (the server keeps them)
+      computed_field_states: "generation = generation",
+      stored_formula_values: "generation = generation",
+      stored_rollup_values: "generation = generation",
       // LIB-02: no client write grant at all
       library_links: "view_count = view_count",
       // no delete grant at all: a permission error is the expected outcome for the delete
@@ -1151,6 +1165,9 @@ describe("tenant isolation", () => {
       ["insert into public.customer_credit_totals (organization_id, contact_id, credit_agorot) values ($1, $2, 1)", [orgA, ids.contactA]],
       ["insert into public.debt_document_customers (organization_id, document_id, contact_id, balance_agorot) values ($1, $2, $3, 1)", [orgA, ids.contactInvoiceA, ids.contactA]],
       ["insert into public.customer_debt_totals (organization_id, contact_id, open_agorot) values ($1, $2, 1)", [orgA, ids.contactA]],
+      ["insert into public.computed_field_states (organization_id, object_type) values ($1, 'deal')", [orgA]],
+      ["insert into public.stored_formula_values (organization_id, object_type, deal_id) values ($1, 'deal', $2)", [orgA, ids.dealA]],
+      ["insert into public.stored_rollup_values (organization_id, object_type, deal_id) values ($1, 'deal', $2)", [orgA, ids.dealA]],
     ];
     for (const [sql, params] of inserts) {
       const err = await pgError(asUser(b.id, (q) => q(sql, params)));
@@ -1302,6 +1319,9 @@ describe("tenant isolation", () => {
       ["customer_debt_totals", "open_agorot = 777", "open_agorot = 777"],
       ["quote_decisions", "ip = 'HACKED'", "ip = 'HACKED'"],
       ["quote_views", "view_count = 777", "view_count = 777"],
+      ["computed_field_states", "generation = 777", "generation = 777"],
+      ["stored_formula_values", "generation = 777", "generation = 777"],
+      ["stored_rollup_values", "generation = 777", "generation = 777"],
       ["library_links", "view_count = 777", "view_count = 777"],
       ["privacy_requests", "status = 'refused'", "status = 'refused'"],
       ["messages", "status = 'failed'", "status = 'failed'"],

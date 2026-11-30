@@ -264,7 +264,8 @@ describe("computed fields (FLD-12)", () => {
     const error = await pgError(addField(admin.id, "lead", "m1c", "formula", { kind: "formula", expression: "round(1, 2.0)", format: "number", decimals: 0 }));
     expect([error.hint, (error as { detail?: string }).detail]).toEqual(["computed_field:formula", "round_digits"]);
     // bad values stored past the checks (as by an old build): reads and inserts still work
-    await addField(admin.id, "lead", "m1n", "autonumber", { kind: "autonumber", prefix: "", start: 7 });
+    // a server write (no session): owner (547) ב numbers existing records only for a person's new field, so no number is kept for them here
+    await asAdmin((q) => q(FIELD, [org, "lead", "m1n", "m1n", "autonumber", JSON.stringify({ kind: "autonumber", prefix: "", start: 7 })]));
     await addField(admin.id, "lead", "m1f", "formula", { kind: "formula", expression: "round(10 / 3, 2)", format: "number", decimals: 1 });
     await asAdmin(async (q) => {
       await q("set local session_replication_role = replica");

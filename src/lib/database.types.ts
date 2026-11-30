@@ -3189,6 +3189,44 @@ export type ConsentBlocklistRow = {
 
 // QUO-10: a customer's views of a quote (migration quote_views). Written by public.quote_public only; read by whoever
 // reads the quote.
+// FLD-12 (owner (542) ב): per business and record type, the generation of the stored computed values (server only)
+export type ComputedFieldStateRow = {
+  id: string;
+  organization_id: string;
+  object_type: string;
+  generation: number;
+  rows_generation: number;
+  refreshed_generation: number;
+  refreshed_on: string | null;
+  has_formulas: boolean;
+  has_rollups: boolean;
+  uses_today: boolean;
+  job_id: string | null;
+  rows_cursor: string | null;
+  rows_pass: number;
+  created_at: string;
+  updated_at: string;
+};
+
+// FLD-12 (owner (542) ב, (543) ב): a record's stored formula values (every reader of the record) or business-wide roll-ups
+// (only a viewer who sees every record); server only. Read through the computed fields stored_formulas / stored_rollups.
+export type StoredComputedRow = {
+  id: string;
+  organization_id: string;
+  object_type: string;
+  lead_id: string | null;
+  contact_id: string | null;
+  company_id: string | null;
+  deal_id: string | null;
+  record_id: string | null;
+  fields: Json;
+  generation: number;
+  stale_since: string | null;
+  refreshed_at: string | null;
+  created_at: string;
+};
+export type StoredFormulaValueRow = StoredComputedRow & { computed_on: string | null };
+
 export type QuoteViewRow = {
   id: string;
   organization_id: string;
@@ -4528,6 +4566,10 @@ export type Database = {
       signature_documents: ReadOnlyTable<SignatureDocumentRow>;
       signature_signatures: ReadOnlyTable<SignatureSignatureRow>;
       quote_views: ReadOnlyTable<QuoteViewRow>;
+      // FLD-12 (owner (542) ב, (543) ב): written by the server only
+      computed_field_states: ReadOnlyTable<ComputedFieldStateRow>;
+      stored_formula_values: ReadOnlyTable<StoredFormulaValueRow>;
+      stored_rollup_values: ReadOnlyTable<StoredComputedRow>;
       library_links: ReadOnlyTable<LibraryLinkRow>;
       // MSG-03: no client writes
       messages: ReadOnlyTable<MessageRow>;
@@ -5302,6 +5344,17 @@ export type Database = {
       custom_field_usage: { Args: { p_org: string; p_object: string }; Returns: Json };
       // FLD-12: {record id: {field key: value}} of the formula and roll-up fields, under the caller's RLS (at most 200 ids)
       computed_field_values: { Args: { p_org: string; p_type: string; p_ids: string[] }; Returns: Json };
+      // FLD-12 (owner (542) ב, (543) ב): computed fields on leads, contacts, companies and deals, the stored {key: value} while
+      // current (else null); lists order and filter by stored_formulas->key / stored_rollups->key, not called as an RPC
+      stored_formulas: { Args: Record<string, never>; Returns: Json | null };
+      stored_rollups: { Args: Record<string, never>; Returns: Json | null };
+      // FLD-12 (543) ב: does the caller see every record of the business (owner, admin, visibility "everyone")
+      computed_full_view: { Args: { p_org: string }; Returns: boolean };
+      // FLD-12 (540) ב: the numbering runs of existing records, for owners and admins ([] for others)
+      computed_numbering_status: { Args: { p_org: string }; Returns: Json };
+      // FLD-12 (540) ב, (542) ב: the worker's two job functions (service_role, the live lease only)
+      computed_refresh_run: { Args: { p_job: string; p_lease: string }; Returns: Json };
+      computed_number_run: { Args: { p_job: string; p_lease: string }; Returns: Json };
       custom_unique_clashes: {
         Args: { p_org: string; p_type: string; p_ids: string[] };
         Returns: Array<{ record_id: string; field_key: string; field_label: string; other_id: string | null }>;

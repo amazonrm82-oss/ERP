@@ -110,7 +110,7 @@ export const CONTACT_DEFAULT_SORT: Sort<ContactSortKey> = { key: "created", asce
 /** One page of live contacts, newest first unless sorted otherwise. Fetches one extra row to know if there is a next page. */
 export async function listContacts(
   orgId: string,
-  options: { search: string; tagId?: string | null; page: number; sort?: Sort<ContactSortKey | CustomSortKey>; filter?: string | null; ids?: string[]; chunk?: { from: number; size: number } },
+  options: { search: string; tagId?: string | null; page: number; sort?: Sort<ContactSortKey | CustomSortKey>; computedSort?: Record<string, string>; filter?: string | null; ids?: string[]; chunk?: { from: number; size: number } },
 ): Promise<{ contacts: ContactListItem[]; hasMore: boolean; sort: Sort<ContactSortKey | CustomSortKey>; ownerSortBlocked: boolean; ownerSortFellBack: boolean }> {
   const supabase = await createClient();
   // an export reads the list in larger chunks (LST-08)
@@ -150,7 +150,7 @@ export async function listContacts(
     options.ids || options.chunk ? null : () => filtered().order("id").range(OWNER_SORT_MAX_ROWS, OWNER_SORT_MAX_ROWS),
     async (sort) =>
       await filtered()
-        .order(sortColumn(CONTACT_SORT_COLUMNS, sort.key), { ascending: sort.ascending, nullsFirst: false })
+        .order(sortColumn(CONTACT_SORT_COLUMNS, sort.key, options.computedSort), { ascending: sort.ascending, nullsFirst: false })
         .order("id", { ascending: sort.ascending })
         .range(from, from + size),
   );

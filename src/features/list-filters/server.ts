@@ -1,5 +1,6 @@
 import "server-only";
 
+import { computedListColumn } from "@/features/computed-fields/config";
 import type { FieldDefinition, FieldType } from "@/features/custom-fields/types";
 import type { ListObject } from "@/features/list-columns/columns";
 import { CHANNEL_OPTIONS, LOCALE_OPTIONS } from "@/features/contacts/preferences";
@@ -44,10 +45,11 @@ const FILTER_KINDS: Record<FieldType, FilterKind | null> = {
   address: "text",
   record_link: "presence",
   file: "presence",
-  // FLD-12: a formula and a roll-up are worked out when read, never stored, so a list cannot filter by them; a running
-  // number is a stored number
-  formula: null,
-  rollup: null,
+  // FLD-12: a running number is a stored number; owner (542) ב: a formula filters by its stored value (stored_formulas);
+  // owner (543) ב: a roll-up by its stored business-wide figure only for a reader who sees every record (computedListColumn
+  // answers null for anyone else, and the field is left out)
+  formula: "number",
+  rollup: "number",
   autonumber: "number",
 };
 
@@ -301,10 +303,18 @@ export function filterFields(object: FilterObject, lookups: Lookups): ServerFiel
   // a multiple choice (a JSON array) and a date with time are not filterable yet (FILTER_KINDS: null)
   const custom = lookups.fields
     .filter((field) => FILTER_KINDS[field.type] !== null)
+    // FLD-12: a formula or roll-up only where it has a stored column for this reader
+    .filter((field) => (field.type !== "formula" && field.type !== "rollup") || computedListColumn(field) !== null)
     .map((field): ServerField => {
       const kind = FILTER_KINDS[field.type] as FilterKind;
-      // numbers and true/false compare as JSON; everything else as text
-      const column = kind === "number" || kind === "checkbox" ? `custom_fields->${field.key}` : `custom_fields->>${field.key}`;
+      // numbers and true/false compare as JSON; everything else as text; a formula or roll-up reads its stored column
+      const column =
+        computedListColumn(field) ?? (kind === "number" || kind === "checkbox" ? `custom_fields->${field.key}` : `custom_fields->>${field.key}`);
+      // FLD-12: a currency formula and a money roll-up are stored in agorot, as a sum field
+      const money =
+        field.type === "currency" ||
+        (field.computed?.kind === "formula" && field.computed.format === "currency") ||
+        (field.computed?.kind === "rollup" && field.computed.format === "money");
       return {
         key: `cf:${field.key}`,
         // FLD-06: a duration is filtered in minutes, as it is stored
@@ -312,7 +322,7 @@ export function filterFields(object: FilterObject, lookups: Lookups): ServerFiel
         kind,
         column,
         // a sum is typed in shekels and stored in agorot
-        ...(field.type === "currency" ? { scale: 100 } : {}),
+        ...(money ? { scale: 100 } : {}),
         options:
           field.type === "user"
             ? lookups.members

@@ -6,6 +6,9 @@ import { PencilIcon } from "@/components/ui/icons";
 import { EmptyState } from "@/components/ui/feedback";
 import { hideWarningsFor } from "@/features/conversion-map/queries";
 import { conditionBuiltinChoices } from "@/features/custom-fields/condition-queries";
+import { NumberingProgress } from "@/features/computed-fields/components/numbering-progress";
+import { getNumberingRuns } from "@/features/computed-fields/numbering-server";
+import type { NumberingRun } from "@/features/computed-fields/numbering";
 import { CreateFieldForm, FieldList } from "@/features/custom-fields/components/field-editor";
 import { getFieldUsage, listFieldDefinitions } from "@/features/custom-fields/queries";
 import { FIELD_OBJECT_LABELS, FIELD_OBJECTS, type FieldObject } from "@/features/custom-fields/types";
@@ -37,6 +40,12 @@ export default async function FieldsSettingsPage({ params, searchParams }: Props
     // FLD (owner, 9 November 2026): "מחיקה" only for a field nothing uses
     editable ? getFieldUsage(orgId, objectType) : Promise.resolve<Record<string, string[]>>({}),
   ]);
+  // FLD-12 (540) ב: the background numbering of existing records, for owners and admins
+  const numbering = isAdminRole(role) && fields.some((field) => field.type === "autonumber") ? await getNumberingRuns(orgId) : new Map<string, NumberingRun>();
+  const runs = fields.flatMap((field) => {
+    const run = numbering.get(field.id);
+    return run ? [{ label: field.label, run }] : [];
+  });
 
   return (
     <div className="space-y-5">
@@ -67,6 +76,8 @@ export default async function FieldsSettingsPage({ params, searchParams }: Props
           <FieldList orgId={orgId} objectType={objectType} fields={fields} builtins={builtins} editable={editable} hideWarnings={hideWarnings} usage={usage} />
         )}
       </Card>
+
+      <NumberingProgress runs={runs} href={`${paths.settingsFields(orgId)}?object=${objectType}`} />
 
       {editable ? (
         <Card aria-labelledby="new-field-title">

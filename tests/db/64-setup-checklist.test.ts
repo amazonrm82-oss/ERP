@@ -1094,6 +1094,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_branch_routing_validate.sql",
       // the owner's answers 544-546 redefine public.booking_page_public() of _privacy_notice_public_pages.sql last
       "_branch_answers.sql",
+      // FLD-12 (540) ב, (542) ב redefines app.job_kinds() and app.job_payload_ok() of _billing_notice_emails.sql and
+      // app.custom_fields_computed() of _computed_fields.sql last (computed.refresh, computed.number; the numbering write)
+      "_computed_stored_values.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

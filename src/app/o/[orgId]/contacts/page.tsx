@@ -24,6 +24,7 @@ import { CUSTOM_PREFIX, CUSTOMER_COLUMNS, DEBT_COLUMNS, offeredSortKeys, resolve
 import { ColumnsPanel } from "@/features/list-columns/components/columns-panel";
 import { getListColumns } from "@/features/list-columns/queries";
 import { withFieldRefs } from "@/features/custom-fields/refs";
+import { computedSortColumns } from "@/features/computed-fields/config";
 import { sortableField } from "@/features/custom-fields/types";
 import { ExportMenu, exportHref } from "@/features/list-export/components/export-menu";
 import { AdvancedFilter } from "@/features/list-filters/components/advanced-filter";
@@ -85,7 +86,7 @@ export default async function ContactsPage({ params, searchParams }: Props) {
     inlineEditing(orgId, context),
     listTags(orgId),
     viewChips(orgId, "contact", context),
-    listContacts(orgId, { search, tagId, page, sort: requestedSort, filter: filter.logic }),
+    listContacts(orgId, { search, tagId, page, sort: requestedSort, computedSort: computedSortColumns(listColumns.fields), filter: filter.logic }),
     segmentWriter ? staticSegmentOptions(orgId, "contact") : null,
   ]);
 

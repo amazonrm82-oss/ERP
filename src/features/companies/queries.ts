@@ -56,7 +56,7 @@ export const COMPANY_DEFAULT_SORT: Sort<CompanySortKey> = { key: "name", ascendi
 /** One page of live companies, by name unless sorted otherwise. Fetches one extra row to know if there is a next page. */
 export async function listCompanies(
   orgId: string,
-  options: { search: string; tagId?: string | null; page: number; sort?: Sort<CompanySortKey | CustomSortKey>; filter?: string | null; ids?: string[]; chunk?: { from: number; size: number } },
+  options: { search: string; tagId?: string | null; page: number; sort?: Sort<CompanySortKey | CustomSortKey>; computedSort?: Record<string, string>; filter?: string | null; ids?: string[]; chunk?: { from: number; size: number } },
 ): Promise<{ companies: CompanyListItem[]; hasMore: boolean; sort: Sort<CompanySortKey | CustomSortKey>; ownerSortBlocked: boolean; ownerSortFellBack: boolean }> {
   const supabase = await createClient();
   // an export reads the list in larger chunks (LST-08)
@@ -93,7 +93,7 @@ export async function listCompanies(
     options.ids || options.chunk ? null : () => filtered().order("id").range(OWNER_SORT_MAX_ROWS, OWNER_SORT_MAX_ROWS),
     async (sort) =>
       await filtered()
-        .order(sortColumn(COMPANY_SORT_COLUMNS, sort.key), { ascending: sort.ascending, nullsFirst: false })
+        .order(sortColumn(COMPANY_SORT_COLUMNS, sort.key, options.computedSort), { ascending: sort.ascending, nullsFirst: false })
         .order("id", { ascending: sort.ascending })
         .range(from, from + size),
   );

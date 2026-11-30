@@ -3,6 +3,7 @@ import { formatDate, formatDateTime, formatMoney, formatNumber, parseMoneyToAgor
 import { notePlainText, sanitizeNote } from "@/features/activities/markdown";
 
 import { statusTone, type StatusColor } from "./status-colors";
+import { ROLLUP_PARTIAL_NOTE } from "@/features/computed-fields/config";
 import { formatComputed } from "@/features/computed-fields/display";
 
 import { inputName, isComputedField, type CustomValues, type FieldDefinition } from "./types";
@@ -284,6 +285,8 @@ export type CustomFieldDisplay = {
   internalHref?: string | null;
   // FLD-06 part B: an address's Waze and Google Maps links
   maps?: MapLinks | null;
+  // FLD-12 (543) ב: "לפי הרשומות שאתה רואה" next to a roll-up the reader sees only in part
+  note?: string | null;
 };
 
 /** Active fields with their values, formatted for a details card. */
@@ -323,6 +326,8 @@ export function displayCustomFields(definitions: FieldDefinition[], values: Cust
       internalHref:
         (field.type === "record_link" || field.type === "file") && typeof value === "string" ? (field.refs?.[value]?.href ?? null) : null,
       maps: field.type === "address" && typeof value === "string" ? mapLinks(value) : null,
+      // FLD-12 (543) ב: a roll-up the reader sees only in part says so
+      note: field.computed?.kind === "rollup" && field.computed.partial ? ROLLUP_PARTIAL_NOTE : null,
     };
   });
 }

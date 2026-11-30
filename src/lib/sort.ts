@@ -28,7 +28,13 @@ const CUSTOM_KEY = /^cf:([a-z][a-z0-9_]{0,39})$/;
  * The database column for a sort key: a list's own column, or a custom field
  * (`custom_fields->key`: JSON order, so numbers sort as numbers and text as text).
  */
-export function sortColumn<K extends string>(columns: Record<K, string>, key: K | CustomSortKey): string {
+export function sortColumn<K extends string>(
+  columns: Record<K, string>,
+  key: K | CustomSortKey,
+  // FLD-12 (542) ב, (543) ב: a computed field's own column by its key (stored_formulas->key, stored_rollups->key)
+  computed: Record<string, string> = {},
+): string {
   const custom = CUSTOM_KEY.exec(key);
-  return custom ? `custom_fields->${custom[1]}` : columns[key as K];
+  if (!custom) return columns[key as K];
+  return Object.hasOwn(computed, custom[1]) ? computed[custom[1]] : `custom_fields->${custom[1]}`;
 }

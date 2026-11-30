@@ -63,6 +63,16 @@ export async function listFieldDefinitions(
       ...(isComputedType(row.field_type) ? { computed: withRollupFormat(objectType, parseComputedConfig(row.computed)) } : {}),
       };
     });
+  // FLD-12 (543) ב: whether the reader sees every record (then a roll-up sorts by its stored figure), else "partial"; a
+  // failed read counts as partial (the safe side: no stored figure, the line shown)
+  if (definitions.some((field) => field.computed?.kind === "rollup")) {
+    const { data: full, error: fullError } = await supabase.rpc("computed_full_view", { p_org: orgId });
+    if (fullError) await serverLog("error", "computed_fields.full_view_failed", { org_id: orgId, code: fullError.code });
+    const partial = fullError ? true : full !== true;
+    for (const field of definitions) {
+      if (field.computed?.kind === "rollup") field.computed = { ...field.computed, partial };
+    }
+  }
   // a "user" field picks one of the business's members (FLD-01); a former member keeps their name
   if (definitions.some((field) => field.type === "user")) {
     const members = await listMembers(orgId);

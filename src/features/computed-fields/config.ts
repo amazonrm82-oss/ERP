@@ -6,14 +6,17 @@ import type { FormulaValueType } from "./formula";
 
 // FLD-12: computed custom fields. Three types, each with its settings in field_definitions.computed (checked by the
 // database, app.field_definitions_computed_check):
-// * formula {kind, expression, format number|currency|percent, decimals 0..4}: worked out WHEN READ from the record's own
-//   fields (public.computed_field_values), never stored, so it is always current and nothing rewrites existing records
-//   when the formula changes.
+// * formula {kind, expression, format number|currency|percent, decimals 0..4}: worked out when read from the record's own
+//   fields (public.computed_field_values, what cards and cells show). Owner (542) ב: also stored in the background
+//   (public.stored_formula_values, the computed.refresh job), so lists sort and filter by `stored_formulas->key`; a value
+//   that waits for its refresh sorts as empty and matches no filter.
 // * rollup {kind, rollup}: one of a closed list of sums and counts of linked records (ROLLUPS = app.computed_rollups),
 //   worked out when read UNDER THE READER'S RLS: a person sees the total of the linked records they may read, never of
-//   others.
+//   others. Owner (543) ב: a reader who sees every record of the business (owner, admin, visibility "everyone") also sorts
+//   and filters by the stored business-wide figure (`stored_rollups->key`); anyone else reads "לפי הרשומות שאתה רואה".
 // * autonumber {kind, prefix, start}: a running number per business and field, given by the database to every record
-//   created after the field (trigger *_custom_fields_computed); never changed by anyone afterwards.
+//   created after the field (trigger *_custom_fields_computed); never changed by anyone afterwards. Owner (540) ב: when the
+//   business's owner or an admin creates the field ((547) ב), the records that already exist are numbered once in the background, by created_at.
 
 export const COMPUTED_TYPES = ["formula", "rollup", "autonumber"] as const satisfies readonly FieldType[];
 export type ComputedType = (typeof COMPUTED_TYPES)[number];
@@ -33,8 +36,9 @@ export const FORMULA_FORMAT_LABELS: Record<FormulaFormat, string> = { number: "�
 
 export type ComputedConfig =
   | { kind: "formula"; expression: string; format: FormulaFormat; decimals: number }
-  // format: filled in from ROLLUPS when the definitions are read (queries.ts)
-  | { kind: "rollup"; rollup: string; format?: RollupFormat }
+  // format: filled in from ROLLUPS when the definitions are read (queries.ts); partial (owner (543) ב): the reader does not
+  // see every record of the business, so the roll-up counts only what they read ("לפי הרשומות שאתה רואה") and is not sortable
+  | { kind: "rollup"; rollup: string; format?: RollupFormat; partial?: boolean }
   | { kind: "autonumber"; prefix: string; start: number };
 
 export const AUTONUMBER_PREFIX_MAX = 10;
@@ -84,6 +88,31 @@ export const ROLLUPS: Record<FieldObject, Rollup[]> = {
 
 export function rollupOf(type: FieldObject, key: string): Rollup | null {
   return ROLLUPS[type].find((rollup) => rollup.key === key) ?? null;
+}
+
+/** The line next to a roll-up a reader sees only in part (owner (543) ב). */
+export const ROLLUP_PARTIAL_NOTE = "לפי הרשומות שאתה רואה";
+
+/**
+ * FLD-12 (542) ב, (543) ב: the PostgREST column a list sorts and filters a computed field by, or null when it cannot: a
+ * formula by its stored value, a roll-up by its stored business-wide figure only for a reader who sees every record, a
+ * running number by its own stored value (custom_fields, as every field). The key is the field's own (a-z, 0-9, _).
+ */
+export function computedListColumn(field: { key: string; type: string; computed?: ComputedConfig | null }): string | null {
+  if (!/^[a-z][a-z0-9_]{0,39}$/.test(field.key)) return null;
+  if (field.type === "formula") return `stored_formulas->${field.key}`;
+  if (field.type === "rollup") return field.computed?.kind === "rollup" && field.computed.partial === false ? `stored_rollups->${field.key}` : null;
+  return null;
+}
+
+/** {field key: column} of the computed fields a list sorts by (lists pass it to sortColumn). */
+export function computedSortColumns(fields: Array<{ key: string; type: string; computed?: ComputedConfig | null }>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const field of fields) {
+    const column = computedListColumn(field);
+    if (column) out[field.key] = column;
+  }
+  return out;
 }
 
 /** A roll-up's settings with its format from the list; every other setting unchanged. */

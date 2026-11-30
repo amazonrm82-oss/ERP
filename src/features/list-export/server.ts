@@ -1,5 +1,6 @@
 import "server-only";
 
+import { computedSortColumns } from "@/features/computed-fields/config";
 import { sourceLine } from "@/features/attribution/source";
 import { getCreditNumbers } from "@/features/allocations/queries";
 import { getDebtNumbers } from "@/features/balances/queries";
@@ -81,13 +82,15 @@ export async function exportList(request: Request, orgId: string, object: Exclud
   const search = (params.get("q") ?? "").trim();
   const tagId = isUuid(params.get("tag") ?? "") ? params.get("tag") : null;
   const statusId = object === "lead" && isUuid(params.get("status") ?? "") ? params.get("status") : null;
+  // FLD-12: a formula (and, for a full viewer, a roll-up) sorts by its stored value
+  const computedSort = computedSortColumns(listColumns.fields);
   const sortColumns = { lead: LEAD_SORT_COLUMNS, contact: CONTACT_SORT_COLUMNS, company: COMPANY_SORT_COLUMNS, deal: DEAL_SORT_COLUMNS, task: TASK_SORT_COLUMNS }[object];
   const defaultSort = { lead: LEAD_DEFAULT_SORT, contact: CONTACT_DEFAULT_SORT, company: COMPANY_DEFAULT_SORT, deal: DEAL_DEFAULT_SORT, task: TASK_DEFAULT_SORT }[object];
   const sortKeys = [...offeredSortKeys(Object.keys(sortColumns), listColumns.catalog), ...listColumns.fields.filter(sortableField).map((f) => `${CUSTOM_PREFIX}${f.key}`)] as Array<CustomSortKey>;
   const requestedSort = parseSort(params.get("sort") ?? "", sortKeys, defaultSort as unknown as Sort<CustomSortKey>);
   // OPS-09: a list too large to sort by owner is not exported by owner either; its first page judges that once
   const judgedSort = async (): Promise<Sort<CustomSortKey>> => {
-    const base = { search, tagId, page: 1, sort: requestedSort, filter: filter.logic };
+    const base = { search, tagId, page: 1, sort: requestedSort, computedSort, filter: filter.logic };
     const judged =
       object === "lead"
         ? (await listLeads(orgId, { ...base, statusId })).sort
@@ -109,7 +112,7 @@ export async function exportList(request: Request, orgId: string, object: Exclud
   const labels = new Map(listColumns.catalog.map((column) => [column.key, column.label]));
 
   // picked rows ignore the list's filters: they were picked on screen
-  const options = scope === "selected" ? { search: "", page: 1, sort, ids: picked } : { search, tagId, page: 1, sort, filter: filter.logic };
+  const options = scope === "selected" ? { search: "", page: 1, sort, computedSort, ids: picked } : { search, tagId, page: 1, sort, computedSort, filter: filter.logic };
   const lookups = object === "lead" ? await getLeadLookups(orgId) : null;
   const statusName = new Map(lookups?.statuses.map((s) => [s.id, s.name]) ?? []);
   const sourceName = new Map(lookups?.sources.map((s) => [s.id, s.name]) ?? []);

@@ -474,6 +474,8 @@ export async function listDeals(
     tagId?: string | null;
     page: number;
     sort?: Sort<DealSortKey | CustomSortKey>;
+    // FLD-12: the computed fields' own sort columns by key (computedSortColumns)
+    computedSort?: Record<string, string>;
     filter?: string | null;
     ids?: string[];
     chunk?: { from: number; size: number };
@@ -514,7 +516,7 @@ export async function listDeals(
     options.ids || options.chunk ? null : () => filtered().order("id").range(OWNER_SORT_MAX_ROWS, OWNER_SORT_MAX_ROWS),
     async (sort) =>
       await filtered()
-        .order(sortColumn(DEAL_SORT_COLUMNS, sort.key), { ascending: sort.ascending, nullsFirst: false })
+        .order(sortColumn(DEAL_SORT_COLUMNS, sort.key, options.computedSort), { ascending: sort.ascending, nullsFirst: false })
         .order("id", { ascending: sort.ascending })
         .range(from, from + size),
   );

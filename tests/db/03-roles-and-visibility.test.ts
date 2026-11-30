@@ -999,6 +999,37 @@ describe("roles and record visibility", () => {
     }
   });
 
+  it("stored computed values: the formula part follows the record, the roll-up part only for who sees every record, nobody writes them (FLD-12)", async () => {
+    await setVisibility("own");
+    const lead = await insertLead(m1.id, org, { full_name: "ליד עם ערכים שמורים" });
+    const [formula, rollup] = await asAdmin(async (q) => {
+      await q("insert into public.computed_field_states (organization_id, object_type) values ($1, 'lead') on conflict do nothing", [org]);
+      return [
+        (await q<{ id: string }>("insert into public.stored_formula_values (organization_id, object_type, lead_id) values ($1, 'lead', $2) on conflict (organization_id, lead_id) do update set generation = 0 returning id", [org, lead])).rows[0].id,
+        (await q<{ id: string }>("insert into public.stored_rollup_values (organization_id, object_type, lead_id) values ($1, 'lead', $2) on conflict (organization_id, lead_id) do update set generation = 0 returning id", [org, lead])).rows[0].id,
+      ];
+    });
+    const seen = (u: U, table: string, id: string) => asUser(u.id, (q) => count(q, `select 1 from public.${table} where id = $1`, [id]));
+    for (const u of [owner, admin, m1]) expect(await seen(u, "stored_formula_values", formula), u.email).toBe(1);
+    for (const u of [m2, viewer]) expect(await seen(u, "stored_formula_values", formula), u.email).toBe(0);
+    // a reader who sees only part of the business never reads a business-wide roll-up, not even of a record they read
+    for (const u of [owner, admin]) expect(await seen(u, "stored_rollup_values", rollup), u.email).toBe(1);
+    for (const u of [m1, m2, viewer, manager]) expect(await seen(u, "stored_rollup_values", rollup), u.email).toBe(0);
+    await setVisibility("org");
+    for (const u of [m1, m2, viewer, manager]) {
+      expect(await seen(u, "stored_formula_values", formula), u.email).toBe(1);
+      expect(await seen(u, "stored_rollup_values", rollup), u.email).toBe(1);
+      expect(await asUser(u.id, (q) => count(q, "select 1 from public.computed_field_states where organization_id = $1", [org])), u.email).toBeGreaterThan(0);
+    }
+    for (const u of [owner, admin, m1, viewer]) {
+      for (const table of ["stored_formula_values", "stored_rollup_values", "computed_field_states"]) {
+        expect((await pgError(asUser(u.id, (q) => q(`update public.${table} set generation = 9 where organization_id = $1`, [org])))).code, `${u.email} ${table}`).toBe("42501");
+        expect((await pgError(asUser(u.id, (q) => q(`delete from public.${table} where organization_id = $1`, [org])))).code, `${u.email} ${table}`).toBe("42501");
+      }
+      expect((await pgError(asUser(u.id, (q) => q("insert into public.stored_formula_values (organization_id, object_type, lead_id) values ($1, 'lead', $2)", [org, leadM1])))).code, u.email).toBe("42501");
+    }
+  });
+
   it("a lead's or contact's messages follow the record: whoever reads it reads them, nobody writes them (MSG-03)", async () => {
     await setVisibility("own");
     const lead = await insertLead(m1.id, org, { full_name: "ליד עם הודעות" });

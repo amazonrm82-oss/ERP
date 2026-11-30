@@ -29,6 +29,7 @@ import { CUSTOM_PREFIX, resolveColumns } from "@/features/list-columns/columns";
 import { ColumnsPanel } from "@/features/list-columns/components/columns-panel";
 import { getListColumns } from "@/features/list-columns/queries";
 import { withFieldRefs } from "@/features/custom-fields/refs";
+import { computedSortColumns } from "@/features/computed-fields/config";
 import { sortableField } from "@/features/custom-fields/types";
 import { ExportMenu, exportHref } from "@/features/list-export/components/export-menu";
 import { AdvancedFilter } from "@/features/list-filters/components/advanced-filter";
@@ -355,7 +356,7 @@ async function DealsTableView({ orgId, context, query }: { orgId: string; contex
     inlineEditing(orgId, context),
     listTags(orgId),
     viewChips(orgId, "deal", context),
-    listDeals(orgId, { pipelineId: pipeline.id, search, tagId, page, sort: requestedSort, filter: filter.logic }),
+    listDeals(orgId, { pipelineId: pipeline.id, search, tagId, page, sort: requestedSort, computedSort: computedSortColumns(listColumns.fields), filter: filter.logic }),
     context.canWrite ? listLossReasons(orgId) : Promise.resolve([]),
     context.canWrite ? getCalendarSettings(orgId) : Promise.resolve(null),
   ]);

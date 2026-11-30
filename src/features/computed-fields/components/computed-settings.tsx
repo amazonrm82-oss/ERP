@@ -12,6 +12,7 @@ import {
   ROLLUPS,
   type ComputedConfig,
 } from "../config";
+import { AUTONUMBER_EXISTING_NOTE } from "../numbering";
 
 type Props = {
   type: FieldType;
@@ -69,7 +70,7 @@ export function ComputedSettings({ type, objectType, fields, current, values, er
             ))}
           </SelectField>
         </div>
-        <p className="text-sm text-ink-soft">התוצאה מחושבת בכל פעם שמציגים את הרשומה, משדות הרשומה עצמה. אי אפשר למיין או לסנן רשימה לפיה.</p>
+        <p className="text-sm text-ink-soft">התוצאה מחושבת משדות הרשומה עצמה. היא נשמרת ומתעדכנת ברקע, כך שאפשר למיין ולסנן רשימה לפיה. ערך שמחכה לעדכון ממוין כריק לזמן קצר.</p>
       </div>
     );
   }
@@ -85,7 +86,7 @@ export function ComputedSettings({ type, objectType, fields, current, values, er
             </option>
           ))}
         </SelectField>
-        <p className="text-sm text-ink-soft">מחושב בכל פעם שמציגים את הרשומה. כל אחד רואה את הסיכום של הרשומות שמותר לו לראות.</p>
+        <p className="text-sm text-ink-soft">מחושב בכל פעם שמציגים את הרשומה. כל אחד רואה את הסיכום של הרשומות שמותר לו לראות. מי שרואה את כל הרשומות בעסק (בעלים, מנהל מערכת, או כשכולם רואים הכול) יכול גם למיין ולסנן לפיו.</p>
       </div>
     );
   }
@@ -122,8 +123,9 @@ export function ComputedSettings({ type, objectType, fields, current, values, er
           )}
         </div>
         <p className="text-sm text-ink-soft">
-          כל רשומה חדשה מקבלת את המספר הבא, ואף אחד לא יכול לשנות אותו. רשומות שכבר קיימות לא מקבלות מספר. מספר של רשומה שנמחקה לא חוזר.
+          כל רשומה חדשה מקבלת את המספר הבא, ואף אחד לא יכול לשנות אותו. מספר של רשומה שנמחקה לא חוזר.
         </p>
+        {stored ? null : <p className="text-sm text-ink-soft">{AUTONUMBER_EXISTING_NOTE}</p>}
       </div>
     );
   }

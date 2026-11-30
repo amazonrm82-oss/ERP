@@ -129,10 +129,12 @@ export function asCustomValues(value: Json): CustomValues {
 
 /**
  * FLD-06 part B: a list sorts by a custom field's stored value; a record link or a file holds an id, so it does not sort.
- * FLD-12: a formula or a roll-up is worked out when read (never stored), so it does not sort; a running number does.
+ * FLD-12: a running number sorts by its stored value; owner (542) ב: a formula by its stored value (stored_formulas);
+ * owner (543) ב: a roll-up only for a reader who sees every record (stored_rollups, the definitions mark the others partial).
  */
-export function sortableField(field: Pick<FieldDefinition, "type">): boolean {
-  return field.type !== "record_link" && field.type !== "file" && field.type !== "formula" && field.type !== "rollup";
+export function sortableField(field: Pick<FieldDefinition, "type" | "computed">): boolean {
+  if (field.type === "rollup") return field.computed?.kind === "rollup" && field.computed.partial === false;
+  return field.type !== "record_link" && field.type !== "file";
 }
 
 /** FLD-12: a formula, a roll-up or a running number: shown, never typed in. */

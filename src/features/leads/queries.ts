@@ -108,6 +108,8 @@ type ListOptions = {
   tagId?: string | null;
   page: number;
   sort?: Sort<LeadSortKey | CustomSortKey>;
+  // FLD-12: the computed fields' own sort columns by key (computedSortColumns)
+  computedSort?: Record<string, string>;
   // the advanced filter as a PostgREST logic tree (LST-05)
   filter?: string | null;
   // only these rows (an export of the picked rows), and a chunk instead of a page
@@ -159,7 +161,7 @@ export async function listLeads(
     options.ids || options.chunk ? null : () => filtered().order("id").range(OWNER_SORT_MAX_ROWS, OWNER_SORT_MAX_ROWS),
     async (sort) =>
       await filtered()
-        .order(sortColumn(LEAD_SORT_COLUMNS, sort.key), { ascending: sort.ascending, nullsFirst: false })
+        .order(sortColumn(LEAD_SORT_COLUMNS, sort.key, options.computedSort), { ascending: sort.ascending, nullsFirst: false })
         .order("id", { ascending: sort.ascending })
         .range(from, from + size),
   );
