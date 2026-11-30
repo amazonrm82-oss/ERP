@@ -4007,6 +4007,21 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   are not judged again. Tests 90 and 191 insert deeper chains as old data (`session_replication_role = replica`). Questions 548-550 built as (א).
   Owner (549) ב, (550) ב (no migration): the deals board's team filter matches the team picked and every team below it
   (`teamFilterIds`, read with the user's session); the calendar's team picker also offers a team manager each team below theirs.
+- Report builder and dashboards (RPT-04, RPT-05, RPT-06, migration 021411, applied and md5 checked 30 November 2026; owner (551) א: the
+  plan table's numbers win over (527)'s default; an independent review and two delta reviews): `public.custom_report_run(org, spec, filters)`
+  (security INVOKER, `jit = off`; `{allowed:false}` for a non-member or without `custom_reports`) compiles the spec through
+  `app.report_builder_compile` against a closed catalog (`app.report_builder_builtin` / `_object` = `src/features/report-builder/catalog.ts`,
+  test 425 compares; custom fields of allowed types by key regex, values only `%L`): objects lead, contact, company, deal, task, meeting (the
+  timeline is left out: its per-row read rule is too slow); the LST-05 filter tree; 0-2 groups (dates by day/week/month); count, sum, avg,
+  median; views table, bars, line (one date group), funnel, number (vs. the previous period); 200 groups (`more`); totals in the same pass for
+  count/sum. Tasks and meetings always read one range of their own indexed date field (`tasks_org_created_idx`, `meetings_org_start_idx`):
+  the dashboard's dates, else the report's period (30 days), cut to 366 days (a number view to 183 per period); `period`/`period_cut`
+  answered. A stored custom date that is not a real day reads empty (`app.report_builder_date`). `public.custom_reports`,
+  `public.dashboards`, `public.dashboard_widgets`: owners/admins of a writable business write; members read what is shared with their role,
+  and a report on a dashboard they read (its spec included; the screens warn); quota triggers (outsider guard first) for `custom_reports` +
+  `max_custom_reports`, `dashboards` (50 a business), 20 widgets a dashboard; the spec checked on every person's write. `public.plans_public`
+  (test 344's pin) was last redefined in 021411. Pages `/reports/custom`, `/reports/dashboards`. Not built: CSV export of a builder report,
+  formula and roll-up fields in the builder, the quota on the plan page.
 - Signer fields (SGN-05, migration 021398; two independent reviews): `document_templates.signer_fields` (at most 10: key, kind
   text|id_number|address|date|checkbox|choice, label, required, options, optional target = a closed built-in column per record type or an
   active non-unique `cf:` field of a fitting type; never on a `health_declaration` template until PRV-05), copied onto the document at
