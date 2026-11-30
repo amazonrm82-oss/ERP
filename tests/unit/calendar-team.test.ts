@@ -67,11 +67,11 @@ describe("teams of the filter", () => {
     }
   });
 
-  it('with visibility "team" or "own" each user gets only the teams they sit in', () => {
+  it('with visibility "team" or "own" each user gets the teams they sit in, and a manager the teams below theirs', () => {
     for (const visibility of ["team", "own"] as const) {
       const viewer = { isAdmin: false, visibility };
-      // a manager of a parent team gets that team only, not the teams under it
-      expect(visibleTeams(teams, rows, ME, viewer).map((t) => t.id)).toEqual(["sales"]);
+      // PRM-05 (owner's answer 550 ב): a manager of a parent team also gets each team under it, by name
+      expect(visibleTeams(teams, rows, ME, viewer).map((t) => t.id)).toEqual(["sales", "north", "ne"]);
       expect(visibleTeams(teams, rows, ANA, viewer).map((t) => t.id)).toEqual(["service"]);
       // a member of a parent team does not get its sub-teams either
       expect(visibleTeams(teams, rows, BEN, viewer).map((t) => t.id)).toEqual(["north"]);

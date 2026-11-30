@@ -15,6 +15,7 @@ import { BoardFilters } from "@/features/deals/components/board-filters";
 import { DealsBoard } from "@/features/deals/components/deals-board";
 import { activeLossReasons, listLossReasons } from "@/features/deal-loss-reasons/queries";
 import { listMembers, listTeams } from "@/features/settings/queries";
+import { teamFilterLabel } from "@/features/settings/team-tree";
 import { isCalendarDate } from "@/lib/calendar-date";
 import { getDealAttention } from "@/features/deals/stuck";
 import { getCalendarSettings } from "@/features/calendar-days/queries";
@@ -259,7 +260,7 @@ export default async function DealsPage({ params, searchParams }: Props) {
         keep={Object.fromEntries(Object.entries({ pipeline: requested ?? null, closed: showClosed ? "1" : null }).filter((e): e is [string, string] => e[1] !== null))}
         filter={filter}
         owners={members.filter((m) => m.status === "active").map((m) => ({ value: m.userId, label: m.name }))}
-        teams={teams.map((t) => ({ value: t.id, label: [...t.ancestors, t.name].join(" › ") }))}
+        teams={teams.map((t) => ({ value: t.id, label: teamFilterLabel(t) }))}
         tags={tags.map((t) => ({ value: t.id, label: t.name }))}
         clearHref={filter.owner || filter.teamId || filter.tagId || filter.closeFrom || filter.closeTo ? boardHref({ owner: null, team: null, tag: null, close_from: null, close_to: null }) : null}
         timeZone={context.org.timeZone}

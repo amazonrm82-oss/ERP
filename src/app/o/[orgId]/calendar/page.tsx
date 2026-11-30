@@ -27,7 +27,7 @@ import {
   type CalendarQuery,
 } from "@/features/calendar/range";
 import { tomorrowPath } from "@/features/calendar/tomorrow";
-import { parsePeople, pickPeople, PEOPLE_MAX, teammatesOf, teamPeople, teamWithDescendants, visibleTeams } from "@/features/calendar/team";
+import { parsePeople, pickPeople, PEOPLE_MAX, teammatesOf, teamPeople, visibleTeams } from "@/features/calendar/team";
 import { holidaysByDay } from "@/features/calendar-days/holidays";
 import { listMeetingTypeChoices } from "@/features/meeting-types/queries";
 import { listActivityTypes } from "@/features/activity-types/queries";
@@ -38,6 +38,7 @@ import { PrintAgenda } from "@/features/print/components/print-agenda";
 import { PrintButton } from "@/features/print/components/print-button";
 import { PrintHeader } from "@/features/print/components/print-header";
 import { listMembers } from "@/features/settings/queries";
+import { visibleTeamOptions } from "@/features/settings/team-tree";
 import { getOrgContext } from "@/features/shell/queries";
 import { formatNumber, zoneDate } from "@/lib/format";
 import { recordPage } from "@/lib/record-types";
@@ -140,6 +141,8 @@ export default async function CalendarPage({ params, searchParams }: Props) {
     isAdmin: context.role === "owner" || context.role === "admin",
     visibility: teamData.visibility,
   });
+  // PRM-05: in tree order, each with the path of the teams above it and "(כולל תתי-צוותים)" (owner's answer 550 ב)
+  const teamOptions = visibleTeamOptions(teams, teamData.teams);
   const team = teams.find((t) => t.id === firstParam(query.team)) ?? null;
   // the people the filters may pick from: the team's, or everyone
   const pool = team ? teamPeople(team.id, teamData.teams, teamData.memberships, members) : members;
@@ -231,9 +234,9 @@ export default async function CalendarPage({ params, searchParams }: Props) {
           {teams.length > 0 ? (
             <SelectField label="צוות" name="team" defaultValue={team?.id ?? ""} className="min-w-0 w-44">
               <option value="">{view === "people" ? "כולם" : "בלי סינון לפי צוות"}</option>
-              {teams.map((t) => (
+              {teamOptions.map((t) => (
                 <option key={t.id} value={t.id}>
-                  {teamWithDescendants(t.id, teamData.teams).size > 1 ? `${t.name} (כולל תתי-צוותים)` : t.name}
+                  {t.label}
                 </option>
               ))}
             </SelectField>

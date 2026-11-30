@@ -73,6 +73,14 @@ export function teamDescendants(teamId: string, teams: TeamNode[]): Set<string> 
   return found;
 }
 
+/**
+ * PRM-05 (owner's answer 549 ב): what a list's team filter matches: the team picked and every team below it.
+ * An id that is not one of the business's teams matches only itself (so the filter still finds nothing).
+ */
+export function teamFilterIds(teamId: string, teams: TeamNode[]): string[] {
+  return [teamId, ...[...teamDescendants(teamId, teams)].sort()];
+}
+
 /** Levels from the top team to this one (1 = a top team); a loop stops the count. */
 function levelOf(teamId: string, teams: TeamNode[]): number {
   const parentOf = new Map(teams.map((team) => [team.id, team.parentId]));
@@ -141,6 +149,27 @@ export function teamGoalHint(team: { ancestors: string[]; descendantCount: numbe
   const parent = team.ancestors[team.ancestors.length - 1];
   const head = parent === undefined ? "צוות" : `תת-צוות של ${parent}`;
   return team.descendantCount > 0 ? `${head}, כולל תתי-צוותים` : head;
+}
+
+/**
+ * A team's option in a filter that also matches the teams below it: the path from the top, and
+ * "(כולל תתי-צוותים)" when there are any. "אזור צפון › חיפה (כולל תתי-צוותים)".
+ */
+export function teamFilterLabel(team: { name: string; ancestors: string[]; descendantCount: number }): string {
+  const path = [...team.ancestors, team.name].join(" › ");
+  return team.descendantCount > 0 ? `${path} (כולל תתי-צוותים)` : path;
+}
+
+/**
+ * The options of a team filter that offers only some teams (`shown`, e.g. the calendar's by visibility), in the
+ * tree order of every team (`all`), each labelled by teamFilterLabel. The path and the sub-team count come from
+ * the whole tree, since picking a team matches every team below it.
+ */
+export function visibleTeamOptions(shown: Array<{ id: string }>, all: TeamNode[]): Array<{ id: string; label: string }> {
+  const ids = new Set(shown.map((team) => team.id));
+  return teamTree(all)
+    .filter((entry) => ids.has(entry.team.id))
+    .map((entry) => ({ id: entry.team.id, label: teamFilterLabel({ name: entry.team.name, ancestors: entry.ancestors, descendantCount: entry.descendantCount }) }));
 }
 
 /** "אזור צפון › חיפה": the team's name after the names above it, for pickers and filters. */

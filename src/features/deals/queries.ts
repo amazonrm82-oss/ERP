@@ -8,6 +8,7 @@ import { OWNER_SORT_MAX_ROWS, withOwnerSortGuard } from "@/features/list-sort/ow
 import type { Json, StageKind } from "@/lib/database.types";
 import { PAGE_SIZE, textSearchFilter } from "@/lib/search";
 import { sortColumn, type CustomSortKey, type Sort } from "@/lib/sort";
+import { teamFilterIds } from "@/features/settings/team-tree";
 import { createClient } from "@/lib/supabase/server";
 import { must, errorCode } from "@/lib/db-read";
 import { readAllPages, readAllPagesByIds } from "@/lib/paged-read";
@@ -140,12 +141,23 @@ export async function getBoard(
   const loadedStages = pipeline.stages.filter((stage) => showClosed || stage.kind === "open").map((stage) => stage.id);
   const filter = options.filter ?? {};
   const filtered = isBoardFiltered(filter);
+  // PRM-05 (owner's answer 549 ב): a team filter also matches the teams below the team picked
+  const teamIds = filter.teamId
+    ? teamFilterIds(
+        filter.teamId,
+        (must(await supabase.from("teams").select("id, name, parent_team_id").eq("organization_id", orgId), "teams") ?? []).map((team) => ({
+          id: team.id,
+          name: team.name,
+          parentId: team.parent_team_id,
+        })),
+      )
+    : null;
 
   // the same conditions on the cards and, when filtered, on the totals
-  const narrow = <Q extends { eq: (column: string, value: string) => Q; gte: (column: string, value: string) => Q; lte: (column: string, value: string) => Q; contains: (column: string, value: string[]) => Q }>(query: Q): Q => {
+  const narrow = <Q extends { eq: (column: string, value: string) => Q; in: (column: string, values: string[]) => Q; gte: (column: string, value: string) => Q; lte: (column: string, value: string) => Q; contains: (column: string, value: string[]) => Q }>(query: Q): Q => {
     let q = query;
     if (filter.ownerId) q = q.eq("owner_id", filter.ownerId);
-    if (filter.teamId) q = q.eq("team_id", filter.teamId);
+    if (teamIds) q = q.in("team_id", teamIds);
     if (filter.tagId) q = q.contains("tag_ids", [filter.tagId]);
     if (filter.closeFrom) q = q.gte("expected_close_date", filter.closeFrom);
     if (filter.closeTo) q = q.lte("expected_close_date", filter.closeTo);

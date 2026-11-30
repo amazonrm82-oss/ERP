@@ -8,6 +8,9 @@ import {
   subTeamsText,
   TEAM_MAX_DEPTH,
   teamDescendants,
+  teamFilterIds,
+  teamFilterLabel,
+  visibleTeamOptions,
   teamGoalHint,
   teamPathLabel,
   teamPathOptions,
@@ -115,6 +118,37 @@ describe("labels", () => {
     for (let depth = 1; depth < TEAM_MAX_DEPTH + 2; depth++) {
       expect(treeIndent(depth)).toMatch(/^ms-\d+ border-s-2 border-line ps-3$/);
     }
+  });
+});
+
+// owner's answers 549 ב and 550 ב: a team filter matches the teams below the team picked
+describe("team filters", () => {
+  it("expand the team picked to its whole subtree, the team first", () => {
+    expect(teamFilterIds("n", teams)).toEqual(["n", "a", "h", "hb"]);
+    expect(teamFilterIds("h", teams)).toEqual(["h", "hb"]);
+    expect(teamFilterIds("s", teams)).toEqual(["s"]);
+  });
+
+  it("an id that is no team of the business matches only itself", () => {
+    expect(teamFilterIds("other", teams)).toEqual(["other"]);
+  });
+
+  it("stop on a loop in stray data", () => {
+    expect(teamFilterIds("x", [t("x", "א", "y"), t("y", "ב", "x")])).toEqual(["x", "y"]);
+  });
+
+  it("label a team with the path above it and say when it holds sub-teams", () => {
+    expect(teamFilterLabel({ name: "צפון", ancestors: [], descendantCount: 3 })).toBe("צפון (כולל תתי-צוותים)");
+    expect(teamFilterLabel({ name: "מפרץ", ancestors: ["צפון", "חיפה"], descendantCount: 0 })).toBe("צפון › חיפה › מפרץ");
+  });
+
+  it("offer only the teams shown, in tree order, with paths from the whole tree", () => {
+    // a manager of חיפה sees חיפה and מפרץ only; the labels still name צפון above them
+    expect(visibleTeamOptions([haifaBay, haifa], teams)).toEqual([
+      { id: "h", label: "צפון › חיפה (כולל תתי-צוותים)" },
+      { id: "hb", label: "צפון › חיפה › מפרץ" },
+    ]);
+    expect(visibleTeamOptions([], teams)).toEqual([]);
   });
 });
 

@@ -32,8 +32,10 @@ export function teamWithDescendants(teamId: string, teams: CalendarTeam[]): Set<
  * The teams the team filter offers (owner, 12 October 2026: by the
  * organization's record visibility). Owners and admins get every team; so does
  * everyone in an organization whose records are visible to all ("org"). With
- * visibility "team" or "own", each user gets only the teams they sit in (as a
- * member or as its manager), without the teams under them. Sorted by name.
+ * visibility "team" or "own", each user gets the teams they sit in (as a
+ * member or as its manager) and, under a team they manage, every team below it
+ * (owner's answer 550 ב, 30 November 2026, PRM-05); a plain member of a parent
+ * team does not get its sub-teams. Sorted by name.
  * This only narrows whose items are read; RLS still decides what is shown.
  */
 export function visibleTeams(
@@ -44,7 +46,11 @@ export function visibleTeams(
 ): CalendarTeam[] {
   const sorted = [...teams].sort((a, b) => a.name.localeCompare(b.name, "he"));
   if (viewer.isAdmin || viewer.visibility === "org") return sorted;
-  const ids = new Set(memberships.filter((row) => row.userId === userId).map((row) => row.teamId));
+  const mine = memberships.filter((row) => row.userId === userId);
+  const ids = new Set(mine.map((row) => row.teamId));
+  for (const row of mine) {
+    if (row.isManager) for (const below of teamWithDescendants(row.teamId, teams)) ids.add(below);
+  }
   return sorted.filter((team) => ids.has(team.id));
 }
 
