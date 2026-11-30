@@ -27,7 +27,7 @@ import {
   type CalendarQuery,
 } from "@/features/calendar/range";
 import { tomorrowPath } from "@/features/calendar/tomorrow";
-import { parsePeople, pickPeople, PEOPLE_MAX, teammatesOf, teamPeople, visibleTeams } from "@/features/calendar/team";
+import { parsePeople, pickPeople, PEOPLE_MAX, teammatesOf, teamPeople, teamWithDescendants, visibleTeams } from "@/features/calendar/team";
 import { holidaysByDay } from "@/features/calendar-days/holidays";
 import { listMeetingTypeChoices } from "@/features/meeting-types/queries";
 import { listActivityTypes } from "@/features/activity-types/queries";
@@ -233,7 +233,7 @@ export default async function CalendarPage({ params, searchParams }: Props) {
               <option value="">{view === "people" ? "כולם" : "בלי סינון לפי צוות"}</option>
               {teams.map((t) => (
                 <option key={t.id} value={t.id}>
-                  {t.name}
+                  {teamWithDescendants(t.id, teamData.teams).size > 1 ? `${t.name} (כולל תתי-צוותים)` : t.name}
                 </option>
               ))}
             </SelectField>

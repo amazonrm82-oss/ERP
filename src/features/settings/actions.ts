@@ -14,8 +14,10 @@ import { pick } from "@/lib/validation";
 import {
   addTeamMemberSchema,
   changeRoleSchema,
+  createTeamSchema,
   ORGANIZATION_FIELD_NAMES,
   teamNameSchema,
+  teamParentSchema,
   transferOwnershipSchema,
   updateOrganizationSchema,
 } from "./schema";
@@ -201,13 +203,13 @@ export async function createTeamAction(orgId: string, _prev: FormState, formData
   if (!context.ok) {
     return context;
   }
-  const parsed = teamNameSchema.safeParse(pick(formData, ["name"]));
+  const parsed = createTeamSchema.safeParse(pick(formData, ["name", "parent_team_id"]));
   if (!parsed.success) {
     return invalid(parsed.error, formData);
   }
   const { data, error } = await context.supabase
     .from("teams")
-    .insert({ organization_id: orgId, name: parsed.data.name })
+    .insert({ organization_id: orgId, name: parsed.data.name, parent_team_id: parsed.data.parent_team_id })
     .select("id")
     .single();
   if (error) {
@@ -247,6 +249,48 @@ export async function renameTeamAction(
   revalidatePath(paths.settingsTeam(orgId, teamId));
   return { ok: true, message: "שם הצוות נשמר." };
 }
+
+/**
+ * PRM-05: puts the team under a parent team, or makes it a top team. A manager of the parent team then
+ * sees and edits the records of this team and every team below it (app.manages_team). The database refuses
+ * a cycle or a tree deeper than 5 levels (teams_parent_tree); admins only (RLS).
+ */
+export async function setTeamParentAction(
+  orgId: string,
+  teamId: string,
+  _prev: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  const context = await actionContext(orgId, teamId);
+  if (!context.ok) {
+    return context;
+  }
+  const parsed = teamParentSchema.safeParse(pick(formData, ["parent_team_id"]));
+  if (!parsed.success) {
+    return invalid(parsed.error, formData);
+  }
+  if (parsed.data.parent_team_id === teamId) {
+    return fail(TEAM_PARENT_SELF, { values: formValues(formData) });
+  }
+  const { data, error } = await context.supabase
+    .from("teams")
+    .update({ parent_team_id: parsed.data.parent_team_id })
+    .eq("organization_id", orgId)
+    .eq("id", teamId)
+    .select("id");
+  if (error) {
+    return fail(dbErrorMessage(error, "לא הצלחנו לשמור את צוות האב. נסו שוב."), { values: formValues(formData) });
+  }
+  if (data.length === 0) {
+    return fail(NOT_FOUND_OR_FORBIDDEN, { values: formValues(formData) });
+  }
+  revalidatePath(paths.settingsTeams(orgId));
+  // the parent's and the old parent's pages list their sub-teams
+  revalidatePath("/o/[orgId]/settings/teams/[teamId]", "page");
+  return { ok: true, message: parsed.data.parent_team_id ? "צוות האב נשמר." : "הצוות כבר לא נמצא תחת צוות אב." };
+}
+
+const TEAM_PARENT_SELF = "צוות לא יכול להיות צוות האב של עצמו. בחרו צוות אחר.";
 
 /** Deletes the team. Records that pointed to it keep their owner and lose the team. */
 export async function deleteTeamAction(orgId: string, teamId: string): Promise<ActionResult> {

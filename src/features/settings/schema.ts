@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { websiteOk } from "@/features/message-templates/service-rule";
 import { createOrganizationSchema } from "@/features/onboarding/schema";
-import { checkbox, optionalText, requiredEmail, requiredId, requiredText } from "@/lib/validation";
+import { checkbox, optionalId, optionalText, requiredEmail, requiredId, requiredText } from "@/lib/validation";
 
 import { INVITABLE_ROLES, VISIBILITY_OPTIONS } from "./permissions";
 
@@ -31,6 +31,11 @@ export const changeRoleSchema = z.object({ role });
 export const teamNameSchema = z.object({
   name: requiredText(80, "יש להזין שם לצוות.", "שם הצוות ארוך מדי (עד 80 תווים)."),
 });
+
+// PRM-05: "" = no parent team (a top team); the database refuses a cycle or a tree deeper than 5 levels
+export const teamParentSchema = z.object({ parent_team_id: optionalId });
+
+export const createTeamSchema = teamNameSchema.extend(teamParentSchema.shape);
 
 export const addTeamMemberSchema = z.object({
   user_id: requiredId("יש לבחור משתמש."),

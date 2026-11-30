@@ -429,7 +429,10 @@ describe("goal progress (GOL-03)", () => {
 
   it("a team tree deeper than the manager reaches is not whole for that manager", async () => {
     const boss = await addMember(org, owner.id, "manager", "deep-boss");
-    const { root, teams } = await asUser(owner.id, async (q) => {
+    // PRM-05: since teams_parent_tree a person can build at most 5 levels, so a tree this deep is old data
+    // from before the guard; it is written as server data with triggers set aside
+    const { root, teams } = await asAdmin(async (q) => {
+      await q("set local session_replication_role = replica");
       const parent = (await q<{ id: string }>("insert into public.teams (organization_id, name) values ($1, 'עליון') returning id", [org])).rows[0].id;
       await q("insert into public.team_members (organization_id, team_id, user_id, is_manager) values ($1, $2, $3, true)", [org, parent, boss.id]);
       const made: string[] = [parent];

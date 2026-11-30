@@ -4,14 +4,17 @@ import { notFound } from "next/navigation";
 
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { BackIcon } from "@/components/ui/icons";
+import { TextLink } from "@/components/ui/text-link";
 import {
   AddTeamMemberForm,
   DeleteTeamButton,
   RenameTeamForm,
   TeamMembersList,
+  TeamParentForm,
 } from "@/features/settings/components/team-forms";
 import { isAdminRole } from "@/features/settings/permissions";
-import { getTeam, listMembers } from "@/features/settings/queries";
+import { getTeam, listMembers, listTeams } from "@/features/settings/queries";
+import { parentChoices, treeIndent } from "@/features/settings/team-tree";
 import { getOrgContext } from "@/features/shell/queries";
 import { isUuid, paths } from "@/lib/paths";
 
@@ -25,7 +28,7 @@ export default async function TeamSettingsPage({ params }: Props) {
   if (!isUuid(teamId)) {
     notFound();
   }
-  const [team, members] = await Promise.all([getTeam(orgId, teamId), listMembers(orgId)]);
+  const [team, members, teams] = await Promise.all([getTeam(orgId, teamId), listMembers(orgId), listTeams(orgId)]);
   if (!team) {
     notFound();
   }
@@ -34,6 +37,12 @@ export default async function TeamSettingsPage({ params }: Props) {
   const candidates = members
     .filter((member) => member.status === "active" && !inTeam.has(member.userId))
     .map((member) => ({ userId: member.userId, name: member.name }));
+  // PRM-05: where the team sits in the tree, the teams it may move under and the teams below it
+  const place = teams.find((t) => t.id === team.id);
+  const parent = place?.parentId ? teams.find((t) => t.id === place.parentId) : undefined;
+  const parents = parentChoices(team.id, teams).map((t) => ({ id: t.id, label: [...t.ancestors, t.name].join(" › ") }));
+  const start = teams.findIndex((t) => t.id === team.id);
+  const below = start < 0 || !place ? [] : teams.slice(start + 1, start + 1 + place.descendantCount);
 
   return (
     <div className="space-y-5">
@@ -53,6 +62,45 @@ export default async function TeamSettingsPage({ params }: Props) {
           </CardBody>
         </Card>
       ) : null}
+
+      <Card aria-labelledby="team-parent-title">
+        <CardHeader id="team-parent-title" title="מבנה הצוותים" />
+        <CardBody className="space-y-4">
+          {editable ? (
+            <TeamParentForm orgId={orgId} teamId={team.id} parentId={place?.parentId ?? null} parents={parents} />
+          ) : (
+            <p className="text-md">
+              {parent ? (
+                <>
+                  צוות אב:{" "}
+                  <TextLink href={paths.settingsTeam(orgId, parent.id)} className="font-medium">
+                    {[...parent.ancestors, parent.name].join(" › ")}
+                  </TextLink>
+                </>
+              ) : (
+                "לצוות הזה אין צוות אב."
+              )}
+            </p>
+          )}
+          {below.length > 0 ? (
+            <div>
+              <h3 className="mb-1 font-medium">תתי-צוותים ({below.length})</h3>
+              <p className="mb-2 text-sm text-ink-soft">
+                מנהלי הצוות הזה רואים ועורכים גם את הרשומות של {below.length === 1 ? "תת-הצוות שלו" : "תתי-הצוותים שלו"}.
+              </p>
+              <ul className="space-y-1">
+                {below.map((sub) => (
+                  <li key={sub.id} className={treeIndent(sub.depth - (place?.depth ?? 0) - 1)}>
+                    <TextLink href={paths.settingsTeam(orgId, sub.id)}>{sub.name}</TextLink>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : (
+            <p className="text-sm text-ink-soft">אין צוותים תחת הצוות הזה.</p>
+          )}
+        </CardBody>
+      </Card>
 
       <Card aria-labelledby="team-members-title">
         <CardHeader id="team-members-title" title={`חברי הצוות (${team.members.length})`} />

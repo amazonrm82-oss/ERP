@@ -18,27 +18,92 @@ import {
   renameTeamAction,
   setPrimaryTeamAction,
   setTeamManagerAction,
+  setTeamParentAction,
 } from "../actions";
 import type { TeamDetails } from "../queries";
 
-export function CreateTeamForm({ orgId }: { orgId: string }) {
+type ParentOption = { id: string; label: string };
+
+// PRM-05: the explanation next to every parent-team picker
+const PARENT_HINT = "מנהל של צוות האב רואה ועורך גם את הרשומות של הצוות הזה ושל כל הצוותים שמתחתיו.";
+
+function ParentOptions({ parents }: { parents: ParentOption[] }) {
+  return (
+    <>
+      <option value="">בלי צוות אב</option>
+      {parents.map((parent) => (
+        <option key={parent.id} value={parent.id}>
+          {parent.label}
+        </option>
+      ))}
+    </>
+  );
+}
+
+export function CreateTeamForm({ orgId, parents }: { orgId: string; parents: ParentOption[] }) {
   const [state, formAction] = useActionState<FormState, FormData>(createTeamAction.bind(null, orgId), null);
   const failure = state && !state.ok ? state : null;
   return (
-    <form action={formAction} className="flex flex-col gap-3 sm:flex-row sm:items-start" noValidate>
-      <TextField
-        label="שם הצוות"
-        name="name"
-        required
-        maxLength={80}
-        autoComplete="off"
-        className="flex-1"
-        defaultValue={failure?.values?.name}
-        error={failure?.fieldErrors?.name ?? (failure && !failure.fieldErrors ? failure.message : undefined)}
-      />
-      <SubmitButton className="sm:mt-6.5" pendingText="יוצרים…">
-        יצירת צוות
-      </SubmitButton>
+    <form action={formAction} className="space-y-3" noValidate>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <TextField
+          label="שם הצוות"
+          name="name"
+          required
+          maxLength={80}
+          autoComplete="off"
+          defaultValue={failure?.values?.name}
+          error={failure?.fieldErrors?.name}
+        />
+        {parents.length > 0 ? (
+          <SelectField
+            label="צוות אב"
+            name="parent_team_id"
+            defaultValue={failure?.values?.parent_team_id ?? ""}
+            error={failure?.fieldErrors?.parent_team_id}
+            hint={PARENT_HINT}
+          >
+            <ParentOptions parents={parents} />
+          </SelectField>
+        ) : null}
+      </div>
+      <FormError message={failure && !failure.fieldErrors ? failure.message : null} />
+      <SubmitButton pendingText="יוצרים…">יצירת צוות</SubmitButton>
+    </form>
+  );
+}
+
+/** PRM-05: the team's parent team, or none (a top team). */
+export function TeamParentForm({
+  orgId,
+  teamId,
+  parentId,
+  parents,
+}: {
+  orgId: string;
+  teamId: string;
+  parentId: string | null;
+  parents: ParentOption[];
+}) {
+  const [state, formAction] = useActionState<FormState, FormData>(setTeamParentAction.bind(null, orgId, teamId), null);
+  const failure = state && !state.ok ? state : null;
+  return (
+    <form action={formAction} className="space-y-3" noValidate>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
+        <SelectField
+          label="צוות אב"
+          name="parent_team_id"
+          className="min-w-0 flex-1"
+          defaultValue={failure?.values?.parent_team_id ?? parentId ?? ""}
+          error={failure?.fieldErrors?.parent_team_id}
+          hint={PARENT_HINT}
+        >
+          <ParentOptions parents={parents} />
+        </SelectField>
+        <SubmitButton className="sm:mt-6.5">שמירה</SubmitButton>
+      </div>
+      <FormError message={failure && !failure.fieldErrors ? failure.message : null} />
+      <FormNotice message={state?.ok ? state.message : null} />
     </form>
   );
 }
@@ -92,7 +157,7 @@ export function AddTeamMemberForm({ orgId, teamId, candidates }: { orgId: string
       </SelectField>
       <label className="flex items-start gap-2 text-md">
         <input type="checkbox" name="is_manager" className="mt-1 size-4 accent-accent" />
-        <span>מנהל הצוות (רואה ועורך את רשומות הצוות, אם התפקיד שלו &quot;מנהל צוות&quot;)</span>
+        <span>מנהל הצוות (רואה ועורך את רשומות הצוות ותתי-הצוותים שלו, אם התפקיד שלו &quot;מנהל צוות&quot;)</span>
       </label>
       <SubmitButton size="sm" pendingText="מוסיפים…">
         הוספה לצוות

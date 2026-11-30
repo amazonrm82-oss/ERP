@@ -4,6 +4,7 @@ import { madeWhilePaused } from "@/features/sending-pause/pause";
 import { listActivityTypes } from "@/features/activity-types/queries";
 import { taskTypeName } from "@/features/activity-types/types";
 import { getUserNames } from "@/features/shell/queries";
+import { teamPathOptions } from "@/features/settings/team-tree";
 import type { LeaveKind } from "@/features/work-hours/leave";
 import { getCurrentAbsences } from "@/features/work-hours/queries";
 import { OWNER_SORT_MAX_ROWS, withOwnerSortGuard } from "@/features/list-sort/owner-sort";
@@ -189,8 +190,10 @@ export async function listTaskTeams(
     all.map((team) => ({ id: team.id, parentId: team.parent_team_id })),
     rows.map((row) => ({ teamId: row.team_id, isManager: row.is_manager })),
   );
+  // PRM-05: in tree order, each with the names of the teams above it, so a manager sees which sub-teams are theirs
+  const labels = teamPathOptions(all.map((team) => ({ id: team.id, name: team.name, parentId: team.parent_team_id })));
   return {
-    assignable: all.filter((team) => rights.has(team.id)).map((team) => ({ id: team.id, name: team.name })),
+    assignable: labels.filter((team) => rights.has(team.id)).map((team) => ({ id: team.id, name: team.label })),
     names: new Map(all.map((team) => [team.id, team.name])),
     mine: rows.map((row) => row.team_id),
     rights,

@@ -10,6 +10,7 @@ import { effectiveFeature, effectiveLimits } from "@/lib/plan-keys";
 import { pdfQuotaZero } from "@/features/plans/pdf-quota";
 
 import { primaryTeamState, type PrimaryTeamState } from "./primary-team";
+import { teamTree } from "./team-tree";
 
 export type OrganizationSettings = {
   name: string;
@@ -188,28 +189,45 @@ export async function listPendingInvitations(orgId: string): Promise<PendingInvi
   }));
 }
 
-export type TeamSummary = { id: string; name: string; memberCount: number; managerNames: string[] };
+export type TeamSummary = {
+  id: string;
+  name: string;
+  memberCount: number;
+  managerNames: string[];
+  // PRM-05: the parent team, the place in the tree (0 = a top team) and how many teams sit below it
+  parentId: string | null;
+  depth: number;
+  // the names of the teams above it, top first
+  ancestors: string[];
+  descendantCount: number;
+};
 
 export async function listTeams(orgId: string): Promise<TeamSummary[]> {
   const supabase = await createClient();
   const [teamsResult, membersResult] = await Promise.all([
-    supabase.from("teams").select("id, name").eq("organization_id", orgId).order("name"),
+    supabase.from("teams").select("id, name, parent_team_id").eq("organization_id", orgId).order("name"),
     supabase.from("team_members").select("team_id, user_id, is_manager").eq("organization_id", orgId),
   ]);
   if (teamsResult.error) {
     throw new Error(`teams query failed: ${errorCode(teamsResult.error)}`);
   }
-  const rows = membersResult.data ?? [];
+  const rows = must(membersResult, "team_members");
   const managerIds = rows.filter((row) => row.is_manager).map((row) => row.user_id);
   const names = await getUserNames(managerIds);
 
-  return teamsResult.data.map((team) => {
+  // tree order (PRM-05): each team followed by its sub-teams
+  const tree = teamTree(teamsResult.data.map((team) => ({ id: team.id, name: team.name, parentId: team.parent_team_id })));
+  return tree.map(({ team, depth, ancestors, descendantCount }) => {
     const inTeam = rows.filter((row) => row.team_id === team.id);
     return {
       id: team.id,
       name: team.name,
       memberCount: inTeam.length,
       managerNames: inTeam.filter((row) => row.is_manager).map((row) => names.get(row.user_id) ?? "משתמש"),
+      parentId: team.parentId,
+      depth,
+      ancestors,
+      descendantCount,
     };
   });
 }

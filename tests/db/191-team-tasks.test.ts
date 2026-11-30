@@ -127,8 +127,11 @@ describe("team tasks: first to take it becomes the owner (TASK-07)", () => {
 
   it("the app's rule for the 'לקחתי' button equals the database's, for every role and down a chain of teams", async () => {
     const { teamsForTaskRights } = await import("@/features/tasks/team-rights");
-    // eleven teams under the team the manager manages, one under the other
-    await asUser(owner.id, async (q) => {
+    // eleven teams under the team the manager manages, one under the other. PRM-05: since teams_parent_tree a
+    // person builds at most 5 levels, so a chain this deep is old data from before the guard, written as server
+    // data with triggers set aside (the 10-level cut-off of the walks still has to match)
+    await asAdmin(async (q) => {
+      await q("set local session_replication_role = replica");
       let parent = team;
       for (let i = 0; i < 11; i += 1) {
         parent = (await q<{ id: string }>("insert into public.teams (organization_id, name, parent_team_id) values ($1, $2, $3) returning id", [org, `שרשרת ${i}`, parent])).rows[0].id;

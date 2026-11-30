@@ -1,6 +1,7 @@
 import "server-only";
 
 import { listMembers, listTeams, orgHasFeature } from "@/features/settings/queries";
+import { teamGoalHint } from "@/features/settings/team-tree";
 import type { OrgContext } from "@/features/shell/queries";
 import { must } from "@/lib/db-read";
 import { readAllPages } from "@/lib/paged-read";
@@ -106,7 +107,8 @@ export async function getGoalsGrid(context: OrgContext, view: GoalView): Promise
     }));
   const all: GoalGridRow[] = ([
     { key: "", scope: "org", subjectId: null, label: "כל העסק" } satisfies GoalGridRow,
-    ...teams.map((t): GoalGridRow => ({ key: "", scope: "team", subjectId: t.id, label: t.name, hint: "צוות" })),
+    // PRM-05: teams in tree order; a team goal counts the teams below it too (report_goal_progress)
+    ...teams.map((t): GoalGridRow => ({ key: "", scope: "team", subjectId: t.id, label: t.name, hint: teamGoalHint(t) })),
     ...people,
   ] as GoalGridRow[]).map((row) => ({ ...row, key: rowKey(row) }));
 

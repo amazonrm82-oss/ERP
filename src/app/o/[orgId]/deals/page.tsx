@@ -259,7 +259,7 @@ export default async function DealsPage({ params, searchParams }: Props) {
         keep={Object.fromEntries(Object.entries({ pipeline: requested ?? null, closed: showClosed ? "1" : null }).filter((e): e is [string, string] => e[1] !== null))}
         filter={filter}
         owners={members.filter((m) => m.status === "active").map((m) => ({ value: m.userId, label: m.name }))}
-        teams={teams.map((t) => ({ value: t.id, label: t.name }))}
+        teams={teams.map((t) => ({ value: t.id, label: [...t.ancestors, t.name].join(" › ") }))}
         tags={tags.map((t) => ({ value: t.id, label: t.name }))}
         clearHref={filter.owner || filter.teamId || filter.tagId || filter.closeFrom || filter.closeTo ? boardHref({ owner: null, team: null, tag: null, close_from: null, close_to: null }) : null}
         timeZone={context.org.timeZone}
