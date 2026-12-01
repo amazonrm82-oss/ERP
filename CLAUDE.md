@@ -3552,7 +3552,16 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `app.automation_resume_wait` judges again, only when a step is left to run: a lead converted or in a status of kind converted
   or disqualified ends the wait `record_closed` ("נעצר: הליד הומר או סומן לא רלוונטי"), the rule's own conditions failing ends it
   `conditions` (`app.automation_conditions_match`, as AUT-06's retry); both last redefined there with `app.automation_wait_end`.
-  Hours and weekday conditions are judged at that moment too (owner questions 597-598 open, built as (א)).
+  Since 021432 (owner (597) ב, (598) ב; an independent review) a disqualified lead goes on after a wait when the run's own trigger
+  is a `field_changed` of `status_id` to a disqualified status of the business, or the rule's conditions require one (a top-level
+  item without `on`, `status_id eq` a disqualified status, or an "or" group of only such items;
+  `app.automation_wait_keeps_disqualified` over `app.automation_status_disqualified` / `app.automation_item_requires_disqualified`,
+  definers, no grants); a converted, missing or binned record always stops. The rule's conditions are judged after a wait through
+  `app.automation_conditions_untimed` (immutable, no grants): top-level hours and weekday items are dropped, and an "or" group
+  holding one is dropped whole (it holds through that item; lead's reading, review agreed); an until-wait's own condition is
+  judged in full. Sending windows still apply in the queue. `app.automation_resume_wait` was last redefined in 021432; tests 64 and
+  88 end with `_automation_wait_disqualified_untimed.sql`. Follow-up: test 439 lacks a cross-business status case and an
+  until-wait "otherwise" case.
 - Approvals (APR-01, APR-02, DSC-02, QUO-20, migrations 021421-021423, applied by the courier and md5 checked 1 December 2026; owner
   answers (560)-(575), (593) ב; plan key `approvals`, pro and up; independent reviews): `public.approval_rules` (owners/admins, column
   grants, `app.approval_rules_guard`) and `public.approval_requests` (server-written; select by `app.approval_request_approver`) for quotes,
