@@ -1021,6 +1021,13 @@ describe("roles and record visibility", () => {
       expect(await seen(u, "stored_rollup_values", rollup), u.email).toBe(1);
       expect(await asUser(u.id, (q) => count(q, "select 1 from public.computed_field_states where organization_id = $1", [org])), u.email).toBeGreaterThan(0);
     }
+    // RVW-151: the flags and generations only; the walk's cursor and the job id are the server's
+    for (const u of [owner, admin, m1, viewer]) {
+      expect(await asUser(u.id, (q) => count(q, "select generation, has_formulas, uses_today from public.computed_field_states where organization_id = $1", [org])), u.email).toBeGreaterThan(0);
+      for (const column of ["rows_cursor", "job_id"]) {
+        expect((await pgError(asUser(u.id, (q) => q(`select ${column} from public.computed_field_states where organization_id = $1`, [org])))).code, `${u.email} ${column}`).toBe("42501");
+      }
+    }
     for (const u of [owner, admin, m1, viewer]) {
       for (const table of ["stored_formula_values", "stored_rollup_values", "computed_field_states"]) {
         expect((await pgError(asUser(u.id, (q) => q(`update public.${table} set generation = 9 where organization_id = $1`, [org])))).code, `${u.email} ${table}`).toBe("42501");
