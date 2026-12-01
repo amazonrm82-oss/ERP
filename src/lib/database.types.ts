@@ -881,8 +881,10 @@ export type BookingPageRow = {
   organization_id: string;
   // BRN-02: meetings booked through the page get this branch
   branch_id: string | null;
-  // the rep the page books with
-  user_id: string;
+  // the rep the page books with (null on a team page)
+  user_id: string | null;
+  // CAL-15: a team page (user_id null): the team's free reps, round robin
+  team_id: string | null;
   // the secret link (server-made)
   token: string;
   title: string;
@@ -906,7 +908,9 @@ export type BookingPageInsert = {
   organization_id: string;
   // BRN-02
   branch_id?: string | null;
-  user_id: string;
+  // exactly one of user_id and team_id (CAL-15); team_id is set on insert only
+  user_id?: string | null;
+  team_id?: string | null;
   title: string;
   intro?: string | null;
   meeting_type_id?: string | null;

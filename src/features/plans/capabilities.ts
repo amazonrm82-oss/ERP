@@ -42,6 +42,8 @@ export const PLAN_CAPABILITIES: readonly PlanCapability[] = [
   // BAL-01: the customer's ledger on the contact and company pages
   { feature: "balances", label: "כרטסת לקוח", built: true },
   { feature: "booking_page", label: "דפי קביעת תור", built: true },
+  // CAL-15 (pricing of 13 October 2026: pro and business, its own quota)
+  { feature: "booking_team_pages", label: "דף קביעת תור לצוות, עם סבב בין הנציגים הפנויים", built: true },
   // BIZ-02
   { feature: "business_card", label: "כרטיס ביקור דיגיטלי", built: true },
   // BIZ-01 (owner, 3 November 2026, answer (70) ב): every plan, its own key

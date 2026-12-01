@@ -47,6 +47,8 @@ type Shared = {
   linkBase: string;
   // BRN-02: the business's branches when the field is shown
   branches?: BranchOption[];
+  // CAL-15: the teams the user may make a team page for; null = no team pages (plan or role)
+  teams?: BookingOption[] | null;
 };
 
 /** CAL-10: the booking pages the user may see, each with its link. */
@@ -54,7 +56,7 @@ export function BookingPageList({ pages, noHours, editable, ...shared }: Shared 
   return (
     <ul className="divide-y divide-line">
       {pages.map((page) => (
-        <BookingPageRow key={page.id} page={page} noHours={noHours.includes(page.userId)} editable={editable} {...shared} />
+        <BookingPageRow key={page.id} page={page} noHours={noHours.includes(page.id)} editable={editable} {...shared} />
       ))}
     </ul>
   );
@@ -73,14 +75,32 @@ function BookingPageRow({ page, noHours, editable, ...shared }: Shared & { page:
         {page.isActive ? <Badge tone="success">פעיל</Badge> : <Badge tone="neutral">כבוי</Badge>}
       </div>
       <p className="text-sm text-ink-soft">
-        עם <bdi>{page.repName}</bdi> · {details.join(" · ")}
+        {page.teamId ? (
+          <>
+            צוות <bdi>{page.teamName}</bdi> (סבב בין הנציגים הפנויים)
+          </>
+        ) : (
+          <>
+            עם <bdi>{page.repName}</bdi>
+          </>
+        )}{" "}
+        · {details.join(" · ")}
       </p>
       {page.isActive && !page.meetingTypeUsable ? (
         <p role="status" className="text-sm text-warning">
           סוג הפגישה של הדף נמחק או הוסתר, ולכן הדף לא נפתח. בחרו סוג אחר בעריכה.
         </p>
       ) : null}
-      {noHours ? (
+      {noHours && page.teamId ? (
+        <p role="status" className="text-sm text-warning">
+          {page.teamRepIds.length === 0
+            ? "אין בצוות נציגים פעילים, ולכן הדף לא מתפרסם."
+            : page.isActive
+              ? "לאף נציג בצוות אין שעות עבודה, וגם לא לעסק, ולכן הדף לא מתפרסם: מי שנכנס לקישור רואה שהדף לא נמצא."
+              : "לאף נציג בצוות אין שעות עבודה, וגם לא לעסק, ולכן אי אפשר להפעיל את הדף."}{" "}
+          אפשר להגדיר שעות בהגדרות &gt; שעות וימי מנוחה, או בחשבון של כל נציג.
+        </p>
+      ) : noHours ? (
         <p role="status" className="text-sm text-warning">
           {page.isActive
             ? "אין שעות עבודה לנציג או לעסק, ולכן הדף לא מתפרסם: מי שנכנס לקישור רואה שהדף לא נמצא."
@@ -173,7 +193,7 @@ export function AddBookingPageButton(shared: Shared) {
   );
 }
 
-function BookingPageForm({ orgId, types, sources, reps, branches, page, onDone }: Shared & { page: BookingPageItem | null; onDone: () => void }) {
+function BookingPageForm({ orgId, types, sources, reps, branches, teams, page, onDone }: Shared & { page: BookingPageItem | null; onDone: () => void }) {
   const action = page ? updateBookingPageAction.bind(null, orgId, page.id) : addBookingPageAction.bind(null, orgId);
   const [state, formAction] = useActionState<FormState, FormData>(action, null);
   const failure = state && !state.ok ? state : null;
@@ -185,7 +205,11 @@ function BookingPageForm({ orgId, types, sources, reps, branches, page, onDone }
       ? [...types, { id: page.meetingTypeId, name: `${page.meetingTypeName ?? "סוג"} (מוסתר)` }]
       : types;
   // the page's own rep stays offered while no longer in the list (suspended, or out of a manager's teams)
-  const repOptions = reps && page && !reps.some((r) => r.id === page.userId) ? [...reps, { id: page.userId, name: page.repName }] : reps;
+  const pageRep = page?.userId ?? null;
+  const repOptions = reps && pageRep && !reps.some((r) => r.id === pageRep) ? [...reps, { id: pageRep, name: page?.repName ?? "" }] : reps;
+  // CAL-15: a new page may be a team's; an existing page keeps its kind
+  const [teamId, setTeamId] = useState<string>(values?.team_id ?? "");
+  const teamOptions = !page && teams && teams.length > 0 ? teams : null;
   const initialQuestions = page?.questions ?? [];
   const [rows, setRows] = useState(Math.min(BOOKING_QUESTIONS_MAX, Math.max(1, initialQuestions.length)));
 
@@ -230,7 +254,29 @@ function BookingPageForm({ orgId, types, sources, reps, branches, page, onDone }
           </option>
         ))}
       </SelectField>
-      {repOptions ? (
+      {page?.teamId ? (
+        <p className="text-sm text-ink-soft">
+          דף של הצוות <bdi>{page.teamName}</bdi>: הלקוח רואה את הזמנים הפנויים של כל הנציגים בצוות, וכל פגישה עוברת לנציג פנוי לפי התור.
+        </p>
+      ) : null}
+      {teamOptions ? (
+        <SelectField
+          label="דף לצוות (לא חובה)"
+          name="team_id"
+          hint="הלקוח רואה את הזמנים הפנויים של כל הנציגים בצוות, וכל פגישה עוברת לנציג הפנוי שהתור שלו הגיע. אחרי היצירה אי אפשר להחליף צוות."
+          value={teamId}
+          onChange={(event) => setTeamId(event.currentTarget.value)}
+          error={errors.team_id}
+        >
+          <option value="">לא, דף של נציג אחד</option>
+          {teamOptions.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.name}
+            </option>
+          ))}
+        </SelectField>
+      ) : null}
+      {repOptions && !page?.teamId && teamId === "" ? (
         <SelectField label="עם מי נקבעת הפגישה" name="user_id" defaultValue={values?.user_id ?? page?.userId ?? ""} error={errors.user_id}>
           <option value="">איתי</option>
           {repOptions.map((r) => (

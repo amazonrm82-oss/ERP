@@ -15,6 +15,7 @@ import { bookingPagesPath } from "./paths";
 import { BOOKING_FIELD_NAMES, bookingPageSchema, questionsFromForm } from "./schema";
 
 // CAL-10: each person manages their own booking pages, owners and admins all of them (RLS decides; 0 rows / 42501).
+// CAL-15: a team page is managed by owners, admins and the team's manager.
 
 /** A new question id: short, unique enough within one page, and fixed once saved. */
 function newQuestionId(): string {
@@ -36,8 +37,10 @@ function parsePage(formData: FormData, userId: string) {
   if (!branch.ok) {
     return { ok: false as const, state: fail(branch.message, { fieldErrors: { branch_id: branch.message }, values: formValues(formData) }) };
   }
-  const { user_id, ...rest } = parsed.data;
-  const row: Omit<BookingPageInsert, "organization_id"> = { ...rest, ...branch.patch, user_id: user_id ?? userId, questions: questions.questions as unknown as Json };
+  const { user_id, team_id, ...rest } = parsed.data;
+  // CAL-15: a team page has no rep of its own
+  const owner = team_id ? { user_id: null, team_id } : { user_id: user_id ?? userId, team_id: null };
+  const row: Omit<BookingPageInsert, "organization_id"> = { ...rest, ...branch.patch, ...owner, questions: questions.questions as unknown as Json };
   return { ok: true as const, row };
 }
 
@@ -70,6 +73,8 @@ export async function updateBookingPageAction(orgId: string, pageId: string, _pr
   // the rep changes only when the form had the field (an admin's form)
   const row: Partial<Omit<BookingPageInsert, "organization_id">> = { ...parsed.row };
   if (!formData.has("user_id")) delete row.user_id;
+  // a page never changes kind (team_id is written on insert only)
+  delete row.team_id;
   const { data, error } = await context.supabase.from("booking_pages").update(row).eq("organization_id", orgId).eq("id", pageId).select("id");
   if (error) {
     return fail(dbErrorMessage(error, "לא הצלחנו לשמור. נסו שוב."), { values: formValues(formData) });

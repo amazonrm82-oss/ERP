@@ -370,6 +370,8 @@ const RERUN = [
   migrationFile("_member_default_branches_initplan.sql"),
   // owner (597) ב, (598) ב redefines app.automation_resume_wait() last
   migrationFile("_automation_wait_disqualified_untimed.sql"),
+  // CAL-15 redefines public.plans_public(), public.booking_submit(), app.booking_slots() and the booking page checks last
+  migrationFile("_team_booking_pages.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

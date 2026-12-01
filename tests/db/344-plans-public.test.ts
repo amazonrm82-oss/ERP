@@ -46,7 +46,11 @@ afterAll(closePool);
 // added to the closed landing list after 'computed_fields' (owner (527) ב, pro and up; a built capability of
 // PLAN_CAPABILITIES); rechecked: nothing else changed (no new field, table, argument or grant; the grants re-asserted: anon
 // and authenticated only).
-const REVIEWED_BODY_MD5 = "037dcad75a010ad8a7bd49fd4edabe3c";
+// CAL-15 (migration 20261006021433_team_booking_pages.sql; 037dcad75a010ad8a7bd49fd4edabe3c before): 021421's body with
+// 'booking_team_pages' added to the closed landing list after 'booking_page' (pricing of 13 October 2026, pro and up; a built
+// capability of PLAN_CAPABILITIES); rechecked: nothing else changed (no new field, table, argument or grant; the grants
+// re-asserted: anon and authenticated only).
+const REVIEWED_BODY_MD5 = "c02633c5553ac0c6776bb1ccf024f72e";
 
 type PublicPlan = Record<string, unknown> & { key: string; availability: string; limits: Record<string, unknown>; features: string[] };
 

@@ -6,7 +6,7 @@ import { EmptyState } from "@/components/ui/feedback";
 import { CalendarIcon } from "@/components/ui/icons";
 import { AddBookingPageButton, BookingPageList } from "@/features/booking/components/booking-pages-editor";
 import { publicBookingPath } from "@/features/booking/paths";
-import { listBookingPages, managedBookingReps, repHasHours } from "@/features/booking/queries";
+import { bookingPageTeams, listBookingPages, managedBookingReps, repHasHours } from "@/features/booking/queries";
 import { getLeadLookups } from "@/features/leads/queries";
 import { listMeetingTypeChoices } from "@/features/meeting-types/queries";
 import { isAdminRole } from "@/features/settings/permissions";
@@ -24,7 +24,7 @@ export default async function BookingPagesPage({ params }: Props) {
   const { role, canWrite, user } = await getOrgContext(orgId);
   const admin = isAdminRole(role);
   const manager = role === "manager";
-  const [pages, types, lookups, members, origin, allowed, branchPicker] = await Promise.all([
+  const [pages, types, lookups, members, origin, allowed, branchPicker, teamPages] = await Promise.all([
     listBookingPages(orgId),
     listMeetingTypeChoices(orgId),
     getLeadLookups(orgId),
@@ -33,10 +33,16 @@ export default async function BookingPagesPage({ params }: Props) {
     orgHasFeature(orgId, "booking_page"),
     // BRN-02: a page per branch
     getBranchPicker(orgId),
+    // CAL-15: team pages (plan key booking_team_pages)
+    orgHasFeature(orgId, "booking_team_pages"),
   ]);
   const managed = manager ? await managedBookingReps(orgId, user.id) : null;
-  const hours = await repHasHours(orgId, [...new Set(pages.map((p) => p.userId))]);
-  const noHours = hours.business ? [] : pages.map((p) => p.userId).filter((id) => !hours.people.has(id));
+  const teams = teamPages && (admin || manager) ? await bookingPageTeams(orgId, user.id, admin) : [];
+  const hours = await repHasHours(orgId, [...new Set(pages.flatMap((p) => (p.userId ? [p.userId] : p.teamRepIds)))]);
+  // a page offers no times: its rep, or every rep of its team, without hours while the business has none; a team without reps
+  const noHours = pages
+    .filter((p) => (p.teamId ? p.teamRepIds.length === 0 || (!hours.business && !p.teamRepIds.some((id) => hours.people.has(id))) : !hours.business && !hours.people.has(p.userId ?? "")))
+    .map((p) => p.id);
   const shared = {
     orgId,
     types: types.filter((t) => t.isActive).map((t) => ({ id: t.id, name: t.name })),
@@ -48,6 +54,7 @@ export default async function BookingPagesPage({ params }: Props) {
         : null,
     linkBase: `${origin}${publicBookingPath("")}`,
     branches: branchPicker.pick ? branchPicker.options : undefined,
+    teams: teams.length > 0 ? teams : null,
   };
 
   return (
@@ -59,6 +66,9 @@ export default async function BookingPagesPage({ params }: Props) {
           שהטלפון שלו כבר במערכת מקושר לרשומה הקיימת; אחרים נרשמים כליד חדש.
         </p>
         <p>כל אחד מנהל את הדפים שלו, מנהל צוות גם את הדפים של אנשי הצוותים שלו, ובעלים ומנהלי מערכת רואים ומנהלים את כולם.</p>
+        {teamPages && (admin || manager) ? (
+          <p>דף לצוות מציג את הזמנים הפנויים של כל הנציגים בצוות, וכל פגישה עוברת לנציג פנוי לפי תור. את דפי הצוות מנהלים בעלים, מנהלי מערכת ומנהל הצוות.</p>
+        ) : null}
       </CardBody>
       {!allowed ? (
         <CardBody className="mt-3 border-t border-line">

@@ -1128,6 +1128,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_member_default_branches_initplan.sql",
       // owner (597) ב, (598) ב redefines app.automation_resume_wait() of _automation_wait_rejudge.sql last
       "_automation_wait_disqualified_untimed.sql",
+      // CAL-15 redefines public.plans_public() of _approvals.sql, public.booking_submit() of _qr_lead_source.sql,
+      // app.booking_slots() / public.booking_manage_change() of _booking_manage.sql and the booking page checks last
+      "_team_booking_pages.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

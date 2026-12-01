@@ -49,6 +49,7 @@ export const DEFAULT_MAX_DAYS_AHEAD = 30;
 
 export const BOOKING_FIELD_NAMES = [
   "user_id",
+  "team_id",
   "title",
   "intro",
   "meeting_type_id",
@@ -68,6 +69,8 @@ const fromList = <T extends readonly { value: string }[]>(options: T, fallback: 
 export const bookingPageSchema = z.object({
   // absent for a member (their own page); an admin may pick the rep
   user_id: optionalId,
+  // CAL-15: a new team page (owners, admins and the team's manager); a page never changes kind
+  team_id: optionalId,
   title: requiredText(BOOKING_TITLE_MAX, "יש לכתוב כותרת לדף.", `הכותרת ארוכה מדי (עד ${BOOKING_TITLE_MAX} תווים).`),
   intro: optionalText(BOOKING_INTRO_MAX, `ההסבר ארוך מדי (עד ${BOOKING_INTRO_MAX} תווים).`),
   meeting_type_id: requiredId("יש לבחור סוג פגישה."),
