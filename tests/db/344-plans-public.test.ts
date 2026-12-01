@@ -46,7 +46,7 @@ afterAll(closePool);
 // added to the closed landing list after 'computed_fields' (owner (527) ב, pro and up; a built capability of
 // PLAN_CAPABILITIES); rechecked: nothing else changed (no new field, table, argument or grant; the grants re-asserted: anon
 // and authenticated only).
-// CAL-15 (migration 20261006021433_team_booking_pages.sql; 037dcad75a010ad8a7bd49fd4edabe3c before): 021421's body with
+// CAL-15 (migration 20261006021436_team_booking_pages.sql; 037dcad75a010ad8a7bd49fd4edabe3c before): 021421's body with
 // 'booking_team_pages' added to the closed landing list after 'booking_page' (pricing of 13 October 2026, pro and up; a built
 // capability of PLAN_CAPABILITIES); rechecked: nothing else changed (no new field, table, argument or grant; the grants
 // re-asserted: anon and authenticated only).
