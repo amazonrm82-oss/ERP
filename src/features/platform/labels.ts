@@ -82,6 +82,9 @@ export const ACTION_LABELS: Record<string, string> = {
   // TRU-01
   "roadmap.add": "פריט חדש במפת הדרכים",
   "roadmap.update": "עדכון פריט במפת הדרכים",
+  // ADM-07
+  "unit_price.set": "שינוי מחיר יחידה לחישוב עלויות",
+  "costs.read": "צפייה בעלויות מול תשלום",
   // ADM-05
   "support_request.status": "שינוי מצב של פנייה לתמיכה",
   "support_request.note": "הערה פנימית בפנייה לתמיכה",

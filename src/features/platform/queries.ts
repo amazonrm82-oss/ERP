@@ -6,6 +6,7 @@ import type { Json, PlatformRole, PlanRow } from "@/lib/database.types";
 import { createClient } from "@/lib/supabase/server";
 import { must, errorCode } from "@/lib/db-read";
 
+import { parseOrgCosts, parseUnitPrices, type OrgCosts, type UnitPrice } from "./costs";
 import { parseOrgHealth, type OrgHealth } from "./health";
 import type { AdminSubprocessor } from "./subprocessors";
 import type { AdminVatRate } from "./vat-rates";
@@ -367,4 +368,18 @@ export async function getHealthWatch(limit = 200): Promise<HealthWatch> {
     total: n(data.total),
     rows,
   };
+}
+
+/** ADM-07: the unit prices the platform owner set (finance and the platform owner). */
+export async function getUnitPrices(): Promise<UnitPrice[]> {
+  const supabase = await createClient();
+  return parseUnitPrices(must(await supabase.rpc("platform_unit_prices"), "platform_unit_prices"));
+}
+
+/** ADM-07: cost against payment in a month ("YYYY-MM"), for one business or all of them (finance and the platform owner). */
+export async function getOrgCosts(month: string, orgId: string | null = null): Promise<OrgCosts | null> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("platform_org_costs", { p_month: `${month}-01`, p_org: orgId, p_limit: 500 });
+  if (error) return null;
+  return parseOrgCosts(data);
 }

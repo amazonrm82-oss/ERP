@@ -22,8 +22,10 @@ import { PlatformForm } from "@/features/platform/components/platform-form";
 import { activationText } from "@/features/platform/activation";
 import { parseSignupOrigin, signupPlanText, signupSourceText } from "@/features/platform/signup-origin";
 import { ACTION_LABELS, canDo, ORG_STATUS_LABELS } from "@/features/platform/labels";
-import { getInvoiceIssueCap, getOrgHealth, getPlatformBilling, getPlatformOrg, getQrExternalBlock, listPlans, listPlatformLog, platformReady } from "@/features/platform/queries";
+import { getInvoiceIssueCap, getOrgCosts, getOrgHealth, getPlatformBilling, getPlatformOrg, getQrExternalBlock, listPlans, listPlatformLog, platformReady } from "@/features/platform/queries";
+import { OrgCostsCard } from "@/features/platform/components/org-costs-card";
 import { OrgHealthCard } from "@/features/platform/components/org-health-card";
+import { previousMonth } from "@/features/platform/costs";
 import { ROLE_LABELS } from "@/features/shell/labels";
 import { SMS_PACKS, smsBalanceLine } from "@/features/sms-balance/packs";
 import { getPlatformSmsBalance } from "@/features/sms-balance/queries";
@@ -46,7 +48,10 @@ export default async function AdminOrgPage({ params }: { params: Promise<{ orgId
   if (!isUuid(orgId)) notFound();
   const me = await platformReady();
   if (!me) return null;
-  const [data, plans, log, qrBlock, smsBalance, invoiceCap, billing, health] = await Promise.all([
+  // ADM-07: this month and the one before, in the platform's zone (finance and the platform owner only)
+  const thisMonth = zoneDate(new Date()).slice(0, 7);
+  const seesCosts = canDo(me.role, ["finance"]);
+  const [data, plans, log, qrBlock, smsBalance, invoiceCap, billing, health, costsNow, costsBefore] = await Promise.all([
     getPlatformOrg(orgId),
     listPlans(),
     listPlatformLog(orgId, 50),
@@ -55,6 +60,8 @@ export default async function AdminOrgPage({ params }: { params: Promise<{ orgId
     getInvoiceIssueCap(orgId),
     getPlatformBilling(orgId),
     getOrgHealth([orgId]),
+    seesCosts ? getOrgCosts(thisMonth, orgId) : Promise.resolve(null),
+    seesCosts ? getOrgCosts(previousMonth(thisMonth), orgId) : Promise.resolve(null),
   ]);
   const billingRequests = (Array.isArray(billing?.requests) ? billing.requests : []) as Obj[];
   const billingMethod = (billing?.method ?? null) as Obj | null;
@@ -126,6 +133,8 @@ export default async function AdminOrgPage({ params }: { params: Promise<{ orgId
 
         {/* TRU-05: the health score, from counts only */}
         <OrgHealthCard health={health.get(orgId) ?? null} />
+
+        {seesCosts ? <OrgCostsCard months={[costsNow, costsBefore]} /> : null}
 
         <Card aria-labelledby="support">
           <CardHeader id="support" title="גישת תמיכה" />

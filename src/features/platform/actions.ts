@@ -14,6 +14,7 @@ import { zoneDate } from "@/lib/format";
 import { isUuid, paths } from "@/lib/paths";
 import { createClient } from "@/lib/supabase/server";
 
+import { isUnitKey, parseShekelPrice } from "./costs";
 import { IDENTITY_CHECKS } from "./labels";
 import { parsePlanJson } from "./plan-json";
 import { collapseSpaces, firstNoticeDay, normalizeWebsite, SUBPROCESSORS_CACHE_TAG } from "./subprocessors";
@@ -461,4 +462,16 @@ export async function endSubprocessorAction(entryId: string, _prev: FormState, f
   updateTag(SUBPROCESSORS_CACHE_TAG);
   revalidatePath(paths.legal("subprocessors"));
   return { ok: true, message: day === "" ? "תאריך הסיום בוטל." : "תאריך הסיום נשמר." };
+}
+
+/** ADM-07: the platform owner sets (or clears) the price of one unit, typed in shekels; logged by the database. */
+export async function setUnitPriceAction(key: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  const supabase = await client();
+  if (!supabase || !isUnitKey(key)) return fail(SESSION_EXPIRED);
+  const price = parseShekelPrice(text(formData, "price"));
+  if (!price.ok) return fail("המחיר אינו תקין. כתבו מספר בשקלים, למשל 0.06, או השאירו ריק.", { values: formValues(formData) });
+  const { error } = await supabase.rpc("platform_set_unit_price", { p_key: key, p_price: price.agorot });
+  if (error) return fail(platformError(error), { values: formValues(formData) });
+  revalidatePath(paths.adminCosts);
+  return { ok: true, message: price.agorot === null ? "המחיר נמחק." : "נשמר." };
 }

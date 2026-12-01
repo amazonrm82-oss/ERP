@@ -1,0 +1,156 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+
+import { buttonClasses } from "@/components/ui/button";
+import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { Select, TextField } from "@/components/ui/field";
+import { PageHeader } from "@/components/ui/page-header";
+import { setUnitPriceAction } from "@/features/platform/actions";
+import { PlatformForm } from "@/features/platform/components/platform-form";
+import { agorotToShekelText, costText, monthLabel, monthParam, previousMonth, quantityText, UNIT_LABELS } from "@/features/platform/costs";
+import { canDo } from "@/features/platform/labels";
+import { getOrgCosts, getUnitPrices, platformReady } from "@/features/platform/queries";
+import { formatDateTime, formatMoney, zoneDate } from "@/lib/format";
+import { paths } from "@/lib/paths";
+import { firstParam } from "@/lib/search";
+
+export const metadata: Metadata = { title: "עלויות" };
+
+type Props = { searchParams: Promise<Record<string, string | string[] | undefined>> };
+
+// ADM-07: what each business cost the platform (SMS, WhatsApp, AI, storage) against what it paid, per calendar month.
+// Finance and the platform owner read it; only the platform owner sets the unit prices (logged).
+export default async function AdminCostsPage({ searchParams }: Props) {
+  const me = await platformReady();
+  if (!me) return null;
+  if (!canDo(me.role, ["finance"])) {
+    return (
+      <>
+        <PageHeader title="עלויות" />
+        <p className="text-ink-soft">הדף הזה פתוח לכספים ולבעל הפלטפורמה.</p>
+      </>
+    );
+  }
+  const current = zoneDate(new Date()).slice(0, 7);
+  const month = monthParam(firstParam((await searchParams).month), current);
+  const [prices, costs] = await Promise.all([getUnitPrices(), getOrgCosts(month)]);
+  const months: string[] = [];
+  for (let m = current; months.length < 12 && m >= "2026-01"; m = previousMonth(m)) months.push(m);
+  const canEdit = me.role === "owner";
+  const priceSet = (key: keyof typeof UNIT_LABELS) => prices.find((p) => p.key === key)?.priceAgorot != null;
+
+  return (
+    <>
+      <PageHeader
+        title="עלויות"
+        description="עלות לכל ארגון מול מה ששילם, לפי חודש. נספר רק מה שהמערכת כבר שומרת: מקטעי SMS, הודעות WhatsApp שנשלחו, ואחסון. ל-AI עוד אין נתוני שימוש."
+      />
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
+        <div className="min-w-0 space-y-4">
+          <form method="get" className="flex flex-wrap items-end gap-3" aria-label="בחירת חודש">
+            <label>
+              <span className="mb-1.5 block text-sm font-medium">חודש</span>
+              <Select name="month" defaultValue={month} className="w-44">
+                {months.map((m) => (
+                  <option key={m} value={m}>
+                    {monthLabel(m)}
+                  </option>
+                ))}
+              </Select>
+            </label>
+            <button type="submit" className={buttonClasses("secondary", "md")}>
+              הצגה
+            </button>
+          </form>
+          {costs === null ? (
+            <p className="text-ink-soft">לא הצלחנו לקרוא את העלויות.</p>
+          ) : (
+            <div role="region" aria-label="עלויות לפי ארגון" tabIndex={0} className="overflow-x-auto rounded-lg border border-line bg-surface">
+              <table className="w-full min-w-[56rem] text-md">
+                <thead>
+                  <tr className="border-b border-line text-sm text-ink-soft">
+                    {["ארגון", "SMS", "WhatsApp", "AI", "אחסון", "עלות", "שילם (לפני מע\"מ)", "פער"].map((h) => (
+                      <th key={h} scope="col" className="px-4 py-2.5 text-start font-medium">
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {costs.rows.map((row) => (
+                    <tr key={row.id}>
+                      <th scope="row" className="px-4 py-2.5 text-start font-normal">
+                        <Link href={paths.adminOrg(row.id)} className="font-medium underline underline-offset-4 hover:text-accent-strong">
+                          {row.name}
+                        </Link>
+                        {row.deleted ? <span className="block text-sm text-ink-soft">נמחק</span> : null}
+                      </th>
+                      <td className="px-4 py-2.5">
+                        <Usage text={quantityText("sms_segment", row.sms.quantity)} cost={costText(row.sms, priceSet("sms_segment"))} />
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <Usage text={quantityText("whatsapp_message", row.whatsapp.quantity)} cost={costText(row.whatsapp, priceSet("whatsapp_message"))} />
+                      </td>
+                      <td className="px-4 py-2.5 text-ink-soft">{quantityText("ai_credit", row.ai.quantity)}</td>
+                      <td className="px-4 py-2.5">
+                        <Usage text={quantityText("storage_gb_month", row.storage.quantity)} cost={costText(row.storage, priceSet("storage_gb_month"))} />
+                      </td>
+                      <td className="px-4 py-2.5 tabular-nums">{formatMoney(row.costAgorot)}</td>
+                      <td className="px-4 py-2.5 tabular-nums">{formatMoney(row.paidNetAgorot)}</td>
+                      <td className="px-4 py-2.5 font-medium tabular-nums">{formatMoney(row.marginAgorot)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {costs.rows.length === 0 ? <p className="px-4 py-6 text-ink-soft">אין ארגונים.</p> : null}
+              {costs.total > costs.rows.length ? (
+                <p className="px-4 py-3 text-sm text-ink-soft">מוצגים {costs.rows.length} מתוך {costs.total}, מהפער הנמוך ביותר.</p>
+              ) : null}
+            </div>
+          )}
+          <p className="text-sm text-ink-soft">
+            האחסון הוא מה שהעסק מחזיק היום, לפי חודש אחד. תשלום הוא חשבוניות של מקסוז לעסק שהופקו באותו חודש. עלות שאין לה מחיר לא נכללת בסכום.
+          </p>
+        </div>
+
+        <Card aria-labelledby="unit-prices">
+          <CardHeader id="unit-prices" title="מחירי יחידה" />
+          <CardBody className="space-y-5">
+            {prices.map((price) => (
+              <div key={price.key} className="space-y-2">
+                <p className="font-medium">
+                  {UNIT_LABELS[price.key].title} <span className="font-normal text-ink-soft">{UNIT_LABELS[price.key].unit}</span>
+                </p>
+                {canEdit ? (
+                  <PlatformForm action={setUnitPriceAction.bind(null, price.key)} submitLabel="שמירה">
+                    <TextField
+                      label="מחיר בשקלים, לפני מע״מ"
+                      name="price"
+                      inputMode="decimal"
+                      dir="ltr"
+                      defaultValue={agorotToShekelText(price.priceAgorot)}
+                      hint="ריק: אין מחיר, והעלות לא מוצגת"
+                    />
+                  </PlatformForm>
+                ) : (
+                  <p className="text-md">{price.priceAgorot === null ? "לא נקבע" : `${agorotToShekelText(price.priceAgorot)} ₪`}</p>
+                )}
+                {price.updatedAt ? <p className="text-sm text-ink-soft">עודכן {formatDateTime(price.updatedAt)}</p> : null}
+              </div>
+            ))}
+            {!canEdit ? <p className="text-sm text-ink-soft">רק בעל הפלטפורמה קובע מחירים.</p> : null}
+          </CardBody>
+        </Card>
+      </div>
+    </>
+  );
+}
+
+function Usage({ text, cost }: { text: string; cost: string }) {
+  return (
+    <>
+      <span className="block tabular-nums">{text}</span>
+      <span className="block text-sm text-ink-soft tabular-nums">{cost}</span>
+    </>
+  );
+}

@@ -5955,6 +5955,10 @@ export type Database = {
       platform_org_health: { Args: { p_orgs: string[] }; Returns: Json };
       // TRU-05: {summary, total, rows} of weak or weakening businesses
       platform_health_watch: { Args: { p_limit?: number }; Returns: Json };
+      // ADM-07: unit prices (platform owner sets, logged; finance and the owner read) and cost against payment per month
+      platform_set_unit_price: { Args: { p_key: string; p_price: number | null }; Returns: undefined };
+      platform_unit_prices: { Args: Record<string, never>; Returns: Json };
+      platform_org_costs: { Args: { p_month: string; p_org?: string | null; p_limit?: number }; Returns: Json };
       // DOC-06's removed sandbox probe (owner (500)): the function stays, executable by no client role since 021378
       platform_log_morning_probe: {
         Args: { p_org: string; p_phase: string; p_result: string | null; p_client_id: string | null; p_document_ids: string[] | null; p_steps: Json | null };
