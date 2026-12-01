@@ -53,6 +53,13 @@ const automationVersion = z.object({
   note: z.string().nullable(),
   created_at: z.string(),
 });
+export type AutomationTemplateVersion = z.infer<typeof automationVersion>;
+
+export function parseAutomationTemplateVersion(data: unknown): AutomationTemplateVersion | null {
+  const parsed = automationVersion.safeParse(data);
+  return parsed.success ? parsed.data : null;
+}
+
 const automationDetail = z.object({ key: z.string(), versions: z.array(automationVersion) });
 export type AutomationTemplateDetail = z.infer<typeof automationDetail>;
 

@@ -22,6 +22,8 @@ const makeStaff = (userId: string, role: string) => {
 
 afterAll(async () => {
   await asAdmin(async (q) => {
+    // the versions refuse a delete for everyone (trigger); the test's own rows go with the triggers set aside
+    await q("set local session_replication_role = replica");
     await q("delete from app.industry_template_applications where key = any($1)", [[T1, T2]]);
     await q("delete from app.industry_template_versions where key = any($1)", [[T1, T2]]);
     await q("delete from app.industry_template_keys where key = any($1)", [[T1, T2]]);
@@ -183,6 +185,14 @@ describe("ADM-06: managed templates and rollout flags", () => {
       await problem(id, T1, "template", { ...base, pipeline: { name: "x", stages: [{ name: "a", kind: "won", probability: 100, rot_days: null }] } }, []),
     ).toBe("problem:pipeline");
     expect(await problem(id, T1, "template", { ...base, statuses: ["א".repeat(61)] }, [])).toBe("problem:statuses");
+    expect(await problem(id, T1, "template", { ...base, statuses: ["Waiting", "waiting"] }, [])).toBe("problem:statuses");
+    expect(await problem(id, T1, "template", { ...base, sources: ["גוגל", "גוגל"] }, [])).toBe("problem:sources");
+    expect(
+      await problem(id, T1, "template", { ...base, fields: [{ object_type: "lead", key: "x", label: "x", field_type: "select", options: ["א", "א"] }] }, []),
+    ).toBe("problem:fields");
+    expect(await problem(id, T1, "template", { ...base, automations: [{ ...(base.automations[0] as Json), entity_type: "company" }] }, [])).toBe(
+      "problem:automations",
+    );
     expect(
       await problem(id, T1, "template", { ...base, fields: [{ object_type: "lead", key: "x", label: "x", field_type: "user", options: [] }] }, []),
     ).toBe("problem:fields");
@@ -222,6 +232,10 @@ describe("ADM-06: managed templates and rollout flags", () => {
     expect(await auto2({ ...RULE, actions: [{ type: "create_deal", pipeline_id: { pipeline: "any" } }] }, DB_RULE)).toBe("problem:rule");
     expect(await auto2({ ...RULE, trigger_to: { status_id: "x" } }, DB_RULE)).toBe("problem:rule");
     expect(await auto2(RULE, { ...DB_RULE, actions: [] })).toBe("problem:converted");
+    expect(await auto2({ ...RULE, extra_key: 1 }, DB_RULE)).toBe("problem:rule");
+    expect(await auto2({ ...RULE, name: "בדיקה", conditions: Array.from({ length: 400 }, () => ({ key: "x".repeat(60), value: "y" })) }, DB_RULE)).toBe(
+      "problem:rule",
+    );
     expect(await auto2(RULE, { ...DB_RULE, name: "שם אחר" })).toBe("problem:converted");
     expect((await pgError(saveAuto(support.id, RULE, DB_RULE))).code).toBe("42501");
   });
@@ -270,8 +284,15 @@ describe("ADM-06: managed templates and rollout flags", () => {
     ]);
     expect(applied[2].applied_by).toBe(bob.id);
 
-    // a saved version never changes; an earlier one comes back as a new version
+    // a saved version never changes and is never removed; an earlier one comes back as a new version
     expect((await pgError(asAdmin((q) => q("update app.industry_template_versions set note = 'x' where key = $1", [T1])))).code).toBe("22023");
+    expect((await pgError(asAdmin((q) => q("update app.industry_template_versions set created_by = null, note = 'x' where key = $1", [T1])))).code).toBe(
+      "22023",
+    );
+    expect((await pgError(asAdmin((q) => q("delete from app.industry_template_versions where key = $1", [T1])))).code).toBe("22023");
+    expect((await pgError(asAdmin((q) => q("delete from app.automation_template_versions where key = 'birthday'")))).code).toBe("22023");
+    expect((await pgError(asAdmin((q) => q("truncate app.industry_template_versions cascade")))).code).toBe("22023");
+    expect((await pgError(asAdmin((q) => q("truncate app.automation_template_versions cascade")))).code).toBe("22023");
     const restored = await asMfaUser(owner.id, async (q) => (await q<{ r: Json }>("select public.platform_restore_industry_template($1, 1) as r", [T1])).rows[0].r);
     expect(restored).toEqual({ version: 3, changed: true });
     const current = await asUser(alice.id, async (q) =>
@@ -295,6 +316,38 @@ describe("ADM-06: managed templates and rollout flags", () => {
     expect(autos.find((t) => t.key === A1)?.title).toBe("כותרת חדשה");
     expect((await pgError(asAnon((q) => q("select public.automation_templates_current()")))).code).toBe("42501");
     expect((await pgError(asAnon((q) => q("select public.industry_templates_current()")))).code).toBe("42501");
+  });
+
+  it("a kit's message templates carry its version; deleting a saver's account keeps their versions", async () => {
+    // T2 (a kit, version 1) applied: its message templates are marked kit-v1
+    await asUser(alice.id, (q) => q("select public.apply_industry_template($1, $2)", [orgA, T2]));
+    const marks = await asAdmin(async (q) =>
+      (await q<{ w: string | null }>("select distinct wording_version as w from public.message_templates where organization_id = $1 and wording_version like 'kit-%'", [orgA])).rows,
+    );
+    expect(marks.map((m) => m.w)).toEqual(["kit-v1"]);
+
+    // a platform owner whose account is deleted: their versions stay, saver cleared (the one update the freeze lets by)
+    const leaver = await createUser("adm06-leaver");
+    await makeStaff(leaver.id, "owner");
+    const body = (await asAdmin(async (q) => (await q<{ b: Json }>("select body as b from app.industry_template_versions where key = $1 and version = 1", [T1])).rows[0].b)) as Json & {
+      sources: string[];
+    };
+    const saved = await saveIndustry(leaver.id, T1, "template", { ...body, sources: [...body.sources, "מקור של מי שעזב"] }, []);
+    const autoSaved = await saveAuto(leaver.id, RULE, DB_RULE, "כותרת של מי שעזב");
+    await asAdmin(async (q) => {
+      await q("delete from app.platform_staff where user_id = $1", [leaver.id]);
+      await q("delete from auth.users where id = $1", [leaver.id]);
+    });
+    const rows = await asAdmin(async (q) =>
+      (await q<{ created_by: string | null; title: string | null }>(
+        "select created_by, null as title from app.industry_template_versions where key = $1 and version = $2 union all select created_by, title from app.automation_template_versions where key = $3 and version = $4",
+        [T1, saved.version, A1, autoSaved.version],
+      )).rows,
+    );
+    expect(rows).toEqual([
+      { created_by: null, title: null },
+      { created_by: null, title: "כותרת של מי שעזב" },
+    ]);
   });
 
   it("rollout flags: the platform owner sets them, logged; a business stays in as the percent grows", async () => {

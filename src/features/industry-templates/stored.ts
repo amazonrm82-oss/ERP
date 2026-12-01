@@ -39,11 +39,15 @@ const automationActionSchema = z.union([
   z.object({ type: z.literal("notify"), to: z.enum(["owner", "admins"]), title: text }),
 ]);
 
+// the same lists as app.industry_template_part_problem (tests/unit/platform-templates.test.ts reads the migration)
+export const TEMPLATE_AUTOMATION_ENTITIES = ["lead", "contact", "deal"] as const;
+export const TEMPLATE_AUTOMATION_TRIGGERS = ["created", "deal_won", "stuck_in_stage", "no_activity"] as const;
+
 const automationSchema = z.object({
   key: text,
   name: text,
-  entity_type: z.enum(["lead", "contact", "deal"]),
-  trigger_type: z.enum(["created", "deal_won", "stuck_in_stage", "no_activity"]),
+  entity_type: z.enum(TEMPLATE_AUTOMATION_ENTITIES),
+  trigger_type: z.enum(TEMPLATE_AUTOMATION_TRIGGERS),
   trigger_config: z.record(z.string(), z.number()),
   actions: z.array(automationActionSchema),
 });

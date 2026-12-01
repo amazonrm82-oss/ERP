@@ -5,10 +5,12 @@ import { createClient } from "@/lib/supabase/server";
 
 import {
   parseAutomationTemplateDetail,
+  parseAutomationTemplateVersion,
   parseIndustryTemplateDetail,
   parseRolloutList,
   parseTemplateLists,
   type AutomationTemplateDetail,
+  type AutomationTemplateVersion,
   type IndustryTemplateDetail,
   type RolloutList,
   type TemplateLists,
@@ -34,6 +36,14 @@ export async function getPlatformAutomationTemplate(key: string): Promise<Automa
   const { data, error } = await supabase.rpc("platform_automation_template", { p_key: key });
   if (error?.code === "P0002") return null;
   return parseAutomationTemplateDetail(must({ data, error }, "platform_automation_template"));
+}
+
+/** One version of an automation template, any version (null: no such version). */
+export async function getPlatformAutomationTemplateVersion(key: string, version: number): Promise<AutomationTemplateVersion | null> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("platform_automation_template_version", { p_key: key, p_version: version });
+  if (error?.code === "P0002") return null;
+  return parseAutomationTemplateVersion(must({ data, error }, "platform_automation_template_version"));
 }
 
 /** ADM-06: the rollout flags with how many live businesses each is on for now. */

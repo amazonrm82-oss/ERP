@@ -23,6 +23,8 @@
 --   trigger_to = {"status_name": <name>} and a create_deal step's pipeline_id = {"pipeline": "first_open"}. The app fills
 --   them from the business's own lists and saves through the person's ordinary path (every check of a person's save).
 --   Version 1 equals the code's TEMPLATES (tests/db/443 compares them).
+-- An automation template's rule is checked against the builder's own rules (ruleSchema, toDbRule) in the app, before
+--   the save; the database cannot run them, and checks only its shape, size and keys and the converted rule.
 -- Validation: a save is refused (answer {problem: <part>}, nothing saved) unless it passes the rules of the tables and
 --   engine the content lands in: app.industry_template_problem (stages, statuses, sources, fields, automations through
 --   app.automation_actions_ok, products, meeting types, message templates through app.message_unknown_field and
@@ -35,6 +37,8 @@
 --   md5(key || ':' || org) below percent: the same business stays in or out across calls, and raising the percent only
 --   adds businesses. It never replaces a plan key (plans.features); it gates only a feature marked as rolling out.
 --   public.rollout_flags_for(org): the keys on for that business, to its members only (else an empty list).
+-- A kit's message templates are marked with the kit's version: wording_version 'kit-v<version>' (021252 wrote
+--   'kit-draft-1'; a person's edit still clears it, the 021196 trigger).
 -- Platform functions (app.require_platform, aal2): every platform role reads; only the platform owner writes, each
 --   write logged in app.platform_log. Every statement is safe to run twice. No drop statement, no row removal.
 
@@ -108,23 +112,35 @@ create table if not exists app.automation_template_versions (
 alter table app.automation_template_versions enable row level security;
 revoke all on app.automation_template_versions from public, anon, authenticated;
 
--- a version is never changed (a change is a new version)
+-- a version is never changed or removed (a change is a new version). The one update let through is the foreign key's
+-- own "set null" of created_by when the saver's account is deleted (every other column unchanged). These are platform
+-- tables with no business, so no cascade from a business reaches them: a delete or a truncate is always refused.
 create or replace function app.template_versions_frozen() returns trigger
 language plpgsql
 set search_path = ''
 as $$
 begin
-  raise exception 'a template version is never changed; save a new version' using errcode = '22023', hint = 'platform_template:frozen';
+  if tg_op = 'UPDATE' and old.created_by is not null and new.created_by is null
+     and (to_jsonb(new) - 'created_by') = (to_jsonb(old) - 'created_by') then
+    return new;
+  end if;
+  raise exception 'a template version is never changed or removed; save a new version' using errcode = '22023', hint = 'platform_template:frozen';
 end;
 $$;
 revoke all on function app.template_versions_frozen() from public, anon, authenticated;
 
 create or replace trigger industry_template_versions_frozen
-  before update on app.industry_template_versions
+  before update or delete on app.industry_template_versions
   for each row execute function app.template_versions_frozen();
 create or replace trigger automation_template_versions_frozen
-  before update on app.automation_template_versions
+  before update or delete on app.automation_template_versions
   for each row execute function app.template_versions_frozen();
+create or replace trigger industry_template_versions_no_truncate
+  before truncate on app.industry_template_versions
+  for each statement execute function app.template_versions_frozen();
+create or replace trigger automation_template_versions_no_truncate
+  before truncate on app.automation_template_versions
+  for each statement execute function app.template_versions_frozen();
 
 -- ----------------------------------------------------------------------------
 -- Seed: version 1 of every industry template and kit is the code's copy, read from the 021252 functions before they
@@ -277,13 +293,17 @@ begin
     end if;
   end if;
 
-  -- lead statuses and sources: up to 20 names of 1..60
+  -- lead statuses and sources: up to 20 names of 1..60, each once (ignoring case; names are already trimmed)
   if not app.template_list_ok(p_t -> 'statuses', 20)
-     or exists (select 1 from jsonb_array_elements(p_t -> 'statuses') e where not app.template_text_ok(e.value, 60)) then
+     or exists (select 1 from jsonb_array_elements(p_t -> 'statuses') e where not app.template_text_ok(e.value, 60))
+     or (select count(distinct lower(e.value #>> '{}')) from jsonb_array_elements(p_t -> 'statuses') e)
+        <> jsonb_array_length(p_t -> 'statuses') then
     return 'statuses';
   end if;
   if not app.template_list_ok(p_t -> 'sources', 20)
-     or exists (select 1 from jsonb_array_elements(p_t -> 'sources') e where not app.template_text_ok(e.value, 60)) then
+     or exists (select 1 from jsonb_array_elements(p_t -> 'sources') e where not app.template_text_ok(e.value, 60))
+     or (select count(distinct lower(e.value #>> '{}')) from jsonb_array_elements(p_t -> 'sources') e)
+        <> jsonb_array_length(p_t -> 'sources') then
     return 'sources';
   end if;
 
@@ -302,6 +322,7 @@ begin
        or v ->> 'field_type' not in ('text', 'number', 'currency', 'percent', 'select', 'multi_select', 'checkbox', 'date', 'url')
        or not app.template_list_ok(v -> 'options', 50)
        or exists (select 1 from jsonb_array_elements(v -> 'options') o where not app.template_text_ok(o.value, 80))
+       or (select count(distinct o.value) from jsonb_array_elements(v -> 'options') o) <> jsonb_array_length(v -> 'options')
        or ((v ->> 'field_type') in ('select', 'multi_select')) <> (jsonb_array_length(v -> 'options') > 0)
        or (v ? 'privacy_class' and jsonb_typeof(v -> 'privacy_class') <> 'null'
            and coalesce(v ->> 'privacy_class', '') not in ('personal', 'sensitive')) then
@@ -321,12 +342,13 @@ begin
        or jsonb_typeof(v -> 'key') is distinct from 'string' or (v ->> 'key') !~ '^[a-z][a-z0-9_]{0,39}$'
        or (v ->> 'key') = any (v_seen)
        or not app.template_text_ok(v -> 'name', 80)
-       or v ->> 'entity_type' is null or v ->> 'entity_type' not in ('lead', 'contact', 'company', 'deal')
+       -- the lists of TemplateAutomation (templates.ts) and stored.ts (tests/unit/platform-templates.test.ts compares)
+       or v ->> 'entity_type' is null or v ->> 'entity_type' not in ('lead', 'contact', 'deal')
        or v ->> 'trigger_type' is null
-       or v ->> 'trigger_type' not in ('created', 'deal_won', 'deal_lost', 'stuck_in_stage', 'no_activity')
-       or ((v ->> 'trigger_type') in ('deal_won', 'deal_lost', 'stuck_in_stage') and v ->> 'entity_type' <> 'deal')
+       or v ->> 'trigger_type' not in ('created', 'deal_won', 'stuck_in_stage', 'no_activity')
+       or ((v ->> 'trigger_type') in ('deal_won', 'stuck_in_stage') and v ->> 'entity_type' <> 'deal')
        or jsonb_typeof(v -> 'trigger_config') is distinct from 'object'
-       or ((v ->> 'trigger_type') in ('created', 'deal_won', 'deal_lost') and v -> 'trigger_config' <> '{}'::jsonb)
+       or ((v ->> 'trigger_type') in ('created', 'deal_won') and v -> 'trigger_config' <> '{}'::jsonb)
        or ((v ->> 'trigger_type') in ('stuck_in_stage', 'no_activity')
            and not (app.template_keys_ok(v -> 'trigger_config', array['days'])
                     and app.template_int_ok(v -> 'trigger_config' -> 'days', 1, 365)))
@@ -572,8 +594,13 @@ begin
   if p_missing is not null and char_length(btrim(p_missing)) not between 1 and 300 then
     return 'missing';
   end if;
-  -- the builder's form: a name, a trigger, conditions and 1..60 steps; a placeholder only where the app fills one
+  -- the builder's form: a name, a trigger, conditions and 1..60 steps; a placeholder only where the app fills one; at
+  -- most 20,000 characters of JSON and only the builder's own keys (ruleSchema; tests/unit/platform-templates compares)
   if jsonb_typeof(p_rule) is distinct from 'object'
+     or char_length(p_rule::text) > 20000
+     or not app.template_keys_ok(p_rule, array['name', 'trigger', 'trigger_to', 'trigger_number', 'trigger_field',
+          'trigger_direction', 'trigger_days', 'trigger_value', 'trigger_form_id', 'trigger_frequency', 'trigger_time',
+          'trigger_weekdays', 'trigger_doc_types', 'trigger_min', 'conditions', 'actions'])
      or jsonb_typeof(p_rule -> 'name') is distinct from 'string' or char_length(btrim(p_rule ->> 'name')) not between 1 and 80
      or jsonb_typeof(p_rule -> 'trigger') is distinct from 'string'
      or jsonb_typeof(p_rule -> 'conditions') is distinct from 'array'
@@ -597,6 +624,7 @@ begin
   end loop;
   -- the converted rule: the automations table's limits and the engine's own step and condition rules
   if jsonb_typeof(p_db_rule) is distinct from 'object'
+     or char_length(p_db_rule::text) > 20000
      or jsonb_typeof(p_db_rule -> 'name') is distinct from 'string'
      or char_length(btrim(p_db_rule ->> 'name')) not between 1 and 80
      or p_db_rule ->> 'name' is distinct from p_rule ->> 'name'
@@ -774,6 +802,27 @@ end;
 $$;
 revoke all on function public.platform_automation_template(text) from public, anon;
 grant execute on function public.platform_automation_template(text) to authenticated;
+
+-- One version of an automation template, any version (the detail screen lists only the newest 50)
+create or replace function public.platform_automation_template_version(p_key text, p_version integer) returns jsonb
+language plpgsql stable security definer
+set search_path = ''
+as $$
+declare
+  v jsonb;
+begin
+  perform app.require_platform(array['support', 'finance', 'readonly']);
+  select jsonb_build_object('version', x.version, 'title', x.title, 'description', x.description, 'missing', x.missing,
+                            'rule', x.rule, 'note', x.note, 'created_at', x.created_at)
+    into v from app.automation_template_versions x where x.key = p_key and x.version = p_version;
+  if v is null then
+    raise exception 'version not found' using errcode = 'P0002';
+  end if;
+  return v;
+end;
+$$;
+revoke all on function public.platform_automation_template_version(text, integer) from public, anon;
+grant execute on function public.platform_automation_template_version(text, integer) to authenticated;
 
 -- Saves a new version of an industry template or kit (a new key with its kind, or the next version of a key; the kind
 -- of a key never changes). The same content as the current version saves nothing. Answers {version, changed}, or {problem} (nothing saved).
@@ -1367,7 +1416,7 @@ begin
       begin
         insert into public.message_templates (organization_id, name, channel, message_type, subject, body, wording_version)
         values (p_org, v_item ->> 'name', v_item ->> 'channel', v_item ->> 'message_type', v_item ->> 'subject',
-                v_item ->> 'body', 'kit-draft-1');
+                v_item ->> 'body', 'kit-v' || v_version);
         v_message_templates := v_message_templates + 1;
       exception when sqlstate 'P0001' then
         get stacked diagnostics v_hint = pg_exception_hint;

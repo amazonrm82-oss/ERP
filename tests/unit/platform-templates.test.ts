@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import { toDbRule } from "@/features/automations/convert";
@@ -5,7 +8,7 @@ import { ruleSchema } from "@/features/automations/schema";
 import { resolveTemplateRule, sampleLookups } from "@/features/automations/stored-templates";
 import { TEMPLATES } from "@/features/automations/templates";
 import { INDUSTRY_KITS, previewAny, previewOf } from "@/features/industry-templates/kits";
-import { parseStoredTemplates } from "@/features/industry-templates/stored";
+import { parseStoredTemplates, TEMPLATE_AUTOMATION_ENTITIES, TEMPLATE_AUTOMATION_TRIGGERS } from "@/features/industry-templates/stored";
 import { INDUSTRY_TEMPLATES, templateProducts } from "@/features/industry-templates/templates";
 import { parseIdList, platformSaveError, TEMPLATE_PROBLEM_TEXT } from "@/features/platform/templates";
 
@@ -73,5 +76,23 @@ describe("platform screen helpers (ADM-06)", () => {
     expect(parseIdList("x").bad).toBe(true);
     expect(platformSaveError({ code: "22023", hint: "platform_template:fields" }, TEMPLATE_PROBLEM_TEXT)).toBe(TEMPLATE_PROBLEM_TEXT.fields);
     expect(platformSaveError({ code: "42501" }, TEMPLATE_PROBLEM_TEXT)).toContain("הרשאה");
+  });
+});
+
+// ADM-06 review (L1, L3): the database and the app accept the same shapes
+describe("the migration's lists equal the app's (ADM-06)", () => {
+  const dir = join(process.cwd(), "supabase/migrations");
+  const file = readdirSync(dir).find((f) => f.endsWith("_platform_templates_rollout.sql"))!;
+  const sql = readFileSync(join(dir, file), "utf8");
+  const list = (re: RegExp) => [...(sql.match(re)?.[1] ?? "").matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
+
+  it("a template automation's record types and triggers", () => {
+    expect(list(/v ->> 'entity_type' not in \(([^)]*)\)/)).toEqual([...TEMPLATE_AUTOMATION_ENTITIES]);
+    expect(list(/v ->> 'trigger_type' not in \(([^)]*)\)/)).toEqual([...TEMPLATE_AUTOMATION_TRIGGERS]);
+  });
+
+  it("an automation template rule's top-level keys are the builder's", () => {
+    const keys = list(/app\.template_keys_ok\(p_rule, array\[([^\]]*)\]\)/);
+    expect([...keys].sort()).toEqual(Object.keys(ruleSchema.shape).sort());
   });
 });

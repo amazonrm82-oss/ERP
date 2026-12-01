@@ -12,7 +12,7 @@ import { SESSION_EXPIRED } from "@/lib/errors";
 import { paths } from "@/lib/paths";
 import { createClient } from "@/lib/supabase/server";
 
-import { getPlatformAutomationTemplate } from "./templates-queries";
+import { getPlatformAutomationTemplateVersion } from "./templates-queries";
 import {
   parseIdList,
   platformSaveError,
@@ -160,8 +160,7 @@ export async function restoreAutomationTemplateAction(_prev: FormState, formData
   const key = text(formData, "key");
   const version = Number(text(formData, "version"));
   if (!TEMPLATE_KEY_PATTERN.test(key) || !Number.isInteger(version) || version < 1) return fail(SESSION_EXPIRED);
-  const detail = await getPlatformAutomationTemplate(key);
-  const old = detail?.versions.find((v) => v.version === version);
+  const old = await getPlatformAutomationTemplateVersion(key, version);
   if (!old) return fail("הגרסה לא נמצאה.");
   const saved = await saveAutomationTemplate({
     key,

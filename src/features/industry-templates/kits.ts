@@ -80,8 +80,12 @@ export type IndustryKit = {
   views: KitView[];
 };
 
-// the DRAFT marker kept in message_templates.wording_version on the kit's templates (cleared by a person's edit)
-export const KIT_WORDING_VERSION = "kit-draft-1";
+// the marker kept in message_templates.wording_version on the kit's templates (cleared by a person's edit). ADM-06: the
+// kit's stored version, 'kit-v<version>' (021252 wrote 'kit-draft-1'); the code's copy is version 1
+export function kitWordingVersion(version: number): string {
+  return `kit-v${version}`;
+}
+export const KIT_WORDING_VERSION = kitWordingVersion(1);
 
 const open = (name: string, probability: number, rot_days: number | null = 14) => ({ name, kind: "open" as const, probability, rot_days });
 const won = (name: string) => ({ name, kind: "won" as const, probability: 100, rot_days: null });

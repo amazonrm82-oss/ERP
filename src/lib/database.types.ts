@@ -5962,6 +5962,7 @@ export type Database = {
       platform_list_templates: { Args: Record<string, never>; Returns: Json };
       platform_industry_template: { Args: { p_key: string }; Returns: Json };
       platform_automation_template: { Args: { p_key: string }; Returns: Json };
+      platform_automation_template_version: { Args: { p_key: string; p_version: number }; Returns: Json };
       platform_save_industry_template: {
         Args: { p_key: string; p_kind: string; p_body: Json; p_products: Json | null; p_note: string | null };
         Returns: Json;
