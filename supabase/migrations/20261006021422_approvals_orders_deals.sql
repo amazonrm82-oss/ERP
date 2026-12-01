@@ -23,7 +23,9 @@
 -- approved after, and on a line only a change of price, discount or VAT mode replaces one; a non-admin's change of a
 -- product's catalog price stamps every list line of it (app.products_price_list_restamp); everyone who changed the
 -- list since its last approval is kept in app.price_list_changers (lines, list fields, removals, catalog prices) and none
--- of them decides it (owners and admins aside). Who sets a customer's list (owner (575) ב): a person's write of contacts.price_list_id or
+-- of them decides it (owners and admins aside). The stamps are trusted only from inside a trigger (pg_trigger_depth).
+-- Follow-up (third review, accepted for now): app.audit_row records the server's stamp columns on price_lists and
+-- price_list_lines as ordinary changes, so a stamp or a catalog restamp adds audit entries. Who sets a customer's list (owner (575) ב): a person's write of contacts.price_list_id or
 -- companies.price_list_id (clearing included) needs app.is_admin or app.can_edit_catalog (hint customer_price_list:forbidden).
 --   order  lines of public.order_lines and the order's document discount, in the order's VAT mode at its stored rate;
 --          day = order_date. Orders have no optional lines. Rules: quote_discount AND quote_amount (net before VAT, owner (560) ב) both apply.
@@ -207,7 +209,7 @@ declare
 begin
   if tg_op = 'UPDATE' then
     -- a non-admin's line removal (app.price_list_lines_pricing_stamp) names this list while it stamps it
-    if coalesce(current_setting('app.price_list_stamp', true), '') = new.id::text then
+    if pg_trigger_depth() > 1 and coalesce(current_setting('app.price_list_stamp', true), '') = new.id::text then
       return new;
     end if;
     new.pricing_changed_by := old.pricing_changed_by;
@@ -270,7 +272,7 @@ declare
 begin
   if tg_op = 'UPDATE' then
     -- a catalog editor's price change of the line's product (app.products_price_list_restamp) stamps it as given
-    if coalesce(current_setting('app.price_list_line_restamp', true), '') = new.product_id::text then
+    if pg_trigger_depth() > 1 and coalesce(current_setting('app.price_list_line_restamp', true), '') = new.product_id::text then
       return new;
     end if;
     new.pricing_changed_by := old.pricing_changed_by;
@@ -361,6 +363,13 @@ begin
     return null;
   end if;
   v_role := app.membership_role(new.organization_id)::text;
+  -- the affected lists for share (a decision holds its list for update), then the changer notes
+  perform 1 from public.price_lists l
+   where l.organization_id = new.organization_id
+     and l.id in (select t.price_list_id from public.price_list_lines t
+                   where t.organization_id = new.organization_id and t.product_id = new.id)
+   order by l.id
+     for share;
   for v_list in
     select distinct t.price_list_id from public.price_list_lines t
      where t.organization_id = new.organization_id and t.product_id = new.id
@@ -534,14 +543,16 @@ as $$
             join public.companies co on co.organization_id = c.organization_id and co.id = c.company_id
            where c.organization_id = p_org and c.id = p_contact and c.deleted_at is null and co.deleted_at is null
           union all
-          -- the subject's company only when the subject has no contact, or it is the contact's own company (second
-          -- review, item 1: a company a person put on a draft never lends its list)
+          -- the subject's company only when the subject has no contact, or it is the live (not binned) contact's own
+          -- company (second review, item 1: a company a person put on a draft never lends its list; a binned contact
+          -- lends none)
           select 3, co.price_list_id
             from public.companies co
            where co.organization_id = p_org and co.id = p_company and co.deleted_at is null
              and (p_contact is null
                   or exists (select 1 from public.contacts c
-                              where c.organization_id = p_org and c.id = p_contact and c.company_id = p_company))) x
+                              where c.organization_id = p_org and c.id = p_contact and c.company_id = p_company
+                                and c.deleted_at is null))) x
     join public.price_lists l on l.organization_id = p_org and l.id = x.id
    where l.is_active
      and (l.valid_from is null or l.valid_from <= p_day)
@@ -1534,7 +1545,8 @@ begin
   elsif v_request.subject_type = 'order' then
     perform 1 from public.orders o where o.organization_id = p_org and o.id = v_request.order_id for share;
   elsif v_request.subject_type = 'price_list' then
-    perform 1 from public.price_lists l where l.organization_id = p_org and l.id = v_request.price_list_id for share;
+    -- third review: for update, so a stamp or a changer note (which take the list for share) waits for the decision
+    perform 1 from public.price_lists l where l.organization_id = p_org and l.id = v_request.price_list_id for update;
   else
     perform 1 from public.deals d where d.organization_id = p_org and d.id = v_request.deal_id for share;
   end if;
@@ -1572,7 +1584,10 @@ begin
      set status = v_status,
          steps = case when p_decision = 'approve' then v_steps else r.steps end,
          decided_by = case when v_status = 'pending' then r.decided_by else v_uid end,
-         decided_at = case when v_status = 'pending' then r.decided_at else now() end,
+         -- a price list's decision on the clock of its stamps and changers (clock_timestamp), so a change made in the
+         -- decision's own transaction time window is never taken as before it (third review)
+         decided_at = case when v_status = 'pending' then r.decided_at
+                           when r.subject_type = 'price_list' then clock_timestamp() else now() end,
          decision_note = case when v_status = 'pending' then r.decision_note else v_note end
    where r.organization_id = p_org and r.id = p_request;
 

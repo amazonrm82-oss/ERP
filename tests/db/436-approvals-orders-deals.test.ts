@@ -967,7 +967,7 @@ describe("approvals on orders and deals (APR, DSC-02; owner 572, 574)", () => {
       await addLine(owner, unknown, extra, 2000);
       expect(await listState(unknown)).toMatchObject({ needed: false });
       await asAdmin(async (q) => {
-        await q("select set_config('app.price_list_line_restamp', $1, true)", [extra]);
+        await q("set local session_replication_role = replica");
         await q("update public.price_list_lines set pricing_changed_by = null, pricing_changed_role = null, pricing_changed_at = null where price_list_id = $1", [unknown]);
       });
       expect(await listState(unknown)).toMatchObject({ needed: true, discount_bp: 8000 });
@@ -1015,6 +1015,55 @@ describe("approvals on orders and deals (APR, DSC-02; owner 572, 574)", () => {
       }
     } finally {
       await asAdmin((q) => q("delete from public.member_permissions where organization_id = $1 and user_id in ($2, $3)", [org, member.id, manager.id]));
+      await features(ON);
+    }
+  });
+
+  it("third review of 575 ב: an admin's edit keeps a member's unapproved stamps; an admin's catalog price change only notes a changer", async () => {
+    await features({ ...ON, price_lists: true, granular_permissions: true });
+    await asAdmin((q) =>
+      q(
+        "insert into public.member_permissions (organization_id, user_id, permissions) values ($1, $2, '{edit_catalog}') on conflict (organization_id, user_id) do update set permissions = '{edit_catalog}'",
+        [org, member.id],
+      ),
+    );
+    try {
+      const product = await run(owner, async (q) => (await one<{ id: string }>(q, "insert into public.products (organization_id, name, price_agorot) values ($1, 'מוצר סקירה 3', 10000) returning id", [org])).id);
+      const list = await run(owner, async (q) => (await one<{ id: string }>(q, "insert into public.price_lists (organization_id, name) values ($1, 'מחירון סקירה 3') returning id", [org])).id);
+      const lineStamp = () =>
+        asAdmin(async (q) => (await one<{ by: string | null; role: string | null }>(q, "select pricing_changed_by as by, pricing_changed_role as role from public.price_list_lines where price_list_id = $1", [list])));
+      const listStamp = () =>
+        asAdmin(async (q) => (await one<{ by: string | null; role: string | null }>(q, "select pricing_changed_by as by, pricing_changed_role as role from public.price_lists where id = $1", [list])));
+      // the member's line, not approved since: an admin's PRICE change keeps the member's stamp
+      await run(member, (q) => q("insert into public.price_list_lines (organization_id, price_list_id, product_id, price_agorot) values ($1, $2, $3, 5000)", [org, list, product]));
+      await run(admin, (q) => q("update public.price_list_lines set price_agorot = 4000 where price_list_id = $1", [list]));
+      expect(await lineStamp()).toEqual({ by: member.id, role: "member" });
+      // the member's list-field change, not approved since: an admin's valid_to edit keeps the list's stamp
+      await run(member, (q) => q("update public.price_lists set valid_from = current_date - 1 where id = $1", [list]));
+      expect(await listStamp()).toEqual({ by: member.id, role: "member" });
+      await run(admin, (q) => q("update public.price_lists set valid_to = current_date + 90 where id = $1", [list]));
+      expect(await listStamp()).toEqual({ by: member.id, role: "member" });
+      // an admin's catalog price change does not stamp the line, but notes the admin as a changer
+      await run(admin, (q) => q("update public.products set price_agorot = 12000 where id = $1", [product]));
+      expect(await lineStamp()).toEqual({ by: member.id, role: "member" });
+      expect(
+        await asAdmin(async (q) => (await q("select 1 from app.price_list_changers where price_list_id = $1 and user_id = $2", [list, admin.id])).rowCount),
+      ).toBe(1);
+      // the trusted settings are not honoured from a top-level client write: a member cannot keep an admin's stamp
+      const adminList = await run(admin, async (q) => (await one<{ id: string }>(q, "insert into public.price_lists (organization_id, name) values ($1, 'מחירון מנהל') returning id", [org])).id);
+      await run(admin, (q) => q("insert into public.price_list_lines (organization_id, price_list_id, product_id, price_agorot) values ($1, $2, $3, 9000)", [org, adminList, product]));
+      await run(member, async (q) => {
+        await q("select set_config('app.price_list_line_restamp', $1, true)", [product]);
+        await q("update public.price_list_lines set price_agorot = 2000 where price_list_id = $1", [adminList]);
+      });
+      expect(await asAdmin(async (q) => (await one<{ role: string }>(q, "select pricing_changed_role as role from public.price_list_lines where price_list_id = $1", [adminList])).role)).toBe("member");
+      await run(member, async (q) => {
+        await q("select set_config('app.price_list_stamp', $1, true)", [adminList]);
+        await q("update public.price_lists set valid_to = current_date + 120 where id = $1", [adminList]);
+      });
+      expect(await asAdmin(async (q) => (await one<{ role: string }>(q, "select pricing_changed_role as role from public.price_lists where id = $1", [adminList])).role)).toBe("member");
+    } finally {
+      await asAdmin((q) => q("delete from public.member_permissions where organization_id = $1 and user_id = $2", [org, member.id]));
       await features(ON);
     }
   });
