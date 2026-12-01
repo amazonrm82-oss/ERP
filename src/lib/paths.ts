@@ -118,6 +118,11 @@ export const paths = {
   roadmap: "/help/roadmap",
   orgRoadmap: (orgId: string) => `/o/${orgId}/roadmap`,
   adminRoadmap: "/admin/roadmap",
+  // ADM-06
+  adminTemplates: "/admin/templates",
+  adminIndustryTemplate: (key: string) => `/admin/templates/industry/${encodeURIComponent(key)}`,
+  adminAutomationTemplate: (key: string) => `/admin/templates/automation/${encodeURIComponent(key)}`,
+  adminRollout: "/admin/rollout",
   // TRU-05: weak and weakening businesses; ADM-07: cost per business against what it paid
   adminHealth: "/admin/health",
   adminCosts: "/admin/costs",

@@ -7,7 +7,7 @@ import { FormError, FormNotice } from "@/components/ui/feedback";
 import { SelectField } from "@/components/ui/field";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { TemplatePreviewList } from "@/features/industry-templates/components/template-preview";
-import { ALL_TEMPLATES, anyTemplate, suggestedTemplateKey, type AnyTemplatePreview } from "@/features/industry-templates/kits";
+import { suggestedOptionKey, type TemplateOption } from "@/features/industry-templates/kits";
 import { INDUSTRIES } from "@/features/onboarding/options";
 import type { FormState } from "@/lib/action-result";
 import { paths } from "@/lib/paths";
@@ -18,7 +18,7 @@ type Props = {
   orgId: string;
   industry: string | null;
   // FLD-05 / VRT-01: what each template and kit would add now, by key
-  previews: Record<string, AnyTemplatePreview>;
+  previews: Record<string, TemplateOption>;
 };
 
 /**
@@ -32,9 +32,10 @@ export function IndustryStepForm({ orgId, industry, previews }: Props) {
   const [chosen, setChosen] = useState(failure?.values?.industry ?? industry ?? "");
   const [picked, setPicked] = useState<string | null>(failure?.values?.template ?? null);
   // until the person picks one, the kit (else the template) of the chosen industry
-  const templateKey = picked ?? suggestedTemplateKey(chosen);
-  const template = anyTemplate(templateKey);
-  const preview = template ? previews[template.industry] : undefined;
+  const templateKey = picked ?? suggestedOptionKey(chosen, previews);
+  // ADM-06: the platform's current version of the template, with what it would add now
+  const template = templateKey ? (previews[templateKey] ?? null) : null;
+  const preview = template ?? undefined;
 
   return (
     <form action={formAction} className="space-y-4" noValidate>
@@ -67,8 +68,8 @@ export function IndustryStepForm({ orgId, industry, previews }: Props) {
           onChange={(event) => setPicked(event.target.value)}
           error={failure?.fieldErrors?.template}
         >
-          {ALL_TEMPLATES.map((t) => (
-            <option key={t.industry} value={t.industry}>
+          {Object.values(previews).map((t) => (
+            <option key={t.key} value={t.key}>
               {t.title}
             </option>
           ))}

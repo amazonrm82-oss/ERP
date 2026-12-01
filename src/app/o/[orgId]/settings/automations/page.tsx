@@ -10,9 +10,8 @@ import { EmptyState } from "@/components/ui/feedback";
 import { createFromTemplateAction } from "@/features/automations/actions";
 import { actionsMissingReason } from "@/features/automations/convert";
 import { describeRule } from "@/features/automations/describe";
-import { getLookups, listAutomations } from "@/features/automations/queries";
+import { getLookups, listAutomations, listStoredAutomationTemplates } from "@/features/automations/queries";
 import { runQuotaState } from "@/features/automations/run-quota";
-import { TEMPLATES } from "@/features/automations/templates";
 import { canManageAutomations } from "@/features/permissions/keys";
 import { getMyPermissions } from "@/features/permissions/queries";
 import { getPlanUsage } from "@/features/settings/plan-usage";
@@ -34,7 +33,13 @@ export default async function AutomationsPage({ params }: Props) {
       </div>
     );
   }
-  const [automations, lookups, plan] = await Promise.all([listAutomations(orgId), getLookups(orgId), getPlanUsage(orgId)]);
+  // ADM-06: the ready-made rules as the platform keeps them
+  const [automations, lookups, plan, templates] = await Promise.all([
+    listAutomations(orgId),
+    getLookups(orgId),
+    getPlanUsage(orgId),
+    listStoredAutomationTemplates(),
+  ]);
   // AUT-07: the month's runs against the plan
   const runs = plan?.usage.find((row) => row.key === "max_automation_runs_per_month");
   const quota = runs ? runQuotaState(runs.used, runs.limit) : null;
@@ -93,14 +98,13 @@ export default async function AutomationsPage({ params }: Props) {
       <Card aria-labelledby="templates-title">
         <CardHeader id="templates-title" title="תבניות מוכנות" />
         <ul className="divide-y divide-line">
-          {TEMPLATES.map((template) => (
+          {templates.map((template) => (
             <li key={template.key} className="flex flex-wrap items-start justify-between gap-3 px-4 py-3.5 sm:px-5">
               <div className="min-w-0 flex-1">
                 <p className="font-medium">{template.title}</p>
                 <p className="text-sm text-ink-soft">{template.description}</p>
-                {template.unavailable ? <p className="mt-1 text-sm text-warning">{template.unavailable}</p> : null}
               </div>
-              {template.unavailable || !canWrite ? (
+              {!canWrite ? (
                 <Badge>בקרוב</Badge>
               ) : used.has(template.key) ? (
                 <Badge tone="success">נוספה</Badge>

@@ -16,9 +16,11 @@ import {
   INDUSTRY_TEMPLATES,
   normName,
   previewTemplate,
+  templateProducts,
   type ExistingLists,
   type IndustryTemplate,
   type TemplatePreview,
+  type TemplateProduct,
 } from "./templates";
 
 export type KitProduct = {
@@ -312,12 +314,34 @@ const missingBy = (fold: (n: string) => string, names: string[], have: string[])
 
 export type AnyTemplatePreview = { preview: TemplatePreview; kit: KitPreview | null };
 
+// ADM-06: one entry of the business's list (the platform's current version), with what it would add now
+export type TemplateOption = AnyTemplatePreview & { key: string; title: string };
+
+/** The key offered first: the industry's kit, else its own template, when the list holds it. */
+export function suggestedOptionKey(industry: string | null | undefined, options: Record<string, TemplateOption>): string | null {
+  const key = suggestedTemplateKey(industry);
+  return key && options[key] ? key : null;
+}
+
 /** The template preview of any key (a kit's products instead of TEMPLATE_PRODUCTS) and, for a kit, its extras. */
 export function previewAny(key: string, existing: ExistingLists, kitExisting: KitExisting): AnyTemplatePreview | null {
   const kit = industryKit(key);
   const template = kit?.template ?? anyTemplate(key);
   if (!template) return null;
-  const preview = previewTemplate(template, existing);
+  return previewOf({ template, products: kit ? [] : templateProducts(template.industry), kit }, existing, kitExisting);
+}
+
+/**
+ * ADM-06: the same preview for a template as given (the platform's stored version): `products` are an FLD-05
+ * template's sample products (ignored for a kit, whose products are its own).
+ */
+export function previewOf(
+  given: { template: IndustryTemplate; products: readonly TemplateProduct[]; kit: IndustryKit | null },
+  existing: ExistingLists,
+  kitExisting: KitExisting,
+): AnyTemplatePreview {
+  const { template, kit } = given;
+  const preview = previewTemplate(template, existing, kit ? [] : given.products);
   if (!kit) return { preview, kit: null };
   const products =
     existing.products === null

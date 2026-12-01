@@ -152,6 +152,11 @@ export const FIELD_TYPE_SWITCHES: Record<string, SwitchPlace> = {
     decisions: { rich_text: "excluded", duration: "excluded", status: "excluded" , ...B_EXCLUDED },
     note: "the templates use the older types only. Part B: the templates use the older types only",
   },
+  "src/features/industry-templates/stored.ts": {
+    what: "stored industry templates and kits (ADM-06)",
+    decisions: { rich_text: "excluded", duration: "excluded", status: "excluded", ...B_EXCLUDED },
+    note: "the stored templates use the older types only (TemplateFieldType; app.industry_template_part_problem refuses the others)",
+  },
   "src/features/industry-templates/kits.ts": {
     what: "industry kits (VRT-01)",
     decisions: { rich_text: "excluded", duration: "excluded", status: "excluded", ...B_EXCLUDED },
@@ -239,6 +244,7 @@ const FLD12: Record<string, { decisions: Record<"formula" | "rollup" | "autonumb
   "src/features/imports/new-field.ts": { decisions: C_EXCLUDED, note: "FLD-12: never guessed; createImportFieldAction refuses them" },
   "src/features/industry-templates/templates.ts": { decisions: C_EXCLUDED, note: "FLD-12: the templates use the older types only" },
   "src/features/industry-templates/kits.ts": { decisions: C_EXCLUDED, note: "FLD-12: the kits use the older types only" },
+  "src/features/industry-templates/stored.ts": { decisions: C_EXCLUDED, note: "FLD-12: the stored templates use the older types only" },
   "src/features/intake/fields.ts": { decisions: C_EXCLUDED, note: "FLD-12: FORM_EXCLUDED_TYPES; the database strips or keeps any value sent for one" },
   "src/features/intake/components/form-fields-builder.tsx": { decisions: C_EXCLUDED, note: "FLD-12: FORM_EXCLUDED_TYPES" },
   "src/features/intake/components/public-lead-form.tsx": { decisions: C_EXCLUDED, note: "FLD-12: FORM_EXCLUDED_TYPES" },

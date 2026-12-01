@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { applyTemplate } from "@/features/industry-templates/apply";
-import { anyTemplate, suggestedTemplateKey } from "@/features/industry-templates/kits";
+import { suggestedTemplateKey } from "@/features/industry-templates/kits";
 import { describeApplyResult, templateKeyArg } from "@/features/industry-templates/schema";
 import { ORG_STATUS_NOTICES } from "@/features/shell/labels";
 import { actionContext } from "@/lib/action-context";
@@ -167,14 +167,15 @@ export async function saveSetupIndustryAction(orgId: string, _prev: FormState, f
     const message = "יש לבחור ערכה או תבנית מהרשימה.";
     return fail(message, { fieldErrors: { template: message }, values: formValues(formData) });
   }
-  const template = formData.get("apply") === "1" ? anyTemplate(pickedKey ?? suggestedTemplateKey(industry)) : null;
-  if (formData.get("apply") === "1" && !template) {
+  // ADM-06: the key only; the database applies its current stored version and refuses a key it does not hold
+  const templateKey = formData.get("apply") === "1" ? (pickedKey ?? suggestedTemplateKey(industry)) : null;
+  if (formData.get("apply") === "1" && !templateKey) {
     const message = "יש לבחור ענף כדי להחיל את התבנית שלו.";
     return fail(message, { fieldErrors: { industry: message }, values: formValues(formData) });
   }
-  const afterSave = template
+  const afterSave = templateKey
     ? async (supabase: Supabase) => {
-        const result = await applyTemplate(supabase, orgId, template.industry);
+        const result = await applyTemplate(supabase, orgId, templateKey);
         if (!result.ok) {
           return result;
         }

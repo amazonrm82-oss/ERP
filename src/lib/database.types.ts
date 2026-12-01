@@ -5958,6 +5958,29 @@ export type Database = {
       // [{ id, body, severity: info | warning, dismissable }], at most 3; [] to a non-member
       system_banners_for: { Args: { p_org: string }; Returns: Json };
       system_banner_dismiss: { Args: { p_org: string; p_banner: string }; Returns: undefined };
+      // ADM-06: templates managed from the platform panel (every platform role reads; the platform owner saves new versions)
+      platform_list_templates: { Args: Record<string, never>; Returns: Json };
+      platform_industry_template: { Args: { p_key: string }; Returns: Json };
+      platform_automation_template: { Args: { p_key: string }; Returns: Json };
+      platform_save_industry_template: {
+        Args: { p_key: string; p_kind: string; p_body: Json; p_products: Json | null; p_note: string | null };
+        Returns: Json;
+      };
+      platform_restore_industry_template: { Args: { p_key: string; p_version: number }; Returns: Json };
+      platform_save_automation_template: {
+        Args: { p_key: string; p_title: string; p_description: string; p_missing: string | null; p_rule: Json; p_db_rule: Json; p_note: string | null };
+        Returns: Json;
+      };
+      // the current version of every industry template / kit and automation template, to any signed-in person
+      industry_templates_current: { Args: Record<string, never>; Returns: Json };
+      automation_templates_current: { Args: Record<string, never>; Returns: Json };
+      // ADM-06: rollout flags (the platform owner sets; members read the keys on for their business)
+      platform_list_rollout_flags: { Args: Record<string, never>; Returns: Json };
+      platform_set_rollout_flag: {
+        Args: { p_key: string; p_description: string; p_percent: number; p_enabled: boolean; p_allow: string[]; p_deny: string[] };
+        Returns: undefined;
+      };
+      rollout_flags_for: { Args: { p_org: string }; Returns: string[] };
       // TRU-01: the roadmap (platform owner/support write; every platform role lists with vote counts; members read and vote)
       platform_add_roadmap_item: {
         Args: { p_title: string; p_description: string; p_status: string; p_published: boolean; p_sort_order: number; p_request_ids: string[] };

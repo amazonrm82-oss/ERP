@@ -5,7 +5,8 @@ import { must } from "@/lib/db-read";
 import { readAllPages } from "@/lib/paged-read";
 import { createClient } from "@/lib/supabase/server";
 
-import { ALL_TEMPLATES, previewAny, type AnyTemplatePreview, type KitExisting } from "./kits";
+import { previewOf, type KitExisting, type TemplateOption } from "./kits";
+import { parseStoredTemplates, type StoredTemplate } from "./stored";
 import type { ExistingLists } from "./templates";
 
 /** The organization's lists the templates are compared with (names only). */
@@ -64,14 +65,22 @@ export async function getKitExisting(orgId: string): Promise<KitExisting> {
   };
 }
 
-/** What each template and kit would add to the organization now, by key. */
-export async function getTemplatePreviews(orgId: string): Promise<Record<string, AnyTemplatePreview>> {
-  const [existing, kitExisting] = await Promise.all([getExistingLists(orgId), getKitExisting(orgId)]);
-  const entries: Array<[string, AnyTemplatePreview]> = [];
-  for (const t of ALL_TEMPLATES) {
-    const result = previewAny(t.industry, existing, kitExisting);
-    if (result) entries.push([t.industry, result]);
-  }
+/**
+ * ADM-06: the current version of every industry template and kit, as the platform keeps it (kits first). An entry
+ * whose shape the screens cannot read is left out.
+ */
+export async function getStoredTemplates(): Promise<StoredTemplate[]> {
+  const supabase = await createClient();
+  return parseStoredTemplates(must(await supabase.rpc("industry_templates_current"), "industry_templates_current"));
+}
+
+/** What each template and kit would add to the organization now, by key, in the list's order (kits first). */
+export async function getTemplatePreviews(orgId: string): Promise<Record<string, TemplateOption>> {
+  const [existing, kitExisting, stored] = await Promise.all([getExistingLists(orgId), getKitExisting(orgId), getStoredTemplates()]);
+  const entries: Array<[string, TemplateOption]> = stored.map((t) => [
+    t.key,
+    { key: t.key, title: t.title, ...previewOf({ template: t.template, products: t.products, kit: t.kit }, existing, kitExisting) },
+  ]);
   return Object.fromEntries(entries);
 }
 

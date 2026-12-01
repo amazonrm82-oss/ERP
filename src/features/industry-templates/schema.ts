@@ -1,8 +1,7 @@
 import { z } from "zod";
 
-import { ALL_TEMPLATES } from "./kits";
-
-export const templateKeyArg = z.enum(ALL_TEMPLATES.map((t) => t.industry) as [string, ...string[]]);
+// ADM-06: any key of the platform's list (the database refuses one it does not hold, hint template:unknown)
+export const templateKeyArg = z.string().regex(/^[a-z][a-z0-9_]{1,39}$/);
 
 export type ApplyResult = {
   added: {

@@ -383,7 +383,12 @@ export function automationTemplateKey(industry: string, key: string): string {
   return `industry:${industry}:${key}`;
 }
 
-export function previewTemplate(template: IndustryTemplate, existing: ExistingLists): TemplatePreview {
+// products: the template's sample products (default: the code's copy, TEMPLATE_PRODUCTS; ADM-06 passes the stored version's)
+export function previewTemplate(
+  template: IndustryTemplate,
+  existing: ExistingLists,
+  products: readonly TemplateProduct[] = templateProducts(template.industry),
+): TemplatePreview {
   const missing = (names: string[], have: string[]) => {
     const seen = new Set(have.map(normName));
     return names.filter((name) => {
@@ -434,7 +439,7 @@ export function previewTemplate(template: IndustryTemplate, existing: ExistingLi
     sources: missing(template.sources, existing.sources),
     fields,
     automations,
-    products: existing.products === null ? [] : templateProducts(template.industry).filter((p) => !existing.products!.some((name) => normName(name) === normName(p.name))),
+    products: existing.products === null ? [] : products.filter((p) => !existing.products!.some((name) => normName(name) === normName(p.name))),
   };
 }
 

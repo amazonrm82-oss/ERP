@@ -11,11 +11,15 @@ const { IndustryStepForm } = await import("@/features/setup/components/industry-
 const previews = Object.fromEntries(
   ALL_TEMPLATES.map((t) => [
     t.industry,
-    previewAny(
+    {
+      key: t.industry,
+      title: t.title,
+      ...previewAny(
       t.industry,
       { pipelines: [], statuses: [], sources: [], fields: [], automations: [], products: null },
       { meetingTypes: [], messageTemplates: [], whatsappTemplates: [], forms: [], leadViews: [], punchCards: false },
-    )!,
+      )!,
+    },
   ]),
 );
 

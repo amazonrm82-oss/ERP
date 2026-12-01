@@ -9,23 +9,25 @@ import { SubmitButton } from "@/components/ui/submit-button";
 import type { FormState } from "@/lib/action-result";
 
 import { applyIndustryTemplateAction } from "../actions";
-import { ALL_TEMPLATES, anyTemplate, suggestedTemplateKey, type AnyTemplatePreview } from "../kits";
+import { suggestedOptionKey, type TemplateOption } from "../kits";
 import { TemplatePreviewList } from "./template-preview";
 
 type Props = {
   orgId: string;
   // the organization's industry: the template offered first
   industry: string | null;
-  previews: Record<string, AnyTemplatePreview>;
+  // ADM-06: the platform's current templates and kits, with what each would add now (kits first)
+  previews: Record<string, TemplateOption>;
   applied: string[];
 };
 
 /** Business details page (FLD-05): add an industry template's lists at any time. */
 export function IndustryTemplateCard({ orgId, industry, previews, applied }: Props) {
   const [state, formAction] = useActionState<FormState, FormData>(applyIndustryTemplateAction.bind(null, orgId), null);
-  const [chosen, setChosen] = useState(suggestedTemplateKey(industry) ?? ALL_TEMPLATES[0].industry);
+  const options = Object.values(previews);
+  const [chosen, setChosen] = useState(suggestedOptionKey(industry, previews) ?? options[0]?.key ?? "");
   const preview = previews[chosen];
-  const appliedTitles = applied.map((key) => anyTemplate(key)?.title).filter((t): t is string => Boolean(t));
+  const appliedTitles = applied.map((key) => previews[key]?.title).filter((t): t is string => Boolean(t));
 
   return (
     <Card aria-labelledby="industry-template-title">
@@ -43,8 +45,8 @@ export function IndustryTemplateCard({ orgId, industry, previews, applied }: Pro
             onChange={(event) => setChosen(event.target.value)}
             error={state && !state.ok ? state.fieldErrors?.template : undefined}
           >
-            {ALL_TEMPLATES.map((t) => (
-              <option key={t.industry} value={t.industry}>
+            {options.map((t) => (
+              <option key={t.key} value={t.key}>
                 {t.title}
               </option>
             ))}

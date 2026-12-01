@@ -14,6 +14,7 @@ import { RECORD_TYPES } from "@/lib/record-types";
 import { EMAIL_AUTOMATION_TYPES } from "./send-email";
 import { parseVersions, type AutomationVersion } from "./versions";
 import { SMS_AUTOMATION_TYPES } from "./send-sms";
+import { parseStoredAutomationTemplates, type StoredAutomationTemplate } from "./stored-templates";
 import { createClient } from "@/lib/supabase/server";
 import { must, errorCode } from "@/lib/db-read";
 
@@ -385,4 +386,10 @@ export async function getDormantCount(orgId: string, kind: string): Promise<numb
     return null;
   }
   return typeof data === "number" ? data : null;
+}
+
+/** ADM-06: the ready-made rules, the platform's current version of each, in the platform's order. */
+export async function listStoredAutomationTemplates(): Promise<StoredAutomationTemplate[]> {
+  const supabase = await createClient();
+  return parseStoredAutomationTemplates(must(await supabase.rpc("automation_templates_current"), "automation_templates_current"));
 }

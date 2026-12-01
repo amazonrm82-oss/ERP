@@ -11,9 +11,9 @@ import { isUuid, paths } from "@/lib/paths";
 
 import { toDbRule } from "./convert";
 import { backfillMessage, DORMANT_ASK_PARAM, DORMANT_TRIGGER, parseBackfillAnswer, sumBackfill } from "./dormant-activation";
-import { readLookups } from "./queries";
+import { listStoredAutomationTemplates, readLookups } from "./queries";
 import { ruleSchema } from "./schema";
-import { TEMPLATES } from "./templates";
+import { DEFAULT_MISSING_TEXT, resolveTemplateRule } from "./stored-templates";
 import { restoreMessage } from "./versions";
 
 const RUN_MESSAGES: Record<string, string> = {
@@ -125,17 +125,18 @@ export async function updateAutomationAction(orgId: string, id: string, _prev: F
 }
 
 export async function createFromTemplateAction(orgId: string, templateKey: string): Promise<ActionResult> {
-  const template = TEMPLATES.find((t) => t.key === templateKey);
-  if (!template?.build) {
+  // ADM-06: the platform's current version of the template; the person's ordinary save path checks it again
+  const template = (await listStoredAutomationTemplates()).find((t) => t.key === templateKey);
+  if (!template) {
     return fail(NOT_FOUND);
   }
   const lookups = await readLookups(orgId);
   if (lookups.error) {
     return fail(dbErrorMessage(lookups.error));
   }
-  const rule = template.build(lookups.data);
+  const rule = resolveTemplateRule(template.rule, lookups.data);
   if (!rule) {
-    return fail(template.missing ?? "התבנית צריכה סטטוס שלא קיים אצלכם (למשל \"לא ענה\"). אפשר לבנות אוטומציה דומה בעצמכם.");
+    return fail(template.missing ?? DEFAULT_MISSING_TEXT);
   }
   const result = await insertRule(orgId, rule, template.key);
   if (!result.ok) {

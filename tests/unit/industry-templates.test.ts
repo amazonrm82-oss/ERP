@@ -29,7 +29,11 @@ describe("industry template data (FLD-05)", () => {
     expect(industryTemplate(null)).toBeNull();
     expect(industryTemplate("__proto__")).toBeNull();
     expect(templateKeyArg.safeParse("health").success).toBe(true);
-    expect(templateKeyArg.safeParse("nope").success).toBe(false);
+    // ADM-06: any key of the platform's stored list is a key's shape here; the database refuses a key it does not
+    // hold (hint template:unknown, tests/db/443) and anything not shaped like a key never reaches it
+    expect(templateKeyArg.safeParse("Nope!").success).toBe(false);
+    expect(templateKeyArg.safeParse("").success).toBe(false);
+    expect(templateKeyArg.safeParse("__proto__").success).toBe(false);
   });
 
   for (const t of INDUSTRY_TEMPLATES) {
