@@ -1,0 +1,228 @@
+import { describe, expect, it } from "vitest";
+
+import { fromDbRule } from "@/features/automations/convert";
+import { flowProblem } from "@/features/automations/flow";
+import {
+  addBranchSection,
+  canAdd,
+  canAddSection,
+  draftFlowKind,
+  flattenFlow,
+  flowCounts,
+  innerSteps,
+  insertNode,
+  listAt,
+  moveBranchSection,
+  moveNode,
+  parseFlow,
+  removeBranchSection,
+  removeNode,
+  setOtherwise,
+  stepNumbers,
+  storedFlowKind,
+  type FlowNode,
+} from "@/features/automations/flow-tree";
+
+import flowFixture from "./fixtures/automation-flows.json";
+
+type Step = Record<string, unknown>;
+const cases = flowFixture as Array<{ name: string; problem: string | null; actions: unknown }>;
+const COND = [{ field: "email", op: "not_empty" }];
+const note = (body: string): Step => ({ type: "create_note", body });
+
+describe("AUT-13: the flat list <-> the visual tree", () => {
+  it("every list the parser accepts becomes a tree and comes back unchanged", () => {
+    const accepted = cases.filter((c) => c.problem === null);
+    expect(accepted.length).toBeGreaterThan(5);
+    for (const c of accepted) {
+      const steps = c.actions as Step[];
+      const tree = parseFlow(steps, storedFlowKind);
+      expect(tree, c.name).not.toBeNull();
+      expect(flattenFlow(tree!), c.name).toEqual(steps);
+    }
+  });
+
+  it("a list whose blocks do not close is no tree; any other list round-trips", () => {
+    for (const c of cases) {
+      if (!Array.isArray(c.actions)) continue;
+      const tree = parseFlow(c.actions as Step[], storedFlowKind);
+      if (c.problem === "shape" || c.problem === "wait_shape") expect(tree, c.name).toBeNull();
+      else expect(flattenFlow(tree!), c.name).toEqual(c.actions);
+    }
+  });
+
+  it("reads the blocks as cards: an until-wait with its otherwise, a branch with sections", () => {
+    const steps: Step[] = [
+      note("a"),
+      { type: "wait", amount: 2, unit: "days", conditions: COND },
+      { type: "wait_else" },
+      note("b"),
+      { type: "wait_end" },
+      { type: "branch_if", conditions: COND },
+      note("c"),
+      { type: "branch_elif", conditions: COND },
+      { type: "branch_else" },
+      { type: "wait", amount: 1, unit: "hours" },
+      { type: "branch_end" },
+    ];
+    const tree = parseFlow(steps, storedFlowKind)!;
+    expect(tree.map((n) => n.kind)).toEqual(["step", "until", "branch"]);
+    const until = tree[1] as Extract<FlowNode<Step>, { kind: "until" }>;
+    expect(until.otherwise?.steps).toEqual([{ kind: "step", step: note("b") }]);
+    const branch = tree[2] as Extract<FlowNode<Step>, { kind: "branch" }>;
+    expect(branch.sections.map((s) => s.steps.length)).toEqual([1, 0]);
+    expect(branch.otherwise?.steps[0]).toEqual({ kind: "step", step: { type: "wait", amount: 1, unit: "hours" } });
+    // an until-wait with no "otherwise" keeps none, an empty one keeps its marker
+    expect((parseFlow([{ type: "wait", amount: 1, unit: "days", conditions: COND }, { type: "wait_end" }], storedFlowKind)![0] as { otherwise: unknown }).otherwise).toBeNull();
+    expect(stepNumbers(steps.map(storedFlowKind))).toEqual([1, 2, 0, 3, 0, 4, 5, 0, 0, 6, 0]);
+  });
+
+  it("the builder's drafts (wait_until) and the stored steps give the same tree shape", () => {
+    const drafts = [{ type: "wait_until", amount: "1", unit: "days", conditions: "[]" }, { type: "wait_else" }, { type: "create_note", body: "x" }, { type: "wait_end" }];
+    const tree = parseFlow(drafts, draftFlowKind)!;
+    expect(tree[0].kind).toBe("until");
+    expect(flattenFlow(tree)).toEqual(drafts);
+    expect(draftFlowKind({ type: "wait" })).toBe("wait");
+    expect(storedFlowKind({ type: "wait", amount: 1, unit: "days" })).toBe("wait");
+  });
+
+  it("a saved rule opened in the builder becomes a tree and comes back unchanged", () => {
+    const actions: Step[] = [
+      { type: "branch_if", conditions: [{ field: "email", op: "not_empty" }] },
+      { type: "create_note", body: "יש אימייל" },
+      { type: "branch_else" },
+      { type: "wait", amount: 3, unit: "days", conditions: [{ field: "phone", op: "not_empty" }] },
+      { type: "wait_else" },
+      { type: "create_note", body: "אין" },
+      { type: "wait_end" },
+      { type: "branch_end" },
+    ];
+    expect(flowProblem(actions)).toBeNull();
+    const initial = fromDbRule({ name: "x", entity: "lead", triggerType: "created", triggerConfig: {}, conditions: [], actions });
+    expect(initial).not.toBeNull();
+    const tree = parseFlow(initial!.actions, draftFlowKind);
+    expect(tree?.map((n) => n.kind)).toEqual(["branch"]);
+    expect(flattenFlow(tree!)).toEqual(initial!.actions);
+  });
+});
+
+describe("AUT-13: editing the tree", () => {
+  const steps: Step[] = [
+    note("1"),
+    { type: "branch_if", conditions: COND },
+    note("2"),
+    { type: "branch_elif", conditions: COND },
+    note("3"),
+    { type: "branch_end" },
+    note("4"),
+  ];
+  const tree = () => parseFlow(steps, storedFlowKind)!;
+  const flat = (nodes: FlowNode<Step>[]) => flattenFlow(nodes);
+  const valid = (nodes: FlowNode<Step>[]) => expect(flowProblem(flat(nodes))).toBeNull();
+
+  it("adds a step inside a branch section and at the root", () => {
+    let t = insertNode(tree(), [{ node: 1, part: 0 }], 1, { kind: "step", step: note("2b") });
+    t = insertNode(t, [], 0, { kind: "step", step: note("0") });
+    valid(t);
+    expect(flat(t).map((s) => s.body ?? s.type)).toEqual(["0", "1", "branch_if", "2", "2b", "branch_elif", "3", "branch_end", "4"]);
+    expect(listAt(t, [{ node: 2, part: 1 }])).toHaveLength(1);
+  });
+
+  it("moves a block whole among its siblings, and never past the ends", () => {
+    const t = moveNode(tree(), [], 1, 1);
+    valid(t);
+    expect(flat(t).map((s) => s.body ?? s.type)).toEqual(["1", "4", "branch_if", "2", "branch_elif", "3", "branch_end"]);
+    expect(moveNode(tree(), [], 0, -1)).toEqual(tree());
+  });
+
+  it("removes a block with what is inside it", () => {
+    const t = removeNode(tree(), [], 1);
+    expect(flat(t)).toEqual([note("1"), note("4")]);
+    expect(innerSteps(tree()[1])).toBe(2);
+  });
+
+  it("adds, moves and removes sections; the first stays an if", () => {
+    const retype = (m: Step, first: boolean) => ({ ...m, type: first ? "branch_if" : "branch_elif" });
+    let t = addBranchSection(tree(), [], 1, { type: "branch_elif", conditions: COND });
+    valid(t);
+    t = moveBranchSection(t, [], 1, 1, -1, retype);
+    valid(t);
+    expect(flat(t).map((s) => s.body ?? s.type)).toEqual(["1", "branch_if", "3", "branch_elif", "2", "branch_elif", "branch_end", "4"]);
+    t = removeBranchSection(t, [], 1, 0, (m) => ({ ...m, type: "branch_if" }));
+    valid(t);
+    expect(flat(t).map((s) => s.body ?? s.type)).toEqual(["1", "branch_if", "2", "branch_elif", "branch_end", "4"]);
+    // the last section cannot go: the branch itself is removed instead
+    const one = removeBranchSection(t, [], 1, 0, (m) => m);
+    const again = removeBranchSection(one, [], 1, 0, (m) => m);
+    expect(again).toEqual(one);
+  });
+
+  it("adds and removes an otherwise section", () => {
+    let t = setOtherwise(tree(), [], 1, { type: "branch_else" });
+    t = insertNode(t, [{ node: 1, part: "otherwise" }], 0, { kind: "step", step: note("else") });
+    valid(t);
+    expect(flat(t).slice(5, 8).map((s) => s.body ?? s.type)).toEqual(["branch_else", "else", "branch_end"]);
+    t = setOtherwise(t, [], 1, null);
+    expect(flat(t)).toEqual(steps);
+  });
+
+  it("a path that leads nowhere changes nothing", () => {
+    expect(insertNode(tree(), [{ node: 0, part: 0 }], 0, { kind: "step", step: note("x") })).toEqual(tree());
+    expect(listAt(tree(), [{ node: 9, part: 0 }])).toEqual([]);
+  });
+});
+
+describe("AUT-13: what may be added (= flowProblem's limits)", () => {
+  it("counts and judges the limits", () => {
+    expect(flowCounts(["work", "until", "wait_end", "wait"])).toEqual({ total: 4, work: 1, waits: 2, blocks: true });
+    const plain = Array<"work">(10).fill("work");
+    expect(canAdd(plain, "work", 0)).toBe(false); // 10 without waits and branches
+    expect(canAdd(plain, "wait", 0)).toBe(true);
+    expect(canAdd(["work"], "branch", 1)).toBe(true); // a block inside a block
+    expect(canAdd(["work"], "branch", 2)).toBe(false);
+    expect(canAdd(["work"], "until", 2)).toBe(false);
+    expect(canAdd(["work"], "wait", 2)).toBe(true);
+    expect(canAdd([...Array<"wait">(10).fill("wait")], "until", 0)).toBe(false);
+    expect(canAdd([...Array<"work">(20).fill("work"), "wait"], "work", 0)).toBe(false);
+    expect(canAddSection(["branch_if", "branch_end"], 1)).toBe(true);
+    expect(canAddSection([], 5)).toBe(false);
+  });
+
+  it("every list built only through the editing steps the builder offers passes the parser", () => {
+    // a small random walk: insert steps, waits, until-waits and branches where canAdd allows, then check
+    let seed = 7;
+    const rand = (n: number) => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed % n;
+    };
+    for (let round = 0; round < 200; round += 1) {
+      let t: FlowNode<Step>[] = [];
+      for (let k = 0; k < 15; k += 1) {
+        // pick a list: the root or a section of a root block
+        const paths: Array<Array<{ node: number; part: number | "otherwise" }>> = [[]];
+        t.forEach((n, i) => {
+          if (n.kind === "branch") n.sections.forEach((_, p) => paths.push([{ node: i, part: p }]));
+          if (n.kind !== "step" && n.otherwise) paths.push([{ node: i, part: "otherwise" }]);
+        });
+        const path = paths[rand(paths.length)];
+        const kinds = flattenFlow(t).map(storedFlowKind);
+        const kind = (["work", "wait", "until", "branch"] as const)[rand(4)];
+        if (!canAdd(kinds, kind, path.length)) continue;
+        const at = rand(listAt(t, path).length + 1);
+        const node: FlowNode<Step> =
+          kind === "work"
+            ? { kind: "step", step: note(String(k)) }
+            : kind === "wait"
+              ? { kind: "step", step: { type: "wait", amount: 1, unit: "days" } }
+              : kind === "until"
+                ? { kind: "until", step: { type: "wait", amount: 1, unit: "days", conditions: COND }, otherwise: rand(2) ? { marker: { type: "wait_else" }, steps: [] } : null, end: { type: "wait_end" } }
+                : { kind: "branch", sections: [{ marker: { type: "branch_if", conditions: COND }, steps: [] }], otherwise: rand(2) ? { marker: { type: "branch_else" }, steps: [] } : null, end: { type: "branch_end" } };
+        t = insertNode(t, path, at, node);
+      }
+      const out = flattenFlow(t);
+      if (out.length === 0) continue;
+      expect(flowProblem(out)).toBeNull();
+      expect(flattenFlow(parseFlow(out, storedFlowKind)!)).toEqual(out);
+    }
+  });
+});
