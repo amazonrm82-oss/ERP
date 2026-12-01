@@ -2928,6 +2928,27 @@ describe("roles and record visibility", () => {
     expect(await asUser(m1.id, async (q) => (await q("delete from public.booking_pages where id = $1", [own])).rowCount)).toBe(1);
     expect(await asUser(admin.id, async (q) => (await q("delete from public.booking_pages where id = $1", [byAdmin])).rowCount)).toBe(1);
   });
+
+  it("team booking page opt-outs: only a manager, for themselves; read by themselves and owners/admins (CAL-15, owner (614) ב)", async () => {
+    const optOut = (u: U, forId: string) => asUser(u.id, (q) => q("insert into public.booking_team_optouts (organization_id, user_id) values ($1, $2)", [org, forId]));
+    // a member, a viewer, an admin and the owner may not; nobody may for someone else
+    for (const u of [m1, viewer, admin, owner]) expect((await pgError(optOut(u, u.id))).code, u.email).toBe("42501");
+    expect((await pgError(optOut(owner, manager.id))).code).toBe("42501");
+    expect((await pgError(optOut(m1, manager.id))).code).toBe("42501");
+    await optOut(manager, manager.id);
+    const sees = (u: U) => asUser(u.id, (q) => count(q, "select 1 from public.booking_team_optouts where organization_id = $1", [org]));
+    expect(await sees(manager)).toBe(1);
+    expect(await sees(admin)).toBe(1);
+    expect(await sees(owner)).toBe(1);
+    expect(await sees(m1)).toBe(0);
+    expect(await sees(viewer)).toBe(0);
+    // no update for anyone; delete only by the person
+    expect((await pgError(asUser(manager.id, (q) => q("update public.booking_team_optouts set created_at = now() where organization_id = $1", [org])))).code).toBe("42501");
+    for (const u of [admin, owner, m1]) {
+      expect(await asUser(u.id, async (q) => (await q("delete from public.booking_team_optouts where organization_id = $1", [org])).rowCount), u.email).toBe(0);
+    }
+    expect(await asUser(manager.id, async (q) => (await q("delete from public.booking_team_optouts where organization_id = $1", [org])).rowCount)).toBe(1);
+  });
 });
 
 // "עדכנו אותי כשזה זמין" (migration plan_waitlist): every role asks for itself and

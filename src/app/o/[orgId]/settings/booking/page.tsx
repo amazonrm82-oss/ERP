@@ -45,7 +45,8 @@ export default async function BookingPagesPage({ params }: Props) {
   const managedTeamIds = new Set(managedTeamList.map((t) => t.id));
   const readOnlyIds = admin ? [] : pages.filter((p) => p.teamId !== null && !managedTeamIds.has(p.teamId)).map((p) => p.id);
   // owner (614) ב: every manager may take themselves out of team pages (per business)
-  const optedOut = manager && teamPages ? await myTeamBookingOptOut(orgId, user.id) : false;
+  // a person whose role changed still sees (and may remove) an old choice (review of c66cff3c)
+  const optedOut = await myTeamBookingOptOut(orgId, user.id);
   const hours = await repHasHours(orgId, [...new Set(pages.flatMap((p) => (p.userId ? [p.userId] : p.teamRepIds)))]);
   // a page offers no times: its rep, or every rep of its team, without hours while the business has none; a team without reps
   const noHours = pages
@@ -63,6 +64,7 @@ export default async function BookingPagesPage({ params }: Props) {
     linkBase: `${origin}${publicBookingPath("")}`,
     branches: branchPicker.pick ? branchPicker.options : undefined,
     teams: teams.length > 0 ? teams : null,
+    approximateReps: !admin,
   };
 
   return (
@@ -109,7 +111,7 @@ export default async function BookingPagesPage({ params }: Props) {
         </CardBody>
       ) : null}
     </Card>
-    {manager && teamPages ? <TeamBookingOptOut orgId={orgId} optedOut={optedOut} /> : null}
+    {(manager && teamPages) || optedOut ? <TeamBookingOptOut orgId={orgId} optedOut={optedOut} manager={manager} /> : null}
     </>
   );
 }

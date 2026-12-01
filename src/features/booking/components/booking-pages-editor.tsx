@@ -50,6 +50,8 @@ type Shared = {
   branches?: BranchOption[];
   // CAL-15: the teams the user may make a team page for; null = no team pages (plan or role)
   teams?: BookingOption[] | null;
+  // CAL-15 review: a non-admin sees only their own opt-out row, so a team page's rep count and warnings are approximate
+  approximateReps?: boolean;
 };
 
 /** CAL-10: the booking pages the user may see, each with its link. */
@@ -84,7 +86,8 @@ function BookingPageRow({ page, noHours, editable, ...shared }: Shared & { page:
       <p className="text-sm text-ink-soft">
         {page.teamId ? (
           <>
-            צוות <bdi>{page.teamName}</bdi> (סבב בין {page.teamRepIds.length} הנציגים הפנויים)
+            צוות <bdi>{page.teamName}</bdi> (סבב בין {shared.approximateReps ? "כ-" : ""}
+            {page.teamRepIds.length} הנציגים הפנויים)
           </>
         ) : (
           <>
@@ -93,6 +96,9 @@ function BookingPageRow({ page, noHours, editable, ...shared }: Shared & { page:
         )}{" "}
         · {details.join(" · ")}
       </p>
+      {page.teamId && shared.approximateReps ? (
+        <p className="text-sm text-ink-soft">מספר הנציגים משוער: ייתכן שחלק מהמנהלים הוציאו את עצמם מדפי צוות.</p>
+      ) : null}
       {page.isActive && !page.meetingTypeUsable ? (
         <p role="status" className="text-sm text-warning">
           סוג הפגישה של הדף נמחק או הוסתר, ולכן הדף לא נפתח. בחרו סוג אחר בעריכה.
@@ -106,6 +112,7 @@ function BookingPageRow({ page, noHours, editable, ...shared }: Shared & { page:
               ? "לאף נציג בצוות אין שעות עבודה, וגם לא לעסק, ולכן הדף לא מתפרסם: מי שנכנס לקישור רואה שהדף לא נמצא."
               : "לאף נציג בצוות אין שעות עבודה, וגם לא לעסק, ולכן אי אפשר להפעיל את הדף."}{" "}
           אפשר להגדיר שעות בהגדרות &gt; שעות וימי מנוחה, או בחשבון של כל נציג.
+          {shared.approximateReps ? " ההערכה לא מדויקת: ייתכן שחלק מהמנהלים הוציאו את עצמם מדפי צוות." : null}
         </p>
       ) : noHours ? (
         <p role="status" className="text-sm text-warning">
