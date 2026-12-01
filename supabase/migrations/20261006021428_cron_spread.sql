@@ -8,8 +8,10 @@
 -- hours (15 in six night minutes beside the daily purges), against 43 before. Nine jobs run every minute, so an
 -- average minute starts about 13 whatever the spread; 12 everywhere is not reachable without changing a frequency.
 -- Unchanged on purpose: the every-minute jobs, the hourly and daily jobs at chosen times, the jobs already on spread
--- lists (7,22,37,52 / 4,19,34,49 / 11,26,41,56), and `crm-daily-digests` / `crm-scheduled-reports`, whose send times
--- are quarter hours (digest_settings / report_schedules `% 15 = 0`), so they keep 0,15,30,45.
+-- lists (7,22,37,52 / 4,19,34,49 / 11,26,41,56), and `crm-daily-digests` / `crm-scheduled-reports` /
+-- `crm-schedule-automations`, whose times are quarter hours (digest_settings / report_schedules `% 15 = 0`; the
+-- automation builder's schedule times are 00/15/30/45, SCHEDULE_MINUTES), so they keep 0,15,30,45: a 09:00 rule must
+-- run at 09:00, and a 20:00 rule must not slip past the sending window.
 -- cron.schedule with an existing name replaces that job's schedule and command. Safe to run twice. Test 438 lists every
 -- job's minutes from the migrations and bounds the per-minute count.
 do $$
@@ -57,8 +59,6 @@ begin
     perform cron.schedule('crm-dormant-automations', '3,18,33,48 * * * *', 'select app.run_dormant_automations();');
     -- was */15 * * * * (020415)
     perform cron.schedule('crm-quote-expiry', '5,20,35,50 * * * *', 'select app.expire_quotes();');
-    -- was */15 * * * * (021000)
-    perform cron.schedule('crm-schedule-automations', '5,20,35,50 * * * *', 'select app.run_schedule_automations();');
     -- was */15 * * * * (020815)
     perform cron.schedule('crm-cheque-reminders', '6,21,36,51 * * * *', 'select app.send_cheque_reminders();');
     -- was */15 1-4 * * * (020355)

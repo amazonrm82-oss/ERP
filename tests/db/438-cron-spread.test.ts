@@ -99,9 +99,11 @@ describe("pg_cron jobs are spread over the minutes (RVW-152)", () => {
     for (const name of ["crm-date-automations", "crm-debt-automations", "crm-signature-expiry", "crm-scheduled-automations", "crm-punch-card-alerts"]) {
       expect(every(name), name).toBe(4);
     }
-    // quarter-hour send times (digest_settings, report_schedules) keep their quarter hours
+    // quarter-hour send times (digest_settings, report_schedules, schedule automations) keep their quarter hours
     expect(jobs.get("crm-daily-digests")?.schedule).toBe("*/15 * * * *");
     expect(jobs.get("crm-scheduled-reports")?.schedule).toBe("*/15 * * * *");
+    // the automation builder offers schedule times on quarter hours only (SCHEDULE_MINUTES 00/15/30/45)
+    expect(jobs.get("crm-schedule-automations")?.schedule).toBe("*/15 * * * *");
     expect(jobs.get("crm-purge-trash")?.schedule.split(/\s+/)[1]).toBe("1-4");
   });
 
