@@ -3638,7 +3638,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   08:00 in the org zone (`app.date_trigger_hour()`); bin records, converted leads and closed deals/tasks (for their close/due date)
   never run. pg_cron `crm-date-automations` (every 15 minutes) runs `app.run_date_automations()` (per-rule exception block, scan cursor).
 - Health score and costs (TRU-05, ADM-07, migrations 021433, 021434 (applied by the courier, md5 checked 1 December 2026) and 021435
-  (pasted by the owner); owner (602)-(607); an independent review and two delta reviews): `public.platform_org_health(ids)` (every platform
+  (pasted by the owner, md5 checked 1 December 2026); owner (602)-(607); an independent review and two delta reviews): `public.platform_org_health(ids)` (every platform
   role, aal2, 200 ids) and `public.platform_health_watch(limit, offset)` (pages of 100 businesses) over `app.org_health_facts` (counts and
   booleans only) and the pure rule `app.org_health_rule` (= `healthRule()`, shared fixture `org-health.json`; sign-ins 20, active users 25,
   leads 25, setup 20, activation 10; bands 60/30; "weakening" by halved sign-ins/leads or no active user). Sign-ins come from
