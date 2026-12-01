@@ -262,8 +262,8 @@ export function flowCounts(kinds: ReadonlyArray<FlowKind>): { total: number; wor
 
 export type AddKind = "work" | "wait" | "until" | "branch";
 
-/** What a new node of a kind adds to the flat list: an until-wait brings its end, a branch its "if" and its end. */
-export const ADD_SIZE: Record<AddKind, number> = { work: 1, wait: 1, until: 2, branch: 2 };
+/** What a new node of a kind adds to the flat list: an until-wait brings its end, a branch its "if", its "otherwise" (owner (600) ב) and its end. */
+export const ADD_SIZE: Record<AddKind, number> = { work: 1, wait: 1, until: 2, branch: 3 };
 
 /**
  * Whether a node of a kind may be added to a list at a depth (= flowProblem()'s limits): 60 steps (10 without waits and
@@ -288,4 +288,57 @@ export function canAddSection(kinds: ReadonlyArray<FlowKind>, sections: number):
 export function stepNumbers(kinds: ReadonlyArray<FlowKind>): number[] {
   let n = 0;
   return kinds.map((kind) => (kind === "work" || kind === "wait" || kind === "until" || kind === "branch_if" ? (n += 1) : 0));
+}
+
+/** How deep the blocks inside a node go (0 for a step, 1 for a block of steps only, 2 for a block holding a block). */
+export function blockDepth<T>(node: FlowNode<T>): number {
+  if (node.kind === "step") return 0;
+  const sections = node.kind === "branch" ? [...node.sections, ...(node.otherwise ? [node.otherwise] : [])] : node.otherwise ? [node.otherwise] : [];
+  return 1 + Math.max(0, ...sections.flatMap((s) => s.steps.map(blockDepth)));
+}
+
+/** Every list of the tree: the root and each section of each block, in reading order. */
+export function allLists<T>(nodes: ReadonlyArray<FlowNode<T>>, path: FlowPath = []): FlowPath[] {
+  const out: FlowPath[] = [path];
+  nodes.forEach((node, i) => {
+    if (node.kind === "step") return;
+    const parts: Array<number | "otherwise"> = node.kind === "branch" ? node.sections.map((_, k) => k) : [];
+    if (node.otherwise) parts.push("otherwise");
+    for (const part of parts) {
+      const section = part === "otherwise" ? node.otherwise! : (node as Extract<FlowNode<T>, { kind: "branch" }>).sections[part];
+      out.push(...allLists(section.steps, [...path, { node: i, part }]));
+    }
+  });
+  return out;
+}
+
+const samePath = (a: FlowPath, b: FlowPath) => a.length === b.length && a.every((s, i) => s.node === b[i].node && s.part === b[i].part);
+
+/**
+ * The lists a node may move to (AUT-13, owner (599) ב): any list but its own, never inside itself, and only where its
+ * blocks stay within MAX_FLOW_DEPTH (moving changes no count, so depth is the only limit that can break).
+ */
+export function moveTargets<T>(nodes: ReadonlyArray<FlowNode<T>>, path: FlowPath, at: number): FlowPath[] {
+  const node = listAt(nodes, path)[at];
+  if (!node) return [];
+  const own = [...path, { node: at, part: 0 }];
+  const depth = blockDepth(node);
+  return allLists(nodes).filter(
+    (target) =>
+      !samePath(target, path) &&
+      !(target.length > path.length && samePath(target.slice(0, path.length), path) && target[path.length].node === own[path.length].node) &&
+      target.length + depth <= MAX_FLOW_DEPTH,
+  );
+}
+
+/** Moves the node at (path, at) to the end of the list at target (a path of the tree before the move). */
+export function moveNodeTo<T>(nodes: ReadonlyArray<FlowNode<T>>, path: FlowPath, at: number, target: FlowPath): FlowNode<T>[] {
+  const node = listAt(nodes, path)[at];
+  if (!node || !moveTargets(nodes, path, at).some((t) => samePath(t, target))) return [...nodes];
+  const without = removeNode(nodes, path, at);
+  // the removal moves the later siblings of the node one place up
+  const shifted = target.map((seg, i) =>
+    i === path.length && samePath(target.slice(0, path.length), path) && seg.node > at ? { ...seg, node: seg.node - 1 } : seg,
+  );
+  return updateList(without, shifted, (list) => [...list, node]);
 }

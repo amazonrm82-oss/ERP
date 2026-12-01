@@ -32,6 +32,7 @@ import sampleLogo from "@/assets/mexuz-logo.png";
 import { HolidayLegend, HolidayMarks } from "@/features/calendar-days/components/holiday-marks";
 import { holidaysOn } from "@/features/calendar-days/holidays";
 import { FlowCard, FlowConnector, FlowEnd, FlowSection } from "@/features/automations/components/flow-parts";
+import { FlowView } from "@/features/automations/components/flow-view";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -371,7 +372,18 @@ function GalleryBody({ theme }: { theme: "light" | "dark" }) {
         <div className="max-w-xl">
           <FlowCard title="כאשר: ליד חדש נוצר" />
           <FlowConnector />
-          <FlowCard title="צעד 1 · המתנה עד שתנאי מתקיים" kind={<Badge tone="warning">המתנה</Badge>} actions={<IconButton label="הסרת צעד 1" icon={<TrashIcon className="size-4.5" />} />}>
+          <FlowCard
+            title="צעד 1 · המתנה עד שתנאי מתקיים"
+            kind={<Badge tone="warning">המתנה</Badge>}
+            actions={
+              <>
+                <Button variant="ghost" size="sm" aria-expanded={false}>
+                  העברה אל…
+                </Button>
+                <IconButton label="הסרת צעד 1" icon={<TrashIcon className="size-4.5" />} />
+              </>
+            }
+          >
             <p className="text-sm text-ink-soft">עד 3 ימים, עד שהליד בסטטוס &quot;בטיפול&quot;.</p>
             <FlowSection title="אם התנאי לא התקיים עד הסוף">
               <FlowCard title="צעד 2 · יצירת משימה" />
@@ -389,6 +401,21 @@ function GalleryBody({ theme }: { theme: "light" | "dark" }) {
           </FlowCard>
           <FlowConnector />
           <FlowEnd>סוף</FlowEnd>
+        </div>
+      </Section>
+
+      <Section title="אוטומציה לקריאה בלבד (AUT-13)">
+        <div className="max-w-xl">
+          <FlowView
+            steps={[
+              { type: "create_note", body: "x" },
+              { type: "branch_if", conditions: [] },
+              { type: "create_task", title: "x" },
+              { type: "branch_else" },
+              { type: "branch_end" },
+            ]}
+            texts={["הוספת הערה: \"פנייה חדשה\"", "פיצול: אם: הסכום לפחות 10,000", "יצירת משימה: \"להתקשר\", לאחראי", "אחרת", "סוף הפיצול"]}
+          />
         </div>
       </Section>
 

@@ -12,6 +12,10 @@ import {
   innerSteps,
   insertNode,
   listAt,
+  allLists,
+  blockDepth,
+  moveNodeTo,
+  moveTargets,
   moveBranchSection,
   moveNode,
   parseFlow,
@@ -190,10 +194,13 @@ describe("AUT-13: what may be added (= flowProblem's limits)", () => {
 
   it("every list built only through the editing steps the builder offers passes the parser", () => {
     // a small random walk: insert steps, waits, until-waits and branches where canAdd allows, then check
+    // mulberry32: a small deterministic generator
     let seed = 7;
     const rand = (n: number) => {
-      seed = (seed * 1103515245 + 12345) % 2147483648;
-      return seed % n;
+      seed = (seed + 0x6d2b79f5) | 0;
+      let x = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
+      return (((x ^ (x >>> 14)) >>> 0) % n);
     };
     for (let round = 0; round < 200; round += 1) {
       let t: FlowNode<Step>[] = [];
@@ -284,5 +291,154 @@ describe("AUT-13: the visual builder renders the tree as cards", () => {
       }),
     );
     expect(html).not.toContain(">המתנה<");
+  });
+});
+
+describe("AUT-13 (owner (599) ב): moving a card into or out of a section", () => {
+  const steps: Step[] = [
+    note("1"),
+    { type: "branch_if", conditions: COND },
+    note("2"),
+    { type: "wait", amount: 1, unit: "days", conditions: COND },
+    { type: "wait_else" },
+    note("3"),
+    { type: "wait_end" },
+    { type: "branch_else" },
+    { type: "branch_end" },
+    note("4"),
+  ];
+  const tree = () => parseFlow(steps, storedFlowKind)!;
+  const bodies = (nodes: FlowNode<Step>[]) => flattenFlow(nodes).map((s) => s.body ?? s.type);
+
+  it("lists every section, and offers a step every list but its own", () => {
+    expect(allLists(tree()).length).toBe(4); // root, branch "if", its "otherwise", the until-wait's "otherwise"
+    expect(moveTargets(tree(), [], 0)).toHaveLength(3);
+    expect(moveTargets(tree(), [{ node: 1, part: 0 }, { node: 1, part: "otherwise" }], 0)).toHaveLength(3);
+  });
+
+  it("moves a step into a nested section and back out to the main list", () => {
+    let t = moveNodeTo(tree(), [], 0, [{ node: 1, part: 0 }, { node: 1, part: "otherwise" }]);
+    expect(flowProblem(flattenFlow(t))).toBeNull();
+    expect(bodies(t)).toEqual(["branch_if", "2", "wait", "wait_else", "3", "1", "wait_end", "branch_else", "branch_end", "4"]);
+    t = moveNodeTo(t, [{ node: 0, part: 0 }, { node: 1, part: "otherwise" }], 0, []);
+    expect(bodies(t)).toEqual(["branch_if", "2", "wait", "wait_else", "1", "wait_end", "branch_else", "branch_end", "4", "3"]);
+  });
+
+  it("a later sibling's section is found after the card leaves the list", () => {
+    const t = moveNodeTo(tree(), [], 0, [{ node: 1, part: "otherwise" }]);
+    expect(bodies(t).slice(-4)).toEqual(["branch_else", "1", "branch_end", "4"]);
+  });
+
+  it("a block never moves into itself, nor deeper than a block inside a block", () => {
+    // the branch holds an until-wait: depth 2, so it may stay only in the main list
+    expect(blockDepth(tree()[1])).toBe(2);
+    expect(moveTargets(tree(), [], 1)).toEqual([]);
+    // the until-wait (depth 1) may go to the main list or the branch's other section, never into its own "otherwise"
+    const targets = moveTargets(tree(), [{ node: 1, part: 0 }], 1);
+    expect(targets).toEqual([[], [{ node: 1, part: "otherwise" }]]);
+    // a target the menu does not offer changes nothing
+    expect(moveNodeTo(tree(), [], 1, [{ node: 1, part: 0 }])).toEqual(tree());
+  });
+
+  it("every target the menu offers keeps a shape the parser accepts (random walk)", () => {
+    // mulberry32: a small deterministic generator
+    let seed = 11;
+    const rand = (n: number) => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let x = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
+      return (((x ^ (x >>> 14)) >>> 0) % n);
+    };
+    let checked = 0;
+    for (let round = 0; round < 150; round += 1) {
+      let t: FlowNode<Step>[] = [];
+      for (let k = 0; k < 25; k += 1) {
+        const lists = allLists(t);
+        if (rand(3) === 0 && flattenFlow(t).length > 0) {
+          // move: a random card to every target offered, keep one
+          const path = lists[rand(lists.length)];
+          const list = listAt(t, path);
+          if (list.length === 0) continue;
+          const at = rand(list.length);
+          const before = flattenFlow(t).length;
+          for (const target of moveTargets(t, path, at)) {
+            const moved = flattenFlow(moveNodeTo(t, path, at, target));
+            expect(flowProblem(moved)).toBeNull();
+            expect(moved.length).toBe(before);
+            checked += 1;
+          }
+          const targets = moveTargets(t, path, at);
+          if (targets.length) t = moveNodeTo(t, path, at, targets[rand(targets.length)]);
+          continue;
+        }
+        const path = lists[rand(lists.length)];
+        const kinds = flattenFlow(t).map(storedFlowKind);
+        const kind = (["work", "wait", "until", "branch"] as const)[rand(4)];
+        if (!canAdd(kinds, kind, path.length)) continue;
+        const node: FlowNode<Step> =
+          kind === "work"
+            ? { kind: "step", step: note(String(k)) }
+            : kind === "wait"
+              ? { kind: "step", step: { type: "wait", amount: 1, unit: "days" } }
+              : kind === "until"
+                ? { kind: "until", step: { type: "wait", amount: 1, unit: "days", conditions: COND }, otherwise: { marker: { type: "wait_else" }, steps: [] }, end: { type: "wait_end" } }
+                : { kind: "branch", sections: [{ marker: { type: "branch_if", conditions: COND }, steps: [] }], otherwise: { marker: { type: "branch_else" }, steps: [] }, end: { type: "branch_end" } };
+        t = insertNode(t, path, rand(listAt(t, path).length + 1), node);
+      }
+      if (flattenFlow(t).length) expect(flowProblem(flattenFlow(t))).toBeNull();
+    }
+    expect(checked).toBeGreaterThan(100);
+  });
+});
+
+describe("AUT-13 (owner (601) ב): the saved rule's cards, read only", () => {
+  it("draws the steps, sections and texts without any field or button", async () => {
+    const { createElement } = await import("react");
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { FlowView } = await import("@/features/automations/components/flow-view");
+    const steps = [
+      { type: "add_tag", tag_id: "x" },
+      { type: "branch_if", conditions: COND },
+      { type: "create_note", body: "b" },
+      { type: "branch_else" },
+      { type: "branch_end" },
+      { type: "wait", amount: 2, unit: "days", conditions: COND },
+      { type: "wait_end" },
+    ];
+    const texts = ["הוספת תגית: VIP", "פיצול: אם: יש אימייל", "הוספת הערה: b", "אחרת", "סוף הפיצול", "המתנה עד שתנאי מתקיים: יש טלפון (עד 2 ימים)", "סוף ההמתנה"];
+    const html = renderToStaticMarkup(createElement(FlowView, { steps, texts }));
+    for (const text of ["צעד 1", "הוספת תגית: VIP", "צעד 2 · פיצול", "ענף 1: אם", "פיצול: אם: יש אימייל", "צעד 3", "אחרת", "אין צעדים בענף הזה.", "צעד 4 · המתנה עד שתנאי מתקיים", "סוף"]) {
+      expect(html, text).toContain(text);
+    }
+    expect(html).not.toMatch(/<(button|select|input|textarea)\b/);
+    // markers are never shown as steps of their own
+    expect(html).not.toContain("סוף הפיצול");
+    expect(html).not.toContain("סוף ההמתנה");
+  });
+
+  it("the builder's cards carry no aria-label a field search by label would also find", async () => {
+    const { createElement } = await import("react");
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { FlowEditor } = await import("@/features/automations/components/flow-editor");
+    const { draftOf } = await import("@/features/automations/builder-drafts");
+    const drafts = ([{ type: "add_tag", tag_id: "" }, { type: "branch_if", conditions: "[]" }, { type: "branch_else" }, { type: "branch_end" }] as Array<Record<string, string>>).map(draftOf);
+    const html = renderToStaticMarkup(
+      createElement(FlowEditor, {
+        drafts,
+        onChange: () => {},
+        actionOptions: ["add_tag", "create_note"],
+        offered: () => true,
+        flows: true,
+        manual: false,
+        renderFields: () => null,
+      }),
+    );
+    const labels = [...html.matchAll(/aria-label="([^"]*)"/g)].map((m) => m[1]);
+    // the browser flow's labels (tests/e2e/main-flow.mjs): the first type select, and no other label holding its words
+    expect(labels).toContain("סוג פעולה 1");
+    for (const word of ["תגית", "תנאי 1", "מה קורה", "ערך לתנאי"]) {
+      expect(labels.filter((label) => label.includes(word)), word).toEqual([]);
+    }
+    expect(html).toContain("העברה אל…");
   });
 });

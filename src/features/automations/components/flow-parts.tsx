@@ -18,14 +18,16 @@ type CardProps = {
   kind?: ReactNode;
   // buttons at the end of the header (move, remove)
   actions?: ReactNode;
-  // moves the focus to the card's title once (a card just added)
+  // moves the focus to the card's title once (a card just added or moved)
   focus?: boolean;
+  // shown at the top of the card's body (the "move to" choices)
+  top?: ReactNode;
   children?: ReactNode;
   className?: string;
 };
 
 /** One card of the flow: the trigger, the conditions, a step, a wait or a branch. */
-export function FlowCard({ title, kind, actions, focus, children, className }: CardProps) {
+export function FlowCard({ title, kind, actions, focus, top, children, className }: CardProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (focus) heading.current?.focus();
@@ -40,7 +42,12 @@ export function FlowCard({ title, kind, actions, focus, children, className }: C
         </h3>
         {actions ? <div className="flex items-center gap-1">{actions}</div> : null}
       </div>
-      {children ? <div className="space-y-3 p-3 sm:p-4">{children}</div> : null}
+      {children || top ? (
+        <div className="space-y-3 p-3 sm:p-4">
+          {top}
+          {children}
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -21,6 +21,9 @@ import {
   flowCounts,
   innerSteps,
   insertNode,
+  listAt,
+  moveNodeTo,
+  moveTargets,
   moveBranchSection,
   moveNode,
   parseFlow,
@@ -76,6 +79,8 @@ export function FlowEditor({
 }: Props) {
   const [openSlot, setOpenSlot] = useState<string | null>(null);
   const [focusKey, setFocusKey] = useState<string | null>(null);
+  // AUT-13 (owner (599) ב): the card whose "move to" choices are open
+  const [openMove, setOpenMove] = useState<string | null>(null);
   const tree = parseFlow(
     drafts.map((d, i) => ({ d, i })),
     (x) => draftFlowKind(x.d),
@@ -109,12 +114,11 @@ export function FlowEditor({
   const commit = (next: Node[], focus?: Draft) => {
     onChange(flattenFlow(next).map((x) => x.d));
     setOpenSlot(null);
+    setOpenMove(null);
     if (focus) setFocusKey(focus[DRAFT_KEY]);
   };
   const keyOf = (node: Node) =>
-    node.kind === "branch"
-      ? node.sections[0].marker.d[DRAFT_KEY]
-      : node.step.d[DRAFT_KEY];
+    node.kind === "branch" ? node.end.d[DRAFT_KEY] : node.step.d[DRAFT_KEY];
   const firstIndex = (node: Node) =>
     node.kind === "branch" ? node.sections[0].marker.i : node.step.i;
 
@@ -144,7 +148,8 @@ export function FlowEditor({
       node: {
         kind: "branch",
         sections: [{ marker: item(d), steps: [] }],
-        otherwise: null,
+        // owner (600) ב: a new branch starts with "אם" and "אחרת"
+        otherwise: { marker: item(blankAction("branch_else")), steps: [] },
         end: item(blankAction("branch_end")),
       },
       focus: d,
@@ -248,6 +253,17 @@ export function FlowEditor({
     );
   }
 
+  // the name of a list a card can move to
+  function targetLabel(target: FlowPath): string {
+    if (target.length === 0) return "הרשימה הראשית";
+    const seg = target[target.length - 1];
+    const owner = listAt(tree!, target.slice(0, -1))[seg.node];
+    if (!owner) return "";
+    const n = numbers[firstIndex(owner)];
+    if (seg.part !== "otherwise") return `ענף ${seg.part + 1} של צעד ${n}`;
+    return owner.kind === "until" ? `"אם התנאי לא התקיים" של צעד ${n}` : `"אחרת" של צעד ${n}`;
+  }
+
   function nodeCard(node: Node, path: FlowPath, at: number, siblings: number) {
     const n = numbers[firstIndex(node)];
     const reorder = (
@@ -263,6 +279,44 @@ export function FlowEditor({
         commit(removeNode(tree!, path, at)),
       );
     const focus = focusKey === keyOf(node);
+    // AUT-13 (owner (599) ב): move the card into another section, or out of one (only where the limits hold)
+    const targets = moveTargets(tree!, path, at);
+    const moveOpen = openMove === keyOf(node);
+    const moveButton =
+      targets.length > 0 ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-expanded={moveOpen}
+          onClick={() => setOpenMove(moveOpen ? null : keyOf(node))}
+        >
+          העברה אל…
+        </Button>
+      ) : null;
+    const movePanel = moveOpen ? (
+      <div
+        role="group"
+        aria-label={`לאן להעביר את צעד ${n}`}
+        className="flex flex-wrap gap-1.5 rounded-md border border-line bg-canvas p-2"
+      >
+        {targets.map((target) => (
+          <Button
+            key={target.map((seg) => `${seg.node}.${seg.part}`).join("/")}
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              commit(moveNodeTo(tree!, path, at, target));
+              setFocusKey(keyOf(node));
+            }}
+          >
+            {targetLabel(target)}
+          </Button>
+        ))}
+        <Button variant="ghost" size="sm" onClick={() => setOpenMove(null)}>
+          ביטול
+        </Button>
+      </div>
+    ) : null;
 
     if (node.kind === "step") {
       const { d, i } = node.step;
@@ -284,9 +338,11 @@ export function FlowEditor({
           title={title}
           kind={isWait ? <Badge tone="warning">המתנה</Badge> : null}
           focus={focus}
+          top={movePanel}
           actions={
             <>
               {reorder}
+              {moveButton}
               {remove(`הסרת צעד ${n}`)}
             </>
           }
@@ -322,9 +378,11 @@ export function FlowEditor({
           title={`צעד ${n} · ${FLOW_STEP_LABELS.wait_until}`}
           kind={<Badge tone="warning">המתנה</Badge>}
           focus={focus}
+          top={movePanel}
           actions={
             <>
               {reorder}
+              {moveButton}
               {remove(`הסרת צעד ${n}`)}
             </>
           }
@@ -377,9 +435,11 @@ export function FlowEditor({
         title={`צעד ${n} · פיצול`}
         kind={<Badge tone="accent">פיצול</Badge>}
         focus={focus}
+        top={movePanel}
         actions={
           <>
             {reorder}
+            {moveButton}
             {remove(`הסרת הפיצול, צעד ${n}`)}
           </>
         }

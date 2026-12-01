@@ -8,6 +8,7 @@ import { buttonClasses } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { BackIcon } from "@/components/ui/icons";
 import { deleteAutomationAction, restoreAutomationVersionAction, setAutomationActiveAction } from "@/features/automations/actions";
+import { FlowView } from "@/features/automations/components/flow-view";
 import { DormantActivationDialog } from "@/features/automations/components/dormant-activation-dialog";
 import { TestRunForm } from "@/features/automations/components/test-run-form";
 import { DORMANT_ASK_PARAM, DORMANT_TRIGGER, DORMANT_WAIT_LINE, shouldAskDormant } from "@/features/automations/dormant-activation";
@@ -152,11 +153,10 @@ export default async function AutomationPage({ params, searchParams }: Props) {
           ) : null}
           <div>
             <p className="font-semibold">אז</p>
-            <ol className="ms-5 list-decimal">
-              {description.actions.map((a, i) => (
-                <li key={i}>{a}</li>
-              ))}
-            </ol>
+            {/* AUT-13 (owner (601) ב): the same cards as the builder, read only */}
+            <div className="mt-2">
+              <FlowView steps={automation.actions} texts={description.actions} />
+            </div>
           </div>
         </CardBody>
       </Card>
