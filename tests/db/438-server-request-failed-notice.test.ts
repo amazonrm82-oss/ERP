@@ -10,9 +10,10 @@ type U = { id: string; email: string };
 
 /**
  * RVW-146: a SERVER issue request (SUB-02 recurring cycle, LNK-04 payment link) that ends `failed` on its first try (a claim
- * refusal, or a final provider refusal) tells someone, once: the cycle's history gets `document_not_made`, its open task says
- * to issue by hand, and a `system` notice goes to the person the request names and the owners/admins (a link: its maker, else
- * the owners/admins). A person's own request is unchanged.
+ * refusal, a final provider refusal, or a job the queue refused) tells someone, once: the cycle's history gets
+ * `document_not_made`, its open task (while it still holds the "requested" text) says to issue by hand, and a `system` notice
+ * goes to the person the request names and the owners/admins (a link: its maker, else the owners/admins). No notice where no
+ * document is owed (a cancelled payment) or the business chose it (cycle documents off). A person's own request is unchanged.
  */
 describe("a failed server issue request is told (RVW-146)", () => {
   let owner: U, member: U;
@@ -20,6 +21,8 @@ describe("a failed server issue request is told (RVW-146)", () => {
   let contact: string;
   let zone: string;
   const TITLE = "המסמך לא הופק, יש להפיק אותו ידנית";
+  // the one manual text (021392's sweep writes the same for the same state)
+  const MANUAL = "המסמך למחזור לא הופק דרך ספק החשבוניות. יש להפיק אותו ידנית, לרשום אותו במסמכים ולשייך אותו למחזור בדף החיוב החוזר. אם נוצרה טיוטת הזמנה, לבדוק ולאשר אותה.";
   const FEATURES = { recurring_billing: true, products: true, documents: true, payments: true, payment_links: true, discounts: true, orders: true, quotes: true };
 
   const one = async <T extends object>(q: Query, sql: string, params: unknown[] = []) => (await q<T>(sql, params)).rows[0];
@@ -93,7 +96,7 @@ describe("a failed server issue request is told (RVW-146)", () => {
     );
   });
 
-  it("a cycle request the provider refuses finally on its first try: the event, the task, the notice, once", async () => {
+  it("a cycle request the provider refuses finally on its first try: the event, the task, the notice", async () => {
     const { billing, cycle, request } = await cycleRequest();
     expect(request.status).toBe("pending");
     expect(await taskText(cycle.task_id)).toContain("יופק דרך ספק החשבוניות");
@@ -103,16 +106,58 @@ describe("a failed server issue request is told (RVW-146)", () => {
     expect(await record(job, { ok: false, code: "customer_invalid", final: true })).toEqual({ status: "failed", code: "customer_invalid" });
     await finish(job);
     expect(await notMade(billing)).toBe(1);
-    const text = await taskText(cycle.task_id);
-    expect(text).toContain("ספק החשבוניות לא הפיק את המסמך למחזור");
-    expect(text).toContain("להפיק מסמך ללקוח במערכת החשבונות");
+    expect(await taskText(cycle.task_id)).toBe(MANUAL);
     // the rep the request names and the owner
     expect(await told(member.id)).toBe(memberBefore + 1);
     expect(await told(owner.id)).toBe(ownerBefore + 1);
-    // never twice: a later write on the failed row tells nobody again
-    await asAdmin((q) => q("update app.invoice_issue_requests set status = 'failed', error_code = 'again' where id = $1", [request.id]));
-    expect(await told(owner.id)).toBe(ownerBefore + 1);
+  });
+
+  it("a job the queue refused on its first try: the stale sweep fails the request and tells once; a second sweep does nothing", async () => {
+    const { billing, cycle, request } = await cycleRequest();
+    const [ownerBefore, memberBefore] = [await told(owner.id), await told(member.id)];
+    await asAdmin((q) => q("update app.jobs set status = 'refused', attempts = 1 where id = $1", [request.job_id]));
+    await asAdmin((q) => q("select app.invoice_issue_mark_stale()"));
+    const after = await asAdmin((q) => one<{ status: string; error_code: string }>(q, "select status, error_code from app.invoice_issue_requests where id = $1", [request.id]));
+    expect(after).toEqual({ status: "failed", error_code: "job_refused" });
     expect(await notMade(billing)).toBe(1);
+    expect(await taskText(cycle.task_id)).toBe(MANUAL);
+    expect(await told(owner.id)).toBe(ownerBefore + 1);
+    expect(await told(member.id)).toBe(memberBefore + 1);
+    await asAdmin((q) => q("select app.invoice_issue_mark_stale()"));
+    expect(await told(owner.id)).toBe(ownerBefore + 1);
+    expect(await told(member.id)).toBe(memberBefore + 1);
+    expect(await notMade(billing)).toBe(1);
+  });
+
+  it("a task a person wrote in is left alone; the notice still goes", async () => {
+    const { billing, cycle, request } = await cycleRequest();
+    const mine = "התקשרתי ללקוח, הוא ביקש שהמסמך יופק בסוף החודש.";
+    await run(owner, (q) => q("update public.tasks set description = $2 where id = $1", [cycle.task_id, mine]));
+    const before = await told(owner.id);
+    const job = await claimOwn(request.job_id);
+    expect((await claim(job)).refused).toBeUndefined();
+    expect(await record(job, { ok: false, code: "customer_invalid", final: true })).toEqual({ status: "failed", code: "customer_invalid" });
+    await finish(job);
+    expect(await taskText(cycle.task_id)).toBe(mine);
+    expect(await notMade(billing)).toBe(1);
+    expect(await told(owner.id)).toBe(before + 1);
+  });
+
+  it("a business that stopped asking for cycle documents (recurring_cycle:closed, cycle still due): the task only, nobody told", async () => {
+    const { billing, cycle, request } = await cycleRequest();
+    const [ownerBefore, memberBefore] = [await told(owner.id), await told(member.id)];
+    await run(owner, (q) => q("update public.org_document_settings set recurring_cycle_document = 'none' where organization_id = $1", [org]));
+    try {
+      const job = await claimOwn(request.job_id);
+      expect(await claim(job)).toEqual({ refused: "recurring_cycle:closed" });
+      await finish(job);
+    } finally {
+      await run(owner, (q) => q("update public.org_document_settings set recurring_cycle_document = 'tax_invoice' where organization_id = $1", [org]));
+    }
+    expect(await taskText(cycle.task_id)).toBe(MANUAL);
+    expect(await notMade(billing)).toBe(0);
+    expect(await told(owner.id)).toBe(ownerBefore);
+    expect(await told(member.id)).toBe(memberBefore);
   });
 
   it("a cycle request the claim refuses on its first try (business not writable) is told too", async () => {
@@ -127,7 +172,7 @@ describe("a failed server issue request is told (RVW-146)", () => {
       await asAdmin((q) => q("update public.organizations set status = 'active' where id = $1", [org]));
     }
     expect(await notMade(billing)).toBe(1);
-    expect(await taskText(cycle.task_id)).toContain("ספק החשבוניות לא הפיק את המסמך למחזור");
+    expect(await taskText(cycle.task_id)).toBe(MANUAL);
     expect(await told(owner.id)).toBe(before + 1);
   });
 
@@ -177,9 +222,9 @@ describe("a failed server issue request is told (RVW-146)", () => {
     );
     expect(answer).toEqual({ status: "recorded" });
     return asAdmin((q) =>
-      one<{ id: string; job_id: string; notify_user_id: string; title: string }>(
+      one<{ id: string; job_id: string; notify_user_id: string; title: string; payment_ids: string[] | null }>(
         q,
-        "select r.id, r.job_id, r.notify_user_id, l.title from app.invoice_issue_requests r join public.payment_links l on l.id::text = r.source ->> 'id' where r.source ->> 'kind' = 'payment_link' and r.source ->> 'id' = $1",
+        "select r.id, r.job_id, r.notify_user_id, l.title, r.payload -> 'payment_ids' as payment_ids from app.invoice_issue_requests r join public.payment_links l on l.id::text = r.source ->> 'id' where r.source ->> 'kind' = 'payment_link' and r.source ->> 'id' = $1",
         [l],
       ),
     );
@@ -217,6 +262,17 @@ describe("a failed server issue request is told (RVW-146)", () => {
     }
     expect(await told(owner.id)).toBe(ownerBefore + 1);
     expect(await told(admin.id)).toBe(adminBefore + 1);
+  });
+
+  it("a payment-link request refused because its payment was cancelled (invoice:payment_changed) tells nobody", async () => {
+    const request = await paidLink();
+    expect(request.payment_ids?.length).toBeGreaterThan(0);
+    const before = await told(owner.id);
+    await run(owner, (q) => q("update public.payments set status = 'cancelled', cancel_reason = 'בוטל' where id = $1", [request.payment_ids![0]]));
+    const job = await claimOwn(request.job_id);
+    expect(await claim(job)).toEqual({ refused: "invoice:payment_changed" });
+    await finish(job);
+    expect(await told(owner.id)).toBe(before);
   });
 
   it("a person's own request that fails tells nobody, as before", async () => {

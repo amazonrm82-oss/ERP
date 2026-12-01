@@ -9,13 +9,18 @@
 --   path), so the two pinned functions (test 381) stay as they are. 'failed' is final, and the trigger fires only on the
 --   move into it, so a request is told once; a late try still ends 'unrecorded' with its own 'check_provider' notice and
 --   never reaches this trigger (no double notice). A person's request (requested_by_server null) is untouched.
--- * recurring_cycle: only while its cycle still waits with no document (a cycle closed meanwhile, the claim's
---   'recurring_cycle:closed', needs nothing): the billing's history gets `document_not_made` (the event the cycle writes when
---   no request could be opened, 021391), the cycle's open task gets the manual text of that same path, and a `system` notice
---   "המסמך לא הופק, יש להפיק אותו ידנית" goes to the person the request names (the cycle's rep, notify_user_id) while an
---   active member, and to the active owners and admins. Nothing of the customer is in it.
+-- * recurring_cycle: only while its cycle still waits with no document and its customer is not erased: the billing's
+--   history gets `document_not_made` (the event the cycle writes when no request could be opened, 021391), the cycle's open
+--   task gets the one manual text 021392's sweep writes for the same state (only while the task still holds 021391's
+--   "requested" text, so a person's own words are never replaced), and a `system` notice "המסמך לא הופק, יש להפיק אותו
+--   ידנית" goes to the person the request names (the cycle's rep, notify_user_id) while an active member, and to the active
+--   owners and admins. Nothing of the customer is in it. The notice is written in its own block, so a failed event or task
+--   write never loses it. A claim's 'recurring_cycle:closed' on a cycle that still waits (the business stopped asking for
+--   cycle documents or lost the key) only rewrites the task: the business chose it, nobody is told.
 -- * payment_link: the same notice through app.payment_link_notice (021315, the rule of 021392's refusal at opening): the
---   link's maker while an active member, else the active owners and admins; the link's title only.
+--   link's maker while an active member, else the active owners and admins; the link's title only. Not for an erased
+--   customer, 'invoice:payment_changed' (the payment was cancelled, failed or refunded) or 'invoice:order_cancelled': no
+--   document is owed there, so nobody is told to issue one.
 -- * Written as the server: the person's claims are set aside around the writes and put back. Never fails the claim or the
 --   record: every error is caught (one warning), except a deadlock, a serialization failure or a lock not taken, which go
 --   back to the worker's call like the cycle's own trigger (021391).
@@ -30,46 +35,72 @@ declare
   v_sub text := current_setting('request.jwt.claim.sub', true);
   v_cycle public.recurring_billing_cycles;
   v_title_link text;
+  v_tell boolean := false;
+  v_erased boolean := new.customer_erased_at is not null or new.error_code = 'customer_erased';
   v_title constant text := 'המסמך לא הופק, יש להפיק אותו ידנית';
+  -- 021391's text for a cycle whose document was requested from the provider; only that text is replaced
+  v_requested constant text := 'המסמך למחזור יופק דרך ספק החשבוניות. כשהמסמך יופק הוא יירשם במסמכים וישויך למחזור מעצמו. אם נוצרה טיוטת הזמנה, לבדוק ולאשר אותה.';
+  -- the one manual text, the same 021392's sweep writes for the same state
+  v_manual constant text := 'המסמך למחזור לא הופק דרך ספק החשבוניות. יש להפיק אותו ידנית, לרשום אותו במסמכים ולשייך אותו למחזור בדף החיוב החוזר. אם נוצרה טיוטת הזמנה, לבדוק ולאשר אותה.';
 begin
-  begin
-    perform set_config('request.jwt.claims', '', true);
-    perform set_config('request.jwt.claim.sub', '', true);
-    if new.requested_by_server = 'recurring_cycle' and new.source ->> 'kind' = 'recurring_cycle'
-       and coalesce(new.error_code, '') <> 'recurring_cycle:closed' then
+  perform set_config('request.jwt.claims', '', true);
+  perform set_config('request.jwt.claim.sub', '', true);
+  if new.requested_by_server = 'recurring_cycle' and new.source ->> 'kind' = 'recurring_cycle' and not v_erased then
+    begin
       select * into v_cycle from public.recurring_billing_cycles c
        where c.organization_id = new.organization_id and c.id::text = new.source ->> 'id'
        for update;
       if v_cycle.id is not null and v_cycle.status = 'due' and v_cycle.accounting_document_id is null then
-        insert into public.recurring_billing_events (organization_id, billing_id, kind, effective_on)
-        values (new.organization_id, v_cycle.billing_id, 'document_not_made', v_cycle.cycle_on);
-        if v_cycle.task_id is not null then
-          update public.tasks t
-             set description = 'ספק החשבוניות לא הפיק את המסמך למחזור. '
-                               || 'להפיק מסמך ללקוח במערכת החשבונות, לרשום אותו במסמכים ולשייך אותו למחזור בדף החיוב החוזר. '
-                               || 'אם נוצרה טיוטת הזמנה, לבדוק ולאשר אותה.'
-           where t.organization_id = new.organization_id and t.id = v_cycle.task_id and t.status = 'open';
+        -- a cycle the business no longer asks a document for (recurring_cycle:closed): its task only, nobody is told
+        v_tell := coalesce(new.error_code, '') <> 'recurring_cycle:closed';
+        if v_tell then
+          insert into public.recurring_billing_events (organization_id, billing_id, kind, effective_on)
+          values (new.organization_id, v_cycle.billing_id, 'document_not_made', v_cycle.cycle_on);
         end if;
+        if v_cycle.task_id is not null then
+          update public.tasks t set description = v_manual
+           where t.organization_id = new.organization_id and t.id = v_cycle.task_id and t.status = 'open'
+             and t.description = v_requested;
+        end if;
+      end if;
+    exception when others then
+      if sqlstate in ('40P01', '40001', '55P03') then
+        raise;
+      end if;
+      raise warning 'invoice_issue: failed server request % not written on its cycle (SQLSTATE %)', new.id, sqlstate;
+    end;
+    if v_tell then
+      begin
         insert into public.notifications (organization_id, user_id, type, title, body)
         select m.organization_id, m.user_id, 'system', v_title,
                'מסמך למחזור של חיוב חוזר לא הופק אצל ספק החשבוניות. הפיקו אותו ידנית לפי המשימה של המחזור.'
           from public.memberships m
          where m.organization_id = new.organization_id and m.status = 'active'
            and (m.role::text in ('owner', 'admin') or m.user_id = new.notify_user_id);
-      end if;
-    elsif new.requested_by_server = 'payment_link' then
+      exception when others then
+        if sqlstate in ('40P01', '40001', '55P03') then
+          raise;
+        end if;
+        raise warning 'invoice_issue: failed server request % not told (SQLSTATE %)', new.id, sqlstate;
+      end;
+    end if;
+  elsif new.requested_by_server = 'payment_link' and not v_erased
+        and coalesce(new.error_code, '') not in ('invoice:payment_changed', 'invoice:order_cancelled') then
+    -- a payment cancelled, failed or refunded since, an order cancelled, or an erased customer: no document is owed, so
+    -- nobody is told to issue one
+    begin
       select l.title into v_title_link from public.payment_links l
        where l.organization_id = new.organization_id and l.id::text = new.source ->> 'id';
       perform app.payment_link_notice(new.organization_id, new.notify_user_id, v_title,
         left('הלקוח שילם בקישור' || coalesce(' "' || left(nullif(btrim(regexp_replace(v_title_link, '[[:cntrl:]]', ' ', 'g')), ''), 120) || '"', '')
              || ' והתשלום נרשם, אבל ספק החשבוניות לא הפיק את המסמך. הפיקו אותו ידנית.', 1000));
-    end if;
-  exception when others then
-    if sqlstate in ('40P01', '40001', '55P03') then
-      raise;
-    end if;
-    raise warning 'invoice_issue: failed server request % not told (SQLSTATE %)', new.id, sqlstate;
-  end;
+    exception when others then
+      if sqlstate in ('40P01', '40001', '55P03') then
+        raise;
+      end if;
+      raise warning 'invoice_issue: failed server request % not told (SQLSTATE %)', new.id, sqlstate;
+    end;
+  end if;
   perform set_config('request.jwt.claims', coalesce(v_claims, ''), true);
   perform set_config('request.jwt.claim.sub', coalesce(v_sub, ''), true);
   return null;
