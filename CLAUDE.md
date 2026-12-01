@@ -1576,6 +1576,21 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   own deal, else its lead's conversion deal, else its contact's deal created after it (closed first), won within 90 days
   (`led_window_days`), no fall-through. `public.log_export` (last redefined in 021169 (PKG-07 `punch_cards`); 021097 (BAL-03 `debt_aging`); 020425, QUO-17 `quotes`; 020331 DLI-06 `categories`/`profit`; `report_meetings` in 020115) lists the report keys; keep them equal to
   `src/features/reports/definitions.ts` (test 117).
+- Team booking pages (CAL-15, migration 021436; owner (608)-(614), 1 December 2026; plan keys `booking_team_pages` and
+  `max_booking_team_pages` from the 13 October pricing; an independent review and three delta reviews; applied by the courier and md5
+  checked 1 December 2026): `booking_pages.team_id` (set on insert only; a page has one rep or one team, `booking_pages_rep_or_team`;
+  `user_id` nullable). Reps (`app.booking_team_reps`, read through `app.booking_page_reps`) are decided by the TEAM (614 ב): every active
+  non-viewer member of the team and of every team below it (10 levels), managers and, when members, owners/admins too, at most 25 (first by
+  user id); a MANAGER may take themself out per business (`public.booking_team_optouts`, own row only while a manager in a writable
+  business; read by the person and owners/admins; ignored once the role is not manager). Free times = the union of `app.booking_rep_slots`
+  (the old per-rep rule, unchanged); a booking locks every rep (`app.booking_lock_reps`, sorted keys, after the page lock) and
+  `app.booking_pick_rep` picks among the locked reps the one with the fewest upcoming meetings (planned, not blocks, next 14 days), a tie by
+  `app.booking_team_turns`, then user id; a customer's change keeps the old rep while still a rep and free. `public.booking_submit` /
+  `booking_manage_change` (last redefined there) changed only in the rep lines; `booking_page_public` / `booking_manage_public` unchanged
+  (the public page shows the business name; the rep's name is in the confirmation). Managed by owners/admins and managers of the team or a
+  parent team (`app.booking_manages_team_page`); the team's reps read it (`app.booking_team_page_rep`). The 15 October rule (a manager
+  manages PERSONAL pages of member-role people only) is unchanged. `public.plans_public` (test 344's pin) and `app.booking_page_state` were
+  last redefined in 021436. The advisor's finding on `app.booking_team_turns` is expected.
 - Booking page (CAL-10, migration 020080; owner 15 October 2026; plan flag `booking_page`, allowance `max_booking_pages` +
   `max_booking_pages_per_user` x paid seats, `app.paid_seat_count`, 020340): `public.booking_pages` (one rep and one meeting type, secret `token` server-only).
   Managed by the rep, owners/admins and a team manager for the `member`-role people of teams they manage
@@ -3552,6 +3567,11 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `app.automation_resume_wait` judges again, only when a step is left to run: a lead converted or in a status of kind converted
   or disqualified ends the wait `record_closed` ("נעצר: הליד הומר או סומן לא רלוונטי"), the rule's own conditions failing ends it
   `conditions` (`app.automation_conditions_match`, as AUT-06's retry); both last redefined there with `app.automation_wait_end`.
+  AUT-13 (owner (599) ב, (600) ב, (601) ב, no migration): the editor is a visual builder (`src/features/automations/flow-tree.ts` =
+  the parser's shape as a tree and back, round-trip tested; `components/flow-editor.tsx`, `flow-parts.tsx`; read-only `flow-view.tsx` on the
+  rule's page): cards for trigger, conditions, steps, waits (with "otherwise") and branches (a new branch starts with "אם" and "אחרת"),
+  "העברה אל…" on every card offering only targets that keep the parser's limits; the labels the browser flow uses ("סוג פעולה 1", "תנאי 1",
+  "ערך לתנאי 1", "תגית") are kept, and cards carry no aria-label (a unit test guards it).
   Since 021432 (owner (597) ב, (598) ב; an independent review) a disqualified lead goes on after a wait when the run's own trigger
   is a `field_changed` of `status_id` to a disqualified status of the business, or the rule's conditions require one (a top-level
   item without `on`, `status_id eq` a disqualified status, or an "or" group of only such items;
@@ -3617,6 +3637,21 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `src/features/automations/date-trigger.ts`) plus active date/datetime custom fields. Once per record and date (run key), from
   08:00 in the org zone (`app.date_trigger_hour()`); bin records, converted leads and closed deals/tasks (for their close/due date)
   never run. pg_cron `crm-date-automations` (every 15 minutes) runs `app.run_date_automations()` (per-rule exception block, scan cursor).
+- Health score and costs (TRU-05, ADM-07, migrations 021433, 021434 (applied by the courier, md5 checked 1 December 2026) and 021435
+  (pasted by the owner); owner (602)-(607); an independent review and two delta reviews): `public.platform_org_health(ids)` (every platform
+  role, aal2, 200 ids) and `public.platform_health_watch(limit, offset)` (pages of 100 businesses) over `app.org_health_facts` (counts and
+  booleans only) and the pure rule `app.org_health_rule` (= `healthRule()`, shared fixture `org-health.json`; sign-ins 20, active users 25,
+  leads 25, setup 20, activation 10; bands 60/30; "weakening" by halved sign-ins/leads or no active user). Sign-ins come from
+  `app.sign_in_days` (person, Jerusalem day, count ≤ 50; no address or device) written only by `public.record_sign_in()` (authenticated,
+  the caller only; false for a background token or a session that still owes the second step), called after a completed sign-in by
+  `recordSignInLater()` (`after()`, never blocks; password, sign-up, `/auth/callback`, after an MFA code); removed after 13 months by the
+  pasted `app.sign_in_days_purge_rows` (pg_cron `crm-sign-in-days-purge`). Leads count live leads plus contacts an inquiry made (605 ב);
+  active users still come from session use (lead's choice). Costs: `public.platform_org_costs(month, org, limit, offset, months)` (finance
+  and the platform owner, aal2, logged `costs.read`): SMS segments (charges less their own give-backs), WhatsApp outbound (not the fake
+  provider), storage from the month's own snapshot (`app.storage_month_snapshots`, pg_cron `crm-storage-snapshots`; none = "אין נתונים"),
+  issued invoices as paid (pending apart); unit prices in `app.platform_unit_prices`, set only by the platform owner
+  (`public.platform_set_unit_price`, logged), a missing price is named and sorted last. Index `messages_whatsapp_sent_idx`. Perf test 442.
+  The advisor's findings on the six definers and the three app tables are expected.
 - Platform admin (migration 0013): `app.platform_staff` (owner | support | finance | readonly) and the
   append-only `app.platform_log`, neither exposed by the API. Every `public.platform_*` function starts
   with `app.require_platform(roles)`, which demands the JWT claim `aal = 'aal2'` (Supabase MFA).
