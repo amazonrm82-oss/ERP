@@ -149,3 +149,11 @@ describe("converting a lead into a company with a price list (owner (593) ב, qu
     expect(text).toContain("לשנות את שם החברה בליד");
   });
 });
+
+describe("a lead's company with a price list (owner (594) ג)", () => {
+  it("says who may set it and what to do", () => {
+    const text = dbErrorMessage({ code: "P0001", hint: "lead:company_price_list", message: "x" });
+    expect(text).toContain("לחברה בשם הזה יש מחירון");
+    expect(text).toContain("פנו אליהם");
+  });
+});

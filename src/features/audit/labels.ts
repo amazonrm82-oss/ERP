@@ -203,6 +203,8 @@ export const ACTION_LABELS: Record<string, string> = {
   mfa_recovery: "כניסה עם קוד גיבוי (אפליקציית האימות הוסרה)",
   mfa_reset: "איפוס אימות דו-שלבי",
   erase: "מחיקת פרטים מהיומן (בקשת פרטיות)",
+  // owner (594) ג: a lead's company with a price list set by the public form or an import (021424)
+  company_price_list: "שיוך לחברה עם מחירון (מטופס או מייבוא)",
   export: "ייצוא",
   // PRV-02: everything about one person, in one file
   person_export: "ייצוא כל המידע על האדם",

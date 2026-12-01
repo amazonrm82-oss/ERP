@@ -101,11 +101,11 @@ describe("a contact's link to a company with a price list (owner 593 ב)", () =>
     expect(byAdmin.company_id).toBe(listed);
   });
 
-  it("converting a lead into a contact of a listed company needs the right", async () => {
-    const lead = await insertLead(member.id, org, { full_name: "ליד חברה", company_name: "חברה עם מחירון" });
-    // its own hint until the owner answers question 594
-    expect((await pgError(run(member, (q) => q("select public.convert_lead($1)", [lead])))).hint).toBe("lead:convert_company_price_list");
-    await run(admin, (q) => q("select public.convert_lead($1)", [lead]));
+  it("converting a lead into a contact of a listed company passes with the link (owner (594) ג)", async () => {
+    // an admin names the listed company on the member's lead (594 ג: only they may), the member converts
+    const lead = await insertLead(admin.id, org, { full_name: "ליד חברה", company_name: "חברה עם מחירון", owner_id: member.id });
+    // owner (594) ג (021424): the conversion passes with the link
+    await run(member, (q) => q("select public.convert_lead($1)", [lead]));
     const contact = await asAdmin(async (q) => (await one<{ converted_contact_id: string }>(q, "select converted_contact_id from public.leads where id = $1", [lead])).converted_contact_id);
     expect(await companyOf(contact)).toBe(listed);
   });

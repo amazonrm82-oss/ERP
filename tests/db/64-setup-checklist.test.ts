@@ -1117,6 +1117,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_contact_company_price_list.sql",
       // owner (596) ב redefines app.automation_resume_wait() and app.automation_wait_end() of _automation_waits_branches.sql last
       "_automation_wait_rejudge.sql",
+      // owner (594) ג redefines app.merge_pick_check() and app.convert_company_price_list() of
+      // _contact_company_price_list.sql last
+      "_lead_company_price_list.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

@@ -116,6 +116,8 @@ const LIMIT_MESSAGES: Record<string, string> = {
   "approval:own_change": "אי אפשר לאשר מחירון ששיניתם מאז האישור האחרון שלו: מאשר אחר או בעלי העסק יכולים לאשר אותו. פנו אליהם.",
   // owner (593) ב (migration contact_company_price_list)
   "contact:company_price_list": "לחברה הזו יש מחירון, ולכן רק בעלים, מנהלי מערכת או מי שרשאי לערוך את הקטלוג יכולים לשנות את השיוך אליה. פנו אליהם.",
+  // owner (594) ג (migration lead_company_price_list); lead:convert_company_price_list below is retired (021424)
+  "lead:company_price_list": "לחברה בשם הזה יש מחירון, ולכן רק בעלים, מנהלי מערכת או מי שרשאי לערוך את הקטלוג יכולים לשייך אליה ליד. פנו אליהם, או השאירו את שם החברה כמו שהיה.",
   "lead:convert_company_price_list": "שם החברה בליד תואם חברה שיש לה מחירון, ורק בעלים, מנהלי מערכת או מי שרשאי לערוך את הקטלוג יכולים לשייך אליה. אפשר לבקש מהם להמיר את הליד, או לשנות את שם החברה בליד.",
   "customer_price_list:forbidden": "רק בעלים, מנהלי מערכת ומי שעורכים את הקטלוג קובעים מחירון ללקוח. אם צריך מחירון אחר, פנו אליהם.",
   "computed_fields:too_many": "יש יותר מדי רשומות בבקשה אחת. נסו שוב.",
