@@ -382,7 +382,7 @@ describe("saved reports and dashboards", () => {
     expect((await run(viewer.id, org, JSON.parse(spec))).allowed).toBe(true);
   });
 
-  it("without the key a report, a dashboard or a widget cannot be edited, only deleted (RVW-150)", async () => {
+  it("without the key a report, a dashboard or a widget cannot be edited, only renamed or deleted (RVW-150)", async () => {
     const reportId = await insertReport(owner.id, "בלי מפתח");
     const dash = await asUser(owner.id, async (q) => (await one<{ id: string }>(q, "insert into public.dashboards (organization_id, name) values ($1, 'בלי מפתח') returning id", [org])).id);
     const widget = await asUser(owner.id, async (q) => (await one<{ id: string }>(q, "insert into public.dashboard_widgets (organization_id, dashboard_id, report_id) values ($1, $2, $3) returning id", [org, dash, reportId])).id);
@@ -390,13 +390,13 @@ describe("saved reports and dashboards", () => {
     try {
       expect((await pgError(asUser(admin.id, (q) => q("update public.custom_reports set spec = $2 where id = $1", [reportId, JSON.stringify({ object: "lead", view: "table", groups: ["owner"] })])))).hint).toBe("feature:custom_reports");
       expect((await pgError(asUser(owner.id, (q) => q("update public.custom_reports set shared_roles = '{manager}' where id = $1", [reportId])))).hint).toBe("feature:custom_reports");
-      expect((await pgError(asUser(owner.id, (q) => q("update public.dashboards set name = 'אחר' where id = $1", [dash])))).hint).toBe("feature:dashboards");
       expect((await pgError(asUser(owner.id, (q) => q("update public.dashboards set shared_roles = '{viewer}' where id = $1", [dash])))).hint).toBe("feature:dashboards");
       expect((await pgError(asUser(owner.id, (q) => q("update public.dashboard_widgets set position = 7 where id = $1", [widget])))).hint).toBe("feature:dashboards");
       // a member is answered by RLS (0 rows), never told the plan state
       expect(await asUser(manager.id, async (q) => (await q("update public.dashboards set name = 'x' where id = $1", [dash])).rowCount)).toBe(0);
-      // a rename of a report, and deleting, never need the key
+      // a rename of a report or a dashboard, and deleting, never need the key
       expect(await asUser(owner.id, async (q) => (await q("update public.custom_reports set name = 'בלי מפתח 2' where id = $1", [reportId])).rowCount)).toBe(1);
+      expect(await asUser(owner.id, async (q) => (await q("update public.dashboards set name = 'אחר' where id = $1", [dash])).rowCount)).toBe(1);
       expect(await asUser(owner.id, async (q) => (await q("delete from public.dashboard_widgets where id = $1", [widget])).rowCount)).toBe(1);
       expect(await asUser(owner.id, async (q) => (await q("delete from public.dashboards where id = $1", [dash])).rowCount)).toBe(1);
       expect(await asUser(owner.id, async (q) => (await q("delete from public.custom_reports where id = $1", [reportId])).rowCount)).toBe(1);

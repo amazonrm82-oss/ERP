@@ -6,7 +6,7 @@
 -- or a dashboard and its widgets. The wave-4 rule (FLD-11, BRN-01, SGN-01, answer 541 א): adding, editing and
 -- switching on need the key; switching off and deleting never do. These tables have no on/off column, so:
 --   * custom_reports: a change of `spec` or `shared_roles` needs `custom_reports` (a rename stays allowed);
---   * dashboards: a change of `name` or `shared_roles` needs `dashboards`;
+--   * dashboards: a change of `shared_roles` needs `dashboards` (a rename stays allowed, as a report's);
 --   * dashboard_widgets: a change of `position` or `width` needs `dashboards`;
 --   * deleting any of them is untouched (no delete trigger).
 -- Every writer, like the insert triggers; the outsider guard comes first (a person who may not write these rows is
@@ -38,7 +38,7 @@ begin
   if auth.uid() is not null and not (app.is_admin(new.organization_id) and app.org_writable(new.organization_id)) then
     return new;
   end if;
-  if (new.name is distinct from old.name or new.shared_roles is distinct from old.shared_roles)
+  if new.shared_roles is distinct from old.shared_roles
      and not app.org_has_feature(new.organization_id, 'dashboards') then
     raise exception 'dashboards are not in this plan' using errcode = 'P0001', hint = 'feature:dashboards';
   end if;
