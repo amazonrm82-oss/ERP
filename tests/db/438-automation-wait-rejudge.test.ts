@@ -8,8 +8,8 @@ type U = { id: string; email: string };
 
 /**
  * AUT-10 follow-up (owner's answer (596) ב, review RVW-149): after every wait, before the remaining steps run, the run
- * judges again that the record is live (not in the bin; a lead not converted and not disqualified) and the rule's own
- * conditions; else it stops ('record_gone' / 'conditions').
+ * judges again that the record is live (not in the bin: 'record_gone'; a lead not converted and not disqualified:
+ * 'record_closed') and the rule's own conditions ('conditions'), only when a step is left to run.
  */
 describe("a run judges the record and the rule's conditions again after a wait (596 ב)", () => {
   let owner: U;
@@ -18,13 +18,13 @@ describe("a run judges the record and the rule's conditions again after a wait (
 
   const one = async <T extends object>(q: Query, sql: string, params: unknown[] = []) => (await q<T>(sql, params)).rows[0];
   const own = <T>(fn: (q: Query) => Promise<T>) => asUser(owner.id, fn);
-  const rule = (actions: unknown[], conditions: unknown[] = [], trigger = "created", config: Record<string, unknown> = {}) =>
+  const rule = (actions: unknown[], conditions: unknown[] = [], trigger = "created", config: Record<string, unknown> = {}, entity = "lead") =>
     own(async (q) =>
       (
         await one<{ id: string }>(
           q,
-          "insert into public.automations (organization_id, name, entity_type, trigger_type, trigger_config, conditions, actions) values ($1, $2, 'lead', $3, $4, $5, $6) returning id",
-          [org, `המתנה ${++n}`, trigger, JSON.stringify(config), JSON.stringify(conditions), JSON.stringify(actions)],
+          "insert into public.automations (organization_id, name, entity_type, trigger_type, trigger_config, conditions, actions) values ($1, $2, $7, $3, $4, $5, $6) returning id",
+          [org, `המתנה ${++n}`, trigger, JSON.stringify(config), JSON.stringify(conditions), JSON.stringify(actions), entity],
         )
       ).id,
     );
@@ -70,6 +70,8 @@ describe("a run judges the record and the rule's conditions again after a wait (
     expect(await reasons(auto, lead)).toEqual([reason]);
     expect(await cf(lead, "c")).toBeNull();
   };
+  const closedText = "the lead was converted or marked not relevant";
+  const goneText = "the record no longer exists";
   const disqualified = () =>
     asAdmin(async (q) => (await one<{ id: string }>(q, "select id from public.lead_statuses where organization_id = $1 and kind = 'disqualified' limit 1", [org])).id);
 
@@ -109,7 +111,8 @@ describe("a run judges the record and the rule's conditions again after a wait (
     await drain();
     await own((q) => q("select public.convert_lead($1)", [lead]));
     await wake(auto);
-    await stoppedBy(auto, lead, "record_gone", "the record no longer exists");
+    // the lead still exists: its own reason, never "the record no longer exists"
+    await stoppedBy(auto, lead, "record_closed", closedText);
     await off(auto);
   });
 
@@ -119,7 +122,7 @@ describe("a run judges the record and the rule's conditions again after a wait (
     await drain();
     await asAdmin(async (q) => q("update public.leads set status_id = $2 where id = $1", [lead, await disqualified()]));
     await wake(auto);
-    await stoppedBy(auto, lead, "record_gone", "the record no longer exists");
+    await stoppedBy(auto, lead, "record_closed", closedText);
     await off(auto);
   });
 
@@ -164,7 +167,66 @@ describe("a run judges the record and the rule's conditions again after a wait (
     await drain();
     expect((await runOf(auto, lead)).status).toBe("waiting");
     await wake(auto);
-    await stoppedBy(auto, lead, "record_gone", "the record no longer exists");
+    await stoppedBy(auto, lead, "record_closed", closedText);
+    await off(auto);
+  });
+
+  it("wait until: the rule's condition fails but the wait's own is not met yet: checked again later, nothing judged", async () => {
+    const auto = await rule([{ type: "wait", amount: 2, unit: "hours", conditions: emailFilled }, { type: "wait_end" }, set("c", "אחרי")], phoneFilled);
+    const lead = await insertLead(owner.id, org, { full_name: "ליד בהמתנה", phone: "0501234570" });
+    await drain();
+    await asAdmin((q) => q("update public.leads set phone = null where id = $1", [lead]));
+    await check(auto);
+    expect((await runOf(auto, lead)).status).toBe("waiting");
+    expect(await reasons(auto, lead)).toEqual([null]);
+    expect(await asAdmin(async (q) => (await one<{ checks: number }>(q, "select checks from app.automation_waits where automation_id = $1 and entity_id = $2", [auto, lead])).checks)).toBe(1);
+    await off(auto);
+  });
+
+  it("wait until: the deadline passed without its condition, the otherwise section would run, the rule's condition fails: stopped", async () => {
+    const auto = await rule(
+      [{ type: "wait", amount: 2, unit: "hours", conditions: emailFilled }, { type: "wait_else" }, set("c", "לא הגיע"), { type: "wait_end" }, set("c", "אחרי")],
+      phoneFilled,
+    );
+    const lead = await insertLead(owner.id, org, { full_name: "ליד אחרת", phone: "0501234571" });
+    await drain();
+    await asAdmin((q) => q("update public.leads set phone = null where id = $1", [lead]));
+    await wake(auto);
+    await stoppedBy(auto, lead, "conditions", "the conditions of the automation no longer hold");
+    await off(auto);
+  });
+
+  it("wait until: the deadline passed without its condition and there is no otherwise section: nothing is judged, the run ends as before", async () => {
+    const auto = await rule([{ type: "wait", amount: 2, unit: "hours", conditions: emailFilled }, { type: "wait_end" }, set("c", "אחרי")], phoneFilled);
+    const lead = await insertLead(owner.id, org, { full_name: "ליד בלי אחרת", phone: "0501234572" });
+    await drain();
+    // the rule's condition fails and the lead is closed too: neither is judged, since no step is left to run
+    await asAdmin(async (q) => q("update public.leads set phone = null, status_id = $2 where id = $1", [lead, await disqualified()]));
+    await wake(auto);
+    const run = await runOf(auto, lead);
+    expect(run.status).toBe("success");
+    expect(run.steps.at(-1)).toEqual({ action: "wait", status: "ok", held: false });
+    expect(await reasons(auto, lead)).toEqual(["resumed"]);
+    expect(await cf(lead, "c")).toBeNull();
+    await off(auto);
+  });
+
+  it("a deal in the bin during the wait: stopped, the record no longer exists", async () => {
+    const auto = await rule([{ type: "wait", amount: 10, unit: "minutes" }, { type: "create_note", body: "אחרי ההמתנה" }], [], "created", {}, "deal");
+    const deal = await own(async (q) => {
+      const p = await one<{ id: string }>(q, "select id from public.pipelines where organization_id = $1 limit 1", [org]);
+      const st = await one<{ id: string }>(q, "select id from public.stages where organization_id = $1 and pipeline_id = $2 and kind = 'open' order by position limit 1", [org, p.id]);
+      return (await one<{ id: string }>(q, "insert into public.deals (organization_id, name, pipeline_id, stage_id) values ($1, 'עסקה בהמתנה', $2, $3) returning id", [org, p.id, st.id])).id;
+    });
+    await drain();
+    expect((await runOf(auto, deal)).status).toBe("waiting");
+    await own((q) => q("update public.deals set deleted_at = now() where id = $1", [deal]));
+    await wake(auto);
+    const run = await runOf(auto, deal);
+    expect(run.status).toBe("stopped");
+    expect(run.steps.at(-1)).toEqual({ action: "wait", status: "error", error: goneText });
+    expect(await reasons(auto, deal)).toEqual(["record_gone"]);
+    expect(await asAdmin((q) => count(q, "select 1 from public.activities where deal_id = $1 and body = 'אחרי ההמתנה'", [deal]))).toBe(0);
     await off(auto);
   });
 });

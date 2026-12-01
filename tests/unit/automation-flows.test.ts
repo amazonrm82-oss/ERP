@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import { fromDbRule, FEATURE_MISSING_FLOWS, RUN_MANUAL_TEXT, toDbRule } from "@/features/automations/convert";
@@ -205,5 +208,23 @@ describe("AUT-11: versions", () => {
     expect(restoreMessage({ ok: true, unchanged: true }).ok).toBe(true);
     expect(restoreMessage({ ok: false, reason: "not_found" }).ok).toBe(false);
     expect(KEPT_VERSIONS).toBe(20);
+  });
+});
+
+describe("every stop reason of a waiting run has a Hebrew label (owner (596) ב)", () => {
+  it("each text of the latest app.automation_wait_end is in STEP_ERRORS", () => {
+    const dir = join(process.cwd(), "supabase/migrations");
+    const file = readdirSync(dir)
+      .filter((f) => f.endsWith(".sql"))
+      .sort()
+      .filter((f) => readFileSync(join(dir, f), "utf8").includes("function app.automation_wait_end("))
+      .at(-1) as string;
+    const sql = readFileSync(join(dir, file), "utf8");
+    const body = sql.slice(sql.indexOf("function app.automation_wait_end("), sql.indexOf("revoke all on function app.automation_wait_end"));
+    const texts = [...body.matchAll(/(?:then|else) '([^']+)'/g)].map((m) => m[1]);
+    expect(texts).toContain("the lead was converted or marked not relevant");
+    expect(texts).toContain("the conditions of the automation no longer hold");
+    for (const text of texts) expect(STEP_ERRORS[text], text).toBeTruthy();
+    expect(STEP_ERRORS["the lead was converted or marked not relevant"]).toBe("נעצר: הליד הומר או סומן לא רלוונטי");
   });
 });

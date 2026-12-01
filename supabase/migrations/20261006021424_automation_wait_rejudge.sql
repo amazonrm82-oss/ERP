@@ -2,23 +2,28 @@
 -- AUT-10 follow-up (owner's answer (596) ב, 1 December 2026; review RVW-149): after every wait of an automation run (a
 -- fixed wait, and an until-wait that goes on, through its steps or its otherwise section), before the remaining steps
 -- run, app.automation_resume_wait judges again:
--- * that the record is live: it exists, is not in the recycle bin (as before), and a lead is not converted
---   (converted_at) and not in a status of kind 'converted' or 'disqualified'; else the wait ends 'record_gone' (the run's
---   step says "the record no longer exists");
+-- * that the record is live: it exists and is not in the recycle bin (as before; else the wait ends 'record_gone', the
+--   run's step says "the record no longer exists"), and a lead is not converted (converted_at) and not in a status of
+--   kind 'converted' or 'disqualified' (else the wait ends with the new reason 'record_closed', the run's step says "the
+--   lead was converted or marked not relevant": the lead still exists, so it is not 'record_gone');
 -- * the rule's own conditions (app.automation_conditions_match on the record, the rule's current conditions, as
 --   app.retry_automation_run in 021417 judges them); else the wait ends with the new reason 'conditions' (the run's step
 --   says "the conditions of the automation no longer hold").
--- Either way the run is 'stopped' (no failure notice), as the other stops. An until-wait's own condition is judged as
--- before; a check that finds it not yet held (and the deadline not come) does not judge the new rules, since nothing runs.
--- A rule without conditions is judged only for the record.
--- Redefined: app.automation_wait_end (021420's body plus the 'conditions' text), app.automation_resume_wait (021420's
--- body plus the two checks); the end_reason check of app.automation_waits takes 'conditions'. Grants unchanged.
+-- Either way the run is 'stopped' (no failure notice), as the other stops. The two checks are made only when a step is
+-- left to run (the step to go on from is set). So they are not made: when an until-wait's check finds its own condition
+-- not yet held before its deadline (checked again later, as before); and when the wait leaves nothing to run, i.e. an
+-- until-wait whose deadline passed without its condition and that has no otherwise section, or a wait that is the last
+-- step: that run ends as before (success or partial by its earlier steps). An until-wait's own condition is judged as
+-- before. A rule without conditions is judged only for the record.
+-- Redefined: app.automation_wait_end (021420's body plus the 'conditions' and 'record_closed' texts),
+-- app.automation_resume_wait (021420's body plus the two checks); the end_reason check of app.automation_waits takes
+-- 'conditions' and 'record_closed'. Grants unchanged.
 -- Every statement is safe to run twice. No drops but the constraint's own replacement, no row removal.
 -- =============================================================================
 
 alter table app.automation_waits drop constraint if exists automation_waits_end_reason_check;
 alter table app.automation_waits add constraint automation_waits_end_reason_check
-  check (end_reason is null or end_reason in ('resumed', 'rule_off', 'record_gone', 'org_closed', 'feature_off', 'error', 'conditions'));
+  check (end_reason is null or end_reason in ('resumed', 'rule_off', 'record_gone', 'org_closed', 'feature_off', 'error', 'conditions', 'record_closed'));
 
 create or replace function app.automation_wait_end(p_wait app.automation_waits, p_reason text) returns void
 language plpgsql security definer
@@ -31,8 +36,9 @@ begin
            case p_reason
              when 'rule_off' then 'the automation was switched off while waiting'
              when 'record_gone' then 'the record no longer exists'
-             -- owner (596) ב: after a wait the rule's own conditions no longer hold
+             -- owner (596) ב: after a wait the rule's own conditions no longer hold, or the lead was closed
              when 'conditions' then 'the conditions of the automation no longer hold'
+             when 'record_closed' then 'the lead was converted or marked not relevant'
              when 'org_closed' then 'the business is closed'
              when 'feature_off' then 'advanced automations are not in the plan'
              else 'the run stopped with an error'
@@ -119,20 +125,22 @@ begin
     return 'checked';
   end if;
 
-  -- owner (596) ב: after every wait, before the remaining steps run (also the otherwise section of an until-wait), the
-  -- record must still be live (a lead: not converted and not in a status of kind converted or disqualified) and the rule's
-  -- own conditions must still hold (as app.retry_automation_run judges them); else the run stops. An until-wait judges its
-  -- own condition above, as before; the rule's conditions are judged in addition, only when the run would go on.
-  if v_wait.entity_type = 'lead'
+  -- owner (596) ב: after a wait, when a step is left to run (v_from is set: the steps after the wait, or the otherwise
+  -- section of an until-wait), a lead must not be converted or in a status of kind converted or disqualified (else
+  -- 'record_closed') and the rule's own conditions must still hold (as app.retry_automation_run judges them; else
+  -- 'conditions'); the run then stops. When nothing is left to run (an until-wait past its deadline without its condition
+  -- and without an otherwise section, or a wait that is the last step) neither is judged and the run ends as before. An
+  -- until-wait judges its own condition above, as before; a check that finds it not yet held returned above.
+  if v_from is not null and v_wait.entity_type = 'lead'
      and ((v_record ->> 'converted_at') is not null
           or exists (select 1 from public.lead_statuses s
                       where s.organization_id = v_wait.organization_id
                         and s.id = (v_record ->> 'status_id')::uuid
                         and s.kind in ('converted', 'disqualified'))) then
-    perform app.automation_wait_end(v_wait, 'record_gone');
+    perform app.automation_wait_end(v_wait, 'record_closed');
     return 'ended';
   end if;
-  if not app.automation_conditions_match(v_record, v_auto.conditions) then
+  if v_from is not null and not app.automation_conditions_match(v_record, v_auto.conditions) then
     perform app.automation_wait_end(v_wait, 'conditions');
     return 'ended';
   end if;
