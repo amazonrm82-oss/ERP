@@ -356,6 +356,8 @@ const RERUN = [
   migrationFile("_approvals.sql"),
   // APR (owner (572) ב) redefines the approval functions of _approvals.sql last
   migrationFile("_approvals_orders_deals.sql"),
+  // owner (593) ב redefines app.merge_pick_check() of _approvals_orders_deals.sql last
+  migrationFile("_contact_company_price_list.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

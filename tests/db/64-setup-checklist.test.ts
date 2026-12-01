@@ -1112,6 +1112,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       // _order_line_products.sql, public.quote_win_deal() of _quote_deal_amount.sql and the approval functions of
       // _approvals.sql last
       "_approvals_orders_deals.sql",
+      // owner (593) ב redefines app.merge_pick_check() of _approvals_orders_deals.sql and app.contacts_company_by_domain()
+      // of _leads_off_intake.sql last
+      "_contact_company_price_list.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

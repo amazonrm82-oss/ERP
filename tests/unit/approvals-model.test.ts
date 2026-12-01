@@ -131,3 +131,13 @@ describe("a price list is not approved by who changed it (review of 575 ב, item
     expect(text).toContain("מאשר אחר");
   });
 });
+
+describe("a contact's link to a company with a price list (owner (593) ב)", () => {
+  it("says who may change it and what to do, and an import takes it as a row refusal", async () => {
+    const text = dbErrorMessage({ code: "P0001", hint: "contact:company_price_list", message: "x" });
+    expect(text).toContain("לחברה הזו יש מחירון");
+    expect(text).toContain("פנו אליהם");
+    const { isValidationRefusal } = await import("@/features/imports/server");
+    expect(isValidationRefusal({ code: "P0001", hint: "contact:company_price_list" })).toBe(true);
+  });
+});

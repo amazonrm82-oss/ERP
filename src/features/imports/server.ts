@@ -509,8 +509,12 @@ async function resolveCompanies(ctx: ImportContext, rows: Prepared[], jobId: str
 
 /** FLD-11: a validation rule refused the write (its own text is in the detail); it fails that row only. */
 export function isValidationRefusal(error: { code?: string; hint?: string | null }): boolean {
-  return error.code === "P0001" && error.hint === VALIDATION_HINT;
+  // owner (593) ב: a contact linked to a company with a price list by someone who may not is refused per row too
+  return error.code === "P0001" && (error.hint === VALIDATION_HINT || error.hint === COMPANY_PRICE_LIST_HINT);
 }
+
+/** Owner (593) ב: the refusal of a contact's link to a company with a price list (trigger contacts_zz_company_price_list). */
+export const COMPANY_PRICE_LIST_HINT = "contact:company_price_list";
 
 /** FLD-11 (534) ב: a contact imported without the company a validation rule kept from being created. */
 export const COMPANY_REFUSED = (name: string, reason: string) => `החברה "${name}" לא נוצרה ולכן לא שויכה: ${reason}`;
