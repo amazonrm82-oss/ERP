@@ -10,7 +10,8 @@ import { asAdmin, asMfaUser, asUser, closePool, count, createOrg, createUser, in
 type Line = { quantity: number | null; cost_agorot: number | null };
 type CostRow = {
   id: string; name: string; sms: Line; whatsapp: Line; ai: Line; storage: Line; cost_agorot: number; missing_prices: string[];
-  paid_net_agorot: number; paid_total_agorot: number; invoices: number; margin_agorot: number;
+  paid_net_agorot: number; paid_total_agorot: number; invoices: number; pending_net_agorot: number; pending_invoices: number;
+  margin_agorot: number;
 };
 
 const staffIds: string[] = [];
@@ -86,14 +87,15 @@ describe("ADM-07: cost against payment", () => {
     }
   });
 
-  it("counts SMS segments, WhatsApp messages and invoices of the month for each business, and logs the read", async () => {
+  it("counts SMS segments, WhatsApp messages and issued invoices of the month for each business; pending apart; one log line", async () => {
     const month = await thisMonth();
     const lead = await insertLead(alice.id, orgA, { full_name: "לקוח הודעה" });
     const leadB = await insertLead(bob.id, orgB, { full_name: "לקוח ב" });
     await asAdmin(async (q) => {
       await q("select app.sms_balance_move($1, 'grant', 300, null, 300, null, null)", [orgA]);
-      await q("select app.sms_balance_move($1, 'charge', -5, $2, null, null, null, 5)", [orgA, randomUUID()]);
-      await q("select app.sms_balance_move($1, 'refund', 2, $2, null, null, null)", [orgA, randomUUID()]);
+      const job = randomUUID();
+      await q("select app.sms_balance_move($1, 'charge', -5, $2, null, null, null, 5)", [orgA, job]);
+      await q("select app.sms_balance_move($1, 'refund', 2, $2, null, null, null)", [orgA, job]);
       await q("select app.sms_balance_move($1, 'verification', 0, $2, null, null, null, 1)", [orgA, randomUUID()]);
       await q("select app.sms_balance_move($1, 'grant', 300, null, 300, null, null)", [orgB]);
       await q("select app.sms_balance_move($1, 'charge', -7, $2, null, null, null, 7)", [orgB, randomUUID()]);
@@ -106,13 +108,15 @@ describe("ADM-07: cost against payment", () => {
       );
       const n = 800_000_000 + Math.floor(Math.random() * 100_000_000);
       await q(
-        `insert into app.billing_invoices (organization_id, request_id, number, issued_on, business_name, description, net_agorot, vat_rate_bp, vat_agorot, total_agorot)
-         values ($1, $2, $3, $4::date, 'עסק בריא', 'מנוי', 10000, 1800, 1800, 11800),
-                ($5, $6, $7, ($4::date - interval '2 months')::date, 'עסק שקט', 'מנוי', 5000, 1800, 900, 5900)`,
-        [orgA, randomUUID(), n, month, orgB, randomUUID(), n + 1],
+        `insert into app.billing_invoices (organization_id, request_id, number, issued_on, business_name, description, net_agorot, vat_rate_bp, vat_agorot, total_agorot, status)
+         values ($1, $2, $3, $4::date, 'עסק בריא', 'מנוי', 10000, 1800, 1800, 11800, 'issued'),
+                ($1, $8, $9, $4::date, 'עסק בריא', 'חבילת SMS', 3500, 1800, 630, 4130, 'pending'),
+                ($5, $6, $7, ($4::date - interval '2 months')::date, 'עסק שקט', 'מנוי', 5000, 1800, 900, 5900, 'issued')`,
+        [orgA, randomUUID(), n, month, orgB, randomUUID(), n + 1, randomUUID(), n + 2],
       );
     });
 
+    const before = await asAdmin((q) => count(q, "select 1 from app.platform_log where action = 'costs.read' and actor_id = $1 and organization_id = $2", [finance.id, orgA]));
     const a = (await costs(finance.id, month, orgA)).rows;
     expect(a).toHaveLength(1);
     expect(a[0]).toMatchObject({
@@ -126,21 +130,76 @@ describe("ADM-07: cost against payment", () => {
       paid_net_agorot: 10000,
       paid_total_agorot: 11800,
       invoices: 1,
+      pending_net_agorot: 3500,
+      pending_total_agorot: 4130,
+      pending_invoices: 1,
       margin_agorot: 9948,
     });
-    // another business: its own usage only, and an invoice of another month is not this month's
+    expect(await asAdmin((q) => count(q, "select 1 from app.platform_log where action = 'costs.read' and actor_id = $1 and organization_id = $2", [finance.id, orgA]))).toBe(before + 1);
+
+    // the platform owner reads the list too; another business has its own usage only, an invoice of another month is not
+    // this month's, and the answer holds counts and agorot only
     const all = await costs(owner.id, month, null);
     const b = all.rows.find((r) => r.id === orgB);
     expect(b).toMatchObject({ sms: { quantity: 7, cost_agorot: 39 }, whatsapp: { quantity: 1 }, paid_net_agorot: 0, invoices: 0, margin_agorot: -69 });
     expect(all.rows.find((r) => r.id === orgA)?.margin_agorot).toBe(9948);
-    // counts and agorot only: no customer name, no lead
     expect(JSON.stringify(all)).not.toContain("לקוח");
-    expect(await asAdmin((q) => count(q, "select 1 from app.platform_log where action = 'costs.read' and actor_id = $1 and organization_id = $2", [finance.id, orgA]))).toBe(1);
 
-    // a price cleared = that cost is not counted, and the business with usage names the missing price
+    // a price cleared = that cost is not counted, the row names the missing price and sorts after the full rows
     await asMfaUser(owner.id, (q) => q("select public.platform_set_unit_price('sms_segment', null)"));
-    const cleared = (await costs(owner.id, month, orgA)).rows[0];
-    expect(cleared).toMatchObject({ sms: { quantity: 4, cost_agorot: null }, cost_agorot: 30, missing_prices: ["sms_segment"], margin_agorot: 9970 });
+    const cleared = await costs(owner.id, month, null);
+    const rowA = cleared.rows.find((r) => r.id === orgA);
+    expect(rowA).toMatchObject({ sms: { quantity: 4, cost_agorot: null }, cost_agorot: 30, missing_prices: ["sms_segment"], margin_agorot: 9970 });
+    const firstMissing = cleared.rows.findIndex((r) => r.missing_prices.length > 0);
+    expect(firstMissing).toBeGreaterThanOrEqual(0);
+    expect(cleared.rows.slice(firstMissing).every((r) => r.missing_prices.length > 0)).toBe(true);
+    await asMfaUser(owner.id, (q) => q("select public.platform_set_unit_price('sms_segment', 5.5)"));
+  });
+
+  it("rounds half up, and counts a give-back in its charge's month across a month boundary, never below 0", async () => {
+    const month = await thisMonth();
+    const carol = await createUser("adm07-carol");
+    const orgC = await createOrg(carol.id, "עסק גבול");
+    const prev = await asAdmin(async (q) => (await q<{ m: string }>("select (date_trunc('month', $1::date) - interval '1 month')::date::text as m", [month])).rows[0].m);
+    await asAdmin(async (q) => {
+      await q("select app.sms_balance_move($1, 'grant', 300, null, 300, null, null)", [orgC]);
+      // last month: a charge of 4 segments, given back in full THIS month
+      const oldJob = randomUUID();
+      await q("select app.sms_balance_move($1, 'charge', -4, $2, null, null, null, 4)", [orgC, oldJob]);
+      await q("set local session_replication_role = replica");
+      await q("update app.sms_balance_movements set created_at = ($2::date + time '12:00') at time zone 'Asia/Jerusalem' where organization_id = $1 and job_id = $3", [orgC, prev, oldJob]);
+      await q("set local session_replication_role = origin");
+      await q("select app.sms_balance_move($1, 'refund', 4, $2, null, null, null)", [orgC, oldJob]);
+      // this month: 3 segments
+      await q("select app.sms_balance_move($1, 'charge', -3, $2, null, null, null, 3)", [orgC, randomUUID()]);
+    });
+    type M = { months: { month: string; rows: CostRow[] }[] };
+    const before = await asAdmin((q) => count(q, "select 1 from app.platform_log where action = 'costs.read' and organization_id = $1", [orgC]));
+    const both = await asMfaUser(finance.id, async (q) => (await q<{ c: M }>("select public.platform_org_costs($1::date, $2, 100, 0, 2) as c", [month, orgC])).rows[0].c);
+    expect(both.months.map((m) => m.month)).toEqual([`${month.slice(0, 7)}-01`, prev]);
+    // this month: 3 x 5.5 = 16.5 -> 17; the later give-back of last month's charge is not taken off this month
+    expect(both.months[0].rows[0].sms).toEqual({ quantity: 3, cost_agorot: 17 });
+    // last month: the charge less its own give-back
+    expect(both.months[1].rows[0].sms).toEqual({ quantity: 0, cost_agorot: 0 });
+    // two months in one call write one log line
+    expect(await asAdmin((q) => count(q, "select 1 from app.platform_log where action = 'costs.read' and organization_id = $1", [orgC]))).toBe(before + 1);
+    expect((await pgError(asMfaUser(finance.id, (q) => q("select public.platform_org_costs($1::date, null, 100, 0, 2)", [month]))))).toMatchObject({ hint: "costs:months" });
+    expect((await pgError(asMfaUser(finance.id, (q) => q("select public.platform_org_costs($1::date, $2, 100, 0, 4)", [month, orgC]))))).toMatchObject({ hint: "costs:months" });
+  });
+
+  it("pages the business list", async () => {
+    const month = await thisMonth();
+    type P = { total: number; offset: number; limit: number; next_offset: number | null; rows: CostRow[] };
+    const page = (offset: number) =>
+      asMfaUser(finance.id, async (q) => (await q<{ c: P }>("select public.platform_org_costs($1::date, null, 1, $2) as c", [month, offset])).rows[0].c);
+    const first = await page(0);
+    expect(first.rows).toHaveLength(1);
+    expect(first.total).toBeGreaterThanOrEqual(3);
+    expect(first.next_offset).toBe(1);
+    const last = await page(first.total - 1);
+    expect(last.rows).toHaveLength(1);
+    expect(last.next_offset).toBeNull();
+    expect(last.rows[0].id).not.toBe(first.rows[0].id);
   });
 
   it("refuses roles without finance, sessions without aal2 and months out of range", async () => {

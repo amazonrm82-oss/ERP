@@ -8,11 +8,14 @@
 --     (auth.sessions updated_at / refreshed_at) is within the last 14 days.
 --   - sign_ins / sign_ins_prev: sessions of active members started in the last 30 days / 30 to 60 days ago
 --     (auth.sessions.created_at). A session ended by a sign-out is gone from auth.sessions, so this undercounts
---     (accepted; an own sign-in log would touch the sign-in code).
---   - leads / leads_prev: leads created in the last 30 days / 30 to 60 days ago that are not sample data
---     (app.sample_records) and not imported (import_job_id); a lead in the bin still counts (it was taken in).
+--     (accepted; an own sign-in log would touch the sign-in code). A session belongs to a person, so a person in two
+--     businesses counts in both.
+--   - leads / leads_prev: live leads (not in the bin) created in the last 30 days / 30 to 60 days ago that are not sample
+--     data (app.sample_records) and not imported (import_job_id); read through leads_org_idx (organization_id, created_at)
+--     where deleted_at is null.
 --   - setup_done of setup_total = 7: the USR-04 checklist items (src/features/setup/checklist.ts) judged for the business:
---     phone and industry, a real lead, an active form or webhook, a real deal, a second member or an open invitation, a
+--     phone and industry, a real lead, an active form or webhook, a real deal, a second ACTIVE member or an open invitation (not
+--     accepted, revoked or expired), a
 --     finished import, and phone notifications on for any active member (the app's item is per viewer).
 --   - activated: a row in app.org_activation (GAP-06).
 --   - age_days: whole days since the business was made.
@@ -30,8 +33,10 @@
 --     no_active_users:  age >= 14, members > 0 and active_users = 0.
 -- * Reads (every platform role, aal2, like platform_list_orgs; not logged, like the other reads):
 --   public.platform_org_health(org ids) for the business list and card (at most 200 ids), and
---   public.platform_health_watch(limit) for the list of weak or weakening businesses (not deleted, not cancelled) with
---   the share of businesses older than 60 days that had an active user in the last 14 days (spec 20.2, number 3).
+--   public.platform_health_watch(limit, offset) for the list of weak or weakening businesses (not deleted, not cancelled):
+--   it scores one page of businesses (newest first, at most 200, default 100) and answers the flagged ones of that page and
+--   the next offset, so a page load never scores every business. Its summary (the live businesses, those older than 60 days
+--   and those of them with an active user in the last 14 days, spec 20.2 number 3) is one set-based count, not a score.
 -- No table. No statement starts with drop; nothing is deleted. Every statement is safe to run twice.
 
 -- ----------------------------------------------------------------------------
@@ -125,6 +130,7 @@ begin
     into v_leads, v_leads_prev
     from public.leads l
    where l.organization_id = p_org
+     and l.deleted_at is null
      and l.created_at >= v_now - interval '60 days'
      and l.import_job_id is null
      and not exists (select 1 from app.sample_records sr where sr.organization_id = p_org and sr.lead_id = l.id);
@@ -139,8 +145,9 @@ begin
          + (case when exists (select 1 from public.deals d where d.organization_id = p_org and d.deleted_at is null
                                 and not exists (select 1 from app.sample_records sr where sr.organization_id = p_org and sr.deal_id = d.id))
                  then 1 else 0 end)
-         + (case when (select count(*) from public.memberships m where m.organization_id = p_org) > 1
-                   or exists (select 1 from public.invitations i where i.organization_id = p_org and i.revoked_at is null)
+         + (case when (select count(*) from public.memberships m where m.organization_id = p_org and m.status = 'active') > 1
+                   or exists (select 1 from public.invitations i where i.organization_id = p_org and i.revoked_at is null
+                             and i.accepted_at is null and i.expires_at > v_now)
                  then 1 else 0 end)
          + (case when exists (select 1 from public.import_jobs j where j.organization_id = p_org and j.status = 'done')
                  then 1 else 0 end)
@@ -183,43 +190,60 @@ $$;
 revoke all on function public.platform_org_health(uuid[]) from public, anon;
 grant execute on function public.platform_org_health(uuid[]) to authenticated;
 
--- The weak or weakening businesses (live: not deleted, not cancelled), weakening first, then the lowest score; and the
--- share of businesses older than 60 days with an active user in the last 14 days.
-create or replace function public.platform_health_watch(p_limit integer default 100) returns jsonb
+-- One page of live businesses (not deleted, not cancelled), newest first: the weak or weakening ones of the page, weakening
+-- first, then the lowest score; the next offset while more businesses are left; and a set-based summary.
+create or replace function public.platform_health_watch(p_limit integer default 100, p_offset integer default 0) returns jsonb
 language plpgsql stable security definer
 set search_path = ''
 as $$
 declare
-  v_limit integer := least(greatest(coalesce(p_limit, 100), 1), 500);
+  v_limit integer := least(greatest(coalesce(p_limit, 100), 1), 200);
+  v_offset integer := greatest(coalesce(p_offset, 0), 0);
+  v_now timestamptz := now();
+  v_live bigint;
+  v_older bigint;
+  v_active_older bigint;
+  v_page jsonb;
+  v_checked integer;
 begin
   perform app.require_platform(array['support', 'finance', 'readonly']);
-  return (
-    with live as (
-      select o.id, o.name, o.status::text as status, o.created_at, s.plan_key, app.org_health_facts(o.id) as h
-        from public.organizations o
-        left join public.subscriptions s on s.organization_id = o.id
-       where o.deleted_at is null and o.status::text <> 'cancelled'
-    ), flagged as (
-      select * from live
-       where (live.h ->> 'weakening')::boolean or live.h ->> 'band' = 'weak'
-    )
-    select jsonb_build_object(
-             'summary', jsonb_build_object(
-               'businesses', (select count(*) from live),
-               'weak', (select count(*) from live where live.h ->> 'band' = 'weak'),
-               'weakening', (select count(*) from live where (live.h ->> 'weakening')::boolean),
-               'older_60', (select count(*) from live where (live.h ->> 'age_days')::integer >= 60),
-               'active_older_60', (select count(*) from live
-                                    where (live.h ->> 'age_days')::integer >= 60 and (live.h ->> 'active_users')::integer > 0)),
-             'total', (select count(*) from flagged),
-             'rows', coalesce((select jsonb_agg(jsonb_build_object('id', f.id, 'name', f.name, 'status', f.status,
-                                                                    'plan_key', f.plan_key, 'created_at', f.created_at) || f.h
-                                                 order by (f.h ->> 'weakening')::boolean desc, (f.h ->> 'score')::integer, f.created_at)
-                                 from (select * from flagged
-                                        order by (flagged.h ->> 'weakening')::boolean desc, (flagged.h ->> 'score')::integer,
-                                                 flagged.created_at
-                                        limit v_limit) f), '[]'::jsonb)));
+  select count(*), count(*) filter (where o.created_at <= v_now - interval '60 days')
+    into v_live, v_older
+    from public.organizations o
+   where o.deleted_at is null and o.status::text <> 'cancelled';
+  select count(*) into v_active_older
+    from public.organizations o
+   where o.deleted_at is null and o.status::text <> 'cancelled' and o.created_at <= v_now - interval '60 days'
+     and exists (select 1 from public.memberships m join auth.users au on au.id = m.user_id
+                  where m.organization_id = o.id and m.status = 'active'
+                    and (au.last_sign_in_at >= v_now - interval '14 days'
+                         or exists (select 1 from auth.sessions s
+                                     where s.user_id = m.user_id
+                                       and (s.updated_at >= v_now - interval '14 days'
+                                            or s.refreshed_at >= (v_now - interval '14 days') at time zone 'UTC'))));
+  with page as (
+    select o.id, o.name, o.status::text as status, o.created_at, s.plan_key
+      from public.organizations o
+      left join public.subscriptions s on s.organization_id = o.id
+     where o.deleted_at is null and o.status::text <> 'cancelled'
+     order by o.created_at desc, o.id
+     limit v_limit offset v_offset
+  ), scored as (
+    select page.*, app.org_health_facts(page.id) as h from page
+  )
+  select count(*)::integer,
+         coalesce(jsonb_agg(jsonb_build_object('id', sc.id, 'name', sc.name, 'status', sc.status, 'plan_key', sc.plan_key,
+                                               'created_at', sc.created_at) || sc.h
+                            order by (sc.h ->> 'weakening')::boolean desc, (sc.h ->> 'score')::integer, sc.created_at desc, sc.id)
+                    filter (where (sc.h ->> 'weakening')::boolean or sc.h ->> 'band' = 'weak'), '[]'::jsonb)
+    into v_checked, v_page
+    from scored sc;
+  return jsonb_build_object(
+           'summary', jsonb_build_object('businesses', v_live, 'older_60', v_older, 'active_older_60', v_active_older),
+           'offset', v_offset, 'limit', v_limit, 'checked', v_checked,
+           'next_offset', case when v_offset + v_limit < v_live then v_offset + v_limit end,
+           'rows', v_page);
 end;
 $$;
-revoke all on function public.platform_health_watch(integer) from public, anon;
-grant execute on function public.platform_health_watch(integer) to authenticated;
+revoke all on function public.platform_health_watch(integer, integer) from public, anon;
+grant execute on function public.platform_health_watch(integer, integer) to authenticated;

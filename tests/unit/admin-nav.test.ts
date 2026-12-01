@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { ADMIN_NAV } from "@/features/platform/nav";
+import { ADMIN_NAV, adminNavFor } from "@/features/platform/nav";
 
 // The platform panel's menu reaches every page of src/app/admin (ADM-01 follow-up: the VAT rates page).
 describe("platform admin menu", () => {
@@ -19,5 +19,16 @@ describe("platform admin menu", () => {
 
   it("names the VAT rates page in Hebrew", () => {
     expect(ADMIN_NAV.find((item) => item.href === "/admin/vat")?.label).toBe('שיעורי מע"מ');
+  });
+});
+
+describe("platform admin menu per role (ADM-07)", () => {
+  it("shows the costs page only to finance and the platform owner", () => {
+    const has = (role: Parameters<typeof adminNavFor>[0]) => adminNavFor(role).some((item) => item.href === "/admin/costs");
+    expect(has("owner")).toBe(true);
+    expect(has("finance")).toBe(true);
+    expect(has("support")).toBe(false);
+    expect(has("readonly")).toBe(false);
+    expect(adminNavFor("support").some((item) => item.href === "/admin/health")).toBe(true);
   });
 });

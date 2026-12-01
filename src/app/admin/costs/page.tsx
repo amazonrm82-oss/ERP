@@ -7,10 +7,10 @@ import { Select, TextField } from "@/components/ui/field";
 import { PageHeader } from "@/components/ui/page-header";
 import { setUnitPriceAction } from "@/features/platform/actions";
 import { PlatformForm } from "@/features/platform/components/platform-form";
-import { agorotToShekelText, costText, monthLabel, monthParam, previousMonth, quantityText, UNIT_LABELS } from "@/features/platform/costs";
+import { agorotToShekelText, costText, monthLabel, monthParam, previousMonth, quantityText, rowCostText, UNIT_LABELS } from "@/features/platform/costs";
 import { canDo } from "@/features/platform/labels";
-import { getOrgCosts, getUnitPrices, platformReady } from "@/features/platform/queries";
-import { formatDateTime, formatMoney, zoneDate } from "@/lib/format";
+import { COSTS_PAGE_SIZE, getOrgCosts, getUnitPrices, platformReady } from "@/features/platform/queries";
+import { formatDateTime, formatMoney, formatNumber, zoneDate } from "@/lib/format";
 import { paths } from "@/lib/paths";
 import { firstParam } from "@/lib/search";
 
@@ -32,8 +32,12 @@ export default async function AdminCostsPage({ searchParams }: Props) {
     );
   }
   const current = zoneDate(new Date()).slice(0, 7);
-  const month = monthParam(firstParam((await searchParams).month), current);
-  const [prices, costs] = await Promise.all([getUnitPrices(), getOrgCosts(month)]);
+  const params = await searchParams;
+  const month = monthParam(firstParam(params.month), current);
+  const page = Math.max(1, Math.min(10_000, Number(firstParam(params.page)) || 1));
+  const [prices, costs] = await Promise.all([getUnitPrices(), getOrgCosts(month, { offset: (page - 1) * COSTS_PAGE_SIZE })]);
+  const pages = costs ? Math.max(1, Math.ceil(costs.total / COSTS_PAGE_SIZE)) : 1;
+  const pageHref = (p: number) => `${paths.adminCosts}?month=${month}&page=${p}`;
   const months: string[] = [];
   for (let m = current; months.length < 12 && m >= "2026-01"; m = previousMonth(m)) months.push(m);
   const canEdit = me.role === "owner";
@@ -47,7 +51,7 @@ export default async function AdminCostsPage({ searchParams }: Props) {
       />
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="min-w-0 space-y-4">
-          <form method="get" className="flex flex-wrap items-end gap-3" aria-label="בחירת חודש">
+          <form method="get" className="flex flex-wrap items-end gap-3" aria-label="בחירת חודש" action={paths.adminCosts}>
             <label>
               <span className="mb-1.5 block text-sm font-medium">חודש</span>
               <Select name="month" defaultValue={month} className="w-44">
@@ -95,21 +99,38 @@ export default async function AdminCostsPage({ searchParams }: Props) {
                       <td className="px-4 py-2.5">
                         <Usage text={quantityText("storage_gb_month", row.storage.quantity)} cost={costText(row.storage, priceSet("storage_gb_month"))} />
                       </td>
-                      <td className="px-4 py-2.5 tabular-nums">{formatMoney(row.costAgorot)}</td>
-                      <td className="px-4 py-2.5 tabular-nums">{formatMoney(row.paidNetAgorot)}</td>
-                      <td className="px-4 py-2.5 font-medium tabular-nums">{formatMoney(row.marginAgorot)}</td>
+                      <td className="px-4 py-2.5 tabular-nums">{rowCostText(row)}</td>
+                      <td className="px-4 py-2.5 tabular-nums">
+                        {formatMoney(row.paidNetAgorot)}
+                        {row.pendingInvoices > 0 ? <span className="block text-sm text-ink-soft">ממתין לחשבונית: {formatMoney(row.pendingNetAgorot)}</span> : null}
+                      </td>
+                      <td className="px-4 py-2.5 font-medium tabular-nums">{row.missingPrices.length > 0 ? "—" : formatMoney(row.marginAgorot)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
               {costs.rows.length === 0 ? <p className="px-4 py-6 text-ink-soft">אין ארגונים.</p> : null}
-              {costs.total > costs.rows.length ? (
-                <p className="px-4 py-3 text-sm text-ink-soft">מוצגים {costs.rows.length} מתוך {costs.total}, מהפער הנמוך ביותר.</p>
-              ) : null}
             </div>
           )}
+          {costs && pages > 1 ? (
+            <nav aria-label="דפים" className="flex items-center gap-2 text-sm">
+              {page > 1 ? (
+                <Link href={pageHref(page - 1)} className={buttonClasses("ghost", "sm")}>
+                  הקודם
+                </Link>
+              ) : null}
+              <span>
+                דף {formatNumber(page)} מתוך {formatNumber(pages)} (לפי שם הארגון; בכל דף מהפער הנמוך ביותר)
+              </span>
+              {costs.nextOffset !== null ? (
+                <Link href={pageHref(page + 1)} className={buttonClasses("ghost", "sm")}>
+                  הבא
+                </Link>
+              ) : null}
+            </nav>
+          ) : null}
           <p className="text-sm text-ink-soft">
-            האחסון הוא מה שהעסק מחזיק היום, לפי חודש אחד. תשלום הוא חשבוניות של מקסוז לעסק שהופקו באותו חודש. עלות שאין לה מחיר לא נכללת בסכום.
+            האחסון הוא מה שהעסק מחזיק היום, לפי חודש אחד. תשלום הוא חשבוניות של מקסוז לעסק שהופקו באותו חודש; חיוב שהחשבונית שלו עוד לא הופקה מוצג בנפרד. ארגון שחסר לו מחיר מסומן „חסר מחיר” ומופיע בסוף הדף.
           </p>
         </div>
 

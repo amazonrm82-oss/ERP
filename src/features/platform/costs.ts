@@ -68,20 +68,20 @@ export type OrgCostRow = {
   paidNetAgorot: number;
   paidTotalAgorot: number;
   invoices: number;
+  pendingNetAgorot: number;
+  pendingInvoices: number;
   marginAgorot: number;
 };
-export type OrgCosts = { month: string; total: number; rows: OrgCostRow[] };
+export type CostMonth = { month: string; rows: OrgCostRow[] };
+export type OrgCosts = { month: string; total: number; offset: number; nextOffset: number | null; months: CostMonth[]; rows: OrgCostRow[] };
 
 const line = (v: unknown): CostLine => {
   const o = v && typeof v === "object" ? (v as Record<string, unknown>) : {};
   return { quantity: numOrNull(o.quantity), costAgorot: numOrNull(o.cost_agorot) };
 };
 
-export function parseOrgCosts(value: unknown): OrgCosts | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const v = value as Record<string, unknown>;
-  if (typeof v.month !== "string") return null;
-  const rows = (Array.isArray(v.rows) ? v.rows : []).flatMap((r): OrgCostRow[] => {
+function parseRows(value: unknown): OrgCostRow[] {
+  return (Array.isArray(value) ? value : []).flatMap((r): OrgCostRow[] => {
     if (!r || typeof r !== "object") return [];
     const o = r as Record<string, unknown>;
     if (typeof o.id !== "string") return [];
@@ -101,11 +101,37 @@ export function parseOrgCosts(value: unknown): OrgCosts | null {
         paidNetAgorot: numOrNull(o.paid_net_agorot) ?? 0,
         paidTotalAgorot: numOrNull(o.paid_total_agorot) ?? 0,
         invoices: numOrNull(o.invoices) ?? 0,
+        pendingNetAgorot: numOrNull(o.pending_net_agorot) ?? 0,
+        pendingInvoices: numOrNull(o.pending_invoices) ?? 0,
         marginAgorot: numOrNull(o.margin_agorot) ?? 0,
       },
     ];
   });
-  return { month: v.month.slice(0, 10), total: numOrNull(v.total) ?? rows.length, rows };
+}
+
+export function parseOrgCosts(value: unknown): OrgCosts | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const v = value as Record<string, unknown>;
+  if (typeof v.month !== "string") return null;
+  const months = (Array.isArray(v.months) ? v.months : []).flatMap((m): CostMonth[] => {
+    if (!m || typeof m !== "object" || typeof (m as Record<string, unknown>).month !== "string") return [];
+    const o = m as Record<string, unknown>;
+    return [{ month: String(o.month).slice(0, 10), rows: parseRows(o.rows) }];
+  });
+  const rows = months[0]?.rows ?? parseRows(v.rows);
+  return {
+    month: v.month.slice(0, 10),
+    total: numOrNull(v.total) ?? rows.length,
+    offset: numOrNull(v.offset) ?? 0,
+    nextOffset: numOrNull(v.next_offset),
+    months: months.length > 0 ? months : [{ month: v.month.slice(0, 10), rows }],
+    rows,
+  };
+}
+
+/** The cost cell of a row: its amount, or "חסר מחיר" when a unit it used has no price (the amount would be too low). */
+export function rowCostText(row: OrgCostRow): string {
+  return row.missingPrices.length > 0 ? "חסר מחיר" : formatMoney(row.costAgorot);
 }
 
 /** The usage of one unit in words: "1,200 מקטעים", "0.4 GB", or "אין נתונים" (AI has no usage count yet). */

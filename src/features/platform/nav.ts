@@ -1,3 +1,4 @@
+import type { PlatformRole } from "@/lib/database.types";
 import { paths } from "@/lib/paths";
 
 // The platform panel's menu (src/app/admin/layout.tsx). Every page in it is open to all platform staff;
@@ -12,7 +13,7 @@ export const ADMIN_NAV = [
   // ADM-02
   { href: paths.adminBilling, label: "חיובים" },
   // ADM-07
-  { href: paths.adminCosts, label: "עלויות" },
+  { href: paths.adminCosts, label: "עלויות", roles: ["finance"] },
   // ADM-01
   { href: paths.adminVat, label: 'שיעורי מע"מ' },
   { href: paths.adminSubprocessors, label: "קבלני משנה" },
@@ -24,4 +25,9 @@ export const ADMIN_NAV = [
   { href: paths.adminStaff, label: "צוות" },
   { href: paths.adminLog, label: "יומן" },
   { href: paths.adminDesign, label: "עיצוב" },
-] as const;
+] as const satisfies readonly { href: string; label: string; roles?: readonly PlatformRole[] }[];
+
+/** The menu for one platform role: an entry with `roles` shows only to those roles and the platform owner. */
+export function adminNavFor(role: PlatformRole): { href: string; label: string }[] {
+  return ADMIN_NAV.filter((item) => !("roles" in item) || role === "owner" || (item.roles as readonly PlatformRole[]).includes(role));
+}

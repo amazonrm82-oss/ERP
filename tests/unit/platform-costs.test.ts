@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { agorotToShekelText, costText, monthParam, parseOrgCosts, parseShekelPrice, previousMonth, quantityText } from "@/features/platform/costs";
+import { agorotToShekelText, costText, monthParam, parseOrgCosts, parseShekelPrice, previousMonth, quantityText, rowCostText } from "@/features/platform/costs";
 
 // ADM-07: the owner's price input, the month parameter and the wording of a cost.
 describe("ADM-07 costs", () => {
@@ -47,5 +47,23 @@ describe("ADM-07 costs", () => {
     expect(c?.rows[0].sms).toEqual({ quantity: 3, costAgorot: 18 });
     expect(c?.rows[0].missingPrices).toEqual(["storage_gb_month"]);
     expect(c?.rows[0].marginAgorot).toBe(82);
+  });
+
+  it("reads the months of one business, pending invoices and the next page", () => {
+    const row = (id: string, missing: string[]) => ({ id, name: id, cost_agorot: 52, missing_prices: missing, pending_net_agorot: 3500, pending_invoices: 1 });
+    const c = parseOrgCosts({
+      month: "2026-12-01",
+      total: 250,
+      offset: 100,
+      next_offset: 200,
+      months: [{ month: "2026-12-01", rows: [row("a", [])] }, { month: "2026-11-01", rows: [row("a", ["sms_segment"])] }],
+    });
+    expect(c?.months.map((m) => m.month)).toEqual(["2026-12-01", "2026-11-01"]);
+    expect(c?.rows[0].pendingNetAgorot).toBe(3500);
+    expect(c?.nextOffset).toBe(200);
+    expect(c?.offset).toBe(100);
+    expect(rowCostText(c!.months[1].rows[0])).toBe("חסר מחיר");
+    expect(rowCostText(c!.months[0].rows[0])).not.toBe("חסר מחיר");
+    expect(parseOrgCosts({ month: "2026-12-01", rows: [] })?.nextOffset).toBeNull();
   });
 });

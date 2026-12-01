@@ -7,7 +7,7 @@ import { Wordmark } from "@/components/wordmark";
 import { SignOutButton } from "@/features/auth/components/sign-out-button";
 import { MfaGate } from "@/features/auth/components/mfa-gate";
 import { PLATFORM_ROLE_LABELS } from "@/features/platform/labels";
-import { ADMIN_NAV } from "@/features/platform/nav";
+import { adminNavFor } from "@/features/platform/nav";
 import { getPlatformMe } from "@/features/platform/queries";
 import { requireUser } from "@/lib/auth";
 
@@ -40,7 +40,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
         <>
           <nav aria-label="ניהול" className="overflow-x-auto border-b border-line bg-surface px-4 sm:px-6">
             <ul className="flex gap-1">
-              {ADMIN_NAV.map((item) => (
+              {adminNavFor(me.role).map((item) => (
                 <li key={item.href}>
                   <Link href={item.href} className="flex min-h-11 items-center px-3 text-md whitespace-nowrap text-ink-soft hover:text-ink">
                     {item.label}

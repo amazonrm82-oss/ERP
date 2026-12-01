@@ -337,15 +337,19 @@ export async function getOrgHealth(orgIds: readonly string[]): Promise<Map<strin
 
 export type HealthWatchRow = OrgHealth & { id: string; name: string; status: string; planKey: string | null; createdAt: string };
 export type HealthWatch = {
-  summary: { businesses: number; weak: number; weakening: number; older60: number; activeOlder60: number };
-  total: number;
+  summary: { businesses: number; older60: number; activeOlder60: number };
+  offset: number;
+  limit: number;
+  checked: number;
+  nextOffset: number | null;
   rows: HealthWatchRow[];
 };
+export const HEALTH_PAGE_SIZE = 100;
 
-/** TRU-05: weak or weakening businesses, weakening first, then the lowest score. */
-export async function getHealthWatch(limit = 200): Promise<HealthWatch> {
+/** TRU-05: one page of live businesses (newest first) scored; the weak or weakening ones of it, weakening first. */
+export async function getHealthWatch(offset: number): Promise<HealthWatch> {
   const supabase = await createClient();
-  const data = obj(must(await supabase.rpc("platform_health_watch", { p_limit: limit }), "platform_health_watch"));
+  const data = obj(must(await supabase.rpc("platform_health_watch", { p_limit: HEALTH_PAGE_SIZE, p_offset: offset }), "platform_health_watch"));
   const s = obj((data.summary ?? null) as Json);
   const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
   const rows = (Array.isArray(data.rows) ? data.rows : []).flatMap((value): HealthWatchRow[] => {
@@ -364,8 +368,11 @@ export async function getHealthWatch(limit = 200): Promise<HealthWatch> {
     ];
   });
   return {
-    summary: { businesses: n(s.businesses), weak: n(s.weak), weakening: n(s.weakening), older60: n(s.older_60), activeOlder60: n(s.active_older_60) },
-    total: n(data.total),
+    summary: { businesses: n(s.businesses), older60: n(s.older_60), activeOlder60: n(s.active_older_60) },
+    offset: n(data.offset),
+    limit: n(data.limit),
+    checked: n(data.checked),
+    nextOffset: typeof data.next_offset === "number" ? data.next_offset : null,
     rows,
   };
 }
@@ -376,10 +383,21 @@ export async function getUnitPrices(): Promise<UnitPrice[]> {
   return parseUnitPrices(must(await supabase.rpc("platform_unit_prices"), "platform_unit_prices"));
 }
 
-/** ADM-07: cost against payment in a month ("YYYY-MM"), for one business or all of them (finance and the platform owner). */
-export async function getOrgCosts(month: string, orgId: string | null = null): Promise<OrgCosts | null> {
+export const COSTS_PAGE_SIZE = 100;
+
+/**
+ * ADM-07: cost against payment (finance and the platform owner). One page of businesses for a month ("YYYY-MM"), or one
+ * business for `months` months ending with it (one call, so its card logs one read).
+ */
+export async function getOrgCosts(month: string, opts: { orgId?: string; offset?: number; months?: number } = {}): Promise<OrgCosts | null> {
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc("platform_org_costs", { p_month: `${month}-01`, p_org: orgId, p_limit: 500 });
+  const { data, error } = await supabase.rpc("platform_org_costs", {
+    p_month: `${month}-01`,
+    p_org: opts.orgId ?? null,
+    p_limit: COSTS_PAGE_SIZE,
+    p_offset: opts.offset ?? 0,
+    p_months: opts.months ?? 1,
+  });
   if (error) return null;
   return parseOrgCosts(data);
 }

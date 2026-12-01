@@ -75,7 +75,7 @@ describe("TRU-05: health score", () => {
     expect((await pgError(asUser(owner.id, (q) => q(sql, [orgA])))).code).toBe("42501");
     expect((await pgError(asMfaUser(alice.id, (q) => q(sql, [orgA])))).code).toBe("42501");
     expect((await pgError(asAnon((q) => q(sql, [orgA])))).code).toBe("42501");
-    for (const fn of ["select public.platform_health_watch(10)"]) {
+    for (const fn of ["select public.platform_health_watch(10, 0)"]) {
       expect((await pgError(asMfaUser(alice.id, (q) => q(fn)))).code).toBe("42501");
       expect((await pgError(asUser(support.id, (q) => q(fn)))).code).toBe("42501");
     }
@@ -109,11 +109,18 @@ describe("TRU-05: health score", () => {
     await asUser(alice.id, (q) => q("update public.import_jobs set status = 'done', created_count = 1 where id = $1", [job]));
     await asUser(alice.id, (q) => q("select public.sample_data_add($1)", [orgA]));
     await insertLead(bob.id, orgB, { full_name: "ליד של עסק אחר" });
+    // a lead in the bin is not counted
+    const binned = await insertLead(alice.id, orgA, { full_name: "בסל" });
+    await asAdmin((q) => q("update public.leads set deleted_at = now() where id = $1", [binned]));
+    // a suspended member is neither a member nor "a second member" for the setup checklist
+    const dan = await addMember(orgB, bob.id, "member", "tru05-dan");
+    await asAdmin((q) => q("update public.memberships set status = 'suspended' where organization_id = $1 and user_id = $2", [orgB, dan.id]));
     await asAdmin((q) => q("insert into app.org_activation (organization_id, activated_at, lead_created_at) values ($1, now(), now()) on conflict do nothing", [orgA]));
 
     const h = await health(support.id, [orgA, orgB]);
     expect(h[orgA]).toMatchObject({ members: 2, active_users: 1, sign_ins: 2, sign_ins_prev: 1, leads: 2, leads_prev: 0, setup_total: 7, activated: true });
-    // a second member, a real lead, a real deal (sample deals do not count: none made by hand), a finished import
+    // done: a second active member, a real lead and a finished import; not done: business details, a form, a real deal
+    // (sample deals do not count), notifications on
     expect(h[orgA].setup_done).toBe(3);
     expect(h[orgB]).toMatchObject({ members: 1, active_users: 0, sign_ins: 0, leads: 1, activated: false, setup_done: 1 });
     // score = 2 + floor(25 x 1/2) + floor(5 x 2 / 2) + floor(20 x 3/7) + 10
@@ -122,21 +129,45 @@ describe("TRU-05: health score", () => {
     for (const secret of ["לקוח סודי", "secret@", "ליד של עסק אחר", alice.id, carol.id]) expect(text).not.toContain(secret);
   });
 
-  it("lists a weakening business for a call, with the share active after 60 days", async () => {
+  it("lists a weakening business for a call, page by page, with the share active after 60 days", async () => {
     // created_at is kept by a trigger; the test moves it back with triggers off for this transaction only
     await asAdmin(async (q) => {
       await q("set local session_replication_role = replica");
       await q("update public.organizations set created_at = now() - interval '20 days' where id = $1", [orgB]);
+      await q("update public.organizations set created_at = now() - interval '70 days' where id = $1", [orgA]);
     });
-    type W = { summary: Record<string, number>; total: number; rows: (Health & { id: string; name: string })[] };
-    const w = await asMfaUser(readonly.id, async (q) => (await q<{ w: W }>("select public.platform_health_watch(500) as w")).rows[0].w);
-    const b = w.rows.find((r) => r.id === orgB);
-    expect(b).toMatchObject({ name: "עסק שקט", weakening: true, reasons: ["no_active_users"], band: "weak" });
-    expect(w.rows.find((r) => r.id === orgA)).toBeUndefined();
-    expect(w.summary.older_60).toBeGreaterThanOrEqual(0);
-    expect(w.summary.businesses).toBeGreaterThanOrEqual(2);
-    // weakening first
-    const firstCalm = w.rows.findIndex((r) => !r.weakening);
-    if (firstCalm >= 0) expect(w.rows.slice(firstCalm).every((r) => !r.weakening)).toBe(true);
+    type W = {
+      summary: Record<string, number>; offset: number; limit: number; checked: number; next_offset: number | null;
+      rows: (Health & { id: string; name: string })[];
+    };
+    const watch = (who: string, limit: number, offset: number) =>
+      asMfaUser(who, async (q) => (await q<{ w: W }>("select public.platform_health_watch($1, $2) as w", [limit, offset])).rows[0].w);
+    // every platform role reads it at aal2
+    for (const who of [owner.id, support.id, finance.id, readonly.id]) {
+      const w = await watch(who, 200, 0);
+      const b = w.rows.find((r) => r.id === orgB);
+      expect(b, who).toMatchObject({ name: "עסק שקט", weakening: true, reasons: ["no_active_users"], band: "weak" });
+      expect(w.rows.find((r) => r.id === orgA)).toBeUndefined();
+      expect(w.summary.businesses).toBeGreaterThanOrEqual(2);
+      // orgA is older than 60 days and alice is active
+      expect(w.summary.older_60).toBeGreaterThanOrEqual(1);
+      expect(w.summary.active_older_60).toBeGreaterThanOrEqual(1);
+      expect(w.summary.active_older_60).toBeLessThanOrEqual(w.summary.older_60);
+      const firstCalm = w.rows.findIndex((r) => !r.weakening);
+      if (firstCalm >= 0) expect(w.rows.slice(firstCalm).every((r) => !r.weakening)).toBe(true);
+    }
+    // one business a page: each page scores one, the next offset walks them all, and orgB is found on one page only
+    let offset: number | null = 0;
+    let pages = 0;
+    let seenB = 0;
+    while (offset !== null && pages < 1000) {
+      const w = await watch(support.id, 1, offset);
+      expect(w.checked).toBeLessThanOrEqual(1);
+      seenB += w.rows.filter((r) => r.id === orgB).length;
+      offset = w.next_offset;
+      pages += 1;
+    }
+    expect(seenB).toBe(1);
+    expect((await pgError(asMfaUser(alice.id, (q) => q("select public.platform_health_watch(10, 0)"))))).toMatchObject({ code: "42501" });
   });
 });
