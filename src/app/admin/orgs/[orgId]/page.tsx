@@ -22,7 +22,8 @@ import { PlatformForm } from "@/features/platform/components/platform-form";
 import { activationText } from "@/features/platform/activation";
 import { parseSignupOrigin, signupPlanText, signupSourceText } from "@/features/platform/signup-origin";
 import { ACTION_LABELS, canDo, ORG_STATUS_LABELS } from "@/features/platform/labels";
-import { getInvoiceIssueCap, getPlatformBilling, getPlatformOrg, getQrExternalBlock, listPlans, listPlatformLog, platformReady } from "@/features/platform/queries";
+import { getInvoiceIssueCap, getOrgHealth, getPlatformBilling, getPlatformOrg, getQrExternalBlock, listPlans, listPlatformLog, platformReady } from "@/features/platform/queries";
+import { OrgHealthCard } from "@/features/platform/components/org-health-card";
 import { ROLE_LABELS } from "@/features/shell/labels";
 import { SMS_PACKS, smsBalanceLine } from "@/features/sms-balance/packs";
 import { getPlatformSmsBalance } from "@/features/sms-balance/queries";
@@ -45,7 +46,7 @@ export default async function AdminOrgPage({ params }: { params: Promise<{ orgId
   if (!isUuid(orgId)) notFound();
   const me = await platformReady();
   if (!me) return null;
-  const [data, plans, log, qrBlock, smsBalance, invoiceCap, billing] = await Promise.all([
+  const [data, plans, log, qrBlock, smsBalance, invoiceCap, billing, health] = await Promise.all([
     getPlatformOrg(orgId),
     listPlans(),
     listPlatformLog(orgId, 50),
@@ -53,6 +54,7 @@ export default async function AdminOrgPage({ params }: { params: Promise<{ orgId
     getPlatformSmsBalance(orgId),
     getInvoiceIssueCap(orgId),
     getPlatformBilling(orgId),
+    getOrgHealth([orgId]),
   ]);
   const billingRequests = (Array.isArray(billing?.requests) ? billing.requests : []) as Obj[];
   const billingMethod = (billing?.method ?? null) as Obj | null;
@@ -121,6 +123,9 @@ export default async function AdminOrgPage({ params }: { params: Promise<{ orgId
             </dl>
           </CardBody>
         </Card>
+
+        {/* TRU-05: the health score, from counts only */}
+        <OrgHealthCard health={health.get(orgId) ?? null} />
 
         <Card aria-labelledby="support">
           <CardHeader id="support" title="גישת תמיכה" />

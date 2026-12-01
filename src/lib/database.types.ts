@@ -5951,6 +5951,10 @@ export type Database = {
       };
       // [{ id, title, description, status, published, sort_order, request_ids, votes, created_at, updated_at }]
       platform_list_roadmap_items: { Args: Record<string, never>; Returns: Json };
+      // TRU-05: {<org id>: {facts, score, band, weakening, reasons}} (at most 200 ids; every platform role)
+      platform_org_health: { Args: { p_orgs: string[] }; Returns: Json };
+      // TRU-05: {summary, total, rows} of weak or weakening businesses
+      platform_health_watch: { Args: { p_limit?: number }; Returns: Json };
       // DOC-06's removed sandbox probe (owner (500)): the function stays, executable by no client role since 021378
       platform_log_morning_probe: {
         Args: { p_org: string; p_phase: string; p_result: string | null; p_client_id: string | null; p_document_ids: string[] | null; p_steps: Json | null };

@@ -118,6 +118,8 @@ export const paths = {
   roadmap: "/help/roadmap",
   orgRoadmap: (orgId: string) => `/o/${orgId}/roadmap`,
   adminRoadmap: "/admin/roadmap",
+  // TRU-05: weak and weakening businesses
+  adminHealth: "/admin/health",
   // USR-12: what's new, and the support request form
   whatsNew: (orgId: string) => `/o/${orgId}/whats-new`,
   // UX-05: the help center inside the business (the same articles as the public /help)

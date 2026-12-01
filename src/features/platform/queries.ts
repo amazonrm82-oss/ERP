@@ -6,6 +6,7 @@ import type { Json, PlatformRole, PlanRow } from "@/lib/database.types";
 import { createClient } from "@/lib/supabase/server";
 import { must, errorCode } from "@/lib/db-read";
 
+import { parseOrgHealth, type OrgHealth } from "./health";
 import type { AdminSubprocessor } from "./subprocessors";
 import type { AdminVatRate } from "./vat-rates";
 
@@ -317,4 +318,53 @@ export async function listAdminSubprocessors(): Promise<AdminSubprocessor[]> {
 export async function subprocessorAudience(): Promise<number> {
   const supabase = await createClient();
   return must(await supabase.rpc("platform_subprocessor_audience"), "platform_subprocessor_audience");
+}
+
+/** TRU-05: the health score of the given businesses (counts only; at most 200). A failed read gives an empty map. */
+export async function getOrgHealth(orgIds: readonly string[]): Promise<Map<string, OrgHealth>> {
+  const result = new Map<string, OrgHealth>();
+  if (orgIds.length === 0) return result;
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("platform_org_health", { p_orgs: orgIds.slice(0, 200) });
+  if (error) return result;
+  for (const [id, value] of Object.entries(obj(data))) {
+    const health = parseOrgHealth(value);
+    if (health) result.set(id, health);
+  }
+  return result;
+}
+
+export type HealthWatchRow = OrgHealth & { id: string; name: string; status: string; planKey: string | null; createdAt: string };
+export type HealthWatch = {
+  summary: { businesses: number; weak: number; weakening: number; older60: number; activeOlder60: number };
+  total: number;
+  rows: HealthWatchRow[];
+};
+
+/** TRU-05: weak or weakening businesses, weakening first, then the lowest score. */
+export async function getHealthWatch(limit = 200): Promise<HealthWatch> {
+  const supabase = await createClient();
+  const data = obj(must(await supabase.rpc("platform_health_watch", { p_limit: limit }), "platform_health_watch"));
+  const s = obj((data.summary ?? null) as Json);
+  const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+  const rows = (Array.isArray(data.rows) ? data.rows : []).flatMap((value): HealthWatchRow[] => {
+    const health = parseOrgHealth(value);
+    const r = value as Obj;
+    if (!health || typeof r.id !== "string") return [];
+    return [
+      {
+        ...health,
+        id: r.id,
+        name: typeof r.name === "string" ? r.name : "",
+        status: typeof r.status === "string" ? r.status : "",
+        planKey: typeof r.plan_key === "string" ? r.plan_key : null,
+        createdAt: typeof r.created_at === "string" ? r.created_at : "",
+      },
+    ];
+  });
+  return {
+    summary: { businesses: n(s.businesses), weak: n(s.weak), weakening: n(s.weakening), older60: n(s.older_60), activeOlder60: n(s.active_older_60) },
+    total: n(data.total),
+    rows,
+  };
 }

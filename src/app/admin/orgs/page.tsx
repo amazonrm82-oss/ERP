@@ -5,7 +5,9 @@ import { buttonClasses } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/field";
 import { PageHeader } from "@/components/ui/page-header";
 import { ORG_STATUS_LABELS } from "@/features/platform/labels";
-import { listPlans, listPlatformOrgs, ORGS_PAGE_SIZE, platformReady } from "@/features/platform/queries";
+import { Badge } from "@/components/ui/badge";
+import { HEALTH_BAND_LABELS, HEALTH_BAND_TONES, type OrgHealth } from "@/features/platform/health";
+import { getOrgHealth, listPlans, listPlatformOrgs, ORGS_PAGE_SIZE, platformReady } from "@/features/platform/queries";
 import { parseSignupOrigin, signupPlanText, signupSourceText } from "@/features/platform/signup-origin";
 import { formatDate, formatNumber } from "@/lib/format";
 import { paths } from "@/lib/paths";
@@ -24,6 +26,8 @@ export default async function AdminOrgsPage({ searchParams }: Props) {
   const plan = plans.some((p) => p.key === firstParam(params.plan)) ? firstParam(params.plan) : null;
   const page = Math.max(1, Math.min(1000, Number(firstParam(params.page)) || 1));
   const { total, rows } = await listPlatformOrgs({ search, status, plan, page });
+  // TRU-05: the health score of the businesses on this page (counts only); a failed read leaves the column empty
+  const health = await getOrgHealth(rows.map((r) => String(r.id)));
   const pages = Math.max(1, Math.ceil(total / ORGS_PAGE_SIZE));
   const pageHref = (p: number) => {
     const q = new URLSearchParams();
@@ -69,10 +73,10 @@ export default async function AdminOrgsPage({ searchParams }: Props) {
         </button>
       </form>
       <div role="region" aria-label="ארגונים" tabIndex={0} className="overflow-x-auto rounded-lg border border-line bg-surface">
-        <table className="w-full min-w-[56rem] text-md">
+        <table className="w-full min-w-[62rem] text-md">
           <thead>
             <tr className="border-b border-line text-sm text-ink-soft">
-              {["ארגון", "בעלים", "מצב", "חבילה", "משתמשים", "רשומות", "הצטרף", "מקור הרשמה", "התחיל לעבוד"].map((h) => (
+              {["ארגון", "בעלים", "מצב", "חבילה", "משתמשים", "רשומות", "הצטרף", "מקור הרשמה", "התחיל לעבוד", "בריאות"].map((h) => (
                 <th key={h} scope="col" className="px-4 py-2.5 text-start font-medium">
                   {h}
                 </th>
@@ -99,6 +103,9 @@ export default async function AdminOrgsPage({ searchParams }: Props) {
                   <SignupOriginCell row={r} plans={plans} />
                 </td>
                 <td className="px-4 py-2.5">{r.activated_at ? formatDate(String(r.activated_at)) : "עדיין לא"}</td>
+                <td className="px-4 py-2.5">
+                  <HealthCell health={health.get(String(r.id))} />
+                </td>
               </tr>
             ))}
           </tbody>
@@ -127,5 +134,18 @@ function SignupOriginCell({ row, plans }: { row: Record<string, unknown>; plans:
       <bdi>{signupSourceText(origin.source)}</bdi>
       {plan ? <span className="block text-sm text-ink-soft">נבחרה: {plan}</span> : null}
     </>
+  );
+}
+
+/** TRU-05: the score and its band, and "נחלש" when the business weakens. */
+function HealthCell({ health }: { health: OrgHealth | undefined }) {
+  if (!health) return <span className="text-ink-soft">—</span>;
+  return (
+    <span className="flex flex-wrap items-center gap-1">
+      <Badge tone={HEALTH_BAND_TONES[health.band]}>
+        {formatNumber(health.score)} · {HEALTH_BAND_LABELS[health.band]}
+      </Badge>
+      {health.weakening ? <Badge tone="danger">נחלש</Badge> : null}
+    </span>
   );
 }

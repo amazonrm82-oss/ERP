@@ -5,6 +5,8 @@ import { paths } from "@/lib/paths";
 export const ADMIN_NAV = [
   { href: paths.admin, label: "מדדים" },
   { href: paths.adminOrgs, label: "ארגונים" },
+  // TRU-05
+  { href: paths.adminHealth, label: "בריאות ארגונים" },
   { href: paths.adminUsers, label: "משתמשים" },
   { href: paths.adminPlans, label: "חבילות" },
   // ADM-02
