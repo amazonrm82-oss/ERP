@@ -292,7 +292,7 @@ export function FlowEditor({
           }
         >
           <Select
-            aria-label={`סוג צעד ${n}`}
+            aria-label={`סוג פעולה ${n}`}
             controlSize="sm"
             className="w-full sm:w-64"
             value={d.type}
