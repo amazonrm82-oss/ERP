@@ -103,9 +103,66 @@ describe("a contact's link to a company with a price list (owner 593 ב)", () =>
 
   it("converting a lead into a contact of a listed company needs the right", async () => {
     const lead = await insertLead(member.id, org, { full_name: "ליד חברה", company_name: "חברה עם מחירון" });
-    expect((await pgError(run(member, (q) => q("select public.convert_lead($1)", [lead])))).hint).toBe(HINT);
+    // its own hint until the owner answers question 594
+    expect((await pgError(run(member, (q) => q("select public.convert_lead($1)", [lead])))).hint).toBe("lead:convert_company_price_list");
     await run(admin, (q) => q("select public.convert_lead($1)", [lead]));
     const contact = await asAdmin(async (q) => (await one<{ converted_contact_id: string }>(q, "select converted_contact_id from public.leads where id = $1", [lead])).converted_contact_id);
     expect(await companyOf(contact)).toBe(listed);
+  });
+  it("a company merge that moves contacts to or from a listed company needs the right (review of 021423, item 1)", async () => {
+    const company = async (name: string, listedOne: boolean) => {
+      const id = await run(member, async (q) => (await one<{ id: string }>(q, "insert into public.companies (organization_id, name) values ($1, $2) returning id", [org, name])).id);
+      if (listedOne) await run(owner, (q) => q("update public.companies set price_list_id = $2 where id = $1", [id, list]));
+      return id;
+    };
+    const withContact = async (companyId: string) => {
+      const c = (await newContact(owner, companyId)).id;
+      await run(owner, (q) => q("update public.contacts set owner_id = $2 where id = $1", [c, member.id]));
+      return c;
+    };
+    const merge = (u: U, keep: string, dup: string) => run(u, (q) => q("select public.merge_records($1, 'company', $2, $3, '{}')", [org, keep, dup]));
+    // an unlisted duplicate with a contact into a listed company
+    const keepListed = await company("נשארת עם מחירון", true);
+    const dupPlain = await company("כפולה בלי מחירון", false);
+    await withContact(dupPlain);
+    expect((await pgError(merge(manager, keepListed, dupPlain))).hint).toBe(HINT);
+    // a listed duplicate with a binned contact into an unlisted company
+    const keepPlain = await company("נשארת בלי מחירון", false);
+    const dupListed = await company("כפולה עם מחירון", true);
+    const binned = await withContact(dupListed);
+    await asAdmin((q) => q("update public.contacts set deleted_at = now() where id = $1", [binned]));
+    expect((await pgError(merge(manager, keepPlain, dupListed))).hint).toBe(HINT);
+    // no contacts on the duplicate: the manager may
+    const empty = await company("כפולה ריקה", false);
+    await merge(manager, keepListed, empty);
+    // an admin may, and the contact moves
+    const moved = await withContact(dupPlain);
+    await merge(admin, keepListed, dupPlain);
+    expect(await companyOf(moved)).toBe(keepListed);
+  });
+
+  it("server paths pass: purging a listed company with a member's contact, and sample data (review of 021423, item 2)", async () => {
+    const purge = async (how: "admin" | "job") => {
+      const company = await run(owner, async (q) =>
+        (await one<{ id: string }>(q, "insert into public.companies (organization_id, name, price_list_id) values ($1, $2, $3) returning id", [org, `חברה למחיקה ${how}`, list])).id,
+      );
+      const c = (await newContact(owner, company)).id;
+      await run(owner, (q) => q("update public.contacts set owner_id = $2 where id = $1", [c, member.id]));
+      await run(admin, (q) => q("update public.companies set deleted_at = now() where id = $1", [company]));
+      if (how === "admin") {
+        await run(admin, (q) => q("delete from public.companies where id = $1", [company]));
+      } else {
+        await asAdmin(async (q) => {
+          await q("update public.companies set deleted_at = now() - interval '31 days' where id = $1", [company]);
+          await q("select app.purge_trash()");
+        });
+      }
+      expect(await asAdmin(async (q) => (await q("select 1 from public.companies where id = $1", [company])).rowCount)).toBe(0);
+      expect(await companyOf(c)).toBeNull();
+    };
+    await purge("admin");
+    await purge("job");
+    await run(owner, (q) => q("select public.sample_data_add($1)", [org]));
+    await run(owner, (q) => q("select public.sample_data_remove($1)", [org]));
   });
 });

@@ -19,9 +19,13 @@
 --   * merges: app.merge_pick_check (021422's body) refuses a pick that changes the contact's company to or from a listed
 --     one for a person without the right (merge_records runs as definer, so the column trigger never sees the pick);
 --   * conversion: public.convert_lead (definer) links the new contact to an existing company of the lead's company name;
---     trigger leads_zz_convert_company_price_list refuses the conversion with the hint when that company has a list
---     and the converting person lacks the right (only a contact made in this transaction is judged, so a merge that
---     carries an older conversion is not);
+--     trigger leads_zz_convert_company_price_list refuses the conversion (its own hint lead:convert_company_price_list,
+--     until the owner answers question 594) when that company has a list and the converting person lacks the right (only
+--     a contact made in this transaction is judged, so a merge that carries an older conversion is not);
+--   * a company merge moves the duplicate's contacts as the server (app.merge_move_links): public.merge_records (020560's
+--     body) refuses it with the hint when either company has a list, the duplicate has any contact (in the bin too) and
+--     the person lacks the right;
+--   * purges (the companies FK set-null), sample data and other server paths are not judged.
 --   * automations: set_field never writes company_id (closed field list); other server paths are not judged.
 
 -- whether a company has a price list (definer: the rule judges hidden companies too; answers only true/false)
@@ -80,7 +84,7 @@ begin
                 and app.company_has_price_list(c.organization_id, c.company_id))
      and not (app.is_admin(new.organization_id) or app.can_edit_catalog(new.organization_id)) then
     raise exception 'only owners, admins and catalog editors link a contact to a company with a price list'
-      using errcode = 'P0001', hint = 'contact:company_price_list';
+      using errcode = 'P0001', hint = 'lead:convert_company_price_list';
   end if;
   return null;
 end;
@@ -245,3 +249,111 @@ begin
 end;
 $$;
 revoke all on function app.merge_pick_check(uuid, text, jsonb, jsonb, text[]) from public, anon, authenticated, service_role;
+
+-- a company merge that moves contacts to or from a listed company (020560's body plus the marked lines)
+create or replace function public.merge_records(p_org uuid, p_type text, p_keep uuid, p_merge uuid, p_picks jsonb default '{}'::jsonb)
+returns void
+language plpgsql security definer
+set search_path = ''
+as $$
+declare
+  v_table   text;
+  v_keep    jsonb;
+  v_merge   jsonb;
+  v_allowed text[] := app.merge_columns(p_type);
+  v_col     text;
+  v_cols    text[];
+  v_name    text;
+begin
+  if v_allowed is null then
+    raise exception 'unknown record type' using errcode = '22023';
+  end if;
+  if p_keep = p_merge then
+    raise exception 'a record cannot be merged with itself' using errcode = '22023';
+  end if;
+  v_table := case p_type when 'lead' then 'leads' when 'contact' then 'contacts' else 'companies' end;
+  execute format('select to_jsonb(t) from public.%I t where organization_id = $1 and id = $2 and deleted_at is null', v_table)
+    into v_keep using p_org, p_keep;
+  execute format('select to_jsonb(t) from public.%I t where organization_id = $1 and id = $2 and deleted_at is null', v_table)
+    into v_merge using p_org, p_merge;
+  if v_keep is null or v_merge is null
+     or not app.org_writable(p_org)
+     or not app.can_edit_record(p_org, (v_keep ->> 'owner_id')::uuid, (v_keep ->> 'team_id')::uuid)
+     or not app.can_delete_record(p_org, (v_merge ->> 'owner_id')::uuid, (v_merge ->> 'team_id')::uuid) then
+    raise exception 'not found or not permitted' using errcode = '42501';
+  end if;
+  if p_type = 'lead' and v_keep ->> 'converted_at' is not null and v_merge ->> 'converted_at' is not null then
+    raise exception 'both leads were converted' using errcode = 'P0001', hint = 'merge:both_converted';
+  end if;
+
+  -- owner (593) ב (review of 021423): a company merge moves the duplicate's contacts to the kept company
+  -- (app.merge_move_links, as the server); when either company has a price list and the duplicate has any contact (in
+  -- the bin too), that move needs the right of a person's link (app.is_admin or app.can_edit_catalog)
+  if p_type = 'company'
+     and (app.company_has_price_list(p_org, p_keep) or app.company_has_price_list(p_org, p_merge))
+     and exists (select 1 from public.contacts c where c.organization_id = p_org and c.company_id = p_merge)
+     and not (app.is_admin(p_org) or app.can_edit_catalog(p_org)) then
+    raise exception 'only owners, admins and catalog editors move contacts to or from a company with a price list'
+      using errcode = 'P0001', hint = 'contact:company_price_list';
+  end if;
+
+  -- the fields picked from the duplicate (an owner comes with their team), judged by a person's rules and written in one
+  -- update, so columns that are checked together (payment_terms + payment_days) are judged together (RVW-26)
+  select coalesce(array_agg(key order by key), '{}') into v_cols
+    from jsonb_each_text(coalesce(p_picks, '{}'::jsonb)) where value = 'merge';
+  foreach v_col in array v_cols loop
+    if not v_col = any (v_allowed) then
+      raise exception 'field % cannot be merged', v_col using errcode = '22023';
+    end if;
+  end loop;
+  if cardinality(v_cols) > 0 then
+    perform app.merge_pick_check(p_org, p_type, v_keep, v_merge, v_cols);
+    if 'owner_id' = any (v_cols) then
+      v_cols := v_cols || 'team_id'::text;
+    end if;
+    execute format('update public.%1$I k set (%2$s) = row(%3$s) from public.%1$I m where k.id = $1 and m.id = $2',
+                   v_table,
+                   (select string_agg(format('%I', c), ', ' order by n) from unnest(v_cols) with ordinality u(c, n)),
+                   (select string_agg(format('m.%I', c), ', ' order by n) from unnest(v_cols) with ordinality u(c, n)))
+      using p_keep, p_merge;
+    -- a company number stored the way app.check_company_tax_id stores a person's (merge_pick_check judged the pair)
+    if p_type = 'company' and ('tax_id' = any (v_cols) or 'country' = any (v_cols)) then
+      update public.companies
+         set tax_id = case when country = 'IL' then lpad(tax_id, 9, '0') else btrim(tax_id, E' \t\r\n') end
+       where organization_id = p_org and id = p_keep and tax_id is not null
+         and tax_id is distinct from (case when country = 'IL' then lpad(tax_id, 9, '0') else btrim(tax_id, E' \t\r\n') end);
+    end if;
+  end if;
+
+  -- tags joined; custom fields joined, the kept record's values winning
+  execute format(
+    'update public.%1$I k set tag_ids = array(select distinct unnest(k.tag_ids || m.tag_ids)),
+                             custom_fields = m.custom_fields || k.custom_fields
+       from public.%1$I m where k.id = $1 and m.id = $2', v_table)
+    using p_keep, p_merge;
+
+  -- a converted duplicate passes its conversion to the kept lead
+  if p_type = 'lead' and v_merge ->> 'converted_at' is not null then
+    update public.leads k
+       set converted_at = m.converted_at, converted_contact_id = m.converted_contact_id,
+           converted_company_id = m.converted_company_id, converted_deal_id = m.converted_deal_id, status_id = m.status_id
+      from public.leads m where k.id = p_keep and m.id = p_merge;
+  end if;
+
+  perform app.merge_move_links(p_org, p_type, p_keep, p_merge);
+
+  v_name := coalesce(nullif(v_merge ->> 'full_name', ''), nullif(v_merge ->> 'name', ''), v_merge ->> 'email', v_merge ->> 'phone', '');
+  execute format(
+    'insert into public.activities (organization_id, type, body, metadata, %I, created_by)
+     values ($1, ''system'', $2, $3, $4, $5)', p_type || '_id')
+    using p_org, 'מוזג עם רשומה כפולה: ' || v_name, jsonb_build_object('merged_id', p_merge, 'merged', v_merge), p_keep, auth.uid();
+
+  perform app.merge_delete_duplicate(p_org, v_table, p_merge);
+end;
+$$;
+
+revoke all on function app.merge_columns(text) from public, anon;
+grant execute on function app.merge_columns(text) to authenticated;
+revoke all on function app.merge_move_links(uuid, text, uuid, uuid) from public, anon, authenticated;
+revoke all on function public.merge_records(uuid, text, uuid, uuid, jsonb) from public, anon;
+grant execute on function public.merge_records(uuid, text, uuid, uuid, jsonb) to authenticated;

@@ -141,3 +141,11 @@ describe("a contact's link to a company with a price list (owner (593) ב)", () 
     expect(isValidationRefusal({ code: "P0001", hint: "contact:company_price_list" })).toBe(true);
   });
 });
+
+describe("converting a lead into a company with a price list (owner (593) ב, question 594 open)", () => {
+  it("has its own message that says what to do", () => {
+    const text = dbErrorMessage({ code: "P0001", hint: "lead:convert_company_price_list", message: "x" });
+    expect(text).toContain("שם החברה בליד תואם חברה שיש לה מחירון");
+    expect(text).toContain("לשנות את שם החברה בליד");
+  });
+});
