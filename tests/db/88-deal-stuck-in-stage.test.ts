@@ -362,6 +362,8 @@ const RERUN = [
   migrationFile("_automation_wait_rejudge.sql"),
   // owner (594) ג redefines app.merge_pick_check() of _contact_company_price_list.sql last
   migrationFile("_lead_company_price_list.sql"),
+  // RVW-153 alters the three write policies of public.member_default_branches of _branches.sql last
+  migrationFile("_member_default_branches_initplan.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
