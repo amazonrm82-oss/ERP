@@ -3531,8 +3531,8 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   day (`app.automation_chain_stop`, `app.automation_chain_notices`). Explicit step `run_automation` (`app.automation_run_other`): a
   button rule only from a button rule and with a session. Versions (`app.automation_versions`, every saved change of steps,
   conditions or trigger; `public.automation_versions` / `automation_version_restore`, which keeps the current on/off state, 592 א;
-  `automation_runs.version_no`); only the newest 20 are kept once the hand-pasted 021419 (`app.automation_versions_prune`'s delete) runs,
-  a no-op until then. Waits and branches (021420): steps are 1..60 items the parser accepts (constraint `automations_actions_check` =
+  `automation_runs.version_no`); only the newest 20 are kept (`app.automation_versions_prune`'s delete, 021419, pasted by hand by the owner,
+  md5 checked 1 December 2026). Waits and branches (021420): steps are 1..60 items the parser accepts (constraint `automations_actions_check` =
   `app.automation_actions_ok`; at most 10 without flow blocks); wait for a time (up to 365 days) or until a condition (577 ב: not met =
   the "otherwise" branch, then the run ends, 590 א), branches of up to 5 (578 ב, the first that holds runs). A waiting run keeps its
   own copy of the steps (579 א) in `app.automation_waits`; pg_cron `crm-automation-waits` (every 5 minutes, `app.resume_automation_waits`,
