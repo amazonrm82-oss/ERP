@@ -1,7 +1,7 @@
 // Plan keys, prices and states (owner's pricing of 13 October 2026; it replaces the
 // temporary "everything open, high values" defaults). Mirrors migrations plan_pricing
 // (the seed), plan_trial_built_with (the changes of the owner's later decisions) and
-// plan_review_fixes, lead_distribution_plan, campaign_costs_plan, punch_cards_plan, meta_leads_plan, meeting_customer_reminders, document_templates, sms_b_send, review_requests, business_page, free_plan_quotes, recurring_billing, prefill_forms, sms_packs, validation_rules, computed_fields, branches and automation_chaining (the latest app.plan_key_defaults(): automation_chaining): PLAN_VALUES = the seed with
+// plan_review_fixes, lead_distribution_plan, campaign_costs_plan, punch_cards_plan, meta_leads_plan, meeting_customer_reminders, document_templates, sms_b_send, review_requests, business_page, free_plan_quotes, recurring_billing, prefill_forms, sms_packs, validation_rules, computed_fields, branches, automation_chaining and approvals (the latest app.plan_key_defaults(): approvals): PLAN_VALUES = the seed with
 // those changes, PLAN_KEY_FALLBACK = the latest app.plan_key_defaults().
 // tests/unit/plan-keys.test.ts reads the migrations and compares; keep them in step.
 //
@@ -136,6 +136,8 @@ const FEATURES: Record<string, Record<SoldPlan, boolean>> = {
   branches: BUSINESS,
   // AUT-10..AUT-12 (owner, 30 November 2026, answer (583) ב): chaining, waits and branches in automations, pro and up
   automation_flows: PRO_UP,
+  // APR-01 / DSC-02 (owner, 26 November 2026, answer (527) ב; the spec's plan table agrees): approvals, pro and up
+  approvals: PRO_UP,
   // SUB-01..05 (owner, 11 November 2026, answer (269) ג): a new key, pro and up
   recurring_billing: PRO_UP,
   // USR-11 / WAB-03 (owner, 15 November 2026, answer (376) ב): the daily summary email, every plan but the free plan
@@ -227,6 +229,8 @@ const WAVE2_FEATURE_LIST = [
   "branches",
   // AUT-12 (migration automation_chaining)
   "automation_flows",
+  // APR-01 (migration approvals)
+  "approvals",
 ] as const;
 const WAVE2_LIMIT_LIST = [
   "max_products", "max_price_lists", "max_quote_templates", "max_booking_pages", "max_booking_pages_per_user",

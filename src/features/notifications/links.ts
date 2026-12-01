@@ -1,3 +1,4 @@
+import { approvalsPath } from "@/features/approvals/paths";
 import { calendarPath } from "@/features/calendar/range";
 import { invoiceInboxPath, invoicingSettingsPath } from "@/features/invoicing/paths";
 import { cleanupPath } from "@/features/data-quality/paths";
@@ -95,6 +96,9 @@ export function notificationHref(orgId: string, entityType: string | null, entit
     // DOC-11: documents the invoice provider holds wait to be assigned (the id is the business)
     case "invoice_inbox":
       return invoiceInboxPath(orgId);
+    // APR-02: an approval asked of me, or my request decided (its id); the approvals page lists both, with the quote
+    case "approval_request":
+      return approvalsPath(orgId);
     default:
       return null;
   }

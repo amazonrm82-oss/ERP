@@ -1599,6 +1599,10 @@ describe("roles and record visibility", () => {
       "insert into public.document_templates (organization_id, name, record_type, body) values ($1, 'x', 'contact', 'x')",
       // BRN-01
       "insert into public.branches (organization_id, name) values ($1, 'x')",
+      // APR-01 (a request is written by no client at all)
+      "insert into public.approval_rules (organization_id, kind, threshold_bp, approver_kind) values ($1, 'quote_discount', 10, 'team_manager')",
+      "insert into public.approval_requests (organization_id, quote_id, fingerprint, steps) values ($1, gen_random_uuid(), repeat('1', 64), '[]')",
+      "insert into public.approval_requests (organization_id, subject_type, deal_id, fingerprint, steps) values ($1, 'deal', gen_random_uuid(), repeat('1', 64), '[]')",
       // FLD-11
       "insert into public.validation_rules (organization_id, object_type, conditions, message) values ($1, 'lead', '[{\"field\": \"builtin:phone\", \"op\": \"empty\"}]', 'x')",
       // BIZ-05

@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { listCompanyOptions } from "@/features/companies/queries";
 import { getOrgModules } from "@/features/modules/queries";
 import { ContactForm } from "@/features/contacts/components/contact-form";
+import { canSetCustomerPriceList } from "@/features/billing/queries";
 import { listPriceLists } from "@/features/price-lists/queries";
 import { listFieldDefinitions } from "@/features/custom-fields/queries";
 import { listRecordTypes } from "@/features/record-type-options/queries";
@@ -36,11 +37,12 @@ export default async function NewContactPage({ params }: Props) {
   }
 
   // LEAD-08: with companies switched off there is no company field (null)
-  const [companies, fields, types, priceLists] = await Promise.all([
+  const [companies, fields, types, priceLists, canSetPriceList] = await Promise.all([
     getOrgModules(orgId).then((modules) => (modules.companies ? listCompanyOptions(orgId) : null)),
     listFieldDefinitions(orgId, "contact"),
     listRecordTypes(orgId, "contact"),
     listPriceLists(orgId),
+    canSetCustomerPriceList(orgId),
   ]);
 
   return (
@@ -48,7 +50,7 @@ export default async function NewContactPage({ params }: Props) {
       <PageHeader title={term.newOne} back={back} />
       <Card>
         <CardBody>
-          <ContactForm orgId={orgId} companies={companies} fields={fields} types={types} priceLists={priceLists} />
+          <ContactForm orgId={orgId} companies={companies} fields={fields} types={types} priceLists={canSetPriceList ? priceLists : null} />
         </CardBody>
       </Card>
     </div>

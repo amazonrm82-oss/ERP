@@ -67,6 +67,9 @@ export const ENTITY_LABELS: Record<string, string> = {
   // BRN-01
   branches: "סניף",
   member_default_branches: "סניף ברירת מחדל",
+  // APR-01 / APR-02
+  approval_rules: "כלל אישור",
+  approval_requests: "בקשת אישור",
   // BIZ-05
   prefill_forms: "טופס השלמת פרטים",
   // GOL-01

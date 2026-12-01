@@ -32,7 +32,8 @@ type Props = {
   subject: BillingSubject;
   values: BillingFormValues;
   errors: Record<string, string>;
-  priceLists: BillingPriceList[];
+  // null: the person may not set the price list (owner (575) ב: owners, admins and catalog editors do); no field is sent
+  priceLists: BillingPriceList[] | null;
   // a contact with a company: empty fields are taken from the company
   fromCompanyHint?: boolean;
 };
@@ -44,7 +45,7 @@ export function BillingFields({ subject, values, errors, priceLists, fromCompany
   // the typed days as a number ("030" = 30; empty = 0, as saved); null when not a number
   const typedDays = /^\d{0,3}$/.test(days.trim()) ? Number(days.trim() || "0") : null;
   const priceListId = values.price_list_id ?? "";
-  const showPriceLists = priceLists.length > 0 || priceListId !== "";
+  const showPriceLists = priceLists !== null && (priceLists.length > 0 || priceListId !== "");
   const emptyHint = fromCompanyHint ? "שדה ריק יוצג מפרטי החברה." : undefined;
 
   return (
@@ -163,6 +164,10 @@ export function BillingFields({ subject, values, errors, priceLists, fromCompany
             </option>
           ))}
         </SelectField>
+      ) : priceLists === null ? (
+        priceListId !== "" ? (
+          <p className="text-sm text-ink-soft">את המחירון של הלקוח קובעים בעלים, מנהלי מערכת ומי שעורכים את הקטלוג.</p>
+        ) : null
       ) : (
         <input type="hidden" name="price_list_id" value="" />
       )}

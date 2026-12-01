@@ -268,14 +268,17 @@ export function BulkSelection({
         setError(result.message);
         return;
       }
-      const { done, skipped, undo, tasks, missing } = result.data!;
+      const { done, skipped, undo, tasks, missing, approval } = result.data!;
       const taskText = bulkTasksNotice(tasks);
       // FLD-09: records left out because a required field would stay empty, said apart from the rest
       const missingCount = missing?.count ?? 0;
-      const otherSkipped = skipped - missingCount;
+      // APR (owner (574) א): deals held back from won until their discount is approved
+      const approvalCount = approval?.count ?? 0;
+      const otherSkipped = skipped - missingCount - approvalCount;
       setNotice(
         (done === 1 ? "רשומה אחת עודכנה." : `${done} רשומות עודכנו.`) +
           (missing && missingCount > 0 ? ` ${missingCount === 1 ? "רשומה אחת דולגה" : `${missingCount} דולגו`}: ${missing.reason}. ממלאים בכרטיס הרשומה ומנסים שוב.` : "") +
+          (approvalCount > 0 ? ` ${approvalCount === 1 ? "רשומה אחת דולגה" : `${approvalCount} דולגו`}: נדרש אישור הנחה לפני סגירה כזכייה. מבקשים אישור בכרטיס הרשומה.` : "") +
           (otherSkipped > 0 ? ` ${otherSkipped === 1 ? "רשומה אחת דולגה" : `${otherSkipped} דולגו`}: אין הרשאה, או שכבר לא קיימות.` : "") +
           (taskText ? ` ${taskText}` : ""),
       );

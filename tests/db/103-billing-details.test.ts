@@ -48,7 +48,7 @@ describe("billing details (CON-08)", () => {
     otherList = await newPriceList(otherOwner.id, otherOrg, "של עסק אחר");
   });
 
-  it("a member stores billing details on their own company and contact, and a price list", async () => {
+  it("a member stores billing details on their own company and contact; the price list is set by an owner (owner (575) ב)", async () => {
     const company = await newCompany(member.id, org, "אקמה");
     const contact = await newContact(member.id, org, "דנה");
     expect(
@@ -59,7 +59,6 @@ describe("billing details (CON-08)", () => {
         billing_email: "billing@acme.co.il",
         payment_terms: "eom",
         payment_days: 30,
-        price_list_id: list,
       }),
     ).toBe(1);
     expect(
@@ -68,9 +67,13 @@ describe("billing details (CON-08)", () => {
         billing_tax_id: "123456782",
         billing_email: "dana@example.com",
         payment_terms: "immediate",
-        price_list_id: list,
       }),
     ).toBe(1);
+    // owner (575) ב: only owners, admins and catalog editors set a customer's price list
+    expect((await pgError(update(member.id, "companies", company, { price_list_id: list }))).hint).toBe("customer_price_list:forbidden");
+    expect((await pgError(update(member.id, "contacts", contact, { price_list_id: list }))).hint).toBe("customer_price_list:forbidden");
+    expect(await update(owner.id, "companies", company, { price_list_id: list })).toBe(1);
+    expect(await update(owner.id, "contacts", contact, { price_list_id: list })).toBe(1);
     expect(await read("companies", company)).toMatchObject({ payment_terms: "eom", payment_days: 30, price_list_id: list, billing_email: "billing@acme.co.il" });
     expect(await read("contacts", contact)).toMatchObject({ billing_tax_id: "123456782", payment_terms: "immediate", payment_days: null, price_list_id: list });
   });
@@ -80,7 +83,7 @@ describe("billing details (CON-08)", () => {
       (
         await q<{ id: string }>(
           "insert into public.contacts (organization_id, first_name, billing_name, billing_tax_id, billing_address, shipping_address, billing_email, payment_terms, payment_days, price_list_id) values ($1, 'יוסי', 'יוסי בע\"מ', '000000018', 'א', 'ב', 'y@example.com', 'net', 45, $2) returning id",
-          [org, list],
+          [org, null],
         )
       ).rows[0].id,
     );

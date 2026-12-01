@@ -17,13 +17,16 @@ import { isActive, navCountText, navItems } from "../nav";
 // SPD-01: counters next to menu entries, by entry key (the waiting leads nobody owns)
 type NavCounts = Partial<Record<string, number | null>>;
 
-function NavCount({ count, className }: { count: number | null | undefined; className?: string }) {
+// what a counter means, read after the number by screen readers (by entry key; the waiting leads by default)
+const COUNT_WORDS: Partial<Record<string, string>> = { approvals: "מחכים לאישור שלך" };
+
+function NavCount({ count, className, entry }: { count: number | null | undefined; className?: string; entry?: string }) {
   const text = navCountText(count);
   if (!text) return null;
   return (
     <span className={cn("rounded-full bg-accent px-1.5 text-caption font-semibold text-on-accent tabular-nums", className)}>
       <span aria-hidden="true">{text}</span>
-      <span className="sr-only">{`, ${text} בלי אחראי`}</span>
+      <span className="sr-only">{`, ${text} ${(entry && COUNT_WORDS[entry]) ?? "בלי אחראי"}`}</span>
     </span>
   );
 }
@@ -35,18 +38,21 @@ export function SidebarNav({
   modules,
   counts = {},
   viewer = false,
+  approvals = false,
 }: {
   orgId: string;
   terms?: OrgTerms;
   modules?: OrgModules;
   counts?: NavCounts;
   viewer?: boolean;
+  // APR-02 (owner (571) ב): owners, admins and managers see "אישורים"
+  approvals?: boolean;
 }) {
   const pathname = usePathname();
   return (
     <nav aria-label="ניווט ראשי">
       <ul className="space-y-0.5">
-        {navItems(orgId, terms, modules, { viewer }).map((item) => {
+        {navItems(orgId, terms, modules, { viewer, approvals }).map((item) => {
           const active = isActive(pathname, item);
           return (
             <li key={item.key}>
@@ -60,7 +66,7 @@ export function SidebarNav({
               >
                 <item.icon className={cn("size-5 shrink-0", active ? "text-accent" : "text-ink-soft")} />
                 <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                <NavCount count={counts[item.key]} />
+                <NavCount count={counts[item.key]} entry={item.key} />
               </Link>
             </li>
           );
@@ -84,6 +90,7 @@ export function BottomNav({
   modules,
   counts = {},
   viewer = false,
+  approvals = false,
 }: {
   orgId: string;
   extra: ExtraLink[];
@@ -91,10 +98,11 @@ export function BottomNav({
   modules?: OrgModules;
   counts?: NavCounts;
   viewer?: boolean;
+  approvals?: boolean;
 }) {
   const pathname = usePathname();
   const [moreOpen, setMoreOpen] = useState(false);
-  const all = navItems(orgId, terms, modules, { viewer });
+  const all = navItems(orgId, terms, modules, { viewer, approvals });
   const items = all.filter((item) => item.mobile);
   const rest = all.filter((item) => !item.mobile);
   const moreActive = rest.some((item) => isActive(pathname, item));
@@ -155,7 +163,7 @@ export function BottomNav({
                 >
                   <item.icon className={cn("size-5 shrink-0", active ? "text-accent" : "text-ink-soft")} />
                   <span className="min-w-0 flex-1">{item.label}</span>
-                  <NavCount count={counts[item.key]} />
+                  <NavCount count={counts[item.key]} entry={item.key} />
                 </Link>
               </li>
             );

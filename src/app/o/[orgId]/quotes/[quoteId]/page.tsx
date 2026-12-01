@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { CustomerHoldWarning } from "@/features/customer-holds/components/customer-hold-warning";
+import { QuoteApprovalCard } from "@/features/approvals/components/quote-approval-card";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -376,6 +377,12 @@ export default async function QuotePage({ params, searchParams }: Props) {
       {quote.status === "draft" || quote.status === "accepted" ? (
         <div className="mb-4 empty:hidden">
           <CustomerHoldWarning orgId={orgId} customer={{ contactId: quote.contactId, companyId: quote.companyId }} />
+        </div>
+      ) : null}
+      {/* APR-02 / DSC-02 / QUO-20: an approval before sending (nothing when no rule applies and nothing was asked) */}
+      {hasQuotes ? (
+        <div className="mb-4 empty:hidden">
+          <QuoteApprovalCard orgId={orgId} quoteId={quote.id} />
         </div>
       ) : null}
       <div className="mb-5 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-ink-soft">

@@ -278,6 +278,15 @@ describe("currency next to every amount", () => {
         const quote = (await q<{ id: string }>("insert into public.quotes (organization_id, title, deal_id) values ($1, 'הצעה עם החלטה', $2) returning id", [org, deal])).rows[0].id;
         await q("insert into public.quote_decisions (organization_id, quote_id, decision, content_sha256) values ($1, $2, 'rejected', $3)", [org, quote, "0".repeat(64)]);
       },
+      // APR-01: an amount rule; APR-02: a request keeps the quote's amount when asked
+      approval_rules: async (q) => {
+        await q("insert into public.approval_rules (organization_id, kind, threshold_agorot, approver_kind, approver_role) values ($1, 'quote_amount', 1000, 'role', 'admin')", [org]);
+      },
+      approval_requests: async (q) => {
+        const deal = (await q<{ id: string }>("insert into public.deals (organization_id, name, pipeline_id, stage_id) values ($1, 'עסקה עם בקשת אישור', $2, $3) returning id", [org, pipe.pipelineId, pipe.stages[0].id])).rows[0].id;
+        const quote = (await q<{ id: string }>("insert into public.quotes (organization_id, title, deal_id) values ($1, 'הצעה עם בקשת אישור', $2) returning id", [org, deal])).rows[0].id;
+        await q("insert into public.approval_requests (organization_id, quote_id, fingerprint, amount_agorot, steps) values ($1, $2, $3, 1000, '[]')", [org, quote, "0".repeat(64)]);
+      },
     };
     expect(tables.filter((table) => !(table in SAMPLE_ROWS)), "add a sample row for every table with a currency").toEqual([]);
     await asAdmin(async (q) => {

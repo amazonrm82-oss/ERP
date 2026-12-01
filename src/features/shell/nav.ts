@@ -6,6 +6,7 @@ import {
   BuildingIcon,
   CalendarIcon,
   ChartIcon,
+  CheckIcon,
   CheckSquareIcon,
   HomeIcon,
   InboxIcon,
@@ -16,6 +17,7 @@ import {
   TagIcon,
   UsersIcon,
 } from "@/components/ui/icons";
+import { approvalsPath } from "@/features/approvals/paths";
 import { calendarPath } from "@/features/calendar/range";
 import { DEFAULT_MODULES, type OrgModules } from "@/features/modules/modules";
 import { ordersPath } from "@/features/orders/paths";
@@ -47,7 +49,8 @@ export function navItems(
   terms: OrgTerms = DEFAULT_TERMS,
   modules: OrgModules = DEFAULT_MODULES,
   // SPD-01 (owner (190) ב, menu decision of 10 November 2026): only who writes in the business takes a lead, so the waiting leads leave the menu of anyone who cannot write (a viewer, a support session, a read-only business)
-  options: { viewer?: boolean } = {},
+  // APR-02 (owner (571) ב): "אישורים" for owners, admins and managers
+  options: { viewer?: boolean; approvals?: boolean } = {},
 ): NavItem[] {
   const items: NavItem[] = [
     { key: "home", label: "בית", href: paths.org(orgId), icon: HomeIcon, exact: true, mobile: true },
@@ -62,6 +65,8 @@ export function navItems(
     // QUO-16 (owner, 18 October 2026): under "עוד" on a phone. Shown to everyone, like deals and products: the menu does
     // not know the plan's features
     { key: "quotes", label: "הצעות מחיר", href: quotesPath(orgId), icon: QuoteIcon, mobile: false },
+    // APR-02 (owner (571) ב): the approvals waiting for me, under "עוד" on a phone; owners, admins and managers only
+    ...(options.approvals ? [{ key: "approvals", label: "אישורים", href: approvalsPath(orgId), icon: CheckIcon, mobile: false }] : []),
     // ORD-01: under "עוד" on a phone; only while the plan holds orders and the business switched them on (withOrdersPlan)
     { key: "orders", label: "הזמנות", href: ordersPath(orgId), icon: OrderIcon, mobile: false },
     // CAL-02: under "עוד" on a phone; the four bottom-bar places stay as they are

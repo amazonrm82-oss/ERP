@@ -68,6 +68,7 @@ import { isAdminRole } from "@/features/settings/permissions";
 import { editFocusParam } from "@/features/data-quality/completeness";
 import { CompletenessCard } from "@/features/data-quality/components/completeness-card";
 import { DealLinesCard } from "@/features/deal-lines/components/deal-lines-card";
+import { ApprovalCard } from "@/features/approvals/components/quote-approval-card";
 import { BillingFromDealButton } from "@/features/recurring-billing/components/billing-forms";
 import { billingFromDealTexts } from "@/features/recurring-billing/texts";
 import { recurringBillingPath } from "@/features/recurring-billing/paths";
@@ -286,6 +287,11 @@ export default async function DealPage({ params, searchParams }: Props) {
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
         {/* On phones the record's own details come before its history. */}
         <div className="order-2 space-y-5 lg:order-1">
+          {/* APR / DSC-02 (owner (572) ב, (574) א): a discount above the person's ceiling waits for an approval before the
+              deal is won (nothing when no rule applies and nothing was asked) */}
+          <div className="empty:hidden">
+            <ApprovalCard orgId={orgId} type="deal" id={deal.id} />
+          </div>
           <DealLinesCard
             orgId={orgId}
             dealId={deal.id}

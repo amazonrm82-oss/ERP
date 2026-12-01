@@ -29,6 +29,7 @@ import { conversionMapSettingsPath } from "@/features/conversion-map/paths";
 import { leadScoreSettingsPath } from "@/features/lead-score/paths";
 import { validationRulesPath } from "@/features/validation-rules/paths";
 import { branchesPath } from "@/features/branches/paths";
+import { approvalRulesPath } from "@/features/approvals/paths";
 import { retentionSettingsPath } from "@/features/lead-retention/paths";
 import { orgDeletionPath } from "@/features/org-deletion/paths";
 import { personalDataAccessLogPath, privacyCenterPath, privacyReportPath } from "@/features/privacy-center/paths";
@@ -168,6 +169,8 @@ export function settingsGroups(orgId: string, access: SettingsAccess): SettingsG
         { href: quoteTemplatesPath(orgId), label: "תבניות הצעת מחיר", description: "הצעות שמורות עם שורות ותנאים, להתחלה מהירה", icon: FormIcon },
         // QUO-05: everyone sees it; owners and admins change it
         { href: quoteDesignPath(orgId), label: "עיצוב הצעת מחיר", description: "לוגו, צבע, כותרות, פרטי העסק ופרטי הבנק בהצעה, בהזמנה ובדף החשבון ללקוח", icon: FormIcon },
+        // APR-01 / DSC-02: everyone reads the rules; owners and admins change them
+        { href: approvalRulesPath(orgId), label: "אישורים", description: "מתי הצעת מחיר צריכה אישור מנהל לפני שליחה, ומי מאשר", icon: CheckSquareIcon },
         // PL-01: everyone reads the price lists; owners and admins edit them. Hidden without the capability.
         // QUO-07: kept quotes whose deal and contact were purged; owners, admins and managers by role read them
         ...(access.keptQuotes ?? access.admin

@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { BackIcon } from "@/components/ui/icons";
+import { ApprovalCard } from "@/features/approvals/components/quote-approval-card";
 import { DeletePriceList } from "@/features/price-lists/components/delete-price-list";
 import { PriceListForm } from "@/features/price-lists/components/price-list-form";
 import { PriceListLineForm } from "@/features/price-lists/components/price-list-line-form";
@@ -70,6 +71,9 @@ export default async function PriceListPage({ params }: Props) {
           <span>{validityText(list)}</span>
         </p>
       </div>
+
+      {/* owner (575) ב: a discounted list is approved once, for the list */}
+      <ApprovalCard orgId={orgId} type="price_list" id={list.id} />
 
       <Card aria-labelledby="price-list-lines-title">
         <CardHeader

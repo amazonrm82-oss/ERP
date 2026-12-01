@@ -1552,6 +1552,50 @@ export type BranchRow = {
   updated_at: string;
 };
 
+// APR-01 / DSC-02: an approval rule (migration approvals). kind quote_discount (threshold_bp) | quote_amount
+// (threshold_agorot); requester_roles ⊆ admin|manager|member; approver_kind team_manager | role (approver_role) | user.
+export type ApprovalRuleRow = {
+  id: string;
+  organization_id: string;
+  kind: string;
+  threshold_bp: number | null;
+  threshold_agorot: number | null;
+  currency: string;
+  requester_roles: string[];
+  approver_kind: string;
+  approver_role: string | null;
+  approver_user_id: string | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+// APR-02: an approval request for a quote (written only by the approval RPCs)
+export type ApprovalRequestRow = {
+  id: string;
+  organization_id: string;
+  subject_type: string;
+  // exactly one of the four, by subject_type (owner (572) ב, (575) ב; migration approvals_orders_deals)
+  quote_id: string | null;
+  order_id: string | null;
+  deal_id: string | null;
+  price_list_id: string | null;
+  requested_by: string | null;
+  requester_role: string | null;
+  fingerprint: string;
+  discount_bp: number | null;
+  amount_agorot: number | null;
+  currency: string;
+  steps: Json;
+  status: string;
+  note: string | null;
+  decided_by: string | null;
+  decided_at: string | null;
+  decision_note: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 // BRN-01: a member's default branch (one row per member)
 export type MemberDefaultBranchRow = {
   id: string;
@@ -2401,6 +2445,11 @@ export type PriceListRow = {
   // owner, 13 October 2026: one VAT mode for every price in the list; starts from the business's setting
   // (trigger price_lists_vat) and is locked once the list has lines (hint price_lists:vat_locked)
   prices_include_vat: boolean;
+  // owner (575) ב: who last changed the list's pricing (server only); a list last changed by an owner or admin needs no
+  // approval (migration approvals_orders_deals)
+  pricing_changed_by: string | null;
+  pricing_changed_role: string | null;
+  pricing_changed_at: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -2420,6 +2469,10 @@ export type PriceListLineRow = {
   currency: string;
   created_at: string;
   updated_at: string;
+  // owner (575) ב, review item 2: who last changed the line's pricing (server only)
+  pricing_changed_by: string | null;
+  pricing_changed_role: string | null;
+  pricing_changed_at: string | null;
 };
 
 // QUO-05: the design of quotes, one row per business (migration quote_design).
@@ -3926,6 +3979,33 @@ export type Database = {
         { organization_id: string; name: string; address?: string | null; phone?: string | null; working_hours?: Json | null; contact_user_id?: string | null; is_active?: boolean },
         { name?: string; address?: string | null; phone?: string | null; working_hours?: Json | null; contact_user_id?: string | null; is_active?: boolean }
       >;
+      // APR-01: the organization and the kind are fixed (column-level grants)
+      approval_rules: Table<
+        ApprovalRuleRow,
+        {
+          organization_id: string;
+          kind: string;
+          threshold_bp?: number | null;
+          threshold_agorot?: number | null;
+          currency?: string;
+          requester_roles?: string[];
+          approver_kind: string;
+          approver_role?: string | null;
+          approver_user_id?: string | null;
+          is_active?: boolean;
+        },
+        {
+          threshold_bp?: number | null;
+          threshold_agorot?: number | null;
+          requester_roles?: string[];
+          approver_kind?: string;
+          approver_role?: string | null;
+          approver_user_id?: string | null;
+          is_active?: boolean;
+        }
+      >;
+      // APR-02: read only; written by the approval RPCs
+      approval_requests: ReadOnlyTable<ApprovalRequestRow>;
       // BRN-01: the organization and the member are fixed
       member_default_branches: Table<
         MemberDefaultBranchRow,
@@ -5469,6 +5549,16 @@ export type Database = {
       quote_template_save: { Args: { p_org: string; p_quote: string; p_name: string }; Returns: string };
       // QUO-07: marks a draft as sent (definer): its number, the customer names, status 'sent'
       quote_send: { Args: { p_org: string; p_quote: string }; Returns: Json };
+      // APR-01 / APR-02: the quote's approval state, asking, deciding, withdrawing, and the approvals page (definers)
+      quote_approval_state: { Args: { p_org: string; p_quote: string }; Returns: Json };
+      approval_request_quote: { Args: { p_org: string; p_quote: string; p_note?: string | null }; Returns: Json };
+      approval_decide: { Args: { p_org: string; p_request: string; p_decision: string; p_note?: string | null }; Returns: Json };
+      approval_withdraw: { Args: { p_org: string; p_request: string }; Returns: Json };
+      approval_inbox: { Args: { p_org: string }; Returns: Json };
+      approval_waiting_count: { Args: { p_org: string }; Returns: number };
+      // APR (owner (572) ב): an order's or a deal's approval state, and asking for it
+      approval_state: { Args: { p_org: string; p_type: string; p_id: string }; Returns: Json };
+      approval_request: { Args: { p_org: string; p_type: string; p_id: string; p_note?: string | null }; Returns: Json };
       // PRV-03: what removing a person takes (owners/admins, second step) and the removal itself (pasted by hand, 020520)
       privacy_erase_preview: { Args: { p_org: string; p_type: string; p_id: string; p_extra?: Json }; Returns: Json };
       privacy_erase_person: {

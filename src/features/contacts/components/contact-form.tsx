@@ -36,7 +36,8 @@ export function ContactForm({
   companies: CompanyOption[] | null;
   fields: FieldDefinition[];
   types: RecordType[];
-  priceLists: BillingPriceList[];
+  // null: the person may not set a customer's price list (owner (575) ב)
+  priceLists: BillingPriceList[] | null;
   // WAB-06: starting values from something shared to the app (phone, email); still editable
   prefill?: Record<string, string>;
   // WAB-06: called with the new contact instead of going to its page (the share screen saves a note on it first)

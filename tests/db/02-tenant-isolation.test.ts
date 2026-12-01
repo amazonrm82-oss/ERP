@@ -310,6 +310,18 @@ describe("tenant isolation", () => {
     await asAdmin((q) => q("insert into public.invoice_document_inbox (organization_id, provider, provider_document_id, doc_type, number, doc_date, amount_agorot) values ($1, 'fake', 'fake_doc_tenant', 'tax_invoice', '1', '2026-11-01', 100)", [orgA]));
     // QUO-10: the customer opened A's quote (written by the server only)
     await asAdmin((q) => q("insert into public.quote_views (organization_id, quote_id) values ($1, $2)", [orgA, ids.quoteA]));
+    // APR-01 / APR-02: an approval rule of A (switched off, so it asks nothing in these tests) and a request for A's quote
+    // (written only by the approval RPCs; no client write grant)
+    await asAdmin(async (q) => {
+      await q(
+        "insert into public.approval_rules (organization_id, kind, threshold_bp, approver_kind, is_active) values ($1, 'quote_discount', 1000, 'team_manager', false)",
+        [orgA],
+      );
+      await q(
+        "insert into public.approval_requests (organization_id, quote_id, requested_by, fingerprint, steps) values ($1, $2, $3, repeat('0', 64), '[]')",
+        [orgA, ids.quoteA, a.id],
+      );
+    });
     // PRV-05: the record view log (written by the server only)
     await asAdmin((q) => q("insert into public.record_views (organization_id, user_id, entity_type, entity_id, kind, hour) values ($1, $2, 'lead', $3, 'card', date_trunc('hour', now()))", [orgA, a.id, ids.leadA]));
     // FLD-12 (542) ב, (543) ב: A's stored computed values of its lead and their state (written by the server only)
@@ -462,6 +474,19 @@ describe("tenant isolation", () => {
     await asAdmin((q) =>
       q("insert into public.order_decisions (organization_id, order_id, decision, content_sha256, ip) values ($1, $2, 'rejected', repeat('0', 64), '203.0.113.7')", [orgA, ids.orderA]),
     );
+    // APR (owner (572) ב): approval requests of A's order and deal (written only by the approval RPCs)
+    await asAdmin(async (q) => {
+      await q("insert into public.approval_requests (organization_id, subject_type, order_id, requested_by, fingerprint, steps) values ($1, 'order', $2, $3, repeat('0', 64), '[]')", [
+        orgA,
+        ids.orderA,
+        a.id,
+      ]);
+      await q("insert into public.approval_requests (organization_id, subject_type, deal_id, requested_by, fingerprint, steps) values ($1, 'deal', $2, $3, repeat('0', 64), '[]')", [
+        orgA,
+        ids.dealA,
+        a.id,
+      ]);
+    });
     // SGN-02: a document sent for signature and its signature are written only by the definer functions (no client grant)
     ids.signatureDocA = await asAdmin(async (q) =>
       (
@@ -569,6 +594,9 @@ describe("tenant isolation", () => {
     // BRN-01
     "branches",
     "member_default_branches",
+    // APR-01 / APR-02
+    "approval_rules",
+    "approval_requests",
     // BIZ-05, also seeded
     "prefill_forms",
     // DEAL-03, also seeded
@@ -879,6 +907,9 @@ describe("tenant isolation", () => {
       validation_rules: "message = message",
       branches: "name = name",
       member_default_branches: "branch_id = branch_id",
+      approval_rules: "is_active = is_active",
+      // no client write grant at all (the approval RPCs write): a permission error is the expected outcome
+      approval_requests: "status = status",
       prefill_forms: "name = name",
       deal_loss_reasons: "name = name",
       deal_contact_roles: "name = name",
@@ -1101,6 +1132,10 @@ describe("tenant isolation", () => {
       ["insert into public.validation_rules (organization_id, object_type, conditions, message) values ($1, 'lead', '[{\"field\": \"builtin:phone\", \"op\": \"empty\"}]', 'x')", [orgA]],
       ["insert into public.branches (organization_id, name) values ($1, 'x')", [orgA]],
       ["insert into public.member_default_branches (organization_id, user_id, branch_id) values ($1, $2, $3)", [orgA, b.id, ids.branchA]],
+      ["insert into public.approval_rules (organization_id, kind, threshold_bp, approver_kind) values ($1, 'quote_discount', 10, 'team_manager')", [orgA]],
+      ["insert into public.approval_requests (organization_id, quote_id, fingerprint, steps) values ($1, $2, repeat('1', 64), '[]')", [orgA, ids.quoteA]],
+      ["insert into public.approval_requests (organization_id, subject_type, order_id, fingerprint, steps) values ($1, 'order', $2, repeat('1', 64), '[]')", [orgA, ids.orderA]],
+      ["insert into public.approval_requests (organization_id, subject_type, deal_id, fingerprint, steps) values ($1, 'deal', $2, repeat('1', 64), '[]')", [orgA, ids.dealA]],
       ["insert into public.prefill_forms (organization_id, name, record_type, title, fields) values ($1, 'x', 'contact', 'x', '{email}')", [orgA]],
       ["insert into public.deal_loss_reasons (organization_id, name) values ($1, 'x')", [orgA]],
       ["insert into public.deal_contact_roles (organization_id, name) values ($1, 'x')", [orgA]],
@@ -1280,6 +1315,8 @@ describe("tenant isolation", () => {
       // touch_row stamps updated_at on any update the policy lets through; the SET reads no column, so the update policy
       // alone decides (a read like branch_id = branch_id would bring in the select policy and hide a weak update one)
       ["member_default_branches", `branch_id = '${ids.branchA}'`, "updated_at > created_at"],
+      ["approval_rules", "threshold_bp = 7777", "threshold_bp = 7777"],
+      ["approval_requests", "status = 'approved'", "status = 'approved'"],
       ["prefill_forms", "title = 'HACKED'", "title = 'HACKED'"],
       ["deal_loss_reasons", "is_active = false", "not is_active"],
       ["deal_contact_roles", "is_active = false", "not is_active"],

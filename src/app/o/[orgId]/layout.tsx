@@ -13,6 +13,7 @@ import { MonitoringIdentity } from "@/features/monitoring/components/monitoring-
 import { RememberOrg } from "@/features/shortcuts/components/remember-org";
 import { withOrdersPlan } from "@/features/modules/modules";
 import { countUnownedLeads } from "@/features/leads/waiting";
+import { countWaitingApprovals } from "@/features/approvals/queries";
 import { getOrgModules } from "@/features/modules/queries";
 import { getOrgTerms } from "@/features/terminology/queries";
 import { SystemBanners } from "@/features/system-banners/components/system-banners";
@@ -105,7 +106,9 @@ export default async function OrgLayout({ children, params }: Props) {
     );
   }
   const hasThemeCookie = (await cookies()).has(THEME_COOKIE);
-  const [notifications, unread, branding, trialEnd, frame, terms, storedModules, quickSale, unownedLeads] = await Promise.all([
+  // APR-02 (owner (571) ב): owners, admins and managers see "אישורים" with what waits for their decision
+  const approver = context.role === "owner" || context.role === "admin" || context.role === "manager";
+  const [notifications, unread, branding, trialEnd, frame, terms, storedModules, quickSale, unownedLeads, waitingApprovals] = await Promise.all([
     listNotifications(org.id, user.id, 8),
     countUnread(org.id, user.id),
     getOrgBranding(org.id),
@@ -120,13 +123,15 @@ export default async function OrgLayout({ children, params }: Props) {
     context.canWrite ? quickSaleOffered(org.id) : Promise.resolve(false),
     // SPD-01: the leads nobody owns, next to "לידים שמחכים", for who can take them; a failed read shows no counter
     context.canWrite ? countUnownedLeads(org.id).catch(() => null) : Promise.resolve(null),
+    // APR-02: one count call; a failed read shows no counter and never breaks the page
+    approver ? countWaitingApprovals(org.id).catch(() => null) : Promise.resolve(null),
   ]);
   // ORD-01: orders show only while the plan holds them too; asked only when the business switched them on, and a failed
   // read hides them (the menu never breaks the page)
   const ordersInPlan = storedModules.orders ? await orgHasFeature(org.id, "orders").catch(() => false) : false;
   const modules = withOrdersPlan(storedModules, ordersInPlan);
   const { syncTheme, whatsNewUnread, tourSeenAt } = frame;
-  const navCounts = { waiting: modules.leads ? unownedLeads : null };
+  const navCounts = { waiting: modules.leads ? unownedLeads : null, approvals: waitingApprovals };
   // BIL-08: while the business is in the trial-end transition its line says what comes next
   const notice = trialEnd ? trialEndBannerText(trialEnd) : ORG_STATUS_NOTICES[org.status];
 
@@ -153,7 +158,7 @@ export default async function OrgLayout({ children, params }: Props) {
           </Link>
         </div>
         <div className="flex-1 overflow-y-auto px-3 py-2">
-          <SidebarNav orgId={org.id} terms={terms} modules={modules} counts={navCounts} viewer={!context.canWrite} />
+          <SidebarNav orgId={org.id} terms={terms} modules={modules} counts={navCounts} viewer={!context.canWrite} approvals={approver} />
         </div>
       </aside>
 
@@ -245,6 +250,7 @@ export default async function OrgLayout({ children, params }: Props) {
         modules={modules}
         counts={navCounts}
         viewer={!context.canWrite}
+        approvals={approver}
         extra={[
           { href: paths.notifications(org.id), label: "התראות" },
           { href: paths.orgHelp(org.id), label: "מרכז עזרה" },

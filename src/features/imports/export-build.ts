@@ -141,6 +141,9 @@ export const EXPORT_TABLES: ReadonlyArray<ExportTable> = [
   { table: "quote_decisions", file: "quote_decisions.csv" },
   // QUO-10: when the customer opened each quote
   { table: "quote_views", file: "quote_views.csv" },
+  // APR-01 / APR-02: the approval rules, and the approvals asked for quotes before they were sent
+  { table: "approval_rules", file: "approval_rules.csv" },
+  { table: "approval_requests", file: "approval_requests.csv" },
   // LIB-02: the library items sent to records by a tracked link, and when the customer opened them (never the token)
   { table: "library_links", file: "library_links.csv" },
   // MSG-03: messages sent to or received from leads and contacts (no content: ids, codes, status and times)

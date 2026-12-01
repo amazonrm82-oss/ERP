@@ -42,11 +42,11 @@ afterAll(closePool);
 // RPT-04 / RPT-05 (migration 20261006021411_report_builder.sql; cb026a6c864b8e83d9bc2e2c7cdddeed before): 021405's body with
 // 'custom_reports' and 'dashboards' added to the closed landing list after 'orders' (built capabilities of PLAN_CAPABILITIES);
 // rechecked: nothing else changed (no new field, table, argument or grant; the grants re-asserted: anon and authenticated only).
-// AUT-10..AUT-12 (migration 20261006021420_automation_waits_branches.sql; bec6d81e1424052513b10395030a2663 before): 021411's
-// body with 'automation_flows' added to the closed landing list after 'branches' (owner (583) ב, pro and up; a built
-// capability of PLAN_CAPABILITIES); rechecked: nothing else changed (no new field, table, argument or grant; the grants
-// re-asserted: anon and authenticated only).
-const REVIEWED_BODY_MD5 = "fa6ca283e57af6ef5a3f75428727653a";
+// APR-01 (migration 20261006021421_approvals.sql; fa6ca283e57af6ef5a3f75428727653a before): 021420's body with 'approvals'
+// added to the closed landing list after 'computed_fields' (owner (527) ב, pro and up; a built capability of
+// PLAN_CAPABILITIES); rechecked: nothing else changed (no new field, table, argument or grant; the grants re-asserted: anon
+// and authenticated only).
+const REVIEWED_BODY_MD5 = "037dcad75a010ad8a7bd49fd4edabe3c";
 
 type PublicPlan = Record<string, unknown> & { key: string; availability: string; limits: Record<string, unknown>; features: string[] };
 

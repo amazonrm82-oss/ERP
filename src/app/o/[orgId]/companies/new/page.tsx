@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { Card, CardBody } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
 import { CompanyForm } from "@/features/companies/components/company-form";
+import { canSetCustomerPriceList } from "@/features/billing/queries";
 import { listPriceLists } from "@/features/price-lists/queries";
 import { listFieldDefinitions } from "@/features/custom-fields/queries";
 import { listRecordTypes } from "@/features/record-type-options/queries";
@@ -28,14 +29,19 @@ export default async function NewCompanyPage({ params }: Props) {
     );
   }
 
-  const [fields, types, priceLists] = await Promise.all([listFieldDefinitions(orgId, "company"), listRecordTypes(orgId, "company"), listPriceLists(orgId)]);
+  const [fields, types, priceLists, canSetPriceList] = await Promise.all([
+    listFieldDefinitions(orgId, "company"),
+    listRecordTypes(orgId, "company"),
+    listPriceLists(orgId),
+    canSetCustomerPriceList(orgId),
+  ]);
 
   return (
     <div className="max-w-2xl">
       <PageHeader title="חברה חדשה" back={back} />
       <Card>
         <CardBody>
-          <CompanyForm orgId={orgId} fields={fields} types={types} priceLists={priceLists} />
+          <CompanyForm orgId={orgId} fields={fields} types={types} priceLists={canSetPriceList ? priceLists : null} />
         </CardBody>
       </Card>
     </div>

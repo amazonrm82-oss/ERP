@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { CustomerHoldWarning } from "@/features/customer-holds/components/customer-hold-warning";
+import { ApprovalCard } from "@/features/approvals/components/quote-approval-card";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
@@ -167,6 +168,10 @@ export default async function OrderPage({ params }: Props) {
           <CustomerHoldWarning orgId={orgId} customer={{ contactId: order.contactId, companyId: order.companyId }} />
         </div>
       ) : null}
+      {/* APR / DSC-02 (owner (572) ב): a draft's discount above the person's ceiling waits for an approval */}
+      <div className="mb-4 empty:hidden">
+        <ApprovalCard orgId={orgId} type="order" id={order.id} />
+      </div>
       <div className="mb-5 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-ink-soft">
         <OrderStatusBadge status={order.status} />
         <span>{orderSourceLabels(terms)[order.source]}</span>

@@ -94,6 +94,8 @@ export const PLAN_CAPABILITIES: readonly PlanCapability[] = [
   { feature: "validation_rules", label: "כללי אימות: תנאי שחוסם שמירה, עם הודעה שלכם", built: true },
   // FLD-12 (owner, 26 November 2026, answer (527) ב): pro and up
   { feature: "computed_fields", label: "שדות מחושבים: נוסחה, סיכום מרשומות מקושרות ומספור רץ", built: true },
+  // APR-01, APR-02, DSC-02, QUO-20 (owner, 26 November 2026, answer (527) ב): pro and up
+  { feature: "approvals", label: "אישור מנהל להנחה חריגה או להצעה גדולה לפני שליחה", built: true },
   // BRN-01, BRN-02 (owner, 26 November 2026, answer (527) ב): the business plan only
   { feature: "branches", label: "סניפים: סניף על לידים, עסקאות, פגישות ומסמכים, וחלוקת לידים לפי סניף", built: true },
   // AUT-10..AUT-12 (owner, 30 November 2026, answer (583) ב): pro and up

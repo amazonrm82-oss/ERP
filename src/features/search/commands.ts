@@ -4,6 +4,7 @@
 // roles and extra permissions, modules switched off (LEAD-08), the plan (orders, price lists) and the business's own
 // words (FLD-10). Opening a command only navigates; every screen still checks its own rights.
 
+import { approvalsPath } from "@/features/approvals/paths";
 import type { OrgModules } from "@/features/modules/modules";
 import { settingsGroups, type SettingsAccess } from "@/features/settings/sections";
 import { createItems, navItems } from "@/features/shell/nav";
@@ -60,6 +61,8 @@ export function buildCommands(orgId: string, terms: OrgTerms, modules: OrgModule
   // the places of the user menu and the phone's "עוד" sheet
   commands.push(
     { key: "nav:notifications", group: "navigate", label: "התראות", hint: null, href: paths.notifications(orgId), keywords: [...NAVIGATE_WORDS, "notifications"] },
+    // APR-02: the quotes waiting for my approval, and my own requests (reached from the notices and the quote screen too)
+    { key: "nav:approvals", group: "navigate", label: "בקשות אישור", hint: null, href: approvalsPath(orgId), keywords: [...NAVIGATE_WORDS, "אישור", "אישורים", "approvals"] },
     { key: "nav:help", group: "navigate", label: "מרכז עזרה", hint: null, href: paths.orgHelp(orgId), keywords: [...NAVIGATE_WORDS, "עזרה", "help"] },
     { key: "nav:switch", group: "navigate", label: "החלפת עסק", hint: null, href: paths.home, keywords: [...NAVIGATE_WORDS, "עסקים"] },
   );

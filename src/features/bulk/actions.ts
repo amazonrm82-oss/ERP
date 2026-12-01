@@ -68,6 +68,8 @@ export type BulkOutcome = {
   undo: BulkUndo;
   tasks?: { created: number; existing: number; failed: number };
   missing?: { count: number; reason: string };
+  // APR (owner (574) א): deals not moved into won because their discount waits for an approval
+  approval?: { count: number };
 };
 
 const TASK_STATUSES = ["open", "done", "cancelled"] as const;
@@ -196,6 +198,7 @@ export async function bulkAction(orgId: string, object: BulkObject, ids: string[
   let changed: BeforeRow[] = [];
   let undoRows: BulkUndoRow[] = [];
   let tasks: BulkOutcome["tasks"];
+  let approvalWaits = 0;
   switch (change.kind) {
     case "owner": {
       if (change.ownerId !== null && !isUuid(change.ownerId)) return fail("יש לבחור אחראי.");
@@ -263,6 +266,7 @@ export async function bulkAction(orgId: string, object: BulkObject, ids: string[
           .eq("id", row.id)
           .is("deleted_at", null)
           .select("id");
+        if (rowError?.hint === "approval:deal_required") approvalWaits += 1;
         return !rowError && data.length > 0;
       });
       undoRows = changed.map((row) => ({
@@ -318,6 +322,7 @@ export async function bulkAction(orgId: string, object: BulkObject, ids: string[
     undo: { kind: change.kind, rows: undoRows },
     ...(tasks ? { tasks } : {}),
     ...(missing ? { missing } : {}),
+    ...(approvalWaits > 0 ? { approval: { count: approvalWaits } } : {}),
   });
 }
 

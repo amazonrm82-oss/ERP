@@ -352,6 +352,10 @@ const RERUN = [
   migrationFile("_automation_chaining.sql"),
   // AUT-10 redefines public.plans_public(), app.automation_run_steps() and app.automations_flow_check() last
   migrationFile("_automation_waits_branches.sql"),
+  // APR-01 redefines app.plan_key_defaults() and public.plans_public() last (the approvals key)
+  migrationFile("_approvals.sql"),
+  // APR (owner (572) ב) redefines the approval functions of _approvals.sql last
+  migrationFile("_approvals_orders_deals.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

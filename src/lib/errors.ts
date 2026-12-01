@@ -29,6 +29,9 @@ type ErrorLike = {
 };
 
 export const GENERIC_ERROR = "משהו השתבש. נסו שוב בעוד רגע.";
+
+/** APR (owner (574) א): the first sentence of a refused won move. */
+export const APPROVAL_DEAL_REQUIRED = "נדרש אישור הנחה לפני סגירה כזכייה.";
 /** MSG-02 (114) א: the business email (business details) takes Latin letters only; the form and the database say the same. */
 export const BUSINESS_EMAIL_LATIN = "את כתובת האימייל של העסק כותבים באותיות לועזיות בלבד.";
 // Turnstile (owner (275) א, FXS-12): the two texts live in src/features/auth/turnstile.ts, so the verifier (and the landing
@@ -94,6 +97,24 @@ const LIMIT_MESSAGES: Record<string, string> = {
   "custom_field:computed": "שדה מחושב מתמלא לבד. אי אפשר לכתוב בו ערך.",
   "feature:computed_fields": "שדות מחושבים אינם כלולים בחבילה הנוכחית. בעלי העסק רואים את השימוש ב\"הגדרות > חבילה ושימוש\", ושם גם איך מגדילים את החבילה.",
   "computed_fields:max": "אפשר להגדיר עד 20 שדות מחושבים לכל סוג רשומה.",
+  // APR-01, APR-02, DSC-02, QUO-20 (migration approvals)
+  "feature:approvals": "תהליכי אישור אינם כלולים בחבילה הנוכחית. בעלי העסק רואים את השימוש ב\"הגדרות > חבילה ושימוש\", ושם גם איך מגדילים את החבילה.",
+  "approval:required": "ההצעה צריכה אישור לפני שליחה: ההנחה או הסכום שלה מעל מה שנקבע בכללי האישור. בקשו אישור מדף ההצעה.",
+  "approval:pending": "כבר נשלחה בקשת אישור להצעה הזאת. אפשר לחכות לתשובה או לבטל את הבקשה.",
+  "approval:self": "אי אפשר לאשר בקשה שאתם שלחתם.",
+  "approval:not_approver": "הבקשה הזאת לא מחכה לאישור שלכם. אם צריך, פנו למי שביקש או לבעלי העסק.",
+  "approval:no_approver": "אין מי שיכול לאשר את הבקשה: אין בעסק מנהל צוות, בעל תפקיד או משתמש פעיל שהכלל מציין, ואין בעלים או מנהל מערכת אחרים. בעלי העסק יכולים לשנות את כללי האישור.",
+  "approval:decline_note": "כדי לדחות בקשה צריך לכתוב סיבה.",
+  "approval:note": "ההערה ארוכה מדי. קצרו אותה עד 500 תווים ונסו שוב.",
+  "approval_rule:approver": "המאשר שנבחר אינו משתמש פעיל בעסק, או שהוא צופה בלבד. בחרו משתמש אחר.",
+  "approval_rules:max": "אפשר להגדיר עד 50 כללי אישור.",
+  // APR / DSC-02 on orders and deals (owner (572) ב, (574) א; migration approvals_orders_deals)
+  "approval:order_required": "ההזמנה צריכה אישור לפני אישורה: ההנחה בה מעל מה שנקבע בכללי האישור. בקשו אישור מדף ההזמנה.",
+  "approval:deal_required": `${APPROVAL_DEAL_REQUIRED} בקשו אישור בכרטיס "אישור הנחה" בדף העסקה.`,
+  "approval:deal_closed": "אי אפשר לבקש אישור לעסקה שהופסדה או שנמצאת בסל המחזור.",
+  // owner (575) ב: who sets a customer's price list
+  "approval:own_change": "אי אפשר לאשר מחירון ששיניתם מאז האישור האחרון שלו: מאשר אחר או בעלי העסק יכולים לאשר אותו. פנו אליהם.",
+  "customer_price_list:forbidden": "רק בעלים, מנהלי מערכת ומי שעורכים את הקטלוג קובעים מחירון ללקוח. אם צריך מחירון אחר, פנו אליהם.",
   "computed_fields:too_many": "יש יותר מדי רשומות בבקשה אחת. נסו שוב.",
   "computed_field:invalid": "ההגדרות של השדה המחושב אינן תקינות. רעננו את הדף ונסו שוב.",
   "computed_field:rollup": "יש לבחור סיכום מהרשימה.",
@@ -1150,6 +1171,13 @@ export function creditHandOverMessage(leftAgorot: number): string {
   return `סכום הזיכוי גדול ממה שנשאר לזכות במסמך המקורי, כולל זיכויים שממתינים לספק. אפשר לזכות עד ${formatMoney(leftAgorot)} בחשבונית הזו. תקנו את הסכום ונסו שוב.`;
 }
 
+/** APR (owner (574) א): the refusal of a won move (or an order from the deal), by the status of the deal's latest request. */
+export function approvalDealRequiredMessage(status: string): string {
+  if (status === "pending") return `${APPROVAL_DEAL_REQUIRED} הבקשה כבר נשלחה ומחכה לתשובה. אפשר לראות אותה בכרטיס "אישור הנחה" בדף העסקה.`;
+  if (status === "declined") return `${APPROVAL_DEAL_REQUIRED} הבקשה האחרונה נדחתה. אפשר לשנות את המחירים או לבקש שוב בכרטיס "אישור הנחה" בדף העסקה.`;
+  return `${APPROVAL_DEAL_REQUIRED} בקשו אישור בכרטיס "אישור הנחה" בדף העסקה.`;
+}
+
 export function dbErrorMessage(error: unknown, fallback: string = GENERIC_ERROR): string {
   const e = asErrorLike(error);
   if (!e) {
@@ -1175,6 +1203,11 @@ export function dbErrorMessage(error: unknown, fallback: string = GENERIC_ERROR)
     if (hint === "validation_rule:blocked") {
       const own = (e.details ?? e.detail ?? "").trim();
       return own !== "" ? own : "השמירה נחסמה על ידי כלל אימות של העסק. בדקו את הערכים ונסו שוב.";
+    }
+    // APR (owner (574) א): closing a deal as won, or an order from it, waits for a discount approval; the detail is the
+    // status of the deal's latest request
+    if (hint === "approval:deal_required") {
+      return approvalDealRequiredMessage((e.details ?? e.detail ?? "").trim());
     }
     // DOC-14, owner (412) א: a hand credit above what is left names what is left (agorot in the detail)
     if (hint === "invoice_credit:hand_over") {

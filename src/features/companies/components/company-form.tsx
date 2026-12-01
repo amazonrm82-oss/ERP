@@ -20,7 +20,7 @@ import { CompanyFields } from "./company-fields";
 import { ValidationRulesCheck } from "@/features/validation-rules/components/validation-rules-check";
 
 /** New company form. On success the action redirects to the company's page. */
-export function CompanyForm({ orgId, fields, types, priceLists }: { orgId: string; fields: FieldDefinition[]; types: RecordType[]; priceLists: BillingPriceList[] }) {
+export function CompanyForm({ orgId, fields, types, priceLists }: { orgId: string; fields: FieldDefinition[]; types: RecordType[]; priceLists: BillingPriceList[] | null }) {
   const [state, formAction] = useActionState<FormState, FormData>(createCompanyAction.bind(null, orgId), null);
   const failure = state && !state.ok ? state : null;
 

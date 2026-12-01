@@ -1105,6 +1105,13 @@ describe("setup checklist and sample data (USR-04)", () => {
       // AUT-10 redefines public.plans_public() of _report_builder.sql and app.automation_run_steps() /
       // app.automations_flow_check() of _automation_chaining.sql last
       "_automation_waits_branches.sql",
+      // APR-01 redefines app.plan_key_defaults() of _automation_chaining.sql, public.plans_public() of _automation_waits_branches.sql and
+      // public.quote_send() of _quote_payment_schedule.sql last (the approvals key; the approval check before sending)
+      "_approvals.sql",
+      // APR (owner (572) ב) redefines public.order_confirm() of _order_payment_steps.sql, public.order_from_deal() of
+      // _order_line_products.sql, public.quote_win_deal() of _quote_deal_amount.sql and the approval functions of
+      // _approvals.sql last
+      "_approvals_orders_deals.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

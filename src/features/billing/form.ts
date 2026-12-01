@@ -20,5 +20,10 @@ export function billingFromForm<S extends BillingSubject>(formData: FormData, su
   if (!parsed.success) {
     return { ok: false, failure: invalid(parsed.error, formData) };
   }
-  return { ok: true, patch: parsed.data as PatchOf<S> };
+  const patch: Partial<PatchOf<S>> = { ...(parsed.data as PatchOf<S>) };
+  // owner (575) ב: a form without the price-list field (the person may not set it) leaves the stored list alone
+  if (!formData.has("price_list_id")) {
+    delete (patch as { price_list_id?: unknown }).price_list_id;
+  }
+  return { ok: true, patch };
 }

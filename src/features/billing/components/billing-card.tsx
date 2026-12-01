@@ -120,7 +120,7 @@ function BillingEditForm({ orgId, recordId, billing, onDone }: { orgId: string; 
             subject={billing.subject}
             values={failure?.values ?? billingFormValues(billing.own)}
             errors={failure?.fieldErrors ?? {}}
-            priceLists={billing.priceLists}
+            priceLists={billing.canSetPriceList ? billing.priceLists : null}
             fromCompanyHint={billing.subject === "contact" && billing.company !== null}
           />
           <div className="flex flex-wrap gap-2 pt-1">
