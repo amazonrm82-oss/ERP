@@ -3523,6 +3523,24 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   with its reason (never an error); a run that executed a step adds 1; one `system` notice to active owners at 80% and at 100%.
   Manual runs (`manual:` keys) are neither counted nor stopped. `org_plan_usage` lists it. `app.execute_automation` was last
   redefined in 020735, `public.org_plan_usage` in 020735.
+- Automation chaining, versions, waits and branches (AUT-10..AUT-12, migrations 021417-021420; owner 30 November 2026, answers
+  (576)-(583), (590)-(592); plan key `automation_flows`, pro and up; three independent reviews): a change an automation made starts
+  other automations up to depth 3 (`payload.chain`, stamped on the outbox event by trigger `app.outbox_skip_internal` from the
+  transaction settings `app.automation_chain` / `app.automation_chain_parent`, set ONLY while a run's steps run); a rule already in
+  the chain is skipped silently (591 ב); going past depth 3 stops the run, logs it and tells active owners/admins once per rule and
+  day (`app.automation_chain_stop`, `app.automation_chain_notices`). Explicit step `run_automation` (`app.automation_run_other`): a
+  button rule only from a button rule and with a session. Versions (`app.automation_versions`, every saved change of steps,
+  conditions or trigger; `public.automation_versions` / `automation_version_restore`, which keeps the current on/off state, 592 א;
+  `automation_runs.version_no`); only the newest 20 are kept once the hand-pasted 021419 (`app.automation_versions_prune`'s delete) runs,
+  a no-op until then. Waits and branches (021420): steps are 1..60 items the parser accepts (constraint `automations_actions_check` =
+  `app.automation_actions_ok`; at most 10 without flow blocks); wait for a time (up to 365 days) or until a condition (577 ב: not met =
+  the "otherwise" branch, then the run ends, 590 א), branches of up to 5 (578 ב, the first that holds runs). A waiting run keeps its
+  own copy of the steps (579 א) in `app.automation_waits`; pg_cron `crm-automation-waits` (every 5 minutes, `app.resume_automation_waits`,
+  turns per business, back-off 5/15/60 minutes, 60 s budget) resumes it while the rule, the record and the plan key still hold. A run with
+  a session (a button press) never waits; `public.run_dormant_backfill` refuses a rule with a wait. `app.execute_automation`,
+  `app.process_outbox`, `app.retry_automation_run`, `app.automation_runs_retry_plan` and `public.run_manual_automation` were last
+  redefined in 021417-021420. The advisor's findings on the three app tables and `public.automation_versions` are expected.
+  Follow-ups: a merge does not move a waiting run; ended waits are never removed (a hand-pasted delete).
 - Step retries (AUT-06, migration 020755; owner 18, 21 and 25 October 2026): a run that ends failed or partial (not a `manual:` run)
   is tried again up to 3 times, 15 minutes, 1 hour and 6 hours later (`automation_runs.retry_count/next_retry_at/retry_note/
   event_facts`, server only; trigger `automation_runs_retry_plan` sets the first time and `event_facts` through
