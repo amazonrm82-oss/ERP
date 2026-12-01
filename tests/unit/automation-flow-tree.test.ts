@@ -233,7 +233,7 @@ describe("AUT-13: the visual builder renders the tree as cards", () => {
     const { renderToStaticMarkup } = await import("react-dom/server");
     const { FlowEditor } = await import("@/features/automations/components/flow-editor");
     const { draftOf } = await import("@/features/automations/builder-drafts");
-    const drafts = [
+    const drafts = ([
       { type: "create_note", body: "a" },
       { type: "wait_until", amount: "3", unit: "days", conditions: "[]" },
       { type: "wait_else" },
@@ -242,7 +242,7 @@ describe("AUT-13: the visual builder renders the tree as cards", () => {
       { type: "branch_if", conditions: "[]" },
       { type: "branch_else" },
       { type: "branch_end" },
-    ].map(draftOf);
+    ] as Array<Record<string, string>>).map(draftOf);
     const html = renderToStaticMarkup(
       createElement(FlowEditor, {
         drafts,
@@ -251,7 +251,7 @@ describe("AUT-13: the visual builder renders the tree as cards", () => {
         offered: () => true,
         flows: true,
         manual: false,
-        renderFields: (d: { type: string }, i: number, n: number) => createElement("span", { "data-field": `${d.type}:${i}:${n}` }),
+        renderFields: (d: Record<string, string>, i: number, n: number) => createElement("span", { "data-field": `${d.type}:${i}:${n}` }),
       }),
     );
     // the cards and sections a person sees, with their numbers
