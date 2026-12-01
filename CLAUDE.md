@@ -1129,6 +1129,13 @@ and build this CRM here instead. The old code is preserved on the branch
   `app.invoice_issue_open`, `app.invoice_customer`, `public.invoice_issue_claim`, `public.invoice_issue_record`, `app.invoice_issue_cap_take`,
   `app.invoice_issue_late_notice`, `app.document_message_notice` last redefined in 021390 (pins in test 381). The advisor's findings on the
   two retry tables are expected.
+  Since 021424 (RVW-146; an independent review and two delta reviews; applied and md5 checked 1 December 2026) a SERVER request that
+  moves into `failed` (any attempt, any path) fires `invoice_issue_requests_zz_server_failed` (definer, no grants; claims set aside):
+  a cycle still due without a document (customer not erased) gets one `document_not_made` event, its task the 021392 manual text
+  only while the billing is active and the task still holds 021391's "requested" text, and a `system` notice "המסמך לא הופק, יש
+  להפיק אותו ידנית" to `notify_user_id` and active owners/admins (`recurring_cycle:closed` tells nobody); a payment link's maker (else
+  owners/admins) is told through `app.payment_link_notice`, never for an erased customer, `invoice:payment_changed` or
+  `invoice:order_cancelled`. Errors are caught with one warning except 40P01/40001/55P03.
   In use (FLD-12 follow-up, owner 29 and 30 November 2026, answers (540) ב, (542) ב, (543) ב, (547) ב; migration 021410, applied in six
   statement-boundary parts by the lead with the owner's approval of 30 November 2026 and md5 checked (37 functions); an independent review
   and three delta reviews): two OPS-04 job kinds done wholly in the database, `computed.refresh` (payload `{object_type}`) and
@@ -3541,6 +3548,11 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `app.process_outbox`, `app.retry_automation_run`, `app.automation_runs_retry_plan` and `public.run_manual_automation` were last
   redefined in 021417-021420. The advisor's findings on the three app tables and `public.automation_versions` are expected.
   Follow-ups: a merge does not move a waiting run; ended waits are never removed (a hand-pasted delete).
+  Since 021425 (owner (596) ב, RVW-149; an independent review and a delta review; applied and md5 checked 1 December 2026)
+  `app.automation_resume_wait` judges again, only when a step is left to run: a lead converted or in a status of kind converted
+  or disqualified ends the wait `record_closed` ("נעצר: הליד הומר או סומן לא רלוונטי"), the rule's own conditions failing ends it
+  `conditions` (`app.automation_conditions_match`, as AUT-06's retry); both last redefined there with `app.automation_wait_end`.
+  Hours and weekday conditions are judged at that moment too (owner questions 597-598 open, built as (א)).
 - Approvals (APR-01, APR-02, DSC-02, QUO-20, migrations 021421-021423, applied by the courier and md5 checked 1 December 2026; owner
   answers (560)-(575), (593) ב; plan key `approvals`, pro and up; independent reviews): `public.approval_rules` (owners/admins, column
   grants, `app.approval_rules_guard`) and `public.approval_requests` (server-written; select by `app.approval_request_approver`) for quotes,
