@@ -444,6 +444,6 @@ describe("punch card alerts (PKG-03)", () => {
       if (cron.n === 0) return null;
       return one<{ schedule: string }>(q, "select schedule from cron.job where jobname = 'crm-punch-card-alerts'");
     });
-    if (job !== null) expect(job).toEqual({ schedule: "*/15 * * * *" });
+    if (job !== null) expect(job).toEqual({ schedule: "12,27,42,57 * * * *" }); // RVW-152 (cron_spread)
   });
 });
