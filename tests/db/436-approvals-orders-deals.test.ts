@@ -875,6 +875,150 @@ describe("approvals on orders and deals (APR, DSC-02; owner 572, 574)", () => {
     }
   });
 
+  it("second review of 575 ב: the customer's own list, kept stamps, catalog price changes, the set of changers, the day of the check", async () => {
+    await features({ ...ON, price_lists: true, granular_permissions: true });
+    const grant = (u: U) =>
+      asAdmin((q) =>
+        q(
+          "insert into public.member_permissions (organization_id, user_id, permissions) values ($1, $2, '{edit_catalog}') on conflict (organization_id, user_id) do update set permissions = '{edit_catalog}'",
+          [org, u.id],
+        ),
+      );
+    await grant(member);
+    await grant(manager);
+    const mgr2 = await addMember(org, owner.id, "manager", "aod-mgr2");
+    try {
+      const newProduct = (name: string, price = 10000) =>
+        run(owner, async (q) => (await one<{ id: string }>(q, "insert into public.products (organization_id, name, price_agorot) values ($1, $2, $3) returning id", [org, name, price])).id);
+      const newList = (u: U, name: string) =>
+        run(u, async (q) => (await one<{ id: string }>(q, "insert into public.price_lists (organization_id, name) values ($1, $2) returning id", [org, name])).id);
+      const addLine = (u: U, list: string, product: string, price: number) =>
+        run(u, (q) => q("insert into public.price_list_lines (organization_id, price_list_id, product_id, price_agorot) values ($1, $2, $3, $4)", [org, list, product, price]));
+      const listState = async (list: string, u: U = owner) =>
+        run(u, async (q) => (await one<{ r: Row }>(q, "select public.approval_state($1, 'price_list', $2) as r", [org, list])).r);
+      const askList = async (u: U, list: string) =>
+        run(u, async (q) => (await one<{ r: Row }>(q, "select public.approval_request($1, 'price_list', $2) as r", [org, list])).r);
+      const order = async (customer: { contact?: string; company?: string }, product: string, list: string, price: number) => {
+        const id = await run(owner, async (q) =>
+          (await one<{ id: string }>(q, "insert into public.orders (organization_id, contact_id, company_id) values ($1, $2, $3) returning id", [org, customer.contact ?? null, customer.company ?? null])).id,
+        );
+        await run(owner, (q) =>
+          q("insert into public.order_lines (organization_id, order_id, name, product_id, unit_price_agorot, price_source, price_list_id) values ($1, $2, 'מוצר', $3, $4, 'price_list', $5)", [
+            org,
+            id,
+            product,
+            price,
+            list,
+          ]),
+        );
+        return id;
+      };
+      const measured = async (id: string) => {
+        // read as the server (a binned customer hides the order from the people who would ask)
+        const r = await asAdmin(async (q) => {
+          await q("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: owner.id, role: "authenticated" })]);
+          return (await one<{ r: Row }>(q, "select app.approval_subject($1, 'order', $2, 'member') as r", [org, id])).r;
+        });
+        return { below_list: r.below_list, discount_bp: r.discount_bp };
+      };
+
+      // item 1: the subject's company lends its list only without a contact or as the contact's own company; the bin counts
+      const product = await newProduct("מוצר לקוח");
+      const companyList = await newList(owner, "מחירון חברה");
+      await addLine(owner, companyList, product, 1000);
+      const listCompany = await run(owner, async (q) => (await one<{ id: string }>(q, "insert into public.companies (organization_id, name, price_list_id) values ($1, 'חברה עם מחירון', $2) returning id", [org, companyList])).id);
+      const otherCompany = await run(owner, async (q) => (await one<{ id: string }>(q, "insert into public.companies (organization_id, name) values ($1, 'חברה אחרת') returning id", [org])).id);
+      const person = await run(owner, async (q) => (await one<{ id: string }>(q, "insert into public.contacts (organization_id, first_name, company_id) values ($1, 'איש קשר', $2) returning id", [org, otherCompany])).id);
+      expect(await measured(await order({ company: listCompany }, product, companyList, 1000))).toEqual({ below_list: false, discount_bp: 0 });
+      expect(await measured(await order({ contact: person, company: listCompany }, product, companyList, 1000))).toEqual({ below_list: true, discount_bp: 9000 });
+      const byCompany = await order({ company: listCompany }, product, companyList, 1000);
+      await asAdmin((q) => q("update public.companies set deleted_at = now() where id = $1", [listCompany]));
+      expect(await measured(byCompany)).toEqual({ below_list: true, discount_bp: 9000 });
+      await asAdmin((q) => q("update public.companies set deleted_at = null where id = $1", [listCompany]));
+      const listed = await run(owner, async (q) => (await one<{ id: string }>(q, "insert into public.contacts (organization_id, first_name, price_list_id) values ($1, 'לקוח מחירון', $2) returning id", [org, companyList])).id);
+      const byContact = await order({ contact: listed }, product, companyList, 1000);
+      expect(await measured(byContact)).toEqual({ below_list: false, discount_bp: 0 });
+      await asAdmin((q) => q("update public.contacts set deleted_at = now() where id = $1", [listed]));
+      expect(await measured(byContact)).toEqual({ below_list: true, discount_bp: 9000 });
+      await asAdmin((q) => q("update public.contacts set deleted_at = null where id = $1", [listed]));
+
+      // item 5: a list valid when the order was made but expired now counts at the check
+      const late = await order({ contact: listed }, product, companyList, 1000);
+      await asAdmin(async (q) => {
+        await q("set local session_replication_role = replica");
+        await q("update public.orders set order_date = current_date - 10 where id = $1", [late]);
+        await q("update public.price_lists set valid_from = current_date - 20, valid_to = current_date - 1 where id = $1", [companyList]);
+      });
+      expect(await measured(late)).toEqual({ below_list: true, discount_bp: 9000 });
+
+      // item 2: an admin's tier-only edit keeps the member's stamp
+      const tiers = await newList(owner, "מחירון שכבות");
+      const tierProduct = await newProduct("מוצר שכבות");
+      await addLine(member, tiers, tierProduct, 5000);
+      await run(admin, (q) => q("update public.price_list_lines set min_quantity = 3 where price_list_id = $1", [tiers]));
+      expect(await listState(tiers)).toMatchObject({ needed: true, discount_bp: 5000 });
+      // an admin's removal of its own line leaves the member's line measured
+      const extra = await newProduct("מוצר נוסף");
+      await addLine(admin, tiers, extra, 9000);
+      await run(admin, (q) => q("delete from public.price_list_lines where price_list_id = $1 and product_id = $2", [tiers, extra]));
+      expect(await listState(tiers)).toMatchObject({ needed: true, discount_bp: 5000 });
+      // a line with no stamp is measured
+      const unknown = await newList(owner, "מחירון ללא חותמת");
+      await addLine(owner, unknown, extra, 2000);
+      expect(await listState(unknown)).toMatchObject({ needed: false });
+      await asAdmin(async (q) => {
+        await q("select set_config('app.price_list_line_restamp', $1, true)", [extra]);
+        await q("update public.price_list_lines set pricing_changed_by = null, pricing_changed_role = null, pricing_changed_at = null where price_list_id = $1", [unknown]);
+      });
+      expect(await listState(unknown)).toMatchObject({ needed: true, discount_bp: 8000 });
+
+      // item 3: a catalog editor's price rise turns an admin's fixed price into a measured discount
+      const rising = await newProduct("מוצר מתייקר", 100);
+      const fixed = await newList(admin, "מחירון קבוע");
+      await addLine(admin, fixed, rising, 100);
+      expect(await listState(fixed)).toMatchObject({ needed: false });
+      await run(member, (q) => q("update public.products set price_agorot = 1000 where id = $1", [rising]));
+      expect(await listState(fixed)).toMatchObject({ needed: true, discount_bp: 9000 });
+
+      // item 4: an approver who raised a catalog price of the list's product is refused, and not offered it
+      const raised = await newList(admin, "מחירון מחיר קטלוג");
+      const raisedProduct = await newProduct("מוצר מנהל", 100);
+      await addLine(admin, raised, raisedProduct, 100);
+      await run(manager, (q) => q("update public.products set price_agorot = 1000 where id = $1", [raisedProduct]));
+      const raisedRequest = await askList(member, raised);
+      expect((await pgError(decide(manager, raisedRequest.id as string, "approve"))).hint).toBe("approval:own_change");
+      const box = await run(manager, async (q) => (await one<{ r: { waiting: Row[] } }>(q, "select public.approval_inbox($1) as r", [org])).r);
+      expect(box.waiting.some((w) => w.id === raisedRequest.id)).toBe(false);
+      // item 4 (a): B sets 60%, C changes only the tier; B is still refused
+      const chain = await newList(owner, "מחירון שרשרת");
+      const chainProduct = await newProduct("מוצר שרשרת");
+      await addLine(manager, chain, chainProduct, 4000);
+      await run(member, (q) => q("update public.price_list_lines set min_quantity = 2 where price_list_id = $1", [chain]));
+      const chainRequest = await askList(member, chain);
+      expect((await pgError(decide(manager, chainRequest.id as string, "approve"))).hint).toBe("approval:own_change");
+      await decide(owner, chainRequest.id as string, "approve");
+      expect(await listState(chain)).toMatchObject({ approved: true });
+
+      // item 6: a role-named approver who is not a catalog editor reads the request; an outsider does not
+      const roleRule = await run(owner, async (q) =>
+        (await one<{ id: string }>(q, "insert into public.approval_rules (organization_id, kind, threshold_bp, requester_roles, approver_kind, approver_role) values ($1, 'quote_discount', 1000, '{member}', 'role', 'manager') returning id", [org])).id,
+      );
+      try {
+        const roleList = await newList(owner, "מחירון תפקיד");
+        await addLine(member, roleList, await newProduct("מוצר תפקיד"), 5000);
+        const roleRequest = await askList(member, roleList);
+        const sees = (u: U) => run(u, async (q) => (await q("select id from public.approval_requests where id = $1", [roleRequest.id])).rowCount);
+        expect(await sees(mgr2)).toBe(1);
+        expect(await sees(outsider)).toBe(0);
+      } finally {
+        await run(owner, (q) => q("update public.approval_rules set is_active = false where id = $1", [roleRule]));
+      }
+    } finally {
+      await asAdmin((q) => q("delete from public.member_permissions where organization_id = $1 and user_id in ($2, $3)", [org, member.id, manager.id]));
+      await features(ON);
+    }
+  });
+
   it("without the plan key the rules do not apply", async () => {
     await features({ ...ON, approvals: false });
     try {

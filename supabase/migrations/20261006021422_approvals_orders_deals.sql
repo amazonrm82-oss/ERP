@@ -18,7 +18,12 @@
 -- discount among the lines a non-admin last changed (every line when a non-admin last changed the list's own fields);
 -- discount rules only; one that needs no step is approved; any change of its lines' pricing, its products' catalog prices,
 -- its dates, VAT mode or switching it on again voids the approval; who changed it since its last approval does not decide
--- it; its requests are read by the requester, owners, admins, catalog editors and the approvers its steps name. Who sets a customer's list (owner (575) ב): a person's write of contacts.price_list_id or
+-- it; its requests are read by the requester, owners, admins, catalog editors and the approvers its steps name.
+-- Second review: an owner's or admin's edit never replaces a non-admin's stamp (line or list) that the list was not
+-- approved after, and on a line only a change of price, discount or VAT mode replaces one; a non-admin's change of a
+-- product's catalog price stamps every list line of it (app.products_price_list_restamp); everyone who changed the
+-- list since its last approval is kept in app.price_list_changers (lines, list fields, removals, catalog prices) and none
+-- of them decides it (owners and admins aside). Who sets a customer's list (owner (575) ב): a person's write of contacts.price_list_id or
 -- companies.price_list_id (clearing included) needs app.is_admin or app.can_edit_catalog (hint customer_price_list:forbidden).
 --   order  lines of public.order_lines and the order's document discount, in the order's VAT mode at its stored rate;
 --          day = order_date. Orders have no optional lines. Rules: quote_discount AND quote_amount (net before VAT, owner (560) ב) both apply.
@@ -143,11 +148,62 @@ begin
 end;
 $$;
 
+-- Review of 575 ב (second review, item 4): every person who changed a list's pricing since its last approval, kept as a
+-- set (one row per list and person, the latest time): a line's writer, a writer of the list's own fields, a non-admin's
+-- line removal, and a catalog editor who changed the catalog price of one of the list's products (item 3). Server only.
+create table if not exists app.price_list_changers (
+  organization_id uuid not null,
+  price_list_id uuid not null,
+  user_id uuid not null,
+  changed_at timestamptz not null,
+  primary key (organization_id, price_list_id, user_id),
+  foreign key (organization_id, price_list_id) references public.price_lists (organization_id, id) on delete cascade
+);
+alter table app.price_list_changers enable row level security;
+revoke all on table app.price_list_changers from public, anon, authenticated, service_role;
+
+-- the list's last approved decision (-infinity when none)
+create or replace function app.price_list_last_approval(p_org uuid, p_list uuid) returns timestamptz
+language sql stable security definer
+set search_path = ''
+as $$
+  select coalesce(max(r.decided_at), '-infinity'::timestamptz)
+    from public.approval_requests r
+   where r.organization_id = p_org and r.price_list_id = p_list and r.status = 'approved'
+$$;
+revoke all on function app.price_list_last_approval(uuid, uuid) from public, anon, authenticated, service_role;
+
+-- notes p_user as a changer of the list now
+create or replace function app.price_list_changer_note(p_org uuid, p_list uuid, p_user uuid) returns void
+language sql volatile security definer
+set search_path = ''
+as $$
+  insert into app.price_list_changers (organization_id, price_list_id, user_id, changed_at)
+  select p_org, p_list, p_user, clock_timestamp()
+   where p_user is not null
+     and exists (select 1 from public.price_lists l where l.organization_id = p_org and l.id = p_list)
+  on conflict (organization_id, price_list_id, user_id) do update set changed_at = excluded.changed_at
+$$;
+revoke all on function app.price_list_changer_note(uuid, uuid, uuid) from public, anon, authenticated, service_role;
+
+-- whether a stamp may be replaced by an owner's or admin's write (second review, item 2): an owner's or admin's stamp
+-- always; a non-admin's (or an unknown, null) stamp only once the list was approved after it
+create or replace function app.price_list_stamp_replaceable(p_org uuid, p_list uuid, p_role text, p_at timestamptz) returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select coalesce(p_role in ('owner', 'admin'), false)
+      or coalesce(p_at, '-infinity'::timestamptz) < app.price_list_last_approval(p_org, p_list)
+$$;
+revoke all on function app.price_list_stamp_replaceable(uuid, uuid, text, timestamptz) from public, anon, authenticated, service_role;
+
 -- the list row: server-kept stamps; a person's pricing change of the list itself stamps them
 create or replace function app.price_lists_pricing_stamp() returns trigger
 language plpgsql security definer
 set search_path = ''
 as $$
+declare
+  v_role text;
 begin
   if tg_op = 'UPDATE' then
     -- a non-admin's line removal (app.price_list_lines_pricing_stamp) names this list while it stamps it
@@ -168,9 +224,17 @@ begin
           or new.valid_to is distinct from old.valid_to
           or new.prices_include_vat is distinct from old.prices_include_vat
           or (new.is_active and not old.is_active)) then
-    new.pricing_changed_by := auth.uid();
-    new.pricing_changed_role := app.membership_role(new.organization_id)::text;
-    new.pricing_changed_at := clock_timestamp();
+    v_role := app.membership_role(new.organization_id)::text;
+    if tg_op = 'UPDATE' then
+      perform app.price_list_changer_note(new.organization_id, new.id, auth.uid());
+    end if;
+    -- an owner's or admin's edit does not replace a non-admin's stamp the list was not approved after (item 2)
+    if tg_op = 'INSERT' or coalesce(v_role, '') not in ('owner', 'admin')
+       or app.price_list_stamp_replaceable(new.organization_id, new.id, old.pricing_changed_role, old.pricing_changed_at) then
+      new.pricing_changed_by := auth.uid();
+      new.pricing_changed_role := v_role;
+      new.pricing_changed_at := clock_timestamp();
+    end if;
   end if;
   return new;
 end;
@@ -179,14 +243,36 @@ revoke all on function app.price_lists_pricing_stamp() from public, anon, authen
 create or replace trigger price_lists_zz_pricing_stamp before insert or update on public.price_lists
   for each row execute function app.price_lists_pricing_stamp();
 
+create or replace function app.price_lists_note_creator() returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+begin
+  if auth.uid() is not null then
+    perform app.price_list_changer_note(new.organization_id, new.id, auth.uid());
+  end if;
+  return null;
+end;
+$$;
+revoke all on function app.price_lists_note_creator() from public, anon, authenticated, service_role;
+create or replace trigger price_lists_zz_note_creator after insert on public.price_lists
+  for each row execute function app.price_lists_note_creator();
+
 -- a line row: server-kept stamps; a person's insert or pricing change stamps the line itself (named to fire after
 -- price_list_lines_vat, which sets the line's VAT mode)
 create or replace function app.price_list_lines_line_stamp() returns trigger
 language plpgsql security definer
 set search_path = ''
 as $$
+declare
+  v_role text;
+  v_price boolean;
 begin
   if tg_op = 'UPDATE' then
+    -- a catalog editor's price change of the line's product (app.products_price_list_restamp) stamps it as given
+    if coalesce(current_setting('app.price_list_line_restamp', true), '') = new.product_id::text then
+      return new;
+    end if;
     new.pricing_changed_by := old.pricing_changed_by;
     new.pricing_changed_role := old.pricing_changed_role;
     new.pricing_changed_at := old.pricing_changed_at;
@@ -195,15 +281,31 @@ begin
     new.pricing_changed_role := null;
     new.pricing_changed_at := null;
   end if;
-  if auth.uid() is not null
-     and (tg_op = 'INSERT'
-          or (new.product_id, new.min_quantity, new.price_agorot, new.discount_bp, new.price_includes_vat, new.price_list_id)
-             is distinct from (old.product_id, old.min_quantity, old.price_agorot, old.discount_bp, old.price_includes_vat,
-                               old.price_list_id)) then
-    new.pricing_changed_by := auth.uid();
-    new.pricing_changed_role := app.membership_role(new.organization_id)::text;
-    new.pricing_changed_at := clock_timestamp();
+  if auth.uid() is null then
+    return new;
   end if;
+  if tg_op = 'UPDATE'
+     and (new.product_id, new.min_quantity, new.price_agorot, new.discount_bp, new.price_includes_vat, new.price_list_id)
+         is not distinct from (old.product_id, old.min_quantity, old.price_agorot, old.discount_bp, old.price_includes_vat,
+                               old.price_list_id) then
+    return new;
+  end if;
+  v_role := app.membership_role(new.organization_id)::text;
+  perform app.price_list_changer_note(new.organization_id, new.price_list_id, auth.uid());
+  if tg_op = 'UPDATE' and coalesce(v_role, '') in ('owner', 'admin') then
+    -- second review, item 2: an owner's or admin's edit keeps a non-admin's stamp unless it changes the price, the
+    -- discount or the VAT mode AND the list was approved after that stamp (or the stamp is an owner's or admin's)
+    v_price := (new.price_agorot, new.discount_bp, new.price_includes_vat)
+               is distinct from (old.price_agorot, old.discount_bp, old.price_includes_vat);
+    if not v_price
+       or not app.price_list_stamp_replaceable(new.organization_id, new.price_list_id, old.pricing_changed_role,
+                                               old.pricing_changed_at) then
+      return new;
+    end if;
+  end if;
+  new.pricing_changed_by := auth.uid();
+  new.pricing_changed_role := v_role;
+  new.pricing_changed_at := clock_timestamp();
   return new;
 end;
 $$;
@@ -223,6 +325,7 @@ begin
   if auth.uid() is null or tg_op <> 'DELETE' then
     return null;
   end if;
+  perform app.price_list_changer_note(old.organization_id, old.price_list_id, auth.uid());
   v_role := app.membership_role(old.organization_id)::text;
   if v_role in ('owner', 'admin') then
     return null;
@@ -240,6 +343,45 @@ $$;
 revoke all on function app.price_list_lines_pricing_stamp() from public, anon, authenticated, service_role;
 create or replace trigger price_list_lines_pricing_stamp after delete on public.price_list_lines
   for each row execute function app.price_list_lines_pricing_stamp();
+
+-- second review, item 3: a person's change of a product's catalog price inputs (price, price_includes_vat, vat_kind) notes
+-- them as a changer of every list holding the product, and a non-admin's change also stamps those lines as theirs, so the
+-- lines are measured again (a fixed price an admin set at the old catalog price may now be a deep discount)
+create or replace function app.products_price_list_restamp() returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+declare
+  v_role text;
+  v_list uuid;
+begin
+  if auth.uid() is null
+     or (new.price_agorot, new.price_includes_vat, new.vat_kind)
+        is not distinct from (old.price_agorot, old.price_includes_vat, old.vat_kind) then
+    return null;
+  end if;
+  v_role := app.membership_role(new.organization_id)::text;
+  for v_list in
+    select distinct t.price_list_id from public.price_list_lines t
+     where t.organization_id = new.organization_id and t.product_id = new.id
+  loop
+    perform app.price_list_changer_note(new.organization_id, v_list, auth.uid());
+  end loop;
+  if coalesce(v_role, '') not in ('owner', 'admin') then
+    perform set_config('app.price_list_line_restamp', new.id::text, true);
+    update public.price_list_lines t
+       set pricing_changed_by = auth.uid(),
+           pricing_changed_role = v_role,
+           pricing_changed_at = clock_timestamp()
+     where t.organization_id = new.organization_id and t.product_id = new.id;
+    perform set_config('app.price_list_line_restamp', '', true);
+  end if;
+  return null;
+end;
+$$;
+revoke all on function app.products_price_list_restamp() from public, anon, authenticated, service_role;
+create or replace trigger products_zz_price_list_restamp after update of price_agorot, price_includes_vat, vat_kind
+  on public.products for each row execute function app.products_price_list_restamp();
 
 -- the list's pricing, for its approval: its own fields, its lines and the catalog price inputs of their products
 create or replace function app.price_list_fingerprint(p_org uuid, p_list uuid) returns text
@@ -323,27 +465,20 @@ end;
 $$;
 revoke all on function app.price_list_approved(uuid, uuid) from public, anon, authenticated, service_role;
 
--- review of 575 ב, item 3: whether p_user changed the list's own fields or one of its lines since its last approval
--- (an owner or admin is never held back: what they write alone is not measured)
+-- review of 575 ב, item 3 (second review, item 4): whether p_user is in the set of the list's changers since its last
+-- approval (app.price_list_changers: lines, the list's own fields, removals, its products' catalog prices); an owner or
+-- admin is never held back
 create or replace function app.price_list_changed_by(p_org uuid, p_list uuid, p_user uuid) returns boolean
 language sql stable security definer
 set search_path = ''
 as $$
-  with last as (
-    select coalesce(max(r.decided_at), '-infinity'::timestamptz) as at
-      from public.approval_requests r
-     where r.organization_id = p_org and r.price_list_id = p_list and r.status = 'approved'
-  )
   select p_user is not null
      and not exists (select 1 from public.memberships m
                       where m.organization_id = p_org and m.user_id = p_user and m.status = 'active'
                         and m.role in ('owner', 'admin'))
-     and (exists (select 1 from public.price_lists l, last
-                   where l.organization_id = p_org and l.id = p_list
-                     and l.pricing_changed_by = p_user and l.pricing_changed_at > last.at)
-          or exists (select 1 from public.price_list_lines t, last
-                      where t.organization_id = p_org and t.price_list_id = p_list
-                        and t.pricing_changed_by = p_user and t.pricing_changed_at > last.at))
+     and exists (select 1 from app.price_list_changers c
+                  where c.organization_id = p_org and c.price_list_id = p_list and c.user_id = p_user
+                    and c.changed_at > app.price_list_last_approval(p_org, p_list))
 $$;
 revoke all on function app.price_list_changed_by(uuid, uuid, uuid) from public, anon, authenticated, service_role;
 
@@ -382,20 +517,31 @@ grant execute on function app.approval_request_approver(uuid, jsonb, uuid) to au
 -- catalog editors decide which customer gets which list), that list is approved now (app.price_list_approved), and the
 -- line's unit price is not below what the list gives for the product and quantity (the tier with the largest min_quantity
 -- not above it: a fixed price in its own VAT mode, or a discount off the product's price), the reference is that list
--- price. Any other list on the line leaves the catalog reference. Null for a free line.
+-- price. Any other list on the line leaves the catalog reference. Null for a free line. For quotes, orders and deals the
+-- day is the day of the check, today in the business's zone (second review, item 5). The customer's tiers leave out
+-- records in the bin, and the subject's company counts only without a contact or as that contact's own company (item 1).
 create or replace function app.approval_customer_list(p_org uuid, p_contact uuid, p_company uuid, p_day date) returns uuid
 language sql stable security definer
 set search_path = ''
 as $$
   select l.id
-    from (select 1 as n, c.price_list_id as id from public.contacts c where c.organization_id = p_org and c.id = p_contact
+    from (select 1 as n, c.price_list_id as id
+            from public.contacts c
+           where c.organization_id = p_org and c.id = p_contact and c.deleted_at is null
           union all
           select 2, co.price_list_id
             from public.contacts c
             join public.companies co on co.organization_id = c.organization_id and co.id = c.company_id
-           where c.organization_id = p_org and c.id = p_contact
+           where c.organization_id = p_org and c.id = p_contact and c.deleted_at is null and co.deleted_at is null
           union all
-          select 3, co.price_list_id from public.companies co where co.organization_id = p_org and co.id = p_company) x
+          -- the subject's company only when the subject has no contact, or it is the contact's own company (second
+          -- review, item 1: a company a person put on a draft never lends its list)
+          select 3, co.price_list_id
+            from public.companies co
+           where co.organization_id = p_org and co.id = p_company and co.deleted_at is null
+             and (p_contact is null
+                  or exists (select 1 from public.contacts c
+                              where c.organization_id = p_org and c.id = p_contact and c.company_id = p_company))) x
     join public.price_lists l on l.organization_id = p_org and l.id = x.id
    where l.is_active
      and (l.valid_from is null or l.valid_from <= p_day)
@@ -467,7 +613,10 @@ language sql stable security definer
 set search_path = ''
 as $$
   select app.approval_reference_price(p_quote.organization_id, p_line.product_id, p_line.price_list_id, p_line.quantity,
-                                      p_line.unit_price_agorot, p_quote.quote_date, p_quote.prices_include_vat,
+                                      p_line.unit_price_agorot,
+                                      (now() at time zone app.intake_zone((select o.timezone from public.organizations o
+                                                                           where o.id = p_quote.organization_id)))::date,
+                                      p_quote.prices_include_vat,
                                       greatest(coalesce(p_quote.vat_rate_bp, 0), 0), p_quote.contact_id, p_quote.company_id)
 $$;
 revoke all on function app.quote_line_reference_price(public.quotes, public.quote_lines) from public, anon, authenticated, service_role;
@@ -529,13 +678,16 @@ as $$
 declare
   v_lines jsonb;
   v_totals jsonb;
+  -- second review, item 5: a list's validity is judged on the day of the check (today in the business's zone)
+  v_day date := (now() at time zone app.intake_zone((select o.timezone from public.organizations o
+                                                     where o.id = p_order.organization_id)))::date;
 begin
   gross := 0; given := 0; below := 0; net := 0; readable := false;
   select coalesce(jsonb_agg(jsonb_build_object(
            'quantity', l.quantity, 'unit_price_agorot', l.unit_price_agorot, 'discount_bp', l.discount_bp,
            'discount_agorot', l.discount_agorot, 'vat_exempt', l.vat_exempt) order by l.position, l.id), '[]'::jsonb),
          coalesce(sum(greatest(round((coalesce(app.approval_reference_price(p_order.organization_id, l.product_id, l.price_list_id,
-                                                                            l.quantity, l.unit_price_agorot, p_order.order_date,
+                                                                            l.quantity, l.unit_price_agorot, v_day,
                                                                             p_order.prices_include_vat, p_order.vat_rate_bp,
                                                                             p_order.contact_id, p_order.company_id),
                                                l.unit_price_agorot) - l.unit_price_agorot)::numeric * l.quantity), 0)), 0)
