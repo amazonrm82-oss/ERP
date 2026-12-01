@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { addMember, asAdmin, asUser, closePool, createOrg, createUser, insertLead, pgError, type Query } from "./helpers";
+import { addMember, asAdmin, asService, asUser, closePool, createOrg, createUser, insertLead, pgError, type Query } from "./helpers";
 
 afterAll(closePool);
 
@@ -34,7 +34,7 @@ describe("a lead's company and a contact's further company with a price list (ow
     member = await addMember(org, owner.id, "member", "lcpl-member");
     editor = await addMember(org, owner.id, "member", "lcpl-editor");
     await asAdmin(async (q) => {
-      await q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [org, JSON.stringify({ price_lists: true, granular_permissions: true })]);
+      await q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [org, JSON.stringify({ price_lists: true, granular_permissions: true, prefill_links: true })]);
       await q("insert into public.member_permissions (organization_id, user_id, permissions) values ($1, $2, '{edit_catalog}')", [org, editor.id]);
       const team = (await one<{ id: string }>(q, "insert into public.teams (organization_id, name) values ($1, 'מכירות') returning id", [org])).id;
       await q("insert into public.team_members (organization_id, team_id, user_id, is_manager) values ($1, $2, $3, true)", [org, team, manager.id]);
@@ -136,5 +136,82 @@ describe("a lead's company and a contact's further company with a price list (ow
       await q("delete from public.contacts where id = $1", [contact]);
     });
     expect(await linked(listed)).toBe(0);
+  });
+  it("a no-session update and an update-mode import are logged; non-members get a plain refusal (review of 021424)", async () => {
+    const lead = await insertLead(member.id, org, { company_name: "חברה רגילה" });
+    // a public path without a session changes the name: logged as the form
+    await asAdmin((q) => q("update public.leads set company_name = $2 where id = $1", [lead, LISTED]));
+    expect(await logOf(lead)).toEqual([{ changes: { source: "form", company_id: listed }, actor_id: null }]);
+    // an update-mode import of the manager (no catalog right) writes it and is logged as the import
+    const other = await insertLead(member.id, org, { company_name: "חברה רגילה" });
+    const job = await run(manager, async (q) =>
+      (await one<{ id: string }>(q, "insert into public.import_jobs (organization_id, entity_type, file_name, duplicate_mode, total_rows) values ($1, 'lead', 'leads.csv', 'update', 1) returning id", [org])).id,
+    );
+    await run(manager, async (q) => {
+      await q("select set_config('request.headers', $1, true)", [JSON.stringify({ "x-crm-import": job })]);
+      await q("update public.leads set company_name = $2 where id = $1", [other, LISTED]);
+    });
+    expect(await logOf(other)).toEqual([{ changes: { source: "import", company_id: listed }, actor_id: manager.id }]);
+    // without the header the same manager is refused
+    expect((await pgError(setName(manager, other, "חברה רגילה"))).hint).toBe(LEAD_HINT);
+    // a non-member gets the plain refusal, no hint
+    const outsider = await createUser("lcpl-outsider");
+    await createOrg(outsider.id, "עסק זר");
+    const status = await asAdmin(async (q) => (await one<{ id: string }>(q, "select id from public.lead_statuses where organization_id = $1 order by position limit 1", [org])).id);
+    const leadRefusal = await pgError(run(outsider, (q) => q("insert into public.leads (organization_id, status_id, full_name, company_name) values ($1, $2, 'זר', $3)", [org, status, LISTED])));
+    expect(leadRefusal.code).toBe("42501");
+    expect(leadRefusal.hint).toBeFalsy();
+    expect(await run(outsider, async (q) => (await q("update public.leads set company_name = 'אחר' where id = $1", [other])).rowCount)).toBe(0);
+    const contact = await run(member, async (q) => (await one<{ id: string }>(q, "insert into public.contacts (organization_id, first_name) values ($1, 'איש זר') returning id", [org])).id);
+    const linkRefusal = await pgError(run(outsider, (q) => q("insert into public.contact_companies (organization_id, contact_id, company_id) values ($1, $2, $3)", [org, contact, listed])));
+    expect(linkRefusal.code).toBe("42501");
+    expect(linkRefusal.hint).toBeFalsy();
+  });
+
+  it("a prefill link writes a listed company name only for a maker who may set it (review of 021424)", async () => {
+    const form = await run(admin, async (q) =>
+      (await one<{ id: string }>(q, "insert into public.prefill_forms (organization_id, name, record_type, title, fields) values ($1, 'חברה', 'lead', 'שם החברה', '{company_name}') returning id", [org])).id,
+    );
+    const submit = (token: string, name: string) =>
+      asService(async (q) => (await one<{ r: { status?: string; skipped?: string[] } }>(q, "select public.prefill_public_submit($1, null, $2) as r", [token, JSON.stringify({ company_name: name })])).r);
+    const nameOf = (lead: string) => asAdmin(async (q) => (await one<{ n: string | null }>(q, "select company_name as n from public.leads where id = $1", [lead])).n);
+    // the member's own link: the listed name is skipped like a read-only field
+    const lead = await insertLead(member.id, org, { company_name: "חברה רגילה" });
+    const token = await run(member, async (q) => (await one<{ t: string }>(q, "select public.prefill_link_create($1, $2, 'lead', $3) as t", [org, form, lead])).t);
+    const answer = await submit(token, LISTED);
+    expect(answer.status).toBe("saved");
+    expect(answer.skipped?.length).toBe(1);
+    expect(await nameOf(lead)).toBe("חברה רגילה");
+    // an admin's link: written, and logged as the form
+    const second = await insertLead(member.id, org, { company_name: "חברה רגילה" });
+    const adminToken = await run(admin, async (q) => (await one<{ t: string }>(q, "select public.prefill_link_create($1, $2, 'lead', $3) as t", [org, form, second])).t);
+    expect((await submit(adminToken, LISTED)).skipped).toEqual([]);
+    expect(await nameOf(second)).toBe(LISTED);
+    expect(await logOf(second)).toEqual([{ changes: { source: "form", company_id: listed }, actor_id: null }]);
+  });
+
+  it("a rep cannot move which company a name matches: renames, bins and a backdated twin (review of 021424)", async () => {
+    const mine = (name: string) =>
+      run(member, async (q) => (await one<{ id: string; created_at: string }>(q, "insert into public.companies (organization_id, name, created_at) values ($1, $2, '2000-01-01') returning id, created_at", [org, name])));
+    const rename = (u: U, id: string, name: string) => run(u, (q) => q("update public.companies set name = $2 where id = $1", [id, name]));
+    const HINT = "company:price_list_name";
+    // a backdated twin of the listed company is not older: the lead's name still matches the listed one
+    const twin = await mine(LISTED);
+    expect(new Date(twin.created_at).getFullYear()).toBeGreaterThan(2020);
+    expect((await pgError(insertLead(member.id, org, { company_name: LISTED }))).hint).toBe(LEAD_HINT);
+    // renaming that twin away, or binning it (a team manager bins the member's company), would move the match: refused
+    expect((await pgError(rename(member, twin.id, "שם אחר"))).hint).toBe(HINT);
+    expect((await pgError(run(manager, (q) => q("update public.companies set deleted_at = now() where id = $1", [twin.id])))).hint).toBe(HINT);
+    // renaming an unlisted company to the listed one's name: refused
+    const own = await mine("חברה שלי");
+    expect((await pgError(rename(member, own.id, LISTED))).hint).toBe(HINT);
+    // renaming a listed company the rep owns: refused
+    const ownListed = await mine("חברה שלי עם מחירון");
+    await run(owner, (q) => q("update public.companies set price_list_id = $2 where id = $1", [ownListed.id, list]));
+    expect((await pgError(rename(member, ownListed.id, "שם חדש"))).hint).toBe(HINT);
+    // an ordinary rename stays open; a catalog editor and an admin may rename the tied ones
+    await rename(member, own.id, "חברה שלי בשם חדש");
+    await rename(admin, ownListed.id, "חברה שלי עם מחירון 2");
+    await rename(admin, twin.id, "התאומה");
   });
 });

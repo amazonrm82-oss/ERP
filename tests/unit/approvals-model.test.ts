@@ -157,3 +157,11 @@ describe("a lead's company with a price list (owner (594) ג)", () => {
     expect(text).toContain("פנו אליהם");
   });
 });
+
+describe("renaming a company tied to a price list (review of 021424)", () => {
+  it("says who may and what to do", () => {
+    const text = dbErrorMessage({ code: "P0001", hint: "company:price_list_name", message: "x" });
+    expect(text).toContain("קשורה למחירון");
+    expect(text).toContain("פנו אליהם");
+  });
+});
