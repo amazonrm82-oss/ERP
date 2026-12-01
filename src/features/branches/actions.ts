@@ -162,9 +162,18 @@ export async function setMemberDefaultBranchAction(orgId: string, userId: string
       .eq("user_id", userId)
       .select("id");
     if (error) return fail(dbErrorMessage(error, failed));
-    // RVW-155: 0 rows is "nothing to remove" for oneself; for someone else RLS may have refused, so say so
+    // RVW-155: 0 rows removed. For someone else RLS may have refused, so say so. For oneself it is "nothing to remove"
+    // only when no row exists: a row that is still there was refused (a read-only business, or no right to write).
     if ((data ?? []).length === 0) {
       if (userId !== context.user.id) return fail(NOT_FOUND_OR_FORBIDDEN);
+      const left = await context.supabase
+        .from("member_default_branches")
+        .select("id")
+        .eq("organization_id", orgId)
+        .eq("user_id", userId)
+        .limit(1);
+      if (left.error) return fail(dbErrorMessage(left.error, failed));
+      if ((left.data ?? []).length > 0) return fail(NOT_FOUND_OR_FORBIDDEN);
       return { ok: true, message: "לא הייתה ברירת מחדל." };
     }
     revalidateBranches(orgId);
