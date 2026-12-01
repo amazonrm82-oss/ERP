@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { addMember, asAdmin, asUser, closePool, createOrg, createUser, defaultPipeline, pgError } from "./helpers";
-import { MIGRATIONS_DIR, migrationFile, stalePolicies, staleRestores } from "./rerun";
+import { MIGRATIONS_DIR, migrationFile, staleGrants, stalePolicies, staleRestores } from "./rerun";
 
 afterAll(closePool);
 
@@ -362,6 +362,10 @@ const RERUN = [
   migrationFile("_automation_wait_rejudge.sql"),
   // owner (594) ג redefines app.merge_pick_check() of _contact_company_price_list.sql last
   migrationFile("_lead_company_price_list.sql"),
+  // RVW-148 validates automation_runs_chain_shape, which _automation_chaining.sql adds not valid
+  migrationFile("_automation_runs_chain_validate.sql"),
+  // RVW-151 replaces the select grant of _computed_stored_values.sql on public.computed_field_states with column grants
+  migrationFile("_computed_field_states_columns.sql"),
   // RVW-153 alters the three write policies of public.member_default_branches of _branches.sql last
   migrationFile("_member_default_branches_initplan.sql"),
 ];
@@ -728,6 +732,7 @@ describe("stuck deals by time in stage", () => {
       expect(await snapshot()).toBe(before);
       expect(staleRestores(RERUN)).toEqual([]);
       expect(stalePolicies(RERUN)).toEqual([]);
+      expect(staleGrants(RERUN)).toEqual([]);
     });
   });
 });

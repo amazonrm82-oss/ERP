@@ -1120,6 +1120,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // owner (594) ג redefines app.merge_pick_check() and app.convert_company_price_list() of
       // _contact_company_price_list.sql last
       "_lead_company_price_list.sql",
+      // RVW-148 validates automation_runs_chain_shape, which _automation_chaining.sql adds not valid
+      "_automation_runs_chain_validate.sql",
       // RVW-151 replaces the select grant of _computed_stored_values.sql on public.computed_field_states with column grants
       "_computed_field_states_columns.sql",
       // RVW-153 alters the three write policies of public.member_default_branches of _branches.sql last
