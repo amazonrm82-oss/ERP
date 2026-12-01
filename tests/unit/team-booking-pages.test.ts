@@ -5,8 +5,8 @@ import { describe, expect, it } from "vitest";
 
 import { TEAM_PAGE_MAX_REPS, teamPageReps } from "@/features/booking/schema";
 
-// CAL-15: the settings screen's copy of app.booking_page_reps (the database decides; this only draws the screen)
-describe("team booking page reps (CAL-15)", () => {
+// CAL-15: the settings screen's copy of app.booking_team_reps (the database decides; this only draws the screen)
+describe("team booking page reps (CAL-15, owner (614) ב)", () => {
   const roles = new Map([
     ["a-owner", "owner"],
     ["b-admin", "admin"],
@@ -17,22 +17,19 @@ describe("team booking page reps (CAL-15)", () => {
   ]);
   const team = ["b-admin", "c-manager", "d-member", "e-viewer", "f-member", "g-gone"];
 
-  it("an owner's or admin's page holds every active non-viewer member", () => {
-    expect(teamPageReps(team, "a-owner", roles)).toEqual(["b-admin", "c-manager", "d-member", "f-member"]);
-    expect(teamPageReps(team, "b-admin", roles)).toEqual(["b-admin", "c-manager", "d-member", "f-member"]);
+  it("every active non-viewer member counts, managers, owners and admins included", () => {
+    expect(teamPageReps(team, roles)).toEqual(["b-admin", "c-manager", "d-member", "f-member"]);
   });
 
-  it("a manager's page holds the member-role people and the manager; a page whose maker left, the member-role people", () => {
-    expect(teamPageReps(team, "c-manager", roles)).toEqual(["c-manager", "d-member", "f-member"]);
-    expect(teamPageReps(["d-member"], "c-manager", roles)).toEqual(["c-manager", "d-member"]);
-    expect(teamPageReps(team, "z-left", roles)).toEqual(["d-member", "f-member"]);
-    expect(teamPageReps(team, null, roles)).toEqual(["d-member", "f-member"]);
+  it("a manager who took themselves out does not count; the choice counts only for a manager", () => {
+    expect(teamPageReps(team, roles, new Set(["c-manager"]))).toEqual(["b-admin", "d-member", "f-member"]);
+    expect(teamPageReps(team, roles, new Set(["d-member", "b-admin"]))).toEqual(["b-admin", "c-manager", "d-member", "f-member"]);
   });
 
   it("at most 25, the first by user id, as the migration", () => {
     const many = Array.from({ length: 30 }, (_, i) => `m${String(i).padStart(2, "0")}`);
     const all = new Map(many.map((id) => [id, "member"]));
-    expect(teamPageReps(many, null, all)).toEqual(many.slice(0, TEAM_PAGE_MAX_REPS));
+    expect(teamPageReps(many, all)).toEqual(many.slice(0, TEAM_PAGE_MAX_REPS));
     const dir = path.join(process.cwd(), "supabase/migrations");
     const sql = readFileSync(path.join(dir, readdirSync(dir).find((f) => f.endsWith("_team_booking_pages.sql")) as string), "utf8");
     const body = sql.slice(sql.indexOf("create or replace function app.booking_team_reps("));

@@ -7,7 +7,8 @@ import { CalendarIcon } from "@/components/ui/icons";
 import { AddBookingPageButton, BookingPageList } from "@/features/booking/components/booking-pages-editor";
 import { publicBookingPath } from "@/features/booking/paths";
 import { TEAM_PAGE_MAX_REPS } from "@/features/booking/schema";
-import { bookingPageTeams, listBookingPages, managedBookingReps, repHasHours } from "@/features/booking/queries";
+import { bookingPageTeams, listBookingPages, managedBookingReps, myTeamBookingOptOut, repHasHours } from "@/features/booking/queries";
+import { TeamBookingOptOut } from "@/features/booking/components/team-booking-opt-out";
 import { getLeadLookups } from "@/features/leads/queries";
 import { listMeetingTypeChoices } from "@/features/meeting-types/queries";
 import { isAdminRole } from "@/features/settings/permissions";
@@ -43,6 +44,8 @@ export default async function BookingPagesPage({ params }: Props) {
   // owner (613) ב: a team page's reps read it; only owners, admins and the team's manager change it
   const managedTeamIds = new Set(managedTeamList.map((t) => t.id));
   const readOnlyIds = admin ? [] : pages.filter((p) => p.teamId !== null && !managedTeamIds.has(p.teamId)).map((p) => p.id);
+  // owner (614) ב: every manager may take themselves out of team pages (per business)
+  const optedOut = manager && teamPages ? await myTeamBookingOptOut(orgId, user.id) : false;
   const hours = await repHasHours(orgId, [...new Set(pages.flatMap((p) => (p.userId ? [p.userId] : p.teamRepIds)))]);
   // a page offers no times: its rep, or every rep of its team, without hours while the business has none; a team without reps
   const noHours = pages
@@ -63,6 +66,7 @@ export default async function BookingPagesPage({ params }: Props) {
   };
 
   return (
+    <>
     <Card aria-labelledby="booking-pages-title">
       <CardHeader id="booking-pages-title" title="דפי קביעת תור" />
       <CardBody className="space-y-2 pb-0 text-md text-ink-soft">
@@ -73,7 +77,7 @@ export default async function BookingPagesPage({ params }: Props) {
         <p>כל אחד מנהל את הדפים שלו, מנהל צוות גם את הדפים של אנשי הצוותים שלו, ובעלים ומנהלי מערכת רואים ומנהלים את כולם.</p>
         {teamPages && (admin || manager) ? (
           <p>
-            דף לצוות מציג את הזמנים הפנויים של הנציגים בצוות, וכל פגישה עוברת לנציג פנוי לפי תור. את דפי הצוות מנהלים בעלים, מנהלי מערכת ומנהל הצוות. בדף צוות נספרים עד {TEAM_PAGE_MAX_REPS} נציגים, הראשונים לפי סדר קבוע.
+            דף לצוות מציג את הזמנים הפנויים של הנציגים בצוות, וכל פגישה עוברת לנציג פנוי לפי תור. את דפי הצוות מנהלים בעלים, מנהלי מערכת ומנהל הצוות. בדף צוות נספרים כל אנשי הצוות ותתי־הצוותים שלו שאינם צופים, גם מנהלים, ועד {TEAM_PAGE_MAX_REPS} נציגים, הראשונים לפי סדר קבוע. מנהל יכול לבחור למטה שלא ייכלל בדפי צוות.
           </p>
         ) : null}
       </CardBody>
@@ -105,5 +109,7 @@ export default async function BookingPagesPage({ params }: Props) {
         </CardBody>
       ) : null}
     </Card>
+    {manager && teamPages ? <TeamBookingOptOut orgId={orgId} optedOut={optedOut} /> : null}
+    </>
   );
 }

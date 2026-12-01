@@ -13,13 +13,16 @@
 --   manager) of that team or a team above it (app.booking_manages_team_page, the rule of app.booking_manages_rep for a
 --   team). The four policies are altered to add that branch; the rep branches are unchanged (a team page has no user_id,
 --   so they never match it).
--- * The team's reps (app.booking_page_reps over app.booking_team_reps), judged live on every call: the members of the team
---   and of every team below it (owner (608) ב; a team's manager counts like any member, (609) א) whose membership is
---   active and not a viewer, when the page's maker (booking_pages.created_by, set by app.touch_row from the
---   session and never changed) is now an active owner or admin; else (CAL-10's owner rule of 15 October 2026: a manager
---   manages the pages of `member`-role people only) the team's members whose role is member, plus the maker while an
---   active manager; a page whose maker is gone or holds another role gets the member-role people only. At most 25 reps,
---   the first by user id. On a rep's page: the rep, as before.
+-- * The team's reps (app.booking_page_reps over app.booking_team_reps), judged live on every call and decided by the TEAM,
+--   not by who made the page (owner, 1 December 2026, answer (614) ב, replacing (608)/(609)'s maker rule): every active
+--   non-viewer member of the team and of every team below it (up to 10 levels), managers included, owners and admins
+--   too when they are members; minus a MANAGER (role manager) who took themselves out of team pages
+--   (public.booking_team_optouts, below). At most 25 reps, the first by user id. On a rep's page: the rep, as before.
+--   CAL-10's rule of 15 October 2026 (a manager manages the PERSONAL pages of member-role people only) is unchanged.
+-- * public.booking_team_optouts (new; owner (614) ב, "כל מנהל"): one row per business and person, written only by that
+--   person for themselves while their role is manager in a writable business (insert, delete; no update); read by the
+--   person and by owners/admins; read by the rep rule through app.booking_team_reps. Per business: a row in one business
+--   says nothing about another. A row of someone whose role is no longer manager is ignored.
 -- * Free times (app.booking_slots, same signature): the union of every rep's free times. Each rep's times are the old
 --   rule, unchanged, now in app.booking_rep_slots(page, user, ...): the rep's working hours (own, else the business's),
 --   minus rest days, holidays and the rep's leave (HEB-08 absence included), clear of the rep's meetings with their
@@ -94,24 +97,70 @@ grant execute on function app.booking_manages_team_page(uuid, uuid) to authentic
 
 alter policy booking_pages_insert on public.booking_pages
   with check (app.can_write(organization_id) and (user_id = (select auth.uid()) or app.is_admin(organization_id)
-              or app.booking_manages_rep(organization_id, user_id) or app.booking_manages_team_page(organization_id, team_id)));
+              or app.booking_manages_rep(organization_id, user_id)
+              or app.booking_manages_team_page(organization_id, team_id)));
 alter policy booking_pages_update on public.booking_pages
   using (app.can_write(organization_id) and (user_id = (select auth.uid()) or app.is_admin(organization_id)
-         or app.booking_manages_rep(organization_id, user_id) or app.booking_manages_team_page(organization_id, team_id)))
+         or app.booking_manages_rep(organization_id, user_id)
+              or app.booking_manages_team_page(organization_id, team_id)))
   with check (app.can_write(organization_id) and (user_id = (select auth.uid()) or app.is_admin(organization_id)
-              or app.booking_manages_rep(organization_id, user_id) or app.booking_manages_team_page(organization_id, team_id)));
+              or app.booking_manages_rep(organization_id, user_id)
+              or app.booking_manages_team_page(organization_id, team_id)));
 alter policy booking_pages_delete on public.booking_pages
   using (app.can_write(organization_id) and (user_id = (select auth.uid()) or app.is_admin(organization_id)
-         or app.booking_manages_rep(organization_id, user_id) or app.booking_manages_team_page(organization_id, team_id)));
+         or app.booking_manages_rep(organization_id, user_id)
+              or app.booking_manages_team_page(organization_id, team_id)));
 
 -- ----------------------------------------------------------------------------
 -- The page's reps
 -- ----------------------------------------------------------------------------
--- The reps of a team page by its team, its maker and the maker's live role (owner, 1 December 2026, answers (608) ב, (609) א):
--- the members of the team and of every team below it (up to 10 levels, as app.manages_team walks), active and not viewers;
--- all of them when the maker is now an active owner or admin, else (CAL-10's owner rule) the member-role people only, plus
--- the maker while an active manager. A team's own manager counts like any member. At most 25, the first by user id.
-create or replace function app.booking_team_reps(p_org uuid, p_team uuid, p_maker uuid) returns setof uuid
+-- A manager's choice to stay out of team pages (owner (614) ב): one row per business and person, written only by that
+-- person for themselves while a manager in a writable business; read by the person and by owners/admins.
+create table if not exists public.booking_team_optouts (
+  id              uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations (id) on delete cascade,
+  user_id         uuid not null,
+  created_at      timestamptz not null default now(),
+  unique (organization_id, id),
+  unique (organization_id, user_id),
+  constraint booking_team_optouts_member_fk foreign key (organization_id, user_id)
+    references public.memberships (organization_id, user_id) on delete cascade
+);
+comment on table public.booking_team_optouts is
+  'CAL-15 (owner (614) ב): a manager who takes themselves out of team booking pages; per business, written only by that person';
+
+alter table public.booking_team_optouts enable row level security;
+revoke all on public.booking_team_optouts from anon, authenticated;
+grant select, delete on public.booking_team_optouts to authenticated;
+grant insert (organization_id, user_id) on public.booking_team_optouts to authenticated;
+
+do $$
+begin
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'booking_team_optouts' and policyname = 'booking_team_optouts_select') then
+    create policy booking_team_optouts_select on public.booking_team_optouts for select to authenticated
+      using (app.is_member(organization_id) and (user_id = (select auth.uid()) or app.is_admin(organization_id)));
+  end if;
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'booking_team_optouts' and policyname = 'booking_team_optouts_insert') then
+    create policy booking_team_optouts_insert on public.booking_team_optouts for insert to authenticated
+      with check (app.can_write(organization_id) and user_id = (select auth.uid())
+                  and coalesce(app.membership_role(organization_id) = 'manager', false));
+  end if;
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'booking_team_optouts' and policyname = 'booking_team_optouts_delete') then
+    create policy booking_team_optouts_delete on public.booking_team_optouts for delete to authenticated
+      using (app.can_write(organization_id) and user_id = (select auth.uid()));
+  end if;
+end;
+$$;
+
+create or replace trigger booking_team_optouts_touch before insert or update on public.booking_team_optouts
+  for each row execute function app.touch_row();
+create or replace trigger booking_team_optouts_audit after insert or update or delete on public.booking_team_optouts
+  for each row execute function app.audit_row();
+
+-- The reps of a team page (owner (614) ב): every active non-viewer member of the team and of every team below it (up to
+-- 10 levels, as app.manages_team walks), managers, owners and admins included, minus a manager who took themselves out
+-- (public.booking_team_optouts; only while their role is manager). At most 25, the first by user id.
+create or replace function app.booking_team_reps(p_org uuid, p_team uuid) returns setof uuid
 language sql stable security definer
 set search_path = ''
 as $$
@@ -122,26 +171,22 @@ as $$
       from public.teams c
       join tree on c.parent_team_id = tree.id
      where c.organization_id = p_org and tree.depth < 10
-  ),
-  maker as (
-    select mk.role from public.memberships mk
-     where mk.organization_id = p_org and mk.user_id = p_maker and mk.status = 'active'
   )
   select r.user_id
     from (
-      select tm.user_id
+      select distinct tm.user_id
         from public.team_members tm
         join public.memberships m on m.organization_id = tm.organization_id and m.user_id = tm.user_id
        where tm.organization_id = p_org and tm.team_id in (select tree.id from tree)
          and m.status = 'active' and m.role <> 'viewer'
-         and (m.role = 'member' or exists (select 1 from maker where maker.role in ('owner', 'admin')))
-      union
-      select p_maker where p_team is not null and exists (select 1 from maker where maker.role = 'manager')
+         and not (m.role = 'manager'
+                  and exists (select 1 from public.booking_team_optouts o
+                               where o.organization_id = p_org and o.user_id = tm.user_id))
     ) r
    order by r.user_id
    limit 25
 $$;
-revoke all on function app.booking_team_reps(uuid, uuid, uuid) from public, anon, authenticated, service_role;
+revoke all on function app.booking_team_reps(uuid, uuid) from public, anon, authenticated, service_role;
 
 -- A rep's page: its rep (judged by app.booking_page_state, as before). A team page: app.booking_team_reps.
 create or replace function app.booking_page_reps(p_page public.booking_pages) returns setof uuid
@@ -151,26 +196,26 @@ as $$
   select p_page.user_id where p_page.team_id is null and p_page.user_id is not null
   union all
   select r.user_id
-    from app.booking_team_reps(p_page.organization_id, p_page.team_id, p_page.created_by) r(user_id)
+    from app.booking_team_reps(p_page.organization_id, p_page.team_id) r(user_id)
    where p_page.team_id is not null
 $$;
 revoke all on function app.booking_page_reps(public.booking_pages) from public, anon, authenticated, service_role;
 
 -- Owner (613) ב: a rep of a team page reads it (nothing more)
-create or replace function app.booking_team_page_rep(p_org uuid, p_team uuid, p_maker uuid) returns boolean
+create or replace function app.booking_team_page_rep(p_org uuid, p_team uuid) returns boolean
 language sql stable security definer
 set search_path = ''
 as $$
   select p_team is not null and auth.uid() is not null
-     and exists (select 1 from app.booking_team_reps(p_org, p_team, p_maker) r(user_id) where r.user_id = auth.uid())
+     and exists (select 1 from app.booking_team_reps(p_org, p_team) r(user_id) where r.user_id = auth.uid())
 $$;
-revoke all on function app.booking_team_page_rep(uuid, uuid, uuid) from public, anon;
-grant execute on function app.booking_team_page_rep(uuid, uuid, uuid) to authenticated, service_role;
+revoke all on function app.booking_team_page_rep(uuid, uuid) from public, anon;
+grant execute on function app.booking_team_page_rep(uuid, uuid) to authenticated, service_role;
 
 alter policy booking_pages_select on public.booking_pages
   using (app.is_member(organization_id) and (user_id = (select auth.uid()) or app.is_admin(organization_id)
          or app.booking_manages_rep(organization_id, user_id) or app.booking_manages_team_page(organization_id, team_id)
-         or app.booking_team_page_rep(organization_id, team_id, created_by)));
+         or app.booking_team_page_rep(organization_id, team_id)));
 
 -- ----------------------------------------------------------------------------
 -- What a person may write (020080's body; the rep check only when the page has a rep)
@@ -227,7 +272,6 @@ language plpgsql security definer
 set search_path = ''
 as $$
 declare
-  -- the page as it will be stored: on insert app.touch_row (which runs after this trigger) makes the session its maker
   v_page public.booking_pages := new;
 begin
   if auth.uid() is null or not app.can_write(new.organization_id) then
@@ -236,9 +280,6 @@ begin
   if not new.is_active
      or not (tg_op = 'INSERT' or not old.is_active or new.user_id is distinct from old.user_id) then
     return new;
-  end if;
-  if tg_op = 'INSERT' then
-    v_page.created_by := auth.uid();
   end if;
   if new.team_id is not null then
     if not exists (select 1 from app.booking_page_reps(v_page) r(user_id)) then

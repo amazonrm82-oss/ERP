@@ -299,6 +299,8 @@ describe("tenant isolation", () => {
     await asAdmin(async (q) => {
       ids.branchA = (await q<{ id: string }>("insert into public.branches (organization_id, name) values ($1, 'סניף של א') returning id", [orgA])).rows[0].id;
       await q("insert into public.member_default_branches (organization_id, user_id, branch_id) values ($1, $2, $3)", [orgA, a.id, ids.branchA]);
+      // CAL-15 (owner (614) ב): a team-page opt-out row of A (the superuser writes; a person writes only their own as a manager)
+      await q("insert into public.booking_team_optouts (organization_id, user_id) values ($1, $2)", [orgA, a.id]);
     });
     // QUO-09: a customer's decision is written only by public.quote_public_decide (no client grant)
     await asAdmin((q) =>
@@ -594,6 +596,8 @@ describe("tenant isolation", () => {
     // BRN-01
     "branches",
     "member_default_branches",
+    // CAL-15
+    "booking_team_optouts",
     // APR-01 / APR-02
     "approval_rules",
     "approval_requests",
@@ -907,6 +911,8 @@ describe("tenant isolation", () => {
       validation_rules: "message = message",
       branches: "name = name",
       member_default_branches: "branch_id = branch_id",
+      // no update grant at all: a permission error is the expected outcome
+      booking_team_optouts: "created_at = created_at",
       approval_rules: "is_active = is_active",
       // no client write grant at all (the approval RPCs write): a permission error is the expected outcome
       approval_requests: "status = status",
@@ -1132,6 +1138,7 @@ describe("tenant isolation", () => {
       ["insert into public.validation_rules (organization_id, object_type, conditions, message) values ($1, 'lead', '[{\"field\": \"builtin:phone\", \"op\": \"empty\"}]', 'x')", [orgA]],
       ["insert into public.branches (organization_id, name) values ($1, 'x')", [orgA]],
       ["insert into public.member_default_branches (organization_id, user_id, branch_id) values ($1, $2, $3)", [orgA, b.id, ids.branchA]],
+      ["insert into public.booking_team_optouts (organization_id, user_id) values ($1, $2)", [orgA, b.id]],
       ["insert into public.approval_rules (organization_id, kind, threshold_bp, approver_kind) values ($1, 'quote_discount', 10, 'team_manager')", [orgA]],
       ["insert into public.approval_requests (organization_id, quote_id, fingerprint, steps) values ($1, $2, repeat('1', 64), '[]')", [orgA, ids.quoteA]],
       ["insert into public.approval_requests (organization_id, subject_type, order_id, fingerprint, steps) values ($1, 'order', $2, repeat('1', 64), '[]')", [orgA, ids.orderA]],
@@ -1315,6 +1322,7 @@ describe("tenant isolation", () => {
       // touch_row stamps updated_at on any update the policy lets through; the SET reads no column, so the update policy
       // alone decides (a read like branch_id = branch_id would bring in the select policy and hide a weak update one)
       ["member_default_branches", `branch_id = '${ids.branchA}'`, "updated_at > created_at"],
+      ["booking_team_optouts", "created_at = '2001-01-01'", "created_at = '2001-01-01'"],
       ["approval_rules", "threshold_bp = 7777", "threshold_bp = 7777"],
       ["approval_requests", "status = 'approved'", "status = 'approved'"],
       ["prefill_forms", "title = 'HACKED'", "title = 'HACKED'"],

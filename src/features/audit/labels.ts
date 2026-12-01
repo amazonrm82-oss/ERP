@@ -41,6 +41,7 @@ export const ENTITY_LABELS: Record<string, string> = {
   meeting_types: "סוג פגישה",
   // CAL-10
   booking_pages: "דף קביעת תור",
+  booking_team_optouts: "יציאה מדפי קביעת תור של צוותים",
   segments: "סגמנט",
   // SEG-03
   campaign_costs: "עלות קמפיין",

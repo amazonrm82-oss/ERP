@@ -134,15 +134,15 @@ export function minNoticeText(minutes: number): string {
 export const TEAM_PAGE_MAX_REPS = 25;
 
 /**
- * CAL-15: who of the team counts on a team page, the rule of app.booking_page_reps (the database decides; this only
- * draws the settings screen). `members` are the members of the team and of every team below it (owner (608) ב): every
- * active non-viewer of them when the page's maker is now an active owner or admin; else the member-role people, plus the
- * maker while an active manager. At most 25, the first by user id.
+ * CAL-15: who of the team counts on a team page, the rule of app.booking_team_reps (the database decides; this only
+ * draws the settings screen). Owner (614) ב: decided by the team, not by who made the page. `members` are the members
+ * of the team and of every team below it; `roles` the roles of the business's active members; `optedOut` the people who
+ * took themselves out of team pages, which counts only while their role is manager. Every active non-viewer counts,
+ * managers, owners and admins included. At most 25, the first by user id.
  */
-export function teamPageReps(members: string[], maker: string | null, roles: Map<string, string>): string[] {
-  const makerRole = maker ? roles.get(maker) : undefined;
-  const all = makerRole === "owner" || makerRole === "admin";
-  const reps = new Set(members.filter((id) => roles.has(id) && roles.get(id) !== "viewer" && (all || roles.get(id) === "member")));
-  if (maker && makerRole === "manager") reps.add(maker);
+export function teamPageReps(members: string[], roles: Map<string, string>, optedOut: Set<string> = new Set()): string[] {
+  const reps = new Set(
+    members.filter((id) => roles.has(id) && roles.get(id) !== "viewer" && !(roles.get(id) === "manager" && optedOut.has(id))),
+  );
   return [...reps].sort().slice(0, TEAM_PAGE_MAX_REPS);
 }

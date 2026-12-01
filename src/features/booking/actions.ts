@@ -102,3 +102,28 @@ export async function deleteBookingPageAction(orgId: string, pageId: string): Pr
   revalidatePath(bookingPagesPath(orgId));
   return ok();
 }
+
+/**
+ * CAL-15 (owner (614) ב): a manager takes themselves out of team booking pages in this business, or back in. Only for
+ * oneself and only while one's role is manager (RLS on booking_team_optouts decides; 42501 otherwise).
+ */
+export async function setTeamBookingOptOutAction(orgId: string, optOut: boolean): Promise<ActionResult> {
+  const context = await actionContext(orgId);
+  if (!context.ok) {
+    return context;
+  }
+  if (optOut) {
+    const { error } = await context.supabase.from("booking_team_optouts").insert({ organization_id: orgId, user_id: context.user.id });
+    // already out: the unique key answers 23505, which is the state asked for
+    if (error && error.code !== "23505") {
+      return fail(dbErrorMessage(error));
+    }
+  } else {
+    const { error } = await context.supabase.from("booking_team_optouts").delete().eq("organization_id", orgId).eq("user_id", context.user.id);
+    if (error) {
+      return fail(dbErrorMessage(error));
+    }
+  }
+  revalidatePath(bookingPagesPath(orgId));
+  return ok();
+}

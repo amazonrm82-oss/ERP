@@ -923,6 +923,19 @@ export type BookingPageInsert = {
   cancel_notice_hours?: number;
 };
 
+// CAL-15 (owner (614) ב): a manager who takes themselves out of team booking pages, per business
+export type BookingTeamOptoutRow = {
+  id: string;
+  organization_id: string;
+  user_id: string;
+  created_at: string;
+};
+
+export type BookingTeamOptoutInsert = {
+  organization_id: string;
+  user_id: string;
+};
+
 export type MeetingParticipantRow = {
   id: string;
   organization_id: string;
@@ -4801,6 +4814,7 @@ export type Database = {
       meetings: Table<MeetingRow, MeetingInsert, MeetingUpdate>;
       meeting_types: Table<MeetingTypeRow, MeetingTypeInsert, Partial<Omit<MeetingTypeInsert, "organization_id">>>;
       booking_pages: Table<BookingPageRow, BookingPageInsert, Partial<Omit<BookingPageInsert, "organization_id">>>;
+      booking_team_optouts: Table<BookingTeamOptoutRow, BookingTeamOptoutInsert, Record<string, never>>;
       segments: Table<SegmentRow, SegmentInsert, { name?: string; filter?: Json | null }>;
       segment_members: Table<SegmentMemberRow, SegmentMemberInsert, Record<string, never>>;
       // SEG-03: owners, admins and managers write; everyone in the business reads; column grants

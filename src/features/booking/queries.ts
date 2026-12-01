@@ -4,6 +4,7 @@ import { managedTeams } from "@/features/goals/grid";
 import { getUserNames } from "@/features/shell/queries";
 import type { BookingQuestion } from "@/lib/database.types";
 import { must } from "@/lib/db-read";
+import { readAllPages } from "@/lib/paged-read";
 import { createClient } from "@/lib/supabase/server";
 
 import { readQuestions, teamPageReps } from "./schema";
@@ -43,7 +44,7 @@ export async function listBookingPages(orgId: string): Promise<BookingPageItem[]
   const rows = must(
     await supabase
       .from("booking_pages")
-      .select("id, token, user_id, team_id, title, intro, meeting_type_id, source_id, min_notice_minutes, max_days_ahead, slot_step_minutes, cancel_notice_hours, questions, is_active, created_at, created_by, branch_id")
+      .select("id, token, user_id, team_id, title, intro, meeting_type_id, source_id, min_notice_minutes, max_days_ahead, slot_step_minutes, cancel_notice_hours, questions, is_active, created_at, branch_id")
       .eq("organization_id", orgId)
       .order("created_at", { ascending: false })
       .order("id", { ascending: true }),
@@ -56,7 +57,7 @@ export async function listBookingPages(orgId: string): Promise<BookingPageItem[]
       ? supabase.from("meeting_types").select("id, name, is_active").eq("organization_id", orgId).in("id", typeIds).then((r) => must(r, "booking page types"))
       : Promise.resolve([]),
     getUserNames(rows.map((r) => r.user_id).filter((id): id is string => id !== null)),
-    teamIds.length > 0 ? bookingTeams(orgId, teamIds) : Promise.resolve({ teams: new Map<string, BookingTeam>(), roles: new Map<string, string>() }),
+    teamIds.length > 0 ? bookingTeams(orgId, teamIds) : Promise.resolve(NO_TEAMS),
   ]);
   const typeById = new Map(types.map((t) => [t.id, t]));
   return rows.map((row) => {
@@ -68,7 +69,7 @@ export async function listBookingPages(orgId: string): Promise<BookingPageItem[]
       repName: row.user_id ? (names.get(row.user_id) ?? "משתמש") : "",
       teamId: row.team_id,
       teamName: row.team_id ? (teams.teams.get(row.team_id)?.name ?? "צוות") : null,
-      teamRepIds: row.team_id ? teamPageReps(teams.teams.get(row.team_id)?.members ?? [], row.created_by, teams.roles) : [],
+      teamRepIds: row.team_id ? teamPageReps(teams.teams.get(row.team_id)?.members ?? [], teams.roles, teams.optedOut) : [],
       title: row.title,
       intro: row.intro,
       meetingTypeId: row.meeting_type_id,
@@ -87,39 +88,65 @@ export async function listBookingPages(orgId: string): Promise<BookingPageItem[]
 }
 
 type BookingTeam = { name: string; members: string[] };
+type BookingTeams = { teams: Map<string, BookingTeam>; roles: Map<string, string>; optedOut: Set<string> };
+const NO_TEAMS: BookingTeams = { teams: new Map(), roles: new Map(), optedOut: new Set() };
 
 /**
- * CAL-15: the teams of team pages with the members of each team and of every team below it (owner (608) ב, the walk of
- * app.booking_team_reps, 10 levels), and the roles of the business's active members.
+ * CAL-15: the teams of team pages with the members of each team and of every team below it (the walk of
+ * app.booking_team_reps, 10 levels), the roles of the business's active members, and the managers who took themselves
+ * out of team pages (as RLS shows them: all to owners and admins, one's own row to anyone else). Each table is read in
+ * full, page by page (RVW-2).
  */
-async function bookingTeams(orgId: string, teamIds: string[]): Promise<{ teams: Map<string, BookingTeam>; roles: Map<string, string> }> {
+async function bookingTeams(orgId: string, teamIds: string[]): Promise<BookingTeams> {
   const supabase = await createClient();
-  const [teams, members, memberships] = await Promise.all([
-    supabase.from("teams").select("id, name, parent_team_id").eq("organization_id", orgId).then((r) => must(r, "booking teams")),
-    supabase.from("team_members").select("team_id, user_id").eq("organization_id", orgId).then((r) => must(r, "booking team members")),
-    supabase.from("memberships").select("user_id, role, status").eq("organization_id", orgId).then((r) => must(r, "booking memberships")),
+  const [teams, members, memberships, optouts] = await Promise.all([
+    readAllPages(async (from, to) =>
+      must(await supabase.from("teams").select("id, name, parent_team_id").eq("organization_id", orgId).order("id").range(from, to), "booking teams"),
+    ),
+    readAllPages(async (from, to) =>
+      must(
+        await supabase.from("team_members").select("team_id, user_id").eq("organization_id", orgId).order("team_id").order("user_id").range(from, to),
+        "booking team members",
+      ),
+    ),
+    readAllPages(async (from, to) =>
+      must(await supabase.from("memberships").select("user_id, role, status").eq("organization_id", orgId).order("user_id").range(from, to), "booking memberships"),
+    ),
+    readAllPages(async (from, to) =>
+      must(await supabase.from("booking_team_optouts").select("user_id").eq("organization_id", orgId).order("user_id").range(from, to), "booking team opt-outs"),
+    ),
   ]);
-  const roles = new Map(memberships.filter((m) => m.status === "active").map((m) => [m.user_id, m.role as string]));
+  const teamRows = teams.rows;
+  const memberRows = members.rows;
+  const roles = new Map(memberships.rows.filter((m) => m.status === "active").map((m) => [m.user_id, m.role as string]));
   const below = (root: string): Set<string> => {
     const tree = new Set([root]);
     let level = [root];
     for (let depth = 1; depth < 10 && level.length > 0; depth++) {
-      level = teams.filter((t) => t.parent_team_id !== null && level.includes(t.parent_team_id) && !tree.has(t.id)).map((t) => t.id);
+      level = teamRows.filter((t) => t.parent_team_id !== null && level.includes(t.parent_team_id) && !tree.has(t.id)).map((t) => t.id);
       for (const id of level) tree.add(id);
     }
     return tree;
   };
   return {
     teams: new Map(
-      teams
+      teamRows
         .filter((t) => teamIds.includes(t.id))
         .map((t) => {
           const tree = below(t.id);
-          return [t.id, { name: t.name, members: [...new Set(members.filter((m) => tree.has(m.team_id)).map((m) => m.user_id))] }];
+          return [t.id, { name: t.name, members: [...new Set(memberRows.filter((m) => tree.has(m.team_id)).map((m) => m.user_id))] }];
         }),
     ),
     roles,
+    optedOut: new Set(optouts.rows.map((o) => o.user_id)),
   };
+}
+
+/** CAL-15 (owner (614) ב): whether this person took themselves out of team booking pages in this business. */
+export async function myTeamBookingOptOut(orgId: string, userId: string): Promise<boolean> {
+  const supabase = await createClient();
+  const rows = must(await supabase.from("booking_team_optouts").select("id").eq("organization_id", orgId).eq("user_id", userId), "booking team opt-out");
+  return rows.length > 0;
 }
 
 /**

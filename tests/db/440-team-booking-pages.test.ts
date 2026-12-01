@@ -79,7 +79,7 @@ describe("team booking pages (CAL-15)", () => {
         );
         await q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"booking_page\": true, \"booking_team_pages\": true}' where organization_id = $1", [o]);
       }
-      await q("update public.profiles set working_hours = $2, timezone = null where id = any($1::uuid[])", [[repA.id, repC.id, viewer.id, loner.id, adminRep.id, mgr2.id, tieX.id, tieY.id], JSON.stringify(hours("09:00", "17:00"))]);
+      await q("update public.profiles set working_hours = $2, timezone = null where id = any($1::uuid[])", [[repA.id, repC.id, viewer.id, loner.id, tieX.id, tieY.id], JSON.stringify(hours("09:00", "17:00"))]);
       await q("update public.profiles set working_hours = $2, timezone = null where id = $1", [repB.id, JSON.stringify(hours("09:00", "12:00"))]);
       // repC is away on the target day; the manager has no working hours (the business has none either)
       await q("insert into public.member_leaves (organization_id, user_id, starts_on, ends_on) values ($1, $2, $3, $3)", [org, repC.id, target]);
@@ -91,7 +91,7 @@ describe("team booking pages (CAL-15)", () => {
       for (const u of [repA, repB, repC, viewer]) await q("insert into public.team_members (organization_id, team_id, user_id) values ($1, $2, $3)", [org, team, u.id]);
       // the manager is in the team too (a rep of their own page, but with no hours, so never offered)
       await q("insert into public.team_members (organization_id, team_id, user_id, is_manager) values ($1, $2, $3, true)", [org, team, manager.id]);
-      // an admin and another manager in the team, both with hours: never reps of a page a manager made (CAL-10's rule)
+      // an admin and another manager in the team, without hours: reps (owner (614) ב), never offered
       for (const u of [adminRep, mgr2]) await q("insert into public.team_members (organization_id, team_id, user_id) values ($1, $2, $3)", [org, team, u.id]);
       // a manager of the team above
       parentTeam = (await q<{ id: string }>("insert into public.teams (organization_id, name) values ($1, 'אזור') returning id", [org])).rows[0].id;
@@ -130,7 +130,7 @@ describe("team booking pages (CAL-15)", () => {
     expect(await seen(subRep)).toBe(1);
     expect(await seen(loner)).toBe(0);
     expect(await seen(adminRep)).toBe(1); // an admin reads every page anyway
-    expect(await seen(mgr2)).toBe(0); // a manager not of this team, and not a rep of a manager's page
+    expect(await seen(mgr2)).toBe(1); // a manager in the team (not its manager): a rep, reads it
     expect(await seen(manager)).toBe(1);
     expect(await seen(owner)).toBe(1);
     // the manager edits it; a rep's update finds nothing
@@ -197,34 +197,31 @@ describe("team booking pages (CAL-15)", () => {
     expect(day).toEqual(["09:00", "10:00", "11:00", "12:00", "13:00", "14:00", "16:00"].map((h) => at(target, h)));
   });
 
-  it("who of the team counts follows the page's maker, judged live: a manager's page holds the member-role people and the manager", async () => {
+  it("who counts is decided by the team, not by who made the page (owner (614) ב), judged live", async () => {
     const reps = (id: string) =>
       asAdmin(async (q) => (await q<{ r: string }>("select r from public.booking_pages p, app.booking_page_reps(p) r where p.id = $1 order by r", [id])).rows.map((x) => x.r));
-    // the manager's page: the member-role people (the viewer never) and the manager; not the admin or the other manager
-    expect(await reps(pageId)).toEqual([repA.id, repB.id, repC.id, manager.id, subRep.id].sort());
-    // an owner's page on the same team: every active non-viewer member
+    // every active non-viewer of the team and its sub-teams: members, the team's manager, an admin and another manager
+    const everyone = [repA.id, repB.id, repC.id, manager.id, adminRep.id, mgr2.id, subRep.id].sort();
+    expect(await reps(pageId)).toEqual(everyone);
+    // the same on a page an owner made, and on one the parent team's manager made (the team's own manager included)
     const ownerPage = await insertPage(owner, { team_id: team, title: "תור של הבעלים" });
-    expect(await reps(ownerPage.id)).toEqual([repA.id, repB.id, repC.id, manager.id, adminRep.id, mgr2.id, subRep.id].sort());
-    // so 15:00 (A busy, B without hours, C away) is offered there by the admin and the other manager, and not on the manager's
-    expect((await slotsOf(ownerPage.token)).filter((x) => x.startsWith(target))).toContain(at(target, "15:00"));
-    expect((await slotsOf(token)).filter((x) => x.startsWith(target))).not.toContain(at(target, "15:00"));
-    // live: the maker's role now decides; promoted to admin, the manager's page holds everyone; back to manager, as before
-    const setRole = (role: string) => asAdmin((q) => q("update public.memberships set role = $3 where organization_id = $1 and user_id = $2", [org, manager.id, role]));
-    await setRole("admin");
-    try {
-      expect(await reps(pageId)).toEqual([repA.id, repB.id, repC.id, manager.id, adminRep.id, mgr2.id, subRep.id].sort());
-    } finally {
-      await setRole("manager");
+    expect(await reps(ownerPage.id)).toEqual(everyone);
+    const parentPage = await insertPage(parentMgr, { team_id: team, title: "תור של האזור" });
+    expect(await reps(parentPage.id)).toEqual(everyone);
+    expect(await reps(parentPage.id)).toContain(manager.id);
+    // the team's manager manages both pages as before
+    for (const id of [ownerPage.id, parentPage.id]) {
+      expect(await asUser(manager.id, async (q) => (await q("update public.booking_pages set intro = 'x' where id = $1 returning id", [id])).rows.length)).toBe(1);
     }
-    expect(await reps(pageId)).toEqual([repA.id, repB.id, repC.id, manager.id, subRep.id].sort());
-    // a member-role rep promoted to manager leaves the manager's page at once
-    await asAdmin((q) => q("update public.memberships set role = 'manager' where organization_id = $1 and user_id = $2", [org, repC.id]));
+    // live: a rep made a viewer leaves at once
+    await asAdmin((q) => q("update public.memberships set role = 'viewer', seat_type = 'view' where organization_id = $1 and user_id = $2", [org, repC.id]));
     try {
-      expect(await reps(pageId)).toEqual([repA.id, repB.id, manager.id, subRep.id].sort());
+      expect(await reps(pageId)).toEqual(everyone.filter((id) => id !== repC.id));
     } finally {
-      await asAdmin((q) => q("update public.memberships set role = 'member' where organization_id = $1 and user_id = $2", [org, repC.id]));
+      await asAdmin((q) => q("update public.memberships set role = 'member', seat_type = 'full' where organization_id = $1 and user_id = $2", [org, repC.id]));
     }
-    await asUser(owner.id, (q) => q("delete from public.booking_pages where id = $1", [ownerPage.id]));
+    expect(await reps(pageId)).toEqual(everyone);
+    await asUser(owner.id, (q) => q("delete from public.booking_pages where id = any($1::uuid[])", [[ownerPage.id, parentPage.id]]));
   });
 
   it("a booking goes to the free rep with the fewest upcoming meetings, skipping a busy rep (owner (610) ג)", async () => {
@@ -417,5 +414,51 @@ describe("team booking pages (CAL-15)", () => {
     );
     expect(told.sort()).toEqual([owner.id, manager.id].sort());
     expect(await publicPage(token)).toEqual({ unavailable: true });
+  });
+
+  it("a manager can take themselves out of team pages, for themselves only and per business (owner (614) ב)", async () => {
+    const reps = () =>
+      asAdmin(async (q) => (await q<{ r: string }>("select r from public.booking_pages p, app.booking_page_reps(p) r where p.id = $1 order by r", [pageId])).rows.map((x) => x.r));
+    const optOut = (by: U, forUser: U, o = org) => asUser(by.id, (q) => q("insert into public.booking_team_optouts (organization_id, user_id) values ($1, $2)", [o, forUser.id]));
+    // the page was closed for an hour by the test above: open it again
+    await asAdmin((q) => q("update app.booking_page_closures set closed_until = now() - interval '1 second' where page_id = $1", [pageId]));
+    // the other manager works only 18:00-20:00, when no one else of the team does
+    await asAdmin((q) => q("update public.profiles set working_hours = $2, timezone = null where id = $1", [mgr2.id, JSON.stringify(hours("18:00", "20:00"))]));
+    expect((await slotsOf(token)).filter((x) => x.startsWith(day2))).toContain(at(day2, "18:00"));
+    // nobody may take someone else out, and only a manager may take themselves out
+    expect((await pgError(optOut(repA, mgr2))).code).toBe("42501");
+    expect((await pgError(optOut(manager, mgr2))).code).toBe("42501");
+    expect((await pgError(optOut(owner, mgr2))).code).toBe("42501");
+    for (const u of [repA, adminRep, owner, viewer]) expect((await pgError(optOut(u, u))).code, u.email).toBe("42501");
+    // the manager takes themselves out: not a rep, no times, no bookings
+    await optOut(mgr2, mgr2);
+    expect(await reps()).not.toContain(mgr2.id);
+    expect((await slotsOf(token)).filter((x) => x.startsWith(day2))).not.toContain(at(day2, "18:00"));
+    expect(await book(token, at(day2, "18:00"), "0501117001")).toEqual({ status: "invalid_time" });
+    // the row: the person and owners/admins read it; other people do not; nobody changes it
+    const sees = (u: U) => asUser(u.id, async (q) => (await q("select 1 from public.booking_team_optouts where organization_id = $1 and user_id = $2", [org, mgr2.id])).rows.length);
+    expect(await sees(mgr2)).toBe(1);
+    expect(await sees(adminRep)).toBe(1);
+    expect(await sees(repA)).toBe(0);
+    expect(await sees(manager)).toBe(0);
+    expect(await asUser(manager.id, async (q) => (await q("delete from public.booking_team_optouts where organization_id = $1 and user_id = $2 returning id", [org, mgr2.id])).rows.length)).toBe(0);
+    expect(await asUser(adminRep.id, async (q) => (await q("delete from public.booking_team_optouts where organization_id = $1 and user_id = $2 returning id", [org, mgr2.id])).rows.length)).toBe(0);
+    // per business: the same person as a manager of another business is still a rep there
+    const elsewhere = await asAdmin(async (q) => {
+      await q("insert into public.memberships (organization_id, user_id, role) values ($1, $2, 'manager')", [otherOrg, mgr2.id]);
+      await q("insert into public.team_members (organization_id, team_id, user_id) values ($1, $2, $3)", [otherOrg, otherTeam, mgr2.id]);
+      return (await q<{ r: string }>("select r from app.booking_team_reps($1, $2) r", [otherOrg, otherTeam])).rows.map((x) => x.r);
+    });
+    expect(elsewhere).toContain(mgr2.id);
+    // the choice counts only while a manager: made a member, they count again
+    await asAdmin((q) => q("update public.memberships set role = 'member' where organization_id = $1 and user_id = $2", [org, mgr2.id]));
+    try {
+      expect(await reps()).toContain(mgr2.id);
+    } finally {
+      await asAdmin((q) => q("update public.memberships set role = 'manager' where organization_id = $1 and user_id = $2", [org, mgr2.id]));
+    }
+    // back in by their own choice
+    expect(await asUser(mgr2.id, async (q) => (await q("delete from public.booking_team_optouts where organization_id = $1 and user_id = $2 returning id", [org, mgr2.id])).rows.length)).toBe(1);
+    expect(await reps()).toContain(mgr2.id);
   });
 });
