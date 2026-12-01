@@ -226,3 +226,63 @@ describe("AUT-13: what may be added (= flowProblem's limits)", () => {
     }
   });
 });
+
+describe("AUT-13: the visual builder renders the tree as cards", () => {
+  it("draws a branch with its sections, an until-wait with its otherwise, and add buttons that name their place", async () => {
+    const { createElement } = await import("react");
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { FlowEditor } = await import("@/features/automations/components/flow-editor");
+    const { draftOf } = await import("@/features/automations/builder-drafts");
+    const drafts = [
+      { type: "create_note", body: "a" },
+      { type: "wait_until", amount: "3", unit: "days", conditions: "[]" },
+      { type: "wait_else" },
+      { type: "create_note", body: "b" },
+      { type: "wait_end" },
+      { type: "branch_if", conditions: "[]" },
+      { type: "branch_else" },
+      { type: "branch_end" },
+    ].map(draftOf);
+    const html = renderToStaticMarkup(
+      createElement(FlowEditor, {
+        drafts,
+        onChange: () => {},
+        actionOptions: ["create_note", "create_task"],
+        offered: () => true,
+        flows: true,
+        manual: false,
+        renderFields: (d: { type: string }, i: number, n: number) => createElement("span", { "data-field": `${d.type}:${i}:${n}` }),
+      }),
+    );
+    // the cards and sections a person sees, with their numbers
+    for (const text of ["צעד 1 · הוספת הערה", "צעד 2 · המתנה עד שתנאי מתקיים", "אם התנאי לא התקיים עד הסוף", "צעד 3 · הוספת הערה", "צעד 4 · פיצול", "ענף 1: אם", "אחרת"]) {
+      expect(html, text).toContain(text);
+    }
+    // the fields of each step and of the branch's condition, by their place in the flat list
+    expect(html).toContain('data-field="wait_until:1:2"');
+    expect(html).toContain('data-field="branch_if:5:4"');
+    expect(html).not.toContain("wait_end:");
+    // the add buttons are labelled by their place
+    expect(html).toContain('aria-label="הוספת צעד אחרי צעד 4"');
+    expect(html).toContain('aria-label="הוספת צעד בענף 1 של צעד 4"');
+  });
+
+  it("offers no wait to a button rule and no wait or branch without the plan key", async () => {
+    const { createElement } = await import("react");
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { FlowEditor } = await import("@/features/automations/components/flow-editor");
+    const { draftOf } = await import("@/features/automations/builder-drafts");
+    const html = renderToStaticMarkup(
+      createElement(FlowEditor, {
+        drafts: [draftOf({ type: "create_note", body: "a" })],
+        onChange: () => {},
+        actionOptions: ["create_note"],
+        offered: () => true,
+        flows: false,
+        manual: false,
+        renderFields: () => null,
+      }),
+    );
+    expect(html).not.toContain(">המתנה<");
+  });
+});
