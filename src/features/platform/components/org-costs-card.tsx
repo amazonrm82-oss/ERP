@@ -20,7 +20,7 @@ export function OrgCostsCard({ costs }: { costs: OrgCosts | null }) {
           <p className="text-ink-soft">לא הצלחנו לקרוא את העלויות.</p>
         )}
         <p className="text-sm text-ink-soft">
-          מחירי היחידות נקבעים <Link href={paths.adminCosts} className="underline underline-offset-4">בדף העלויות</Link>. האחסון הוא מה שהעסק מחזיק היום, לפי חודש אחד.
+          מחירי היחידות נקבעים <Link href={paths.adminCosts} className="underline underline-offset-4">בדף העלויות</Link>. האחסון של כל חודש נמדד בתחילת החודש; חודש בלי מדידה מוצג „אין נתונים”.
         </p>
       </CardBody>
     </Card>

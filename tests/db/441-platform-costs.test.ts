@@ -116,6 +116,11 @@ describe("ADM-07: cost against payment", () => {
       );
     });
 
+    // this month's storage snapshot (the job's), taken once only
+    const taken = await asAdmin(async (q) => (await q<{ n: number }>("select app.take_storage_snapshots(5000) as n")).rows[0].n);
+    expect(taken).toBeGreaterThanOrEqual(2);
+    expect(await asAdmin(async (q) => (await q<{ n: number }>("select app.take_storage_snapshots(5000) as n")).rows[0].n)).toBe(0);
+    expect(await asAdmin((q) => count(q, "select 1 from app.storage_month_snapshots where organization_id = $1", [orgA]))).toBe(1);
     const before = await asAdmin((q) => count(q, "select 1 from app.platform_log where action = 'costs.read' and actor_id = $1 and organization_id = $2", [finance.id, orgA]));
     const a = (await costs(finance.id, month, orgA)).rows;
     expect(a).toHaveLength(1);
@@ -172,6 +177,7 @@ describe("ADM-07: cost against payment", () => {
       await q("select app.sms_balance_move($1, 'refund', 4, $2, null, null, null)", [orgC, oldJob]);
       // this month: 3 segments
       await q("select app.sms_balance_move($1, 'charge', -3, $2, null, null, null, 3)", [orgC, randomUUID()]);
+      await q("insert into app.storage_month_snapshots (organization_id, month, bytes) values ($1, date_trunc('month', $2::date)::date, $3)", [orgC, month, 2 * 1024 ** 3]);
     });
     type M = { months: { month: string; rows: CostRow[] }[] };
     const before = await asAdmin((q) => count(q, "select 1 from app.platform_log where action = 'costs.read' and organization_id = $1", [orgC]));
@@ -181,6 +187,9 @@ describe("ADM-07: cost against payment", () => {
     expect(both.months[0].rows[0].sms).toEqual({ quantity: 3, cost_agorot: 17 });
     // last month: the charge less its own give-back
     expect(both.months[1].rows[0].sms).toEqual({ quantity: 0, cost_agorot: 0 });
+    // storage: each month by its own snapshot (2 GiB at 1 ₪ a GB = 200 agorot); a month without one has no data
+    expect(both.months[0].rows[0].storage).toEqual({ quantity: 2 * 1024 ** 3, cost_agorot: 200 });
+    expect(both.months[1].rows[0].storage).toEqual({ quantity: null, cost_agorot: null });
     // two months in one call write one log line
     expect(await asAdmin((q) => count(q, "select 1 from app.platform_log where action = 'costs.read' and organization_id = $1", [orgC]))).toBe(before + 1);
     expect((await pgError(asMfaUser(finance.id, (q) => q("select public.platform_org_costs($1::date, null, 100, 0, 2)", [month]))))).toMatchObject({ hint: "costs:months" });
@@ -200,6 +209,17 @@ describe("ADM-07: cost against payment", () => {
     expect(last.rows).toHaveLength(1);
     expect(last.next_offset).toBeNull();
     expect(last.rows[0].id).not.toBe(first.rows[0].id);
+  });
+
+  it("never snapshots a deleted business, and the snapshot table is closed to clients", async () => {
+    const dora = await createUser("adm07-dora");
+    const orgD = await createOrg(dora.id, "עסק שנמחק");
+    await asAdmin((q) => q("update public.organizations set deleted_at = now() where id = $1", [orgD]));
+    await asAdmin((q) => q("select app.take_storage_snapshots(5000)"));
+    expect(await asAdmin((q) => count(q, "select 1 from app.storage_month_snapshots where organization_id = $1", [orgD]))).toBe(0);
+    for (const role of ["authenticated", "anon", "service_role"]) {
+      expect(await asAdmin(async (q) => (await q<{ s: boolean; e: boolean }>("select has_table_privilege($1, 'app.storage_month_snapshots', 'select') as s, has_function_privilege($1, 'app.take_storage_snapshots(integer)', 'execute') as e", [role])).rows[0])).toEqual({ s: false, e: false });
+    }
   });
 
   it("refuses roles without finance, sessions without aal2 and months out of range", async () => {

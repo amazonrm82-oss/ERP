@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import fixture from "../unit/fixtures/org-health.json";
 
-import { addMember, asAdmin, asAnon, asMfaUser, asUser, closePool, createOrg, createUser, insertLead, pgError } from "./helpers";
+import { addMember, asAdmin, asAnon, asMfaUser, asUser, closePool, count, createOrg, createUser, insertLead, pgError } from "./helpers";
 
 // TRU-05 (021433): the health score per business from counts only, read only through platform_* functions at aal2.
 
@@ -94,7 +94,13 @@ describe("TRU-05: health score", () => {
   });
 
   it("counts sign-ins, active users, leads, setup and activation per business, counts only", async () => {
-    // sessions: alice signed in now and 40 days ago; carol's last session was used 20 days ago; bob nothing
+    // sign-ins as the app records them: alice twice today (her own session) and once 40 days ago; carol and bob none
+    await asUser(alice.id, (q) => q("select public.record_sign_in()"));
+    await asUser(alice.id, (q) => q("select public.record_sign_in()"));
+    await asAdmin((q) =>
+      q("insert into app.sign_in_days (user_id, day, sign_ins) values ($1, (now() at time zone 'Asia/Jerusalem')::date - 40, 1)", [alice.id]),
+    );
+    // active users still come from session use: alice's session is used now, carol's last one 20 days ago
     await asAdmin(async (q) => {
       await q("insert into auth.sessions (user_id, created_at, updated_at) values ($1, now() - interval '1 day', now()), ($1, now() - interval '40 days', now() - interval '40 days')", [alice.id]);
       await q("insert into auth.sessions (user_id, created_at, updated_at) values ($1, now() - interval '20 days', now() - interval '20 days')", [carol.id]);
@@ -115,6 +121,16 @@ describe("TRU-05: health score", () => {
     // a suspended member is neither a member nor "a second member" for the setup checklist
     const dan = await addMember(orgB, bob.id, "member", "tru05-dan");
     await asAdmin((q) => q("update public.memberships set status = 'suspended' where organization_id = $1 and user_id = $2", [orgB, dan.id]));
+    // leads off: an inquiry made a contact with its 'inquiry' entry in the same transaction (counted); a contact with a
+    // later repeat inquiry is not (it was not made by the inquiry)
+    await asAdmin(async (q) => {
+      const c = (await q<{ id: string }>("insert into public.contacts (organization_id, first_name) values ($1, 'פונה') returning id", [orgB])).rows[0].id;
+      await q("insert into public.activities (organization_id, type, body, contact_id) values ($1, 'inquiry', 'הודעה', $2)", [orgB, c]);
+    });
+    const older = await asAdmin(async (q) =>
+      (await q<{ id: string }>("insert into public.contacts (organization_id, first_name, created_at) values ($1, 'ותיק', now() - interval '2 days') returning id", [orgB])).rows[0].id,
+    );
+    await asAdmin((q) => q("insert into public.activities (organization_id, type, body, contact_id) values ($1, 'inquiry', 'שוב', $2)", [orgB, older]));
     await asAdmin((q) => q("insert into app.org_activation (organization_id, activated_at, lead_created_at) values ($1, now(), now()) on conflict do nothing", [orgA]));
 
     const h = await health(support.id, [orgA, orgB]);
@@ -122,11 +138,52 @@ describe("TRU-05: health score", () => {
     // done: a second active member, a real lead and a finished import; not done: business details, a form, a real deal
     // (sample deals do not count), notifications on
     expect(h[orgA].setup_done).toBe(3);
-    expect(h[orgB]).toMatchObject({ members: 1, active_users: 0, sign_ins: 0, leads: 1, activated: false, setup_done: 1 });
+    expect(h[orgB]).toMatchObject({ members: 1, active_users: 0, sign_ins: 0, leads: 2, activated: false, setup_done: 1 });
     // score = 2 + floor(25 x 1/2) + floor(5 x 2 / 2) + floor(20 x 3/7) + 10
     expect(h[orgA].score).toBe(2 + 12 + 5 + 8 + 10);
     const text = JSON.stringify(h);
-    for (const secret of ["לקוח סודי", "secret@", "ליד של עסק אחר", alice.id, carol.id]) expect(text).not.toContain(secret);
+    for (const secret of ["לקוח סודי", "secret@", "ליד של עסק אחר", "פונה", alice.id, carol.id]) expect(text).not.toContain(secret);
+  });
+
+  it("record_sign_in counts only the caller, nothing personal, never a background token or a support session", async () => {
+    const day = async (userId: string) =>
+      asAdmin(async (q) =>
+        (await q<{ n: number | null }>("select (select sign_ins from app.sign_in_days where user_id = $1 and day = (now() at time zone 'Asia/Jerusalem')::date) as n", [userId])).rows[0].n,
+      );
+    const erin = await createUser("tru05-erin");
+    expect(await asUser(erin.id, async (q) => (await q<{ r: boolean }>("select public.record_sign_in() as r")).rows[0].r)).toBe(true);
+    expect(await day(erin.id)).toBe(1);
+    // no argument names a person: the call counts its own caller only
+    expect(await day(bob.id)).toBeNull();
+    expect((await pgError(asAnon((q) => q("select public.record_sign_in()")))).code).toBe("42501");
+    expect((await pgError(asAdmin((q) => q("select public.record_sign_in()"))))).toMatchObject({ code: "42501" });
+    expect(await asAdmin(async (q) => (await q<{ a: boolean }>("select has_function_privilege('service_role', 'public.record_sign_in()', 'execute') as a")).rows[0].a)).toBe(false);
+    // a background job's token is not a sign-in
+    expect(await asUser(erin.id, async (q) => (await q<{ r: boolean }>("select public.record_sign_in() as r")).rows[0].r, { crm_background: "x" })).toBe(false);
+    expect(await day(erin.id)).toBe(1);
+    // staff inside an open support session: not counted
+    const grant = await asAdmin(async (q) =>
+      (await q<{ id: string }>("insert into public.support_access_grants (organization_id, expires_at) values ($1, now() + interval '1 hour') returning id", [orgA])).rows[0].id,
+    );
+    await asAdmin((q) => q("insert into app.support_sessions (organization_id, grant_id, staff_user_id) values ($1, $2, $3)", [orgA, grant, support.id]));
+    expect(await asMfaUser(support.id, async (q) => (await q<{ r: boolean }>("select public.record_sign_in() as r")).rows[0].r)).toBe(false);
+    expect(await day(support.id)).toBeNull();
+    // the table holds a person, a day and a count only, and no client role reads it
+    const cols = await asAdmin(async (q) =>
+      (await q<{ c: string }>("select column_name as c from information_schema.columns where table_schema = 'app' and table_name = 'sign_in_days' order by ordinal_position")).rows.map((r) => r.c),
+    );
+    expect(cols).toEqual(["user_id", "day", "sign_ins"]);
+    for (const role of ["authenticated", "anon", "service_role"]) {
+      expect(await asAdmin(async (q) => (await q<{ s: boolean }>("select has_table_privilege($1, 'app.sign_in_days', 'select') as s", [role])).rows[0].s)).toBe(false);
+    }
+    // the removal wrapper is a no-op until the pasted file exists; with it, rows older than 13 months go
+    await asAdmin(async (q) => {
+      await q("insert into app.sign_in_days (user_id, day, sign_ins) values ($1, (now() at time zone 'Asia/Jerusalem')::date - 420, 3)", [erin.id]);
+      const pasted = (await q<{ p: string | null }>("select to_regprocedure('app.sign_in_days_purge_rows(integer)')::text as p")).rows[0].p;
+      expect(pasted).not.toBeNull();
+      expect((await q<{ n: number }>("select app.run_sign_in_days_purge() as n")).rows[0].n).toBeGreaterThanOrEqual(1);
+      expect(await count(q, "select 1 from app.sign_in_days where user_id = $1", [erin.id])).toBe(1);
+    });
   });
 
   it("lists a weakening business for a call, page by page, with the share active after 60 days", async () => {

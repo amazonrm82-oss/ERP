@@ -6,13 +6,17 @@
 --   - members: active memberships.
 --   - active_users: active members whose last sign-in (auth.users.last_sign_in_at) or whose session's last use
 --     (auth.sessions updated_at / refreshed_at) is within the last 14 days.
---   - sign_ins / sign_ins_prev: sessions of active members started in the last 30 days / 30 to 60 days ago
---     (auth.sessions.created_at). A session ended by a sign-out is gone from auth.sessions, so this undercounts
---     (accepted; an own sign-in log would touch the sign-in code). A session belongs to a person, so a person in two
---     businesses counts in both.
+--   - sign_ins / sign_ins_prev: sign-ins of active members in the last 30 business days / the 30 before (Asia/Jerusalem
+--     days), as this system records them (owner (604) ב): app.sign_in_days, one row per person and day with a count only
+--     (no address, device or user agent), written by public.record_sign_in(), which the app calls after every successful
+--     sign-in with the person's own session (password, the email link and Google's callback, a sign-up that signs in at
+--     once). Counting starts the day this is deployed. A sign-in belongs to a person, so a person in two businesses counts
+--     in both. Rows older than 13 months are removed by the pasted app.sign_in_days_purge_rows through
+--     app.run_sign_in_days_purge (pg_cron 'crm-sign-in-days-purge', a no-op until pasted).
 --   - leads / leads_prev: live leads (not in the bin) created in the last 30 days / 30 to 60 days ago that are not sample
 --     data (app.sample_records) and not imported (import_job_id); read through leads_org_idx (organization_id, created_at)
---     where deleted_at is null.
+--     where deleted_at is null; plus (owner (605) ב) live contacts an inquiry made (an 'inquiry' entry on the contact written
+--     with it, the leads-off path of intake_submit and booking_submit), by the same rules.
 --   - setup_done of setup_total = 7: the USR-04 checklist items (src/features/setup/checklist.ts) judged for the business:
 --     phone and industry, a real lead, an active form or webhook, a real deal, a second ACTIVE member or an open invitation (not
 --     accepted, revoked or expired), a
@@ -38,6 +42,72 @@
 --   the next offset, so a page load never scores every business. Its summary (the live businesses, those older than 60 days
 --   and those of them with an active user in the last 14 days, spec 20.2 number 3) is one set-based count, not a score.
 -- No table. No statement starts with drop; nothing is deleted. Every statement is safe to run twice.
+
+-- ----------------------------------------------------------------------------
+-- Sign-ins as this system records them (owner (604) ב)
+-- ----------------------------------------------------------------------------
+-- One row per person and business day (Asia/Jerusalem) with a count only: no business, address, device or user agent.
+-- A sign-in belongs to a person; the health facts sum it over a business's active members.
+create table if not exists app.sign_in_days (
+  user_id  uuid not null references auth.users (id) on delete cascade,
+  day      date not null,
+  sign_ins integer not null default 1 check (sign_ins between 1 and 10000),
+  primary key (user_id, day)
+);
+alter table app.sign_in_days enable row level security;
+revoke all on app.sign_in_days from public, anon, authenticated, service_role;
+
+-- Called by the app after a successful sign-in with the person's own session. Records only the caller (no argument), never
+-- for a background job's token or while the caller holds an open support session; answers whether it counted. 10,000 a
+-- day at most per person.
+create or replace function public.record_sign_in() returns boolean
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := auth.uid();
+begin
+  if v_uid is null then
+    raise exception 'not signed in' using errcode = '42501';
+  end if;
+  if coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'crm_background', '') <> ''
+     or app.account_in_support_session() then
+    return false;
+  end if;
+  insert into app.sign_in_days as d (user_id, day, sign_ins)
+  values (v_uid, (now() at time zone 'Asia/Jerusalem')::date, 1)
+  on conflict (user_id, day) do update set sign_ins = least(d.sign_ins + 1, 10000);
+  return true;
+end;
+$$;
+revoke all on function public.record_sign_in() from public, anon, service_role;
+grant execute on function public.record_sign_in() to authenticated;
+
+-- Removal of rows older than 13 months: the delete lives in its own small file (_sign_in_days_purge.sql) that the owner
+-- pastes; until then this wrapper does nothing.
+create or replace function app.run_sign_in_days_purge() returns integer
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_n integer := 0;
+begin
+  if to_regprocedure('app.sign_in_days_purge_rows(integer)') is null then
+    return 0;
+  end if;
+  execute 'select app.sign_in_days_purge_rows($1)' into v_n using 20000;
+  return coalesce(v_n, 0);
+end;
+$$;
+revoke all on function app.run_sign_in_days_purge() from public, anon, authenticated, service_role;
+
+do $$
+begin
+  if exists (select 1 from pg_extension where extname = 'pg_cron') then
+    perform cron.schedule('crm-sign-in-days-purge', '27 2 * * *', 'select app.run_sign_in_days_purge();');
+  end if;
+end;
+$$;
 
 -- ----------------------------------------------------------------------------
 -- The pure rule
@@ -87,6 +157,7 @@ set search_path = ''
 as $$
 declare
   v_now timestamptz := now();
+  v_today date := (now() at time zone 'Asia/Jerusalem')::date;
   v_created timestamptz;
   v_members integer;
   v_active integer;
@@ -117,13 +188,14 @@ begin
                         and (s.updated_at >= v_now - interval '14 days'
                              or s.refreshed_at >= (v_now - interval '14 days') at time zone 'UTC')));
 
-  select count(*) filter (where s.created_at >= v_now - interval '30 days')::integer,
-         count(*) filter (where s.created_at < v_now - interval '30 days')::integer
+  -- owner (604) ב: sign-ins as this system recorded them (app.sign_in_days), per person and business day
+  select coalesce(sum(d.sign_ins) filter (where d.day > v_today - 30), 0)::integer,
+         coalesce(sum(d.sign_ins) filter (where d.day <= v_today - 30), 0)::integer
     into v_sign_ins, v_sign_ins_prev
     from public.memberships m
-    join auth.sessions s on s.user_id = m.user_id
+    join app.sign_in_days d on d.user_id = m.user_id
    where m.organization_id = p_org and m.status = 'active'
-     and s.created_at >= v_now - interval '60 days';
+     and d.day > v_today - 60;
 
   select count(*) filter (where l.created_at >= v_now - interval '30 days')::integer,
          count(*) filter (where l.created_at < v_now - interval '30 days')::integer
@@ -134,6 +206,21 @@ begin
      and l.created_at >= v_now - interval '60 days'
      and l.import_job_id is null
      and not exists (select 1 from app.sample_records sr where sr.organization_id = p_org and sr.lead_id = l.id);
+
+  -- owner (605) ב: with the leads module off an inquiry makes a contact with an 'inquiry' entry written in the same
+  -- transaction (intake_submit, booking_submit); such contacts count as leads taken in (contacts_org_idx, then
+  -- activities_contact_idx), not imported, not sample data
+  select v_leads + count(*) filter (where c.created_at >= v_now - interval '30 days')::integer,
+         v_leads_prev + count(*) filter (where c.created_at < v_now - interval '30 days')::integer
+    into v_leads, v_leads_prev
+    from public.contacts c
+   where c.organization_id = p_org
+     and c.deleted_at is null
+     and c.created_at >= v_now - interval '60 days'
+     and c.import_job_id is null
+     and exists (select 1 from public.activities a
+                  where a.contact_id = c.id and a.organization_id = p_org and a.type = 'inquiry' and a.created_at = c.created_at)
+     and not exists (select 1 from app.sample_records sr where sr.organization_id = p_org and sr.contact_id = c.id);
 
   select (case when nullif(btrim(coalesce(o.phone, '')), '') is not null and nullif(btrim(coalesce(o.industry, '')), '') is not null
                then 1 else 0 end)

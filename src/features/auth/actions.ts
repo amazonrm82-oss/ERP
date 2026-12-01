@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { recordDeviceLabel } from "@/features/account/device-label-server";
+import { recordSignInLater } from "@/features/account/sign-in-record-server";
 import { carriedSource, isNewSignupAccount, LANDING_SOURCE_FIELD, SIGNUP_PLAN_FIELD, signupPlanKey } from "@/features/landing/measure";
 import { recordLandingEvent } from "@/features/landing/measure-server";
 import { LEGAL_VERSION } from "@/features/legal/documents";
@@ -67,6 +68,8 @@ export async function signInAction(_prev: FormState, formData: FormData): Promis
   await recordLoginOutcome(parsed.data.email, "success", reservation);
   // USR-13: the new session's device name for the device list (never throws)
   await recordDeviceLabel();
+  // TRU-05: one sign-in counted after the answer (never throws, never waits)
+  recordSignInLater();
 
   const next = safeNextPath(formData.get("next")?.toString());
   // a verified authenticator on the account: the code comes next
@@ -210,7 +213,8 @@ export async function signUpAction(_prev: FormState, formData: FormData): Promis
   if (landingSource && isNewSignupAccount(data.user)) await recordLandingEvent("signup", landingSource, new Headers(await headers()));
 
   if (data.session) {
-    // email confirmation is off: the user is already signed in
+    // email confirmation is off: the user is already signed in (TRU-05: counted after the answer)
+    recordSignInLater();
     redirect(next === "/" ? paths.onboarding : next);
   }
 

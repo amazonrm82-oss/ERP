@@ -9,7 +9,11 @@
 -- * WhatsApp: outbound WhatsApp messages the provider took in the month (public.messages, sent/delivered/read by sent_at,
 --   the fake provider left out), through the partial index messages_whatsapp_sent_idx. Zero until a WhatsApp provider sends.
 -- * AI: no usage is recorded yet, so always "no data" (quantity null).
--- * Storage: the bytes the business holds NOW (app.files_storage_used), priced as one month; the system keeps no history of it.
+-- * Storage (owner (606) ב): the month's own snapshot in app.storage_month_snapshots (one row per business and month, the
+--   bytes of app.files_storage_used when the snapshot was taken), priced as one month; a month with no snapshot has no data.
+--   pg_cron 'crm-storage-snapshots' (hourly :13, app.take_storage_snapshots) takes the current month's snapshot of every
+--   business that is not deleted and has none yet, 500 a run, so the first run of a month (and the first run after this
+--   migration) takes it early in the month; taking it again changes nothing.
 -- * Paid: Mexuz's own invoices to the business (app.billing_invoices) of the month with status 'issued', before VAT and with
 --   VAT; invoices still 'pending' (charged, not yet issued) are their own figure and are not in the margin. Invoices of a
 --   business that was purged no longer have a business row and are not listed.
@@ -84,6 +88,49 @@ $$;
 revoke all on function public.platform_unit_prices() from public, anon;
 grant execute on function public.platform_unit_prices() to authenticated;
 
+-- The storage each business held in a month (owner (606) ב): bytes only, one row per business and month.
+create table if not exists app.storage_month_snapshots (
+  organization_id uuid not null references public.organizations (id) on delete cascade,
+  month           date not null check (month = date_trunc('month', month)::date),
+  bytes           bigint not null check (bytes >= 0),
+  taken_at        timestamptz not null default now(),
+  primary key (organization_id, month)
+);
+alter table app.storage_month_snapshots enable row level security;
+revoke all on app.storage_month_snapshots from public, anon, authenticated, service_role;
+
+-- Takes the current month's snapshot (Asia/Jerusalem) of up to p_limit businesses that are not deleted and have none yet;
+-- answers how many it took. Idempotent: a business already taken this month is never taken again.
+create or replace function app.take_storage_snapshots(p_limit integer default 500) returns integer
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_month date := date_trunc('month', (now() at time zone 'Asia/Jerusalem')::date)::date;
+  v_n integer;
+begin
+  insert into app.storage_month_snapshots (organization_id, month, bytes)
+  select o.id, v_month, app.files_storage_used(o.id)
+    from public.organizations o
+   where o.deleted_at is null
+     and not exists (select 1 from app.storage_month_snapshots sn where sn.organization_id = o.id and sn.month = v_month)
+   order by o.created_at, o.id
+   limit least(greatest(coalesce(p_limit, 500), 1), 5000)
+  on conflict (organization_id, month) do nothing;
+  get diagnostics v_n = row_count;
+  return v_n;
+end;
+$$;
+revoke all on function app.take_storage_snapshots(integer) from public, anon, authenticated, service_role;
+
+do $$
+begin
+  if exists (select 1 from pg_extension where extname = 'pg_cron') then
+    perform cron.schedule('crm-storage-snapshots', '13 * * * *', 'select app.take_storage_snapshots(500);');
+  end if;
+end;
+$$;
+
 -- One business's usage and payments in a month (counts and agorot only). Prices are passed in so a list reads them once.
 create or replace function app.platform_org_cost_row(
   p_org uuid, p_from timestamptz, p_until timestamptz, p_first date, p_next date,
@@ -129,7 +176,7 @@ begin
      and msg.status in ('sent', 'delivered', 'read') and coalesce(msg.provider, '') <> 'fake'
      and msg.sent_at >= p_from and msg.sent_at < p_until;
 
-  v_bytes := app.files_storage_used(p_org);
+  select sn.bytes into v_bytes from app.storage_month_snapshots sn where sn.organization_id = p_org and sn.month = p_first;
 
   select coalesce(sum(i.net_agorot) filter (where i.status = 'issued'), 0)::bigint,
          coalesce(sum(i.total_agorot) filter (where i.status = 'issued'), 0)::bigint,
@@ -143,10 +190,10 @@ begin
 
   v_sms_cost := case when p_sms is not null then round(v_segments * p_sms)::bigint end;
   v_wa_cost := case when p_whatsapp is not null then round(v_whatsapp * p_whatsapp)::bigint end;
-  v_storage_cost := case when p_storage is not null then round(v_bytes::numeric / 1073741824 * p_storage)::bigint end;
+  v_storage_cost := case when p_storage is not null and v_bytes is not null then round(v_bytes::numeric / 1073741824 * p_storage)::bigint end;
   if p_sms is null and v_segments <> 0 then v_missing := array_append(v_missing, 'sms_segment'); end if;
   if p_whatsapp is null and v_whatsapp <> 0 then v_missing := array_append(v_missing, 'whatsapp_message'); end if;
-  if p_storage is null and v_bytes <> 0 then v_missing := array_append(v_missing, 'storage_gb_month'); end if;
+  if p_storage is null and coalesce(v_bytes, 0) <> 0 then v_missing := array_append(v_missing, 'storage_gb_month'); end if;
   v_cost := coalesce(v_sms_cost, 0) + coalesce(v_wa_cost, 0) + coalesce(v_storage_cost, 0);
 
   return jsonb_build_object(

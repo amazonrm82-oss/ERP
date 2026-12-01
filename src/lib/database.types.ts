@@ -5951,6 +5951,8 @@ export type Database = {
       };
       // [{ id, title, description, status, published, sort_order, request_ids, votes, created_at, updated_at }]
       platform_list_roadmap_items: { Args: Record<string, never>; Returns: Json };
+      // TRU-05 (owner (604) ב): counts one sign-in of the caller; true when counted
+      record_sign_in: { Args: Record<string, never>; Returns: boolean };
       // TRU-05: {<org id>: {facts, score, band, weakening, reasons}} (at most 200 ids; every platform role)
       platform_org_health: { Args: { p_orgs: string[] }; Returns: Json };
       // TRU-05: one page of businesses: {summary, offset, limit, checked, next_offset, rows} (weak or weakening ones)
