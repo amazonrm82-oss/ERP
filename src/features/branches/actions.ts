@@ -155,8 +155,18 @@ export async function setMemberDefaultBranchAction(orgId: string, userId: string
   if (branchId !== "" && !uuid.safeParse(branchId).success) return fail("הסניף שנבחר אינו ברשימה.");
   const failed = "לא הצלחנו לשמור את סניף ברירת המחדל. נסו שוב.";
   if (branchId === "") {
-    const { error } = await context.supabase.from("member_default_branches").delete().eq("organization_id", orgId).eq("user_id", userId);
+    const { data, error } = await context.supabase
+      .from("member_default_branches")
+      .delete()
+      .eq("organization_id", orgId)
+      .eq("user_id", userId)
+      .select("id");
     if (error) return fail(dbErrorMessage(error, failed));
+    // RVW-155: 0 rows is "nothing to remove" for oneself; for someone else RLS may have refused, so say so
+    if ((data ?? []).length === 0) {
+      if (userId !== context.user.id) return fail(NOT_FOUND_OR_FORBIDDEN);
+      return { ok: true, message: "לא הייתה ברירת מחדל." };
+    }
     revalidateBranches(orgId);
     return { ok: true, message: "סניף ברירת המחדל הוסר." };
   }
