@@ -3574,6 +3574,22 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   conversion `leads_zz_convert_company_price_list`, hint `lead:convert_company_price_list`; an import row is refused). Questions 594-595 are
   open, built as (א). Follow-ups: the stamp columns add audit noise; the business reset does not keep `approval_requests`. The advisor's
   findings on the eight authenticated definers and `app.price_list_changers` are expected.
+  Since 021426 (owner (594) ג, (595) ב; an independent review and three delta reviews; applied by the courier and md5 checked
+  1 December 2026) conversion links a listed company freely (`app.convert_company_price_list` is a no-op; hint
+  `lead:convert_company_price_list` retired), and the 593 rule covers what a lead's `company_name` points at: the match is
+  `app.company_name_match` (oldest live company by `lower(name) = lower(btrim(company_name))`, tie by id; `convert_lead` keeps its
+  own order without the tie-break, accepted). A person's lead write (trigger `leads_zz_company_price_list`, hint
+  `lead:company_price_list`), a contact's further company (`contact_companies_zz_price_list`), a company rename, bin or restore that
+  moves a name's match to or from a listed company or touches a listed company (`companies_zz_price_list_name`, hint
+  `company:price_list_name`, over `app.company_name_match_as` / `app.company_name_match_moves`; names folded exactly as the match
+  reads them, so a trailing space is a change) and a company merge that does so (`public.merge_records`, last redefined there; a
+  listed duplicate company is merged by owners/admins/catalog editors only) need `app.is_admin` or `app.can_edit_catalog`. A
+  person's company insert gets `created_at = now()`. The public form, booking and import pass and are logged (audit action
+  `company_price_list`, `{source: form|import, company_id}`, `leads_zz_company_price_list_log`; a no-session update too). The
+  BIZ-05 prefill link skips the company field when its maker lacks the right (`public.prefill_public_submit`, last redefined there).
+  `app.merge_pick_check` was last redefined in 021426. Accepted: undoing an import whose company is the oldest of its name, after a
+  listed same-named company was made, is refused without the right; the update-mode import exemption covers any update while the
+  person's update-mode job runs.
 - Step retries (AUT-06, migration 020755; owner 18, 21 and 25 October 2026): a run that ends failed or partial (not a `manual:` run)
   is tried again up to 3 times, 15 minutes, 1 hour and 6 hours later (`automation_runs.retry_count/next_retry_at/retry_note/
   event_facts`, server only; trigger `automation_runs_retry_plan` sets the first time and `event_facts` through
