@@ -129,3 +129,20 @@ export function readQuestions(value: unknown): BookingQuestion[] {
 export function minNoticeText(minutes: number): string {
   return MIN_NOTICE_OPTIONS.find((o) => o.value === String(minutes))?.label ?? `${minutes} דקות לפני`;
 }
+
+/** CAL-15: a team page holds at most this many reps, the first by user id (app.booking_page_reps). */
+export const TEAM_PAGE_MAX_REPS = 25;
+
+/**
+ * CAL-15: who of the team counts on a team page, the rule of app.booking_page_reps (the database decides; this only
+ * draws the settings screen). `members` are the members of the team and of every team below it (owner (608) ב): every
+ * active non-viewer of them when the page's maker is now an active owner or admin; else the member-role people, plus the
+ * maker while an active manager. At most 25, the first by user id.
+ */
+export function teamPageReps(members: string[], maker: string | null, roles: Map<string, string>): string[] {
+  const makerRole = maker ? roles.get(maker) : undefined;
+  const all = makerRole === "owner" || makerRole === "admin";
+  const reps = new Set(members.filter((id) => roles.has(id) && roles.get(id) !== "viewer" && (all || roles.get(id) === "member")));
+  if (maker && makerRole === "manager") reps.add(maker);
+  return [...reps].sort().slice(0, TEAM_PAGE_MAX_REPS);
+}

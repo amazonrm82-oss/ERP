@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { addMember, asAdmin, asService, asUser, closePool, createOrg, createUser, pgError } from "./helpers";
+import { addMember, asAdmin, asMfaUser, asService, asUser, closePool, createOrg, createUser, pgError } from "./helpers";
 
 afterAll(closePool);
 
@@ -19,11 +19,12 @@ const at = (day: string, hhmm: string) => new Date(`${day}T${hhmm}:00Z`).toISOSt
  * manage a team page; plan flag booking_team_pages and quota max_booking_team_pages.
  */
 describe("team booking pages (CAL-15)", () => {
-  let owner: U, manager: U, repA: U, repB: U, repC: U, viewer: U, loner: U, outsider: U;
-  let org: string, otherOrg: string, team: string, viewerTeam: string, otherTeam: string, type: string;
+  let owner: U, manager: U, repA: U, repB: U, repC: U, viewer: U, loner: U, outsider: U, adminRep: U, mgr2: U, parentMgr: U, support: U, subRep: U, tieX: U, tieY: U;
+  let org: string, otherOrg: string, team: string, viewerTeam: string, otherTeam: string, parentTeam: string, type: string;
+  let bTenToken = "";
   let pageId: string, token: string;
   const target = dayAhead(4);
-  const sorted: string[] = [];
+  const day2 = dayAhead(5);
 
   const publicPage = (t: string, from: string | null = target) =>
     asService(async (q) => (await q<{ r: Reply }>("select public.booking_page_public($1, $2) as r", [t, from])).rows[0].r);
@@ -58,6 +59,13 @@ describe("team booking pages (CAL-15)", () => {
     repC = await addMember(org, owner.id, "member", "tb-c");
     viewer = await addMember(org, owner.id, "viewer", "tb-viewer");
     loner = await addMember(org, owner.id, "member", "tb-loner");
+    adminRep = await addMember(org, owner.id, "admin", "tb-admin");
+    mgr2 = await addMember(org, owner.id, "manager", "tb-mgr2");
+    parentMgr = await addMember(org, owner.id, "manager", "tb-parent");
+    support = await createUser("tb-support");
+    subRep = await addMember(org, owner.id, "member", "tb-sub");
+    tieX = await addMember(org, owner.id, "member", "tb-tie-x");
+    tieY = await addMember(org, owner.id, "member", "tb-tie-y");
     outsider = await createUser("tb-outsider");
     otherOrg = await createOrg(outsider.id, "עסק אחר");
     await asAdmin(async (q) => {
@@ -71,7 +79,7 @@ describe("team booking pages (CAL-15)", () => {
         );
         await q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"booking_page\": true, \"booking_team_pages\": true}' where organization_id = $1", [o]);
       }
-      await q("update public.profiles set working_hours = $2, timezone = null where id = any($1::uuid[])", [[repA.id, repC.id, viewer.id, loner.id], JSON.stringify(hours("09:00", "17:00"))]);
+      await q("update public.profiles set working_hours = $2, timezone = null where id = any($1::uuid[])", [[repA.id, repC.id, viewer.id, loner.id, adminRep.id, mgr2.id, tieX.id, tieY.id], JSON.stringify(hours("09:00", "17:00"))]);
       await q("update public.profiles set working_hours = $2, timezone = null where id = $1", [repB.id, JSON.stringify(hours("09:00", "12:00"))]);
       // repC is away on the target day; the manager has no working hours (the business has none either)
       await q("insert into public.member_leaves (organization_id, user_id, starts_on, ends_on) values ($1, $2, $3, $3)", [org, repC.id, target]);
@@ -81,10 +89,20 @@ describe("team booking pages (CAL-15)", () => {
       await q("insert into public.team_members (organization_id, team_id, user_id, is_manager) values ($1, $2, $3, true)", [org, viewerTeam, loner.id]);
       await q("insert into public.team_members (organization_id, team_id, user_id) values ($1, $2, $3)", [org, viewerTeam, viewer.id]);
       for (const u of [repA, repB, repC, viewer]) await q("insert into public.team_members (organization_id, team_id, user_id) values ($1, $2, $3)", [org, team, u.id]);
-      // the manager is in the team too (a rep, but with no hours, so never offered)
+      // the manager is in the team too (a rep of their own page, but with no hours, so never offered)
       await q("insert into public.team_members (organization_id, team_id, user_id, is_manager) values ($1, $2, $3, true)", [org, team, manager.id]);
+      // an admin and another manager in the team, both with hours: never reps of a page a manager made (CAL-10's rule)
+      for (const u of [adminRep, mgr2]) await q("insert into public.team_members (organization_id, team_id, user_id) values ($1, $2, $3)", [org, team, u.id]);
+      // a manager of the team above
+      parentTeam = (await q<{ id: string }>("insert into public.teams (organization_id, name) values ($1, 'אזור') returning id", [org])).rows[0].id;
+      await q("update public.teams set parent_team_id = $2 where id = $1", [team, parentTeam]);
+      await q("insert into public.team_members (organization_id, team_id, user_id, is_manager) values ($1, $2, $3, true)", [org, parentTeam, parentMgr.id]);
+      // two levels below the team, a member-role rep with no hours (counted, never offered; owner (608) ב)
+      const sub1 = (await q<{ id: string }>("insert into public.teams (organization_id, name, parent_team_id) values ($1, 'צפון', $2) returning id", [org, team])).rows[0].id;
+      const sub2 = (await q<{ id: string }>("insert into public.teams (organization_id, name, parent_team_id) values ($1, 'חיפה', $2) returning id", [org, sub1])).rows[0].id;
+      await q("insert into public.team_members (organization_id, team_id, user_id) values ($1, $2, $3)", [org, sub2, subRep.id]);
+      await q("insert into app.platform_staff (user_id, role) values ($1, 'support') on conflict (user_id) do update set role = excluded.role", [support.id]);
     });
-    sorted.push(...[repA.id, repB.id].sort());
     type = await asUser(owner.id, async (q) =>
       (await q<{ id: string }>("insert into public.meeting_types (organization_id, name, duration_minutes, buffer_before_minutes, buffer_after_minutes) values ($1, 'שיחת היכרות', 60, 0, 0) returning id", [org])).rows[0].id,
     );
@@ -105,16 +123,38 @@ describe("team booking pages (CAL-15)", () => {
     expect(pageId).toBeTruthy();
     // a rep of the team, a member who manages another team's people, a member: refused by RLS
     for (const u of [repA, loner]) expect((await pgError(insertPage(u, { team_id: team }))).code, u.email).toBe("42501");
-    // the team's reps do not see it; the manager and the owner do
+    // the manager and the owner see it
     const seen = (u: U) => asUser(u.id, async (q) => (await q<{ id: string }>("select id from public.booking_pages where id = $1", [pageId])).rows.length);
-    expect(await seen(repA)).toBe(0);
+    // owner (613) ב: the page's reps read it (a sub-team's rep too); others do not
+    expect(await seen(repA)).toBe(1);
+    expect(await seen(subRep)).toBe(1);
     expect(await seen(loner)).toBe(0);
+    expect(await seen(adminRep)).toBe(1); // an admin reads every page anyway
+    expect(await seen(mgr2)).toBe(0); // a manager not of this team, and not a rep of a manager's page
     expect(await seen(manager)).toBe(1);
     expect(await seen(owner)).toBe(1);
     // the manager edits it; a rep's update finds nothing
     const renamed = await asUser(manager.id, async (q) => (await q("update public.booking_pages set title = 'תור לצוות המכירות' where id = $1 returning id", [pageId])).rows.length);
     expect(renamed).toBe(1);
     expect(await asUser(repA.id, async (q) => (await q("update public.booking_pages set title = 'x' where id = $1 returning id", [pageId])).rows.length)).toBe(0);
+    // a manager of the team above manages it too; a viewer sees nothing and changes nothing
+    expect(await seen(parentMgr)).toBe(1);
+    expect(await asUser(parentMgr.id, async (q) => (await q("update public.booking_pages set intro = 'תורים לצוות' where id = $1 returning id", [pageId])).rows.length)).toBe(1);
+    expect(await seen(viewer)).toBe(0);
+    expect(await asUser(viewer.id, async (q) => (await q("update public.booking_pages set title = 'x' where id = $1 returning id", [pageId])).rows.length)).toBe(0);
+    expect((await pgError(insertPage(viewer, { team_id: team }))).code).toBe("42501");
+    // a support session reads as a viewer: it neither changes nor makes a team page
+    await asAdmin((q) => q("insert into public.support_access_grants (organization_id, expires_at) values ($1, now() + interval '1 hour')", [org]));
+    await asMfaUser(support.id, (q) => q("select public.platform_open_support($1)", [org]));
+    try {
+      expect(await asMfaUser(support.id, async (q) => (await q("update public.booking_pages set title = 'x' where id = $1 returning id", [pageId])).rows.length)).toBe(0);
+      const err = await pgError(
+        asMfaUser(support.id, (q) => q("insert into public.booking_pages (organization_id, team_id, title, meeting_type_id, is_active) values ($1, $2, 'x', $3, false)", [org, team, type])),
+      );
+      expect(err.code).toBe("42501");
+    } finally {
+      await asAdmin((q) => q("update public.support_access_grants set revoked_at = now() where organization_id = $1", [org]));
+    }
     // a page is a rep's or a team's, never both; a page never changes kind
     expect((await pgError(insertPage(owner, { team_id: team, user_id: repA.id }))).code).toBe("23514");
     expect((await pgError(asUser(owner.id, (q) => q("update public.booking_pages set user_id = $2 where id = $1", [pageId, repA.id])))).code).toBe("23514");
@@ -157,19 +197,49 @@ describe("team booking pages (CAL-15)", () => {
     expect(day).toEqual(["09:00", "10:00", "11:00", "12:00", "13:00", "14:00", "16:00"].map((h) => at(target, h)));
   });
 
-  it("a booking goes to a free rep by round robin, skipping a busy rep", async () => {
-    const first = await book(token, at(target, "09:00"), "0501111001");
-    expect(first).toMatchObject({ status: "booked" });
-    const firstRep = await meetingOwner(at(target, "09:00"));
-    // nobody had a turn yet: the first by user id
-    expect(firstRep).toBe(sorted[0]);
-    // both free at 11:00: the other one's turn
+  it("who of the team counts follows the page's maker, judged live: a manager's page holds the member-role people and the manager", async () => {
+    const reps = (id: string) =>
+      asAdmin(async (q) => (await q<{ r: string }>("select r from public.booking_pages p, app.booking_page_reps(p) r where p.id = $1 order by r", [id])).rows.map((x) => x.r));
+    // the manager's page: the member-role people (the viewer never) and the manager; not the admin or the other manager
+    expect(await reps(pageId)).toEqual([repA.id, repB.id, repC.id, manager.id, subRep.id].sort());
+    // an owner's page on the same team: every active non-viewer member
+    const ownerPage = await insertPage(owner, { team_id: team, title: "תור של הבעלים" });
+    expect(await reps(ownerPage.id)).toEqual([repA.id, repB.id, repC.id, manager.id, adminRep.id, mgr2.id, subRep.id].sort());
+    // so 15:00 (A busy, B without hours, C away) is offered there by the admin and the other manager, and not on the manager's
+    expect((await slotsOf(ownerPage.token)).filter((x) => x.startsWith(target))).toContain(at(target, "15:00"));
+    expect((await slotsOf(token)).filter((x) => x.startsWith(target))).not.toContain(at(target, "15:00"));
+    // live: the maker's role now decides; promoted to admin, the manager's page holds everyone; back to manager, as before
+    const setRole = (role: string) => asAdmin((q) => q("update public.memberships set role = $3 where organization_id = $1 and user_id = $2", [org, manager.id, role]));
+    await setRole("admin");
+    try {
+      expect(await reps(pageId)).toEqual([repA.id, repB.id, repC.id, manager.id, adminRep.id, mgr2.id, subRep.id].sort());
+    } finally {
+      await setRole("manager");
+    }
+    expect(await reps(pageId)).toEqual([repA.id, repB.id, repC.id, manager.id, subRep.id].sort());
+    // a member-role rep promoted to manager leaves the manager's page at once
+    await asAdmin((q) => q("update public.memberships set role = 'manager' where organization_id = $1 and user_id = $2", [org, repC.id]));
+    try {
+      expect(await reps(pageId)).toEqual([repA.id, repB.id, manager.id, subRep.id].sort());
+    } finally {
+      await asAdmin((q) => q("update public.memberships set role = 'member' where organization_id = $1 and user_id = $2", [org, repC.id]));
+    }
+    await asUser(owner.id, (q) => q("delete from public.booking_pages where id = $1", [ownerPage.id]));
+  });
+
+  it("a booking goes to the free rep with the fewest upcoming meetings, skipping a busy rep (owner (610) ג)", async () => {
+    // upcoming: A organizes two planned meetings (10:00 and 15:00), B none
+    expect(await book(token, at(target, "09:00"), "0501111001")).toMatchObject({ status: "booked" });
+    expect(await meetingOwner(at(target, "09:00"))).toBe(repB.id);
+    // B 1, A 2: B again
     expect(await book(token, at(target, "11:00"), "0501111002")).toMatchObject({ status: "booked" });
-    expect(await meetingOwner(at(target, "11:00"))).toBe(sorted[1]);
-    // 10:00: A is busy, so B even if it is not B's turn
-    expect(await book(token, at(target, "10:00"), "0501111003")).toMatchObject({ status: "booked" });
+    expect(await meetingOwner(at(target, "11:00"))).toBe(repB.id);
+    // 10:00: A is busy, so B
+    const bTen = await book(token, at(target, "10:00"), "0501111003");
+    expect(bTen).toMatchObject({ status: "booked" });
+    bTenToken = bTen.manage_token as string;
     expect(await meetingOwner(at(target, "10:00"))).toBe(repB.id);
-    // 13:00: only A works then
+    // 13:00: only A works then, whatever the load
     expect(await book(token, at(target, "13:00"), "0501111004")).toMatchObject({ status: "booked" });
     expect(await meetingOwner(at(target, "13:00"))).toBe(repA.id);
     // a new lead belongs to the rep who got the meeting; the confirmation names that rep
@@ -177,9 +247,40 @@ describe("team booking pages (CAL-15)", () => {
       (await q<{ owner_id: string }>("select l.owner_id from public.meetings m join public.leads l on l.organization_id = m.organization_id and l.id = m.lead_id where m.organization_id = $1 and m.starts_at = $2", [org, at(target, "13:00")])).rows[0],
     );
     expect(lead.owner_id).toBe(repA.id);
-    // what is left: 09:00 and 11:00 with the rep who did not take them; 10:00 and 13:00 are gone (no other rep free)
+    // what is left: 09:00 and 11:00 with A; 10:00 and 13:00 are gone (no other rep free)
     const day = (await slotsOf(token)).filter((s) => s.startsWith(target));
     expect(day).toEqual(["09:00", "11:00", "12:00", "14:00", "16:00"].map((h) => at(target, h)));
+  });
+
+  it("an equal load goes by the turn table, not by user id; a block and a cancelled meeting are not load", async () => {
+    const tieTeam = await asAdmin(async (q) => {
+      const id = (await q<{ id: string }>("insert into public.teams (organization_id, name) values ($1, 'תמיכה') returning id", [org])).rows[0].id;
+      for (const u of [tieX, tieY]) await q("insert into public.team_members (organization_id, team_id, user_id) values ($1, $2, $3)", [org, id, u.id]);
+      return id;
+    });
+    const tiePage = await insertPage(owner, { team_id: tieTeam, title: "תמיכה" });
+    const [low, high] = [tieX.id, tieY.id].sort();
+    const ownerAt = (startsAt: string) =>
+      asAdmin(async (q) => (await q<{ o: string }>("select owner_id as o from public.meetings where organization_id = $1 and starts_at = $2 and status = 'planned' and owner_id = any($3::uuid[])", [org, startsAt, [low, high]])).rows[0]?.o);
+    // the lower id carries one upcoming meeting, so the first booking goes to the higher id
+    const extra = await asAdmin(async (q) =>
+      (await q<{ id: string }>("insert into public.meetings (organization_id, title, starts_at, ends_at, owner_id) values ($1, 'עומס', $2, $3, $4) returning id", [org, at(dayAhead(9), "09:00"), at(dayAhead(9), "10:00"), low])).rows[0].id,
+    );
+    // a blocked time and a cancelled meeting of the higher id do not count
+    await asAdmin(async (q) => {
+      await q("insert into public.meetings (organization_id, title, starts_at, ends_at, owner_id, is_block, reminder_minutes) values ($1, 'חסום', $2, $3, $4, true, null)", [org, at(dayAhead(9), "11:00"), at(dayAhead(9), "12:00"), high]);
+      await q("insert into public.meetings (organization_id, title, starts_at, ends_at, owner_id, status) values ($1, 'בוטלה', $2, $3, $4, 'cancelled')", [org, at(dayAhead(9), "13:00"), at(dayAhead(9), "14:00"), high]);
+    });
+    const d = dayAhead(7);
+    expect(await book(tiePage.token, at(d, "09:00"), "0501116001")).toMatchObject({ status: "booked" });
+    expect(await ownerAt(at(d, "09:00"))).toBe(high);
+    // the extra meeting cancelled: one each; the turn of the higher id is newer, so the lower id is next...
+    await asAdmin((q) => q("update public.meetings set status = 'cancelled' where id = $1", [extra]));
+    expect(await book(tiePage.token, at(d, "10:00"), "0501116002")).toMatchObject({ status: "booked" });
+    expect(await ownerAt(at(d, "10:00"))).toBe(low);
+    // ...and now, one each again, the higher id's turn is the older: the higher id, though the lower id sorts first
+    expect(await book(tiePage.token, at(d, "11:00"), "0501116003")).toMatchObject({ status: "booked" });
+    expect(await ownerAt(at(d, "11:00"))).toBe(high);
   });
 
   it("a time no rep can take is refused as before (slot_taken / invalid_time)", async () => {
@@ -205,6 +306,69 @@ describe("team booking pages (CAL-15)", () => {
     const change = (manage.change as { slots: string[] }).slots.map((s) => new Date(s).toISOString());
     expect(change).toContain(at(target, "14:00"));
     expect(change).not.toContain(at(target, "15:00"));
+  });
+
+  it("a change keeps its rep when that rep is free then, without moving the turns", async () => {
+    // day2: A, B and C all work 09:00-12:00; C has no upcoming meeting, so C takes it
+    const first = await book(token, at(day2, "09:00"), "0501113001");
+    expect(await meetingOwner(at(day2, "09:00"))).toBe(repC.id);
+    // C becomes the busiest: the load rule alone would now pick A or B
+    await asAdmin(async (q) => {
+      for (const h of ["09:00", "10:00", "11:00", "12:00", "13:00", "14:00"])
+        await q("insert into public.meetings (organization_id, title, starts_at, ends_at, owner_id) values ($1, 'עומס', $2, $3, $4)", [org, at(dayAhead(10), h), at(dayAhead(10), h).replace(":00:00", ":30:00"), repC.id]);
+    });
+    const turnOf = (u: string) =>
+      asAdmin(async (q) => (await q<{ t: Date }>("select last_at as t from app.booking_team_turns where page_id = $1 and user_id = $2", [pageId, u])).rows[0]?.t?.toISOString());
+    const before = await turnOf(repC.id);
+    const moved = await asService(async (q) => (await q<{ r: Reply }>("select public.booking_manage_change($1, $2, null) as r", [first.manage_token, at(day2, "11:00")])).rows[0].r);
+    expect(moved).toMatchObject({ status: "booked" });
+    expect(await meetingOwner(at(day2, "11:00"))).toBe(repC.id);
+    expect(await turnOf(repC.id)).toBe(before);
+  });
+
+  it("a change goes to another rep when its own is not free then; the old meeting is cancelled and both are told", async () => {
+    const oldId = await asAdmin(async (q) =>
+      (await q<{ id: string }>("select id from public.meetings where organization_id = $1 and starts_at = $2 and status = 'planned' and owner_id = $3", [org, at(target, "10:00"), repB.id])).rows[0].id,
+    );
+    // 16:00: B has no hours then, C is away; A is free
+    const moved = await asService(async (q) => (await q<{ r: Reply }>("select public.booking_manage_change($1, $2, null) as r", [bTenToken, at(target, "16:00")])).rows[0].r);
+    expect(moved).toMatchObject({ status: "booked" });
+    expect(await meetingOwner(at(target, "16:00"))).toBe(repA.id);
+    expect(await asAdmin(async (q) => (await q<{ s: string }>("select status as s from public.meetings where id = $1", [oldId])).rows[0].s)).toBe("cancelled");
+    const told = await asAdmin(async (q) =>
+      (await q<{ u: string }>("select user_id as u from public.notifications where entity_id = $1 and type = 'meeting_cancelled' order by user_id", [oldId])).rows.map((r) => r.u),
+    );
+    expect(told).toEqual([repA.id, repB.id].sort());
+  });
+
+  it("two customers racing for the one free rep: one is booked, the other gets slot_taken", async () => {
+    // 14:00 on the target day is A's only (the earlier booking there moved to 12:00)
+    const results = await Promise.all([book(token, at(target, "14:00"), "0501114001"), book(token, at(target, "14:00"), "0501114002")]);
+    expect(results.map((r) => r.status).sort()).toEqual(["booked", "slot_taken"]);
+    expect(await asAdmin(async (q) => (await q("select 1 from public.meetings where organization_id = $1 and starts_at = $2 and status = 'planned'", [org, at(target, "14:00")])).rows.length)).toBe(1);
+  });
+
+  it("CAL-12: the customer messages of a team-page booking are about the picked rep's meeting", async () => {
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"meeting_reminders\": true}' where organization_id = $1", [org]));
+    await asUser(owner.id, async (q) => {
+      const updated = await q("update public.org_message_settings set meeting_confirm = true where organization_id = $1", [org]);
+      if (updated.rowCount === 0) await q("insert into public.org_message_settings (organization_id, meeting_confirm) values ($1, true)", [org]);
+    });
+    try {
+      expect(await book(token, at(day2, "10:00"), "0501115001")).toMatchObject({ status: "booked" });
+      const meeting = await asAdmin(async (q) =>
+        (await q<{ id: string; owner_id: string }>("select id, owner_id from public.meetings where organization_id = $1 and starts_at = $2 and status = 'planned'", [org, at(day2, "10:00")])).rows[0],
+      );
+      expect([repA.id, repB.id, repC.id]).toContain(meeting.owner_id);
+      const rows = await asAdmin(async (q) => (await q<{ meeting_id: string; kind: string }>("select meeting_id, kind from app.meeting_customer_messages where organization_id = $1 and kind = 'confirm' and meeting_id = $2", [org, meeting.id])).rows);
+      expect(rows).toHaveLength(1);
+      // a queued job (if any) names that meeting
+      const jobs = await asAdmin(async (q) => (await q<{ m: string }>("select payload ->> 'meeting_id' as m from app.jobs where organization_id = $1 and payload ? 'meeting_id'", [org])).rows.map((r) => r.m));
+      for (const m of jobs) expect(m).toBe(meeting.id);
+    } finally {
+      await asUser(owner.id, (q) => q("update public.org_message_settings set meeting_confirm = false where organization_id = $1", [org]));
+      await asAdmin((q) => q("update app.jobs set status = 'done', lease_id = null, locked_until = null where organization_id = $1 and status in ('queued', 'failed', 'running')", [org]));
+    }
   });
 
   it("the limits are unchanged: 5 attempts per sender in 10 minutes", async () => {

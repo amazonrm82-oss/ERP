@@ -32,6 +32,7 @@ import {
   SLOT_STEP_OPTIONS,
   CANCEL_NOTICE_OPTIONS,
   DEFAULT_CANCEL_NOTICE,
+  TEAM_PAGE_MAX_REPS,
 } from "../schema";
 
 export type BookingOption = { id: string; name: string };
@@ -52,11 +53,17 @@ type Shared = {
 };
 
 /** CAL-10: the booking pages the user may see, each with its link. */
-export function BookingPageList({ pages, noHours, editable, ...shared }: Shared & { pages: BookingPageItem[]; noHours: string[]; editable: boolean }) {
+export function BookingPageList({
+  pages,
+  noHours,
+  editable,
+  readOnlyIds = [],
+  ...shared
+}: Shared & { pages: BookingPageItem[]; noHours: string[]; editable: boolean; readOnlyIds?: string[] }) {
   return (
     <ul className="divide-y divide-line">
       {pages.map((page) => (
-        <BookingPageRow key={page.id} page={page} noHours={noHours.includes(page.id)} editable={editable} {...shared} />
+        <BookingPageRow key={page.id} page={page} noHours={noHours.includes(page.id)} editable={editable && !readOnlyIds.includes(page.id)} {...shared} />
       ))}
     </ul>
   );
@@ -77,7 +84,7 @@ function BookingPageRow({ page, noHours, editable, ...shared }: Shared & { page:
       <p className="text-sm text-ink-soft">
         {page.teamId ? (
           <>
-            צוות <bdi>{page.teamName}</bdi> (סבב בין הנציגים הפנויים)
+            צוות <bdi>{page.teamName}</bdi> (סבב בין {page.teamRepIds.length} הנציגים הפנויים)
           </>
         ) : (
           <>
@@ -263,7 +270,7 @@ function BookingPageForm({ orgId, types, sources, reps, branches, teams, page, o
         <SelectField
           label="דף לצוות (לא חובה)"
           name="team_id"
-          hint="הלקוח רואה את הזמנים הפנויים של כל הנציגים בצוות, וכל פגישה עוברת לנציג הפנוי שהתור שלו הגיע. אחרי היצירה אי אפשר להחליף צוות."
+          hint={`הלקוח רואה את הזמנים הפנויים של הנציגים בצוות, וכל פגישה עוברת לנציג הפנוי שהתור שלו הגיע. בדף שמנהל צוות יוצר נכללים אנשי הצוות בתפקיד חבר צוות והמנהל עצמו; בדף של בעלים או מנהל מערכת, כל אנשי הצוות שאינם צופים. עד ${TEAM_PAGE_MAX_REPS} נציגים. אחרי היצירה אי אפשר להחליף צוות.`}
           value={teamId}
           onChange={(event) => setTeamId(event.currentTarget.value)}
           error={errors.team_id}

@@ -13,8 +13,13 @@
 --   manager) of that team or a team above it (app.booking_manages_team_page, the rule of app.booking_manages_rep for a
 --   team). The four policies are altered to add that branch; the rep branches are unchanged (a team page has no user_id,
 --   so they never match it).
--- * The team's reps (app.booking_page_reps): the team's own members (not sub-teams) whose membership is active and not a
---   viewer. On a rep's page: the rep, as before.
+-- * The team's reps (app.booking_page_reps over app.booking_team_reps), judged live on every call: the members of the team
+--   and of every team below it (owner (608) ב; a team's manager counts like any member, (609) א) whose membership is
+--   active and not a viewer, when the page's maker (booking_pages.created_by, set by app.touch_row from the
+--   session and never changed) is now an active owner or admin; else (CAL-10's owner rule of 15 October 2026: a manager
+--   manages the pages of `member`-role people only) the team's members whose role is member, plus the maker while an
+--   active manager; a page whose maker is gone or holds another role gets the member-role people only. At most 25 reps,
+--   the first by user id. On a rep's page: the rep, as before.
 -- * Free times (app.booking_slots, same signature): the union of every rep's free times. Each rep's times are the old
 --   rule, unchanged, now in app.booking_rep_slots(page, user, ...): the rep's working hours (own, else the business's),
 --   minus rest days, holidays and the rep's leave (HEB-08 absence included), clear of the rep's meetings with their
@@ -23,7 +28,14 @@
 -- * Who gets the meeting (app.booking_pick_rep): on a rep's page the rep; on a team page, among the reps free at that
 --   time, the one whose last booking through this page is the oldest (never = first; ties by user id), recorded in
 --   app.booking_team_turns (one row per page and rep, no grants). Under app.booking_lock_reps: every rep of the page is
---   locked with CAL-10's per-rep key ('booking:<org>:<user>'), ordered by the key, so two pages sharing a rep serialize.
+--   locked with CAL-10's per-rep key ('booking:<org>:<user>'), ordered by the key, so two pages sharing a rep serialize;
+--   the pick chooses only among the reps that were locked. Owner (610) ג: among the reps free at that time, the one with
+--   the fewest upcoming meetings ("upcoming" = meetings the rep organizes in the business, planned, not a blocked time,
+--   starting from now and within the next 14 days); a tie goes to the round robin (the turn table, then user id). A
+--   customer's change keeps the old meeting's rep when that rep is still a rep of the page and free at the new time (the
+--   turn table untouched); only otherwise the load rule.
+-- * Owner (613) ב: the team page's reps also read it in settings (a select policy branch, app.booking_team_page_rep);
+--   they change nothing (the write policies are unchanged).
 -- * public.booking_submit (021093's body) and public.booking_manage_change (020100's body) are redefined only for the
 --   rep: the lock line, the pick after the refusal, and the picked rep instead of v_page.user_id (owner of the meeting,
 --   of a new lead or contact, the confirmation's name, the "moved" notice). Same signatures, grants, limits, answers.
@@ -80,9 +92,6 @@ $$;
 revoke all on function app.booking_manages_team_page(uuid, uuid) from public, anon;
 grant execute on function app.booking_manages_team_page(uuid, uuid) to authenticated, service_role;
 
-alter policy booking_pages_select on public.booking_pages
-  using (app.is_member(organization_id) and (user_id = (select auth.uid()) or app.is_admin(organization_id)
-         or app.booking_manages_rep(organization_id, user_id) or app.booking_manages_team_page(organization_id, team_id)));
 alter policy booking_pages_insert on public.booking_pages
   with check (app.can_write(organization_id) and (user_id = (select auth.uid()) or app.is_admin(organization_id)
               or app.booking_manages_rep(organization_id, user_id) or app.booking_manages_team_page(organization_id, team_id)));
@@ -98,22 +107,70 @@ alter policy booking_pages_delete on public.booking_pages
 -- ----------------------------------------------------------------------------
 -- The page's reps
 -- ----------------------------------------------------------------------------
--- A rep's page: its rep (judged by app.booking_page_state, as before). A team page: the team's own members whose
--- membership is active and not a viewer.
+-- The reps of a team page by its team, its maker and the maker's live role (owner, 1 December 2026, answers (608) ב, (609) א):
+-- the members of the team and of every team below it (up to 10 levels, as app.manages_team walks), active and not viewers;
+-- all of them when the maker is now an active owner or admin, else (CAL-10's owner rule) the member-role people only, plus
+-- the maker while an active manager. A team's own manager counts like any member. At most 25, the first by user id.
+create or replace function app.booking_team_reps(p_org uuid, p_team uuid, p_maker uuid) returns setof uuid
+language sql stable security definer
+set search_path = ''
+as $$
+  with recursive tree as (
+    select t.id, 1 as depth from public.teams t where t.organization_id = p_org and t.id = p_team
+    union all
+    select c.id, tree.depth + 1
+      from public.teams c
+      join tree on c.parent_team_id = tree.id
+     where c.organization_id = p_org and tree.depth < 10
+  ),
+  maker as (
+    select mk.role from public.memberships mk
+     where mk.organization_id = p_org and mk.user_id = p_maker and mk.status = 'active'
+  )
+  select r.user_id
+    from (
+      select tm.user_id
+        from public.team_members tm
+        join public.memberships m on m.organization_id = tm.organization_id and m.user_id = tm.user_id
+       where tm.organization_id = p_org and tm.team_id in (select tree.id from tree)
+         and m.status = 'active' and m.role <> 'viewer'
+         and (m.role = 'member' or exists (select 1 from maker where maker.role in ('owner', 'admin')))
+      union
+      select p_maker where p_team is not null and exists (select 1 from maker where maker.role = 'manager')
+    ) r
+   order by r.user_id
+   limit 25
+$$;
+revoke all on function app.booking_team_reps(uuid, uuid, uuid) from public, anon, authenticated, service_role;
+
+-- A rep's page: its rep (judged by app.booking_page_state, as before). A team page: app.booking_team_reps.
 create or replace function app.booking_page_reps(p_page public.booking_pages) returns setof uuid
 language sql stable security definer
 set search_path = ''
 as $$
   select p_page.user_id where p_page.team_id is null and p_page.user_id is not null
-  union
-  select tm.user_id
-    from public.team_members tm
-    join public.memberships m on m.organization_id = tm.organization_id and m.user_id = tm.user_id
+  union all
+  select r.user_id
+    from app.booking_team_reps(p_page.organization_id, p_page.team_id, p_page.created_by) r(user_id)
    where p_page.team_id is not null
-     and tm.organization_id = p_page.organization_id and tm.team_id = p_page.team_id
-     and m.status = 'active' and m.role <> 'viewer'
 $$;
 revoke all on function app.booking_page_reps(public.booking_pages) from public, anon, authenticated, service_role;
+
+-- Owner (613) ב: a rep of a team page reads it (nothing more)
+create or replace function app.booking_team_page_rep(p_org uuid, p_team uuid, p_maker uuid) returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select p_team is not null and auth.uid() is not null
+     and exists (select 1 from app.booking_team_reps(p_org, p_team, p_maker) r(user_id) where r.user_id = auth.uid())
+$$;
+revoke all on function app.booking_team_page_rep(uuid, uuid, uuid) from public, anon;
+grant execute on function app.booking_team_page_rep(uuid, uuid, uuid) to authenticated, service_role;
+
+alter policy booking_pages_select on public.booking_pages
+  using (app.is_member(organization_id) and (user_id = (select auth.uid()) or app.is_admin(organization_id)
+         or app.booking_manages_rep(organization_id, user_id) or app.booking_manages_team_page(organization_id, team_id)
+         or app.booking_team_page_rep(organization_id, team_id, created_by)));
 
 -- ----------------------------------------------------------------------------
 -- What a person may write (020080's body; the rep check only when the page has a rep)
@@ -169,6 +226,9 @@ create or replace function app.booking_pages_hours() returns trigger
 language plpgsql security definer
 set search_path = ''
 as $$
+declare
+  -- the page as it will be stored: on insert app.touch_row (which runs after this trigger) makes the session its maker
+  v_page public.booking_pages := new;
 begin
   if auth.uid() is null or not app.can_write(new.organization_id) then
     return new;
@@ -177,11 +237,14 @@ begin
      or not (tg_op = 'INSERT' or not old.is_active or new.user_id is distinct from old.user_id) then
     return new;
   end if;
+  if tg_op = 'INSERT' then
+    v_page.created_by := auth.uid();
+  end if;
   if new.team_id is not null then
-    if not exists (select 1 from app.booking_page_reps(new) r(user_id)) then
+    if not exists (select 1 from app.booking_page_reps(v_page) r(user_id)) then
       raise exception 'the team has no rep' using errcode = '22023', hint = 'booking_page:team_empty';
     end if;
-    if not exists (select 1 from app.booking_page_reps(new) r(user_id)
+    if not exists (select 1 from app.booking_page_reps(v_page) r(user_id)
                     where app.booking_rep_has_hours(new.organization_id, r.user_id)) then
       raise exception 'no rep of the team has working hours' using errcode = '22023', hint = 'booking_page:no_hours';
     end if;
@@ -426,30 +489,35 @@ alter table app.booking_team_turns enable row level security;
 revoke all on app.booking_team_turns from public, anon, authenticated, service_role;
 
 -- Every rep of the page, locked with CAL-10's per-rep key, in the order of the key (two pages sharing a rep never wait in
--- a circle). A rep's page locks its rep, exactly as before.
-create or replace function app.booking_lock_reps(p_page public.booking_pages) returns void
+-- a circle). A rep's page locks its rep, exactly as before. Answers the reps it locked; the pick chooses among them only.
+create or replace function app.booking_lock_reps(p_page public.booking_pages) returns uuid[]
 language plpgsql volatile security definer
 set search_path = ''
 as $$
 declare
+  v_reps uuid[] := array(select r.user_id from app.booking_page_reps(p_page) r(user_id) order by r.user_id);
   v_key bigint;
 begin
   for v_key in
     select distinct hashtextextended('booking:' || p_page.organization_id::text || ':' || r.user_id::text, 0) as k
-      from app.booking_page_reps(p_page) r(user_id)
+      from unnest(v_reps) r(user_id)
      order by 1
   loop
     perform pg_advisory_xact_lock(v_key);
   end loop;
+  return v_reps;
 end;
 $$;
 revoke all on function app.booking_lock_reps(public.booking_pages) from public, anon, authenticated, service_role;
 
--- The rep a booking at p_starts_at goes to: a rep's page, its rep; a team page, among the reps free at that time, the one
--- whose last booking through the page is the oldest (never booked = first; ties by user id), and that turn is recorded.
--- Null when no rep is free. Called under app.booking_lock_reps, after app.booking_refusal found the time free.
-create or replace function app.booking_pick_rep(p_page public.booking_pages, p_starts_at timestamptz, p_zone text,
-                                                p_ignore_meeting uuid) returns uuid
+-- The rep a booking at p_starts_at goes to: a rep's page, its rep; a team page, among the locked reps (p_reps) that are
+-- still reps of the page and free at that time: p_prefer when it is one of them (a customer's change keeps its rep; the
+-- turn table is not touched), else the one with the fewest upcoming meetings (organized, planned, not a block, from now
+-- within 14 days; owner (610) ג), ties to the one whose last booking through the page is the oldest (never booked =
+-- first), then by user id; that turn is recorded. Null when no rep is free. Called under app.booking_lock_reps, after
+-- app.booking_refusal found the time free.
+create or replace function app.booking_pick_rep(p_page public.booking_pages, p_reps uuid[], p_starts_at timestamptz,
+                                                p_zone text, p_ignore_meeting uuid, p_prefer uuid) returns uuid
 language plpgsql volatile security definer
 set search_path = ''
 as $$
@@ -459,13 +527,27 @@ begin
   if p_page.team_id is null then
     return p_page.user_id;
   end if;
+  if p_prefer is not null and p_prefer = any (p_reps)
+     and exists (select 1 from app.booking_page_reps(p_page) r(user_id) where r.user_id = p_prefer)
+     and exists (select 1 from app.booking_rep_slots(p_page.id, p_prefer, (p_starts_at at time zone p_zone)::date, 1, null,
+                                                     p_ignore_meeting) s
+                  where s = p_starts_at) then
+    return p_prefer;
+  end if;
   select r.user_id into v_rep
-    from app.booking_page_reps(p_page) r(user_id)
+    from unnest(p_reps) r(user_id)
     left join app.booking_team_turns t on t.page_id = p_page.id and t.user_id = r.user_id
-   where exists (select 1 from app.booking_rep_slots(p_page.id, r.user_id, (p_starts_at at time zone p_zone)::date, 1, null,
-                                                    p_ignore_meeting) s
+    cross join lateral (
+      select count(*) as n
+        from public.meetings mt
+       where mt.organization_id = p_page.organization_id and mt.owner_id = r.user_id
+         and mt.status = 'planned' and not mt.is_block
+         and mt.starts_at >= now() and mt.starts_at < now() + interval '14 days') load
+   where r.user_id in (select x.user_id from app.booking_page_reps(p_page) x(user_id))
+     and exists (select 1 from app.booking_rep_slots(p_page.id, r.user_id, (p_starts_at at time zone p_zone)::date, 1, null,
+                                                     p_ignore_meeting) s
                   where s = p_starts_at)
-   order by t.last_at asc nulls first, r.user_id
+   order by load.n, t.last_at asc nulls first, r.user_id
    limit 1;
   if v_rep is not null then
     insert into app.booking_team_turns as tt (page_id, organization_id, user_id, last_at)
@@ -475,7 +557,7 @@ begin
   return v_rep;
 end;
 $$;
-revoke all on function app.booking_pick_rep(public.booking_pages, timestamptz, text, uuid) from public, anon, authenticated, service_role;
+revoke all on function app.booking_pick_rep(public.booking_pages, uuid[], timestamptz, text, uuid, uuid) from public, anon, authenticated, service_role;
 
 -- ----------------------------------------------------------------------------
 -- The closing notice (020080's body): the rep when there is one, a team page's managers, and the owners
@@ -553,6 +635,7 @@ declare
   v_refusal jsonb;
   -- CAL-15: the rep the meeting goes to (the page's rep, or on a team page the free rep whose turn it is)
   v_rep_id uuid;
+  v_locked uuid[];
   -- LEAD-08: the business switched leads off; a new person becomes a contact
   v_leads_on boolean := true;
   v_name text;
@@ -610,7 +693,7 @@ begin
   end loop;
 
   -- one booking at a time per rep (CAL-15: every rep of a team page, in one fixed order), then the slot must still be free
-  perform app.booking_lock_reps(v_page);
+  v_locked := app.booking_lock_reps(v_page);
   select * into v_type from public.meeting_types t where t.organization_id = v_page.organization_id and t.id = v_page.meeting_type_id;
   select app.intake_zone(o.timezone) into v_zone from public.organizations o where o.id = v_page.organization_id;
   -- invalid_time / slot_taken as in CAL-10 (app.booking_refusal; answered, not raised, so the attempt stays counted)
@@ -619,7 +702,7 @@ begin
     return v_refusal;
   end if;
   -- CAL-15: who takes it (a team page: round robin among the reps free at that time; the turn is recorded)
-  v_rep_id := app.booking_pick_rep(v_page, p_starts_at, v_zone, null);
+  v_rep_id := app.booking_pick_rep(v_page, v_locked, p_starts_at, v_zone, null, null);
   if v_rep_id is null then
     insert into app.booking_requests (page_id, organization_id, ip_hash, outcome)
     values (v_page.id, v_page.organization_id, p_ip_hash, 'invalid');
@@ -772,6 +855,7 @@ declare
   v_rep text;
   -- CAL-15: the rep the new meeting goes to
   v_rep_id uuid;
+  v_locked uuid[];
 begin
   v_begin := app.booking_manage_begin(p_token, p_ip_hash);
   v_old := v_begin.meeting;
@@ -787,15 +871,16 @@ begin
     raise exception 'the page is closed for now' using errcode = 'P0001', hint = 'booking:closed';
   end if;
 
-  perform app.booking_lock_reps(v_page);
+  v_locked := app.booking_lock_reps(v_page);
   select * into v_type from public.meeting_types t where t.organization_id = v_page.organization_id and t.id = v_page.meeting_type_id;
   select app.intake_zone(o.timezone) into v_zone from public.organizations o where o.id = v_page.organization_id;
   v_refusal := app.booking_refusal(v_page, p_starts_at, v_begin.sender, v_zone, v_old.id);
   if v_refusal is not null then
     return v_refusal;
   end if;
-  -- CAL-15: the same rule as a booking (the meeting being moved never blocks its own rep)
-  v_rep_id := app.booking_pick_rep(v_page, p_starts_at, v_zone, v_old.id);
+  -- CAL-15: the old meeting's rep when still a rep of the page and free then, else the same rule as a booking (the
+  -- meeting being moved never blocks its own rep)
+  v_rep_id := app.booking_pick_rep(v_page, v_locked, p_starts_at, v_zone, v_old.id, v_old.owner_id);
   if v_rep_id is null then
     insert into app.booking_requests (page_id, organization_id, ip_hash, outcome)
     values (v_page.id, v_page.organization_id, v_begin.sender, 'invalid');

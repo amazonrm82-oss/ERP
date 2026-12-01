@@ -6,6 +6,7 @@ import { EmptyState } from "@/components/ui/feedback";
 import { CalendarIcon } from "@/components/ui/icons";
 import { AddBookingPageButton, BookingPageList } from "@/features/booking/components/booking-pages-editor";
 import { publicBookingPath } from "@/features/booking/paths";
+import { TEAM_PAGE_MAX_REPS } from "@/features/booking/schema";
 import { bookingPageTeams, listBookingPages, managedBookingReps, repHasHours } from "@/features/booking/queries";
 import { getLeadLookups } from "@/features/leads/queries";
 import { listMeetingTypeChoices } from "@/features/meeting-types/queries";
@@ -37,7 +38,11 @@ export default async function BookingPagesPage({ params }: Props) {
     orgHasFeature(orgId, "booking_team_pages"),
   ]);
   const managed = manager ? await managedBookingReps(orgId, user.id) : null;
-  const teams = teamPages && (admin || manager) ? await bookingPageTeams(orgId, user.id, admin) : [];
+  const managedTeamList = admin || manager ? await bookingPageTeams(orgId, user.id, admin) : [];
+  const teams = teamPages ? managedTeamList : [];
+  // owner (613) ב: a team page's reps read it; only owners, admins and the team's manager change it
+  const managedTeamIds = new Set(managedTeamList.map((t) => t.id));
+  const readOnlyIds = admin ? [] : pages.filter((p) => p.teamId !== null && !managedTeamIds.has(p.teamId)).map((p) => p.id);
   const hours = await repHasHours(orgId, [...new Set(pages.flatMap((p) => (p.userId ? [p.userId] : p.teamRepIds)))]);
   // a page offers no times: its rep, or every rep of its team, without hours while the business has none; a team without reps
   const noHours = pages
@@ -67,7 +72,9 @@ export default async function BookingPagesPage({ params }: Props) {
         </p>
         <p>כל אחד מנהל את הדפים שלו, מנהל צוות גם את הדפים של אנשי הצוותים שלו, ובעלים ומנהלי מערכת רואים ומנהלים את כולם.</p>
         {teamPages && (admin || manager) ? (
-          <p>דף לצוות מציג את הזמנים הפנויים של כל הנציגים בצוות, וכל פגישה עוברת לנציג פנוי לפי תור. את דפי הצוות מנהלים בעלים, מנהלי מערכת ומנהל הצוות.</p>
+          <p>
+            דף לצוות מציג את הזמנים הפנויים של הנציגים בצוות, וכל פגישה עוברת לנציג פנוי לפי תור. את דפי הצוות מנהלים בעלים, מנהלי מערכת ומנהל הצוות. בדף צוות נספרים עד {TEAM_PAGE_MAX_REPS} נציגים, הראשונים לפי סדר קבוע.
+          </p>
         ) : null}
       </CardBody>
       {!allowed ? (
@@ -76,7 +83,7 @@ export default async function BookingPagesPage({ params }: Props) {
         </CardBody>
       ) : pages.length > 0 ? (
         <div className="mt-3 border-t border-line">
-          <BookingPageList {...shared} pages={pages} noHours={noHours} editable={canWrite} />
+          <BookingPageList {...shared} pages={pages} noHours={noHours} editable={canWrite} readOnlyIds={readOnlyIds} />
         </div>
       ) : (
         <EmptyState
