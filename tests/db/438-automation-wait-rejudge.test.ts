@@ -159,7 +159,7 @@ describe("a run judges the record and the rule's conditions again after a wait (
     await off(auto);
   });
 
-  it("edge (for the owner): a rule that starts when a lead becomes disqualified always stops after its wait", async () => {
+  it("owner (597) ב: a rule that starts when a lead becomes disqualified goes on after its wait (test 439 holds the rest)", async () => {
     const disq = await disqualified();
     const auto = await rule(timeWait, [], "field_changed", { field: "status_id", to: disq });
     const lead = await insertLead(owner.id, org, { full_name: "ליד שנפסל" });
@@ -167,7 +167,9 @@ describe("a run judges the record and the rule's conditions again after a wait (
     await drain();
     expect((await runOf(auto, lead)).status).toBe("waiting");
     await wake(auto);
-    await stoppedBy(auto, lead, "record_closed", closedText);
+    expect((await runOf(auto, lead)).status).toBe("success");
+    expect(await reasons(auto, lead)).toEqual(["resumed"]);
+    expect(await cf(lead, "c")).toBe("אחרי");
     await off(auto);
   });
 

@@ -368,6 +368,8 @@ const RERUN = [
   migrationFile("_computed_field_states_columns.sql"),
   // RVW-153 alters the three write policies of public.member_default_branches of _branches.sql last
   migrationFile("_member_default_branches_initplan.sql"),
+  // owner (597) ב, (598) ב redefines app.automation_resume_wait() last
+  migrationFile("_automation_wait_disqualified_untimed.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

@@ -1126,6 +1126,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_computed_field_states_columns.sql",
       // RVW-153 alters the three write policies of public.member_default_branches of _branches.sql last
       "_member_default_branches_initplan.sql",
+      // owner (597) ב, (598) ב redefines app.automation_resume_wait() of _automation_wait_rejudge.sql last
+      "_automation_wait_disqualified_untimed.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
