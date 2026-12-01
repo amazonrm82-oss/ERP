@@ -16,7 +16,7 @@ export default async function LoginMfaPage({ searchParams }: Props) {
   const next = safeNextPath(typeof params.next === "string" ? params.next : null);
   return (
     <>
-      <MfaGate next={next} />
+      <MfaGate next={next} countsSignIn />
       <div className="mt-4">
         <SignOutButton />
       </div>

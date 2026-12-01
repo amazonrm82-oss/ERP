@@ -68,14 +68,14 @@ export async function signInAction(_prev: FormState, formData: FormData): Promis
   await recordLoginOutcome(parsed.data.email, "success", reservation);
   // USR-13: the new session's device name for the device list (never throws)
   await recordDeviceLabel();
-  // TRU-05: one sign-in counted after the answer (never throws, never waits)
-  recordSignInLater();
 
   const next = safeNextPath(formData.get("next")?.toString());
-  // a verified authenticator on the account: the code comes next
+  // a verified authenticator on the account: the code comes next (the sign-in is counted when the code is accepted)
   if (await owesSecondStep()) {
     redirect(`${paths.loginMfa}?next=${encodeURIComponent(next)}`);
   }
+  // TRU-05: one sign-in counted after the answer (never throws, never waits)
+  recordSignInLater();
   redirect(next);
 }
 
@@ -276,4 +276,12 @@ export async function recoverWithCodeAction(code: string): Promise<RecoverResult
   const { data: required, error: requiredError } = await supabase.rpc("mfa_required_orgs");
   // when unsure, send them to the set-up page, which checks again
   return { ok: true, needsSetup: Boolean(requiredError) || (Array.isArray(required) && required.length > 0) };
+}
+
+/**
+ * TRU-05 (owner (604) ב): counts the sign-in that the accepted two-step code completed (/login/mfa), with the session that
+ * is aal2 now; the database counts nothing for a session that still owes the code. Never throws, never waits.
+ */
+export async function countSignInAfterCodeAction(): Promise<void> {
+  recordSignInLater();
 }

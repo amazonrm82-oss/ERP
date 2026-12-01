@@ -3,7 +3,8 @@ import { afterAll, describe, expect, it } from "vitest";
 import { asAdmin, closePool } from "./helpers";
 
 // TRU-05 / ADM-07 speed bound (CLAUDE.md: a perf test analyzes its bulk fixture first). 300 businesses, each with 2 members,
-// 6 sessions, 40 leads, SMS movements, WhatsApp messages and invoices, made with triggers off inside ONE transaction that is
+// 6 sessions, recorded sign-ins on 40 of 60 days, 40 leads, 40 contacts (20 made by an inquiry, 10 imported), SMS movements,
+// WhatsApp messages and invoices, made with triggers off inside ONE transaction that is
 // rolled back at the end, so nothing is left behind. One page of platform_health_watch (100 businesses) and one page of
 // platform_org_costs (100 businesses) must each answer well within the bound. auth.sessions gets the user_id index the
 // hosted project has (the shim has none) inside the same transaction.
@@ -35,6 +36,16 @@ describe("TRU-05 / ADM-07: one page stays fast with 300 businesses", () => {
                  select u.id, now() - (s * 9 || ' days')::interval, now() - (s * 9 || ' days')::interval from perf_users u, generate_series(1, 3) s`);
       await q(`insert into public.leads (organization_id, status_id, full_name, created_at)
                  select o.id, gen_random_uuid(), 'perf lead', now() - ((l % 70) || ' days')::interval from perf_orgs o, generate_series(1, 40) l`);
+      // sign-ins as the app records them: every person on 40 of the last 60 days
+      await q(`insert into app.sign_in_days (user_id, day, sign_ins)
+                 select u.id, (now() at time zone 'Asia/Jerusalem')::date - d, 1 + d % 3 from perf_users u, generate_series(0, 59) d where d % 3 <> 2`);
+      // leads off: 20 contacts a business made by an inquiry (with its 'inquiry' entry), 10 imported, 10 typed by hand
+      await q(`create temporary table perf_contacts on commit drop as
+                 select gen_random_uuid() as id, o.id as org, c, now() - ((c * 2) || ' days')::interval as at from perf_orgs o, generate_series(1, 40) c`);
+      await q(`insert into public.contacts (id, organization_id, first_name, created_at, import_job_id)
+                 select id, org, 'perf contact', at, case when c between 21 and 30 then gen_random_uuid() end from perf_contacts`);
+      await q(`insert into public.activities (organization_id, type, body, contact_id, created_at)
+                 select org, 'inquiry', 'perf', id, at from perf_contacts where c <= 20`);
       await q(`insert into app.sms_balance_movements (organization_id, kind, segments, balance_after, job_id, message_segments, created_at)
                  select o.id, 'charge', -2, 100, gen_random_uuid(), 2, now() - ((m % 40) || ' days')::interval from perf_orgs o, generate_series(1, 20) m`);
       await q(`insert into public.messages (organization_id, lead_id, channel, direction, status, provider, sent_at)
@@ -46,7 +57,8 @@ describe("TRU-05 / ADM-07: one page stays fast with 300 businesses", () => {
                    from perf_orgs o`);
       await q("set local session_replication_role = origin");
       for (const t of ["public.organizations", "public.memberships", "public.leads", "public.messages", "auth.users", "auth.sessions",
-        "app.sms_balance_movements", "app.billing_invoices", "app.sample_records"]) {
+        "app.sms_balance_movements", "app.billing_invoices", "app.sample_records", "app.sign_in_days", "public.contacts",
+        "public.activities", "app.storage_month_snapshots"]) {
         await q(`analyze ${t}`);
       }
       // a platform owner at aal2

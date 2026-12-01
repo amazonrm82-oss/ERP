@@ -8,9 +8,10 @@
 --     (auth.sessions updated_at / refreshed_at) is within the last 14 days.
 --   - sign_ins / sign_ins_prev: sign-ins of active members in the last 30 business days / the 30 before (Asia/Jerusalem
 --     days), as this system records them (owner (604) ב): app.sign_in_days, one row per person and day with a count only
---     (no address, device or user agent), written by public.record_sign_in(), which the app calls after every successful
---     sign-in with the person's own session (password, the email link and Google's callback, a sign-up that signs in at
---     once). Counting starts the day this is deployed. A sign-in belongs to a person, so a person in two businesses counts
+--     (no address, device or user agent, at most 50 a day), written by public.record_sign_in(), which the app calls after
+--     every successful sign-in with the person's own session: a password, the email link or Google's callback when no
+--     second step is owed, the accepted two-step code at /login/mfa, a sign-up that signs in at once. A session that still
+--     owes the second step is never counted. Counting starts the day this is deployed. A sign-in belongs to a person, so a person in two businesses counts
 --     in both. Rows older than 13 months are removed by the pasted app.sign_in_days_purge_rows through
 --     app.run_sign_in_days_purge (pg_cron 'crm-sign-in-days-purge', a no-op until pasted).
 --   - leads / leads_prev: live leads (not in the bin) created in the last 30 days / 30 to 60 days ago that are not sample
@@ -51,15 +52,17 @@
 create table if not exists app.sign_in_days (
   user_id  uuid not null references auth.users (id) on delete cascade,
   day      date not null,
-  sign_ins integer not null default 1 check (sign_ins between 1 and 10000),
+  sign_ins integer not null default 1 check (sign_ins between 1 and 50),
   primary key (user_id, day)
 );
 alter table app.sign_in_days enable row level security;
 revoke all on app.sign_in_days from public, anon, authenticated, service_role;
 
--- Called by the app after a successful sign-in with the person's own session. Records only the caller (no argument), never
--- for a background job's token or while the caller holds an open support session; answers whether it counted. 10,000 a
--- day at most per person.
+-- Called by the app after a successful sign-in with the person's own session. Records only the caller (no argument);
+-- answers whether it counted. Not counted: a background job's token, and a session that still owes the second step (an
+-- account with a verified authenticator whose session is not aal2): such a sign-in is counted when the code is accepted
+-- (/login/mfa). At most 50 a person a day, so one person cannot inflate the signal. Platform staff are counted like anyone
+-- (their sign-ins reach a business only through an active membership there).
 create or replace function public.record_sign_in() returns boolean
 language plpgsql volatile security definer
 set search_path = ''
@@ -71,12 +74,13 @@ begin
     raise exception 'not signed in' using errcode = '42501';
   end if;
   if coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'crm_background', '') <> ''
-     or app.account_in_support_session() then
+     or (app.has_verified_factor()
+         and coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'aal', '') <> 'aal2') then
     return false;
   end if;
   insert into app.sign_in_days as d (user_id, day, sign_ins)
   values (v_uid, (now() at time zone 'Asia/Jerusalem')::date, 1)
-  on conflict (user_id, day) do update set sign_ins = least(d.sign_ins + 1, 10000);
+  on conflict (user_id, day) do update set sign_ins = least(d.sign_ins + 1, 50);
   return true;
 end;
 $$;

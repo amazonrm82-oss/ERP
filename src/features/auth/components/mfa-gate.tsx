@@ -11,7 +11,7 @@ import { AUTH_UNAVAILABLE_MESSAGE, AUTH_UNAVAILABLE_TITLE } from "@/lib/auth-una
 import { clearSharedOnDevice } from "@/features/share/device";
 import { createClient } from "@/lib/supabase/client";
 
-import { recoverWithCodeAction } from "../actions";
+import { countSignInAfterCodeAction, recoverWithCodeAction } from "../actions";
 import { mfaSessionCheck } from "../mfa-session";
 
 type Step =
@@ -29,7 +29,7 @@ type Step =
  * by organizations that require it, and by the platform admin panel. After a
  * good code the session is aal2; `next` is where to go then (default: reload).
  */
-export function MfaGate({ next, onDone }: { next?: string; onDone?: () => void }) {
+export function MfaGate({ next, onDone, countsSignIn = false }: { next?: string; onDone?: () => void; countsSignIn?: boolean }) {
   const router = useRouter();
   const [step, setStep] = useState<Step>({ kind: "loading" });
   const [code, setCode] = useState("");
@@ -126,6 +126,8 @@ export function MfaGate({ next, onDone }: { next?: string; onDone?: () => void }
       setError("הקוד לא התאים. בדקו שהשעה בטלפון נכונה ונסו את הקוד הבא.");
       return;
     }
+    // TRU-05: the code of an existing authenticator after a sign-in completes it; counted in the background, never waited for
+    if (countsSignIn && step.kind === "verify") void countSignInAfterCodeAction().catch(() => undefined);
     finish();
   }
 

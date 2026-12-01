@@ -145,7 +145,7 @@ describe("TRU-05: health score", () => {
     for (const secret of ["לקוח סודי", "secret@", "ליד של עסק אחר", "פונה", alice.id, carol.id]) expect(text).not.toContain(secret);
   });
 
-  it("record_sign_in counts only the caller, nothing personal, never a background token or a support session", async () => {
+  it("record_sign_in counts only the caller, nothing personal, never a background token or an owed second step, 50 a day", async () => {
     const day = async (userId: string) =>
       asAdmin(async (q) =>
         (await q<{ n: number | null }>("select (select sign_ins from app.sign_in_days where user_id = $1 and day = (now() at time zone 'Asia/Jerusalem')::date) as n", [userId])).rows[0].n,
@@ -161,13 +161,18 @@ describe("TRU-05: health score", () => {
     // a background job's token is not a sign-in
     expect(await asUser(erin.id, async (q) => (await q<{ r: boolean }>("select public.record_sign_in() as r")).rows[0].r, { crm_background: "x" })).toBe(false);
     expect(await day(erin.id)).toBe(1);
-    // staff inside an open support session: not counted
-    const grant = await asAdmin(async (q) =>
-      (await q<{ id: string }>("insert into public.support_access_grants (organization_id, expires_at) values ($1, now() + interval '1 hour') returning id", [orgA])).rows[0].id,
-    );
-    await asAdmin((q) => q("insert into app.support_sessions (organization_id, grant_id, staff_user_id) values ($1, $2, $3)", [orgA, grant, support.id]));
-    expect(await asMfaUser(support.id, async (q) => (await q<{ r: boolean }>("select public.record_sign_in() as r")).rows[0].r)).toBe(false);
-    expect(await day(support.id)).toBeNull();
+    // a session that still owes the second step is not a sign-in yet; the accepted code (aal2) counts it
+    const fay = await createUser("tru05-fay");
+    await asAdmin((q) => q("insert into auth.mfa_factors (user_id, status) values ($1, 'verified')", [fay.id]));
+    expect(await asUser(fay.id, async (q) => (await q<{ r: boolean }>("select public.record_sign_in() as r")).rows[0].r)).toBe(false);
+    expect(await day(fay.id)).toBeNull();
+    expect(await asMfaUser(fay.id, async (q) => (await q<{ r: boolean }>("select public.record_sign_in() as r")).rows[0].r)).toBe(true);
+    expect(await day(fay.id)).toBe(1);
+    // at most 50 a person a day
+    await asAdmin((q) => q("update app.sign_in_days set sign_ins = 49 where user_id = $1", [erin.id]));
+    for (let i = 0; i < 3; i += 1) await asUser(erin.id, (q) => q("select public.record_sign_in()"));
+    expect(await day(erin.id)).toBe(50);
+    expect((await pgError(asAdmin((q) => q("update app.sign_in_days set sign_ins = 51 where user_id = $1", [erin.id])))).code).toBe("23514");
     // the table holds a person, a day and a count only, and no client role reads it
     const cols = await asAdmin(async (q) =>
       (await q<{ c: string }>("select column_name as c from information_schema.columns where table_schema = 'app' and table_name = 'sign_in_days' order by ordinal_position")).rows.map((r) => r.c),

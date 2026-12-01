@@ -48,8 +48,6 @@ export async function GET(request: NextRequest) {
   }
   // USR-13: the new session's device name for the device list (never throws)
   await recordDeviceLabel(supabase, request.headers.get("user-agent"));
-  // TRU-05: one sign-in counted after the answer (never throws, never waits)
-  recordSignInLater(supabase);
   const next = safeNextPath(searchParams.get("next"));
   // WEB-02 (403) ב: Google sign-up from the price list. The plan and the source the button put in this query go into the
   // person's OWN metadata with their own session, only for a brand-new account, never for an invitation, never over a value
@@ -77,7 +75,10 @@ export async function GET(request: NextRequest) {
   }
   // a failed read: the next page and the database judge the session anyway
   if (owesCode) {
+    // TRU-05: counted when the code is accepted, not now
     return NextResponse.redirect(new URL(`${paths.loginMfa}?next=${encodeURIComponent(next)}`, request.url));
   }
+  // TRU-05: one sign-in counted after the answer (never throws, never waits; the database also refuses an owed code)
+  recordSignInLater(supabase);
   return NextResponse.redirect(new URL(next, request.url));
 }
