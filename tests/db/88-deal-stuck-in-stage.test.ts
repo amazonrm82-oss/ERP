@@ -358,6 +358,8 @@ const RERUN = [
   migrationFile("_approvals_orders_deals.sql"),
   // owner (593) ב redefines app.merge_pick_check() of _approvals_orders_deals.sql last
   migrationFile("_contact_company_price_list.sql"),
+  // owner (596) ב redefines app.automation_resume_wait() and app.automation_wait_end() last
+  migrationFile("_automation_wait_rejudge.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
