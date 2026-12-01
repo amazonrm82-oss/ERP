@@ -770,8 +770,10 @@ describe("approvals on orders and deals (APR, DSC-02; owner 572, 574)", () => {
       expect((await pgError(merge(manager, "contact", contacts.keep, contacts.dup, { price_list_id: "merge" }))).hint).toBe("customer_price_list:forbidden");
       const companies = await pair("companies");
       expect((await pgError(merge(manager, "company", companies.keep, companies.dup, { price_list_id: "merge" }))).hint).toBe("customer_price_list:forbidden");
-      // without the pick the merge goes through and the kept record keeps its own (empty) list
-      await merge(manager, "company", companies.keep, companies.dup, {});
+      // without the pick the merge goes through and the kept record keeps its own (empty) list; merging away a listed
+      // company is itself the company name rule's (021424): refused for the manager, done by an admin
+      expect((await pgError(merge(manager, "company", companies.keep, companies.dup, {}))).hint).toBe("company:price_list_name");
+      await merge(admin, "company", companies.keep, companies.dup, {});
       expect(await asAdmin(async (q) => (await one<{ price_list_id: string | null }>(q, "select price_list_id from public.companies where id = $1", [companies.keep])).price_list_id)).toBeNull();
       // a catalog editor may pick it
       await asAdmin((q) =>

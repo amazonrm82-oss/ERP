@@ -15,7 +15,10 @@ type Entry = { changes: Record<string, unknown>; actor_id: string | null };
 describe("a lead's company and a contact's further company with a price list (owner 594 ג, 595 ב)", () => {
   let owner: U, admin: U, manager: U, member: U, editor: U;
   let org: string;
-  let list: string, listed: string, plain: string, plain2: string;
+  let list: string, listed: string, plain: string, plain2: string, team: string;
+  // an older company of the member, inserted by the server (a person's insert is always dated now; created_at never changes)
+  const olderCompany = (name: string) =>
+    asAdmin(async (q) => (await one<{ id: string }>(q, "insert into public.companies (organization_id, name, owner_id, team_id, created_at) values ($1, $2, $3, $4, '2000-01-01') returning id", [org, name, member.id, team])).id);
   const LISTED = "חברת מחירון";
 
   const run = <T>(u: U, fn: (q: Query) => Promise<T>) => asUser(u.id, fn);
@@ -36,7 +39,7 @@ describe("a lead's company and a contact's further company with a price list (ow
     await asAdmin(async (q) => {
       await q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [org, JSON.stringify({ price_lists: true, granular_permissions: true, prefill_links: true })]);
       await q("insert into public.member_permissions (organization_id, user_id, permissions) values ($1, $2, '{edit_catalog}')", [org, editor.id]);
-      const team = (await one<{ id: string }>(q, "insert into public.teams (organization_id, name) values ($1, 'מכירות') returning id", [org])).id;
+      team = (await one<{ id: string }>(q, "insert into public.teams (organization_id, name) values ($1, 'מכירות') returning id", [org])).id;
       await q("insert into public.team_members (organization_id, team_id, user_id, is_manager) values ($1, $2, $3, true)", [org, team, manager.id]);
       await q("insert into public.team_members (organization_id, team_id, user_id) values ($1, $2, $3)", [org, team, member.id]);
     });
@@ -190,28 +193,115 @@ describe("a lead's company and a contact's further company with a price list (ow
     expect(await logOf(second)).toEqual([{ changes: { source: "form", company_id: listed }, actor_id: null }]);
   });
 
-  it("a rep cannot move which company a name matches: renames, bins and a backdated twin (review of 021424)", async () => {
+  it("a rep cannot move which company a name matches; a newer twin stays free (review and delta review of 021424)", async () => {
+    const HINT = "company:price_list_name";
     const mine = (name: string) =>
       run(member, async (q) => (await one<{ id: string; created_at: string }>(q, "insert into public.companies (organization_id, name, created_at) values ($1, $2, '2000-01-01') returning id, created_at", [org, name])));
+    const older = olderCompany;
+    const listedNamed = (name: string) =>
+      run(owner, async (q) => (await one<{ id: string }>(q, "insert into public.companies (organization_id, name, price_list_id) values ($1, $2, $3) returning id", [org, name, list])).id);
     const rename = (u: U, id: string, name: string) => run(u, (q) => q("update public.companies set name = $2 where id = $1", [id, name]));
-    const HINT = "company:price_list_name";
+    const bin = (u: U, id: string) => run(u, (q) => q("update public.companies set deleted_at = now() where id = $1", [id]));
+    const restore = (u: U, id: string) => run(u, (q) => q("update public.companies set deleted_at = null where id = $1", [id]));
+
     // a backdated twin of the listed company is not older: the lead's name still matches the listed one
     const twin = await mine(LISTED);
     expect(new Date(twin.created_at).getFullYear()).toBeGreaterThan(2020);
     expect((await pgError(insertLead(member.id, org, { company_name: LISTED }))).hint).toBe(LEAD_HINT);
-    // renaming that twin away, or binning it (a team manager bins the member's company), would move the match: refused
-    expect((await pgError(rename(member, twin.id, "שם אחר"))).hint).toBe(HINT);
-    expect((await pgError(run(manager, (q) => q("update public.companies set deleted_at = now() where id = $1", [twin.id])))).hint).toBe(HINT);
-    // renaming an unlisted company to the listed one's name: refused
+    // the newer twin is not the match: renaming it away, and a manager's bin of another one, pass
+    await rename(member, twin.id, "התאומה");
+    const twin2 = await mine(LISTED);
+    await bin(manager, twin2.id);
+    // renaming a newer unlisted company to the listed one's name does not move the match either
     const own = await mine("חברה שלי");
-    expect((await pgError(rename(member, own.id, LISTED))).hint).toBe(HINT);
-    // renaming a listed company the rep owns: refused
+    await rename(member, own.id, LISTED);
+    await rename(member, own.id, "חברה שלי בשם חדש");
+
+    // an older unlisted "אקמה" and a newer listed one: a lead's "אקמה" matches the unlisted one
+    const acmeOld = await older("אקמה");
+    await listedNamed("אקמה");
+    // renaming or binning the older one would hand the name to the listed company: refused
+    expect((await pgError(rename(member, acmeOld, "אקמה ישנה"))).hint).toBe(HINT);
+    expect((await pgError(bin(manager, acmeOld))).hint).toBe(HINT);
+    // an admin bins it; restoring it would move the match back from the listed company: refused for the manager
+    await bin(admin, acmeOld);
+    expect((await pgError(restore(manager, acmeOld))).hint).toBe(HINT);
+    await restore(admin, acmeOld);
+    // an older company renamed to a listed company's name would take the match from it: refused
+    const elder = await older("זמנית");
+    await listedNamed("בטא");
+    expect((await pgError(rename(member, elder, "בטא"))).hint).toBe(HINT);
+    // renaming a listed company the rep owns: refused (its own list)
     const ownListed = await mine("חברה שלי עם מחירון");
     await run(owner, (q) => q("update public.companies set price_list_id = $2 where id = $1", [ownListed.id, list]));
     expect((await pgError(rename(member, ownListed.id, "שם חדש"))).hint).toBe(HINT);
-    // an ordinary rename stays open; a catalog editor and an admin may rename the tied ones
-    await rename(member, own.id, "חברה שלי בשם חדש");
-    await rename(admin, ownListed.id, "חברה שלי עם מחירון 2");
-    await rename(admin, twin.id, "התאומה");
+    // a catalog editor and an admin may
+    await rename(editor, ownListed.id, "חברה שלי עם מחירון 2");
+    await rename(admin, acmeOld, "אקמה ישנה");
+  });
+
+  it("a company merge is judged by the same rule: the delete and a name pick (delta review of 021424)", async () => {
+    const HINT = "company:price_list_name";
+    const memberCompany = async (name: string, backdate: boolean) =>
+      backdate ? olderCompany(name) : run(member, async (q) => (await one<{ id: string }>(q, "insert into public.companies (organization_id, name) values ($1, $2) returning id", [org, name])).id);
+    // the member's company (so the team manager may merge it), given a list by the owner
+    const listedNamed = async (name: string) => {
+      const id = await memberCompany(name, false);
+      await run(owner, (q) => q("update public.companies set price_list_id = $2 where id = $1", [id, list]));
+      return id;
+    };
+    const merge =(u: U, keep: string, dup: string, picks: Record<string, string> = {}) =>
+      run(u, (q) => q("select public.merge_records($1, 'company', $2, $3, $4)", [org, keep, dup, JSON.stringify(picks)]));
+    const nameOf = (id: string) => asAdmin(async (q) => (await one<{ n: string }>(q, "select name as n from public.companies where id = $1", [id])).n);
+
+    // the delete: merging away an older unlisted "דלתא" would hand a lead's "דלתא" to the newer listed one
+    const deltaOld = await memberCompany("דלתא", true);
+    const deltaListed = await listedNamed("דלתא");
+    await insertLead(member.id, org, { company_name: "דלתא" });
+    expect((await pgError(merge(manager, deltaListed, deltaOld))).hint).toBe(HINT);
+    // a listed duplicate (no contacts) is not merged away without the right either
+    const plainKeep = await memberCompany("אפסילון", false);
+    const listedDup = await listedNamed("אפסילון כפולה");
+    expect((await pgError(merge(manager, plainKeep, listedDup))).hint).toBe(HINT);
+    // an admin may
+    await merge(admin, deltaListed, deltaOld);
+
+    // the name pick: an older unlisted company taking a listed company's name would become the match
+    await listedNamed("גמא");
+    const keep = await memberCompany("קיימת", true);
+    const dup = await memberCompany("גמא", false);
+    expect((await pgError(merge(manager, keep, dup, { name: "merge" }))).hint).toBe(HINT);
+    // without the pick the newer duplicate was never the match: the manager may
+    await merge(manager, keep, dup);
+    expect(await nameOf(keep)).toBe("קיימת");
+  });
+
+  it("undoing an import that made a newer same-named company passes for a manager (delta review of 021424)", async () => {
+    const job = await run(manager, async (q) =>
+      (await one<{ id: string }>(q, "insert into public.import_jobs (organization_id, entity_type, file_name, duplicate_mode, total_rows) values ($1, 'company', 'companies.csv', 'create', 1) returning id", [org])).id,
+    );
+    const made = await run(manager, async (q) =>
+      (await one<{ id: string }>(q, "insert into public.companies (organization_id, name, import_job_id) values ($1, $2, $3) returning id", [org, LISTED, job])).id,
+    );
+    await asAdmin((q) => q("update public.import_jobs set status = 'done' where id = $1", [job]));
+    await run(manager, (q) => q("select public.undo_import($1, $2)", [org, job]));
+    const binned = await asAdmin(async (q) => (await one<{ d: string | null }>(q, "select deleted_at as d from public.companies where id = $1", [made])).d);
+    expect(binned).not.toBeNull();
+  });
+
+  it("a prefill link from one listed company name to another is skipped for a maker without the right (delta review of 021424)", async () => {
+    const SECOND = "מחירון שני";
+    await run(owner, (q) => q("insert into public.companies (organization_id, name, price_list_id) values ($1, $2, $3)", [org, SECOND, list]));
+    const form = await run(admin, async (q) =>
+      (await one<{ id: string }>(q, "insert into public.prefill_forms (organization_id, name, record_type, title, fields) values ($1, 'חברה 2', 'lead', 'שם החברה', '{company_name}') returning id", [org])).id,
+    );
+    const lead = await insertLead(admin.id, org, { company_name: LISTED, owner_id: member.id });
+    const token = await run(member, async (q) => (await one<{ t: string }>(q, "select public.prefill_link_create($1, $2, 'lead', $3) as t", [org, form, lead])).t);
+    const answer = await asService(async (q) =>
+      (await one<{ r: { status?: string; skipped?: string[] } }>(q, "select public.prefill_public_submit($1, null, $2) as r", [token, JSON.stringify({ company_name: SECOND })])).r,
+    );
+    expect(answer.status).toBe("saved");
+    expect(answer.skipped?.length).toBe(1);
+    expect(await asAdmin(async (q) => (await one<{ n: string }>(q, "select company_name as n from public.leads where id = $1", [lead])).n)).toBe(LISTED);
   });
 });

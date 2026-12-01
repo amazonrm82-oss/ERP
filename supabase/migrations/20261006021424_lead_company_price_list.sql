@@ -23,8 +23,10 @@
 -- Review of 021424: a no-session UPDATE that changes the name to a listed company's is logged as 'form' too; a prefill
 -- link (public.prefill_public_submit) skips such a company name unless its maker may set it (app.member_may_set_price_list);
 -- a person cannot move which company a name matches: a company insert gets created_at = now(), and a rename, bin or
--- restore of a company tied to a price list (its own list, or another live listed company of the same folded name) needs
--- the right (trigger companies_zz_price_list_name, hint company:price_list_name).
+-- restore of a company with its own list, or one that changes which company its old or new folded name matches to or from
+-- a listed company, needs the right (trigger companies_zz_price_list_name, hint company:price_list_name; exact since the
+-- delta review: a newer twin is free); a company merge (public.merge_records, definer, which deletes the duplicate) is
+-- judged by the same rule for both companies and the name pick.
 
 -- (594) ג: the conversion passes with the link
 create or replace function app.convert_company_price_list() returns trigger
@@ -306,22 +308,52 @@ as $$
 $$;
 revoke all on function app.member_may_set_price_list(uuid, uuid) from public, anon, authenticated, service_role;
 
--- MEDIUM 2 (review of 021424): which company a lead's name matches must not be moved by a person without the right. A
--- person's company insert always gets created_at = now() (no backdated "oldest" twin); a person's rename, or bin or
--- restore, is refused (hint company:price_list_name) when the company itself has a price list, or its old or new folded
--- name is the folded name of another live company with a price list
-create or replace function app.company_listed_name_taken(p_org uuid, p_company uuid, p_name text) returns boolean
+-- MEDIUM 2 (review of 021424), made exact by the delta review: which company a lead's name matches must not be moved by
+-- a person without the right. A person's company insert always gets created_at = now() (no backdated "oldest" twin); a
+-- person's rename, bin or restore is refused (hint company:price_list_name) when the company itself has a price list, or
+-- when it changes which company app.company_name_match answers for its old or its new folded name, to or from a company
+-- with a price list (created_at never changes on update: app.touch_row keeps it). A newer twin stays free.
+-- app.company_name_match_as: the match of a name with some companies' state replaced (p_rows: [{id, name, live,
+-- created_at}]); ties on created_at are broken by id here, while app.company_name_match and public.convert_lead (000500's
+-- body) keep "order by created_at" alone: adding the tie-break there would need convert_lead redefined, so a tie of two
+-- live same-named companies created in one transaction is judged by id here and is arbitrary in convert_lead (accepted)
+create or replace function app.company_name_match_as(p_org uuid, p_name text, p_rows jsonb) returns uuid
+language sql stable security definer
+set search_path = ''
+as $$
+  select x.id
+    from (select c.id, c.created_at
+            from public.companies c
+           where c.organization_id = p_org and c.deleted_at is null and lower(c.name) = lower(btrim(p_name))
+             and not exists (select 1 from jsonb_array_elements(coalesce(p_rows, '[]'::jsonb)) r
+                              where (r ->> 'id')::uuid = c.id)
+          union all
+          select (r ->> 'id')::uuid, (r ->> 'created_at')::timestamptz
+            from jsonb_array_elements(coalesce(p_rows, '[]'::jsonb)) r
+           where coalesce((r ->> 'live')::boolean, false) and lower(r ->> 'name') = lower(btrim(p_name))) x
+   where coalesce(btrim(p_name), '') <> ''
+   order by x.created_at, x.id
+   limit 1
+$$;
+revoke all on function app.company_name_match_as(uuid, text, jsonb) from public, anon, authenticated, service_role;
+
+-- whether replacing those companies' state changes the match of any of the names to or from a company with a price list
+-- (true/false only; members only; for the invoker trigger below and the company merge)
+create or replace function app.company_name_match_moves(p_org uuid, p_names text[], p_rows jsonb) returns boolean
 language sql stable security definer
 set search_path = ''
 as $$
   select app.is_member(p_org)
-     and coalesce(btrim(p_name), '') <> ''
-     and exists (select 1 from public.companies c
-                  where c.organization_id = p_org and c.id is distinct from p_company and c.deleted_at is null
-                    and c.price_list_id is not null and lower(btrim(c.name)) = lower(btrim(p_name)))
+     and exists (select 1
+                   from (select app.company_name_match_as(p_org, n, '[]'::jsonb) as before_id,
+                                app.company_name_match_as(p_org, n, p_rows) as after_id
+                           from unnest(p_names) n
+                          where coalesce(btrim(n), '') <> '') m
+                  where m.before_id is distinct from m.after_id
+                    and (app.company_has_price_list(p_org, m.before_id) or app.company_has_price_list(p_org, m.after_id)))
 $$;
-revoke all on function app.company_listed_name_taken(uuid, uuid, text) from public, anon;
-grant execute on function app.company_listed_name_taken(uuid, uuid, text) to authenticated;
+revoke all on function app.company_name_match_moves(uuid, text[], jsonb) from public, anon;
+grant execute on function app.company_name_match_moves(uuid, text[], jsonb) to authenticated;
 
 create or replace function app.companies_price_list_name() returns trigger
 language plpgsql security invoker
@@ -340,8 +372,9 @@ begin
     return new;
   end if;
   if (old.price_list_id is not null or new.price_list_id is not null
-      or app.company_listed_name_taken(new.organization_id, new.id, old.name)
-      or app.company_listed_name_taken(new.organization_id, new.id, new.name))
+      or app.company_name_match_moves(new.organization_id, array[old.name, new.name],
+           jsonb_build_array(jsonb_build_object('id', new.id, 'name', new.name, 'live', new.deleted_at is null,
+                                                'created_at', old.created_at))))
      and not (app.is_admin(new.organization_id) or app.can_edit_catalog(new.organization_id)) then
     raise exception 'only owners, admins and catalog editors rename a company tied to a price list'
       using errcode = 'P0001', hint = 'company:price_list_name';
@@ -351,8 +384,139 @@ end;
 $$;
 revoke all on function app.companies_price_list_name() from public, anon;
 grant execute on function app.companies_price_list_name() to authenticated;
-create or replace trigger companies_zz_price_list_name before insert or update of name, deleted_at on public.companies
-  for each row execute function app.companies_price_list_name();
+create or replace trigger companies_zz_price_list_name before insert or update of name, deleted_at
+  on public.companies for each row execute function app.companies_price_list_name();
+
+-- merges (021423's body plus the marked lines): a company merge judged by the company name rule
+create or replace function public.merge_records(p_org uuid, p_type text, p_keep uuid, p_merge uuid, p_picks jsonb default '{}'::jsonb)
+returns void
+language plpgsql security definer
+set search_path = ''
+as $$
+declare
+  v_table   text;
+  v_keep    jsonb;
+  v_merge   jsonb;
+  v_allowed text[] := app.merge_columns(p_type);
+  v_col     text;
+  v_cols    text[];
+  v_name    text;
+  v_new_name text;
+begin
+  if v_allowed is null then
+    raise exception 'unknown record type' using errcode = '22023';
+  end if;
+  if p_keep = p_merge then
+    raise exception 'a record cannot be merged with itself' using errcode = '22023';
+  end if;
+  v_table := case p_type when 'lead' then 'leads' when 'contact' then 'contacts' else 'companies' end;
+  execute format('select to_jsonb(t) from public.%I t where organization_id = $1 and id = $2 and deleted_at is null', v_table)
+    into v_keep using p_org, p_keep;
+  execute format('select to_jsonb(t) from public.%I t where organization_id = $1 and id = $2 and deleted_at is null', v_table)
+    into v_merge using p_org, p_merge;
+  if v_keep is null or v_merge is null
+     or not app.org_writable(p_org)
+     or not app.can_edit_record(p_org, (v_keep ->> 'owner_id')::uuid, (v_keep ->> 'team_id')::uuid)
+     or not app.can_delete_record(p_org, (v_merge ->> 'owner_id')::uuid, (v_merge ->> 'team_id')::uuid) then
+    raise exception 'not found or not permitted' using errcode = '42501';
+  end if;
+  if p_type = 'lead' and v_keep ->> 'converted_at' is not null and v_merge ->> 'converted_at' is not null then
+    raise exception 'both leads were converted' using errcode = 'P0001', hint = 'merge:both_converted';
+  end if;
+
+  -- owner (593) ב (review of 021423): a company merge moves the duplicate's contacts to the kept company
+  -- (app.merge_move_links, as the server); when either company has a price list and the duplicate has any contact (in
+  -- the bin too), that move needs the right of a person's link (app.is_admin or app.can_edit_catalog)
+  if p_type = 'company'
+     and (app.company_has_price_list(p_org, p_keep) or app.company_has_price_list(p_org, p_merge))
+     and exists (select 1 from public.contacts c where c.organization_id = p_org and c.company_id = p_merge)
+     and not (app.is_admin(p_org) or app.can_edit_catalog(p_org)) then
+    raise exception 'only owners, admins and catalog editors move contacts to or from a company with a price list'
+      using errcode = 'P0001', hint = 'contact:company_price_list';
+  end if;
+
+  -- the fields picked from the duplicate (an owner comes with their team), judged by a person's rules and written in one
+  -- update, so columns that are checked together (payment_terms + payment_days) are judged together (RVW-26)
+  select coalesce(array_agg(key order by key), '{}') into v_cols
+    from jsonb_each_text(coalesce(p_picks, '{}'::jsonb)) where value = 'merge';
+  foreach v_col in array v_cols loop
+    if not v_col = any (v_allowed) then
+      raise exception 'field % cannot be merged', v_col using errcode = '22023';
+    end if;
+  end loop;
+  if cardinality(v_cols) > 0 then
+    perform app.merge_pick_check(p_org, p_type, v_keep, v_merge, v_cols);
+  end if;
+
+  -- delta review of 021424 (after the picks' own rules, so a refused pick keeps its own hint): a company merge deletes the duplicate (app.merge_delete_duplicate) and may pick its name, as
+  -- the server, so companies_zz_price_list_name does not judge it; the same rule is applied here to both companies: without
+  -- the right, the duplicate must have no price list, a listed kept company keeps its folded name, and neither company's
+  -- old name nor the kept company's new name may change which company app.company_name_match answers, to or from a
+  -- company with a price list
+  if p_type = 'company' and not (app.is_admin(p_org) or app.can_edit_catalog(p_org)) then
+    v_new_name := case when coalesce(p_picks, '{}'::jsonb) ->> 'name' = 'merge' then v_merge ->> 'name' else v_keep ->> 'name' end;
+    if v_merge ->> 'price_list_id' is not null
+       or (v_keep ->> 'price_list_id' is not null
+           and lower(btrim(coalesce(v_new_name, ''))) is distinct from lower(btrim(coalesce(v_keep ->> 'name', ''))))
+       or app.company_name_match_moves(p_org, array[v_keep ->> 'name', v_merge ->> 'name', v_new_name],
+            jsonb_build_array(jsonb_build_object('id', p_merge, 'live', false),
+                              jsonb_build_object('id', p_keep, 'name', v_new_name, 'live', true,
+                                                 'created_at', v_keep -> 'created_at'))) then
+      raise exception 'only owners, admins and catalog editors merge a company tied to a price list'
+        using errcode = 'P0001', hint = 'company:price_list_name';
+    end if;
+  end if;
+
+  if cardinality(v_cols) > 0 then
+    if 'owner_id' = any (v_cols) then
+      v_cols := v_cols || 'team_id'::text;
+    end if;
+    execute format('update public.%1$I k set (%2$s) = row(%3$s) from public.%1$I m where k.id = $1 and m.id = $2',
+                   v_table,
+                   (select string_agg(format('%I', c), ', ' order by n) from unnest(v_cols) with ordinality u(c, n)),
+                   (select string_agg(format('m.%I', c), ', ' order by n) from unnest(v_cols) with ordinality u(c, n)))
+      using p_keep, p_merge;
+    -- a company number stored the way app.check_company_tax_id stores a person's (merge_pick_check judged the pair)
+    if p_type = 'company' and ('tax_id' = any (v_cols) or 'country' = any (v_cols)) then
+      update public.companies
+         set tax_id = case when country = 'IL' then lpad(tax_id, 9, '0') else btrim(tax_id, E' \t\r\n') end
+       where organization_id = p_org and id = p_keep and tax_id is not null
+         and tax_id is distinct from (case when country = 'IL' then lpad(tax_id, 9, '0') else btrim(tax_id, E' \t\r\n') end);
+    end if;
+  end if;
+
+  -- tags joined; custom fields joined, the kept record's values winning
+  execute format(
+    'update public.%1$I k set tag_ids = array(select distinct unnest(k.tag_ids || m.tag_ids)),
+                             custom_fields = m.custom_fields || k.custom_fields
+       from public.%1$I m where k.id = $1 and m.id = $2', v_table)
+    using p_keep, p_merge;
+
+  -- a converted duplicate passes its conversion to the kept lead
+  if p_type = 'lead' and v_merge ->> 'converted_at' is not null then
+    update public.leads k
+       set converted_at = m.converted_at, converted_contact_id = m.converted_contact_id,
+           converted_company_id = m.converted_company_id, converted_deal_id = m.converted_deal_id, status_id = m.status_id
+      from public.leads m where k.id = p_keep and m.id = p_merge;
+  end if;
+
+  perform app.merge_move_links(p_org, p_type, p_keep, p_merge);
+
+  v_name := coalesce(nullif(v_merge ->> 'full_name', ''), nullif(v_merge ->> 'name', ''), v_merge ->> 'email', v_merge ->> 'phone', '');
+  execute format(
+    'insert into public.activities (organization_id, type, body, metadata, %I, created_by)
+     values ($1, ''system'', $2, $3, $4, $5)', p_type || '_id')
+    using p_org, 'מוזג עם רשומה כפולה: ' || v_name, jsonb_build_object('merged_id', p_merge, 'merged', v_merge), p_keep, auth.uid();
+
+  perform app.merge_delete_duplicate(p_org, v_table, p_merge);
+end;
+$$;
+
+revoke all on function app.merge_columns(text) from public, anon;
+grant execute on function app.merge_columns(text) to authenticated;
+revoke all on function app.merge_move_links(uuid, text, uuid, uuid) from public, anon, authenticated;
+revoke all on function public.merge_records(uuid, text, uuid, uuid, jsonb) from public, anon;
+grant execute on function public.merge_records(uuid, text, uuid, uuid, jsonb) to authenticated;
 
 -- BIZ-05 (021362's body plus the marked lines): a prefill link writes a lead's company tied to a price list only for a
 -- maker who may set it
