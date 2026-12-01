@@ -3541,6 +3541,27 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `app.process_outbox`, `app.retry_automation_run`, `app.automation_runs_retry_plan` and `public.run_manual_automation` were last
   redefined in 021417-021420. The advisor's findings on the three app tables and `public.automation_versions` are expected.
   Follow-ups: a merge does not move a waiting run; ended waits are never removed (a hand-pasted delete).
+- Approvals (APR-01, APR-02, DSC-02, QUO-20, migrations 021421-021423, applied by the courier and md5 checked 1 December 2026; owner
+  answers (560)-(575), (593) ב; plan key `approvals`, pro and up; independent reviews): `public.approval_rules` (owners/admins, column
+  grants, `app.approval_rules_guard`) and `public.approval_requests` (server-written; select by `app.approval_request_approver`) for quotes,
+  orders, deals and price lists, through the definers `approval_request` / `approval_request_quote` / `approval_decide` / `approval_withdraw`
+  / `approval_state` / `quote_approval_state` / `approval_inbox` / `approval_waiting_count`. A discount is judged against a reference price:
+  the catalog's, unless the line names the customer's own effective list that is approved and valid TODAY in the business zone
+  (`app.approval_customer_list`: the contact's list, then the contact's live company's, then the subject's company only with no contact or
+  when it is that contact's own company; binned rows excluded). `quote_send`, `order_confirm`, `order_from_deal`, `quote_win_deal` and the
+  won triggers on deals and deal lines refuse a subject whose approval does not hold for its current fingerprint. Price lists carry
+  server-only stamps per list and line (`pricing_changed_by/role/at`); a member's stamp stays until the next approval, an admin's write
+  replaces it only after one (`app.price_list_last_approval`, `app.price_list_stamp_replaceable`); a non-admin's catalog price, VAT or
+  `vat_kind` change restamps every line of that product (`products_zz_price_list_restamp`, lists `for share`). `app.price_list_changers`
+  (RLS on, no grants) records who changed a list since its last approval; they cannot decide it (`approval:own_change`; owners/admins
+  exempt). A price-list decision takes the list `for update`, `decided_at = clock_timestamp()`. The trusted settings
+  `app.price_list_stamp` / `app.price_list_line_restamp` are honoured only at `pg_trigger_depth() > 1`. Owner (593) ב (021423): while a
+  company has a price list (`app.company_has_price_list`), only owners, admins and catalog editors add, move or remove a contact's link to it
+  (trigger `contacts_zz_company_price_list`, hint `contact:company_price_list`; CON-09's domain link skips such a company for others;
+  `app.merge_pick_check` and `public.merge_records` (last redefined there) refuse the company pick or a company merge that moves contacts;
+  conversion `leads_zz_convert_company_price_list`, hint `lead:convert_company_price_list`; an import row is refused). Questions 594-595 are
+  open, built as (א). Follow-ups: the stamp columns add audit noise; the business reset does not keep `approval_requests`. The advisor's
+  findings on the eight authenticated definers and `app.price_list_changers` are expected.
 - Step retries (AUT-06, migration 020755; owner 18, 21 and 25 October 2026): a run that ends failed or partial (not a `manual:` run)
   is tried again up to 3 times, 15 minutes, 1 hour and 6 hours later (`automation_runs.retry_count/next_retry_at/retry_note/
   event_facts`, server only; trigger `automation_runs_retry_plan` sets the first time and `event_facts` through
