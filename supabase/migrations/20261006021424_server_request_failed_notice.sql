@@ -10,13 +10,15 @@
 --   move into it, so a request is told once; a late try still ends 'unrecorded' with its own 'check_provider' notice and
 --   never reaches this trigger (no double notice). A person's request (requested_by_server null) is untouched.
 -- * recurring_cycle: only while its cycle still waits with no document and its customer is not erased: the billing's
---   history gets `document_not_made` (the event the cycle writes when no request could be opened, 021391), the cycle's open
---   task gets the one manual text 021392's sweep writes for the same state (only while the task still holds 021391's
---   "requested" text, so a person's own words are never replaced), and a `system` notice "המסמך לא הופק, יש להפיק אותו
+--   history gets `document_not_made` (the event the cycle writes when no request could be opened, 021391; never a second
+--   one for the same cycle), the cycle's open task gets the one manual text 021392's sweep writes for the same state (only
+--   while the billing is still active and the task still holds 021391's "requested" text, so a stopped billing and a
+--   person's own words are left to the person), and a `system` notice "המסמך לא הופק, יש להפיק אותו
 --   ידנית" goes to the person the request names (the cycle's rep, notify_user_id) while an active member, and to the active
 --   owners and admins. Nothing of the customer is in it. The notice is written in its own block, so a failed event or task
---   write never loses it. A claim's 'recurring_cycle:closed' on a cycle that still waits (the business stopped asking for
---   cycle documents or lost the key) only rewrites the task: the business chose it, nobody is told.
+--   write never loses it. A claim's 'recurring_cycle:closed' on a cycle still due without a document tells nobody: while
+--   the billing is still active (the business stopped asking for cycle documents or lost a key) the task is rewritten as
+--   above; when the billing stopped (paused, cancelled, ended, failed) the task is left as it is.
 -- * payment_link: the same notice through app.payment_link_notice (021315, the rule of 021392's refusal at opening): the
 --   link's maker while an active member, else the active owners and admins; the link's title only. Not for an erased
 --   customer, 'invoice:payment_changed' (the payment was cancelled, failed or refunded) or 'invoice:order_cancelled': no
@@ -36,6 +38,7 @@ declare
   v_cycle public.recurring_billing_cycles;
   v_title_link text;
   v_tell boolean := false;
+  v_billing_active boolean;
   v_erased boolean := new.customer_erased_at is not null or new.error_code = 'customer_erased';
   v_title constant text := 'המסמך לא הופק, יש להפיק אותו ידנית';
   -- 021391's text for a cycle whose document was requested from the provider; only that text is replaced
@@ -51,13 +54,21 @@ begin
        where c.organization_id = new.organization_id and c.id::text = new.source ->> 'id'
        for update;
       if v_cycle.id is not null and v_cycle.status = 'due' and v_cycle.accounting_document_id is null then
-        -- a cycle the business no longer asks a document for (recurring_cycle:closed): its task only, nobody is told
+        -- recurring_cycle:closed on a cycle still due: the business no longer asks for cycle documents (or lost a key), or
+        -- the billing stopped; nobody is told
         v_tell := coalesce(new.error_code, '') <> 'recurring_cycle:closed';
+        select b.status = 'active' into v_billing_active from public.recurring_billings b
+         where b.organization_id = new.organization_id and b.id = v_cycle.billing_id;
         if v_tell then
+          -- one event per cycle, whoever wrote it first (021391's job, 021392's sweep)
           insert into public.recurring_billing_events (organization_id, billing_id, kind, effective_on)
-          values (new.organization_id, v_cycle.billing_id, 'document_not_made', v_cycle.cycle_on);
+          select new.organization_id, v_cycle.billing_id, 'document_not_made', v_cycle.cycle_on
+           where not exists (select 1 from public.recurring_billing_events e
+                              where e.organization_id = new.organization_id and e.billing_id = v_cycle.billing_id
+                                and e.kind = 'document_not_made' and e.effective_on = v_cycle.cycle_on);
         end if;
-        if v_cycle.task_id is not null then
+        -- the task only while the billing is still active (a paused, cancelled or ended billing: the person decides)
+        if v_cycle.task_id is not null and coalesce(v_billing_active, false) then
           update public.tasks t set description = v_manual
            where t.organization_id = new.organization_id and t.id = v_cycle.task_id and t.status = 'open'
              and t.description = v_requested;

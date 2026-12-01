@@ -22,6 +22,8 @@ describe("a failed server issue request is told (RVW-146)", () => {
   let zone: string;
   const TITLE = "המסמך לא הופק, יש להפיק אותו ידנית";
   // the one manual text (021392's sweep writes the same for the same state)
+  // 021391's text while the provider was asked
+  const REQUESTED = "המסמך למחזור יופק דרך ספק החשבוניות. כשהמסמך יופק הוא יירשם במסמכים וישויך למחזור מעצמו. אם נוצרה טיוטת הזמנה, לבדוק ולאשר אותה.";
   const MANUAL = "המסמך למחזור לא הופק דרך ספק החשבוניות. יש להפיק אותו ידנית, לרשום אותו במסמכים ולשייך אותו למחזור בדף החיוב החוזר. אם נוצרה טיוטת הזמנה, לבדוק ולאשר אותה.";
   const FEATURES = { recurring_billing: true, products: true, documents: true, payments: true, payment_links: true, discounts: true, orders: true, quotes: true };
 
@@ -176,8 +178,9 @@ describe("a failed server issue request is told (RVW-146)", () => {
     expect(await told(owner.id)).toBe(before + 1);
   });
 
-  it("a cycle that closed meanwhile (recurring_cycle:closed) needs nothing", async () => {
-    const { billing, request } = await cycleRequest();
+  it("a billing paused before the claim (recurring_cycle:closed): no event, no notice, the task left alone", async () => {
+    const { billing, cycle, request } = await cycleRequest();
+    expect(await taskText(cycle.task_id)).toBe(REQUESTED);
     const before = await told(owner.id);
     await run(owner, (q) => q("update public.recurring_billings set status = 'paused' where id = $1", [billing]));
     const job = await claimOwn(request.job_id);
@@ -185,6 +188,48 @@ describe("a failed server issue request is told (RVW-146)", () => {
     await finish(job);
     expect(await notMade(billing)).toBe(0);
     expect(await told(owner.id)).toBe(before);
+    expect(await taskText(cycle.task_id)).toBe(REQUESTED);
+  });
+
+  it("an erased customer's cycle request: nothing happens", async () => {
+    const { billing, cycle, request } = await cycleRequest();
+    const [ownerBefore, memberBefore] = [await told(owner.id), await told(member.id)];
+    await asAdmin((q) => q("update app.invoice_issue_requests set customer_erased_at = now() where id = $1", [request.id]));
+    const job = await claimOwn(request.job_id);
+    expect(await claim(job)).toEqual({ refused: "customer_erased" });
+    await finish(job);
+    expect(await notMade(billing)).toBe(0);
+    expect(await taskText(cycle.task_id)).toBe(REQUESTED);
+    expect(await told(owner.id)).toBe(ownerBefore);
+    expect(await told(member.id)).toBe(memberBefore);
+  });
+
+  it("the notice still goes when the event write raises (task and event rolled back to the inner block)", async () => {
+    const { billing, cycle, request } = await cycleRequest();
+    const [ownerBefore, memberBefore] = [await told(owner.id), await told(member.id)];
+    // test only: a trigger that refuses this business's document_not_made events, removed again below
+    await asAdmin(async (q) => {
+      await q(`create or replace function app.rvw146_test_refuse_event() returns trigger language plpgsql as $f$
+               begin raise exception 'rvw146 test refusal'; end; $f$`);
+      await q(`create trigger rvw146_test_refuse_event before insert on public.recurring_billing_events for each row
+               when (new.organization_id = '${org}'::uuid and new.kind = 'document_not_made')
+               execute function app.rvw146_test_refuse_event()`);
+    });
+    try {
+      const job = await claimOwn(request.job_id);
+      expect((await claim(job)).refused).toBeUndefined();
+      expect(await record(job, { ok: false, code: "customer_invalid", final: true })).toEqual({ status: "failed", code: "customer_invalid" });
+      await finish(job);
+    } finally {
+      await asAdmin(async (q) => {
+        await q("drop trigger if exists rvw146_test_refuse_event on public.recurring_billing_events");
+        await q("drop function if exists app.rvw146_test_refuse_event()");
+      });
+    }
+    expect(await notMade(billing)).toBe(0);
+    expect(await taskText(cycle.task_id)).toBe(REQUESTED);
+    expect(await told(owner.id)).toBe(ownerBefore + 1);
+    expect(await told(member.id)).toBe(memberBefore + 1);
   });
 
   it("a late failure (attempts > 1) keeps its own check-at-provider notice only", async () => {
@@ -273,6 +318,30 @@ describe("a failed server issue request is told (RVW-146)", () => {
     expect(await claim(job)).toEqual({ refused: "invoice:payment_changed" });
     await finish(job);
     expect(await told(owner.id)).toBe(before);
+  });
+
+  it("a payment-link request of an erased customer tells nobody", async () => {
+    const request = await paidLink();
+    const before = await told(owner.id);
+    await asAdmin((q) => q("update app.invoice_issue_requests set customer_erased_at = now() where id = $1", [request.id]));
+    const job = await claimOwn(request.job_id);
+    expect(await claim(job)).toEqual({ refused: "customer_erased" });
+    await finish(job);
+    expect(await told(owner.id)).toBe(before);
+  });
+
+  it("a payment-link request ending failed with invoice:order_cancelled tells nobody", async () => {
+    // the trigger's condition only: the request is moved into failed with the claim's code directly
+    const request = await paidLink();
+    const before = await told(owner.id);
+    await asAdmin((q) =>
+      q("update app.invoice_issue_requests set status = 'failed', error_code = 'invoice:order_cancelled', finished_at = now() where id = $1", [request.id]),
+    );
+    expect(await told(owner.id)).toBe(before);
+    // and the same move with another code does tell (the condition is what keeps it quiet)
+    const other = await paidLink();
+    await asAdmin((q) => q("update app.invoice_issue_requests set status = 'failed', error_code = 'org_not_writable', finished_at = now() where id = $1", [other.id]));
+    expect(await told(owner.id)).toBe(before + 1);
   });
 
   it("a person's own request that fails tells nobody, as before", async () => {
