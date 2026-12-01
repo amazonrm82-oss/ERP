@@ -304,4 +304,71 @@ describe("a lead's company and a contact's further company with a price list (ow
     expect(answer.skipped?.length).toBe(1);
     expect(await asAdmin(async (q) => (await one<{ n: string }>(q, "select company_name as n from public.leads where id = $1", [lead])).n)).toBe(LISTED);
   });
+
+  it("a trailing space, listed renames and bins, merges of a listed kept company, non-members (second delta review of 021424)", async () => {
+    const HINT = "company:price_list_name";
+    const serverCompany = (name: string, created: string) =>
+      asAdmin(async (q) => (await one<{ id: string }>(q, "insert into public.companies (organization_id, name, owner_id, team_id, created_at) values ($1, $2, $3, $4, $5) returning id", [org, name, member.id, team, created])).id);
+    const memberListed = async (name: string) => {
+      const id = await run(member, async (q) => (await one<{ id: string }>(q, "insert into public.companies (organization_id, name) values ($1, $2) returning id", [org, name])).id);
+      await run(owner, (q) => q("update public.companies set price_list_id = $2 where id = $1", [id, list]));
+      return id;
+    };
+    const rename = (u: U, id: string, name: string) => run(u, (q) => q("update public.companies set name = $2 where id = $1", [id, name]));
+    const bin = (u: U, id: string) => run(u, (q) => q("update public.companies set deleted_at = now() where id = $1", [id]));
+    const restore = (u: U, id: string) => run(u, (q) => q("update public.companies set deleted_at = null where id = $1", [id]));
+
+    // a trailing space is a change: an older unlisted "אומגה" renamed to "אומגה " hands a lead's "אומגה" to the listed one
+    const omegaOld = await serverCompany("אומגה", "2000-01-01");
+    await memberListed("אומגה");
+    expect((await pgError(rename(member, omegaOld, "אומגה "))).hint).toBe(HINT);
+    // and back: an older "סיגמא " (no lead matches it) renamed to "סיגמא" takes the match from the listed one
+    const sigmaSpaced = await serverCompany("סיגמא ", "2000-01-01");
+    await memberListed("סיגמא");
+    expect((await pgError(rename(member, sigmaSpaced, "סיגמא"))).hint).toBe(HINT);
+    // a listed company of the rep's renamed by a trailing space: refused (its own list)
+    const ownListed = await memberListed("קאפה");
+    expect((await pgError(rename(member, ownListed, "קאפה "))).hint).toBe(HINT);
+    // a manager bins or restores a listed company: refused; an admin may
+    expect((await pgError(bin(manager, ownListed))).hint).toBe(HINT);
+    await bin(admin, ownListed);
+    expect((await pgError(restore(manager, ownListed))).hint).toBe(HINT);
+    await restore(admin, ownListed);
+
+    // a merge name pick that renames a LISTED kept company: refused for the manager
+    const keepListed = await memberListed("לאמבדה");
+    const dup = await run(member, async (q) => (await one<{ id: string }>(q, "insert into public.companies (organization_id, name) values ($1, 'לאמבדה שנייה') returning id", [org])).id);
+    expect((await pgError(run(manager, (q) => q("select public.merge_records($1, 'company', $2, $3, $4)", [org, keepListed, dup, JSON.stringify({ name: "merge" })])))).hint).toBe(HINT);
+
+    // a non-member learns nothing from app.company_name_match_moves
+    const outsider = await createUser("lcpl-moves-outsider");
+    await createOrg(outsider.id, "עסק זר 2");
+    const moves = await run(outsider, async (q) =>
+      (await one<{ m: boolean }>(q, "select app.company_name_match_moves($1, array[$2], jsonb_build_array(jsonb_build_object('id', $3::uuid, 'live', false))) as m", [org, LISTED, listed])).m,
+    );
+    expect(moves).toBe(false);
+    // the same question from a member is answered
+    expect(await run(member, async (q) =>
+      (await one<{ m: boolean }>(q, "select app.company_name_match_moves($1, array[$2], jsonb_build_array(jsonb_build_object('id', $3::uuid, 'live', false))) as m", [org, LISTED, listed])).m,
+    )).toBe(true);
+  });
+
+  it("undoing an import whose company is the oldest of a name later listed is refused without the right (accepted, fails safe)", async () => {
+    const job = await run(manager, async (q) =>
+      (await one<{ id: string }>(q, "insert into public.import_jobs (organization_id, entity_type, file_name, duplicate_mode, total_rows) values ($1, 'company', 'companies.csv', 'create', 1) returning id", [org])).id,
+    );
+    await run(manager, (q) => q("insert into public.companies (organization_id, name, import_job_id) values ($1, 'זטא', $2)", [org, job]));
+    await asAdmin((q) => q("update public.import_jobs set status = 'done' where id = $1", [job]));
+    // a listed "זטא" made later: binning the imported (oldest) one would hand the name to it
+    const later = await run(owner, async (q) => (await one<{ id: string }>(q, "insert into public.companies (organization_id, name, price_list_id) values ($1, 'זטא', $2) returning id", [org, list])).id);
+    expect(later).toBeTruthy();
+    expect((await pgError(run(manager, (q) => q("select public.undo_import($1, $2)", [org, job])))).hint).toBe("company:price_list_name");
+    // with the catalog right the same manager undoes it
+    await asAdmin((q) => q("insert into public.member_permissions (organization_id, user_id, permissions) values ($1, $2, '{edit_catalog}')", [org, manager.id]));
+    try {
+      await run(manager, (q) => q("select public.undo_import($1, $2)", [org, job]));
+    } finally {
+      await asAdmin((q) => q("delete from public.member_permissions where organization_id = $1 and user_id = $2", [org, manager.id]));
+    }
+  });
 });

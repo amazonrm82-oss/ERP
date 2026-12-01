@@ -50,7 +50,7 @@ as $$
      and c.organization_id = p_org
      and lower(c.name) = lower(btrim(p_name))
      and c.deleted_at is null
-   order by c.created_at
+   order by c.created_at, c.id
    limit 1
 $$;
 revoke all on function app.company_name_match(uuid, text) from public, anon, authenticated, service_role;
@@ -314,9 +314,13 @@ revoke all on function app.member_may_set_price_list(uuid, uuid) from public, an
 -- when it changes which company app.company_name_match answers for its old or its new folded name, to or from a company
 -- with a price list (created_at never changes on update: app.touch_row keeps it). A newer twin stays free.
 -- app.company_name_match_as: the match of a name with some companies' state replaced (p_rows: [{id, name, live,
--- created_at}]); ties on created_at are broken by id here, while app.company_name_match and public.convert_lead (000500's
--- body) keep "order by created_at" alone: adding the tie-break there would need convert_lead redefined, so a tie of two
--- live same-named companies created in one transaction is judged by id here and is arbitrary in convert_lead (accepted)
+-- created_at}]); ties on created_at are broken by id here and in app.company_name_match, while public.convert_lead
+-- (000500's body) keeps "order by created_at" alone: a tie of two live same-named companies created in one transaction is
+-- judged by id here and is arbitrary in convert_lead (accepted, convert_lead is not redefined for it). Names fold as the
+-- match does: the stored side lower(name) with no trim, the lead side lower(btrim(...)); a stored name with a trailing
+-- space matches no lead, so renaming "Acme" to "Acme " is a change. Accepted (fails safe): undoing an import whose
+-- company is the OLDEST of its name, while a listed company of that name was made later, moves the match and is refused
+-- for a person without the right (hint company:price_list_name); an owner, admin or catalog editor undoes it.
 create or replace function app.company_name_match_as(p_org uuid, p_name text, p_rows jsonb) returns uuid
 language sql stable security definer
 set search_path = ''
@@ -367,7 +371,8 @@ begin
     new.created_at := now();
     return new;
   end if;
-  if lower(btrim(coalesce(new.name, ''))) is not distinct from lower(btrim(coalesce(old.name, '')))
+  -- the stored side's fold, exactly as the match reads it (lower(c.name), no trim): a trailing space is a change
+  if lower(new.name) is not distinct from lower(old.name)
      and new.deleted_at is not distinct from old.deleted_at then
     return new;
   end if;
@@ -457,7 +462,7 @@ begin
     v_new_name := case when coalesce(p_picks, '{}'::jsonb) ->> 'name' = 'merge' then v_merge ->> 'name' else v_keep ->> 'name' end;
     if v_merge ->> 'price_list_id' is not null
        or (v_keep ->> 'price_list_id' is not null
-           and lower(btrim(coalesce(v_new_name, ''))) is distinct from lower(btrim(coalesce(v_keep ->> 'name', ''))))
+           and lower(v_new_name) is distinct from lower(v_keep ->> 'name'))
        or app.company_name_match_moves(p_org, array[v_keep ->> 'name', v_merge ->> 'name', v_new_name],
             jsonb_build_array(jsonb_build_object('id', p_merge, 'live', false),
                               jsonb_build_object('id', p_keep, 'name', v_new_name, 'live', true,
