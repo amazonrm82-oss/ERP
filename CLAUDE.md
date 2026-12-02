@@ -4332,6 +4332,7 @@ that back.
 
 - `supabase/migrations/<timestamp>_<name>.sql`, applied in name order. Never edit a migration that
   has been applied to a hosted project; add a new one.
+- Pushing to `main` (owner, 2 December 2026): every push to `main` needs the owner's explicit approval in the conversation, each time, after CI is green on that exact commit. The work branch is pushed freely.
 - Applying to the hosted project (owner's decision, 8 October 2026; hard rule 3). After `lint`,
   `typecheck`, `build` and `test:db` pass: apply the migration with the Supabase connector's
   `apply_migration` (name = the file name without `.sql`, query = the file's content, unchanged);
