@@ -19,9 +19,10 @@ const revoked = z.object({ ok: z.literal(true), already: z.boolean() });
 export type CreatedKey = { token: string; prefix: string };
 
 export async function createApiKeyAction(orgId: string, _prev: FormState<CreatedKey>, formData: FormData): Promise<FormState<CreatedKey>> {
-  const userId = String(formData.get("user_id") ?? "");
-  const context = await actionContext(orgId, userId);
+  // owner question 639 is open: a key is the caller's own (api_key_create refuses anyone else)
+  const context = await actionContext(orgId);
   if (!context.ok) return context;
+  const userId = context.user.id;
   const name = cleanKeyName(formData.get("name"));
   if (!name.ok) return fail(name.message, { fieldErrors: { name: name.message } });
   const objects = readObjects(formData.getAll("objects").map(String));

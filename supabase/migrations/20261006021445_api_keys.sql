@@ -19,9 +19,12 @@
 --   the key). So it can never be selected by a client, and never reaches audit_log (app.audit_row sees api_keys only).
 -- * Clients read (owners and admins every key of the business; a member their own) and rename (owners and admins of a
 --   writable business, column grant on `name` only). No client insert or delete. Keys are made only by
---   public.api_key_create (definer: owners and admins of a writable business whose plan holds `api_access`; for any active
---   member who is not a viewer, themselves included; at most 20 live keys a business, hint api_keys:max), which makes the
---   token in the database, keeps only its hash and answers the token ONCE. public.api_key_revoke (definer: owners and admins,
+--   public.api_key_create (definer: owners and admins of a writable business whose plan holds `api_access`; at most 20
+--   live keys a business, hint api_keys:max), which makes the token in the database, keeps only its hash and answers the
+--   token ONCE. Until owner question 639 is answered a key is made only for ONESELF (hint api_key:self_only; the p_user
+--   argument stays so an answer can widen it); owners and admins still read and revoke every key.
+-- * A name is 1..60 characters without control, direction or zero-width characters, for every writer (api_keys_guard,
+--   app.document_invisible_class and U+FEFF; hint api_key:name). public.api_key_revoke (definer: owners and admins,
 --   or the key's own member) revokes; a revoke is final. Revoking needs no plan key and works in a read-only business (the
 --   safe side).
 -- * A member who is suspended or becomes a viewer has their keys revoked automatically (trigger memberships_api_keys_off).
@@ -254,6 +257,10 @@ begin
   if auth.uid() is not null and not app.is_admin(coalesce(new.organization_id, old.organization_id)) then
     return new;
   end if;
+  if (tg_op = 'INSERT' or new.name is distinct from old.name)
+     and (new.name ~ '[[:cntrl:]]' or new.name ~ app.document_invisible_class() or position(chr(65279) in new.name) > 0) then
+    raise exception 'the name holds control or invisible characters' using errcode = 'P0001', hint = 'api_key:name';
+  end if;
   if tg_op = 'INSERT' then
     if new.expires_at is not null and (new.expires_at <= now() or new.expires_at > now() + interval '2 years') then
       raise exception 'the expiry must be ahead and at most two years away' using errcode = 'P0001', hint = 'api_key:expires';
@@ -299,7 +306,12 @@ begin
   if not coalesce(app.org_has_feature(p_org, 'api_access'), false) then
     raise exception 'API keys are not in the plan' using errcode = 'P0001', hint = 'feature:api_access';
   end if;
-  if char_length(v_name) not between 1 and 60 or v_name ~ '[[:cntrl:]]' then
+  -- owner question 639 is open: a key only for oneself (the safe side); p_user stays for a later answer
+  if p_user is distinct from auth.uid() then
+    raise exception 'a key is made only for oneself' using errcode = 'P0001', hint = 'api_key:self_only';
+  end if;
+  if char_length(v_name) not between 1 and 60 or v_name ~ '[[:cntrl:]]' or v_name ~ app.document_invisible_class()
+     or position(chr(65279) in v_name) > 0 then
     raise exception 'the name is 1 to 60 characters' using errcode = 'P0001', hint = 'api_key:name';
   end if;
   select array_agg(o order by array_position(app.api_key_objects(), o)) into v_objects
@@ -342,10 +354,14 @@ set search_path = ''
 as $$
 declare
   v_key public.api_keys;
+  v_admin boolean := app.is_admin(p_org);
 begin
+  -- the caller's role first, before any row is locked
+  if not v_admin and app.membership_role(p_org) is null then
+    raise exception 'not permitted' using errcode = '42501';
+  end if;
   select * into v_key from public.api_keys k where k.organization_id = p_org and k.id = p_key for update;
-  if not found
-     or not (app.is_admin(p_org) or (v_key.user_id = auth.uid() and app.membership_role(p_org) is not null)) then
+  if not found or not (v_admin or v_key.user_id = auth.uid()) then
     raise exception 'not permitted' using errcode = '42501';
   end if;
   if v_key.revoked_at is not null then
@@ -361,7 +377,9 @@ revoke all on function public.api_key_revoke(uuid, uuid) from public, anon;
 grant execute on function public.api_key_revoke(uuid, uuid) to authenticated;
 
 -- ----------------------------------------------------------------------------
--- A member who is suspended or becomes a viewer loses their keys (a member who leaves takes them by cascade)
+-- A member who is suspended or becomes a viewer loses their keys (a member who leaves takes them by cascade). A key is
+-- its own member's and runs only within that member's rights (API-05), so losing the admin role needs no revoke: the
+-- key narrows with the role.
 -- ----------------------------------------------------------------------------
 create or replace function app.memberships_api_keys_off() returns trigger
 language plpgsql security definer

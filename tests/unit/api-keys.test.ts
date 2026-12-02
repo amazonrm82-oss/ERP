@@ -44,7 +44,7 @@ describe("API keys (API-01)", () => {
     expect(cleanKeyName("  חיבור  ")).toEqual({ ok: true, value: "חיבור" });
     expect(cleanKeyName("   ").ok).toBe(false);
     expect(cleanKeyName("x".repeat(61)).ok).toBe(false);
-    expect(cleanKeyName("a\u0007b").ok).toBe(false);
+    for (const bad of ["a\u0007b", "a\u200fb", "a\u202eb", "a\u2066b", "a\ufeffb", "a\u0085b"]) expect(cleanKeyName(bad).ok, JSON.stringify(bad)).toBe(false);
     expect(readObjects(["deal", "lead", "lead"])).toEqual(["lead", "deal"]);
     expect(readObjects([])).toBeNull();
     expect(readObjects(["lead", "invoice"])).toBeNull();
@@ -52,8 +52,9 @@ describe("API keys (API-01)", () => {
     expect(expiryFor("0", now)).toBeNull();
     expect(expiryFor("30", now)).toBe("2027-01-01T10:00:00.000Z");
     expect(expiryFor("7", now)).toBeUndefined();
-    // the longest choice stays within the database's two years
-    expect(Math.max(...API_KEY_EXPIRY_DAYS)).toBeLessThanOrEqual(730);
+    // the longest choice stays within the database's interval '2 years' in every calendar
+    expect(Math.max(...API_KEY_EXPIRY_DAYS)).toBe(729);
+    expect(sql).toContain("interval '2 years'");
   });
 
   it("states and scope text", () => {

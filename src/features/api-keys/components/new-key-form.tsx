@@ -12,22 +12,27 @@ import { submitWith } from "@/lib/use-submit";
 import { createApiKeyAction, type CreatedKey } from "../actions";
 import { API_KEY_EXPIRY_DAYS, API_KEY_EXPIRY_LABELS, API_KEY_NAME_MAX, API_KEY_OBJECT_LABELS, API_KEY_OBJECTS } from "../model";
 
-type Props = { orgId: string; members: { userId: string; name: string }[]; selfId: string };
+/**
+ * API-01: a new key of the caller's own (owner question 639 is open); the token is shown once, right after it is made
+ * (only its hash is kept). "שמרתי, סיום" remounts the form, so the token leaves the page's state.
+ */
+export function NewApiKeyForm({ orgId }: { orgId: string }) {
+  const [round, setRound] = useState(0);
+  return <KeyForm key={round} orgId={orgId} onDone={() => setRound((n) => n + 1)} />;
+}
 
-/** API-01: a new key; the token is shown once, right after it is made (only its hash is kept). */
-export function NewApiKeyForm({ orgId, members, selfId }: Props) {
+function KeyForm({ orgId, onDone }: { orgId: string; onDone: () => void }) {
   const [state, dispatch, pending] = useActionState<FormState<CreatedKey>, FormData>(createApiKeyAction.bind(null, orgId), null);
-  const [dismissed, setDismissed] = useState<string | null>(null);
-  const [copied, setCopied] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState(false);
   const tokenId = useId();
   const failure = state && !state.ok ? state : null;
-  const created = state && state.ok && state.data && state.data.token !== dismissed ? state.data : null;
+  const created = state && state.ok && state.data ? state.data : null;
 
   async function copy(token: string) {
     try {
       await navigator.clipboard.writeText(token);
-      setCopied(token);
+      setCopied(true);
       setCopyError(false);
     } catch {
       setCopyError(true);
@@ -45,9 +50,9 @@ export function NewApiKeyForm({ orgId, members, selfId }: Props) {
         <FormError message={copyError ? "ההעתקה לא הצליחה. סמנו את המפתח והעתיקו ידנית." : null} />
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="secondary" onClick={() => void copy(created.token)}>
-            {copied === created.token ? "הועתק" : "העתקת המפתח"}
+            {copied ? "הועתק" : "העתקת המפתח"}
           </Button>
-          <Button size="sm" variant="ghost" onClick={() => setDismissed(created.token)}>
+          <Button size="sm" variant="ghost" onClick={onDone}>
             שמרתי, סיום
           </Button>
         </div>
@@ -58,14 +63,7 @@ export function NewApiKeyForm({ orgId, members, selfId }: Props) {
   return (
     <form onSubmit={submitWith(dispatch)} className="space-y-4" noValidate>
       <div className="grid gap-3 sm:grid-cols-2">
-        <TextField label="שם המפתח" name="name" maxLength={API_KEY_NAME_MAX} required hint="למשל: חיבור לאתר" error={failure?.fieldErrors?.name} />
-        <SelectField label="שייך למשתמש" name="user_id" defaultValue={selfId} hint="המפתח יפעל בהרשאות של המשתמש הזה">
-          {members.map((member) => (
-            <option key={member.userId} value={member.userId}>
-              {member.name}
-            </option>
-          ))}
-        </SelectField>
+        <TextField label="שם המפתח" name="name" maxLength={API_KEY_NAME_MAX} required hint="למשל: חיבור לאתר. המפתח שלכם ופועל בהרשאות שלכם" error={failure?.fieldErrors?.name} />
         <SelectField label="הרשאה" name="access" defaultValue="read">
           <option value="read">קריאה בלבד</option>
           <option value="write">קריאה וכתיבה</option>

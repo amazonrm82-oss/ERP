@@ -3682,14 +3682,21 @@ describe("API keys by role (API-01)", () => {
     const make = (as: string, forUser: string) =>
       asUser(people[as].id, async (q) =>
         (await q<{ r: { id: string } }>("select public.api_key_create($1, $2, 'k', true, '{lead}', null) as r", [org, people[forUser].id])).rows[0].r.id);
-    const own = await make("owner", "manager");
-    const memberKey = await make("admin", "member");
+    // owners and admins make keys, for now only for themselves (owner question 639); a manager's and a member's key are
+    // put in by the superuser to test reading
+    const own = await make("owner", "owner");
+    await make("admin", "admin");
+    expect((await pgError(make("admin", "member"))).hint).toBe("api_key:self_only");
+    const keyOf = (r: string) =>
+      asAdmin(async (q) => (await q<{ id: string }>("insert into public.api_keys (organization_id, user_id, name, key_prefix, objects) values ($1, $2, 'k', 'mxz_live_RRRR', '{lead}') returning id", [org, people[r].id])).rows[0].id);
+    await keyOf("manager");
+    const memberKey = await keyOf("member");
     for (const r of ["manager", "member", "viewer"]) {
-      expect((await pgError(make(r, r === "viewer" ? "member" : r))).code, r).toBe("42501");
+      expect((await pgError(make(r, r))).code, r).toBe("42501");
     }
     const seen = (r: string) => asUser(people[r].id, (q) => count(q, "select 1 from public.api_keys where organization_id = $1", [org]));
-    expect(await seen("owner")).toBe(2);
-    expect(await seen("admin")).toBe(2);
+    expect(await seen("owner")).toBe(4);
+    expect(await seen("admin")).toBe(4);
     expect(await seen("manager")).toBe(1);
     expect(await seen("member")).toBe(1);
     expect(await seen("viewer")).toBe(0);

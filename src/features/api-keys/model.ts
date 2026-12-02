@@ -19,14 +19,14 @@ export const API_KEY_NAME_MAX = 60;
 /** = the cap in public.api_key_create (hint api_keys:max). */
 export const API_KEYS_LIVE_MAX = 20;
 
-/** Expiry choices, in days; 0 = never. 730 stays within the database's two years. */
-export const API_KEY_EXPIRY_DAYS = [0, 30, 90, 365, 730] as const;
+/** Expiry choices, in days; 0 = never. 729 stays within the database's two years in every calendar. */
+export const API_KEY_EXPIRY_DAYS = [0, 30, 90, 365, 729] as const;
 export const API_KEY_EXPIRY_LABELS: Record<(typeof API_KEY_EXPIRY_DAYS)[number], string> = {
   0: "בלי תאריך תפוגה",
   30: "30 יום",
   90: "90 יום",
   365: "שנה",
-  730: "שנתיים",
+  729: "שנתיים",
 };
 
 export type ApiKeyState = "active" | "expired" | "revoked";
@@ -55,10 +55,13 @@ export function readObjects(values: readonly string[]): ApiKeyObject[] | null {
   return API_KEY_OBJECTS.filter((object) => values.includes(object));
 }
 
+// control characters, and the direction and zero-width marks of app.document_invisible_class() plus U+FEFF
+const INVISIBLE = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\u2028\u2029\ufeff]/;
+
 /** A name of 1..60 characters after trimming, without control characters. */
 export function cleanKeyName(raw: unknown): { ok: true; value: string } | { ok: false; message: string } {
   const value = typeof raw === "string" ? raw.trim() : "";
-  if (value.length === 0 || value.length > API_KEY_NAME_MAX || /[\u0000-\u001f\u007f]/.test(value)) {
+  if (value.length === 0 || value.length > API_KEY_NAME_MAX || INVISIBLE.test(value)) {
     return { ok: false, message: `שם המפתח צריך להיות באורך 1 עד ${API_KEY_NAME_MAX} תווים.` };
   }
   return { ok: true, value };

@@ -34,7 +34,6 @@ export default async function ApiKeysPage({ params }: Props) {
   const admin = context.role === "owner" || context.role === "admin";
   const canCreate = admin && context.canWrite && inPlan;
   const names = new Map(members.map((member) => [member.userId, member.name]));
-  const holders = members.filter((member) => member.status === "active" && member.role !== "viewer").map((member) => ({ userId: member.userId, name: member.name }));
   const live = keys.filter((key) => apiKeyState(key) === "active").length;
 
   return (
@@ -43,8 +42,8 @@ export default async function ApiKeysPage({ params }: Props) {
         <CardHeader id="api-keys-title" title="מפתחות API" />
         <CardBody className="space-y-2 text-md text-ink-soft">
           <p>
-            מפתח API מאפשר למערכת אחרת להתחבר לנתוני העסק. כל מפתח שייך למשתמש בעסק ופועל רק בתוך ההרשאות שלו, מצומצם לסוגי הרשומות ולהרשאה
-            שבוחרים במפתח.
+            מפתח API מאפשר למערכת אחרת להתחבר לנתוני העסק. כל מפתח שייך למשתמש שיצר אותו ופועל רק בתוך ההרשאות שלו, מצומצם לסוגי הרשומות
+            ולהרשאה שבוחרים במפתח.
           </p>
           <p className="text-ink">הממשק עצמו ייפתח בהמשך. בינתיים אפשר להכין מפתחות, והם עוד לא מחוברים לשום דבר.</p>
           {!inPlan ? <p className="text-ink">מפתחות API כלולים מחבילת Pro. בלי החבילה אפשר רק לבטל מפתחות קיימים.</p> : null}
@@ -57,7 +56,7 @@ export default async function ApiKeysPage({ params }: Props) {
         <Card aria-labelledby="new-api-key-title">
           <CardHeader id="new-api-key-title" title="מפתח חדש" />
           <CardBody>
-            <NewApiKeyForm orgId={orgId} members={holders} selfId={context.user.id} />
+            <NewApiKeyForm orgId={orgId} />
           </CardBody>
         </Card>
       ) : null}
