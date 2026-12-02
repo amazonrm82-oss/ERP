@@ -277,7 +277,8 @@ begin
   end if;
   -- review LOW-2: an admin who holds a custom role may not manage custom roles (app.can_manage_roles), so they may not
   -- clear another member's one by changing that member's role either
-  if tg_op = 'UPDATE' and new.role is distinct from old.role and auth.uid() is not null
+  -- (re-review NEW-2: a suspension and reactivation clears it too)
+  if tg_op = 'UPDATE' and (new.role is distinct from old.role or new.status is distinct from old.status) and auth.uid() is not null
      and app.membership_role(new.organization_id) = 'admin' and not app.can_manage_roles(new.organization_id) then
     raise exception 'an admin with a custom role does not change the role of a member who holds one'
       using errcode = 'P0001', hint = 'custom_role:actor_limited';

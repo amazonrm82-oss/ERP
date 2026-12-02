@@ -233,6 +233,30 @@ describe("custom roles reach the definer paths (review of PRM-03 / PRM-04)", () 
     }
   });
 
+  it("re-review NEW-1: the draft on a visible deal leaves out a linked contact the caller's role hides", async () => {
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = feature_overrides || '{\"signatures\": true}' where organization_id = $1", [org]));
+    const ids = await asAdmin(async (q) => {
+      const one = async (sql: string, params: unknown[]) => (await q<{ id: string }>(sql, params)).rows[0].id;
+      const contact = await one("insert into public.contacts (organization_id, first_name, last_name, phone, email, owner_id, team_id) values ($1, 'נסתר', 'מאוד', '052-1112233', 'hidden-contact@example.test', $2, $3) returning id", [org, m2.id, teamT]);
+      const deal = await one("insert into public.deals (organization_id, name, pipeline_id, stage_id, owner_id, team_id, contact_id) values ($1, 'עסקה של המנהל', $2, $3, $4, $5, $6) returning id", [org, pipe.pipelineId, pipe.stages[0].id, manager.id, teamT, contact]);
+      const tmpl = await one("insert into public.document_templates (organization_id, name, record_type, body) values ($1, 'הסכם איש קשר', 'deal', 'עסקה: {שם העסקה}. לקוח: {שם מלא}, {טלפון}, {אימייל}.') returning id", [org]);
+      return { contact, deal, tmpl };
+    });
+    const draft = async () => JSON.stringify((await asUser(manager.id, (q) => q<{ r: unknown }>("select public.signature_document_draft($1, $2, 'deal', $3) as r", [org, ids.tmpl, ids.deal]))).rows[0].r);
+    // the fill escapes "-" (app.document_literal), so the values are matched by their plain parts
+    const before = await draft();
+    for (const value of ["נסתר", "1112233", "hidden"]) expect(before).toContain(value);
+    const role = await makeRole("מנהל בלי אנשי קשר של אחרים", "manager", { contact: { view: "own" } });
+    await assign(manager, role);
+    try {
+      const after = await draft();
+      expect(after).toContain("עסקה של המנהל");
+      for (const value of ["נסתר", "1112233", "hidden"]) expect(after).not.toContain(value);
+    } finally {
+      await assign(manager, null);
+    }
+  });
+
   it("delta review LOW-2: an admin who holds a custom role cannot clear another member's one by changing their role", async () => {
     const memberRole = await makeRole("למשתמש", "member", { lead: { view: "own" } });
     const adminRole = await makeRole("מנהל מוגבל", "admin", {}, ["export"]);
@@ -240,6 +264,10 @@ describe("custom roles reach the definer paths (review of PRM-03 / PRM-04)", () 
     await assign(admin, adminRole);
     try {
       expect((await pgError(asUser(admin.id, (q) => q("update public.memberships set role = 'manager' where organization_id = $1 and user_id = $2", [org, m2.id])))).hint).toBe("custom_role:actor_limited");
+      // re-review NEW-2: suspending them is refused the same way (a reactivation would come back without the role)
+      expect((await pgError(asUser(admin.id, (q) => q("update public.memberships set status = 'suspended' where organization_id = $1 and user_id = $2", [org, m2.id])))).hint).toBe("custom_role:actor_limited");
+      const held = (await asAdmin((q) => q<{ c: string | null; s: string }>("select custom_role_id as c, status as s from public.memberships where organization_id = $1 and user_id = $2", [org, m2.id]))).rows[0];
+      expect(held).toEqual({ c: memberRole, s: "active" });
     } finally {
       await assign(admin, null);
       await assign(m2, null);

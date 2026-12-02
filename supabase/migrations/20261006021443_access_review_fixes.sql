@@ -24,7 +24,8 @@
 --   (prefill_link_create, prefill_links_for_record, prefill_link_revoke), the card email and SMS (app.record_email_readable),
 --   the library link (app.library_link_caller_reads), the import's notes and consents in update mode
 --   (import_record_notes, import_record_consents), a meeting's record (app.meeting_subject_ok) and a sub-task's parent
---   (app.task_parent_writable). app.meeting_editable is left as it is: a meeting is not an object of the matrix, and its
+--   (app.task_parent_writable), and the signature fill's linked contact or company (app.document_caller_reads, re-review
+--   NEW-1). app.meeting_editable is left as it is: a meeting is not an object of the matrix, and its
 --   record goes through app.meeting_subject_ok.
 -- Every function is redefined from its latest body (named above it) with the lines marked PRM-03 added; nothing else
 -- changes. Not reached yet (follow-ups): contact_relations, consents_insert, deal_contacts' contact side, files and notes
@@ -1442,5 +1443,36 @@ AS $function$
      and app.my_record_edit_ok(p_org, 'task', p_owner, p_team, p_created_by, null)
 $function$;
 
+
+-- app.document_caller_reads: 021219's body plus app.my_record_scope_ok (re-review NEW-1; the signature fill of a linked contact or company)
+CREATE OR REPLACE FUNCTION app.document_caller_reads(p_org uuid, p_type text, p_id uuid)
+ RETURNS boolean
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  v_owner uuid;
+  v_team uuid;
+begin
+  if p_org is null or p_id is null or auth.uid() is null then
+    return false;
+  end if;
+  if p_type = 'contact' then
+    select c.owner_id, c.team_id into v_owner, v_team from public.contacts c where c.organization_id = p_org and c.id = p_id;
+  elsif p_type = 'company' then
+    select c.owner_id, c.team_id into v_owner, v_team from public.companies c where c.organization_id = p_org and c.id = p_id;
+  else
+    return false;
+  end if;
+  if not found then
+    return false;
+  end if;
+  return (coalesce(app.can_read_record(p_org, v_owner, v_team), false)
+          or exists (select 1 from app.deputy_readable(p_type) r where r.organization_id = p_org and r.id = p_id))
+     -- PRM-03 (re-review NEW-1): the caller's custom-role view scope on the linked contact or company
+     and app.my_record_scope_ok(p_org, p_type, 'view', v_owner, v_team, null, null);
+end;
+$function$;
 
 notify pgrst, 'reload schema';
