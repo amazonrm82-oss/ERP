@@ -1,0 +1,16 @@
+[
+  { "scopes": {}, "ok": true },
+  { "scopes": { "lead": { "view": "own" } }, "ok": true },
+  { "scopes": { "lead": { "view": "team_sub", "edit": "team", "delete": "none", "reassign": "own", "create": false } }, "ok": true },
+  { "scopes": { "deal": { "view": "all", "edit": "all", "create": true }, "task": { "view": "none" } }, "ok": true },
+  { "scopes": { "contact": {}, "company": { "delete": "own" } }, "ok": true },
+  { "scopes": [], "ok": false },
+  { "scopes": "own", "ok": false },
+  { "scopes": { "quote": { "view": "own" } }, "ok": false },
+  { "scopes": { "lead": "own" }, "ok": false },
+  { "scopes": { "lead": { "view": "everyone" } }, "ok": false },
+  { "scopes": { "lead": { "edit": "team_sub" } }, "ok": false },
+  { "scopes": { "lead": { "create": "false" } }, "ok": false },
+  { "scopes": { "lead": { "export": "none" } }, "ok": false },
+  { "scopes": { "lead": { "view": null } }, "ok": false }
+]

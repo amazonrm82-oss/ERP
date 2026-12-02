@@ -1133,6 +1133,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_team_booking_pages.sql",
       // ADM-06 (619) ב redefines app.quote_accept_deposit() of _quote_deposit_link_answers.sql last (the rollout flag)
       "_template_publish_hide_rollout.sql",
+      // PRM-03 redefines public.plans_public() of _team_booking_pages.sql and the PRM-01 key helpers (app.has_grant,
+      // app.can_export, app.can_import ...) last (custom_roles on the landing list; a denied key is off)
+      "_custom_roles.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

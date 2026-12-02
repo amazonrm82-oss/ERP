@@ -454,9 +454,14 @@ describe("collection screen (COL-01)", () => {
         cmd: "r",
         permissive: true,
       },
-      { t: "companies", name: "companies_select", cmd: "r", permissive: true },
-      { t: "contacts", name: "contacts_select", cmd: "r", permissive: true },
-      { t: "deals", name: "deals_select", cmd: "r", permissive: true },
+      // PRM-03 (021437): the restrictive custom-role limits never apply to an owner or an admin (an admin-based custom role
+      // holds no record scope, app.custom_roles_guard; app.my_role_scopes leaves owners and admins out), so the shortcut holds
+      ...["companies", "contacts", "deals"].flatMap((t) => [
+        { t, name: `${t}_role_limit_insert`, cmd: "a", permissive: false },
+        { t, name: `${t}_role_limit_select`, cmd: "r", permissive: false },
+        { t, name: `${t}_role_limit_update`, cmd: "w", permissive: false },
+        { t, name: `${t}_select`, cmd: "r", permissive: true },
+      ]),
       { t: "payments", name: "payments_select", cmd: "r", permissive: true },
     ]);
     // each real rule equals the expected text, both rendered by this server in the same session (as test 254 does), so the

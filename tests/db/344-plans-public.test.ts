@@ -50,7 +50,11 @@ afterAll(closePool);
 // 'booking_team_pages' added to the closed landing list after 'booking_page' (pricing of 13 October 2026, pro and up; a built
 // capability of PLAN_CAPABILITIES); rechecked: nothing else changed (no new field, table, argument or grant; the grants
 // re-asserted: anon and authenticated only).
-const REVIEWED_BODY_MD5 = "c02633c5553ac0c6776bb1ccf024f72e";
+// PRM-03 (migration 20261006021440_custom_roles.sql; c02633c5553ac0c6776bb1ccf024f72e before): 021436's body with
+// 'custom_roles' added to the closed landing list after 'goals_per_rep' (pricing of 13 October 2026, pro and up; a built
+// capability of PLAN_CAPABILITIES); rechecked: nothing else changed (no new field, table, argument or grant; the grants
+// re-asserted: anon and authenticated only).
+const REVIEWED_BODY_MD5 = "32e88c76cc261c583d9a270da5632aa6";
 
 type PublicPlan = Record<string, unknown> & { key: string; availability: string; limits: Record<string, unknown>; features: string[] };
 

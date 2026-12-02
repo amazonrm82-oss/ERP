@@ -247,7 +247,10 @@ describe("money_allocation_state answers as before, faster (shared ground)", () 
       expect(results.length).toBe(inputs.length);
       for (const r of results) expect({ who: who.email, ...r }).toMatchObject({ same: true });
     }
-  });
+    // a correctness comparison, not a speed bound (that is the test below): the OLD body (test-only) reads deals and
+    // contacts row by row, and since PRM-03/PRM-04 (021437, 021438) each such read also builds the restrictive limits'
+    // first question; measured locally 22 s before, 29-31 s after, so the default 30 s is too tight for it
+  }, 90_000);
 
   it("the fixture covers what the rules distinguish (states, transfer, credit, the member's partial view)", async () => {
     const all = await run(owner, async (q) =>

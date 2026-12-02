@@ -3558,3 +3558,37 @@ describe("saved reports and dashboards by role (RPT-04 / RPT-05)", () => {
     expect(await asUser(people.admin.id, async (q) => (await q("delete from public.dashboards where id = $1", [dashboard])).rowCount)).toBe(1);
   });
 });
+
+describe("custom roles by role (PRM-03)", () => {
+  let org: string;
+  let role: string;
+  const people: Record<string, { id: string; email: string }> = {};
+
+  beforeAll(async () => {
+    const owner = await createUser("crrole-owner");
+    org = await createOrg(owner.id);
+    people.owner = owner;
+    for (const r of ["admin", "manager", "member", "viewer"] as const) people[r] = await addMember(org, owner.id, r, `crrole-${r}`);
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"custom_roles\": true}' where organization_id = $1", [org]));
+    role = await asUser(owner.id, async (q) => (await q<{ id: string }>("insert into public.custom_roles (organization_id, name, base_role) values ($1, 'בסיס', 'member') returning id", [org])).rows[0].id);
+  });
+
+  it("everyone reads the roles; the owner and an admin without a custom role write them and give them", async () => {
+    for (const [r, user] of Object.entries(people)) {
+      expect(await asUser(user.id, (q) => count(q, "select 1 from public.custom_roles where id = $1", [role])), r).toBe(1);
+      const insert = asUser(user.id, (q) => q("insert into public.custom_roles (organization_id, name, base_role) values ($1, $2, 'viewer')", [org, `של ${r}`]));
+      if (r === "owner" || r === "admin") await insert;
+      else expect((await pgError(insert)).code, r).toBe("42501");
+      const update = await asUser(user.id, async (q) => (await q("update public.custom_roles set name = name where id = $1", [role])).rowCount);
+      expect(update, r).toBe(r === "owner" || r === "admin" ? 1 : 0);
+      const give = asUser(user.id, (q) => q("select public.set_member_custom_role($1, $2, $3)", [org, people.member.id, role]));
+      if (r === "owner" || r === "admin") await give;
+      else expect((await pgError(give)).code, r).toBe("42501");
+      // the column is read by every member
+      expect((await asUser(user.id, (q) => q<{ c: string | null }>("select custom_role_id as c from public.memberships where organization_id = $1 and user_id = $2", [org, people.member.id]))).rows[0].c, r).toBe(role);
+    }
+    // nobody writes the column directly
+    expect((await pgError(asUser(people.owner.id, (q) => q("update public.memberships set custom_role_id = null where organization_id = $1 and user_id = $2", [org, people.member.id])))).code).toBe("42501");
+    expect(await asUser(people.member.id, async (q) => (await q("delete from public.custom_roles where id = $1", [role])).rowCount)).toBe(0);
+  });
+});

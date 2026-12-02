@@ -89,7 +89,7 @@ export const PLAN_CAPABILITIES: readonly PlanCapability[] = [
   // RPT-05
   { feature: "dashboards", label: "דשבורדים מדוחות שמורים, עם שיתוף לפי תפקיד", built: true },
   { feature: "goals_per_rep", label: "יעד לכל נציג ולכל צוות", built: true },
-  { feature: "custom_roles", label: "תפקידים מותאמים", built: false },
+  { feature: "custom_roles", label: "תפקידים מותאמים", built: true },
   // PRM-01
   { feature: "granular_permissions", label: "הרשאות נקודתיות למשתמש", built: true },
   // FLD-11 (owner, 26 November 2026, answer (527) ב): pro and up

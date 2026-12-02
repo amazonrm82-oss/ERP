@@ -374,6 +374,8 @@ const RERUN = [
   migrationFile("_team_booking_pages.sql"),
   // ADM-06 (619) ב redefines app.quote_accept_deposit() last (the rollout flag)
   migrationFile("_template_publish_hide_rollout.sql"),
+  // PRM-03 redefines public.plans_public() and the PRM-01 key helpers last
+  migrationFile("_custom_roles.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

@@ -29,6 +29,7 @@ import { conversionMapSettingsPath } from "@/features/conversion-map/paths";
 import { leadScoreSettingsPath } from "@/features/lead-score/paths";
 import { validationRulesPath } from "@/features/validation-rules/paths";
 import { branchesPath } from "@/features/branches/paths";
+import { customRolesPath } from "@/features/custom-roles/paths";
 import { approvalRulesPath } from "@/features/approvals/paths";
 import { retentionSettingsPath } from "@/features/lead-retention/paths";
 import { orgDeletionPath } from "@/features/org-deletion/paths";
@@ -151,6 +152,8 @@ export function settingsGroups(orgId: string, access: SettingsAccess): SettingsG
         { href: paths.settingsBusiness(orgId), label: "פרטי העסק", description: "שם, ענף, טלפון, אבטחה וגישת תמיכה", icon: BuildingIcon },
         { href: paths.settingsUsers(orgId), label: "משתמשים", description: "הזמנת עובדים, תפקידים והרשאות", icon: UsersIcon },
         { href: paths.settingsTeams(orgId), label: "צוותים", description: "מנהל צוות רואה את הרשומות של הצוות שלו", icon: UsersIcon },
+        // PRM-03: everyone reads the list; the owner and admins without a custom role manage it
+        { href: customRolesPath(orgId), label: "תפקידים מותאמים", description: "תפקיד שמשוכפל מתפקיד קיים ומצמצם מה רואים ועושים", icon: LockIcon },
         // BRN-01: everyone reads the list and sets their own default branch; owners and admins manage it
         { href: branchesPath(orgId), label: "סניפים", description: "שם, כתובת, טלפון ושעות לכל סניף, וסניף ברירת מחדל לכל משתמש", icon: BuildingIcon },
         { href: calendarSettingsPath(orgId), label: "שעות וימי מנוחה", description: "שעות העבודה של העסק, הימים שהוא לא עובד בהם והחגים", icon: CalendarIcon },

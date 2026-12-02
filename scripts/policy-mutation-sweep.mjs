@@ -7,7 +7,11 @@
 // the tests. Slow (one full test run per policy); run it after changing
 // policies, not on every commit.
 //
-//   npm run db:test:start && node scripts/policy-mutation-sweep.mjs [table-filter]
+//   npm run db:test:start && node scripts/policy-mutation-sweep.mjs [table-filter] [policy-filter]
+//
+// A restrictive policy (PRM-03, PRM-04) is weakened by keeping it restrictive with "true", which removes the limit it
+// adds; turning it permissive would widen everything and prove nothing about its own tests. SWEEP_TESTS (space-separated
+// test files) runs only those files for each mutation, for a quicker focused sweep; the baseline runs the same files.
 import { spawnSync } from "node:child_process";
 import { rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -23,8 +27,10 @@ const filter = process.argv[2];
 // failing run. Keep the output (for the tail shown on a failure) in a buffer far larger than any run produces.
 const MAX_OUTPUT = 512 * 1024 * 1024;
 
-const runTests = () =>
-  spawnSync("npx", ["vitest", "run", "--config", "vitest.db.config.mts"], { cwd: root, encoding: "utf8", maxBuffer: MAX_OUTPUT });
+const policyFilter = process.argv[3];
+const focused = (process.env.SWEEP_TESTS ?? "").split(/\s+/).filter(Boolean);
+const runTests = (files = []) =>
+  spawnSync("npx", ["vitest", "run", "--config", "vitest.db.config.mts", ...files], { cwd: root, encoding: "utf8", maxBuffer: MAX_OUTPUT });
 
 /** The last lines of a run's output, and why the child stopped, for a failure message. */
 function describeRun(result) {
@@ -46,7 +52,7 @@ function assertRunFinished(result, what) {
 
 // a clean run first: builds the database and proves the baseline is green
 rmSync(mutationFile, { force: true });
-const baseline = runTests();
+const baseline = runTests(focused);
 assertRunFinished(baseline, "the baseline");
 if (baseline.status !== 0) {
   console.error(`Baseline tests are failing; fix them before running the sweep.\n${describeRun(baseline)}`);
@@ -56,7 +62,7 @@ if (baseline.status !== 0) {
 const client = new pg.Client({ connectionString: url });
 await client.connect();
 const { rows: policies } = await client.query(
-  `select tablename, policyname, cmd from pg_policies where schemaname = 'public' order by tablename, policyname`,
+  `select tablename, policyname, cmd, permissive from pg_policies where schemaname = 'public' order by tablename, policyname`,
 );
 await client.end();
 
@@ -75,15 +81,16 @@ const survivors = [];
 try {
   for (const p of policies) {
     if (filter && !p.tablename.includes(filter)) continue;
+    if (policyFilter && !p.policyname.includes(policyFilter)) continue;
     if (equivalent.has(`${p.tablename}.${p.policyname}`)) continue;
     const using = p.cmd === "INSERT" ? "" : " using (true)";
     const check = p.cmd === "INSERT" || p.cmd === "UPDATE" || p.cmd === "ALL" ? " with check (true)" : "";
     writeFileSync(
       mutationFile,
       `drop policy ${p.policyname} on public.${p.tablename};\n` +
-        `create policy ${p.policyname} on public.${p.tablename} for ${p.cmd} to authenticated${using}${check};\n`,
+        `create policy ${p.policyname} on public.${p.tablename}${p.permissive === "RESTRICTIVE" ? " as restrictive" : ""} for ${p.cmd} to authenticated${using}${check};\n`,
     );
-    const result = runTests();
+    const result = runTests(focused);
     // only a run that finished and failed counts as caught; a killed run would otherwise hide a gap
     assertRunFinished(result, `${p.tablename}.${p.policyname}`);
     const caught = result.status !== 0;

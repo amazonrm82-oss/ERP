@@ -1385,6 +1385,22 @@ export type MembershipRow = {
   is_available: boolean;
   // round-robin memory, written only by the database
   last_lead_assigned_at: string | null;
+  // PRM-03: the custom role that narrows this member's built-in role; written only by set_member_custom_role()
+  custom_role_id: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+// PRM-03: a custom role (migration custom_roles), cloned from base_role and only narrowing it. scopes = the matrix
+// (src/features/custom-roles/matrix.ts), denied = PRM-01 keys taken away.
+export type CustomRoleRow = {
+  id: string;
+  organization_id: string;
+  name: string;
+  base_role: MembershipRole;
+  scopes: Json;
+  denied: string[];
+  created_by: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -3990,6 +4006,12 @@ export type Database = {
         { organization_id: string; name: string; kind?: string; record_type: string; body: string; is_active?: boolean; default_validity_months?: number | null; signer_fields?: Json },
         { name?: string; kind?: string; record_type?: string; body?: string; is_active?: boolean; default_validity_months?: number | null; signer_fields?: Json }
       >;
+      // PRM-03: the organization and the base role are fixed (column-level grants)
+      custom_roles: Table<
+        CustomRoleRow,
+        { organization_id: string; name: string; base_role: MembershipRole; scopes?: Json; denied?: string[] },
+        { name?: string; scopes?: Json; denied?: string[] }
+      >;
       // BRN-01: the organization is fixed (column-level grants)
       branches: Table<
         BranchRow,
@@ -5553,6 +5575,8 @@ export type Database = {
       pdf_quota_check: { Args: { p_org: string }; Returns: string | null };
       log_export: { Args: { p_org: string; p_kind: string; p_report: string | null; p_rows: number; p_format?: "csv" | "xlsx" | "pdf" }; Returns: undefined };
       // PRM-01: owners and admins set a manager's or member's extra permissions (the whole set)
+      // PRM-03: give a member a custom role of their base role, or take it away (null)
+      set_member_custom_role: { Args: { p_org: string; p_user: string; p_role: string | null }; Returns: undefined };
       set_member_permissions: { Args: { p_org: string; p_user: string; p_permissions: string[] }; Returns: string[] };
       // PRM-01: the keys the caller holds (all for owners and admins)
       my_permissions: { Args: { p_org: string }; Returns: string[] };

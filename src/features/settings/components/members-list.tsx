@@ -10,6 +10,7 @@ import { FormError } from "@/components/ui/feedback";
 import { Select } from "@/components/ui/field";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { ROLE_LABELS } from "@/features/shell/labels";
+import { memberCustomRolePath } from "@/features/custom-roles/paths";
 import { memberPermissionsPath } from "@/features/permissions/paths";
 import { memberHoursPath } from "@/features/work-hours/paths";
 import type { FormState } from "@/lib/action-result";
@@ -131,6 +132,15 @@ function MemberRow({ orgId, member, isMe, manageable, roles, hasMfa, absence, pe
               className="inline-flex min-h-9 items-center px-2 text-sm text-accent-strong underline underline-offset-4"
             >
               הרשאות נוספות<span className="sr-only">: {member.name}</span>
+            </Link>
+          ) : null}
+          {/* PRM-03 */}
+          {!suspended && member.role !== "owner" ? (
+            <Link
+              href={memberCustomRolePath(orgId, member.userId)}
+              className="inline-flex min-h-9 items-center px-2 text-sm text-accent-strong underline underline-offset-4"
+            >
+              תפקיד מותאם<span className="sr-only">: {member.name}</span>
             </Link>
           ) : null}
           <Link
