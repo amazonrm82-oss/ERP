@@ -546,7 +546,10 @@ describe("link previews for preview bots (WAB-05)", () => {
     // cannot write); link_preview_public (kind booking) was redefined to show the business for exactly that state, and
     // test 442 compares the two; every other not-found, unavailable and rate-limited branch is unchanged (rechecked
     // 2 December 2026 against the matrix above)
-    "public.booking_page_public(text,date,text)": "99bab54ca93160a74d3cd215bb4c7fd7",
+    // then the delta review (2 December 2026): the {no_reps} answer is counted in app.booking_view_counts like a found page
+    // (60 per sender in 10 minutes, then {rate_limited}); {unavailable} stays uncounted; every not-found branch is
+    // unchanged (rechecked 2 December 2026)
+    "public.booking_page_public(text,date,text)": "6aeb48701d429cf309470a060d5403c9",
     "public.booking_manage_public(text,date,text)": "8b489cfee0bed9f5ea592d22df63a70a",
     "public.business_card_public(text,text)": "3ec340a7db5b5d5cf50f79bd49f8a1d4",
     // BIZ-01 (021237): kind 'page'; its not-found rule is app.business_page_open, shared with link_preview_public (test 348)

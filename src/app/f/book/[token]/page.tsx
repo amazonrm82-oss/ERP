@@ -80,7 +80,7 @@ export default async function PublicBookingPage({ params, searchParams }: Props)
     return (
       <BrandScope color={page.brand.color}>
         <main className="mx-auto min-h-dvh w-full max-w-xl px-5 py-10 sm:py-16">
-          <PublicBrandHeader logoUrl={logoPublicUrl(page.brand.logoPath)} business={page.business} title={page.title} subtitle={page.business} />
+          <PublicBrandHeader logoUrl={logoPublicUrl(page.brand.logoPath)} business={page.business} title={page.title} />
           <p role="status" className="mt-6 rounded-lg border border-line bg-surface p-4 text-md">
             {NO_REPS_TEXT}
           </p>

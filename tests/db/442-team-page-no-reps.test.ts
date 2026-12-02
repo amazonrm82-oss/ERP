@@ -44,6 +44,8 @@ describe("team booking page with no reps (CAL-15)", () => {
     asService(async (q) => (await q<{ p: Reply }>("select public.link_preview_public('booking', $1, $2) as p", [t, `np-${process.pid}-${sender++}`])).rows[0].p);
   const mark = () =>
     asAdmin(async (q) => (await q<{ e: string | null; t: string | null }>("select empty_since as e, told_at as t from app.booking_team_page_empty_marks where page_id = $1", [pageId])).rows[0]);
+  const pending = () =>
+    asAdmin(async (q) => (await q<{ p: boolean }>("select tell_pending as p from app.booking_team_page_empty_marks where page_id = $1", [pageId])).rows[0].p);
   /** the last notice is older than the day's cool-down */
   const ageNotice = () => asAdmin((q) => q("update app.booking_team_page_empty_marks set told_at = now() - interval '25 hours' where page_id = $1", [pageId]));
   const keys = (on: boolean) =>
@@ -117,8 +119,12 @@ describe("team booking page with no reps (CAL-15)", () => {
     const r = await publicPage(token);
     expect(Object.keys(r).sort()).toEqual(["brand", "built_with", "business", "no_reps", "phone", "title"]);
     expect(r).toMatchObject({ no_reps: true, title: "תור לצוות", business: "עסק בלי נציגים", phone: "03-5551234", brand: { logo: null, color: null } });
-    // not counted as a view
-    expect(await asAdmin(async (q) => (await q<{ n: number }>("select count(*)::int as n from app.booking_view_counts where page_id = $1", [pageId])).rows[0].n)).toBe(0);
+    // counted as a view like a found page: 60 per sender in 10 minutes, then rate limited
+    const sender = `np-views-${process.pid}`;
+    const view = () => asService(async (q) => (await q<{ r: Reply }>("select public.booking_page_public($1, null, $2) as r", [token, sender])).rows[0].r);
+    for (let i = 0; i < 60; i++) expect((await view()).no_reps, `view ${i + 1}`).toBe(true);
+    expect(await view()).toEqual({ rate_limited: true });
+    await asAdmin((q) => q("delete from app.booking_view_counts where page_id = $1", [pageId]));
     expect(await preview(token)).toMatchObject({ business: "עסק בלי נציגים" });
     expect((await preview(token)).not_found).toBeUndefined();
   });
@@ -131,13 +137,21 @@ describe("team booking page with no reps (CAL-15)", () => {
     expect(await notices()).toBe(3);
   });
 
-  it("refilled and emptied again within a day: marked, not told (the cool-down)", async () => {
+  it("refilled and emptied again within a day: held by the cool-down, told once the day has passed", async () => {
     await asUser(mgrRep.id, (q) => q("delete from public.booking_team_optouts where organization_id = $1 and user_id = $2", [org, mgrRep.id]));
     expect((await mark()).e).toBeNull();
     expect((await publicPage(token)).title).toBe("תור לצוות");
     await asUser(mgrRep.id, (q) => q("insert into public.booking_team_optouts (organization_id, user_id) values ($1, $2)", [org, mgrRep.id]));
     expect((await mark()).e).not.toBeNull();
     expect(await notices()).toBe(3);
+    expect(await pending()).toBe(true);
+    // the day passes with the page still empty: the held notice goes out once
+    await ageNotice();
+    await asAdmin((q) => q("select app.sweep_empty_team_pages(300)"));
+    expect(await notices()).toBe(6);
+    expect(await pending()).toBe(false);
+    await asAdmin((q) => q("select app.sweep_empty_team_pages(300)"));
+    expect(await notices()).toBe(6);
     await asUser(mgrRep.id, (q) => q("delete from public.booking_team_optouts where organization_id = $1 and user_id = $2", [org, mgrRep.id]));
     expect((await mark()).e).toBeNull();
   });
@@ -146,17 +160,17 @@ describe("team booking page with no reps (CAL-15)", () => {
     await ageNotice();
     await asUser(owner.id, (q) => q("delete from public.team_members where team_id = $1 and user_id = $2", [team, mgrRep.id]));
     const n = await told();
-    expect([n(manager), n(parentMgr), n(owner)]).toEqual([2, 2, 2]);
+    expect([n(manager), n(parentMgr), n(owner)]).toEqual([3, 3, 3]);
     expect((await publicPage(token)).no_reps).toBe(true);
   });
 
   it("refilled, then emptied by a role change: a new notice", async () => {
     await roleOf(repA, "member");
-    expect(await notices()).toBe(6);
+    expect(await notices()).toBe(9);
     await ageNotice();
     await roleOf(repA, "viewer");
     const n = await told();
-    expect([n(manager), n(parentMgr), n(owner)]).toEqual([3, 3, 3]);
+    expect([n(manager), n(parentMgr), n(owner)]).toEqual([4, 4, 4]);
   });
 
   it("a move inside one transaction (out and back in) tells no one", async () => {
@@ -166,13 +180,13 @@ describe("team booking page with no reps (CAL-15)", () => {
       await q("delete from public.team_members where team_id = $1 and user_id = $2", [team, repA.id]);
       await q("insert into public.team_members (organization_id, team_id, user_id) values ($1, $2, $3)", [org, team, repA.id]);
     });
-    expect(await notices()).toBe(9);
+    expect(await notices()).toBe(12);
     expect((await publicPage(token)).title).toBe("תור לצוות");
   });
 
   it("losing working hours empties the page", async () => {
     await asAdmin((q) => q("update public.profiles set working_hours = null where id = $1", [repA.id]));
-    expect(await notices()).toBe(12);
+    expect(await notices()).toBe(15);
     expect((await publicPage(token)).no_reps).toBe(true);
     await asAdmin((q) => q("update public.profiles set working_hours = $2 where id = $1", [repA.id, JSON.stringify(hours("09:00", "17:00"))]));
     expect((await publicPage(token)).title).toBe("תור לצוות");
@@ -184,30 +198,37 @@ describe("team booking page with no reps (CAL-15)", () => {
       await q("set local session_replication_role = replica");
       await q("update public.memberships set status = 'suspended' where organization_id = $1 and user_id = $2", [org, repA.id]);
     });
-    expect(await notices()).toBe(12);
+    expect(await notices()).toBe(15);
     expect(await asAdmin(async (q) => (await q<{ n: number }>("select app.sweep_empty_team_pages(300) as n")).rows[0].n)).toBeGreaterThanOrEqual(1);
-    expect(await notices()).toBe(15);
+    expect(await notices()).toBe(18);
     await asAdmin((q) => q("select app.sweep_empty_team_pages(300)"));
-    expect(await notices()).toBe(15);
+    expect(await notices()).toBe(18);
     await asAdmin((q) => q("update public.memberships set status = 'active' where organization_id = $1 and user_id = $2", [org, repA.id]));
     expect((await publicPage(token)).title).toBe("תור לצוות");
   });
 
-  it("a business that cannot write is not told, but the marks are kept; its page answers unavailable", async () => {
+  it("a business that cannot write is not told then; once it can again with the page still empty, the sweep tells once", async () => {
     await ageNotice();
     await asAdmin((q) => q("update public.organizations set status = 'read_only' where id = $1", [org]));
     try {
       await roleOf(repA, "viewer");
       expect((await mark()).e).not.toBeNull();
-      expect(await notices()).toBe(15);
+      expect(await pending()).toBe(true);
+      expect(await notices()).toBe(18);
       expect(await publicPage(token)).toEqual({ unavailable: true });
       expect((await preview(token)).not_found).toBe(true);
-      await roleOf(repA, "member");
-      expect((await mark()).e).toBeNull();
+      await asAdmin((q) => q("select app.sweep_empty_team_pages(300)"));
+      expect(await notices()).toBe(18);
     } finally {
       await asAdmin((q) => q("update public.organizations set status = 'active' where id = $1", [org]));
     }
-    expect(await notices()).toBe(15);
+    await asAdmin((q) => q("select app.sweep_empty_team_pages(300)"));
+    expect(await notices()).toBe(21);
+    expect(await pending()).toBe(false);
+    await asAdmin((q) => q("select app.sweep_empty_team_pages(300)"));
+    expect(await notices()).toBe(21);
+    await roleOf(repA, "member");
+    expect((await mark()).e).toBeNull();
   });
 
   it("without the team-pages key nothing is told and the mark is set silently; regaining it on a still-empty page tells no one", async () => {
@@ -216,7 +237,8 @@ describe("team booking page with no reps (CAL-15)", () => {
     try {
       await roleOf(repA, "viewer");
       expect((await mark()).e).not.toBeNull();
-      expect(await notices()).toBe(15);
+      expect(await pending()).toBe(false);
+      expect(await notices()).toBe(21);
       // the page is plain not found without the key, and so is its preview
       expect(await publicCode(token)).toBe("P0002");
       expect((await preview(token)).not_found).toBe(true);
@@ -227,7 +249,7 @@ describe("team booking page with no reps (CAL-15)", () => {
     await asAdmin((q) => q("select app.sweep_empty_team_pages(300)"));
     await roleOf(extra, "manager");
     await roleOf(extra, "member");
-    expect(await notices()).toBe(15);
+    expect(await notices()).toBe(21);
     expect((await publicPage(token)).no_reps).toBe(true);
     await roleOf(repA, "member");
     expect((await mark()).e).toBeNull();
@@ -244,7 +266,7 @@ describe("team booking page with no reps (CAL-15)", () => {
     await asAdmin((q) => q("update public.profiles set working_hours = null where id = $1", [loner.id]));
     expect(await publicCode(personalToken)).toBe("P0002");
     expect((await preview(personalToken)).not_found).toBe(true);
-    expect(await notices()).toBe(15);
+    expect(await notices()).toBe(21);
   });
 
   it("no role may call the helpers", async () => {

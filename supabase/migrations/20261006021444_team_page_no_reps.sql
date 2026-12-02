@@ -13,10 +13,10 @@
 --   10 levels; app.booking_team_page_managers, the same walk for a named user) and to the active owners. Once per page each
 --   time it becomes empty: app.booking_team_page_empty_marks keeps `empty_since` (set when told, cleared when the page has a
 --   rep with hours again); nothing is told while it stays empty, and a page that filled and emptied again is told again,
---   but only when the page's previous notice (`told_at`) is more than 24 hours old (a cool-down: a page that flickers is
---   marked, not told again). A business that cannot write (app.org_writable) or whose public pages are closed
---   (app.org_public_pages_open) is not told at all; its marks are still kept (set and cleared) as for any business. Who is
---   told never depends on the plan key (owner question 632, built as (א)).
+--   but only when the page's previous notice (`told_at`) is more than 24 hours old. A notice held back by that cool-down,
+--   or because the business cannot write (app.org_writable) or its public pages are closed (app.org_public_pages_open;
+--   lead's decision), waits in `tell_pending` and goes out on a later check or sweep once it may, while the page is still
+--   empty; a refill clears it.
 --   An inactive page is left alone (neither told nor cleared); turning it on needs a rep with hours (021436's trigger), and
 --   the first check after that clears its mark. No row is ever deleted: a mark goes with its page by the foreign key.
 -- * Where it is detected: DEFERRABLE INITIALLY DEFERRED constraint triggers on every write that can change the answer,
@@ -36,13 +36,15 @@
 --   only because the team page has no rep with hours (every other condition holds: active, public pages open, both plan
 --   flags, an active meeting type; app.booking_team_page_no_reps), the answer is {no_reps: true} with the page's title, the
 --   business's display name (organizations.name), logo, colour, built-with and phone (organizations.phone, the CAL-10b
---   source); no times, no rep, no ids; not counted as a view. In a business that cannot write it is {unavailable: true}, as
+--   source); no times, no rep, no ids; counted as a view (60 per sender in 10 minutes, as a found page). In a business
+--   that cannot write it is {unavailable: true}, as
 --   for an open page there. Every other not-found stays P0002. The page shows "אין נציגים זמינים כרגע" and the phone.
 -- * The link preview (public.link_preview_public, 021285's body; kind booking only): the same no-reps state shows the
 --   business's display name and logo, "as on every customer page"; every other branch is unchanged. Test 253's pins and
 --   its page/preview matrix count {no_reps} as a page that shows the business.
 -- * Owner (632) ב: no notice while the business's plan lacks booking_page or booking_team_pages (the keys
---   app.booking_page_state reads); the mark is still set, silently, so a key regained on a still-empty page sends nothing.
+--   app.booking_page_state reads); the mark is still set, silently and never pending, so a key regained on a still-empty
+--   page sends nothing.
 -- No statement deletes and none starts with drop. Safe to run twice.
 
 -- ----------------------------------------------------------------------------
@@ -53,9 +55,11 @@ create table if not exists app.booking_team_page_empty_marks (
   organization_id uuid not null,
   empty_since     timestamptz,
   told_at         timestamptz,
+  tell_pending    boolean not null default false,
   checked_at      timestamptz not null default now()
 );
 alter table app.booking_team_page_empty_marks add column if not exists told_at timestamptz;
+alter table app.booking_team_page_empty_marks add column if not exists tell_pending boolean not null default false;
 comment on table app.booking_team_page_empty_marks is
   'CAL-15 (owner, 2 December 2026): when an active team page was told it has no rep (empty_since); null = has a rep again';
 alter table app.booking_team_page_empty_marks enable row level security;
@@ -122,6 +126,11 @@ declare
   v_page public.booking_pages;
   v_told boolean := false;
   v_told_at timestamptz;
+  v_since timestamptz;
+  v_pending boolean;
+  v_keys boolean;
+  v_open boolean;
+  v_cool boolean;
 begin
   if p_page_id is null then
     return false;
@@ -132,22 +141,34 @@ begin
     return false;
   end if;
   if app.booking_team_page_empty(v_page) then
-    -- the mark is kept for every business; the notice only for one that can write, shows its pages and holds both plan
-    -- keys (owner (632) ב), once per emptiness and at most once a day per page (told_at). An emptiness met while the
-    -- notice is held back is marked silently, so regaining a key on a still-empty page sends nothing stale
-    insert into app.booking_team_page_empty_marks as k (page_id, organization_id, empty_since, checked_at)
-    values (v_page.id, v_page.organization_id, now(), now())
-    on conflict (page_id) do update set empty_since = now(), checked_at = now()
-     where k.empty_since is null
-    returning k.told_at into v_told_at;
-    v_told := found
-              and app.org_writable(v_page.organization_id)
-              and app.org_public_pages_open(v_page.organization_id)
-              and coalesce(app.org_has_feature(v_page.organization_id, 'booking_page'), false)
-              and coalesce(app.org_has_feature(v_page.organization_id, 'booking_team_pages'), false)
-              and (v_told_at is null or v_told_at <= now() - interval '24 hours');
+    -- the mark is kept for every business. The notice goes to a business that can write, shows its pages and holds both
+    -- plan keys, once per emptiness and at most once a day per page (told_at). Held back by the day's cool-down or by a
+    -- business that cannot be told now, it waits (tell_pending) and goes out on a later check or sweep while the page is
+    -- still empty. Held back by the plan keys (owner (632) ב) it is dropped silently: regaining a key on a still-empty
+    -- page sends nothing stale.
+    insert into app.booking_team_page_empty_marks as k (page_id, organization_id, checked_at)
+    values (v_page.id, v_page.organization_id, now())
+    on conflict (page_id) do nothing;
+    select k.empty_since, k.told_at, k.tell_pending into v_since, v_told_at, v_pending
+      from app.booking_team_page_empty_marks k where k.page_id = v_page.id for update;
+    v_keys := coalesce(app.org_has_feature(v_page.organization_id, 'booking_page'), false)
+              and coalesce(app.org_has_feature(v_page.organization_id, 'booking_team_pages'), false);
+    v_open := app.org_writable(v_page.organization_id) and app.org_public_pages_open(v_page.organization_id);
+    v_cool := v_told_at is null or v_told_at <= now() - interval '24 hours';
+    if v_since is null then
+      v_told := v_keys and v_open and v_cool;
+      v_pending := v_keys and not v_told;
+    elsif v_pending then
+      v_told := v_keys and v_open and v_cool;
+      v_pending := not v_told;
+    end if;
+    update app.booking_team_page_empty_marks k
+       set empty_since = coalesce(v_since, now()),
+           tell_pending = coalesce(v_pending, false),
+           told_at = case when v_told then now() else k.told_at end,
+           checked_at = now()
+     where k.page_id = v_page.id;
     if v_told then
-      update app.booking_team_page_empty_marks k set told_at = now() where k.page_id = v_page.id;
       insert into public.notifications (organization_id, user_id, type, title, body)
       select v_page.organization_id, u.user_id, 'system', 'דף קביעת תור של צוות נשאר בלי נציגים',
              left('בדף "' || v_page.title || '" אין כרגע נציגים זמינים, ולכן אי אפשר לקבוע בו תור. '
@@ -160,8 +181,8 @@ begin
     end if;
   else
     update app.booking_team_page_empty_marks k
-       set empty_since = null, checked_at = now()
-     where k.page_id = v_page.id and k.empty_since is not null;
+       set empty_since = null, tell_pending = false, checked_at = now()
+     where k.page_id = v_page.id and (k.empty_since is not null or k.tell_pending);
   end if;
   return v_told;
 end;
@@ -357,6 +378,7 @@ declare
   v_result jsonb;
   v_bucket integer;
   v_views integer;
+  v_no_reps boolean := false;
 begin
   select * into v_page from public.booking_pages b where b.token = coalesce(p_token, '');
   -- the sender's hash, scoped to this page (CAL-10b review): the same visitor is a different sender on every page
@@ -364,27 +386,20 @@ begin
   v_state := app.booking_page_state(v_page);
   if v_state = 'not_found' then
     -- CAL-15 (owner, 2 December 2026, (631) ב): a team page that is not found only because no rep has working hours says so,
-    -- with its title and the business's display name, brand and phone (no times, rep or ids); not counted as a view
-    if app.booking_team_page_no_reps(v_page) then
-      -- a business that cannot write answers as an open page there does
-      if not app.org_writable(v_page.organization_id) then
-        return jsonb_build_object('unavailable', true);
-      end if;
-      -- owner (631) ב: the page's title, the business's display name, logo, colour and phone; no times, rep or ids
-      return (select jsonb_build_object(
-                'no_reps', true,
-                'title', v_page.title,
-                'business', o.name,
-                'brand', jsonb_build_object('logo', o.logo_path, 'color', o.brand_color),
-                'built_with', app.show_built_with(o.id),
-                'phone', nullif(btrim(o.phone), ''))
-                from public.organizations o where o.id = v_page.organization_id);
+    -- with its title and the business's display name, brand and phone (no times, rep or ids), counted as a view like a
+    -- found page; in a business that cannot write it answers as an open page there does
+    if not app.booking_team_page_no_reps(v_page) then
+      raise exception 'booking page not found' using errcode = 'P0002';
     end if;
-    raise exception 'booking page not found' using errcode = 'P0002';
+    if not app.org_writable(v_page.organization_id) then
+      return jsonb_build_object('unavailable', true);
+    end if;
+    v_no_reps := true;
   end if;
   -- read only or suspended, or closed for an hour after too many failed attempts: "not available now"
-  if v_state = 'unavailable'
-     or exists (select 1 from app.booking_page_closures c where c.page_id = v_page.id and c.closed_until > now()) then
+  if not v_no_reps
+     and (v_state = 'unavailable'
+          or exists (select 1 from app.booking_page_closures c where c.page_id = v_page.id and c.closed_until > now())) then
     return jsonb_build_object('unavailable', true);
   end if;
 
@@ -403,6 +418,18 @@ begin
     if v_views > 60 then
       return jsonb_build_object('rate_limited', true);
     end if;
+  end if;
+
+  -- owner (631) ב: the page's title, the business's display name, logo, colour and phone; no times, rep or ids
+  if v_no_reps then
+    return (select jsonb_build_object(
+              'no_reps', true,
+              'title', v_page.title,
+              'business', o.name,
+              'brand', jsonb_build_object('logo', o.logo_path, 'color', o.brand_color),
+              'built_with', app.show_built_with(o.id),
+              'phone', nullif(btrim(o.phone), ''))
+              from public.organizations o where o.id = v_page.organization_id);
   end if;
 
   select app.intake_zone(o.timezone) into v_zone from public.organizations o where o.id = v_page.organization_id;
