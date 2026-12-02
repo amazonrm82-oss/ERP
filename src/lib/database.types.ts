@@ -1405,6 +1405,20 @@ export type CustomRoleRow = {
   updated_at: string;
 };
 
+// PRM-04: one rule of one pipeline (migration pipeline_access): a subject (role | custom_role | user) and a level.
+export type PipelineAccessRow = {
+  id: string;
+  organization_id: string;
+  pipeline_id: string;
+  subject_kind: string;
+  role: MembershipRole | null;
+  custom_role_id: string | null;
+  user_id: string | null;
+  level: string;
+  created_at: string;
+  updated_at: string;
+};
+
 export type TeamRow = {
   id: string;
   organization_id: string;
@@ -4011,6 +4025,20 @@ export type Database = {
         CustomRoleRow,
         { organization_id: string; name: string; base_role: MembershipRole; scopes?: Json; denied?: string[] },
         { name?: string; scopes?: Json; denied?: string[] }
+      >;
+      // PRM-04: only the level changes (column-level grants)
+      pipeline_access: Table<
+        PipelineAccessRow,
+        {
+          organization_id: string;
+          pipeline_id: string;
+          subject_kind: string;
+          role?: MembershipRole | null;
+          custom_role_id?: string | null;
+          user_id?: string | null;
+          level: string;
+        },
+        { level?: string }
       >;
       // BRN-01: the organization is fixed (column-level grants)
       branches: Table<

@@ -70,6 +70,8 @@ export const ENTITY_LABELS: Record<string, string> = {
   member_default_branches: "סניף ברירת מחדל",
   // PRM-03
   custom_roles: "תפקיד מותאם",
+  // PRM-04
+  pipeline_access: "הרשאה לתהליך מכירה",
   // APR-01 / APR-02
   approval_rules: "כלל אישור",
   approval_requests: "בקשת אישור",

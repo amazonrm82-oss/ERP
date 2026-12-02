@@ -3592,3 +3592,39 @@ describe("custom roles by role (PRM-03)", () => {
     expect(await asUser(people.member.id, async (q) => (await q("delete from public.custom_roles where id = $1", [role])).rowCount)).toBe(0);
   });
 });
+
+describe("pipeline permissions by role (PRM-04)", () => {
+  let org: string;
+  let pipeline: string;
+  const people: Record<string, { id: string; email: string }> = {};
+
+  beforeAll(async () => {
+    const owner = await createUser("parole-owner");
+    org = await createOrg(owner.id);
+    people.owner = owner;
+    for (const r of ["admin", "manager", "member", "viewer"] as const) people[r] = await addMember(org, owner.id, r, `parole-${r}`);
+    await asAdmin(async (q) => {
+      await q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"granular_permissions\": true}' where organization_id = $1", [org]);
+      pipeline = (await q<{ id: string }>("select id from public.pipelines where organization_id = $1 and is_default", [org])).rows[0].id;
+    });
+  });
+
+  it("everyone reads the rules; owners and admins write them", async () => {
+    for (const [r, user] of Object.entries(people)) {
+      const insert = asUser(user.id, async (q) =>
+        (await q<{ id: string }>("insert into public.pipeline_access (organization_id, pipeline_id, subject_kind, user_id, level) values ($1, $2, 'user', $3, 'view') returning id", [org, pipeline, people.member.id])).rows[0].id);
+      if (r === "owner") {
+        const id = await insert;
+        for (const [r2, u2] of Object.entries(people)) {
+          expect(await asUser(u2.id, (q) => count(q, "select 1 from public.pipeline_access where id = $1", [id])), r2).toBe(1);
+          const changed = await asUser(u2.id, async (q) => (await q("update public.pipeline_access set level = 'edit' where id = $1", [id])).rowCount);
+          expect(changed, r2).toBe(r2 === "owner" || r2 === "admin" ? 1 : 0);
+        }
+        expect(await asUser(people.member.id, async (q) => (await q("delete from public.pipeline_access where id = $1", [id])).rowCount)).toBe(0);
+        expect(await asUser(people.admin.id, async (q) => (await q("delete from public.pipeline_access where id = $1", [id])).rowCount)).toBe(1);
+      } else if (r !== "admin") {
+        expect((await pgError(insert)).code, r).toBe("42501");
+      }
+    }
+  });
+});

@@ -456,7 +456,15 @@ describe("collection screen (COL-01)", () => {
       },
       // PRM-03 (021437): the restrictive custom-role limits never apply to an owner or an admin (an admin-based custom role
       // holds no record scope, app.custom_roles_guard; app.my_role_scopes leaves owners and admins out), so the shortcut holds
+      // PRM-04 (021438): the restrictive pipeline rules leave owners and admins out (app.my_pipeline_limits)
       ...["companies", "contacts", "deals"].flatMap((t) => [
+        ...(t === "deals"
+          ? [
+              { t, name: "deals_pipeline_insert", cmd: "a", permissive: false },
+              { t, name: "deals_pipeline_select", cmd: "r", permissive: false },
+              { t, name: "deals_pipeline_update", cmd: "w", permissive: false },
+            ]
+          : []),
         { t, name: `${t}_role_limit_insert`, cmd: "a", permissive: false },
         { t, name: `${t}_role_limit_select`, cmd: "r", permissive: false },
         { t, name: `${t}_role_limit_update`, cmd: "w", permissive: false },

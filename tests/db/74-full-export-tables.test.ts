@@ -35,6 +35,8 @@ const LEFT_OUT: Record<string, string> = {
   member_permissions: "access settings of the team, like memberships; the audit log keeps every change",
   // PRM-03
   custom_roles: "access settings of the team, like member_permissions; the audit log keeps every change",
+  // PRM-04
+  pipeline_access: "access settings of the team, like member_permissions; the audit log keeps every change",
   notifications: "a person's bell",
   org_usage: "server counters",
   outbox_events: "engine queue",
