@@ -48,6 +48,12 @@ export const NEW_SCREENS = [
   { name: "admin-health", as: "staff", path: "/admin/health" }, // TRU-05
   { name: "admin-org-health", as: "staff", element: '[aria-labelledby="health"]' }, // TRU-05: the second business's card
   { name: "admin-costs", as: "staff", path: "/admin/costs" }, // ADM-07
+  // E2E-06 (owner, 2 December 2026): on a THIRD sample business (seedAccessScreens), since their two extra members would
+  // change the second business's health card. `click` opens a window first; `element` then photographs only that window.
+  { name: "custom-roles", as: "access" }, // PRM-03: the list of custom roles
+  { name: "custom-role", as: "access" }, // PRM-03: one role's matrix
+  { name: "pipeline-access", as: "access" }, // PRM-04: a sales process given to one member
+  { name: "record-share", as: "access", click: /^שיתוף( \(\d+\))?$/, element: "dialog[open]" }, // REC-12: a lead's share window
 ];
 
 // Extra things hidden on one screen when masking text is not enough (CSS selectors; the place is kept).
@@ -98,7 +104,7 @@ if (dry) {
 }
 
 const { chromium } = await import("playwright");
-const { APP, createSample, createStaff, refuseRemote, sampleScreens, seedNewScreens, signIn } = await import("../e2e/sample.mjs");
+const { APP, createSample, createStaff, refuseRemote, sampleScreens, seedAccessScreens, seedNewScreens, signIn } = await import("../e2e/sample.mjs");
 refuseRemote("the screenshot comparison");
 
 await rm(OUT, { recursive: true, force: true });
@@ -206,16 +212,27 @@ const secondSetup = await newPage(1280);
 await signIn(secondSetup, secondSample.email);
 const secondCookies = await secondSetup.context().cookies();
 await secondSetup.context().close();
+// E2E-06: the third business, for the access screens
+const third = await newPage(1280);
+const thirdSample = await createSample(third);
+await third.context().close();
+Object.assign(newPaths, await seedAccessScreens(thirdSample.orgId));
+const thirdSetup = await newPage(1280);
+await signIn(thirdSetup, thirdSample.email);
+const thirdCookies = await thirdSetup.context().cookies();
+await thirdSetup.context().close();
 for (const width of WIDTHS) {
-  const pages = { owner: await newPage(width), staff: await newPage(width), anon: await newPage(width) };
+  const pages = { owner: await newPage(width), staff: await newPage(width), anon: await newPage(width), access: await newPage(width) };
   await pages.owner.context().addCookies(secondCookies);
   await pages.staff.context().addCookies(staffCookies);
+  await pages.access.context().addCookies(thirdCookies);
   for (const screen of NEW_SCREENS) {
     const page = pages[screen.as];
     const path = screen.path ?? newPaths[screen.name];
     if (!path) throw new Error(`no path for screen ${screen.name}`);
     const take = async () => {
       await page.goto(`${APP}${path}`);
+      if (screen.click) await page.getByRole("button", { name: screen.click }).click();
       if (screen.element) await page.locator(screen.element).waitFor();
       return photograph(page, screen.name, width, { element: screen.element });
     };

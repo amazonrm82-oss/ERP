@@ -268,3 +268,46 @@ export async function seedNewScreens(orgId, email) {
     "booking-public": `/f/book/${token}`,
   };
 }
+
+/**
+ * E2E-06: the access screens of PRM-03 (custom roles), PRM-04 (who sees each sales process) and REC-12 (record sharing).
+ * They get a third sample business: two more members would change the second business's health card (TRU-05, "active
+ * users n of m"), which has a baseline already. Two members, a custom role cloned from member that sees only its own leads
+ * (held by one of them), a rule that gives the first sales process to that member, and the first lead shared with the
+ * other member as a viewer. Returns the paths of its screens.
+ */
+export async function seedAccessScreens(orgId) {
+  const member = async (name) => {
+    const [{ id }] = await sql(
+      `insert into auth.users (id, instance_id, aud, role, email, raw_user_meta_data, created_at, updated_at)
+       values (gen_random_uuid(), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', $1,
+               jsonb_build_object('full_name', $2::text), now(), now()) returning id`,
+      [`screens-member-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}@example.test`, name],
+    );
+    await sql("insert into public.memberships (organization_id, user_id, role, seat_type) values ($1, $2, 'member', 'full')", [orgId, id]);
+    return id;
+  };
+  const yael = await member("יעל נציגה");
+  const uri = await member("אורי שטח");
+  const [{ id: role }] = await sql(
+    `insert into public.custom_roles (organization_id, name, base_role, scopes, denied)
+     values ($1, 'נציג: רק הלידים שלו', 'member', '{"lead": {"view": "own"}}', '{"export"}') returning id`,
+    [orgId],
+  );
+  await sql("update public.memberships set custom_role_id = $3 where organization_id = $1 and user_id = $2", [orgId, yael, role]);
+  const [{ id: pipeline }] = await sql("select id from public.pipelines where organization_id = $1 order by position limit 1", [orgId]);
+  await sql("insert into public.pipeline_access (organization_id, pipeline_id, subject_kind, user_id, level) values ($1, $2, 'user', $3, 'edit')", [
+    orgId,
+    pipeline,
+    yael,
+  ]);
+  const [{ id: lead }] = await sql("select id from public.leads where organization_id = $1 and full_name = 'משה כהן'", [orgId]);
+  await sql("insert into public.record_shares (organization_id, lead_id, user_id, level) values ($1, $2, $3, 'view')", [orgId, lead, uri]);
+  const org = `/o/${orgId}`;
+  return {
+    "custom-roles": `${org}/settings/roles`,
+    "custom-role": `${org}/settings/roles/${role}`,
+    "pipeline-access": `${org}/settings/pipeline-access`,
+    "record-share": `${org}/leads/${lead}`,
+  };
+}

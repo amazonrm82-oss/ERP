@@ -8,6 +8,9 @@ Since E2E-05 (2 December 2026) it also photographs the newer screens (`NEW_SCREE
 team booking page in the settings and as the customer sees it (CAL-15), the platform's templates and rollout flags (ADM-06),
 health scores (TRU-05, the list and one business's card) and costs (ADM-07). The business screens are on a second sample
 business (`seedNewScreens` in `../e2e/sample.mjs`), so they never change the main screens' shots.
+Since E2E-06 (2 December 2026) also the access screens: custom roles, the list and one role's matrix (PRM-03), who sees each
+sales process (PRM-04) and a lead's share window (REC-12). They are on a third sample business (`seedAccessScreens`), because
+their two extra members would change the second business's health card.
 
 בכל דחיפה מצולמים המסכים הראשיים וגלריית העיצוב ברוחב 360 ו-1280, ומושווים לתמונות הבסיס
 שב-`tests/visual/baseline/`. שינוי לא צפוי במראה מכשיל את `e2e`, ולכן `production` לא מתקדם.

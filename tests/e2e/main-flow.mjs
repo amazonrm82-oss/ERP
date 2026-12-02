@@ -2779,6 +2779,152 @@ try {
   if (teamBooked?.email !== inviteeEmail) throw new Error("the team booking did not go to the team's rep");
   await customer.context().close();
 
+  // ---------------------------------------------------------------- E2E-06: custom roles, sales-process access, sharing
+  step("custom roles: a role cloned from member sees only its own leads; given to a member, then dropped by a role change (PRM-03)");
+  const sideways360 = (page) => page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+  const danaMembership = async () =>
+    (await sql("select role::text, custom_role_id from public.memberships where organization_id = $1 and user_id = $2", [orgId, danaId]))[0];
+  const waitForDana = async (check, what) => {
+    for (let i = 0; i < 30; i++) {
+      if (check(await danaMembership())) return;
+      await lost.waitForTimeout(500);
+    }
+    throw new Error(`Dana's membership: ${what} (${JSON.stringify(await danaMembership())})`);
+  };
+  // a custom role is given only to a member of its base role: Dana (a team manager) is a member for this step
+  await lost.goto(`${orgUrl}/settings/users`);
+  await lost.getByLabel("תפקיד של דנה חברה").selectOption("member");
+  await lost.getByRole("button", { name: "שמירה", exact: true }).click();
+  await waitForDana((m) => m.role === "member", "not made a member");
+  await lost.goto(`${orgUrl}/settings/roles`);
+  await lost.getByRole("heading", { name: "תפקידים מותאמים" }).first().waitFor();
+  // the top bar's "+" is also named "יצירה": the form's own button
+  const newRole = lost.locator('[aria-labelledby="new-role-title"]');
+  await newRole.getByLabel("שם התפקיד").fill("נציג: רק הלידים שלו");
+  if ((await newRole.getByLabel("משכפלים מ").inputValue()) !== "member") throw new Error("a new role does not start from member");
+  await newRole.getByRole("button", { name: "יצירה", exact: true }).click();
+  await lost.waitForURL(/\/settings\/roles\/[0-9a-f-]{36}$/, { timeout: 15000 });
+  const customRoleId = lost.url().split("/").pop();
+  await lost.getByLabel("צפייה של לידים").selectOption("own");
+  await lost.getByRole("button", { name: "שמירה", exact: true }).click();
+  await expectText(lost, "התפקיד נשמר.");
+  // the matrix scrolls inside its card at 360px, never the page
+  if (await sideways360(lost)) throw new Error("the custom role's matrix scrolls the page sideways at 360px");
+  await shot(lost, "120-custom-role-360");
+  await lost.goto(`${orgUrl}/settings/users`);
+  await lost.getByRole("link", { name: /תפקיד מותאם.*דנה חברה/ }).click();
+  await lost.waitForURL(/\/settings\/users\/[0-9a-f-]{36}\/role$/);
+  await lost.getByLabel("תפקיד מותאם").selectOption({ label: "נציג: רק הלידים שלו" });
+  await lost.getByRole("button", { name: "שמירה", exact: true }).click();
+  await expectText(lost, "התפקיד המותאם נשמר.");
+  const [heldRole] = await sql(
+    `select r.base_role::text as base, r.scopes, m.custom_role_id from public.memberships m join public.custom_roles r on r.id = m.custom_role_id
+     where m.organization_id = $1 and m.user_id = $2`,
+    [orgId, danaId],
+  );
+  if (heldRole?.custom_role_id !== customRoleId || heldRole.base !== "member" || heldRole.scopes?.lead?.view !== "own") {
+    throw new Error(`the custom role was not saved as built: ${JSON.stringify(heldRole)}`);
+  }
+  await lost.goto(`${orgUrl}/settings/roles`);
+  await expectText(lost, "1 משתמשים");
+  // back to manager: a change of the base role takes the custom role away (owner (627) ב), then the role is deleted
+  await lost.goto(`${orgUrl}/settings/users`);
+  await lost.getByLabel("תפקיד של דנה חברה").selectOption("manager");
+  await lost.getByRole("button", { name: "שמירה", exact: true }).click();
+  await waitForDana((m) => m.role === "manager" && m.custom_role_id === null, "the role change did not take the custom role away");
+  await lost.goto(`${orgUrl}/settings/roles`);
+  await expectText(lost, "אין משתמשים עם התפקיד");
+  await lost.getByRole("button", { name: /^מחיקה.*נציג: רק הלידים שלו/ }).click();
+  await lost.getByRole("group", { name: /למחוק את התפקיד/ }).getByRole("button", { name: "מחיקה", exact: true }).click();
+  await expectText(lost, "עוד אין תפקידים מותאמים");
+  const [{ n: rolesLeft }] = await sql("select count(*)::int as n from public.custom_roles where organization_id = $1", [orgId]);
+  if (rolesLeft !== 0) throw new Error("the custom role was not deleted");
+
+  step("pipeline access: a sales process given to one member is restricted; with its rule removed it stays closed until 'פתיחה לכולם' (PRM-04)");
+  const [rentalsPipeline] = await sql("select id from public.pipelines where organization_id = $1 and name = 'השכרות'", [orgId]);
+  const restricted = async () => (await sql("select access_restricted from public.pipelines where id = $1", [rentalsPipeline.id]))[0].access_restricted;
+  if (await restricted()) throw new Error("the sales process is restricted before any rule");
+  await lost.goto(`${orgUrl}/settings/pipeline-access`);
+  const newAccessRule = lost.locator('[aria-labelledby="pa-new"]');
+  await newAccessRule.getByLabel("תהליך מכירה").selectOption({ label: "השכרות" });
+  await newAccessRule.getByLabel("למי").selectOption({ label: "דנה חברה" });
+  await newAccessRule.getByLabel("מה מותר").selectOption("edit");
+  await newAccessRule.getByRole("button", { name: "הוספת כלל" }).click();
+  await newAccessRule.getByText("הכלל נוסף.").waitFor();
+  const rentalsAccess = lost.locator(`[aria-labelledby="pa-${rentalsPipeline.id}"]`);
+  await rentalsAccess.getByText("דנה חברה · צפייה ועריכה").waitFor();
+  const accessRules = await sql("select subject_kind, user_id, level from public.pipeline_access where organization_id = $1 and pipeline_id = $2", [
+    orgId,
+    rentalsPipeline.id,
+  ]);
+  if (accessRules.length !== 1 || accessRules[0].subject_kind !== "user" || accessRules[0].user_id !== danaId || accessRules[0].level !== "edit") {
+    throw new Error(`the rule was not saved as built: ${JSON.stringify(accessRules)}`);
+  }
+  if (!(await restricted())) throw new Error("the sales process with a rule is not marked restricted");
+  if (await sideways360(lost)) throw new Error("the pipeline access screen scrolls sideways at 360px");
+  await shot(lost, "121-pipeline-access-360");
+  // removing the last rule leaves it closed (owners and admins only) until it is opened again
+  await rentalsAccess.getByRole("button", { name: /^הסרה.*דנה חברה/ }).click();
+  await rentalsAccess.getByText(/^סגור: אין כללים/).waitFor();
+  if (!(await restricted())) throw new Error("removing the last rule opened the sales process");
+  await rentalsAccess.getByRole("button", { name: /^פתיחה לכולם/ }).click();
+  await rentalsAccess.getByText(/^אין כללים: כל מי שהתפקיד שלו מאפשר/).waitFor();
+  if (await restricted()) throw new Error("'פתיחה לכולם' did not open the sales process");
+
+  step("record sharing: the owner shares a lead with a member as a viewer; the member is told 'רשומה שותפה איתך' (REC-12)");
+  const [{ id: ronitId }] = await sql("select id from auth.users where email = $1", [ownerEmail]);
+  const [{ id: sharedLeadId }] = await sql(
+    `insert into public.leads (organization_id, full_name, phone, owner_id, status_id)
+     values ($1, 'ליד לשיתוף', '050-5559876', $2, (select id from public.lead_statuses where organization_id = $1 order by position limit 1)) returning id`,
+    [orgId, ronitId],
+  );
+  await lost.goto(`${orgUrl}/leads/${sharedLeadId}`);
+  await lost.getByRole("button", { name: /^שיתוף$/ }).click();
+  const shareWindow = lost.getByRole("dialog", { name: "שיתוף הרשומה" });
+  await shareWindow.getByText("הרשומה לא משותפת עם אף אחד.").waitFor();
+  await shareWindow.getByLabel("עם מי").selectOption({ label: "דנה חברה" });
+  if ((await shareWindow.getByLabel("מה מותר").inputValue()) !== "view") throw new Error("a new share does not start as a viewer");
+  await shareWindow.getByRole("button", { name: "שיתוף", exact: true }).click();
+  // Dana was the only member to share with, so the form (and its "saved" line) gives way to the list of shares
+  let shares = [];
+  for (let i = 0; i < 30 && shares.length === 0; i++) {
+    await lost.waitForTimeout(500);
+    shares = await sql("select user_id, level, ends_on from public.record_shares where organization_id = $1 and lead_id = $2", [orgId, sharedLeadId]);
+  }
+  // the page counts the share on its button, and the window lists it
+  await lost.reload();
+  await lost.getByRole("button", { name: "שיתוף (1)", exact: true }).click();
+  await shareWindow.getByText(/דנה חברה · צפייה/).waitFor();
+  await shot(lost, "122-record-share-360");
+  if (shares.length !== 1 || shares[0].user_id !== danaId || shares[0].level !== "view" || shares[0].ends_on !== null) {
+    throw new Error(`the share was not saved as made: ${JSON.stringify(shares)}`);
+  }
+  // Dana finishes setting up her new authenticator (after the reset above) and finds the notice in the bell's page
+  if (new URL(invitee.url()).pathname.startsWith("/login/mfa")) {
+    const danaNewSecret = (await invitee.locator("code").first().innerText()).trim();
+    await invitee.getByLabel("קוד אימות").fill(await freshTotp(danaNewSecret));
+    await invitee.getByRole("button", { name: "אימות", exact: true }).click();
+    await invitee.waitForURL((url) => !url.pathname.startsWith("/login"), { timeout: 30000 });
+  }
+  await invitee.goto(`${orgUrl}/notifications`);
+  await invitee.getByText("רשומה שותפה איתך").first().waitFor({ timeout: 15000 });
+  const [{ n: sharedNotices }] = await sql(
+    "select count(*)::int as n from public.notifications where organization_id = $1 and user_id = $2 and type = 'record_shared'",
+    [orgId, danaId],
+  );
+  if (sharedNotices !== 1) throw new Error(`expected one 'record_shared' notice for Dana, found ${sharedNotices}`);
+  await shot(invitee, "123-record-shared-notice-1280");
+  // the share is removed again, so the handover below finds the lead as it was
+  await shareWindow.getByRole("button", { name: /^הסרה.*דנה חברה/ }).click();
+  let sharesLeft = 1;
+  for (let i = 0; i < 30 && sharesLeft !== 0; i++) {
+    await lost.waitForTimeout(500);
+    [{ n: sharesLeft }] = await sql("select count(*)::int as n from public.record_shares where organization_id = $1", [orgId]);
+  }
+  if (sharesLeft !== 0) throw new Error("the share was not removed");
+  await lost.reload();
+  await lost.getByRole("button", { name: "שיתוף", exact: true }).waitFor();
+
   step("handover: an admin moves all of a member's records to another user");
   await lost.goto(`${orgUrl}/settings/users`);
   await lost.getByRole("link", { name: /העברת רשומות.*דנה חברה/ }).click();
