@@ -74,6 +74,8 @@ export const ENTITY_LABELS: Record<string, string> = {
   pipeline_access: "הרשאה לתהליך מכירה",
   // REC-12
   record_shares: "שיתוף רשומה",
+  // API-01
+  api_keys: "מפתח API",
   // APR-01 / APR-02
   approval_rules: "כלל אישור",
   approval_requests: "בקשת אישור",

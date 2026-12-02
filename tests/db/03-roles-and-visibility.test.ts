@@ -3665,3 +3665,39 @@ describe("record sharing by role (REC-12)", () => {
     }
   });
 });
+
+describe("API keys by role (API-01)", () => {
+  let org: string;
+  const people: Record<string, { id: string; email: string }> = {};
+
+  beforeAll(async () => {
+    const owner = await createUser("akrole-owner");
+    org = await createOrg(owner.id);
+    people.owner = owner;
+    for (const r of ["admin", "manager", "member", "viewer"] as const) people[r] = await addMember(org, owner.id, r, `akrole-${r}`);
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"api_access\": true}' where organization_id = $1", [org]));
+  });
+
+  it("owners and admins make, read and rename every key; others make none and read only their own", async () => {
+    const make = (as: string, forUser: string) =>
+      asUser(people[as].id, async (q) =>
+        (await q<{ r: { id: string } }>("select public.api_key_create($1, $2, 'k', true, '{lead}', null) as r", [org, people[forUser].id])).rows[0].r.id);
+    const own = await make("owner", "manager");
+    const memberKey = await make("admin", "member");
+    for (const r of ["manager", "member", "viewer"]) {
+      expect((await pgError(make(r, r === "viewer" ? "member" : r))).code, r).toBe("42501");
+    }
+    const seen = (r: string) => asUser(people[r].id, (q) => count(q, "select 1 from public.api_keys where organization_id = $1", [org]));
+    expect(await seen("owner")).toBe(2);
+    expect(await seen("admin")).toBe(2);
+    expect(await seen("manager")).toBe(1);
+    expect(await seen("member")).toBe(1);
+    expect(await seen("viewer")).toBe(0);
+    for (const r of ["owner", "admin"]) {
+      expect(await asUser(people[r].id, async (q) => (await q("update public.api_keys set name = $2 where id = $1", [own, r])).rowCount), r).toBe(1);
+    }
+    for (const r of ["manager", "member", "viewer"]) {
+      expect(await asUser(people[r].id, async (q) => (await q("update public.api_keys set name = 'x' where id = $1", [memberKey])).rowCount), r).toBe(0);
+    }
+  });
+});

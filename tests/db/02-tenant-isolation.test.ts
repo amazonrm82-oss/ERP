@@ -305,6 +305,8 @@ describe("tenant isolation", () => {
       await q("insert into public.pipeline_access (organization_id, pipeline_id, subject_kind, role, level) values ($1, $2, 'role', 'viewer', 'edit')", [orgA, ids.pipelineA]);
       // REC-12: A's lead shared with A's helper member (the superuser writes, no plan key asked)
       await q("insert into public.record_shares (organization_id, lead_id, user_id, level) values ($1, $2, $3, 'view')", [orgA, ids.leadA, helper.id]);
+      // API-01: a key of A's owner (the superuser writes; people make keys only through api_key_create)
+      await q("insert into public.api_keys (organization_id, user_id, name, key_prefix, objects) values ($1, $2, 'מפתח של א', 'mxz_live_AAAA', '{lead}')", [orgA, a.id]);
       // PRM-03: a custom role of A (the superuser writes, no plan key asked)
       ids.customRoleA = (await q<{ id: string }>("insert into public.custom_roles (organization_id, name, base_role, scopes) values ($1, 'תפקיד של א', 'member', '{\"lead\": {\"view\": \"own\"}}') returning id", [orgA])).rows[0].id;
     });
@@ -610,6 +612,8 @@ describe("tenant isolation", () => {
     "pipeline_access",
     // REC-12
     "record_shares",
+    // API-01
+    "api_keys",
     // APR-01 / APR-02
     "approval_rules",
     "approval_requests",
@@ -926,6 +930,7 @@ describe("tenant isolation", () => {
       custom_roles: "name = name",
       pipeline_access: "level = level",
       record_shares: "level = level",
+      api_keys: "name = name",
       // no update grant at all: a permission error is the expected outcome
       booking_team_optouts: "created_at = created_at",
       approval_rules: "is_active = is_active",
@@ -1157,6 +1162,7 @@ describe("tenant isolation", () => {
       ["insert into public.custom_roles (organization_id, name, base_role) values ($1, 'x', 'member')", [orgA]],
       ["insert into public.pipeline_access (organization_id, pipeline_id, subject_kind, role, level) values ($1, $2, 'role', 'member', 'view')", [orgA, ids.pipelineA]],
       ["insert into public.record_shares (organization_id, lead_id, user_id, level) values ($1, $2, $3, 'view')", [orgA, ids.leadA, b.id]],
+      ["insert into public.api_keys (organization_id, user_id, name, key_prefix, objects) values ($1, $2, 'x', 'mxz_live_BBBB', '{lead}')", [orgA, b.id]],
       ["insert into public.approval_rules (organization_id, kind, threshold_bp, approver_kind) values ($1, 'quote_discount', 10, 'team_manager')", [orgA]],
       ["insert into public.approval_requests (organization_id, quote_id, fingerprint, steps) values ($1, $2, repeat('1', 64), '[]')", [orgA, ids.quoteA]],
       ["insert into public.approval_requests (organization_id, subject_type, order_id, fingerprint, steps) values ($1, 'order', $2, repeat('1', 64), '[]')", [orgA, ids.orderA]],
@@ -1431,6 +1437,7 @@ describe("tenant isolation", () => {
       ["custom_roles", "name = 'HACKED'", "name = 'HACKED'"],
       ["pipeline_access", "level = 'view'", "level = 'view'"],
       ["record_shares", "ends_on = '2999-01-01'", "ends_on = '2999-01-01'"],
+      ["api_keys", "name = 'HACKED'", "name = 'HACKED'"],
       ["support_requests", "status = 'closed'", "status = 'closed'"],
       ["background_requests", "status = 'failed'", "status = 'failed'"],
     ];

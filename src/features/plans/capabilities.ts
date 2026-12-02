@@ -84,6 +84,9 @@ export const PLAN_CAPABILITIES: readonly PlanCapability[] = [
   { feature: "review_requests", label: "בקשת ביקורת ב-Google אחרי עסקה או פגישה", built: true },
   { feature: "orders", label: "מודול הזמנות", built: true },
   { feature: "api", label: "API ו-webhooks", built: false },
+  // API-01 (owner (527) ב): pro and up. Only key management is built; `built` waits for the API itself (API-02), so the
+  // landing page does not offer it yet and public.plans_public is unchanged
+  { feature: "api_access", label: "מפתחות API לחיבור מערכות אחרות", built: false },
   // RPT-04, RPT-06: the report builder and saved reports, counted against max_custom_reports
   { feature: "custom_reports", label: "בונה דוחות ודוחות שמורים", built: true },
   // RPT-05

@@ -45,6 +45,7 @@ import { productListsSettingsPath } from "@/features/products/paths";
 import { siteWidgetSettingsPath } from "@/features/site-widgets/paths";
 import { metaLeadsSettingsPath } from "@/features/meta-leads/paths";
 import { integrationsSettingsPath } from "@/features/integrations/paths";
+import { apiKeysPath } from "@/features/api-keys/paths";
 import { invoicingSettingsPath } from "@/features/invoicing/paths";
 import { invoiceProviderName } from "@/features/invoicing/providers/select";
 import { qrCodesSettingsPath } from "@/features/qr-codes/paths";
@@ -290,6 +291,8 @@ export function settingsGroups(orgId: string, access: SettingsAccess): SettingsG
         ...(access.admin
           ? [{ href: integrationsSettingsPath(orgId), label: "אינטגרציות", description: "החיבורים למערכות אחרות, אם הם עובדים, ויומן מה קרה בהם", icon: BoltIcon }]
           : []),
+        // API-01: everyone reads their own keys; owners and admins make and see all of them
+        { href: apiKeysPath(orgId), label: "מפתחות API", description: "מפתחות לחיבור מערכות אחרות, עם הרשאות מצומצמות, תוקף וביטול", icon: LockIcon },
         // CAP-11: owners and admins only
         ...(access.admin
           ? [{ href: metaLeadsSettingsPath(orgId), label: "לידים מפייסבוק ואינסטגרם", description: "חיבור דף עסקי: מי שממלא טופס במודעה נכנס כליד", icon: InboxIcon }]

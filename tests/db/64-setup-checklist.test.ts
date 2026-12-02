@@ -1138,6 +1138,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_custom_roles.sql",
       // REC-12 redefines app.plan_key_defaults() of _approvals.sql and public.plans_public() of _custom_roles.sql last
       "_record_shares.sql",
+      // API-01 redefines app.plan_key_defaults() of _record_shares.sql last
+      "_api_keys.sql",
       // PRM-03 / PRM-04 review fixes redefine public.merge_records() of _lead_company_price_list.sql, public.convert_lead(),
       // public.take_lead(), app.quote_editable() and the other paths a custom role reaches, last
       "_access_review_fixes.sql",

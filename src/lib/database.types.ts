@@ -1435,6 +1435,25 @@ export type RecordShareRow = {
   updated_at: string;
 };
 
+// API-01: an API key of one member (migration api_keys); the secret's hash is in app.api_key_secrets only, never here.
+export type ApiKeyRow = {
+  id: string;
+  organization_id: string;
+  user_id: string;
+  name: string;
+  key_prefix: string;
+  read_only: boolean;
+  objects: string[];
+  expires_at: string | null;
+  revoked_at: string | null;
+  revoked_by: string | null;
+  revoked_reason: string | null;
+  last_used_at: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 export type TeamRow = {
   id: string;
   organization_id: string;
@@ -4073,6 +4092,8 @@ export type Database = {
         },
         { level?: string; ends_on?: string | null }
       >;
+      // API-01: made only by api_key_create (no insert grant); only the name changes (column-level grant)
+      api_keys: Table<ApiKeyRow, Record<string, never>, { name?: string }>;
       // BRN-01: the organization is fixed (column-level grants)
       branches: Table<
         BranchRow,
@@ -5825,6 +5846,11 @@ export type Database = {
       // LIB-02 (293) ב: the page before a link item's site (the stored link and the business's name only)
       library_link_public_link: { Args: { p_token: string; p_ip_hash?: string | null }; Returns: Json };
       // PRK-02: the business's privacy-request link (owners/admins) and the public page (service_role only)
+      api_key_create: {
+        Args: { p_org: string; p_user: string; p_name: string; p_read_only: boolean; p_objects: string[]; p_expires_at?: string | null };
+        Returns: Json;
+      };
+      api_key_revoke: { Args: { p_org: string; p_key: string }; Returns: Json };
       privacy_request_link_create: { Args: { p_org: string }; Returns: string };
       privacy_request_link_revoke: { Args: { p_org: string }; Returns: boolean };
       privacy_request_link_status: { Args: { p_org: string }; Returns: Json };

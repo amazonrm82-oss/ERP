@@ -39,6 +39,8 @@ const LEFT_OUT: Record<string, string> = {
   pipeline_access: "access settings of the team, like member_permissions; the audit log keeps every change",
   // REC-12
   record_shares: "access settings of the team, like member_permissions; the audit log keeps every change",
+  // API-01
+  api_keys: "access settings: a key's name, prefix and scopes, never its secret; the audit log keeps every change",
   notifications: "a person's bell",
   org_usage: "server counters",
   outbox_events: "engine queue",
