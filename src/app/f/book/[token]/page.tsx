@@ -48,6 +48,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
 const MESSAGES = {
   "not-found": "הדף לא נמצא או שאינו פעיל.",
   unavailable: "אי אפשר לקבוע תור כרגע.",
+  "no-reps": "אין נציגים זמינים כרגע.",
   "rate-limited": RATE_LIMITED_PAGE_TEXT,
   "not-configured": "קביעת התורים אינה זמינה כרגע.",
 } as const;

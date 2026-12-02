@@ -375,11 +375,11 @@ describe("link previews for preview bots (WAB-05)", () => {
     card: "select public.business_card_public($1, null) as r",
   };
   type Seen = "not_found" | "shows";
-  /** the page function's own answer: P0002, null, {inactive} and {unavailable} show no business */
+  /** the page function's own answer: P0002, null, {inactive}, {unavailable} and (CAL-15) {no_reps} show no business */
   const pageAnswer = async (kind: Kind, token: string): Promise<Seen> => {
     try {
       const r = await asService(async (q) => (await q<{ r: Preview | null }>(PAGE_SQL[kind], [token])).rows[0].r);
-      if (r === null || r.inactive === true || r.unavailable === true) return "not_found";
+      if (r === null || r.inactive === true || r.unavailable === true || r.no_reps === true) return "not_found";
       if (r.rate_limited === true) throw new Error(`${kind}: the page was rate limited, the test is not valid`);
       return "shows";
     } catch (e) {
@@ -539,7 +539,11 @@ describe("link previews for preview bots (WAB-05)", () => {
     // BRN-02 (branch_answers, owner (546) א) adds only `branch` (name, address, working hours of the page's active branch,
     // while the business holds `branches`) to the full answer; the not-found, unavailable and rate-limited branches are
     // unchanged (rechecked 29 November 2026 against the matrix above)
-    "public.booking_page_public(text,date,text)": "76d9e53d97973ee69a37d4b8197aed0c",
+    // CAL-15 (team_page_no_reps, owner 2 December 2026) adds only `{no_reps: true}` for a team page that is not found only
+    // because no rep has working hours (app.booking_team_page_no_reps: every other condition of app.booking_page_state holds);
+    // it shows no business, like `unavailable`, and pageAnswer counts it as not found; link_preview_public stays not found for
+    // it, every other not-found, unavailable and rate-limited branch is unchanged (rechecked 2 December 2026)
+    "public.booking_page_public(text,date,text)": "33cc920531dd57ff031fd096c66bc499",
     "public.booking_manage_public(text,date,text)": "8b489cfee0bed9f5ea592d22df63a70a",
     "public.business_card_public(text,text)": "3ec340a7db5b5d5cf50f79bd49f8a1d4",
     // BIZ-01 (021237): kind 'page'; its not-found rule is app.business_page_open, shared with link_preview_public (test 348)
