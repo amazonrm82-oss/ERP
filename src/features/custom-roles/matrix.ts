@@ -91,6 +91,16 @@ export function scopeOptions(base: BaseRole, action: ScopedAction): readonly Vie
   return WRITE_SCOPES;
 }
 
+/**
+ * The keys a role may deny (= app.custom_role_denied_ok and app.custom_roles_guard): an admin-based role only the keys
+ * every path asks (review M3); never 'mass_send', which nothing reads yet.
+ */
+export const ADMIN_DENIABLE_KEYS = ["export", "import", "edit_catalog", "manage_automations", "view_costs"] as const;
+export function deniableKeys(base: BaseRole, built: readonly string[]): string[] {
+  const keys = built.filter((key) => key !== "mass_send");
+  return base === "admin" ? keys.filter((key) => (ADMIN_DENIABLE_KEYS as readonly string[]).includes(key)) : keys;
+}
+
 /** An admin-based role narrows only the system keys: owners and admins see every record by many other rules. */
 export function hasRecordScopes(base: BaseRole): boolean {
   return base !== "admin";

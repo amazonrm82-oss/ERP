@@ -4,10 +4,10 @@ import { ActionButton } from "@/components/action-button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { listCustomRoles } from "@/features/custom-roles/queries";
 import { listPipelines } from "@/features/deals/queries";
-import { removePipelineAccessAction } from "@/features/pipeline-access/actions";
+import { openPipelineAccessAction, removePipelineAccessAction } from "@/features/pipeline-access/actions";
 import { PipelineAccessForm } from "@/features/pipeline-access/components/access-form";
 import { ACCESS_LEVEL_LABELS, type PipelineAccessRule } from "@/features/pipeline-access/model";
-import { listPipelineAccess } from "@/features/pipeline-access/queries";
+import { listPipelineAccess, listRestrictedPipelines } from "@/features/pipeline-access/queries";
 import { isAdminRole } from "@/features/settings/permissions";
 import { listMembers, orgHasFeature } from "@/features/settings/queries";
 import { ROLE_LABELS } from "@/features/shell/labels";
@@ -24,13 +24,14 @@ type Props = { params: Promise<{ orgId: string }> };
  */
 export default async function PipelineAccessPage({ params }: Props) {
   const { orgId } = await params;
-  const [context, pipelines, rules, roles, members, inPlan] = await Promise.all([
+  const [context, pipelines, rules, roles, members, inPlan, restricted] = await Promise.all([
     getOrgContext(orgId),
     listPipelines(orgId),
     listPipelineAccess(orgId),
     listCustomRoles(orgId),
     listMembers(orgId),
     orgHasFeature(orgId, "granular_permissions"),
+    listRestrictedPipelines(orgId),
   ]);
   const manageable = isAdminRole(context.role) && context.canWrite;
   const names = new Map(members.map((m) => [m.userId, m.name]));
@@ -50,6 +51,7 @@ export default async function PipelineAccessPage({ params }: Props) {
         <CardBody className="space-y-2 text-md text-ink-soft">
           <p>תהליך מכירה בלי כללים פתוח לכולם כמו היום. ברגע שיש לו כלל, רק מי שהכללים שלו מזכירים רואה את העסקאות שבו, ורק &quot;צפייה ועריכה&quot; מאפשר לשנות אותן.</p>
           <p>בעלים ומנהלי מערכת תמיד רואים ועורכים הכול. כלל רק מצמצם: הוא לא נותן גישה למי שהתפקיד שלו לא נותן.</p>
+          <p>כשמסירים את הכלל האחרון, תהליך המכירה נשאר סגור עד שפותחים אותו לכולם בכפתור.</p>
           {!inPlan ? <p className="text-ink">הרשאות לפי תהליך מכירה כלולות מחבילת Pro. בלי החבילה הכללים שכבר נשמרו ממשיכים לחול, ואפשר רק להסיר אותם.</p> : null}
         </CardBody>
       </Card>
@@ -72,7 +74,16 @@ export default async function PipelineAccessPage({ params }: Props) {
           <Card key={pipeline.id} aria-labelledby={`pa-${pipeline.id}`}>
             <CardHeader id={`pa-${pipeline.id}`} title={pipeline.name} />
             <CardBody>
-              {own.length === 0 ? (
+              {own.length === 0 && restricted.has(pipeline.id) ? (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-ink-soft">סגור: אין כללים, ולכן רק בעלים ומנהלי מערכת רואים את העסקאות.</p>
+                  {manageable ? (
+                    <ActionButton action={openPipelineAccessAction.bind(null, orgId, pipeline.id)} pendingText="פותחים…" variant="secondary" srLabel={pipeline.name}>
+                      פתיחה לכולם
+                    </ActionButton>
+                  ) : null}
+                </div>
+              ) : own.length === 0 ? (
                 <p className="text-ink-soft">אין כללים: כל מי שהתפקיד שלו מאפשר רואה את העסקאות.</p>
               ) : (
                 <ul className="divide-y divide-line">

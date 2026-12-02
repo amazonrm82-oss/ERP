@@ -31,6 +31,16 @@ export async function addPipelineAccessAction(orgId: string, _prev: FormState, f
   return { ok: true, message: "הכלל נוסף." };
 }
 
+/** PRM-04 (review H2): open a pipeline with no rule left to everyone again. */
+export async function openPipelineAccessAction(orgId: string, pipelineId: string): Promise<ActionResult> {
+  const context = await actionContext(orgId, pipelineId);
+  if (!context.ok) return context;
+  const { error } = await context.supabase.rpc("pipeline_access_open", { p_org: orgId, p_pipeline: pipelineId });
+  if (error) return fail(dbErrorMessage(error, "לא הצלחנו לפתוח את תהליך המכירה. נסו שוב."));
+  revalidatePath(pipelineAccessPath(orgId));
+  return ok();
+}
+
 export async function removePipelineAccessAction(orgId: string, ruleId: string): Promise<ActionResult> {
   const context = await actionContext(orgId, ruleId);
   if (!context.ok) return context;

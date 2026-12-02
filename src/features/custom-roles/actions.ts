@@ -9,7 +9,7 @@ import { fail, formValues, ok, type ActionResult, type FormState } from "@/lib/a
 import { dbErrorMessage, NOT_FOUND_OR_FORBIDDEN } from "@/lib/errors";
 import { paths } from "@/lib/paths";
 
-import { BASE_ROLES, cleanRoleName, scopesFromForm, type BaseRole } from "./matrix";
+import { BASE_ROLES, cleanRoleName, deniableKeys, scopesFromForm, type BaseRole } from "./matrix";
 import { customRolePath, customRolesPath, memberCustomRolePath } from "./paths";
 
 // PRM-03: owners, and admins without a custom role, of a writable business whose plan holds `custom_roles` add and change
@@ -18,9 +18,10 @@ import { customRolePath, customRolesPath, memberCustomRolePath } from "./paths";
 const NAME_TAKEN = "כבר יש תפקיד בשם הזה. בחרו שם אחר.";
 const MATRIX_INVALID = "אחת הבחירות בטבלה אינה מתאימה לתפקיד. רעננו את הדף ונסו שוב.";
 
-function readDenied(formData: FormData): string[] | null {
+function readDenied(base: BaseRole, formData: FormData): string[] | null {
   const denied = formData.getAll("denied").map(String);
-  if (!denied.every((key) => isMemberPermission(key) && (BUILT_MEMBER_PERMISSIONS as readonly string[]).includes(key))) return null;
+  const allowed = deniableKeys(base, BUILT_MEMBER_PERMISSIONS);
+  if (!denied.every((key) => isMemberPermission(key) && allowed.includes(key))) return null;
   return [...new Set(denied)];
 }
 
@@ -58,7 +59,7 @@ export async function updateCustomRoleAction(orgId: string, roleId: string, base
   const name = cleanRoleName(formData.get("name"));
   if (!name.ok) return fail(name.message, { fieldErrors: { name: name.message } });
   const scopes = scopesFromForm(base, formData);
-  const denied = readDenied(formData);
+  const denied = readDenied(base, formData);
   if (!scopes || !denied) return fail(MATRIX_INVALID);
   const { data, error } = await context.supabase
     .from("custom_roles")

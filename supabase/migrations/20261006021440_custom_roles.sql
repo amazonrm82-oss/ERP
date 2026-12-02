@@ -8,7 +8,7 @@
 -- * public.custom_roles: name (1..60, one line, unique per business ignoring case), `base_role` (admin | manager |
 --   member | viewer; never owner; insert-only), `scopes` (the matrix, checked by app.custom_role_scopes_ok =
 --   customRoleScopesProblem() in src/features/custom-roles/matrix.ts, shared fixture custom-role-scopes.json) and
---   `denied` (keys of app.member_permission_keys() the role takes away). Every member reads; owners, and admins who hold
+--   `denied` (keys of app.member_permission_keys() the role takes away; never 'mass_send', which nothing reads yet). Every member reads; owners, and admins who hold
 --   no custom role themselves (app.can_manage_roles), of a writable business write; audited; 30 per business (hint
 --   custom_roles:max). Adding or changing a role needs the key (feature:custom_roles); removing one never does, but a role
 --   a member holds cannot be removed (hint custom_role:in_use).
@@ -18,6 +18,9 @@
 --   admins see every record by many other rules (the audit log, the full export, erasure, complete money totals), so the
 --   record matrix never applies to an owner or an admin (app.my_role_scopes leaves them out). own = the record's owner is me (a task: or I created it); team = own, or the record's team is
 --   a team I am in; team_sub = team, or a sub-team of one (10 levels). "all" = what the built-in role allows.
+-- * An admin-based role (review M3, M4): the owner alone adds, changes or removes it; it denies only export, import,
+--   edit_catalog, manage_automations and view_costs (hint custom_role:admin_denied), the keys every path asks.
+-- * A member who stops being active loses the custom role (review L2). A business being deleted drops its roles (L4).
 -- * memberships.custom_role_id (composite FK to custom_roles, no on delete action; members read it through a column
 --   grant; written only by public.set_member_custom_role). The base role must equal the member's role (hint
 --   custom_role:base_mismatch); a role change of a member who holds a custom role of another base is refused (remove the
@@ -82,13 +85,14 @@ $$;
 revoke all on function app.custom_role_scope(jsonb, text, text) from public, anon;
 grant execute on function app.custom_role_scope(jsonb, text, text) to authenticated, service_role;
 
+-- 'mass_send' is a PRM-01 key nothing reads yet, so a role does not offer to deny it (review, M3)
 create or replace function app.custom_role_denied_ok(p_denied text[]) returns boolean
 language sql immutable
 set search_path = ''
 as $$
   select p_denied is not null and cardinality(p_denied) <= 20
      and p_denied <@ array['issue_documents', 'issue_credits', 'record_payments', 'view_costs', 'export', 'import',
-                           'edit_catalog', 'mass_send', 'manage_automations', 'documents']::text[]
+                           'edit_catalog', 'manage_automations', 'documents']::text[]
 $$;
 revoke all on function app.custom_role_denied_ok(text[]) from public, anon;
 grant execute on function app.custom_role_denied_ok(text[]) to authenticated, service_role;
@@ -188,9 +192,19 @@ as $$
 declare
   v_org uuid := case when tg_op = 'DELETE' then old.organization_id else new.organization_id end;
 begin
+  -- the business itself is being deleted: its roles go with it (review, L4)
+  if tg_op = 'DELETE' and not app.org_exists(old.organization_id) then
+    return old;
+  end if;
   -- RVW-23: an outsider gets RLS's plain 42501 and learns nothing about another business
   if auth.uid() is not null and not app.can_manage_roles(v_org) then
     return case when tg_op = 'DELETE' then old else new end;
+  end if;
+  -- an admin-based role is the owner's alone to add, change or remove (review, M4): an admin may not set the limits of
+  -- another admin
+  if auth.uid() is not null and app.membership_role(v_org) is distinct from 'owner'
+     and (case when tg_op = 'DELETE' then old.base_role else new.base_role end) = 'admin' then
+    raise exception 'only the owner manages an admin-based role' using errcode = '42501';
   end if;
   if tg_op = 'DELETE' then
     if exists (select 1 from public.memberships m where m.organization_id = old.organization_id and m.custom_role_id = old.id) then
@@ -207,6 +221,13 @@ begin
   if new.base_role = 'admin'
      and exists (select 1 from jsonb_each(new.scopes) o, jsonb_each(o.value) a where a.value not in ('"all"'::jsonb, 'true'::jsonb)) then
     raise exception 'an admin-based role narrows only the system keys' using errcode = 'P0001', hint = 'custom_role:admin_scopes';
+  end if;
+  -- and only the keys whose every path asks the helper (review, M3): the payment, document and credit keys also have
+  -- admin-only paths (corrections, refunds, cancels, opening balances) that judge app.is_admin, so an admin keeps them
+  if new.base_role = 'admin'
+     and not (new.denied <@ array['export', 'import', 'edit_catalog', 'manage_automations', 'view_costs']::text[]) then
+    raise exception 'an admin-based role denies only export, import, the catalog, automations and costs'
+      using errcode = 'P0001', hint = 'custom_role:admin_denied';
   end if;
   -- a person needs the key to add or change a role; removing one never does (the safe side)
   if auth.uid() is not null and not coalesce(app.org_has_feature(new.organization_id, 'custom_roles'), false) then
@@ -232,6 +253,12 @@ set search_path = ''
 as $$
 begin
   if new.custom_role_id is null then
+    return new;
+  end if;
+  -- a member who stops being active loses the custom role (review, L2): reactivating them, perhaps in another role,
+  -- starts from the built-in role, and the owner or an admin gives a custom role again
+  if new.status <> 'active' then
+    new.custom_role_id := null;
     return new;
   end if;
   if new.role = 'owner' then

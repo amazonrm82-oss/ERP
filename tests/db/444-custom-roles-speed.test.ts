@@ -52,7 +52,19 @@ describe("custom roles on a large business (PRM-03)", () => {
       "insert into public.custom_roles (organization_id, name, base_role, scopes) values ($1, 'תתי-צוות', 'member', '{\"lead\": {\"view\": \"team_sub\"}}') returning id", [org])).rows[0].id);
     await asUser(owner.id, (q) => q("select public.set_member_custom_role($1, $2, $3)", [org, teamOnly.id, roleTeam]));
     await asUser(owner.id, (q) => q("select public.set_member_custom_role($1, $2, $3)", [org, subOnly.id, roleSub]));
-    await asAdmin((q) => q("analyze public.leads, public.team_members, public.teams, public.memberships, public.custom_roles, public.profiles"));
+    // (review M5) a timeline: 20,000 notes on 2,000 of the leads, read through the activities policy row by row
+    await asAdmin(async (q) => {
+      await q("set local session_replication_role = replica");
+      await q(
+        `insert into public.activities (organization_id, type, body, lead_id, created_at)
+         select $1, 'note', 'הערה ' || g, l.id, now() - g * interval '1 second'
+           from (select id, row_number() over (order by id) as n from public.leads where organization_id = $1 order by id limit 2000) l
+           cross join generate_series(1, 10) g`,
+        [org],
+      );
+      await q("set local session_replication_role = origin");
+    });
+    await asAdmin((q) => q("analyze public.leads, public.activities, public.team_members, public.teams, public.memberships, public.custom_roles, public.profiles"));
   });
 
   const timed = async (who: U, sql: string) => {
@@ -79,5 +91,12 @@ describe("custom roles on a large business (PRM-03)", () => {
     expect(page.took).toBeLessThan(BOUND_MS);
     expect(search.took).toBeLessThan(BOUND_MS);
     expect(sorted.took).toBeLessThan(SORT_BOUND_MS);
+    // (review M5) one lead's timeline and a page of the newest notes, each row judged by the activities policy
+    const lead = (await asAdmin((q) => q<{ id: string }>("select id from public.leads where organization_id = $1 order by id limit 1", [org]))).rows[0].id;
+    const timeline = await timed(who(), `select id as n from public.activities where organization_id = $1 and lead_id = '${lead}' order by created_at desc limit 100`);
+    const notes = await timed(who(), "select id as n from public.activities where organization_id = $1 order by created_at desc limit 200");
+    console.info(`PRM-03 ${name}: timeline ${timeline.took} ms, newest notes ${notes.took} ms`);
+    expect(timeline.took).toBeLessThan(BOUND_MS);
+    expect(notes.took).toBeLessThan(BOUND_MS);
   });
 });

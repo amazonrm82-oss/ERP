@@ -378,6 +378,8 @@ const RERUN = [
   migrationFile("_custom_roles.sql"),
   // REC-12 redefines app.plan_key_defaults() and public.plans_public() last
   migrationFile("_record_shares.sql"),
+  // PRM-03 / PRM-04 review fixes redefine merge_records, convert_lead, take_lead, quote_editable and others last
+  migrationFile("_access_review_fixes.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

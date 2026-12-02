@@ -73,7 +73,7 @@ export default async function CustomRolesPage({ params }: Props) {
                   </p>
                   <p className="text-sm text-ink-soft">{holders(role.id) === 0 ? "אין משתמשים עם התפקיד" : `${holders(role.id)} משתמשים`}</p>
                 </div>
-                {manager && holders(role.id) === 0 ? <DeleteRoleButton orgId={orgId} roleId={role.id} name={role.name} /> : null}
+                {manager && holders(role.id) === 0 && (role.baseRole !== "admin" || context.role === "owner") ? <DeleteRoleButton orgId={orgId} roleId={role.id} name={role.name} /> : null}
               </li>
             ))}
           </ul>

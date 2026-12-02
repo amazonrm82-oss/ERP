@@ -18,6 +18,7 @@ import {
   SCOPE_LABELS,
   SCOPED_ACTIONS,
   canCreateOption,
+  deniableKeys,
   hasRecordScopes,
   customRoleScope,
   scopeOptions,
@@ -44,7 +45,8 @@ export function RoleMatrixForm({ orgId, roleId, name, baseRole, scopes, denied, 
   const failure = state && !state.ok ? state : null;
   const writes = baseRole !== "viewer";
   const actions = writes ? SCOPED_ACTIONS : (["view"] as const);
-  const keys = MEMBER_PERMISSIONS.filter((p) => p.built);
+  const allowed = deniableKeys(baseRole, MEMBER_PERMISSIONS.filter((p) => p.built).map((p) => p.key));
+  const keys = MEMBER_PERMISSIONS.filter((p) => allowed.includes(p.key));
 
   return (
     <form onSubmit={submitWith(dispatch)} className="space-y-6" noValidate>
@@ -56,6 +58,10 @@ export function RoleMatrixForm({ orgId, roleId, name, baseRole, scopes, denied, 
         <div>
           <h2 className="mb-1 text-md font-medium">רשומות</h2>
           <p className="mb-3 text-sm text-ink-soft">כל בחירה רק מצמצמת את התפקיד המקורי. אי אפשר לתת כאן יותר ממה שהתפקיד המקורי מרשה.</p>
+          <p className="mb-3 text-sm text-ink-soft">
+            שימו לב: גם כשעריכה מוגדרת &quot;אין&quot;, אפשר עדיין להוסיף לרשומה הערות וקבצים. התראות של מעקב ותיוג בהערות עדיין לא מצומצמות לפי
+            התפקיד המותאם.
+          </p>
           <div className="overflow-x-auto">
             <table className="min-w-full text-sm">
               <thead>

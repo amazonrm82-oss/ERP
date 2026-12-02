@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { customRoleScope, customRoleScopesProblem, scopeOptions, scopesFromForm } from "@/features/custom-roles/matrix";
+import { customRoleScope, customRoleScopesProblem, deniableKeys, scopeOptions, scopesFromForm } from "@/features/custom-roles/matrix";
 
 const fixture = JSON.parse(readFileSync(path.join(__dirname, "fixtures/custom-role-scopes.json"), "utf8")) as {
   scopes: unknown;
@@ -40,6 +40,12 @@ describe("PRM-03 custom role matrix", () => {
     form.set("scope:lead:edit", "all");
     form.delete("create:deal");
     expect(scopesFromForm("member", form)).toEqual({ lead: { view: "own" }, deal: { create: false } });
+  });
+
+  it("an admin-based role denies only the keys every path asks, and no role denies mass_send (review M3)", () => {
+    const built = ["export", "import", "edit_catalog", "manage_automations", "view_costs", "documents", "record_payments", "mass_send"];
+    expect(deniableKeys("admin", built)).toEqual(["export", "import", "edit_catalog", "manage_automations", "view_costs"]);
+    expect(deniableKeys("member", built)).not.toContain("mass_send");
   });
 
   it("the denied keys are the PRM-01 keys, as in the migration", () => {

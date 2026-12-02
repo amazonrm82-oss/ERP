@@ -29,7 +29,11 @@ describe("pipeline permissions (PRM-04)", () => {
         [org, closed.pipelineId, level, ...Object.values(subject)],
       )).rows[0].id;
     });
-  const clearRules = () => asAdmin((q) => q("delete from public.pipeline_access where organization_id = $1", [org]));
+  const clearRules = () =>
+    asAdmin(async (q) => {
+      await q("delete from public.pipeline_access where organization_id = $1", [org]);
+      await q("update public.pipelines set access_restricted = false where organization_id = $1", [org]);
+    });
 
   beforeAll(async () => {
     owner = await createUser("pa-owner");
@@ -135,6 +139,11 @@ describe("pipeline permissions (PRM-04)", () => {
       expect((await asUser(outsider.id, (q) => q("delete from public.pipeline_access where id = $1", [id]))).rowCount).toBe(0);
       expect((await pgError(asUser(outsider.id, (q) => q("insert into public.pipeline_access (organization_id, pipeline_id, subject_kind, role, level) values ($1, $2, 'role', 'member', 'edit')", [org, closed.pipelineId]))))).toMatchObject({ code: "42501" });
       expect((await asUser(owner.id, (q) => q("delete from public.pipeline_access where id = $1", [id]))).rowCount).toBe(1);
+      // (review H2) removing the last rule leaves the pipeline closed until an owner or admin opens it, needing no key
+      expect(await visible(manager)).toEqual([deals["open-m1"]]);
+      expect(await visible(m1)).toEqual([deals["open-m1"]]);
+      expect((await pgError(asUser(m1.id, (q) => q("select public.pipeline_access_open($1, $2)", [org, closed.pipelineId]))))).toMatchObject({ code: "42501" });
+      await asUser(admin.id, (q) => q("select public.pipeline_access_open($1, $2)", [org, closed.pipelineId]));
       expect(await visible(manager)).toHaveLength(3);
     } finally {
       await asAdmin((q) => q("update public.subscriptions set feature_overrides = feature_overrides || '{\"granular_permissions\": true}' where organization_id = $1", [org]));
@@ -143,6 +152,31 @@ describe("pipeline permissions (PRM-04)", () => {
     // a rule of A cannot name B's pipeline
     const pipeB = await defaultPipeline(orgB);
     expect((await pgError(asUser(owner.id, (q) => q("insert into public.pipeline_access (organization_id, pipeline_id, subject_kind, role, level) values ($1, $2, 'role', 'member', 'edit')", [org, pipeB.pipelineId]))))).toMatchObject({ code: "23503" });
+  });
+  it("(review H2) the restricted mark survives losing its rules; a named custom role cannot be removed; nobody writes the mark", async () => {
+    const extra = await addMember(org, owner.id, "member", "pa-extra");
+    await rule({ subject_kind: "user", user_id: extra.id }, "edit");
+    try {
+      expect(await visible(extra)).toHaveLength(3);
+      expect(await visible(m1)).toEqual([deals["open-m1"]]);
+      // the named member leaves: the rule goes by cascade, the pipeline stays closed to every member
+      await asUser(owner.id, (q) => q("delete from public.memberships where organization_id = $1 and user_id = $2", [org, extra.id]));
+      expect(await asAdmin(async (q) => (await q("select id from public.pipeline_access where organization_id = $1", [org])).rowCount)).toBe(0);
+      expect(await visible(m1)).toEqual([deals["open-m1"]]);
+      expect(await visible(manager)).toEqual([deals["open-m1"]]);
+      // a custom role a rule names is kept
+      const role = await asUser(owner.id, async (q) => (await q<{ id: string }>("insert into public.custom_roles (organization_id, name, base_role) values ($1, 'נבחר', 'member') returning id", [org])).rows[0].id);
+      await rule({ subject_kind: "custom_role", custom_role_id: role }, "view");
+      expect((await pgError(asUser(owner.id, (q) => q("delete from public.custom_roles where id = $1", [role])))).hint).toBe("custom_role:in_pipeline_rule");
+      // opening needs no rule left
+      expect((await pgError(asUser(owner.id, (q) => q("select public.pipeline_access_open($1, $2)", [org, closed.pipelineId])))).hint).toBe("pipeline_access:has_rules");
+      // the mark is the server's
+      expect((await pgError(asUser(owner.id, (q) => q("update public.pipelines set access_restricted = false where id = $1", [closed.pipelineId])))).code).toBe("42501");
+      await asAdmin((q) => q("delete from public.pipeline_access where organization_id = $1", [org]));
+      await asUser(owner.id, (q) => q("delete from public.custom_roles where id = $1", [role]));
+    } finally {
+      await clearRules();
+    }
   });
 });
 

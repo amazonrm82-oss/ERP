@@ -27,7 +27,9 @@ export default async function CustomRolePage({ params }: Props) {
   ]);
   const role = roles.find((r) => r.id === roleId);
   if (!role) notFound();
-  const canEdit = canManageRoles(context.role, held.get(context.user.id) ?? null) && context.canWrite && inPlan;
+  // an admin-based role is the owner's alone (review M4)
+  const canEdit =
+    canManageRoles(context.role, held.get(context.user.id) ?? null) && context.canWrite && inPlan && (role.baseRole !== "admin" || context.role === "owner");
 
   return (
     <>

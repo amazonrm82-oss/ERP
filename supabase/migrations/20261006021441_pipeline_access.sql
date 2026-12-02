@@ -19,6 +19,11 @@
 --   (app.my_pipeline_limits, the 021280 pattern), behind one cheap first question (app.my_pipeline_limited, an initplan):
 --   everyone a rule cannot reach stops there. Children that read their deal under the caller's RLS (deal lines, deal
 --   contacts, quotes, activities ...) follow the view rule by themselves; security invoker reports too.
+-- * The restricted state is the pipeline's own mark `pipelines.access_restricted` (review H2): set by its first rule,
+--   cleared only by public.pipeline_access_open (owners/admins, once no rule is left). Rules lost by cascade leave it
+--   closed to all but owners and admins; a custom role a rule names cannot be removed (hint custom_role:in_pipeline_rule).
+-- * app.my_record_scope_ok / my_record_edit_ok: the custom-role scope and the pipeline rule for one row, for definer paths
+--   and child-table policies (review M1).
 -- * A rule applies whatever the plan says (the safe side); without the key a business can only remove rules.
 -- Every statement is safe to run twice; no statement deletes.
 
@@ -118,6 +123,88 @@ revoke all on function app.pipeline_access_guard() from public, anon, authentica
 create or replace trigger pipeline_access_guard before insert or update on public.pipeline_access
   for each row execute function app.pipeline_access_guard();
 
+-- ----------------------------------------------------------------------------
+-- The pipeline's restricted mark (review, H2): set by the first rule, cleared only by an owner or admin who opens the
+-- pipeline again once it has no rule. Rule rows can disappear by cascade (a member removed, a custom role deleted); the
+-- mark stays, so the pipeline never opens to everyone by accident.
+-- ----------------------------------------------------------------------------
+alter table public.pipelines add column if not exists access_restricted boolean not null default false;
+create index if not exists pipelines_access_restricted_idx on public.pipelines (organization_id) where access_restricted;
+
+-- a person never writes the mark (pipelines has a table-level update grant): invoker, current_user tells
+create or replace function app.pipelines_access_restricted_guard() returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if current_user = 'authenticated'
+     and ((tg_op = 'INSERT' and new.access_restricted) or (tg_op = 'UPDATE' and new.access_restricted is distinct from old.access_restricted)) then
+    raise exception 'the pipeline''s access mark is the server''s' using errcode = '42501', hint = 'pipeline_access:mark';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function app.pipelines_access_restricted_guard() from public, anon;
+grant execute on function app.pipelines_access_restricted_guard() to authenticated;
+create or replace trigger pipelines_access_restricted_guard before insert or update of access_restricted on public.pipelines
+  for each row execute function app.pipelines_access_restricted_guard();
+
+-- the first rule marks its pipeline restricted (definer: the person has no write on the mark)
+create or replace function app.pipeline_access_mark() returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+begin
+  update public.pipelines p set access_restricted = true
+   where p.organization_id = new.organization_id and p.id = new.pipeline_id and not p.access_restricted;
+  return null;
+end;
+$$;
+revoke all on function app.pipeline_access_mark() from public, anon, authenticated;
+create or replace trigger pipeline_access_mark after insert on public.pipeline_access
+  for each row execute function app.pipeline_access_mark();
+
+-- an owner or admin opens a pipeline to everyone again, only once it has no rule left (hint pipeline_access:has_rules)
+create or replace function public.pipeline_access_open(p_org uuid, p_pipeline uuid) returns void
+language plpgsql security definer
+set search_path = ''
+as $$
+begin
+  if not app.is_admin(p_org) or not app.org_writable(p_org) then
+    raise exception 'not permitted' using errcode = '42501';
+  end if;
+  perform 1 from public.pipelines p where p.organization_id = p_org and p.id = p_pipeline for update;
+  if not found then
+    raise exception 'not permitted' using errcode = '42501';
+  end if;
+  if exists (select 1 from public.pipeline_access a where a.organization_id = p_org and a.pipeline_id = p_pipeline) then
+    raise exception 'the pipeline still has rules' using errcode = 'P0001', hint = 'pipeline_access:has_rules';
+  end if;
+  update public.pipelines p set access_restricted = false where p.organization_id = p_org and p.id = p_pipeline;
+end;
+$$;
+revoke all on function public.pipeline_access_open(uuid, uuid) from public, anon;
+grant execute on function public.pipeline_access_open(uuid, uuid) to authenticated;
+
+-- a custom role a pipeline rule names is not removed (review, H2), unless the business itself is being deleted
+create or replace function app.custom_roles_pipeline_rule_guard() returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+begin
+  if not app.org_exists(old.organization_id) or (auth.uid() is not null and not app.can_manage_roles(old.organization_id)) then
+    return old;
+  end if;
+  if exists (select 1 from public.pipeline_access a where a.organization_id = old.organization_id and a.custom_role_id = old.id) then
+    raise exception 'a pipeline rule names the role' using errcode = 'P0001', hint = 'custom_role:in_pipeline_rule';
+  end if;
+  return old;
+end;
+$$;
+revoke all on function app.custom_roles_pipeline_rule_guard() from public, anon, authenticated;
+create or replace trigger custom_roles_pipeline_rule_guard before delete on public.custom_roles
+  for each row execute function app.custom_roles_pipeline_rule_guard();
+
 -- The restricted pipelines where the caller may not edit: level 'none' (sees nothing) or 'view' (reads only).
 -- Owners and admins, and businesses where the caller has no active membership, give no row.
 create or replace function app.my_pipeline_limits()
@@ -132,8 +219,11 @@ begin
       from public.memberships m
      where m.user_id = auth.uid() and m.status = 'active' and m.role not in ('owner', 'admin')
   ), restricted as (
-    select distinct a.organization_id, a.pipeline_id
-      from public.pipeline_access a join mine mi on mi.organization_id = a.organization_id
+    -- the pipeline's own mark (review, H2), never inferred from the rule rows: losing the last rule (a removed member or
+    -- custom role) leaves the pipeline closed to all but owners and admins
+    select p.organization_id, p.id as pipeline_id
+      from public.pipelines p join mine mi on mi.organization_id = p.organization_id
+     where p.access_restricted
   ), granted as (
     select a.organization_id, a.pipeline_id, max(case a.level when 'edit' then 2 else 1 end) as g
       from public.pipeline_access a join mine mi on mi.organization_id = a.organization_id
@@ -158,7 +248,7 @@ as $$
 begin
   return exists (select 1 from public.memberships m
                   where m.user_id = auth.uid() and m.status = 'active' and m.role not in ('owner', 'admin')
-                    and exists (select 1 from public.pipeline_access a where a.organization_id = m.organization_id));
+                    and exists (select 1 from public.pipelines p where p.organization_id = m.organization_id and p.access_restricted));
 end;
 $$;
 revoke all on function app.my_pipeline_limited() from public, anon;
@@ -185,5 +275,38 @@ begin
   end if;
 end;
 $$;
+
+-- ----------------------------------------------------------------------------
+-- One helper for definer paths and child-table policies (review, M1): the caller's custom-role scope for the object and
+-- action, and, for a deal, its pipeline's rule. True for everyone a limit cannot reach (the cheap first questions).
+-- ----------------------------------------------------------------------------
+create or replace function app.my_record_scope_ok(p_org uuid, p_object text, p_action text, p_owner uuid, p_team uuid,
+                                                  p_creator uuid, p_pipeline uuid) returns boolean
+language plpgsql stable security definer
+set search_path = ''
+as $$
+begin
+  if not app.my_role_limited() and not app.my_pipeline_limited() then
+    return true;
+  end if;
+  if not app.role_scope_covers(p_org, p_object, p_action, p_owner, p_team, p_creator) then
+    return false;
+  end if;
+  return p_pipeline is null
+      or not exists (select 1 from app.my_pipeline_limits() l
+                      where l.organization_id = p_org and l.pipeline_id = p_pipeline
+                        and (p_action <> 'view' or l.level = 'none'));
+end;
+$$;
+revoke all on function app.my_record_scope_ok(uuid, text, text, uuid, uuid, uuid, uuid) from public, anon;
+grant execute on function app.my_record_scope_ok(uuid, text, text, uuid, uuid, uuid, uuid) to authenticated, service_role;
+
+create or replace function app.my_record_edit_ok(p_org uuid, p_object text, p_owner uuid, p_team uuid, p_creator uuid, p_pipeline uuid)
+returns boolean
+language sql stable security definer
+set search_path = ''
+as $$ select app.my_record_scope_ok(p_org, p_object, 'edit', p_owner, p_team, p_creator, p_pipeline) $$;
+revoke all on function app.my_record_edit_ok(uuid, text, uuid, uuid, uuid, uuid) from public, anon;
+grant execute on function app.my_record_edit_ok(uuid, text, uuid, uuid, uuid, uuid) to authenticated, service_role;
 
 notify pgrst, 'reload schema';

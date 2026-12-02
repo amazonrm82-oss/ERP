@@ -1496,6 +1496,8 @@ export type PipelineRow = {
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
+  // PRM-04: restricted by its rules (server only; set by the first rule, cleared by pipeline_access_open)
+  access_restricted: boolean;
 };
 
 export type StageRow = {
@@ -5635,6 +5637,8 @@ export type Database = {
       log_export: { Args: { p_org: string; p_kind: string; p_report: string | null; p_rows: number; p_format?: "csv" | "xlsx" | "pdf" }; Returns: undefined };
       // PRM-01: owners and admins set a manager's or member's extra permissions (the whole set)
       // PRM-03: give a member a custom role of their base role, or take it away (null)
+      // PRM-04: open a restricted pipeline to everyone again, once it has no rule
+      pipeline_access_open: { Args: { p_org: string; p_pipeline: string }; Returns: undefined };
       set_member_custom_role: { Args: { p_org: string; p_user: string; p_role: string | null }; Returns: undefined };
       set_member_permissions: { Args: { p_org: string; p_user: string; p_permissions: string[] }; Returns: string[] };
       // PRM-01: the keys the caller holds (all for owners and admins)

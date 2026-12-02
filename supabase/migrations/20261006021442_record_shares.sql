@@ -26,6 +26,9 @@
 -- * (585) א: a member who edits a record only through a share cannot change its owner or team, or move it to or from the
 --   recycle bin (trigger <table>_share_guard, invoker, a person's write only; hint record_share:edit_only). Purging stays
 --   with admins.
+-- * Review fixes: the guard also requires the new row to pass the base rule (H1); a share is refused for a member who
+--   already edits the record (owner/admin, or its owner; hint record_share:already_edits); the sharer must hold the edit
+--   scope of their own custom role and the pipeline rule for the record (M2, app.my_record_edit_ok).
 -- * Children that read their record under the caller's RLS (activities, files, deal lines, quotes ...) follow the share by
 --   themselves. Not shared: tasks.
 -- * public.plans_public: 021437's body plus 'record_sharing' (after 'custom_roles'; test 344's pin rechecked).
@@ -211,13 +214,17 @@ set search_path = ''
 as $$
   select case
     when p_lead is not null then exists (select 1 from public.leads r where r.organization_id = p_org and r.id = p_lead
-                                          and r.deleted_at is null and app.can_share_record(r.organization_id, r.owner_id, r.team_id))
+                                          and r.deleted_at is null and app.can_share_record(r.organization_id, r.owner_id, r.team_id)
+                                          and app.my_record_edit_ok(r.organization_id, 'lead', r.owner_id, r.team_id, r.created_by, null))
     when p_contact is not null then exists (select 1 from public.contacts r where r.organization_id = p_org and r.id = p_contact
-                                          and r.deleted_at is null and app.can_share_record(r.organization_id, r.owner_id, r.team_id))
+                                          and r.deleted_at is null and app.can_share_record(r.organization_id, r.owner_id, r.team_id)
+                                          and app.my_record_edit_ok(r.organization_id, 'contact', r.owner_id, r.team_id, r.created_by, null))
     when p_company is not null then exists (select 1 from public.companies r where r.organization_id = p_org and r.id = p_company
-                                          and r.deleted_at is null and app.can_share_record(r.organization_id, r.owner_id, r.team_id))
+                                          and r.deleted_at is null and app.can_share_record(r.organization_id, r.owner_id, r.team_id)
+                                          and app.my_record_edit_ok(r.organization_id, 'company', r.owner_id, r.team_id, r.created_by, null))
     when p_deal is not null then exists (select 1 from public.deals r where r.organization_id = p_org and r.id = p_deal
-                                          and r.deleted_at is null and app.can_share_record(r.organization_id, r.owner_id, r.team_id))
+                                          and r.deleted_at is null and app.can_share_record(r.organization_id, r.owner_id, r.team_id)
+                                          and app.my_record_edit_ok(r.organization_id, 'deal', r.owner_id, r.team_id, r.created_by, r.pipeline_id))
     else false end
 $$;
 revoke all on function app.record_share_target_ok(uuid, uuid, uuid, uuid, uuid) from public, anon;
@@ -262,8 +269,10 @@ as $$
 declare
   v_member public.memberships;
 begin
-  -- RVW-23: an outsider gets RLS's plain 42501 and learns nothing about another business
-  if auth.uid() is not null and not app.is_member(new.organization_id) then
+  -- RVW-23: an outsider, or a member who may not share this record, gets RLS's plain 42501 and learns nothing more
+  if auth.uid() is not null
+     and (not app.is_member(new.organization_id)
+          or not app.record_share_target_ok(new.organization_id, new.lead_id, new.contact_id, new.company_id, new.deal_id)) then
     return new;
   end if;
   if auth.uid() is null then
@@ -278,6 +287,15 @@ begin
   select * into v_member from public.memberships m where m.organization_id = new.organization_id and m.user_id = new.user_id;
   if not found or v_member.status <> 'active' then
     raise exception 'the member is not active' using errcode = 'P0001', hint = 'record_share:member';
+  end if;
+  -- a member who already edits the record by role or by owning it gets nothing from a share (review, H1)
+  if tg_op = 'INSERT'
+     and (v_member.role in ('owner', 'admin')
+          or exists (select 1 from public.leads r where new.lead_id is not null and r.organization_id = new.organization_id and r.id = new.lead_id and r.owner_id = new.user_id)
+          or exists (select 1 from public.contacts r where new.contact_id is not null and r.organization_id = new.organization_id and r.id = new.contact_id and r.owner_id = new.user_id)
+          or exists (select 1 from public.companies r where new.company_id is not null and r.organization_id = new.organization_id and r.id = new.company_id and r.owner_id = new.user_id)
+          or exists (select 1 from public.deals r where new.deal_id is not null and r.organization_id = new.organization_id and r.id = new.deal_id and r.owner_id = new.user_id)) then
+    raise exception 'the member already edits the record' using errcode = 'P0001', hint = 'record_share:already_edits';
   end if;
   if new.level = 'edit' and v_member.role = 'viewer' then
     raise exception 'a viewer cannot edit' using errcode = 'P0001', hint = 'record_share:viewer_edit';
@@ -379,9 +397,13 @@ begin
   if current_user <> 'authenticated' then
     return new;
   end if;
+  -- the old row and the new one must both pass the base rule (review, H1): permissive policies OR their checks, so a
+  -- member who owns a record and also holds an edit share would otherwise pass USING by the base policy and WITH CHECK by
+  -- the share and hand the record to anyone
   if (new.owner_id is distinct from old.owner_id or new.team_id is distinct from old.team_id
       or new.deleted_at is distinct from old.deleted_at)
-     and not app.can_edit_record(old.organization_id, old.owner_id, old.team_id) then
+     and (not app.can_edit_record(old.organization_id, old.owner_id, old.team_id)
+          or not app.can_edit_record(new.organization_id, new.owner_id, new.team_id)) then
     raise exception 'a shared editor edits only' using errcode = '42501', hint = 'record_share:edit_only';
   end if;
   return new;

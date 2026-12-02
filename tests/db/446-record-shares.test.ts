@@ -71,6 +71,37 @@ describe("record sharing (REC-12)", () => {
     expect([await sees(m1, table, ids[key]), await edits(m1, table, ids[key])]).toEqual([0, 0]);
   });
 
+  it.each([
+    ["leads", "lead_id", "lead"],
+    ["contacts", "contact_id", "contact"],
+    ["companies", "company_id", "company"],
+    ["deals", "deal_id", "deal"],
+  ] as const)("(review H1) %s: an owner who also holds an edit share still cannot hand the record away", async (table, column, key) => {
+    const id = await share(owner, column, ids[key], m1, "edit");
+    // the share came first; the owner then gave the record to m1
+    await asAdmin((q) => q(`update public.${table} set owner_id = $2 where id = $1`, [ids[key], m1.id]));
+    try {
+      expect((await pgError(asUser(m1.id, (q) => q(`update public.${table} set owner_id = $2 where id = $1`, [ids[key], m2.id])))).code).toBe("42501");
+      // a new share for someone who already edits the record is refused
+      expect((await pgError(share(owner, column, ids[key], m1, "view"))).hint).toBe("record_share:already_edits");
+    } finally {
+      await asAdmin((q) => q(`update public.${table} set owner_id = $2, team_id = $3 where id = $1`, [ids[key], m2.id, key === "lead" ? team : null]));
+      await asUser(owner.id, (q) => q("delete from public.record_shares where id = $1", [id]));
+    }
+  });
+
+  it("(review M2) a manager shares only what their own custom role lets them edit", async () => {
+    const role = await asUser(owner.id, async (q) => (await q<{ id: string }>("insert into public.custom_roles (organization_id, name, base_role, scopes) values ($1, 'מנהל צר', 'manager', '{\"lead\": {\"edit\": \"own\"}}') returning id", [org])).rows[0].id);
+    await asUser(owner.id, (q) => q("select public.set_member_custom_role($1, $2, $3)", [org, manager.id, role]));
+    try {
+      expect((await pgError(share(manager, "lead_id", ids.lead, m1, "view"))).code).toBe("42501");
+    } finally {
+      await asUser(owner.id, (q) => q("select public.set_member_custom_role($1, $2, null)", [org, manager.id]));
+    }
+    const id = await share(manager, "lead_id", ids.lead, m1, "view");
+    await asUser(owner.id, (q) => q("delete from public.record_shares where id = $1", [id]));
+  });
+
   it("children follow a shared record; other records stay hidden", async () => {
     const id = await share(owner, "lead_id", ids.lead, m1, "view");
     expect((await asUser(m1.id, (q) => q("select id from public.activities where lead_id = $1", [ids.lead]))).rowCount).toBe(1);
@@ -129,6 +160,9 @@ describe("record sharing (REC-12)", () => {
     const rule = await asUser(owner.id, async (q) => (await q<{ id: string }>("insert into public.pipeline_access (organization_id, pipeline_id, subject_kind, role, level) values ($1, $2, 'role', 'manager', 'edit') returning id", [org, pipe.pipelineId])).rows[0].id);
     expect(await sees(m1, "deals", ids.deal)).toBe(0);
     await asUser(owner.id, (q) => q("delete from public.pipeline_access where id = $1", [rule]));
+    // the pipeline stays closed until an owner or admin opens it again (review H2)
+    expect(await sees(m1, "deals", ids.deal)).toBe(0);
+    await asUser(owner.id, (q) => q("select public.pipeline_access_open($1, $2)", [org, pipe.pipelineId]));
     expect(await sees(m1, "deals", ids.deal)).toBe(1);
     await asUser(owner.id, (q) => q("delete from public.record_shares where id = $1", [id]));
   });
