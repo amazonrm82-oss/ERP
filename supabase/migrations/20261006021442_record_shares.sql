@@ -298,6 +298,20 @@ begin
           or exists (select 1 from public.deals r where new.deal_id is not null and r.organization_id = new.organization_id and r.id = new.deal_id and r.owner_id = new.user_id)) then
     raise exception 'the member already edits the record' using errcode = 'P0001', hint = 'record_share:already_edits';
   end if;
+  -- review LOW-1: the member's own custom role or a pipeline rule hides the record from them (the share would give
+  -- nothing, and its notice would tell them the record's name)
+  if tg_op = 'INSERT'
+     and (exists (select 1 from public.leads r where new.lead_id is not null and r.organization_id = new.organization_id and r.id = new.lead_id
+                    and not app.user_role_scope_covers(r.organization_id, new.user_id, 'lead', 'view', r.owner_id, r.team_id, r.created_by))
+          or exists (select 1 from public.contacts r where new.contact_id is not null and r.organization_id = new.organization_id and r.id = new.contact_id
+                       and not app.user_role_scope_covers(r.organization_id, new.user_id, 'contact', 'view', r.owner_id, r.team_id, r.created_by))
+          or exists (select 1 from public.companies r where new.company_id is not null and r.organization_id = new.organization_id and r.id = new.company_id
+                       and not app.user_role_scope_covers(r.organization_id, new.user_id, 'company', 'view', r.owner_id, r.team_id, r.created_by))
+          or exists (select 1 from public.deals r where new.deal_id is not null and r.organization_id = new.organization_id and r.id = new.deal_id
+                       and (not app.user_role_scope_covers(r.organization_id, new.user_id, 'deal', 'view', r.owner_id, r.team_id, r.created_by)
+                            or app.user_pipeline_hidden(r.organization_id, new.user_id, r.pipeline_id)))) then
+    raise exception 'the member''s role or a pipeline rule hides the record' using errcode = 'P0001', hint = 'record_share:recipient_hidden';
+  end if;
   if new.level = 'edit' and v_member.role = 'viewer' then
     raise exception 'a viewer cannot edit' using errcode = 'P0001', hint = 'record_share:viewer_edit';
   end if;

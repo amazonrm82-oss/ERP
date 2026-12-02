@@ -275,6 +275,13 @@ begin
                   where r.organization_id = new.organization_id and r.id = new.custom_role_id and r.base_role = new.role) then
     return new;
   end if;
+  -- review LOW-2: an admin who holds a custom role may not manage custom roles (app.can_manage_roles), so they may not
+  -- clear another member's one by changing that member's role either
+  if tg_op = 'UPDATE' and new.role is distinct from old.role and auth.uid() is not null
+     and app.membership_role(new.organization_id) = 'admin' and not app.can_manage_roles(new.organization_id) then
+    raise exception 'an admin with a custom role does not change the role of a member who holds one'
+      using errcode = 'P0001', hint = 'custom_role:actor_limited';
+  end if;
   select r.name into v_role_name from public.custom_roles r where r.organization_id = new.organization_id and r.id = new.custom_role_id;
   new.custom_role_id := null;
   if auth.uid() is not null then
@@ -401,6 +408,41 @@ $$;
 revoke all on function app.my_role_limited() from public, anon;
 grant execute on function app.my_role_limited() to authenticated, service_role;
 create index if not exists memberships_custom_role_user_idx on public.memberships (user_id) where custom_role_id is not null;
+
+-- A user's custom-role scope covers one row (= app.role_scope_covers for p_user instead of auth.uid(); keep in step)
+create or replace function app.user_role_scope_covers(p_org uuid, p_user uuid, p_object text, p_action text,
+                                                      p_owner uuid, p_team uuid, p_creator uuid) returns boolean
+language plpgsql stable security definer
+set search_path = ''
+as $$
+declare
+  v_scope text;
+begin
+  select app.custom_role_scope(r.scopes, p_object, p_action) into v_scope
+    from public.memberships m
+    join public.custom_roles r on r.organization_id = m.organization_id and r.id = m.custom_role_id
+   where m.organization_id = p_org and m.user_id = p_user and m.status = 'active' and m.role not in ('owner', 'admin');
+  if v_scope is null or v_scope = 'all' then
+    return true;
+  end if;
+  if v_scope = 'none' then
+    return false;
+  end if;
+  if (p_owner is not null and p_owner = p_user) or (p_object = 'task' and p_creator is not null and p_creator = p_user) then
+    return true;
+  end if;
+  return v_scope in ('team', 'team_sub') and p_team is not null and exists (
+    with recursive tree (team_id, depth) as (
+      select tm.team_id, 1 from public.team_members tm where tm.organization_id = p_org and tm.user_id = p_user
+      union
+      select t.id, tr.depth + 1 from public.teams t join tree tr on t.organization_id = p_org and t.parent_team_id = tr.team_id
+       where v_scope = 'team_sub' and tr.depth < 10
+    )
+    select 1 from tree where tree.team_id = p_team);
+end;
+$$;
+revoke all on function app.user_role_scope_covers(uuid, uuid, text, text, uuid, uuid, uuid) from public, anon, authenticated;
+grant execute on function app.user_role_scope_covers(uuid, uuid, text, text, uuid, uuid, uuid) to service_role;
 
 -- ----------------------------------------------------------------------------
 -- The restrictive policies of the five record tables

@@ -276,6 +276,35 @@ begin
 end;
 $$;
 
+-- A pipeline's rule hides it from a named user (= app.my_pipeline_limits' 'none' for p_user; keep in step): for a notice
+-- or a share made by someone else (review LOW-1)
+create or replace function app.user_pipeline_hidden(p_org uuid, p_user uuid, p_pipeline uuid) returns boolean
+language plpgsql stable security definer
+set search_path = ''
+as $$
+declare
+  v_member public.memberships;
+begin
+  if p_pipeline is null then
+    return false;
+  end if;
+  select * into v_member from public.memberships m
+   where m.organization_id = p_org and m.user_id = p_user and m.status = 'active' and m.role not in ('owner', 'admin');
+  if not found then
+    return false;
+  end if;
+  if not exists (select 1 from public.pipelines p where p.organization_id = p_org and p.id = p_pipeline and p.access_restricted) then
+    return false;
+  end if;
+  return not exists (select 1 from public.pipeline_access a
+                      where a.organization_id = p_org and a.pipeline_id = p_pipeline
+                        and (a.user_id = p_user or a.role = v_member.role
+                             or (v_member.custom_role_id is not null and a.custom_role_id = v_member.custom_role_id)));
+end;
+$$;
+revoke all on function app.user_pipeline_hidden(uuid, uuid, uuid) from public, anon, authenticated;
+grant execute on function app.user_pipeline_hidden(uuid, uuid, uuid) to service_role;
+
 -- ----------------------------------------------------------------------------
 -- One helper for definer paths and child-table policies (review, M1): the caller's custom-role scope for the object and
 -- action, and, for a deal, its pipeline's rule. True for everyone a limit cannot reach (the cheap first questions).

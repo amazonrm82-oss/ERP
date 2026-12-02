@@ -122,6 +122,27 @@ describe("record sharing (REC-12)", () => {
     await asUser(owner.id, (q) => q("delete from public.record_shares where id = $1", [again]));
   });
 
+  it("delta review LOW-1: a share is refused when the member's own role or a pipeline rule hides the record (no notice)", async () => {
+    const role = await asUser(owner.id, async (q) => (await q<{ id: string }>("insert into public.custom_roles (organization_id, name, base_role, scopes) values ($1, 'בלי אנשי קשר', 'member', '{\"contact\": {\"view\": \"none\"}}') returning id", [org])).rows[0].id);
+    await asUser(owner.id, (q) => q("select public.set_member_custom_role($1, $2, $3)", [org, m1.id, role]));
+    const count = async () => Number((await asAdmin((q) => q<{ n: string }>("select count(*) as n from public.notifications where user_id = $1 and type = 'record_shared'", [m1.id]))).rows[0].n);
+    const before = await count();
+    try {
+      expect((await pgError(share(owner, "contact_id", ids.contact, m1, "view"))).hint).toBe("record_share:recipient_hidden");
+      expect(await count()).toBe(before);
+    } finally {
+      await asUser(owner.id, (q) => q("select public.set_member_custom_role($1, $2, null)", [org, m1.id]));
+    }
+    const pipe = await defaultPipeline(org);
+    const rule = await asUser(owner.id, async (q) => (await q<{ id: string }>("insert into public.pipeline_access (organization_id, pipeline_id, subject_kind, role, level) values ($1, $2, 'role', 'manager', 'edit') returning id", [org, pipe.pipelineId])).rows[0].id);
+    try {
+      expect((await pgError(share(owner, "deal_id", ids.deal, m1, "view"))).hint).toBe("record_share:recipient_hidden");
+    } finally {
+      await asUser(owner.id, (q) => q("delete from public.pipeline_access where id = $1", [rule]));
+      await asUser(owner.id, (q) => q("select public.pipeline_access_open($1, $2)", [org, pipe.pipelineId]));
+    }
+  });
+
   it("children follow a shared record; other records stay hidden", async () => {
     const id = await share(owner, "lead_id", ids.lead, m1, "view");
     expect((await asUser(m1.id, (q) => q("select id from public.activities where lead_id = $1", [ids.lead]))).rowCount).toBe(1);

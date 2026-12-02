@@ -160,6 +160,92 @@ describe("custom roles reach the definer paths (review of PRM-03 / PRM-04)", () 
     expect(await asUser(manager.id, async (q) => (await q(`delete from public.contact_channels where contact_id = $1`, [ids.contact])).rowCount)).toBe(2);
   });
 
+  it("delta review MEDIUM-1: every definer path refuses a record the caller's role hides, and returns no data", async () => {
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = feature_overrides || '{\"signatures\": true, \"prefill_links\": true}' where organization_id = $1", [org]));
+    const ids = await asAdmin(async (q) => {
+      const one = async (sql: string, params: unknown[]) => (await q<{ id: string }>(sql, params)).rows[0].id;
+      const deal = await one("insert into public.deals (organization_id, name, pipeline_id, stage_id, owner_id, team_id, amount_agorot) values ($1, 'עסקה סודית', $2, $3, $4, $5, 777700) returning id", [org, pipe.pipelineId, pipe.stages[0].id, m2.id, teamT]);
+      const contact = await one("insert into public.contacts (organization_id, first_name, phone, email, owner_id, team_id) values ($1, 'סודי', '050-7654321', 'secret@example.test', $2, $3) returning id", [org, m2.id, teamT]);
+      const lead = await one("insert into public.leads (organization_id, status_id, full_name, owner_id, team_id) values ($1, $2, 'ליד סודי', $3, $4) returning id", [org, status, m2.id, teamT]);
+      const task = await one("insert into public.tasks (organization_id, title, owner_id, team_id) values ($1, 'משימה', $2, $3) returning id", [org, m2.id, teamT]);
+      const tmpl = await one("insert into public.document_templates (organization_id, name, record_type, body) values ($1, 'הסכם בדיקה', 'deal', 'עסקה: {שם העסקה}') returning id", [org]);
+      const form = await one("insert into public.prefill_forms (organization_id, name, record_type, title, intro, fields) values ($1, 'שאלון בדיקה', 'contact', 'פרטים', 'נא למלא', '{email}') returning id", [org]);
+      const item = await one("insert into public.library_items (organization_id, kind, title, url) values ($1, 'link', 'מדריך', 'https://example.com/guide') returning id", [org]);
+      return { deal, contact, lead, task, tmpl, form, item };
+    });
+    // the manager reads and edits all of these by the built-in rule (team T); the custom role hides them
+    const probes = {
+      draft: () => asUser(manager.id, (q) => q("select public.signature_document_draft($1, $2, 'deal', $3) as r", [org, ids.tmpl, ids.deal])),
+      send: () => asUser(manager.id, (q) => q("select public.signature_document_send($1, $2, 'deal', $3, 'עסקה: x', null, 7)", [org, ids.tmpl, ids.deal])),
+      prefill: () => asUser(manager.id, (q) => q("select public.prefill_link_create($1, $2, 'contact', $3)", [org, ids.form, ids.contact])),
+      library: () => asUser(manager.id, (q) => q("select public.library_link_create($1, $2, 'deal', $3)", [org, ids.item, ids.deal])),
+    };
+    const helpers = (sql: string, params: unknown[]) =>
+      asAdmin(async (q) => {
+        await q("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: manager.id, role: "authenticated" })]);
+        return (await q<{ v: boolean }>(sql, params)).rows[0].v;
+      });
+    const reads = () => Promise.all([
+      helpers("select app.record_email_readable($1, 'contact', $2, $3, $4) as v", [org, ids.contact, m2.id, teamT]),
+      helpers("select app.library_link_caller_reads($1, 'deal', $2) as v", [org, ids.deal]),
+      helpers("select app.meeting_subject_ok($1, null, null, null, $2, false) as v", [org, ids.deal]),
+      helpers("select app.meeting_subject_ok($1, $2, null, null, null, true) as v", [org, ids.lead]),
+      helpers("select app.task_parent_writable($1, $2, $3, $4, null) as v", [org, ids.task, m2.id, teamT]),
+    ]);
+    // before: the built-in role lets the draft through (it returns the fill) and every helper says yes
+    const draft = (await probes.draft()).rows[0].r;
+    expect(JSON.stringify(draft)).toContain("עסקה סודית");
+    expect(await reads()).toEqual([true, true, true, true, true]);
+    const hide = await makeRole("מנהל רואה רק שלו", "manager", {
+      lead: { view: "own", edit: "own" }, contact: { view: "own", edit: "own" }, deal: { view: "own", edit: "own" }, task: { edit: "own" },
+    });
+    await assign(manager, hide);
+    try {
+      for (const [name, probe] of Object.entries(probes)) {
+        const error = await pgError(probe());
+        expect([name, error.code]).toEqual([name, "42501"]);
+        expect(error.message).not.toContain("סודית");
+      }
+      expect(await reads()).toEqual([false, false, false, false, false]);
+      // prefill_links_for_record answers nothing the caller may change
+      const links = (await asUser(manager.id, (q) => q<{ r: unknown }>("select public.prefill_links_for_record($1, 'contact', $2) as r", [org, ids.contact]))).rows[0].r;
+      expect(JSON.stringify(links)).not.toContain('"can_revoke":true');
+      // the import's notes in update mode: refused for the hidden lead
+      const job = await asUser(manager.id, async (q) => (await q<{ id: string }>(
+        "insert into public.import_jobs (organization_id, entity_type, file_name, duplicate_mode, total_rows, consent_method, consent_note) values ($1, 'lead', 'x.csv', 'update', 1, 'website_form', 'רשימה') returning id", [org])).rows[0].id);
+      expect((await asUser(manager.id, (q) => q<{ r: string[] }>("select public.import_record_notes($1, $2, $3) as r", [org, job, JSON.stringify([{ record_id: ids.lead, body: "הערה" }])]))).rows[0].r).toEqual(["refused"]);
+      const consents = (await asUser(manager.id, (q) => q<{ r: string[] }>("select public.import_record_consents($1, $2, $3) as r", [org, job, JSON.stringify([{ record_id: ids.lead, channel: "email", state: "granted", address: "x@example.test" }])]))).rows[0].r;
+      expect(consents).not.toContain("recorded");
+      // a member in a closed pipeline gets nothing for their OWN deal either
+      await assign(manager, null);
+      const own = await asAdmin(async (q) => (await q<{ id: string }>(
+        "insert into public.deals (organization_id, name, pipeline_id, stage_id, owner_id) values ($1, 'עסקה של m1', $2, $3, $4) returning id", [org, pipe.pipelineId, pipe.stages[0].id, m1.id])).rows[0].id);
+      await asUser(owner.id, (q) => q("insert into public.pipeline_access (organization_id, pipeline_id, subject_kind, role, level) values ($1, $2, 'role', 'manager', 'edit')", [org, pipe.pipelineId]));
+      const closed = await pgError(asUser(m1.id, (q) => q("select public.signature_document_draft($1, $2, 'deal', $3) as r", [org, ids.tmpl, own])));
+      expect(closed.code).toBe("42501");
+      expect(closed.message).not.toContain("m1");
+    } finally {
+      await assign(manager, null);
+      await asAdmin(async (q) => {
+        await q("delete from public.pipeline_access where organization_id = $1", [org]);
+        await q("update public.pipelines set access_restricted = false where organization_id = $1", [org]);
+      });
+    }
+  });
+
+  it("delta review LOW-2: an admin who holds a custom role cannot clear another member's one by changing their role", async () => {
+    const memberRole = await makeRole("למשתמש", "member", { lead: { view: "own" } });
+    const adminRole = await makeRole("מנהל מוגבל", "admin", {}, ["export"]);
+    await assign(m2, memberRole);
+    await assign(admin, adminRole);
+    try {
+      expect((await pgError(asUser(admin.id, (q) => q("update public.memberships set role = 'manager' where organization_id = $1 and user_id = $2", [org, m2.id])))).hint).toBe("custom_role:actor_limited");
+    } finally {
+      await assign(admin, null);
+      await assign(m2, null);
+    }
+  });
+
   it("M3, M4: an admin-based role is the owner's, and denies only the keys every path asks", async () => {
     expect((await pgError(makeRole("מנהל בלי תשלומים", "admin", {}, ["record_payments"]))).hint).toBe("custom_role:admin_denied");
     expect((await pgError(makeRole("מנהל צוות בלי דיוור", "manager", {}, ["mass_send"]))).code).toBe("23514");
