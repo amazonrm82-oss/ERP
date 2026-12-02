@@ -924,6 +924,8 @@ const LIMIT_MESSAGES: Record<string, string> = {
   "privacy_request:invalid": "יש לתקן את הפרטים ולשלוח שוב.",
   // FLD-05 (apply_industry_template)
   "template:unknown": "התבנית הזו לא קיימת. רעננו את הדף ובחרו תבנית מהרשימה.",
+  // ADM-06 (617) ב: the platform hid the template from new businesses; what a business already got stays
+  "template:hidden": "התבנית הזו כבר לא מוצעת. מה שכבר נוסף אצלכם נשאר. אפשר לבחור תבנית אחרת מהרשימה.",
   // REC-02 (trigger activities_notify_mentions)
   "mention:forbidden": "אפשר לאזכר רק מי שרשאי לראות את הרשומה. הסירו את האזכור ונסו שוב.",
   "mention:too_many": `אפשר לאזכר עד ${MENTION_MAX} אנשים בהערה אחת. הסירו חלק מהאזכורים.`,

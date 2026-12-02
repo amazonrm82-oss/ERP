@@ -16,6 +16,12 @@ import { paths } from "@/lib/paths";
 
 export const metadata: Metadata = { title: "תבניות" };
 
+// ADM-06 (616) ב: what businesses get, and a newer draft waiting to be published
+function publishedLine(published: number | null, latest: number): string {
+  if (published === null) return `טיוטה בלבד (גרסה ${latest}), עוד לא פורסמה`;
+  return latest > published ? `מפורסמת גרסה ${published} · טיוטה ${latest} ממתינה לפרסום` : `מפורסמת גרסה ${published}`;
+}
+
 // ADM-06: industry templates, kits and automation templates, kept in the database and changed here without a code
 // deploy. Every platform role reads; only the platform owner saves (a new version each time, logged). A business keeps
 // what it already got: applying a template only adds what is missing.
@@ -29,7 +35,7 @@ export default async function AdminTemplatesPage() {
     <>
       <PageHeader
         title="תבניות"
-        description="תבניות ענף, ערכות ענף ותבניות אוטומציה שעסקים מוסיפים לעצמם. כל שמירה יוצרת גרסה חדשה; עסק שכבר החיל גרסה קודמת שומר את מה שקיבל."
+        description="תבניות ענף, ערכות ענף ותבניות אוטומציה שעסקים מוסיפים לעצמם. כל שמירה יוצרת טיוטה, ורק פרסום מעביר אותה לעסקים. עסק שכבר החיל גרסה קודמת שומר את מה שקיבל."
       />
       <div className="space-y-5">
         <Card aria-labelledby="industry-templates">
@@ -45,10 +51,13 @@ export default async function AdminTemplatesPage() {
                     {t.key}
                   </p>
                   <p className="text-sm text-ink-soft">
-                    {`גרסה ${t.version} · עודכנה ${formatDateTime(t.updated_at)} · הוחלה ב-${formatNumber(t.businesses)} עסקים`}
+                    {`${publishedLine(t.version, t.latest)} · עודכנה ${formatDateTime(t.updated_at)} · הוחלה ב-${formatNumber(t.businesses)} עסקים`}
                   </p>
                 </div>
-                <Badge tone={t.kind === "kit" ? "accent" : "neutral"}>{KIND_LABELS[t.kind]}</Badge>
+                <div className="flex shrink-0 flex-wrap gap-1.5">
+                  <Badge tone={t.kind === "kit" ? "accent" : "neutral"}>{KIND_LABELS[t.kind]}</Badge>
+                  {t.hidden ? <Badge tone="warning">מוסתרת</Badge> : null}
+                </div>
               </li>
             ))}
           </ul>
@@ -64,8 +73,9 @@ export default async function AdminTemplatesPage() {
                 </Link>
                 <p className="text-sm text-ink-soft">
                   <span dir="ltr">{t.key}</span>
-                  {` · גרסה ${t.version} · עודכנה ${formatDateTime(t.updated_at)}`}
+                  {` · ${publishedLine(t.version, t.latest)} · עודכנה ${formatDateTime(t.updated_at)}`}
                 </p>
+                {t.hidden ? <Badge tone="warning">מוסתרת</Badge> : null}
               </li>
             ))}
           </ul>
@@ -76,7 +86,7 @@ export default async function AdminTemplatesPage() {
             <Card aria-labelledby="new-industry-template">
               <CardHeader id="new-industry-template" title="תבנית ענף חדשה" />
               <CardBody>
-                <PlatformForm action={saveIndustryTemplateAction} submitLabel="שמירת גרסה 1">
+                <PlatformForm action={saveIndustryTemplateAction} submitLabel="שמירת טיוטה">
                   <TextField label="מפתח" name="key" dir="ltr" required hint="אותיות אנגליות קטנות, ספרות וקו תחתון. אי אפשר לשנות אחר כך." />
                   <SelectField label="סוג" name="kind" defaultValue="template">
                     <option value="template">{KIND_LABELS.template}</option>
@@ -91,7 +101,7 @@ export default async function AdminTemplatesPage() {
             <Card aria-labelledby="new-automation-template">
               <CardHeader id="new-automation-template" title="תבנית אוטומציה חדשה" />
               <CardBody>
-                <PlatformForm action={saveAutomationTemplateAction} submitLabel="שמירת גרסה 1">
+                <PlatformForm action={saveAutomationTemplateAction} submitLabel="שמירת טיוטה">
                   <TextField label="מפתח" name="key" dir="ltr" required hint="אותיות אנגליות קטנות, ספרות וקו תחתון. אי אפשר לשנות אחר כך." />
                   <TextField label="כותרת" name="title" maxLength={80} required />
                   <TextareaField label="תיאור" name="description" maxLength={600} required />

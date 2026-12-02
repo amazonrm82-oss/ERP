@@ -47,7 +47,8 @@ function refusedPart(data: unknown): string | null {
 function savedText(data: unknown): string {
   const answer = data as { version?: number; changed?: boolean } | null;
   if (answer?.changed === false) return `אין שינוי מגרסה ${answer.version ?? ""}. לא נשמרה גרסה חדשה.`;
-  return `נשמרה גרסה ${answer?.version ?? ""}. עסקים שיחילו את התבנית מעכשיו יקבלו אותה; מה שכבר נוסף אצל עסקים לא משתנה.`;
+  // ADM-06 (616) ב: a saved version is a draft until it is published
+  return `נשמרה טיוטה, גרסה ${answer?.version ?? ""}. היא תגיע לעסקים רק אחרי "פרסום".`;
 }
 
 /** A new version of an industry template or kit (a new key when it does not exist yet). */
@@ -199,4 +200,73 @@ export async function setRolloutFlagAction(_prev: FormState, formData: FormData)
   if (error) return fail(platformSaveError(error, ROLLOUT_PROBLEM_TEXT), { values });
   revalidatePath(paths.adminRollout);
   return { ok: true, message: "הדגל נשמר. עסק שנכנס באחוז נשאר בפנים כשמגדילים את האחוז." };
+}
+
+function keyAndVersion(formData: FormData): { key: string; version: number } | null {
+  const key = text(formData, "key");
+  const version = Number(text(formData, "version"));
+  return TEMPLATE_KEY_PATTERN.test(key) && Number.isInteger(version) && version >= 1 ? { key, version } : null;
+}
+
+function publishedText(data: unknown): string {
+  const answer = data as { version?: number; published?: boolean } | null;
+  if (answer?.published === false) return `גרסה ${answer.version ?? ""} כבר מפורסמת.`;
+  return `גרסה ${answer?.version ?? ""} פורסמה. עסקים שיחילו את התבנית מעכשיו יקבלו אותה; מה שכבר נוסף אצל עסקים לא משתנה.`;
+}
+
+/** ADM-06 (616) ב: a draft of an industry template becomes the version businesses get. */
+export async function publishIndustryTemplateAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  if (!(await sessionCheck()).ok) return fail(SESSION_EXPIRED);
+  const target = keyAndVersion(formData);
+  if (!target) return fail(SESSION_EXPIRED);
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("platform_publish_industry_template", { p_key: target.key, p_version: target.version });
+  if (error) return fail(platformSaveError(error, TEMPLATE_PROBLEM_TEXT));
+  revalidatePath(paths.adminTemplates);
+  revalidatePath(paths.adminIndustryTemplate(target.key));
+  return { ok: true, message: publishedText(data) };
+}
+
+/** ADM-06 (616) ב: a draft of an automation template becomes the version businesses get. */
+export async function publishAutomationTemplateAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  if (!(await sessionCheck()).ok) return fail(SESSION_EXPIRED);
+  const target = keyAndVersion(formData);
+  if (!target) return fail(SESSION_EXPIRED);
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("platform_publish_automation_template", { p_key: target.key, p_version: target.version });
+  if (error) return fail(platformSaveError(error, TEMPLATE_PROBLEM_TEXT));
+  revalidatePath(paths.adminTemplates);
+  revalidatePath(paths.adminAutomationTemplate(target.key));
+  return { ok: true, message: publishedText(data) };
+}
+
+const hiddenText = (hidden: boolean) =>
+  hidden ? "התבנית הוסתרה: היא לא מוצעת יותר, ועסקים שכבר השתמשו בה שומרים את מה שקיבלו." : "התבנית מוצעת שוב לעסקים.";
+
+/** ADM-06 (617) ב: hides an industry template from new businesses, or offers it again ("hidden" = "1" or "0"). */
+export async function setIndustryTemplateHiddenAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  if (!(await sessionCheck()).ok) return fail(SESSION_EXPIRED);
+  const key = text(formData, "key");
+  if (!TEMPLATE_KEY_PATTERN.test(key)) return fail(SESSION_EXPIRED);
+  const hidden = text(formData, "hidden") === "1";
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("platform_set_industry_template_hidden", { p_key: key, p_hidden: hidden });
+  if (error) return fail(platformSaveError(error, TEMPLATE_PROBLEM_TEXT));
+  revalidatePath(paths.adminTemplates);
+  revalidatePath(paths.adminIndustryTemplate(key));
+  return { ok: true, message: hiddenText(hidden) };
+}
+
+/** ADM-06 (617) ב: hides an automation template from new rules, or offers it again. */
+export async function setAutomationTemplateHiddenAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  if (!(await sessionCheck()).ok) return fail(SESSION_EXPIRED);
+  const key = text(formData, "key");
+  if (!TEMPLATE_KEY_PATTERN.test(key)) return fail(SESSION_EXPIRED);
+  const hidden = text(formData, "hidden") === "1";
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("platform_set_automation_template_hidden", { p_key: key, p_hidden: hidden });
+  if (error) return fail(platformSaveError(error, TEMPLATE_PROBLEM_TEXT));
+  revalidatePath(paths.adminTemplates);
+  revalidatePath(paths.adminAutomationTemplate(key));
+  return { ok: true, message: hiddenText(hidden) };
 }

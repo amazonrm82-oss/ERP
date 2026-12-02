@@ -5,15 +5,25 @@ import { z } from "zod";
 
 const json = z.unknown();
 
+// version: the published one businesses get (null: only drafts so far); latest: the newest saved (a draft when newer)
 const industryRow = z.object({
   key: z.string(),
   kind: z.enum(["template", "kit"]),
   title: z.string().nullable(),
-  version: z.number().int(),
+  version: z.number().int().nullable(),
+  latest: z.number().int(),
+  hidden: z.boolean(),
   updated_at: z.string(),
   businesses: z.number().int(),
 });
-const automationRow = z.object({ key: z.string(), title: z.string(), version: z.number().int(), updated_at: z.string() });
+const automationRow = z.object({
+  key: z.string(),
+  title: z.string(),
+  version: z.number().int().nullable(),
+  latest: z.number().int(),
+  hidden: z.boolean(),
+  updated_at: z.string(),
+});
 
 export type IndustryTemplateRow = z.infer<typeof industryRow>;
 export type AutomationTemplateRow = z.infer<typeof automationRow>;
@@ -30,10 +40,12 @@ const industryVersion = z.object({
   products: json,
   note: z.string().nullable(),
   created_at: z.string(),
+  published_at: z.string().nullable(),
 });
 const industryDetail = z.object({
   key: z.string(),
   kind: z.enum(["template", "kit"]),
+  hidden: z.boolean(),
   versions: z.array(industryVersion),
   applied: z.array(z.object({ version: z.number().int().nullable(), businesses: z.number().int() })),
 });
@@ -52,6 +64,7 @@ const automationVersion = z.object({
   rule: json,
   note: z.string().nullable(),
   created_at: z.string(),
+  published_at: z.string().nullable(),
 });
 export type AutomationTemplateVersion = z.infer<typeof automationVersion>;
 
@@ -60,7 +73,7 @@ export function parseAutomationTemplateVersion(data: unknown): AutomationTemplat
   return parsed.success ? parsed.data : null;
 }
 
-const automationDetail = z.object({ key: z.string(), versions: z.array(automationVersion) });
+const automationDetail = z.object({ key: z.string(), hidden: z.boolean(), versions: z.array(automationVersion) });
 export type AutomationTemplateDetail = z.infer<typeof automationDetail>;
 
 export function parseAutomationTemplateDetail(data: unknown): AutomationTemplateDetail | null {
@@ -117,6 +130,7 @@ export const TEMPLATE_PROBLEM_TEXT: Record<string, string> = {
   rule: "הכלל אינו תקין, או שיש בו מקום למילוי שאינו מהרשימה.",
   converted: "הכלל אינו עובר את בדיקות מנוע האוטומציות.",
   frozen: "גרסה שמורה אינה משתנה.",
+  older: "כבר פורסמה גרסה חדשה יותר. אפשר לשחזר את הגרסה הזו כטיוטה חדשה ולפרסם אותה.",
 };
 
 export const ROLLOUT_PROBLEM_TEXT: Record<string, string> = {
@@ -148,4 +162,17 @@ export function parseIdList(text: string): { ids: string[]; bad: boolean } {
 /** Pretty JSON for the editor. */
 export function prettyJson(value: unknown): string {
   return JSON.stringify(value, null, 2);
+}
+
+/** ADM-06 (616) ב: the state of one version, for the version list. */
+export function versionState(version: { version: number; published_at: string | null }, published: number | null): "current" | "draft" | "earlier" {
+  if (published !== null && version.version === published) return "current";
+  if (version.published_at === null && (published === null || version.version > published)) return "draft";
+  return "earlier";
+}
+
+/** The highest published version of a list of versions (null: none). */
+export function publishedVersion(versions: Array<{ version: number; published_at: string | null }>): number | null {
+  const published = versions.filter((v) => v.published_at !== null).map((v) => v.version);
+  return published.length > 0 ? Math.max(...published) : null;
 }

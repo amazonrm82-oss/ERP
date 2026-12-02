@@ -1131,6 +1131,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // CAL-15 redefines public.plans_public() of _approvals.sql, public.booking_submit() of _qr_lead_source.sql,
       // app.booking_slots() / public.booking_manage_change() of _booking_manage.sql and the booking page checks last
       "_team_booking_pages.sql",
+      // ADM-06 (619) ב redefines app.quote_accept_deposit() of _quote_deposit_link_answers.sql last (the rollout flag)
+      "_template_publish_hide_rollout.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

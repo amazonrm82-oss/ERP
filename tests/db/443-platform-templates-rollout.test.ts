@@ -49,6 +49,10 @@ const saveIndustry = (userId: string, key: string, kind: string, body: unknown, 
     ])).rows[0].r,
   );
 // a refused content answers {problem: <part>} and saves nothing; a bad key or kind raises
+// ADM-06 (616) ב (migration 021438): a save is a draft; the platform owner publishes it
+const publish = (kind: "industry" | "automation", key: string, version: number, userId = "") =>
+  asMfaUser(userId, (q) => q(`select public.platform_publish_${kind}_template($1, $2)`, [key, version]));
+let ownerId = "";
 const problem = async (userId: string, key: string, kind: string, body: unknown, products: unknown) => {
   try {
     const r = (await saveIndustry(userId, key, kind, body, products)) as unknown as { problem?: string };
@@ -98,6 +102,7 @@ describe("ADM-06: managed templates and rollout flags", () => {
     finance = await createUser("adm06-finance");
     readonly = await createUser("adm06-readonly");
     await makeStaff(owner.id, "owner");
+    ownerId = owner.id;
     await makeStaff(support.id, "support");
     await makeStaff(finance.id, "finance");
     await makeStaff(readonly.id, "readonly");
@@ -161,6 +166,7 @@ describe("ADM-06: managed templates and rollout flags", () => {
       "42501",
     );
     expect(await saveIndustry(owner.id, T1, "template", body, [], "גרסה ראשונה")).toEqual({ version: 1, changed: true });
+    await publish("industry", T1, 1, owner.id);
     expect(
       await asAdmin((q) => count(q, "select 1 from app.platform_log where action = 'industry_template.save' and details->>'key' = $1 and actor_id = $2", [T1, owner.id])),
     ).toBe(1);
@@ -226,6 +232,7 @@ describe("ADM-06: managed templates and rollout flags", () => {
     expect(await problem(id, T2, "kit", { ...k, views: [{ object_type: "deal", name: "x", status: "y" }] }, null)).toBe("problem:views");
     // a valid kit under a new key saves
     expect(await saveIndustry(id, T2, "kit", k, null)).toEqual({ version: 1, changed: true });
+    await publish("industry", T2, 1, id);
 
     // automation templates: the rule's shape and the converted rule by the engine's rules
     const auto2 = async (rule: unknown, db: unknown) => `problem:${((await saveAuto(id, rule, db)) as unknown as { problem?: string }).problem}`;
@@ -261,6 +268,7 @@ describe("ADM-06: managed templates and rollout flags", () => {
     expect(await saveIndustry(owner.id, T1, "template", v2, [])).toEqual({ version: 2, changed: true });
     // the same content again saves nothing
     expect(await saveIndustry(owner.id, T1, "template", v2, [])).toEqual({ version: 2, changed: false });
+    await publish("industry", T1, 2, ownerId);
     expect(await asAdmin(async (q) => (await q<{ b: Json }>("select app.industry_template($1) as b", [T1])).rows[0].b)).toEqual(v2);
 
     await apply(alice.id, orgA);
@@ -295,6 +303,7 @@ describe("ADM-06: managed templates and rollout flags", () => {
     expect((await pgError(asAdmin((q) => q("truncate app.automation_template_versions cascade")))).code).toBe("22023");
     const restored = await asMfaUser(owner.id, async (q) => (await q<{ r: Json }>("select public.platform_restore_industry_template($1, 1) as r", [T1])).rows[0].r);
     expect(restored).toEqual({ version: 3, changed: true });
+    await publish("industry", T1, 3, ownerId);
     const current = await asUser(alice.id, async (q) =>
       (await q<{ t: Array<{ key: string; version: number; body: Json }> }>("select public.industry_templates_current() as t")).rows[0].t,
     );
@@ -312,6 +321,7 @@ describe("ADM-06: managed templates and rollout flags", () => {
     expect(await saveAuto(owner.id, RULE, DB_RULE)).toEqual({ version: 1, changed: true });
     expect(await saveAuto(owner.id, RULE, DB_RULE)).toEqual({ version: 1, changed: false });
     expect(await saveAuto(owner.id, RULE, DB_RULE, "כותרת חדשה")).toEqual({ version: 2, changed: true });
+    await publish("automation", A1, 2, ownerId);
     const autos = await asUser(bob.id, async (q) => (await q<{ t: Array<{ key: string; title: string }> }>("select public.automation_templates_current() as t")).rows[0].t);
     expect(autos.find((t) => t.key === A1)?.title).toBe("כותרת חדשה");
     expect((await pgError(asAnon((q) => q("select public.automation_templates_current()")))).code).toBe("42501");
@@ -333,6 +343,7 @@ describe("ADM-06: managed templates and rollout flags", () => {
       sources: string[];
     };
     const saved = await saveIndustry(leaver.id, T1, "template", { ...body, sources: [...body.sources, "מקור של מי שעזב"] }, []);
+    await publish("industry", T1, saved.version, leaver.id);
     const autoSaved = await saveAuto(leaver.id, RULE, DB_RULE, "כותרת של מי שעזב");
     await asAdmin(async (q) => {
       await q("delete from app.platform_staff where user_id = $1", [leaver.id]);

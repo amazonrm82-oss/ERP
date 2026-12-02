@@ -5968,6 +5968,11 @@ export type Database = {
         Returns: Json;
       };
       platform_restore_industry_template: { Args: { p_key: string; p_version: number }; Returns: Json };
+      // ADM-06 (616) ב, (617) ב: a draft becomes current only when published; a key can be hidden from new businesses
+      platform_publish_industry_template: { Args: { p_key: string; p_version: number }; Returns: Json };
+      platform_publish_automation_template: { Args: { p_key: string; p_version: number }; Returns: Json };
+      platform_set_industry_template_hidden: { Args: { p_key: string; p_hidden: boolean }; Returns: boolean };
+      platform_set_automation_template_hidden: { Args: { p_key: string; p_hidden: boolean }; Returns: boolean };
       platform_save_automation_template: {
         Args: { p_key: string; p_title: string; p_description: string; p_missing: string | null; p_rule: Json; p_db_rule: Json; p_note: string | null };
         Returns: Json;

@@ -99,6 +99,19 @@ describe("a deposit link when the customer accepts a quote (QUO-19 part two)", (
       await asUser(u.id, (q) => q("insert into public.org_document_settings (organization_id, vat_status) values ($1, 'licensed')", [o]));
     }
     await asAdmin((q) => q("insert into app.settings (key, value) values ('payment_links_fake', 'on') on conflict (key) do update set value = excluded.value"));
+    // ADM-06 (619) ב (migration 021438): the deposit link is under gradual rollout; these two businesses are allow-listed
+    await asAdmin((q) =>
+      q("update app.rollout_flags set enabled = true, allow_orgs = allow_orgs || $1::uuid[] where key = 'quote_deposit_link'", [[org, otherOrg]]),
+    );
+  });
+
+  afterAll(async () => {
+    await asAdmin((q) =>
+      q(
+        "update app.rollout_flags set allow_orgs = array(select o from unnest(allow_orgs) o where o <> all($1::uuid[])), enabled = false where key = 'quote_deposit_link'",
+        [[org, otherOrg]],
+      ),
+    );
   });
 
   it("off by default; only owners and admins switch it on", async () => {
@@ -131,6 +144,29 @@ describe("a deposit link when the customer accepts a quote (QUO-19 part two)", (
     expect(jobs).toEqual([{ payload: { link_id: made[0].id } }]);
     // the customer's page offers it once the worker records the page (LNK-06's rule, unchanged)
     expect((await asAdmin(async (q) => (await one<{ c: string }>(q, "select closed_reason as c from public.payment_links where id = $1", [made[0].id])).c))).toBeNull();
+  });
+
+  it("ADM-06 (619) ב: no link outside the rollout flag, even with the switch on; allow-listed = a link as before", async () => {
+    await setSwitch(org, owner, true);
+    const flag = (sql: string) => asAdmin((q) => q(sql, [[org]]));
+    // off for everyone: the flag as the migration made it, this business not listed
+    await flag("update app.rollout_flags set allow_orgs = array(select o from unnest(allow_orgs) o where o <> all($1::uuid[])) where key = 'quote_deposit_link'");
+    const off = await sentQuote(owner, org);
+    expect(await accept(off.token)).toEqual({ status: "accepted" });
+    expect(await links(off.quote)).toHaveLength(0);
+    expect(await asAdmin((q) => count(q, "select 1 from app.quote_deposit_links where quote_id = $1", [off.quote]))).toBe(0);
+    // switched on for everyone but this business on the deny list: still none
+    await flag("update app.rollout_flags set percent = 100, deny_orgs = deny_orgs || $1::uuid[] where key = 'quote_deposit_link'");
+    const denied = await sentQuote(owner, org);
+    expect(await accept(denied.token)).toEqual({ status: "accepted" });
+    expect(await links(denied.quote)).toHaveLength(0);
+    // allow-listed again: the link as before
+    await flag(
+      "update app.rollout_flags set percent = 0, deny_orgs = array(select o from unnest(deny_orgs) o where o <> all($1::uuid[])), allow_orgs = allow_orgs || $1::uuid[] where key = 'quote_deposit_link'",
+    );
+    const on = await sentQuote(owner, org);
+    expect(await accept(on.token)).toEqual({ status: "accepted" });
+    expect(await links(on.quote)).toHaveLength(1);
   });
 
   it("at most one per quote: a repeat acceptance, a second call of the step, a new version of the chain", async () => {
