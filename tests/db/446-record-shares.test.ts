@@ -102,6 +102,26 @@ describe("record sharing (REC-12)", () => {
     await asUser(owner.id, (q) => q("delete from public.record_shares where id = $1", [id]));
   });
 
+  it("(629) ב: the member it is shared with gets a bell notice of kind record_shared, which they can mute", async () => {
+    const notices = () =>
+      asAdmin(async (q) => (await q<{ title: string; body: string; entity_type: string; entity_id: string }>(
+        "select title, body, entity_type, entity_id from public.notifications where organization_id = $1 and user_id = $2 and type = 'record_shared' order by created_at", [org, m1.id])).rows);
+    const before = (await notices()).length;
+    const id = await share(owner, "contact_id", ids.contact, m1, "view");
+    const after = await notices();
+    expect(after).toHaveLength(before + 1);
+    expect(after[after.length - 1]).toMatchObject({ title: "רשומה שותפה איתך", entity_type: "contact", entity_id: ids.contact });
+    expect(after[after.length - 1].body).toContain("איש");
+    expect(after[after.length - 1].body).toContain("rs-owner");
+    await asUser(owner.id, (q) => q("delete from public.record_shares where id = $1", [id]));
+    // muted: no notice
+    await asUser(m1.id, (q) => q("select public.set_notification_settings($1, '{}'::text[], false, null, null)", [["record_shared"]]));
+    const again = await share(owner, "contact_id", ids.contact, m1, "view");
+    expect(await notices()).toHaveLength(before + 1);
+    await asUser(m1.id, (q) => q("select public.set_notification_settings('{}'::text[], '{}'::text[], false, null, null)"));
+    await asUser(owner.id, (q) => q("delete from public.record_shares where id = $1", [again]));
+  });
+
   it("children follow a shared record; other records stay hidden", async () => {
     const id = await share(owner, "lead_id", ids.lead, m1, "view");
     expect((await asUser(m1.id, (q) => q("select id from public.activities where lead_id = $1", [ids.lead]))).rowCount).toBe(1);

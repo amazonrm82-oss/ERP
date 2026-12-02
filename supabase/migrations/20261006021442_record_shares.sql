@@ -29,6 +29,7 @@
 -- * Review fixes: the guard also requires the new row to pass the base rule (H1); a share is refused for a member who
 --   already edits the record (owner/admin, or its owner; hint record_share:already_edits); the sharer must hold the edit
 --   scope of their own custom role and the pipeline rule for the record (M2, app.my_record_edit_ok).
+-- * Owner (629) ב: the member a record is shared with gets a bell notice, new mutable kind `record_shared`.
 -- * Children that read their record under the caller's RLS (activities, files, deal lines, quotes ...) follow the share by
 --   themselves. Not shared: tasks.
 -- * public.plans_public: 021437's body plus 'record_sharing' (after 'custom_roles'; test 344's pin rechecked).
@@ -420,6 +421,68 @@ create or replace trigger companies_share_guard before update of owner_id, team_
   for each row execute function app.record_share_guard();
 create or replace trigger deals_share_guard before update of owner_id, team_id, deleted_at on public.deals
   for each row execute function app.record_share_guard();
+
+-- ----------------------------------------------------------------------------
+-- Owner (629) ב: the member a record is shared with gets a bell notice of a new mutable kind `record_shared` (muted in
+-- the notification settings like the others): the record's type (entity_type) and name and the sharer's name only.
+-- The kinds lists are 021421's plus 'record_shared'.
+-- ----------------------------------------------------------------------------
+alter table public.notifications
+  drop constraint if exists notifications_kinds,
+  add constraint notifications_kinds check (type in (
+    'system', 'assigned', 'task_reminder', 'inquiry', 'automation',
+    'lead_new', 'mention', 'follow', 'meeting_scheduled', 'meeting_reminder', 'meeting_cancelled',
+    'automation_failed', 'quote', 'quote_viewed', 'payment', 'response_overdue', 'punch_card', 'signature_reminder',
+    'library_viewed', 'approval', 'record_shared'));
+
+alter table public.notification_settings
+  drop constraint if exists notification_settings_kinds,
+  add constraint notification_settings_kinds check (
+    muted <@ array['assigned', 'task_reminder', 'inquiry', 'automation',
+                   'lead_new', 'mention', 'follow', 'meeting_scheduled', 'meeting_reminder', 'meeting_cancelled',
+                   'automation_failed', 'quote', 'quote_viewed', 'payment', 'response_overdue', 'punch_card', 'signature_reminder',
+                   'library_viewed', 'approval', 'record_shared']
+    and no_push <@ array['assigned', 'task_reminder', 'inquiry', 'automation',
+                         'lead_new', 'mention', 'follow', 'meeting_scheduled', 'meeting_reminder', 'meeting_cancelled',
+                         'automation_failed', 'quote', 'quote_viewed', 'payment', 'response_overdue', 'punch_card', 'signature_reminder',
+                         'library_viewed', 'approval', 'record_shared']);
+
+create or replace function app.record_shares_notify() returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+declare
+  v_type text;
+  v_id uuid;
+  v_name text;
+  v_sharer text;
+begin
+  if new.lead_id is not null then
+    v_type := 'lead'; v_id := new.lead_id;
+    select coalesce(nullif(btrim(l.full_name), ''), nullif(btrim(l.company_name), ''), l.email, l.phone, 'ליד') into v_name
+      from public.leads l where l.organization_id = new.organization_id and l.id = new.lead_id;
+  elsif new.contact_id is not null then
+    v_type := 'contact'; v_id := new.contact_id;
+    select coalesce(nullif(btrim(concat_ws(' ', c.first_name, c.last_name)), ''), c.email, c.phone, 'איש קשר') into v_name
+      from public.contacts c where c.organization_id = new.organization_id and c.id = new.contact_id;
+  elsif new.company_id is not null then
+    v_type := 'company'; v_id := new.company_id;
+    select co.name into v_name from public.companies co where co.organization_id = new.organization_id and co.id = new.company_id;
+  else
+    v_type := 'deal'; v_id := new.deal_id;
+    select d.name into v_name from public.deals d where d.organization_id = new.organization_id and d.id = new.deal_id;
+  end if;
+  select coalesce(nullif(btrim(p.full_name), ''), p.email) into v_sharer from public.profiles p where p.id = new.created_by;
+  insert into public.notifications (organization_id, user_id, type, title, body, entity_type, entity_id)
+  values (new.organization_id, new.user_id, 'record_shared', 'רשומה שותפה איתך',
+          left(coalesce(v_name, ''), 200) || case when v_sharer is not null then ' · שיתף/ה: ' || left(v_sharer, 120) else '' end,
+          v_type, v_id);
+  return null;
+end;
+$$;
+revoke all on function app.record_shares_notify() from public, anon, authenticated;
+create or replace trigger record_shares_notify after insert on public.record_shares
+  for each row execute function app.record_shares_notify();
 
 -- public.plans_public: 021437's body plus 'record_sharing' (a built capability of PLAN_CAPABILITIES, after 'custom_roles';
 -- test 344's pin rechecked). Nothing else changes.

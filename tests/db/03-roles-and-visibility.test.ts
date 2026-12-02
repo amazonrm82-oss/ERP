@@ -3604,7 +3604,7 @@ describe("pipeline permissions by role (PRM-04)", () => {
     people.owner = owner;
     for (const r of ["admin", "manager", "member", "viewer"] as const) people[r] = await addMember(org, owner.id, r, `parole-${r}`);
     await asAdmin(async (q) => {
-      await q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"granular_permissions\": true}' where organization_id = $1", [org]);
+      await q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"custom_roles\": true}' where organization_id = $1", [org]);
       pipeline = (await q<{ id: string }>("select id from public.pipelines where organization_id = $1 and is_default", [org])).rows[0].id;
     });
   });

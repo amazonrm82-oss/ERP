@@ -254,8 +254,19 @@ describe("custom roles (PRM-03)", () => {
     expect((await pgError(asUser(owner.id, (q) => q("select public.set_member_custom_role($1, $2, $3)", [org, owner.id, memberRole])))).code).toBeDefined();
     // a role held by a member cannot be removed
     expect((await pgError(asUser(owner.id, (q) => q("delete from public.custom_roles where id = $1", [memberRole])))).hint).toBe("custom_role:in_use");
-    // a role change of a member with a custom role of another base is refused; becoming the owner clears it
-    expect((await pgError(asUser(owner.id, (q) => q("update public.memberships set role = 'manager' where organization_id = $1 and user_id = $2", [org, m2.id])))).hint).toBe("custom_role:base_mismatch");
+    // owner (627) ב: a role change to another base removes the custom role automatically, tells the person who made the
+    // change and is audited; becoming the owner clears it too
+    const held = async (user: U) =>
+      (await asAdmin((q) => q<{ c: string | null }>("select custom_role_id as c from public.memberships where organization_id = $1 and user_id = $2", [org, user.id]))).rows[0].c;
+    expect(await held(m2)).toBe(memberRole);
+    await asUser(owner.id, (q) => q("update public.memberships set role = 'manager' where organization_id = $1 and user_id = $2", [org, m2.id]));
+    expect(await held(m2)).toBeNull();
+    const notice = await asAdmin((q) => q<{ body: string }>("select body from public.notifications where organization_id = $1 and user_id = $2 and type = 'system' and title = 'התפקיד המותאם הוסר' order by created_at desc limit 1", [org, owner.id]));
+    expect(notice.rows[0]?.body).toContain("לבדיקת בסיס");
+    const audited = await asAdmin((q) => q("select 1 from public.audit_log where organization_id = $1 and entity_type = 'memberships' and changes::text like '%custom_role_id%'", [org]));
+    expect(audited.rowCount).toBeGreaterThan(0);
+    await asUser(owner.id, (q) => q("update public.memberships set role = 'member' where organization_id = $1 and user_id = $2", [org, m2.id]));
+    await assign(m2, memberRole);
     await asUser(owner.id, (q) => q("select public.transfer_ownership($1, $2)", [org, admin.id]));
     expect((await asAdmin((q) => q<{ c: string | null }>("select custom_role_id as c from public.memberships where organization_id = $1 and user_id = $2", [org, admin.id]))).rows[0].c).toBeNull();
     await asUser(admin.id, (q) => q("select public.transfer_ownership($1, $2)", [org, owner.id]));

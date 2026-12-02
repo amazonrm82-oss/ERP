@@ -130,9 +130,9 @@ describe("pipeline permissions (PRM-04)", () => {
     const id = await rule({ subject_kind: "role", role: "member" }, "view", admin);
     expect((await pgError(rule({ subject_kind: "role", role: "member" }, "edit", admin))).code).toBe("23505");
     // without the key: nothing new, the rule still applies, and it can be removed
-    await asAdmin((q) => q("update public.subscriptions set feature_overrides = feature_overrides || '{\"granular_permissions\": false}' where organization_id = $1", [org]));
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = feature_overrides || '{\"custom_roles\": false}' where organization_id = $1", [org]));
     try {
-      expect((await pgError(rule({ subject_kind: "role", role: "viewer" }, "view"))).hint).toBe("feature:granular_permissions");
+      expect((await pgError(rule({ subject_kind: "role", role: "viewer" }, "view"))).hint).toBe("feature:custom_roles");
       expect(await visible(manager)).toEqual([deals["open-m1"]]);
       // another business reads nothing and changes nothing
       expect((await asUser(outsider.id, (q) => q("select id from public.pipeline_access where organization_id = $1", [org]))).rowCount).toBe(0);
@@ -146,7 +146,7 @@ describe("pipeline permissions (PRM-04)", () => {
       await asUser(admin.id, (q) => q("select public.pipeline_access_open($1, $2)", [org, closed.pipelineId]));
       expect(await visible(manager)).toHaveLength(3);
     } finally {
-      await asAdmin((q) => q("update public.subscriptions set feature_overrides = feature_overrides || '{\"granular_permissions\": true}' where organization_id = $1", [org]));
+      await asAdmin((q) => q("update public.subscriptions set feature_overrides = feature_overrides || '{\"custom_roles\": true}' where organization_id = $1", [org]));
       await clearRules();
     }
     // a rule of A cannot name B's pipeline
@@ -196,7 +196,7 @@ describe("pipeline permissions on a large business (PRM-04)", () => {
     member = await addMember(org, owner.id, "member", "pas-member");
     manager = await addMember(org, owner.id, "manager", "pas-manager");
     await asAdmin(async (q) => {
-      await q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"granular_permissions\": true}' where organization_id = $1", [org]);
+      await q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"custom_roles\": true}' where organization_id = $1", [org]);
       const pipes: string[] = [];
       const stages: string[] = [];
       for (let i = 0; i < 3; i += 1) {

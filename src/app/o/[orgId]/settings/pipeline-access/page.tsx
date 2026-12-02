@@ -20,7 +20,7 @@ type Props = { params: Promise<{ orgId: string }> };
 /**
  * PRM-04 (owner (589) ב): per sales process, who sees its deals and who edits them. A process with no rule is open as
  * before; with a rule, only those it names see it. Owners and admins always see and edit everything. Every member reads
- * the rules; owners and admins of a writable business whose plan holds `granular_permissions` add them.
+ * the rules; owners and admins of a writable business whose plan holds `custom_roles` add them.
  */
 export default async function PipelineAccessPage({ params }: Props) {
   const { orgId } = await params;
@@ -30,7 +30,7 @@ export default async function PipelineAccessPage({ params }: Props) {
     listPipelineAccess(orgId),
     listCustomRoles(orgId),
     listMembers(orgId),
-    orgHasFeature(orgId, "granular_permissions"),
+    orgHasFeature(orgId, "custom_roles"),
     listRestrictedPipelines(orgId),
   ]);
   const manageable = isAdminRole(context.role) && context.canWrite;

@@ -2,12 +2,12 @@
 -- PRM-04: permissions by sales process (pipeline): who sees each pipeline's deals and who edits them
 -- =============================================================================
 -- Wave 4. Owner, 30 November 2026, answer (589) ב: per pipeline, who sees and also who edits. Plan key: the existing
--- `granular_permissions` (pro and up; the PRM-01 family; owner question asked in the report).
+-- `custom_roles` (pro and up; owner's answer (623) ב, 2 December 2026).
 --
 -- * public.pipeline_access: one rule of one pipeline: a subject (a built-in role manager | member | viewer, a custom role
 --   of PRM-03, or one member) and a level (view | edit). Every member reads; owners and admins of a writable business
 --   write; audited; 100 rules per business (hint pipeline_access:max). Adding or changing a rule needs the key
---   (feature:granular_permissions); removing one never does.
+--   (feature:custom_roles); removing one never does.
 -- * The rule, narrowing only: a pipeline with no rule is open as before. A pipeline with at least one rule is restricted:
 --   a member who is not the owner or an admin, and whom no rule of it names (by user, by their built-in role or by their
 --   custom role), sees none of its deals; one named only with 'view' reads them as the normal rules allow and changes
@@ -107,8 +107,8 @@ begin
   if auth.uid() is not null and not app.is_admin(new.organization_id) then
     return new;
   end if;
-  if auth.uid() is not null and not coalesce(app.org_has_feature(new.organization_id, 'granular_permissions'), false) then
-    raise exception 'pipeline permissions are not in the plan' using errcode = 'P0001', hint = 'feature:granular_permissions';
+  if auth.uid() is not null and not coalesce(app.org_has_feature(new.organization_id, 'custom_roles'), false) then
+    raise exception 'pipeline permissions are not in the plan' using errcode = 'P0001', hint = 'feature:custom_roles';
   end if;
   if tg_op = 'INSERT' then
     perform pg_advisory_xact_lock(hashtextextended('pipeline_access:' || new.organization_id::text, 0));

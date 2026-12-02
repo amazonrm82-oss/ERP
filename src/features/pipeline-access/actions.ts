@@ -9,7 +9,7 @@ import { dbErrorMessage, NOT_FOUND_OR_FORBIDDEN } from "@/lib/errors";
 import { ACCESS_LEVELS, parseSubject, type AccessLevel } from "./model";
 import { pipelineAccessPath } from "./paths";
 
-// PRM-04: owners and admins of a writable business whose plan holds `granular_permissions` add rules; removing one needs
+// PRM-04: owners and admins of a writable business whose plan holds `custom_roles` add rules; removing one needs
 // no plan. RLS and app.pipeline_access_guard judge every call again.
 
 export async function addPipelineAccessAction(orgId: string, _prev: FormState, formData: FormData): Promise<FormState> {

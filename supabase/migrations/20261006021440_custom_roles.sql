@@ -23,8 +23,9 @@
 -- * A member who stops being active loses the custom role (review L2). A business being deleted drops its roles (L4).
 -- * memberships.custom_role_id (composite FK to custom_roles, no on delete action; members read it through a column
 --   grant; written only by public.set_member_custom_role). The base role must equal the member's role (hint
---   custom_role:base_mismatch); a role change of a member who holds a custom role of another base is refused (remove the
---   custom role first), except becoming the owner, which clears it (the owner is never narrowed).
+--   custom_role:base_mismatch at assignment); owner (627) ב: a role change to another base, becoming the owner or a
+--   suspension removes it automatically, with a `system` notice to the person who made the change (memberships_audit
+--   records the change).
 --
 -- Narrowing by construction:
 -- * The five record tables get RESTRICTIVE policies (leads, contacts, companies, deals, tasks: *_role_limit_select |
@@ -251,27 +252,40 @@ create or replace function app.memberships_custom_role() returns trigger
 language plpgsql security definer
 set search_path = ''
 as $$
+declare
+  v_role_name text;
+  v_person text;
 begin
   if new.custom_role_id is null then
     return new;
   end if;
-  -- a member who stops being active loses the custom role (review, L2): reactivating them, perhaps in another role,
-  -- starts from the built-in role, and the owner or an admin gives a custom role again
-  if new.status <> 'active' then
-    new.custom_role_id := null;
+  -- an assignment (set_member_custom_role): the base must equal the member's role
+  if tg_op = 'INSERT' or new.custom_role_id is distinct from old.custom_role_id then
+    if not exists (select 1 from public.custom_roles r
+                    where r.organization_id = new.organization_id and r.id = new.custom_role_id and r.base_role = new.role) then
+      raise exception 'the custom role is derived from another role' using errcode = 'P0001', hint = 'custom_role:base_mismatch';
+    end if;
     return new;
   end if;
-  if new.role = 'owner' then
-    new.custom_role_id := null;
-    return new;
-  end if;
-  if tg_op = 'UPDATE' and new.role is not distinct from old.role
-     and new.custom_role_id is not distinct from old.custom_role_id then
-    return new;
-  end if;
-  if not exists (select 1 from public.custom_roles r
+  -- owner (627) ב: a member who stops being active, becomes the owner, or whose built-in role changes to another base loses
+  -- the custom role AUTOMATICALLY; the person who made the change is told, and memberships_audit records the change.
+  -- Reactivating them, perhaps in another role, starts from the built-in role (review, L2).
+  if new.status = 'active' and new.role <> 'owner'
+     and exists (select 1 from public.custom_roles r
                   where r.organization_id = new.organization_id and r.id = new.custom_role_id and r.base_role = new.role) then
-    raise exception 'the custom role is derived from another role' using errcode = 'P0001', hint = 'custom_role:base_mismatch';
+    return new;
+  end if;
+  select r.name into v_role_name from public.custom_roles r where r.organization_id = new.organization_id and r.id = new.custom_role_id;
+  new.custom_role_id := null;
+  if auth.uid() is not null then
+    select coalesce(nullif(btrim(p.full_name), ''), p.email, 'משתמש') into v_person from public.profiles p where p.id = new.user_id;
+    insert into public.notifications (organization_id, user_id, type, title, body, entity_type, entity_id)
+    values (new.organization_id, auth.uid(), 'system', 'התפקיד המותאם הוסר',
+            coalesce(v_person, 'משתמש') || ': התפקיד המותאם "' || coalesce(v_role_name, '') || '" הוסר, כי '
+              || case when new.status <> 'active' then 'המשתמש הושבת' when new.role = 'owner' then 'המשתמש הפך לבעלים'
+                      else 'התפקיד שלו השתנה' end
+              || '. אפשר לתת תפקיד מותאם חדש בהגדרות המשתמשים.',
+            null, null);
   end if;
   return new;
 end;
