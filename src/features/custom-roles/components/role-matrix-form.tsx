@@ -3,7 +3,7 @@
 import { useActionState } from "react";
 
 import { FormError, FormNotice } from "@/components/ui/feedback";
-import { Checkbox, Select, TextField } from "@/components/ui/field";
+import { Checkbox, Label, Select, TextField } from "@/components/ui/field";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { MEMBER_PERMISSIONS } from "@/features/permissions/keys";
 import type { FormState } from "@/lib/action-result";
@@ -62,64 +62,47 @@ export function RoleMatrixForm({ orgId, roleId, name, baseRole, scopes, denied, 
             שימו לב: גם כשעריכה מוגדרת &quot;אין&quot;, אפשר עדיין להוסיף לרשומה הערות וקבצים. התראות של מעקב ותיוג בהערות עדיין לא מצומצמות לפי
             התפקיד המותאם.
           </p>
-          <div className="overflow-x-auto">
-            <table className="min-w-full text-sm">
-              <thead>
-                <tr className="text-start text-ink-soft">
-                  <th scope="col" className="py-2 pe-3 text-start font-medium">
-                    סוג רשומה
-                  </th>
-                  {actions.map((action) => (
-                    <th key={action} scope="col" className="px-2 py-2 text-start font-medium">
-                      {ACTION_LABELS[action]}
-                    </th>
-                  ))}
-                  {writes ? (
-                    <th scope="col" className="px-2 py-2 text-start font-medium">
-                      {ACTION_LABELS.create}
-                    </th>
+          {/* one card per record type: readable at 360px, a row of choices from md up (owner-approved browser check, E2E-06) */}
+          <div className="space-y-3">
+            {ROLE_OBJECTS.map((object) => (
+              <fieldset key={object} className="min-w-0 rounded-md border border-line p-3">
+                <legend className="px-1 text-sm font-medium">{OBJECT_LABELS[object]}</legend>
+                <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+                  {actions.map((action) => {
+                    const current = customRoleScope(scopes, object, action);
+                    const options = scopeOptions(baseRole, action);
+                    const id = `scope-${object}-${action}`;
+                    return (
+                      <div key={action} className="min-w-0 space-y-1">
+                        <Label htmlFor={id}>{ACTION_LABELS[action]}</Label>
+                        <Select
+                          id={id}
+                          name={`scope:${object}:${action}`}
+                          controlSize="sm"
+                          className="w-full"
+                          defaultValue={current}
+                          aria-label={`${ACTION_LABELS[action]} של ${OBJECT_LABELS[object]}`}
+                        >
+                          <option value="all">{SCOPE_LABELS.all}</option>
+                          {options
+                            .filter((scope) => scope !== "all")
+                            .map((scope) => (
+                              <option key={scope} value={scope}>
+                                {SCOPE_LABELS[scope]}
+                              </option>
+                            ))}
+                        </Select>
+                      </div>
+                    );
+                  })}
+                  {writes && canCreateOption(baseRole) ? (
+                    <div className="flex min-w-0 items-end pb-1">
+                      <Checkbox name={`create:${object}`} defaultChecked={customRoleScope(scopes, object, "create") === "all"} label={ACTION_LABELS.create} />
+                    </div>
                   ) : null}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-line">
-                {ROLE_OBJECTS.map((object) => (
-                  <tr key={object}>
-                    <th scope="row" className="py-2 pe-3 text-start font-medium">
-                      {OBJECT_LABELS[object]}
-                    </th>
-                    {actions.map((action) => {
-                      const current = customRoleScope(scopes, object, action);
-                      const options = scopeOptions(baseRole, action);
-                      return (
-                        <td key={action} className="px-2 py-2">
-                          <Select
-                            name={`scope:${object}:${action}`}
-                            controlSize="sm"
-                            className="w-40"
-                            defaultValue={current}
-                            aria-label={`${ACTION_LABELS[action]} של ${OBJECT_LABELS[object]}`}
-                          >
-                            <option value="all">{SCOPE_LABELS.all}</option>
-                            {options
-                              .filter((scope) => scope !== "all")
-                              .map((scope) => (
-                                <option key={scope} value={scope}>
-                                  {SCOPE_LABELS[scope]}
-                                </option>
-                              ))}
-                          </Select>
-                        </td>
-                      );
-                    })}
-                    {writes && canCreateOption(baseRole) ? (
-                      <td className="px-2 py-2">
-                        <Checkbox name={`create:${object}`} defaultChecked={customRoleScope(scopes, object, "create") === "all"} label="מותר" />
-                      </td>
-                    ) : null}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                </div>
+              </fieldset>
+            ))}
           </div>
         </div>
         )}
