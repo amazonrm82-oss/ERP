@@ -1603,6 +1603,16 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   parent team (`app.booking_manages_team_page`); the team's reps read it (`app.booking_team_page_rep`). The 15 October rule (a manager
   manages PERSONAL pages of member-role people only) is unchanged. `public.plans_public` (test 344's pin) and `app.booking_page_state` were
   last redefined in 021436. The advisor's finding on `app.booking_team_turns` is expected.
+  Team page with no rep (021444; owner "הצעה 4", (630) א, (631) ב, (632) ב; an independent review and two delta reviews): an active team
+  page whose reps all lack working hours (`app.booking_team_page_empty`, the team branch of `app.booking_page_state`) tells the team's and
+  parent teams' managers (role manager) and the active owners one `system` notice "דף קביעת תור של צוות נשאר בלי נציגים" with the page
+  title only, once per emptiness and at most once a day per page (`app.booking_team_page_empty_marks`: `empty_since`, `told_at`,
+  `tell_pending`); held back by the day or by a business that cannot write / shows no pages, it goes out later while still empty; without
+  the plan keys it is dropped silently (632 ב). Deferred constraint triggers on opt-outs, memberships, team_members, teams, profiles'
+  hours, calendar settings and booking pages recheck once per business per transaction (`app.booking_team_pages_first_recheck`), each in
+  its own exception block; pg_cron `crm-team-page-empty` (:03 :19 :33 :47, `app.sweep_empty_team_pages(300)`). `public.booking_page_public`
+  answers `{no_reps, title, business, brand, built_with, phone}` (counted in the 60-per-sender views) and `public.link_preview_public`
+  shows the business for it; both last redefined in 021444 (test 253's pin rechecked).
 - Booking page (CAL-10, migration 020080; owner 15 October 2026; plan flag `booking_page`, allowance `max_booking_pages` +
   `max_booking_pages_per_user` x paid seats, `app.paid_seat_count`, 020340): `public.booking_pages` (one rep and one meeting type, secret `token` server-only).
   Managed by the rep, owners/admins and a team manager for the `member`-role people of teams they manage
@@ -3342,6 +3352,35 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   update an automation makes names the rule in its audit entry, from `app.automation_rule_runs` (65,536 fixed slots keyed by
   `txid_current() % 65536`, taken with SKIP LOCKED; never a session setting). `app.audit_row` was last redefined in 020020 (`app.execute_automation` in
   020735).
+- Custom roles, pipeline permissions and record sharing (PRM-03, PRM-04, REC-12; migrations 021440-021443; owner (584)-(589),
+  (623)-(629), 30 November and 2 December 2026; an independent review and three delta reviews). PRM-03 (plan key `custom_roles`):
+  `public.custom_roles` (name, insert-only `base_role` admin|manager|member|viewer, never owner; `scopes` = the matrix per object
+  lead|contact|company|deal|task and action view|edit|delete|reassign|create, checked by `app.custom_role_scopes_ok` =
+  `customRoleScopesProblem()`, shared fixture `custom-role-scopes.json`; `denied` = PRM-01 keys taken away, never `mass_send`; 30 per
+  business; written by owners and by admins who hold no custom role (`app.can_manage_roles`); an admin-based role only by the owner and
+  only denying export, import, edit_catalog, manage_automations, view_costs). `memberships.custom_role_id` through
+  `public.set_member_custom_role` only; the base must equal the member's role; (627) ב a base-role change, becoming owner or a
+  suspension removes it with a `system` notice to the actor and the memberships audit; an admin who holds a custom role may not change the
+  role or status of a member who holds one (`custom_role:actor_limited`). A custom role only NARROWS: RESTRICTIVE policies `*_role_limit`
+  on leads, contacts, companies, deals, tasks and the child tables deal_lines, deal_contacts, contact_channels, contact_companies,
+  task_checklist_items, over one set per statement (`app.my_role_scopes`) behind the cheap initplan `app.my_role_limited` /
+  `app.my_edit_limited`; never applied to owners or admins. PRM-04 (same key, (623) ב): `public.pipeline_access` (rules per pipeline: a
+  built-in role, a custom role or one member, view|edit; 100 per business); a pipeline with a rule is restricted by its own mark
+  `pipelines.access_restricted` (server-written, cleared only by `public.pipeline_access_open` once no rule is left; a custom role a rule
+  names cannot be removed); RESTRICTIVE `deals_pipeline_*`; owners and admins never narrowed. REC-12 (new key `record_sharing`, pro and
+  business): `public.record_shares` (one lead/contact/company/deal with one member, view|edit, optional `ends_on`; shared by owners,
+  admins, and managers who may edit it within their own custom-role scope and pipeline rule; 2,000 per business, 50 per record); the one
+  WIDENING path, permissive `*_shared_select|update` over `app.my_shares`; a share never passes a custom role or a pipeline rule (the
+  restrictive policies AND with it), is refused for a recipient whom they hide (`record_share:recipient_hidden`) or who already edits the
+  record, and a shared editor cannot change owner, team or the bin (`<table>_share_guard`, also requiring the base rule on the new row);
+  (629) ב the recipient gets mutable bell kind `record_shared`. Definer paths judge the same narrowing through
+  `app.my_record_edit_ok` / `app.my_record_scope_ok` (021443: SPD-01's unowned leads and `take_lead`, `intake_unowned_recipients` via
+  `app.user_role_scope_covers`, quotes/orders editable, manual automations, WhatsApp import, merge, convert, signature documents and the
+  fill's linked contact (`app.document_caller_reads`), prefill links, card email/SMS, library links, import notes/consents, meetings'
+  records, sub-task parents). Follow-ups (not narrowed yet): `app.response_managers`, `custom_unique_clashes`, `consent_record_blocks`,
+  `email_compose_core`, contact relations, consents, notes and files when edit is none (the role screen says so), mention and follower
+  notices, the stored formula and roll-up readers, shares on merge/sample removal. Test 260's old-body comparison runs with a 90 s timeout
+  (the restrictive policies' initplans; real reads measured unchanged). The advisor's findings on the new definers and tables are expected.
 - View seats (PRM-02, migrations 020120, 020325): an active view seat needs room in `view_seats_per_paid_seat` x the full seats bought
   (`subscriptions.seats`; while it is null, a trial, the active full seats; owner 18 October 2026: every `_per_user` key counts
   purchased seats the same way) (`app.view_seat_cap` over `app.paid_seat_count`, both last redefined in 020340, `app.assert_view_seat_available`, under the paid-seat check's subscription lock; hint
