@@ -84,12 +84,13 @@ export function ShareDialog({ orgId, kind, recordId, shares, members, canShare, 
                 <Input id={`share-ends-${recordId}`} type="date" name="ends_on" dir="ltr" className="w-44" />
               </div>
               <FormError message={state && !state.ok ? state.message : null} />
-              <FormNotice message={state?.ok ? state.message : null} />
               <SubmitButton pending={pending} pendingText="משתפים…">
                 שיתוף
               </SubmitButton>
             </form>
           ) : null}
+          {/* outside the form: sharing with the last member hides the form, and the saved line must still show */}
+          <FormNotice message={state?.ok ? state.message : null} />
         </div>
       </Dialog>
     </>

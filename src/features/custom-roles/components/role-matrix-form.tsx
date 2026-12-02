@@ -50,7 +50,7 @@ export function RoleMatrixForm({ orgId, roleId, name, baseRole, scopes, denied, 
 
   return (
     <form onSubmit={submitWith(dispatch)} className="space-y-6" noValidate>
-      <fieldset className="space-y-6" disabled={!canEdit}>
+      <fieldset className="min-w-0 space-y-6" disabled={!canEdit}>
         <TextField label="שם התפקיד" name="name" defaultValue={name} maxLength={CUSTOM_ROLE_NAME_MAX} required error={failure?.fieldErrors?.name} />
         {!hasRecordScopes(baseRole) ? (
           <p className="text-sm text-ink-soft">תפקיד שמשוכפל ממנהל מערכת מצמצם רק פעולות: מנהלי מערכת רואים את כל הרשומות גם ביומן הביקורת, בייצוא המלא ובדוחות הכספים.</p>
