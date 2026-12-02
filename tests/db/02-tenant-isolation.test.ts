@@ -301,9 +301,11 @@ describe("tenant isolation", () => {
       await q("insert into public.member_default_branches (organization_id, user_id, branch_id) values ($1, $2, $3)", [orgA, a.id, ids.branchA]);
       // CAL-15 (owner (614) ב): a team-page opt-out row of A (the superuser writes; a person writes only their own as a manager)
       await q("insert into public.booking_team_optouts (organization_id, user_id) values ($1, $2)", [orgA, a.id]);
-      // PRM-03: a custom role of A (the superuser writes, no plan key asked)
       // PRM-04: a rule of A's pipeline
       await q("insert into public.pipeline_access (organization_id, pipeline_id, subject_kind, role, level) values ($1, $2, 'role', 'viewer', 'edit')", [orgA, ids.pipelineA]);
+      // REC-12: A's lead shared with A's helper member (the superuser writes, no plan key asked)
+      await q("insert into public.record_shares (organization_id, lead_id, user_id, level) values ($1, $2, $3, 'view')", [orgA, ids.leadA, helper.id]);
+      // PRM-03: a custom role of A (the superuser writes, no plan key asked)
       ids.customRoleA = (await q<{ id: string }>("insert into public.custom_roles (organization_id, name, base_role, scopes) values ($1, 'תפקיד של א', 'member', '{\"lead\": {\"view\": \"own\"}}') returning id", [orgA])).rows[0].id;
     });
     // QUO-09: a customer's decision is written only by public.quote_public_decide (no client grant)
@@ -606,6 +608,8 @@ describe("tenant isolation", () => {
     "custom_roles",
     // PRM-04
     "pipeline_access",
+    // REC-12
+    "record_shares",
     // APR-01 / APR-02
     "approval_rules",
     "approval_requests",
@@ -921,6 +925,7 @@ describe("tenant isolation", () => {
       member_default_branches: "branch_id = branch_id",
       custom_roles: "name = name",
       pipeline_access: "level = level",
+      record_shares: "level = level",
       // no update grant at all: a permission error is the expected outcome
       booking_team_optouts: "created_at = created_at",
       approval_rules: "is_active = is_active",
@@ -1151,6 +1156,7 @@ describe("tenant isolation", () => {
       ["insert into public.booking_team_optouts (organization_id, user_id) values ($1, $2)", [orgA, b.id]],
       ["insert into public.custom_roles (organization_id, name, base_role) values ($1, 'x', 'member')", [orgA]],
       ["insert into public.pipeline_access (organization_id, pipeline_id, subject_kind, role, level) values ($1, $2, 'role', 'member', 'view')", [orgA, ids.pipelineA]],
+      ["insert into public.record_shares (organization_id, lead_id, user_id, level) values ($1, $2, $3, 'view')", [orgA, ids.leadA, b.id]],
       ["insert into public.approval_rules (organization_id, kind, threshold_bp, approver_kind) values ($1, 'quote_discount', 10, 'team_manager')", [orgA]],
       ["insert into public.approval_requests (organization_id, quote_id, fingerprint, steps) values ($1, $2, repeat('1', 64), '[]')", [orgA, ids.quoteA]],
       ["insert into public.approval_requests (organization_id, subject_type, order_id, fingerprint, steps) values ($1, 'order', $2, repeat('1', 64), '[]')", [orgA, ids.orderA]],
@@ -1424,6 +1430,7 @@ describe("tenant isolation", () => {
       ["member_permissions", "permissions = '{}'", "permissions = '{}'"],
       ["custom_roles", "name = 'HACKED'", "name = 'HACKED'"],
       ["pipeline_access", "level = 'view'", "level = 'view'"],
+      ["record_shares", "ends_on = '2999-01-01'", "ends_on = '2999-01-01'"],
       ["support_requests", "status = 'closed'", "status = 'closed'"],
       ["background_requests", "status = 'failed'", "status = 'failed'"],
     ];

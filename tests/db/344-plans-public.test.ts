@@ -54,7 +54,11 @@ afterAll(closePool);
 // 'custom_roles' added to the closed landing list after 'goals_per_rep' (pricing of 13 October 2026, pro and up; a built
 // capability of PLAN_CAPABILITIES); rechecked: nothing else changed (no new field, table, argument or grant; the grants
 // re-asserted: anon and authenticated only).
-const REVIEWED_BODY_MD5 = "32e88c76cc261c583d9a270da5632aa6";
+// REC-12 (migration 20261006021442_record_shares.sql; 32e88c76cc261c583d9a270da5632aa6 before): 021437's body with
+// 'record_sharing' added to the closed landing list after 'custom_roles' (owner (587) ב, pro and up; a built capability of
+// PLAN_CAPABILITIES); rechecked: nothing else changed (no new field, table, argument or grant; the grants re-asserted:
+// anon and authenticated only).
+const REVIEWED_BODY_MD5 = "c870aea627aa15c1a0dd411b30ae4ebb";
 
 type PublicPlan = Record<string, unknown> & { key: string; availability: string; limits: Record<string, unknown>; features: string[] };
 

@@ -72,6 +72,8 @@ export const ENTITY_LABELS: Record<string, string> = {
   custom_roles: "תפקיד מותאם",
   // PRM-04
   pipeline_access: "הרשאה לתהליך מכירה",
+  // REC-12
+  record_shares: "שיתוף רשומה",
   // APR-01 / APR-02
   approval_rules: "כלל אישור",
   approval_requests: "בקשת אישור",

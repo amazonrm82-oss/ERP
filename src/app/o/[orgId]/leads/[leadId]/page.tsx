@@ -11,6 +11,7 @@ import { ManualAutomationsButton } from "@/features/automations/components/manua
 import { SendEmailButton } from "@/features/record-email/components/send-email-button";
 import { SendSmsButton } from "@/features/record-sms/components/send-sms-button";
 import { FollowButton } from "@/features/followers/components/follow-button";
+import { ShareButton } from "@/features/record-shares/components/share-button";
 import { getFollowState } from "@/features/followers/queries";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -153,6 +154,10 @@ export default async function LeadPage({ params, searchParams }: Props) {
             <Badge tone={statusTone(status)}>{status?.name ?? "ללא סטטוס"}</Badge>
             <PrintButton />
             <FollowButton orgId={orgId} subject={{ kind: "lead", id: lead.id }} state={follow} />
+            {/* REC-12: share the record with a member (owners, admins, team managers); its reads wait in Suspense */}
+            <Suspense fallback={null}>
+              <ShareButton orgId={orgId} kind="lead" recordId={lead.id} role={context.role} userId={context.user.id} canWrite={context.canWrite} />
+            </Suspense>
             {context.canWrite ? <ManualAutomationsButton orgId={orgId} entity="lead" recordId={lead.id} /> : null}
             {/* EML-02: an email to the customer from a template, with the record's and the library's files; its reads wait in
                 Suspense so the page renders first */}

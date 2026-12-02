@@ -3628,3 +3628,40 @@ describe("pipeline permissions by role (PRM-04)", () => {
     }
   });
 });
+
+describe("record sharing by role (REC-12)", () => {
+  let org: string;
+  let lead: string;
+  const people: Record<string, { id: string; email: string }> = {};
+
+  beforeAll(async () => {
+    const owner = await createUser("rsrole-owner");
+    org = await createOrg(owner.id);
+    people.owner = owner;
+    for (const r of ["admin", "manager", "member", "viewer"] as const) people[r] = await addMember(org, owner.id, r, `rsrole-${r}`);
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"record_sharing\": true}' where organization_id = $1", [org]));
+    // the member's own lead (in no team: only owners and admins may share it; the manager does not manage it)
+    lead = await insertLead(people.member.id, org, { owner_id: people.member.id });
+  });
+
+  it("owners and admins share any record; a manager only records they may edit; members and viewers never", async () => {
+    for (const [r, user] of Object.entries(people)) {
+      const target = r === "viewer" ? people.member : people.viewer;
+      const add = asUser(user.id, async (q) =>
+        (await q<{ id: string }>("insert into public.record_shares (organization_id, lead_id, user_id, level) values ($1, $2, $3, 'view') returning id", [org, lead, target.id])).rows[0].id);
+      if (r === "owner") {
+        const id = await add;
+        const changed = await asUser(people.admin.id, async (q) => (await q("update public.record_shares set ends_on = current_date + 3 where id = $1", [id])).rowCount);
+        expect(changed).toBe(1);
+        for (const other of ["manager", "member"]) {
+          expect(await asUser(people[other].id, async (q) => (await q("update public.record_shares set level = 'view' where id = $1", [id])).rowCount), other).toBe(0);
+        }
+        // the viewer it names reads it and may leave it
+        expect(await asUser(people.viewer.id, (q) => count(q, "select 1 from public.record_shares where id = $1", [id]))).toBe(1);
+        expect(await asUser(people.viewer.id, async (q) => (await q("delete from public.record_shares where id = $1", [id])).rowCount)).toBe(1);
+      } else if (r !== "admin") {
+        expect((await pgError(add)).code, r).toBe("42501");
+      }
+    }
+  });
+});

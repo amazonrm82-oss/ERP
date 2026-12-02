@@ -1,7 +1,7 @@
 // Plan keys, prices and states (owner's pricing of 13 October 2026; it replaces the
 // temporary "everything open, high values" defaults). Mirrors migrations plan_pricing
 // (the seed), plan_trial_built_with (the changes of the owner's later decisions) and
-// plan_review_fixes, lead_distribution_plan, campaign_costs_plan, punch_cards_plan, meta_leads_plan, meeting_customer_reminders, document_templates, sms_b_send, review_requests, business_page, free_plan_quotes, recurring_billing, prefill_forms, sms_packs, validation_rules, computed_fields, branches, automation_chaining and approvals (the latest app.plan_key_defaults(): approvals): PLAN_VALUES = the seed with
+// plan_review_fixes, lead_distribution_plan, campaign_costs_plan, punch_cards_plan, meta_leads_plan, meeting_customer_reminders, document_templates, sms_b_send, review_requests, business_page, free_plan_quotes, recurring_billing, prefill_forms, sms_packs, validation_rules, computed_fields, branches, automation_chaining, approvals and record_shares (the latest app.plan_key_defaults(): record_shares): PLAN_VALUES = the seed with
 // those changes, PLAN_KEY_FALLBACK = the latest app.plan_key_defaults().
 // tests/unit/plan-keys.test.ts reads the migrations and compares; keep them in step.
 //
@@ -123,6 +123,8 @@ const FEATURES: Record<string, Record<SoldPlan, boolean>> = {
   dashboards: PRO_UP,
   goals_per_rep: PRO_UP, // a goal per rep and per team
   custom_roles: PRO_UP,
+  // REC-12 (owner, 30 November 2026, answer (587) ב): sharing a record with a member, pro and up
+  record_sharing: PRO_UP,
   view_seats: PRO_UP,
   telephony: PRO_UP,
   custom_objects: PRO_UP,
@@ -231,6 +233,8 @@ const WAVE2_FEATURE_LIST = [
   "automation_flows",
   // APR-01 (migration approvals)
   "approvals",
+  // REC-12 (migration record_shares)
+  "record_sharing",
 ] as const;
 const WAVE2_LIMIT_LIST = [
   "max_products", "max_price_lists", "max_quote_templates", "max_booking_pages", "max_booking_pages_per_user",

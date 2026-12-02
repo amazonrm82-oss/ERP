@@ -8,6 +8,7 @@ import { SendSmsButton } from "@/features/record-sms/components/send-sms-button"
 import { byGender } from "@/features/terminology/terms";
 import { RecordConsents } from "@/features/consents/components/record-consents";
 import { FollowButton } from "@/features/followers/components/follow-button";
+import { ShareButton } from "@/features/record-shares/components/share-button";
 import { getFollowState } from "@/features/followers/queries";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -164,6 +165,10 @@ export default async function ContactPage({ params, searchParams }: Props) {
           <>
             <PrintButton />
             <FollowButton orgId={orgId} subject={{ kind: "contact", id: contact.id }} state={follow} />
+            {/* REC-12: share the record with a member (owners, admins, team managers); its reads wait in Suspense */}
+            <Suspense fallback={null}>
+              <ShareButton orgId={orgId} kind="contact" recordId={contact.id} role={context.role} userId={context.user.id} canWrite={context.canWrite} />
+            </Suspense>
             {context.canWrite ? <ManualAutomationsButton orgId={orgId} entity="contact" recordId={contact.id} /> : null}
             {/* EML-02: an email to the customer from a template, with the record's and the library's files; its reads wait in
                 Suspense so the page renders first */}

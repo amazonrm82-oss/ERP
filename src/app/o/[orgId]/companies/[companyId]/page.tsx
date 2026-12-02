@@ -1,4 +1,6 @@
+import { Suspense } from "react";
 import { FollowButton } from "@/features/followers/components/follow-button";
+import { ShareButton } from "@/features/record-shares/components/share-button";
 import { createdLineText } from "@/features/imports/history";
 import { ManualAutomationsButton } from "@/features/automations/components/manual-automations-button";
 import { getFollowState } from "@/features/followers/queries";
@@ -118,6 +120,10 @@ export default async function CompanyPage({ params, searchParams }: Props) {
           <>
             <PrintButton />
             <FollowButton orgId={orgId} subject={{ kind: "company", id: company.id }} state={follow} />
+            {/* REC-12: share the record with a member (owners, admins, team managers); its reads wait in Suspense */}
+            <Suspense fallback={null}>
+              <ShareButton orgId={orgId} kind="company" recordId={company.id} role={context.role} userId={context.user.id} canWrite={context.canWrite} />
+            </Suspense>
             {context.canWrite ? <ManualAutomationsButton orgId={orgId} entity="company" recordId={company.id} /> : null}
           </>
         }

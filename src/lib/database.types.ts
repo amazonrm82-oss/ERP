@@ -1419,6 +1419,22 @@ export type PipelineAccessRow = {
   updated_at: string;
 };
 
+// REC-12: one record shared with one member (migration record_shares); exactly one of the four record ids.
+export type RecordShareRow = {
+  id: string;
+  organization_id: string;
+  lead_id: string | null;
+  contact_id: string | null;
+  company_id: string | null;
+  deal_id: string | null;
+  user_id: string;
+  level: string;
+  ends_on: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 export type TeamRow = {
   id: string;
   organization_id: string;
@@ -4039,6 +4055,21 @@ export type Database = {
           level: string;
         },
         { level?: string }
+      >;
+      // REC-12: only the level and the last day change (column-level grants)
+      record_shares: Table<
+        RecordShareRow,
+        {
+          organization_id: string;
+          lead_id?: string | null;
+          contact_id?: string | null;
+          company_id?: string | null;
+          deal_id?: string | null;
+          user_id: string;
+          level: string;
+          ends_on?: string | null;
+        },
+        { level?: string; ends_on?: string | null }
       >;
       // BRN-01: the organization is fixed (column-level grants)
       branches: Table<

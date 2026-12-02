@@ -469,6 +469,8 @@ describe("collection screen (COL-01)", () => {
         { t, name: `${t}_role_limit_select`, cmd: "r", permissive: false },
         { t, name: `${t}_role_limit_update`, cmd: "w", permissive: false },
         { t, name: `${t}_select`, cmd: "r", permissive: true },
+        // REC-12 (021439): a share adds reading for the member it names; owners and admins read everything already
+        { t, name: `${t}_shared_select`, cmd: "r", permissive: true },
       ]),
       { t: "payments", name: "payments_select", cmd: "r", permissive: true },
     ]);

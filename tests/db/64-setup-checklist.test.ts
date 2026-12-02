@@ -1136,6 +1136,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // PRM-03 redefines public.plans_public() of _team_booking_pages.sql and the PRM-01 key helpers (app.has_grant,
       // app.can_export, app.can_import ...) last (custom_roles on the landing list; a denied key is off)
       "_custom_roles.sql",
+      // REC-12 redefines app.plan_key_defaults() of _approvals.sql and public.plans_public() of _custom_roles.sql last
+      "_record_shares.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

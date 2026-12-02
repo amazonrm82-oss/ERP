@@ -11,6 +11,7 @@ import { SendEmailButton } from "@/features/record-email/components/send-email-b
 import { SendSmsButton } from "@/features/record-sms/components/send-sms-button";
 import { byGender } from "@/features/terminology/terms";
 import { FollowButton } from "@/features/followers/components/follow-button";
+import { ShareButton } from "@/features/record-shares/components/share-button";
 import { getFollowState } from "@/features/followers/queries";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
@@ -214,6 +215,10 @@ export default async function DealPage({ params, searchParams }: Props) {
             <Badge tone={status.tone}>{status.label}</Badge>
             <PrintButton />
             <FollowButton orgId={orgId} subject={{ kind: "deal", id: deal.id }} state={follow} />
+            {/* REC-12: share the record with a member (owners, admins, team managers); its reads wait in Suspense */}
+            <Suspense fallback={null}>
+              <ShareButton orgId={orgId} kind="deal" recordId={deal.id} role={context.role} userId={context.user.id} canWrite={context.canWrite} />
+            </Suspense>
             {dealBillingId ? (
               <TextLink href={recurringBillingPath(orgId, dealBillingId)} className="text-sm">
                 החיוב החוזר

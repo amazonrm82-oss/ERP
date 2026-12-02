@@ -90,6 +90,8 @@ export const PLAN_CAPABILITIES: readonly PlanCapability[] = [
   { feature: "dashboards", label: "דשבורדים מדוחות שמורים, עם שיתוף לפי תפקיד", built: true },
   { feature: "goals_per_rep", label: "יעד לכל נציג ולכל צוות", built: true },
   { feature: "custom_roles", label: "תפקידים מותאמים", built: true },
+  // REC-12 (owner, 30 November 2026, answer (587) ב): pro and up
+  { feature: "record_sharing", label: "שיתוף רשומה עם משתמש מסוים, לצפייה או לעריכה", built: true },
   // PRM-01
   { feature: "granular_permissions", label: "הרשאות נקודתיות למשתמש", built: true },
   // FLD-11 (owner, 26 November 2026, answer (527) ב): pro and up
