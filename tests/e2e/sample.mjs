@@ -224,3 +224,47 @@ export async function sampleScreens(orgId) {
     onboarding: "/onboarding",
   };
 }
+
+/**
+ * E2E-05: the screens built after the first baselines (AUT-13 builder, CAL-15 team booking page). They get a business
+ * of their own (a second sample), so a team, a booking page or a rule never shows up on the main screens' shots.
+ * Returns the paths of its screens; the platform screens (ADM-06, TRU-05, ADM-07) are named in tests/visual/run.mjs.
+ */
+export async function seedNewScreens(orgId, email) {
+  const [{ id: me }] = await sql("select id from auth.users where email = $1", [email]);
+  // the rep's own hours every day, so the team page is published whatever the day of the run
+  const hours = Object.fromEntries(["sun", "mon", "tue", "wed", "thu", "fri", "sat"].map((d) => [d, [{ start: "08:00", end: "20:00" }]]));
+  await sql("update public.profiles set working_hours = $2 where id = $1", [me, JSON.stringify(hours)]);
+  const [{ id: team }] = await sql("insert into public.teams (organization_id, name) values ($1, 'צוות ייעוץ') returning id", [orgId]);
+  await sql("insert into public.team_members (organization_id, team_id, user_id, is_manager) values ($1, $2, $3, true)", [orgId, team, me]);
+  const [{ id: type }] = await sql("select id from public.meeting_types where organization_id = $1 order by position, id limit 1", [orgId]);
+  const [{ token }] = await sql(
+    `insert into public.booking_pages (organization_id, team_id, title, intro, meeting_type_id)
+     values ($1, $2, 'פגישת ייעוץ', 'בוחרים זמן פנוי, ואחד היועצים שלנו יחזור אליכם.', $3) returning token`,
+    [orgId, team, type],
+  );
+  // a rule with a wait and a branch: the builder's cards (AUT-13)
+  const task = (title) => ({ type: "create_task", title, task_type: "call", assign: "owner", due_in_minutes: 15 });
+  const [{ id: rule }] = await sql(
+    `insert into public.automations (organization_id, name, entity_type, trigger_type, trigger_config, actions, created_by)
+     values ($1, 'ליד חדש: מעקב אחרי יומיים', 'lead', 'created', '{}', $2, $3) returning id`,
+    [
+      orgId,
+      JSON.stringify([
+        { type: "wait", amount: 2, unit: "days" },
+        { type: "branch_if", conditions: [{ field: "owner_id", op: "empty" }] }, // "אין אחראי", a condition the builder offers
+        task("לשבץ אחראי ל{{name}}"),
+        { type: "branch_else" },
+        task("להתקשר ל{{name}}"),
+        { type: "branch_end" },
+      ]),
+      me,
+    ],
+  );
+  const org = `/o/${orgId}`;
+  return {
+    "automation-builder": `${org}/settings/automations/${rule}/edit`,
+    "booking-settings": `${org}/settings/booking`,
+    "booking-public": `/f/book/${token}`,
+  };
+}

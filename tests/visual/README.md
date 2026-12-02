@@ -4,6 +4,10 @@ Every push photographs the main screens and the design gallery (`/admin/design`)
 and compares them with the baselines in `tests/visual/baseline/`. An unexpected change in appearance
 fails the CI job `e2e`, so `promote` does not move `production`. Since the UX-01 phone fix it also photographs the
 lead side panel open as the phone's bottom sheet at 360x640 and 390x844 (`SHEET_SHOTS`, the screen as shown).
+Since E2E-05 (2 December 2026) it also photographs the newer screens (`NEW_SCREENS`): the automation builder (AUT-13), the
+team booking page in the settings and as the customer sees it (CAL-15), the platform's templates and rollout flags (ADM-06),
+health scores (TRU-05, the list and one business's card) and costs (ADM-07). The business screens are on a second sample
+business (`seedNewScreens` in `../e2e/sample.mjs`), so they never change the main screens' shots.
 
 בכל דחיפה מצולמים המסכים הראשיים וגלריית העיצוב ברוחב 360 ו-1280, ומושווים לתמונות הבסיס
 שב-`tests/visual/baseline/`. שינוי לא צפוי במראה מכשיל את `e2e`, ולכן `production` לא מתקדם.
@@ -78,8 +82,10 @@ run itself is replaced, in the page only, before the shot (`stabilize.mjs`):
 - **The sample** (`tests/e2e/sample.mjs`): tasks are due on the business's own days (yesterday 12:00,
   today 23:59, tomorrow, in three days), so they fall in the same groups at any hour; the calendar opens
   on the fixed week of 12 October 2026, where the sample's meetings are.
-- **Per screen**: `HIDE` in `run.mjs` hides a selector on one screen when masking text is not enough.
-  It is empty today; add an entry with its reason rather than raising a threshold.
+- **Per screen**: `HIDE` in `run.mjs` hides a selector on one screen when masking text is not enough
+  (the place is kept), and `DROP` removes one whose height changes from run to run (the free times of the
+  booking page, the lists of every business on the platform's health and costs screens). Add an entry with
+  its reason rather than raising a threshold.
 
 Not masked on purpose: names, amounts, counts, statuses, colours and layout, which are what the
 comparison is for.

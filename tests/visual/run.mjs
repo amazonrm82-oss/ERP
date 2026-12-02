@@ -36,9 +36,37 @@ export const SHEET_SHOTS = [
 ];
 const sheetShotName = (shot) => `${shot.name}-${shot.width}x${shot.height}.png`;
 
-// Extra things hidden on one screen when masking text is not enough (CSS selectors).
+// E2E-05 (owner, 2 December 2026): screens built after the first baselines. The two business screens and the public
+// booking page are on a second sample business (seedNewScreens), so a team, a booking page or a rule never changes the
+// main screens' shots; the platform screens are the staff member's. `element` photographs one card, not the page.
+export const NEW_SCREENS = [
+  { name: "automation-builder", as: "owner" }, // AUT-13: a rule with a wait and a branch, in the builder
+  { name: "booking-settings", as: "owner" }, // CAL-15: a team booking page in the settings
+  { name: "booking-public", as: "anon" }, // CAL-15: the team page the customer opens
+  { name: "admin-templates", as: "staff", path: "/admin/templates" }, // ADM-06
+  { name: "admin-rollout", as: "staff", path: "/admin/rollout" }, // ADM-06
+  { name: "admin-health", as: "staff", path: "/admin/health" }, // TRU-05
+  { name: "admin-org-health", as: "staff", element: '[aria-labelledby="health"]' }, // TRU-05: the second business's card
+  { name: "admin-costs", as: "staff", path: "/admin/costs" }, // ADM-07
+];
+
+// Extra things hidden on one screen when masking text is not enough (CSS selectors; the place is kept).
 // Add one here, with the reason, rather than raising a threshold.
-const HIDE = {};
+const HIDE = {
+  // the page's link carries its random token
+  "booking-settings": ["input[readonly]"],
+  // counts of every business in the database (the browser flow's included)
+  "admin-health": [".mb-5.grid"],
+};
+
+// Regions removed (display: none) because their HEIGHT changes from run to run.
+const DROP = {
+  // the free times depend on the day and hour of the run (and on holidays in that week)
+  "booking-public": ['section[aria-labelledby="booking-times"] ol', 'section[aria-labelledby="booking-times"] > p.text-md'],
+  // one row per business in the database, the browser flow's included
+  "admin-health": ['[aria-labelledby="health-list"]'],
+  "admin-costs": ['[role="region"][aria-label="עלויות לפי ארגון"]', 'nav[aria-label="דפים"]'],
+};
 
 const mode = process.argv[2];
 const dry = process.argv.includes("--dry");
@@ -51,11 +79,17 @@ async function pngs(dir) {
   return existsSync(dir) ? (await readdir(dir)).filter((n) => n.endsWith(".png")).sort() : [];
 }
 
-const shotNames = [...SCREEN_NAMES.flatMap((s) => WIDTHS.map((w) => `${s}-${w}.png`)), ...SHEET_SHOTS.map(sheetShotName)];
+const shotNames = [
+  ...SCREEN_NAMES.flatMap((s) => WIDTHS.map((w) => `${s}-${w}.png`)),
+  ...SHEET_SHOTS.map(sheetShotName),
+  ...NEW_SCREENS.flatMap((s) => WIDTHS.map((w) => `${s.name}-${w}.png`)),
+];
 
 if (dry) {
   const plan = planComparison(await pngs(BASELINE), shotNames);
-  console.log(`mode: ${mode}; ${shotNames.length} shots (${SCREEN_NAMES.length} screens x ${WIDTHS.join("/")}px + ${SHEET_SHOTS.length} phone sheets)`);
+  console.log(
+    `mode: ${mode}; ${shotNames.length} shots (${SCREEN_NAMES.length + NEW_SCREENS.length} screens x ${WIDTHS.join("/")}px + ${SHEET_SHOTS.length} phone sheets)`,
+  );
   console.log(`baseline: ${BASELINE}`);
   if (plan.seed) console.log("no baseline yet: compare would only hand over fresh shots");
   console.log(`compare: ${plan.pairs.length}, new: ${plan.added.length}, gone: ${plan.removed.length}`);
@@ -64,7 +98,7 @@ if (dry) {
 }
 
 const { chromium } = await import("playwright");
-const { APP, createSample, createStaff, refuseRemote, sampleScreens, signIn } = await import("../e2e/sample.mjs");
+const { APP, createSample, createStaff, refuseRemote, sampleScreens, seedNewScreens, signIn } = await import("../e2e/sample.mjs");
 refuseRemote("the screenshot comparison");
 
 await rm(OUT, { recursive: true, force: true });
@@ -95,15 +129,16 @@ async function newPage(width, height = 800) {
   return context.newPage();
 }
 
-async function photograph(page, name, width, { file: fileName, fullPage = true } = {}) {
+async function photograph(page, name, width, { file: fileName, fullPage = true, element } = {}) {
   await page.waitForLoadState("networkidle");
   await page.evaluate(() => document.fonts.ready.then(() => true));
-  await page.evaluate(stabilizePage, { css: STABLE_CSS, patterns: MASK_PATTERNS, mask: MASK, hide: HIDE[name] ?? [] });
+  await page.evaluate(stabilizePage, { css: STABLE_CSS, patterns: MASK_PATTERNS, mask: MASK, hide: HIDE[name] ?? [], drop: DROP[name] ?? [] });
   // two frames: the masked text is laid out before the picture is taken
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   const file = join(OUT, "actual", fileName ?? `${name}-${width}.png`);
   // caret: "initial": the caret is already hidden by STABLE_CSS, injected after hydration
-  await page.screenshot({ path: file, fullPage, animations: "disabled", caret: "initial" });
+  if (element) await page.locator(element).screenshot({ path: file, animations: "disabled", caret: "initial" });
+  else await page.screenshot({ path: file, fullPage, animations: "disabled", caret: "initial" });
   return file;
 }
 
@@ -158,6 +193,35 @@ for (const shot of SHEET_SHOTS) {
   };
   await take();
   takers.set(sheetShotName(shot), take);
+}
+
+// E2E-05: the newer screens. The second business's owner signs in once, before any shot, so a count of sign-ins
+// (TRU-05's card) is the same on the first take and on a retake.
+const second = await newPage(1280);
+const secondSample = await createSample(second);
+await second.context().close();
+const newPaths = await seedNewScreens(secondSample.orgId, secondSample.email);
+newPaths["admin-org-health"] = `/admin/orgs/${secondSample.orgId}`;
+const secondSetup = await newPage(1280);
+await signIn(secondSetup, secondSample.email);
+const secondCookies = await secondSetup.context().cookies();
+await secondSetup.context().close();
+for (const width of WIDTHS) {
+  const pages = { owner: await newPage(width), staff: await newPage(width), anon: await newPage(width) };
+  await pages.owner.context().addCookies(secondCookies);
+  await pages.staff.context().addCookies(staffCookies);
+  for (const screen of NEW_SCREENS) {
+    const page = pages[screen.as];
+    const path = screen.path ?? newPaths[screen.name];
+    if (!path) throw new Error(`no path for screen ${screen.name}`);
+    const take = async () => {
+      await page.goto(`${APP}${path}`);
+      if (screen.element) await page.locator(screen.element).waitFor();
+      return photograph(page, screen.name, width, { element: screen.element });
+    };
+    await take();
+    takers.set(`${screen.name}-${width}.png`, take);
+  }
 }
 
 const summary = [];

@@ -2007,6 +2007,33 @@ try {
   const editedRule = await sql("select conditions, actions from public.automations where id = $1", [builtRuleUrl.split("/").pop()]);
   if (editedRule[0].conditions[0].value !== "5000000" || editedRule[0].actions[0].type !== "add_tag") throw new Error("the edited rule was not saved as expected");
 
+  step("automations: the visual builder puts a wait card before the action; the rule's page shows the same cards (AUT-13)");
+  await ownerDesk.goto(`${orgUrl}/settings/automations/new`);
+  await ownerDesk.getByLabel("שם האוטומציה").fill("עסקה חדשה: VIP אחרי יומיים");
+  await ownerDesk.getByLabel("מה קורה").selectOption("deal:created");
+  await ownerDesk.getByRole("button", { name: "הוספת צעד בתחילת האוטומציה" }).click();
+  await ownerDesk.getByRole("group", { name: "הוספה בתחילת האוטומציה" }).getByRole("button", { name: "המתנה", exact: true }).click();
+  await ownerDesk.getByRole("heading", { name: /צעד 1 · המתנה/ }).waitFor();
+  await ownerDesk.getByLabel("כמה זמן (צעד 1)").fill("2");
+  // the action the new rule started with is now step 2
+  await ownerDesk.getByLabel("סוג פעולה 2").selectOption("add_tag");
+  await ownerDesk.getByLabel("תגית").selectOption({ label: "VIP" });
+  await ownerDesk.getByText("סוף", { exact: true }).waitFor();
+  await shot(ownerDesk, "62b-flow-builder-1280");
+  await ownerDesk.getByRole("button", { name: "שמירה והפעלה" }).click();
+  await ownerDesk.waitForURL(/\/settings\/automations\/[0-9a-f-]{36}$/);
+  const flowRuleId = ownerDesk.url().split("/").pop();
+  // the saved rule reads as the builder's cards, read only (owner (601) ב)
+  await ownerDesk.getByRole("heading", { name: /צעד 1/ }).first().waitFor();
+  await ownerDesk.getByRole("heading", { name: /צעד 2/ }).first().waitFor();
+  if (await ownerDesk.getByRole("button", { name: /הוספת צעד/ }).count()) throw new Error("the rule's page offers to add steps");
+  const [flowRule] = await sql("select actions from public.automations where id = $1", [flowRuleId]);
+  if (flowRule.actions.length !== 2 || flowRule.actions[0].type !== "wait" || Number(flowRule.actions[0].amount) !== 2 || flowRule.actions[1].type !== "add_tag") {
+    throw new Error(`the flow was not saved as built: ${JSON.stringify(flowRule.actions)}`);
+  }
+  // off again, so the later steps' new deals do not start waits
+  await sql("update public.automations set is_active = false where id = $1", [flowRuleId]);
+
   // ---------------------------------------------------------------- section 7: notifications
   step("notifications: the bell updates live when a task is assigned");
   await invitee.goto(`${orgUrl}/companies`);
@@ -2297,6 +2324,62 @@ try {
   await staffPhone.goto(`${APP}/admin/orgs`);
   await shot(staffPhone, "103-admin-orgs-360");
   if (await staffPhone.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)) throw new Error("admin page scrolls sideways at 360px");
+
+  step("platform: templates and rollout flags (ADM-06), health scores (TRU-05), costs (ADM-07)");
+  const sideways = (page) => page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+  await staff.goto(`${APP}/admin/templates`);
+  await staff.getByRole("heading", { name: "תבניות", level: 1 }).waitFor();
+  await staff.getByRole("heading", { name: "תבניות וערכות ענף" }).waitFor();
+  await staff.getByRole("heading", { name: "תבניות אוטומציה" }).waitFor();
+  await staff.getByRole("heading", { name: "תבנית אוטומציה חדשה" }).waitFor();
+  await staff.locator('[aria-labelledby="industry-templates"] a').first().click();
+  await staff.waitForURL(/\/admin\/templates\/industry\//);
+  await staff.getByRole("heading", { name: "גרסאות" }).waitFor();
+  await shot(staff, "103a-admin-template-1280");
+  await staffPhone.goto(`${APP}/admin/templates`);
+  await staffPhone.getByRole("heading", { name: "תבניות וערכות ענף" }).waitFor();
+  if (await sideways(staffPhone)) throw new Error("the templates screen scrolls sideways at 360px");
+  // a rollout flag: off, 0%, so it opens nothing for any business; saving again updates the same key
+  await staff.goto(`${APP}/admin/rollout`);
+  await staff.getByRole("heading", { name: "דגלי השקה", level: 1 }).waitFor();
+  const newFlag = staff.locator('[aria-labelledby="rollout-new"]');
+  await newFlag.getByLabel("מפתח").fill("e2e_flow_check");
+  await newFlag.getByLabel("תיאור").fill("בדיקת זרימה: דגל כבוי");
+  await newFlag.getByLabel("אחוז העסקים").fill("0");
+  await newFlag.getByRole("button", { name: "שמירה" }).click();
+  await expectText(staff, "הדגל נשמר");
+  await staff.reload();
+  await staff.locator('[aria-labelledby="rollout-list"]').getByText("e2e_flow_check", { exact: true }).first().waitFor();
+  await shot(staff, "103b-admin-rollout-1280");
+  // the health score: the list, and the card of this business
+  await staff.goto(`${APP}/admin/health`);
+  await staff.getByRole("heading", { name: "בריאות ארגונים", level: 1 }).waitFor();
+  await expectText(staff, "ארגונים פעילים");
+  await staffPhone.goto(`${APP}/admin/health`);
+  await staffPhone.getByRole("heading", { name: "בריאות ארגונים", level: 1 }).waitFor();
+  if (await sideways(staffPhone)) throw new Error("the health screen scrolls sideways at 360px");
+  await staff.goto(`${APP}/admin/orgs/${orgUrl.split("/o/")[1]}`);
+  const healthCard = staff.locator('[aria-labelledby="health"]');
+  await healthCard.getByRole("heading", { name: "בריאות הארגון" }).waitFor();
+  await healthCard.getByText("מתוך 100").waitFor();
+  await staff.locator('[aria-labelledby="costs"]').getByRole("heading", { name: "עלויות מול תשלום" }).waitFor();
+  // costs: a unit price is set and cleared again (logged), the table of businesses stays readable
+  await staff.goto(`${APP}/admin/costs`);
+  await staff.getByRole("heading", { name: "עלויות", level: 1 }).waitFor();
+  await staff.getByRole("region", { name: "עלויות לפי ארגון" }).waitFor();
+  const smsPrice = staff.locator('[aria-labelledby="unit-prices"] form').first();
+  await smsPrice.getByLabel("מחיר בשקלים, לפני מע״מ").fill("0.06");
+  await smsPrice.getByRole("button", { name: "שמירה" }).click();
+  await smsPrice.getByText("נשמר.").waitFor();
+  const [priced] = await sql("select count(*)::int as n from app.platform_log where action = 'unit_price.set'");
+  if (priced.n < 1) throw new Error("setting a unit price was not logged");
+  await smsPrice.getByLabel("מחיר בשקלים, לפני מע״מ").fill("");
+  await smsPrice.getByRole("button", { name: "שמירה" }).click();
+  await smsPrice.getByText("המחיר נמחק.").waitFor();
+  await shot(staff, "103c-admin-costs-1280");
+  await staffPhone.goto(`${APP}/admin/costs`);
+  await staffPhone.getByRole("heading", { name: "עלויות", level: 1 }).waitFor();
+  if (await sideways(staffPhone)) throw new Error("the costs screen scrolls sideways at 360px");
 
   step("design gallery: every shared component, light and dark, 360px and 1280px (DSN-07, DSN-08)");
   await staff.goto(`${APP}/admin/design`);
@@ -2644,6 +2727,57 @@ try {
   const [{ n: queued }] = await sql("select count(*)::int as n from app.orphan_files where storage_path = $1", [orphanPath]);
   console.log("orphan file removed from storage:", objectGone, "queue left:", queued);
   if (!objectGone || queued !== 0) throw new Error("the nightly file cleanup did not remove the object");
+
+  step("team booking page: the sales team's page offers its reps' free times; a booking goes to a rep of the team (CAL-15)");
+  const orgId = orgUrl.split("/o/")[1].split("/")[0];
+  // the rep's own hours (CAL-09): every day 08:00-20:00, so the page has free times at any hour of the run's week
+  await sql(
+    "update public.profiles set working_hours = $2 where id = (select id from auth.users where email = $1)",
+    [inviteeEmail, JSON.stringify(Object.fromEntries(["sun", "mon", "tue", "wed", "thu", "fri", "sat"].map((d) => [d, [{ start: "08:00", end: "20:00" }]])))],
+  );
+  await lost.goto(`${orgUrl}/settings/booking`);
+  await lost.getByRole("heading", { name: "דפי קביעת תור" }).first().waitFor();
+  await lost.getByRole("button", { name: "דף קביעת תור חדש" }).first().click();
+  const newBooking = lost.getByRole("dialog", { name: "דף קביעת תור חדש" });
+  await newBooking.getByLabel("כותרת הדף").fill("פגישת ייעוץ עם הצוות");
+  await newBooking.getByLabel("סוג הפגישה").selectOption({ index: 1 });
+  await newBooking.getByLabel("דף לצוות (לא חובה)").selectOption({ label: "צוות מכירות" });
+  // a team page has no single rep to pick
+  if (await newBooking.getByLabel("עם מי נקבעת הפגישה").count()) throw new Error("a team page still asks for one rep");
+  await newBooking.getByRole("button", { name: "יצירת הדף" }).click();
+  await newBooking.waitFor({ state: "hidden", timeout: 15000 });
+  await expectText(lost, "פגישת ייעוץ עם הצוות");
+  await expectText(lost, "הנציגים הפנויים");
+  await shot(lost, "118-team-booking-settings-360");
+  const [teamPage] = await sql(
+    "select bp.token, bp.user_id, t.name as team from public.booking_pages bp join public.teams t on t.id = bp.team_id where bp.organization_id = $1 and bp.title = 'פגישת ייעוץ עם הצוות'",
+    [orgId],
+  );
+  if (!teamPage || teamPage.user_id !== null || teamPage.team !== "צוות מכירות") throw new Error(`the team page was not saved as a team page: ${JSON.stringify(teamPage)}`);
+  const customer = await newPage(360);
+  await customer.goto(`${APP}/f/book/${teamPage.token}`);
+  await customer.getByRole("heading", { name: "בחרו זמן" }).waitFor();
+  const times = customer.locator('section[aria-labelledby="booking-times"] ol a');
+  for (let week = 0; week < 3 && (await times.count()) === 0; week++) await customer.getByRole("link", { name: /השבוע הבא/ }).click();
+  if ((await times.count()) === 0) throw new Error("the team page offers no free time in three weeks");
+  await shot(customer, "119-team-booking-public-360");
+  await times.first().click();
+  await customer.getByLabel("שם מלא").fill("לקוח תור צוות");
+  await customer.getByLabel("טלפון").fill("058-7770001");
+  // a form sent within a few seconds of opening is answered like a booking but kept as spam (CAL-10)
+  await customer.waitForTimeout(3500);
+  await customer.getByRole("button", { name: "קביעת הפגישה" }).click();
+  await customer.getByText("הפגישה נקבעה").first().waitFor({ timeout: 15000 });
+  // the personal link comes only with a real booking
+  await customer.getByText("קישור אישי לביטול או לשינוי").waitFor();
+  const [teamBooked] = await sql(
+    `select u.email from public.meetings m join auth.users u on u.id = m.owner_id
+     where m.organization_id = $1 and m.status = 'planned' and m.lead_id = (select id from public.leads where organization_id = $1 and full_name = 'לקוח תור צוות' limit 1)`,
+    [orgId],
+  );
+  console.log("team booking went to:", teamBooked?.email);
+  if (teamBooked?.email !== inviteeEmail) throw new Error("the team booking did not go to the team's rep");
+  await customer.context().close();
 
   step("handover: an admin moves all of a member's records to another user");
   await lost.goto(`${orgUrl}/settings/users`);

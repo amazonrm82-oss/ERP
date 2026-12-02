@@ -53,12 +53,18 @@ export function maskText(text, patterns = MASK_PATTERNS) {
 /**
  * Runs in the page (page.evaluate): replaces every changing text with the placeholder,
  * fixes date and time inputs, freezes media, and adds the stable CSS.
- * @param {{ css: string, patterns: string[], mask: string, hide: string[] }} args
+ * `hide` keeps a region's place (visibility: hidden); `drop` removes it (display: none), for a region whose height
+ * depends on the hour of the run or on other businesses in the database.
+ * @param {{ css: string, patterns: string[], mask: string, hide: string[], drop?: string[] }} args
  */
-export function stabilizePage({ css, patterns, mask, hide }) {
+export function stabilizePage({ css, patterns, mask, hide, drop = [] }) {
   const style = document.createElement("style");
   style.setAttribute("data-visual-test", "");
-  style.textContent = css + hide.map((s) => `${s} { visibility: hidden !important; }`).join("\n");
+  style.textContent =
+    css +
+    hide.map((s) => `${s} { visibility: hidden !important; }`).join("\n") +
+    "\n" +
+    drop.map((s) => `${s} { display: none !important; }`).join("\n");
   document.head.appendChild(style);
   const re = new RegExp(patterns.map((p) => `(?:${p})`).join("|"), "gu");
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
