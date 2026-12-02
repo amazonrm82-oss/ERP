@@ -108,6 +108,7 @@ describe("custom roles reach the definer paths (review of PRM-03 / PRM-04)", () 
     const narrow = await makeRole("מנהל שלו בלבד", "manager", { deal: { edit: "own" }, lead: { delete: "none" } });
     await assign(manager, narrow);
     expect((await pgError(line())).code).toBe("42501");
+    expect((await asUser(manager.id, (q) => q("update public.deal_lines set description = description where deal_id = $1", [deal]))).rowCount).toBe(0);
     expect((await pgError(quote())).code).toBe("42501");
     expect((await asUser(manager.id, (q) => q("delete from public.deal_lines where deal_id = $1", [deal]))).rowCount).toBe(0);
     // merging two leads needs the duplicate in the delete scope
@@ -117,6 +118,46 @@ describe("custom roles reach the definer paths (review of PRM-03 / PRM-04)", () 
     await assign(manager, null);
     await quote();
     expect((await asUser(manager.id, (q) => q("delete from public.deal_lines where deal_id = $1", [deal]))).rowCount).toBe(1);
+  });
+
+  it("M1: the child tables (deal contacts, contact channels and companies, checklist steps) follow the edit scope", async () => {
+    const ids = await asAdmin(async (q) => {
+      const one = async (sql: string, params: unknown[]) => (await q<{ id: string }>(sql, params)).rows[0].id;
+      const contact = await one("insert into public.contacts (organization_id, first_name, owner_id, team_id) values ($1, 'איש', $2, $3) returning id", [org, m2.id, teamT]);
+      const other = await one("insert into public.contacts (organization_id, first_name, owner_id, team_id) values ($1, 'אחר', $2, $3) returning id", [org, m2.id, teamT]);
+      const company = await one("insert into public.companies (organization_id, name, owner_id, team_id) values ($1, 'חברה', $2, $3) returning id", [org, m2.id, teamT]);
+      const company2 = await one("insert into public.companies (organization_id, name, owner_id, team_id) values ($1, 'חברה ב', $2, $3) returning id", [org, m2.id, teamT]);
+      const deal = await one("insert into public.deals (organization_id, name, pipeline_id, stage_id, owner_id, team_id) values ($1, 'ע', $2, $3, $4, $5) returning id", [org, pipe.pipelineId, pipe.stages[0].id, m2.id, teamT]);
+      const task = await one("insert into public.tasks (organization_id, title, owner_id, team_id) values ($1, 'מ', $2, $3) returning id", [org, m2.id, teamT]);
+      await q("insert into public.deal_contacts (organization_id, deal_id, contact_id) values ($1, $2, $3)", [org, deal, contact]);
+      await q("insert into public.contact_channels (organization_id, contact_id, kind, value) values ($1, $2, 'email', 'a@example.test')", [org, contact]);
+      await q("insert into public.contact_companies (organization_id, contact_id, company_id) values ($1, $2, $3)", [org, contact, company]);
+      await q("insert into public.task_checklist_items (organization_id, task_id, title) values ($1, $2, 'שלב')", [org, task]);
+      return { contact, other, company2, deal, task };
+    });
+    type Child = { table: string; where: string; set: string; insert: [string, unknown[]] };
+    const children: Child[] = [
+      { table: "deal_contacts", where: `deal_id = '${ids.deal}'`, set: "role = role", insert: ["insert into public.deal_contacts (organization_id, deal_id, contact_id) values ($1, $2, $3)", [org, ids.deal, ids.other]] },
+      { table: "contact_channels", where: `contact_id = '${ids.contact}'`, set: "value = value", insert: ["insert into public.contact_channels (organization_id, contact_id, kind, value) values ($1, $2, 'email', 'b@example.test')", [org, ids.contact]] },
+      { table: "contact_companies", where: `contact_id = '${ids.contact}'`, set: "title = title", insert: ["insert into public.contact_companies (organization_id, contact_id, company_id) values ($1, $2, $3)", [org, ids.contact, ids.company2]] },
+      { table: "task_checklist_items", where: `task_id = '${ids.task}'`, set: "title = title", insert: ["insert into public.task_checklist_items (organization_id, task_id, title) values ($1, $2, 'שני')", [org, ids.task]] },
+    ];
+    const narrow = await makeRole("מנהל בלי ילדים", "manager", { deal: { edit: "own" }, contact: { edit: "own" }, task: { edit: "own" } });
+    await assign(manager, narrow);
+    for (const c of children) {
+      expect(await asUser(manager.id, (q) => q(`select 1 from public.${c.table} where ${c.where}`)).then((r) => r.rowCount), `${c.table} read`).toBe(1);
+      expect((await pgError(asUser(manager.id, (q) => q(c.insert[0], c.insert[1])))).code, `${c.table} insert`).toBe("42501");
+      expect(await asUser(manager.id, async (q) => (await q(`update public.${c.table} set ${c.set} where ${c.where}`)).rowCount), `${c.table} update`).toBe(0);
+      expect(await asUser(manager.id, async (q) => (await q(`delete from public.${c.table} where ${c.where}`)).rowCount), `${c.table} delete`).toBe(0);
+    }
+    await assign(manager, null);
+    for (const c of children) {
+      await asUser(manager.id, (q) => q(c.insert[0], c.insert[1]));
+      expect(await asUser(manager.id, async (q) => (await q(`update public.${c.table} set ${c.set} where ${c.where}`)).rowCount), `${c.table} update`).toBeGreaterThan(0);
+    }
+    expect(await asUser(manager.id, async (q) => (await q(`delete from public.task_checklist_items where task_id = $1`, [ids.task])).rowCount)).toBe(2);
+    expect(await asUser(manager.id, async (q) => (await q(`delete from public.deal_contacts where deal_id = $1`, [ids.deal])).rowCount)).toBe(2);
+    expect(await asUser(manager.id, async (q) => (await q(`delete from public.contact_channels where contact_id = $1`, [ids.contact])).rowCount)).toBe(2);
   });
 
   it("M3, M4: an admin-based role is the owner's, and denies only the keys every path asks", async () => {
