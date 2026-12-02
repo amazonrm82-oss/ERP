@@ -179,6 +179,15 @@ and build this CRM here instead. The old code is preserved on the branch
   previews, no cookies. `org_document_settings.document_delivery` (system|provider, 021325) works since DOC-15 part 3 (below). In the
   eslint allow-list. The advisor's findings on
   the four staff definers and the two app tables are expected.
+  Owner, 2 December 2026, answers (633) א, (634) א, (635) א, (636) א, (637) א (approved, not built yet; each needs its own "In use" line
+  once built, database tests proving business boundaries and rights, and an independent review before merge): the public REST API
+  (API-02..API-05) through one `security definer` function per action granted to `service_role` only, each checking the key (only its
+  SHA-256 is stored) and acting with the rights of the member who owns it (all their rules: teams, visibility, custom role, pipelines),
+  the key's settings only narrowing; a suspended or departed member's key stops at once; rate limits per plan (Pro 60 a minute and 10,000
+  a day, Business 300 and 100,000; over = 429 with Retry-After); logs hold ids only. Outgoing webhooks (API-04) as an OPS-04 job kind:
+  https only, public addresses only (never private networks), no redirects followed, an HMAC signature per event with a secret per
+  webhook, up to 5 retries with growing waits, switched off after 24 hours of failures with a notice to the owners, a delivery log for
+  owners and admins. Developer docs at the public page `/developers` (API-06), no secrets and no real data.
   Built, no service-key use yet (AUT-08, SPD-04; migrations 021224, 021225; owner (80) א, (120) ג, (259) א, (261) א, (280) ג;
   four independent reviews): automation step `send_email` (`app.automation_send_email`, EML-02's rules; one per rule, record and
   business day; no attachments; button presses count in the person's 30 emails an hour with card sends; a session's step takes the
