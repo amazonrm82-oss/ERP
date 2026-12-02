@@ -1329,12 +1329,12 @@ npm run stack:start    # local Supabase stack (Docker); the CLI is pinned to 2.1
 npm run test:e2e       # browser flow; needs `npm run stack:start` + `npm run dev` on the local stack
 node scripts/policy-mutation-sweep.mjs   # slow; proves the tests catch every weakened policy
 node tests/e2e/screens.mjs <dir> [screen ...]   # local: 360px + 1280px shots of the main screens with sample data (DSN-14)
-node tests/visual/run.mjs compare|update [--dry]   # DSN-18 screenshot comparison (36 shots); baselines come from CI only
+node tests/visual/run.mjs compare|update [--dry]   # DSN-18 screenshot comparison (52 shots); baselines come from CI only
 ```
 
 All four of `lint`, `typecheck`, `build`, `test:db` must pass before a change is called done.
 Nothing is merged without the browser flow (`test:e2e`) passing on the local stack (owner, 29 October 2026).
-Since DSN-18 (2 November 2026) job `e2e` also compares 36 screenshots (16 main screens + the gallery, 360 and 1280, and the open lead panel sheet at 360x640 and 390x844) with
+Since DSN-18 (2 November 2026) job `e2e` also compares 52 screenshots (16 main screens + the gallery, 360 and 1280, the open lead panel sheet at 360x640 and 390x844, and since E2E-05 (2 December 2026) eight newer screens at 360 and 1280 on a second sample business: automation builder, booking settings and public team page, platform templates, rollout, health, a business's health card and costs) with
 `tests/visual/baseline/` (0.1% of pixels, tolerance 24/255; changing text masked by `tests/visual/stabilize.mjs`); a change fails `e2e`, so
 `promote` waits. No baseline = compare nothing and upload the shots. Refresh: Actions, CI, Run workflow with `screenshots = update`, then
 commit the artifact's `actual/*.png` into `tests/visual/baseline/`; never commit baselines made on this machine (`tests/visual/README.md`).
