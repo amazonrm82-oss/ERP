@@ -159,8 +159,9 @@ begin
       v_told := v_keys and v_open and v_cool;
       v_pending := v_keys and not v_told;
     elsif v_pending then
+      -- a pending notice is dropped, not kept, while the plan keys are off (owner (632) ב)
       v_told := v_keys and v_open and v_cool;
-      v_pending := not v_told;
+      v_pending := v_keys and not v_told;
     end if;
     update app.booking_team_page_empty_marks k
        set empty_since = coalesce(v_since, now()),

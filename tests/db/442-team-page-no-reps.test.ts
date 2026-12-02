@@ -255,6 +255,26 @@ describe("team booking page with no reps (CAL-15)", () => {
     expect((await mark()).e).toBeNull();
   });
 
+  it("a notice held by the cool-down is dropped when the team-pages key goes; regaining it tells no one", async () => {
+    const before = await notices();
+    await asAdmin((q) => q("update app.booking_team_page_empty_marks set told_at = now() where page_id = $1", [pageId]));
+    await roleOf(repA, "viewer");
+    expect(await pending()).toBe(true);
+    expect(await notices()).toBe(before);
+    await keys(false);
+    try {
+      await asAdmin((q) => q("select app.sweep_empty_team_pages(300)"));
+      expect(await pending()).toBe(false);
+    } finally {
+      await keys(true);
+    }
+    await ageNotice();
+    await asAdmin((q) => q("select app.sweep_empty_team_pages(300)"));
+    expect(await notices()).toBe(before);
+    await roleOf(repA, "member");
+    expect((await mark()).e).toBeNull();
+  });
+
   it("a switched-off team page is not found, not no_reps; a personal page without hours is not found and tells no one", async () => {
     await asUser(manager.id, (q) => q("update public.booking_pages set is_active = false where id = $1", [pageId]));
     expect(await publicCode(token)).toBe("P0002");
