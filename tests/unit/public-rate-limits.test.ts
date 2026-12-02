@@ -97,8 +97,20 @@ export const PUBLIC_ENTRY_POINTS: Record<string, Entry> = {
   // WEB-01: the about page, texts from code
   "/about": { guard: "static", limit: "about page from code (src/features/landing/about.ts)", refusal: "none" },
   // VRT-02: the industry pages, from the kits in the code
-  "/industries/clinic": { guard: "static", limit: "industry page from code (src/features/landing/industries.ts)", refusal: "none" },
-  "/industries/studio": { guard: "static", limit: "industry page from code (src/features/landing/industries.ts)", refusal: "none" },
+  "/industries/clinic": {
+    guard: "database",
+    functions: ["industry_kits_public"],
+    limit: "no visitor input; cached an hour (unstable_cache); the function answers 60 reads a minute in total; a failed read backs off a minute",
+    refusal: "the code's kit (src/features/landing/industries.ts)",
+    sender: { leftOut: "no token and no visitor input: one cached read for everyone, with its own total limit" },
+  },
+  "/industries/studio": {
+    guard: "database",
+    functions: ["industry_kits_public"],
+    limit: "no visitor input; cached an hour (unstable_cache); the function answers 60 reads a minute in total; a failed read backs off a minute",
+    refusal: "the code's kit (src/features/landing/industries.ts)",
+    sender: { leftOut: "no token and no visitor input: one cached read for everyone, with its own total limit" },
+  },
   "/help/roadmap": { guard: "static", limit: "roadmap from code (src/features/roadmap/public-items.ts)", refusal: "none" },
   "/legal/[doc]": { guard: "static", limit: "legal texts from code", refusal: "none" },
   "/legal/subprocessors": {

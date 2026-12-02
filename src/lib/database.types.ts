@@ -5987,6 +5987,8 @@ export type Database = {
         Returns: undefined;
       };
       rollout_flags_for: { Args: { p_org: string }; Returns: string[] };
+      // ADM-06 (618) ב, (620) א: the industry pages' published kits, public fields only (service_role only)
+      industry_kits_public: { Args: Record<string, never>; Returns: Json };
       // TRU-01: the roadmap (platform owner/support write; every platform role lists with vote counts; members read and vote)
       platform_add_roadmap_item: {
         Args: { p_title: string; p_description: string; p_status: string; p_published: boolean; p_sort_order: number; p_request_ids: string[] };

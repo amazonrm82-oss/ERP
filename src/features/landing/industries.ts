@@ -137,8 +137,10 @@ export function kitSetup(kit: IndustryKit): KitSetupGroup[] {
 // invented times of day for the calendar picture (demo only)
 const DAY_TIMES = ["09:00", "10:00", "11:30", "13:00"];
 
-export function industryPage(key: IndustryPageKey): IndustryPage {
-  const kit = kitOf(key);
+// ADM-06 (618) ב: `published` is the platform's published kit of this key when it could be read (industries-public-server.ts);
+// otherwise, or when the platform has none published (or hid it), the code's copy
+export function industryPage(key: IndustryPageKey, published?: IndustryKit | null): IndustryPage {
+  const kit = published ?? kitOf(key);
   const sample = sampleOf(key);
   const copy = COPY[key];
   const stages = (kit.template.pipeline?.stages ?? []).filter((s) => s.kind === "open");

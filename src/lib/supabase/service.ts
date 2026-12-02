@@ -146,6 +146,9 @@ import { getSupabaseEnv } from "@/lib/env";
  *     downloads only the path it answers, compared with its SHA-256 (ORD-05 PDF);
  *   - the public subprocessors page (src/features/legal/subprocessors-public-server.ts,
  *     page /legal/subprocessors): public.subprocessors_public_page() only, cached for an hour;
+ *   - the industry pages (src/features/landing/industries-public-server.ts, pages /industries/clinic and
+ *     /industries/studio; ADM-06, owner (618) ב and (620) א): public.industry_kits_public() only (the public fields
+ *     of published, not hidden kits), cached for an hour;
  *   - link previews for preview bots on the closed list of src/lib/preview-bots.ts
  *     (src/features/link-preview/preview-server.ts): public.link_preview_public()
  *     only (the business's display name and logo; no view counted, nothing changed);

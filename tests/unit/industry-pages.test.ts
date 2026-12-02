@@ -23,7 +23,8 @@ const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta
 describe("industry pages (VRT-02)", () => {
   it("has one page per kit, and nothing else", () => {
     expect([...INDUSTRY_PAGE_KEYS]).toEqual(INDUSTRY_KITS.map((k) => k.template.industry));
-    for (const key of INDUSTRY_PAGE_KEYS) expect(read(`src/app/industries/${key}/page.tsx`)).toContain(`industryPage("${key}")`);
+    // ADM-06 (618) ב: the page of a kit is its own key, with the platform's published kit of that key when read
+    for (const key of INDUSTRY_PAGE_KEYS) expect(read(`src/app/industries/${key}/page.tsx`)).toContain(`industryPage("${key}", published?.["${key}"])`);
   });
 
   it("what the kit sets up is read from the kit itself", () => {

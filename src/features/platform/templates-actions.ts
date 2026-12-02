@@ -1,8 +1,9 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
 
 import { toDbRule } from "@/features/automations/convert";
+import { INDUSTRY_KITS_CACHE_TAG } from "@/features/landing/industry-kits-public";
 import { ruleSchema } from "@/features/automations/schema";
 import { resolveTemplateRule, sampleLookups } from "@/features/automations/stored-templates";
 import { fail, formValues, type FormState } from "@/lib/action-result";
@@ -222,6 +223,8 @@ export async function publishIndustryTemplateAction(_prev: FormState, formData: 
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("platform_publish_industry_template", { p_key: target.key, p_version: target.version });
   if (error) return fail(platformSaveError(error, TEMPLATE_PROBLEM_TEXT));
+  // (618) ב: the industry pages show the published kits
+  updateTag(INDUSTRY_KITS_CACHE_TAG);
   revalidatePath(paths.adminTemplates);
   revalidatePath(paths.adminIndustryTemplate(target.key));
   return { ok: true, message: publishedText(data) };
@@ -252,6 +255,7 @@ export async function setIndustryTemplateHiddenAction(_prev: FormState, formData
   const supabase = await createClient();
   const { error } = await supabase.rpc("platform_set_industry_template_hidden", { p_key: key, p_hidden: hidden });
   if (error) return fail(platformSaveError(error, TEMPLATE_PROBLEM_TEXT));
+  updateTag(INDUSTRY_KITS_CACHE_TAG);
   revalidatePath(paths.adminTemplates);
   revalidatePath(paths.adminIndustryTemplate(key));
   return { ok: true, message: hiddenText(hidden) };

@@ -231,6 +231,9 @@ const serviceKeyAllowList = {
     "src/features/invoicing/test-server.ts",
     // ADM-01 (owner, 26 October 2026, answer (ב)): the public subprocessors page (public.subprocessors_public_page)
     "src/features/legal/subprocessors-public-server.ts",
+    // ADM-06 (owner (618) ב, (620) א, 2 December 2026): the industry pages read the published kits
+    // (public.industry_kits_public)
+    "src/features/landing/industries-public-server.ts",
     // OPS-02 (owner, 2 November 2026, answers (40) ב, (42) ד): the secret-link pages' shared per-sender limit of "not found"
     // answers (public.public_sender_check, public.public_sender_miss)
     "src/lib/public-sender-server.ts",
