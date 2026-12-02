@@ -1612,7 +1612,8 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   hours, calendar settings and booking pages recheck once per business per transaction (`app.booking_team_pages_first_recheck`), each in
   its own exception block; pg_cron `crm-team-page-empty` (:03 :19 :33 :47, `app.sweep_empty_team_pages(300)`). `public.booking_page_public`
   answers `{no_reps, title, business, brand, built_with, phone}` (counted in the 60-per-sender views) and `public.link_preview_public`
-  shows the business for it; both last redefined in 021444 (test 253's pin rechecked).
+  shows the business for it; both last redefined in 021444 (test 253's pin rechecked). Applied by the courier and md5 checked 2 December
+  2026. The advisor's finding on `app.booking_team_page_empty_marks` is expected.
 - Booking page (CAL-10, migration 020080; owner 15 October 2026; plan flag `booking_page`, allowance `max_booking_pages` +
   `max_booking_pages_per_user` x paid seats, `app.paid_seat_count`, 020340): `public.booking_pages` (one rep and one meeting type, secret `token` server-only).
   Managed by the rep, owners/admins and a team manager for the `member`-role people of teams they manage
@@ -3380,7 +3381,8 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   records, sub-task parents). Follow-ups (not narrowed yet): `app.response_managers`, `custom_unique_clashes`, `consent_record_blocks`,
   `email_compose_core`, contact relations, consents, notes and files when edit is none (the role screen says so), mention and follower
   notices, the stored formula and roll-up readers, shares on merge/sample removal. Test 260's old-body comparison runs with a 90 s timeout
-  (the restrictive policies' initplans; real reads measured unchanged). The advisor's findings on the new definers and tables are expected.
+  (the restrictive policies' initplans; real reads measured unchanged). Applied by the courier and md5 checked 2 December 2026 (78
+  functions with 021444). The advisor's findings on `set_member_custom_role`, `pipeline_access_open` and the other new definers are expected.
 - View seats (PRM-02, migrations 020120, 020325): an active view seat needs room in `view_seats_per_paid_seat` x the full seats bought
   (`subscriptions.seats`; while it is null, a trial, the active full seats; owner 18 October 2026: every `_per_user` key counts
   purchased seats the same way) (`app.view_seat_cap` over `app.paid_seat_count`, both last redefined in 020340, `app.assert_view_seat_available`, under the paid-seat check's subscription lock; hint
