@@ -28,6 +28,8 @@
 --   or the key's own member) revokes; a revoke is final. Revoking needs no plan key and works in a read-only business (the
 --   safe side).
 -- * A member who is suspended or becomes a viewer has their keys revoked automatically (trigger memberships_api_keys_off).
+--   If keys for OTHER members are ever allowed (owner question 639), memberships_api_keys_off must also revoke the live keys a
+--   person CREATED for others when that person is suspended, made a viewer or loses the owner/admin role (review, 2 December 2026).
 -- * Trigger api_keys_guard (every writer): nothing but the name, the revoke columns (once) and last_used_at ever changes.
 -- * Audited (insert, delete, and updates of the name or the revoke).
 -- Every statement is safe to run twice; no statement deletes.
