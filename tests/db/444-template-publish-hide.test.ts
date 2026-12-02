@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { asAdmin, asMfaUser, asUser, closePool, count, createOrg, createUser, pgError } from "./helpers";
+import { migrationFile, rerunClosure } from "./rerun";
 
 // ADM-06, owner (616) ב and (617) ב (migration 021438): a saved version is a draft until the platform owner publishes it;
 // businesses get the newest published version; the platform owner hides a key from new businesses, and a business that
@@ -141,6 +142,18 @@ describe("ADM-06: drafts, publishing and hiding templates", () => {
     expect(await offered("industry", T)).toMatchObject({ version: 4 });
     await apply(bob.id, orgB);
     expect(await asAdmin((q) => count(q, "select 1 from public.lead_statuses where organization_id = $1 and name = 'סטטוס טיוטה'", [orgB]))).toBe(1);
+  });
+
+  it("running the migration again never publishes a draft", async () => {
+    expect(await save({ ...base, title: "טיוטה לפני הרצה חוזרת" })).toMatchObject({ changed: true });
+    const draft = await asAdmin(async (q) =>
+      (await q<{ v: number }>("select max(version) as v from app.industry_template_versions where key = $1 and published_at is null", [T])).rows[0].v,
+    );
+    expect(draft).toBeGreaterThan(0);
+    const { sql } = rerunClosure([migrationFile("_template_publish_hide_rollout.sql")]);
+    for (let i = 0; i < 2; i++) await asAdmin(async (q) => { for (const text of sql) await q(text); });
+    expect(await asAdmin((q) => count(q, "select 1 from app.industry_template_versions where key = $1 and version = $2 and published_at is null", [T, draft]))).toBe(1);
+    expect(await asAdmin((q) => count(q, "select 1 from app.rollout_flags where key = 'quote_deposit_link'"))).toBe(1);
   });
 
   it("automation templates: a draft is not offered until published; a hidden one is not offered", async () => {

@@ -27,7 +27,9 @@ describe("industry pages from the published kits (ADM-06)", () => {
   it("a refusal or another shape is a failed read; an entry the pages cannot read is left out", () => {
     expect(() => publicKitsOrThrow({ refused: "rate" })).toThrow();
     expect(() => publicKitsOrThrow(null)).toThrow();
-    expect(publicKitsOrThrow({ kits: [{ key: "clinic" }] })).toEqual({});
+    const dropped: string[] = [];
+    expect(publicKitsOrThrow({ kits: [{ key: "clinic" }, { key: "Bad Key!", title: "x" }, 7] }, (key) => dropped.push(key))).toEqual({});
+    expect(dropped).toEqual(["clinic", "unknown", "unknown"]);
     expect(kitsReadFailureLine(new Error("x https://secret"))).not.toContain("/");
   });
 

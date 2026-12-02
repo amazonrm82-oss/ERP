@@ -23,7 +23,8 @@ const readCached = unstable_cache(
     if (!service) throw new Error("industry kits: service key not configured");
     const { data, error } = await service.rpc("industry_kits_public");
     if (error) throw new Error(`industry_kits_public failed: ${errorCode(error)}`);
-    return publicKitsOrThrow(data);
+    // inside the cached read: at most one line per dropped entry per cache fill, the key only
+    return publicKitsOrThrow(data, (key) => logEvent("warn", "industry_kits.entry_dropped", { details: `industry kit entry left out: ${key}` }));
   },
   ["industry-kits-public"],
   { revalidate: 3600, tags: [INDUSTRY_KITS_CACHE_TAG] },

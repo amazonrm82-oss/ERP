@@ -9,6 +9,9 @@ import { asAdmin, asAnon, asMfaUser, asService, asUser, closePool, createUser, p
 // service_role function with no arguments; only the public fields; a total read limit a minute.
 
 const K = "adm06c_kit";
+// md5(prosrc) of the reviewed body of public.industry_kits_public (migration 20261006021439_industry_kits_public.sql). A change
+// to the function (body, settings or grants) needs a fresh independent review of what it answers before this pin moves.
+const REVIEWED_BODY_MD5 = "8a0f77945efbed30d9833cc44b13048e";
 const staffIds: string[] = [];
 type Kit = { key: string; title: string };
 type Answer = { kits?: Kit[]; refused?: string };
@@ -72,6 +75,28 @@ describe("ADM-06: the industry pages' published kits", () => {
     expect(await shown()).toBeUndefined();
     // the code's kits are still there
     expect((await read()).kits!.map((k) => k.key)).toEqual(expect.arrayContaining(["clinic", "studio"]));
+  });
+
+  it("is plpgsql, volatile, definer, no arguments, search_path '', returns jsonb, with the reviewed body; only service_role executes", async () => {
+    const [fn] = await asAdmin(async (q) =>
+      (
+        await q<{ md5: string; lang: string; volatile: string; definer: boolean; nargs: number; rettype: string; config: string[] | null }>(`
+          select md5(p.prosrc) as md5, l.lanname as lang, p.provolatile as volatile, p.prosecdef as definer,
+                 p.pronargs as nargs, p.prorettype::regtype::text as rettype, p.proconfig as config
+          from pg_proc p join pg_namespace n on n.oid = p.pronamespace join pg_language l on l.oid = p.prolang
+          where n.nspname = 'public' and p.proname = 'industry_kits_public'`)
+      ).rows,
+    );
+    expect(fn).toEqual({ md5: REVIEWED_BODY_MD5, lang: "plpgsql", volatile: "v", definer: true, nargs: 0, rettype: "jsonb", config: ['search_path=""'] });
+    const roles = await asAdmin(async (q) =>
+      (await q<{ r: string }>("select r from unnest(array['anon', 'authenticated', 'service_role', 'postgres']) r where has_function_privilege(r, 'public.industry_kits_public()', 'execute') order by r")).rows.map((x) => x.r),
+    );
+    expect(roles).toEqual(["postgres", "service_role"]);
+    // and nothing granted to PUBLIC
+    const acl = await asAdmin(async (q) =>
+      (await q<{ g: string }>("select coalesce(pg_get_userbyid(a.grantee), 'public') as g from pg_proc p, aclexplode(p.proacl) a where p.oid = 'public.industry_kits_public()'::regprocedure and a.grantee = 0")).rows,
+    );
+    expect(acl).toEqual([]);
   });
 
   it("only the service role may call it; no argument", async () => {

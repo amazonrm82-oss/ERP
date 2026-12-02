@@ -72,8 +72,17 @@ function toIndustryKit(k: PublicKit): IndustryKit {
   };
 }
 
-/** The published kits by key, or throws (a refusal or an answer of another shape is a failed read). */
-export function publicKitsOrThrow(data: unknown): Record<string, IndustryKit> {
+/** The key of an answer's entry for a log line: a template key's shape, else "unknown" (never anything else of it). */
+export function droppedKitKey(row: unknown): string {
+  const key = typeof row === "object" && row !== null ? (row as { key?: unknown }).key : undefined;
+  return typeof key === "string" && /^[a-z][a-z0-9_]{1,39}$/.test(key) ? key : "unknown";
+}
+
+/**
+ * The published kits by key, or throws (a refusal or an answer of another shape is a failed read). `onDrop` is told the key of
+ * each entry the pages cannot read (left out; its page shows the code's kit).
+ */
+export function publicKitsOrThrow(data: unknown, onDrop: (key: string) => void = () => undefined): Record<string, IndustryKit> {
   const parsed = z.object({ kits: z.array(z.unknown()) }).safeParse(data);
   if (!parsed.success) throw new Error("industry_kits_public: refused or unexpected answer");
   const kits: Record<string, IndustryKit> = {};
@@ -81,6 +90,7 @@ export function publicKitsOrThrow(data: unknown): Record<string, IndustryKit> {
     const kit = kitSchema.safeParse(row);
     // an entry the pages cannot read is left out (the page then shows the code's copy)
     if (kit.success) kits[kit.data.key] = toIndustryKit(kit.data);
+    else onDrop(droppedKitKey(row));
   }
   return kits;
 }

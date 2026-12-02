@@ -23,6 +23,8 @@
 --   business switch) unless app.rollout_on(org, 'quote_deposit_link'). The settings card on /settings/quote-design shows
 --   only while the flag is on for the business.
 -- (618) ב waits for owner question 620 (how the landing page may read published templates): not built.
+-- A future migration that seeds a new template key (or a new version) must set published_at itself (e.g. now()): a row
+--   inserted without it is a draft, which no business sees until the platform owner publishes it.
 -- The version freeze (app.template_versions_frozen) also lets through the publish stamp (published_at from null to a
 -- time, with published_by) and the foreign key's set-null of published_by; nothing else of a version ever changes.
 -- Every statement is safe to run twice. No drop statement, no row removal.
