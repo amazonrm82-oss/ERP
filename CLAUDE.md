@@ -1241,7 +1241,19 @@ and build this CRM here instead. The old code is preserved on the branch
    In use (QUO-06 answer 1, owner 26 October 2026, migration 020995): the customer's PDF download (`src/features/quotes/pdf-public-server.ts`,
    route `GET /api/forms/quote/<token>/pdf`), which calls only `public.quote_public_pdf()` and downloads only the path it answers,
    compared with its SHA-256; in the eslint allow-list.
-   In use (ADM-01, owner 26 October 2026, answer (ב), migration 021040): the public subprocessors page
+   In use (ADM-06 industry pages, owner 2 December 2026, answers (618) ב and (620) א; migration 021439, applied by the courier and md5
+  checked 2 December 2026; an independent review and a delta review): the landing page's industry pages (`/industries/clinic`,
+  `/industries/studio`, rendered per request) read the published kits through `src/features/landing/industries-public-server.ts` (the
+  only reader; in the eslint allow-list), which calls only `public.industry_kits_public()` (definer, service_role only, no arguments;
+  answers only public fields of PUBLISHED, not hidden kits: names, kinds, stage/status/source names, field labels and types, automation
+  names, product names and kinds with punch-card entries/validity, meeting type name/length/format, message template names and
+  channels, form title, view names; never a price, a message body, a draft, a hidden kit, a note, who saved or a version; at most 60
+  reads a minute in total, `app.industry_kit_page_reads`, then `{refused:'rate'}`). Read through a one-hour `unstable_cache` (tag
+  `industry-kits-public`, expired by the publish and hide actions); a failed read is not cached, backs off a minute and logs one
+  redacted line, and the page shows the code's kit (also for a hidden or unpublished kit, owner (621) א); an entry that fails the
+  schema logs `industry_kits.entry_dropped` with its key only. Test 445 pins the function by md5 and its execute rights; a change needs
+  a fresh review. The advisor's finding on `app.industry_kit_page_reads` is expected.
+  In use (ADM-01, owner 26 October 2026, answer (ב), migration 021040): the public subprocessors page
    (`src/features/legal/subprocessors-public-server.ts`, page `/legal/subprocessors`), which calls only
    `public.subprocessors_public_page()` (no arguments; name, purpose, country, data categories and dates of live entries; at most 60
    reads a minute in total through `app.subprocessor_page_reads`, then `{refused: 'rate'}`), cached for an hour through
@@ -3652,6 +3664,23 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   issued invoices as paid (pending apart); unit prices in `app.platform_unit_prices`, set only by the platform owner
   (`public.platform_set_unit_price`, logged), a missing price is named and sorted last. Index `messages_whatsapp_sent_idx`. Perf test 442.
   The advisor's findings on the six definers and the three app tables are expected.
+- Platform templates and rollout flags (ADM-06, migrations 021437-021439, applied and md5 checked 1-2 December 2026; owner (615)-(622);
+  an independent review and two delta reviews): industry templates/kits and automation templates are stored in
+  `app.industry_template_keys|_versions` and `app.automation_template_keys|_versions` (RLS on, no grants; versions frozen against update,
+  delete and truncate except the FK set-null of `created_by`/`published_by` and the one-time publish stamp). Every save is a DRAFT
+  (`platform_save_*`, validated by `app.industry_template_problem` / `app.automation_template_problem`); only
+  `platform_publish_*_template` (platform owner, aal2, logged) makes it current; businesses always get the newest PUBLISHED version
+  (`app.industry_template`, `industry_kit`, `industry_template_products`, `public.apply_industry_template`, `industry_templates_current`,
+  `automation_templates_current`). The 22 versions that existed before 021438 were marked published by it (owner (622) א). A seeding
+  migration must set `published_at` itself. `platform_set_*_template_hidden` (owner, logged) hides a key from new businesses;
+  `apply_industry_template` refuses a hidden key (`template:hidden`, also re-applying); what a business got stays.
+  `app.industry_template_applications` records each apply. Writes: the platform owner only; support and finance read (615 א).
+  Rollout flags: `app.rollout_flags` (key, percent, on/off, allow/deny lists of up to 500 live businesses), `app.rollout_on(org, key)`
+  (deny wins, off = off, a stable md5 bucket, raising the percent only adds), `public.rollout_flags_for(org)` (members only, keys
+  that are on), `platform_set_rollout_flag` (owner, logged); server helper `src/features/rollout/server.ts`. Not a plan key. First use
+  (619 ב): QUO-19's automatic deposit link needs flag `quote_deposit_link` (created off, percent 0; `app.quote_accept_deposit` last
+  redefined in 021438); the owner turns it on for chosen businesses. The advisor's findings on the platform/template definers and the
+  seven app tables are expected.
 - Platform admin (migration 0013): `app.platform_staff` (owner | support | finance | readonly) and the
   append-only `app.platform_log`, neither exposed by the API. Every `public.platform_*` function starts
   with `app.require_platform(roles)`, which demands the JWT claim `aal = 'aal2'` (Supabase MFA).
