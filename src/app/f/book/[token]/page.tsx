@@ -41,14 +41,16 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   const page = await loadBooking((await params).token, fromParam((await searchParams).from));
   const t = PREVIEW_TEXTS.booking;
   if (typeof page === "string") return genericPreview(t.what, t.description);
+  if ("noReps" in page) return businessPreview({ ...t, business: page.business, logoUrl: logoPublicUrl(page.brand.logoPath), description: `${page.title}. ${t.description}` });
   const what = [page.title, page.meeting.name !== page.title ? page.meeting.name : null, `${page.meeting.durationMinutes} דקות`].filter(Boolean).join(" · ");
   return businessPreview({ ...t, business: page.business, logoUrl: logoPublicUrl(page.brand.logoPath), description: `${what}. ${t.description}` });
 }
 
+const NO_REPS_TEXT = "אין נציגים זמינים כרגע.";
+
 const MESSAGES = {
   "not-found": "הדף לא נמצא או שאינו פעיל.",
   unavailable: "אי אפשר לקבוע תור כרגע.",
-  "no-reps": "אין נציגים זמינים כרגע.",
   "rate-limited": RATE_LIMITED_PAGE_TEXT,
   "not-configured": "קביעת התורים אינה זמינה כרגע.",
 } as const;
@@ -69,6 +71,30 @@ export default async function PublicBookingPage({ params, searchParams }: Props)
         </p>
         <PublicPageFooter builtWith={false} />
       </main>
+    );
+  }
+
+  if ("noReps" in page) {
+    // CAL-15 (owner, 2 December 2026, answer (631) ב): a team page with no rep who can take a meeting now: the business's
+    // header, one line and the business phone; no times
+    return (
+      <BrandScope color={page.brand.color}>
+        <main className="mx-auto min-h-dvh w-full max-w-xl px-5 py-10 sm:py-16">
+          <PublicBrandHeader logoUrl={logoPublicUrl(page.brand.logoPath)} business={page.business} title={page.title} subtitle={page.business} />
+          <p role="status" className="mt-6 rounded-lg border border-line bg-surface p-4 text-md">
+            {NO_REPS_TEXT}
+          </p>
+          {page.phone ? (
+            <p className="mt-3 text-md text-ink-soft">
+              לתיאום אפשר להתקשר לעסק:{" "}
+              <a href={`tel:${page.phone.replace(/[^\d+]/g, "")}`} dir="ltr" className="font-semibold text-accent underline">
+                {page.phone}
+              </a>
+            </p>
+          ) : null}
+          <PublicPageFooter builtWith={page.builtWith} className="mt-10" />
+        </main>
+      </BrandScope>
     );
   }
 

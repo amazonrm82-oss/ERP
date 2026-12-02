@@ -222,3 +222,31 @@ export function bookingIcs(confirmation: BookingConfirmation, business: string, 
 export function meetingStarted(startsAt: string, now: number = Date.now()): boolean {
   return Date.parse(startsAt) <= now;
 }
+
+/**
+ * CAL-15 (owner, 2 December 2026, answer (631) ב): a team page none of whose reps can take a meeting now. The business's
+ * display name, logo and colour, the page's title and the business phone; no times, no rep, no ids.
+ */
+export type PublicBookingNoReps = {
+  noReps: true;
+  title: string;
+  business: string;
+  brand: { logoPath: string | null; color: string | null };
+  builtWith: boolean;
+  phone: string | null;
+};
+
+export function publicBookingNoRepsFrom(data: unknown): PublicBookingNoReps | null {
+  if (!isObject(data) || data.no_reps !== true) return null;
+  const title = text(data.title);
+  if (!title) return null;
+  const brand = isObject(data.brand) ? data.brand : {};
+  return {
+    noReps: true,
+    title,
+    business: text(data.business) ?? "",
+    brand: { logoPath: isLogoPath(brand.logo) ? brand.logo : null, color: isHexColor(brand.color) ? brand.color : null },
+    builtWith: builtWithVisible(data.built_with),
+    phone: text(data.phone),
+  };
+}

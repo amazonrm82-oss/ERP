@@ -7,7 +7,16 @@ import { clientIp, keyedIpHash as keyedHash } from "@/lib/keyed-ip-hash";
 import { RATE_LIMITED_TEXT, rateLimitedJson } from "@/lib/public-rate-limit";
 import { createServiceClient } from "@/lib/supabase/service";
 
-import { bookingManageFrom, confirmationFrom, MANAGE_TOKEN, publicBookingFrom, type BookingManage, type PublicBooking } from "./public";
+import {
+  bookingManageFrom,
+  confirmationFrom,
+  MANAGE_TOKEN,
+  publicBookingFrom,
+  publicBookingNoRepsFrom,
+  type BookingManage,
+  type PublicBooking,
+  type PublicBookingNoReps,
+} from "./public";
 import { BOOKING_ANSWER_MAX } from "./schema";
 import { markNotFound } from "@/lib/public-not-found";
 import { serverLog } from "@/lib/log-server";
@@ -27,8 +36,8 @@ export const MAX_BODY_BYTES = 16 * 1024;
 // 200 failed attempts within an hour close the page for an hour (app.booking_page_closures)
 const CLOSED_SECONDS = 3600;
 
-// "no-reps": a team page none of whose reps can take a meeting now (CAL-15, owner 2 December 2026)
-export type PublicBookingState = PublicBooking | "not-found" | "unavailable" | "no-reps" | "rate-limited" | "not-configured";
+// PublicBookingNoReps: a team page none of whose reps can take a meeting now (CAL-15, owner 2 December 2026, (631) ב)
+export type PublicBookingState = PublicBooking | PublicBookingNoReps | "not-found" | "unavailable" | "rate-limited" | "not-configured";
 
 /**
  * The page and the free times of the week from `from` (or the first week), by its token. `ip` is the visitor's
@@ -45,7 +54,7 @@ export async function getPublicBooking(token: string, from: string | null, ip: s
   }
   if (data && typeof data === "object" && !Array.isArray(data)) {
     if ((data as { unavailable?: unknown }).unavailable === true) return "unavailable";
-    if ((data as { no_reps?: unknown }).no_reps === true) return "no-reps";
+    if ((data as { no_reps?: unknown }).no_reps === true) return publicBookingNoRepsFrom(data) ?? "not-found";
     if ((data as { rate_limited?: unknown }).rate_limited === true) return "rate-limited";
   }
   return publicBookingFrom(data) ?? "not-found";

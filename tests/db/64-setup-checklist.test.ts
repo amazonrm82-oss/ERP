@@ -1141,7 +1141,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // PRM-03 / PRM-04 review fixes redefine public.merge_records() of _lead_company_price_list.sql, public.convert_lead(),
       // public.take_lead(), app.quote_editable() and the other paths a custom role reaches, last
       "_access_review_fixes.sql",
-      // CAL-15 (owner, 2 December 2026) redefines public.booking_page_public() of _branch_answers.sql last ({no_reps})
+      // CAL-15 (owner, 2 December 2026) redefines public.booking_page_public() of _branch_answers.sql and
+      // public.link_preview_public() of _quote_links_many.sql last (the no-reps team page)
       "_team_page_no_reps.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
