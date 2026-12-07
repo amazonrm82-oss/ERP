@@ -8,7 +8,7 @@ import { SubmitButton } from "@/components/ui/submit-button";
 import type { FormState } from "@/lib/action-result";
 import { submitWith } from "@/lib/use-submit";
 
-import { decideApprovalAction, requestApprovalAction } from "../actions";
+import { decideApprovalAction, requestApprovalAction, requestDealCustomerApprovalAction } from "../actions";
 import { APPROVAL_NOTE_MAX } from "../model";
 import type { ApprovalSubject, SubjectType } from "../paths";
 
@@ -30,6 +30,42 @@ export function RequestApprovalForm({ orgId, type, subjectId }: { orgId: string;
       />
       <SubmitButton pending={pending} pendingText="שולחים…">
         בקשת אישור
+      </SubmitButton>
+    </form>
+  );
+}
+
+/** ANS-644 (owner (644) ב): asks for an approval of a won deal's customer change (the customer the edit form sent). */
+export function RequestDealCustomerApprovalForm({
+  orgId,
+  dealId,
+  contactId,
+  companyId,
+}: {
+  orgId: string;
+  dealId: string;
+  contactId: string | null;
+  companyId: string | null;
+}) {
+  const [state, formAction, pending] = useActionState<FormState, FormData>(
+    requestDealCustomerApprovalAction.bind(null, orgId, dealId, contactId, companyId),
+    null,
+  );
+  const failure = state && !state.ok ? state : null;
+  if (state?.ok) return <FormNotice message={state.message ?? null} />;
+  return (
+    <form onSubmit={submitWith(formAction)} className="space-y-3 rounded-md border border-line p-3" noValidate>
+      <FormError message={failure?.message ?? null} />
+      <TextareaField
+        label="הערה למאשר (לא חובה)"
+        name="note"
+        rows={2}
+        maxLength={APPROVAL_NOTE_MAX}
+        defaultValue={failure?.values?.note ?? ""}
+        hint="למשל למה צריך להחליף את הלקוח."
+      />
+      <SubmitButton pending={pending} pendingText="שולחים…">
+        בקשת אישור להחלפת הלקוח
       </SubmitButton>
     </form>
   );

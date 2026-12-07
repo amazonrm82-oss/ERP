@@ -139,6 +139,37 @@ export async function requestApprovalAction(
   return { ok: true, message: "הבקשה נשלחה. נעדכן אתכם כשתהיה תשובה." };
 }
 
+/**
+ * ANS-644 (owner (644) ב): asks for an approval of changing a won deal's customer to the one the edit form sent; after the
+ * approval the person saves the deal again (the database lets the change through only then).
+ */
+export async function requestDealCustomerApprovalAction(
+  orgId: string,
+  dealId: string,
+  contactId: string | null,
+  companyId: string | null,
+  _prev: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  const context = await actionContext(orgId, dealId, ...(contactId ? [contactId] : []), ...(companyId ? [companyId] : []));
+  if (!context.ok) return context;
+  const note = readNote(formData);
+  if (!note.ok) return fail(note.message, { values: formValues(formData) });
+  const { data, error } = await context.supabase.rpc("approval_request_deal_customer", {
+    p_org: orgId,
+    p_deal: dealId,
+    p_contact: contactId,
+    p_company: companyId,
+    p_note: note.note,
+  });
+  if (error) return fail(dbErrorMessage(error, "לא הצלחנו לשלוח את הבקשה. נסו שוב."), { values: formValues(formData) });
+  const status = data && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, unknown>).status : null;
+  revalidateRequest(orgId, { type: "deal", id: dealId });
+  if (status === "not_needed") return { ok: true, message: "לא נדרש אישור להחלפה הזאת. שמרו שוב." };
+  if (status === "approved") return { ok: true, message: "כבר יש אישור להחלפה הזאת. שמרו שוב." };
+  return { ok: true, message: "הבקשה נשלחה. אחרי האישור שמרו שוב את הלקוח החדש." };
+}
+
 const DECIDED: Record<string, string> = {
   approved: "הבקשה אושרה.",
   pending: "האישור שלכם נרשם. הבקשה מחכה גם לאישור של מאשר נוסף.",

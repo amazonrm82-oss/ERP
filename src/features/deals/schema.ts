@@ -27,3 +27,6 @@ export const updateDealSchema = z.object({
 export const moveDealSchema = z.object({
   stage_id: requiredId("יש לבחור שלב."),
 });
+
+/** ANS-644: the edit form's marker (in fieldErrors) that the won deal's new customer needs an approval. */
+export const DEAL_CUSTOMER_APPROVAL_FIELD = "customer_approval";

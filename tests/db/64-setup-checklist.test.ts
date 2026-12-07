@@ -1160,6 +1160,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       // ANS-643 redefines app.convert_share_copy() of _record_share_reach.sql and app.record_shares_notify() of
       // _record_shares.sql last
       "_share_convert_quiet.sql",
+      // ANS-644 redefines app.approval_valid(), public.approval_state(), public.approval_decide(), public.approval_inbox() of
+      // _approvals_orders_deals.sql and app.deals_customer_approval() of _approval_customer_pin.sql last
+      "_deal_customer_approval.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

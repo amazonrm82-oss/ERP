@@ -82,6 +82,8 @@ export type ApprovalRequest = {
   discountBp: number | null;
   amountAgorot: number | null;
   changed: boolean;
+  // ANS-644: the request asks to change a won deal's customer (approval_requests.customer_change)
+  customerChange: boolean;
   steps: ApprovalStep[];
 };
 
@@ -151,6 +153,7 @@ function readRequest(value: unknown): ApprovalRequest | null {
     discountBp: num(row.discount_bp),
     amountAgorot: num(row.amount_agorot),
     changed: row.changed === true,
+    customerChange: record(row.customer_change) !== null,
     steps: readSteps(row.steps),
   };
 }
@@ -182,6 +185,8 @@ export type InboxItem = {
   // read under the caller's own RLS (review L1); null = the caller does not read the subject
   title: string | null;
   changed: boolean;
+  // ANS-644: a won deal's customer change: the customer asked for, and its name read under the caller's RLS
+  customerChange: { contactId: string | null; companyId: string | null; name: string | null } | null;
   requesterName: string | null;
   createdAt: string;
   note: string | null;
@@ -205,6 +210,13 @@ export type MyRequest = {
   amountAgorot: number | null;
 };
 
+/** ANS-644: approval_requests.customer_change, {contact_id, company_id}; null when the request is not a customer change. */
+export function readCustomerChange(value: unknown): { contactId: string | null; companyId: string | null; name: string | null } | null {
+  const row = record(value);
+  if (!row) return null;
+  return { contactId: text(row.contact_id), companyId: text(row.company_id), name: null };
+}
+
 function subjectTypeOf(value: unknown): SubjectType {
   return value === "order" || value === "deal" || value === "price_list" ? value : "quote";
 }
@@ -222,6 +234,7 @@ export function readInbox(value: unknown): { waiting: InboxItem[]; mine: MyReque
       subjectId: (item.subject_id ?? item.quote_id) as string,
       title: null,
       changed: item.changed === true,
+      customerChange: readCustomerChange(item.customer_change),
       requesterName: text(item.requester_name),
       createdAt: text(item.created_at) ?? "",
       note: text(item.note),

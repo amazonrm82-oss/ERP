@@ -5,6 +5,7 @@ import {
   parsePercent,
   parseShekels,
   percentText,
+  readCustomerChange,
   readInbox,
   readQuoteApprovalState,
   requesterRolesText,
@@ -20,6 +21,18 @@ describe("the refused won move (owner (574) א)", () => {
     expect(dbErrorMessage({ code: "P0001", hint: "approval:deal_required", details: "pending", message: "x" })).toContain("מחכה לתשובה");
     expect(approvalDealRequiredMessage("declined")).toContain("נדחתה");
     expect(dbErrorMessage({ code: "P0001", hint: "approval:order_required", message: "x" })).toContain("ההזמנה צריכה אישור");
+  });
+});
+
+describe("a won deal's customer change (owner (644) ב)", () => {
+  it("says the change needs an approval, and reads the request's customer", () => {
+    expect(dbErrorMessage({ code: "P0001", hint: "approval:deal_customer_required", details: "none", message: "x" })).toContain("החלפת הלקוח דורשת אישור");
+    expect(readCustomerChange({ contact_id: "c1", company_id: null })).toEqual({ contactId: "c1", companyId: null, name: null });
+    expect(readCustomerChange(null)).toBeNull();
+    const state = readQuoteApprovalState({ allowed: true, request: { id: "r", status: "approved", customer_change: { contact_id: "c1", company_id: null } } });
+    expect(state?.request?.customerChange).toBe(true);
+    const inbox = readInbox({ allowed: true, waiting: [{ id: "r", subject_type: "deal", subject_id: "d", customer_change: { contact_id: null, company_id: "co" } }], mine: [] });
+    expect(inbox?.waiting[0].customerChange).toEqual({ contactId: null, companyId: "co", name: null });
   });
 });
 

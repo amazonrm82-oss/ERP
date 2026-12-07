@@ -113,7 +113,7 @@ describe("RVW-157, RVW-165, RVW-168: approvals judge the document's real custome
     await asUser(member.id, (q) => q("update public.deals set stage_id = $2 where id = $1", [deal, wonStage]));
     // switching the won deal to Y would sell to Y at A's list: refused, the deal keeps A
     const refused = await pgError(asUser(member.id, (q) => q("update public.deals set contact_id = $2 where id = $1", [deal, customerY])));
-    expect(refused.hint).toBe("approval:deal_required");
+    expect(refused.hint).toBe("approval:deal_customer_required");
     expect(await asAdmin(async (q) => (await one<{ c: string }>(q, "select contact_id as c from public.deals where id = $1", [deal])).c)).toBe(customerA);
     // another change of the won deal is not judged; an owner may move the customer
     await asUser(member.id, (q) => q("update public.deals set name = 'עסקה שזכתה' where id = $1", [deal]));

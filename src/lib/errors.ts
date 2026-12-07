@@ -32,6 +32,8 @@ export const GENERIC_ERROR = "משהו השתבש. נסו שוב בעוד רגע
 
 /** APR (owner (574) א): the first sentence of a refused won move. */
 export const APPROVAL_DEAL_REQUIRED = "נדרש אישור הנחה לפני סגירה כזכייה.";
+/** ANS-644 (owner (644) ב): a won deal's customer change whose price needs an approval. */
+export const APPROVAL_DEAL_CUSTOMER_REQUIRED = "החלפת הלקוח דורשת אישור.";
 /** MSG-02 (114) א: the business email (business details) takes Latin letters only; the form and the database say the same. */
 export const BUSINESS_EMAIL_LATIN = "את כתובת האימייל של העסק כותבים באותיות לועזיות בלבד.";
 // Turnstile (owner (275) א, FXS-12): the two texts live in src/features/auth/turnstile.ts, so the verifier (and the landing
@@ -113,6 +115,8 @@ const LIMIT_MESSAGES: Record<string, string> = {
   // APR / DSC-02 on orders and deals (owner (572) ב, (574) א; migration approvals_orders_deals)
   "approval:order_required": "ההזמנה צריכה אישור לפני אישורה: ההנחה בה מעל מה שנקבע בכללי האישור. בקשו אישור מדף ההזמנה.",
   "approval:deal_required": `${APPROVAL_DEAL_REQUIRED} בקשו אישור בכרטיס "אישור הנחה" בדף העסקה.`,
+  // ANS-644 (owner (644) ב; migration deal_customer_approval): the edit form offers the request
+  "approval:deal_customer_required": `${APPROVAL_DEAL_CUSTOMER_REQUIRED} אחרי הזכייה, המחירים הם הנחה ללקוח החדש. בקשו אישור להחלפה, ואחרי האישור שמרו שוב.`,
   "approval:rate": "ביקשתם יותר מדי אישורים בשעה האחרונה. נסו שוב מאוחר יותר, או פנו ישירות למי שמאשר.",
   "approval:deal_closed": "אי אפשר לבקש אישור לעסקה שהופסדה או שנמצאת בסל המחזור.",
   // owner (575) ב: who sets a customer's price list

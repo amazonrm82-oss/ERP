@@ -13,7 +13,7 @@ import { moveRecord, NO_LONGER_OPEN, STAGE_GONE } from "@/features/record-move/s
 import { customFieldsFromForm, customFieldsPatch } from "@/features/custom-fields/server";
 import { actionContext } from "@/lib/action-context";
 import { fail, FORM_INVALID, formValues, invalid, ok, type ActionResult, type FormState } from "@/lib/action-result";
-import { dbErrorMessage, NOT_FOUND_OR_FORBIDDEN } from "@/lib/errors";
+import { APPROVAL_DEAL_CUSTOMER_REQUIRED, dbErrorMessage, NOT_FOUND_OR_FORBIDDEN } from "@/lib/errors";
 import { paths } from "@/lib/paths";
 import { setTrashed } from "@/lib/record-trash";
 import { pick } from "@/lib/validation";
@@ -32,7 +32,7 @@ import { ordersPath } from "@/features/orders/paths";
 import { closedAtFor, ONBOARDING_EXISTS, parseCloseWon } from "./close-window";
 import { insertOnboardingTask, openOnboardingTask } from "./onboarding-server";
 import { RECURRING_FIELD_NAMES, recurringFormSchema, shownRecurringAmount, typedDealValue, type RecurringPatch } from "./recurring";
-import { createDealSchema, DEAL_FIELD_NAMES, moveDealSchema, UPDATE_DEAL_FIELD_NAMES, updateDealSchema } from "./schema";
+import { createDealSchema, DEAL_CUSTOMER_APPROVAL_FIELD, DEAL_FIELD_NAMES, moveDealSchema, UPDATE_DEAL_FIELD_NAMES, updateDealSchema } from "./schema";
 import { snoozeSchema } from "./snooze";
 import { unusableLinkKeys } from "@/features/custom-fields/refs";
 import {
@@ -465,6 +465,10 @@ export async function updateDealAction(
     .is("deleted_at", null)
     .select("id");
   if (error) {
+    // ANS-644 (owner (644) ב): the won deal's new customer needs an approval; the form offers the request
+    if (error.hint === "approval:deal_customer_required") {
+      return fail(dbErrorMessage(error), { fieldErrors: { [DEAL_CUSTOMER_APPROVAL_FIELD]: APPROVAL_DEAL_CUSTOMER_REQUIRED }, values: formValues(formData) });
+    }
     return fail(dbErrorMessage(error, "לא הצלחנו לשמור את השינויים. נסו שוב."), { values: formValues(formData) });
   }
   if (data.length === 0) {

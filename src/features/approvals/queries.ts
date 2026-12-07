@@ -90,8 +90,28 @@ export async function getApprovalInbox(orgId: string): Promise<{ waiting: InboxI
     for (const row of rows) titles.set(`price_list:${row.id}`, row.name);
   }
   const titleOf = (item: { subjectType: SubjectType; subjectId: string }) => titles.get(`${item.subjectType}:${item.subjectId}`) ?? null;
+  // ANS-644: the customer a customer-change request asks for, named under the caller's own RLS
+  const customers = new Map<string, string>();
+  const changeContacts = [...new Set(inbox.waiting.flatMap((item) => (item.customerChange?.contactId ? [item.customerChange.contactId] : [])))];
+  if (changeContacts.length > 0) {
+    const rows = must(await supabase.from("contacts").select("id, first_name, last_name").eq("organization_id", orgId).in("id", changeContacts), "approval change contacts") ?? [];
+    for (const row of rows) customers.set(`contact:${row.id}`, [row.first_name, row.last_name].filter(Boolean).join(" "));
+  }
+  const changeCompanies = [...new Set(inbox.waiting.flatMap((item) => (item.customerChange?.companyId ? [item.customerChange.companyId] : [])))];
+  if (changeCompanies.length > 0) {
+    const rows = must(await supabase.from("companies").select("id, name").eq("organization_id", orgId).in("id", changeCompanies), "approval change companies") ?? [];
+    for (const row of rows) customers.set(`company:${row.id}`, row.name);
+  }
+  const customerName = (change: { contactId: string | null; companyId: string | null }) =>
+    [change.contactId ? customers.get(`contact:${change.contactId}`) : null, change.companyId ? customers.get(`company:${change.companyId}`) : null]
+      .filter((part): part is string => Boolean(part))
+      .join(" · ") || null;
   return {
-    waiting: inbox.waiting.map((item) => ({ ...item, title: titleOf(item) })),
+    waiting: inbox.waiting.map((item) => ({
+      ...item,
+      title: titleOf(item),
+      customerChange: item.customerChange ? { ...item.customerChange, name: customerName(item.customerChange) } : null,
+    })),
     mine: inbox.mine.map((item) => ({ ...item, title: titleOf(item) })),
   };
 }

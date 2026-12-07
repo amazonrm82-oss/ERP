@@ -109,6 +109,11 @@ export async function ApprovalCard({ orgId, type, id }: { orgId: string; type: S
                 בקשה של {request.requestedBy ? (names.get(request.requestedBy) ?? "משתמש") : "משתמש"} מ-{formatDateTime(request.createdAt)}
               </span>
             </div>
+            {request.customerChange ? (
+              <p className="text-sm text-ink">
+                {request.status === "approved" ? "בקשה להחלפת הלקוח: אושרה. אפשר לשמור את הלקוח החדש." : "בקשה להחלפת הלקוח."}
+              </p>
+            ) : null}
             {request.note ? <p className="break-words text-sm text-ink">הערה: {request.note}</p> : null}
             <StepList steps={request.steps} names={names} done />
             {request.decisionNote ? (

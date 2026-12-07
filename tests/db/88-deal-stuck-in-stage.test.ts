@@ -396,6 +396,8 @@ const RERUN = [
   migrationFile("_booking_close_notice.sql"),
   // ANS-643 redefines app.convert_share_copy() and app.record_shares_notify() last
   migrationFile("_share_convert_quiet.sql"),
+  // ANS-644 redefines app.approval_valid(), the approval state, decide and inbox, and app.deals_customer_approval() last
+  migrationFile("_deal_customer_approval.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

@@ -28,6 +28,8 @@ import type { StageKind } from "@/lib/database.types";
 import { paths } from "@/lib/paths";
 
 import { updateDealAction } from "../actions";
+import { DEAL_CUSTOMER_APPROVAL_FIELD } from "../schema";
+import { RequestDealCustomerApprovalForm } from "@/features/approvals/components/approval-forms";
 import { dealValueHint, dealValueNote } from "../recurring";
 import { RecurringFields } from "./recurring-fields";
 import { ValidationRulesCheck } from "@/features/validation-rules/components/validation-rules-check";
@@ -200,11 +202,22 @@ function DealEditForm({ orgId, deal, companies, lossReasons, onDone, terms }: Ed
     ? initialChoice(values.contact_id, values[pickerLabelName("contact_id")], terms.contact.singular)
     : initialChoice(deal.contactId, deal.contactName, terms.contact.singular);
   const companyValue = values?.company_id ?? deal.companyId ?? "";
+  // ANS-644: the won deal's new customer needs an approval; the request names the customer the form sent
+  const customerApproval = Boolean(errors[DEAL_CUSTOMER_APPROVAL_FIELD]);
 
   return (
     <Card aria-labelledby="deal-details-title">
       <CardHeader id="deal-details-title" title={`עריכת ${terms.deal.theSingular}`} />
-      <CardBody>
+      <CardBody className="space-y-4">
+        {customerApproval ? (
+          <RequestDealCustomerApprovalForm
+            key={`${values?.contact_id ?? ""}:${values?.company_id ?? ""}`}
+            orgId={orgId}
+            dealId={deal.id}
+            contactId={values?.contact_id || null}
+            companyId={values?.company_id || null}
+          />
+        ) : null}
         <form action={formAction} className="space-y-4" noValidate>
           <FormGuard state={state} />
           <FormError message={failure?.message} />

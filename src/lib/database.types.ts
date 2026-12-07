@@ -1678,6 +1678,8 @@ export type ApprovalRequestRow = {
   decision_note: string | null;
   created_at: string;
   updated_at: string;
+  // ANS-644: a deal request for a customer change, {contact_id, company_id} (server only; migration deal_customer_approval)
+  customer_change: Json | null;
 };
 
 // BRN-01: a member's default branch (one row per member)
@@ -5705,6 +5707,11 @@ export type Database = {
       // APR (owner (572) ב): an order's or a deal's approval state, and asking for it
       approval_state: { Args: { p_org: string; p_type: string; p_id: string }; Returns: Json };
       approval_request: { Args: { p_org: string; p_type: string; p_id: string; p_note?: string | null }; Returns: Json };
+      // ANS-644: a won deal's customer change asks for an approval (migration deal_customer_approval)
+      approval_request_deal_customer: {
+        Args: { p_org: string; p_deal: string; p_contact: string | null; p_company: string | null; p_note?: string | null };
+        Returns: Json;
+      };
       // PRV-03: what removing a person takes (owners/admins, second step) and the removal itself (pasted by hand, 020520)
       privacy_erase_preview: { Args: { p_org: string; p_type: string; p_id: string; p_extra?: Json }; Returns: Json };
       privacy_erase_person: {

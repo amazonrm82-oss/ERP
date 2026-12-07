@@ -62,6 +62,11 @@ export default async function ApprovalsPage({ params }: Props) {
                         </li>
                       ))}
                     </ul>
+                    {item.customerChange ? (
+                      <p className="break-words text-sm text-ink">
+                        בקשה להחלפת הלקוח אחרי זכייה{item.customerChange.name ? ` ל${item.customerChange.name}` : ""}. ההנחה מחושבת מול המחירים של הלקוח החדש.
+                      </p>
+                    ) : null}
                     {item.note ? <p className="break-words text-sm text-ink">הערה: {item.note}</p> : null}
                     {item.changed ? <p className="text-sm text-ink">ההצעה השתנתה אחרי הבקשה. תשובה עליה תבטל את הבקשה, ומי שביקש יצטרך לבקש שוב.</p> : null}
                   </div>
