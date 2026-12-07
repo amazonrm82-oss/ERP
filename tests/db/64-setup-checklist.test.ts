@@ -1157,6 +1157,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_record_share_reach.sql",
       // RVW-167 redefines app.booking_page_close_check() of _team_booking_pages.sql last
       "_booking_close_notice.sql",
+      // ANS-643 redefines app.convert_share_copy() of _record_share_reach.sql and app.record_shares_notify() of
+      // _record_shares.sql last
+      "_share_convert_quiet.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

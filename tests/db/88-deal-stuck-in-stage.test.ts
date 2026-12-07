@@ -394,6 +394,8 @@ const RERUN = [
   migrationFile("_record_share_reach.sql"),
   // RVW-167 redefines app.booking_page_close_check() last
   migrationFile("_booking_close_notice.sql"),
+  // ANS-643 redefines app.convert_share_copy() and app.record_shares_notify() last
+  migrationFile("_share_convert_quiet.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
