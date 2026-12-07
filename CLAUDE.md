@@ -213,6 +213,15 @@ and build this CRM here instead. The old code is preserved on the branch
   old `api` key for incoming lead webhook forms (`app.guard_form`, hint `feature:webhook_intake`), carried over by `app.carry_api_feature`;
   `api_access` ("API ו-webhooks יוצאים") is built. `app.guard_form`, `app.platform_role`, `app.plan_key_defaults` and `public.plans_public`
   (test 344's pin) were last redefined in 021450. The advisor's findings on the new app tables are expected.
+  Since 021452 (API-02 second slice; an independent review and a delta review) the same API serves companies, deals, tasks, notes and
+  products (routes `/api/v1/companies|deals|tasks|notes|products`; tasks and notes have no upsert, notes no DELETE (405); a note is an
+  activity of type note on exactly one record, never private, mention tokens refused; products follow catalog rights, the key and the
+  quota, DELETE archives; deals take the default pipeline with PRM-04-closed ones last and every `approval:*` refusal answers 403
+  `approval_required`; companies upsert by external_id or tax_id through `app.company_tax_id_norm` (= the stored form, which
+  `app.check_company_tax_id` now uses, under a per-business advisory lock), deals by external_id, products by external_id or sku; creating
+  a company while the companies module is off answers 403 `module_off`; a statement timeout answers 503 like a lock timeout).
+  `external_id` on companies, deals and products. The inner functions, `api_inner_ok`, `api_call` and the field lists were last
+  redefined in 021452 (test 449 pins). Lead's choices recorded in DECISIONS.md.
   Built, no service-key use yet (AUT-08, SPD-04; migrations 021224, 021225; owner (80) א, (120) ג, (259) א, (261) א, (280) ג;
   four independent reviews): automation step `send_email` (`app.automation_send_email`, EML-02's rules; one per rule, record and
   business day; no attachments; button presses count in the person's 30 emails an hour with card sends; a session's step takes the
@@ -3441,6 +3450,16 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   and count as import work; RVW-162 the share window says what "צפייה" still allows (owner question 642). RVW-160 `take_task` and the
   team-task notice respect the custom role; RVW-164 `punch_card_contact_ok` too; RVW-167 the team page's closed notice goes to
   `app.booking_team_page_managers`, owners and admins. The advisor's finding on `app.quote_sent_customers` is expected.
+- Owner answers 643-645 (7 December 2026; migrations 021453-021455; an independent review and a delta review): (643) ב shares copied by a
+  lead conversion send no bell notice (`app.share_convert_copy` names the record; honoured only at trigger depth > 1) and their audit entry
+  carries `conversion`; (644) ב a member changes a won deal's customer to one whose prices need approval only after an approval through
+  `public.approval_request_deal_customer`, which holds for exactly that customer; every deal request now records the deal's customer
+  (`approval_requests.deal_customer`, server only) and `app.approval_valid` holds a deal approval only while the deal still has it
+  (`app.approval_deal_customer_held`), a pending request whose deal changed customer is voided when decided (hint
+  `approval:deal_customer_required`); (645) ב `service_role` has `statement_timeout = 8s` (021455, with `notify pgrst` reload config and
+  schema); `computed_refresh_run`, `computed_number_run`, `invoice_documents_record` and `digest_job_compose` carry their own
+  `set statement_timeout = '60s'`, which holds only through PostgREST's hoisting (12+), proven locally by test 452; pg_cron (postgres) and
+  user-token jobs are unaffected. Tests 284, 397 and 424 pins carry the settings.
 - View seats (PRM-02, migrations 020120, 020325): an active view seat needs room in `view_seats_per_paid_seat` x the full seats bought
   (`subscriptions.seats`; while it is null, a trial, the active full seats; owner 18 October 2026: every `_per_user` key counts
   purchased seats the same way) (`app.view_seat_cap` over `app.paid_seat_count`, both last redefined in 020340, `app.assert_view_seat_available`, under the paid-seat check's subscription lock; hint
