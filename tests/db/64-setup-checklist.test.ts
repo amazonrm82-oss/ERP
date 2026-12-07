@@ -1163,6 +1163,10 @@ describe("setup checklist and sample data (USR-04)", () => {
       // ANS-644 redefines app.approval_valid(), public.approval_state(), public.approval_decide(), public.approval_inbox() of
       // _approvals_orders_deals.sql and app.deals_customer_approval() of _approval_customer_pin.sql last
       "_deal_customer_approval.sql",
+      // ANS-645 redefines public.computed_refresh_run(), computed_number_run() of _computed_stored_values.sql,
+      // digest_job_compose() of _daily_digest.sql and invoice_documents_record() of _invoice_document_pulls.sql last
+      // (their statement_timeout)
+      "_service_role_statement_timeout.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

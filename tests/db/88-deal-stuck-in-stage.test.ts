@@ -398,6 +398,9 @@ const RERUN = [
   migrationFile("_share_convert_quiet.sql"),
   // ANS-644 redefines app.approval_valid(), the approval state, decide and inbox, and app.deals_customer_approval() last
   migrationFile("_deal_customer_approval.sql"),
+  // ANS-645 redefines public.computed_refresh_run(), computed_number_run(), invoice_documents_record() and
+  // digest_job_compose() last (their statement_timeout)
+  migrationFile("_service_role_statement_timeout.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
