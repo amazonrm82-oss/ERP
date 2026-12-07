@@ -404,7 +404,9 @@ describe("team booking pages (CAL-15)", () => {
     expect((await pgError(publicPage(off.token))).code).toBe("P0002");
   });
 
-  it("a page closed for too many failed attempts tells the team's manager and the owner, never a null rep", async () => {
+  // RVW-167 (weekly review 2026-12-07): the managers who manage the page (its team's and the team above's, by role) and the
+  // owners and admins; never a null rep
+  it("a page closed for too many failed attempts tells the managers who manage it, the owners and admins, never a null rep", async () => {
     await asAdmin(async (q) => {
       await q("insert into app.booking_requests (page_id, organization_id, outcome) select $1, $2, 'refused' from generate_series(1, 200)", [pageId, org]);
       await q("select app.booking_page_close_check(p) from public.booking_pages p where p.id = $1", [pageId]);
@@ -412,7 +414,7 @@ describe("team booking pages (CAL-15)", () => {
     const told = await asAdmin(async (q) =>
       (await q<{ user_id: string }>("select user_id from public.notifications where organization_id = $1 and title = 'דף קביעת תור נסגר לשעה' order by user_id", [org])).rows.map((r) => r.user_id),
     );
-    expect(told.sort()).toEqual([owner.id, manager.id].sort());
+    expect(told.sort()).toEqual([owner.id, adminRep.id, manager.id, parentMgr.id].sort());
     expect(await publicPage(token)).toEqual({ unavailable: true });
   });
 
