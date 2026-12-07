@@ -15,7 +15,7 @@ const one = async <T extends object>(q: Query, sql: string, params: unknown[] = 
 describe("ANS-644: a won deal's customer change asks for an approval", () => {
   let owner: U, manager: U, member: U;
   let org: string, pipelineId: string, openStage: string, wonStage: string;
-  let product: string, vip: string, customerA: string, customerY: string;
+  let product: string, vip: string, customerA: string, customerY: string, customerZ: string;
 
   beforeAll(async () => {
     owner = await createUser("a644-owner");
@@ -46,6 +46,7 @@ describe("ANS-644: a won deal's customer change asks for an approval", () => {
       await q("insert into public.price_list_lines (organization_id, price_list_id, product_id, price_agorot) values ($1, $2, $3, 1000)", [org, vip, product]);
       customerA = (await one<{ id: string }>(q, "insert into public.contacts (organization_id, first_name, price_list_id, owner_id) values ($1, 'א עם מחירון', $2, $3) returning id", [org, vip, member.id])).id;
       customerY = (await one<{ id: string }>(q, "insert into public.contacts (organization_id, first_name, owner_id) values ($1, 'י בלי מחירון', $2) returning id", [org, member.id])).id;
+      customerZ = (await one<{ id: string }>(q, "insert into public.contacts (organization_id, first_name, owner_id) values ($1, 'ז בלי מחירון', $2) returning id", [org, member.id])).id;
     });
   });
 
@@ -110,6 +111,23 @@ describe("ANS-644: a won deal's customer change asks for an approval", () => {
     expect(
       (await pgError(asUser(member.id, (q) => q("update public.deal_lines set unit_price_agorot = 900 where deal_id = $1", [deal])))).hint,
     ).toBe("approval:deal_required");
+  });
+
+  it("an approval covers exactly the customer it was asked for", async () => {
+    const deal = await wonDeal();
+    const moveTo = (contact: string) => asUser(member.id, (q) => q("update public.deals set contact_id = $2 where id = $1", [deal, contact]));
+    const asked = await ask(deal);
+    expect(await decide(String(asked.id), "approve")).toMatchObject({ status: "approved" });
+    // Z needs the same discount step as Y, but the approval was for Y: refused, the deal keeps A
+    expect((await pgError(moveTo(customerZ))).hint).toBe("approval:deal_customer_required");
+    expect(await contactOf(deal)).toBe(customerA);
+    // Y passes; then a later change from Y to Z needs its own approval
+    await moveTo(customerY);
+    expect(await contactOf(deal)).toBe(customerY);
+    expect((await pgError(moveTo(customerZ))).hint).toBe("approval:deal_customer_required");
+    expect(await contactOf(deal)).toBe(customerY);
+    // asking for Z is a new request, not "approved"
+    expect(await ask(deal, customerZ)).toMatchObject({ status: "pending" });
   });
 
   it("a declined or withdrawn request leaves the customer unchanged", async () => {

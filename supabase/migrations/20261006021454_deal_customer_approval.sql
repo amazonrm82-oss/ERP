@@ -23,7 +23,9 @@
 --     holds on the insert; the approvers get an `approval` notice "בקשה לאשר החלפת לקוח אחרי זכייה".
 --   * The change itself is made by the rep after the approval, as a win after its approval: app.approval_valid
 --     (021422's body plus the marked lines) also accepts, for a deal, an approved customer-change request whose
---     fingerprint is the deal's CURRENT lines with the customer the deal holds NOW. So app.deal_lines_guard (the trigger
+--     fingerprint is the deal's CURRENT lines with the customer the deal holds NOW, and only while that customer is
+--     exactly the one the request asked for (customer_change compared with the deal's contact and company; owner,
+--     7 December 2026: an approval for customer X never covers another customer). So app.deal_lines_guard (the trigger
 --     above, order_from_deal, the won triggers, corrective line edits) passes while the deal keeps those lines and that
 --     customer, and stops passing when either changes. Until the approval the change stays refused.
 --   * public.approval_decide, public.approval_state and public.approval_inbox (021422's bodies plus the marked lines)
@@ -79,11 +81,15 @@ as $$
      where r.organization_id = p_org and r.status = 'approved' and r.subject_type = p_type
        and ((p_type = 'quote' and r.quote_id = p_id) or (p_type = 'order' and r.order_id = p_id)
             or (p_type = 'deal' and r.deal_id = p_id) or (p_type = 'price_list' and r.price_list_id = p_id))
-       -- ANS-644: or a deal's customer-change approval of these lines for the customer the deal holds now
+       -- ANS-644: or a deal's customer-change approval of these lines, only while the deal holds exactly the customer
+       -- that request asked for (owner, 7 December 2026: an approval covers customer X alone; any other customer asks again)
        and (r.fingerprint = p_fingerprint
             or (p_type = 'deal' and r.customer_change is not null
-                and r.fingerprint = (select app.deal_customer_fingerprint(p_fingerprint, d.contact_id, d.company_id)
-                                       from public.deals d where d.organization_id = p_org and d.id = p_id)))
+                and exists (select 1 from public.deals d
+                             where d.organization_id = p_org and d.id = p_id
+                               and d.contact_id is not distinct from (r.customer_change ->> 'contact_id')::uuid
+                               and d.company_id is not distinct from (r.customer_change ->> 'company_id')::uuid
+                               and r.fingerprint = app.deal_customer_fingerprint(p_fingerprint, d.contact_id, d.company_id))))
        and not exists (
          select 1 from jsonb_array_elements(coalesce(p_steps, '[]'::jsonb)) s
           where not exists (select 1 from jsonb_array_elements(r.steps) a where a.value ->> 'rule_id' = s.value ->> 'rule_id')))
