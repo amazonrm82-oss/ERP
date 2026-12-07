@@ -1146,6 +1146,13 @@ describe("setup checklist and sample data (USR-04)", () => {
       // CAL-15 (owner, 2 December 2026) redefines public.booking_page_public() of _branch_answers.sql and
       // public.link_preview_public() of _quote_links_many.sql last (the no-reps team page)
       "_team_page_no_reps.sql",
+      // RVW-157 redefines app.quote_line_reference_price() and app.order_discount_parts() of _approvals_orders_deals.sql last
+      "_approval_customer_pin.sql",
+      // RVW-158 / RVW-163 redefine app.quote_editable(), app.order_editable() of _access_review_fixes.sql and
+      // app.import_record_worked() of _import_punch_cards.sql last
+      "_record_share_reach.sql",
+      // RVW-167 redefines app.booking_page_close_check() of _team_booking_pages.sql last
+      "_booking_close_notice.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

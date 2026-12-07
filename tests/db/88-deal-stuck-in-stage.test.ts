@@ -384,6 +384,12 @@ const RERUN = [
   migrationFile("_access_review_fixes.sql"),
   // CAL-15 (owner, 2 December 2026) redefines public.link_preview_public() of _quote_links_many.sql last (no-reps team page)
   migrationFile("_team_page_no_reps.sql"),
+  // RVW-157 redefines app.quote_line_reference_price() and app.order_discount_parts() last
+  migrationFile("_approval_customer_pin.sql"),
+  // RVW-158 / RVW-163 redefine app.quote_editable(), app.order_editable() and app.import_record_worked() last
+  migrationFile("_record_share_reach.sql"),
+  // RVW-167 redefines app.booking_page_close_check() last
+  migrationFile("_booking_close_notice.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
