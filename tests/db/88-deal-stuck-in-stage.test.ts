@@ -382,6 +382,8 @@ const RERUN = [
   migrationFile("_api_keys.sql"),
   // API-02 redefines app.plan_key_defaults() and public.plans_public() last
   migrationFile("_public_api.sql"),
+  // API-02 second slice redefines the API lists, the inner functions, app.api_inner_ok and app.api_call last
+  migrationFile("_public_api_objects.sql"),
   // PRM-03 / PRM-04 review fixes redefine merge_records, convert_lead, take_lead, quote_editable and others last
   migrationFile("_access_review_fixes.sql"),
   // CAL-15 (owner, 2 December 2026) redefines public.link_preview_public() of _quote_links_many.sql last (no-reps team page)

@@ -1142,6 +1142,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_api_keys.sql",
       // API-02 redefines app.plan_key_defaults() of _api_keys.sql and public.plans_public() of _record_shares.sql last
       "_public_api.sql",
+      // API-02 second slice redefines the API lists, the three inner functions, app.api_inner_ok and app.api_call last
+      "_public_api_objects.sql",
       // PRM-03 / PRM-04 review fixes redefine public.merge_records() of _lead_company_price_list.sql, public.convert_lead(),
       // public.take_lead(), app.quote_editable() and the other paths a custom role reaches, last
       "_access_review_fixes.sql",

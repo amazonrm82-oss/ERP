@@ -188,7 +188,7 @@ describe("public API, first slice (API-02 leads and contacts, API-03, API-05)", 
     expect((await get(t1, "lead", other)).status).toBe(404);
     const binned = await asAdmin(async (q) => (await q<{ id: string }>("select id from public.leads where organization_id = $1 and deleted_at is not null", [org])).rows[0].id);
     expect((await get(tokens.get(owner.id) as string, "lead", binned)).status).toBe(404);
-    const unknown = await list(t1, "deal");
+    const unknown = await list(t1, "order");
     expect([unknown.status, unknown.body.error?.code]).toEqual([404, "unknown_object"]);
   });
 
@@ -692,7 +692,9 @@ describe("public API, first slice (API-02 leads and contacts, API-03, API-05)", 
   });
 
   it("the reviewed bodies (md5 of prosrc): a change needs a fresh independent review", async () => {
-    // API-02 first slice (migration 20261006021450_public_api.sql): an independent review of 56e23b6c, then this delta
+    // API-02 first slice (migration 20261006021450_public_api.sql): an independent review of 56e23b6c, then this delta;
+    // the second slice (20261006021452_public_api_objects.sql) redefined the inner functions, app.api_call, the lists and
+    // app.api_inner_ok, and added app.api_match_fields / app.api_create_only_fields: they need their own review
     const REVIEWED: Record<string, string> = API_BODY_MD5;
     const got = await asAdmin(async (q) => Object.fromEntries((await q<{ fn: string; md5: string }>(`
       select n.nspname || '.' || p.proname as fn, md5(p.prosrc) as md5
@@ -703,20 +705,22 @@ describe("public API, first slice (API-02 leads and contacts, API-03, API-05)", 
 });
 
 const API_BODY_MD5: Record<string, string> = {
-  "app.api_as_get": "cbaf8f050d5b377cbe962840c06b6a29",
-  "app.api_as_list": "621dbed79472690f8258de660245c0b2",
-  "app.api_as_write": "73253370c61a35905b6c1d80bdae4d0c",
-  "app.api_call": "434fae5a2635ccefa1cd905fde8f68f3",
+  "app.api_as_get": "3a058daeb0ec28af70d0b222721e3d8f",
+  "app.api_as_list": "e827f8d602e385b43a946a4a822cc4ba",
+  "app.api_as_write": "29919bee0786129f9b1e5063d6689ccf",
+  "app.api_call": "7a80b66b72ef62e7d43ac159e2cef6ac",
+  "app.api_create_only_fields": "5b8377c39feb016c324fbf84a6c2fcf0",
   "app.api_error": "fa1678019b992bb980cdb0fcc94b965a",
-  "app.api_filter_fields": "e95eef841e79ce89ec15399e318dbedf",
-  "app.api_inner_ok": "764a4ca407361294fec075069b26714d",
+  "app.api_filter_fields": "5c26cf0dd864dd45cc6ddff75d248fc7",
+  "app.api_inner_ok": "f68e2e752b76eff94103b34529a2554b",
   "app.api_inner_stamp": "b37b7cd97fc64cd17b3e5120d7fcfd24",
+  "app.api_match_fields": "1ae79ba4135fbe7f3343b897eab1adb8",
   "app.api_key_check": "c9f7107427018b48d23e8285ea72ca59",
-  "app.api_objects": "08a582270e1d25424f690cfe504cfcd8",
-  "app.api_read_fields": "b0465cb6db70e34d8fece887ea478cc2",
-  "app.api_table": "7f19bc9944abe1e725998711a124f394",
+  "app.api_objects": "d216ed3893d8b2d2cf8913ca48e102eb",
+  "app.api_read_fields": "aae9c5055657e82f8ebcea6727e1dcfd",
+  "app.api_table": "1705ea2928cefdce908dc204ad44efcd",
   "app.api_unauthorized_limit": "4638bb23faecefc9b3d394bd003167e2",
-  "app.api_write_fields": "750a92be929ed7c002894bae030668a0",
+  "app.api_write_fields": "20de72682c8cbb447686041bdf2e8e45",
   "app.audit_log_api": "e7aa1ed3490ffba104f657ae58cf347c",
   "app.carry_api_feature": "c1cba4a167dab206f6edb06bf06ac671",
   "app.guard_form": "bc423ba4f3d464516756b2a6af761af1",

@@ -74,8 +74,11 @@ export function listParams(object: ApiObject, query: URLSearchParams): { ok: tru
       if (!TIMESTAMP.test(raw)) return { ok: false, error: apiError(400, "invalid_request", `${name} is an ISO 8601 date or time.`) };
       value[name as "created_after" | "created_before" | "updated_after" | "updated_before"] = raw;
     } else if (API_FILTER_FIELDS[object].includes(name)) {
-      if (name.endsWith("_id") && name !== "external_id" && !UUID.test(raw)) {
+      if ((name.endsWith("_id") || name === "created_by") && name !== "external_id" && name !== "tax_id" && !UUID.test(raw)) {
         return { ok: false, error: apiError(400, "invalid_filter", `${name} is an id.`) };
+      }
+      if (name === "is_active" && raw !== "true" && raw !== "false") {
+        return { ok: false, error: apiError(400, "invalid_filter", "is_active is true or false.") };
       }
       value.filters[name] = raw;
     } else {

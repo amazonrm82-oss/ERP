@@ -2046,6 +2046,8 @@ export type PushSubscriptionRow = {
 export type CompanyRow = {
   id: string;
   organization_id: string;
+  // API-02: an outside system's id, unique per business (upsert matches by it)
+  external_id: string | null;
   name: string;
   tax_id: string | null;
   company_type: string | null;
@@ -2090,6 +2092,8 @@ export type CompanyRow = {
 
 export type CompanyInsert = {
   organization_id: string;
+  // API-02: an outside system's id, unique per business (upsert matches by it)
+  external_id?: string | null;
   import_job_id?: string | null;
   // GAP-12: written by an import only
   original_created_on?: string | null;
@@ -3657,6 +3661,8 @@ export type BundleItemSnapshot = { name: string; quantity: number; unit_name: st
 export type ProductRow = {
   id: string;
   organization_id: string;
+  // API-02: an outside system's id, unique per business (upsert matches by it)
+  external_id: string | null;
   name: string;
   description: string | null;
   sku: string | null;
@@ -3707,6 +3713,8 @@ export type DealLineCostRow = {
 };
 
 type ProductWrite = {
+  // API-02: an outside system's id, unique per business (upsert matches by it)
+  external_id?: string | null;
   name: string;
   description?: string | null;
   sku?: string | null;
@@ -3747,6 +3755,8 @@ export type GoalRow = {
 export type DealRow = {
   id: string;
   organization_id: string;
+  // API-02: an outside system's id, unique per business (upsert matches by it)
+  external_id: string | null;
   // BRN-01: the branch (display only; removing the branch clears it)
   branch_id: string | null;
   name: string;
@@ -3804,6 +3814,8 @@ export type DealRow = {
 };
 
 export type DealInsert = {
+  // API-02: an outside system's id, unique per business (upsert matches by it)
+  external_id?: string | null;
   // BRN-01
   branch_id?: string | null;
   organization_id: string;

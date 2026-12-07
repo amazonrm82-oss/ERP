@@ -3,23 +3,31 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { API_FILTER_FIELDS, API_OBJECT_PATHS, API_READ_FIELDS, API_WRITE_FIELDS } from "@/features/public-api/fields";
+import { API_CREATE_ONLY_FIELDS, API_FILTER_FIELDS, API_MATCH_FIELDS, API_OBJECT_PATHS, API_READ_FIELDS, API_WRITE_FIELDS } from "@/features/public-api/fields";
 import { API_MAX_BODY_BYTES, bearerToken, idempotencyKey, isRecordId, jsonBody, listParams, readAnswer } from "@/features/public-api/request";
 import { isPublicPath } from "@/lib/supabase/proxy";
 
 // API-02 / API-03 (migration public_api): the route's own checks before the database, and the mirror of the database's lists.
 const ROOT = join(__dirname, "..", "..");
-const migration = (() => {
+const MIGRATIONS = (() => {
   const dir = join(ROOT, "supabase/migrations");
-  const name = readdirSync(dir).find((f) => f.endsWith("_public_api.sql"));
-  expect(name).toBeDefined();
-  return readFileSync(join(dir, name as string), "utf8");
+  return readdirSync(dir)
+    .filter((f) => f.endsWith(".sql"))
+    .sort()
+    .map((f) => readFileSync(join(dir, f), "utf8"));
 })();
 
-/** The array of one object in an `app.api_*_fields(p_object)` case of the migration. */
+/** The latest body of `app.<fn>` in the migrations (a later file redefines an earlier one). */
+function latestBody(fn: string): string {
+  const pattern = new RegExp(`function app\\.${fn}\\([^)]*\\)[\\s\\S]*?\\$\\$;`);
+  const body = [...MIGRATIONS].reverse().map((text) => pattern.exec(text)?.[0]).find((b) => b !== undefined);
+  expect(body, fn).toBeDefined();
+  return body as string;
+}
+
+/** The array of one object in an `app.api_*_fields(p_object)` case. */
 function sqlList(fn: string, object: string): string[] {
-  const body = new RegExp(`function app\\.${fn}\\(p_object text\\)[\\s\\S]*?\\$\\$;`).exec(migration)?.[0] ?? "";
-  const branch = new RegExp(`when '${object}' then array\\[([^\\]]*)\\]`).exec(body)?.[1];
+  const branch = new RegExp(`when '${object}' then array\\[([^\\]]*)\\]`).exec(latestBody(fn))?.[1];
   expect(branch, `${fn} ${object}`).toBeDefined();
   return [...(branch as string).matchAll(/'([a-z0-9_]+)'/g)].map((m) => m[1]);
 }
@@ -28,11 +36,13 @@ const TOKEN = `mxz_live_${"A".repeat(43)}`;
 
 describe("public API: the mirror of the database's lists", () => {
   it("objects, write, read and filter fields equal the migration", () => {
-    expect(Object.values(API_OBJECT_PATHS)).toEqual(
-      [.../array\['([a-z]+)', '([a-z]+)'\]::text\[\] \$\$;/.exec(/function app\.api_objects\(\)[\s\S]*?\$\$;/.exec(migration)?.[0] ?? "")!.slice(1)],
-    );
+    expect(Object.values(API_OBJECT_PATHS)).toEqual([.../array\[([^\]]*)\]::text\[\]/.exec(latestBody("api_objects"))![1].matchAll(/'([a-z]+)'/g)].map((m) => m[1]));
     for (const object of Object.values(API_OBJECT_PATHS)) {
       expect(sqlList("api_write_fields", object)).toEqual([...API_WRITE_FIELDS[object]]);
+      // an object with no upsert or no create-only field falls to the `else` branch
+      expect(API_MATCH_FIELDS[object].length ? sqlList("api_match_fields", object) : []).toEqual([...API_MATCH_FIELDS[object]]);
+      expect(API_CREATE_ONLY_FIELDS[object].length ? sqlList("api_create_only_fields", object) : []).toEqual([...API_CREATE_ONLY_FIELDS[object]]);
+      for (const field of API_MATCH_FIELDS[object]) expect(API_WRITE_FIELDS[object]).toContain(field);
       expect(sqlList("api_read_fields", object)).toEqual([...API_READ_FIELDS[object]]);
       expect(sqlList("api_filter_fields", object)).toEqual([...API_FILTER_FIELDS[object]]);
       // nothing server-only is writable
@@ -43,10 +53,10 @@ describe("public API: the mirror of the database's lists", () => {
   });
 
   it("the routes are public by an exact pattern only", () => {
-    for (const path of ["/api/v1/leads", "/api/v1/leads/0b0c8f66-1111-4222-8333-444455556666", "/api/v1/leads/upsert", "/api/v1/contacts", "/api/v1/contacts/upsert"]) {
+    for (const path of ["/api/v1/leads", "/api/v1/leads/0b0c8f66-1111-4222-8333-444455556666", "/api/v1/leads/upsert", "/api/v1/contacts", "/api/v1/contacts/upsert", "/api/v1/deals", "/api/v1/companies/upsert", "/api/v1/tasks", "/api/v1/notes/0b0c8f66-1111-4222-8333-444455556666", "/api/v1/products/upsert"]) {
       expect(isPublicPath(path), path).toBe(true);
     }
-    for (const path of ["/api/v1/deals", "/api/v1/leads/x/notes", "/api/v1/", "/api/v2/leads", "/api/v1/leadsx"]) {
+    for (const path of ["/api/v1/orders", "/api/v1/leads/x/notes", "/api/v1/dealsx", "/api/v1/", "/api/v2/leads", "/api/v1/leadsx"]) {
       expect(isPublicPath(path), path).toBe(false);
     }
   });
@@ -98,6 +108,15 @@ describe("public API: the request before the database", () => {
       if (!r.ok) expect(r.error.code, query).toBe(code);
     }
     expect(listParams("contact", new URLSearchParams("company_id=0b0c8f66-1111-4222-8333-444455556666&external_id=crm-1")).ok).toBe(true);
+    // the second slice: codes, booleans, tax ids and a note's author
+    expect(listParams("deal", new URLSearchParams("status=won&pipeline_id=0b0c8f66-1111-4222-8333-444455556666")).ok).toBe(true);
+    expect(listParams("company", new URLSearchParams("tax_id=514000000")).ok).toBe(true);
+    expect(listParams("product", new URLSearchParams("is_active=false&sku=AB-1")).ok).toBe(true);
+    for (const [object, query] of [["product", "is_active=yes"], ["note", "created_by=me"], ["task", "deal_id=x"], ["note", "owner_id=0b0c8f66-1111-4222-8333-444455556666"]] as const) {
+      const r = listParams(object, new URLSearchParams(query));
+      expect([query, r.ok]).toEqual([query, false]);
+      if (!r.ok) expect(r.error.code).toBe("invalid_filter");
+    }
   });
 
   it("the body: a JSON object up to 64 KB", () => {
