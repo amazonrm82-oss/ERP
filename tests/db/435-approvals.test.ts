@@ -324,7 +324,8 @@ describe("approvals before sending a quote (APR-01, APR-02, DSC-02, QUO-20)", ()
     );
     await run(owner, (q) => q("update public.contacts set price_list_id = $2 where id = $1", [customer, list]));
     const withList = await priced(8000);
-    await run(member, (q) => q("update public.quotes set contact_id = $2 where id = $1", [withList, customer]));
+    // RVW-157: a deal's quote is judged by the deal's customer, so the customer goes on the deal
+    await run(member, (q) => q("update public.deals set contact_id = $2 where id = (select deal_id from public.quotes where id = $1)", [withList, customer]));
     expect(await state(member, withList)).toMatchObject({ needed: true, below_list: true, discount_bp: 2000 });
     // a line priced from that list (made by the owner, so approved) is not a discount
     await run(member, (q) => q("update public.quote_lines set price_source = 'price_list', price_list_id = $2 where quote_id = $1", [withList, list]));
@@ -390,7 +391,8 @@ describe("approvals before sending a quote (APR-01, APR-02, DSC-02, QUO-20)", ()
     const vipCustomer = await run(owner, async (q) =>
       (await one<{ id: string }>(q, "insert into public.contacts (organization_id, first_name, price_list_id) values ($1, 'לקוח VIP', $2) returning id", [org, vip])).id,
     );
-    await run(member, (q) => q("update public.quotes set contact_id = $2 where id = $1", [quote, vipCustomer]));
+    // RVW-157: a deal's quote is judged by the deal's customer, so the customer goes on the deal
+    await run(member, (q) => q("update public.deals set contact_id = $2 where id = (select deal_id from public.quotes where id = $1)", [quote, vipCustomer]));
     expect(await state(member, quote)).toMatchObject({ needed: false, below_list: false, discount_bp: 0 });
     // the catalog editor changes a price: the list needs its approval (90%), and the line counts against the catalog
     await run(other, (q) => q("update public.price_list_lines set price_agorot = 1100 where price_list_id = $1", [vip]));

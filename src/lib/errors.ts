@@ -111,6 +111,7 @@ const LIMIT_MESSAGES: Record<string, string> = {
   // APR / DSC-02 on orders and deals (owner (572) ב, (574) א; migration approvals_orders_deals)
   "approval:order_required": "ההזמנה צריכה אישור לפני אישורה: ההנחה בה מעל מה שנקבע בכללי האישור. בקשו אישור מדף ההזמנה.",
   "approval:deal_required": `${APPROVAL_DEAL_REQUIRED} בקשו אישור בכרטיס "אישור הנחה" בדף העסקה.`,
+  "approval:rate": "ביקשתם יותר מדי אישורים בשעה האחרונה. נסו שוב מאוחר יותר, או פנו ישירות למי שמאשר.",
   "approval:deal_closed": "אי אפשר לבקש אישור לעסקה שהופסדה או שנמצאת בסל המחזור.",
   // owner (575) ב: who sets a customer's price list
   "approval:own_change": "אי אפשר לאשר מחירון ששיניתם מאז האישור האחרון שלו: מאשר אחר או בעלי העסק יכולים לאשר אותו. פנו אליהם.",
