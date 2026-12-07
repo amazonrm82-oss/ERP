@@ -13,6 +13,9 @@
 -- deals and contacts read inside the policies are read under the caller's RLS, so a pipeline the caller may not see
 -- hides its lines), and app.quote_editable / app.order_editable keep app.my_record_edit_ok; so a share still never passes
 -- a custom role or a pipeline rule. Tasks are still not shared (021442).
+-- Lead's decision (review F5): an edit share may also remove child rows (deal lines, deal contacts, further phones and
+-- emails, company links, draft quotes and orders), because that is editing the record; deleting the record itself or
+-- moving it to the bin stays refused (record_share_guard, the record's own delete policies). The share window says so.
 -- RVW-159 (medium): app.record_view_write (021416's body) also logs a view through a share, judged by
 -- app.my_record_scope_ok, so a custom role still hides what it hides.
 -- RVW-162 (low, behaviour unchanged, pending an owner question): a VIEW share is not read-only. Like a custom role whose
@@ -22,7 +25,10 @@
 -- each live share of an active member who may see the new contact or deal (not an owner or admin, not the record's owner,
 -- not the converter; their custom role and, for a deal, its pipeline rule) is copied to it, same level and last day (an
 -- edit share of a member who became a viewer is copied as a view share), named for the same sharer; nothing is copied
--- without the record_sharing key; a copy the guard refuses (a cap) is skipped and the conversion never fails. The copy
+-- without the record_sharing key; a share over the guard's caps (2,000 a business, 50 a record, judged here under the
+-- guard's lock, review F3) or one the guard refuses is skipped, and the conversion never fails. Only records this
+-- conversion made (created in this transaction, the rule of app.convert_company_price_list) get copies, so a merge that
+-- carries a duplicate's older conversion onto the kept lead copies nothing (review F4). The copy
 -- tells the member like any new share (record_shared). A share also counts as work on an imported record
 -- (app.import_record_worked, 021394's body), so undoing an import keeps a record someone shared.
 -- RVW-164 (low): app.punch_card_contact_ok (021164's body) also asks the caller's custom-role view scope
@@ -499,10 +505,13 @@ begin
   end if;
   if p_object = 'contact' then
     select c.owner_id, c.team_id, c.created_by, true into v_owner, v_team, v_creator, v_found
-      from public.contacts c where c.organization_id = p_org and c.id = p_record and c.deleted_at is null;
+      from public.contacts c where c.organization_id = p_org and c.id = p_record and c.deleted_at is null
+       -- review F4: only a record this conversion made (a merge carrying an older conversion copies nothing)
+       and c.created_at = now();
   else
     select d.owner_id, d.team_id, d.created_by, d.pipeline_id, true into v_owner, v_team, v_creator, v_pipeline, v_found
-      from public.deals d where d.organization_id = p_org and d.id = p_record and d.deleted_at is null;
+      from public.deals d where d.organization_id = p_org and d.id = p_record and d.deleted_at is null
+       and d.created_at = now();
   end if;
   if not coalesce(v_found, false) then
     return;
@@ -520,6 +529,12 @@ begin
        and (p_object <> 'deal' or not app.user_pipeline_hidden(p_org, s.user_id, v_pipeline))
      order by s.created_at, s.id
   loop
+    -- review F3: the guard's caps (2,000 a business, 50 a record) under its own lock, also for a conversion by a plain
+    -- member or without a session, where the guard returns early; a share over a cap is not copied
+    perform pg_advisory_xact_lock(hashtextextended('record_shares:' || p_org::text, 0));
+    continue when (select count(*) from public.record_shares s where s.organization_id = p_org) >= 2000
+               or (select count(*) from public.record_shares s
+                    where s.organization_id = p_org and coalesce(s.lead_id, s.contact_id, s.company_id, s.deal_id) = p_record) >= 50;
     begin
       insert into public.record_shares (organization_id, contact_id, deal_id, user_id, level, ends_on, created_by)
       values (p_org,

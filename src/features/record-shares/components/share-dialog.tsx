@@ -79,6 +79,7 @@ export function ShareDialog({ orgId, kind, recordId, shares, members, canShare, 
                   </option>
                 ))}
               </SelectField>
+              <p className="text-sm text-ink-soft">בעריכה אפשר להוסיף ולהסיר שורות ופרטים, כמו שורות עסקה, טלפונים, קישורים לחברות וטיוטות של הצעות והזמנות, אבל אי אפשר למחוק את הרשומה עצמה.</p>
               <div className="space-y-1">
                 <Label htmlFor={`share-ends-${recordId}`}>עד תאריך (לא חובה)</Label>
                 <Input id={`share-ends-${recordId}`} type="date" name="ends_on" dir="ltr" className="w-44" />
