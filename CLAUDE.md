@@ -3459,7 +3459,8 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `approval:deal_customer_required`); (645) ב `service_role` has `statement_timeout = 8s` (021455, with `notify pgrst` reload config and
   schema); `computed_refresh_run`, `computed_number_run`, `invoice_documents_record` and `digest_job_compose` carry their own
   `set statement_timeout = '60s'`, which holds only through PostgREST's hoisting (12+), proven locally by test 452; pg_cron (postgres) and
-  user-token jobs are unaffected. Tests 284, 397 and 424 pins carry the settings.
+  user-token jobs are unaffected. Tests 284, 397 and 424 pins carry the settings. 021452-021455 applied on hosted 7 December 2026,
+  md5 of all 31 functions checked; `service_role` rolconfig shows statement_timeout=8s; check that the four 60 s functions are not cut at 8 s.
 - View seats (PRM-02, migrations 020120, 020325): an active view seat needs room in `view_seats_per_paid_seat` x the full seats bought
   (`subscriptions.seats`; while it is null, a trial, the active full seats; owner 18 October 2026: every `_per_user` key counts
   purchased seats the same way) (`app.view_seat_cap` over `app.paid_seat_count`, both last redefined in 020340, `app.assert_view_seat_available`, under the paid-seat check's subscription lock; hint
