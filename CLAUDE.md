@@ -188,6 +188,31 @@ and build this CRM here instead. The old code is preserved on the branch
   https only, public addresses only (never private networks), no redirects followed, an HMAC signature per event with a secret per
   webhook, up to 5 retries with growing waits, switched off after 24 hours of failures with a notice to the owners, a delivery log for
   owners and admins. Developer docs at the public page `/developers` (API-06), no secrets and no real data.
+  In use (API-02 leads and contacts, API-03, API-05; owner (522) ב, (633)-(635) א, (639) א, (640) ב, (641) ב; migrations 021450 and 021451
+  (021451 pasted by hand); an independent review and three delta reviews): the public REST API (`src/features/public-api/server.ts`, in
+  the eslint allow-list; routes `/api/v1/leads|contacts`, `/{id}`, `/upsert`, exact public pattern in proxy.ts, OPS-02 inventory; no CORS,
+  for servers only). The route first calls `public.api_rate_take(token_sha256, ip_hash)` in its own short transaction (the key looked up
+  first; a key that answers 401 counts in a per-sender bucket, keyed IP hash scope `api`, 30 in 10 minutes, 4,096 buckets, a valid key
+  never refused by it; per key a minute and per business a business day from plan keys `max_api_requests_per_minute|_per_day`: Pro 60
+  and 10,000, Business 300 and 100,000, others 0; 429 with Retry-After; `X-RateLimit-*` headers; `last_used_at` once a minute), then
+  ONE of six service_role definers `public.api_list|get|create|update|delete|upsert`. They check the key again (revoked, expired,
+  member inactive = 401; plan `api_access`, objects, read-only key, viewer or unwritable business for writes, the leads module off for
+  lead creation, a closed business for every call = 403), set transaction-local claims `{sub: member, role: authenticated, aal: aal2,
+  crm_api_key}` and call the inner definers `app.api_as_list|get|write`, OWNED BY THE ROLE `authenticated` and executable by postgres only,
+  so the member's own RLS, column grants and person-only triggers decide (test 449 proves the API's sets equal each role's RLS view,
+  custom roles, pipelines, shares and deputies included). Before and after each inner call `app.api_inner_stamp` checks owner, definer,
+  config, pinned md5 and exact ACL and the catalogue xmin; any change answers 500 and rolls the work back. Test 01 holds that these
+  three are the only objects `authenticated` owns. Writes name the member (audit, created_by, updated_by, owner) and trigger
+  `audit_log_api` stamps `changes.api.key_id`. `app.platform_role` answers null under `crm_api_key`. Deferred constraints are judged inside
+  the write (a unique custom field = 409). Idempotency-Key kept 24 hours per key in `app.api_idempotency` as `{id, result}` only (a replay
+  re-reads as the member); removed by the pasted 021451 through `app.run_api_idempotency_purge` (pg_cron `crm-api-idempotency-purge`
+  :57). `lock_timeout` 3 s, a cancel = 503. Bodies over 64 KB refused before reading. `leads.external_id` / `contacts.external_id`
+  (unique per business, clients write); upsert by external_id, phone (contacts also `contact_channels`) or email among records the member
+  reads; an external_id clash answers a neutral 409 (that some record holds it is knowable, as in the browser; accepted). 27 bodies pinned
+  by md5 in test 449; a change needs a fresh review. Owner (641) ב in the same file: plan key `webhook_intake` (basic and up) replaces the
+  old `api` key for incoming lead webhook forms (`app.guard_form`, hint `feature:webhook_intake`), carried over by `app.carry_api_feature`;
+  `api_access` ("API ו-webhooks יוצאים") is built. `app.guard_form`, `app.platform_role`, `app.plan_key_defaults` and `public.plans_public`
+  (test 344's pin) were last redefined in 021450. The advisor's findings on the new app tables are expected.
   Built, no service-key use yet (AUT-08, SPD-04; migrations 021224, 021225; owner (80) א, (120) ג, (259) א, (261) א, (280) ג;
   four independent reviews): automation step `send_email` (`app.automation_send_email`, EML-02's rules; one per rule, record and
   business day; no attachments; button presses count in the person's 30 emails an hour with card sends; a session's step takes the
@@ -3405,6 +3430,17 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   for every writer). Suspension or becoming a viewer revokes a member's keys (`memberships_api_keys_off`). Page `/settings/api-keys`.
   THE FUTURE KEY CHECK (API-02) must refuse an expired or revoked key, an inactive member, a closed or read-only business for writes, and
   write `last_used_at`. The advisor's findings on the two definers and `app.api_key_secrets` are expected.
+- Weekly review of 7 December 2026 (migrations 021446-021449; an independent review and a delta review): RVW-157 an approval judges a
+  document on a deal by the DEAL's customer (`app.approval_customer`), a quote keeps the customer it was sent for in
+  `app.quote_sent_customers` (server only) and the `app.quote_win` exemption and `quote_accept_deal`'s automatic win hold only while the
+  deal still has it (`app.quote_sent_customer_holds`), a person's customer change on a won deal re-runs `app.deal_lines_guard`
+  (`deals_zz_customer_approval`); RVW-165 at most 20 approval requests a person an hour per business (`approval_requests_rate`, hint
+  `approval:rate`); RVW-168 initplan uid. RVW-158 a share reaches deal lines, deal contacts, further phones/emails, company links and the
+  record's quotes/orders (edit share may remove such rows, lead's decision; never the record); RVW-159 a view through a share is logged
+  in sensitive mode; RVW-163 shares follow a conversion (`leads_convert_shares`, only onto records made in that transaction, caps kept)
+  and count as import work; RVW-162 the share window says what "צפייה" still allows (owner question 642). RVW-160 `take_task` and the
+  team-task notice respect the custom role; RVW-164 `punch_card_contact_ok` too; RVW-167 the team page's closed notice goes to
+  `app.booking_team_page_managers`, owners and admins. The advisor's finding on `app.quote_sent_customers` is expected.
 - View seats (PRM-02, migrations 020120, 020325): an active view seat needs room in `view_seats_per_paid_seat` x the full seats bought
   (`subscriptions.seats`; while it is null, a trial, the active full seats; owner 18 October 2026: every `_per_user` key counts
   purchased seats the same way) (`app.view_seat_cap` over `app.paid_seat_count`, both last redefined in 020340, `app.assert_view_seat_available`, under the paid-seat check's subscription lock; hint
