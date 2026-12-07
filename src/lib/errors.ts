@@ -1237,6 +1237,13 @@ export function approvalDealRequiredMessage(status: string): string {
   return `${APPROVAL_DEAL_REQUIRED} בקשו אישור בכרטיס "אישור הנחה" בדף העסקה.`;
 }
 
+/** ANS-644 (owner (644) ב): a won deal's customer change refused, by the status of the deal's latest request (review L3). */
+export function approvalDealCustomerRequiredMessage(status: string): string {
+  if (status === "pending") return `${APPROVAL_DEAL_CUSTOMER_REQUIRED} ממתין לאישור: בקשה לאישור כבר נשלחה ומחכה לתשובה. אחרי האישור שמרו שוב.`;
+  if (status === "declined") return `${APPROVAL_DEAL_CUSTOMER_REQUIRED} הבקשה האחרונה נדחתה. אפשר לבקש שוב.`;
+  return `${APPROVAL_DEAL_CUSTOMER_REQUIRED} אחרי הזכייה, המחירים הם הנחה ללקוח החדש. בקשו אישור להחלפה, ואחרי האישור שמרו שוב.`;
+}
+
 export function dbErrorMessage(error: unknown, fallback: string = GENERIC_ERROR): string {
   const e = asErrorLike(error);
   if (!e) {
@@ -1267,6 +1274,10 @@ export function dbErrorMessage(error: unknown, fallback: string = GENERIC_ERROR)
     // status of the deal's latest request
     if (hint === "approval:deal_required") {
       return approvalDealRequiredMessage((e.details ?? e.detail ?? "").trim());
+    }
+    // ANS-644 (review L3): the same, for a won deal's customer change
+    if (hint === "approval:deal_customer_required") {
+      return approvalDealCustomerRequiredMessage((e.details ?? e.detail ?? "").trim());
     }
     // DOC-14, owner (412) א: a hand credit above what is left names what is left (agorot in the detail)
     if (hint === "invoice_credit:hand_over") {

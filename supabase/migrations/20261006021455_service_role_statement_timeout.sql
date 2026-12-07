@@ -558,3 +558,5 @@ grant execute on function public.digest_job_compose(uuid, uuid) to service_role;
 
 -- PostgREST reads role settings when it loads its configuration
 notify pgrst, 'reload config';
+-- review L1: and its schema cache (the four functions were redefined)
+notify pgrst, 'reload schema';

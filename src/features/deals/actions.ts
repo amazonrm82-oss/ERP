@@ -13,7 +13,7 @@ import { moveRecord, NO_LONGER_OPEN, STAGE_GONE } from "@/features/record-move/s
 import { customFieldsFromForm, customFieldsPatch } from "@/features/custom-fields/server";
 import { actionContext } from "@/lib/action-context";
 import { fail, FORM_INVALID, formValues, invalid, ok, type ActionResult, type FormState } from "@/lib/action-result";
-import { APPROVAL_DEAL_CUSTOMER_REQUIRED, dbErrorMessage, NOT_FOUND_OR_FORBIDDEN } from "@/lib/errors";
+import { dbErrorMessage, NOT_FOUND_OR_FORBIDDEN } from "@/lib/errors";
 import { paths } from "@/lib/paths";
 import { setTrashed } from "@/lib/record-trash";
 import { pick } from "@/lib/validation";
@@ -467,7 +467,9 @@ export async function updateDealAction(
   if (error) {
     // ANS-644 (owner (644) ב): the won deal's new customer needs an approval; the form offers the request
     if (error.hint === "approval:deal_customer_required") {
-      return fail(dbErrorMessage(error), { fieldErrors: { [DEAL_CUSTOMER_APPROVAL_FIELD]: APPROVAL_DEAL_CUSTOMER_REQUIRED }, values: formValues(formData) });
+      // the marker carries the status of the deal's latest request (none | pending | declined | ...), review L3
+      const status = (error.details ?? "").trim() || "none";
+      return fail(dbErrorMessage(error), { fieldErrors: { [DEAL_CUSTOMER_APPROVAL_FIELD]: status }, values: formValues(formData) });
     }
     return fail(dbErrorMessage(error, "לא הצלחנו לשמור את השינויים. נסו שוב."), { values: formValues(formData) });
   }

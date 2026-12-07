@@ -1680,6 +1680,8 @@ export type ApprovalRequestRow = {
   updated_at: string;
   // ANS-644: a deal request for a customer change, {contact_id, company_id} (server only; migration deal_customer_approval)
   customer_change: Json | null;
+  // review H1: the customer a deal request was judged for, {contact_id, company_id} (server only)
+  deal_customer: Json | null;
 };
 
 // BRN-01: a member's default branch (one row per member)

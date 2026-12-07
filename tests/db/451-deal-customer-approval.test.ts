@@ -130,6 +130,65 @@ describe("ANS-644: a won deal's customer change asks for an approval", () => {
     expect(await ask(deal, customerZ)).toMatchObject({ status: "pending" });
   });
 
+  it("review H1: an ordinary deal approval holds only for the customer it was judged for", async () => {
+    // A's deal with a line priced below A's list (a step against the catalog), approved as an ordinary deal request
+    const deal = await asUser(member.id, async (q) => {
+      const id = (
+        await one<{ id: string }>(q, "insert into public.deals (organization_id, name, pipeline_id, stage_id, contact_id, owner_id) values ($1, 'עסקה', $2, $3, $4, $5) returning id", [
+          org,
+          pipelineId,
+          openStage,
+          customerA,
+          member.id,
+        ])
+      ).id;
+      await q(
+        "insert into public.deal_lines (organization_id, deal_id, description, product_id, unit_price_agorot, price_source, price_list_id) values ($1, $2, 'מוצר', $3, 800, 'price_list', $4)",
+        [org, id, product, vip],
+      );
+      return id;
+    });
+    const asked = await asUser(member.id, async (q) => (await one<{ r: Row }>(q, "select public.approval_request($1, 'deal', $2, null) as r", [org, deal])).r);
+    expect(asked).toMatchObject({ status: "pending" });
+    expect(
+      await asAdmin(async (q) => (await one<{ c: Row }>(q, "select deal_customer as c from public.approval_requests where id = $1", [asked.id])).c),
+    ).toEqual({ contact_id: customerA, company_id: null });
+    expect(await decide(String(asked.id), "approve")).toMatchObject({ status: "approved" });
+    await asUser(member.id, (q) => q("update public.deals set stage_id = $2 where id = $1", [deal, wonStage]));
+    // the same lines for Y: the approval was for A, so the move is refused and the deal keeps A
+    expect((await pgError(moveToY(member, deal))).hint).toBe("approval:deal_customer_required");
+    expect(await contactOf(deal)).toBe(customerA);
+    // a deal request with no recorded customer never holds
+    await asAdmin((q) => q("update public.approval_requests set deal_customer = null where id = $1", [asked.id]));
+    expect(
+      (await pgError(asUser(member.id, (q) => q("update public.deal_lines set quantity = 2 where deal_id = $1", [deal])))).hint,
+    ).toBe("approval:deal_required");
+  });
+
+  it("review H1: a pending ordinary request whose deal changed customer is voided when decided", async () => {
+    const deal = await asUser(member.id, async (q) => {
+      const id = (
+        await one<{ id: string }>(q, "insert into public.deals (organization_id, name, pipeline_id, stage_id, contact_id, owner_id) values ($1, 'עסקה', $2, $3, $4, $5) returning id", [
+          org,
+          pipelineId,
+          openStage,
+          customerA,
+          member.id,
+        ])
+      ).id;
+      await q(
+        "insert into public.deal_lines (organization_id, deal_id, description, product_id, unit_price_agorot, price_source, price_list_id) values ($1, $2, 'מוצר', $3, 800, 'price_list', $4)",
+        [org, id, product, vip],
+      );
+      return id;
+    });
+    const asked = await asUser(member.id, async (q) => (await one<{ r: Row }>(q, "select public.approval_request($1, 'deal', $2, null) as r", [org, deal])).r);
+    await moveToY(member, deal);
+    const state = await asUser(member.id, async (q) => (await one<{ r: { request: Row } }>(q, "select public.approval_state($1, 'deal', $2) as r", [org, deal])).r);
+    expect(state.request).toMatchObject({ status: "pending", changed: true });
+    expect(await decide(String(asked.id), "approve")).toMatchObject({ status: "voided" });
+  });
+
   it("a declined or withdrawn request leaves the customer unchanged", async () => {
     const deal = await wonDeal();
     const asked = await ask(deal);

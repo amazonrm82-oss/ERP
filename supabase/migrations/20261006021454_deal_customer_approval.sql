@@ -28,6 +28,7 @@
 --     7 December 2026: an approval for customer X never covers another customer). So app.deal_lines_guard (the trigger
 --     above, order_from_deal, the won triggers, corrective line edits) passes while the deal keeps those lines and that
 --     customer, and stops passing when either changes. Until the approval the change stays refused.
+--   * public.approval_request (021422's body plus the marked lines) records the deal's customer (review H1, below).
 --   * public.approval_decide, public.approval_state and public.approval_inbox (021422's bodies plus the marked lines)
 --     compare a customer-change request with the deal's lines for the customer it asked for
 --     (app.approval_current_fingerprint), so deciding does not void it, and they answer `customer_change`.
@@ -36,6 +37,16 @@
 --     (detail = the deal's latest request status, as before), so the deal screen offers the request.
 --   * Owners and admins are never judged (app.deal_lines_guard's own rule) and change the customer directly. The 593-595
 --     rules (contacts_zz_company_price_list) are untouched: they judge the contact's company link, not the deal.
+--   * Review H1 (independent review of this change): an ordinary deal approval was judged on the lines alone
+--     (app.deal_approval_fingerprint), so a won deal approved for customer C could be moved to any customer Y whose
+--     reference price makes the same lines a deeper discount. Every deal request now records the customer it was judged
+--     for, server-only `approval_requests.deal_customer` {contact_id, company_id}: the deal's own customer for an
+--     ordinary request (public.approval_request, 021422's body plus the marked lines), the asked customer for a
+--     customer-change request. app.approval_valid holds a deal request only while the deal's contact and company equal
+--     it (app.approval_deal_customer_held); a deal request without one never holds. A pending ordinary request whose
+--     deal changed customer reads as changed, and deciding it voids it (decide, state, inbox: app.approval_request_moved).
+--     Server writes that move a deal's customer (a contact's merge or purge) therefore need a new approval for later
+--     won-deal line changes, which is the safe side.
 -- Redefined functions keep their grants (create or replace). Every statement is safe to run twice; no statement deletes.
 
 alter table public.approval_requests add column if not exists customer_change jsonb;
@@ -49,6 +60,43 @@ alter table public.approval_requests
         and customer_change - 'contact_id' - 'company_id' = '{}'::jsonb
         and jsonb_typeof(customer_change -> 'contact_id') in ('string', 'null')
         and jsonb_typeof(customer_change -> 'company_id') in ('string', 'null')));
+
+-- review H1: the customer every deal request was judged for
+alter table public.approval_requests add column if not exists deal_customer jsonb;
+alter table public.approval_requests
+  drop constraint if exists approval_requests_deal_customer_shape,
+  add constraint approval_requests_deal_customer_shape check (
+    deal_customer is null
+    or (subject_type = 'deal'
+        and jsonb_typeof(deal_customer) = 'object'
+        and deal_customer ? 'contact_id' and deal_customer ? 'company_id'
+        and deal_customer - 'contact_id' - 'company_id' = '{}'::jsonb
+        and jsonb_typeof(deal_customer -> 'contact_id') in ('string', 'null')
+        and jsonb_typeof(deal_customer -> 'company_id') in ('string', 'null')));
+
+-- review H1: the deal holds exactly the recorded customer now (no record = never)
+create or replace function app.approval_deal_customer_held(p_org uuid, p_deal uuid, p_customer jsonb) returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select p_customer is not null
+     and exists (select 1 from public.deals d
+                  where d.organization_id = p_org and d.id = p_deal
+                    and d.contact_id is not distinct from (p_customer ->> 'contact_id')::uuid
+                    and d.company_id is not distinct from (p_customer ->> 'company_id')::uuid)
+$$;
+revoke all on function app.approval_deal_customer_held(uuid, uuid, jsonb) from public, anon, authenticated, service_role;
+
+-- review H1: an ordinary (not customer-change) deal request whose deal no longer holds its customer
+create or replace function app.approval_request_moved(p_org uuid, p_type text, p_deal uuid, p_customer_change jsonb,
+                                                      p_deal_customer jsonb) returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select p_type = 'deal' and p_customer_change is null
+     and not app.approval_deal_customer_held(p_org, p_deal, p_deal_customer)
+$$;
+revoke all on function app.approval_request_moved(uuid, text, uuid, jsonb, jsonb) from public, anon, authenticated, service_role;
 
 create or replace function app.deal_customer_fingerprint(p_lines_fingerprint text, p_contact uuid, p_company uuid) returns text
 language sql immutable
@@ -81,15 +129,16 @@ as $$
      where r.organization_id = p_org and r.status = 'approved' and r.subject_type = p_type
        and ((p_type = 'quote' and r.quote_id = p_id) or (p_type = 'order' and r.order_id = p_id)
             or (p_type = 'deal' and r.deal_id = p_id) or (p_type = 'price_list' and r.price_list_id = p_id))
-       -- ANS-644: or a deal's customer-change approval of these lines, only while the deal holds exactly the customer
-       -- that request asked for (owner, 7 December 2026: an approval covers customer X alone; any other customer asks again)
-       and (r.fingerprint = p_fingerprint
-            or (p_type = 'deal' and r.customer_change is not null
-                and exists (select 1 from public.deals d
-                             where d.organization_id = p_org and d.id = p_id
-                               and d.contact_id is not distinct from (r.customer_change ->> 'contact_id')::uuid
-                               and d.company_id is not distinct from (r.customer_change ->> 'company_id')::uuid
-                               and r.fingerprint = app.deal_customer_fingerprint(p_fingerprint, d.contact_id, d.company_id))))
+       -- ANS-644 / review H1: a deal request holds only while the deal holds exactly the customer it was judged for
+       -- (owner, 7 December 2026: an approval covers that customer alone; any other customer asks again); then its
+       -- lines, or for a customer-change request its lines with that customer
+       and (p_type <> 'deal' and r.fingerprint = p_fingerprint
+            or (p_type = 'deal' and app.approval_deal_customer_held(p_org, p_id, r.deal_customer)
+                and (r.fingerprint = p_fingerprint
+                     or (r.customer_change is not null
+                         and r.fingerprint = app.deal_customer_fingerprint(p_fingerprint,
+                                               (r.deal_customer ->> 'contact_id')::uuid,
+                                               (r.deal_customer ->> 'company_id')::uuid)))))
        and not exists (
          select 1 from jsonb_array_elements(coalesce(p_steps, '[]'::jsonb)) s
           where not exists (select 1 from jsonb_array_elements(r.steps) a where a.value ->> 'rule_id' = s.value ->> 'rule_id')))
@@ -152,7 +201,10 @@ begin
       'decided_by', v_request.decided_by, 'decided_at', v_request.decided_at, 'decision_note', v_request.decision_note,
       'discount_bp', v_request.discount_bp, 'amount_agorot', v_request.amount_agorot,
       -- ANS-644: a customer-change request is compared with the deal's lines for the customer it asked for
-      'changed', v_request.fingerprint is distinct from app.approval_current_fingerprint(v_request.customer_change, v_subject),
+      'changed', v_request.fingerprint is distinct from app.approval_current_fingerprint(v_request.customer_change, v_subject)
+                 -- review H1
+                 or app.approval_request_moved(p_org, v_request.subject_type, v_request.deal_id, v_request.customer_change,
+                                               v_request.deal_customer),
       -- ANS-644
       'customer_change', v_request.customer_change,
       'steps', v_request.steps) end);
@@ -233,7 +285,10 @@ begin
   v_subject := app.approval_subject(p_org, v_request.subject_type, app.approval_request_subject(v_request), null);
   if not (v_subject ->> 'found')::boolean or not (v_subject ->> 'open')::boolean
      -- ANS-644: a customer-change request is compared with the deal's lines for the customer it asked for
-     or app.approval_current_fingerprint(v_request.customer_change, v_subject) <> v_request.fingerprint then
+     or app.approval_current_fingerprint(v_request.customer_change, v_subject) <> v_request.fingerprint
+     -- review H1: an ordinary deal request whose deal changed customer
+     or app.approval_request_moved(p_org, v_request.subject_type, v_request.deal_id, v_request.customer_change,
+                                   v_request.deal_customer) then
     update public.approval_requests r
        set status = 'voided', decided_by = v_uid, decided_at = now()
      where r.organization_id = p_org and r.id = p_request;
@@ -334,7 +389,10 @@ begin
           'quote_id', v_row.quote_id,
           -- ANS-644: a customer-change request is compared with the deal's lines for the customer it asked for
           'changed', not coalesce((v_subject ->> 'open')::boolean, false)
-                     or app.approval_current_fingerprint(v_row.customer_change, v_subject) is distinct from v_row.fingerprint,
+                     or app.approval_current_fingerprint(v_row.customer_change, v_subject) is distinct from v_row.fingerprint
+                     -- review H1
+                     or app.approval_request_moved(p_org, v_row.subject_type, v_row.deal_id, v_row.customer_change,
+                                                   v_row.deal_customer),
           -- ANS-644
           'customer_change', v_row.customer_change,
           'requester_name', v_row.requester_name,
@@ -373,6 +431,101 @@ end;
 $$;
 revoke all on function public.approval_inbox(uuid) from public, anon;
 grant execute on function public.approval_inbox(uuid) to authenticated;
+
+-- 021422's body plus the marked lines (review H1)
+create or replace function public.approval_request(p_org uuid, p_type text, p_id uuid, p_note text default null) returns jsonb
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_role text := app.membership_role(p_org)::text;
+  v_subject jsonb;
+  v_steps jsonb;
+  v_step jsonb;
+  v_approvers uuid[] := '{}';
+  v_one uuid[];
+  v_note text;
+  v_id uuid;
+  v_body text;
+begin
+  if v_uid is null or v_role is null or v_role = 'viewer' or p_type is null or p_type not in ('order', 'deal', 'price_list') then
+    raise exception 'not permitted' using errcode = '42501';
+  end if;
+  -- the subject's row, locked against a concurrent request (and an order's numbering)
+  if p_type = 'order' then
+    perform 1 from public.orders o where o.organization_id = p_org and o.id = p_id for update;
+  elsif p_type = 'price_list' then
+    perform 1 from public.price_lists l where l.organization_id = p_org and l.id = p_id for update;
+  else
+    perform 1 from public.deals d where d.organization_id = p_org and d.id = p_id for update;
+  end if;
+  v_subject := app.approval_subject(p_org, p_type, p_id, v_role);
+  if not (v_subject ->> 'found')::boolean or not (v_subject ->> 'editable')::boolean then
+    raise exception 'not permitted' using errcode = '42501';
+  end if;
+  if not (v_subject ->> 'open')::boolean and p_type = 'order' then
+    raise exception 'the order was already confirmed' using errcode = 'P0001', hint = 'order:frozen';
+  end if;
+  if not (v_subject ->> 'open')::boolean then
+    raise exception 'the deal is lost or in the bin' using errcode = 'P0001', hint = 'approval:deal_closed';
+  end if;
+  if not coalesce(app.org_has_feature(p_org, 'approvals'), false) then
+    raise exception 'approvals are not in the plan' using errcode = 'P0001', hint = 'feature:approvals';
+  end if;
+  v_note := app.approval_note(p_note);
+  v_steps := v_subject -> 'steps';
+  if jsonb_array_length(v_steps) = 0 then
+    return jsonb_build_object('status', 'not_needed');
+  end if;
+  if app.approval_valid(p_org, p_type, p_id, v_subject ->> 'fingerprint', v_steps) then
+    return jsonb_build_object('status', 'approved');
+  end if;
+  if exists (select 1 from public.approval_requests r
+              where r.organization_id = p_org and r.status = 'pending'
+                and ((p_type = 'order' and r.order_id = p_id) or (p_type = 'deal' and r.deal_id = p_id)
+                     or (p_type = 'price_list' and r.price_list_id = p_id))) then
+    raise exception 'an approval was already asked' using errcode = 'P0001', hint = 'approval:pending';
+  end if;
+  for v_step in select s.value from jsonb_array_elements(v_steps) s loop
+    v_one := app.approval_step_approvers(p_org, v_step, v_uid);
+    if cardinality(v_one) = 0 then
+      raise exception 'nobody can approve this' using errcode = 'P0001', hint = 'approval:no_approver';
+    end if;
+    v_approvers := v_approvers || v_one;
+  end loop;
+
+  insert into public.approval_requests (organization_id, subject_type, order_id, deal_id, price_list_id, requested_by,
+                                        requester_role, fingerprint, discount_bp, amount_agorot, steps, status, note,
+                                        -- review H1
+                                        deal_customer)
+  values (p_org, p_type, case when p_type = 'order' then p_id end, case when p_type = 'deal' then p_id end,
+          case when p_type = 'price_list' then p_id end, v_uid, v_role,
+          v_subject ->> 'fingerprint', (v_subject ->> 'discount_bp')::integer, (v_subject ->> 'amount_agorot')::bigint,
+          v_steps, 'pending', v_note,
+          -- review H1: the customer the deal's lines were judged for (the deal is locked above)
+          case when p_type = 'deal' then (select jsonb_build_object('contact_id', d.contact_id, 'company_id', d.company_id)
+                                            from public.deals d where d.organization_id = p_org and d.id = p_id) end)
+  returning id into v_id;
+
+  v_body := 'הנחה: ' || trim(to_char(coalesce((v_subject ->> 'discount_bp')::numeric, 0) / 100, 'FM990.99')) || '%'
+            || ' · סכום לפני מע"מ: ' || app.payment_amount_text(coalesce((v_subject ->> 'amount_agorot')::bigint, 0));
+  insert into public.notifications (organization_id, user_id, type, title, body, entity_type, entity_id)
+  select distinct p_org, a.user_id, 'approval',
+         case when p_type = 'order' then 'בקשה לאשר הנחה בהזמנה'
+              when p_type = 'price_list' then 'בקשה לאשר הנחה במחירון'
+              else 'בקשה לאשר הנחה לפני סגירה כזכייה' end,
+         v_body, 'approval_request', v_id
+    from unnest(v_approvers) as a(user_id)
+   where a.user_id is distinct from v_uid;
+  return jsonb_build_object('status', 'pending', 'id', v_id);
+end;
+$$;
+revoke all on function public.approval_request(uuid, text, uuid, text) from public, anon;
+grant execute on function public.approval_request(uuid, text, uuid, text) to authenticated;
+
+-- ----------------------------------------------------------------------------
+-- Deciding, withdrawing, the approvals page (021421's bodies, for the three subjects)
 
 -- 021446's body plus the marked lines (ANS-644)
 create or replace function app.deals_customer_approval() returns trigger
@@ -426,16 +579,17 @@ begin
   if v_uid is null or v_role is null or v_role = 'viewer' then
     raise exception 'not permitted' using errcode = '42501';
   end if;
-  -- the deal's row, locked against a concurrent request
+  -- review L4: the rights first, then the deal's row, locked against a concurrent request, and read again
+  v_subject := app.approval_subject(p_org, 'deal', p_deal, v_role);
+  if not (v_subject ->> 'found')::boolean or not (v_subject ->> 'editable')::boolean then
+    raise exception 'not permitted' using errcode = '42501';
+  end if;
   select d.status, d.contact_id, d.company_id into v_deal
     from public.deals d where d.organization_id = p_org and d.id = p_deal for update;
   if not found then
     raise exception 'not permitted' using errcode = '42501';
   end if;
   v_subject := app.approval_subject(p_org, 'deal', p_deal, v_role);
-  if not (v_subject ->> 'found')::boolean or not (v_subject ->> 'editable')::boolean then
-    raise exception 'not permitted' using errcode = '42501';
-  end if;
   -- the new customer: live and read by the caller
   if (p_contact is not null and (not app.document_caller_reads(p_org, 'contact', p_contact)
                                  or not exists (select 1 from public.contacts c
@@ -464,7 +618,16 @@ begin
     return jsonb_build_object('status', 'not_needed');
   end if;
   v_fingerprint := app.deal_customer_fingerprint(v_subject ->> 'fingerprint', p_contact, p_company);
-  if app.approval_valid(p_org, 'deal', p_deal, v_fingerprint, v_steps) then
+  -- an approved request for exactly these lines and this customer, covering the steps (the deal still holds the old
+  -- customer, so app.approval_valid does not answer this)
+  if exists (
+    select 1 from public.approval_requests r
+     where r.organization_id = p_org and r.status = 'approved' and r.subject_type = 'deal' and r.deal_id = p_deal
+       and r.customer_change is not null and r.fingerprint = v_fingerprint
+       and r.deal_customer = jsonb_build_object('contact_id', p_contact, 'company_id', p_company)
+       and not exists (
+         select 1 from jsonb_array_elements(v_steps) s
+          where not exists (select 1 from jsonb_array_elements(r.steps) a where a.value ->> 'rule_id' = s.value ->> 'rule_id'))) then
     return jsonb_build_object('status', 'approved');
   end if;
   if exists (select 1 from public.approval_requests r
@@ -481,8 +644,9 @@ begin
   v_discount := case when v_parts.gross > 0 then least(round(v_parts.given * 10000 / v_parts.gross), 10000)::integer else 0 end;
 
   insert into public.approval_requests (organization_id, subject_type, deal_id, requested_by, requester_role, fingerprint,
-                                        discount_bp, amount_agorot, steps, status, note, customer_change)
+                                        discount_bp, amount_agorot, steps, status, note, customer_change, deal_customer)
   values (p_org, 'deal', p_deal, v_uid, v_role, v_fingerprint, v_discount, v_parts.net::bigint, v_steps, 'pending', v_note,
+          jsonb_build_object('contact_id', p_contact, 'company_id', p_company),
           jsonb_build_object('contact_id', p_contact, 'company_id', p_company))
   returning id into v_id;
 

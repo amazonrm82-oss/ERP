@@ -203,13 +203,16 @@ function DealEditForm({ orgId, deal, companies, lossReasons, onDone, terms }: Ed
     : initialChoice(deal.contactId, deal.contactName, terms.contact.singular);
   const companyValue = values?.company_id ?? deal.companyId ?? "";
   // ANS-644: the won deal's new customer needs an approval; the request names the customer the form sent
-  const customerApproval = Boolean(errors[DEAL_CUSTOMER_APPROVAL_FIELD]);
+  // the marker is the status of the deal's latest request; while one is pending nothing new is offered (review L3)
+  const customerApproval = errors[DEAL_CUSTOMER_APPROVAL_FIELD] ?? null;
 
   return (
     <Card aria-labelledby="deal-details-title">
       <CardHeader id="deal-details-title" title={`עריכת ${terms.deal.theSingular}`} />
       <CardBody className="space-y-4">
-        {customerApproval ? (
+        {customerApproval === "pending" ? (
+          <FormNotice message="ממתין לאישור. אחרי האישור שמרו שוב את הלקוח החדש." />
+        ) : customerApproval ? (
           <RequestDealCustomerApprovalForm
             key={`${values?.contact_id ?? ""}:${values?.company_id ?? ""}`}
             orgId={orgId}

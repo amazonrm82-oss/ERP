@@ -27,6 +27,8 @@ describe("the refused won move (owner (574) א)", () => {
 describe("a won deal's customer change (owner (644) ב)", () => {
   it("says the change needs an approval, and reads the request's customer", () => {
     expect(dbErrorMessage({ code: "P0001", hint: "approval:deal_customer_required", details: "none", message: "x" })).toContain("החלפת הלקוח דורשת אישור");
+    expect(dbErrorMessage({ code: "P0001", hint: "approval:deal_customer_required", details: "pending", message: "x" })).toContain("ממתין לאישור");
+    expect(dbErrorMessage({ code: "P0001", hint: "approval:deal_customer_required", details: "declined", message: "x" })).toContain("נדחתה");
     expect(readCustomerChange({ contact_id: "c1", company_id: null })).toEqual({ contactId: "c1", companyId: null, name: null });
     expect(readCustomerChange(null)).toBeNull();
     const state = readQuoteApprovalState({ allowed: true, request: { id: "r", status: "approved", customer_change: { contact_id: "c1", company_id: null } } });
