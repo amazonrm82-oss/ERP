@@ -3392,13 +3392,14 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   notices, the stored formula and roll-up readers, shares on merge/sample removal. Test 260's old-body comparison runs with a 90 s timeout
   (the restrictive policies' initplans; real reads measured unchanged). Applied by the courier and md5 checked 2 December 2026 (78
   functions with 021444). The advisor's findings on `set_member_custom_role`, `pipeline_access_open` and the other new definers are expected.
-- API keys (API-01, migration 021445; owner (522) ב, (527) ב; questions 638-640 open, built as (א); an independent review and a delta
+- API keys (API-01, migration 021445; owner (522) ב, (527) ב, (639) א, (640) ב; question 641 open (638 ב waits on it); an independent review and a delta
   review; applied by the courier and md5 checked 2 December 2026): plan key `api_access` (pro and business; `app.plan_key_defaults` off;
   `built: false` until the API exists, so `plans_public` is unchanged). `public.api_keys` (one member's key: name, shown prefix
   `mxz_live_XXXX`, `read_only`, `objects` subset of lead|contact|company|deal|task|note|product = `app.api_key_objects()` = `API_KEY_OBJECTS`,
   optional expiry within 2 years, final revoke with reason manual|member_inactive|member_viewer, server-only `last_used_at`); the token's
   SHA-256 only in `app.api_key_secrets` (no grants), so it never reaches `audit_log`. `public.api_key_create` (definer: owners/admins of a
-  writable business with the key; ONLY for oneself until question 639, hint `api_key:self_only`; 20 live keys per business under a lock;
+  writable business with the key; ONLY for oneself (639 א), hint `api_key:self_only`; (640) ב where the business requires two-step
+  verification only an aal2 session makes one, through `app.membership_role` (test 448), and existing keys keep working; 20 live keys per business under a lock;
   returns the token once) and `public.api_key_revoke` (owners/admins or the key's member, no key needed, read-only business allowed). Clients
   read (owners/admins all, a member their own) and rename (owners/admins; names without control or invisible characters, `api_keys_guard`
   for every writer). Suspension or becoming a viewer revokes a member's keys (`memberships_api_keys_off`). Page `/settings/api-keys`.

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { addMember, asAdmin, asUser, closePool, count, createOrg, createUser, pgError } from "./helpers";
+import { addMember, asAdmin, asMfaUser, asUser, closePool, count, createOrg, createUser, pgError } from "./helpers";
 
 afterAll(closePool);
 
@@ -228,6 +228,21 @@ describe("API keys (API-01)", () => {
     // a key for someone of another business is refused (only oneself, for now)
     expect((await pgError(create(owner, outsider))).hint).toBe("api_key:self_only");
     await revokeAll();
+  });
+
+  it("owner (640) ב: where the business requires two-step verification, only an aal2 session makes a key; existing keys stay", async () => {
+    const mfaOwner = await createUser("ak-mfa-owner");
+    const mfaOrg = await createOrg(mfaOwner.id, "עסק עם אימות");
+    await setPlan(true, mfaOrg);
+    const before = await create(mfaOwner, mfaOwner, { org: mfaOrg });
+    await asAdmin((q) => q("update public.organizations set require_mfa = true where id = $1", [mfaOrg]));
+    // a password-only session has no role there, so it cannot make a key
+    expect((await pgError(create(mfaOwner, mfaOwner, { org: mfaOrg }))).code).toBe("42501");
+    // the same person after the second step can
+    const after = await asMfaUser(mfaOwner.id, async (q) => (await q<{ r: Made }>("select public.api_key_create($1, $2, 'אחרי אימות', true, array['lead'], null) as r", [mfaOrg, mfaOwner.id])).rows[0].r);
+    expect(after.token).toMatch(/^mxz_live_/);
+    // a key made before the requirement is not revoked by it
+    expect(await asAdmin(async (q) => (await q<{ r: string | null }>("select revoked_at as r from public.api_keys where id = $1", [before.id])).rows[0].r)).toBeNull();
   });
 
   it("functions: no anon, the create and revoke for authenticated only", async () => {
