@@ -45,7 +45,8 @@
 -- limit, the per-key minute and per-business day counters, last_used_at at most once a minute), so a refused, failed or
 -- timed-out action still counts and the day row is held only for that moment. Counters: one reused row per key and one
 -- per business (business day in its time zone), so nothing ever needs deleting. Unknown keys (the lead's choice, L4): a
--- sender (keyed IP hash, scope api, IPv6 by its /64) with 30 answers of 401 in 10 minutes is refused before the lookup;
+-- sender (keyed IP hash, scope api, IPv6 by its /64) with 30 answers of 401 in 10 minutes gets 429 instead of another 401
+-- (D2: the key is looked up first, so a valid key is never refused by this limit);
 -- only one of 4,096 bucket numbers is kept (app.api_unauthorized_counts).
 -- Idempotency-Key (writes): kept 24 hours per key in app.api_idempotency, holding only the outcome (M4: the record's id
 -- and result, or an error body; never the record's fields, so an erasure has nothing to reach); a replay of the same
@@ -629,11 +630,16 @@ $$;
 -- and the local Supabase stack, where postgres is not one: the dry run of 7 December 2026 refused it). authenticated gets
 -- CREATE on schema app only for the three hand-overs, inside this migration's transaction, and loses it at once (it has
 -- only USAGE before and after; test teardown compares the schema grants).
-grant create on schema app to authenticated;
-alter function app.api_as_list(uuid, text, jsonb, text[], text[]) owner to authenticated;
-alter function app.api_as_get(uuid, text, uuid, text[]) owner to authenticated;
-alter function app.api_as_write(uuid, text, text, uuid, jsonb, text[], text) owner to authenticated;
-revoke create on schema app from authenticated;
+-- One block, so the five steps are atomic even when the file is run in autocommit.
+do $$
+begin
+  grant create on schema app to authenticated;
+  alter function app.api_as_list(uuid, text, jsonb, text[], text[]) owner to authenticated;
+  alter function app.api_as_get(uuid, text, uuid, text[]) owner to authenticated;
+  alter function app.api_as_write(uuid, text, text, uuid, jsonb, text[], text) owner to authenticated;
+  revoke create on schema app from authenticated;
+end;
+$$;
 revoke all on function app.api_as_list(uuid, text, jsonb, text[], text[]) from public, anon, authenticated, service_role;
 revoke all on function app.api_as_get(uuid, text, uuid, text[]) from public, anon, authenticated, service_role;
 revoke all on function app.api_as_write(uuid, text, text, uuid, jsonb, text[], text) from public, anon, authenticated, service_role;
@@ -684,6 +690,15 @@ as $$
            end)
 $$;
 revoke all on function app.api_inner_ok(regprocedure) from public, anon, authenticated;
+
+-- D1: the catalogue row's xmin while app.api_inner_ok holds, else null (app.api_call compares it before and after a call)
+create or replace function app.api_inner_stamp(p_fn regprocedure) returns text
+language sql stable security definer
+set search_path = ''
+as $$
+  select p.xmin::text from pg_catalog.pg_proc p where p.oid = p_fn and app.api_inner_ok(p_fn)
+$$;
+revoke all on function app.api_inner_stamp(regprocedure) from public, anon, authenticated;
 
 -- ----------------------------------------------------------------------------
 -- The key check (one place). Answers {ok, key, user, org, headers?} or {ok:false, answer}. A closed business (suspended,
@@ -754,7 +769,8 @@ revoke all on function app.api_key_check(text, text, boolean) from public, anon,
 -- public.api_rate_take FIRST, in its own short transaction (M2: a refused or failed request still counts, and the business's
 -- day row is held only for that moment), then the action. Counters: per key and minute, per business and business day
 -- (reused rows; lock order: the key's minute row, then the business's day row). A sender (keyed IP hash, scope api,
--- IPv6 by its /64) whose requests answered 401 thirty times in 10 minutes is refused before the key lookup; only one of
+-- IPv6 by its /64) whose requests answered 401 thirty times in 10 minutes gets 429 for a key that is not valid (a valid key
+-- is never refused by it, D2); only one of
 -- 4,096 bucket numbers is kept, never the hash. last_used_at is written here, at most once a minute.
 -- ----------------------------------------------------------------------------
 create table if not exists app.api_unauthorized_counts (
@@ -793,24 +809,25 @@ declare
   v_headers   jsonb;
   v_retry     integer;
 begin
-  if p_ip_hash ~ '^[0-9a-f]{64}$' then
-    v_bucket := (('x' || left(p_ip_hash, 4))::bit(16)::integer % 4096)::smallint;
-    select case when c.window_start > v_window then c.misses else 0 end into v_misses
-      from app.api_unauthorized_counts c where c.bucket = v_bucket;
-    if coalesce(v_misses, 0) >= app.api_unauthorized_limit() then
-      return jsonb_build_object('ok', false, 'answer',
-        app.api_error(429, 'rate_limited', 'Too many requests with a key that is not valid. Try again later.', null,
-                      jsonb_build_object('Retry-After', '600')));
-    end if;
-  end if;
-
+  -- D2 (delta review): the key first. The sender's 401 limit applies ONLY to a key that answers 401 (unknown, malformed,
+  -- revoked, expired, or a gone member or business), so filling the buckets can never lock a valid key out.
   v_check := app.api_key_check(p_token_sha256, null, false);
   if not (v_check ->> 'ok')::boolean then
-    if (v_check -> 'answer' ->> 'status')::integer = 401 and v_bucket is not null then
-      insert into app.api_unauthorized_counts (bucket, window_start, misses) values (v_bucket, now(), 1)
-      on conflict (bucket) do update
-        set misses = case when app.api_unauthorized_counts.window_start > v_window then app.api_unauthorized_counts.misses + 1 else 1 end,
-            window_start = case when app.api_unauthorized_counts.window_start > v_window then app.api_unauthorized_counts.window_start else now() end;
+    if (v_check -> 'answer' ->> 'status')::integer = 401 and p_ip_hash ~ '^[0-9a-f]{64}$' then
+      v_bucket := (('x' || left(p_ip_hash, 4))::bit(16)::integer % 4096)::smallint;
+      insert into app.api_unauthorized_counts (bucket, window_start, misses) values (v_bucket, now(), 0)
+      on conflict (bucket) do nothing;
+      select case when c.window_start > v_window then c.misses else 0 end into v_misses
+        from app.api_unauthorized_counts c where c.bucket = v_bucket for update;
+      if v_misses >= app.api_unauthorized_limit() then
+        return jsonb_build_object('ok', false, 'answer',
+          app.api_error(429, 'rate_limited', 'Too many requests with a key that is not valid. Try again later.', null,
+                        jsonb_build_object('Retry-After', '600')));
+      end if;
+      update app.api_unauthorized_counts c
+         set misses = v_misses + 1,
+             window_start = case when c.window_start > v_window then c.window_start else now() end
+       where c.bucket = v_bucket;
     end if;
     return v_check;
   end if;
@@ -897,6 +914,8 @@ declare
   v_hint       text;
   v_constraint text;
   v_id         uuid;
+  v_fn         regprocedure;
+  v_stamp      text;
 begin
   if p_action is null or p_action not in ('list', 'get', 'create', 'update', 'delete', 'upsert') then
     return app.api_error(400, 'invalid_request', 'Unknown action.');
@@ -976,6 +995,13 @@ begin
     'sub', v_user, 'role', 'authenticated', 'aal', 'aal2', 'crm_api_key', v_key)::text, true);
   perform set_config('request.jwt.claim.sub', v_user::text, true);
   perform set_config('lock_timeout', '3000', true);
+  -- D1: the inner function this call runs, checked (app.api_inner_stamp: its catalogue row passes app.api_inner_ok, and
+  -- that row's xmin) before the call and again after it; a function changed in between raises, so the whole work rolls
+  -- back and its answer is discarded
+  v_fn := case when v_replay or p_action = 'get' then 'app.api_as_get(uuid, text, uuid, text[])'::regprocedure
+               when p_action = 'list' then 'app.api_as_list(uuid, text, jsonb, text[], text[])'::regprocedure
+               else 'app.api_as_write(uuid, text, text, uuid, jsonb, text[], text)'::regprocedure end;
+  v_stamp := app.api_inner_stamp(v_fn);
   begin
     if app.membership_role(v_org) is null then
       v_out := app.api_error(403, 'forbidden', 'The key''s member has no access to the business now.');
@@ -985,7 +1011,7 @@ begin
       v_id := (v_kept ->> 'id')::uuid;
       if v_kept ->> 'result' = 'deleted' then
         v_inner := jsonb_build_object('id', v_id, 'in_recycle_bin', true);
-      elsif not app.api_inner_ok('app.api_as_get(uuid, text, uuid, text[])'::regprocedure) then
+      elsif v_stamp is null then
         v_out := app.api_error(500, 'internal', 'Something went wrong.') || jsonb_build_object('log_code', 'inner_changed');
       else
         v_inner := coalesce(app.api_as_get(v_org, v_table, v_id, app.api_read_fields(p_object)), jsonb_build_object('id', v_id));
@@ -995,14 +1021,14 @@ begin
                                     'body', jsonb_build_object('data', v_inner, 'result', v_kept ->> 'result'));
       end if;
     elsif p_action = 'list' then
-      if not app.api_inner_ok('app.api_as_list(uuid, text, jsonb, text[], text[])'::regprocedure) then
+      if v_stamp is null then
         v_out := app.api_error(500, 'internal', 'Something went wrong.') || jsonb_build_object('log_code', 'inner_changed');
       else
         v_inner := app.api_as_list(v_org, v_table, p_body, app.api_read_fields(p_object), app.api_filter_fields(p_object));
         v_out := jsonb_build_object('status', 200, 'body', v_inner);
       end if;
     elsif p_action = 'get' then
-      if not app.api_inner_ok('app.api_as_get(uuid, text, uuid, text[])'::regprocedure) then
+      if v_stamp is null then
         v_out := app.api_error(500, 'internal', 'Something went wrong.') || jsonb_build_object('log_code', 'inner_changed');
       else
         v_inner := app.api_as_get(v_org, v_table, p_id, app.api_read_fields(p_object));
@@ -1010,13 +1036,16 @@ begin
                       else jsonb_build_object('status', 200, 'body', jsonb_build_object('data', v_inner)) end;
       end if;
     else
-      if not app.api_inner_ok('app.api_as_write(uuid, text, text, uuid, jsonb, text[], text)'::regprocedure) then
+      if v_stamp is null then
         v_out := app.api_error(500, 'internal', 'Something went wrong.') || jsonb_build_object('log_code', 'inner_changed');
       else
         v_inner := app.api_as_write(v_org, v_table, p_action, p_id, v_body, app.api_read_fields(p_object), v_match);
         v_out := jsonb_build_object('status', (v_inner ->> 'status')::integer,
                                     'body', jsonb_build_object('data', v_inner -> 'data', 'result', v_inner ->> 'result'));
       end if;
+    end if;
+    if v_stamp is not null and app.api_inner_stamp(v_fn) is distinct from v_stamp then
+      raise exception 'an inner API function changed during the call' using errcode = 'P0001', hint = 'api:inner_changed';
     end if;
   exception
     when query_canceled then
@@ -1025,6 +1054,8 @@ begin
       get stacked diagnostics v_state = returned_sqlstate, v_hint = pg_exception_hint, v_constraint = constraint_name;
       v_hint := nullif(v_hint, '');
       v_out := case
+        when v_hint = 'api:inner_changed' then
+          app.api_error(500, 'internal', 'Something went wrong.') || jsonb_build_object('log_code', 'inner_changed')
         when v_hint = 'api:not_found' then app.api_error(404, 'not_found', 'Not found.')
         when v_hint = 'api:forbidden' or v_state = '42501' then
           app.api_error(403, 'forbidden', 'The key''s member may not do this.', nullif(v_hint, 'api:forbidden'))

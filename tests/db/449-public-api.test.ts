@@ -395,9 +395,17 @@ describe("public API, first slice (API-02 leads and contacts, API-03, API-05)", 
     for (let i = 0; i < 31; i++) answers.push((await take(unknownToken, sender)).status);
     expect(answers.slice(0, 30).every((s) => s === 401)).toBe(true);
     expect(answers[30]).toBe(429);
-    // a valid key from the same sender is refused too while the window holds; another sender is not
-    expect((await take(tokens.get(owner.id) as string, sender)).status).toBe(429);
-    expect((await take(tokens.get(owner.id) as string, createHash("sha256").update("api-sender-2").digest("hex"))).status).toBe(200);
+    // D2: the key is looked up first, so a full bucket never refuses a valid key; an unknown key still gets 429
+    expect((await take(tokens.get(owner.id) as string, sender)).status).toBe(200);
+    expect((await take(unknownToken, sender)).status).toBe(429);
+    // every bucket full (an attacker's flood): valid keys still pass, unknown keys are refused
+    await asAdmin((q) => q("insert into app.api_unauthorized_counts (bucket, window_start, misses) select b, now(), 1000 from generate_series(0, 4095) b on conflict (bucket) do update set window_start = now(), misses = 1000"));
+    for (const s of ["api-sender-2", "api-sender-3", "api-sender-4"]) {
+      const h = createHash("sha256").update(s).digest("hex");
+      expect((await take(tokens.get(owner.id) as string, h)).status).toBe(200);
+      expect((await take(unknownToken, h)).status).toBe(429);
+    }
+    expect((await list(tokens.get(owner.id) as string, "lead", { limit: 1 })).status).toBe(200);
     // no hash is stored, only bucket numbers
     const cols = await asAdmin(async (q) => (await q<{ c: string }>("select column_name as c from information_schema.columns where table_schema = 'app' and table_name = 'api_unauthorized_counts'")).rows.map((r) => r.c).sort());
     expect(cols).toEqual(["bucket", "misses", "window_start"]);
@@ -560,6 +568,48 @@ describe("public API, first slice (API-02 leads and contacts, API-03, API-05)", 
     expect((await list(tokens.get(owner.id) as string, "lead", { limit: 1 })).status).toBe(200);
   });
 
+  it("D1: an inner function changed DURING the call rolls the whole call back and discards its answer", async () => {
+    // The change has to land between the check before the call and the check after it. Inside one test transaction (rolled
+    // back at the end) a temporary BEFORE INSERT trigger on leads, owned by the superuser, alters app.api_as_write while
+    // that very function is inserting the lead: `cost 101` keeps app.api_inner_ok true and only moves the row's xmin, so the
+    // after-check must catch it by the xmin alone.
+    class Rollback extends Error {
+      constructor(readonly value: unknown) {
+        super("rollback");
+      }
+    }
+    const token = tokens.get(admin.id) as string;
+    const box: { seen: { answer: Answer & { log_code?: string }; leads: number } | null } = { seen: null };
+    try {
+      await asAdmin(async (q) => {
+        await q(`create function public.zz_api_d1_hook() returns trigger language plpgsql security definer set search_path = '' as $f$
+                 begin
+                   alter function app.api_as_write(uuid, text, text, uuid, jsonb, text[], text) cost 101;
+                   return new;
+                 end $f$`);
+        await q("grant execute on function public.zz_api_d1_hook() to authenticated");
+        await q("create trigger zz_api_d1_hook before insert on public.leads for each row execute function public.zz_api_d1_hook()");
+        await q("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ role: "service_role" })]);
+        await q("set local role service_role");
+        const answer = (await q<{ r: Answer & { log_code?: string } }>("select public.api_create($1, 'lead', $2, null) as r",
+          [sha(token), JSON.stringify({ full_name: "D1 hook" })])).rows[0].r;
+        await q("reset role");
+        const leads = Number((await q<{ n: string }>("select count(*) as n from public.leads where organization_id = $1 and full_name = 'D1 hook'", [org])).rows[0].n);
+        throw new Rollback({ answer, leads });
+      });
+    } catch (error) {
+      if (!(error instanceof Rollback)) throw error;
+      box.seen = error.value as typeof box.seen;
+    }
+    const seen = box.seen;
+    expect(seen).not.toBeNull();
+    expect([seen?.answer.status, seen?.answer.body.error?.code, seen?.answer.log_code]).toEqual([500, "internal", "inner_changed"]);
+    // the insert the hook ran inside was rolled back with the call
+    expect(seen?.leads).toBe(0);
+    // nothing of the test is left: the function is unchanged and the API answers
+    expect((await create(token, "lead", { full_name: "D1 after" })).status).toBe(201);
+  });
+
   it("owner (641) ב: webhook_intake replaced api; basic and up make a webhook form, personal does not, a carried override holds", async () => {
     const plans = await asAdmin(async (q) => Object.fromEntries((await q<{ key: string; w: boolean | null; api: boolean }>(
       "select key, (features ->> 'webhook_intake')::boolean as w, features ? 'api' as api from public.plans")).rows.map((r) => [r.key, [r.w, r.api]])));
@@ -656,10 +706,11 @@ const API_BODY_MD5: Record<string, string> = {
   "app.api_as_get": "cbaf8f050d5b377cbe962840c06b6a29",
   "app.api_as_list": "621dbed79472690f8258de660245c0b2",
   "app.api_as_write": "73253370c61a35905b6c1d80bdae4d0c",
-  "app.api_call": "654a770166e6956c7eb3665eedb32bbe",
+  "app.api_call": "434fae5a2635ccefa1cd905fde8f68f3",
   "app.api_error": "fa1678019b992bb980cdb0fcc94b965a",
   "app.api_filter_fields": "e95eef841e79ce89ec15399e318dbedf",
   "app.api_inner_ok": "764a4ca407361294fec075069b26714d",
+  "app.api_inner_stamp": "b37b7cd97fc64cd17b3e5120d7fcfd24",
   "app.api_key_check": "c9f7107427018b48d23e8285ea72ca59",
   "app.api_objects": "08a582270e1d25424f690cfe504cfcd8",
   "app.api_read_fields": "b0465cb6db70e34d8fece887ea478cc2",
@@ -676,7 +727,7 @@ const API_BODY_MD5: Record<string, string> = {
   "public.api_delete": "cf7e4709ee2e937a48b587a32dda3f62",
   "public.api_get": "1fad62edf09feb2c538c5890688a2b93",
   "public.api_list": "e138fb36e9ee9d78e380c080d6cb8d2b",
-  "public.api_rate_take": "cb0333aeab51ed6cf7aea9573b2f1a22",
+  "public.api_rate_take": "84f46ac2d4d2635bc567958a7cf9e767",
   "public.api_update": "8e669a707f48f28f55db930ddd08daff",
   "public.api_upsert": "20bbd8ec2f62a3c3167bea140e38abe9",
 };
