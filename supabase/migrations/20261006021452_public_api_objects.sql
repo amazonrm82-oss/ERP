@@ -14,6 +14,8 @@
 --
 -- What is new, per object (the lists are closed, mirrored by src/features/public-api/fields.ts):
 --   company  -> public.companies: recycle bin (DELETE = deleted_at, guard_soft_delete decides); new column external_id;
+--               tax_id is matched and filtered in its stored form (app.company_tax_id_norm, M1), a tax_id upsert holds a
+--               per-business advisory lock on the number (L1);
 --               with the companies module off (org_modules) create and upsert answer 403 module_off, as leads (lead's
 --               choice, 7 December 2026); reads, changes and the bin keep working;
 --               upsert by external_id or tax_id (exact, trimmed). Not by name: names are not unique and a near-duplicate
@@ -90,6 +92,54 @@ comment on column public.deals.external_id is 'API-02: an outside system''s id o
 comment on column public.products.external_id is 'API-02: an outside system''s id of the product, unique per business; upsert matches by it';
 -- companies and deals have table-level insert/update grants (the new column is covered); products has column grants
 grant insert (external_id), update (external_id) on public.products to authenticated;
+
+-- ----------------------------------------------------------------------------
+-- M1 (independent review): a company's number in its stored form, the one rule. An Israeli number (country IL) of 1..9
+-- digits is padded to 9 (as app.valid_israeli_id judges it), anything else trimmed of white space. The API's upsert match
+-- and list filter compare with it; the person-write trigger app.check_company_tax_id (007800's body, now calling it)
+-- stores it. Pure, so authenticated may run it (the inner API functions and the invoker trigger run as that role).
+-- ----------------------------------------------------------------------------
+create or replace function app.company_tax_id_norm(p_value text, p_country text) returns text
+language sql immutable
+set search_path = ''
+as $$
+  select case
+    when p_value is null then null
+    when p_country is distinct from 'IL' then btrim(p_value, E' \t\r\n')
+    when btrim(p_value, E' \t\r\n') ~ '^[0-9]{1,9}$' then lpad(btrim(p_value, E' \t\r\n'), 9, '0')
+    else btrim(p_value, E' \t\r\n')
+  end
+$$;
+revoke all on function app.company_tax_id_norm(text, text) from public, anon, authenticated;
+grant execute on function app.company_tax_id_norm(text, text) to authenticated;
+
+create or replace function app.check_company_tax_id() returns trigger
+language plpgsql security invoker
+set search_path = ''
+as $$
+begin
+  -- security invoker on purpose: current_user tells a browser write from a server one
+  if current_user not in ('authenticated', 'anon') or new.tax_id is null then
+    return new;
+  end if;
+  if tg_op = 'UPDATE' and new.tax_id is not distinct from old.tax_id and new.country is not distinct from old.country then
+    return new;
+  end if;
+  if new.country is distinct from 'IL' then
+    new.tax_id := app.company_tax_id_norm(new.tax_id, new.country);
+    if new.tax_id !~ '^[A-Za-z0-9 ./-]{2,30}$' then
+      raise exception 'invalid company number' using errcode = 'P0001', hint = 'tax_id:invalid_foreign';
+    end if;
+    return new;
+  end if;
+  if not app.valid_israeli_id(new.tax_id) then
+    raise exception 'invalid company number' using errcode = 'P0001', hint = 'tax_id:invalid';
+  end if;
+  new.tax_id := app.company_tax_id_norm(new.tax_id, 'IL');
+  return new;
+end;
+$$;
+revoke all on function app.check_company_tax_id() from public, anon, authenticated;
 
 -- ----------------------------------------------------------------------------
 -- Fixed lists (021450's bodies plus the five objects; the route's mirror is src/features/public-api/fields.ts)
@@ -289,7 +339,10 @@ begin
       v_where := v_where || format(' and lower(t.sku) = lower(btrim($2 -> %L ->> %L))', 'filters', v_key);
     elsif v_key = 'is_active' then
       v_where := v_where || format(' and t.is_active = ($2 -> %L ->> %L)::boolean', 'filters', v_key);
-    elsif v_key in ('external_id', 'tax_id') then
+    elsif v_key = 'tax_id' then
+      -- M1: the number in its stored form for the row's country
+      v_where := v_where || format(' and t.tax_id = app.company_tax_id_norm($2 -> %L ->> %L, t.country)', 'filters', v_key);
+    elsif v_key = 'external_id' then
       v_where := v_where || format(' and t.%I = ($2 -> %L ->> %L)', v_key, 'filters', v_key);
     elsif v_key in ('status', 'task_type', 'kind') then
       v_where := v_where || format(' and t.%I::text = ($2 -> %L ->> %L)', v_key, 'filters', v_key);
@@ -431,10 +484,15 @@ begin
         execute format('select array_agg(s.id) from (select t.id from public.%I t where t.organization_id = $1 and t.deleted_at is null
                           and t.email = nullif(lower(btrim($2)), %L) limit 2) s', p_table, '') into v_ids using p_org, v_body ->> 'email';
       elsif p_match = 'tax_id' and p_table = 'companies' then
+        -- M1: compared in the stored form for each company's country; L1: one upsert of a number at a time per
+        -- business, so two racing calls never both create (the lock holds to the end of the call's transaction)
+        perform pg_advisory_xact_lock(hashtextextended('api_company_tax_id:' || p_org::text || ':'
+          || app.company_tax_id_norm(v_body ->> 'tax_id', coalesce(v_body ->> 'country', 'IL')), 0));
         select array_agg(s.id) into v_ids from (
           select c.id from public.companies c
            where c.organization_id = p_org and c.deleted_at is null
-             and c.tax_id = nullif(btrim(v_body ->> 'tax_id'), '') limit 2) s;
+             and nullif(btrim(v_body ->> 'tax_id'), '') is not null
+             and c.tax_id = app.company_tax_id_norm(v_body ->> 'tax_id', c.country) limit 2) s;
       elsif p_match = 'sku' and p_table = 'products' then
         -- products_sku_idx: one SKU per business without case, archived products included
         select array_agg(s.id) into v_ids from (
@@ -603,9 +661,9 @@ as $$
        and p.proacl::text[] = array['postgres=X/authenticated']::text[]
        and not pg_catalog.has_function_privilege('authenticated', p.oid, 'execute')
        and md5(p.prosrc) = case p.proname
-             when 'api_as_list' then 'e827f8d602e385b43a946a4a822cc4ba'
+             when 'api_as_list' then '1a6ca0ba489ec583aac0bff9743a82ce'
              when 'api_as_get' then '3a058daeb0ec28af70d0b222721e3d8f'
-             when 'api_as_write' then '29919bee0786129f9b1e5063d6689ccf'
+             when 'api_as_write' then '3bd99c9729beb2a71033403e97749292'
            end)
 $$;
 revoke all on function app.api_inner_ok(regprocedure) from public, anon, authenticated;

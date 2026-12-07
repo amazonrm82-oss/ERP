@@ -240,6 +240,17 @@ describe("public API, second slice (companies, deals, tasks, notes, products)", 
     expect([byExt.status, byExt.body.result, (byExt.body.data as Row).id]).toEqual([200, "updated", id]);
     const byTax = await upsert(key.token, "company", { tax_id: "123456782", industry: "תוכנה", match_on: "tax_id" });
     expect([byTax.status, (byTax.body.data as Row).id, (byTax.body.data as Row).industry]).toEqual([200, id, "תוכנה"]);
+    // M1: an Israeli number is matched and filtered in its stored 9-digit form; a foreign one trimmed
+    const short = await create(key.token, "company", { name: "מספר קצר", team_id: teamT, tax_id: "51234565" });
+    expect([short.status, (short.body.data as Row).tax_id]).toEqual([201, "051234565"]);
+    const byShort = await upsert(key.token, "company", { tax_id: "51234565", city: "אילת", match_on: "tax_id" });
+    expect([byShort.status, (byShort.body.data as Row).id]).toEqual([200, (short.body.data as Row).id]);
+    expect(((await list(key.token, "company", { filters: { tax_id: " 51234565 " } })).body.data as Row[]).map((r) => r.id)).toEqual([(short.body.data as Row).id]);
+    const foreign = await create(key.token, "company", { name: "Acme Inc", team_id: teamT, country: "US", tax_id: " AB-123 " });
+    expect([foreign.status, (foreign.body.data as Row).tax_id]).toEqual([201, "AB-123"]);
+    const byForeign = await upsert(key.token, "company", { tax_id: "\tAB-123  ", industry: "x", match_on: "tax_id" });
+    expect([byForeign.status, (byForeign.body.data as Row).id]).toEqual([200, (foreign.body.data as Row).id]);
+    expect(await asAdmin((q) => count(q, "select 1 from public.companies where organization_id = $1 and tax_id in ('051234565', 'AB-123')", [org]))).toBe(2);
     expect(code(await upsert(key.token, "company", { name: "חברה מה-API", match_on: "name" }))).toEqual([422, "match_missing"]);
     expect(code(await upsert(key.token, "company", { name: "בלי מפתח" }))).toEqual([422, "match_missing"]);
     // L3: the same external_id = a neutral 409
@@ -417,13 +428,17 @@ describe("public API, second slice (companies, deals, tasks, notes, products)", 
     expect(await asAdmin((q) => count(q, "select 1 from public.companies where organization_id = $1 and name = 'פעם אחת בלבד'", [org]))).toBe(1);
   });
 
-  it("concurrent upserts of a new external_id or SKU make one record", async () => {
+  it("concurrent upserts of a new external_id, SKU or tax_id make one record", async () => {
     const key = await makeKey(admin);
     const deals = await Promise.all([0, 1, 2].map((i) => upsert(key.token, "deal", { external_id: "race-deal", name: `מרוץ ${i}` })));
     expect(deals.map((a) => a.status).sort()).toEqual([200, 200, 201]);
     const products = await Promise.all([0, 1, 2].map((i) => upsert(key.token, "product", { sku: "RACE-1", name: `מרוץ ${i}` })));
     expect(products.map((a) => a.status).sort()).toEqual([200, 200, 201]);
     expect(await asAdmin((q) => count(q, "select 1 from public.products where organization_id = $1 and sku = 'RACE-1'", [org]))).toBe(1);
+    // L1: a new tax_id, given in two forms, upserted at once: one company
+    const byTax = await Promise.all(["12345674", "012345674", "12345674"].map((t, i) => upsert(key.token, "company", { tax_id: t, name: `מרוץ ח.פ ${i}`, match_on: "tax_id" })));
+    expect(byTax.map((a) => a.status).sort()).toEqual([200, 200, 201]);
+    expect(await asAdmin((q) => count(q, "select 1 from public.companies where organization_id = $1 and tax_id = '012345674'", [org]))).toBe(1);
   });
 
   it("a key of another business never reaches these records", async () => {
