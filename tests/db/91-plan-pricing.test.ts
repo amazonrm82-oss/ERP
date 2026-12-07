@@ -158,6 +158,8 @@ describe("plan prices and states", () => {
       await q(migration("_lead_distribution_plan.sql"));
       await q(migration("_campaign_costs_plan.sql"));
       await q(migration("_punch_cards_plan.sql"));
+      // owner (641) ב (migration public_api): the seed's old `api` key moves to webhook_intake and is removed again
+      await q("select app.carry_api_feature()");
       expect(await snapshot(false)).toEqual(values);
       await q("rollback to savepoint s");
     });

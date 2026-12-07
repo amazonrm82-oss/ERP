@@ -83,10 +83,11 @@ export const PLAN_CAPABILITIES: readonly PlanCapability[] = [
   // RET-02 (owner, 11 November 2026, answer (273)): basic and up
   { feature: "review_requests", label: "בקשת ביקורת ב-Google אחרי עסקה או פגישה", built: true },
   { feature: "orders", label: "מודול הזמנות", built: true },
-  { feature: "api", label: "API ו-webhooks", built: false },
+  // owner (641) ב, 7 December 2026: the incoming lead webhook (forms.kind 'webhook'), built; the old `api` key is gone
+  { feature: "webhook_intake", label: "קליטת לידים ב-webhook", built: true },
   // API-01 (owner (527) ב): pro and up. API-02's first slice (leads and contacts, migration public_api) made it usable end to
   // end, so the landing page offers it (public.plans_public redefined there)
-  { feature: "api_access", label: "מפתחות API לחיבור מערכות אחרות", built: true },
+  { feature: "api_access", label: "API ו-webhooks יוצאים", built: true },
   // RPT-04, RPT-06: the report builder and saved reports, counted against max_custom_reports
   { feature: "custom_reports", label: "בונה דוחות ודוחות שמורים", built: true },
   // RPT-05

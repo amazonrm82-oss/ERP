@@ -120,7 +120,9 @@ const FEATURES: Record<string, Record<SoldPlan, boolean>> = {
   // QUO-18 (owner, 16 November 2026, answer (384) ב): automatic quote reminders to the customer, basic and up
   quote_reminders: BASIC_UP,
   orders: BASIC_UP,
-  api: BASIC_UP,
+  // owner (641) ב, 7 December 2026: the incoming lead webhook (forms.kind 'webhook'), basic and up; it replaces the old `api`
+  // key, removed from the plans (migration public_api)
+  webhook_intake: BASIC_UP,
   custom_reports: BASIC_UP,
   // pro and up
   dashboards: PRO_UP,
@@ -128,7 +130,7 @@ const FEATURES: Record<string, Record<SoldPlan, boolean>> = {
   custom_roles: PRO_UP,
   // REC-12 (owner, 30 November 2026, answer (587) ב): sharing a record with a member, pro and up
   record_sharing: PRO_UP,
-  // API-01 (owner, 26 November 2026, answer (527) ב): API keys, pro and up (a new key; the older `api` key stays as it was)
+  // API-01 (owner, 26 November 2026, answer (527) ב): API keys and the public API, pro and up
   api_access: PRO_UP,
   view_seats: PRO_UP,
   telephony: PRO_UP,
@@ -242,6 +244,8 @@ const WAVE2_FEATURE_LIST = [
   "record_sharing",
   // API-01 (migration api_keys)
   "api_access",
+  // owner (641) ב (migration public_api)
+  "webhook_intake",
 ] as const;
 const WAVE2_LIMIT_LIST = [
   "max_products", "max_price_lists", "max_quote_templates", "max_booking_pages", "max_booking_pages_per_user",

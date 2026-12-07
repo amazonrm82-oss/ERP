@@ -60,7 +60,7 @@ const JSON_429 = "429 JSON {ok:false, message: RATE_LIMITED_TEXT}, Retry-After 6
 const TEXT_429 = "429 text, Retry-After 600";
 const SENDER = "OPS-02: first the shared limit of the secret-link pages: refused BEFORE the token lookup once the sender had 120 \"not found\" answers in 10 min across them (public_sender_check / public_sender_miss); found answers never count; ";
 const OUT_42 = "(42) ד: published to everyone (lead form, widget, booking page; the business card by the lead's call), so only its own limits apply";
-const API_LIMIT = "API-03 (owner (635) א): the key's SHA-256 checked in the database first (a malformed or missing key answers 401 before the database; an unknown, revoked or expired key, an inactive member or a deleted business answers 401 after one indexed lookup, writing nothing); then per key 60 a minute (pro) / 300 (business) and per business 10,000 / 100,000 a business day (max_api_requests_per_minute / _per_day; app.api_rate_minutes, app.api_rate_days); bodies over 64 KB refused (413)";
+const API_LIMIT = "API-03 (owner (635) א), checked by public.api_rate_take in its own transaction BEFORE the action: a malformed or missing key answers 401 before the database; a sender (keyed IP hash scope api, IPv6 by its /64, one of 4,096 buckets kept) with 30 answers of 401 in 10 minutes is refused before the key lookup (lead's choice, 7 December 2026); then per key 60 a minute (pro) / 300 (business) and per business 10,000 / 100,000 a business day (max_api_requests_per_minute / _per_day; app.api_rate_minutes, app.api_rate_days), counted whatever the action answers; bodies over 64 KB refused (413) before they are read";
 const API_REFUSAL = "429 JSON {error: {code: rate_limited}} with Retry-After (seconds to the next minute or business day) and X-RateLimit-* headers; 401 / 403 / 413";
 const API_LEFT_OUT = "server-to-server with a business's API key; the key is the secret and each key and business has its own limits";
 const PREVIEW = "a listed preview bot (src/lib/preview-bots.ts) gets only link_preview_public: 300/min in total, 120 per sender across all links and 30 per sender and link in 10 min, counted BEFORE the lookup (not found included); refused = the generic preview";
@@ -531,42 +531,42 @@ export const PUBLIC_ENTRY_POINTS: Record<string, Entry> = {
   },
   "/api/v1/leads": {
     guard: "database",
-    functions: ["api_list", "api_create"],
+    functions: ["api_rate_take", "api_list", "api_create"],
     limit: API_LIMIT,
     refusal: API_REFUSAL,
     sender: { leftOut: API_LEFT_OUT },
   },
   "/api/v1/leads/[id]": {
     guard: "database",
-    functions: ["api_get", "api_update", "api_delete"],
+    functions: ["api_rate_take", "api_get", "api_update", "api_delete"],
     limit: API_LIMIT,
     refusal: API_REFUSAL,
     sender: { leftOut: API_LEFT_OUT },
   },
   "/api/v1/leads/upsert": {
     guard: "database",
-    functions: ["api_upsert"],
+    functions: ["api_rate_take", "api_upsert"],
     limit: API_LIMIT,
     refusal: API_REFUSAL,
     sender: { leftOut: API_LEFT_OUT },
   },
   "/api/v1/contacts": {
     guard: "database",
-    functions: ["api_list", "api_create"],
+    functions: ["api_rate_take", "api_list", "api_create"],
     limit: API_LIMIT,
     refusal: API_REFUSAL,
     sender: { leftOut: API_LEFT_OUT },
   },
   "/api/v1/contacts/[id]": {
     guard: "database",
-    functions: ["api_get", "api_update", "api_delete"],
+    functions: ["api_rate_take", "api_get", "api_update", "api_delete"],
     limit: API_LIMIT,
     refusal: API_REFUSAL,
     sender: { leftOut: API_LEFT_OUT },
   },
   "/api/v1/contacts/upsert": {
     guard: "database",
-    functions: ["api_upsert"],
+    functions: ["api_rate_take", "api_upsert"],
     limit: API_LIMIT,
     refusal: API_REFUSAL,
     sender: { leftOut: API_LEFT_OUT },

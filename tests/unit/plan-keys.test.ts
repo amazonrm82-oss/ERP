@@ -51,6 +51,11 @@ describe("plan prices, limits and flags (owner's pricing, 13 October 2026)", () 
         seed[plan].limits = { ...seed[plan].limits, ...change.limits };
         seed[plan].features = { ...seed[plan].features, ...change.features };
       }
+      // a key a migration removes from the plans (owner (641) ב: `api`), named in its $removed$ list
+      const removed = /\$removed\$([\s\S]*?)\$removed\$::jsonb/.exec(migration(suffix))?.[1];
+      for (const key of removed ? (JSON.parse(removed) as string[]) : []) {
+        for (const plan of Object.keys(seed)) delete seed[plan].features[key];
+      }
     }
     expect(seed).toEqual(PLAN_VALUES);
     // the latest app.plan_key_defaults()

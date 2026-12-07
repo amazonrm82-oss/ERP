@@ -48,6 +48,12 @@ describe("public API, first slice (API-02 leads and contacts, API-03, API-05)", 
   const update = (token: string, object: string, id: string, body: unknown, idem: string | null = null) => call("api_update", [sha(token), object, id, JSON.stringify(body), idem]);
   const remove = (token: string, object: string, id: string, idem: string | null = null) => call("api_delete", [sha(token), object, id, idem]);
   const upsert = (token: string, object: string, body: unknown, idem: string | null = null) => call("api_upsert", [sha(token), object, JSON.stringify(body), idem]);
+  /** The route's first call (M2: its own transaction): the key, the plan, the sender's 401 limit and the rate limits. */
+  const take = async (token: string, ipHash: string | null = null): Promise<Answer> => {
+    const r = await asService(async (q) => (await q<{ r: { ok: boolean; headers?: Record<string, string>; answer?: Answer } }>(
+      "select public.api_rate_take($1, $2) as r", [sha(token), ipHash])).rows[0].r);
+    return r.ok ? { status: 200, body: {}, headers: r.headers ?? {} } : (r.answer as Answer);
+  };
   const limits = (minute: number | null, day: number | null, target = org) =>
     asAdmin((q) => q("update public.subscriptions set limit_overrides = coalesce(limit_overrides, '{}'::jsonb) || jsonb_build_object('max_api_requests_per_minute', $2::int, 'max_api_requests_per_day', $3::int) where organization_id = $1", [target, minute, day]));
   const resetCounters = () => asAdmin(async (q) => {
@@ -252,9 +258,9 @@ describe("public API, first slice (API-02 leads and contacts, API-03, API-05)", 
     expect([again.status, again.body.result]).toEqual([200, "updated"]);
     expect((again.body.data as Row).id).toBe((first.body.data as Row).id);
     expect(again.body.data).toMatchObject({ first_name: "יוסף", external_id: "crm-77" });
-    // the same external_id on create = 409
+    // L3: the same external_id on create = a neutral 409 that names no other record
     const dup = await create(key.token, "contact", { external_id: "crm-77", first_name: "אחר" });
-    expect([dup.status, dup.body.error?.code]).toEqual([409, "duplicate_external_id"]);
+    expect([dup.status, dup.body.error?.code, dup.body.error?.hint]).toEqual([409, "conflict", undefined]);
     // by phone (normalized) and by email
     const p1 = await upsert(key.token, "lead", { phone: "+972-54-9999001", full_name: "טלפון" });
     expect(p1.status).toBe(201);
@@ -266,6 +272,11 @@ describe("public API, first slice (API-02 leads and contacts, API-03, API-05)", 
     expect([amb.status, amb.body.error?.code]).toEqual([409, "ambiguous_match"]);
     const none = await upsert(key.token, "lead", { full_name: "בלי מפתח" });
     expect([none.status, none.body.error?.code]).toEqual([422, "match_missing"]);
+    // the lead's choice: a contact's further phones (CON-01) match too
+    const withChannel = (first.body.data as Row).id;
+    await asAdmin((q) => q("insert into public.contact_channels (organization_id, contact_id, kind, value) values ($1, $2, 'phone', '054-7777123')", [org, withChannel]));
+    const byChannel = await upsert(key.token, "contact", { phone: "+972547777123", city: "חיפה", match_on: "phone" });
+    expect([byChannel.status, (byChannel.body.data as Row).id, (byChannel.body.data as Row).city]).toEqual([200, withChannel, "חיפה"]);
     // a record the member does not read is not matched (a new one is made)
     const hiddenPhone = await asAdmin(async (q) => (await q<{ phone: string }>("select phone from public.leads where organization_id = $1 and owner_id = $2 and team_id = $3 and deleted_at is null", [org, owner.id, teamT])).rows[0].phone);
     const m3key = await makeKey(m3);
@@ -274,13 +285,18 @@ describe("public API, first slice (API-02 leads and contacts, API-03, API-05)", 
     expect(fresh.status).toBe(201);
   });
 
-  it("Idempotency-Key: a replay answers the stored result once; another body with the same key = 409", async () => {
+  it("Idempotency-Key: a replay re-reads the record; only the outcome is kept; another body with the same key = 409", async () => {
     const key = await makeKey(admin);
-    const a = await create(key.token, "lead", { full_name: "פעם אחת" }, "order-1");
-    const b = await create(key.token, "lead", { full_name: "פעם אחת" }, "order-1");
+    const a = await create(key.token, "lead", { full_name: "פעם אחת", email: "once@example.test" }, "order-1");
     expect(a.status).toBe(201);
-    expect(b.status).toBe(201);
-    expect(b.body).toEqual(a.body);
+    const id = (a.body.data as Row).id;
+    // M4: the kept answer holds the id and the result only, never the record's fields
+    const kept = await asAdmin(async (q) => (await q<{ response: unknown }>("select response from app.api_idempotency where api_key_id = $1 and idem_key = 'order-1'", [key.id])).rows[0].response);
+    expect(kept).toEqual({ id, result: "created" });
+    // a replay reads the record again as the member (here after a change)
+    await asAdmin((q) => q("update public.leads set job_title = 'עודכן' where id = $1", [id]));
+    const b = await create(key.token, "lead", { full_name: "פעם אחת", email: "once@example.test" }, "order-1");
+    expect([b.status, b.body.result, (b.body.data as Row).id, (b.body.data as Row).job_title]).toEqual([201, "created", id, "עודכן"]);
     expect(b.headers["Idempotent-Replayed"]).toBe("true");
     expect(await asAdmin((q) => count(q, "select 1 from public.leads where organization_id = $1 and full_name = 'פעם אחת'", [org]))).toBe(1);
     const c = await create(key.token, "lead", { full_name: "אחרת" }, "order-1");
@@ -309,13 +325,41 @@ describe("public API, first slice (API-02 leads and contacts, API-03, API-05)", 
     expect([malformed.status, malformed.body.error?.code]).toEqual([400, "invalid_idempotency_key"]);
   });
 
-  it("rate limits per key and minute and per business and day: 429 with Retry-After, the remaining allowance in headers", async () => {
+  it("L6: concurrent requests with the same Idempotency-Key make one record", async () => {
+    const key = await makeKey(admin);
+    const body = { full_name: "במקביל" };
+    const answers = await Promise.all([0, 1, 2, 3].map(() => create(key.token, "lead", body, "parallel-1")));
+    expect(answers.every((a) => a.status === 201)).toBe(true);
+    expect(new Set(answers.map((a) => (a.body.data as Row).id)).size).toBe(1);
+    expect(answers.filter((a) => a.headers["Idempotent-Replayed"] === "true").length).toBe(3);
+    expect(await asAdmin((q) => count(q, "select 1 from public.leads where organization_id = $1 and full_name = 'במקביל'", [org]))).toBe(1);
+  });
+
+  it("M2: concurrent upserts of a new external_id make one record (the loser matches again)", async () => {
+    const key = await makeKey(admin);
+    const answers = await Promise.all([0, 1, 2].map((i) => upsert(key.token, "lead", { external_id: "race-1", full_name: `מרוץ ${i}` })));
+    expect(answers.map((a) => a.status).sort()).toEqual([200, 200, 201]);
+    expect(await asAdmin((q) => count(q, "select 1 from public.leads where organization_id = $1 and external_id = 'race-1'", [org]))).toBe(1);
+  });
+
+  it("M3 / L6: a custom-unique clash is a 409 with its hint, not a failure at commit", async () => {
+    await asAdmin((q) => q(
+      "insert into public.field_definitions (organization_id, object_type, key, label, field_type, is_unique) values ($1, 'contact', 'api_code', 'קוד', 'text', true)", [org]));
+    const key = await makeKey(admin);
+    const one = await create(key.token, "contact", { first_name: "א", custom_fields: { api_code: "X-1" } });
+    expect(one.status, JSON.stringify(one.body)).toBe(201);
+    const two = await create(key.token, "contact", { first_name: "ב", custom_fields: { api_code: "X-1" } });
+    expect([two.status, two.body.error?.code, two.body.error?.hint]).toEqual([409, "conflict", "custom_field:unique"]);
+    expect(await asAdmin((q) => count(q, "select 1 from public.contacts where organization_id = $1 and first_name = 'ב'", [org]))).toBe(0);
+  });
+
+  it("rate limits (their own transaction) per key and minute and per business and day: 429 with Retry-After, the allowance in headers", async () => {
     const key = await makeKey(admin);
     await resetCounters();
     await limits(3, 5);
     try {
       const seen: Answer[] = [];
-      for (let i = 0; i < 4; i++) seen.push(await list(key.token, "lead", { limit: 1 }));
+      for (let i = 0; i < 4; i++) seen.push(await take(key.token));
       expect(seen.map((a) => a.status)).toEqual([200, 200, 200, 429]);
       expect(seen[0].headers).toMatchObject({ "X-RateLimit-Limit": "3", "X-RateLimit-Remaining": "2", "X-RateLimit-Limit-Day": "5", "X-RateLimit-Remaining-Day": "4" });
       expect(seen[2].headers["X-RateLimit-Remaining"]).toBe("0");
@@ -324,16 +368,16 @@ describe("public API, first slice (API-02 leads and contacts, API-03, API-05)", 
       expect(Number(seen[3].headers["Retry-After"])).toBeLessThanOrEqual(60);
       // another key of the business has its own minute but shares the day
       const other = await makeKey(owner);
-      expect((await list(other.token, "lead", { limit: 1 })).status).toBe(200);
-      expect((await list(other.token, "lead", { limit: 1 })).status).toBe(200);
-      const dayOver = await list(other.token, "lead", { limit: 1 });
+      expect((await take(other.token)).status).toBe(200);
+      expect((await take(other.token)).status).toBe(200);
+      const dayOver = await take(other.token);
       expect([dayOver.status, dayOver.headers["X-RateLimit-Remaining-Day"]]).toEqual([429, "0"]);
       expect(Number(dayOver.headers["Retry-After"])).toBeGreaterThan(0);
       // a new minute frees the key's minute; a new day frees the business
       await asAdmin((q) => q("update app.api_rate_minutes set minute_start = minute_start - interval '1 minute' where api_key_id = $1", [key.id]));
-      expect((await list(key.token, "lead", { limit: 1 })).status).toBe(429);
+      expect((await take(key.token)).status).toBe(429);
       await asAdmin((q) => q("update app.api_rate_days set day = day - 1 where organization_id = $1", [org]));
-      expect((await list(key.token, "lead", { limit: 1 })).status).toBe(200);
+      expect((await take(key.token)).status).toBe(200);
       // the plan's values: pro 60 / 10,000, business 300 / 100,000, personal and basic 0
       const plans = await asAdmin(async (q) => Object.fromEntries((await q<{ key: string; m: number; d: number }>(
         "select key, (limits ->> 'max_api_requests_per_minute')::int as m, (limits ->> 'max_api_requests_per_day')::int as d from public.plans where key in ('personal', 'basic', 'pro', 'business')")).rows.map((r) => [r.key, [r.m, r.d]])));
@@ -344,6 +388,22 @@ describe("public API, first slice (API-02 leads and contacts, API-03, API-05)", 
     }
   });
 
+  it("L4: a sender with 30 answers of 401 in 10 minutes is refused before the key lookup; only a bucket is kept", async () => {
+    const sender = createHash("sha256").update("api-sender-1").digest("hex");
+    const unknownToken = `mxz_live_${"b".repeat(43)}`;
+    const answers: number[] = [];
+    for (let i = 0; i < 31; i++) answers.push((await take(unknownToken, sender)).status);
+    expect(answers.slice(0, 30).every((s) => s === 401)).toBe(true);
+    expect(answers[30]).toBe(429);
+    // a valid key from the same sender is refused too while the window holds; another sender is not
+    expect((await take(tokens.get(owner.id) as string, sender)).status).toBe(429);
+    expect((await take(tokens.get(owner.id) as string, createHash("sha256").update("api-sender-2").digest("hex"))).status).toBe(200);
+    // no hash is stored, only bucket numbers
+    const cols = await asAdmin(async (q) => (await q<{ c: string }>("select column_name as c from information_schema.columns where table_schema = 'app' and table_name = 'api_unauthorized_counts'")).rows.map((r) => r.c).sort());
+    expect(cols).toEqual(["bucket", "misses", "window_start"]);
+    await asAdmin((q) => q("update app.api_unauthorized_counts set misses = 0"));
+  });
+
   it("the key check: unknown, revoked, expired, suspended member, deleted business = 401; no plan = 403; read-only business refuses writes", async () => {
     const unknown = await list(`mxz_live_${"a".repeat(43)}`, "lead");
     expect([unknown.status, unknown.body.error?.code]).toEqual([401, "unauthorized"]);
@@ -352,6 +412,7 @@ describe("public API, first slice (API-02 leads and contacts, API-03, API-05)", 
     const revoked = await makeKey(admin);
     await asAdmin((q) => q("update public.api_keys set revoked_at = now(), revoked_reason = 'manual' where id = $1", [revoked.id]));
     expect((await list(revoked.token, "lead")).status).toBe(401);
+    expect((await take(revoked.token)).status).toBe(401);
 
     const expiring = await makeKey(admin, { expires: new Date(Date.now() + 3_600_000).toISOString() });
     expect((await list(expiring.token, "lead")).status).toBe(200);
@@ -363,12 +424,12 @@ describe("public API, first slice (API-02 leads and contacts, API-03, API-05)", 
     }
     expect((await list(expiring.token, "lead")).status).toBe(401);
 
-    // last_used_at: written, at most once a minute
+    // last_used_at: written by the rate call, at most once a minute
     const used = await makeKey(m3);
-    await list(used.token, "lead", { limit: 1 });
+    await take(used.token);
     const first = await asAdmin(async (q) => (await q<{ t: Date }>("select last_used_at as t from public.api_keys where id = $1", [used.id])).rows[0].t);
     expect(first).not.toBeNull();
-    await list(used.token, "lead", { limit: 1 });
+    await take(used.token);
     const second = await asAdmin(async (q) => (await q<{ t: Date }>("select last_used_at as t from public.api_keys where id = $1", [used.id])).rows[0].t);
     expect(second).toEqual(first);
 
@@ -413,6 +474,118 @@ describe("public API, first slice (API-02 leads and contacts, API-03, API-05)", 
     }
   });
 
+  it("L2 / L6: a closed business refuses every call, reads too, for the owner and for a member", async () => {
+    const bMember = await addMember(orgB, outsider.id, "member", "api-b-member");
+    const ownerKey = await makeKey(outsider, { target: orgB });
+    const memberKey = await makeKey(bMember, { target: orgB });
+    for (const status of ["suspended", "cancelled"]) {
+      await asAdmin((q) => q("update public.organizations set status = $2 where id = $1", [orgB, status]));
+      try {
+        for (const token of [ownerKey.token, memberKey.token]) {
+          for (const a of [await list(token, "lead"), await create(token, "lead", { full_name: "x" }), await take(token)]) {
+            expect([status, a.status, a.body.error?.code]).toEqual([status, 403, "business_closed"]);
+          }
+        }
+      } finally {
+        await asAdmin((q) => q("update public.organizations set status = 'trial' where id = $1", [orgB]));
+      }
+    }
+    expect((await list(memberKey.token, "lead")).status).toBe(200);
+  });
+
+  it("L6: a viewer's key reads and never writes; the leads module off refuses only creating leads", async () => {
+    const vKey = tokens.get(viewer.id) as string;
+    expect((await list(vKey, "lead")).status).toBe(200);
+    for (const a of [await create(vKey, "lead", { full_name: "x" }), await upsert(vKey, "contact", { email: "v@example.test" })]) {
+      expect([a.status, a.body.error?.code]).toEqual([403, "forbidden"]);
+    }
+    const aKey = tokens.get(admin.id) as string;
+    await asAdmin((q) => q("insert into public.org_modules (organization_id, leads_enabled) values ($1, false) on conflict (organization_id) do update set leads_enabled = false", [org]));
+    try {
+      for (const a of [await create(aKey, "lead", { full_name: "x" }), await upsert(aKey, "lead", { email: "off@example.test" })]) {
+        expect([a.status, a.body.error?.code]).toEqual([403, "module_off"]);
+      }
+      expect((await list(aKey, "lead")).status).toBe(200);
+      expect((await create(aKey, "contact", { first_name: "עדיין" })).status).toBe(201);
+    } finally {
+      await asAdmin((q) => q("update public.org_modules set leads_enabled = true where organization_id = $1", [org]));
+    }
+  });
+
+  it("L1: a platform staff member's key is never a staff session", async () => {
+    await asAdmin((q) => q("insert into app.platform_staff (user_id, role) values ($1, 'owner') on conflict do nothing", [admin.id]));
+    try {
+      const role = (claims: Record<string, unknown>) =>
+        asAdmin(async (q) => {
+          await q("select set_config('request.jwt.claims', $1, true)", [JSON.stringify(claims)]);
+          return (await q<{ r: string | null }>("select app.platform_role() as r")).rows[0].r;
+        });
+      expect(await role({ sub: admin.id, role: "authenticated", aal: "aal2" })).toBe("owner");
+      expect(await role({ sub: admin.id, role: "authenticated", aal: "aal2", crm_api_key: "00000000-0000-4000-8000-000000000001" })).toBeNull();
+    } finally {
+      await asAdmin((q) => q("delete from app.platform_staff where user_id = $1", [admin.id]));
+    }
+  });
+
+  it("H1: an inner function changed by its owner role is never run (500), and the call names the code", async () => {
+    class Rollback extends Error {
+      constructor(readonly value: unknown) {
+        super("rollback");
+      }
+    }
+    const attempt = async (change: string) => {
+      try {
+        await asAdmin(async (q) => {
+          await q(change);
+          await q("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ role: "service_role" })]);
+          await q("set local role service_role");
+          const r = (await q<{ r: Answer & { log_code?: string } }>("select public.api_list($1, 'lead', '{}') as r", [sha(tokens.get(owner.id) as string)])).rows[0].r;
+          throw new Rollback(r);
+        });
+      } catch (error) {
+        if (error instanceof Rollback) return error.value as Answer & { log_code?: string };
+        throw error;
+      }
+      throw new Error("unreachable");
+    };
+    for (const change of [
+      "alter function app.api_as_list(uuid, text, jsonb, text[], text[]) security invoker",
+      "alter function app.api_as_list(uuid, text, jsonb, text[], text[]) set search_path = public",
+      "grant execute on function app.api_as_list(uuid, text, jsonb, text[], text[]) to authenticated",
+      "alter function app.api_as_list(uuid, text, jsonb, text[], text[]) owner to postgres",
+    ]) {
+      const a = await attempt(change);
+      expect([change, a.status, a.body.error?.code, a.log_code]).toEqual([change, 500, "internal", "inner_changed"]);
+    }
+    expect((await list(tokens.get(owner.id) as string, "lead", { limit: 1 })).status).toBe(200);
+  });
+
+  it("owner (641) ב: webhook_intake replaced api; basic and up make a webhook form, personal does not, a carried override holds", async () => {
+    const plans = await asAdmin(async (q) => Object.fromEntries((await q<{ key: string; w: boolean | null; api: boolean }>(
+      "select key, (features ->> 'webhook_intake')::boolean as w, features ? 'api' as api from public.plans")).rows.map((r) => [r.key, [r.w, r.api]])));
+    expect([plans.personal, plans.basic, plans.pro, plans.business]).toEqual([[false, false], [true, false], [true, false], [true, false]]);
+    expect(Object.values(plans).every(([, api]) => api === false)).toBe(true);
+    expect(await asAdmin((q) => count(q, "select 1 from public.subscriptions where feature_overrides ? 'api'"))).toBe(0);
+    const hook = (as: U, target: string) => asUser(as.id, (q) => q("insert into public.forms (organization_id, kind, name) values ($1, 'webhook', 'Zapier')", [target]));
+    const basicOwner = await createUser("wh-basic");
+    const basicOrg = await createOrg(basicOwner.id, "עסק בסיסי");
+    const personalOwner = await createUser("wh-personal");
+    const personalOrg = await createOrg(personalOwner.id, "עסק אישי");
+    await asAdmin(async (q) => {
+      await q("update public.subscriptions set plan_key = 'basic', status = 'active', feature_overrides = '{}' where organization_id = $1", [basicOrg]);
+      await q("update public.subscriptions set plan_key = 'personal', status = 'active', feature_overrides = '{}' where organization_id = $1", [personalOrg]);
+    });
+    await hook(basicOwner, basicOrg);
+    expect((await pgError(hook(personalOwner, personalOrg))).hint).toBe("feature:webhook_intake");
+    // an override of the old key is carried over (the migration's one place, run again) and keeps working
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = '{\"api\": true}' where organization_id = $1", [personalOrg]));
+    expect(await asAdmin(async (q) => (await q<{ n: number }>("select app.carry_api_feature() as n")).rows[0].n)).toBeGreaterThanOrEqual(1);
+    expect(await asAdmin(async (q) => (await q<{ o: unknown }>("select feature_overrides as o from public.subscriptions where organization_id = $1", [personalOrg])).rows[0].o)).toEqual({ webhook_intake: true });
+    await hook(personalOwner, personalOrg);
+    // running it again changes nothing
+    expect(await asAdmin(async (q) => (await q<{ n: number }>("select app.carry_api_feature() as n")).rows[0].n)).toBe(0);
+  });
+
   it("list parameters: filters, sort, cursor and bad input", async () => {
     const t = tokens.get(owner.id) as string;
     const byOwner = await list(t, "lead", { filters: { owner_id: m2.id }, limit: 100 });
@@ -437,14 +610,14 @@ describe("public API, first slice (API-02 leads and contacts, API-03, API-05)", 
     expect(wrong.status).toBe(400);
   });
 
-  it("grants: the six public functions for the service role only; the inner ones for postgres only, owned by authenticated", async () => {
+  it("grants: the seven public functions for the service role only; the inner ones for postgres only, owned by authenticated", async () => {
     const rows = await asAdmin(async (q) => (await q<{ fn: string; anon: boolean; auth: boolean; svc: boolean; owner: string; definer: boolean }>(`
       select p.oid::regprocedure::text as fn, pg_get_userbyid(p.proowner) as owner, p.prosecdef as definer,
              has_function_privilege('anon', p.oid, 'execute') as anon,
              has_function_privilege('authenticated', p.oid, 'execute') as auth,
              has_function_privilege('service_role', p.oid, 'execute') as svc
         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-       where (n.nspname = 'public' and p.proname in ('api_list', 'api_get', 'api_create', 'api_update', 'api_delete', 'api_upsert'))
+       where (n.nspname = 'public' and p.proname in ('api_list', 'api_get', 'api_create', 'api_update', 'api_delete', 'api_upsert', 'api_rate_take'))
           or (n.nspname = 'app' and p.proname like 'api\\_%')
        order by 1`)).rows);
     for (const r of rows) {
@@ -453,10 +626,11 @@ describe("public API, first slice (API-02 leads and contacts, API-03, API-05)", 
       else if (/^app\.api_as_/.test(r.fn)) expect([r.fn, r.svc, r.definer, r.owner]).toEqual([r.fn, false, true, "authenticated"]);
       else expect([r.fn, r.svc, r.owner]).toEqual([r.fn, false, "postgres"]);
     }
-    expect(rows.filter((r) => r.fn.startsWith("api_")).length).toBe(6);
+    expect(rows.filter((r) => r.fn.startsWith("api_")).length).toBe(7);
     expect(rows.filter((r) => /^app\.api_as_/.test(r.fn)).length).toBe(3);
     // a signed-in person cannot call them, nor the inner ones
     expect((await pgError(asUser(owner.id, (q) => q("select public.api_list($1, 'lead')", [sha(tokens.get(owner.id) as string)])))).code).toBe("42501");
+    expect((await pgError(asUser(owner.id, (q) => q("select public.api_rate_take($1)", [sha(tokens.get(owner.id) as string)])))).code).toBe("42501");
     expect((await pgError(asUser(owner.id, (q) => q("select app.api_as_get($1, 'leads', gen_random_uuid(), '{id}')", [org])))).code).toBe("42501");
     expect((await pgError(asService((q) => q("select app.api_as_get($1, 'leads', gen_random_uuid(), '{id}')", [org])))).code).toBe("42501");
     // the service role's claims come back after a call
@@ -468,7 +642,7 @@ describe("public API, first slice (API-02 leads and contacts, API-03, API-05)", 
   });
 
   it("the reviewed bodies (md5 of prosrc): a change needs a fresh independent review", async () => {
-    // API-02 first slice (migration 20261006021450_public_api.sql), reviewed by: pending (lane worker's build)
+    // API-02 first slice (migration 20261006021450_public_api.sql): an independent review of 56e23b6c, then this delta
     const REVIEWED: Record<string, string> = API_BODY_MD5;
     const got = await asAdmin(async (q) => Object.fromEntries((await q<{ fn: string; md5: string }>(`
       select n.nspname || '.' || p.proname as fn, md5(p.prosrc) as md5
@@ -479,23 +653,30 @@ describe("public API, first slice (API-02 leads and contacts, API-03, API-05)", 
 });
 
 const API_BODY_MD5: Record<string, string> = {
-    "app.api_as_get": "cbaf8f050d5b377cbe962840c06b6a29",
-    "app.api_as_list": "621dbed79472690f8258de660245c0b2",
-    "app.api_as_write": "0b561cfb99d1f9ed9fafbd17867cdc92",
-    "app.api_call": "94e35a714abf09eff19ebb07005c1bbf",
-    "app.api_error": "fa1678019b992bb980cdb0fcc94b965a",
-    "app.api_filter_fields": "e95eef841e79ce89ec15399e318dbedf",
-    "app.api_key_take": "937606d642f10f7c0816214f690c2832",
-    "app.api_objects": "08a582270e1d25424f690cfe504cfcd8",
-    "app.api_rate_take": "5bd6fb008d9f56ef9e5f84a96d01b031",
-    "app.api_read_fields": "b0465cb6db70e34d8fece887ea478cc2",
-    "app.api_table": "7f19bc9944abe1e725998711a124f394",
-    "app.api_write_fields": "750a92be929ed7c002894bae030668a0",
-    "app.audit_log_api": "e7aa1ed3490ffba104f657ae58cf347c",
-    "public.api_create": "7d5da7e2ace35654f4fe8a87a103d1c9",
-    "public.api_delete": "cf7e4709ee2e937a48b587a32dda3f62",
-    "public.api_get": "1fad62edf09feb2c538c5890688a2b93",
-    "public.api_list": "e138fb36e9ee9d78e380c080d6cb8d2b",
-    "public.api_update": "8e669a707f48f28f55db930ddd08daff",
-    "public.api_upsert": "20bbd8ec2f62a3c3167bea140e38abe9",
+  "app.api_as_get": "cbaf8f050d5b377cbe962840c06b6a29",
+  "app.api_as_list": "621dbed79472690f8258de660245c0b2",
+  "app.api_as_write": "73253370c61a35905b6c1d80bdae4d0c",
+  "app.api_call": "654a770166e6956c7eb3665eedb32bbe",
+  "app.api_error": "fa1678019b992bb980cdb0fcc94b965a",
+  "app.api_filter_fields": "e95eef841e79ce89ec15399e318dbedf",
+  "app.api_inner_ok": "764a4ca407361294fec075069b26714d",
+  "app.api_key_check": "c9f7107427018b48d23e8285ea72ca59",
+  "app.api_objects": "08a582270e1d25424f690cfe504cfcd8",
+  "app.api_read_fields": "b0465cb6db70e34d8fece887ea478cc2",
+  "app.api_table": "7f19bc9944abe1e725998711a124f394",
+  "app.api_unauthorized_limit": "4638bb23faecefc9b3d394bd003167e2",
+  "app.api_write_fields": "750a92be929ed7c002894bae030668a0",
+  "app.audit_log_api": "e7aa1ed3490ffba104f657ae58cf347c",
+  "app.carry_api_feature": "c1cba4a167dab206f6edb06bf06ac671",
+  "app.guard_form": "bc423ba4f3d464516756b2a6af761af1",
+  "app.platform_role": "aeec6e2e15d0e1e7adb2bb983ac8f096",
+  "app.purge_api_idempotency": "df7d062c1d21874b9601f32b5ab5f7b6",
+  "app.run_api_idempotency_purge": "bc98c000f4f96e955d3a7d37afe8b0a8",
+  "public.api_create": "7d5da7e2ace35654f4fe8a87a103d1c9",
+  "public.api_delete": "cf7e4709ee2e937a48b587a32dda3f62",
+  "public.api_get": "1fad62edf09feb2c538c5890688a2b93",
+  "public.api_list": "e138fb36e9ee9d78e380c080d6cb8d2b",
+  "public.api_rate_take": "cb0333aeab51ed6cf7aea9573b2f1a22",
+  "public.api_update": "8e669a707f48f28f55db930ddd08daff",
+  "public.api_upsert": "20bbd8ec2f62a3c3167bea140e38abe9",
 };

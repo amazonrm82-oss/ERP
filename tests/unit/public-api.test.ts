@@ -117,7 +117,10 @@ describe("public API: the request before the database", () => {
       status: 200,
       body: { data: [] },
       headers: { "X-RateLimit-Remaining": "59" },
+      logCode: null,
     });
+    expect(readAnswer({ status: 500, body: {}, headers: {}, log_code: "inner_changed" })?.logCode).toBe("inner_changed");
+    expect(readAnswer({ status: 500, body: {}, headers: {}, log_code: "bad code!" })?.logCode).toBeNull();
     for (const bad of [null, "x", { status: "200" }, { status: 99 }, { status: 200.5 }]) expect(readAnswer(bad)).toBeNull();
   });
 

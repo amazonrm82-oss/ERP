@@ -5860,6 +5860,7 @@ export type Database = {
       };
       api_key_revoke: { Args: { p_org: string; p_key: string }; Returns: Json };
       // API-02 (migration public_api): service_role only; p_token_sha256 is the hex SHA-256 of the presented key
+      api_rate_take: { Args: { p_token_sha256: string; p_ip_hash?: string | null }; Returns: Json };
       api_list: { Args: { p_token_sha256: string; p_object: string; p_params?: Json }; Returns: Json };
       api_get: { Args: { p_token_sha256: string; p_object: string; p_id: string }; Returns: Json };
       api_create: { Args: { p_token_sha256: string; p_object: string; p_body: Json; p_idempotency_key?: string | null }; Returns: Json };

@@ -44,7 +44,9 @@ describe("schema guards", () => {
         await q<{ owner: string }>(`
           select distinct pg_get_userbyid(p.proowner) as owner
           from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-          where n.nspname in ('app', 'public') and p.prosecdef`)
+          where n.nspname in ('app', 'public') and p.prosecdef
+            -- M1 (API-02 review): the three API inner functions are owned by authenticated on purpose; checked on their own below
+            and p.proowner <> 'authenticated'::regrole`)
       ).rows.map((r) => r.owner),
     );
     expect(definerOwners.length).toBeGreaterThan(0);
@@ -63,6 +65,40 @@ describe("schema guards", () => {
       ).rows.map((r) => r.fn),
     );
     expect(invokers).toEqual([]);
+  });
+
+  it("API-02 (H1): the role authenticated owns exactly the three API inner functions and nothing else, each with its ACL", async () => {
+    // pg_shdepend lists every object of this database with an owner (tables, functions, types, schemas, sequences ...)
+    const owned = await asAdmin(async (q) =>
+      (
+        await q<{ what: string }>(`
+          select case when d.classid = 'pg_proc'::regclass then 'function ' || d.objid::regprocedure::text
+                      else d.classid::regclass::text || ' ' || d.objid::text end as what
+            from pg_shdepend d
+           where d.refobjid = 'authenticated'::regrole and d.deptype = 'o'
+             and d.dbid = (select oid from pg_database where datname = current_database())
+           order by 1`)
+      ).rows.map((r) => r.what),
+    );
+    expect(owned).toEqual([
+      "function app.api_as_get(uuid,text,uuid,text[])",
+      "function app.api_as_list(uuid,text,jsonb,text[],text[])",
+      "function app.api_as_write(uuid,text,text,uuid,jsonb,text[],text)",
+    ]);
+    const acl = await asAdmin(async (q) =>
+      (
+        await q<{ fn: string; acl: string; definer: boolean; config: string[]; auth: boolean }>(`
+          select p.oid::regprocedure::text as fn, p.proacl::text as acl, p.prosecdef as definer, p.proconfig as config,
+                 has_function_privilege('authenticated', p.oid, 'execute') as auth
+            from pg_proc p where p.proowner = 'authenticated'::regrole order by 1`)
+      ).rows,
+    );
+    expect(acl.length).toBe(3);
+    for (const row of acl) expect(row).toEqual({ fn: row.fn, acl: "{postgres=X/authenticated}", definer: true, config: ['search_path=""'], auth: false });
+    // the check app.api_call makes before each call holds for all three
+    const ok = await asAdmin(async (q) =>
+      (await q<{ ok: boolean }>("select bool_and(app.api_inner_ok(p.oid::regprocedure)) as ok from pg_proc p where p.proowner = 'authenticated'::regrole")).rows[0].ok);
+    expect(ok).toBe(true);
   });
 
   it("every tenant table except the outbox has a select policy", async () => {

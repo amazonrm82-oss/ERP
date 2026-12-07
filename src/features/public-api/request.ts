@@ -85,6 +85,37 @@ export function listParams(object: ApiObject, query: URLSearchParams): { ok: tru
   return { ok: true, value };
 }
 
+/**
+ * L4: the body as text, refused at 413 without reading more than API_MAX_BODY_BYTES + 1 bytes: a Content-Length over
+ * the cap is refused before anything is read, and a streamed body is cut as soon as it passes the cap.
+ */
+export async function readCappedBody(request: Request): Promise<{ ok: true; value: string } | { ok: false; error: ApiError }> {
+  const tooLarge = { ok: false as const, error: apiError(413, "payload_too_large", `The body is larger than ${API_MAX_BODY_BYTES} bytes.`) };
+  const declared = request.headers.get("content-length");
+  if (declared !== null && (!/^\d{1,12}$/.test(declared) || Number(declared) > API_MAX_BODY_BYTES)) return tooLarge;
+  if (!request.body) return { ok: true, value: "" };
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > API_MAX_BODY_BYTES) {
+      await reader.cancel().catch(() => undefined);
+      return tooLarge;
+    }
+    chunks.push(value);
+  }
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const chunk of chunks) {
+    all.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  return { ok: true, value: new TextDecoder("utf-8").decode(all) };
+}
+
 /** A request body: a JSON object of at most API_MAX_BODY_BYTES. */
 export function jsonBody(text: string): { ok: true; value: Record<string, unknown> } | { ok: false; error: ApiError } {
   if (new TextEncoder().encode(text).length > API_MAX_BODY_BYTES) {
@@ -103,7 +134,7 @@ export function jsonBody(text: string): { ok: true; value: Record<string, unknow
 }
 
 /** The database's answer, checked: {status, body, headers} with headers of plain strings. */
-export type ApiAnswer = { status: number; body: unknown; headers: Record<string, string> };
+export type ApiAnswer = { status: number; body: unknown; headers: Record<string, string>; logCode: string | null };
 
 export function readAnswer(value: unknown): ApiAnswer | null {
   if (!value || typeof value !== "object") return null;
@@ -115,7 +146,10 @@ export function readAnswer(value: unknown): ApiAnswer | null {
       if (/^[A-Za-z-]{1,40}$/.test(name) && typeof raw === "string" && /^[!-~ ]{0,100}$/.test(raw)) headers[name] = raw;
     }
   }
-  return { status: v.status, body: v.body ?? null, headers };
+  const logCode = typeof (v as { log_code?: unknown }).log_code === "string" && /^[a-z0-9_]{1,40}$/i.test((v as { log_code: string }).log_code)
+    ? (v as { log_code: string }).log_code
+    : null;
+  return { status: v.status, body: v.body ?? null, headers, logCode };
 }
 
 /** The error body every answer uses. */

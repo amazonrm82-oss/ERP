@@ -148,6 +148,7 @@ describe("lead intake (forms and webhooks)", () => {
     const hook = await pgError(
       asUser(freeOwner.id, (q) => q("insert into public.forms (organization_id, kind, name) values ($1, 'webhook', 'x')", [freeOrg])),
     );
-    expect(hook.hint).toBe("feature:api");
+    // owner (641) ב: the incoming lead webhook has its own key, webhook_intake (it replaced api)
+    expect(hook.hint).toBe("feature:webhook_intake");
   });
 });
