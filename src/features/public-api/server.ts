@@ -57,7 +57,20 @@ export function apiObjectOf(path: string): ApiObject | null {
 
 type Rpc = { data: unknown; error: { code?: string } | null };
 
+/** A statement timeout (57014; service_role's statement_timeout, owner (645) ב) answers like a lock timeout: 503 + Retry-After. */
+const STATEMENT_TIMEOUT = "57014";
+const TIMEOUT_ANSWER: ApiAnswer = {
+  status: 503,
+  body: errorBody(apiError(503, "timeout", "The request took too long. Try again.")),
+  headers: { "Retry-After": "5" },
+  logCode: "statement_timeout",
+};
+
 async function answerOf(result: Rpc, object: ApiObject, action: ApiAction | "rate"): Promise<ApiAnswer | null> {
+  if (result.error?.code === STATEMENT_TIMEOUT) {
+    await serverLog("warn", "api.timeout", { what: object, kind: action, code: STATEMENT_TIMEOUT });
+    return TIMEOUT_ANSWER;
+  }
   if (result.error) {
     await serverLog("error", "api.database_error", { what: object, kind: action, code: result.error.code ?? "unknown" });
     return null;
@@ -133,7 +146,7 @@ export async function handleApiRequest(request: Request, object: ApiObject, acti
 
   const answer = await answerOf(result, object, action);
   if (!answer) return fail(apiError(500, "internal", "Something went wrong."), rate.headers);
-  if (answer.status >= 500) {
+  if (answer.status >= 500 && answer !== TIMEOUT_ANSWER) {
     await serverLog("error", "api.internal", { what: object, kind: action, status: String(answer.status), code: answer.logCode ?? "none" });
   }
   return reply(answer.status, answer.body, { ...rate.headers, ...answer.headers });

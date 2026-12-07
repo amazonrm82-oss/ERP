@@ -114,4 +114,17 @@ describe("public API route", () => {
     expect(inner.status).toBe(500);
     expect(JSON.stringify(await inner.json())).not.toContain("inner_changed");
   });
+
+  it("a statement timeout (57014) answers 503 timeout with Retry-After, from the rate call or the action, never 500", async () => {
+    action = { data: null, error: { code: "57014", message: "canceling statement due to statement timeout" } };
+    const res = await handleApiRequest(req("/api/v1/leads"), "lead", "list");
+    expect([res.status, res.headers.get("retry-after"), res.headers.get("x-ratelimit-remaining")]).toEqual([503, "5", "59"]);
+    const body = await res.json();
+    expect(body).toEqual({ error: { code: "timeout", message: "The request took too long. Try again." } });
+    rpc.mockClear();
+    rate = { data: null, error: { code: "57014", message: "canceling statement due to statement timeout" } };
+    const early = await handleApiRequest(req("/api/v1/leads"), "lead", "list");
+    expect([early.status, early.headers.get("retry-after"), (await early.json()).error.code]).toEqual([503, "5", "timeout"]);
+    expect(actionCalls()).toEqual([]);
+  });
 });
