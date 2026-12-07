@@ -708,7 +708,7 @@ const API_BODY_MD5: Record<string, string> = {
   "app.api_as_get": "3a058daeb0ec28af70d0b222721e3d8f",
   "app.api_as_list": "e827f8d602e385b43a946a4a822cc4ba",
   "app.api_as_write": "29919bee0786129f9b1e5063d6689ccf",
-  "app.api_call": "7a80b66b72ef62e7d43ac159e2cef6ac",
+  "app.api_call": "90275b8476f513caa11de6e2ce533eba",
   "app.api_create_only_fields": "5b8377c39feb016c324fbf84a6c2fcf0",
   "app.api_error": "fa1678019b992bb980cdb0fcc94b965a",
   "app.api_filter_fields": "5c26cf0dd864dd45cc6ddff75d248fc7",

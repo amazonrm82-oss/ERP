@@ -14,6 +14,8 @@
 --
 -- What is new, per object (the lists are closed, mirrored by src/features/public-api/fields.ts):
 --   company  -> public.companies: recycle bin (DELETE = deleted_at, guard_soft_delete decides); new column external_id;
+--               with the companies module off (org_modules) create and upsert answer 403 module_off, as leads (lead's
+--               choice, 7 December 2026); reads, changes and the bin keep working;
 --               upsert by external_id or tax_id (exact, trimmed). Not by name: names are not unique and a near-duplicate
 --               would silently update the wrong company; an ambiguous tax_id answers 409 ambiguous_match.
 --   deal     -> public.deals: recycle bin; new column external_id; upsert by external_id only. A new deal with no
@@ -718,6 +720,12 @@ begin
   -- LEAD-08); reads, changes and the bin keep working
   if p_object = 'lead' and p_action in ('create', 'upsert') and not app.org_leads_enabled(v_org) then
     return app.api_error(403, 'module_off', 'The business has switched leads off.');
+  end if;
+  -- the lead's choice (DECISIONS, 7 December 2026, question 4 of the second slice): with the companies module off no
+  -- company is created (as leads above); reads, changes and the bin keep working
+  if p_object = 'company' and p_action in ('create', 'upsert')
+     and exists (select 1 from public.org_modules m where m.organization_id = v_org and not m.companies_enabled) then
+    return app.api_error(403, 'module_off', 'The business has switched companies off.');
   end if;
 
   -- Idempotency-Key (writes): one answer per key and request for 24 hours. M4: only the outcome is kept (the record's id

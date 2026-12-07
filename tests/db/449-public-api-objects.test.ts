@@ -256,6 +256,20 @@ describe("public API, second slice (companies, deals, tasks, notes, products)", 
     }
     // a viewer reads and never writes
     expect(code(await create(tok(viewer), "company", { name: "x" }))).toEqual([403, "forbidden"]);
+    // the companies module off: creating (and upserting) a company is refused; reads and changes go on
+    const kept = await create(key.token, "company", { name: "לפני כיבוי", team_id: teamT, external_id: "co-off" });
+    expect(kept.status).toBe(201);
+    await asAdmin((q) => q("insert into public.org_modules (organization_id, companies_enabled) values ($1, false) on conflict (organization_id) do update set companies_enabled = false", [org]));
+    try {
+      for (const a of [await create(key.token, "company", { name: "כבוי" }), await upsert(key.token, "company", { external_id: "co-off", city: "x" }), await upsert(key.token, "company", { external_id: "co-new", name: "x" })]) {
+        expect(code(a)).toEqual([403, "module_off"]);
+      }
+      expect((await list(key.token, "company", { limit: 1 })).status).toBe(200);
+      expect((await update(key.token, "company", (kept.body.data as Row).id, { city: "חיפה" })).status).toBe(200);
+      expect((await create(key.token, "deal", { name: "עדיין", team_id: teamT })).status).toBe(201);
+    } finally {
+      await asAdmin((q) => q("update public.org_modules set companies_enabled = true where organization_id = $1", [org]));
+    }
   });
 
   it("deals: the pipeline the member reads, PRM-04 edit rules, upsert by external_id only, approvals answer 403 with the hint", async () => {
