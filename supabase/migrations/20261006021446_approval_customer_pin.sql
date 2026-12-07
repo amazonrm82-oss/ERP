@@ -19,6 +19,8 @@
 --     holds no approval of its current lines. Owners, admins, server writes and businesses without the key are
 --     not judged (the guard's own rules); a change that needs no step (the new customer's list gives the same prices, or
 --     the lines hold no discount over a rule) passes.
+--   * Review F1: the customer a quote was sent for is kept (app.quote_sent_customers) and the accepted quote's win is
+--     exempt only while the deal still holds that customer (details at that section).
 -- RVW-165 (low): a person may ask for at most 20 approvals an hour in a business (trigger approval_requests_rate, definer,
 -- before insert, one advisory lock per business and person; hint approval:rate). The RPCs are unchanged.
 -- RVW-168 (low): approval_requests_select reads auth.uid() once per statement ((select auth.uid())), 021422's policy otherwise.
@@ -124,6 +126,212 @@ $$;
 revoke all on function app.deals_customer_approval() from public, anon, authenticated, service_role;
 create or replace trigger deals_zz_customer_approval after update of contact_id, company_id on public.deals
   for each row execute function app.deals_customer_approval();
+
+-- ----------------------------------------------------------------------------
+-- RVW-157 (review F1): the customer a quote was sent for
+-- ----------------------------------------------------------------------------
+-- The win from an accepted quote is exempt from the deal's approval (app.quote_win, set only by public.quote_win_deal),
+-- and app.quote_accept_deal's automatic win is a server write. Both trusted the quote's lines whatever customer the deal
+-- holds by then: set A (a deep list) on the open deal, send a quote at A's prices, switch the deal to Y, and Y accepts.
+-- Now the pinned customer (app.approval_customer) is kept when a quote leaves draft, in app.quote_sent_customers (ids
+-- only; RLS on, no grants; cascades with the quote), and the exemption holds only while the deal's customer equals it
+-- (app.quote_sent_customer_holds; no row = not held, fail closed): app.deal_won_refusal and app.deal_lines_guard
+-- (021422's bodies) judge such a win as any other, and app.quote_accept_deal (020510's body) does not win the deal
+-- automatically then (with the approvals key) but answers the 'ask' notice, so a person's win is judged. Quotes sent
+-- before this file get the deal's customer as it stands now (one insert per quote, no row rewritten).
+create table if not exists app.quote_sent_customers (
+  organization_id uuid not null,
+  quote_id        uuid not null,
+  contact_id      uuid,
+  company_id      uuid,
+  created_at      timestamptz not null default now(),
+  primary key (organization_id, quote_id),
+  constraint quote_sent_customers_quote_fkey foreign key (organization_id, quote_id)
+    references public.quotes (organization_id, id) on delete cascade
+);
+alter table app.quote_sent_customers enable row level security;
+revoke all on app.quote_sent_customers from public, anon, authenticated, service_role;
+
+create or replace function app.quote_sent_customer_note() returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+begin
+  insert into app.quote_sent_customers (organization_id, quote_id, contact_id, company_id)
+  select new.organization_id, new.id, c.contact_id, c.company_id
+    from app.approval_customer(new.organization_id, new.deal_id, new.contact_id, new.company_id) c
+  on conflict (organization_id, quote_id) do nothing;
+  return null;
+end;
+$$;
+revoke all on function app.quote_sent_customer_note() from public, anon, authenticated, service_role;
+create or replace trigger quotes_zz_sent_customer after update of status on public.quotes
+  for each row when (old.status = 'draft' and new.status <> 'draft')
+  execute function app.quote_sent_customer_note();
+
+-- quotes that left draft before this file: the deal's customer as it stands now
+insert into app.quote_sent_customers (organization_id, quote_id, contact_id, company_id)
+select q.organization_id, q.id, c.contact_id, c.company_id
+  from public.quotes q
+  cross join lateral app.approval_customer(q.organization_id, q.deal_id, q.contact_id, q.company_id) c
+ where q.status <> 'draft'
+on conflict (organization_id, quote_id) do nothing;
+
+-- whether the given customer (a deal's contact and company) is the one the quote was sent for
+create or replace function app.quote_sent_customer_holds(p_org uuid, p_quote uuid, p_contact uuid, p_company uuid) returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select exists (select 1 from app.quote_sent_customers s
+                  where s.organization_id = p_org and s.quote_id = p_quote
+                    and s.contact_id is not distinct from p_contact and s.company_id is not distinct from p_company)
+$$;
+revoke all on function app.quote_sent_customer_holds(uuid, uuid, uuid, uuid) from public, anon, authenticated, service_role;
+
+-- 021422's body; RVW-157 (F1) (marked)
+create or replace function app.deal_won_refusal(p_org uuid, p_deal uuid, p_contact uuid, p_company uuid) returns text
+language plpgsql stable security definer
+set search_path = ''
+as $$
+declare
+  v_quote text := nullif(current_setting('app.quote_win', true), '');
+  v_parts record;
+  v_steps jsonb;
+begin
+  if v_quote is not null and v_quote ~ '^[0-9a-f-]{36}$'
+     and exists (select 1 from public.quotes q
+                  where q.organization_id = p_org and q.id = v_quote::uuid and q.deal_id = p_deal and q.status = 'accepted'
+                    -- RVW-157 (F1): only while the deal's customer is the one the quote was sent for
+                    and app.quote_sent_customer_holds(p_org, q.id, p_contact, p_company)) then
+    return null;
+  end if;
+  if coalesce(current_setting('app.quick_sale_deal', true), '') = p_deal::text then
+    return null;
+  end if;
+  select * into v_parts from app.deal_discount_parts(p_org, p_deal, p_contact, p_company);
+  v_steps := app.approval_rule_steps(p_org, app.membership_role(p_org)::text, v_parts.gross, v_parts.given, v_parts.net,
+                                     v_parts.readable, false);
+  if jsonb_array_length(v_steps) = 0
+     or app.approval_valid(p_org, 'deal', p_deal, app.deal_approval_fingerprint(p_org, p_deal), v_steps) then
+    return null;
+  end if;
+  return coalesce((select r.status from public.approval_requests r
+                    where r.organization_id = p_org and r.deal_id = p_deal
+                    order by r.created_at desc, r.id desc limit 1), 'none');
+end;
+$$;
+revoke all on function app.deal_won_refusal(uuid, uuid, uuid, uuid) from public, anon, service_role;
+
+-- 021422's body; RVW-157 (F1) (marked)
+create or replace function app.deal_lines_guard(p_org uuid, p_deal uuid, p_corrective boolean) returns text
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_role text := app.membership_role(p_org)::text;
+  v_deal record;
+  v_quote text := nullif(current_setting('app.quote_win', true), '');
+  v_parts record;
+  v_steps jsonb;
+begin
+  if v_role is null or v_role not in ('manager', 'member') or not coalesce(app.org_has_feature(p_org, 'approvals'), false) then
+    return null;
+  end if;
+  select d.status, d.contact_id, d.company_id into v_deal
+    from public.deals d where d.organization_id = p_org and d.id = p_deal for share;
+  if not found or v_deal.status is distinct from 'won' or coalesce(p_corrective, false) then
+    return null;
+  end if;
+  -- app.deal_won_refusal's exemptions
+  if v_quote is not null and v_quote ~ '^[0-9a-f-]{36}$'
+     and exists (select 1 from public.quotes q
+                  where q.organization_id = p_org and q.id = v_quote::uuid and q.deal_id = p_deal and q.status = 'accepted'
+                    -- RVW-157 (F1): only while the deal's customer is the one the quote was sent for
+                    and app.quote_sent_customer_holds(p_org, q.id, v_deal.contact_id, v_deal.company_id)) then
+    return null;
+  end if;
+  if coalesce(current_setting('app.quick_sale_deal', true), '') = p_deal::text then
+    return null;
+  end if;
+  select * into v_parts
+    from app.deal_discount_parts_of(p_org, app.deal_lines_json(p_org, p_deal), v_deal.contact_id, v_deal.company_id);
+  v_steps := app.approval_rule_steps(p_org, v_role, v_parts.gross, v_parts.given, v_parts.net, v_parts.readable, false);
+  if jsonb_array_length(v_steps) = 0
+     or app.approval_valid(p_org, 'deal', p_deal, app.deal_approval_fingerprint(p_org, p_deal), v_steps) then
+    return null;
+  end if;
+  return coalesce((select r.status from public.approval_requests r
+                    where r.organization_id = p_org and r.deal_id = p_deal
+                    order by r.created_at desc, r.id desc limit 1), 'none');
+end;
+$$;
+revoke all on function app.deal_lines_guard(uuid, uuid, boolean) from public, anon, service_role;
+
+-- 020510's body; RVW-157 (F1) (marked)
+create or replace function app.quote_accept_deal(p_quote public.quotes) returns text
+language plpgsql security definer
+set search_path = ''
+as $$
+declare
+  v_mode text;
+  v_deal public.deals;
+  v_won uuid;
+  v_lines_ok boolean := true;
+begin
+  if p_quote.deal_id is null or p_quote.addendum_of is not null then
+    return null;
+  end if;
+  v_mode := coalesce((select s.quote_accept_deal from public.org_document_settings s
+                       where s.organization_id = p_quote.organization_id), 'ask');
+  if v_mode = 'none' then
+    return null;
+  end if;
+  select * into v_deal from public.deals d
+   where d.organization_id = p_quote.organization_id and d.id = p_quote.deal_id
+   for update;
+  if not found or v_deal.deleted_at is not null or v_deal.status <> 'open' then
+    return null;
+  end if;
+  if v_mode = 'ask' then
+    return 'להעביר את העסקה לזכייה ולעדכן את השורות?';
+  end if;
+  -- RVW-157 (F1): with approvals in the plan, the automatic win only while the deal's customer is the one the quote was
+  -- sent for; otherwise the deal stays open and the notice asks, as in 'ask' (the person's win is then judged)
+  if coalesce(app.org_has_feature(p_quote.organization_id, 'approvals'), false)
+     and not app.quote_sent_customer_holds(p_quote.organization_id, p_quote.id, v_deal.contact_id, v_deal.company_id) then
+    return 'להעביר את העסקה לזכייה ולעדכן את השורות?';
+  end if;
+
+  -- auto
+  select s.id into v_won from public.stages s
+   where s.organization_id = v_deal.organization_id and s.pipeline_id = v_deal.pipeline_id and s.kind = 'won'
+   order by s.position, s.id
+   limit 1;
+  if v_won is null then
+    return 'בתהליך המכירה של העסקה אין שלב זכייה, ולכן העסקה לא הועברה והשורות לא עודכנו.';
+  end if;
+
+  begin
+    -- the lines first, so a deal whose value follows its lines is won at the quote's amount
+    begin
+      perform app.quote_deal_lines_replace(p_quote, v_deal.id);
+    exception when others then
+      v_lines_ok := false;
+      raise warning 'QUO-13: deal % kept its lines; quote % could not replace them: % (%)', v_deal.id, p_quote.id, sqlerrm, sqlstate;
+    end;
+    -- the deal's amount is the quote's total before VAT, after its document discount (owner, 19 October 2026), marked
+    -- with the quote (deals_amount_quote keeps the mark only while it is true)
+    update public.deals d set stage_id = v_won, amount_agorot = p_quote.net_total_agorot, amount_quote_id = p_quote.id
+     where d.organization_id = v_deal.organization_id and d.id = v_deal.id;
+  exception when others then
+    raise warning 'QUO-13: deal % was not moved to won for quote %: % (%)', v_deal.id, p_quote.id, sqlerrm, sqlstate;
+    return 'העסקה לא הועברה לזכייה והשורות לא עודכנו. אפשר לעשות זאת מדף ההצעה.';
+  end;
+  return case when v_lines_ok then 'העסקה עברה לזכייה והשורות עודכנו לפי ההצעה.'
+              else 'העסקה עברה לזכייה, אבל השורות לא עודכנו לפי ההצעה. אפשר לעדכן אותן בעסקה.' end;
+end;
+$$;
+revoke all on function app.quote_accept_deal(public.quotes) from public, anon, authenticated, service_role;
 
 -- ----------------------------------------------------------------------------
 -- RVW-165: 20 new approval requests an hour per person and business
