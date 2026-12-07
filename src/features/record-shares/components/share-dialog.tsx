@@ -72,7 +72,7 @@ export function ShareDialog({ orgId, kind, recordId, shares, members, canShare, 
                   </option>
                 ))}
               </SelectField>
-              <SelectField label="מה מותר" name="level" defaultValue="view" hint="משתמש צפייה יכול רק לצפות.">
+              <SelectField label="מה מותר" name="level" defaultValue="view" hint="בצפייה אי אפשר לשנות את פרטי הרשומה, אבל אפשר להוסיף הערות, לתעד שיחות, להעלות קבצים ולפתוח משימות עליה.">
                 {SHARE_LEVELS.map((level) => (
                   <option key={level} value={level}>
                     {SHARE_LEVEL_LABELS[level]}
