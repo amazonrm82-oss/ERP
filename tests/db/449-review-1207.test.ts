@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { addMember, asAdmin, asMfaUser, asUser, closePool, createOrg, createUser, defaultLeadStatus, defaultPipeline, pgError, type Query } from "./helpers";
+import { addMember, asAdmin, asMfaUser, asService, asUser, closePool, createOrg, createUser, defaultLeadStatus, defaultPipeline, pgError, type Query } from "./helpers";
 
 afterAll(closePool);
 
@@ -118,6 +118,75 @@ describe("RVW-157, RVW-165, RVW-168: approvals judge the document's real custome
     // another change of the won deal is not judged; an owner may move the customer
     await asUser(member.id, (q) => q("update public.deals set name = 'עסקה שזכתה' where id = $1", [deal]));
     await asUser(owner.id, (q) => q("update public.deals set contact_id = $2 where id = $1", [deal, customerY]));
+  });
+
+  // review F1: set A on the open deal, send a quote at A's list prices, switch the deal to Y, and Y accepts
+  const sentAtAsPrices = async () => {
+    const deal = await newDeal(customerA);
+    return asUser(member.id, async (q) => {
+      const quote = (await one<{ id: string }>(q, "insert into public.quotes (organization_id, title, deal_id) values ($1, 'הצעה', $2) returning id", [org, deal])).id;
+      await q(
+        "insert into public.quote_lines (organization_id, quote_id, product_id, name, unit_price_agorot, price_source, price_list_id) values ($1, $2, $3, 'מוצר', 1000, 'price_list', $4)",
+        [org, quote, product, vip],
+      );
+      await q("select public.quote_send($1, $2)", [org, quote]);
+      const token = (await one<{ t: string }>(q, "select public.quote_link_create($1, $2) as t", [org, quote])).t;
+      return { deal, quote, token };
+    });
+  };
+  const accept = (token: string) =>
+    asService(async (q) => {
+      const fp = (await one<{ v: { fingerprint: string } }>(q, "select public.quote_public_version($1) as v", [token])).v.fingerprint;
+      return (
+        await one<{ a: { status: string } }>(
+          q,
+          `select public.quote_public_decide(p_token => $1, p_decision => 'accepted', p_fingerprint => $2, p_signer_name => 'יוסי לוי',
+                    p_signature_kind => 'typed', p_wording_version => 'draft-2026-10-18', p_agreed => true) as a`,
+          [token, fp],
+        )
+      ).a;
+    });
+  const acceptMode = (mode: string) => asUser(owner.id, (q) => q("update public.org_document_settings set quote_accept_deal = $2 where organization_id = $1", [org, mode]));
+  const dealStatus = (deal: string) => asAdmin(async (q) => (await one<{ s: string }>(q, "select status::text as s from public.deals where id = $1", [deal])).s);
+  const winFromQuote = (quote: string) =>
+    asUser(member.id, (q) => q("select public.quote_win_deal(p_org => $1, p_quote => $2, p_stage => $3, p_amount_agorot => null, p_closed_at => now())", [org, quote, wonStage]));
+
+  it("RVW-157 (F1): a quote sent for A and accepted after the deal moved to Y is not a free win", async () => {
+    await acceptMode("ask");
+    const a = await sentAtAsPrices();
+    await asUser(member.id, (q) => q("update public.deals set contact_id = $2 where id = $1", [a.deal, customerY]));
+    expect(await accept(a.token)).toEqual({ status: "accepted" });
+    // the won window's save from the accepted quote is judged as any other win: Y has no list
+    expect((await pgError(winFromQuote(a.quote))).hint).toBe("approval:deal_required");
+    expect(await dealStatus(a.deal)).toBe("open");
+    // the deal back on A, the customer the quote was sent for: the accepted quote wins it as before
+    await asUser(member.id, (q) => q("update public.deals set contact_id = $2 where id = $1", [a.deal, customerA]));
+    await winFromQuote(a.quote);
+    expect(await dealStatus(a.deal)).toBe("won");
+  });
+
+  it("RVW-157 (F1): the automatic win waits for a person when the deal's customer changed after sending", async () => {
+    await acceptMode("auto");
+    try {
+      const moved = await sentAtAsPrices();
+      await asUser(member.id, (q) => q("update public.deals set contact_id = $2 where id = $1", [moved.deal, customerY]));
+      expect(await accept(moved.token)).toEqual({ status: "accepted" });
+      expect(await dealStatus(moved.deal)).toBe("open");
+      // unchanged customer: won automatically
+      const kept = await sentAtAsPrices();
+      expect(await accept(kept.token)).toEqual({ status: "accepted" });
+      expect(await dealStatus(kept.deal)).toBe("won");
+    } finally {
+      await acceptMode("ask");
+    }
+  });
+
+  it("RVW-157 (F2): a member cannot move a contact onto or off a company that has a price list (owner (593) ב, 021423)", async () => {
+    const listed = await asUser(owner.id, async (q) => (await one<{ id: string }>(q, "insert into public.companies (organization_id, name, price_list_id) values ($1, 'חברה עם מחירון', $2) returning id", [org, vip])).id);
+    const plain = await asUser(member.id, async (q) => (await one<{ id: string }>(q, "insert into public.contacts (organization_id, first_name) values ($1, 'עובד') returning id", [org])).id);
+    expect((await pgError(asUser(member.id, (q) => q("update public.contacts set company_id = $2 where id = $1", [plain, listed]))))).toMatchObject({ hint: "contact:company_price_list" });
+    await asUser(owner.id, (q) => q("update public.contacts set company_id = $2 where id = $1", [plain, listed]));
+    expect((await pgError(asUser(member.id, (q) => q("update public.contacts set company_id = null where id = $1", [plain]))))).toMatchObject({ hint: "contact:company_price_list" });
   });
 
   it("RVW-165: at most 20 new approval requests an hour per person and business", async () => {
@@ -320,5 +389,52 @@ describe("RVW-167: the closed-for-an-hour notice of a team booking page", () => 
     );
     expect(told).toEqual([owner.id, admin.id, manager.id, parentMgr.id].sort());
     expect(pageId).toBeTruthy();
+  });
+});
+
+describe("RVW-163 (review F3, F4): copies of a lead's shares keep the caps and go only to records the conversion made", () => {
+  let owner: U, m1: U, m2: U;
+  let org: string, status: string;
+
+  beforeAll(async () => {
+    owner = await createUser("r1207-cv-owner");
+    org = await createOrg(owner.id, "עסק המרות 1207");
+    m1 = await addMember(org, owner.id, "member", "r1207-cv-m1");
+    m2 = await addMember(org, owner.id, "member", "r1207-cv-m2");
+    await features(org, { record_sharing: true });
+    status = await defaultLeadStatus(org);
+    await asAdmin((q) => q("update public.organizations set record_visibility = 'own' where id = $1", [org]));
+  });
+  const newLead = (name: string, by: U = m2) =>
+    asAdmin(async (q) => (await one<{ id: string }>(q, "insert into public.leads (organization_id, status_id, full_name, owner_id) values ($1, $2, $3, $4) returning id", [org, status, name, by.id])).id);
+  const share = (lead: string) => asUser(owner.id, (q) => q("insert into public.record_shares (organization_id, lead_id, user_id, level) values ($1, $2, $3, 'view')", [org, lead, m1.id]));
+  const copiesOn = (contact: string) => asAdmin(async (q) => (await q("select 1 from public.record_shares where contact_id = $1", [contact])).rowCount);
+
+  it("F4: a merge carrying a duplicate's older conversion copies nothing onto the existing contact", async () => {
+    const dup = await newLead("כפול");
+    const made = await asUser(owner.id, async (q) => (await one<{ r: { contact_id: string } }>(q, "select public.convert_lead($1, false) as r", [dup])).r);
+    const keep = await newLead("נשמר");
+    await share(keep);
+    await asUser(owner.id, (q) => q("select public.merge_records($1, 'lead', $2, $3, '{}')", [org, keep, dup]));
+    expect(await asAdmin(async (q) => (await one<{ c: string }>(q, "select converted_contact_id as c from public.leads where id = $1", [keep])).c)).toBe(made.contact_id);
+    expect(await copiesOn(made.contact_id)).toBe(0);
+  });
+
+  it("F3: a member's conversion copies no share over the business's 2,000", async () => {
+    const lead = await newLead("להמרה");
+    await share(lead);
+    // fill the business up to 2,000 shares (the server writes them; the guard does not count server writes)
+    await asAdmin(async (q) => {
+      const have = Number((await one<{ n: string }>(q, "select count(*) as n from public.record_shares where organization_id = $1", [org])).n);
+      await q(
+        `with l as (insert into public.leads (organization_id, status_id, full_name, owner_id)
+                     select $1, $2, 'מילוי ' || g, $3 from generate_series(1, $4::int) g returning id)
+         insert into public.record_shares (organization_id, lead_id, user_id, level) select $1, l.id, $5, 'view' from l`,
+        [org, status, m2.id, 2000 - have, m1.id],
+      );
+    });
+    const made = await asUser(m2.id, async (q) => (await one<{ r: { contact_id: string } }>(q, "select public.convert_lead($1, false) as r", [lead])).r);
+    expect(await copiesOn(made.contact_id)).toBe(0);
+    expect(await asAdmin(async (q) => Number((await one<{ n: string }>(q, "select count(*) as n from public.record_shares where organization_id = $1", [org])).n))).toBe(2000);
   });
 });
