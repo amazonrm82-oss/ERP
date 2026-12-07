@@ -189,7 +189,7 @@ and build this CRM here instead. The old code is preserved on the branch
   webhook, up to 5 retries with growing waits, switched off after 24 hours of failures with a notice to the owners, a delivery log for
   owners and admins. Developer docs at the public page `/developers` (API-06), no secrets and no real data.
   In use (API-02 leads and contacts, API-03, API-05; owner (522) ב, (633)-(635) א, (639) א, (640) ב, (641) ב; migrations 021450 and 021451
-  (021451 pasted by hand); an independent review and three delta reviews): the public REST API (`src/features/public-api/server.ts`, in
+  (021450 applied by the courier, 021451 pasted by hand by the owner, md5 checked 7 December 2026); an independent review and three delta reviews): the public REST API (`src/features/public-api/server.ts`, in
   the eslint allow-list; routes `/api/v1/leads|contacts`, `/{id}`, `/upsert`, exact public pattern in proxy.ts, OPS-02 inventory; no CORS,
   for servers only). The route first calls `public.api_rate_take(token_sha256, ip_hash)` in its own short transaction (the key looked up
   first; a key that answers 401 counts in a per-sender bucket, keyed IP hash scope `api`, 30 in 10 minutes, 4,096 buckets, a valid key
@@ -3430,7 +3430,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   for every writer). Suspension or becoming a viewer revokes a member's keys (`memberships_api_keys_off`). Page `/settings/api-keys`.
   THE FUTURE KEY CHECK (API-02) must refuse an expired or revoked key, an inactive member, a closed or read-only business for writes, and
   write `last_used_at`. The advisor's findings on the two definers and `app.api_key_secrets` are expected.
-- Weekly review of 7 December 2026 (migrations 021446-021449; an independent review and a delta review): RVW-157 an approval judges a
+- Weekly review of 7 December 2026 (migrations 021446-021449, applied by the courier and md5 checked 7 December 2026; an independent review and a delta review): RVW-157 an approval judges a
   document on a deal by the DEAL's customer (`app.approval_customer`), a quote keeps the customer it was sent for in
   `app.quote_sent_customers` (server only) and the `app.quote_win` exemption and `quote_accept_deal`'s automatic win hold only while the
   deal still has it (`app.quote_sent_customer_holds`), a person's customer change on a won deal re-runs `app.deal_lines_guard`
