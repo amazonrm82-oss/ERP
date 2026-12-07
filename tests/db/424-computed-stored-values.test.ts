@@ -20,7 +20,7 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.custom_fields_computed": "7c5aa1dd2dea38455731757c8a240432",
   "app.field_definitions_numbering": "8a6f77ec4760298c27b295c30593aeb8",
   "app.queue_computed_jobs": "e82b326a811f46e60281053054e61806",
-  // ANS-645 (021454): only the settings changed (statement_timeout = 60s beside search_path); body, definer and arguments rechecked unchanged
+  // ANS-645 (_service_role_statement_timeout.sql): only the settings changed (statement_timeout = 60s beside search_path); body, definer and arguments rechecked unchanged
   "public.computed_number_run": "9bc3a8988ebf574bdad360eb9889ef63",
   "public.computed_refresh_run": "a0c296ae99189987a1608c11d87a94f5",
   // third delta review: the stale marking that also heals a record's missing rows on any edit

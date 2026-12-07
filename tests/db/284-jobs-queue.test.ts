@@ -832,7 +832,7 @@ describe("background job queue (OPS-04)", () => {
       "app.digest_run_at": "82a56a6aa7b81b868840493820ca17c9",
       "app.digest_stop_token_issue": "0af61d7bf17251d5d560308571b1c4f9",
       "app.queue_daily_digests": "0d3e7e9d5fb7b79d6c470b00d010f82c",
-      // ANS-645 (021454): only the settings changed (statement_timeout = 60s beside search_path); body, definer and arguments rechecked unchanged
+      // ANS-645 (_service_role_statement_timeout.sql): only the settings changed (statement_timeout = 60s beside search_path); body, definer and arguments rechecked unchanged
       "public.digest_job_compose": "f5d602d1a579ccff405b860a158fbe0c",
       "public.digest_stop": "defdc06009a3c53baf03153a3aaf2638",
     });

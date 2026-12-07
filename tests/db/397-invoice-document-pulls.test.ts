@@ -86,7 +86,7 @@ const REVIEWED_MD5: Record<string, string> = {
   // app.invoice_provider_credentials (`credentials`, left out for the fake). Needs the independent review of DOC-06.
   "public.invoice_documents_claim": "536eef5e5bf1e4c36b5e9615f6cdee2a",
   "public.invoice_documents_import_start": "58aad74704fa258b7e8bd9b0aedbe85c",
-  // ANS-645 (021454): only the settings changed (statement_timeout = 60s beside search_path); body, definer and arguments rechecked unchanged
+  // ANS-645 (_service_role_statement_timeout.sql): only the settings changed (statement_timeout = 60s beside search_path); body, definer and arguments rechecked unchanged
   "public.invoice_documents_record": "85e8d168ca7e4bd60387b2995d3924f4",
   "public.invoice_documents_sync_status": "4c929e3c6d492acc728e4b50b21abf01",
   // owner (472) ג: 021097's body plus `d.imported_at is null` only
