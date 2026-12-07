@@ -58,7 +58,11 @@ afterAll(closePool);
 // 'record_sharing' added to the closed landing list after 'custom_roles' (owner (587) ב, pro and up; a built capability of
 // PLAN_CAPABILITIES); rechecked: nothing else changed (no new field, table, argument or grant; the grants re-asserted:
 // anon and authenticated only).
-const REVIEWED_BODY_MD5 = "c870aea627aa15c1a0dd411b30ae4ebb";
+// API-02 (migration 20261006021450_public_api.sql; c870aea627aa15c1a0dd411b30ae4ebb before): 021442's body with
+// 'api_access' added to the closed landing list after 'orders' (the API is usable end to end for leads and contacts; a built
+// capability of PLAN_CAPABILITIES); rechecked: nothing else changed (no new field, table, argument or grant; the grants
+// re-asserted: anon and authenticated only).
+const REVIEWED_BODY_MD5 = "f91f1ec3580a88c47e14356b90ab4ccd";
 
 type PublicPlan = Record<string, unknown> & { key: string; availability: string; limits: Record<string, unknown>; features: string[] };
 

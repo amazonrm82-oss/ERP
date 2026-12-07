@@ -176,6 +176,11 @@ import { getSupabaseEnv } from "@/lib/env";
  *   public.quote_signed_pdf_allowed() answered with the user's own session, calls only
  *   public.quote_signed_pdf_store(), which checks the named user again; both upload (upsert
  *   off) only to the path the function answers.
+ * - the public REST API (src/features/public-api/server.ts; API-02, API-03, API-05, owner 2 December
+ *   2026, answers (633) א, (634) א, (635) א): a server presents a business's API key; the file hashes it
+ *   (SHA-256) and calls only public.api_list(), api_get(), api_create(), api_update(), api_delete()
+ *   and api_upsert(), which check the key, the plan, the rate limits and the Idempotency-Key, then work
+ *   with the rights of the key's member (their RLS, column grants and triggers);
  * Never import this from any other code that serves a signed-in user.
  * Returns null when the key is not configured.
  */

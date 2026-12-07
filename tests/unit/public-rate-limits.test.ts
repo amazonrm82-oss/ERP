@@ -60,6 +60,9 @@ const JSON_429 = "429 JSON {ok:false, message: RATE_LIMITED_TEXT}, Retry-After 6
 const TEXT_429 = "429 text, Retry-After 600";
 const SENDER = "OPS-02: first the shared limit of the secret-link pages: refused BEFORE the token lookup once the sender had 120 \"not found\" answers in 10 min across them (public_sender_check / public_sender_miss); found answers never count; ";
 const OUT_42 = "(42) ד: published to everyone (lead form, widget, booking page; the business card by the lead's call), so only its own limits apply";
+const API_LIMIT = "API-03 (owner (635) א): the key's SHA-256 checked in the database first (a malformed or missing key answers 401 before the database; an unknown, revoked or expired key, an inactive member or a deleted business answers 401 after one indexed lookup, writing nothing); then per key 60 a minute (pro) / 300 (business) and per business 10,000 / 100,000 a business day (max_api_requests_per_minute / _per_day; app.api_rate_minutes, app.api_rate_days); bodies over 64 KB refused (413)";
+const API_REFUSAL = "429 JSON {error: {code: rate_limited}} with Retry-After (seconds to the next minute or business day) and X-RateLimit-* headers; 401 / 403 / 413";
+const API_LEFT_OUT = "server-to-server with a business's API key; the key is the secret and each key and business has its own limits";
 const PREVIEW = "a listed preview bot (src/lib/preview-bots.ts) gets only link_preview_public: 300/min in total, 120 per sender across all links and 30 per sender and link in 10 min, counted BEFORE the lookup (not found included); refused = the generic preview";
 
 export const PUBLIC_ENTRY_POINTS: Record<string, Entry> = {
@@ -525,6 +528,48 @@ export const PUBLIC_ENTRY_POINTS: Record<string, Entry> = {
       "BIL-03: refused (401) BEFORE the database unless the billing provider adapter's verifyWebhook accepts the signature over the exact body (the fake: HMAC-SHA256 hex in x-fake-billing-signature), bodies over 64 KB refused (413), a provider other than the deployment's answers 404; then 3,000 events a minute in total (app.billing_webhook_minutes), each provider event taken once (app.billing_webhook_events); a webhook never charges or applies a charge",
     refusal: "503 + Retry-After (the provider sends it again; an event already taken is answered duplicate); 400 / 401 / 404 / 413",
     sender: { leftOut: "(43) א: server-to-server from the billing provider's servers; the signature is the secret" },
+  },
+  "/api/v1/leads": {
+    guard: "database",
+    functions: ["api_list", "api_create"],
+    limit: API_LIMIT,
+    refusal: API_REFUSAL,
+    sender: { leftOut: API_LEFT_OUT },
+  },
+  "/api/v1/leads/[id]": {
+    guard: "database",
+    functions: ["api_get", "api_update", "api_delete"],
+    limit: API_LIMIT,
+    refusal: API_REFUSAL,
+    sender: { leftOut: API_LEFT_OUT },
+  },
+  "/api/v1/leads/upsert": {
+    guard: "database",
+    functions: ["api_upsert"],
+    limit: API_LIMIT,
+    refusal: API_REFUSAL,
+    sender: { leftOut: API_LEFT_OUT },
+  },
+  "/api/v1/contacts": {
+    guard: "database",
+    functions: ["api_list", "api_create"],
+    limit: API_LIMIT,
+    refusal: API_REFUSAL,
+    sender: { leftOut: API_LEFT_OUT },
+  },
+  "/api/v1/contacts/[id]": {
+    guard: "database",
+    functions: ["api_get", "api_update", "api_delete"],
+    limit: API_LIMIT,
+    refusal: API_REFUSAL,
+    sender: { leftOut: API_LEFT_OUT },
+  },
+  "/api/v1/contacts/upsert": {
+    guard: "database",
+    functions: ["api_upsert"],
+    limit: API_LIMIT,
+    refusal: API_REFUSAL,
+    sender: { leftOut: API_LEFT_OUT },
   },
   "/api/meta/leads/sweep": { guard: "secret", limit: "Bearer PUSH_DISPATCH_SECRET (timing-safe); woken by pg_cron every 5 minutes while a Meta lead is due", refusal: "401" },
 };

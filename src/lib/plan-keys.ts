@@ -78,6 +78,9 @@ const LIMITS: Record<string, Record<SoldPlan, number | null>> = {
   // SMS-06 (owner (437) א, 18 November 2026): no monthly SMS in any plan; every segment is paid from the prepaid balance
   // (migration sms_packs). The key stays, 0, and is no longer read.
   max_sms_per_month: byPlan(0, 0, 0, 0),
+  // API-03 (owner (635) א, migration public_api): requests a minute per key and a day per business
+  max_api_requests_per_minute: byPlan(0, 0, 60, 300),
+  max_api_requests_per_day: byPlan(0, 0, 10000, 100000),
   // owner (331) א, 12 November 2026: quotes SENT a month; no cap in the sold plans (the hidden free plan: 3)
   max_quotes_per_month: byPlan(null, null, null, null),
 };
@@ -254,6 +257,9 @@ const WAVE2_LIMIT_LIST = [
   "max_sms_per_month",
   // owner (331) א (migration free_plan_quotes)
   "max_quotes_per_month",
+  // API-03 (migration public_api)
+  "max_api_requests_per_minute",
+  "max_api_requests_per_day",
 ] as const;
 
 export type Wave2FeatureKey = (typeof WAVE2_FEATURE_LIST)[number];

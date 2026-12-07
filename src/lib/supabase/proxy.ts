@@ -59,6 +59,8 @@ export const PUBLIC_PATTERNS: readonly RegExp[] = [
   /^\/api\/payments\/[a-z0-9_-]+\/webhook$/,
   // BIL-03: Mexuz's billing provider's webhook (signature checked before the database)
   /^\/api\/billing\/[a-z0-9_-]+\/webhook$/,
+  // API-02: the public REST API (a server's key in the Authorization header, checked in the database), leads and contacts only
+  /^\/api\/v1\/(?:leads|contacts)(?:\/[A-Za-z0-9_-]+)?$/,
 ];
 
 /**

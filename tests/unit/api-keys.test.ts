@@ -34,10 +34,10 @@ describe("API keys (API-01)", () => {
     expect(sqlList(check as string)).toEqual([...API_KEY_OBJECTS]);
   });
 
-  it("pro and up, off by default, and not advertised until the API exists", () => {
+  it("pro and up, off by default, and advertised since the API exists (API-02, migration public_api)", () => {
     expect([PLAN_VALUES.personal, PLAN_VALUES.basic, PLAN_VALUES.pro, PLAN_VALUES.business].map((p) => p.features.api_access)).toEqual([false, false, true, true]);
     expect(PLAN_KEY_FALLBACK.features.api_access).toBe(false);
-    expect(PLAN_CAPABILITIES.find((item) => item.feature === "api_access")?.built).toBe(false);
+    expect(PLAN_CAPABILITIES.find((item) => item.feature === "api_access")?.built).toBe(true);
   });
 
   it("names, objects and expiry choices", () => {

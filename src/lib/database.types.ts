@@ -2161,6 +2161,8 @@ export type ContactRow = {
   preferred_channel: string | null;
   // CON-10: form | manual, null while the channel is empty (server only, app.preferred_channel_source())
   preferred_channel_source: string | null;
+  // API-02: an outside system's id, unique per business (upsert matches by it)
+  external_id: string | null;
   owner_id: string | null;
   team_id: string | null;
   tag_ids: string[];
@@ -2287,6 +2289,8 @@ export type ContactInsert = {
   // HEB-01: null | male | female | unknown (GENDERS in src/features/gender/gender.ts), check constraint
   gender?: string | null;
   preferred_channel?: string | null;
+  // API-02
+  external_id?: string | null;
   owner_id?: string | null;
   team_id?: string | null;
   tag_ids?: string[];
@@ -2351,6 +2355,8 @@ export type LeadRow = {
   fbclid: string | null;
   ctwa_clid: string | null;
   meta_lead_id: string | null;
+  // API-02: an outside system's id, unique per business (upsert matches by it)
+  external_id: string | null;
   // SPD-01: when someone pressed "I took it" (take_lead() only; cleared when the owner changes)
   taken_at: string | null;
   // LEAD-04: the product the lead asked about (public.products); a person may pick only an offerable one
@@ -2405,6 +2411,8 @@ export type LeadInsert = {
   preferred_locale?: string | null;
   // HEB-01: null | male | female | unknown (GENDERS in src/features/gender/gender.ts), check constraint
   gender?: string | null;
+  // API-02
+  external_id?: string | null;
 };
 
 // DEAL-03: the reasons an organization offers when a deal is lost (migration deal_loss_reasons)
@@ -5851,6 +5859,13 @@ export type Database = {
         Returns: Json;
       };
       api_key_revoke: { Args: { p_org: string; p_key: string }; Returns: Json };
+      // API-02 (migration public_api): service_role only; p_token_sha256 is the hex SHA-256 of the presented key
+      api_list: { Args: { p_token_sha256: string; p_object: string; p_params?: Json }; Returns: Json };
+      api_get: { Args: { p_token_sha256: string; p_object: string; p_id: string }; Returns: Json };
+      api_create: { Args: { p_token_sha256: string; p_object: string; p_body: Json; p_idempotency_key?: string | null }; Returns: Json };
+      api_update: { Args: { p_token_sha256: string; p_object: string; p_id: string; p_body: Json; p_idempotency_key?: string | null }; Returns: Json };
+      api_delete: { Args: { p_token_sha256: string; p_object: string; p_id: string; p_idempotency_key?: string | null }; Returns: Json };
+      api_upsert: { Args: { p_token_sha256: string; p_object: string; p_body: Json; p_idempotency_key?: string | null }; Returns: Json };
       privacy_request_link_create: { Args: { p_org: string }; Returns: string };
       privacy_request_link_revoke: { Args: { p_org: string }; Returns: boolean };
       privacy_request_link_status: { Args: { p_org: string }; Returns: Json };

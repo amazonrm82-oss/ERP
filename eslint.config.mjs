@@ -255,6 +255,9 @@ const serviceKeyAllowList = {
     // (public.signature_pdf_public, signature_pdf_public_store, signature_pdf_store)
     "src/features/signatures/public-server.ts",
     "src/features/signatures/pdf-server.ts",
+    // API-02 / API-03 / API-05 (owner (633) א, (634) א, (635) א, 2 December 2026): the public REST API (public.api_list,
+    // api_get, api_create, api_update, api_delete, api_upsert), with the SHA-256 of the presented key only
+    "src/features/public-api/server.ts",
     // USR-13 (owner, 13 November 2026, answers (364) א and (370) א): the sign-in lockout (public.login_guard), keyed
     // hashes of the typed address and the sender only, called from the sign-in action
     "src/features/auth/login-guard-server.ts",
