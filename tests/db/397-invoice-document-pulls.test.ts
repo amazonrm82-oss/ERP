@@ -60,12 +60,14 @@ const REVIEWED_MD5: Record<string, string> = {
   // LND-13 sender (_landing_waitlist_sender.sql, owner (491) א, was 9c9ed264…): waitlist.send added, every other kind unchanged
   // BIL-09 (_billing_notice_emails.sql, owner (511) א, was f15b0894…): billing.notice added, every other kind unchanged
   // FLD-12 (_computed_stored_values.sql, owner (540) ב, (542) ב, was 72c60811…): computed.refresh and computed.number added, every other kind unchanged
-  "app.job_kinds": "3a73051fa179b47a8c80f66fb886ae10",
+  // API-04 (_outgoing_webhooks.sql, owner (636) א, was 3a73051f…): webhook.deliver added, every other kind unchanged
+  "app.job_kinds": "d31b0e3d2d4f525605676a5900c62f1c",
   // 021345's body plus one branch: exactly {pull_id} for the two kinds
   // LND-13 sender (_landing_waitlist_sender.sql, owner (491) א, was 014c6e2d…): 021354's body plus one branch, exactly {waitlist_id}
   // BIL-09 (_billing_notice_emails.sql, owner (511) א, was 42245913…): 021367's body plus one branch, exactly {request_id, user_id, kind}
   // FLD-12 (_computed_stored_values.sql, owner (540) ב, (542) ב, was d4045117…): 021384's body plus two branches, exactly {object_type} and {numbering_id}
-  "app.job_payload_ok": "25a93f58e19b77ea8001193799de4dd0",
+  // API-04 (_outgoing_webhooks.sql, owner (636) א, was 25a93f58…): 021410's body plus one branch, exactly {delivery_id}
+  "app.job_payload_ok": "6360726c9be268f5470598246f1fa096",
   // 021377 (_invoice_lookup_by_match.sql, was 0bf68f6e39618b6a1f84822734ca960b): 021355's body; the periodic pull starts 2 days
   // before the last done pull's last day (was 1), so a document held back while its issue request was live is read again.
   "app.queue_invoice_document_pulls": "357ae20979cadad3bc4db3f6bccf1c52",

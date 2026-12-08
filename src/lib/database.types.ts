@@ -1454,6 +1454,45 @@ export type ApiKeyRow = {
   updated_at: string;
 };
 
+// API-04: an outgoing webhook of the business (migration outgoing_webhooks); its secret is ciphertext in app.webhook_secrets only.
+export type WebhookRow = {
+  id: string;
+  organization_id: string;
+  name: string;
+  url: string;
+  events: string[];
+  is_active: boolean;
+  disabled_at: string | null;
+  disabled_reason: string | null;
+  failing_since: string | null;
+  last_success_at: string | null;
+  last_failure_at: string | null;
+  secret_hint: string;
+  secret_set_at: string;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+// API-04: one delivery of an event to a webhook (server-written; ids and codes only).
+export type WebhookDeliveryRow = {
+  id: string;
+  organization_id: string;
+  webhook_id: string;
+  event_type: string;
+  record_type: string | null;
+  record_id: string | null;
+  occurred_at: string;
+  status: string;
+  attempts: number;
+  last_attempt_at: string | null;
+  next_attempt_at: string | null;
+  last_status_code: number | null;
+  last_error_code: string | null;
+  finished_at: string | null;
+  created_at: string;
+};
+
 export type TeamRow = {
   id: string;
   organization_id: string;
@@ -4118,6 +4157,10 @@ export type Database = {
       >;
       // API-01: made only by api_key_create (no insert grant); only the name changes (column-level grant)
       api_keys: Table<ApiKeyRow, Record<string, never>, { name?: string }>;
+      // API-04: written only through webhook_* (no insert or update grant); owners and admins read and delete
+      webhooks: ReadOnlyTable<WebhookRow>;
+      // API-04: written only by the server; owners and admins read
+      webhook_deliveries: ReadOnlyTable<WebhookDeliveryRow>;
       // BRN-01: the organization is fixed (column-level grants)
       branches: Table<
         BranchRow,
@@ -5880,6 +5923,17 @@ export type Database = {
         Returns: Json;
       };
       api_key_revoke: { Args: { p_org: string; p_key: string }; Returns: Json };
+      // API-04 (migration outgoing_webhooks): owners/admins manage; the two delivery functions are service_role only
+      webhook_create: {
+        Args: { p_org: string; p_id: string; p_name: string; p_url: string; p_events: string[]; p_secret_ciphertext: string; p_secret_hint: string };
+        Returns: Json;
+      };
+      webhook_update: { Args: { p_org: string; p_webhook: string; p_name: string; p_url: string; p_events: string[] }; Returns: Json };
+      webhook_set_active: { Args: { p_org: string; p_webhook: string; p_active: boolean }; Returns: Json };
+      webhook_secret_set: { Args: { p_org: string; p_webhook: string; p_secret_ciphertext: string; p_secret_hint: string }; Returns: Json };
+      webhook_test: { Args: { p_org: string; p_webhook: string }; Returns: Json };
+      webhook_delivery_claim: { Args: { p_job: string; p_lease: string }; Returns: Json };
+      webhook_delivery_record: { Args: { p_job: string; p_lease: string; p_ok: boolean; p_http: number | null; p_code: string | null }; Returns: Json };
       // API-02 (migration public_api): service_role only; p_token_sha256 is the hex SHA-256 of the presented key
       api_rate_take: { Args: { p_token_sha256: string; p_ip_hash?: string | null }; Returns: Json };
       api_list: { Args: { p_token_sha256: string; p_object: string; p_params?: Json }; Returns: Json };

@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { addMember, asAdmin, asUser, closePool, count, createOrg, createUser, insertLead, pgError, type Query } from "./helpers";
 
@@ -3706,5 +3708,49 @@ describe("API keys by role (API-01)", () => {
     for (const r of ["manager", "member", "viewer"]) {
       expect(await asUser(people[r].id, async (q) => (await q("update public.api_keys set name = 'x' where id = $1", [memberKey])).rowCount), r).toBe(0);
     }
+  });
+});
+
+describe("Outgoing webhooks by role (API-04)", () => {
+  let org: string;
+  const people: Record<string, { id: string; email: string }> = {};
+  const envelope = `ps1.1.${"A".repeat(16)}.${"B".repeat(40)}.${"C".repeat(22)}`;
+
+  beforeAll(async () => {
+    const owner = await createUser("whrole-owner");
+    org = await createOrg(owner.id);
+    people.owner = owner;
+    for (const r of ["admin", "manager", "member", "viewer"] as const) people[r] = await addMember(org, owner.id, r, `whrole-${r}`);
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"api_access\": true}' where organization_id = $1", [org]));
+  });
+
+  it("owners and admins make, read, test and delete destinations and read the log; others do none of it", async () => {
+    const make = (as: string) =>
+      asUser(people[as].id, async (q) => {
+        const id = randomUUID();
+        await q("select public.webhook_create($1, $2, 'יעד', 'https://hooks.example.co.il/in', '{lead.created}', $3, 'whsec_abcd')", [org, id, envelope]);
+        return id;
+      });
+    const own = await make("owner");
+    const admins = await make("admin");
+    for (const r of ["manager", "member", "viewer"]) expect((await pgError(make(r))).code, r).toBe("42501");
+    await asUser(people.admin.id, (q) => q("select public.webhook_test($1, $2)", [org, own]));
+    for (const r of ["manager", "member", "viewer"]) {
+      expect((await pgError(asUser(people[r].id, (q) => q("select public.webhook_test($1, $2)", [org, own])))).code, r).toBe("42501");
+      expect((await pgError(asUser(people[r].id, (q) => q("select public.webhook_set_active($1, $2, false)", [org, own])))).code, r).toBe("42501");
+    }
+    const seen = (r: string, table: string) => asUser(people[r].id, (q) => count(q, `select 1 from public.${table} where organization_id = $1`, [org]));
+    for (const r of ["owner", "admin"]) {
+      expect(await seen(r, "webhooks"), r).toBe(2);
+      expect(await seen(r, "webhook_deliveries"), r).toBe(1);
+    }
+    for (const r of ["manager", "member", "viewer"]) {
+      expect(await seen(r, "webhooks"), r).toBe(0);
+      expect(await seen(r, "webhook_deliveries"), r).toBe(0);
+      expect(await asUser(people[r].id, async (q) => (await q("delete from public.webhooks where id = $1", [own])).rowCount), r).toBe(0);
+    }
+    expect(await asUser(people.admin.id, async (q) => (await q("delete from public.webhooks where id = $1", [own])).rowCount)).toBe(1);
+    expect(await asUser(people.owner.id, async (q) => (await q("delete from public.webhooks where id = $1", [admins])).rowCount)).toBe(1);
+    await asAdmin((q) => q("update app.jobs set status = 'dead', lease_id = null, locked_until = null where kind = 'webhook.deliver' and organization_id = $1 and status = 'queued'", [org]));
   });
 });

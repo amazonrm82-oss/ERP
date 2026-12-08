@@ -1,0 +1,33 @@
+{
+  "ok": [
+    "https://hooks.example.co.il/crm",
+    "https://api.zapier.com/hooks/catch/123/abc/",
+    "https://hook.eu1.make.com/abcdef",
+    "https://my-server.co.il:8443/in?token=x",
+    "https://EXAMPLE.COM.au/Path",
+    "https://xn--4dbrk0ce.xn--4dbrk0ce/"
+  ],
+  "bad": [
+    "",
+    "http://hooks.example.co.il/crm",
+    "https://127.0.0.1/hook",
+    "https://10.0.0.5/hook",
+    "https://[::1]/hook",
+    "https://localhost/hook",
+    "https://localhost:3000/hook",
+    "https://printer.local/hook",
+    "https://db.internal/x",
+    "https://service.corp/x",
+    "https://router.lan/x",
+    "https://nas.home/x",
+    "https://box.localdomain/x",
+    "https://something.test/x",
+    "https://example/x",
+    "https://abc.onion/x",
+    "https://1.0.0.127.in-addr.arpa/x",
+    "https://user:pass@hooks.example.co.il/x",
+    "ftp://hooks.example.co.il/x",
+    "https://hooks example.co.il/x",
+    "https://nodot/x"
+  ]
+}

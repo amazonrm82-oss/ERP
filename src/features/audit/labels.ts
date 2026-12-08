@@ -76,6 +76,7 @@ export const ENTITY_LABELS: Record<string, string> = {
   record_shares: "שיתוף רשומה",
   // API-01
   api_keys: "מפתח API",
+  webhooks: "Webhook",
   // APR-01 / APR-02
   approval_rules: "כלל אישור",
   approval_requests: "בקשת אישור",

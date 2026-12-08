@@ -401,6 +401,8 @@ const RERUN = [
   // ANS-645 redefines public.computed_refresh_run(), computed_number_run(), invoice_documents_record() and
   // digest_job_compose() last (their statement_timeout)
   migrationFile("_service_role_statement_timeout.sql"),
+  // API-04 (636) א redefines app.job_kinds() and app.job_payload_ok() last (webhook.deliver)
+  migrationFile("_outgoing_webhooks.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

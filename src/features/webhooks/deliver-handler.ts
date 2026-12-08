@@ -1,0 +1,127 @@
+// API-04 (owner (636) א): the OPS-04 handler of webhook.deliver. Pure of the database and the network: it gets the two
+// service_role functions (public.webhook_delivery_claim / public.webhook_delivery_record, on the job's live lease), the
+// secret opener and the sender. The claim answers what to send (or that it is no longer due: the job is ended there); the
+// record call ends the job itself (delivered, a retry queued uncounted, or failed), so the handler reports "ended".
+
+import type { ClaimedJob, JobHandler } from "@/features/jobs/registry";
+
+import { DELIVERY_HEADER, EVENT_HEADER, SIGNATURE_HEADER, signatureHeader } from "./signature";
+import type { SendInput, SendResult } from "./send";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const EVENT = /^(lead|contact|deal|webhook)\.[a-z]{1,20}$/;
+
+export type DeliveryClaim =
+  | {
+      status: "send";
+      deliveryId: string;
+      webhookId: string;
+      organizationId: string;
+      url: string;
+      secret: string;
+      eventType: string;
+      recordType: string | null;
+      recordId: string | null;
+      occurredAt: string;
+      attempt: number;
+    }
+  | { status: "cancelled" }
+  | { refused: string };
+
+export function parseDeliveryClaim(data: unknown): DeliveryClaim | null {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return null;
+  const r = data as Record<string, unknown>;
+  if (typeof r.refused === "string") return /^[a-z_]{1,40}$/.test(r.refused) ? { refused: r.refused } : null;
+  if (r.status === "cancelled") return { status: "cancelled" };
+  if (r.status !== "send") return null;
+  const id = (v: unknown) => (typeof v === "string" && UUID.test(v) ? v : null);
+  const deliveryId = id(r.delivery_id);
+  const webhookId = id(r.webhook_id);
+  const organizationId = id(r.organization_id);
+  if (!deliveryId || !webhookId || !organizationId) return null;
+  if (typeof r.url !== "string" || typeof r.secret !== "string" || typeof r.event_type !== "string" || !EVENT.test(r.event_type)) return null;
+  if (typeof r.occurred_at !== "string" || typeof r.attempt !== "number") return null;
+  const recordType = r.record_type === null || r.record_type === undefined ? null : typeof r.record_type === "string" ? r.record_type : undefined;
+  const recordId = r.record_id === null || r.record_id === undefined ? null : id(r.record_id) ?? undefined;
+  if (recordType === undefined || recordId === undefined) return null;
+  return {
+    status: "send",
+    deliveryId,
+    webhookId,
+    organizationId,
+    url: r.url,
+    secret: r.secret,
+    eventType: r.event_type,
+    recordType,
+    recordId,
+    occurredAt: r.occurred_at,
+    attempt: r.attempt,
+  };
+}
+
+/** The body sent: ids and codes only ("thin"); the receiver reads the record through the API with its own key. */
+export function deliveryBody(claim: Extract<DeliveryClaim, { status: "send" }>): string {
+  return JSON.stringify({
+    id: claim.deliveryId,
+    type: claim.eventType,
+    created_at: claim.occurredAt,
+    organization_id: claim.organizationId,
+    data: claim.recordType && claim.recordId ? { object: claim.recordType, id: claim.recordId } : null,
+  });
+}
+
+export type RecordAnswer = { status: "delivered" | "retry" | "failed" } | { refused: string };
+
+export function parseRecordAnswer(data: unknown): RecordAnswer | null {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return null;
+  const r = data as Record<string, unknown>;
+  if (typeof r.refused === "string") return { refused: r.refused };
+  if (r.status === "delivered" || r.status === "retry" || r.status === "failed") return { status: r.status };
+  return null;
+}
+
+export type DeliverDeps = {
+  claim: (job: ClaimedJob) => Promise<unknown>;
+  record: (job: ClaimedJob, outcome: SendResult) => Promise<unknown>;
+  openSecret: (envelope: string, organizationId: string, webhookId: string) => string;
+  send: (input: SendInput) => Promise<SendResult>;
+  nowSeconds?: () => number;
+};
+
+export function createWebhookDeliverHandler(deps: DeliverDeps): JobHandler {
+  const nowSeconds = deps.nowSeconds ?? (() => Math.floor(Date.now() / 1000));
+  return async (job) => {
+    const claim = parseDeliveryClaim(await deps.claim(job));
+    if (!claim) return { status: "failed", error: "claim answered an unexpected shape" };
+    if ("refused" in claim) return { status: "failed", error: `refused ${claim.refused}` };
+    if (claim.status === "cancelled") return { status: "ended", reason: "cancelled" };
+
+    let outcome: SendResult;
+    let secret: string | null = null;
+    try {
+      secret = deps.openSecret(claim.secret, claim.organizationId, claim.webhookId);
+    } catch {
+      secret = null;
+    }
+    if (secret === null) {
+      outcome = { ok: false, status: null, code: "secret_unreadable" };
+    } else {
+      const body = deliveryBody(claim);
+      outcome = await deps.send({
+        url: claim.url,
+        body,
+        headers: {
+          "Content-Type": "application/json",
+          "User-Agent": "Mexuz-Webhooks/1.0",
+          [EVENT_HEADER]: claim.eventType,
+          [DELIVERY_HEADER]: claim.deliveryId,
+          [SIGNATURE_HEADER]: signatureHeader(secret, nowSeconds(), body),
+        },
+      });
+    }
+    const answer = parseRecordAnswer(await deps.record(job, outcome));
+    if (!answer) return { status: "failed", error: "record answered an unexpected shape" };
+    if ("refused" in answer) return { status: "failed", error: `refused ${answer.refused}` };
+    return { status: "ended", reason: answer.status };
+  };
+}

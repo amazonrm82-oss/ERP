@@ -1167,6 +1167,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // digest_job_compose() of _daily_digest.sql and invoice_documents_record() of _invoice_document_pulls.sql last
       // (their statement_timeout)
       "_service_role_statement_timeout.sql",
+      // API-04 (636) א redefines app.job_kinds() and app.job_payload_ok() of _computed_stored_values.sql last (webhook.deliver)
+      "_outgoing_webhooks.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
