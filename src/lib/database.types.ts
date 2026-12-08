@@ -1490,6 +1490,8 @@ export type WebhookDeliveryRow = {
   last_status_code: number | null;
   last_error_code: string | null;
   finished_at: string | null;
+  job_id: string | null;
+  sending_lease: string | null;
   created_at: string;
 };
 

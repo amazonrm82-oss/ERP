@@ -8,6 +8,7 @@ import { orderPath } from "@/features/orders/paths";
 import { privacyReportPath } from "@/features/privacy-center/paths";
 import { privacyRequestPath, privacyRequestsPath } from "@/features/privacy-requests/paths";
 import { quotePath } from "@/features/quotes/paths";
+import { webhooksPath } from "@/features/webhooks/paths";
 import { documentSettingsPath } from "@/features/tax/paths";
 import { orgDeletionPath } from "@/features/org-deletion/paths";
 import { paths } from "@/lib/paths";
@@ -90,6 +91,9 @@ export function notificationHref(orgId: string, entityType: string | null, entit
       return paths.settingsIntake(orgId);
     case "anomaly_campaign_jump":
       return paths.report(orgId, "campaign_roi");
+    // API-04: an outgoing webhook was switched off after 24 hours of failures (its id); the webhooks settings page
+    case "webhook":
+      return webhooksPath(orgId);
     // DOC-16: the invoice provider connection fell (the id is the business); its settings page shows the sync log
     case "invoice_provider":
       return invoicingSettingsPath(orgId);

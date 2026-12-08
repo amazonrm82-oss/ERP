@@ -26,6 +26,8 @@ export type DeliveryClaim =
       attempt: number;
     }
   | { status: "cancelled" }
+  // the destination has a try in flight or a delivery waiting its retry: the database handed the job back
+  | { status: "busy" }
   | { refused: string };
 
 export function parseDeliveryClaim(data: unknown): DeliveryClaim | null {
@@ -33,6 +35,7 @@ export function parseDeliveryClaim(data: unknown): DeliveryClaim | null {
   const r = data as Record<string, unknown>;
   if (typeof r.refused === "string") return /^[a-z_]{1,40}$/.test(r.refused) ? { refused: r.refused } : null;
   if (r.status === "cancelled") return { status: "cancelled" };
+  if (r.status === "busy") return { status: "busy" };
   if (r.status !== "send") return null;
   const id = (v: unknown) => (typeof v === "string" && UUID.test(v) ? v : null);
   const deliveryId = id(r.delivery_id);
@@ -95,6 +98,7 @@ export function createWebhookDeliverHandler(deps: DeliverDeps): JobHandler {
     if (!claim) return { status: "failed", error: "claim answered an unexpected shape" };
     if ("refused" in claim) return { status: "failed", error: `refused ${claim.refused}` };
     if (claim.status === "cancelled") return { status: "ended", reason: "cancelled" };
+    if (claim.status === "busy") return { status: "ended", reason: "busy" };
 
     let outcome: SendResult;
     let secret: string | null = null;

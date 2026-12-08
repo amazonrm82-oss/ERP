@@ -36,7 +36,7 @@ export const WEBHOOK_EVENT_LABELS: Record<DeliveryEvent, string> = {
 };
 
 /** The wait in minutes before try n + 1 after try n failed (n = 1..5); = app.webhook_retry_delay(). 6 tries in all. */
-export const WEBHOOK_RETRY_MINUTES = [5, 30, 120, 360, 900] as const;
+export const WEBHOOK_RETRY_MINUTES = [5, 30, 120, 360, 960] as const;
 export const WEBHOOK_MAX_TRIES = WEBHOOK_RETRY_MINUTES.length + 1;
 export const WEBHOOKS_MAX = 20;
 export const WEBHOOK_NAME_MAX = 60;
@@ -67,6 +67,7 @@ export const DELIVERY_ERROR_LABELS: Record<string, string> = {
   plan: "החבילה לא כוללת webhooks",
   no_secret: "אין סוד שמור",
   gone: "האירוע כבר טופל",
+  job_ended: "המשלוח נעצר בגלל תקלה אצלנו",
   error: "שגיאה",
 };
 

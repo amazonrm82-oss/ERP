@@ -61,8 +61,9 @@ const WAITLIST_BUDGET_MS = 10_000;
 // FLD-12: the computed values' batches (each one bounded in the database), claimed 2 at a time, for at most 10 seconds a run
 const COMPUTED_BATCH = 2;
 const COMPUTED_BUDGET_MS = 10_000;
-// API-04: outgoing webhook deliveries (each at most 10 seconds on the network), claimed 5 at a time, for at most 15 seconds a run
-const WEBHOOK_BATCH = 5;
+// API-04: outgoing webhook deliveries (each at most 10 seconds on the network), claimed 20 at a time and sent side by side
+// (never two to one destination: the claim hands a busy destination's job back), batches started within 15 seconds a run
+const WEBHOOK_BATCH = 20;
 const WEBHOOK_BUDGET_MS = 15_000;
 
 /** What is left for a job: the lesser of its lease (from its claim) and the run (from the route's start). */
@@ -486,8 +487,9 @@ export async function runJobsRoute(request: Request): Promise<Response> {
     // API-04: the outgoing webhooks after the waitlist, in a small batch and their own budget
     const webhookLeft = 50_000 - (Date.now() - startedAt);
     const webhooks: RunSummary =
-      webhookLeft > 15_000
-        ? await runJobs(calls(undefined, undefined), webhookRegistry, { batch: WEBHOOK_BATCH, budgetMs: Math.min(webhookLeft - 15_000, WEBHOOK_BUDGET_MS), log })
+      // a batch started at the end of the budget still ends (10 s on the network, plus the database) well before the route's 50 s
+      webhookLeft > 30_000
+        ? await runJobs(calls(undefined, undefined), webhookRegistry, { batch: WEBHOOK_BATCH, budgetMs: Math.min(webhookLeft - 30_000, WEBHOOK_BUDGET_MS), log, concurrent: true })
         : { claimed: 0, done: 0, failed: 0, ended: 0, released: 0, unconfirmed: 0 };
     // FLD-12: the computed values' batches after the waitlist, one job a claim, in their own budget
     const computedLeft = 50_000 - (Date.now() - startedAt);

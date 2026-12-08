@@ -1,31 +1,42 @@
 // API-04 (owner (636) א, 2 December 2026): outgoing webhooks. Owners and admins manage destinations of their own business
-// (plan key api_access); a lead, contact or deal event queues one delivery line and one OPS-04 job (webhook.deliver,
-// payload {delivery_id} only); the worker reaches the database only through two service_role functions on the job's live
-// lease, pinned here by md5 (body, security definer, settings and arguments; a change needs a fresh independent review
-// against answer (55)'s conditions, and only then is the md5 below updated with a line saying what was rechecked).
+// (plan key api_access); a lead, contact or deal event writes one compact row into app.webhook_events in the writer's
+// transaction, and the per-minute pass (app.run_webhooks: the sweep, then app.webhook_drain) turns it into one delivery line
+// and one OPS-04 job (webhook.deliver, payload {delivery_id} only) per subscribed live destination; the worker reaches the
+// database only through two service_role functions on the job's live lease, pinned here by md5 (body, security definer,
+// settings and arguments; a change needs a fresh independent review against answer (55)'s conditions, and only then is the
+// md5 below updated with a line saying what was rechecked).
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { addMember, asAdmin, asAnon, asService, asUser, closePool, createOrg, createUser, defaultPipeline, insertLead, pgError, type Query } from "./helpers";
+import { addMember, asAdmin, asAnon, asService, asUser, closePool, count, createOrg, createUser, defaultLeadStatus, defaultPipeline, insertLead, pgError, type Query } from "./helpers";
 
 afterAll(closePool);
 
 type Answer = Record<string, unknown>;
 type Job = { id: string; lease: string; kind: string; organization_id: string; payload: Answer };
 
+// 8 December 2026, after the review of fbb6ea93: claim (job, destination, delivery lock order; busy and wait-for-retry
+// hand-backs; attempts counted at record) and record (the same order; job ends done|dead|refused) rechecked.
 const REVIEWED_MD5: Record<string, string> = {
-  "public.webhook_delivery_claim": "e7dfb70154ad7e4953dd5cf8c46c9759",
-  "public.webhook_delivery_record": "a41e315dc93e85130aca7a40f7cd727d",
+  "public.webhook_delivery_claim": "6583f68687bcbdf6b2211fb2292dc55e",
+  "public.webhook_delivery_record": "2c97e330986c8e9bdb3d0ba7b5e3acf4",
 };
 const REVIEWED_HELPER_MD5: Record<string, string> = {
-  "app.webhook_enqueue": "9fa41f96b8f49b71ad14770b4342aa52",
-  "app.webhook_fanout": "b0d87bfd8d536338d6ed4f466fee943d",
-  "app.webhook_job_end": "daf64197b3baf54ec04857f4e33c7483",
+  "app.run_webhook_deliveries_purge": "8c98f0834a28d849b1a573140df266d3",
+  "app.run_webhooks": "12711ad3a592ca1094ef83b4a5479ff2",
   "app.webhook_disabled_notice": "c0b0a4da53ee89ef18a4bf683252dd13",
-  "app.webhook_retry_delay": "4390aabb15d361db3cf3493846b60344",
+  "app.webhook_drain": "1bce98856073ef6481897b408f2765d0",
+  "app.webhook_enqueue": "ff5fde3be5a50a609b51a3a0bfa50602",
+  "app.webhook_failure_mark": "4d3bfa145bd3b9ddbc48b1a01a3625f5",
+  "app.webhook_fanout": "abb2292959bab9f316496ef946987270",
+  "app.webhook_job_end": "ed53910334739400069c3c261576d249",
+  "app.webhook_job_release": "c2cf96a3db5b3f14b06b36569a83e85e",
+  "app.webhook_retry_delay": "430d326681748f608c3a8fbd144dcb90",
+  "app.webhook_sweep": "856739b7535fbd847cf04819dac3dae5",
+  "app.webhook_undo_delete": "4bcd0fd9ded3307a8bddf6cfc5c12897",
 };
 
 const ENVELOPE = `ps1.1.${"A".repeat(16)}.${"B".repeat(40)}.${"C".repeat(22)}`;
@@ -62,9 +73,13 @@ const create = (user: string, org: string, over: Partial<{ id: string; name: str
     return id;
   });
 
-const deliveries = (org: string, hook: string) =>
-  asAdmin(async (q) => (await q<{ id: string; event_type: string; record_id: string | null; status: string; attempts: number; last_error_code: string | null }>(
-    "select id, event_type, record_id, status, attempts, last_error_code from public.webhook_deliveries where organization_id = $1 and webhook_id = $2 order by created_at, event_type", [org, hook])).rows);
+// the per-minute pass's fan-out, run by hand: deliveries exist only after it
+const drain = () => asAdmin((q) => q("select app.webhook_drain()"));
+const deliveries = async (org: string, hook: string) => {
+  await drain();
+  return asAdmin(async (q) => (await q<{ id: string; event_type: string; record_id: string | null; status: string; attempts: number; last_error_code: string | null }>(
+    "select id, event_type, record_id, status, attempts, last_error_code from public.webhook_deliveries where organization_id = $1 and webhook_id = $2 order by created_at, event_type, record_id", [org, hook])).rows);
+};
 
 const jobOf = (delivery: string) =>
   asAdmin(async (q) => one<{ id: string; status: string; payload: Answer; attempts: number; next_run_at: string }>(q,
@@ -98,7 +113,7 @@ describe("API-04: the worker's functions are pinned (owner (636) א, answer (55)
     for (const row of rows) expect(row, row.name).toMatchObject({ definer: true, config: ['search_path=""'], anon: false, authenticated: false, service: true });
   });
   it("their helpers are pinned and no API role may run them", async () => {
-    const rows = await asAdmin(async (q) => (await q<{ name: string; md5: string; config: string[] | null; anon: boolean; authenticated: boolean; service: boolean }>(pinQuery("app", ["webhook_enqueue", "webhook_fanout", "webhook_job_end", "webhook_disabled_notice", "webhook_retry_delay"]))).rows);
+    const rows = await asAdmin(async (q) => (await q<{ name: string; md5: string; config: string[] | null; anon: boolean; authenticated: boolean; service: boolean }>(pinQuery("app", Object.keys(REVIEWED_HELPER_MD5).map((n) => n.slice(4))))).rows);
     expect(Object.fromEntries(rows.map((r) => [r.name, r.md5]))).toEqual(REVIEWED_HELPER_MD5);
     for (const row of rows) expect(row, row.name).toMatchObject({ config: ['search_path=""'], anon: false, authenticated: false, service: false });
   });
@@ -279,10 +294,10 @@ describe("API-04: events, deliveries and retries", () => {
         expect(after.attempts).toBe(0);
         waits.push(await asAdmin(async (q) => (await one<{ m: number }>(q, "select round(extract(epoch from (next_run_at - now())) / 60)::int as m from app.jobs where id = $1", [after.id])).m));
       } else {
-        expect(after.status).toBe("done");
+        expect(after.status).toBe("dead");
       }
     }
-    expect(waits).toEqual([5, 30, 120, 360, 900]);
+    expect(waits).toEqual([5, 30, 120, 360, 960]);
     expect((await deliveries(a.org, hook))[0]).toMatchObject({ status: "failed", attempts: 6, last_error_code: "http_status" });
     // the failing clock started; the destination is still on (less than 24 hours)
     expect(await asAdmin(async (q) => one<{ on: boolean; failing: boolean }>(q, "select is_active as on, failing_since is not null as failing from public.webhooks where id = $1", [hook]))).toEqual({ on: true, failing: true });
@@ -318,7 +333,8 @@ describe("API-04: events, deliveries and retries", () => {
     const job = await claim((await jobOf(line.id)).id);
     expect(await claimAnswer(job)).toEqual({ status: "cancelled" });
     expect((await deliveries(a.org, hook))[0]).toMatchObject({ status: "cancelled", last_error_code: "webhook_off", attempts: 0 });
-    expect((await jobOf(line.id)).status).toBe("done");
+    // a cancelled delivery's job is refused, never done
+    expect((await jobOf(line.id)).status).toBe("refused");
 
     await asUser(a.owner.id, (q) => q("select public.webhook_set_active($1, $2, true)", [a.org, hook]));
     await insertLead(a.owner.id, a.org);
@@ -335,6 +351,7 @@ describe("API-04: events, deliveries and retries", () => {
     await asUser(a.owner.id, (q) => q("delete from public.webhooks where id = $1", [hook]));
     const job3 = await claim(third_job);
     expect(await claimAnswer(job3)).toEqual({ status: "cancelled" });
+    expect(await asAdmin(async (q) => (await one<{ s: string }>(q, "select status as s from app.jobs where id = $1", [third_job])).s)).toBe("refused");
   });
 
   it("an import's records are not sent", async () => {
@@ -344,4 +361,184 @@ describe("API-04: events, deliveries and retries", () => {
     await asAdmin((q) => q("insert into public.outbox_events (organization_id, event_type, entity_type, entity_id, payload) values ($1, 'lead.created', 'lead', $2, '{\"origin\": \"automation\"}')", [a.org, randomUUID()]));
     expect((await deliveries(a.org, hook)).length).toBe(1);
   });
+});
+
+describe("API-04: the queue table, coalescing, imports, the sweep and one try per destination (review of fbb6ea93)", () => {
+  let a: Awaited<ReturnType<typeof business>>;
+  beforeAll(async () => {
+    a = await business("whk-rv");
+    await asAdmin((q) => q("update app.job_kind_seen set last_claimed_at = now() where kind = 'webhook.deliver'"));
+  });
+  afterAll(async () => {
+    await asAdmin((q) => q("update app.jobs set status = 'dead', lease_id = null, locked_until = null where kind = 'webhook.deliver' and status in ('queued', 'running')"));
+  });
+  const leadName = (lead: string, name: string, claims: Record<string, unknown> = {}, header?: string) =>
+    asUser(a.owner.id, async (q) => {
+      if (header) await q("select set_config('request.headers', $1, true)", [JSON.stringify({ "x-crm-import": header })]);
+      await q("update public.leads set full_name = $2 where id = $1", [lead, name]);
+    }, claims);
+
+  it("app.webhook_events: RLS on and no API role reads or writes it; a business without a live destination writes nothing", async () => {
+    const grants = await asAdmin(async (q) => one<{ rls: boolean; anon: boolean; auth: boolean; service: boolean }>(q, `
+      select c.relrowsecurity as rls,
+             has_table_privilege('anon', c.oid, 'select,insert,update,delete') as anon,
+             has_table_privilege('authenticated', c.oid, 'select,insert,update,delete') as auth,
+             has_table_privilege('service_role', c.oid, 'select,insert,update,delete') as service
+        from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'app' and c.relname = 'webhook_events'`));
+    expect(grants).toEqual({ rls: true, anon: false, auth: false, service: false });
+    const waiting = () => asAdmin((q) => count(q, "select 1 from app.webhook_events where organization_id = $1", [a.org]));
+    const before = await waiting();
+    await insertLead(a.owner.id, a.org);
+    expect(await waiting()).toBe(before);
+  });
+
+  it("repeated updates of one record are coalesced while their delivery is untried; one in flight gets a new line", async () => {
+    const hook = await create(a.owner.id, a.org, { events: ["lead.updated"] });
+    const lead = await insertLead(a.owner.id, a.org);
+    await leadName(lead, "שם 1");
+    await leadName(lead, "שם 2");
+    await leadName(lead, "שם 3");
+    const lines = await deliveries(a.org, hook);
+    expect(lines.map((d) => [d.event_type, d.record_id])).toEqual([["lead.updated", lead]]);
+    // claimed (sending): the next change is a new delivery
+    const job = await claim((await jobOf(lines[0].id)).id);
+    expect((await claimAnswer(job)).status).toBe("send");
+    await leadName(lead, "שם 4");
+    expect((await deliveries(a.org, hook)).length).toBe(2);
+    expect(await record(job, true, 200)).toEqual({ status: "delivered" });
+    // processed queue rows are marked, not left waiting
+    expect(await asAdmin((q) => count(q, "select 1 from app.webhook_events where organization_id = $1 and processed_at is null", [a.org]))).toBe(0);
+    await asUser(a.owner.id, (q) => q("delete from public.webhooks where id = $1", [hook]));
+  });
+
+  it("the caller's running update-mode import and a background import write no events", async () => {
+    const hook = await create(a.owner.id, a.org, { events: ["lead.updated"] });
+    const lead = await insertLead(a.owner.id, a.org);
+    const job = await asUser(a.owner.id, async (q) => (await one<{ id: string }>(q, "insert into public.import_jobs (organization_id, entity_type, file_name, duplicate_mode) values ($1, 'lead', 'l.csv', 'update') returning id", [a.org])).id);
+    await leadName(lead, "בייבוא", {}, job);
+    expect(await deliveries(a.org, hook)).toEqual([]);
+    // a made-up job id is an ordinary change
+    await leadName(lead, "לא בייבוא", {}, randomUUID());
+    expect((await deliveries(a.org, hook)).length).toBe(1);
+    await asAdmin((q) => q("update public.webhook_deliveries set status = 'cancelled' where webhook_id = $1", [hook]));
+    // IMP-04: the worker's token names a running background import of this business
+    const request = await asAdmin(async (q) => {
+      await q("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: a.owner.id, role: "authenticated" })]);
+      const id = (await one<{ id: string }>(q, "insert into public.background_requests (organization_id, kind, entity_type, duplicate_mode, file_name, total_rows) values ($1, 'import', 'lead', 'update', 'l.csv', 1) returning id", [a.org])).id;
+      await q("select set_config('request.jwt.claims', '', true)");
+      await q("update public.background_requests set status = 'running' where id = $1", [id]);
+      return id;
+    });
+    await leadName(lead, "ברקע", { crm_background: request });
+    expect((await deliveries(a.org, hook)).filter((d) => d.status === "queued")).toEqual([]);
+    await asAdmin((q) => q("update public.background_requests set status = 'done' where id = $1", [request]));
+    await leadName(lead, "אחרי", { crm_background: request });
+    expect((await deliveries(a.org, hook)).filter((d) => d.status === "queued").length).toBe(1);
+    await asUser(a.owner.id, (q) => q("delete from public.webhooks where id = $1", [hook]));
+  });
+
+  it("undoing an import sends no deletes; a person's delete is sent", async () => {
+    const hook = await create(a.owner.id, a.org, { events: ["lead.deleted"] });
+    const status = await defaultLeadStatus(a.org);
+    const imported = await asUser(a.owner.id, async (q) => {
+      const job = (await one<{ id: string }>(q, "insert into public.import_jobs (organization_id, entity_type, file_name, duplicate_mode) values ($1, 'lead', 'l.csv', 'skip') returning id", [a.org])).id;
+      for (let i = 0; i < 2; i += 1) await q("insert into public.leads (organization_id, full_name, status_id, import_job_id) values ($1, $2, $3, $4)", [a.org, `מיובא ${i}`, status, job]);
+      await q("update public.import_jobs set status = 'done' where id = $1", [job]);
+      return job;
+    });
+    await asUser(a.owner.id, (q) => q("select public.undo_import($1, $2)", [a.org, imported]));
+    expect(await deliveries(a.org, hook)).toEqual([]);
+    const lead = await insertLead(a.owner.id, a.org);
+    await asUser(a.owner.id, (q) => q("update public.leads set deleted_at = now() where id = $1", [lead]));
+    expect((await deliveries(a.org, hook)).map((d) => [d.event_type, d.record_id])).toEqual([["lead.deleted", lead]]);
+    await asUser(a.owner.id, (q) => q("delete from public.webhooks where id = $1", [hook]));
+  });
+
+  it("the sweep ends a delivery whose job ended outside the record call, counts the try and starts the failing clock", async () => {
+    const hook = await create(a.owner.id, a.org, { events: ["lead.created"] });
+    await insertLead(a.owner.id, a.org);
+    const [line] = await deliveries(a.org, hook);
+    const job = await jobOf(line.id);
+    await asAdmin((q) => q("update app.jobs set status = 'dead', finished_at = now() where id = $1", [job.id]));
+    expect(await asAdmin(async (q) => (await one<{ n: number }>(q, "select app.webhook_sweep() as n")).n)).toBeGreaterThanOrEqual(1);
+    expect((await deliveries(a.org, hook))[0]).toMatchObject({ status: "failed", attempts: 1, last_error_code: "job_ended" });
+    expect(await asAdmin(async (q) => (await one<{ f: boolean }>(q, "select failing_since is not null as f from public.webhooks where id = $1", [hook])).f)).toBe(true);
+    // the per-minute pass runs the sweep and the fan-out
+    expect(await asAdmin(async (q) => (await one<{ n: number }>(q, "select app.run_webhooks() as n")).n)).toBeGreaterThanOrEqual(0);
+    await asUser(a.owner.id, (q) => q("delete from public.webhooks where id = $1", [hook]));
+  });
+
+  it("one try in flight per destination; a destination waiting a retry takes nothing new before it", async () => {
+    const hook = await create(a.owner.id, a.org, { events: ["lead.created"] });
+    await insertLead(a.owner.id, a.org);
+    await insertLead(a.owner.id, a.org);
+    const [first, second] = await deliveries(a.org, hook);
+    const job1 = await claim((await jobOf(first.id)).id);
+    expect((await claimAnswer(job1)).status).toBe("send");
+    const job2 = await claim((await jobOf(second.id)).id);
+    expect(await claimAnswer(job2)).toEqual({ status: "busy" });
+    const back = await jobOf(second.id);
+    expect(back).toMatchObject({ status: "queued", attempts: 0 });
+    // the first fails: it waits 5 minutes, and the second waits for it
+    expect(await record(job1, false, null, "timeout")).toEqual({ status: "retry" });
+    const job2b = await claim(back.id);
+    expect(await claimAnswer(job2b)).toEqual({ status: "busy" });
+    const gap = await asAdmin(async (q) => (await one<{ s: number }>(q, `
+      select abs(extract(epoch from (j.next_run_at - d.next_attempt_at)))::int as s
+        from app.jobs j, public.webhook_deliveries d where j.id = $1 and d.id = $2`, [back.id, first.id])).s);
+    expect(gap).toBeLessThanOrEqual(1);
+    await asUser(a.owner.id, (q) => q("delete from public.webhooks where id = $1", [hook]));
+  });
+
+  it("a single event that keeps failing switches its destination off on its last try (5m, 30m, 2h, 6h, 16h)", async () => {
+    const hook = await create(a.owner.id, a.org, { events: ["lead.created"] });
+    await insertLead(a.owner.id, a.org);
+    const [line] = await deliveries(a.org, hook);
+    const waits = [5, 30, 120, 360, 960];
+    for (let i = 1; i <= 6; i += 1) {
+      const job = await claim((await jobOf(line.id)).id);
+      await claimAnswer(job);
+      expect(await record(job, false, 503, "http_status")).toEqual({ status: i < 6 ? "retry" : "failed" });
+      // the clock moves as if the wait had passed
+      if (i < 6) await asAdmin((q) => q("update public.webhooks set failing_since = failing_since - make_interval(mins => $2) where id = $1", [hook, waits[i - 1]]));
+      const on = await asAdmin(async (q) => (await one<{ on: boolean }>(q, "select is_active as on from public.webhooks where id = $1", [hook])).on);
+      expect(on, `after try ${i}`).toBe(i < 6);
+    }
+    expect((await jobOf(line.id)).status).toBe("dead");
+  });
+
+  it("at most 20 tests a business in 10 minutes, beside 5 a destination", async () => {
+    const c = await business("whk-tests");
+    const hooks: string[] = [];
+    for (let i = 0; i < 5; i += 1) hooks.push(await create(c.owner.id, c.org, { name: `יעד ${i}` }));
+    for (const hook of hooks.slice(0, 4)) for (let i = 0; i < 5; i += 1) await asUser(c.owner.id, (q) => q("select public.webhook_test($1, $2)", [c.org, hook]));
+    expect((await pgError(asUser(c.owner.id, (q) => q("select public.webhook_test($1, $2)", [c.org, hooks[4]])))).hint).toBe("webhooks:test_rate");
+    await asAdmin((q) => q("update app.jobs set status = 'dead', lease_id = null, locked_until = null where kind = 'webhook.deliver' and organization_id = $1 and status = 'queued'", [c.org]));
+  });
+});
+
+describe("API-04: a live destination barely slows a writer", () => {
+  it("the same 3,000-row update with a live destination stays within 1.5x of the run without one", async () => {
+    const c = await business("whk-perf");
+    const status = await defaultLeadStatus(c.org);
+    await asAdmin((q) => q("insert into public.leads (organization_id, full_name, status_id, owner_id) select $1, 'ליד ' || g, $2, $3 from generate_series(1, 3000) g", [c.org, status, c.owner.id]));
+    let round = 0;
+    const timed = async () => {
+      round += 1;
+      return asUser(c.owner.id, async (q) => {
+        const started = process.hrtime.bigint();
+        const n = (await q("update public.leads set full_name = 'ליד ' || $2 || ' ' || id where organization_id = $1", [c.org, round])).rowCount;
+        expect(n).toBe(3000);
+        return Number(process.hrtime.bigint() - started) / 1e6;
+      });
+    };
+    const best = async () => Math.min(await timed(), await timed(), await timed());
+    await timed();
+    const without = await best();
+    await create(c.owner.id, c.org, { events: ["lead.updated"] });
+    const withHook = await best();
+    expect(withHook / without, `${withHook.toFixed(0)} ms against ${without.toFixed(0)} ms`).toBeLessThanOrEqual(1.5);
+    // the events wait in the queue table, one row each, and the fan-out makes one delivery a record
+    expect(await asAdmin((q) => count(q, "select 1 from app.webhook_events where organization_id = $1 and processed_at is null", [c.org]))).toBe(9000);
+  }, 180_000);
 });

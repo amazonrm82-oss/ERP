@@ -217,6 +217,11 @@ describe("API-04 handler", () => {
   it("ends a cancelled delivery and fails on an unexpected answer", async () => {
     const base = { record: async () => ({ status: "delivered" }), openSecret: () => "x", send: async () => ({ ok: true, status: 200, code: null }) };
     expect(await createWebhookDeliverHandler({ ...base, claim: async () => ({ status: "cancelled" }) })(job)).toEqual({ status: "ended", reason: "cancelled" });
+    // a destination with a try in flight or a retry waiting: the database handed the job back, nothing is sent
+    let sends = 0;
+    const busy = createWebhookDeliverHandler({ ...base, send: async () => ((sends += 1), { ok: true, status: 200, code: null }), claim: async () => ({ status: "busy" }) });
+    expect(await busy(job)).toEqual({ status: "ended", reason: "busy" });
+    expect(sends).toBe(0);
     expect((await createWebhookDeliverHandler({ ...base, claim: async () => ({ refused: "stale" }) })(job)).status).toBe("failed");
     expect((await createWebhookDeliverHandler({ ...base, claim: async () => ({ status: "send", url: 1 }) })(job)).status).toBe("failed");
   });

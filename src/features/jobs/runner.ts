@@ -35,7 +35,8 @@ const defaultLog: RunLog = (entry) => logEvent("error", "jobs.finish_not_recorde
 export async function runJobs(
   calls: QueueCalls,
   registry: JobRegistry,
-  options: { batch?: number; budgetMs?: number; now?: () => number; log?: RunLog } = {},
+  // API-04: concurrent = a claimed batch is handled side by side (Promise.allSettled); the budget is judged per batch
+  options: { batch?: number; budgetMs?: number; now?: () => number; log?: RunLog; concurrent?: boolean } = {},
 ): Promise<RunSummary> {
   const summary: RunSummary = { claimed: 0, done: 0, failed: 0, ended: 0, released: 0, unconfirmed: 0 };
   if (registry.kinds.length === 0) return summary;
@@ -65,10 +66,53 @@ export async function runJobs(
     }
   };
 
+  const handle = async (job: ClaimedJob): Promise<void> => {
+    const handler = registry.handlerFor(job.kind);
+    if (!handler) {
+      await report(job, false, "no handler", false, ["failed", "dead"], "failure");
+      summary.failed += 1;
+      return;
+    }
+    try {
+      const outcome = await handler(job);
+      if (outcome.status === "done") {
+        summary.done += 1;
+        await report(job, true, null, false, ["done"], "success", outcome.receipt);
+      } else if (outcome.status === "failed") {
+        summary.failed += 1;
+        await report(job, false, redactJobError(outcome.error), outcome.final === true, ["failed", "dead"], "failure", outcome.receipt);
+      } else if (outcome.status === "yield") {
+        // IMP-04: the handler saved its progress and stopped at its time budget; handed back uncounted, so the next run
+        // goes on from there (finish_job with started = false)
+        let answer: FinishAnswer = null;
+        try {
+          answer = await calls.finish(job, { ok: false, error: null, final: false, started: false });
+        } catch {
+          answer = null;
+        }
+        if (answer === "released") summary.released += 1;
+        else {
+          summary.unconfirmed += 1;
+          log({ what: "hand-back", job_id: job.id, kind: job.kind, org_id: job.organization_id, answer: answer ?? "error" });
+        }
+      } else {
+        summary.ended += 1;
+      }
+    } catch (error) {
+      summary.failed += 1;
+      await report(job, false, redactJobError(error), false, ["failed", "dead"], "failure");
+    }
+  };
+
   while (now() < deadline) {
     const jobs = parseClaimed(await calls.claim(registry.kinds, batch));
     if (jobs.length === 0) break;
     summary.claimed += jobs.length;
+    if (options.concurrent) {
+      await Promise.allSettled(jobs.map((job) => handle(job)));
+      if (jobs.length < batch) break;
+      continue;
+    }
     for (let i = 0; i < jobs.length; i++) {
       const job = jobs[i];
       if (now() >= deadline) {
@@ -84,41 +128,7 @@ export async function runJobs(
         }
         return summary;
       }
-      const handler = registry.handlerFor(job.kind);
-      if (!handler) {
-        await report(job, false, "no handler", false, ["failed", "dead"], "failure");
-        summary.failed += 1;
-        continue;
-      }
-      try {
-        const outcome = await handler(job);
-        if (outcome.status === "done") {
-          summary.done += 1;
-          await report(job, true, null, false, ["done"], "success", outcome.receipt);
-        } else if (outcome.status === "failed") {
-          summary.failed += 1;
-          await report(job, false, redactJobError(outcome.error), outcome.final === true, ["failed", "dead"], "failure", outcome.receipt);
-        } else if (outcome.status === "yield") {
-          // IMP-04: the handler saved its progress and stopped at its time budget; handed back uncounted, so the next run
-          // goes on from there (finish_job with started = false)
-          let answer: FinishAnswer = null;
-          try {
-            answer = await calls.finish(job, { ok: false, error: null, final: false, started: false });
-          } catch {
-            answer = null;
-          }
-          if (answer === "released") summary.released += 1;
-          else {
-            summary.unconfirmed += 1;
-            log({ what: "hand-back", job_id: job.id, kind: job.kind, org_id: job.organization_id, answer: answer ?? "error" });
-          }
-        } else {
-          summary.ended += 1;
-        }
-      } catch (error) {
-        summary.failed += 1;
-        await report(job, false, redactJobError(error), false, ["failed", "dead"], "failure");
-      }
+      await handle(job);
     }
     if (jobs.length < batch) break;
   }

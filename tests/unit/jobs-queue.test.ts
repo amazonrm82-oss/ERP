@@ -336,6 +336,23 @@ describe("OPS-04: the runner", () => {
     expect(summary).toMatchObject({ claimed: 4, done: 2, released: 2, unconfirmed: 0 });
   });
 
+  it("concurrent: a batch is sent side by side and every outcome is still reported", async () => {
+    let inFlight = 0;
+    let most = 0;
+    const handler: JobHandler = async (j) => {
+      inFlight += 1;
+      most = Math.max(most, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      inFlight -= 1;
+      return j.id === "b" ? { status: "failed", error: "http_status", final: false } : { status: "done" };
+    };
+    const { queue, finished } = calls([["a", "b", "c"].map((x) => job({ id: x }))]);
+    const summary = await runJobs(queue, createRegistry({ "message.send": handler }), { batch: 20, concurrent: true, log: quiet().log });
+    expect(most).toBe(3);
+    expect(summary).toEqual({ claimed: 3, done: 2, failed: 1, ended: 0, released: 0, unconfirmed: 0 });
+    expect(finished.map((f) => [f.id, f.ok]).sort()).toEqual([["a", true], ["b", false], ["c", true]]);
+  });
+
   it("logs one redacted line, never success, when the queue does not take a finish after a send", async () => {
     const handler: JobHandler = async () => ({ status: "done" });
     for (const answer of ["stale" as const, null, new Error("network to dani@example.com")]) {
