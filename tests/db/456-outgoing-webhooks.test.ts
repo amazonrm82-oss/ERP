@@ -22,9 +22,10 @@ type Job = { id: string; lease: string; kind: string; organization_id: string; p
 // hand-backs; attempts counted at record) and record (the same order; job ends done|dead|refused) rechecked.
 // 8 December 2026, after the delta review of bdc34650: claim (at most app.webhook_in_flight_max() = 4 in flight, judged under
 // the destination lock) and record (a 4xx other than 408/429 is final, no retry, the clock still moves) rechecked.
+// 8 December 2026, after the second delta review of cad00b7f: record (401 and 403 are retryable too) rechecked.
 const REVIEWED_MD5: Record<string, string> = {
   "public.webhook_delivery_claim": "eccdbf7d5718033b0b01ded273f41375",
-  "public.webhook_delivery_record": "de899ff7fa7c0f828f45cc791467c746",
+  "public.webhook_delivery_record": "fdf3e187dcddb42bc7794154effc6950",
 };
 const REVIEWED_HELPER_MD5: Record<string, string> = {
   "app.run_webhook_deliveries_purge": "8c98f0834a28d849b1a573140df266d3",
@@ -32,14 +33,15 @@ const REVIEWED_HELPER_MD5: Record<string, string> = {
   "app.run_webhook_sweep": "0a1cff1bf226ecfcb6ef854c00c6af76",
   "app.webhook_in_flight_max": "061beb113801ea245844209c6607c8d4",
   "app.webhook_disabled_notice": "c0b0a4da53ee89ef18a4bf683252dd13",
-  "app.webhook_drain": "05b3dc212c436077412749e61e14cfb2",
+  "app.webhook_drain": "a717ea0241938473abc6258ecd254d4c",
   "app.webhook_enqueue": "ff5fde3be5a50a609b51a3a0bfa50602",
+  "app.webhook_fanout_event": "9bf2535e2f19103ee0c6e8b1d1cba1b5",
   "app.webhook_failure_mark": "4d3bfa145bd3b9ddbc48b1a01a3625f5",
   "app.webhook_fanout": "709a58c8b37f796c0288cfadabad1019",
   "app.webhook_job_end": "ed53910334739400069c3c261576d249",
   "app.webhook_job_release": "c2cf96a3db5b3f14b06b36569a83e85e",
   "app.webhook_retry_delay": "430d326681748f608c3a8fbd144dcb90",
-  "app.webhook_sweep": "ad3284c84d42664d736958d084a5f2fa",
+  "app.webhook_sweep": "0ffb91356fdaa96ab4e3f694a80fdfc7",
   "app.webhook_undo_delete": "4bcd0fd9ded3307a8bddf6cfc5c12897",
 };
 
@@ -119,7 +121,10 @@ describe("API-04: the worker's functions are pinned (owner (636) א, answer (55)
   it("their helpers are pinned and no API role may run them", async () => {
     const rows = await asAdmin(async (q) => (await q<{ name: string; md5: string; config: string[] | null; anon: boolean; authenticated: boolean; service: boolean }>(pinQuery("app", Object.keys(REVIEWED_HELPER_MD5).map((n) => n.slice(4))))).rows);
     expect(Object.fromEntries(rows.map((r) => [r.name, r.md5]))).toEqual(REVIEWED_HELPER_MD5);
-    for (const row of rows) expect(row, row.name).toMatchObject({ config: ['search_path=""'], anon: false, authenticated: false, service: false });
+    // the fan-out waits at most 2 seconds for a lock (the business then sits out the run)
+    for (const row of rows) {
+      expect(row, row.name).toMatchObject({ config: row.name === "app.webhook_drain" ? ['search_path=""', "lock_timeout=2s"] : ['search_path=""'], anon: false, authenticated: false, service: false });
+    }
   });
   it("staff functions: authenticated only, never anon or the service role's sole use", async () => {
     const rows = await asAdmin(async (q) => (await q<{ name: string; definer: boolean; anon: boolean; authenticated: boolean }>(pinQuery("public", ["webhook_create", "webhook_update", "webhook_set_active", "webhook_secret_set", "webhook_test"]))).rows);
@@ -512,7 +517,7 @@ describe("API-04: the queue table, coalescing, imports, the sweep and one try pe
     await asUser(a.owner.id, (q) => q("delete from public.webhooks where id = $1", [hook]));
   });
 
-  it("a 4xx other than 408 and 429 is final at once: no retry, holds nothing back, still moves the failing clock", async () => {
+  it("a 4xx other than 401, 403, 408 and 429 is final at once: no retry, holds nothing back, still moves the failing clock", async () => {
     const hook = await create(a.owner.id, a.org, { events: ["lead.created"] });
     await insertLead(a.owner.id, a.org);
     await insertLead(a.owner.id, a.org);
@@ -528,8 +533,8 @@ describe("API-04: the queue table, coalescing, imports, the sweep and one try pe
     expect((await claimAnswer(job2)).status).toBe("send");
     expect(await record(job2, true, 200)).toEqual({ status: "delivered" });
     expect(await asAdmin(async (q) => (await one<{ f: boolean }>(q, "select failing_since is null as f from public.webhooks where id = $1", [hook])).f)).toBe(true);
-    // 408 and 429 are retried
-    for (const http of [408, 429]) {
+    // 401, 403 (a secret being rotated), 408 and 429 are retried
+    for (const http of [401, 403, 408, 429]) {
       await insertLead(a.owner.id, a.org);
       const line = (await deliveries(a.org, hook)).find((d) => d.status === "queued" && d.attempts === 0);
       const job = await claim((await jobOf(line?.id ?? "")).id);

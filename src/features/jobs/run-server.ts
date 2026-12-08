@@ -62,13 +62,11 @@ const WAITLIST_BUDGET_MS = 10_000;
 const COMPUTED_BATCH = 2;
 const COMPUTED_BUDGET_MS = 10_000;
 // API-04: outgoing webhook deliveries (each at most 10 seconds on the network), claimed 20 at a time and sent side by side
-// (at most 4 to one destination: the claim hands a busy destination's job back), batches started within 15 seconds a run.
-// The customer messages' pass starts new jobs only in its first MESSAGES_BUDGET_MS, so the webhooks, which run right after
-// it, keep their slice even under a message backlog; a batch starts only while WEBHOOK_TAIL_MS of the route are left.
+// (at most 4 to one destination: the claim hands a busy destination's job back). The LAST pass, with its own fixed budget:
+// batches start for up to WEBHOOK_BUDGET_MS after every other pass ended, whatever is left of their 50 s, so even a long
+// message backlog leaves the webhooks about 12 s a run; the route then ends by about 75 s, under JOBS_RUN_MAX_MS.
 const WEBHOOK_BATCH = 20;
-const WEBHOOK_BUDGET_MS = 15_000;
-const WEBHOOK_TAIL_MS = 12_000;
-const MESSAGES_BUDGET_MS = 25_000;
+const WEBHOOK_BUDGET_MS = 12_000;
 
 /** What is left for a job: the lesser of its lease (from its claim) and the run (from the route's start). */
 export function jobTimeLeftMs(now: number, claimedAt: number, routeStartedAt: number): number {
@@ -467,14 +465,7 @@ export async function runJobsRoute(request: Request): Promise<Response> {
     // OPS-06: the run's lines carry the request id the proxy set
     const requestId = requestIdOf(request.headers);
     const log: RunLog = (entry) => logEvent("error", "jobs.finish_not_recorded", { ...entry, request_id: requestId });
-    const messages = await runJobs(calls(undefined, Object.keys(providers)), registry, { budgetMs: MESSAGES_BUDGET_MS, log });
-    // API-04: the outgoing webhooks right after the messages, in their own slice (review of bdc34650)
-    const webhookLeft = 50_000 - (Date.now() - startedAt);
-    const webhooks: RunSummary =
-      // a batch started at the end of the budget still ends (10 s on the network, plus the database) before the route's 50 s
-      webhookLeft > WEBHOOK_TAIL_MS
-        ? await runJobs(calls(undefined, undefined), webhookRegistry, { batch: WEBHOOK_BATCH, budgetMs: Math.min(webhookLeft - WEBHOOK_TAIL_MS, WEBHOOK_BUDGET_MS), log, concurrent: true })
-        : { claimed: 0, done: 0, failed: 0, ended: 0, released: 0, unconfirmed: 0 };
+    const messages = await runJobs(calls(undefined, Object.keys(providers)), registry, { log });
     // review 8: the daily summaries after the messages, in a small batch and their own budget
     const digestLeft = 50_000 - (Date.now() - startedAt);
     const digests: RunSummary =
@@ -507,7 +498,14 @@ export async function runJobsRoute(request: Request): Promise<Response> {
       left > 5_000 && backgroundRegistry.kinds.length > 0
         ? await runJobs(calls(BACKGROUND_LEASE_SECONDS, undefined), backgroundRegistry, { batch: 1, budgetMs: Math.min(left, BACKGROUND_RUN_BUDGET_MS), log })
         : { claimed: 0, done: 0, failed: 0, ended: 0, released: 0, unconfirmed: 0 };
-    const passes = [messages, digests, waitlist, webhooks, computed, jobs];
+    // API-04: the outgoing webhooks last, in their own fixed budget (not a share of the 50 s above)
+    const webhooks: RunSummary = await runJobs(calls(undefined, undefined), webhookRegistry, {
+      batch: WEBHOOK_BATCH,
+      budgetMs: WEBHOOK_BUDGET_MS,
+      log,
+      concurrent: true,
+    });
+    const passes = [messages, digests, waitlist, computed, jobs, webhooks];
     const total = (key: keyof RunSummary) => passes.reduce((sum, pass) => sum + pass[key], 0);
     const summary: RunSummary = {
       claimed: total("claimed"),
