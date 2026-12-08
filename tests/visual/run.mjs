@@ -54,6 +54,7 @@ export const NEW_SCREENS = [
   { name: "custom-role", as: "access" }, // PRM-03: one role's matrix
   { name: "pipeline-access", as: "access" }, // PRM-04: a sales process given to one member
   { name: "record-share", as: "access", click: /^שיתוף( \(\d+\))?$/, element: "dialog[open]" }, // REC-12: a lead's share window
+  { name: "developers", as: "anon", path: "/developers", element: "#developers-top" }, // API-06: the public developer docs (top part)
 ];
 
 // Extra things hidden on one screen when masking text is not enough (CSS selectors; the place is kept).

@@ -21,6 +21,8 @@ export default function sitemap(): MetadataRoute.Sitemap {
     // WEB-06: the status page
     { url: url(paths.status), changeFrequency: "always" },
     { url: url(paths.help), changeFrequency: "monthly" },
+    // API-06: the developer documentation
+    { url: url(paths.developers), changeFrequency: "monthly" },
     { url: url(paths.roadmap), changeFrequency: "monthly" },
     ...PUBLIC_HELP_ARTICLES.map((article) => ({ url: url(paths.helpArticle(article.slug)), changeFrequency: "monthly" as const })),
     ...LEGAL_DOCUMENTS.filter((doc) => !doc.interim).map((doc) => ({ url: url(paths.legal(doc.slug)), changeFrequency: "yearly" as const })),

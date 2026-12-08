@@ -51,6 +51,12 @@ export function SiteFooter() {
                 מפת דרכים
               </Link>
             </li>
+            {/* API-06 */}
+            <li>
+              <Link href={paths.developers} className="underline-offset-4 hover:underline">
+                למפתחים
+              </Link>
+            </li>
             {LEGAL_DOCUMENTS.map((doc) => (
               <li key={doc.slug}>
                 <Link href={paths.legal(doc.slug)} className="underline-offset-4 hover:underline">

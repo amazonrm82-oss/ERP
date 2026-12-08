@@ -9,6 +9,9 @@ export const paths = {
   about: "/about",
   // WEB-06: the public status page (OPS-05's health check, shown to people)
   status: "/status",
+  // API-06: the public developer documentation of the REST API, and its OpenAPI document
+  developers: "/developers",
+  developersOpenApi: "/developers/openapi.json",
   // VRT-02: a marketing page per industry kit (public)
   industry: (kit: string) => `/industries/${kit}`,
   // the landing page's price list (LND-13)

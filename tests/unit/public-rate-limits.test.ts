@@ -97,6 +97,9 @@ export const PUBLIC_ENTRY_POINTS: Record<string, Entry> = {
   // TRU-01: the public roadmap is a static list in the code; votes are cast inside the system
   // LND-20 v2: the list of every capability, from the landing catalog in the code
   "/features": { guard: "static", limit: "capability list from code (src/features/landing/catalog.ts)", refusal: "none" },
+  // API-06: the developer documentation and its OpenAPI document, built from the API's own lists in code
+  "/developers": { guard: "static", limit: "developer documentation from code (src/features/developers/openapi.ts)", refusal: "none" },
+  "/developers/openapi.json": { guard: "static", limit: "the same OpenAPI document for everyone, from code, cached an hour", refusal: "none" },
   // WEB-01: the about page, texts from code
   "/about": { guard: "static", limit: "about page from code (src/features/landing/about.ts)", refusal: "none" },
   // VRT-02: the industry pages, from the kits in the code
@@ -923,6 +926,8 @@ describe("OPS-02: every public path has a named limit", () => {
       "src/features/messaging/providers/resend.ts",
       // DOC-06: the Morning adapter's error map reads Morning's own throttle answer (HTTP 429); it answers nobody
       "src/features/invoicing/providers/morning-api.ts",
+      // API-06: the OpenAPI document describes the public API's own 429 (answered by src/features/public-api/server.ts through the helper); it answers nobody
+      "src/features/developers/openapi.ts",
     ]);
     const offenders = sourceFiles(join(ROOT, "src"))
       .map((file) => relative(ROOT, file))

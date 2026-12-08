@@ -428,6 +428,9 @@ export function LandingFooter() {
             <li>
               <Link href={paths.status}>מצב המערכת</Link>
             </li>
+            <li>
+              <Link href={paths.developers}>למפתחים</Link>
+            </li>
             {INDUSTRY_PAGE_LINKS.map((page) => (
               <li key={page.key}>
                 <Link href={paths.industry(page.key)}>{page.label}</Link>

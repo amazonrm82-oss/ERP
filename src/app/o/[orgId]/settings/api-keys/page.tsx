@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 
 import { Badge } from "@/components/ui/badge";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
@@ -11,6 +12,7 @@ import { listApiKeys } from "@/features/api-keys/queries";
 import { listMembers, orgHasFeature } from "@/features/settings/queries";
 import { getOrgContext } from "@/features/shell/queries";
 import { formatDate, formatDateTime } from "@/lib/format";
+import { paths } from "@/lib/paths";
 
 export const metadata: Metadata = { title: "מפתחות API" };
 
@@ -45,7 +47,13 @@ export default async function ApiKeysPage({ params }: Props) {
             מפתח API מאפשר למערכת אחרת להתחבר לנתוני העסק. כל מפתח שייך למשתמש שיצר אותו ופועל רק בתוך ההרשאות שלו, מצומצם לסוגי הרשומות
             ולהרשאה שבוחרים במפתח.
           </p>
-          <p className="text-ink">הממשק עצמו ייפתח בהמשך. בינתיים אפשר להכין מפתחות, והם עוד לא מחוברים לשום דבר.</p>
+          <p className="text-ink">
+            איך מתחברים, אילו פעולות יש ומה המגבלות:{" "}
+            <Link href={paths.developers} className="text-accent-strong underline underline-offset-4">
+              תיעוד למפתחים
+            </Link>
+            .
+          </p>
           {!inPlan ? <p className="text-ink">מפתחות API כלולים מחבילת Pro. בלי החבילה אפשר רק לבטל מפתחות קיימים.</p> : null}
           {!admin ? <p>מפתחות יוצרים בעלי העסק ומנהלי מערכת. כאן מופיעים המפתחות ששייכים לכם.</p> : null}
           {admin ? <p>{`פעילים: ${live} מתוך ${API_KEYS_LIVE_MAX}.`}</p> : null}
