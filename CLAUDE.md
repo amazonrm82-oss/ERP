@@ -222,6 +222,47 @@ and build this CRM here instead. The old code is preserved on the branch
   a company while the companies module is off answers 403 `module_off`; a statement timeout answers 503 like a lock timeout).
   `external_id` on companies, deals and products. The inner functions, `api_inner_ok`, `api_call` and the field lists were last
   redefined in 021452 (test 449 pins). Lead's choices recorded in DECISIONS.md.
+  In use (API-04 outgoing webhooks, owner (636) א; migrations 021456 and 021457 (021457 to be pasted by hand); an independent review and
+  three delta reviews): the OPS-04 worker (same route and secret) claims `webhook.deliver` (payload `{delivery_id}` only) in its LAST
+  pass, after every other pass with their old budgets, starting batches of 20 (sent side by side, each send at most 10 s) for 12 s, so
+  a run ends by about 75 s (about 145 s after the worst email; under `JOBS_RUN_MAX_MS`); during a long message backlog webhooks still get
+  about 12 s a run. With the service key it calls only `public.webhook_delivery_claim()` and `public.webhook_delivery_record()`
+  (service_role, the live lease; lock order job, destination FOR NO KEY UPDATE, delivery). The claim re-checks the destination (live), a
+  writable business with `api_access` and a stored secret, else the delivery is cancelled and the job refused; it hands a job back
+  uncounted (`busy`) while the destination has 4 tries in flight (`app.webhook_in_flight_max`, judged under the destination's row lock)
+  or a delivery waiting its retry. Accepted: about 4 sends at a time per destination; no order between deliveries; a hot destination
+  slows the other destinations of the same business. The claim answers ids, the https address and the secret's ciphertext, decrypted in
+  memory (INT-02; made by the server, shown once, `app.webhook_secrets` no grants). The app (`src/features/webhooks/`) resolves the
+  host and refuses unless EVERY resolved address is public (no private, loopback, link-local, CGNAT, documentation, multicast, NAT64,
+  6to4, Teredo or mapped private), connects to the vetted address with the host's name for TLS, follows no redirect, 5 s DNS, 10 s,
+  reads at most 64 KB, and signs `t.body` with HMAC-SHA256 (`X-Mexuz-Signature: t=…,v1=…`, `X-Mexuz-Event`, `X-Mexuz-Delivery`); the
+  body is ids and codes only (`{id, type, created_at, organization_id, data: {object, id}}`); at least once (receivers dedupe on
+  `X-Mexuz-Delivery`). Record counts a try: delivered ends the job done; a 4xx other than 401, 403, 408 and 429 is final (failed, job
+  dead, holds nothing back); any other failure retries after 5m, 30m, 2h, 6h, 16h and holds the destination's other deliveries until
+  then, then ends failed (job dead). Every failure moves `failing_since`; 24 hours of failures switch the destination off and tell its
+  active owners and admins once (`system`, link to the webhooks page). Writers add one row per event to `app.webhook_events` (no grants,
+  no exception block), only for exactly `<type>.created|updated|deleted` of a lead, contact or deal while a live destination subscribes;
+  a deal made in or moved into a won stage also sends `deal.won`. Nothing for an import's own writes, an update-mode import under
+  `x-crm-import` (accepted: an importer can mute their own job's update events for its window), a background import under
+  `crm_background`, or undo_import's deletes. pg_cron `crm-webhooks` (30 minutes an hour, at most 6 apart, RVW-152) runs
+  `app.run_webhooks` → `app.webhook_drain`: businesses in turn by id from after the one served last (`app.webhook_drain_turns`), skip
+  locked, 10 s, lock_timeout 2 s, at most 50 turns, one block a turn; a failed turn is redone event by event (at most 60 blocks a run,
+  a failed event marked with its SQL state); a lock conflict leaves the business for the next run; `*.updated` coalesced into an
+  untried delivery no worker holds. Accepted: a new delivery's FK KEY SHARE can make a person's delete of the destination wait up to
+  10 s. pg_cron `crm-webhook-sweep` (11 times an hour, at most 9 apart, its own transaction) ends deliveries whose job died or was
+  refused without ending them (`job_ended`), from `app.jobs` partial index `jobs_webhook_unfinished_idx`. Destinations
+  `public.webhooks` (owners/admins read and delete; written only through `webhook_create|update|set_active|secret_set|test`, definer,
+  owners/admins, `api_access` and writable except switching off, 20 a business, address rule `app.webhook_url_ok` = `webhookUrlOk()`,
+  shared fixture `webhook-urls.json`; tests 5 per destination and 20 per business in 10 minutes; audited); page
+  `/o/[org]/settings/webhooks`. Log `public.webhook_deliveries` (owners/admins through column grants without `job_id` and
+  `sending_lease`; ids and codes only), removed after 30 days, and processed queue rows after a day, by the pasted
+  `app.purge_webhook_deliveries` through `app.run_webhook_deliveries_purge` (pg_cron `crm-webhook-deliveries-purge` :43, a no-op until
+  pasted). The two worker functions and 15 helpers are pinned by md5 in test 456; a change needs a fresh review. Tests 64 and 88 end
+  with `_outgoing_webhooks.sql`. The advisor's findings on the five staff definers and the app tables `webhook_secrets`,
+  `webhook_events`, `webhook_drain_turns` are expected.
+  API-06 (owner (637) א; no migration): the public page `/developers` and `/developers/openapi.json` (exact public paths in proxy.ts),
+  generated from the API's own field lists (`src/features/developers/openapi.ts`); `tests/unit/developers-openapi.test.ts` fails when
+  the spec and the routes, fields, error codes or plan limits drift apart. No secrets, no real data, no database call.
   Built, no service-key use yet (AUT-08, SPD-04; migrations 021224, 021225; owner (80) א, (120) ג, (259) א, (261) א, (280) ג;
   four independent reviews): automation step `send_email` (`app.automation_send_email`, EML-02's rules; one per rule, record and
   business day; no attachments; button presses count in the person's 30 emails an hour with card sends; a session's step takes the
