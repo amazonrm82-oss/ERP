@@ -28,9 +28,11 @@
 -- inserts, its update-mode updates under x-crm-import, a background import's writes under crm_background), nor the deletes
 -- of undoing an import; changes made by an automation or through the API are. A deal made directly in a won stage also
 -- sends deal.won. pg_cron 'crm-webhooks' (30 minutes of every hour, among those RVW-152's bound leaves free: at most 6
--- minutes apart; app.run_webhooks) fans the events out (app.webhook_drain): businesses in turn by id, skip locked, a 10
--- second budget, at most 50 turns, one block a turn (a turn that fails is redone event by event and a failed event is
--- marked with its SQL state; a lock conflict, or a lock wait over 2 seconds, leaves the business for the next run); an `*.updated` event is coalesced into an untried delivery of the same destination and record
+-- minutes apart; app.run_webhooks) fans the events out (app.webhook_drain): businesses in turn by id, starting after the
+-- one the previous run served last (app.webhook_drain_turns, one row, no grants), skip locked, a 10 second budget, at most
+-- 50 turns, one block a turn (a turn that fails is redone event by event, at most 60 blocks a run, and a failed event is
+-- marked with its SQL state; events past that limit, a lock conflict, or a lock wait over 2 seconds, leave the business
+-- for the next run); an `*.updated` event is coalesced into an untried delivery of the same destination and record
 -- that no worker holds yet. pg_cron 'crm-webhook-sweep' (11 times an hour, at most 9 minutes apart, its own transaction,
 -- app.run_webhook_sweep; minutes 5, 27 and 50 also start the fan-out, each in its own transaction) ends
 -- deliveries whose job ended outside the record call (failed, job_ended). The body the worker sends: {id (the
@@ -734,11 +736,14 @@ as $$
 $$;
 revoke all on function app.webhook_undo_delete(uuid, text, uuid) from public, anon, authenticated, service_role;
 
--- The fan-out (pg_cron 'crm-webhooks', through app.run_webhooks): businesses take turns, the oldest waiting
--- event first, at most p_per_business events a turn, rows taken skip locked, within p_budget_ms. Each event goes to the
--- live destinations that subscribe to it while the business can write and holds api_access; an `*.updated` event is
--- coalesced into an untried delivery of the same destination and record that no worker holds yet. A turn's events are
--- marked processed; an error drops the turn's events with one warning (a lock conflict leaves them for the next run).
+-- The fan-out (pg_cron 'crm-webhooks', through app.run_webhooks, app.webhook_drain below): businesses take turns by id,
+-- starting after the business the previous run served last (app.webhook_drain_turns), at most p_per_business waiting events
+-- a turn, oldest first, rows taken skip locked, within p_budget_ms and at most 50 blocks a run. Each event goes to the live
+-- destinations that subscribe to it while the business can write and holds api_access; an `*.updated` event is coalesced
+-- into an untried delivery of the same destination and record that no worker holds yet. A turn's events run in one block
+-- and are marked processed together. A turn that meets a lock conflict leaves its events for the next run. A turn that fails
+-- otherwise is redone event by event, each in its own block (the run's blocks stay under 60): an event that fails again is
+-- marked processed with its SQL state in failed_code; events beyond the limit wait, unmarked, for the next run.
 -- One waiting event to its subscribing live destinations (no grants): undo-import deletes skipped, `*.updated` coalesced
 -- into an untried delivery no worker holds. Answers how many deliveries it queued. p_open = the business may send now.
 create or replace function app.webhook_fanout_event(p_org uuid, p_event app.webhook_events, p_open boolean) returns integer
@@ -768,6 +773,16 @@ end;
 $$;
 revoke all on function app.webhook_fanout_event(uuid, app.webhook_events, boolean) from public, anon, authenticated, service_role;
 
+-- The fan-out's place between runs: the business the last run served last (one row, server only; no foreign key, so a
+-- deleted business only moves the next run on to the one after it).
+create table if not exists app.webhook_drain_turns (
+  id            boolean primary key default true check (id),
+  last_business uuid not null,
+  updated_at    timestamptz not null default now()
+);
+alter table app.webhook_drain_turns enable row level security;
+revoke all on app.webhook_drain_turns from public, anon, authenticated, service_role;
+
 create or replace function app.webhook_drain(p_budget_ms integer default 10000, p_per_business integer default 500)
 returns integer
 language plpgsql volatile security definer
@@ -779,8 +794,10 @@ declare
   v_limit integer := least(greatest(coalesce(p_per_business, 500), 1), 5000);
   v_skip uuid[] := '{}';
   v_last uuid;
-  v_round_work boolean := false;
+  v_served uuid;
+  v_round_work boolean;
   v_turns integer := 0;
+  v_redo integer;
   v_org uuid;
   v_open boolean;
   v_ids bigint[];
@@ -788,8 +805,13 @@ declare
   v_k integer;
   v_n integer := 0;
 begin
+  -- start after the business the previous run served last, so a business high in the order is not starved by the cap below
+  select t.last_business into v_last from app.webhook_drain_turns t where t.id;
+  -- a run that starts part way may wrap once to the first business even if the part it saw held no work
+  v_round_work := v_last is not null;
   loop
-    -- at most 50 turns a run, so the run's subtransactions stay within one backend's subxid cache (64)
+    -- v_turns counts the run's blocks (one a turn, plus a redone turn's blocks): a turn starts only below 50, so the run's
+    -- subtransactions stay within one backend's subxid cache (64)
     exit when clock_timestamp() >= v_deadline or v_turns >= 50;
     -- the next business after the last one, by id: one step of the waiting index whatever the backlog
     select e.organization_id into v_org from app.webhook_events e
@@ -814,6 +836,7 @@ begin
     continue when v_ids is null;
     v_round_work := true;
     v_turns := v_turns + 1;
+    v_served := v_org;
     -- one block a turn
     begin
       v_open := app.org_writable(v_org) and coalesce(app.org_has_feature(v_org, 'api_access'), false);
@@ -828,14 +851,25 @@ begin
         raise warning 'webhook events of % wait for the next run: %', v_org, sqlstate;
         v_skip := v_skip || v_org;
       when others then
-        -- only a failed turn is redone event by event, each in its own block; a failed event is marked with its SQL state
+        -- only a failed turn is redone event by event, each in its own block, at most 60 blocks a run counted with the
+        -- turns (at least one event); a failed event is marked with its SQL state; past the limit the business waits for the
+        -- next run, the events already redone stay marked and the rest stay waiting
         raise warning 'webhook events of % redone one by one: %', v_org, sqlstate;
         begin
           v_open := app.org_writable(v_org) and coalesce(app.org_has_feature(v_org, 'api_access'), false);
         exception when others then
           v_open := false;
         end;
+        v_turns := v_turns + 1;
+        v_redo := greatest(60 - v_turns, 1);
         for v_ev in select e.* from app.webhook_events e where e.id = any (v_ids) order by e.id loop
+          if v_redo <= 0 then
+            raise warning 'webhook events of % wait for the next run: redo limit', v_org;
+            v_skip := v_skip || v_org;
+            exit;
+          end if;
+          v_redo := v_redo - 1;
+          v_turns := v_turns + 1;
           begin
             v_n := v_n + app.webhook_fanout_event(v_org, v_ev, v_open);
             update app.webhook_events e set processed_at = now() where e.id = v_ev.id;
@@ -851,6 +885,10 @@ begin
         end loop;
     end;
   end loop;
+  if v_served is not null then
+    insert into app.webhook_drain_turns as t (id, last_business, updated_at) values (true, v_served, now())
+    on conflict (id) do update set last_business = excluded.last_business, updated_at = excluded.updated_at;
+  end if;
   return v_n;
 end;
 $$;

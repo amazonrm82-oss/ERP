@@ -23,6 +23,11 @@ type Job = { id: string; lease: string; kind: string; organization_id: string; p
 // 8 December 2026, after the delta review of bdc34650: claim (at most app.webhook_in_flight_max() = 4 in flight, judged under
 // the destination lock) and record (a 4xx other than 408/429 is final, no retry, the clock still moves) rechecked.
 // 8 December 2026, after the second delta review of cad00b7f: record (401 and 403 are retryable too) rechecked.
+// 8 December 2026, after the third delta review of 4814db30: webhook_drain (a rotating start in app.webhook_drain_turns,
+// written at the end of a run; a failed turn's redo limited to 60 blocks a run with the turns, the rest waiting for the next
+// run) rechecked; webhook_sweep (dead and refused jobs only, through jobs_webhook_unfinished_idx; its own cron job) and
+// webhook_fanout_event (undo-import deletes skipped, `*.updated` coalesced into an untried line no worker holds) rechecked,
+// their pins unchanged since 4814db30 (RVW-65).
 const REVIEWED_MD5: Record<string, string> = {
   "public.webhook_delivery_claim": "eccdbf7d5718033b0b01ded273f41375",
   "public.webhook_delivery_record": "fdf3e187dcddb42bc7794154effc6950",
@@ -33,7 +38,7 @@ const REVIEWED_HELPER_MD5: Record<string, string> = {
   "app.run_webhook_sweep": "0a1cff1bf226ecfcb6ef854c00c6af76",
   "app.webhook_in_flight_max": "061beb113801ea245844209c6607c8d4",
   "app.webhook_disabled_notice": "c0b0a4da53ee89ef18a4bf683252dd13",
-  "app.webhook_drain": "a717ea0241938473abc6258ecd254d4c",
+  "app.webhook_drain": "30c9baf397d71a92952956d38ae2ce25",
   "app.webhook_enqueue": "ff5fde3be5a50a609b51a3a0bfa50602",
   "app.webhook_fanout_event": "9bf2535e2f19103ee0c6e8b1d1cba1b5",
   "app.webhook_failure_mark": "4d3bfa145bd3b9ddbc48b1a01a3625f5",
@@ -573,6 +578,86 @@ describe("API-04: the queue table, coalescing, imports, the sweep and one try pe
     });
     await asUser(a.owner.id, (q) => q("delete from public.webhooks where id = $1", [hook]));
   });
+
+  it("a failed turn is redone up to the run's block limit; the rest wait for the next run, which goes on (third delta review)", async () => {
+    const hook = await create(a.owner.id, a.org, { events: ["lead.updated"] });
+    const ids = Array.from({ length: 70 }, () => randomUUID());
+    const bad = ids[0];
+    const rollback = new Error("rollback");
+    const seen = await asAdmin(async (q) => {
+      await q(`create function pg_temp.webhook_boom() returns trigger language plpgsql as $f$
+               begin if new.record_id = '${bad}'::uuid then raise exception 'boom' using errcode = '22012'; end if; return new; end $f$`);
+      await q("create trigger zz_webhook_boom before insert on public.webhook_deliveries for each row execute function pg_temp.webhook_boom()");
+      await q("update app.webhook_events set processed_at = now() where processed_at is null");
+      // the bad record's event comes first (lowest id), so the turn fails and is redone one by one
+      for (const id of ids) {
+        await q("insert into public.outbox_events (organization_id, event_type, entity_type, entity_id, payload) values ($1, 'lead.updated', 'lead', $2, '{}')", [a.org, id]);
+      }
+      const state = async () => one<{ done: number; failed: number; waiting: number; made: number }>(q, `
+        select count(*) filter (where e.processed_at is not null)::int as done,
+               count(*) filter (where e.failed_code is not null)::int as failed,
+               count(*) filter (where e.processed_at is null)::int as waiting,
+               (select count(*)::int from public.webhook_deliveries d where d.webhook_id = $2) as made
+          from app.webhook_events e where e.organization_id = $1 and e.record_id = any($3::uuid[])`, [a.org, hook, ids]);
+      await q("select app.webhook_drain()");
+      const first = await state();
+      await q("select app.webhook_drain()");
+      const second = await state();
+      throw Object.assign(rollback, { result: { first, second } });
+    }).catch((err: { result?: unknown }) => err.result);
+    // one turn block and one open block, then 58 events (60 blocks a run); the other 12 wait unmarked
+    expect(seen).toEqual({
+      first: { done: 58, failed: 1, waiting: 12, made: 57 },
+      second: { done: 70, failed: 1, waiting: 0, made: 69 },
+    });
+    await asUser(a.owner.id, (q) => q("delete from public.webhooks where id = $1", [hook]));
+  });
+
+  it("the turns go on from where the last run stopped: 60 businesses, the high ids are served next (third delta review)", async () => {
+    const orgs: { org: string; owner: string }[] = [];
+    for (let i = 0; i < 60; i++) {
+      const owner = await createUser(`whk-turn-${i}`);
+      const org = await createOrg(owner.id, `עסק תור ${i}`);
+      await setPlan(org, true);
+      await create(owner.id, org, { events: ["lead.updated"] });
+      orgs.push({ org, owner: owner.id });
+    }
+    orgs.sort((x, y) => (x.org < y.org ? -1 : 1));
+    const all = orgs.map((x) => x.org);
+    const event = (list: string[]) =>
+      asAdmin(async (q) => {
+        for (const org of list) {
+          await q("insert into public.outbox_events (organization_id, event_type, entity_type, entity_id, payload) values ($1, 'lead.updated', 'lead', $2, '{}')", [org, randomUUID()]);
+        }
+      });
+    const waitingOrgs = () => asAdmin(async (q) => (await q<{ organization_id: string }>(
+      "select distinct organization_id from app.webhook_events where processed_at is null and organization_id = any($1::uuid[]) order by 1", [all])).rows.map((r) => r.organization_id));
+    await asAdmin(async (q) => {
+      await q("update app.webhook_events set processed_at = now() where processed_at is null");
+      // start this run from the first business by id (the place earlier runs left is not this test's)
+      await q(`insert into app.webhook_drain_turns (id, last_business) values (true, '00000000-0000-0000-0000-000000000000')
+               on conflict (id) do update set last_business = excluded.last_business`);
+    });
+    await event(all);
+    await drain();
+    // the cap: 50 turns, by id
+    expect(await waitingOrgs()).toEqual(all.slice(50));
+    // the 50 served businesses get new events; the next run still starts with the 10 that waited
+    await event(all.slice(0, 50));
+    await drain();
+    expect(await waitingOrgs()).toEqual(all.slice(40, 50));
+    await drain();
+    expect(await waitingOrgs()).toEqual([]);
+    const turns = await asAdmin(async (q) => one<{ rls: boolean; anon: boolean; auth: boolean; service: boolean }>(q, `
+      select c.relrowsecurity as rls,
+             has_table_privilege('anon', c.oid, 'select,insert,update,delete') as anon,
+             has_table_privilege('authenticated', c.oid, 'select,insert,update,delete') as auth,
+             has_table_privilege('service_role', c.oid, 'select,insert,update,delete') as service
+        from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'app' and c.relname = 'webhook_drain_turns'`));
+    expect(turns).toEqual({ rls: true, anon: false, auth: false, service: false });
+    // the 60 businesses' deliveries are not this file's other tests' to claim
+    await asAdmin((q) => q("update app.jobs set status = 'dead', lease_id = null, locked_until = null where kind = 'webhook.deliver' and status in ('queued', 'running') and organization_id = any($1::uuid[])", [all]));
+  }, 120_000);
 
   it("a person reads the delivery log but never the worker's columns", async () => {
     const hook = await create(a.owner.id, a.org);
