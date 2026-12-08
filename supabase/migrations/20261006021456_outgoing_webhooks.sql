@@ -26,22 +26,27 @@
 -- destinations index and, when one subscribes, adds one compact row per event to app.webhook_events (review of 7 December
 -- 2026: no subtransaction, no delivery and no job in the writer's transaction). An import's own writes are not sent (its
 -- inserts, its update-mode updates under x-crm-import, a background import's writes under crm_background), nor the deletes
--- of undoing an import; changes made by an automation or through the API are. pg_cron 'crm-webhooks' (38 minutes
--- of every hour, the minutes RVW-152's bound leaves free: at most 5 minutes apart; app.run_webhooks) first sweeps deliveries whose job ended outside the record call (failed, job_ended), then fans the
--- events out (app.webhook_drain): businesses in turn, skip locked, a time budget; an `*.updated` event is coalesced into an
--- untried delivery of the same destination and record that no worker holds yet. The body the worker sends: {id (the
+-- of undoing an import; changes made by an automation or through the API are. A deal made directly in a won stage also
+-- sends deal.won. pg_cron 'crm-webhooks' (30 minutes of every hour, among those RVW-152's bound leaves free: at most 6
+-- minutes apart; app.run_webhooks) fans the events out (app.webhook_drain): businesses in turn by id, skip locked, a 10
+-- second budget, each event in its own block (a failed event is marked with its SQL state; a lock conflict leaves the
+-- business for the next run); an `*.updated` event is coalesced into an untried delivery of the same destination and record
+-- that no worker holds yet. pg_cron 'crm-webhook-sweep' (11 times an hour, at most 6 minutes apart, its own transaction, app.run_webhook_sweep) ends
+-- deliveries whose job ended outside the record call (failed, job_ended). The body the worker sends: {id (the
 -- delivery), type, created_at, organization_id, data {object, id}}; webhook.test (the settings page's "שליחת בדיקה")
 -- carries no record.
 --
 -- The worker (src/features/jobs/run-server.ts, same route and secret) claims webhook.deliver in its own pass (a batch sent
 -- concurrently) and calls with the service key only public.webhook_delivery_claim() and public.webhook_delivery_record()
 -- (service_role, definer, the live lease only, pinned by md5 in test 456). The claim answers the address, the secret's
--- ciphertext and the event's ids, or hands the job back while the destination has a try in flight or a delivery waiting its
--- retry; the app decrypts, resolves the host itself, refuses any address that is not public (judged on every resolved
+-- ciphertext and the event's ids, or hands the job back while the destination has 4 tries in flight or a delivery waiting
+-- its retry (order between deliveries is not guaranteed); the app decrypts, resolves the host itself, refuses any address that is not public (judged on every resolved
 -- address, IPv4 and IPv6 incl. mapped, at send time), connects to the vetted address (no second lookup), sends with a 10
 -- second limit, never follows a redirect (3xx = failure) and reads at most 64 KB of the answer. The record call ends the
 -- job itself: delivered (done); or a retry handed back uncounted after 5 minutes, 30 minutes, 2, 6 and 16 hours (6 tries
--- in all, 24 hours 35 minutes, so even a single event's last failure is past the 24 hours); or failed (dead). Any failure
+-- in all, 24 hours 35 minutes, so even a single event's last failure is past the 24 hours); or failed (dead). A 4xx answer
+-- other than 408 and 429 is final at once (failed, no retry, never holding the destination's other deliveries back); only a
+-- retryable failure (timeout, network, 5xx, 408, 429, a refused address) waits for its retry and holds them. Any failure
 -- starts the destination's failing clock (failing_since; cleared by a success); a failure 24 hours or more after it
 -- switches the destination off (disabled_reason 'failing') and tells the active owners and admins once (a `system` notice
 -- naming the destination only). Waiting deliveries of a switched-off destination, a business that cannot write or without
@@ -566,15 +571,18 @@ create index if not exists webhook_deliveries_untried_idx
 create index if not exists webhook_deliveries_sending_idx on public.webhook_deliveries (webhook_id) where sending_lease is not null;
 create index if not exists webhook_deliveries_retry_idx
   on public.webhook_deliveries (webhook_id, next_attempt_at) where status = 'queued' and attempts > 0;
--- the sweep of deliveries whose job ended outside the record call
-create index if not exists webhook_deliveries_queued_idx on public.webhook_deliveries (created_at) where status = 'queued';
+-- the sweep: a waiting delivery by its job
+create index if not exists webhook_deliveries_job_idx on public.webhook_deliveries (job_id) where status = 'queued';
 
 comment on table public.webhook_deliveries is
   'API-04: one delivery of an outgoing webhook: event, record ids, status, tries and codes only, never a body; server-written';
 
 alter table public.webhook_deliveries enable row level security;
 revoke all on public.webhook_deliveries from anon, authenticated;
-grant select on public.webhook_deliveries to authenticated;
+-- every column but the worker's own (job_id, sending_lease)
+grant select (id, organization_id, webhook_id, event_type, record_type, record_id, occurred_at, status, attempts,
+              last_attempt_at, next_attempt_at, last_status_code, last_error_code, finished_at, created_at)
+  on public.webhook_deliveries to authenticated;
 
 do $$
 begin
@@ -588,7 +596,7 @@ $$;
 
 -- ----------------------------------------------------------------------------
 -- The events waiting to be fanned out (review of 7 December 2026: the writer only adds one compact row per event; the
--- per-minute pass turns them into deliveries and jobs). Schema app: no grants, RLS on with no policies (RVW-15). A
+-- fan-out pass turns them into deliveries and jobs). Schema app: no grants, RLS on with no policies (RVW-15). A
 -- fanned-out row keeps processed_at; the pasted purge file removes those a day later.
 -- ----------------------------------------------------------------------------
 create table if not exists app.webhook_events (
@@ -599,14 +607,17 @@ create table if not exists app.webhook_events (
   record_id        uuid not null,
   occurred_at      timestamptz not null default now(),
   processed_at     timestamptz,
+  -- the SQL state of an event the fan-out could not handle (marked processed, never lost silently)
+  failed_code      text constraint webhook_events_failed_code_shape check (failed_code is null or failed_code ~ '^[0-9A-Z]{5}$'),
   constraint webhook_events_event_known check (
     event_type in ('lead.created', 'lead.updated', 'lead.deleted', 'contact.created', 'contact.updated', 'contact.deleted',
                    'deal.created', 'deal.updated', 'deal.deleted', 'deal.won')),
   constraint webhook_events_record_shape check (record_type = split_part(event_type, '.', 1))
 );
-create index if not exists webhook_events_waiting_idx on app.webhook_events (id) where processed_at is null;
--- full, so it also covers the foreign key (test 130); the drain reads it with processed_at is null
-create index if not exists webhook_events_org_idx on app.webhook_events (organization_id, id);
+-- the foreign key's index (test 130)
+create index if not exists webhook_events_org_idx on app.webhook_events (organization_id);
+-- the fan-out: the next business with waiting events (one index step a turn) and its oldest events
+create index if not exists webhook_events_waiting_idx on app.webhook_events (organization_id, id) where processed_at is null;
 create index if not exists webhook_events_processed_idx on app.webhook_events (processed_at) where processed_at is not null;
 alter table app.webhook_events enable row level security;
 revoke all on app.webhook_events from public, anon, authenticated, service_role;
@@ -649,13 +660,17 @@ declare
   v_status text;
   v_claim text;
 begin
-  if new.entity_id is null or new.entity_type not in ('lead', 'contact', 'deal')
-     or split_part(new.event_type, '.', 2) not in ('created', 'updated', 'deleted')
+  -- exactly <record type>.<verb>, both from closed lists
+  if new.entity_id is null or new.entity_type is null or new.entity_type not in ('lead', 'contact', 'deal')
+     or new.event_type is null
+     or new.event_type not in (new.entity_type || '.created', new.entity_type || '.updated', new.entity_type || '.deleted')
      or coalesce(new.payload ->> 'origin', '') = 'import' then
     return null;
   end if;
   v_events := array[new.event_type];
-  if new.event_type = 'deal.updated' and coalesce(new.payload -> 'changed', '[]'::jsonb) ? 'status' then
+  -- deal.won: a deal made in a won stage, or moved into one
+  if new.event_type = 'deal.created'
+     or (new.event_type = 'deal.updated' and coalesce(new.payload -> 'changed', '[]'::jsonb) ? 'status') then
     v_events := v_events || 'deal.won'::text;
   end if;
   if not exists (select 1 from public.webhooks w
@@ -722,42 +737,55 @@ revoke all on function app.webhook_undo_delete(uuid, text, uuid) from public, an
 -- live destinations that subscribe to it while the business can write and holds api_access; an `*.updated` event is
 -- coalesced into an untried delivery of the same destination and record that no worker holds yet. A turn's events are
 -- marked processed; an error drops the turn's events with one warning (a lock conflict leaves them for the next run).
-create or replace function app.webhook_drain(p_budget_ms integer default 20000, p_per_business integer default 500)
+create or replace function app.webhook_drain(p_budget_ms integer default 10000, p_per_business integer default 500)
 returns integer
 language plpgsql volatile security definer
 set search_path = ''
 as $$
 declare
-  v_deadline timestamptz := clock_timestamp() + make_interval(secs => least(greatest(coalesce(p_budget_ms, 20000), 100), 50000) / 1000.0);
+  v_deadline timestamptz := clock_timestamp() + make_interval(secs => least(greatest(coalesce(p_budget_ms, 10000), 100), 50000) / 1000.0);
   v_limit integer := least(greatest(coalesce(p_per_business, 500), 1), 5000);
-  v_done uuid[] := '{}';
+  v_skip uuid[] := '{}';
+  v_last uuid;
+  v_round_work boolean := false;
   v_org uuid;
+  v_open boolean;
   v_ids bigint[];
+  v_done bigint[];
   v_ev record;
   v_hook record;
+  v_k integer;
   v_n integer := 0;
 begin
   loop
     exit when clock_timestamp() >= v_deadline;
+    -- the next business after the last one, by id: one step of the waiting index whatever the backlog
     select e.organization_id into v_org from app.webhook_events e
-     where e.processed_at is null and e.organization_id <> all (v_done)
-     order by e.id limit 1;
+     where e.processed_at is null and (v_last is null or e.organization_id > v_last)
+     order by e.organization_id limit 1;
     if v_org is null then
-      exit when cardinality(v_done) = 0;
-      v_done := '{}';
+      -- a whole round done: start again from the first business, unless the round handled nothing
+      exit when v_last is null or not v_round_work;
+      v_last := null;
+      v_round_work := false;
       continue;
     end if;
-    v_done := v_done || v_org;
-    select array_agg(s.id order by s.id) into v_ids
+    v_last := v_org;
+    -- a business whose turn met a lock conflict waits for the next run
+    continue when v_org = any (v_skip);
+    select array_agg(x.id order by x.id) into v_ids
       from (select e.id from app.webhook_events e
              where e.organization_id = v_org and e.processed_at is null
              order by e.id limit v_limit
-             for update skip locked) s;
+             for update skip locked) x;
     continue when v_ids is null;
-    begin
-      if app.org_writable(v_org) and coalesce(app.org_has_feature(v_org, 'api_access'), false) then
-        for v_ev in select e.* from app.webhook_events e where e.id = any (v_ids) order by e.id loop
-          continue when v_ev.event_type like '%.deleted' and app.webhook_undo_delete(v_org, v_ev.record_type, v_ev.record_id);
+    v_round_work := true;
+    v_open := app.org_writable(v_org) and coalesce(app.org_has_feature(v_org, 'api_access'), false);
+    v_done := '{}';
+    for v_ev in select e.* from app.webhook_events e where e.id = any (v_ids) order by e.id loop
+      begin
+        v_k := 0;
+        if v_open and not (v_ev.event_type like '%.deleted' and app.webhook_undo_delete(v_org, v_ev.record_type, v_ev.record_id)) then
           for v_hook in select w.id from public.webhooks w
                          where w.organization_id = v_org and w.is_active and v_ev.event_type = any (w.events)
                          order by w.id loop
@@ -767,18 +795,23 @@ begin
                              and d.event_type = v_ev.event_type and d.status = 'queued' and d.attempts = 0
                              and d.sending_lease is null and j.status in ('queued', 'failed'));
             perform app.webhook_enqueue(v_org, v_hook.id, v_ev.event_type, v_ev.record_type, v_ev.record_id, v_ev.occurred_at);
-            v_n := v_n + 1;
+            v_k := v_k + 1;
           end loop;
-        end loop;
-      end if;
-      update app.webhook_events e set processed_at = now() where e.id = any (v_ids);
-    exception
-      when lock_not_available or deadlock_detected or serialization_failure then
-        raise warning 'webhook events of % wait for the next run: %', v_org, sqlstate;
-      when others then
-        raise warning 'webhook events of % dropped: %', v_org, sqlstate;
-        update app.webhook_events e set processed_at = now() where e.id = any (v_ids);
-    end;
+        end if;
+        v_done := v_done || v_ev.id;
+        v_n := v_n + v_k;
+      exception
+        when lock_not_available or deadlock_detected or serialization_failure then
+          -- this event and the rest of the turn stay waiting; the business sits out the rest of the run
+          raise warning 'webhook events of % wait for the next run: %', v_org, sqlstate;
+          v_skip := v_skip || v_org;
+          exit;
+        when others then
+          raise warning 'webhook event % not fanned out: %', v_ev.id, sqlstate;
+          update app.webhook_events e set processed_at = now(), failed_code = sqlstate where e.id = v_ev.id;
+      end;
+    end loop;
+    update app.webhook_events e set processed_at = now() where e.id = any (v_done);
   end loop;
   return v_n;
 end;
@@ -1000,6 +1033,13 @@ grant execute on function public.webhook_test(uuid, uuid) to authenticated;
 -- then the delivery: the order of a person's delete of a destination and its cascade.
 -- ----------------------------------------------------------------------------
 -- ends a job the database decided about: done (delivered), dead (failed for good), refused (cancelled); no lease left
+-- how many tries of one destination may be in flight at once (accepted limit: about 4 sends a destination at a time)
+create or replace function app.webhook_in_flight_max() returns integer
+language sql immutable
+set search_path = ''
+as $$ select 4 $$;
+revoke all on function app.webhook_in_flight_max() from public, anon, authenticated, service_role;
+
 create or replace function app.webhook_job_end(p_job uuid, p_status text, p_note text) returns void
 language sql volatile security definer
 set search_path = ''
@@ -1049,7 +1089,7 @@ $$;
 revoke all on function app.webhook_failure_mark(uuid, uuid) from public, anon, authenticated, service_role;
 
 -- {status: 'send', ...} for the app to send now; {status: 'cancelled'} when it is no longer due (the job is ended here as
--- refused); {status: 'busy'} when the destination has a try in flight or a delivery waiting its retry (the job is handed
+-- refused); {status: 'busy'} when the destination has 4 tries in flight or a delivery waiting its retry (the job is handed
 -- back uncounted, to run after it); {refused: 'stale'} for a lease that is not live
 create or replace function public.webhook_delivery_claim(p_job uuid, p_lease uuid) returns jsonb
 language plpgsql volatile security definer
@@ -1104,10 +1144,10 @@ begin
     return jsonb_build_object('status', 'cancelled');
   end if;
   if v_delivery.event_type <> 'webhook.test' then
-    -- one try in flight per destination
-    if exists (select 1 from public.webhook_deliveries d join app.jobs j on j.id = d.job_id
-                where d.webhook_id = v_hook.id and d.id <> v_delivery.id and d.sending_lease is not null
-                  and j.status = 'running' and j.lease_id = d.sending_lease and j.locked_until > now()) then
+    -- at most app.webhook_in_flight_max() tries in flight per destination (judged under the destination's row lock)
+    if (select count(*) from public.webhook_deliveries d join app.jobs j on j.id = d.job_id
+         where d.webhook_id = v_hook.id and d.id <> v_delivery.id and d.sending_lease is not null
+           and j.status = 'running' and j.lease_id = d.sending_lease and j.locked_until > now()) >= app.webhook_in_flight_max() then
       perform app.webhook_job_release(p_job, now() + interval '20 seconds', 'wait:busy');
       return jsonb_build_object('status', 'busy');
     end if;
@@ -1154,6 +1194,8 @@ declare
   v_http integer := case when p_http between 100 and 599 then p_http end;
   v_code text := case when coalesce(p_ok, false) then null
                       when p_code ~ '^[a-z0-9_]{1,40}$' then p_code else 'error' end;
+  -- the destination refused this delivery for good: a 4xx answer other than 408 (timeout) and 429 (too many requests)
+  v_final boolean := not coalesce(p_ok, false) and coalesce(p_http between 400 and 499 and p_http not in (408, 429), false);
   v_test boolean;
   v_active boolean;
   v_delay interval;
@@ -1196,7 +1238,8 @@ begin
   if v_hook.id is not null and not v_test then
     v_active := app.webhook_failure_mark(v_hook.organization_id, v_hook.id);
   end if;
-  v_delay := case when not v_test and coalesce(v_active, false) then app.webhook_retry_delay(v_delivery.attempts + 1) end;
+  -- only a retryable failure waits for its retry (and so holds the destination's other deliveries back)
+  v_delay := case when not v_test and not v_final and coalesce(v_active, false) then app.webhook_retry_delay(v_delivery.attempts + 1) end;
   if v_delay is not null then
     update public.webhook_deliveries d set attempts = d.attempts + 1, last_status_code = v_http, last_error_code = v_code,
                                            next_attempt_at = now() + v_delay, sending_lease = null
@@ -1219,6 +1262,10 @@ grant execute on function public.webhook_delivery_record(uuid, uuid, boolean, in
 -- A delivery whose job ended outside the record call (the handler threw until the queue gave up, a lease ran out on the
 -- last try, the job was refused) ends as failed with code job_ended, counted as a try, and moves the destination's
 -- failing clock like any failure. Destination rows busy elsewhere are left for the next run.
+-- the sweep's start: a webhook job that ended (the other kinds are never read)
+create index if not exists jobs_webhook_ended_idx on app.jobs (finished_at)
+  where kind = 'webhook.deliver' and status in ('done', 'dead', 'refused');
+
 create or replace function app.webhook_sweep(p_limit integer default 500) returns integer
 language plpgsql volatile security definer
 set search_path = ''
@@ -1228,11 +1275,20 @@ declare
   v_delivery public.webhook_deliveries;
   v_n integer := 0;
 begin
+  -- candidates, each through an index: a delivery a worker claimed (sending_lease set; at most 4 a destination), and a
+  -- delivery whose webhook job ended in the last day (jobs_webhook_ended_idx, then the delivery by its job)
   for v_row in
-    select d.id, d.organization_id, d.webhook_id from public.webhook_deliveries d
-      left join app.jobs j on j.id = d.job_id
-     where d.status = 'queued' and d.job_id is not null and (j.id is null or j.status in ('done', 'dead', 'refused'))
-     order by d.created_at
+    select c.id, c.organization_id, c.webhook_id from (
+      select d.id, d.organization_id, d.webhook_id, d.created_at from public.webhook_deliveries d
+        left join app.jobs j on j.id = d.job_id
+       where d.sending_lease is not null and d.status = 'queued'
+         and (j.id is null or j.status in ('done', 'dead', 'refused'))
+      union
+      select d.id, d.organization_id, d.webhook_id, d.created_at from app.jobs j
+        join public.webhook_deliveries d on d.job_id = j.id and d.status = 'queued'
+       where j.kind = 'webhook.deliver' and j.status in ('done', 'dead', 'refused')
+         and j.finished_at > now() - interval '1 day') c
+     order by c.created_at
      limit least(greatest(coalesce(p_limit, 500), 1), 5000)
   loop
     begin
@@ -1260,17 +1316,29 @@ end;
 $$;
 revoke all on function app.webhook_sweep(integer) from public, anon, authenticated, service_role;
 
--- The pass of pg_cron 'crm-webhooks' (38 minutes an hour): the sweep, then the fan-out within its budget
+-- The pass of pg_cron 'crm-webhooks' (30 minutes an hour): the fan-out within a 10 second budget (a destination row's
+-- FK KEY SHARE taken by a new delivery lasts at most that long; accepted)
 create or replace function app.run_webhooks() returns integer
 language plpgsql volatile security definer
 set search_path = ''
 as $$
 begin
-  perform app.webhook_sweep(500);
-  return app.webhook_drain(20000, 500);
+  return app.webhook_drain(10000, 500);
 end;
 $$;
 revoke all on function app.run_webhooks() from public, anon, authenticated, service_role;
+
+-- pg_cron 'crm-webhook-sweep' (11 times an hour): the sweep in its own transaction, so its destination row locks never last
+-- through the fan-out
+create or replace function app.run_webhook_sweep() returns integer
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+begin
+  return app.webhook_sweep(500);
+end;
+$$;
+revoke all on function app.run_webhook_sweep() from public, anon, authenticated, service_role;
 
 -- ----------------------------------------------------------------------------
 -- Retention: delivery lines older than 30 days and fanned-out events older than a day are removed by the pasted
@@ -1296,8 +1364,10 @@ revoke all on function app.run_webhook_deliveries_purge() from public, anon, aut
 do $$
 begin
   if exists (select 1 from pg_extension where extname = 'pg_cron') then
-    -- RVW-152: every minute already starts 14 jobs at some minutes, so the pass takes the 38 minutes left free (test 438)
-    perform cron.schedule('crm-webhooks', '1,2,3,5,6,7,8,9,10,11,13,14,16,20,21,26,27,31,32,33,35,36,38,39,40,41,43,44,46,47,49,50,51,53,55,56,57,59 * * * *', 'select app.run_webhooks();');
+    -- RVW-152: every minute already starts 14 jobs at some times of day, so the fan-out takes 30 of the minutes left free
+    -- (at most 6 minutes apart) and the sweep, in its own transaction, 11 others (at most 6 apart; test 438)
+    perform cron.schedule('crm-webhooks', '1,2,3,5,6,7,8,9,10,13,14,20,26,27,32,33,35,38,39,40,43,44,47,49,50,51,53,55,57,59 * * * *', 'select app.run_webhooks();');
+    perform cron.schedule('crm-webhook-sweep', '5,11,16,21,27,31,36,41,46,50,56 * * * *', 'select app.run_webhook_sweep();');
     perform cron.schedule('crm-webhook-deliveries-purge', '43 * * * *', 'select app.run_webhook_deliveries_purge();');
   end if;
 end;

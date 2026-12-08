@@ -20,22 +20,26 @@ type Job = { id: string; lease: string; kind: string; organization_id: string; p
 
 // 8 December 2026, after the review of fbb6ea93: claim (job, destination, delivery lock order; busy and wait-for-retry
 // hand-backs; attempts counted at record) and record (the same order; job ends done|dead|refused) rechecked.
+// 8 December 2026, after the delta review of bdc34650: claim (at most app.webhook_in_flight_max() = 4 in flight, judged under
+// the destination lock) and record (a 4xx other than 408/429 is final, no retry, the clock still moves) rechecked.
 const REVIEWED_MD5: Record<string, string> = {
-  "public.webhook_delivery_claim": "6583f68687bcbdf6b2211fb2292dc55e",
-  "public.webhook_delivery_record": "2c97e330986c8e9bdb3d0ba7b5e3acf4",
+  "public.webhook_delivery_claim": "eccdbf7d5718033b0b01ded273f41375",
+  "public.webhook_delivery_record": "de899ff7fa7c0f828f45cc791467c746",
 };
 const REVIEWED_HELPER_MD5: Record<string, string> = {
   "app.run_webhook_deliveries_purge": "8c98f0834a28d849b1a573140df266d3",
-  "app.run_webhooks": "12711ad3a592ca1094ef83b4a5479ff2",
+  "app.run_webhooks": "550e47d4339e1dd1b53f20e92467e383",
+  "app.run_webhook_sweep": "0a1cff1bf226ecfcb6ef854c00c6af76",
+  "app.webhook_in_flight_max": "061beb113801ea245844209c6607c8d4",
   "app.webhook_disabled_notice": "c0b0a4da53ee89ef18a4bf683252dd13",
-  "app.webhook_drain": "1bce98856073ef6481897b408f2765d0",
+  "app.webhook_drain": "05b3dc212c436077412749e61e14cfb2",
   "app.webhook_enqueue": "ff5fde3be5a50a609b51a3a0bfa50602",
   "app.webhook_failure_mark": "4d3bfa145bd3b9ddbc48b1a01a3625f5",
-  "app.webhook_fanout": "abb2292959bab9f316496ef946987270",
+  "app.webhook_fanout": "709a58c8b37f796c0288cfadabad1019",
   "app.webhook_job_end": "ed53910334739400069c3c261576d249",
   "app.webhook_job_release": "c2cf96a3db5b3f14b06b36569a83e85e",
   "app.webhook_retry_delay": "430d326681748f608c3a8fbd144dcb90",
-  "app.webhook_sweep": "856739b7535fbd847cf04819dac3dae5",
+  "app.webhook_sweep": "ad3284c84d42664d736958d084a5f2fa",
   "app.webhook_undo_delete": "4bcd0fd9ded3307a8bddf6cfc5c12897",
 };
 
@@ -258,6 +262,20 @@ describe("API-04: events, deliveries and retries", () => {
     expect(await deliveries(a.org, hook)).toEqual([]);
     await asUser(a.owner.id, (q) => q("update public.deals set stage_id = $2 where id = $1", [deal, won?.id]));
     expect((await deliveries(a.org, hook)).map((d) => [d.event_type, d.record_id])).toEqual([["deal.won", deal]]);
+    // a deal made directly in a won stage is won too
+    const born = await asUser(a.owner.id, async (q) => (await one<{ id: string }>(q, "insert into public.deals (organization_id, name, pipeline_id, stage_id) values ($1, 'עסקה זכויה', $2, $3) returning id", [a.org, pipelineId, won?.id])).id);
+    expect((await deliveries(a.org, hook)).map((d) => d.record_id)).toContain(born);
+  });
+
+  it("the trigger takes only <record type>.<verb> from the closed lists", async () => {
+    const hook = await create(a.owner.id, a.org, { events: ["lead.created"] });
+    const waiting = () => asAdmin((q) => count(q, "select 1 from app.webhook_events where organization_id = $1", [a.org]));
+    const before = await waiting();
+    for (const [event, entity] of [["lead.created", "contact"], ["lead.created.x", "lead"], ["deal.created", "lead"]]) {
+      await asAdmin((q) => q("insert into public.outbox_events (organization_id, event_type, entity_type, entity_id, payload) values ($1, $2, $3, $4, '{}')", [a.org, event, entity, randomUUID()]));
+    }
+    expect(await waiting()).toBe(before);
+    await asUser(a.owner.id, (q) => q("delete from public.webhooks where id = $1", [hook]));
   });
 
   it("a delivery is claimed with what to send and recorded as delivered", async () => {
@@ -465,29 +483,98 @@ describe("API-04: the queue table, coalescing, imports, the sweep and one try pe
     expect(await asAdmin(async (q) => (await one<{ f: boolean }>(q, "select failing_since is not null as f from public.webhooks where id = $1", [hook])).f)).toBe(true);
     // the per-minute pass runs the sweep and the fan-out
     expect(await asAdmin(async (q) => (await one<{ n: number }>(q, "select app.run_webhooks() as n")).n)).toBeGreaterThanOrEqual(0);
+    expect(await asAdmin(async (q) => (await one<{ n: number }>(q, "select app.run_webhook_sweep() as n")).n)).toBeGreaterThanOrEqual(0);
     await asUser(a.owner.id, (q) => q("delete from public.webhooks where id = $1", [hook]));
   });
 
-  it("one try in flight per destination; a destination waiting a retry takes nothing new before it", async () => {
+  it("at most 4 tries in flight per destination; a retryable failure holds the rest back until its retry", async () => {
+    const hook = await create(a.owner.id, a.org, { events: ["lead.created"] });
+    for (let i = 0; i < 5; i += 1) await insertLead(a.owner.id, a.org);
+    const lines = await deliveries(a.org, hook);
+    expect(lines.length).toBe(5);
+    const jobs: Job[] = [];
+    for (const line of lines.slice(0, 4)) {
+      const job = await claim((await jobOf(line.id)).id);
+      expect((await claimAnswer(job)).status).toBe("send");
+      jobs.push(job);
+    }
+    const fifth = await jobOf(lines[4].id);
+    expect(await claimAnswer(await claim(fifth.id))).toEqual({ status: "busy" });
+    expect(await jobOf(lines[4].id)).toMatchObject({ status: "queued", attempts: 0 });
+    for (const job of jobs.slice(1)) expect(await record(job, true, 200)).toEqual({ status: "delivered" });
+    // the first fails with a 503 (retryable): it waits 5 minutes, and the fifth waits for it
+    expect(await record(jobs[0], false, 503, "http_status")).toEqual({ status: "retry" });
+    expect(await claimAnswer(await claim(fifth.id))).toEqual({ status: "busy" });
+    const gap = await asAdmin(async (q) => (await one<{ s: number }>(q, `
+      select abs(extract(epoch from (j.next_run_at - d.next_attempt_at)))::int as s
+        from app.jobs j, public.webhook_deliveries d where j.id = $1 and d.id = $2`, [fifth.id, lines[0].id])).s);
+    expect(gap).toBeLessThanOrEqual(1);
+    await asUser(a.owner.id, (q) => q("delete from public.webhooks where id = $1", [hook]));
+  });
+
+  it("a 4xx other than 408 and 429 is final at once: no retry, holds nothing back, still moves the failing clock", async () => {
     const hook = await create(a.owner.id, a.org, { events: ["lead.created"] });
     await insertLead(a.owner.id, a.org);
     await insertLead(a.owner.id, a.org);
     const [first, second] = await deliveries(a.org, hook);
     const job1 = await claim((await jobOf(first.id)).id);
-    expect((await claimAnswer(job1)).status).toBe("send");
+    await claimAnswer(job1);
+    expect(await record(job1, false, 404, "http_status")).toEqual({ status: "failed" });
+    expect((await deliveries(a.org, hook)).find((d) => d.id === first.id)).toMatchObject({ status: "failed", attempts: 1, last_error_code: "http_status" });
+    expect((await jobOf(first.id)).status).toBe("dead");
+    expect(await asAdmin(async (q) => (await one<{ f: boolean }>(q, "select failing_since is not null as f from public.webhooks where id = $1", [hook])).f)).toBe(true);
+    // the next delivery is not held back, and a success clears the clock
     const job2 = await claim((await jobOf(second.id)).id);
-    expect(await claimAnswer(job2)).toEqual({ status: "busy" });
-    const back = await jobOf(second.id);
-    expect(back).toMatchObject({ status: "queued", attempts: 0 });
-    // the first fails: it waits 5 minutes, and the second waits for it
-    expect(await record(job1, false, null, "timeout")).toEqual({ status: "retry" });
-    const job2b = await claim(back.id);
-    expect(await claimAnswer(job2b)).toEqual({ status: "busy" });
-    const gap = await asAdmin(async (q) => (await one<{ s: number }>(q, `
-      select abs(extract(epoch from (j.next_run_at - d.next_attempt_at)))::int as s
-        from app.jobs j, public.webhook_deliveries d where j.id = $1 and d.id = $2`, [back.id, first.id])).s);
-    expect(gap).toBeLessThanOrEqual(1);
+    expect((await claimAnswer(job2)).status).toBe("send");
+    expect(await record(job2, true, 200)).toEqual({ status: "delivered" });
+    expect(await asAdmin(async (q) => (await one<{ f: boolean }>(q, "select failing_since is null as f from public.webhooks where id = $1", [hook])).f)).toBe(true);
+    // 408 and 429 are retried
+    for (const http of [408, 429]) {
+      await insertLead(a.owner.id, a.org);
+      const line = (await deliveries(a.org, hook)).find((d) => d.status === "queued" && d.attempts === 0);
+      const job = await claim((await jobOf(line?.id ?? "")).id);
+      await claimAnswer(job);
+      expect(await record(job, false, http, "http_status"), String(http)).toEqual({ status: "retry" });
+      await asAdmin((q) => q("update public.webhook_deliveries set status = 'cancelled', next_attempt_at = null where id = $1", [line?.id]));
+    }
     await asUser(a.owner.id, (q) => q("delete from public.webhooks where id = $1", [hook]));
+  });
+
+  it("the fan-out handles each event on its own: one that fails is marked with its SQL state, the others go on", async () => {
+    const hook = await create(a.owner.id, a.org, { events: ["lead.updated"] });
+    const bad = randomUUID();
+    const good = randomUUID();
+    const rollback = new Error("rollback");
+    const seen = await asAdmin(async (q) => {
+      await q(`create function pg_temp.webhook_boom() returns trigger language plpgsql as $f$
+               begin if new.record_id = '${bad}'::uuid then raise exception 'boom' using errcode = '22012'; end if; return new; end $f$`);
+      await q("create trigger zz_webhook_boom before insert on public.webhook_deliveries for each row execute function pg_temp.webhook_boom()");
+      await q("update app.webhook_events set processed_at = now() where processed_at is null");
+      for (const id of [bad, good]) {
+        await q("insert into public.outbox_events (organization_id, event_type, entity_type, entity_id, payload) values ($1, 'lead.updated', 'lead', $2, '{}')", [a.org, id]);
+      }
+      await q("select app.webhook_drain()");
+      const events = (await q<{ record_id: string; processed: boolean; failed_code: string | null }>(
+        "select record_id, processed_at is not null as processed, failed_code from app.webhook_events where record_id = any($1::uuid[]) order by record_id", [[bad, good]])).rows;
+      const made = await count(q, "select 1 from public.webhook_deliveries where webhook_id = $1 and record_id = $2", [hook, good]);
+      throw Object.assign(rollback, { result: { events, made } });
+    }).catch((err: { result?: unknown }) => err.result);
+    expect(seen).toEqual({
+      events: [
+        { record_id: bad, processed: true, failed_code: "22012" },
+        { record_id: good, processed: true, failed_code: null },
+      ].sort((x, y) => (x.record_id < y.record_id ? -1 : 1)),
+      made: 1,
+    });
+    await asUser(a.owner.id, (q) => q("delete from public.webhooks where id = $1", [hook]));
+  });
+
+  it("a person reads the delivery log but never the worker's columns", async () => {
+    const hook = await create(a.owner.id, a.org);
+    await asUser(a.owner.id, (q) => q("select public.webhook_test($1, $2)", [a.org, hook]));
+    expect((await pgError(asUser(a.owner.id, (q) => q("select sending_lease from public.webhook_deliveries")))).code).toBe("42501");
+    expect((await pgError(asUser(a.owner.id, (q) => q("select job_id from public.webhook_deliveries")))).code).toBe("42501");
+    expect(await asUser(a.owner.id, async (q) => (await q("select id, status, attempts from public.webhook_deliveries where organization_id = $1", [a.org])).rowCount)).toBeGreaterThan(0);
   });
 
   it("a single event that keeps failing switches its destination off on its last try (5m, 30m, 2h, 6h, 16h)", async () => {
