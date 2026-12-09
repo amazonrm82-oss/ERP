@@ -3522,6 +3522,23 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `app.api_call` hands back unset claims as `'{}'`; `app.api_as_write`, `app.api_call` and `app.api_inner_ok` were last redefined there
   (test 449's pins). RVW-175 trigger `activities_merge_external_id` (`app.merge_external_id`, definer, no grants) gives the kept lead,
   contact or company the duplicate's `external_id` when it has none, on the `merged` entry. Tests 64 and 88 end with `_review_1209.sql`.
+- Owner answers 659-662 (9 December 2026; migrations 021459-021463; independent reviews and a delta review). (659) ג: in sensitive
+  mode (PRV-05) `app.api_call` (last redefined in 021459; test 449 pins it and `app.api_view_log`) passes every lead, contact, company or
+  deal a successful answer returns (list, get, create, update, upsert, an idempotent replay; never a delete) to `app.api_view_log`
+  (definer, no grants): `record_views` rows of kind `api` as the key's member, under the hourly cap, shown in `personal_data_access_log`
+  as action `api`; a log failure answers 500 (`view_log_failed`) and rolls the call back. Turning the mode on (`public.sensitive_mode_set`,
+  under the `api_keys:<org>` lock) revokes every live key of the business with reason `sensitive_mode` and tells each key's member once
+  (`system`, no key name); while it is on `public.api_key_create` needs aal2 (hint `api_key:sensitive_aal2`, judged again after its
+  lock). Constraints `record_views_kind` and `api_keys_revoke_shape` added not valid in 021459, validated in 021460. Follow-up: notes read
+  through the API are not logged. (660) א: `alter function … set statement_timeout = '60s'` (021461) on 23 service_role entry points:
+  the four of 021455 plus the email and SMS composers, the lead intakes (`intake_submit`, site widget, business card, business page,
+  booking, `meta_lead_finish`), and the customer answers on a secret link (quote answer and question, order decision, signing, prefill,
+  booking manage change/cancel/confirm, unsubscribe and preferences, the two signed-PDF stores); test 452 lists them; `tests/db/rerun.ts`
+  counts `alter function … set` as defining. (661) ב (021462): `public.quick_sale` judges its lines by the approval rule before the won
+  move (hint `quick_sale:approval_required`: make a quote and ask for approval) and `app.deal_won_refusal` no longer exempts a quick
+  sale. (662) א (021463): `app.automation_resume_wait` ends a wait `record_closed` when its deal is in a lost stage, unless the run's own
+  trigger or the rule's conditions require a lost deal (`app.automation_wait_keeps_lost`, mirroring 021432). (663) א is today's rule.
+  Tests 64 and 88 end with `_automation_wait_deal_lost.sql`.
 - Owner answers 643-645 (7 December 2026; migrations 021453-021455; an independent review and a delta review): (643) ב shares copied by a
   lead conversion send no bell notice (`app.share_convert_copy` names the record; honoured only at trigger depth > 1) and their audit entry
   carries `conversion`; (644) ב a member changes a won deal's customer to one whose prices need approval only after an approval through
