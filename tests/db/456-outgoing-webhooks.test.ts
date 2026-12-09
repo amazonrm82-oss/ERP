@@ -28,13 +28,13 @@ type Job = { id: string; lease: string; kind: string; organization_id: string; p
 // run) rechecked; webhook_sweep (dead and refused jobs only, through jobs_webhook_unfinished_idx; its own cron job) and
 // webhook_fanout_event (undo-import deletes skipped, `*.updated` coalesced into an untried line no worker holds) rechecked,
 // their pins unchanged since 4814db30 (RVW-65).
-// 9 December 2026, owner's answers (649) ג, (650) א, (654) ב (lane worker, NOT YET REVIEWED: the lead sends these to a
-// fresh independent review before merge): claim (also answers the delivery's source and api_key_id), webhook_fanout
+// 9 December 2026, owner's answers (649) ג, (650) א, (654) ב (lane worker; reviewed by an independent
+// review on 9 December 2026): claim (also answers the delivery's source and api_key_id), webhook_fanout
 // (company and task events; the source judged in the writer's transaction from the outbox origin and the crm_api_key
 // claim of a key of the business), webhook_fanout_event (coalescing only within one source and key), webhook_enqueue
 // (source and key stored), webhook_undo_delete (company and task), webhook_drain (calls the new webhook_backlog_trim after
 // a turn that queued deliveries), and the new webhook_backlog_trim / webhook_pending_max (the 10,000 cap) changed.
-// 9 December 2026, second round (owner (656) ב, (657) ב, review findings 1 and 3; NOT YET REVIEWED): webhook_delivery_record
+// 9 December 2026, second round (owner (656) ב, (657) ב, review findings 1 and 3; delta review 9 December 2026): webhook_delivery_record
 // (401 and 403 final too; only 408 and 429 of the 4xx retry), webhook_fanout (source system when no person, run or key;
 // automation only when app.automation_run_id names a run of the business), webhook_backlog_trim (jobs locked first,
 // skip locked, then only those jobs' deliveries).

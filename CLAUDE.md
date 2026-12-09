@@ -264,7 +264,7 @@ and build this CRM here instead. The old code is preserved on the branch
   first `for update skip locked`, then only those jobs' deliveries without a lease, skip locked, so the cap may be passed for a moment;
   it tells the active owners and admins once per destination and business day (`system`,
   `app.webhook_backlog_notices`, no grants); a redone turn's deliveries are judged on the business's next turn. Accepted: a new
-  delivery's FK KEY SHARE can make a person's delete of the destination wait up to 10 s. pg_cron `crm-webhook-sweep` (11 times an
+  delivery's FK KEY SHARE can make a person's delete of the destination wait up to 10 s. Accepted (review): the delivery's and event's FK to `api_keys` takes KEY SHARE on the key row, so an API write racing the key row's own delete (only through its membership's cascade) can fail with a foreign-key error. pg_cron `crm-webhook-sweep` (11 times an
   hour, at most 9 apart, its own transaction) ends deliveries whose job died or was refused without ending them (`job_ended`), from
   `app.jobs` partial index `jobs_webhook_unfinished_idx`. Destinations `public.webhooks` (owners/admins read and delete; written only
   through `webhook_create|update|set_active|secret_set|test`, definer, owners/admins, `api_access` and writable except switching off,
