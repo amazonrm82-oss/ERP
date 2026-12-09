@@ -2,12 +2,13 @@
 -- HEB-07 part one: the customer's language on the customer pages (owner's answer (533) ב: Hebrew and English only)
 -- =============================================================================
 -- app.customer_locale(org, contact, lead, deal) answers 'en' only when the customer the link belongs to prefers English
--- (CON-10 contacts.preferred_locale / leads.preferred_locale): the named contact first, else the deal's contact, else the
--- lead. Every other value, a missing person or a person of another business answers 'he' (Arabic, Russian and the rest
--- wait for a translator). It answers nothing else about the person. Definer, no grants: only the page functions below
+-- (CON-10 contacts.preferred_locale / leads.preferred_locale). ONE person decides, never a mix of people: the named contact
+-- when it is a contact of this business; only when none is named (or it is gone), the deal's contact; only when there is
+-- none either, the lead. That person's empty or other value, a missing person or a person of another business answers 'he'
+-- (Arabic, Russian and the rest wait for a translator). It answers nothing else about the person. Definer, no grants: only the page functions below
 -- call it.
 -- The six customer-page functions keep their bodies as they stood (pg_get_functiondef of the build before this file:
--- quote_public 021285, order_public 021185, signature_public 021398, statement_public 021358, document_public 021358,
+-- quote_public 021337, order_public 021337, signature_public 021398, statement_public 021358, document_public 021358,
 -- booking_manage_public 020100) and add ONE key, `locale`, to their found answers (full page and status page); the
 -- not-found, unavailable and rate-limited answers are unchanged, and no key is removed or renamed. The booking page
 -- itself (booking_page_public) has no customer and is not changed: the visitor's ?lang link parameter or browser decides.
@@ -21,12 +22,23 @@ stable
 security definer
 set search_path = ''
 as $$
-  select case when coalesce(
-           (select c.preferred_locale from public.contacts c where c.organization_id = p_org and c.id = p_contact),
-           (select c.preferred_locale from public.deals d
-              join public.contacts c on c.organization_id = d.organization_id and c.id = d.contact_id
-             where d.organization_id = p_org and d.id = p_deal),
-           (select l.preferred_locale from public.leads l where l.organization_id = p_org and l.id = p_lead)
+  -- the first person found, in this order, decides alone (a null preference stays null, so it never falls through)
+  select case when (
+           select p.locale
+             from (
+               select 1 as rank, c.preferred_locale as locale
+                 from public.contacts c where c.organization_id = p_org and c.id = p_contact
+               union all
+               select 2, c.preferred_locale
+                 from public.deals d
+                 join public.contacts c on c.organization_id = d.organization_id and c.id = d.contact_id
+                where d.organization_id = p_org and d.id = p_deal
+               union all
+               select 3, l.preferred_locale
+                 from public.leads l where l.organization_id = p_org and l.id = p_lead
+             ) p
+            order by p.rank
+            limit 1
          ) = 'en' then 'en' else 'he' end
 $$;
 revoke all on function app.customer_locale(uuid, uuid, uuid, uuid) from public, anon, authenticated, service_role;

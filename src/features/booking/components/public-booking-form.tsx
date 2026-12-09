@@ -31,7 +31,7 @@ type Props = {
   locale?: CustomerLocale;
 };
 
-type Reply = { ok: true; confirmation: BookingConfirmation | null } | { ok: false; message: string; field?: string; slotTaken?: boolean };
+type Reply = { ok: true; confirmation: BookingConfirmation | null } | { ok: false; message: string; code?: string; field?: string; slotTaken?: boolean };
 
 /** CAL-10: the booker's details and answers for one picked time; posts to /api/forms/booking/<token>. */
 export function PublicBookingForm({ token, business, startsAt, timeZone, questions, backHref, locale = "he" }: Props) {
@@ -80,7 +80,7 @@ export function PublicBookingForm({ token, business, startsAt, timeZone, questio
       const reply = (await res.json()) as Reply;
       if (!reply.ok) {
         if (reply.field && reply.field !== "answers") setFieldErrors({ [reply.field]: localReply(b.replies, reply.field, reply.message, "invalid") });
-        else setError({ message: localReply(b.replies, reply.slotTaken ? "slot_taken" : undefined, reply.message), slotTaken: reply.slotTaken });
+        else setError({ message: localReply(b.replies, reply.code ?? (reply.slotTaken ? "slotTaken" : undefined), reply.message), slotTaken: reply.slotTaken });
       } else {
         setDone(reply.confirmation ?? "spam");
       }
@@ -158,7 +158,8 @@ export function Booked({
   const f = customerFormat(locale);
   const ref = useRef<HTMLDivElement>(null);
   const [origin] = useState(() => (typeof window === "undefined" ? "" : window.location.origin));
-  const manageHref = confirmation?.manageToken ? bookingManagePath(confirmation.manageToken) : null;
+  // HEB-07: a booking made on the English page keeps its personal link in English (the booking may have no known customer)
+  const manageHref = confirmation?.manageToken ? `${bookingManagePath(confirmation.manageToken)}${locale === "en" ? "?lang=en" : ""}` : null;
   // one UID per confirmation, so downloading twice updates the same calendar entry
   const [uid] = useState(() => crypto.randomUUID());
   useEffect(() => ref.current?.focus(), []);

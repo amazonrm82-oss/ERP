@@ -5,7 +5,7 @@ import { headers } from "next/headers";
 import { cache } from "react";
 
 import { BrandScope } from "@/features/branding/components/brand-scope";
-import { HebrewOnlyNote, LocaleRoot } from "@/features/customer-locale/components/locale-root";
+import { HebrewOnlyNote, HebrewPart, LocaleRoot } from "@/features/customer-locale/components/locale-root";
 import { customerFormat, resolveCustomerLocale } from "@/features/customer-locale/locale";
 import { customerTexts } from "@/features/customer-locale/texts";
 import { PublicBrandHeader, PublicPageFooter } from "@/features/branding/components/public-page";
@@ -175,7 +175,9 @@ export default async function PublicOrderPage({ params, searchParams }: Props) {
               {/* LEGAL-2 (4): the privacy notice (section 11); the contact only as the design shows it */}
               <>
                 <HebrewOnlyNote text={tx.legal.translationNote} className="text-sm text-ink-soft print:hidden" />
-                <PublicPrivacyNotice contact={{ business: page.business.name, email: page.design.showBusinessDetails ? page.business.email : null, phone: page.design.showBusinessDetails ? page.business.phone : null }} className="text-sm leading-relaxed text-ink-soft print:hidden" />
+                <HebrewPart locale={locale}>
+                  <PublicPrivacyNotice contact={{ business: page.business.name, email: page.design.showBusinessDetails ? page.business.email : null, phone: page.design.showBusinessDetails ? page.business.phone : null }} className="text-sm leading-relaxed text-ink-soft print:hidden" />
+                </HebrewPart>
               </>
             </>
           ) : null}

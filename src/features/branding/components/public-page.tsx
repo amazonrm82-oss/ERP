@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 import { AccessibilityLink } from "@/components/accessibility-link";
 import { BuiltWithLine } from "@/features/built-with/components/built-with-line";
-import type { CustomerLocale } from "@/features/customer-locale/locale";
+import { typedDir, type CustomerLocale } from "@/features/customer-locale/locale";
 import { customerTexts } from "@/features/customer-locale/texts";
 
 import { OrgLogo } from "./org-logo";
@@ -50,7 +50,7 @@ export function PublicBrandHeader({
   return (
     <header className={className}>
       {logoUrl ? <OrgLogo url={logoUrl} alt={logoAlt(business, nameShown, locale)} className={logoClassName ?? DEFAULT_LOGO_CLASS} /> : null}
-      <h1 className="text-2xl font-semibold break-words">{title}</h1>
+      <h1 dir={typedDir(locale)} className="text-2xl font-semibold break-words">{title}</h1>
       {subtitle ? <p className="mt-1 text-md text-ink-soft break-words">{subtitle}</p> : null}
       {children}
     </header>

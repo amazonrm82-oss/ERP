@@ -7,18 +7,19 @@ import { Button } from "@/components/ui/button";
 import { ConfirmButton } from "@/components/ui/confirm-button";
 import { FormError } from "@/components/ui/feedback";
 import { customerTexts } from "@/features/customer-locale/texts";
-import type { CustomerLocale } from "@/features/customer-locale/locale";
+import { localReply, type CustomerLocale } from "@/features/customer-locale/locale";
 import type { ActionResult } from "@/lib/action-result";
 
 import { bookingManageSubmitPath } from "../paths";
 import { confirmationFrom, type BookingConfirmation } from "../public";
 import { Booked } from "./public-booking-form";
 
-type Reply = { ok: true; cancelled?: true; confirmed?: true; confirmation?: unknown } | { ok: false; message: string; slotTaken?: boolean; tooLate?: boolean };
+type Failure = { ok: false; message: string; code?: string; slotTaken?: boolean; tooLate?: boolean };
+type Reply = { ok: true; cancelled?: true; confirmed?: true; confirmation?: unknown } | Failure;
 
-// HEB-07: an English page shows its own words; the route's own Hebrew message is kept for a Hebrew page
-const said = (locale: CustomerLocale, message: string, slotTaken?: boolean) =>
-  locale === "he" ? message : slotTaken ? (customerTexts(locale).booking.replies?.slot_taken ?? message) : (customerTexts(locale).booking.replies?.failed ?? message);
+// HEB-07: an English page shows its own words by the route's reply code; a Hebrew page keeps the route's own message
+const said = (locale: CustomerLocale, reply: Failure) =>
+  localReply(customerTexts(locale).booking.replies, reply.code ?? (reply.slotTaken ? "slotTaken" : undefined), reply.message);
 
 async function post(token: string, body: Record<string, unknown>, locale: CustomerLocale = "he"): Promise<Reply> {
   try {
@@ -42,7 +43,7 @@ export function BookingManageConfirm({ token, locale = "he" }: { token: string; 
     const reply = await post(token, { action: "confirm" }, locale);
     setPending(false);
     if (reply.ok) setDone(true);
-    else setError(said(locale, reply.message));
+    else setError(said(locale, reply));
   }
 
   if (done) {
@@ -68,7 +69,7 @@ export function BookingManageCancel({ token, locale = "he" }: { token: string; l
   const m = customerTexts(locale).manage;
   async function cancel(): Promise<ActionResult> {
     const reply = await post(token, { action: "cancel" }, locale);
-    return reply.ok ? { ok: true } : { ok: false, message: said(locale, reply.message) };
+    return reply.ok ? { ok: true } : { ok: false, message: said(locale, reply) };
   }
   return (
     <ConfirmButton
@@ -112,7 +113,7 @@ export function BookingManageChange({
     const reply = await post(token, { action: "change", starts_at: startsAt }, locale);
     setPending(false);
     if (!reply.ok) {
-      setError({ message: said(locale, reply.message, reply.slotTaken), slotTaken: reply.slotTaken });
+      setError({ message: said(locale, reply), slotTaken: reply.slotTaken });
       return;
     }
     const confirmation = confirmationFrom(reply.confirmation);

@@ -2,7 +2,7 @@ import { BrandScope } from "@/features/branding/components/brand-scope";
 import { OrgLogo } from "@/features/branding/components/org-logo";
 import { PayButton } from "@/features/payment-links/components/pay-button";
 import { BankSection } from "@/features/quotes/components/bank-section";
-import { customerFormat, type CustomerLocale } from "@/features/customer-locale/locale";
+import { customerFormat, typedDir, type CustomerLocale } from "@/features/customer-locale/locale";
 import { customerTexts, relabel } from "@/features/customer-locale/texts";
 
 import { type PublicStatement } from "../public";
@@ -48,7 +48,7 @@ export function StatementView({ data, logoUrl, locale = "he" }: { data: PublicSt
                 </span>
               </p>
             ) : null}
-            {business.address ? <p>{business.address}</p> : null}
+            {business.address ? <p dir={typedDir(locale)}>{business.address}</p> : null}
             {business.phone || business.email ? (
               <p className="flex flex-wrap gap-x-3">
                 {business.phone ? <span dir="ltr">{business.phone}</span> : null}

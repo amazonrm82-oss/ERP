@@ -13,8 +13,8 @@ import { addDays, fromParam, slotsByDay } from "@/features/booking/public";
 import { getPublicBooking } from "@/features/booking/public-server";
 import { clientIp } from "@/lib/keyed-ip-hash";
 import { BrandScope } from "@/features/branding/components/brand-scope";
-import { HebrewOnlyNote, LocaleRoot } from "@/features/customer-locale/components/locale-root";
-import { customerFormat, isCustomerLocale, resolveCustomerLocale } from "@/features/customer-locale/locale";
+import { HebrewOnlyNote, HebrewPart, LocaleRoot } from "@/features/customer-locale/components/locale-root";
+import { customerFormat, isCustomerLocale, resolveCustomerLocale, typedDir } from "@/features/customer-locale/locale";
 import { customerTexts } from "@/features/customer-locale/texts";
 import { PublicBrandHeader, PublicPageFooter } from "@/features/branding/components/public-page";
 import { logoPublicUrl } from "@/features/branding/logo";
@@ -140,7 +140,7 @@ export default async function PublicBookingPage({ params, searchParams }: Props)
               <h2 id="booking-branch" className="font-semibold">
                 {b.branch(page.branch.name)}
               </h2>
-              {page.branch.address ? <p className="mt-1 break-words text-ink-soft">{page.branch.address}</p> : null}
+              {page.branch.address ? <p dir={typedDir(locale)} className="mt-1 break-words text-ink-soft">{page.branch.address}</p> : null}
               {hoursLines(page.branch.hours, b.weekdays).length > 0 ? (
                 <ul className="mt-2 space-y-0.5 text-sm text-ink-soft" aria-label={b.hours}>
                   {hoursLines(page.branch.hours, b.weekdays).map((line) => (
@@ -166,7 +166,9 @@ export default async function PublicBookingPage({ params, searchParams }: Props)
               {/* LEGAL-2 (4): the privacy notice (section 11) */}
               <>
                 <HebrewOnlyNote text={tx.legal.translationNote} className="text-sm text-ink-soft print:hidden" />
-                <PublicPrivacyNotice contact={page.notice ?? { business: page.business || null, email: null, phone: null }} className="text-sm leading-relaxed text-ink-soft" />
+                <HebrewPart locale={locale}>
+                  <PublicPrivacyNotice contact={page.notice ?? { business: page.business || null, email: null, phone: null }} className="text-sm leading-relaxed text-ink-soft" />
+                </HebrewPart>
               </>
             </section>
           ) : (

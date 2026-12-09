@@ -1,9 +1,12 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { HebrewOnlyNote, LocaleRoot } from "@/features/customer-locale/components/locale-root";
-import { answeredLocale, customerFormat, localReply, resolveCustomerLocale } from "@/features/customer-locale/locale";
+import { HebrewOnlyNote, HebrewPart, LocaleRoot } from "@/features/customer-locale/components/locale-root";
+import { answeredLocale, customerFormat, localReply, own, resolveCustomerLocale, typedDir } from "@/features/customer-locale/locale";
 import { CUSTOMER_TEXTS, EN_TEXTS_VERSION, relabel } from "@/features/customer-locale/texts";
 import { formatDate, formatMoney } from "@/lib/format";
 
@@ -78,6 +81,19 @@ describe("customer page dictionaries", () => {
   });
 });
 
+describe("the booking routes' replies", () => {
+  it("every reply code of the booking routes has English words", () => {
+    const source = readFileSync(join(process.cwd(), "src/features/booking/public-server.ts"), "utf8");
+    const block = /const MESSAGES = \{([\s\S]*?)\} as const;/.exec(source)?.[1] ?? "";
+    const codes = [...block.matchAll(/^\s+(\w+):/gm)].map((m) => m[1]);
+    expect(codes.length).toBeGreaterThan(5);
+    const en = CUSTOMER_TEXTS.en.booking.replies as Record<string, string>;
+    for (const code of codes) expect(Object.hasOwn(en, code), code).toBe(true);
+    // and every refusal names its code
+    expect(source).not.toMatch(/\{ ok: false, message: MESSAGES\./);
+  });
+});
+
 describe("the page's language", () => {
   it("?lang wins, then the customer's language, then the browser's (only English), else Hebrew", () => {
     expect(resolveCustomerLocale({ override: "en", answered: "he" })).toBe("en");
@@ -114,6 +130,14 @@ describe("the page's language", () => {
     expect(localReply({ closed: "Closed", failed: "Failed" }, "closed", "נסגר")).toBe("Closed");
     expect(localReply({ closed: "Closed", failed: "Failed" }, "unknown", "נסגר")).toBe("Failed");
     expect(localReply({ closed: "Closed" }, undefined, "נסגר")).toBe("נסגר");
+    // a status that names an inherited property never reads it
+    expect(localReply({ closed: "Closed" }, "constructor", "נסגר")).toBe("נסגר");
+    expect(localReply({ closed: "Closed" }, "__proto__", "נסגר")).toBe("נסגר");
+    expect(own({ a: 1 }, "toString")).toBeUndefined();
+    expect(own({ a: 1 }, "a")).toBe(1);
+    expect(own({ a: 1 }, null)).toBeUndefined();
+    expect(CUSTOMER_TEXTS.en.booking.format("constructor")).toBe("");
+    expect(CUSTOMER_TEXTS.en.orderPage.status("toString" as never)).toBe("Order status: toString.");
   });
 });
 
@@ -146,6 +170,14 @@ describe("the page's root", () => {
     expect(renderToStaticMarkup(LocaleRoot({ locale: "en", children: main }))).toBe(
       '<div lang="en" dir="ltr"><main>x</main></div>',
     );
+    // a Hebrew part of an English page (legal wording, the privacy notice) says it is Hebrew, right to left
+    const notice = createElement("p", null, "הודעה");
+    expect(renderToStaticMarkup(HebrewPart({ locale: "he", children: notice }))).toBe("<p>הודעה</p>");
+    expect(renderToStaticMarkup(HebrewPart({ locale: "en", children: notice }))).toBe('<div lang="he" dir="rtl"><p>הודעה</p></div>');
+    // what the business typed: "auto" only on an English page, no attribute on a Hebrew one
+    expect(typedDir("en")).toBe("auto");
+    expect(typedDir("he")).toBeUndefined();
+    expect(renderToStaticMarkup(createElement("p", { dir: typedDir("he") }, "x"))).toBe("<p>x</p>");
     expect(renderToStaticMarkup(createElement(HebrewOnlyNote, { text: null }))).toBe("");
     expect(renderToStaticMarkup(createElement(HebrewOnlyNote, { text: "In Hebrew only" }))).toBe('<p lang="en">In Hebrew only</p>');
   });

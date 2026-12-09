@@ -3,8 +3,8 @@ import { headers } from "next/headers";
 
 import { NoteText } from "@/features/activities/components/note-text";
 import { BrandScope } from "@/features/branding/components/brand-scope";
-import { HebrewOnlyNote, LocaleRoot } from "@/features/customer-locale/components/locale-root";
-import { resolveCustomerLocale } from "@/features/customer-locale/locale";
+import { HebrewOnlyNote, HebrewPart, LocaleRoot } from "@/features/customer-locale/components/locale-root";
+import { resolveCustomerLocale, typedDir } from "@/features/customer-locale/locale";
 import { customerTexts } from "@/features/customer-locale/texts";
 import { PublicBrandHeader, PublicPageFooter } from "@/features/branding/components/public-page";
 import { logoPublicUrl } from "@/features/branding/logo";
@@ -120,7 +120,7 @@ export default async function PublicSignaturePage({ params, searchParams }: Prop
             <p className="text-sm text-ink-soft">{s.validUntil(signatureDayText(page.expiresAt, page.timeZone, dateTag))}</p>
           ) : null}
           {page.status === "signed" && page.textErased ? <p className="text-sm text-ink-soft">{s.textErased}</p> : null}
-          <article className="rounded-lg border border-line bg-surface p-4 sm:p-6">
+          <article dir={typedDir(locale)} className="rounded-lg border border-line bg-surface p-4 sm:p-6">
             <NoteText text={page.body} className="text-md text-ink" />
           </article>
           {page.fingerprint ? (
@@ -129,7 +129,9 @@ export default async function PublicSignaturePage({ params, searchParams }: Prop
               {/* LEGAL-2 (4): the privacy notice (section 11) */}
               <>
                 <HebrewOnlyNote text={tx.legal.translationNote} className="text-sm text-ink-soft print:hidden" />
-                <PublicPrivacyNotice contact={{ business: page.business, email: null, phone: page.phone }} className="text-sm leading-relaxed text-ink-soft" />
+                <HebrewPart locale={locale}>
+                  <PublicPrivacyNotice contact={{ business: page.business, email: null, phone: page.phone }} className="text-sm leading-relaxed text-ink-soft" />
+                </HebrewPart>
               </>
             </>
           ) : null}

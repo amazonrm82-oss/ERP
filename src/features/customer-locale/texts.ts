@@ -7,7 +7,7 @@ import { ORDER_STATUS_LABELS } from "@/features/orders/schema";
 import { WEEKDAYS } from "@/features/profile/working-hours";
 import { RATE_LIMITED_PAGE_TEXT } from "@/lib/public-rate-limit";
 
-import type { CustomerLocale } from "./locale";
+import { own, type CustomerLocale } from "./locale";
 
 // HEB-07: the fixed words of the customer pages, Hebrew and English. The Hebrew entries ARE today's texts, character for
 // character (tests/unit/customer-locale-hebrew-unchanged.test.ts renders the components against fixtures written before
@@ -259,7 +259,7 @@ const he = {
     booked: "הפגישה נקבעה",
     moved: "הפגישה הועברה",
     with: (rep: string) => ` עם ${rep}`,
-    format: (code: string) => MEETING_TYPE_LABEL[code] ?? "",
+    format: (code: string) => own(MEETING_TYPE_LABEL, code) ?? "",
     addToCalendar: "הוספה ליומן",
     personalLink: "קישור אישי לביטול או לשינוי",
     keepLink: "כדאי לשמור אותו: הוא מוצג רק עכשיו.",
@@ -391,7 +391,7 @@ const en: CustomerTexts = {
     notes: "Notes",
     terms: "Terms",
     discountInline: (d: string) => `, discount ${d}`,
-    billing: (code) => EN_BILLING[code] ?? code,
+    billing: (code) => own(EN_BILLING, code) ?? code,
     servedFor: (name: string) => `For: ${name}`,
     bundleParts: "Bundle items",
     scheduleTitle: "Payment schedule",
@@ -455,7 +455,7 @@ const en: CustomerTexts = {
     accepted: "You approved the order",
     rejected: "You declined the order",
     on: (d: string) => ` on ${d}.`,
-    status: (code) => `Order status: ${EN_ORDER_STATUS[code] ?? code}.`,
+    status: (code) => `Order status: ${own(EN_ORDER_STATUS, code) ?? code}.`,
   },
   decision: {
     quoteTitle: "Your answer to the quote",
@@ -610,7 +610,7 @@ const en: CustomerTexts = {
     booked: "The meeting is booked",
     moved: "The meeting was moved",
     with: (rep: string) => ` with ${rep}`,
-    format: (code: string) => EN_MEETING_FORMAT[code] ?? "",
+    format: (code: string) => own(EN_MEETING_FORMAT, code) ?? "",
     addToCalendar: "Add to calendar",
     personalLink: "Your personal link to cancel or change",
     keepLink: "Keep it: it is shown only now.",
@@ -625,8 +625,19 @@ const en: CustomerTexts = {
       { key: "fri", label: "Friday" },
       { key: "sat", label: "Saturday" },
     ],
+    // by the booking routes' reply code (the keys of their Hebrew MESSAGES) or a field's name
     replies: {
-      slot_taken: "This time was just taken. Please choose another time.",
+      slotTaken: "This time is no longer free. Please choose another time.",
+      notFound: "The page was not found or is not active.",
+      notConfigured: "Booking is not set up yet.",
+      unavailable: "This cannot be done right now.",
+      badRequest: "We could not read the details that were sent.",
+      tooLarge: "The details that were sent are too long.",
+      rateLimited: "Too many tries in a short time. Please try again in a few minutes.",
+      closed: "Booking on this page is closed for now. Please try again in an hour.",
+      tooLate: "The meeting can no longer be cancelled or changed here. To cancel, please call the business.",
+      confirmClosed: "This meeting can no longer be confirmed: it has started or was cancelled.",
+      error: "Something went wrong. Please try again in a moment.",
       invalid: "Some details are missing or not valid. Please check and try again.",
       failed: "Something went wrong. Please try again in a moment.",
       full_name: "Please write a name.",
@@ -682,5 +693,5 @@ export function relabel(locale: CustomerLocale, kind: "documentTypes" | "payment
   if (locale === "he") return hebrew;
   const source = he[kind];
   const code = Object.keys(source).find((key) => source[key] === hebrew);
-  return code ? (CUSTOMER_TEXTS[locale][kind][code] ?? hebrew) : hebrew;
+  return code ? (own(CUSTOMER_TEXTS[locale][kind], code) ?? hebrew) : hebrew;
 }

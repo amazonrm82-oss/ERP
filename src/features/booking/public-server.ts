@@ -82,9 +82,12 @@ const FIELD_ERRORS: Record<string, { field: string; message: string }> = {
   "booking:answer": { field: "answers", message: "יש לענות על השאלות שמסומנות כחובה." },
 };
 
+// HEB-07: every refusal also names its key in MESSAGES, so an English page shows its own words for it
+type BookingReplyCode = keyof typeof MESSAGES;
+
 export type BookingReply =
   | { ok: true; confirmation: ReturnType<typeof confirmationFrom> }
-  | { ok: false; message: string; field?: string; slotTaken?: boolean };
+  | { ok: false; message: string; code?: BookingReplyCode; field?: string; slotTaken?: boolean };
 
 const json = (status: number, reply: BookingReply) => Response.json(reply, { status, headers: { "Cache-Control": "no-store" } });
 
@@ -94,23 +97,23 @@ function text(value: unknown, max: number): string | null {
 
 /** POST /api/forms/booking/<token>: one booking, as JSON (the page's own script posts it). */
 export async function handleBooking(request: Request, token: string): Promise<Response> {
-  if (!TOKEN.test(token)) return json(404, { ok: false, message: MESSAGES.notFound });
+  if (!TOKEN.test(token)) return json(404, { ok: false, code: "notFound", message: MESSAGES.notFound });
   const service = createServiceClient();
-  if (!service) return json(503, { ok: false, message: MESSAGES.notConfigured });
-  if (Number(request.headers.get("content-length") ?? 0) > MAX_BODY_BYTES) return json(413, { ok: false, message: MESSAGES.tooLarge });
+  if (!service) return json(503, { ok: false, code: "notConfigured", message: MESSAGES.notConfigured });
+  if (Number(request.headers.get("content-length") ?? 0) > MAX_BODY_BYTES) return json(413, { ok: false, code: "tooLarge", message: MESSAGES.tooLarge });
   let body: Record<string, unknown>;
   try {
     const raw = await request.text();
-    if (raw.length > MAX_BODY_BYTES) return json(413, { ok: false, message: MESSAGES.tooLarge });
+    if (raw.length > MAX_BODY_BYTES) return json(413, { ok: false, code: "tooLarge", message: MESSAGES.tooLarge });
     const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return json(400, { ok: false, message: MESSAGES.badRequest });
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return json(400, { ok: false, code: "badRequest", message: MESSAGES.badRequest });
     body = parsed as Record<string, unknown>;
   } catch {
-    return json(400, { ok: false, message: MESSAGES.badRequest });
+    return json(400, { ok: false, code: "badRequest", message: MESSAGES.badRequest });
   }
 
   const startsAt = text(body.starts_at, 40);
-  if (!startsAt || Number.isNaN(Date.parse(startsAt))) return json(400, { ok: false, message: MESSAGES.slotTaken, slotTaken: true });
+  if (!startsAt || Number.isNaN(Date.parse(startsAt))) return json(400, { ok: false, code: "slotTaken", message: MESSAGES.slotTaken, slotTaken: true });
   const startedAt = Number(body[STARTED_AT_FIELD]);
   const isSpam = text(body[HONEYPOT_FIELD], 200) !== null || (Number.isFinite(startedAt) && startedAt > 0 && Date.now() - startedAt < MIN_FILL_MS);
   const answersIn = body.answers && typeof body.answers === "object" && !Array.isArray(body.answers) ? (body.answers as Record<string, unknown>) : {};
@@ -138,20 +141,20 @@ export async function handleBooking(request: Request, token: string): Promise<Re
     p_is_spam: isSpam,
   });
   if (error) {
-    if (error.code === "P0002") return json(404, { ok: false, message: MESSAGES.notFound });
-    if (error.hint === "rate_limited") return rateLimitedJson({ ok: false, message: MESSAGES.rateLimited });
+    if (error.code === "P0002") return json(404, { ok: false, code: "notFound", message: MESSAGES.notFound });
+    if (error.hint === "rate_limited") return rateLimitedJson({ ok: false, code: "rateLimited", message: MESSAGES.rateLimited });
     // 200 failed attempts within an hour close the page for an hour (owner, 15 October 2026)
-    if (error.hint === "booking:closed") return rateLimitedJson({ ok: false, message: MESSAGES.closed }, { retryAfterSeconds: CLOSED_SECONDS });
-    if (error.hint === "booking:unavailable") return json(403, { ok: false, message: MESSAGES.unavailable });
+    if (error.hint === "booking:closed") return rateLimitedJson({ ok: false, code: "closed", message: MESSAGES.closed }, { retryAfterSeconds: CLOSED_SECONDS });
+    if (error.hint === "booking:unavailable") return json(403, { ok: false, code: "unavailable", message: MESSAGES.unavailable });
     const fieldError = error.hint ? FIELD_ERRORS[error.hint] : undefined;
     if (fieldError) return json(400, { ok: false, message: fieldError.message, field: fieldError.field });
     await serverLog("error", "booking.submit_failed", { code: error.code, error: error.message });
-    return json(500, { ok: false, message: MESSAGES.error });
+    return json(500, { ok: false, code: "error", message: MESSAGES.error });
   }
   // a time taken meanwhile, or one the page never offered, is answered (not raised) so the attempt stays counted
   const status = data && typeof data === "object" && !Array.isArray(data) ? (data as { status?: unknown }).status : null;
   if (status === "slot_taken" || status === "invalid_time") {
-    return json(409, { ok: false, message: MESSAGES.slotTaken, slotTaken: true });
+    return json(409, { ok: false, code: "slotTaken", message: MESSAGES.slotTaken, slotTaken: true });
   }
   // spam is answered like a booking, with nothing in it
   return json(200, { ok: true, confirmation: confirmationFrom(data) });
@@ -189,7 +192,7 @@ export type BookingManageReply =
   | { ok: true; cancelled: true }
   | { ok: true; confirmed: true }
   | { ok: true; confirmation: ReturnType<typeof confirmationFrom> }
-  | { ok: false; message: string; slotTaken?: boolean; tooLate?: boolean };
+  | { ok: false; message: string; code?: BookingReplyCode; slotTaken?: boolean; tooLate?: boolean };
 
 const manageJson = (status: number, reply: BookingManageReply) => Response.json(reply, { status, headers: { "Cache-Control": "no-store" } });
 
@@ -198,19 +201,19 @@ const manageJson = (status: number, reply: BookingManageReply) => Response.json(
  * public.booking_manage_confirm) or {"action": "change", "starts_at": "…"}.
  */
 export async function handleBookingManage(request: Request, token: string): Promise<Response> {
-  if (!MANAGE_TOKEN.test(token)) return markNotFound(manageJson(404, { ok: false, message: MESSAGES.notFound }));
+  if (!MANAGE_TOKEN.test(token)) return markNotFound(manageJson(404, { ok: false, code: "notFound", message: MESSAGES.notFound }));
   const service = createServiceClient();
-  if (!service) return manageJson(503, { ok: false, message: MESSAGES.notConfigured });
-  if (Number(request.headers.get("content-length") ?? 0) > MAX_BODY_BYTES) return manageJson(413, { ok: false, message: MESSAGES.tooLarge });
+  if (!service) return manageJson(503, { ok: false, code: "notConfigured", message: MESSAGES.notConfigured });
+  if (Number(request.headers.get("content-length") ?? 0) > MAX_BODY_BYTES) return manageJson(413, { ok: false, code: "tooLarge", message: MESSAGES.tooLarge });
   let body: Record<string, unknown>;
   try {
     const raw = await request.text();
-    if (raw.length > MAX_BODY_BYTES) return manageJson(413, { ok: false, message: MESSAGES.tooLarge });
+    if (raw.length > MAX_BODY_BYTES) return manageJson(413, { ok: false, code: "tooLarge", message: MESSAGES.tooLarge });
     const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return manageJson(400, { ok: false, message: MESSAGES.badRequest });
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return manageJson(400, { ok: false, code: "badRequest", message: MESSAGES.badRequest });
     body = parsed as Record<string, unknown>;
   } catch {
-    return manageJson(400, { ok: false, message: MESSAGES.badRequest });
+    return manageJson(400, { ok: false, code: "badRequest", message: MESSAGES.badRequest });
   }
   const ipHash = keyedIpHash(clientIp(request.headers));
   let result;
@@ -220,30 +223,30 @@ export async function handleBookingManage(request: Request, token: string): Prom
     result = await service.rpc("booking_manage_confirm", { p_token: token, p_ip_hash: ipHash });
   } else if (body.action === "change") {
     const startsAt = text(body.starts_at, 40);
-    if (!startsAt || Number.isNaN(Date.parse(startsAt))) return manageJson(400, { ok: false, message: MESSAGES.slotTaken, slotTaken: true });
+    if (!startsAt || Number.isNaN(Date.parse(startsAt))) return manageJson(400, { ok: false, code: "slotTaken", message: MESSAGES.slotTaken, slotTaken: true });
     result = await service.rpc("booking_manage_change", { p_token: token, p_starts_at: new Date(startsAt).toISOString(), p_ip_hash: ipHash });
   } else {
-    return manageJson(400, { ok: false, message: MESSAGES.badRequest });
+    return manageJson(400, { ok: false, code: "badRequest", message: MESSAGES.badRequest });
   }
   const { data, error } = result;
   if (error) {
-    if (error.code === "P0002") return markNotFound(manageJson(404, { ok: false, message: MESSAGES.notFound }));
-    if (error.hint === "rate_limited") return rateLimitedJson({ ok: false, message: MESSAGES.rateLimited });
-    if (error.hint === "booking:closed") return rateLimitedJson({ ok: false, message: MESSAGES.closed }, { retryAfterSeconds: CLOSED_SECONDS });
-    if (error.hint === "booking:too_late") return manageJson(409, { ok: false, message: MESSAGES.tooLate, tooLate: true });
-    if (error.hint === "booking:confirm_closed") return manageJson(409, { ok: false, message: MESSAGES.confirmClosed });
-    if (error.hint === "booking:unavailable") return manageJson(403, { ok: false, message: MESSAGES.unavailable });
+    if (error.code === "P0002") return markNotFound(manageJson(404, { ok: false, code: "notFound", message: MESSAGES.notFound }));
+    if (error.hint === "rate_limited") return rateLimitedJson({ ok: false, code: "rateLimited", message: MESSAGES.rateLimited });
+    if (error.hint === "booking:closed") return rateLimitedJson({ ok: false, code: "closed", message: MESSAGES.closed }, { retryAfterSeconds: CLOSED_SECONDS });
+    if (error.hint === "booking:too_late") return manageJson(409, { ok: false, code: "tooLate", message: MESSAGES.tooLate, tooLate: true });
+    if (error.hint === "booking:confirm_closed") return manageJson(409, { ok: false, code: "confirmClosed", message: MESSAGES.confirmClosed });
+    if (error.hint === "booking:unavailable") return manageJson(403, { ok: false, code: "unavailable", message: MESSAGES.unavailable });
     await serverLog("error", "booking.manage_failed", { code: error.code, error: error.message });
-    return manageJson(500, { ok: false, message: MESSAGES.error });
+    return manageJson(500, { ok: false, code: "error", message: MESSAGES.error });
   }
   const status = data && typeof data === "object" && !Array.isArray(data) ? (data as { status?: unknown }).status : null;
   if (status === "cancelled") return manageJson(200, { ok: true, cancelled: true });
   if (status === "confirmed") return manageJson(200, { ok: true, confirmed: true });
-  if (status === "slot_taken" || status === "invalid_time") return manageJson(409, { ok: false, message: MESSAGES.slotTaken, slotTaken: true });
+  if (status === "slot_taken" || status === "invalid_time") return manageJson(409, { ok: false, code: "slotTaken", message: MESSAGES.slotTaken, slotTaken: true });
   const confirmation = confirmationFrom(data);
   if (!confirmation) {
     await serverLog("error", "booking.manage_change_no_booking");
-    return manageJson(500, { ok: false, message: MESSAGES.error });
+    return manageJson(500, { ok: false, code: "error", message: MESSAGES.error });
   }
   return manageJson(200, { ok: true, confirmation });
 }

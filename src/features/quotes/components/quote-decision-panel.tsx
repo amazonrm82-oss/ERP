@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { FormError, FormNotice } from "@/components/ui/feedback";
 import { Checkbox, TextareaField, TextField } from "@/components/ui/field";
 
+import { HebrewPart } from "@/features/customer-locale/components/locale-root";
 import { localReply, type CustomerLocale } from "@/features/customer-locale/locale";
 import { customerTexts } from "@/features/customer-locale/texts";
 import { ORDER_ACCEPT_WORDING } from "@/features/orders/public";
@@ -163,7 +164,10 @@ export function QuoteDecisionPanel({ token, fingerprint, subject = "quote", choi
             )}
           </fieldset>
           {/* DRAFT wording until the lawyer edits it (ACCEPT_WORDING, ORDER_ACCEPT_WORDING) */}
-          <Checkbox label={texts.wording} checked={agreed} onChange={(event) => setAgreed(event.currentTarget.checked)} />
+          {/* HEB-07: the wording stays Hebrew (a registered version); on an English page it is marked as a Hebrew part */}
+          <HebrewPart locale={locale}>
+            <Checkbox label={texts.wording} checked={agreed} onChange={(event) => setAgreed(event.currentTarget.checked)} />
+          </HebrewPart>
           {wordingTranslation ? (
             <p lang="en" className="text-sm text-ink-soft">
               {wordingTranslation}

@@ -1,4 +1,4 @@
-import { customerFormat, localeTag, type CustomerLocale } from "@/features/customer-locale/locale";
+import { customerFormat, localeTag, typedDir, type CustomerLocale } from "@/features/customer-locale/locale";
 import { customerTexts } from "@/features/customer-locale/texts";
 
 import { type PublicDocument } from "../public";
@@ -53,7 +53,7 @@ export function DocumentView({ doc, locale = "he" }: { doc: Extract<PublicDocume
           <ul className="space-y-2 sm:hidden print:hidden">
             {doc.lines.map((line) => (
               <li key={line.key} className="space-y-1 rounded-md border border-line p-3 text-sm">
-                <p className="font-medium break-words">{line.description}</p>
+                <p dir={typedDir(locale)} className="font-medium break-words">{line.description}</p>
                 <p className="flex flex-wrap justify-between gap-2 text-ink-soft">
                   <span>
                     {quantityText(line.quantity)} × {f.money(line.unitPriceAgorot)}
@@ -89,7 +89,7 @@ export function DocumentView({ doc, locale = "he" }: { doc: Extract<PublicDocume
               <tbody>
                 {doc.lines.map((line) => (
                   <tr key={line.key} className="border-b border-line">
-                    <td className="px-2 py-2 break-words">
+                    <td dir={typedDir(locale)} className="px-2 py-2 break-words">
                       {line.description}
                       {line.vatExempt ? <span className="text-ink-soft"> ({t.vatExempt})</span> : null}
                     </td>

@@ -6,7 +6,7 @@ import { cache } from "react";
 
 import { buttonClasses } from "@/components/ui/button";
 import { BrandScope } from "@/features/branding/components/brand-scope";
-import { HebrewOnlyNote, LocaleRoot } from "@/features/customer-locale/components/locale-root";
+import { HebrewOnlyNote, HebrewPart, LocaleRoot } from "@/features/customer-locale/components/locale-root";
 import { customerFormat, resolveCustomerLocale } from "@/features/customer-locale/locale";
 import { customerTexts } from "@/features/customer-locale/texts";
 import { PublicBrandHeader, PublicPageFooter } from "@/features/branding/components/public-page";
@@ -271,7 +271,9 @@ export default async function PublicQuotePage({ params, searchParams }: Props) {
           {fingerprint || page.quote.status === "sent" || page.quote.status === "viewed" || page.quote.status === "accepted" ? (
             <>
               <HebrewOnlyNote text={tx.legal.translationNote} className="text-sm text-ink-soft print:hidden" />
-              <PublicPrivacyNotice contact={{ business: page.business.name, email: page.design.showBusinessDetails ? page.business.email : null, phone: page.design.showBusinessDetails ? page.business.phone : null }} className="text-sm leading-relaxed text-ink-soft print:hidden" />
+              <HebrewPart locale={locale}>
+                <PublicPrivacyNotice contact={{ business: page.business.name, email: page.design.showBusinessDetails ? page.business.email : null, phone: page.design.showBusinessDetails ? page.business.phone : null }} className="text-sm leading-relaxed text-ink-soft print:hidden" />
+              </HebrewPart>
             </>
           ) : null}
           <PublicPageFooter builtWith={page.builtWith} className="print:hidden" locale={locale} />

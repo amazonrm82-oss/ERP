@@ -45,6 +45,10 @@ function firstLanguage(header: string): string | null {
   return best ? best.tag.slice(0, 2) : null;
 }
 
+/** HEB-07: the direction of text the business typed (a title, a line name, notes, terms): on an English page the browser
+ * decides by the text itself ("auto"); on a Hebrew page nothing is added, so the page renders as before. */
+export const typedDir = (locale: CustomerLocale): "auto" | undefined => (locale === "en" ? "auto" : undefined);
+
 /** The page's direction and its lang attribute. */
 export const localeDir = (locale: CustomerLocale): "rtl" | "ltr" => (locale === "en" ? "ltr" : "rtl");
 export const localeTag = (locale: CustomerLocale): string => (locale === "en" ? "en-IL" : "he-IL");
@@ -99,10 +103,15 @@ const EN_FORMAT: CustomerFormat = {
 
 export const customerFormat = (locale: CustomerLocale = "he"): CustomerFormat => (locale === "en" ? EN_FORMAT : HE_FORMAT);
 
+/** A map's own entry for a key that came from outside (a route's status, a stored code): never an inherited property. */
+export function own<T>(map: Record<string, T>, key: string | null | undefined): T | undefined {
+  return key != null && Object.hasOwn(map, key) ? map[key] : undefined;
+}
+
 /** The answer of a route by its status in the page's language; Hebrew (no map) keeps the route's own message. */
 export function localReply(map: Record<string, string> | null, status: string | undefined, message: string, fallback = "failed"): string {
   if (!map) return message;
-  return (status && map[status]) || map[fallback] || message;
+  return own(map, status) || own(map, fallback) || message;
 }
 
 /** `{ locale }` when a page function's answer carries one ('he' or 'en'), else nothing (an older answer, or the staff view). */

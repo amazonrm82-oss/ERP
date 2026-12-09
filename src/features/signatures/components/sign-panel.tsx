@@ -8,6 +8,7 @@ import { FormError, FormNotice } from "@/components/ui/feedback";
 import { DateField } from "@/components/ui/date-picker";
 import { Checkbox, SelectField, TextField } from "@/components/ui/field";
 import { signerValuesProblem, signerValuesToSend, SIGNER_VALUE_MAX, type SignerField } from "@/features/document-templates/signer-fields";
+import { HebrewPart } from "@/features/customer-locale/components/locale-root";
 import { localReply, type CustomerLocale } from "@/features/customer-locale/locale";
 import { customerTexts, type CustomerTexts } from "@/features/customer-locale/texts";
 import { SignaturePad } from "@/features/quotes/components/signature-pad";
@@ -134,7 +135,10 @@ export function SignPanel({ token, fingerprint, send, evidence, done, fields = [
           )}
         </fieldset>
         {/* DRAFT wording until the lawyer edits it (SIGN_WORDING, SIGN_WORDING_VERSION) */}
-        <Checkbox label={SIGN_WORDING} checked={agreed} onChange={(event) => setAgreed(event.currentTarget.checked)} />
+        {/* HEB-07: the wording stays Hebrew (a registered version); on an English page it is marked as a Hebrew part */}
+        <HebrewPart locale={locale}>
+          <Checkbox label={SIGN_WORDING} checked={agreed} onChange={(event) => setAgreed(event.currentTarget.checked)} />
+        </HebrewPart>
         {s.wordingTranslation ? (
           <p lang="en" className="text-sm text-ink-soft">
             {s.wordingTranslation}

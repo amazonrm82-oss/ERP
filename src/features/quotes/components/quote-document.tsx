@@ -1,7 +1,7 @@
 import { BrandScope } from "@/features/branding/components/brand-scope";
 import { OrgLogo } from "@/features/branding/components/org-logo";
 import { BundleItemsList } from "@/features/products/components/bundle-items-list";
-import { customerFormat, type CustomerFormat, type CustomerLocale } from "@/features/customer-locale/locale";
+import { customerFormat, typedDir, type CustomerFormat, type CustomerLocale } from "@/features/customer-locale/locale";
 import { customerTexts, type CustomerTexts } from "@/features/customer-locale/texts";
 
 import type { QuoteDocumentData } from "../design-server";
@@ -33,6 +33,8 @@ export function QuoteDocument({ data, headingLevel = 1, locale = "he" }: { data:
   const t = texts.doc;
   const q = texts.quoteDoc;
   const f = customerFormat(locale);
+  // HEB-07: what the business typed reads in its own direction on an English page (nothing added on a Hebrew page)
+  const auto = typedDir(locale);
   const servedFor = (name: string | null | undefined) => (name?.trim() ? t.servedFor(name.trim()) : null);
   // FXA-09: one main heading per page; a page that has its own main heading shows the quote's title a level lower
   const Title = (["h1", "h2", "h3"] as const)[headingLevel - 1];
@@ -89,7 +91,7 @@ export function QuoteDocument({ data, headingLevel = 1, locale = "he" }: { data:
           </div>
         </header>
 
-        {design.headerText ? <p className="text-md whitespace-pre-line">{design.headerText}</p> : null}
+        {design.headerText ? <p dir={auto} className="text-md whitespace-pre-line">{design.headerText}</p> : null}
 
         <section aria-label={q.details} className="flex flex-wrap justify-between gap-4">
           <div className="min-w-0 space-y-0.5 text-sm">
@@ -112,7 +114,7 @@ export function QuoteDocument({ data, headingLevel = 1, locale = "he" }: { data:
                     </span>
                   </p>
                 ) : null}
-                {customer.address ? <p>{customer.address}</p> : null}
+                {customer.address ? <p dir={auto}>{customer.address}</p> : null}
                 {customer.email ? <p dir="ltr" className="text-start">{customer.email}</p> : null}
               </>
             ) : (
@@ -165,7 +167,7 @@ export function QuoteDocument({ data, headingLevel = 1, locale = "he" }: { data:
                         <p className="font-medium">
                           <bdi>{line.name}</bdi>
                         </p>
-                        {line.description ? <p className="whitespace-pre-line text-ink-soft">{line.description}</p> : null}
+                        {line.description ? <p dir={auto} className="whitespace-pre-line text-ink-soft">{line.description}</p> : null}
                         {servedFor(line.recipientName) ? (
                           <p className="text-ink-soft">
                             <bdi>{servedFor(line.recipientName)}</bdi>
@@ -205,7 +207,7 @@ export function QuoteDocument({ data, headingLevel = 1, locale = "he" }: { data:
                       </p>
                       <span className={`shrink-0 font-medium tabular-nums ${isCounted(line) ? "" : "text-ink-soft"}`}>{f.money(line.totalAgorot)}</span>
                     </div>
-                    {line.description ? <p className="whitespace-pre-line text-ink-soft">{line.description}</p> : null}
+                    {line.description ? <p dir={auto} className="whitespace-pre-line text-ink-soft">{line.description}</p> : null}
                     {servedFor(line.recipientName) ? (
                       <p className="text-ink-soft">
                         <bdi>{servedFor(line.recipientName)}</bdi>
@@ -268,18 +270,18 @@ export function QuoteDocument({ data, headingLevel = 1, locale = "he" }: { data:
         {quote.notes ? (
           <section aria-label={t.notes} className="space-y-1" data-print-keep="">
             <h2 className="text-sm font-semibold">{t.notes}</h2>
-            <p className="text-sm whitespace-pre-line">{quote.notes}</p>
+            <p dir={auto} className="text-sm whitespace-pre-line">{quote.notes}</p>
           </section>
         ) : null}
         {quote.terms ? (
           <section aria-label={t.terms} className="space-y-1">
             <h2 className="text-sm font-semibold">{t.terms}</h2>
-            <p className="text-sm whitespace-pre-line">{quote.terms}</p>
+            <p dir={auto} className="text-sm whitespace-pre-line">{quote.terms}</p>
           </section>
         ) : null}
 
         {design.footerText ? (
-          <footer className="border-t border-line pt-3 text-sm whitespace-pre-line text-ink-soft">{design.footerText}</footer>
+          <footer dir={auto} className="border-t border-line pt-3 text-sm whitespace-pre-line text-ink-soft">{design.footerText}</footer>
         ) : null}
       </article>
     </BrandScope>

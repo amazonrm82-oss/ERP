@@ -17,6 +17,19 @@ export function LocaleRoot({ locale, children }: { locale: CustomerLocale; child
 }
 
 /**
+ * HEB-07: a Hebrew part of an English page (a legal wording that stays in Hebrew, the privacy notice), marked as Hebrew and
+ * right to left for the reader and screen readers (WCAG 3.1.2, language of parts). Nothing on a Hebrew page.
+ */
+export function HebrewPart({ locale, children }: { locale: CustomerLocale; children: ReactNode }) {
+  if (locale === "he") return <>{children}</>;
+  return (
+    <div lang="he" dir="rtl">
+      {children}
+    </div>
+  );
+}
+
+/**
  * HEB-07: the privacy notice (LEGAL-2, a versioned legal wording) is shown in Hebrew only; an English page says so in a
  * line before it. Nothing on a Hebrew page.
  */

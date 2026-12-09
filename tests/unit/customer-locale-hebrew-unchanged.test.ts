@@ -176,3 +176,26 @@ describe("customer pages in Hebrew are unchanged (HEB-07)", () => {
     });
   }
 });
+
+describe("the same components in English (HEB-07)", () => {
+  const en = (name: string) => {
+    const [component, props] = CASES[name];
+    return renderToStaticMarkup(createElement(component, { ...props, locale: "en" }));
+  };
+
+  it("every component renders in English", () => {
+    for (const name of Object.keys(CASES)) expect(en(name), name).not.toBe("");
+  });
+
+  it("what the business typed reads in its own direction on an English page only", () => {
+    expect(en("quote-document")).toContain('dir="auto"');
+    expect(en("order-document")).toContain('dir="auto"');
+    expect(readFileSync(path.join(DIR, "quote-document.html"), "utf8")).not.toContain('dir="auto"');
+  });
+
+  it("the personal link of a booking made on the English page stays English", () => {
+    const props = { confirmation: booked, business: "עסק", startsAt: booked.startsAt, timeZone: "Asia/Jerusalem" };
+    expect(renderToStaticMarkup(createElement(Booked, { ...props, locale: "en" }))).toContain(`/f/book/manage/${"a".repeat(64)}?lang=en`);
+    expect(renderToStaticMarkup(createElement(Booked, { ...props, locale: "he" }))).not.toContain("?lang=");
+  });
+});

@@ -59,9 +59,15 @@ describe("customer locale on the customer pages (HEB-07)", () => {
       ).id,
     );
     expect(await locale(org, null, null, deal)).toBe("en");
-    // the named contact comes first
-    expect(await locale(org, none, null, deal)).toBe("en");
+    // the named contact decides alone: its empty preference is Hebrew even when the deal's contact prefers English
+    expect(await locale(org, none, null, deal)).toBe("he");
     expect(await locale(org, ar, null, deal)).toBe("he");
+    // the deal's contact decides alone over a lead, and an English lead counts only when no contact is found
+    const enLead = await lead(org, "en");
+    expect(await locale(org, null, enLead, deal)).toBe("en");
+    expect(await locale(org, none, enLead)).toBe("he");
+    // a named contact of another business is not found, so the deal's contact decides
+    expect(await locale(org, foreign, null, deal)).toBe("en");
   });
 
   it("is callable by no API role", async () => {

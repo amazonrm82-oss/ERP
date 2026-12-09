@@ -1,7 +1,7 @@
 import { BrandScope } from "@/features/branding/components/brand-scope";
 import { OrgLogo } from "@/features/branding/components/org-logo";
 import { BundleItemsList } from "@/features/products/components/bundle-items-list";
-import { customerFormat, type CustomerFormat, type CustomerLocale } from "@/features/customer-locale/locale";
+import { customerFormat, typedDir, type CustomerFormat, type CustomerLocale } from "@/features/customer-locale/locale";
 import { customerTexts, type CustomerTexts } from "@/features/customer-locale/texts";
 import { BILLING_LABELS } from "@/features/products/schema";
 import { BankSection } from "@/features/quotes/components/bank-section";
@@ -36,6 +36,8 @@ export function OrderDocument({ data, headingLevel = 1, locale = "he" }: { data:
   const t = texts.doc;
   const o = texts.orderDoc;
   const f = customerFormat(locale);
+  // HEB-07: what the business typed reads in its own direction on an English page (nothing added on a Hebrew page)
+  const auto = typedDir(locale);
   const servedFor = (name: string | null | undefined) => (name?.trim() ? t.servedFor(name.trim()) : null);
   const Title = (["h1", "h2", "h3"] as const)[headingLevel - 1];
   const { design, business, customer, order, lines } = data;
@@ -62,7 +64,7 @@ export function OrderDocument({ data, headingLevel = 1, locale = "he" }: { data:
                     </span>
                   </p>
                 ) : null}
-                {business.address ? <p>{business.address}</p> : null}
+                {business.address ? <p dir={auto}>{business.address}</p> : null}
                 {business.phone || business.email ? (
                   <p className="flex flex-wrap gap-x-3">
                     {business.phone ? <span dir="ltr">{business.phone}</span> : null}
@@ -90,7 +92,7 @@ export function OrderDocument({ data, headingLevel = 1, locale = "he" }: { data:
           </div>
         </header>
 
-        {design.headerText ? <p className="text-md whitespace-pre-line">{design.headerText}</p> : null}
+        {design.headerText ? <p dir={auto} className="text-md whitespace-pre-line">{design.headerText}</p> : null}
 
         <section aria-label={o.details} className="grid gap-4 sm:grid-cols-2">
           <div className="min-w-0 space-y-0.5 text-sm">
@@ -113,7 +115,7 @@ export function OrderDocument({ data, headingLevel = 1, locale = "he" }: { data:
                     </span>
                   </p>
                 ) : null}
-                {customer.address ? <p>{customer.address}</p> : null}
+                {customer.address ? <p dir={auto}>{customer.address}</p> : null}
                 {customer.email ? (
                   <p dir="ltr" className="text-start">
                     {customer.email}
@@ -127,7 +129,7 @@ export function OrderDocument({ data, headingLevel = 1, locale = "he" }: { data:
           {order.shippingAddress ? (
             <div className="min-w-0 space-y-0.5 text-sm">
               <p className="text-ink-soft">{o.shipping}</p>
-              <p className="whitespace-pre-line">{order.shippingAddress}</p>
+              <p dir={auto} className="whitespace-pre-line">{order.shippingAddress}</p>
             </div>
           ) : null}
         </section>
@@ -172,7 +174,7 @@ export function OrderDocument({ data, headingLevel = 1, locale = "he" }: { data:
                         <p className="font-medium">
                           <bdi>{line.name}</bdi>
                         </p>
-                        {line.description ? <p className="whitespace-pre-line text-ink-soft">{line.description}</p> : null}
+                        {line.description ? <p dir={auto} className="whitespace-pre-line text-ink-soft">{line.description}</p> : null}
                         {servedFor(line.recipientName) ? (
                           <p className="text-ink-soft">
                             <bdi>{servedFor(line.recipientName)}</bdi>
@@ -209,7 +211,7 @@ export function OrderDocument({ data, headingLevel = 1, locale = "he" }: { data:
                       </p>
                       <span className="shrink-0 font-medium tabular-nums">{f.money(line.totalAgorot)}</span>
                     </div>
-                    {line.description ? <p className="whitespace-pre-line text-ink-soft">{line.description}</p> : null}
+                    {line.description ? <p dir={auto} className="whitespace-pre-line text-ink-soft">{line.description}</p> : null}
                     {servedFor(line.recipientName) ? (
                       <p className="text-ink-soft">
                         <bdi>{servedFor(line.recipientName)}</bdi>
@@ -270,11 +272,11 @@ export function OrderDocument({ data, headingLevel = 1, locale = "he" }: { data:
         {order.notes ? (
           <section aria-label={t.notes} className="space-y-1" data-print-keep="">
             <h2 className="text-sm font-semibold">{t.notes}</h2>
-            <p className="text-sm whitespace-pre-line">{order.notes}</p>
+            <p dir={auto} className="text-sm whitespace-pre-line">{order.notes}</p>
           </section>
         ) : null}
 
-        {design.footerText ? <footer className="border-t border-line pt-3 text-sm whitespace-pre-line text-ink-soft">{design.footerText}</footer> : null}
+        {design.footerText ? <footer dir={auto} className="border-t border-line pt-3 text-sm whitespace-pre-line text-ink-soft">{design.footerText}</footer> : null}
       </article>
     </BrandScope>
   );
