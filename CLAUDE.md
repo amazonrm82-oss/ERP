@@ -222,7 +222,7 @@ and build this CRM here instead. The old code is preserved on the branch
   a company while the companies module is off answers 403 `module_off`; a statement timeout answers 503 like a lock timeout).
   `external_id` on companies, deals and products. The inner functions, `api_inner_ok`, `api_call` and the field lists were last
   redefined in 021452 (test 449 pins). Lead's choices recorded in DECISIONS.md.
-  In use (API-04 outgoing webhooks, owner (636) א; migrations 021456 (applied by the courier in eight statement-boundary parts, md5 of its 34 functions checked 9 December 2026) and 021457 (to be pasted by hand); an independent review and
+  In use (API-04 outgoing webhooks, owner (636) א; migrations 021456 (applied by the courier in eight statement-boundary parts, md5 of its 34 functions checked 9 December 2026) and 021457 (pasted by hand by the owner, md5 checked 9 December 2026); an independent review and
   three delta reviews): the OPS-04 worker (same route and secret) claims `webhook.deliver` (payload `{delivery_id}` only) in its LAST
   pass, after every other pass with their old budgets, starting batches of 20 (sent side by side, each send at most 10 s) for 12 s, so
   a run ends by about 75 s (about 145 s after the worst email; under `JOBS_RUN_MAX_MS`); during a long message backlog webhooks still get
@@ -3491,9 +3491,9 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   notices, the stored formula and roll-up readers, shares on merge/sample removal. Test 260's old-body comparison runs with a 90 s timeout
   (the restrictive policies' initplans; real reads measured unchanged). Applied by the courier and md5 checked 2 December 2026 (78
   functions with 021444). The advisor's findings on `set_member_custom_role`, `pipeline_access_open` and the other new definers are expected.
-- API keys (API-01, migration 021445; owner (522) ב, (527) ב, (639) א, (640) ב; question 641 open (638 ב waits on it); an independent review and a delta
+- API keys (API-01, migration 021445; owner (522) ב, (527) ב, (639) א, (640) ב, (641) ב; an independent review and a delta
   review; applied by the courier and md5 checked 2 December 2026): plan key `api_access` (pro and business; `app.plan_key_defaults` off;
-  `built: false` until the API exists, so `plans_public` is unchanged). `public.api_keys` (one member's key: name, shown prefix
+  built since 021450, which redefined `plans_public`). `public.api_keys` (one member's key: name, shown prefix
   `mxz_live_XXXX`, `read_only`, `objects` subset of lead|contact|company|deal|task|note|product = `app.api_key_objects()` = `API_KEY_OBJECTS`,
   optional expiry within 2 years, final revoke with reason manual|member_inactive|member_viewer, server-only `last_used_at`); the token's
   SHA-256 only in `app.api_key_secrets` (no grants), so it never reaches `audit_log`. `public.api_key_create` (definer: owners/admins of a
@@ -3502,8 +3502,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   returns the token once) and `public.api_key_revoke` (owners/admins or the key's member, no key needed, read-only business allowed). Clients
   read (owners/admins all, a member their own) and rename (owners/admins; names without control or invisible characters, `api_keys_guard`
   for every writer). Suspension or becoming a viewer revokes a member's keys (`memberships_api_keys_off`). Page `/settings/api-keys`.
-  THE FUTURE KEY CHECK (API-02) must refuse an expired or revoked key, an inactive member, a closed or read-only business for writes, and
-  write `last_used_at`. The advisor's findings on the two definers and `app.api_key_secrets` are expected.
+  The key check is built (`app.api_key_check`, 021450; "In use (API-02 …)" in hard rule 5). The advisor's findings on the two definers and `app.api_key_secrets` are expected.
 - Weekly review of 7 December 2026 (migrations 021446-021449, applied by the courier and md5 checked 7 December 2026; an independent review and a delta review): RVW-157 an approval judges a
   document on a deal by the DEAL's customer (`app.approval_customer`), a quote keeps the customer it was sent for in
   `app.quote_sent_customers` (server only) and the `app.quote_win` exemption and `quote_accept_deal`'s automatic win hold only while the
@@ -3515,6 +3514,14 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   and count as import work; RVW-162 the share window says what "צפייה" still allows (owner question 642). RVW-160 `take_task` and the
   team-task notice respect the custom role; RVW-164 `punch_card_contact_ok` too; RVW-167 the team page's closed notice goes to
   `app.booking_team_page_managers`, owners and admins. The advisor's finding on `app.quote_sent_customers` is expected.
+- Weekly review of 9 December 2026 (migration 021458, applied by the courier in two statement-boundary parts and md5 checked 9 December
+  2026; an independent review): RVW-170 `app.deal_lines_check` (last redefined there; only its outsider guard changed) lets an edit-share
+  recipient of the deal (`app.my_shares('deal','edit')`, the 021447 policies' rule) through to every line rule, so a shared editor's line
+  is judged and totalled like anyone's; RVW-176 `app.api_as_write` keeps only `tag_ids` that are tags of the business (others dropped
+  silently); RVW-180 the API's company tax-id upsert lock is `ltrim(btrim(tax_id), '0')`, independent of the body's country; RVW-179
+  `app.api_call` hands back unset claims as `'{}'`; `app.api_as_write`, `app.api_call` and `app.api_inner_ok` were last redefined there
+  (test 449's pins). RVW-175 trigger `activities_merge_external_id` (`app.merge_external_id`, definer, no grants) gives the kept lead,
+  contact or company the duplicate's `external_id` when it has none, on the `merged` entry. Tests 64 and 88 end with `_review_1209.sql`.
 - Owner answers 643-645 (7 December 2026; migrations 021453-021455; an independent review and a delta review): (643) ב shares copied by a
   lead conversion send no bell notice (`app.share_convert_copy` names the record; honoured only at trigger depth > 1) and their audit entry
   carries `conversion`; (644) ב a member changes a won deal's customer to one whose prices need approval only after an approval through
