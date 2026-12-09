@@ -406,6 +406,8 @@ const RERUN = [
   // RVW-170 / RVW-176 / RVW-179 / RVW-180 redefine app.deal_lines_check(), app.api_as_write(), app.api_inner_ok() and
   // app.api_call() last
   migrationFile("_review_1209.sql"),
+  // owner (661) ב redefines public.quick_sale() and app.deal_won_refusal() last
+  migrationFile("_quick_sale_approval.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

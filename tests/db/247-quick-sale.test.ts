@@ -373,4 +373,58 @@ describe("quick sale (GAP-08)", () => {
     expect((await pgError(sale(owner, at(price + 1)))).hint).toBe("quick_sale:price");
     expect((await sale(owner, at(price))).total_agorot).toBe(total);
   });
+
+  it("owner (661) ב: a price from the customer's list that is not approved needs an approval, as a quote does", async () => {
+    await asUser(owner.id, (q) => q("select public.set_member_permissions($1, $2, '{record_payments,edit_catalog}')", [org, keyHolder.id]));
+    const rule = await asUser(owner.id, async (q) =>
+      (
+        await q<{ id: string }>(
+          "insert into public.approval_rules (organization_id, kind, threshold_bp, requester_roles, approver_kind, approver_role) values ($1, 'quote_discount', 1000, '{member}', 'role', 'admin') returning id",
+          [org],
+        )
+      ).rows[0].id,
+    );
+    try {
+      // a list a catalog editor (not an admin) made: it waits for its approval, so its 20% off counts as a discount
+      const list = await asUser(keyHolder.id, async (q) => {
+        const id = (await q<{ id: string }>("insert into public.price_lists (organization_id, name) values ($1, 'מחירון ממתין') returning id", [org])).rows[0].id;
+        await q("insert into public.price_list_lines (organization_id, price_list_id, product_id, price_agorot) values ($1, $2, $3, 8000)", [org, id, product]);
+        return id;
+      });
+      const contact = await asUser(owner.id, async (q) =>
+        (await q<{ id: string }>("insert into public.contacts (organization_id, first_name, price_list_id) values ($1, 'לקוח מחירון', $2) returning id", [org, list])).rows[0].id,
+      );
+      const listed = () =>
+        body({
+          new_contact: undefined,
+          contact_id: contact,
+          lines: [{ product_id: product, quantity: 1, unit_price_agorot: 8000, price_source: "price_list", price_list_id: list }],
+          expected_total_agorot: 9440,
+        });
+      const deals = () => asAdmin((q) => count(q, "select 1 from public.deals where organization_id = $1 and contact_id = $2", [org, contact]));
+      // without the plan key nothing changes
+      await setFeatures(org, { ...ALL, approvals: false });
+      await sale(keyHolder, listed());
+      expect(await deals()).toBe(1);
+      await setFeatures(org, { ...ALL, approvals: true });
+      const refused = await pgError(sale(keyHolder, listed()));
+      expect(refused.hint).toBe("quick_sale:approval_required");
+      expect((refused as { detail?: string }).detail).toBe("none");
+      // all or nothing
+      expect(await deals()).toBe(1);
+      // the catalog price needs nothing; an owner never needs an approval
+      await sale(keyHolder, body({ new_contact: { first_name: "קטלוג" } }));
+      await sale(owner, listed());
+      expect(await deals()).toBe(2);
+      // once the list is approved, its price is no discount
+      const request = await asUser(keyHolder.id, async (q) => (await q<{ r: { id: string } }>("select public.approval_request($1, 'price_list', $2) as r", [org, list])).rows[0].r.id);
+      await asUser(owner.id, (q) => q("select public.approval_decide($1, $2, 'approve', null)", [org, request]));
+      await sale(keyHolder, listed());
+      expect(await deals()).toBe(3);
+    } finally {
+      await setFeatures(org, ALL);
+      await asUser(owner.id, (q) => q("delete from public.approval_rules where id = $1", [rule]));
+      await asUser(owner.id, (q) => q("select public.set_member_permissions($1, $2, '{record_payments}')", [org, keyHolder.id]));
+    }
+  });
 });

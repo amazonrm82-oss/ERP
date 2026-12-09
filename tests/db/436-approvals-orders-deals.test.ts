@@ -505,13 +505,19 @@ describe("approvals on orders and deals (APR, DSC-02; owner 572, 574)", () => {
       }),
     );
     expect(forged.hint).toBe("approval:deal_required");
-    // the quick sale's own deal (its setting) is not judged; any other deal is
+    // owner (661) ב: the quick sale's setting no longer exempts its own deal's won move, nor any other deal's
     const sale = await newDeal(member, 3000);
-    await run(member, async (q) => {
-      await q("select set_config('app.quick_sale_deal', $1, true)", [sale]);
-      await q("update public.deals set stage_id = $2 where id = $1", [sale, wonStage]);
-    });
-    expect(await status(sale)).toBe("won");
+    expect(
+      (
+        await pgError(
+          run(member, async (q) => {
+            await q("select set_config('app.quick_sale_deal', $1, true)", [sale]);
+            await q("update public.deals set stage_id = $2 where id = $1", [sale, wonStage]);
+          }),
+        )
+      ).hint,
+    ).toBe("approval:deal_required");
+    expect(await status(sale)).toBe("open");
     const notSale = await newDeal(member, 3000);
     expect(
       (
