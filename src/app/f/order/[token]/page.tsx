@@ -5,27 +5,27 @@ import { headers } from "next/headers";
 import { cache } from "react";
 
 import { BrandScope } from "@/features/branding/components/brand-scope";
+import { HebrewOnlyNote, LocaleRoot } from "@/features/customer-locale/components/locale-root";
+import { customerFormat, resolveCustomerLocale } from "@/features/customer-locale/locale";
+import { customerTexts } from "@/features/customer-locale/texts";
 import { PublicBrandHeader, PublicPageFooter } from "@/features/branding/components/public-page";
 import { logoPublicUrl } from "@/features/branding/logo";
 import { OrderDocument } from "@/features/orders/components/order-document";
 import { publicOrderPdfPath } from "@/features/orders/public";
 import { PayButton } from "@/features/payment-links/components/pay-button";
 import { getPublicOrder } from "@/features/orders/public-server";
-import { ORDER_STATUS_LABELS } from "@/features/orders/schema";
 import { PrintButton } from "@/features/print/components/print-button";
 import { buttonClasses } from "@/components/ui/button";
 import { QuoteDecisionPanel } from "@/features/quotes/components/quote-decision-panel";
 import { PublicPrivacyNotice } from "@/features/privacy-center/components/public-privacy-notice";
 import { clientIp } from "@/lib/keyed-ip-hash";
-import { formatDate } from "@/lib/format";
 import { BotPreviewPage } from "@/features/link-preview/components/bot-preview-page";
 import { botPreviewMetadata } from "@/features/link-preview/bot-preview";
 import { isPreviewBotRequest, loadBotPreview } from "@/features/link-preview/bot-request";
 import { businessPreview, genericPreview, PREVIEW_TEXTS } from "@/lib/link-preview";
-import { RATE_LIMITED_PAGE_TEXT } from "@/lib/public-rate-limit";
 import { guardPublicPage } from "@/lib/public-sender-server";
 
-type Props = { params: Promise<{ token: string }> };
+type Props = { params: Promise<{ token: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
 
 // WAB-05: the link's preview and the page share ONE read per request (order_public counts a view per link and sender)
 // OPS-02 (owner (40) ב, (42) ד): the shared per-sender limit of the secret-link pages first (a sender over 120 "not found"
@@ -49,31 +49,55 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return businessPreview({ ...t, business, logoUrl: logoPublicUrl(page.logoPath) }, { referrer: "no-referrer" });
 }
 
-const MESSAGES = {
-  "not-found": "ההזמנה לא נמצאה, או שהקישור כבר לא בתוקף. לקבלת קישור חדש פנו לעסק ששלח אותו.",
-  "rate-limited": RATE_LIMITED_PAGE_TEXT,
-  "not-configured": "ההזמנה אינה זמינה כרגע.",
-} as const;
+// HEB-07: the page's fixed words in the customer's language (?lang=he|en, else the order's customer; Hebrew by default)
+const messages = (t: ReturnType<typeof customerTexts>) => ({
+  "not-found": t.orderPage.notFound,
+  "rate-limited": t.common.rateLimited,
+  "not-configured": t.orderPage.notConfigured,
+});
 
 /**
  * ORD-05: a numbered order as its customer sees it, through its secret link. No sign-in and no cookies; only what the order
  * confirmation shows (ORD-05 part one), in the business's design. A new order waits for the customer's answer: approve and
  * sign, or decline (as QUO-09). A cancelled order shows only its state; every other numbered order shows its state above it.
  */
-export default async function PublicOrderPage({ params }: Props) {
+export default async function PublicOrderPage({ params, searchParams }: Props) {
   const { token } = await params;
+  const { lang } = await searchParams;
   // WAB-05 follow-up: a listed preview bot gets one line, and nothing of the page is read or counted
   if (await isPreviewBotRequest()) return <BotPreviewPage kind="order" state={await loadBotPreview("order", token)} />;
   const page = await loadOrder(token);
+  const locale = resolveCustomerLocale({ override: lang, answered: typeof page === "string" ? null : page.locale });
+  const tx = customerTexts(locale);
+  const o = tx.orderPage;
+  const f = customerFormat(locale);
+  const contact = (business: string, phone: string | null) => (
+    <p className="text-sm text-ink">
+      {tx.common.contactPrefix}
+      <bdi>{business}</bdi>
+      {phone ? (
+        <>
+          {" "}
+          {tx.common.byPhone}{" "}
+          <a href={`tel:${phone.replace(/[^\d+]/g, "")}`} dir="ltr" className="font-medium text-accent-strong underline-offset-4 hover:underline">
+            {phone}
+          </a>
+        </>
+      ) : null}
+      .
+    </p>
+  );
 
   if (typeof page === "string") {
     return (
-      <main className="mx-auto min-h-dvh w-full max-w-md px-5 py-10 sm:py-16">
-        <p role="alert" className="rounded-md bg-danger-soft px-3 py-2.5 text-sm text-danger">
-          {MESSAGES[page]}
-        </p>
-        <PublicPageFooter builtWith={false} />
-      </main>
+      <LocaleRoot locale={locale}>
+        <main className="mx-auto min-h-dvh w-full max-w-md px-5 py-10 sm:py-16">
+          <p role="alert" className="rounded-md bg-danger-soft px-3 py-2.5 text-sm text-danger">
+            {messages(tx)[page]}
+          </p>
+          <PublicPageFooter builtWith={false} locale={locale} />
+        </main>
+      </LocaleRoot>
     );
   }
 
@@ -81,35 +105,25 @@ export default async function PublicOrderPage({ params }: Props) {
     return (
       // DSN-17: the family header and the business's colour, as on the full page
       <BrandScope color={page.color}>
-        <main className="mx-auto min-h-dvh w-full max-w-md space-y-4 px-5 py-10 sm:py-16">
-          <PublicBrandHeader logoUrl={logoPublicUrl(page.logoPath)} business={page.business} title="אישור הזמנה" subtitle={<bdi>{page.business}</bdi>} />
-          <p role="status" className="rounded-md bg-warning-soft px-3 py-2.5 text-sm text-warning">
-            {page.number ? (
-              <>
-                הזמנה{" "}
-                <span dir="ltr" className="tabular-nums">
-                  {page.number}
-                </span>
-                :{" "}
-              </>
-            ) : null}
-            ההזמנה בוטלה על ידי העסק.
-          </p>
-          <p className="text-sm text-ink">
-            לפרטים פנו אל <bdi>{page.business}</bdi>
-            {page.phone ? (
-              <>
-                {" "}
-                בטלפון{" "}
-                <a href={`tel:${page.phone.replace(/[^\d+]/g, "")}`} dir="ltr" className="font-medium text-accent-strong underline-offset-4 hover:underline">
-                  {page.phone}
-                </a>
-              </>
-            ) : null}
-            .
-          </p>
-          <PublicPageFooter builtWith={false} />
-        </main>
+        <LocaleRoot locale={locale}>
+          <main className="mx-auto min-h-dvh w-full max-w-md space-y-4 px-5 py-10 sm:py-16">
+            <PublicBrandHeader logoUrl={logoPublicUrl(page.logoPath)} business={page.business} title={tx.orderDoc.heading} subtitle={<bdi>{page.business}</bdi>} locale={locale} />
+            <p role="status" className="rounded-md bg-warning-soft px-3 py-2.5 text-sm text-warning">
+              {page.number ? (
+                <>
+                  {o.orderWord}{" "}
+                  <span dir="ltr" className="tabular-nums">
+                    {page.number}
+                  </span>
+                  :{" "}
+                </>
+              ) : null}
+              {o.cancelled}
+            </p>
+            {contact(page.business, page.phone)}
+            <PublicPageFooter builtWith={false} locale={locale} />
+          </main>
+        </LocaleRoot>
       </BrandScope>
     );
   }
@@ -117,50 +131,57 @@ export default async function PublicOrderPage({ params }: Props) {
   return (
     // DSN-17: the whole page in the business's colour (the answer panel too, not only the document)
     <BrandScope color={page.color}>
-      <main className="mx-auto min-h-dvh w-full max-w-4xl space-y-4 px-4 py-6 sm:px-6 sm:py-10">
-        {page.decision ? (
-          <p role="status" className={`rounded-md px-3 py-2.5 text-sm print:hidden ${page.decision.decision === "accepted" ? "bg-success-soft text-success" : "bg-warning-soft text-warning"}`}>
-            {page.decision.decision === "accepted" ? "אישרת את ההזמנה" : "דחית את ההזמנה"} ב-{formatDate(page.decision.decidedAt)}.
-          </p>
-        ) : page.order.status !== "new" ? (
-          <p role="status" className="rounded-md bg-accent-soft px-3 py-2.5 text-sm text-accent-strong print:hidden">
-            מצב ההזמנה: {ORDER_STATUS_LABELS[page.order.status]}.
-          </p>
-        ) : null}
-        {/* data-print-page: print.css leaves only the document on paper */}
-        <div data-print-page="" className="flex flex-wrap justify-end gap-2 print:hidden">
-          {/* LNK-06: the provider's payment page, only when the business made a payment link for this order */}
-          {page.payUrl ? <PayButton url={page.payUrl} /> : null}
-          {/* ORD-05 PDF: the PDF the business kept for this order, only when one exists */}
-          {page.hasPdf ? (
-            <a href={publicOrderPdfPath(token)} rel="nofollow noreferrer" className={buttonClasses("secondary", "sm")}>
-              הורדת PDF
-            </a>
+      <LocaleRoot locale={locale}>
+        <main className="mx-auto min-h-dvh w-full max-w-4xl space-y-4 px-4 py-6 sm:px-6 sm:py-10">
+          {page.decision ? (
+            <p role="status" className={`rounded-md px-3 py-2.5 text-sm print:hidden ${page.decision.decision === "accepted" ? "bg-success-soft text-success" : "bg-warning-soft text-warning"}`}>
+              {page.decision.decision === "accepted" ? o.accepted : o.rejected}
+              {o.on(f.date(page.decision.decidedAt))}
+            </p>
+          ) : page.order.status !== "new" ? (
+            <p role="status" className="rounded-md bg-accent-soft px-3 py-2.5 text-sm text-accent-strong print:hidden">
+              {o.status(page.order.status)}
+            </p>
           ) : null}
-          <PrintButton label={page.hasPdf ? "הדפסה" : "הדפסה או שמירה כ-PDF"} />
-        </div>
-        <OrderDocument
-          data={{
-            design: page.design,
-            color: page.color,
-            logoUrl: logoPublicUrl(page.logoPath),
-            business: page.business,
-            customer: page.customer,
-            order: page.order,
-            lines: page.lines,
-            schedule: page.schedule,
-          }}
-        />
-        {/* a new order waits for one answer, bound to what the page shows (its fingerprint) */}
-        {page.fingerprint ? (
-          <>
-            <QuoteDecisionPanel token={token} fingerprint={page.fingerprint} subject="order" />
-            {/* LEGAL-2 (4): the privacy notice (section 11); the contact only as the design shows it */}
-            <PublicPrivacyNotice contact={{ business: page.business.name, email: page.design.showBusinessDetails ? page.business.email : null, phone: page.design.showBusinessDetails ? page.business.phone : null }} className="text-sm leading-relaxed text-ink-soft print:hidden" />
-          </>
-        ) : null}
-        <PublicPageFooter builtWith={page.builtWith} className="print:hidden" />
-      </main>
+          {/* data-print-page: print.css leaves only the document on paper */}
+          <div data-print-page="" className="flex flex-wrap justify-end gap-2 print:hidden">
+            {/* LNK-06: the provider's payment page, only when the business made a payment link for this order */}
+            {page.payUrl ? <PayButton url={page.payUrl} locale={locale} /> : null}
+            {/* ORD-05 PDF: the PDF the business kept for this order, only when one exists */}
+            {page.hasPdf ? (
+              <a href={publicOrderPdfPath(token)} rel="nofollow noreferrer" className={buttonClasses("secondary", "sm")}>
+                {tx.common.downloadPdf}
+              </a>
+            ) : null}
+            <PrintButton label={page.hasPdf ? tx.common.print : tx.common.printOrSave} />
+          </div>
+          <OrderDocument
+            data={{
+              design: page.design,
+              color: page.color,
+              logoUrl: logoPublicUrl(page.logoPath),
+              business: page.business,
+              customer: page.customer,
+              order: page.order,
+              lines: page.lines,
+              schedule: page.schedule,
+            }}
+            locale={locale}
+          />
+          {/* a new order waits for one answer, bound to what the page shows (its fingerprint) */}
+          {page.fingerprint ? (
+            <>
+              <QuoteDecisionPanel token={token} fingerprint={page.fingerprint} subject="order" locale={locale} />
+              {/* LEGAL-2 (4): the privacy notice (section 11); the contact only as the design shows it */}
+              <>
+                <HebrewOnlyNote text={tx.legal.translationNote} className="text-sm text-ink-soft print:hidden" />
+                <PublicPrivacyNotice contact={{ business: page.business.name, email: page.design.showBusinessDetails ? page.business.email : null, phone: page.design.showBusinessDetails ? page.business.phone : null }} className="text-sm leading-relaxed text-ink-soft print:hidden" />
+              </>
+            </>
+          ) : null}
+          <PublicPageFooter builtWith={page.builtWith} className="print:hidden" locale={locale} />
+        </main>
+      </LocaleRoot>
     </BrandScope>
   );
 }

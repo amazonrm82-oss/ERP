@@ -1,27 +1,24 @@
 import { BrandScope } from "@/features/branding/components/brand-scope";
 import { OrgLogo } from "@/features/branding/components/org-logo";
 import { BundleItemsList } from "@/features/products/components/bundle-items-list";
-import { servedForText } from "@/features/punch-cards/recipients";
-import { BILLING_LABELS } from "@/features/products/schema";
-import { vatRateLabel } from "@/features/tax/rates";
-import { formatDate, formatMoney, formatNumber } from "@/lib/format";
+import { customerFormat, type CustomerFormat, type CustomerLocale } from "@/features/customer-locale/locale";
+import { customerTexts, type CustomerTexts } from "@/features/customer-locale/texts";
 
 import type { QuoteDocumentData } from "../design-server";
 import type { QuoteLine } from "../queries";
 import { BankSection } from "./bank-section";
 import { ScheduleSection } from "./schedule-section";
-import { noVatText } from "../schema";
 import { groupSubtotals, isCounted } from "../totals";
 
-function discountText(line: QuoteLine): string | null {
-  if (line.discountBp) return `${formatNumber(line.discountBp / 100)}%`;
-  if (line.discountAgorot) return formatMoney(line.discountAgorot);
+function discountText(line: QuoteLine, f: CustomerFormat): string | null {
+  if (line.discountBp) return `${f.number(line.discountBp / 100)}%`;
+  if (line.discountAgorot) return f.money(line.discountAgorot);
   return null;
 }
 
-function optionalNote(line: QuoteLine): string | null {
+function optionalNote(line: QuoteLine, t: CustomerTexts["quoteDoc"]): string | null {
   if (!line.isOptional) return null;
-  return line.optionalSelected ? "רשות, כלולה בסיכום" : "רשות, לא כלולה בסיכום";
+  return line.optionalSelected ? t.optionalIn : t.optionalOut;
 }
 
 /**
@@ -30,19 +27,25 @@ function optionalNote(line: QuoteLine): string | null {
  * amounts of the quote, never worked out again here. A table on a wide page and on paper, cards on a
  * phone. The same piece will be the source of the PDF (QUO-06) and of the customer page (QUO-08).
  */
-export function QuoteDocument({ data, headingLevel = 1 }: { data: QuoteDocumentData; headingLevel?: 1 | 2 | 3 }) {
+export function QuoteDocument({ data, headingLevel = 1, locale = "he" }: { data: QuoteDocumentData; headingLevel?: 1 | 2 | 3; locale?: CustomerLocale }) {
+  // HEB-07: the fixed words and formats in the customer's language (Hebrew = as before); what the business typed stays
+  const texts = customerTexts(locale);
+  const t = texts.doc;
+  const q = texts.quoteDoc;
+  const f = customerFormat(locale);
+  const servedFor = (name: string | null | undefined) => (name?.trim() ? t.servedFor(name.trim()) : null);
   // FXA-09: one main heading per page; a page that has its own main heading shows the quote's title a level lower
   const Title = (["h1", "h2", "h3"] as const)[headingLevel - 1];
   const { design, business, customer, quote, lines } = data;
   const schedule = data.schedule ?? [];
   const sums = groupSubtotals(lines);
-  const vatWord = quote.pricesIncludeVat ? 'כולל מע"מ' : 'לפני מע"מ';
+  const vatWord = quote.pricesIncludeVat ? t.withVat : t.beforeVat;
   const showVat = quote.noVatReason === null && quote.vatRateBp !== null && quote.vatRateBp > 0;
   const optionalOut = lines.some((line) => line.kind === "item" && line.isOptional && !line.optionalSelected);
 
   return (
     <BrandScope color={data.color}>
-      <article aria-label={`הצעת מחיר: ${quote.title}`} className="space-y-6 rounded-lg border border-line bg-surface p-4 text-ink sm:p-8 print:border-0 print:p-0">
+      <article aria-label={q.aria(quote.title)} className="space-y-6 rounded-lg border border-line bg-surface p-4 text-ink sm:p-8 print:border-0 print:p-0">
         <header className="flex flex-wrap items-start justify-between gap-4 border-b-2 border-accent pb-4">
           <div className="min-w-0 space-y-1">
             {data.logoUrl ? <OrgLogo url={data.logoUrl} alt={design.showBusinessDetails ? "" : business.name} className="mb-2 h-14 max-w-48" /> : null}
@@ -53,7 +56,7 @@ export function QuoteDocument({ data, headingLevel = 1 }: { data: QuoteDocumentD
                 </p>
                 {business.taxId ? (
                   <p>
-                    מספר עוסק או ח.פ.:{" "}
+                    {t.taxId}{" "}
                     <span dir="ltr" className="tabular-nums">
                       {business.taxId}
                     </span>
@@ -70,27 +73,27 @@ export function QuoteDocument({ data, headingLevel = 1 }: { data: QuoteDocumentD
             ) : null}
           </div>
           <div className="space-y-1 text-sm sm:text-end">
-            <p className="text-lead font-semibold text-accent-strong">הצעת מחיר</p>
+            <p className="text-lead font-semibold text-accent-strong">{q.heading}</p>
             {quote.status === "draft" ? (
-              <p>טיוטה, עוד ללא מספר</p>
+              <p>{t.draftNoNumber}</p>
             ) : quote.numberDisplay ? (
               <p>
-                מספר:{" "}
+                {t.number}{" "}
                 <bdi dir="ltr" className="font-medium tabular-nums">
                   {quote.numberDisplay}
                 </bdi>
               </p>
             ) : null}
-            <p>תאריך: {formatDate(quote.quoteDate)}</p>
-            {quote.validUntil ? <p>בתוקף עד: {formatDate(quote.validUntil)}</p> : null}
+            <p>{t.date(f.date(quote.quoteDate))}</p>
+            {quote.validUntil ? <p>{q.validUntil(f.date(quote.validUntil))}</p> : null}
           </div>
         </header>
 
         {design.headerText ? <p className="text-md whitespace-pre-line">{design.headerText}</p> : null}
 
-        <section aria-label="פרטי ההצעה" className="flex flex-wrap justify-between gap-4">
+        <section aria-label={q.details} className="flex flex-wrap justify-between gap-4">
           <div className="min-w-0 space-y-0.5 text-sm">
-            <p className="text-ink-soft">לכבוד</p>
+            <p className="text-ink-soft">{t.to}</p>
             {customer ? (
               <>
                 <p className="text-base font-semibold">
@@ -98,12 +101,12 @@ export function QuoteDocument({ data, headingLevel = 1 }: { data: QuoteDocumentD
                 </p>
                 {customer.attention ? (
                   <p>
-                    לידי <bdi>{customer.attention}</bdi>
+                    {t.attention} <bdi>{customer.attention}</bdi>
                   </p>
                 ) : null}
                 {customer.taxId ? (
                   <p>
-                    מספר מזהה:{" "}
+                    {t.customerId}{" "}
                     <span dir="ltr" className="tabular-nums">
                       {customer.taxId}
                     </span>
@@ -122,28 +125,28 @@ export function QuoteDocument({ data, headingLevel = 1 }: { data: QuoteDocumentD
         </section>
 
         {lines.length === 0 ? (
-          <p className="text-md text-ink-soft">אין שורות בהצעה.</p>
+          <p className="text-md text-ink-soft">{q.noLines}</p>
         ) : (
           <>
             {/* a wide page and paper: a table whose header repeats on every printed page */}
             <table className="hidden w-full border-collapse text-sm sm:table">
-              <caption className="sr-only">שורות ההצעה, המחירים {vatWord}</caption>
+              <caption className="sr-only">{q.caption(vatWord)}</caption>
               <thead>
                 <tr className="border-b-2 border-line-strong text-start">
                   <th scope="col" className="py-2 text-start font-semibold">
-                    תיאור
+                    {t.description}
                   </th>
                   <th scope="col" className="px-2 py-2 text-end font-semibold">
-                    כמות
+                    {t.quantity}
                   </th>
                   <th scope="col" className="px-2 py-2 text-end font-semibold">
-                    מחיר ליחידה
+                    {t.unitPrice}
                   </th>
                   <th scope="col" className="px-2 py-2 text-end font-semibold">
-                    הנחה
+                    {t.discount}
                   </th>
                   <th scope="col" className="py-2 text-end font-semibold">
-                    סכום
+                    {t.amount}
                   </th>
                 </tr>
               </thead>
@@ -154,7 +157,7 @@ export function QuoteDocument({ data, headingLevel = 1 }: { data: QuoteDocumentD
                       <th scope="rowgroup" colSpan={4} className="pt-4 pb-1 text-start font-semibold text-accent-strong">
                         <bdi>{line.name}</bdi>
                       </th>
-                      <td className="pt-4 pb-1 text-end tabular-nums text-ink-soft">{formatMoney(sums.get(line.id) ?? 0)}</td>
+                      <td className="pt-4 pb-1 text-end tabular-nums text-ink-soft">{f.money(sums.get(line.id) ?? 0)}</td>
                     </tr>
                   ) : (
                     <tr key={line.id} className="border-b border-line align-top">
@@ -163,23 +166,23 @@ export function QuoteDocument({ data, headingLevel = 1 }: { data: QuoteDocumentD
                           <bdi>{line.name}</bdi>
                         </p>
                         {line.description ? <p className="whitespace-pre-line text-ink-soft">{line.description}</p> : null}
-                        {servedForText(line.recipientName) ? (
+                        {servedFor(line.recipientName) ? (
                           <p className="text-ink-soft">
-                            <bdi>{servedForText(line.recipientName)}</bdi>
+                            <bdi>{servedFor(line.recipientName)}</bdi>
                           </p>
                         ) : null}
-                        {optionalNote(line) || line.billing !== "one_time" ? (
-                          <p className="text-ink-soft">{[optionalNote(line), line.billing !== "one_time" ? BILLING_LABELS[line.billing] : null].filter(Boolean).join(", ")}</p>
+                        {optionalNote(line, q) || line.billing !== "one_time" ? (
+                          <p className="text-ink-soft">{[optionalNote(line, q), line.billing !== "one_time" ? t.billing(line.billing) : null].filter(Boolean).join(", ")}</p>
                         ) : null}
-                        {line.bundleDisplay === "itemised" ? <BundleItemsList parts={line.bundleParts} lineQuantity={line.quantity} /> : null}
+                        {line.bundleDisplay === "itemised" ? <BundleItemsList parts={line.bundleParts} lineQuantity={line.quantity} label={t.bundleParts} formatQuantity={f.number} /> : null}
                       </td>
                       <td className="px-2 py-2 text-end tabular-nums">
-                        {formatNumber(line.quantity)}
+                        {f.number(line.quantity)}
                         {line.unitName ? ` ${line.unitName}` : ""}
                       </td>
-                      <td className="px-2 py-2 text-end tabular-nums">{formatMoney(line.unitPriceAgorot)}</td>
-                      <td className="px-2 py-2 text-end tabular-nums">{discountText(line) ?? ""}</td>
-                      <td className={`py-2 text-end font-medium tabular-nums ${isCounted(line) ? "" : "text-ink-soft"}`}>{formatMoney(line.totalAgorot)}</td>
+                      <td className="px-2 py-2 text-end tabular-nums">{f.money(line.unitPriceAgorot)}</td>
+                      <td className="px-2 py-2 text-end tabular-nums">{discountText(line, f) ?? ""}</td>
+                      <td className={`py-2 text-end font-medium tabular-nums ${isCounted(line) ? "" : "text-ink-soft"}`}>{f.money(line.totalAgorot)}</td>
                     </tr>
                   ),
                 )}
@@ -187,12 +190,12 @@ export function QuoteDocument({ data, headingLevel = 1 }: { data: QuoteDocumentD
             </table>
 
             {/* a phone: one card per line */}
-            <ol aria-label="שורות ההצעה" className="space-y-2 sm:hidden">
+            <ol aria-label={q.linesAria} className="space-y-2 sm:hidden">
               {lines.map((line) =>
                 line.kind === "group" ? (
                   <li key={line.id} className="flex justify-between gap-2 border-b border-line-strong pt-3 pb-1 font-semibold text-accent-strong">
                     <bdi>{line.name}</bdi>
-                    <span className="tabular-nums text-ink-soft">{formatMoney(sums.get(line.id) ?? 0)}</span>
+                    <span className="tabular-nums text-ink-soft">{f.money(sums.get(line.id) ?? 0)}</span>
                   </li>
                 ) : (
                   <li key={line.id} className="rounded-md border border-line p-3 text-sm">
@@ -200,22 +203,22 @@ export function QuoteDocument({ data, headingLevel = 1 }: { data: QuoteDocumentD
                       <p className="min-w-0 font-medium break-words">
                         <bdi>{line.name}</bdi>
                       </p>
-                      <span className={`shrink-0 font-medium tabular-nums ${isCounted(line) ? "" : "text-ink-soft"}`}>{formatMoney(line.totalAgorot)}</span>
+                      <span className={`shrink-0 font-medium tabular-nums ${isCounted(line) ? "" : "text-ink-soft"}`}>{f.money(line.totalAgorot)}</span>
                     </div>
                     {line.description ? <p className="whitespace-pre-line text-ink-soft">{line.description}</p> : null}
-                    {servedForText(line.recipientName) ? (
+                    {servedFor(line.recipientName) ? (
                       <p className="text-ink-soft">
-                        <bdi>{servedForText(line.recipientName)}</bdi>
+                        <bdi>{servedFor(line.recipientName)}</bdi>
                       </p>
                     ) : null}
                     <p className="text-ink-soft">
-                      {formatNumber(line.quantity)}
-                      {line.unitName ? ` ${line.unitName}` : ""} × {formatMoney(line.unitPriceAgorot)}
-                      {discountText(line) ? `, הנחה ${discountText(line)}` : ""}
-                      {optionalNote(line) ? `, ${optionalNote(line)}` : ""}
-                      {line.billing !== "one_time" ? `, ${BILLING_LABELS[line.billing]}` : ""}
+                      {f.number(line.quantity)}
+                      {line.unitName ? ` ${line.unitName}` : ""} × {f.money(line.unitPriceAgorot)}
+                      {discountText(line, f) ? t.discountInline(discountText(line, f) ?? "") : ""}
+                      {optionalNote(line, q) ? `, ${optionalNote(line, q)}` : ""}
+                      {line.billing !== "one_time" ? `, ${t.billing(line.billing)}` : ""}
                     </p>
-                    {line.bundleDisplay === "itemised" ? <BundleItemsList parts={line.bundleParts} lineQuantity={line.quantity} /> : null}
+                    {line.bundleDisplay === "itemised" ? <BundleItemsList parts={line.bundleParts} lineQuantity={line.quantity} label={t.bundleParts} formatQuantity={f.number} /> : null}
                   </li>
                 ),
               )}
@@ -223,52 +226,54 @@ export function QuoteDocument({ data, headingLevel = 1 }: { data: QuoteDocumentD
           </>
         )}
 
-        <section aria-label="סיכום" className="flex justify-end" data-print-keep="">
+        <section aria-label={t.summary} className="flex justify-end" data-print-keep="">
           <dl className="w-full space-y-1 text-md sm:w-80">
             <div className="flex justify-between gap-3">
-              <dt>סכום השורות ({vatWord})</dt>
-              <dd className="tabular-nums">{formatMoney(quote.subtotalAgorot)}</dd>
+              <dt>{t.linesSum(vatWord)}</dt>
+              <dd className="tabular-nums">{f.money(quote.subtotalAgorot)}</dd>
             </div>
             {quote.discountTotalAgorot > 0 ? (
               <div className="flex justify-between gap-3">
-                <dt>הנחה</dt>
-                <dd className="tabular-nums">−{formatMoney(quote.discountTotalAgorot)}</dd>
+                <dt>{t.discount}</dt>
+                <dd className="tabular-nums">−{f.money(quote.discountTotalAgorot)}</dd>
               </div>
             ) : null}
             <div className="flex justify-between gap-3">
-              <dt>לפני מע&quot;מ</dt>
-              <dd className="tabular-nums">{formatMoney(quote.netTotalAgorot)}</dd>
+              <dt>{t.beforeVat}</dt>
+              <dd className="tabular-nums">{f.money(quote.netTotalAgorot)}</dd>
             </div>
             {showVat ? (
               <div className="flex justify-between gap-3">
-                <dt>מע&quot;מ {vatRateLabel(quote.vatRateBp ?? 0)}</dt>
-                <dd className="tabular-nums">{formatMoney(quote.vatAgorot)}</dd>
+                <dt>
+                  {t.vat} {f.rate(quote.vatRateBp ?? 0)}
+                </dt>
+                <dd className="tabular-nums">{f.money(quote.vatAgorot)}</dd>
               </div>
             ) : null}
             <div className="flex justify-between gap-3 border-t-2 border-accent pt-1 font-semibold">
-              <dt>סה&quot;כ לתשלום</dt>
-              <dd className="tabular-nums">{formatMoney(quote.totalAgorot)}</dd>
+              <dt>{q.totalToPay}</dt>
+              <dd className="tabular-nums">{f.money(quote.totalAgorot)}</dd>
             </div>
-            {quote.noVatReason ? <p className="text-sm text-ink-soft">{noVatText(quote.noVatReason, quote.noVatNote)}</p> : null}
-            {optionalOut ? <p className="text-sm text-ink-soft">שורות רשות שלא סומנו אינן כלולות בסיכום.</p> : null}
+            {quote.noVatReason ? <p className="text-sm text-ink-soft">{q.noVat(quote.noVatReason, quote.noVatNote)}</p> : null}
+            {optionalOut ? <p className="text-sm text-ink-soft">{q.optionalOutNote}</p> : null}
           </dl>
         </section>
 
         {/* GAP-09: the payment schedule, each step with its share of the total */}
-        <ScheduleSection rows={schedule} id="quote-schedule" />
+        <ScheduleSection rows={schedule} id="quote-schedule" locale={locale} />
 
         {/* TAX-02: the bank details stored when the quote was sent, while the design shows them */}
-        <BankSection bank={design.showBankDetailsQuote ? quote.bankDetails : null} id="quote-bank" />
+        <BankSection bank={design.showBankDetailsQuote ? quote.bankDetails : null} id="quote-bank" locale={locale} />
 
         {quote.notes ? (
-          <section aria-label="הערות" className="space-y-1" data-print-keep="">
-            <h2 className="text-sm font-semibold">הערות</h2>
+          <section aria-label={t.notes} className="space-y-1" data-print-keep="">
+            <h2 className="text-sm font-semibold">{t.notes}</h2>
             <p className="text-sm whitespace-pre-line">{quote.notes}</p>
           </section>
         ) : null}
         {quote.terms ? (
-          <section aria-label="תנאים" className="space-y-1">
-            <h2 className="text-sm font-semibold">תנאים</h2>
+          <section aria-label={t.terms} className="space-y-1">
+            <h2 className="text-sm font-semibold">{t.terms}</h2>
             <p className="text-sm whitespace-pre-line">{quote.terms}</p>
           </section>
         ) : null}

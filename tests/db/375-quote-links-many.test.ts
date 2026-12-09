@@ -65,7 +65,7 @@ describe("several live links per quote (owner (385) ב)", () => {
     expect((await page(a)).quote).toBeDefined();
     expect((await page(b)).quote).toBeDefined();
     await asUser(member.id, (q) => q("select public.quote_cancel($1, $2)", [org, quote]));
-    for (const t of [a, b]) expect(Object.keys(await page(t))).toEqual(["status_page"]);
+    for (const t of [a, b]) expect(Object.keys(await page(t))).toEqual(["locale", "status_page"]);
 
     const other = await sentQuote(member, org);
     const c = await create(member, org, other);

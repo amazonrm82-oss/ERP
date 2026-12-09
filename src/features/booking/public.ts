@@ -1,5 +1,6 @@
 // CAL-10: the public booking page's data, parsed from public.booking_page_public() / booking_submit(). Pure (unit-tested).
 
+import { answeredLocale, type CustomerLocale } from "@/features/customer-locale/locale";
 import { readWorkingHours, type WorkingHours } from "@/features/profile/working-hours";
 import { isHexColor } from "@/features/branding/color";
 import { isLogoPath } from "@/features/branding/logo";
@@ -44,6 +45,8 @@ export type BookingConfirmation = {
 
 /** CAL-10b: the customer's personal page, from booking_manage_public(). */
 export type BookingManage = {
+  // HEB-07: the customer's language (the meeting's contact or lead), when the page function answered one
+  locale?: CustomerLocale;
   status: "planned" | "cancelled" | "past";
   startsAt: string;
   endsAt: string;
@@ -141,6 +144,7 @@ export function bookingManageFrom(data: unknown): BookingManage | null {
   const change = isObject(data.change) ? data.change : null;
   const changeDates = change ? [change.today, change.last_day, change.from] : [];
   return {
+    ...answeredLocale(data),
     status,
     startsAt: data.starts_at,
     endsAt: data.ends_at,

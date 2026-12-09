@@ -1,13 +1,12 @@
 import { BrandScope } from "@/features/branding/components/brand-scope";
 import { OrgLogo } from "@/features/branding/components/org-logo";
 import { BundleItemsList } from "@/features/products/components/bundle-items-list";
-import { servedForText } from "@/features/punch-cards/recipients";
+import { customerFormat, type CustomerFormat, type CustomerLocale } from "@/features/customer-locale/locale";
+import { customerTexts, type CustomerTexts } from "@/features/customer-locale/texts";
 import { BILLING_LABELS } from "@/features/products/schema";
 import { BankSection } from "@/features/quotes/components/bank-section";
 import { ScheduleSection } from "@/features/quotes/components/schedule-section";
 import { groupSubtotals } from "@/features/quotes/totals";
-import { vatRateLabel } from "@/features/tax/rates";
-import { formatDate, formatMoney, formatNumber } from "@/lib/format";
 
 import type { OrderDocumentData } from "../document-server";
 import type { OrderLine } from "../queries";
@@ -15,14 +14,14 @@ import type { OrderLine } from "../queries";
 // ORD-05 (SPEC-ADDITIONS 6.3): an order is an internal document, never an accounting one, and says so on its face
 export const NOT_A_TAX_INVOICE = "אינו חשבונית מס";
 
-function discountText(line: OrderLine): string | null {
-  if (line.discountBp) return `${formatNumber(line.discountBp / 100)}%`;
-  if (line.discountAgorot) return formatMoney(line.discountAgorot);
+function discountText(line: OrderLine, f: CustomerFormat): string | null {
+  if (line.discountBp) return `${f.number(line.discountBp / 100)}%`;
+  if (line.discountAgorot) return f.money(line.discountAgorot);
   return null;
 }
 
-function billingText(line: OrderLine): string | null {
-  return line.billing !== "one_time" && line.billing in BILLING_LABELS ? BILLING_LABELS[line.billing as keyof typeof BILLING_LABELS] : null;
+function billingText(line: OrderLine, t: CustomerTexts["doc"]): string | null {
+  return line.billing !== "one_time" && line.billing in BILLING_LABELS ? t.billing(line.billing as keyof typeof BILLING_LABELS) : null;
 }
 
 /**
@@ -31,16 +30,22 @@ function billingText(line: OrderLine): string | null {
  * Drawn from the stored amounts of the order. A table on a wide page and on paper, cards on a phone. "אינו חשבונית מס"
  * stands under the title and again by the total.
  */
-export function OrderDocument({ data, headingLevel = 1 }: { data: OrderDocumentData; headingLevel?: 1 | 2 | 3 }) {
+export function OrderDocument({ data, headingLevel = 1, locale = "he" }: { data: OrderDocumentData; headingLevel?: 1 | 2 | 3; locale?: CustomerLocale }) {
+  // HEB-07: the fixed words and formats in the customer's language (Hebrew = as before); what the business typed stays
+  const texts = customerTexts(locale);
+  const t = texts.doc;
+  const o = texts.orderDoc;
+  const f = customerFormat(locale);
+  const servedFor = (name: string | null | undefined) => (name?.trim() ? t.servedFor(name.trim()) : null);
   const Title = (["h1", "h2", "h3"] as const)[headingLevel - 1];
   const { design, business, customer, order, lines } = data;
   const sums = groupSubtotals(lines.map((line) => ({ ...line, isOptional: false, optionalSelected: false })));
-  const vatWord = order.pricesIncludeVat ? 'כולל מע"מ' : 'לפני מע"מ';
+  const vatWord = order.pricesIncludeVat ? t.withVat : t.beforeVat;
   const showVat = order.noVatReason === null && order.vatRateBp !== null && order.vatRateBp > 0;
 
   return (
     <BrandScope color={data.color}>
-      <article aria-label="אישור הזמנה" className="space-y-6 rounded-lg border border-line bg-surface p-4 text-ink sm:p-8 print:border-0 print:p-0">
+      <article aria-label={o.heading} className="space-y-6 rounded-lg border border-line bg-surface p-4 text-ink sm:p-8 print:border-0 print:p-0">
         <header className="flex flex-wrap items-start justify-between gap-4 border-b-2 border-accent pb-4">
           <div className="min-w-0 space-y-1">
             {data.logoUrl ? <OrgLogo url={data.logoUrl} alt={design.showBusinessDetails ? "" : business.name} className="mb-2 h-14 max-w-48" /> : null}
@@ -51,7 +56,7 @@ export function OrderDocument({ data, headingLevel = 1 }: { data: OrderDocumentD
                 </p>
                 {business.taxId ? (
                   <p>
-                    מספר עוסק או ח.פ.:{" "}
+                    {t.taxId}{" "}
                     <span dir="ltr" className="tabular-nums">
                       {business.taxId}
                     </span>
@@ -68,28 +73,28 @@ export function OrderDocument({ data, headingLevel = 1 }: { data: OrderDocumentD
             ) : null}
           </div>
           <div className="space-y-1 text-sm sm:text-end">
-            <Title className="text-lead font-semibold text-accent-strong">אישור הזמנה</Title>
-            <p className="font-medium">{NOT_A_TAX_INVOICE}</p>
+            <Title className="text-lead font-semibold text-accent-strong">{o.heading}</Title>
+            <p className="font-medium">{o.notTaxInvoice}</p>
             {order.numberDisplay ? (
               <p>
-                מספר:{" "}
+                {t.number}{" "}
                 <bdi dir="ltr" className="font-medium tabular-nums">
                   {order.numberDisplay}
                 </bdi>
               </p>
             ) : (
-              <p>טיוטה, עוד ללא מספר</p>
+              <p>{t.draftNoNumber}</p>
             )}
-            <p>תאריך: {formatDate(order.orderDate)}</p>
-            {order.deliveryDate ? <p>מועד אספקה: {formatDate(order.deliveryDate)}</p> : null}
+            <p>{t.date(f.date(order.orderDate))}</p>
+            {order.deliveryDate ? <p>{o.delivery(f.date(order.deliveryDate))}</p> : null}
           </div>
         </header>
 
         {design.headerText ? <p className="text-md whitespace-pre-line">{design.headerText}</p> : null}
 
-        <section aria-label="פרטי ההזמנה" className="grid gap-4 sm:grid-cols-2">
+        <section aria-label={o.details} className="grid gap-4 sm:grid-cols-2">
           <div className="min-w-0 space-y-0.5 text-sm">
-            <p className="text-ink-soft">לכבוד</p>
+            <p className="text-ink-soft">{t.to}</p>
             {customer ? (
               <>
                 <p className="text-base font-semibold">
@@ -97,12 +102,12 @@ export function OrderDocument({ data, headingLevel = 1 }: { data: OrderDocumentD
                 </p>
                 {customer.attention ? (
                   <p>
-                    לידי <bdi>{customer.attention}</bdi>
+                    {t.attention} <bdi>{customer.attention}</bdi>
                   </p>
                 ) : null}
                 {customer.taxId ? (
                   <p>
-                    מספר מזהה:{" "}
+                    {t.customerId}{" "}
                     <span dir="ltr" className="tabular-nums">
                       {customer.taxId}
                     </span>
@@ -121,34 +126,34 @@ export function OrderDocument({ data, headingLevel = 1 }: { data: OrderDocumentD
           </div>
           {order.shippingAddress ? (
             <div className="min-w-0 space-y-0.5 text-sm">
-              <p className="text-ink-soft">כתובת משלוח</p>
+              <p className="text-ink-soft">{o.shipping}</p>
               <p className="whitespace-pre-line">{order.shippingAddress}</p>
             </div>
           ) : null}
         </section>
 
         {lines.length === 0 ? (
-          <p className="text-md text-ink-soft">אין שורות בהזמנה.</p>
+          <p className="text-md text-ink-soft">{o.noLines}</p>
         ) : (
           <>
             <table className="hidden w-full border-collapse text-sm sm:table">
-              <caption className="sr-only">שורות ההזמנה, המחירים {vatWord}</caption>
+              <caption className="sr-only">{o.caption(vatWord)}</caption>
               <thead>
                 <tr className="border-b-2 border-line-strong">
                   <th scope="col" className="py-2 text-start font-semibold">
-                    תיאור
+                    {t.description}
                   </th>
                   <th scope="col" className="px-2 py-2 text-end font-semibold">
-                    כמות
+                    {t.quantity}
                   </th>
                   <th scope="col" className="px-2 py-2 text-end font-semibold">
-                    מחיר ליחידה
+                    {t.unitPrice}
                   </th>
                   <th scope="col" className="px-2 py-2 text-end font-semibold">
-                    הנחה
+                    {t.discount}
                   </th>
                   <th scope="col" className="py-2 text-end font-semibold">
-                    סכום
+                    {t.amount}
                   </th>
                 </tr>
               </thead>
@@ -159,7 +164,7 @@ export function OrderDocument({ data, headingLevel = 1 }: { data: OrderDocumentD
                       <th scope="rowgroup" colSpan={4} className="pt-4 pb-1 text-start font-semibold text-accent-strong">
                         <bdi>{line.name}</bdi>
                       </th>
-                      <td className="pt-4 pb-1 text-end tabular-nums text-ink-soft">{formatMoney(sums.get(line.id) ?? 0)}</td>
+                      <td className="pt-4 pb-1 text-end tabular-nums text-ink-soft">{f.money(sums.get(line.id) ?? 0)}</td>
                     </tr>
                   ) : (
                     <tr key={line.id} className="border-b border-line align-top">
@@ -168,33 +173,33 @@ export function OrderDocument({ data, headingLevel = 1 }: { data: OrderDocumentD
                           <bdi>{line.name}</bdi>
                         </p>
                         {line.description ? <p className="whitespace-pre-line text-ink-soft">{line.description}</p> : null}
-                        {servedForText(line.recipientName) ? (
+                        {servedFor(line.recipientName) ? (
                           <p className="text-ink-soft">
-                            <bdi>{servedForText(line.recipientName)}</bdi>
+                            <bdi>{servedFor(line.recipientName)}</bdi>
                           </p>
                         ) : null}
-                        {billingText(line) ? <p className="text-ink-soft">{billingText(line)}</p> : null}
-                        {line.bundleDisplay === "itemised" ? <BundleItemsList parts={line.bundleParts} lineQuantity={line.quantity} /> : null}
+                        {billingText(line, t) ? <p className="text-ink-soft">{billingText(line, t)}</p> : null}
+                        {line.bundleDisplay === "itemised" ? <BundleItemsList parts={line.bundleParts} lineQuantity={line.quantity} label={t.bundleParts} formatQuantity={f.number} /> : null}
                       </td>
                       <td className="px-2 py-2 text-end tabular-nums">
-                        {formatNumber(line.quantity)}
+                        {f.number(line.quantity)}
                         {line.unitName ? ` ${line.unitName}` : ""}
                       </td>
-                      <td className="px-2 py-2 text-end tabular-nums">{formatMoney(line.unitPriceAgorot)}</td>
-                      <td className="px-2 py-2 text-end tabular-nums">{discountText(line) ?? ""}</td>
-                      <td className="py-2 text-end font-medium tabular-nums">{formatMoney(line.totalAgorot)}</td>
+                      <td className="px-2 py-2 text-end tabular-nums">{f.money(line.unitPriceAgorot)}</td>
+                      <td className="px-2 py-2 text-end tabular-nums">{discountText(line, f) ?? ""}</td>
+                      <td className="py-2 text-end font-medium tabular-nums">{f.money(line.totalAgorot)}</td>
                     </tr>
                   ),
                 )}
               </tbody>
             </table>
 
-            <ol aria-label="שורות ההזמנה" className="space-y-2 sm:hidden">
+            <ol aria-label={o.linesAria} className="space-y-2 sm:hidden">
               {lines.map((line) =>
                 line.kind === "group" ? (
                   <li key={line.id} className="flex justify-between gap-2 border-b border-line-strong pt-3 pb-1 font-semibold text-accent-strong">
                     <bdi>{line.name}</bdi>
-                    <span className="tabular-nums text-ink-soft">{formatMoney(sums.get(line.id) ?? 0)}</span>
+                    <span className="tabular-nums text-ink-soft">{f.money(sums.get(line.id) ?? 0)}</span>
                   </li>
                 ) : (
                   <li key={line.id} className="rounded-md border border-line p-3 text-sm">
@@ -202,21 +207,21 @@ export function OrderDocument({ data, headingLevel = 1 }: { data: OrderDocumentD
                       <p className="min-w-0 font-medium break-words">
                         <bdi>{line.name}</bdi>
                       </p>
-                      <span className="shrink-0 font-medium tabular-nums">{formatMoney(line.totalAgorot)}</span>
+                      <span className="shrink-0 font-medium tabular-nums">{f.money(line.totalAgorot)}</span>
                     </div>
                     {line.description ? <p className="whitespace-pre-line text-ink-soft">{line.description}</p> : null}
-                    {servedForText(line.recipientName) ? (
+                    {servedFor(line.recipientName) ? (
                       <p className="text-ink-soft">
-                        <bdi>{servedForText(line.recipientName)}</bdi>
+                        <bdi>{servedFor(line.recipientName)}</bdi>
                       </p>
                     ) : null}
                     <p className="text-ink-soft">
-                      {formatNumber(line.quantity)}
-                      {line.unitName ? ` ${line.unitName}` : ""} × {formatMoney(line.unitPriceAgorot)}
-                      {discountText(line) ? `, הנחה ${discountText(line)}` : ""}
-                      {billingText(line) ? `, ${billingText(line)}` : ""}
+                      {f.number(line.quantity)}
+                      {line.unitName ? ` ${line.unitName}` : ""} × {f.money(line.unitPriceAgorot)}
+                      {discountText(line, f) ? t.discountInline(discountText(line, f) ?? "") : ""}
+                      {billingText(line, t) ? `, ${billingText(line, t)}` : ""}
                     </p>
-                    {line.bundleDisplay === "itemised" ? <BundleItemsList parts={line.bundleParts} lineQuantity={line.quantity} /> : null}
+                    {line.bundleDisplay === "itemised" ? <BundleItemsList parts={line.bundleParts} lineQuantity={line.quantity} label={t.bundleParts} formatQuantity={f.number} /> : null}
                   </li>
                 ),
               )}
@@ -224,45 +229,47 @@ export function OrderDocument({ data, headingLevel = 1 }: { data: OrderDocumentD
           </>
         )}
 
-        <section aria-label="סיכום" className="flex justify-end" data-print-keep="">
+        <section aria-label={t.summary} className="flex justify-end" data-print-keep="">
           <dl className="w-full space-y-1 text-md sm:w-80">
             <div className="flex justify-between gap-3">
-              <dt>סכום השורות ({vatWord})</dt>
-              <dd className="tabular-nums">{formatMoney(order.subtotalAgorot)}</dd>
+              <dt>{t.linesSum(vatWord)}</dt>
+              <dd className="tabular-nums">{f.money(order.subtotalAgorot)}</dd>
             </div>
             {order.discountTotalAgorot > 0 ? (
               <div className="flex justify-between gap-3">
-                <dt>הנחה</dt>
-                <dd className="tabular-nums">−{formatMoney(order.discountTotalAgorot)}</dd>
+                <dt>{t.discount}</dt>
+                <dd className="tabular-nums">−{f.money(order.discountTotalAgorot)}</dd>
               </div>
             ) : null}
             <div className="flex justify-between gap-3">
-              <dt>לפני מע&quot;מ</dt>
-              <dd className="tabular-nums">{formatMoney(order.netTotalAgorot)}</dd>
+              <dt>{t.beforeVat}</dt>
+              <dd className="tabular-nums">{f.money(order.netTotalAgorot)}</dd>
             </div>
             {showVat ? (
               <div className="flex justify-between gap-3">
-                <dt>מע&quot;מ {vatRateLabel(order.vatRateBp ?? 0)}</dt>
-                <dd className="tabular-nums">{formatMoney(order.vatAgorot)}</dd>
+                <dt>
+                  {t.vat} {f.rate(order.vatRateBp ?? 0)}
+                </dt>
+                <dd className="tabular-nums">{f.money(order.vatAgorot)}</dd>
               </div>
             ) : null}
             <div className="flex justify-between gap-3 border-t-2 border-accent pt-1 font-semibold">
-              <dt>סה&quot;כ</dt>
-              <dd className="tabular-nums">{formatMoney(order.totalAgorot)}</dd>
+              <dt>{o.total}</dt>
+              <dd className="tabular-nums">{f.money(order.totalAgorot)}</dd>
             </div>
-            <p className="text-sm text-ink-soft">מסמך זה {NOT_A_TAX_INVOICE}.</p>
+            <p className="text-sm text-ink-soft">{o.thisDocIs(o.notTaxInvoice)}</p>
           </dl>
         </section>
 
         {/* ORD-04: the payment schedule, each step with its share of the total */}
-        <ScheduleSection rows={data.schedule} id="order-schedule" />
+        <ScheduleSection rows={data.schedule} id="order-schedule" locale={locale} />
 
         {/* TAX-02: the bank details stored when the order got its number, while the design shows them */}
-        <BankSection bank={design.showBankDetailsOrder ? data.order.bankDetails : null} id="order-bank" />
+        <BankSection bank={design.showBankDetailsOrder ? data.order.bankDetails : null} id="order-bank" locale={locale} />
 
         {order.notes ? (
-          <section aria-label="הערות" className="space-y-1" data-print-keep="">
-            <h2 className="text-sm font-semibold">הערות</h2>
+          <section aria-label={t.notes} className="space-y-1" data-print-keep="">
+            <h2 className="text-sm font-semibold">{t.notes}</h2>
             <p className="text-sm whitespace-pre-line">{order.notes}</p>
           </section>
         ) : null}

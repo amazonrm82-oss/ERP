@@ -1,3 +1,4 @@
+import { answeredLocale, type CustomerLocale } from "@/features/customer-locale/locale";
 import { z } from "zod";
 
 import { parseBundleItems } from "@/features/products/bundle";
@@ -82,6 +83,8 @@ const answerSchema = z.object({
 });
 
 export type PublicOrder = {
+  // HEB-07: the customer's language, when the page function answered one
+  locale?: CustomerLocale;
   design: QuoteDesign;
   color: string | null;
   logoPath: string | null;
@@ -120,6 +123,7 @@ export function publicOrderFrom(raw: unknown): PublicOrder | null {
   const place = [business.city, business.postal_code].filter(Boolean).join(" ");
   const address = [business.address_line, place].filter(Boolean).join(", ");
   return {
+    ...answeredLocale(raw),
     design: pageDesign,
     color: quoteColor(pageDesign, brand.color),
     logoPath: design.show_logo ? brand.logo : null,
@@ -197,6 +201,8 @@ export function publicOrderFrom(raw: unknown): PublicOrder | null {
 
 // The one rule for a sent link (owner, 20 October 2026, as for quotes): a cancelled order shows only its state
 export type StatusPublicOrder = {
+  // HEB-07: the customer's language, when the page function answered one
+  locale?: CustomerLocale;
   statusPage: true;
   state: "cancelled";
   number: string | null;
@@ -223,7 +229,7 @@ export function statusOrderFrom(raw: unknown): StatusPublicOrder | null {
   const parsed = statusSchema.safeParse(raw);
   if (!parsed.success) return null;
   const p = parsed.data.status_page;
-  return { statusPage: true, state: p.state, number: p.number, business: p.business, logoPath: p.logo, color: p.color, phone: p.phone };
+  return { ...answeredLocale(raw), statusPage: true, state: p.state, number: p.number, business: p.business, logoPath: p.logo, color: p.color, phone: p.phone };
 }
 
 /**

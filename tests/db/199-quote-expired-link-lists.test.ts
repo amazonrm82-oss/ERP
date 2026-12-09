@@ -85,7 +85,7 @@ describe("expired links, deleted price lists, lines a copy left out (QUO-12, QUO
     const t1 = await linkOf(v1);
     await setStatus(v1, "expired");
     const expired = await page(t1);
-    expect(Object.keys(expired)).toEqual(["status_page"]);
+    expect(Object.keys(expired)).toEqual(["locale", "status_page"]);
     expect(Object.keys(expired.status_page!).sort()).toEqual(["business", "color", "draft_version", "logo", "number", "phone", "replaced", "state", "title", "valid_until"]);
     expect(expired.status_page).toMatchObject({ state: "expired", number: await number(v1), title: "שיפוץ", draft_version: false, replaced: null });
     expect(JSON.stringify(expired)).not.toContain(v1);

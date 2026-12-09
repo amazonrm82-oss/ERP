@@ -1182,6 +1182,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_quick_sale_approval.sql",
       // owner (662) א redefines app.automation_resume_wait() of _automation_wait_disqualified_untimed.sql last
       "_automation_wait_deal_lost.sql",
+      // HEB-07 redefines public.quote_public(), order_public(), signature_public(), statement_public(), document_public() and
+      // booking_manage_public() last (the customer's locale)
+      "_customer_locale_pages.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

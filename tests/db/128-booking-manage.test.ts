@@ -119,7 +119,7 @@ describe("the personal link of a booking (CAL-10b)", () => {
     const r = await book(pageToken, at(day, "10:00"), "0501110002", "יעל");
     const page = await manage(r.manage_token as string, day);
     expect(Object.keys(page).sort()).toEqual(
-      ["brand", "built_with", "business", "call_phone", "can_cancel", "change", "ends_at", "meeting", "notice_hours", "rep", "starts_at", "status", "time_zone"].sort(),
+      ["brand", "built_with", "business", "call_phone", "can_cancel", "change", "ends_at", "locale", "meeting", "notice_hours", "rep", "starts_at", "status", "time_zone"].sort(),
     );
     expect(page).toMatchObject({
       status: "planned",

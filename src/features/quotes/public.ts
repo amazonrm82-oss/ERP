@@ -1,3 +1,4 @@
+import { answeredLocale, type CustomerLocale } from "@/features/customer-locale/locale";
 import { z } from "zod";
 
 import { parseBundleItems } from "@/features/products/bundle";
@@ -118,6 +119,8 @@ const answerSchema = z.object({
 });
 
 export type PublicQuote = {
+  // HEB-07: the customer's language, when the page function answered one
+  locale?: CustomerLocale;
   design: QuoteDesign;
   // the colour the page is drawn in: the design's own, else the business's (QUO-05)
   color: string | null;
@@ -162,6 +165,7 @@ export function publicQuoteFrom(raw: unknown): PublicQuote | null {
   const place = [business.city, business.postal_code].filter(Boolean).join(" ");
   const address = [business.address_line, place].filter(Boolean).join(", ");
   return {
+    ...answeredLocale(raw),
     design: pageDesign,
     color: quoteColor(pageDesign, brand.color),
     logoPath: design.show_logo ? brand.logo : null,
@@ -255,6 +259,8 @@ export const STATUS_PAGE_STATES = ["rejected", "cancelled", "expired"] as const;
 export type StatusPageState = (typeof STATUS_PAGE_STATES)[number];
 
 export type StatusPublicQuote = {
+  // HEB-07: the customer's language, when the page function answered one
+  locale?: CustomerLocale;
   statusPage: true;
   state: StatusPageState;
   number: string | null;
@@ -292,6 +298,7 @@ export function statusQuoteFrom(raw: unknown): StatusPublicQuote | null {
   if (!parsed.success) return null;
   const p = parsed.data.status_page;
   return {
+    ...answeredLocale(raw),
     statusPage: true,
     state: p.state,
     number: p.number,

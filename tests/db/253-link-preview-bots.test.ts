@@ -526,7 +526,9 @@ describe("link previews for preview bots (WAB-05)", () => {
     // delta review (1): the lookup also needs the quote's row to say it has a live link (l.token_hash is not null)
     // LNK-06 (payment_link_pay_buttons, owner (417) א) adds only `pay_url` to the full page; the status page and every
     // not-found branch are unchanged (rechecked 22 November 2026 against the matrix above)
-    "public.quote_public(text)": "959d26d7ecef20e26625bb5c6703a945",
+    // HEB-07 part one (customer_locale_pages): adds only `locale` ('he' or 'en', app.customer_locale) to the full page and the
+    // status page; every not-found, unavailable and rate-limited branch is unchanged (rechecked 9 December 2026 against the matrix above)
+    "public.quote_public(text)": "7d5b846f0de9692b0df8e5e4f4023d76",
     // TAX-02 (021087, bank details) adds only `bank` to the full page (rechecked 3 November 2026, RVW-65)
     // ORD-05 PDF (order_pdfs) adds only the `pdf` key to the full page; every not-found branch is unchanged (rechecked)
     // PRD-09 (product_bundles) adds only `components` to each line of the full page (rechecked)
@@ -534,7 +536,9 @@ describe("link previews for preview bots (WAB-05)", () => {
     // every not-found branch are unchanged (changed: the line object; rechecked 9 November 2026)
     // LNK-06 (payment_link_pay_buttons, owner (417) א) adds only `pay_url` to the full page; the status page and every
     // not-found branch are unchanged (rechecked 22 November 2026)
-    "public.order_public(text,text)": "477cbe3ea6f34183de905026816b843f",
+    // HEB-07 part one (customer_locale_pages): adds only `locale` ('he' or 'en', app.customer_locale) to the full page and the
+    // status page; every not-found, unavailable and rate-limited branch is unchanged (rechecked 9 December 2026 against the matrix above)
+    "public.order_public(text,text)": "cc8afc2200728bbe2e0b425d9568320a",
     // LEGAL-2 (privacy_notice_public_pages) adds only `notice` to the full answer; the not-found, unavailable and rate-limited
     // branches are unchanged (rechecked 12 November 2026 against the matrix above)
     // BRN-02 (branch_answers, owner (546) א) adds only `branch` (name, address, working hours of the page's active branch,
@@ -550,7 +554,9 @@ describe("link previews for preview bots (WAB-05)", () => {
     // (60 per sender in 10 minutes, then {rate_limited}); {unavailable} stays uncounted; every not-found branch is
     // unchanged (rechecked 2 December 2026)
     "public.booking_page_public(text,date,text)": "6aeb48701d429cf309470a060d5403c9",
-    "public.booking_manage_public(text,date,text)": "8b489cfee0bed9f5ea592d22df63a70a",
+    // HEB-07 part one (customer_locale_pages): adds only `locale` ('he' or 'en', app.customer_locale) to the found answer (the meeting's
+    // customer); every not-found, unavailable and rate-limited branch is unchanged (rechecked 9 December 2026 against the matrix above)
+    "public.booking_manage_public(text,date,text)": "f8cb2621925921abc72cf39f612d7d83",
     "public.business_card_public(text,text)": "3ec340a7db5b5d5cf50f79bd49f8a1d4",
     // BIZ-01 (021237): kind 'page'; its not-found rule is app.business_page_open, shared with link_preview_public (test 348)
     // review fix (12 November 2026): the page-wide view cap removed; the not-found branch is unchanged (rechecked)

@@ -1,3 +1,4 @@
+import { answeredLocale, type CustomerLocale } from "@/features/customer-locale/locale";
 import { z } from "zod";
 
 import { signerFieldsFrom, type SignerField } from "@/features/document-templates/signer-fields";
@@ -59,6 +60,8 @@ const statusSchema = z.object({
 });
 
 export type PublicSignatureDocument = {
+  // HEB-07: the customer's language, when the page function answered one
+  locale?: CustomerLocale;
   title: string;
   body: string;
   status: "sent" | "viewed" | "signed";
@@ -81,6 +84,8 @@ export type PublicSignatureDocument = {
 };
 
 export type StatusSignatureDocument = {
+  // HEB-07: the customer's language, when the page function answered one
+  locale?: CustomerLocale;
   statusPage: true;
   state: "cancelled" | "expired";
   title: string;
@@ -96,6 +101,7 @@ export function publicSignatureFrom(raw: unknown): PublicSignatureDocument | nul
   if (!parsed.success) return null;
   const p = parsed.data;
   return {
+    ...answeredLocale(raw),
     title: p.document.title,
     body: p.document.body,
     status: p.document.status,
@@ -119,7 +125,7 @@ export function statusSignatureFrom(raw: unknown): StatusSignatureDocument | nul
   const parsed = statusSchema.safeParse(raw);
   if (!parsed.success) return null;
   const s = parsed.data.status_page;
-  return { statusPage: true, state: s.state, title: s.title, business: s.business, phone: s.phone, logoPath: s.logo, color: s.color };
+  return { ...answeredLocale(raw), statusPage: true, state: s.state, title: s.title, business: s.business, phone: s.phone, logoPath: s.logo, color: s.color };
 }
 
 /** What the page posts; the database checks every field again. */
@@ -152,21 +158,21 @@ export function isSignStatus(value: unknown): value is SignStatus {
 }
 
 /** A date as the customer's page writes it, in the business's time zone (Israel when the zone is unknown). */
-export function signatureDateText(iso: string, timeZone: string): string {
+export function signatureDateText(iso: string, timeZone: string, tag = "he-IL"): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
   try {
-    return new Intl.DateTimeFormat("he-IL", { dateStyle: "medium", timeZone }).format(date);
+    return new Intl.DateTimeFormat(tag, { dateStyle: "medium", timeZone }).format(date);
   } catch {
-    return new Intl.DateTimeFormat("he-IL", { dateStyle: "medium", timeZone: "Asia/Jerusalem" }).format(date);
+    return new Intl.DateTimeFormat(tag, { dateStyle: "medium", timeZone: "Asia/Jerusalem" }).format(date);
   }
 }
 
-function zoned(date: Date, timeZone: string, options: Intl.DateTimeFormatOptions): string {
+function zoned(date: Date, timeZone: string, options: Intl.DateTimeFormatOptions, tag = "he-IL"): string {
   try {
-    return new Intl.DateTimeFormat("he-IL", { ...options, timeZone }).format(date);
+    return new Intl.DateTimeFormat(tag, { ...options, timeZone }).format(date);
   } catch {
-    return new Intl.DateTimeFormat("he-IL", { ...options, timeZone: "Asia/Jerusalem" }).format(date);
+    return new Intl.DateTimeFormat(tag, { ...options, timeZone: "Asia/Jerusalem" }).format(date);
   }
 }
 
@@ -174,10 +180,10 @@ function zoned(date: Date, timeZone: string, options: Intl.DateTimeFormatOptions
  * SGN-03 (owner (247) ב): a document's last day, "15 בנובמבר", in the business zone. A document sent before 021218 may end
  * at another moment than the end of its day: then the time is shown too, "15 בנובמבר, 14:30" (review L7).
  */
-export function signatureDayText(iso: string, timeZone: string): string {
+export function signatureDayText(iso: string, timeZone: string, tag = "he-IL"): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  const day = zoned(date, timeZone, { day: "numeric", month: "long" });
-  const time = zoned(date, timeZone, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  const day = zoned(date, timeZone, { day: "numeric", month: "long" }, tag);
+  const time = zoned(date, timeZone, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }, tag);
   return time === "23:59" ? day : `${day}, ${time}`;
 }

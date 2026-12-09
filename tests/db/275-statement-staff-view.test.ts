@@ -96,6 +96,8 @@ describe("the staff's statement view (BAL-04)", () => {
     delete rest.built_with;
     // LNK-06: the customer's payment buttons; the staff view has none
     delete rest.pay_links;
+    // HEB-07: the customer page's language; the staff view is in the staff's language
+    delete rest.locale;
     return rest;
   };
 
@@ -314,7 +316,9 @@ describe("the staff's statement view (BAL-04)", () => {
   // DOC-12 (owner (472) ג, review item 1; _invoice_imported_documents_statement.sql, was 398ddd47…): each row also says
   // `imported`; an imported row's overdue days are 0 and it is left out of open_agorot and overdue_agorot. The staff view
   // got the same three lines (rechecked: the comparison above still holds).
-  const REVIEWED_STATEMENT_PUBLIC_MD5 = "b9d266995a63c1d9ea4d3a0465d96518";
+  // HEB-07 part one (customer_locale_pages, was b9d26699…): adds only `locale` ('he' or 'en' by the contact's preferred
+  // language, app.customer_locale) to the customer's answer; nothing else changed, and the comparison above leaves it out.
+  const REVIEWED_STATEMENT_PUBLIC_MD5 = "a0e97830f752f96d8bfa44f24abb8253";
 
   it("statement_public is the body the staff view was checked against", async () => {
     const h = await asAdmin((q) => one<{ h: string }>(q, "select md5(p.prosrc) as h from pg_proc p where p.oid = 'public.statement_public(text,text)'::regprocedure"));

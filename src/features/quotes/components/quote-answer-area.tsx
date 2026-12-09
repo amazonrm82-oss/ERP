@@ -3,7 +3,8 @@
 import { useId, useMemo, useState } from "react";
 
 import { Checkbox } from "@/components/ui/field";
-import { formatMoney } from "@/lib/format";
+import { customerFormat, type CustomerLocale } from "@/features/customer-locale/locale";
+import { customerTexts } from "@/features/customer-locale/texts";
 
 import { choiceKeys, choiceTotals, initialChoice, isOptionalItem } from "../optional-choice";
 import type { QuoteLine } from "../queries";
@@ -18,6 +19,8 @@ type Props = {
   lines: QuoteLine[];
   // SGN-07: in-person acceptance or (owner (290) ב) decline on the rep's device (see QuoteDecisionPanel)
   inPerson?: { send: (body: DecisionBody) => Promise<DecisionReply>; evidence: string; done: (reply: DecisionReply) => ReactNode };
+  // HEB-07: the customer's language (Hebrew = as before)
+  locale?: CustomerLocale;
 };
 
 /**
@@ -25,7 +28,9 @@ type Props = {
  * ticks the ones they want first (all start unticked, owner's answer) and sees the total of that choice; the acceptance
  * carries the choice and that total, and the server refuses it if the two disagree.
  */
-export function QuoteAnswerArea({ token, fingerprint, quote, lines, inPerson }: Props) {
+export function QuoteAnswerArea({ token, fingerprint, quote, lines, inPerson, locale = "he" }: Props) {
+  const w = customerTexts(locale).decision;
+  const f = customerFormat(locale);
   const ids = useId();
   const optional = useMemo(() => lines.filter(isOptionalItem), [lines]);
   const [ticked, setTicked] = useState<string[]>(() => initialChoice(lines));
@@ -35,7 +40,7 @@ export function QuoteAnswerArea({ token, fingerprint, quote, lines, inPerson }: 
     inPerson ? (
       <QuoteDecisionPanel fingerprint={fingerprint} choice={choice} send={inPerson.send} evidence={inPerson.evidence} done={inPerson.done} />
     ) : (
-      <QuoteDecisionPanel token={token} fingerprint={fingerprint} choice={choice} />
+      <QuoteDecisionPanel token={token} fingerprint={fingerprint} choice={choice} locale={locale} />
     );
   if (optional.length === 0) return panel();
 
@@ -44,11 +49,11 @@ export function QuoteAnswerArea({ token, fingerprint, quote, lines, inPerson }: 
     <div className="space-y-4 print:hidden">
       <section aria-labelledby={`${ids}-options`} className="space-y-3 rounded-lg border border-line bg-surface p-4 sm:p-6">
         <h2 id={`${ids}-options`} className="text-lg font-semibold text-ink">
-          שורות רשות
+          {w.optionalTitle}
         </h2>
-        <p className="text-sm text-ink-soft">סמנו את מה שתרצו להוסיף להצעה. הסכום מתעדכן לפי הבחירה.</p>
+        <p className="text-sm text-ink-soft">{w.optionalHelp}</p>
         {/* the starting total is the quote without its optional lines: told apart from the sent total and the PDF */}
-        <p className="text-sm text-ink-soft">הסכום כולל רק את מה שסימנתם.</p>
+        <p className="text-sm text-ink-soft">{w.optionalOnly}</p>
         <ul className="space-y-2">
           {optional.map((line) => (
             <li key={line.id} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
@@ -60,15 +65,15 @@ export function QuoteAnswerArea({ token, fingerprint, quote, lines, inPerson }: 
                   setTicked((current) => (on ? [...current.filter((id) => id !== line.id), line.id] : current.filter((id) => id !== line.id)));
                 }}
               />
-              <span className="tabular-nums text-sm text-ink">{formatMoney(line.totalAgorot)}</span>
+              <span className="tabular-nums text-sm text-ink">{f.money(line.totalAgorot)}</span>
             </li>
           ))}
         </ul>
         <p role="status" aria-live="polite" className="flex flex-wrap justify-between gap-2 border-t border-line pt-3 text-md font-semibold text-ink">
-          <span>סה״כ לתשלום לפי הבחירה שלכם</span>
-          <span className="tabular-nums">{totals.ok ? formatMoney(totals.totals.totalAgorot) : "—"}</span>
+          <span>{w.choiceTotal}</span>
+          <span className="tabular-nums">{totals.ok ? f.money(totals.totals.totalAgorot) : "—"}</span>
         </p>
-        {totals.ok ? null : <p className="text-sm text-danger">ההנחה על ההצעה גדולה מהשורות שנבחרו. סמנו שורות נוספות או פנו לעסק.</p>}
+        {totals.ok ? null : <p className="text-sm text-danger">{w.choiceDiscount}</p>}
       </section>
       {panel(choice)}
     </div>

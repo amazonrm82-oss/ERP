@@ -2,15 +2,18 @@ import type { ReactNode } from "react";
 
 import { AccessibilityLink } from "@/components/accessibility-link";
 import { BuiltWithLine } from "@/features/built-with/components/built-with-line";
+import type { CustomerLocale } from "@/features/customer-locale/locale";
+import { customerTexts } from "@/features/customer-locale/texts";
 
 import { OrgLogo } from "./org-logo";
 
 const DEFAULT_LOGO_CLASS = "mb-5 h-12 max-w-48";
 
 /** The logo's text: empty when the name is written next to it, else the name, else a neutral text. */
-export function logoAlt(business: string | null, nameShown: boolean): string {
-  if (!business) return "לוגו העסק";
-  return nameShown ? "" : `הלוגו של ${business}`;
+export function logoAlt(business: string | null, nameShown: boolean, locale: CustomerLocale = "he"): string {
+  const t = customerTexts(locale).common;
+  if (!business) return t.logoGeneric;
+  return nameShown ? "" : t.logoOf(business);
 }
 
 /**
@@ -31,6 +34,7 @@ export function PublicBrandHeader({
   logoClassName,
   className,
   children,
+  locale = "he",
 }: {
   logoUrl: string | null;
   business: string | null;
@@ -41,10 +45,11 @@ export function PublicBrandHeader({
   logoClassName?: string;
   className?: string;
   children?: ReactNode;
+  locale?: CustomerLocale;
 }) {
   return (
     <header className={className}>
-      {logoUrl ? <OrgLogo url={logoUrl} alt={logoAlt(business, nameShown)} className={logoClassName ?? DEFAULT_LOGO_CLASS} /> : null}
+      {logoUrl ? <OrgLogo url={logoUrl} alt={logoAlt(business, nameShown, locale)} className={logoClassName ?? DEFAULT_LOGO_CLASS} /> : null}
       <h1 className="text-2xl font-semibold break-words">{title}</h1>
       {subtitle ? <p className="mt-1 text-md text-ink-soft break-words">{subtitle}</p> : null}
       {children}
@@ -57,11 +62,13 @@ export function PublicBrandHeader({
  * (FLD-04, `app.show_built_with`, rules unchanged), then the accessibility statement link (IS 5568).
  * `newTab`: the page is framed on another site (an embedded form), so the statement opens in a new tab.
  */
-export function PublicPageFooter({ builtWith, newTab, className }: { builtWith: boolean; newTab?: boolean; className?: string }) {
+export function PublicPageFooter({ builtWith, newTab, className, locale = "he" }: { builtWith: boolean; newTab?: boolean; className?: string; locale?: CustomerLocale }) {
+  // HEB-07: a Hebrew page passes no words, so both lines stay exactly as they were
+  const texts = locale === "he" ? undefined : customerTexts(locale).common;
   return (
     <footer className={className}>
-      {builtWith ? <BuiltWithLine /> : null}
-      <AccessibilityLink newTab={newTab} />
+      {builtWith ? <BuiltWithLine texts={texts} /> : null}
+      <AccessibilityLink newTab={newTab} texts={texts} />
     </footer>
   );
 }

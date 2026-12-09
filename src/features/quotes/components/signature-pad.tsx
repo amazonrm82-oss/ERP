@@ -8,13 +8,15 @@ type Props = {
   // the drawing as a PNG data URL, or null while it is empty
   onChange: (image: string | null) => void;
   labelId: string;
+  // HEB-07: the button's words on an English customer page
+  clearLabel?: string;
 };
 
 /**
  * QUO-09: draw a signature with a finger, a pen or a mouse. The typed name is the keyboard alternative offered next to
  * it. The pad is white paper with dark ink in both themes, exported as a PNG on a transparent background.
  */
-export function SignaturePad({ onChange, labelId }: Props) {
+export function SignaturePad({ onChange, labelId, clearLabel = "ניקוי החתימה" }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const drawing = useRef(false);
   const drawn = useRef(false);
@@ -89,7 +91,7 @@ export function SignaturePad({ onChange, labelId }: Props) {
         onPointerCancel={end}
       />
       <Button type="button" size="sm" variant="ghost" onClick={clear}>
-        ניקוי החתימה
+        {clearLabel}
       </Button>
     </div>
   );

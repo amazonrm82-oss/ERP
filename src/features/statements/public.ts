@@ -1,3 +1,4 @@
+import { answeredLocale, type CustomerLocale } from "@/features/customer-locale/locale";
 import { z } from "zod";
 
 import { DOCUMENT_TYPE_LABELS } from "@/features/documents/schema";
@@ -91,6 +92,8 @@ export type StatementPayment = {
 };
 
 export type PublicStatement = {
+  // HEB-07: the customer's language, when the page function answered one
+  locale?: CustomerLocale;
   business: { name: string; legalName: string | null; taxId: string | null; address: string | null; phone: string | null; email: string | null };
   logoPath: string | null;
   color: string | null;
@@ -115,6 +118,7 @@ export function publicStatementFrom(raw: unknown): PublicStatement | null {
   const place = [business.city, business.postal_code].filter(Boolean).join(" ");
   const address = [business.address_line, place].filter(Boolean).join(", ");
   return {
+    ...answeredLocale(raw),
     business: {
       name: business.name,
       legalName: business.legal_name && business.legal_name !== business.name ? business.legal_name : null,

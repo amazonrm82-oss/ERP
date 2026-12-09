@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { Table } from "@/components/ui/table";
+import { CUSTOMER_TEXTS } from "@/features/customer-locale/texts";
 import { isSearchShortcut } from "@/features/search/shortcut";
 
 // FXA-09: the small accessibility fixes that can be checked without a browser.
@@ -52,11 +53,15 @@ describe("FXA-09 accessibility fixes", () => {
     for (const file of sourceFiles(join(process.cwd(), "src"))) {
       const source = readFileSync(file, "utf8");
       for (const match of source.matchAll(/target=(?:"_blank"|\{[^}]*"_blank"[^}]*\})/g)) {
-        if (!elementAt(source, match.index).includes("נפתח בחלון חדש")) {
+        const element = elementAt(source, match.index);
+        // HEB-07: a customer page's link says it through its dictionary entry (checked in both languages below)
+        if (!element.includes("נפתח בחלון חדש") && !/\.payNewWindow\}/.test(element)) {
           missing.push(`${file.slice(process.cwd().length + 1)}:${source.slice(0, match.index).split("\n").length}`);
         }
       }
     }
     expect(missing).toEqual([]);
+    expect(CUSTOMER_TEXTS.he.common.payNewWindow).toContain("נפתח בחלון חדש");
+    expect(CUSTOMER_TEXTS.en.common.payNewWindow).toContain("opens in a new window");
   });
 });

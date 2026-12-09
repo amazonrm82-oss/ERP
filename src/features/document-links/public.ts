@@ -1,3 +1,4 @@
+import { answeredLocale, type CustomerLocale } from "@/features/customer-locale/locale";
 import { z } from "zod";
 
 import { DOCUMENT_TYPE_LABELS } from "@/features/documents/schema";
@@ -79,6 +80,8 @@ export type PublicDocumentLine = {
 };
 
 type Common = {
+  // HEB-07: the customer's language, when the page function answered one
+  locale?: CustomerLocale;
   /** the name documents use: the registered name when set, else the display name (TAX-01's rule) */
   business: string;
   /** the business's display name (the logo's alt text) */
@@ -119,6 +122,7 @@ export function publicDocumentFrom(raw: unknown): PublicDocument | null {
   if (cancelled.success) {
     const { status_page, business, brand: b, built_with } = cancelled.data;
     return {
+      ...answeredLocale(raw),
       kind: "cancelled",
       business: business.name,
       displayName: business.display_name,
@@ -134,6 +138,7 @@ export function publicDocumentFrom(raw: unknown): PublicDocument | null {
   if (!parsed.success) return null;
   const { business, brand: b, today, document: d, lines, file, built_with } = parsed.data;
   return {
+    ...answeredLocale(raw),
     kind: "document",
     business: business.name,
     displayName: business.display_name,

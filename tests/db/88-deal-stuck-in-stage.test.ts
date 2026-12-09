@@ -415,6 +415,9 @@ const RERUN = [
   migrationFile("_quick_sale_approval.sql"),
   // owner (662) א redefines app.automation_resume_wait() last
   migrationFile("_automation_wait_deal_lost.sql"),
+  // HEB-07 redefines public.quote_public(), order_public(), signature_public(), statement_public(), document_public() and
+  // booking_manage_public() last (the customer's locale)
+  migrationFile("_customer_locale_pages.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

@@ -237,7 +237,7 @@ describe("the customer's document link (DOC-15)", () => {
     await run(owner, (q) => q("insert into public.payment_allocations (organization_id, payment_id, document_id, amount_agorot) values ($1, $2, $3, 4000)", [org, payment, d]));
     const token = await create(owner, d);
     const p = await page(token);
-    expect(Object.keys(p).sort()).toEqual(["brand", "built_with", "business", "currency", "document", "file", "lines", "today"]);
+    expect(Object.keys(p).sort()).toEqual(["brand", "built_with", "business", "currency", "document", "file", "lines", "locale", "today"]);
     expect(p.business).toEqual({ name: "עסק המסמכים", display_name: "עסק המסמכים" });
     expect(p.document).toMatchObject({ type: "tax_invoice", amount_agorot: 11700, pay_state: "partial", balance_agorot: 7700, overdue_days: 3, due_date: day(-3) });
     expect(p.document).toMatchObject({ net_agorot: 10000, vat_agorot: 1700, vat_rate_bp: 1700, allocation_number: "123456789" });

@@ -100,7 +100,9 @@ describe("DSN-17: the customer pages are one family", () => {
   });
 
   it("every page that shows a business's quote, order or statement wraps the whole page, not only the document", () => {
-    const wrapped = (source: string) => [...source.matchAll(/<BrandScope color=\{page\.color\}>\s*<main\b/g)].length;
+    // HEB-07: the language root (LocaleRoot, no element on a Hebrew page) may sit between them
+    const wrapped = (source: string) =>
+      [...source.matchAll(/<BrandScope color=\{page\.color\}>\s*(?:<LocaleRoot locale=\{locale\}>\s*)?<main\b/g)].length;
     // the full page (and for a quote or an order, its status page too): BrandScope opens right around <main>, so the answer
     // panel and the buttons take the colour as well
     expect(wrapped(read("src/app/f/quote/[token]/page.tsx"))).toBe(2);

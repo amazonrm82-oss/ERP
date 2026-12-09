@@ -138,7 +138,7 @@ describe("cancelling an accepted quote (QUO-11)", () => {
     const a = await accepted();
     await cancel(owner, a.quote, "הלקוח ביקש לבטל");
     const shown = await page(a.token);
-    expect(Object.keys(shown)).toEqual(["status_page"]);
+    expect(Object.keys(shown)).toEqual(["locale", "status_page"]);
     const cancelled = shown.status_page as Record<string, unknown>;
     expect(Object.keys(cancelled).sort()).toEqual(["business", "color", "draft_version", "logo", "number", "phone", "replaced", "state", "title", "valid_until"]);
     expect(cancelled).toMatchObject({ state: "cancelled", title: "שיפוץ מטבח", business: "עסק הביטולים" });

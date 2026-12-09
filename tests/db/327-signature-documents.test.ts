@@ -196,7 +196,7 @@ describe("documents for signature (SGN-02)", () => {
     const contact = await newContact(member, org, "מיכל");
     const sent = await send(member, org, contact, { extra: "טקסט המסמך" });
     const shown = await page(sent.token);
-    expect(Object.keys(shown).sort()).toEqual(["brand", "built_with", "business", "document", "fingerprint", "time_zone"]);
+    expect(Object.keys(shown).sort()).toEqual(["brand", "built_with", "business", "document", "fingerprint", "locale", "time_zone"]);
     expect(shown.time_zone).toBe("Asia/Jerusalem");
     expect(Object.keys(shown.document ?? {}).sort()).toEqual(["body", "expires_at", "fields", "sent_at", "signed_at", "status", "text_erased", "title"]);
     expect(Object.keys(shown.business ?? {}).sort()).toEqual(["name", "phone"]);

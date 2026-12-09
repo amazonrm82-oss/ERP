@@ -9,9 +9,9 @@ import { CalendarIcon, CheckIcon } from "@/components/ui/icons";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { collectAttribution } from "@/features/intake/attribution";
 import { HONEYPOT_FIELD, STARTED_AT_FIELD } from "@/features/intake/fields";
-import { MEETING_TYPE_LABEL } from "@/features/meetings/schema";
+import { customerFormat, localReply, type CustomerLocale } from "@/features/customer-locale/locale";
+import { customerTexts } from "@/features/customer-locale/texts";
 import type { BookingQuestion } from "@/lib/database.types";
-import { longDay } from "@/lib/calendar-grid";
 import { zoneTime } from "@/lib/format";
 
 import { bookingManagePath, bookingSubmitPath } from "../paths";
@@ -27,12 +27,15 @@ type Props = {
   questions: BookingQuestion[];
   // the week view to go back to, for "choose another time"
   backHref: string;
+  // HEB-07: the customer's language (Hebrew = as before)
+  locale?: CustomerLocale;
 };
 
 type Reply = { ok: true; confirmation: BookingConfirmation | null } | { ok: false; message: string; field?: string; slotTaken?: boolean };
 
 /** CAL-10: the booker's details and answers for one picked time; posts to /api/forms/booking/<token>. */
-export function PublicBookingForm({ token, business, startsAt, timeZone, questions, backHref }: Props) {
+export function PublicBookingForm({ token, business, startsAt, timeZone, questions, backHref, locale = "he" }: Props) {
+  const b = customerTexts(locale).booking;
   const [startedAt] = useState(() => Date.now());
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<{ message: string; slotTaken?: boolean } | null>(null);
@@ -46,10 +49,10 @@ export function PublicBookingForm({ token, business, startsAt, timeZone, questio
     const data = new FormData(form);
     const value = (name: string) => String(data.get(name) ?? "").trim();
     const wrong: Record<string, string> = {};
-    if (!value("full_name")) wrong.full_name = "יש לכתוב שם.";
-    if (value("phone").replace(/\D/g, "").length < 9) wrong.phone = "יש לכתוב מספר טלפון תקין.";
+    if (!value("full_name")) wrong.full_name = b.nameRequired;
+    if (value("phone").replace(/\D/g, "").length < 9) wrong.phone = b.phoneInvalid;
     for (const q of questions) {
-      if (q.required && !value(`answer_${q.id}`)) wrong[`answer_${q.id}`] = "יש לענות על השאלה הזו.";
+      if (q.required && !value(`answer_${q.id}`)) wrong[`answer_${q.id}`] = b.answerRequired;
     }
     setFieldErrors(wrong);
     if (Object.keys(wrong).length > 0) {
@@ -76,20 +79,20 @@ export function PublicBookingForm({ token, business, startsAt, timeZone, questio
       });
       const reply = (await res.json()) as Reply;
       if (!reply.ok) {
-        if (reply.field && reply.field !== "answers") setFieldErrors({ [reply.field]: reply.message });
-        else setError({ message: reply.message, slotTaken: reply.slotTaken });
+        if (reply.field && reply.field !== "answers") setFieldErrors({ [reply.field]: localReply(b.replies, reply.field, reply.message, "invalid") });
+        else setError({ message: localReply(b.replies, reply.slotTaken ? "slot_taken" : undefined, reply.message), slotTaken: reply.slotTaken });
       } else {
         setDone(reply.confirmation ?? "spam");
       }
     } catch {
-      setError({ message: "אין חיבור לשרת כרגע. בדקו את החיבור לאינטרנט ונסו שוב." });
+      setError({ message: customerTexts(locale).common.offline });
     } finally {
       setPending(false);
     }
   }
 
   if (done) {
-    return <Booked confirmation={done === "spam" ? null : done} business={business} startsAt={startsAt} timeZone={timeZone} />;
+    return <Booked confirmation={done === "spam" ? null : done} business={business} startsAt={startsAt} timeZone={timeZone} locale={locale} />;
   }
 
   return (
@@ -99,18 +102,18 @@ export function PublicBookingForm({ token, business, startsAt, timeZone, questio
           <FormError message={error.message} />
           {error.slotTaken ? (
             <a href={backHref} className="text-sm font-medium text-accent underline underline-offset-4">
-              בחירת זמן אחר
+              {b.otherTime}
             </a>
           ) : null}
         </div>
       ) : null}
-      <TextField label="שם מלא" name="full_name" required autoComplete="name" maxLength={200} error={fieldErrors.full_name} />
-      <TextField label="טלפון" name="phone" type="tel" required autoComplete="tel" inputMode="tel" dir="ltr" maxLength={40} error={fieldErrors.phone} />
-      <TextField label="אימייל (לא חובה)" name="email" type="email" autoComplete="email" dir="ltr" maxLength={254} error={fieldErrors.email} />
+      <TextField label={b.fullName} name="full_name" required autoComplete="name" maxLength={200} error={fieldErrors.full_name} />
+      <TextField label={b.phone} name="phone" type="tel" required autoComplete="tel" inputMode="tel" dir="ltr" maxLength={40} error={fieldErrors.phone} />
+      <TextField label={b.emailOptional} name="email" type="email" autoComplete="email" dir="ltr" maxLength={254} error={fieldErrors.email} />
       {questions.map((q) => (
         <TextareaField
           key={q.id}
-          label={q.required ? q.label : `${q.label} (לא חובה)`}
+          label={q.required ? q.label : b.optional(q.label)}
           name={`answer_${q.id}`}
           required={q.required}
           rows={2}
@@ -125,8 +128,8 @@ export function PublicBookingForm({ token, business, startsAt, timeZone, questio
           <input type="text" name={HONEYPOT_FIELD} tabIndex={-1} autoComplete="off" />
         </label>
       </div>
-      <SubmitButton pending={pending} pendingText="קובעים…" className="w-full">
-        קביעת הפגישה
+      <SubmitButton pending={pending} pendingText={b.submitting} className="w-full">
+        {b.submit}
       </SubmitButton>
     </form>
   );
@@ -141,14 +144,18 @@ export function Booked({
   business,
   startsAt,
   timeZone,
-  heading = "הפגישה נקבעה",
+  heading,
+  locale = "he",
 }: {
   confirmation: BookingConfirmation | null;
   business: string;
   startsAt: string;
   timeZone: string;
   heading?: string;
+  locale?: CustomerLocale;
 }) {
+  const b = customerTexts(locale).booking;
+  const f = customerFormat(locale);
   const ref = useRef<HTMLDivElement>(null);
   const [origin] = useState(() => (typeof window === "undefined" ? "" : window.location.origin));
   const manageHref = confirmation?.manageToken ? bookingManagePath(confirmation.manageToken) : null;
@@ -157,49 +164,49 @@ export function Booked({
   useEffect(() => ref.current?.focus(), []);
   const zone = confirmation?.timeZone ?? timeZone;
   const start = confirmation?.startsAt ?? startsAt;
-  const when = `${longDay(localDate(start, zone))}, ${zoneTime(new Date(start), zone)}${confirmation ? `-${zoneTime(new Date(confirmation.endsAt), zone)}` : ""}`;
+  const when = `${f.longDay(localDate(start, zone))}, ${zoneTime(new Date(start), zone)}${confirmation ? `-${zoneTime(new Date(confirmation.endsAt), zone)}` : ""}`;
   return (
     <div ref={ref} tabIndex={-1} role="status" className="rounded-lg border border-line bg-surface p-5 text-center outline-none">
       <span aria-hidden="true" className="mx-auto mb-3 flex size-12 items-center justify-center rounded-full bg-accent text-on-accent">
         <CheckIcon className="size-6" />
       </span>
-      <p className="text-lead font-semibold">{heading}</p>
+      <p className="text-lead font-semibold">{heading ?? b.booked}</p>
       <p className="mt-2 text-md">{when}</p>
       {confirmation ? (
         <p className="mt-1 text-md text-ink-soft">
           {confirmation.meeting.name}
-          {confirmation.rep ? ` עם ${confirmation.rep}` : ""} · {MEETING_TYPE_LABEL[confirmation.meeting.format] ?? ""}
+          {confirmation.rep ? b.with(confirmation.rep) : ""} · {b.format(confirmation.meeting.format)}
           {confirmation.meeting.location ? ` · ${confirmation.meeting.location}` : ""}
         </p>
       ) : null}
       {confirmation ? (
-        <Button variant="secondary" className="mt-4" onClick={() => downloadIcs(bookingIcs(confirmation, business, uid))}>
+        <Button variant="secondary" className="mt-4" onClick={() => downloadIcs(bookingIcs(confirmation, business, uid), b.icsName)}>
           <CalendarIcon className="size-4" aria-hidden="true" />
-          הוספה ליומן
+          {b.addToCalendar}
         </Button>
       ) : null}
       {manageHref ? (
         <div className="mt-4 space-y-1 rounded-md border border-line p-3 text-sm">
-          <p className="font-medium">קישור אישי לביטול או לשינוי</p>
+          <p className="font-medium">{b.personalLink}</p>
           <a href={manageHref} dir="ltr" className="block break-all text-accent underline underline-offset-4">
             {origin}
             {manageHref}
           </a>
-          <p className="text-ink-soft">כדאי לשמור אותו: הוא מוצג רק עכשיו.</p>
+          <p className="text-ink-soft">{b.keepLink}</p>
         </div>
       ) : (
-        <p className="mt-3 text-sm text-ink-soft">כדאי לשמור את הפרטים. לשינוי או לביטול, פנו לעסק.</p>
+        <p className="mt-3 text-sm text-ink-soft">{b.keepDetails}</p>
       )}
     </div>
   );
 }
 
 /** Saves the calendar file (.ics); calendar apps on phones and computers open it to add the meeting. */
-function downloadIcs(ics: string) {
+function downloadIcs(ics: string, fileName: string) {
   const url = URL.createObjectURL(new Blob([ics], { type: "text/calendar;charset=utf-8" }));
   const link = document.createElement("a");
   link.href = url;
-  link.download = "פגישה.ics";
+  link.download = fileName;
   document.body.appendChild(link);
   link.click();
   link.remove();

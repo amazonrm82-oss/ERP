@@ -82,7 +82,7 @@ describe("a superseded quote stays superseded (QUO-11 review)", () => {
   const v1Superseded = async (c: { v1: string; t1: string; fingerprint1: string | null; v2: string }, state: string | null) => {
     const shown = await page(c.t1);
     if (state) {
-      expect(Object.keys(shown)).toEqual(["status_page"]);
+      expect(Object.keys(shown)).toEqual(["locale", "status_page"]);
       expect(shown.status_page).toMatchObject({ state, number: await number(c.v2), replaced: { number: await number(c.v1) } });
     } else {
       expect(shown).toMatchObject({ quote: { number: await number(c.v2) }, replaced: { number: await number(c.v1) } });
