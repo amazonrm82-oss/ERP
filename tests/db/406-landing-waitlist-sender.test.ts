@@ -312,10 +312,11 @@ describe("the landing waitlist's one email (LND-13 sender, owner (491) א)", () 
       const other = ipHash();
       let senderLimited: Record<string, unknown> = {};
       for (let i = 0; i < 61; i++) senderLimited = await stop(q, "B".repeat(64), other, false);
-      // per link: 30 calls in 10 minutes, whoever calls
+      // per link: 30 calls in 10 minutes, whoever calls. No sender hash here (RVW-173): a random sender could land in the
+      // bucket `other` filled above (4,096 shared buckets), be refused by sender and never reach the link's counter.
       await q("update app.landing_waitlist set stop_window_count = 0, stop_window_started_at = null where id = $1", [id]);
       let linkLimited: Record<string, unknown> = {};
-      for (let i = 0; i < 31; i++) linkLimited = await stop(q, token, ipHash(), false);
+      for (let i = 0; i < 31; i++) linkLimited = await stop(q, token, null, false);
       const buckets = (await q<{ c: string }>("select column_name as c from information_schema.columns where table_schema = 'app' and table_name = 'landing_waitlist_stop_counts' order by 1")).rows.map((r) => r.c);
       return { read, afterRead, removed, removedAgain, unknown, malformed, refusedCompose, stored, senderLimited, linkLimited, buckets };
     });

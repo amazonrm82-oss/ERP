@@ -1169,6 +1169,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_service_role_statement_timeout.sql",
       // API-04 (636) א redefines app.job_kinds() and app.job_payload_ok() of _computed_stored_values.sql last (webhook.deliver)
       "_outgoing_webhooks.sql",
+      // RVW-170, RVW-176, RVW-179, RVW-180 redefine app.deal_lines_check() of _deal_lines.sql and app.api_as_write(),
+      // app.api_inner_ok(), app.api_call() of _public_api_objects.sql last
+      "_review_1209.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

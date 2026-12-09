@@ -266,6 +266,28 @@ describe("RVW-158, RVW-159, RVW-163: a share reaches the record's child rows, th
     expect(await lines(m1)).toBe(0);
   });
 
+  it("RVW-170: a shared editor's deal line is judged and totalled like anyone else's; an outsider is still refused by RLS", async () => {
+    const id = await share("deal_id", deal, m1, "edit");
+    const total = (lineId: string) => asAdmin(async (q) => (await one<{ t: string }>(q, "select total_agorot::text as t from public.deal_lines where id = $1", [lineId])).t);
+    const added = await asUser(m1.id, async (q) =>
+      (await one<{ id: string }>(q, "insert into public.deal_lines (organization_id, deal_id, description, quantity, unit_price_agorot) values ($1, $2, 'משותפת', 3, 500) returning id", [org, deal])).id,
+    );
+    expect(await total(added)).toBe("1500");
+    await asUser(m1.id, (q) => q("update public.deal_lines set quantity = 4 where id = $1", [added]));
+    expect(await total(added)).toBe("2000");
+    // one VAT mode per deal: the deal's lines are before VAT, so a line with VAT is refused
+    expect(
+      (await pgError(asUser(m1.id, (q) => q("insert into public.deal_lines (organization_id, deal_id, description, unit_price_agorot, price_includes_vat) values ($1, $2, 'הפוכה', 100, true)", [org, deal]))))
+        .hint,
+    ).toBe("deal_lines:vat_mode");
+    // without the share: RLS's plain refusal, never the trigger's hint
+    await unshare(id);
+    const refused = await pgError(asUser(m1.id, (q) => q("insert into public.deal_lines (organization_id, deal_id, description, unit_price_agorot, price_includes_vat) values ($1, $2, 'הפוכה', 100, true)", [org, deal])));
+    expect(refused.code).toBe("42501");
+    expect(refused.hint ?? null).toBeNull();
+    await asAdmin((q) => q("delete from public.deal_lines where id = $1", [added]));
+  });
+
   it("RVW-158: an edit share of a contact writes its further phones and company links", async () => {
     const id = await share("contact_id", contact, m1, "view");
     expect((await pgError(asUser(m1.id, (q) => q("insert into public.contact_channels (organization_id, contact_id, kind, value) values ($1, $2, 'phone', '050-1234567')", [org, contact])))).code).toBe("42501");

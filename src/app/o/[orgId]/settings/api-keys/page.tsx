@@ -27,9 +27,10 @@ function stateBadge(key: ApiKey) {
 }
 
 /**
- * API-01: the business's API keys. Owners and admins of a writable business whose plan holds `api_access` make keys for an
- * active member who is not a viewer (themselves included) and see every key; a member sees their own. The token is shown
- * once; only its hash is kept. The API itself (API-02) waits for the owner's answers (633-637).
+ * API-01: the business's API keys. Owners and admins of a writable business whose plan holds `api_access` make keys for
+ * themselves (owner (639) א) and see every key; a member sees their own. The token is shown once; only its hash is kept.
+ * A live key works now: it reads and writes through the public API (`/api/v1/...`, API-02..API-05) with its member's own
+ * rights, narrowed by its scope; the developer docs are at `/developers` (RVW-174).
  */
 export default async function ApiKeysPage({ params }: Props) {
   const { orgId } = await params;
@@ -49,7 +50,8 @@ export default async function ApiKeysPage({ params }: Props) {
             ולהרשאה שבוחרים במפתח.
           </p>
           <p className="text-ink">
-            איך מתחברים, אילו פעולות יש ומה המגבלות:{" "}
+            מפתח פעיל עובד כבר עכשיו: מי שמחזיק בו יכול לקרוא ולשנות את הרשומות שבהרשאה שלו. מסרו אותו רק למי שסומכים עליו, ובטלו
+            אותו כשהוא כבר לא בשימוש. איך מתחברים, אילו פעולות יש ומה המגבלות:{" "}
             <Link href={paths.developers} className="text-accent-strong underline underline-offset-4">
               תיעוד למפתחים
             </Link>

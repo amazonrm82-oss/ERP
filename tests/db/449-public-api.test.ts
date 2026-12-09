@@ -707,12 +707,15 @@ describe("public API, first slice (API-02 leads and contacts, API-03, API-05)", 
 const API_BODY_MD5: Record<string, string> = {
   "app.api_as_get": "3a058daeb0ec28af70d0b222721e3d8f",
   "app.api_as_list": "1a6ca0ba489ec583aac0bff9743a82ce",
-  "app.api_as_write": "3bd99c9729beb2a71033403e97749292",
-  "app.api_call": "90275b8476f513caa11de6e2ce533eba",
+  // RVW-176, RVW-180 (20261006021458_review_1209.sql): only the tag_ids filter and the tax_id lock key changed; rechecked against 021452's body
+  "app.api_as_write": "ec9384b7844d9beb5494559cf1d453df",
+  // RVW-179 (20261006021458_review_1209.sql): only the claims hand-back line changed; rechecked against 021452's body
+  "app.api_call": "75be50bfb5f5ef10e4b765b25c3054ca",
   "app.api_create_only_fields": "5b8377c39feb016c324fbf84a6c2fcf0",
   "app.api_error": "fa1678019b992bb980cdb0fcc94b965a",
   "app.api_filter_fields": "5c26cf0dd864dd45cc6ddff75d248fc7",
-  "app.api_inner_ok": "2c07d1198b96ea819714fd72429986f8",
+  // RVW-176, RVW-180: only api_as_write's pinned md5 changed; rechecked against 021452's body
+  "app.api_inner_ok": "31a4486268ddaa784db7efdc02bf7e93",
   "app.api_inner_stamp": "b37b7cd97fc64cd17b3e5120d7fcfd24",
   "app.api_match_fields": "1ae79ba4135fbe7f3343b897eab1adb8",
   "app.api_key_check": "c9f7107427018b48d23e8285ea72ca59",
