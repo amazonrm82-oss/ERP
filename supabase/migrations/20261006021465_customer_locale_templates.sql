@@ -145,7 +145,7 @@ language sql immutable
 set search_path = ''
 as $$
   select case when left(x.t, char_length('פרסומת')) = 'פרסומת' then coalesce(p_text, '')
-              when lower(left(x.t, char_length('advertisement'))) = 'advertisement' then 'פרסומת | ' || x.t
+              when lower(left(x.t, char_length('advertisement')) collate "C") = 'advertisement' then 'פרסומת | ' || x.t
               else 'פרסומת | Advertisement: ' || x.t end
     from (select app.english_trim_start(p_text) as t) x
 $$;
