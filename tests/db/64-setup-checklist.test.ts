@@ -1167,6 +1167,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       // digest_job_compose() of _daily_digest.sql and invoice_documents_record() of _invoice_document_pulls.sql last
       // (their statement_timeout)
       "_service_role_statement_timeout.sql",
+      // RVW-170, RVW-176, RVW-179, RVW-180 redefine app.deal_lines_check() of _deal_lines.sql and app.api_as_write(),
+      // app.api_inner_ok(), app.api_call() of _public_api_objects.sql last
+      "_review_1209.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
