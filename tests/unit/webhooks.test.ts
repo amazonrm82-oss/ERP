@@ -6,9 +6,10 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { webhookFacts } from "@/features/developers/openapi";
 import { isPublicAddress, parseIpv4, parseIpv6 } from "@/features/webhooks/address";
 import { createWebhookDeliverHandler, deliveryBody, parseDeliveryClaim } from "@/features/webhooks/deliver-handler";
-import { WEBHOOK_EVENTS, WEBHOOK_RETRY_MINUTES, WEBHOOK_MAX_TRIES } from "@/features/webhooks/model";
+import { WEBHOOK_EVENTS, WEBHOOK_LOG_DAYS, WEBHOOK_MAX_TRIES, WEBHOOK_PENDING_MAX, WEBHOOK_RETRY_MINUTES, WEBHOOK_SOURCES } from "@/features/webhooks/model";
 import { sendWebhookWith, type PostTarget } from "@/features/webhooks/send";
 import { newWebhookSecret, signatureHeader, signatureValue, verifySignature } from "@/features/webhooks/signature";
 import { normalizeWebhookUrl, webhookUrlOk } from "@/features/webhooks/url";
@@ -160,6 +161,8 @@ describe("API-04 handler", () => {
     event_type: "lead.created",
     record_type: "lead",
     record_id: "66666666-6666-4666-8666-666666666666",
+    source: "user",
+    api_key_id: null,
     occurred_at: "2026-12-07T10:00:00Z",
     attempt: 1,
   };
@@ -186,7 +189,7 @@ describe("API-04 handler", () => {
       type: "lead.created",
       created_at: send.occurred_at,
       organization_id: send.organization_id,
-      data: { object: "lead", id: send.record_id },
+      data: { object: "lead", id: send.record_id, source: "user" },
     });
     expect(verifySignature("whsec_plain", sent[0].headers["X-Mexuz-Signature"], sent[0].body, 1_700_000_000)).toBe(true);
     expect(sent[0].headers["X-Mexuz-Event"]).toBe("lead.created");
@@ -226,8 +229,49 @@ describe("API-04 handler", () => {
     expect((await createWebhookDeliverHandler({ ...base, claim: async () => ({ status: "send", url: 1 }) })(job)).status).toBe("failed");
   });
   it("puts no record field but ids in the body", () => {
-    const claim = parseDeliveryClaim({ ...send, event_type: "webhook.test", record_type: null, record_id: null });
+    const claim = parseDeliveryClaim({ ...send, event_type: "webhook.test", record_type: null, record_id: null, source: null });
     expect(claim && "status" in claim && claim.status === "send" ? JSON.parse(deliveryBody(claim)).data : "x").toBeNull();
+  });
+  it("names the source, and the API key's id only for an API change (owner (650) א)", () => {
+    const body = (over: Record<string, unknown>) => {
+      const claim = parseDeliveryClaim({ ...send, ...over });
+      return claim && "status" in claim && claim.status === "send" ? JSON.parse(deliveryBody(claim)).data : claim;
+    };
+    const key = "77777777-7777-4777-8777-777777777777";
+    expect(body({ source: "automation" })).toEqual({ object: "lead", id: send.record_id, source: "automation" });
+    expect(body({ source: "api", api_key_id: key })).toEqual({ object: "lead", id: send.record_id, source: "api", api_key_id: key });
+    expect(body({ event_type: "task.updated", record_type: "task" })).toEqual({ object: "task", id: send.record_id, source: "user" });
+    expect(body({ event_type: "company.deleted", record_type: "company" })).toMatchObject({ object: "company" });
+    // shapes the database never answers are refused
+    expect(body({ source: "api", api_key_id: null })).toBeNull();
+    expect(body({ source: "user", api_key_id: key })).toBeNull();
+    expect(body({ source: "robot" })).toBeNull();
+    expect(body({ source: null })).toBeNull();
+    expect(body({ api_key_id: "not-a-uuid", source: "api" })).toBeNull();
+  });
+});
+
+describe("API-04 ports (owner (655) ב)", () => {
+  it("only 443 (written or not) and 8443", () => {
+    expect(webhookUrlOk("https://hooks.example.co.il/in")).toBe(true);
+    expect(webhookUrlOk("https://hooks.example.co.il:443/in")).toBe(true);
+    expect(webhookUrlOk("https://hooks.example.co.il:8443/in")).toBe(true);
+    for (const port of ["80", "8080", "444", "0443", "1024", "65535", "8444"]) expect(webhookUrlOk(`https://hooks.example.co.il:${port}/in`), port).toBe(false);
+    const refused = normalizeWebhookUrl("https://hooks.example.co.il:9000/in");
+    expect(refused).toEqual({ ok: false, message: "אפשר לשלוח רק לפורט 443 (ברירת המחדל) או 8443." });
+  });
+  it("the sender refuses any other port before resolving or posting", async () => {
+    let resolved = 0;
+    const posted: PostTarget[] = [];
+    const deps = {
+      resolve: async () => ((resolved += 1), ["93.184.216.34"]),
+      post: async (target: PostTarget) => (posted.push(target), { status: 200 }),
+    };
+    expect(await sendWebhookWith({ url: "https://hooks.example.co.il:8080/in", body: "{}", headers: {} }, deps)).toEqual({ ok: false, status: null, code: "url_invalid" });
+    expect(resolved).toBe(0);
+    expect(posted).toHaveLength(0);
+    expect((await sendWebhookWith({ url: "https://hooks.example.co.il/in", body: "{}", headers: {} }, deps)).ok).toBe(true);
+    expect(posted[0].port).toBe(443);
   });
 });
 
@@ -236,6 +280,22 @@ describe("API-04 mirrors of the migration", () => {
     const sql = /create or replace function app\.webhook_event_types\(\)[\s\S]*?array\[([^\]]*)\]/.exec(migration)?.[1] ?? "";
     const events = [...sql.matchAll(/'([a-z.]+)'/g)].map((m) => m[1]);
     expect(events).toEqual([...WEBHOOK_EVENTS]);
+    expect(WEBHOOK_EVENTS).toContain("task.deleted");
+    expect(WEBHOOK_EVENTS).toContain("company.created");
+  });
+  it("documents the database's final-4xx rule (owner (656) א)", () => {
+    const codes = /p_http between 400 and 499 and p_http not in \(([0-9, ]+)\)/.exec(migration)?.[1];
+    expect(codes).toBe("401, 403, 408, 429");
+    expect(webhookFacts().finalRule).toContain("401, 403, 408 ו-429");
+  });
+  it("names the same sources, cap and retention", () => {
+    const sources = /create or replace function app\.webhook_sources\(\)[\s\S]*?array\[([^\]]*)\]/.exec(migration)?.[1] ?? "";
+    expect([...sources.matchAll(/'([a-z]+)'/g)].map((m) => m[1])).toEqual([...WEBHOOK_SOURCES]);
+    const cap = /create or replace function app\.webhook_pending_max\(\)[\s\S]*?else (\d+) end/.exec(migration)?.[1];
+    expect(Number(cap)).toBe(WEBHOOK_PENDING_MAX);
+    const purgeName = readdirSync(path.join(root, "supabase/migrations")).find((name) => name.endsWith("_webhook_deliveries_purge.sql"));
+    const purge = readFileSync(path.join(root, "supabase/migrations", purgeName ?? "missing"), "utf8");
+    expect(/d\.created_at < now\(\) - interval '(\d+) days'/.exec(purge)?.[1]).toBe(String(WEBHOOK_LOG_DAYS));
   });
   it("waits the same times between tries", () => {
     const body = /create or replace function app\.webhook_retry_delay[\s\S]*?\$\$;/.exec(migration)?.[0] ?? "";

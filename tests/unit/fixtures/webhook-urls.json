@@ -4,6 +4,8 @@
     "https://api.zapier.com/hooks/catch/123/abc/",
     "https://hook.eu1.make.com/abcdef",
     "https://my-server.co.il:8443/in?token=x",
+    "https://hooks.example.co.il:443/in",
+    "https://hooks.example.co.il:8443",
     "https://EXAMPLE.COM.au/Path",
     "https://xn--4dbrk0ce.xn--4dbrk0ce/"
   ],
@@ -28,6 +30,12 @@
     "https://user:pass@hooks.example.co.il/x",
     "ftp://hooks.example.co.il/x",
     "https://hooks example.co.il/x",
-    "https://nodot/x"
+    "https://nodot/x",
+    "https://hooks.example.co.il:8080/in",
+    "https://hooks.example.co.il:80/in",
+    "https://hooks.example.co.il:444/in",
+    "https://hooks.example.co.il:0443/in",
+    "https://hooks.example.co.il:65535/in",
+    "https://hooks.example.co.il:1024/in"
   ]
 }

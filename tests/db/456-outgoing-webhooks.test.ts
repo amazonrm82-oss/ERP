@@ -28,26 +28,34 @@ type Job = { id: string; lease: string; kind: string; organization_id: string; p
 // run) rechecked; webhook_sweep (dead and refused jobs only, through jobs_webhook_unfinished_idx; its own cron job) and
 // webhook_fanout_event (undo-import deletes skipped, `*.updated` coalesced into an untried line no worker holds) rechecked,
 // their pins unchanged since 4814db30 (RVW-65).
+// 9 December 2026, owner's answers (649) ג, (650) א, (654) ב (lane worker, NOT YET REVIEWED: the lead sends these to a
+// fresh independent review before merge): claim (also answers the delivery's source and api_key_id), webhook_fanout
+// (company and task events; the source judged in the writer's transaction from the outbox origin and the crm_api_key
+// claim of a key of the business), webhook_fanout_event (coalescing only within one source and key), webhook_enqueue
+// (source and key stored), webhook_undo_delete (company and task), webhook_drain (calls the new webhook_backlog_trim after
+// a turn that queued deliveries), and the new webhook_backlog_trim / webhook_pending_max (the 10,000 cap) changed.
 const REVIEWED_MD5: Record<string, string> = {
-  "public.webhook_delivery_claim": "eccdbf7d5718033b0b01ded273f41375",
+  "public.webhook_delivery_claim": "d63eb46ea761900dfa9c89c7da385c06",
   "public.webhook_delivery_record": "fdf3e187dcddb42bc7794154effc6950",
 };
 const REVIEWED_HELPER_MD5: Record<string, string> = {
   "app.run_webhook_deliveries_purge": "8c98f0834a28d849b1a573140df266d3",
   "app.run_webhooks": "550e47d4339e1dd1b53f20e92467e383",
   "app.run_webhook_sweep": "0a1cff1bf226ecfcb6ef854c00c6af76",
+  "app.webhook_backlog_trim": "d5b2c04ad6a54470d947f876fbfb3a34",
   "app.webhook_in_flight_max": "061beb113801ea245844209c6607c8d4",
   "app.webhook_disabled_notice": "c0b0a4da53ee89ef18a4bf683252dd13",
-  "app.webhook_drain": "30c9baf397d71a92952956d38ae2ce25",
-  "app.webhook_enqueue": "ff5fde3be5a50a609b51a3a0bfa50602",
-  "app.webhook_fanout_event": "9bf2535e2f19103ee0c6e8b1d1cba1b5",
+  "app.webhook_drain": "ce30d0a6a8c634689dff169e75fc3a37",
+  "app.webhook_enqueue": "6673551b8da57a5be2d64083799040b1",
+  "app.webhook_fanout_event": "14e1064a3496458184043558903fdea0",
   "app.webhook_failure_mark": "4d3bfa145bd3b9ddbc48b1a01a3625f5",
-  "app.webhook_fanout": "709a58c8b37f796c0288cfadabad1019",
+  "app.webhook_fanout": "07b75eb64fd8253aabb440e3d5bf5a23",
   "app.webhook_job_end": "ed53910334739400069c3c261576d249",
   "app.webhook_job_release": "c2cf96a3db5b3f14b06b36569a83e85e",
+  "app.webhook_pending_max": "2ccd62b2114507daf3f8694b73374018",
   "app.webhook_retry_delay": "430d326681748f608c3a8fbd144dcb90",
   "app.webhook_sweep": "0ffb91356fdaa96ab4e3f694a80fdfc7",
-  "app.webhook_undo_delete": "4bcd0fd9ded3307a8bddf6cfc5c12897",
+  "app.webhook_undo_delete": "bad2ba4dcfa0c94fe771c5974e8d0dd4",
 };
 
 const ENVELOPE = `ps1.1.${"A".repeat(16)}.${"B".repeat(40)}.${"C".repeat(22)}`;
@@ -296,7 +304,8 @@ describe("API-04: events, deliveries and retries", () => {
     expect(job.payload).toEqual({ delivery_id: line.id });
     const answer = await claimAnswer(job);
     expect(answer).toMatchObject({ status: "send", delivery_id: line.id, webhook_id: hook, organization_id: a.org, url: "https://hooks.example.co.il/c?x=1", secret: ENVELOPE, event_type: "contact.created", record_type: "contact", record_id: contact, attempt: 1 });
-    expect(Object.keys(answer).sort()).toEqual(["attempt", "delivery_id", "event_type", "occurred_at", "organization_id", "record_id", "record_type", "secret", "status", "url", "webhook_id"]);
+    expect(Object.keys(answer).sort()).toEqual(["api_key_id", "attempt", "delivery_id", "event_type", "occurred_at", "organization_id", "record_id", "record_type", "secret", "source", "status", "url", "webhook_id"]);
+    expect(answer).toMatchObject({ source: "user", api_key_id: null });
     // a wrong lease is stale
     expect(await asService(async (q) => (await one<{ r: Answer }>(q, "select public.webhook_delivery_claim($1, $2) as r", [job.id, randomUUID()])).r)).toEqual({ refused: "stale" });
     expect(await asService(async (q) => (await one<{ r: Answer }>(q, "select public.webhook_delivery_record($1, $2, true, 200, null) as r", [job.id, randomUUID()])).r)).toEqual({ refused: "stale" });
@@ -691,6 +700,190 @@ describe("API-04: the queue table, coalescing, imports, the sweep and one try pe
     for (const hook of hooks.slice(0, 4)) for (let i = 0; i < 5; i += 1) await asUser(c.owner.id, (q) => q("select public.webhook_test($1, $2)", [c.org, hook]));
     expect((await pgError(asUser(c.owner.id, (q) => q("select public.webhook_test($1, $2)", [c.org, hooks[4]])))).hint).toBe("webhooks:test_rate");
     await asAdmin((q) => q("update app.jobs set status = 'dead', lease_id = null, locked_until = null where kind = 'webhook.deliver' and organization_id = $1 and status = 'queued'", [c.org]));
+  });
+});
+
+describe("API-04 owner's answers of 9 December 2026: companies and tasks (649 ג), the source (650 א), the cap (654 ב), ports (655 ב)", () => {
+  let a: Awaited<ReturnType<typeof business>>;
+  let b: Awaited<ReturnType<typeof business>>;
+  beforeAll(async () => {
+    a = await business("whk-ans-a");
+    b = await business("whk-ans-b");
+    await asAdmin((q) => q("update app.job_kind_seen set last_claimed_at = now() where kind = 'webhook.deliver'"));
+  });
+  afterAll(async () => {
+    await asAdmin((q) => q("update app.jobs set status = 'dead', lease_id = null, locked_until = null where kind = 'webhook.deliver' and status in ('queued', 'running') and organization_id = any($1::uuid[])", [[a.org, b.org]]));
+  });
+  // by the time of the change (one fan-out makes many lines at the same moment), or as the cap orders them (line, then id)
+  const lines = (hook: string, order: "event" | "line" = "event") =>
+    deliveries(a.org, hook).then(async () =>
+      asAdmin(async (q) => (await q<{ id: string; event_type: string; record_type: string; record_id: string; status: string; source: string | null; api_key_id: string | null; last_error_code: string | null }>(
+        `select id, event_type, record_type, record_id, status, source, api_key_id, last_error_code from public.webhook_deliveries
+          where webhook_id = $1 order by ${order === "event" ? "occurred_at, " : ""}created_at, id`, [hook])).rows),
+    );
+  const apiKey = (org: string, user: string) =>
+    asAdmin(async (q) => (await one<{ id: string }>(q, "insert into public.api_keys (organization_id, user_id, name, key_prefix, read_only, objects) values ($1, $2, 'מפתח', 'mxz_live_abcd', false, '{lead,contact,company,deal,task}') returning id", [org, user])).id);
+
+  it("company and task events: made, changed and moved to the bin; a subscription takes them", async () => {
+    const hook = await create(a.owner.id, a.org, { events: ["company.created", "company.updated", "company.deleted", "task.created", "task.updated", "task.deleted"] });
+    const company = await asUser(a.owner.id, async (q) => (await one<{ id: string }>(q, "insert into public.companies (organization_id, name) values ($1, 'חברה') returning id", [a.org])).id);
+    await asUser(a.owner.id, (q) => q("update public.companies set name = 'חברה 2' where id = $1", [company]));
+    await asUser(a.owner.id, (q) => q("update public.companies set deleted_at = now() where id = $1", [company]));
+    const task = await asUser(a.owner.id, async (q) => (await one<{ id: string }>(q, "insert into public.tasks (organization_id, title) values ($1, 'משימה') returning id", [a.org])).id);
+    await asUser(a.owner.id, (q) => q("update public.tasks set title = 'משימה 2' where id = $1", [task]));
+    await asUser(a.owner.id, (q) => q("update public.tasks set deleted_at = now() where id = $1", [task]));
+    expect((await lines(hook)).map((d) => [d.event_type, d.record_type, d.record_id, d.source])).toEqual([
+      ["company.created", "company", company, "user"],
+      ["company.updated", "company", company, "user"],
+      ["company.deleted", "company", company, "user"],
+      ["task.created", "task", task, "user"],
+      ["task.updated", "task", task, "user"],
+      ["task.deleted", "task", task, "user"],
+    ]);
+    // a destination of leads only gets none of them
+    const leadsOnly = await create(a.owner.id, a.org, { events: ["lead.created"] });
+    await asUser(a.owner.id, (q) => q("insert into public.tasks (organization_id, title) values ($1, 'עוד משימה')", [a.org]));
+    expect(await lines(leadsOnly)).toEqual([]);
+    for (const id of [hook, leadsOnly]) await asUser(a.owner.id, (q) => q("delete from public.webhooks where id = $1", [id]));
+  });
+
+  it("an import's companies and tasks are not sent, nor the deletes of undoing it", async () => {
+    const hook = await create(a.owner.id, a.org, { events: ["company.created", "company.deleted", "task.created", "task.deleted"] });
+    for (const [entity, table, column] of [["company", "companies", "name"], ["task", "tasks", "title"]] as const) {
+      const job = await asUser(a.owner.id, async (q) => {
+        const id = (await one<{ id: string }>(q, "insert into public.import_jobs (organization_id, entity_type, file_name, duplicate_mode) values ($1, $2, 'x.csv', 'skip') returning id", [a.org, entity])).id;
+        await q(`insert into public.${table} (organization_id, ${column}, import_job_id) values ($1, 'מיובא', $2)`, [a.org, id]);
+        await q("update public.import_jobs set status = 'done' where id = $1", [id]);
+        return id;
+      });
+      await asUser(a.owner.id, (q) => q("select public.undo_import($1, $2)", [a.org, job]));
+    }
+    expect(await lines(hook)).toEqual([]);
+    await asUser(a.owner.id, (q) => q("delete from public.webhooks where id = $1", [hook]));
+  });
+
+  it("data.source: user, automation, or api with the key's id; never a key of another business", async () => {
+    const hook = await create(a.owner.id, a.org, { events: ["lead.created", "lead.updated"] });
+    const key = await apiKey(a.org, a.owner.id);
+    const foreign = await apiKey(b.org, b.owner.id);
+    const byUser = await insertLead(a.owner.id, a.org);
+    const byApi = await asUser(a.owner.id, async (q) => {
+      const status = await defaultLeadStatus(a.org);
+      return (await one<{ id: string }>(q, "insert into public.leads (organization_id, full_name, status_id) values ($1, 'דרך API', $2) returning id", [a.org, status])).id;
+    }, { crm_api_key: key });
+    const byForeignClaim = await asUser(a.owner.id, async (q) => {
+      const status = await defaultLeadStatus(a.org);
+      return (await one<{ id: string }>(q, "insert into public.leads (organization_id, full_name, status_id) values ($1, 'מפתח זר', $2) returning id", [a.org, status])).id;
+    }, { crm_api_key: foreign });
+    const byAutomation = randomUUID();
+    await asAdmin((q) => q("insert into public.outbox_events (organization_id, event_type, entity_type, entity_id, payload) values ($1, 'lead.created', 'lead', $2, '{\"origin\": \"automation\"}')", [a.org, byAutomation]));
+    const seen = Object.fromEntries((await lines(hook)).map((d) => [d.record_id, [d.source, d.api_key_id]]));
+    expect(seen[byUser]).toEqual(["user", null]);
+    expect(seen[byApi]).toEqual(["api", key]);
+    expect(seen[byForeignClaim]).toEqual(["user", null]);
+    expect(seen[byAutomation]).toEqual(["automation", null]);
+    // the worker is handed the source and the key with what to send
+    const line = (await lines(hook)).find((d) => d.record_id === byApi);
+    const job = await claim((await jobOf(line?.id ?? "")).id);
+    expect(await claimAnswer(job)).toMatchObject({ status: "send", source: "api", api_key_id: key, record_id: byApi });
+    expect(await record(job, true, 200)).toEqual({ status: "delivered" });
+    await asUser(a.owner.id, (q) => q("delete from public.webhooks where id = $1", [hook]));
+  });
+
+  it("coalescing never merges changes of different sources or keys", async () => {
+    const hook = await create(a.owner.id, a.org, { events: ["lead.updated"] });
+    const key = await apiKey(a.org, a.owner.id);
+    const other = await apiKey(a.org, a.admin.id);
+    const lead = await insertLead(a.owner.id, a.org);
+    const rename = (name: string, claims: Record<string, unknown> = {}) =>
+      asUser(a.owner.id, (q) => q("update public.leads set full_name = $2 where id = $1", [lead, name]), claims);
+    await rename("1");
+    await rename("2");
+    await rename("3", { crm_api_key: key });
+    await rename("4", { crm_api_key: key });
+    await rename("5", { crm_api_key: other });
+    await asAdmin((q) => q("insert into public.outbox_events (organization_id, event_type, entity_type, entity_id, payload) values ($1, 'lead.updated', 'lead', $2, '{\"origin\": \"automation\", \"changed\": [\"full_name\"]}')", [a.org, lead]));
+    expect((await lines(hook)).map((d) => [d.source, d.api_key_id])).toEqual([
+      ["user", null],
+      ["api", key],
+      ["api", other],
+      ["automation", null],
+    ]);
+    await asUser(a.owner.id, (q) => q("delete from public.webhooks where id = $1", [hook]));
+  });
+
+  it("at most the cap of waiting deliveries a destination: the oldest not held are dropped, one notice a business day", async () => {
+    const hook = await create(a.owner.id, a.org, { name: "יעד עמוס", events: ["lead.created"] });
+    for (let i = 0; i < 5; i += 1) await insertLead(a.owner.id, a.org);
+    const first = await lines(hook, "line");
+    expect(first.length).toBe(5);
+    // the oldest is held by a worker (a try in flight)
+    const held = await claim((await jobOf(first[0].id)).id);
+    expect((await claimAnswer(held)).status).toBe("send");
+    const capped = (cap: number) =>
+      asAdmin(async (q) => {
+        await q("select set_config('app.webhook_pending_max', $1, true)", [String(cap)]);
+        expect(await one<{ v: number }>(q, "select app.webhook_pending_max() as v")).toEqual({ v: cap });
+        await q("select app.webhook_drain()");
+      });
+    const told = () => asAdmin((q) => count(q, "select 1 from public.notifications where organization_id = $1 and entity_type = 'webhook' and entity_id = $2 and title = 'משלוחי webhook ישנים נמחקו'", [a.org, hook]));
+    await insertLead(a.owner.id, a.org);
+    await capped(3);
+    let now = await lines(hook, "line");
+    // 6 waiting, cap 3: the 3 oldest are past it, the held one stays
+    expect(now.map((d) => [d.status, d.last_error_code])).toEqual([
+      ["queued", null],
+      ["cancelled", "dropped"],
+      ["cancelled", "dropped"],
+      ["queued", null],
+      ["queued", null],
+      ["queued", null],
+    ]);
+    for (const d of now.filter((x) => x.status === "cancelled")) expect((await jobOf(d.id)).status).toBe("refused");
+    expect((await jobOf(now[0].id)).status).toBe("running");
+    // the active owners and admins are told, once
+    expect(await told()).toBe(2);
+    await insertLead(a.owner.id, a.org);
+    await capped(3);
+    now = await lines(hook, "line");
+    // 5 waiting (the held one and the 4 newest), cap 3: the two oldest are past it; the held one stays, the next is dropped
+    expect(now.filter((d) => d.status === "queued").map((d) => d.id)).toEqual([now[0].id, now[4].id, now[5].id, now[6].id]);
+    expect(now[3]).toMatchObject({ status: "cancelled", last_error_code: "dropped" });
+    expect(await told()).toBe(2);
+    // the next business day tells again
+    await asAdmin((q) => q("update app.webhook_backlog_notices set noticed_on = noticed_on - 1 where webhook_id = $1", [hook]));
+    await insertLead(a.owner.id, a.org);
+    await capped(3);
+    expect(await told()).toBe(4);
+    // the held delivery still records its outcome
+    expect(await record(held, true, 200)).toEqual({ status: "delivered" });
+    // without the setting the cap is 10,000, and a transaction may only lower it
+    expect(await asAdmin(async (q) => (await one<{ v: number }>(q, "select app.webhook_pending_max() as v")).v)).toBe(10000);
+    expect(await asAdmin(async (q) => {
+      await q("select set_config('app.webhook_pending_max', '50000', true)");
+      return (await one<{ v: number }>(q, "select app.webhook_pending_max() as v")).v;
+    })).toBe(10000);
+    const notices = await asAdmin(async (q) => one<{ rls: boolean; auth: boolean; service: boolean }>(q, `
+      select c.relrowsecurity as rls,
+             has_table_privilege('authenticated', c.oid, 'select,insert,update,delete') as auth,
+             has_table_privilege('service_role', c.oid, 'select,insert,update,delete') as service
+        from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'app' and c.relname = 'webhook_backlog_notices'`));
+    expect(notices).toEqual({ rls: true, auth: false, service: false });
+    await asUser(a.owner.id, (q) => q("delete from public.webhooks where id = $1", [hook]));
+  });
+
+  it("only ports 443 and 8443", async () => {
+    const hint = async (url: string) => (await pgError(create(a.owner.id, a.org, { url }))).hint;
+    expect(await hint("https://hooks.example.co.il:8080/in")).toBe("webhook:url");
+    expect(await hint("https://hooks.example.co.il:80/in")).toBe("webhook:url");
+    for (const url of ["https://hooks.example.co.il:8443/in", "https://hooks.example.co.il:443/in"]) {
+      const hook = await create(a.owner.id, a.org, { url });
+      await asUser(a.owner.id, (q) => q("delete from public.webhooks where id = $1", [hook]));
+    }
+    // the table's own check refuses a stored address on another port too
+    const hook = await create(a.owner.id, a.org);
+    expect((await pgError(asAdmin((q) => q("update public.webhooks set url = 'https://hooks.example.co.il:9443/x' where id = $1", [hook])))).code).toBe("23514");
+    await asUser(a.owner.id, (q) => q("delete from public.webhooks where id = $1", [hook]));
   });
 });
 

@@ -6,10 +6,12 @@
 import type { ClaimedJob, JobHandler } from "@/features/jobs/registry";
 
 import { DELIVERY_HEADER, EVENT_HEADER, SIGNATURE_HEADER, signatureHeader } from "./signature";
+import { WEBHOOK_SOURCES, type WebhookSource } from "./model";
 import type { SendInput, SendResult } from "./send";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const EVENT = /^(lead|contact|deal|webhook)\.[a-z]{1,20}$/;
+const EVENT = /^(lead|contact|company|deal|task|webhook)\.[a-z]{1,20}$/;
+const SOURCES: readonly string[] = WEBHOOK_SOURCES;
 
 export type DeliveryClaim =
   | {
@@ -22,6 +24,9 @@ export type DeliveryClaim =
       eventType: string;
       recordType: string | null;
       recordId: string | null;
+      // owner (650) א: who made the change (null on a test), and the API key's id when it came through the API
+      source: WebhookSource | null;
+      apiKeyId: string | null;
       occurredAt: string;
       attempt: number;
     }
@@ -47,6 +52,11 @@ export function parseDeliveryClaim(data: unknown): DeliveryClaim | null {
   const recordType = r.record_type === null || r.record_type === undefined ? null : typeof r.record_type === "string" ? r.record_type : undefined;
   const recordId = r.record_id === null || r.record_id === undefined ? null : id(r.record_id) ?? undefined;
   if (recordType === undefined || recordId === undefined) return null;
+  const source = r.source === null || r.source === undefined ? null : typeof r.source === "string" && SOURCES.includes(r.source) ? (r.source as WebhookSource) : undefined;
+  const apiKeyId = r.api_key_id === null || r.api_key_id === undefined ? null : id(r.api_key_id) ?? undefined;
+  if (source === undefined || apiKeyId === undefined) return null;
+  // a record event always names its source; the key only, and always, for an API change; a test names neither
+  if ((recordId === null) !== (source === null) || (source === "api") !== (apiKeyId !== null)) return null;
   return {
     status: "send",
     deliveryId,
@@ -57,19 +67,32 @@ export function parseDeliveryClaim(data: unknown): DeliveryClaim | null {
     eventType: r.event_type,
     recordType,
     recordId,
+    source,
+    apiKeyId,
     occurredAt: r.occurred_at,
     attempt: r.attempt,
   };
 }
 
-/** The body sent: ids and codes only ("thin"); the receiver reads the record through the API with its own key. */
+/**
+ * The body sent: ids and codes only ("thin"); the receiver reads the record through the API with its own key.
+ * data.source = user | automation | api, and data.api_key_id (the key's id, never the token) only for api (owner (650) א).
+ */
 export function deliveryBody(claim: Extract<DeliveryClaim, { status: "send" }>): string {
   return JSON.stringify({
     id: claim.deliveryId,
     type: claim.eventType,
     created_at: claim.occurredAt,
     organization_id: claim.organizationId,
-    data: claim.recordType && claim.recordId ? { object: claim.recordType, id: claim.recordId } : null,
+    data:
+      claim.recordType && claim.recordId
+        ? {
+            object: claim.recordType,
+            id: claim.recordId,
+            source: claim.source ?? "user",
+            ...(claim.source === "api" && claim.apiKeyId ? { api_key_id: claim.apiKeyId } : {}),
+          }
+        : null,
   });
 }
 

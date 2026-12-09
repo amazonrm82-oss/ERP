@@ -3,7 +3,7 @@ import "server-only";
 import { must } from "@/lib/db-read";
 import { createClient } from "@/lib/supabase/server";
 
-import { isWebhookEvent, type DeliveryEvent, type DeliveryStatus, type Webhook, type WebhookDelivery } from "./model";
+import { isWebhookEvent, WEBHOOK_SOURCES, type DeliveryEvent, type DeliveryStatus, type Webhook, type WebhookDelivery, type WebhookSource } from "./model";
 
 /** API-04: the business's webhooks (owners and admins read them; anyone else gets none, RLS), oldest first. */
 export async function listWebhooks(orgId: string): Promise<Webhook[]> {
@@ -43,7 +43,7 @@ export async function listWebhookDeliveries(orgId: string, webhookId?: string): 
   const supabase = await createClient();
   let query = supabase
     .from("webhook_deliveries")
-    .select("id, webhook_id, event_type, record_type, record_id, occurred_at, status, attempts, last_attempt_at, next_attempt_at, last_status_code, last_error_code, created_at")
+    .select("id, webhook_id, event_type, record_type, record_id, occurred_at, status, attempts, last_attempt_at, next_attempt_at, last_status_code, last_error_code, source, created_at")
     .eq("organization_id", orgId);
   if (webhookId) query = query.eq("webhook_id", webhookId);
   const rows = must(await query.order("created_at", { ascending: false }).order("id", { ascending: true }).limit(100), "webhook deliveries") ?? [];
@@ -60,6 +60,7 @@ export async function listWebhookDeliveries(orgId: string, webhookId?: string): 
     nextAttemptAt: row.next_attempt_at,
     lastStatusCode: row.last_status_code,
     lastErrorCode: row.last_error_code,
+    source: (WEBHOOK_SOURCES as readonly string[]).includes(row.source ?? "") ? (row.source as WebhookSource) : null,
     createdAt: row.created_at,
   }));
 }

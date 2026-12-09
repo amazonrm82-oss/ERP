@@ -13,7 +13,9 @@ import {
   DELIVERY_STATUS_LABELS,
   deliveryErrorText,
   WEBHOOK_EVENT_LABELS,
+  WEBHOOK_LOG_DAYS,
   WEBHOOK_MAX_TRIES,
+  WEBHOOK_SOURCE_LABELS,
   WEBHOOKS_MAX,
   type Webhook,
   type WebhookDelivery,
@@ -125,7 +127,9 @@ export default async function WebhooksPage({ params }: Props) {
       <Card aria-labelledby="webhook-log-title">
         <CardHeader id="webhook-log-title" title="יומן משלוחים" />
         <CardBody className="space-y-2">
-          <p className="text-sm text-ink-soft">100 המשלוחים האחרונים, נשמרים 30 יום. היומן לא שומר את תוכן ההודעות ואת התשובות.</p>
+          <p className="text-sm text-ink-soft">
+            100 המשלוחים האחרונים, נשמרים {WEBHOOK_LOG_DAYS} יום. היומן לא שומר את תוכן ההודעות ואת התשובות.
+          </p>
           {deliveries.length === 0 ? (
             <EmptyState title="עוד לא נשלחו אירועים" compact />
           ) : (
@@ -145,7 +149,10 @@ export default async function WebhooksPage({ params }: Props) {
                   <Tr key={delivery.id}>
                     <Td className="whitespace-nowrap">{formatDateTime(delivery.createdAt)}</Td>
                     <Td>{names.get(delivery.webhookId) ?? ""}</Td>
-                    <Td>{WEBHOOK_EVENT_LABELS[delivery.eventType]}</Td>
+                    <Td>
+                      {WEBHOOK_EVENT_LABELS[delivery.eventType]}
+                      {delivery.source ? <span className="block text-sm text-ink-soft">{`מקור: ${WEBHOOK_SOURCE_LABELS[delivery.source]}`}</span> : null}
+                    </Td>
                     <Td>{deliveryBadge(delivery)}</Td>
                     <Td>{delivery.attempts}</Td>
                     <Td className="text-sm text-ink-soft">{deliveryDetail(delivery)}</Td>

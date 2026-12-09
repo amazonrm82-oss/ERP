@@ -1,5 +1,5 @@
 -- =============================================================================
--- API-04: the purge of webhook delivery lines older than 30 days and of fanned-out events older than a day
+-- API-04: the purge of webhook delivery lines older than 90 days (owner (652) ב) and of fanned-out events older than a day
 -- =============================================================================
 -- Its own small file because it holds a delete (the connector refuses one): the owner pastes it in the SQL Editor after
 -- _outgoing_webhooks.sql, whose wrapper app.run_webhook_deliveries_purge() (pg_cron 'crm-webhook-deliveries-purge',
@@ -21,7 +21,7 @@ begin
     with gone as (
       select d.id
         from public.webhook_deliveries d
-       where d.created_at < now() - interval '30 days'
+       where d.created_at < now() - interval '90 days'
        order by d.created_at
        limit 5000
        for update skip locked

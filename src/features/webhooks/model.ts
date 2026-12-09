@@ -1,5 +1,6 @@
 // API-04 (owner (636) א): outgoing webhooks. The closed lists mirror the migration _outgoing_webhooks.sql
-// (app.webhook_event_types(), app.webhook_retry_delay()); tests/unit/webhooks.test.ts reads it.
+// (app.webhook_event_types(), app.webhook_sources(), app.webhook_retry_delay(), app.webhook_pending_max(), the purge's
+// 90 days); tests/unit/webhooks.test.ts reads them.
 
 export const WEBHOOK_EVENTS = [
   "lead.created",
@@ -8,10 +9,16 @@ export const WEBHOOK_EVENTS = [
   "contact.created",
   "contact.updated",
   "contact.deleted",
+  "company.created",
+  "company.updated",
+  "company.deleted",
   "deal.created",
   "deal.updated",
   "deal.deleted",
   "deal.won",
+  "task.created",
+  "task.updated",
+  "task.deleted",
 ] as const;
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
 /** What a delivery line may carry: the events, and the settings page's test. */
@@ -28,12 +35,35 @@ export const WEBHOOK_EVENT_LABELS: Record<DeliveryEvent, string> = {
   "contact.created": "איש קשר חדש",
   "contact.updated": "איש קשר עודכן",
   "contact.deleted": "איש קשר נמחק (לסל המחזור)",
+  "company.created": "חברה חדשה",
+  "company.updated": "חברה עודכנה",
+  "company.deleted": "חברה נמחקה (לסל המחזור)",
   "deal.created": "עסקה חדשה",
   "deal.updated": "עסקה עודכנה",
   "deal.deleted": "עסקה נמחקה (לסל המחזור)",
   "deal.won": "עסקה נסגרה בהצלחה",
+  "task.created": "משימה חדשה",
+  "task.updated": "משימה עודכנה",
+  "task.deleted": "משימה נמחקה (לסל המחזור)",
   "webhook.test": "שליחת בדיקה",
 };
+
+/** Who made the change an event carries (owner (650) א); = app.webhook_sources(). Sent as data.source. */
+export const WEBHOOK_SOURCES = ["user", "automation", "api"] as const;
+export type WebhookSource = (typeof WEBHOOK_SOURCES)[number];
+
+export const WEBHOOK_SOURCE_LABELS: Record<WebhookSource, string> = {
+  user: "משתמש",
+  automation: "אוטומציה",
+  api: "API",
+};
+
+/** At most this many deliveries wait for one destination; beyond it the oldest are dropped (owner (654) ב). */
+export const WEBHOOK_PENDING_MAX = 10_000;
+/** How long the delivery log is kept (owner (652) ב). */
+export const WEBHOOK_LOG_DAYS = 90;
+/** The ports a destination may use (owner (655) ב); 443 when none is written. */
+export const WEBHOOK_PORTS = [443, 8443] as const;
 
 /** The wait in minutes before try n + 1 after try n failed (n = 1..5); = app.webhook_retry_delay(). 6 tries in all. */
 export const WEBHOOK_RETRY_MINUTES = [5, 30, 120, 360, 960] as const;
@@ -61,6 +91,7 @@ export const DELIVERY_ERROR_LABELS: Record<string, string> = {
   tls_failed: "בעיה בתעודת האבטחה של הכתובת",
   secret_unreadable: "לא הצלחנו לקרוא את הסוד השמור. כדאי להחליף סוד",
   url_invalid: "הכתובת אינה תקינה",
+  dropped: "נמחק: יותר מ-10,000 משלוחים חיכו לכתובת",
   webhook_off: "הכתובת כבויה",
   webhook_gone: "הכתובת נמחקה",
   business_closed: "העסק לא פעיל",
@@ -105,6 +136,7 @@ export type WebhookDelivery = {
   nextAttemptAt: string | null;
   lastStatusCode: number | null;
   lastErrorCode: string | null;
+  source: WebhookSource | null;
   createdAt: string;
 };
 
