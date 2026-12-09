@@ -255,7 +255,13 @@ describe("running a report with the viewer's rights", () => {
     expect(r.previous).toBe(1);
     // the dashboard's dates replace the report's own period
     // business days, in the business zone (Asia/Jerusalem, the default): a UTC date is a day off after midnight in Israel
-    const day = (d: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jerusalem" }).format(new Date(Date.now() - d * 86400000));
+    // calendar days back from today in the business zone (subtracting 24-hour blocks crosses the daylight-saving change)
+  const day = (d: number) => {
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jerusalem" }).format(new Date());
+    const t = new Date(`${today}T12:00:00Z`);
+    t.setUTCDate(t.getUTCDate() - d);
+    return t.toISOString().slice(0, 10);
+  };
     const ranged = await run(owner.id, org, { object: "lead", view: "number" }, { from: day(45), to: day(35) });
     expect(ranged.current).toBe(1);
     // and narrow the other views by the report's date field
@@ -508,7 +514,13 @@ describe("speed of the bounded objects", () => {
   });
 
   // business days, in the business zone (the default Asia/Jerusalem)
-  const day = (d: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jerusalem" }).format(new Date(Date.now() - d * 86400000));
+  // calendar days back from today in the business zone (subtracting 24-hour blocks crosses the daylight-saving change)
+  const day = (d: number) => {
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jerusalem" }).format(new Date());
+    const t = new Date(`${today}T12:00:00Z`);
+    t.setUTCDate(t.getUTCDate() - d);
+    return t.toISOString().slice(0, 10);
+  };
 
   it("a bounded report says its period and reads only that range", async () => {
     const r = await run(owner.id, org, { object: "task", groups: ["status"] });
