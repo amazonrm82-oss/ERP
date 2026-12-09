@@ -17,7 +17,9 @@
 --     person who turned it on) and tells each key's member, other than that person, one `system` notice (no key name or
 --     prefix; entity_type api_key, entity_id the business). public.sensitive_mode_set is 021412's body plus the marked
 --     lines; it also answers `api_keys_revoked` (a count). It takes the key-making lock (`api_keys:<org>`, as
---     api_key_create) before it revokes, so a key made at the same moment is either revoked or judged against the mode.
+--     api_key_create) first, before the business row (api_key_create holds that lock while its insert takes FOR KEY SHARE
+--     on the business row, so the other order deadlocks), so a key made at the same moment is either revoked or judged
+--     against the mode.
 -- (3) While the mode is on, public.api_key_create needs the caller's own session at aal2 (hint api_key:sensitive_aal2),
 --     judged for an active member before the role check, so the person learns why. The mode already sets require_mfa, so
 --     app.membership_role refuses a session without the second step anyway; this is the explicit rule, judged again after
@@ -307,7 +309,9 @@ begin
             when 'object' then array[(v_out -> 'body' -> 'data' ->> 'id')::uuid]
             else '{}'::uuid[] end);
       exception
-        when query_canceled then
+        -- a cancel, a lock wait, a deadlock or a serialization failure keeps its own state, so the caller gets the
+        -- retryable 503 the outer handler answers for them
+        when query_canceled or lock_not_available or deadlock_detected or serialization_failure then
           raise;
         when others then
           raise exception 'the view log could not be written' using errcode = 'P0001', hint = 'api:view_log_failed';
@@ -392,6 +396,10 @@ begin
   if auth.uid() is null or p_org is null or p_on is null or not coalesce(app.is_admin(p_org), false) then
     raise exception 'owners and admins only' using errcode = '42501';
   end if;
+  -- ANS-659: the key-making lock of public.api_key_create FIRST, before the business row: api_key_create takes this lock
+  -- and then its insert takes FOR KEY SHARE on the business row (foreign key), so the other order would deadlock (40P01).
+  -- Under it a key made at this moment is either revoked below or refused there (it judges the mode again under the lock).
+  perform pg_advisory_xact_lock(hashtextextended('api_keys:' || p_org::text, 0));
   select * into v_org from public.organizations o where o.id = p_org for update;
   if v_org.id is null or v_org.deleted_at is not null or app.org_status_closed(v_org.status) then
     raise exception 'the business is closed' using errcode = 'P0001', hint = 'org:read_only';
@@ -424,8 +432,7 @@ begin
   -- ANS-659 (owner (659) ג): turning the mode on revokes every live key of the business (made before the mode, maybe
   -- without a second step) and tells each key's member once, other than the person who turned it on
   if p_on and not v_was then
-    -- the key-making lock of public.api_key_create, so a key made at this moment is revoked here or refused there
-    perform pg_advisory_xact_lock(hashtextextended('api_keys:' || p_org::text, 0));
+    -- (the key-making lock is held since the start of the call)
     with revoked as (
       update public.api_keys k
          set revoked_at = now(), revoked_by = auth.uid(), revoked_reason = 'sensitive_mode'

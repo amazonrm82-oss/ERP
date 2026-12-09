@@ -710,9 +710,10 @@ const API_BODY_MD5: Record<string, string> = {
   // RVW-176, RVW-180 (20261006021458_review_1209.sql): only the tag_ids filter and the tax_id lock key changed; rechecked against 021452's body
   "app.api_as_write": "ec9384b7844d9beb5494559cf1d453df",
   // ANS-659 (20261006021459_api_sensitive_mode.sql): only the view-log block (app.api_view_log for every record a successful
-  // non-delete answer returns, a failure answered 500 view_log_failed) was added;
+  // non-delete answer returns, a failure answered 500 view_log_failed; 55P03, 40P01, 40001 and a cancel raised again for the
+  // retryable 503, delta review) was added;
   // rechecked against 021458's body (which changed only the claims hand-back line from 021452's)
-  "app.api_call": "91830e6df7a5defdef59dd7d6c318974",
+  "app.api_call": "3b682ae138bfb5eb39fba09a116da569",
   // ANS-659 (20261006021459_api_sensitive_mode.sql): the view-log writer app.api_call calls for every record a successful answer returns
   "app.api_view_log": "a56f8d48fd669e00b902cd82b762c2ed",
   "app.api_create_only_fields": "5b8377c39feb016c324fbf84a6c2fcf0",
