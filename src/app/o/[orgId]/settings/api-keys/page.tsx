@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 
 import { Badge } from "@/components/ui/badge";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
@@ -24,9 +25,10 @@ function stateBadge(key: ApiKey) {
 }
 
 /**
- * API-01: the business's API keys. Owners and admins of a writable business whose plan holds `api_access` make keys for an
- * active member who is not a viewer (themselves included) and see every key; a member sees their own. The token is shown
- * once; only its hash is kept. The API itself (API-02) waits for the owner's answers (633-637).
+ * API-01: the business's API keys. Owners and admins of a writable business whose plan holds `api_access` make keys for
+ * themselves (owner (639) א) and see every key; a member sees their own. The token is shown once; only its hash is kept.
+ * A live key works now: it reads and writes through the public API (`/api/v1/...`, API-02..API-05) with its member's own
+ * rights, narrowed by its scope; the developer docs are at `/developers` (RVW-174).
  */
 export default async function ApiKeysPage({ params }: Props) {
   const { orgId } = await params;
@@ -45,7 +47,13 @@ export default async function ApiKeysPage({ params }: Props) {
             מפתח API מאפשר למערכת אחרת להתחבר לנתוני העסק. כל מפתח שייך למשתמש שיצר אותו ופועל רק בתוך ההרשאות שלו, מצומצם לסוגי הרשומות
             ולהרשאה שבוחרים במפתח.
           </p>
-          <p className="text-ink">הממשק עצמו ייפתח בהמשך. בינתיים אפשר להכין מפתחות, והם עוד לא מחוברים לשום דבר.</p>
+          <p className="text-ink">
+            מפתח פעיל עובד כבר עכשיו: מי שמחזיק בו יכול לקרוא ולשנות את הרשומות שבהרשאה שלו. מסרו אותו רק למי שסומכים עליו, ובטלו
+            אותו כשהוא כבר לא בשימוש.{" "}
+            <Link href="/developers" className="text-accent-strong underline underline-offset-4">
+              מדריך למפתחים
+            </Link>
+          </p>
           {!inPlan ? <p className="text-ink">מפתחות API כלולים מחבילת Pro. בלי החבילה אפשר רק לבטל מפתחות קיימים.</p> : null}
           {!admin ? <p>מפתחות יוצרים בעלי העסק ומנהלי מערכת. כאן מופיעים המפתחות ששייכים לכם.</p> : null}
           {admin ? <p>{`פעילים: ${live} מתוך ${API_KEYS_LIVE_MAX}.`}</p> : null}

@@ -65,7 +65,7 @@ describe("API keys (API-01)", () => {
     expect(scopeText({ readOnly: true, objects: ["lead", "deal"] })).toBe("קריאה בלבד · לידים, עסקאות");
   });
 
-  it("nothing checks a key yet: no anon or service_role function, no route", () => {
+  it("the keys migration grants nothing to anon or service_role and deletes nothing (the API checks keys in its own migrations)", () => {
     expect(sql).not.toMatch(/to\s+(anon|service_role)\b/);
     expect(sql).not.toMatch(/^\s*drop\b/im);
     expect(sql).not.toMatch(/delete from/i);
