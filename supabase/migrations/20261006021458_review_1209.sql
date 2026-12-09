@@ -9,6 +9,8 @@
 -- RVW-176 (low): app.api_as_write (021452's body plus the marked lines) keeps only tag_ids that are tags of the business,
 -- as public.change_record_tags does; any other id (another business's tag, or nothing) is dropped. app.api_inner_ok pins
 -- the new md5 (021452's body otherwise), the hand-over to authenticated and the exact ACL are as in 021452.
+-- RVW-180 (low): the advisory lock of a company upsert by tax_id is keyed by the number trimmed and without leading zeros,
+-- never by the body's country, so racing upserts of one number with and without a country meet on the same lock.
 -- Redefined functions keep their grants (create or replace). Every statement is safe to run twice; no statement deletes.
 
 -- RVW-170
@@ -216,8 +218,10 @@ begin
       elsif p_match = 'tax_id' and p_table = 'companies' then
         -- M1: compared in the stored form for each company's country; L1: one upsert of a number at a time per
         -- business, so two racing calls never both create (the lock holds to the end of the call's transaction)
+        -- RVW-180: the lock key does not depend on the body's country (the match is by each row's country), so two forms
+        -- of one number, with and without a country, take the same lock: trimmed, leading zeros dropped
         perform pg_advisory_xact_lock(hashtextextended('api_company_tax_id:' || p_org::text || ':'
-          || app.company_tax_id_norm(v_body ->> 'tax_id', coalesce(v_body ->> 'country', 'IL')), 0));
+          || ltrim(btrim(v_body ->> 'tax_id', E' \t\r\n'), '0'), 0));
         select array_agg(s.id) into v_ids from (
           select c.id from public.companies c
            where c.organization_id = p_org and c.deleted_at is null
@@ -385,7 +389,7 @@ as $$
        and md5(p.prosrc) = case p.proname
              when 'api_as_list' then '1a6ca0ba489ec583aac0bff9743a82ce'
              when 'api_as_get' then '3a058daeb0ec28af70d0b222721e3d8f'
-             when 'api_as_write' then 'ec4de64127fed9b32801f9ca7bbd4511'
+             when 'api_as_write' then 'ec9384b7844d9beb5494559cf1d453df'
            end)
 $$;
 revoke all on function app.api_inner_ok(regprocedure) from public, anon, authenticated;

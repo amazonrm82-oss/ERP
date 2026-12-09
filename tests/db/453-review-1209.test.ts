@@ -65,4 +65,22 @@ describe("review 2026-12-09: the public API", () => {
     expect(back.body.data?.tag_ids).toEqual([mine]);
     expect(await asAdmin(async (q) => (await q<{ t: string[] }>("select tag_ids as t from public.leads where id = $1", [id])).rows[0].t)).toEqual([mine]);
   });
+
+  it("RVW-180: a tax_id upsert locks the number whatever country the body names", async () => {
+    // hold the lock of the number "12345" in one transaction; an upsert of that number, with or without a country and
+    // with or without its leading zeros, waits for it (the API's 3 s lock_timeout answers 503)
+    const answers = await asAdmin(async (q) => {
+      await q("select pg_advisory_xact_lock(hashtextextended('api_company_tax_id:' || $1 || ':12345', 0))", [org]);
+      return [
+        await call("api_upsert", [sha(token), "company", JSON.stringify({ tax_id: "000012345", name: "ישראלית", match_on: "tax_id" }), null]),
+        await call("api_upsert", [sha(token), "company", JSON.stringify({ tax_id: " 12345 ", country: "US", name: "Foreign", match_on: "tax_id" }), null]),
+      ];
+    });
+    expect(answers.map((a) => [a.status, a.body.error?.code])).toEqual([
+      [503, "timeout"],
+      [503, "timeout"],
+    ]);
+    // once free, the upsert runs
+    expect((await call("api_upsert", [sha(token), "company", JSON.stringify({ tax_id: "12345", country: "US", name: "Foreign", match_on: "tax_id" }), null])).status).toBe(201);
+  });
 });
