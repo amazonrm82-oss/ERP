@@ -408,6 +408,8 @@ const RERUN = [
   migrationFile("_review_1209.sql"),
   // owner (661) ב redefines public.quick_sale() and app.deal_won_refusal() last
   migrationFile("_quick_sale_approval.sql"),
+  // owner (662) א redefines app.automation_resume_wait() last
+  migrationFile("_automation_wait_deal_lost.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

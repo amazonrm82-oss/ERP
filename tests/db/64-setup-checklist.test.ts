@@ -1175,6 +1175,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // owner (661) ב redefines public.quick_sale() of _cheque_account.sql and app.deal_won_refusal() of
       // _approval_customer_pin.sql last
       "_quick_sale_approval.sql",
+      // owner (662) א redefines app.automation_resume_wait() of _automation_wait_disqualified_untimed.sql last
+      "_automation_wait_deal_lost.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
