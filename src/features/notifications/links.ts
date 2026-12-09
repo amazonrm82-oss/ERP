@@ -1,3 +1,4 @@
+import { apiKeysPath } from "@/features/api-keys/paths";
 import { approvalsPath } from "@/features/approvals/paths";
 import { calendarPath } from "@/features/calendar/range";
 import { invoiceInboxPath, invoicingSettingsPath } from "@/features/invoicing/paths";
@@ -94,6 +95,9 @@ export function notificationHref(orgId: string, entityType: string | null, entit
     // API-04: an outgoing webhook was switched off after 24 hours of failures (its id); the webhooks settings page
     case "webhook":
       return webhooksPath(orgId);
+    // ANS-659: the business turned sensitive information mode on and the member's API keys were revoked (the id is the business)
+    case "api_key":
+      return apiKeysPath(orgId);
     // DOC-16: the invoice provider connection fell (the id is the business); its settings page shows the sync log
     case "invoice_provider":
       return invoicingSettingsPath(orgId);

@@ -10,10 +10,24 @@ afterAll(closePool);
  * transaction before the call (a function's own SET clause does not lengthen the statement already running).
  */
 const EXCEPTIONS = {
+  // ANS-660 (owner (660) א, migration _service_role_answer_timeouts.sql): email and SMS composing, lead intake and the
+  // customer's own answers (accepting a quote, signing)
+  "public.booking_submit": "60s",
+  "public.business_card_submit": "60s",
+  "public.business_page_submit": "60s",
   "public.computed_number_run": "60s",
   "public.computed_refresh_run": "60s",
   "public.digest_job_compose": "60s",
+  "public.email_job_compose": "60s",
+  "public.intake_submit": "60s",
   "public.invoice_documents_record": "60s",
+  "public.meta_lead_finish": "60s",
+  "public.order_public_decide": "60s",
+  "public.prefill_public_submit": "60s",
+  "public.quote_public_answer": "60s",
+  "public.signature_public_sign": "60s",
+  "public.site_widget_submit": "60s",
+  "public.sms_job_compose": "60s",
 };
 
 describe("ANS-645: the server role's statement timeout", () => {
@@ -28,7 +42,7 @@ describe("ANS-645: the server role's statement timeout", () => {
     expect(settings).toContain("statement_timeout=8s");
   });
 
-  it("only the four batch functions carry an exception, each its own statement_timeout", async () => {
+  it("only the batch functions, the composers, lead intake and the customer answers carry an exception, each its own statement_timeout", async () => {
     const rows = await asAdmin(async (q) =>
       (
         await q<{ name: string; timeout: string }>(
@@ -51,6 +65,18 @@ describe("ANS-645: the server role's statement timeout", () => {
       ).rows.map((r) => r.name),
     );
     expect(granted.sort()).toEqual(Object.keys(EXCEPTIONS).sort());
+    // and none of them is a client's: the exception lengthens only the server role's calls
+    const client = await asAdmin(async (q) =>
+      (
+        await q<{ name: string }>(
+          `select n.nspname || '.' || p.proname as name from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+            where n.nspname || '.' || p.proname = any($1)
+              and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'))`,
+          [Object.keys(EXCEPTIONS)],
+        )
+      ).rows.map((r) => r.name),
+    );
+    expect(client).toEqual([]);
   });
 
   it("the exception works only when lifted before the call (what PostgREST does), never from inside the function", async () => {

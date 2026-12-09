@@ -10,10 +10,13 @@ import { join } from "node:path";
 export const MIGRATIONS_DIR = join(process.cwd(), "supabase/migrations");
 
 const FUNCTION_NAME = /create\s+(?:or\s+replace\s+)?function\s+([a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*)\s*\(/gi;
+// alter function <name>(…) set …: a later file that changes a function's settings (ANS-660: 021461 gives a statement_timeout
+// with ALTER FUNCTION … SET). A re-run `create or replace` of the function drops that setting, so such a file joins too.
+const FUNCTION_ALTER_SET = /\balter\s+function\s+([a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*)\s*\([^)]*\)\s*set\b/gi;
 
-/** The schema-qualified names of the functions a migration creates or replaces, lower case. */
+/** The schema-qualified names of the functions a migration creates or replaces (or sets a setting on), lower case. */
 export function definedFunctions(sql: string): Set<string> {
-  return new Set([...sql.matchAll(FUNCTION_NAME)].map((m) => m[1].toLowerCase()));
+  return new Set([...sql.matchAll(FUNCTION_NAME), ...sql.matchAll(FUNCTION_ALTER_SET)].map((m) => m[1].toLowerCase()));
 }
 
 // grant/revoke … on [table] public.<t>: the tables whose client grants a migration sets. "on function", "on schema" and

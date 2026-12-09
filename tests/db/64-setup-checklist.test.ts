@@ -1172,6 +1172,11 @@ describe("setup checklist and sample data (USR-04)", () => {
       // RVW-170, RVW-176, RVW-179, RVW-180 redefine app.deal_lines_check() of _deal_lines.sql and app.api_as_write(),
       // app.api_inner_ok(), app.api_call() of _public_api_objects.sql last
       "_review_1209.sql",
+      // ANS-659 redefines app.api_call() and public.api_key_create() last (and re-adds two checks, validated in the next file)
+      "_api_sensitive_mode.sql",
+      "_api_sensitive_mode_validate.sql",
+      // ANS-660 sets the statement_timeout of the composers, lead intake and the customer answers last (ALTER FUNCTION … SET)
+      "_service_role_answer_timeouts.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
