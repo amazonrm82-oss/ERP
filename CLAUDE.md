@@ -4540,7 +4540,7 @@ that back.
 
 - `supabase/migrations/<timestamp>_<name>.sql`, applied in name order. Never edit a migration that
   has been applied to a hosted project; add a new one.
-- Pushing to `main` (owner, 2 December 2026): every push to `main` needs the owner's explicit approval in the conversation, each time, after CI is green on that exact commit. The work branch is pushed freely. Since RVW-161 (weekly review of 7 December 2026) a migration is applied to the hosted project only after the owner approved the push that carries its code, right before that push, so the hosted database never runs ahead of `main`.
+- Pushing to `main` (owner, 9 December 2026, replacing the rule of 2 December): the lead pushes to `main` WITHOUT waiting for the owner once every step passed: `lint`, `typecheck`, `build`, `test:db`, `test:unit`, an independent review where this file asks for one, CI green (checks and e2e) on that exact commit, and the batch's migrations applied to the hosted project and verified (md5, policies, grants, advisors); then it tells the owner what went in. The order stays RVW-161's: a migration is applied to the hosted project right before the push that carries its code, so the hosted database never runs ahead of `main`. Everything on hard rule 3's go-ahead list (drops, bulk deletes or rewrites, Auth/API/billing settings, anything that costs money) and every other stop-and-ask item still needs the owner's explicit go-ahead first. The work branch is pushed freely.
 - Applying to the hosted project (owner's decision, 8 October 2026; hard rule 3). After `lint`,
   `typecheck`, `build` and `test:db` pass: apply the migration with the Supabase connector's
   `apply_migration` (name = the file name without `.sql`, query = the file's content, unchanged);
