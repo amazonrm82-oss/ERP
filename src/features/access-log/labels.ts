@@ -24,6 +24,8 @@ export function isAccessRecordType(value: string): value is AccessRecordType {
 const ACTION_LABELS: Record<string, string> = {
   card: "צפייה בכרטיס",
   file: "פתיחת קובץ",
+  // ANS-659: a list or get of the record through the public API, with the key's member's rights
+  api: "קריאה דרך ה-API",
   support_open: "כניסת צוות התמיכה (צפייה)",
   export: "ייצוא",
   person_export: "ייצוא כל המידע על האדם",

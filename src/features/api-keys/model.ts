@@ -84,6 +84,8 @@ export const REVOKED_REASON_LABELS: Record<string, string> = {
   manual: "בוטל",
   member_inactive: "בוטל אוטומטית: המשתמש הושעה",
   member_viewer: "בוטל אוטומטית: המשתמש הפך למשתמש צפייה",
+  // ANS-659: turning sensitive information mode on revokes every live key of the business
+  sensitive_mode: "בוטל אוטומטית: העסק עבר למצב מידע רגיש",
 };
 
 /** "קריאה בלבד · לידים, עסקאות" */

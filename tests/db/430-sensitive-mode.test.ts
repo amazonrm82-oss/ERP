@@ -51,7 +51,7 @@ describe("sensitive information mode and the record view log (PRV-05)", () => {
   });
 
   it("turning it on also requires two-step verification, which cannot be turned off while the mode is on", async () => {
-    expect(await setMode(admin, true)).toEqual({ sensitive_mode: true, require_mfa: true });
+    expect(await setMode(admin, true)).toEqual({ sensitive_mode: true, require_mfa: true, api_keys_revoked: 0 });
     const row = await asAdmin(async (q) => (await q<{ on: boolean; by: string; at: string | null }>("select sensitive_mode as on, sensitive_mode_by as by, sensitive_mode_at as at from public.org_privacy_settings where organization_id = $1", [org])).rows[0]);
     expect(row.on).toBe(true);
     expect(row.by).toBe(admin.id);
@@ -191,7 +191,7 @@ describe("sensitive information mode and the record view log (PRV-05)", () => {
     // turning it on is the safe side and stays allowed while read only
     expect((await setMode(owner, true)).sensitive_mode).toBe(true);
     await asAdmin((q) => q("update public.organizations set status = 'active' where id = $1", [org]));
-    expect(await setMode(owner, false)).toEqual({ sensitive_mode: false, require_mfa: true });
+    expect(await setMode(owner, false)).toEqual({ sensitive_mode: false, require_mfa: true, api_keys_revoked: 0 });
     expect(await logView(member, "lead", lead)).toBe(false);
     await asMfaUser(owner.id, (q) => q("update public.organizations set require_mfa = false where id = $1", [org]));
   });

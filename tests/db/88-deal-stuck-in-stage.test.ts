@@ -406,6 +406,9 @@ const RERUN = [
   // RVW-170 / RVW-176 / RVW-179 / RVW-180 redefine app.deal_lines_check(), app.api_as_write(), app.api_inner_ok() and
   // app.api_call() last
   migrationFile("_review_1209.sql"),
+  // ANS-659 redefines app.api_call() and public.api_key_create() last (and re-adds two checks, validated in the next file)
+  migrationFile("_api_sensitive_mode.sql"),
+  migrationFile("_api_sensitive_mode_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
