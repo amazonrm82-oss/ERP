@@ -83,7 +83,8 @@ describe("Hebrew messages for the database's hints (RVW-50 ב)", () => {
   // message_template:fixed_notice: only 021225's interim body raised it; 021232 (SPD-04, owner (282) ב) made it a pass-through
   // api:not_found / api:forbidden / api:ambiguous_match / api:inner_changed (D1): raised only inside the public API's inner functions and caught by
   // app.api_call, which answers them as the API's own error codes (404 / 403 / 409); no screen reaches them (021446)
-  const SERVER_ONLY = new Set(["consent:copy", "consent:cancel", "quote_sent_state:frozen", "message_template:fixed_notice", "sms_balance:movement", "api:not_found", "api:forbidden", "api:ambiguous_match", "api:inner_changed"]);
+  // api:view_log_failed (ANS-659): raised and caught inside app.api_call, answered as the API's 500; no screen reaches it
+  const SERVER_ONLY = new Set(["consent:copy", "consent:cancel", "quote_sent_state:frozen", "message_template:fixed_notice", "sms_balance:movement", "api:not_found", "api:forbidden", "api:ambiguous_match", "api:inner_changed", "api:view_log_failed"]);
 
   it("every P0001 hint the migrations raise has a message, is answered by its screen, or is server-only", () => {
     const hints = new Set([...sql.matchAll(/errcode = 'P0001', hint = '([a-z_:]+)'/g)].map((m) => m[1]));
