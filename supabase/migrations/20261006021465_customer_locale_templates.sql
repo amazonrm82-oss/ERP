@@ -118,18 +118,44 @@ revoke all on function app.message_values_english(jsonb) from public, anon, auth
 
 -- ----------------------------------------------------------------------------
 -- The marketing envelope in English (= marketingEnvelope() with locale 'en'; DRAFT wording). The prefix keeps the word the
--- law requires: "פרסומת | Advertisement: " (review 1, until the owner answers question 668). The sender line is the same
--- merge fields; "פרסומת", or "Advertisement" in any letter case, already at the start is never doubled; the unsubscribe
--- line is not added when the text already holds {קישור הסרה}. The Hebrew functions are unchanged.
+-- law requires: "פרסומת | Advertisement: " (review 1, until the owner answers question 668). Only a text that already
+-- starts with "פרסומת" counts as marked; one that starts with "advertisement" (any letter case) gets "פרסומת | " in front,
+-- never a second "Advertisement" (delta review 1). The leading space removed is JavaScript's trimStart() (NBSP, U+FEFF and
+-- the other Unicode spaces included; app.english_trim_start), on the English functions only. The sender line is the same
+-- merge fields; the unsubscribe line is not added when the text already holds {קישור הסרה}. The Hebrew functions are
+-- unchanged.
 -- ----------------------------------------------------------------------------
+create or replace function app.english_trim_start(p_text text) returns text
+language sql immutable
+set search_path = ''
+as $$
+  -- = String.prototype.trimStart(): ASCII tab, LF, VT, FF, CR, space, and U+00A0, U+1680, U+2000-U+200A, U+2028, U+2029,
+  -- U+202F, U+205F, U+3000, U+FEFF
+  select regexp_replace(coalesce(p_text, ''),
+           '^[' || chr(9) || chr(10) || chr(11) || chr(12) || chr(13) || chr(32) || chr(160) || chr(5760)
+                || chr(8192) || '-' || chr(8202) || chr(8232) || chr(8233) || chr(8239) || chr(8287) || chr(12288)
+                || chr(65279) || ']+', '')
+$$;
+revoke all on function app.english_trim_start(text) from public, anon, authenticated, service_role;
+
+-- The English prefix: a text that starts with "פרסומת" is kept as it is; one that starts with "advertisement" (any letter
+-- case) gets "פרסומת | " in front; anything else gets "פרסומת | Advertisement: "
+create or replace function app.marketing_prefix_en(p_text text) returns text
+language sql immutable
+set search_path = ''
+as $$
+  select case when left(x.t, char_length('פרסומת')) = 'פרסומת' then coalesce(p_text, '')
+              when lower(left(x.t, char_length('advertisement'))) = 'advertisement' then 'פרסומת | ' || x.t
+              else 'פרסומת | Advertisement: ' || x.t end
+    from (select app.english_trim_start(p_text) as t) x
+$$;
+revoke all on function app.marketing_prefix_en(text) from public, anon, authenticated, service_role;
+
 create or replace function app.email_marketing_subject_en(p_subject text) returns text
 language sql immutable
 set search_path = ''
 as $$
-  select case when lower(left(regexp_replace(coalesce(p_subject, ''), '^[[:space:]]+', ''), char_length('advertisement'))) = 'advertisement'
-                or left(regexp_replace(coalesce(p_subject, ''), '^[[:space:]]+', ''), char_length('פרסומת')) = 'פרסומת'
-              then coalesce(p_subject, '')
-              else 'פרסומת | Advertisement: ' || regexp_replace(coalesce(p_subject, ''), '^[[:space:]]+', '') end
+  select app.marketing_prefix_en(p_subject)
 $$;
 revoke all on function app.email_marketing_subject_en(text) from public, anon, authenticated, service_role;
 
@@ -164,13 +190,10 @@ as $$
 declare
   v_sender constant text := '{שם העסק} · {טלפון העסק} · {כתובת העסק}';
   v_unsubscribe constant text := '{קישור הסרה}';
-  v_trimmed text := regexp_replace(coalesce(p_body, ''), '^[[:space:]]+', '');
   v_body text;
   v_tail text[] := '{}';
 begin
-  v_body := case when lower(left(v_trimmed, char_length('advertisement'))) = 'advertisement'
-                   or left(v_trimmed, char_length('פרסומת')) = 'פרסומת'
-                 then coalesce(p_body, '') else 'פרסומת | Advertisement: ' || v_trimmed end;
+  v_body := app.marketing_prefix_en(p_body);
   if not exists (select 1 from regexp_split_to_table(v_body, E'\n') line where btrim(line, E' \t\r') = v_sender) then
     v_tail := v_tail || v_sender;
   end if;
@@ -279,6 +302,10 @@ begin
   if p_org is null or not coalesce(app.org_writable(p_org), false) then
     return 0;
   end if;
+  -- delta review 3: a business already at the room returns at once
+  if (select count(*) from public.message_templates t where t.organization_id = p_org) >= v_room then
+    return 0;
+  end if;
   -- review 4: nothing left to seed (each counterpart seeded once, or an English one held) = return before anything else
   if not exists (select 1 from app.english_notice_texts() e
                   where (p_kind is null or e.notice_kind = p_kind) and (p_channel is null or e.channel = p_channel)
@@ -322,6 +349,10 @@ begin
     -- the cap's own lock (app.message_templates_cap), only right before an insert; the count judged again under it
     perform pg_advisory_xact_lock(hashtextextended('message_templates:' || p_org::text, 0));
     exit when (select count(*) from public.message_templates t where t.organization_id = p_org) >= v_room;
+    -- delta review 2: judged again under the lock (another writer may have taken the name or seeded it meanwhile)
+    continue when exists (select 1 from public.message_templates t where t.organization_id = p_org and lower(t.name) = lower(v_row.name));
+    continue when exists (select 1 from app.english_template_seeds s
+                           where s.organization_id = p_org and s.notice_kind = v_row.notice_kind and s.channel = v_row.channel);
     begin
       insert into public.message_templates (organization_id, name, channel, message_type, subject, body, locale, notice_kind,
                                             wording_version)

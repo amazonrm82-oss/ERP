@@ -46,13 +46,13 @@
       }
     },
     {
-      "name": "English email already prefixed, in English or in Hebrew",
+      "name": "English email starting with Advertisement gets the Hebrew word in front",
       "locale": "en",
       "channel": "email",
       "subject": "Advertisement - News",
       "body": "x\n{שם העסק} · {טלפון העסק} · {כתובת העסק}\nStop here: {קישור הסרה}",
       "expected": {
-        "subject": "Advertisement - News",
+        "subject": "פרסומת | Advertisement - News",
         "body": "x\n{שם העסק} · {טלפון העסק} · {כתובת העסק}\nStop here: {קישור הסרה}"
       }
     },
@@ -79,14 +79,14 @@
       }
     },
     {
-      "name": "English SMS already prefixed",
+      "name": "English SMS starting with Advertisement gets the Hebrew word in front",
       "locale": "en",
       "channel": "sms",
       "subject": null,
       "body": "Advertisement: Sale",
       "expected": {
         "subject": null,
-        "body": "Advertisement: Sale\n\n{שם העסק} · {טלפון העסק} · {כתובת העסק}\nTo unsubscribe: {קישור הסרה}"
+        "body": "פרסומת | Advertisement: Sale\n\n{שם העסק} · {טלפון העסק} · {כתובת העסק}\nTo unsubscribe: {קישור הסרה}"
       }
     },
     {
@@ -97,7 +97,7 @@
       "body": "ADVERTISEMENT - sale",
       "expected": {
         "subject": null,
-        "body": "ADVERTISEMENT - sale\n\n{שם העסק} · {טלפון העסק} · {כתובת העסק}\nTo unsubscribe: {קישור הסרה}"
+        "body": "פרסומת | ADVERTISEMENT - sale\n\n{שם העסק} · {טלפון העסק} · {כתובת העסק}\nTo unsubscribe: {קישור הסרה}"
       }
     },
     {
@@ -107,8 +107,19 @@
       "subject": "advertisement: news",
       "body": "x",
       "expected": {
-        "subject": "advertisement: news",
+        "subject": "פרסומת | advertisement: news",
         "body": "x\n\n{שם העסק} · {טלפון העסק} · {כתובת העסק}\nTo unsubscribe: {קישור הסרה}"
+      }
+    },
+    {
+      "name": "English SMS after a no-break space and a byte order mark",
+      "locale": "en",
+      "channel": "sms",
+      "subject": null,
+      "body": " ﻿ Sale",
+      "expected": {
+        "subject": null,
+        "body": "פרסומת | Advertisement: Sale\n\n{שם העסק} · {טלפון העסק} · {כתובת העסק}\nTo unsubscribe: {קישור הסרה}"
       }
     }
   ]
