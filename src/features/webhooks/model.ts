@@ -48,14 +48,15 @@ export const WEBHOOK_EVENT_LABELS: Record<DeliveryEvent, string> = {
   "webhook.test": "שליחת בדיקה",
 };
 
-/** Who made the change an event carries (owner (650) א); = app.webhook_sources(). Sent as data.source. */
-export const WEBHOOK_SOURCES = ["user", "automation", "api"] as const;
+/** Who made the change an event carries (owner (650) א, (657) ב); = app.webhook_sources(). Sent as data.source. */
+export const WEBHOOK_SOURCES = ["user", "automation", "api", "system"] as const;
 export type WebhookSource = (typeof WEBHOOK_SOURCES)[number];
 
 export const WEBHOOK_SOURCE_LABELS: Record<WebhookSource, string> = {
   user: "משתמש",
   automation: "אוטומציה",
   api: "API",
+  system: "מערכת",
 };
 
 /** At most this many deliveries wait for one destination; beyond it the oldest are dropped (owner (654) ב). */
@@ -91,7 +92,7 @@ export const DELIVERY_ERROR_LABELS: Record<string, string> = {
   tls_failed: "בעיה בתעודת האבטחה של הכתובת",
   secret_unreadable: "לא הצלחנו לקרוא את הסוד השמור. כדאי להחליף סוד",
   url_invalid: "הכתובת אינה תקינה",
-  dropped: "נמחק: יותר מ-10,000 משלוחים חיכו לכתובת",
+  dropped: "בוטל: יותר מ-10,000 משלוחים חיכו לכתובת",
   webhook_off: "הכתובת כבויה",
   webhook_gone: "הכתובת נמחקה",
   business_closed: "העסק לא פעיל",

@@ -239,12 +239,15 @@ describe("API-04 handler", () => {
     };
     const key = "77777777-7777-4777-8777-777777777777";
     expect(body({ source: "automation" })).toEqual({ object: "lead", id: send.record_id, source: "automation" });
+    expect(body({ source: "system" })).toEqual({ object: "lead", id: send.record_id, source: "system" });
+    // a key whose row was removed: api without an id
+    expect(body({ source: "api", api_key_id: null })).toEqual({ object: "lead", id: send.record_id, source: "api" });
     expect(body({ source: "api", api_key_id: key })).toEqual({ object: "lead", id: send.record_id, source: "api", api_key_id: key });
     expect(body({ event_type: "task.updated", record_type: "task" })).toEqual({ object: "task", id: send.record_id, source: "user" });
     expect(body({ event_type: "company.deleted", record_type: "company" })).toMatchObject({ object: "company" });
     // shapes the database never answers are refused
-    expect(body({ source: "api", api_key_id: null })).toBeNull();
     expect(body({ source: "user", api_key_id: key })).toBeNull();
+    expect(body({ source: "system", api_key_id: key })).toBeNull();
     expect(body({ source: "robot" })).toBeNull();
     expect(body({ source: null })).toBeNull();
     expect(body({ api_key_id: "not-a-uuid", source: "api" })).toBeNull();
@@ -283,10 +286,11 @@ describe("API-04 mirrors of the migration", () => {
     expect(WEBHOOK_EVENTS).toContain("task.deleted");
     expect(WEBHOOK_EVENTS).toContain("company.created");
   });
-  it("documents the database's final-4xx rule (owner (656) א)", () => {
+  it("documents the database's final-4xx rule (owner (656) ב: only 408 and 429 are retried)", () => {
     const codes = /p_http between 400 and 499 and p_http not in \(([0-9, ]+)\)/.exec(migration)?.[1];
-    expect(codes).toBe("401, 403, 408, 429");
-    expect(webhookFacts().finalRule).toContain("401, 403, 408 ו-429");
+    expect(codes).toBe("408, 429");
+    expect(webhookFacts().finalRule).toContain("חוץ מ-408 ו-429");
+    expect(webhookFacts().finalRule).not.toMatch(/401|403/);
   });
   it("names the same sources, cap and retention", () => {
     const sources = /create or replace function app\.webhook_sources\(\)[\s\S]*?array\[([^\]]*)\]/.exec(migration)?.[1] ?? "";

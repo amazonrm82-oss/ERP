@@ -23,16 +23,17 @@ export function NewApiKeyForm({ orgId }: { orgId: string }) {
 
 function KeyForm({ orgId, onDone }: { orgId: string; onDone: () => void }) {
   const [state, dispatch, pending] = useActionState<FormState<CreatedKey>, FormData>(createApiKeyAction.bind(null, orgId), null);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"token" | "id" | null>(null);
   const [copyError, setCopyError] = useState(false);
   const tokenId = useId();
+  const keyIdId = useId();
   const failure = state && !state.ok ? state : null;
   const created = state && state.ok && state.data ? state.data : null;
 
-  async function copy(token: string) {
+  async function copy(text: string, what: "token" | "id") {
     try {
-      await navigator.clipboard.writeText(token);
-      setCopied(true);
+      await navigator.clipboard.writeText(text);
+      setCopied(what);
       setCopyError(false);
     } catch {
       setCopyError(true);
@@ -47,10 +48,18 @@ function KeyForm({ orgId, onDone }: { orgId: string; onDone: () => void }) {
         <p className="text-md text-ink">
           העתיקו את המפתח ושמרו אותו במקום בטוח עכשיו: הוא לא יוצג שוב. מי שמחזיק את המפתח יוכל לגשת לנתוני העסק לפי ההרשאות שבחרתם.
         </p>
-        <FormError message={copyError ? "ההעתקה לא הצליחה. סמנו את המפתח והעתיקו ידנית." : null} />
+        <Label htmlFor={keyIdId}>מזהה המפתח (לא סודי)</Label>
+        <Input id={keyIdId} dir="ltr" readOnly value={created.id} onFocus={(event) => event.currentTarget.select()} className="font-mono text-sm" />
+        <p className="text-md text-ink-soft">
+          webhooks ששינויים שנעשו במפתח הזה גרמו להם נושאים את המזהה הזה ב-data.api_key_id, כדי שתוכלו להתעלם מהם. המזהה מופיע גם ברשימת המפתחות.
+        </p>
+        <FormError message={copyError ? "ההעתקה לא הצליחה. סמנו את הטקסט והעתיקו ידנית." : null} />
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="secondary" onClick={() => void copy(created.token)}>
-            {copied ? "הועתק" : "העתקת המפתח"}
+          <Button size="sm" variant="secondary" onClick={() => void copy(created.token, "token")}>
+            {copied === "token" ? "הועתק" : "העתקת המפתח"}
+          </Button>
+          <Button size="sm" variant="secondary" onClick={() => void copy(created.id, "id")}>
+            {copied === "id" ? "הועתק" : "העתקת המזהה"}
           </Button>
           <Button size="sm" variant="ghost" onClick={onDone}>
             שמרתי, סיום

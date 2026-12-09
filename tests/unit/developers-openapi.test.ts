@@ -178,9 +178,16 @@ describe("API-06: the OpenAPI document equals the API", () => {
       expect(sql).not.toMatch(new RegExp(`alter type public\\.${type} add value`));
       return quoted(last(new RegExp(`create type public\\.${type} as enum \\(([^)]*)\\)`, "g")));
     };
-    const channels = quoted(last(/check \(preferred_channel in \(([^)]*)\)\)/g));
-    const locales = quoted(last(/check \(preferred_locale in \(([^)]*)\)\)/g));
-    const genders = quoted(last(/check \(gender in \(([^)]*)\)\)/g));
+    // every constraint that states the list (leads and contacts both) must give the same values
+    const everyOne = (re: RegExp, tables: string[]) => {
+      const all = [...sql.matchAll(re)].map((m) => ({ table: m[1], values: quoted(m[2]) }));
+      expect(all.map((m) => m.table).sort(), String(re)).toEqual(expect.arrayContaining(tables));
+      for (const m of all) expect(m.values, `${m.table}: ${String(re)}`).toEqual(all[0].values);
+      return all[0].values;
+    };
+    const channels = everyOne(/alter table public\.(\w+)[^;]*?check \(preferred_channel in \(([^)]*)\)\)/g, ["contacts", "leads"]);
+    const locales = everyOne(/alter table public\.(\w+)[^;]*?check \(preferred_locale in \(([^)]*)\)\)/g, ["contacts", "leads"]);
+    const genders = everyOne(/alter table public\.(\w+)[^;]*?check \(gender in \(([^)]*)\)\)/g, ["contacts", "leads"]);
     // every currency rule is ILS only
     const currencies = [...new Set([...sql.matchAll(/check \(currency = '([A-Z]{3})'\)/g)].map((m) => m[1]))];
     expect(sql).not.toMatch(/check \(currency in /);

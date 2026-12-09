@@ -542,8 +542,8 @@ export function webhookFacts() {
     pendingMax: WEBHOOK_PENDING_MAX,
     logDays: WEBHOOK_LOG_DAYS,
     ports: [...WEBHOOK_PORTS],
-    // = public.webhook_delivery_record's final rule (owner (656) א)
-    finalRule: "תשובת 4xx (חוץ מ-401, 403, 408 ו-429) היא סופית ולא נשלחת שוב.",
+    // = public.webhook_delivery_record's final rule (owner (656) ב)
+    finalRule: "תשובת 4xx (חוץ מ-408 ו-429) היא סופית ולא נשלחת שוב.",
   };
 }
 
@@ -576,12 +576,12 @@ function webhookSchemas(): Record<string, Schema> {
             source: {
               type: "string",
               enum: [...WEBHOOK_SOURCES],
-              description: "מי עשה את השינוי: user (משתמש במערכת, או טופס ושרת), automation (אוטומציה), api (דרך ה-API)",
+              description: "מי עשה את השינוי: user (משתמש במערכת), automation (אוטומציה), api (דרך ה-API), system (בלי משתמש, אוטומציה או API: טופס ציבורי, קביעת תור, תהליך של המערכת)",
             },
             api_key_id: {
               type: "string",
               format: "uuid",
-              description: "רק כש-source הוא api: מזהה המפתח (לא המפתח עצמו), כדי שתוכלו להתעלם משינויים שעשיתם בעצמכם",
+              description: "רק כש-source הוא api: מזהה המפתח (לא המפתח עצמו; מופיע בהגדרות, ברשימת מפתחות ה-API), כדי שתוכלו להתעלם משינויים שעשיתם בעצמכם",
             },
           },
         },

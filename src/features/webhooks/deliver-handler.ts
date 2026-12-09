@@ -55,8 +55,9 @@ export function parseDeliveryClaim(data: unknown): DeliveryClaim | null {
   const source = r.source === null || r.source === undefined ? null : typeof r.source === "string" && SOURCES.includes(r.source) ? (r.source as WebhookSource) : undefined;
   const apiKeyId = r.api_key_id === null || r.api_key_id === undefined ? null : id(r.api_key_id) ?? undefined;
   if (source === undefined || apiKeyId === undefined) return null;
-  // a record event always names its source; the key only, and always, for an API change; a test names neither
-  if ((recordId === null) !== (source === null) || (source === "api") !== (apiKeyId !== null)) return null;
+  // a record event always names its source; a key only on an API change (cleared if the key's row is ever removed); a test
+  // names neither
+  if ((recordId === null) !== (source === null) || (apiKeyId !== null && source !== "api")) return null;
   return {
     status: "send",
     deliveryId,
@@ -76,7 +77,8 @@ export function parseDeliveryClaim(data: unknown): DeliveryClaim | null {
 
 /**
  * The body sent: ids and codes only ("thin"); the receiver reads the record through the API with its own key.
- * data.source = user | automation | api, and data.api_key_id (the key's id, never the token) only for api (owner (650) א).
+ * data.source = user | automation | api | system, and data.api_key_id (the key's id, never the token) only for api
+ * (owner (650) א, (657) ב).
  */
 export function deliveryBody(claim: Extract<DeliveryClaim, { status: "send" }>): string {
   return JSON.stringify({

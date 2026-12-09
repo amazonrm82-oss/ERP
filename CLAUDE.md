@@ -237,13 +237,16 @@ and build this CRM here instead. The old code is preserved on the branch
   6to4, Teredo or mapped private), connects to the vetted address with the host's name for TLS, follows no redirect, 5 s DNS, 10 s,
   reads at most 64 KB, and signs `t.body` with HMAC-SHA256 (`X-Mexuz-Signature: t=…,v1=…`, `X-Mexuz-Event`, `X-Mexuz-Delivery`); the
   body is ids and codes only (`{id, type, created_at, organization_id, data: {object, id, source, api_key_id?}}`); at least once
-  (receivers dedupe on `X-Mexuz-Delivery`). Owner (650) א: `data.source` is `automation` (the outbox origin, set while an automation
-  runs), `api` (the public API's transaction-local claim `crm_api_key` names a key of the business; then `data.api_key_id` = the key's
-  id, never the token) or `user` (anything else: a person, a public form, a server path); judged by `app.webhook_fanout` in the writer's
-  transaction, kept on `app.webhook_events` and `public.webhook_deliveries` (`source`, `api_key_id`; constraint `*_source_shape`, none
-  on a test) and answered by the claim. Record counts a try: delivered ends the job done; a 4xx other than 401, 403, 408 and 429 is
-  final (failed, job dead, holds nothing back; owner (656) א); any other failure (401 and 403 included) retries after 5m, 30m, 2h, 6h,
-  16h and holds the destination's other deliveries until then, then ends failed (job dead). Every failure moves `failing_since`; 24
+  (receivers dedupe on `X-Mexuz-Delivery`). Owner (650) א, (657) ב: `data.source` is `automation` (the outbox origin is automation
+  AND `app.automation_run_id`, set only by the engine's run, retry and wait-resume, names a run of the business; so `transfer_records`,
+  which only sets `app.automation_running`, is `user`), `api` (the public API's transaction-local claim `crm_api_key` names a key of the
+  business; then `data.api_key_id` = the key's id, never the token, shown on the API keys page and in the creation result), `user` (a
+  person: the outbox actor or `auth.uid()`) or `system` (no person, run or key: a public form, a booking, a server job); judged by
+  `app.webhook_fanout` in the writer's transaction, kept on `app.webhook_events` and `public.webhook_deliveries` (`source`, `api_key_id`
+  composite FK to `api_keys (organization_id, id)` on delete set null of the column with a full index, so an `api` row may lose its key
+  id; constraint `*_source_shape`, none on a test) and answered by the claim. Record counts a try: delivered ends the job done; every
+  4xx other than 408 and 429 (401 and 403 included) is final (failed, job dead, holds nothing back; owner (656) ב); 408, 429 and any
+  other failure retry after 5m, 30m, 2h, 6h, 16h and holds the destination's other deliveries until then, then ends failed (job dead). Every failure moves `failing_since`; 24
   hours of failures switch the destination off and tell its active owners and admins once (`system`, link to the webhooks page).
   Writers add one row per event to `app.webhook_events` (no grants, no exception block), only for exactly `<type>.created|updated|
   deleted` of a lead, contact, company, deal or task (owner (649) ג; `deleted` = moved to the recycle bin, tasks and companies too,
@@ -257,8 +260,9 @@ and build this CRM here instead. The old code is preserved on the branch
   only. Owner (654) ב: at most `app.webhook_pending_max()` (10,000; a transaction may only lower it) waiting deliveries a destination:
   after a turn that queued deliveries, `app.webhook_backlog_trim` probes each destination of the business (partial index
   `webhook_deliveries_pending_idx`, one bounded step past the cap) and ends the oldest waiting ones beyond it as cancelled with code
-  `dropped` (jobs refused), never one a worker holds (`sending_lease`, or a job not queued/failed; rows skip locked, so the cap may be
-  passed for a moment), and tells the active owners and admins once per destination and business day (`system`,
+  `dropped` ("בוטל", owner (658) א; jobs refused), never one a worker holds: the lock order is the worker's, the jobs (queued or failed)
+  first `for update skip locked`, then only those jobs' deliveries without a lease, skip locked, so the cap may be passed for a moment;
+  it tells the active owners and admins once per destination and business day (`system`,
   `app.webhook_backlog_notices`, no grants); a redone turn's deliveries are judged on the business's next turn. Accepted: a new
   delivery's FK KEY SHARE can make a person's delete of the destination wait up to 10 s. pg_cron `crm-webhook-sweep` (11 times an
   hour, at most 9 apart, its own transaction) ends deliveries whose job died or was refused without ending them (`job_ended`), from
@@ -280,8 +284,8 @@ and build this CRM here instead. The old code is preserved on the branch
   task_type, preferred_channel/_locale, gender, payment_terms, billing_kind, product kind/vat_kind/billing/punch_validity_unit); the
   same test reads the migrations (check constraints, the `stage_kind` / `task_status` enums, the automation step's task_type list, which
   the column itself does not constrain) and fails on drift. A field whose values are a business's managed list (`*_id`) is an id. The
-  spec's top-level `webhooks` and the page's "Webhooks" section list every event, the body with `data.source` / `data.api_key_id`, the
-  headers, retries, the 10,000 cap, 90 days and the ports, from `src/features/webhooks/model.ts`. No secrets, no real data, no database
+  spec's top-level `webhooks` and the page's "Webhooks" section list every event, the body with `data.source` (user|automation|api|system) /
+  `data.api_key_id` (where to find the key id), the headers, retries, the 10,000 cap, 90 days and the ports, from `src/features/webhooks/model.ts`. No secrets, no real data, no database
   call.
   Built, no service-key use yet (AUT-08, SPD-04; migrations 021224, 021225; owner (80) א, (120) ג, (259) א, (261) א, (280) ג;
   four independent reviews): automation step `send_email` (`app.automation_send_email`, EML-02's rules; one per rule, record and
