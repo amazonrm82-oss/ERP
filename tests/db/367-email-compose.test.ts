@@ -47,7 +47,11 @@ const REVIEWED_MD5: Record<string, string> = {
   // Needs the lead's independent review of this delta before merge.
   // DOC-15 part 3 (_document_message_compose.sql, was b6f9edd1…): 021300's body plus the document branch (app.document_message_refusal, {מסמך}, {קישור למסמך} minted last), the card's notice_kind line skipping a document job, and the automatic email signed like a quote no person sent; rechecked by its writer with a mechanical diff. Needs the lead's review.
   // 23 November 2026: the same body, only the migration numbers in its comments moved by +3 at merge (DOC-15 part 3 renumbered 021335-021341 -> 021338-021344, checked by a diff of the files)
-  "app.email_compose_core(uuid,uuid,text)": "f9bf4ca57bd124fa35ba99426df38610",
+  // HEB-07 part two (_customer_locale_templates.sql, was f9bf4ca5…): the same body plus two places reached only when the
+  // template's locale is 'en' (app.message_values_english on the fill values, app.email_marketing_subject_en / _body_en
+  // instead of the Hebrew envelope); a Hebrew template goes through the old lines byte for byte. Rechecked by its writer with
+  // a diff of pg_get_functiondef before and after (5 lines added, 2 changed). Needs the lead's review.
+  "app.email_compose_core(uuid,uuid,text)": "2b13a941a6d24cb914335c51174e5ab4",
   "app.email_usage_give_back(uuid)": "c952eaea4bb85cf196cf49280e8b7816",
   "email_quota_return(uuid,uuid)": "9a75bbbe4baa464daf175f376f2be501",
 };

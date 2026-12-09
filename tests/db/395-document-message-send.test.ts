@@ -721,7 +721,8 @@ describe("our email sends a document's link (DOC-15 part 3)", () => {
     const got = await asAdmin(async (q) => {
       await q("savepoint review_b");
       try {
-        await q("create or replace function app.document_message_template(p_org uuid, p_channel text) returns uuid language plpgsql as $f$ begin raise exception 'boom'; end $f$");
+        // HEB-07: the automatic send chooses through app.document_message_template_for (the old form is its wrapper)
+        await q("create or replace function app.document_message_template_for(p_org uuid, p_channel text, p_contact uuid) returns uuid language plpgsql as $f$ begin raise exception 'boom'; end $f$");
         await q("select set_config('app.document_issue_request', $1, true)", [request]);
         const d = (
           await one<{ id: string }>(

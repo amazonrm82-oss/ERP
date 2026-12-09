@@ -17,13 +17,30 @@ export const MARKETING_SENDER_LINE = "{שם העסק} · {טלפון העסק} �
 export const MARKETING_UNSUBSCRIBE_TOKEN = "{קישור הסרה}";
 export const MARKETING_UNSUBSCRIBE_LINE = `להסרה מרשימת התפוצה: ${MARKETING_UNSUBSCRIBE_TOKEN}`;
 
-export type EnvelopeInput = { channel: MessageChannel; messageType: MessageType; subject: string | null; body: string };
+// HEB-07 (owner (533) ב): a template whose locale is 'en' gets the same parts in English (DRAFT wording). "Advertisement" or
+// "פרסומת" already at the start is never doubled; the sender line is the same merge fields. The Hebrew parts never change.
+// Mirrored by app.email_marketing_subject_en / _body_en and app.sms_marketing_envelope_en (shared fixture
+// tests/unit/fixtures/marketing-envelope.json).
+export const MARKETING_PREFIX_EN = "Advertisement: ";
+export const MARKETING_UNSUBSCRIBE_LINE_EN = `To unsubscribe: ${MARKETING_UNSUBSCRIBE_TOKEN}`;
+
+export type EnvelopeInput = {
+  channel: MessageChannel;
+  messageType: MessageType;
+  subject: string | null;
+  body: string;
+  /** The template's locale; only "en" changes the wording. */
+  locale?: string | null;
+};
 export type EnvelopeOutput = { subject: string | null; body: string };
 
 const PREFIX_WORD = MARKETING_PREFIX.trim().replace(/:$/, "");
 
-function withPrefix(text: string): string {
+const PREFIX_WORD_EN = MARKETING_PREFIX_EN.trim().replace(/:$/, "");
+
+function withPrefix(text: string, english: boolean): string {
   const trimmed = text.trimStart();
+  if (english) return trimmed.startsWith(PREFIX_WORD_EN) || trimmed.startsWith(PREFIX_WORD) ? text : `${MARKETING_PREFIX_EN}${trimmed}`;
   return trimmed.startsWith(PREFIX_WORD) ? text : `${MARKETING_PREFIX}${trimmed}`;
 }
 
@@ -32,11 +49,12 @@ export function marketingEnvelope(message: EnvelopeInput): EnvelopeOutput {
   // owner (321) א: every type that is not a service type is marketing (review_request too), as app.sms_job_compose
   if (messagePurpose(message.messageType) === "service") return { subject: message.subject, body: message.body };
   const hasSubject = message.channel === "email";
-  const subject = hasSubject ? withPrefix(message.subject ?? "") : message.subject;
-  let body = hasSubject ? message.body : withPrefix(message.body);
+  const english = message.locale === "en";
+  const subject = hasSubject ? withPrefix(message.subject ?? "", english) : message.subject;
+  let body = hasSubject ? message.body : withPrefix(message.body, english);
   const tail: string[] = [];
   if (!body.split("\n").some((line) => line.trim() === MARKETING_SENDER_LINE)) tail.push(MARKETING_SENDER_LINE);
-  if (!body.includes(MARKETING_UNSUBSCRIBE_TOKEN)) tail.push(MARKETING_UNSUBSCRIBE_LINE);
+  if (!body.includes(MARKETING_UNSUBSCRIBE_TOKEN)) tail.push(english ? MARKETING_UNSUBSCRIBE_LINE_EN : MARKETING_UNSUBSCRIBE_LINE);
   if (tail.length > 0) body = `${body.trimEnd()}\n\n${tail.join("\n")}`;
   return { subject, body };
 }

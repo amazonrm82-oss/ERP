@@ -1,0 +1,93 @@
+{
+  "note": "HEB-07: marketingEnvelope() and the SQL envelopes (app.email_marketing_subject[_en], app.email_marketing_body[_en], app.sms_marketing_envelope[_en]) on the same cases. Hebrew cases must never change.",
+  "cases": [
+    {
+      "name": "Hebrew email",
+      "locale": "he",
+      "channel": "email",
+      "subject": "חדש ב{שם העסק}",
+      "body": "שלום {שם פרטי}, יש חדש",
+      "expected": {
+        "subject": "פרסומת: חדש ב{שם העסק}",
+        "body": "שלום {שם פרטי}, יש חדש\n\n{שם העסק} · {טלפון העסק} · {כתובת העסק}\nלהסרה מרשימת התפוצה: {קישור הסרה}"
+      }
+    },
+    {
+      "name": "Hebrew SMS already prefixed",
+      "locale": "he",
+      "channel": "sms",
+      "subject": null,
+      "body": "פרסומת: מבצע",
+      "expected": {
+        "subject": null,
+        "body": "פרסומת: מבצע\n\n{שם העסק} · {טלפון העסק} · {כתובת העסק}\nלהסרה מרשימת התפוצה: {קישור הסרה}"
+      }
+    },
+    {
+      "name": "Hebrew SMS with leading spaces",
+      "locale": "he",
+      "channel": "sms",
+      "subject": null,
+      "body": "  מבצע  ",
+      "expected": {
+        "subject": null,
+        "body": "פרסומת: מבצע\n\n{שם העסק} · {טלפון העסק} · {כתובת העסק}\nלהסרה מרשימת התפוצה: {קישור הסרה}"
+      }
+    },
+    {
+      "name": "English email",
+      "locale": "en",
+      "channel": "email",
+      "subject": "News from {שם העסק}",
+      "body": "Hello {שם פרטי}, something new",
+      "expected": {
+        "subject": "Advertisement: News from {שם העסק}",
+        "body": "Hello {שם פרטי}, something new\n\n{שם העסק} · {טלפון העסק} · {כתובת העסק}\nTo unsubscribe: {קישור הסרה}"
+      }
+    },
+    {
+      "name": "English email already prefixed, in English or in Hebrew",
+      "locale": "en",
+      "channel": "email",
+      "subject": "Advertisement - News",
+      "body": "x\n{שם העסק} · {טלפון העסק} · {כתובת העסק}\nStop here: {קישור הסרה}",
+      "expected": {
+        "subject": "Advertisement - News",
+        "body": "x\n{שם העסק} · {טלפון העסק} · {כתובת העסק}\nStop here: {קישור הסרה}"
+      }
+    },
+    {
+      "name": "English email with a Hebrew prefix kept",
+      "locale": "en",
+      "channel": "email",
+      "subject": "פרסומת: News",
+      "body": "x",
+      "expected": {
+        "subject": "פרסומת: News",
+        "body": "x\n\n{שם העסק} · {טלפון העסק} · {כתובת העסק}\nTo unsubscribe: {קישור הסרה}"
+      }
+    },
+    {
+      "name": "English SMS",
+      "locale": "en",
+      "channel": "sms",
+      "subject": null,
+      "body": " Sale today ",
+      "expected": {
+        "subject": null,
+        "body": "Advertisement: Sale today\n\n{שם העסק} · {טלפון העסק} · {כתובת העסק}\nTo unsubscribe: {קישור הסרה}"
+      }
+    },
+    {
+      "name": "English SMS already prefixed",
+      "locale": "en",
+      "channel": "sms",
+      "subject": null,
+      "body": "Advertisement: Sale",
+      "expected": {
+        "subject": null,
+        "body": "Advertisement: Sale\n\n{שם העסק} · {טלפון העסק} · {כתובת העסק}\nTo unsubscribe: {קישור הסרה}"
+      }
+    }
+  ]
+}

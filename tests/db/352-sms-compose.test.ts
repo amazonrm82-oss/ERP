@@ -58,7 +58,11 @@ const REVIEWED_MD5: Record<string, string> = {
   // (app.document_message_refusal, {מסמך}, {שם הנציג} as for a quote message no person sent) and {קישור למסמך} minted last by
   // app.document_message_link_issue; nothing else changed (mechanical diff). Reviewed with DOC-15 part 3 (an independent review and delta reviews, 23 November 2026).
   // 23 November 2026: the same body, only the migration numbers in its comments moved by +3 at merge (DOC-15 part 3 renumbered 021335-021341 -> 021338-021344, checked by a diff of the files)
-  "app.sms_compose_core(uuid,uuid,text)": "a56555a4e95c3d4f2d24fb2dfd0e1207",
+  // HEB-07 part two (_customer_locale_templates.sql, was a56555a4…): the same body plus two places reached only when the
+  // template's locale is 'en' (app.message_values_english on the fill values, app.sms_marketing_envelope_en instead of the
+  // Hebrew envelope); a Hebrew template goes through the old lines byte for byte. Rechecked by its writer with a diff of
+  // pg_get_functiondef before and after (5 lines added, 1 changed). Needs the lead's review.
+  "app.sms_compose_core(uuid,uuid,text)": "0bde5747e9d6f9bdc3108ca7842e042f",
   // SMS-06: a job charged from the balance (sms_metered) gets its segments back (app.sms_balance_refund) instead of a month
   // decrement; a job counted before SMS-06 is returned to its month as before; sms_metered is cleared with the count.
   "app.sms_usage_give_back(uuid)": "0ef683ea023bc01a7cbd2589ced71336",

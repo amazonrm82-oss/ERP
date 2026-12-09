@@ -418,6 +418,8 @@ const RERUN = [
   // HEB-07 redefines public.quote_public(), order_public(), signature_public(), statement_public(), document_public() and
   // booking_manage_public() last (the customer's locale)
   migrationFile("_customer_locale_pages.sql"),
+  // HEB-07 part two redefines the template choosers and both composers last (the customer's language)
+  migrationFile("_customer_locale_templates.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
