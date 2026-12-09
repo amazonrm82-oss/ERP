@@ -222,7 +222,7 @@ and build this CRM here instead. The old code is preserved on the branch
   a company while the companies module is off answers 403 `module_off`; a statement timeout answers 503 like a lock timeout).
   `external_id` on companies, deals and products. The inner functions, `api_inner_ok`, `api_call` and the field lists were last
   redefined in 021452 (test 449 pins). Lead's choices recorded in DECISIONS.md.
-  In use (API-04 outgoing webhooks, owner (636) א; migrations 021456 and 021457 (021457 to be pasted by hand); an independent review and
+  In use (API-04 outgoing webhooks, owner (636) א; migrations 021456 (applied by the courier in eight statement-boundary parts, md5 of its 34 functions checked 9 December 2026) and 021457 (to be pasted by hand); an independent review and
   three delta reviews): the OPS-04 worker (same route and secret) claims `webhook.deliver` (payload `{delivery_id}` only) in its LAST
   pass, after every other pass with their old budgets, starting batches of 20 (sent side by side, each send at most 10 s) for 12 s, so
   a run ends by about 75 s (about 145 s after the worst email; under `JOBS_RUN_MAX_MS`); during a long message backlog webhooks still get
