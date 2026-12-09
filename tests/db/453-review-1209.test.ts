@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { addMember, asAdmin, asService, closePool, createOrg, createUser } from "./helpers";
+import { addMember, asAdmin, asService, asUser, closePool, createOrg, createUser, defaultLeadStatus } from "./helpers";
 
 afterAll(closePool);
 
@@ -14,7 +14,7 @@ const sha = (token: string) => createHash("sha256").update(token, "utf8").digest
  * Weekly review of 9 December 2026 (migration 20261006021458_review_1209.sql): the public API's write (RVW-176, RVW-180),
  * the claims it hands back (RVW-179) and a merge's external_id (RVW-175). RVW-170 is in 449-review-1207.
  */
-describe("review 2026-12-09: the public API", () => {
+describe("review 2026-12-09: the public API and a merge", () => {
   let owner: U, outsider: U;
   let org: string, orgB: string, token: string;
 
@@ -94,5 +94,34 @@ describe("review 2026-12-09: the public API", () => {
       return { claims, aal };
     });
     expect(after).toEqual({ claims: "{}", aal: "" });
+  });
+
+  it("RVW-175: a merge carries the duplicate's external_id to a kept record that has none; a kept id stays", async () => {
+    const status = await defaultLeadStatus(org);
+    const [keep, dup, keep2, dup2, lead, leadDup] = await asAdmin(async (q) => {
+      const contact = async (name: string, ext: string | null) =>
+        (await q<{ id: string }>("insert into public.contacts (organization_id, first_name, external_id) values ($1, $2, $3) returning id", [org, name, ext])).rows[0].id;
+      const leadRow = async (name: string, ext: string | null) =>
+        (await q<{ id: string }>("insert into public.leads (organization_id, status_id, full_name, external_id) values ($1, $2, $3, $4) returning id", [org, status, name, ext])).rows[0].id;
+      return [
+        await contact("נשמר", null),
+        await contact("כפול", "crm-9"),
+        await contact("נשמר עם מזהה", "crm-keep"),
+        await contact("כפול עם מזהה", "crm-dup"),
+        await leadRow("ליד נשמר", null),
+        await leadRow("ליד כפול", "lead-9"),
+      ];
+    });
+    const merge = (type: string, k: string, m: string) => asUser(owner.id, (q) => q("select public.merge_records($1, $2, $3, $4, '{}'::jsonb)", [org, type, k, m]));
+    await merge("contact", keep, dup);
+    await merge("contact", keep2, dup2);
+    await merge("lead", lead, leadDup);
+    const ext = (table: string, id: string) => asAdmin(async (q) => (await q<{ e: string | null }>(`select external_id as e from public.${table} where id = $1`, [id])).rows[0]?.e);
+    expect(await ext("contacts", keep)).toBe("crm-9");
+    expect(await ext("contacts", keep2)).toBe("crm-keep");
+    expect(await ext("leads", lead)).toBe("lead-9");
+    // the outside system's next upsert by the duplicate's id reaches the merged record
+    const again = await call("api_upsert", [sha(token), "contact", JSON.stringify({ external_id: "crm-9", city: "חיפה" }), null]);
+    expect([again.status, again.body.result, again.body.data?.id]).toEqual([200, "updated", keep]);
   });
 });

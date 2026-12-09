@@ -14,6 +14,12 @@
 -- RVW-179 (low): app.api_call (021452's body plus the marked line) hands the request's claims back as '{}' when they
 -- were not set (or empty), never as '', so a later app.session_aal() or other reader that casts them to jsonb in the same
 -- transaction does not fail. Through PostgREST the claims are always set, so only a direct caller (tests, pg_cron) saw it.
+-- RVW-175 (low): a merge carries the duplicate's external_id (API-02) to the kept lead, contact or company when the kept
+-- one has none, so the outside system's next upsert by that id finds the merged record instead of making the duplicate
+-- again. It runs from the `merged` timeline entry (trigger activities_merge_external_id, as app.merge_customer_holds),
+-- written by public.merge_records before the duplicate is deleted: the duplicate's id is cleared first, so the unique
+-- (organization_id, external_id) never sees it twice. A kept record that has its own id keeps it; the duplicate's goes with
+-- the duplicate. Not a merge pick (src/features/merge/fields.ts and app.merge_columns are unchanged).
 -- Redefined functions keep their grants (create or replace). Every statement is safe to run twice; no statement deletes.
 
 -- RVW-170
@@ -651,5 +657,57 @@ begin
 end;
 $$;
 revoke all on function app.api_call(text, text, text, uuid, jsonb, text) from public, anon, authenticated;
+
+-- RVW-175: the duplicate's external_id goes to the kept record when it has none
+create or replace function app.merge_external_id() returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+declare
+  v_merged uuid;
+  v_keep   uuid;
+  v_table  text;
+  v_ext    text;
+begin
+  if (new.metadata ->> 'merged_id') !~ '^[0-9a-fA-F-]{36}$' then
+    return null;
+  end if;
+  v_merged := (new.metadata ->> 'merged_id')::uuid;
+  if new.lead_id is not null then
+    v_table := 'leads';
+    v_keep := new.lead_id;
+  elsif new.contact_id is not null then
+    v_table := 'contacts';
+    v_keep := new.contact_id;
+  elsif new.company_id is not null then
+    v_table := 'companies';
+    v_keep := new.company_id;
+  else
+    return null;
+  end if;
+  if v_merged = v_keep then
+    return null;
+  end if;
+  execute format('select m.external_id from public.%1$I m join public.%1$I k on k.organization_id = m.organization_id
+                   where m.organization_id = $1 and m.id = $2 and k.id = $3 and k.external_id is null and m.external_id is not null',
+                 v_table)
+    into v_ext using new.organization_id, v_merged, v_keep;
+  if v_ext is null then
+    return null;
+  end if;
+  execute format('update public.%I t set external_id = null where t.organization_id = $1 and t.id = $2', v_table)
+    using new.organization_id, v_merged;
+  execute format('update public.%I t set external_id = $3 where t.organization_id = $1 and t.id = $2 and t.external_id is null', v_table)
+    using new.organization_id, v_keep, v_ext;
+  return null;
+end;
+$$;
+revoke all on function app.merge_external_id() from public, anon, authenticated, service_role;
+
+create or replace trigger activities_merge_external_id after insert on public.activities
+  for each row
+  when (new.type = 'system' and (new.lead_id is not null or new.contact_id is not null or new.company_id is not null)
+        and new.metadata ? 'merged_id')
+  execute function app.merge_external_id();
 
 notify pgrst, 'reload schema';
