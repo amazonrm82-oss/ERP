@@ -207,6 +207,29 @@ describe("the public API in sensitive information mode (ANS-659)", () => {
     expect(valid).toEqual([{ conname: "api_keys_revoke_shape", convalidated: true }, { conname: "record_views_kind", convalidated: true }]);
   });
 
+  it("sensitive_mode_set takes the key-making lock before the business row (api_key_create's order, so no deadlock)", async () => {
+    // the body: the advisory lock comes before the row lock
+    const src = await asAdmin(async (q) => (await q<{ s: string }>("select prosrc as s from pg_proc where oid = 'public.sensitive_mode_set(uuid, boolean)'::regprocedure")).rows[0].s);
+    const lockAt = src.indexOf("pg_advisory_xact_lock(hashtextextended('api_keys:'");
+    const rowAt = src.indexOf("for update");
+    expect(lockAt).toBeGreaterThan(-1);
+    expect(rowAt).toBeGreaterThan(lockAt);
+    // and in practice (an off-to-on change, the case that revokes): while another session holds the key-making lock, the call
+    // waits on it without holding the business row
+    await setMode(false);
+    let waiting: Promise<Record<string, unknown>> | null = null;
+    const rowFree = await asAdmin(async (qa) => {
+      await qa("select pg_advisory_xact_lock(hashtextextended('api_keys:' || $1::text, 0))", [org]);
+      waiting = setMode(true);
+      await new Promise((r) => setTimeout(r, 300));
+      // the waiting call has not taken the business row: another session locks it at once
+      return asAdmin(async (qc) => (await qc<{ id: string }>("select id from public.organizations where id = $1 for update nowait", [org])).rows.length);
+    });
+    expect(rowFree).toBe(1);
+    // the key-making lock was released with that transaction; the waiting call then finishes
+    expect((await waiting!).sensitive_mode).toBe(true);
+  });
+
   it("app.api_view_log is reachable by no client role", async () => {
     const granted = await asAdmin(async (q) => (await q<{ r: string }>(
       "select string_agg(r, ',' order by r) as r from unnest(array['anon','authenticated','service_role']) r where has_function_privilege(r, 'app.api_view_log(uuid, uuid, text, uuid[])', 'execute')")).rows[0].r);
