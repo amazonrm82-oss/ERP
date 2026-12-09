@@ -11,6 +11,9 @@
 -- the new md5 (021452's body otherwise), the hand-over to authenticated and the exact ACL are as in 021452.
 -- RVW-180 (low): the advisory lock of a company upsert by tax_id is keyed by the number trimmed and without leading zeros,
 -- never by the body's country, so racing upserts of one number with and without a country meet on the same lock.
+-- RVW-179 (low): app.api_call (021452's body plus the marked line) hands the request's claims back as '{}' when they
+-- were not set (or empty), never as '', so a later app.session_aal() or other reader that casts them to jsonb in the same
+-- transaction does not fail. Through PostgREST the claims are always set, so only a direct caller (tests, pg_cron) saw it.
 -- Redefined functions keep their grants (create or replace). Every statement is safe to run twice; no statement deletes.
 
 -- RVW-170
@@ -393,3 +396,260 @@ as $$
            end)
 $$;
 revoke all on function app.api_inner_ok(regprocedure) from public, anon, authenticated;
+
+-- RVW-179: one call (021452's body plus the marked line)
+create or replace function app.api_call(
+  p_token_sha256 text, p_object text, p_action text, p_id uuid, p_body jsonb, p_idem text
+) returns jsonb
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_write      boolean := p_action in ('create', 'update', 'delete', 'upsert');
+  v_take       jsonb;
+  v_org        uuid;
+  v_user       uuid;
+  v_key        uuid;
+  v_table      text := app.api_table(p_object);
+  v_body       jsonb := p_body;
+  v_match      text;
+  v_keys       text[] := app.api_match_fields(p_object);
+  v_bad        text;
+  v_hash       text;
+  v_idem       record;
+  v_replay     boolean := false;
+  v_kept       jsonb;
+  v_kept_at    smallint;
+  v_out        jsonb;
+  v_inner      jsonb;
+  v_claims     text;
+  v_sub        text;
+  v_lock       text;
+  v_state      text;
+  v_hint       text;
+  v_constraint text;
+  v_id         uuid;
+  v_fn         regprocedure;
+  v_stamp      text;
+begin
+  if p_action is null or p_action not in ('list', 'get', 'create', 'update', 'delete', 'upsert') then
+    return app.api_error(400, 'invalid_request', 'Unknown action.');
+  end if;
+  v_take := app.api_key_check(p_token_sha256, p_object, v_write);
+  if not (v_take ->> 'ok')::boolean then
+    return v_take -> 'answer';
+  end if;
+  v_org := (v_take ->> 'org')::uuid;
+  v_user := (v_take ->> 'user')::uuid;
+  v_key := (v_take ->> 'key')::uuid;
+
+  -- what the object offers: no upsert without match keys; a note is deleted only in the app
+  if p_action = 'upsert' and coalesce(cardinality(v_keys), 0) = 0 then
+    return app.api_error(405, 'method_not_allowed', 'This object has no upsert.');
+  end if;
+  if p_action = 'delete' and p_object = 'note' then
+    return app.api_error(405, 'method_not_allowed', 'Notes are not deleted through the API.');
+  end if;
+
+  -- the request's own shape
+  if p_action in ('get', 'update', 'delete') and p_id is null then
+    return app.api_error(404, 'not_found', 'Not found.');
+  end if;
+  if p_action in ('create', 'update', 'upsert') then
+    if v_body is null or jsonb_typeof(v_body) <> 'object' then
+      return app.api_error(400, 'invalid_body', 'The body must be a JSON object.');
+    end if;
+    if p_action = 'upsert' then
+      v_match := coalesce(v_body ->> 'match_on',
+                          (select k from unnest(v_keys) with ordinality u(k, n) where v_body ? k order by n limit 1));
+      v_body := v_body - 'match_on';
+      if v_match is null or not v_match = any(v_keys) or nullif(btrim(v_body ->> v_match), '') is null then
+        return app.api_error(422, 'match_missing', 'An upsert needs one of these to match on: ' || array_to_string(v_keys, ', ') || '.');
+      end if;
+    end if;
+    select k into v_bad from jsonb_object_keys(v_body) k where not k = any(app.api_write_fields(p_object)) order by k limit 1;
+    if v_bad is not null then
+      return app.api_error(422, 'unknown_field', 'A field is unknown or cannot be written: ' || left(v_bad, 64));
+    end if;
+    if p_action = 'update' then
+      select k into v_bad from jsonb_object_keys(v_body) k where k = any(app.api_create_only_fields(p_object)) order by k limit 1;
+      if v_bad is not null then
+        return app.api_error(422, 'unknown_field', 'A field is set only when the record is made: ' || left(v_bad, 64));
+      end if;
+    end if;
+    if v_body ? 'custom_fields' and jsonb_typeof(v_body -> 'custom_fields') not in ('object') then
+      return app.api_error(422, 'invalid_value', 'custom_fields must be an object.');
+    end if;
+    if v_body ? 'tag_ids' and jsonb_typeof(v_body -> 'tag_ids') not in ('array', 'null') then
+      return app.api_error(422, 'invalid_value', 'tag_ids must be an array.');
+    end if;
+    if p_object = 'note' then
+      if p_action = 'create'
+         and (select count(*) from unnest(array['lead_id', 'contact_id', 'company_id', 'deal_id']) k
+               where jsonb_typeof(v_body -> k) is distinct from 'null' and v_body ? k) <> 1 then
+        return app.api_error(422, 'invalid_value', 'A note belongs to exactly one of lead_id, contact_id, company_id, deal_id.');
+      end if;
+      if (p_action = 'create' or v_body ? 'body')
+         and (jsonb_typeof(v_body -> 'body') is distinct from 'string' or nullif(btrim(v_body ->> 'body'), '') is null) then
+        return app.api_error(422, 'invalid_value', 'A note needs a body.');
+      end if;
+      -- REC-02: a mention notifies a colleague; an outside system never does that in the member's name
+      if v_body ? 'body' and cardinality(app.mention_ids(v_body ->> 'body')) > 0 then
+        return app.api_error(422, 'mention_not_allowed', 'A note from the API may not mention people.');
+      end if;
+    end if;
+  end if;
+  -- the lead's choice (DECISIONS, 7 December 2026): with the leads module off no lead is created (as a leads import,
+  -- LEAD-08); reads, changes and the bin keep working
+  if p_object = 'lead' and p_action in ('create', 'upsert') and not app.org_leads_enabled(v_org) then
+    return app.api_error(403, 'module_off', 'The business has switched leads off.');
+  end if;
+  -- the lead's choice (DECISIONS, 7 December 2026, question 4 of the second slice): with the companies module off no
+  -- company is created (as leads above); reads, changes and the bin keep working
+  if p_object = 'company' and p_action in ('create', 'upsert')
+     and exists (select 1 from public.org_modules m where m.organization_id = v_org and not m.companies_enabled) then
+    return app.api_error(403, 'module_off', 'The business has switched companies off.');
+  end if;
+
+  -- Idempotency-Key (writes): one answer per key and request for 24 hours. M4: only the outcome is kept (the record's id
+  -- and the result, or the error body, which holds no personal data); a replay reads the record again as the member.
+  if v_write and p_idem is not null then
+    if p_idem !~ '^[!-~]{1,255}$' then
+      return app.api_error(400, 'invalid_idempotency_key', 'Idempotency-Key is 1 to 255 printable ASCII characters.');
+    end if;
+    v_hash := encode(sha256(convert_to(jsonb_build_array(p_action, p_object, p_id, p_body)::text, 'UTF8')), 'hex');
+    insert into app.api_idempotency (api_key_id, idem_key, organization_id, request_sha256)
+    values (v_key, p_idem, v_org, v_hash)
+    on conflict (api_key_id, idem_key) do nothing;
+    select * into v_idem from app.api_idempotency i where i.api_key_id = v_key and i.idem_key = p_idem for update;
+    if v_idem.created_at > now() - interval '24 hours' and v_idem.status is not null then
+      if v_idem.request_sha256 <> v_hash then
+        return app.api_error(409, 'idempotency_mismatch', 'This Idempotency-Key was used with a different request.');
+      end if;
+      v_replay := true;
+      v_kept := v_idem.response;
+      v_kept_at := v_idem.status;
+    elsif v_idem.created_at <= now() - interval '24 hours' or v_idem.request_sha256 <> v_hash then
+      -- an expired row (or one never answered) is taken over in place
+      update app.api_idempotency i set request_sha256 = v_hash, status = null, response = null, created_at = now()
+       where i.api_key_id = v_key and i.idem_key = p_idem;
+    end if;
+  end if;
+
+  -- the work, as the member; lock waits are bounded (L5: a statement timeout cannot be armed from inside a running call)
+  v_claims := current_setting('request.jwt.claims', true);
+  v_sub := current_setting('request.jwt.claim.sub', true);
+  v_lock := current_setting('lock_timeout', true);
+  perform set_config('request.jwt.claims', jsonb_build_object(
+    'sub', v_user, 'role', 'authenticated', 'aal', 'aal2', 'crm_api_key', v_key)::text, true);
+  perform set_config('request.jwt.claim.sub', v_user::text, true);
+  perform set_config('lock_timeout', '3000', true);
+  -- D1: the inner function this call runs, checked (app.api_inner_stamp: its catalogue row passes app.api_inner_ok, and
+  -- that row's xmin) before the call and again after it; a function changed in between raises, so the whole work rolls
+  -- back and its answer is discarded
+  v_fn := case when v_replay or p_action = 'get' then 'app.api_as_get(uuid, text, uuid, text[])'::regprocedure
+               when p_action = 'list' then 'app.api_as_list(uuid, text, jsonb, text[], text[])'::regprocedure
+               else 'app.api_as_write(uuid, text, text, uuid, jsonb, text[], text)'::regprocedure end;
+  v_stamp := app.api_inner_stamp(v_fn);
+  begin
+    if app.membership_role(v_org) is null then
+      v_out := app.api_error(403, 'forbidden', 'The key''s member has no access to the business now.');
+    elsif v_replay and v_kept ? 'error' then
+      v_out := jsonb_build_object('status', v_kept_at, 'body', v_kept);
+    elsif v_replay then
+      v_id := (v_kept ->> 'id')::uuid;
+      if v_kept ->> 'result' = 'deleted' then
+        v_inner := jsonb_build_object('id', v_id, 'in_recycle_bin', true);
+      elsif v_stamp is null then
+        v_out := app.api_error(500, 'internal', 'Something went wrong.') || jsonb_build_object('log_code', 'inner_changed');
+      else
+        v_inner := coalesce(app.api_as_get(v_org, v_table, v_id, app.api_read_fields(p_object)), jsonb_build_object('id', v_id));
+      end if;
+      if v_out is null then
+        v_out := jsonb_build_object('status', v_kept_at,
+                                    'body', jsonb_build_object('data', v_inner, 'result', v_kept ->> 'result'));
+      end if;
+    elsif p_action = 'list' then
+      if v_stamp is null then
+        v_out := app.api_error(500, 'internal', 'Something went wrong.') || jsonb_build_object('log_code', 'inner_changed');
+      else
+        v_inner := app.api_as_list(v_org, v_table, p_body, app.api_read_fields(p_object), app.api_filter_fields(p_object));
+        v_out := jsonb_build_object('status', 200, 'body', v_inner);
+      end if;
+    elsif p_action = 'get' then
+      if v_stamp is null then
+        v_out := app.api_error(500, 'internal', 'Something went wrong.') || jsonb_build_object('log_code', 'inner_changed');
+      else
+        v_inner := app.api_as_get(v_org, v_table, p_id, app.api_read_fields(p_object));
+        v_out := case when v_inner is null then app.api_error(404, 'not_found', 'Not found.')
+                      else jsonb_build_object('status', 200, 'body', jsonb_build_object('data', v_inner)) end;
+      end if;
+    else
+      if v_stamp is null then
+        v_out := app.api_error(500, 'internal', 'Something went wrong.') || jsonb_build_object('log_code', 'inner_changed');
+      else
+        v_inner := app.api_as_write(v_org, v_table, p_action, p_id, v_body, app.api_read_fields(p_object), v_match);
+        v_out := jsonb_build_object('status', (v_inner ->> 'status')::integer,
+                                    'body', jsonb_build_object('data', v_inner -> 'data', 'result', v_inner ->> 'result'));
+      end if;
+    end if;
+    if v_stamp is not null and app.api_inner_stamp(v_fn) is distinct from v_stamp then
+      raise exception 'an inner API function changed during the call' using errcode = 'P0001', hint = 'api:inner_changed';
+    end if;
+  exception
+    when query_canceled then
+      v_out := app.api_error(503, 'timeout', 'The request took too long. Try again.', null, jsonb_build_object('Retry-After', '5'));
+    when others then
+      get stacked diagnostics v_state = returned_sqlstate, v_hint = pg_exception_hint, v_constraint = constraint_name;
+      v_hint := nullif(v_hint, '');
+      v_out := case
+        when v_hint = 'api:inner_changed' then
+          app.api_error(500, 'internal', 'Something went wrong.') || jsonb_build_object('log_code', 'inner_changed')
+        when v_hint = 'api:not_found' then app.api_error(404, 'not_found', 'Not found.')
+        when v_hint = 'api:forbidden' or v_state = '42501' then
+          app.api_error(403, 'forbidden', 'The key''s member may not do this.', nullif(v_hint, 'api:forbidden'))
+        -- APR: an approval the change needs (deals_sync_stage_won_approval and the like); asked for in the app, never here
+        when v_hint like 'approval:%' then
+          app.api_error(403, 'approval_required', 'The change needs an approval; ask for it in the app.', v_hint)
+        when v_hint = 'api:ambiguous_match' then app.api_error(409, 'ambiguous_match', 'More than one record matches.')
+        when v_hint in ('api:invalid_sort', 'api:invalid_limit', 'api:invalid_filter', 'api:invalid_cursor') then
+          app.api_error(400, substr(v_hint, 5), 'The request is not valid.')
+        when v_state in ('55P03', '40P01', '40001') then
+          app.api_error(503, 'timeout', 'The request took too long. Try again.', null, jsonb_build_object('Retry-After', '5'))
+        -- L3: a clash of external_id says nothing about the other record
+        when v_state = '23505' and v_constraint in ('leads_external_id_key', 'contacts_external_id_key', 'companies_external_id_key',
+                                                     'deals_external_id_key', 'products_external_id_key') then
+          app.api_error(409, 'conflict', 'A value must be unique.')
+        when v_state = '23505' then app.api_error(409, 'conflict', 'A value must be unique.', v_hint)
+        when v_hint like 'limit:%' then app.api_error(403, 'plan_limit', 'A limit of the business''s plan was reached.', v_hint)
+        when v_hint like 'feature:%' then app.api_error(403, 'feature_off', 'The business''s plan does not include this.', v_hint)
+        when v_state = 'P0001' or (v_state = '22023' and v_hint is not null) then
+          app.api_error(422, 'rule_violation', 'A rule of the business refused the change.', v_hint)
+        when v_state like '22%' or v_state like '23%' or v_state in ('42804') then
+          app.api_error(422, 'invalid_value', 'A value is not valid.')
+        else app.api_error(500, 'internal', 'Something went wrong.') || jsonb_build_object('log_code', 'sqlstate_' || coalesce(v_state, 'none'))
+      end;
+  end;
+  -- RVW-179: claims that were not set come back as an empty object, never '' (readers cast them to jsonb)
+  perform set_config('request.jwt.claims', coalesce(nullif(v_claims, ''), '{}'), true);
+  perform set_config('request.jwt.claim.sub', coalesce(v_sub, ''), true);
+  perform set_config('lock_timeout', coalesce(v_lock, '0'), true);
+
+  if v_write and p_idem is not null and not v_replay then
+    -- only the outcome: the id and result, or an error body; an internal error is not kept (the key may be tried again)
+    update app.api_idempotency i
+       set status = case when (v_out ->> 'status')::integer < 500 then (v_out ->> 'status')::smallint end,
+           response = case
+             when (v_out ->> 'status')::integer >= 500 then null
+             when v_out -> 'body' ? 'error' then v_out -> 'body'
+             else jsonb_build_object('id', v_out -> 'body' -> 'data' ->> 'id', 'result', v_out -> 'body' ->> 'result') end
+     where i.api_key_id = v_key and i.idem_key = p_idem;
+  end if;
+  v_out := v_out || jsonb_build_object('headers', coalesce(v_out -> 'headers', '{}'::jsonb)
+                                     || case when v_replay then jsonb_build_object('Idempotent-Replayed', 'true') else '{}'::jsonb end);
+  return v_out;
+end;
+$$;
+revoke all on function app.api_call(text, text, text, uuid, jsonb, text) from public, anon, authenticated;
+
+notify pgrst, 'reload schema';

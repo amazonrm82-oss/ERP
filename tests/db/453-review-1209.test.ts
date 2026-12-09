@@ -83,4 +83,16 @@ describe("review 2026-12-09: the public API", () => {
     // once free, the upsert runs
     expect((await call("api_upsert", [sha(token), "company", JSON.stringify({ tax_id: "12345", country: "US", name: "Foreign", match_on: "tax_id" }), null])).status).toBe(201);
   });
+
+  it("RVW-179: a direct caller without claims gets them back as an object, so a later reader in the transaction works", async () => {
+    const after = await asAdmin(async (q) => {
+      // a session that never had claims, or had them reset to '' by an earlier transaction
+      await q("select set_config('request.jwt.claims', '', true)");
+      await q("select public.api_list($1, 'lead', '{}'::jsonb)", [sha(token)]);
+      const claims = (await q<{ c: string }>("select current_setting('request.jwt.claims', true) as c")).rows[0].c;
+      const aal = (await q<{ a: string }>("select app.session_aal() as a")).rows[0].a;
+      return { claims, aal };
+    });
+    expect(after).toEqual({ claims: "{}", aal: "" });
+  });
 });
