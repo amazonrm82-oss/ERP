@@ -225,6 +225,6 @@ describe("every stop reason of a waiting run has a Hebrew label (owner (596) ב)
     expect(texts).toContain("the lead was converted or marked not relevant");
     expect(texts).toContain("the conditions of the automation no longer hold");
     for (const text of texts) expect(STEP_ERRORS[text], text).toBeTruthy();
-    expect(STEP_ERRORS["the lead was converted or marked not relevant"]).toBe("נעצר: הליד הומר או סומן לא רלוונטי");
+    expect(STEP_ERRORS["the lead was converted or marked not relevant"]).toBe("נעצר: הרשומה נסגרה (הליד הומר או סומן לא רלוונטי, או שהעסקה אבדה)");
   });
 });

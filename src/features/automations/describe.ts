@@ -215,8 +215,9 @@ export const STEP_ERRORS: Record<string, string> = {
   "the business is closed": "נעצר: העסק סגור או לקריאה בלבד",
   // owner (596) ב: after a wait the rule's own conditions are judged again before the remaining steps
   "the conditions of the automation no longer hold": "נעצר: התנאים כבר לא מתקיימים",
-  // owner (596) ב: the lead still exists but was converted or moved to a status of kind converted or disqualified
-  "the lead was converted or marked not relevant": "נעצר: הליד הומר או סומן לא רלוונטי",
+  // owner (596) ב: the lead still exists but was converted or moved to a status of kind converted or disqualified; owner
+  // (662) א: also a deal moved to a lost stage (the database keeps this one text for both, end reason record_closed)
+  "the lead was converted or marked not relevant": "נעצר: הרשומה נסגרה (הליד הומר או סומן לא רלוונטי, או שהעסקה אבדה)",
   // a button's rule never waits (the person's checks could not hold after a wait)
   "a button automation cannot wait": "אוטומציה של כפתור לא יכולה להמתין. כדאי להסיר את ההמתנה מהאוטומציה",
   // a wait is never recorded in a run a person started (a button, a test run): the rest would run without them

@@ -411,6 +411,10 @@ const RERUN = [
   migrationFile("_api_sensitive_mode_validate.sql"),
   // ANS-660 sets the statement_timeout of the composers, lead intake and the customer answers last (ALTER FUNCTION … SET)
   migrationFile("_service_role_answer_timeouts.sql"),
+  // owner (661) ב redefines public.quick_sale() and app.deal_won_refusal() last
+  migrationFile("_quick_sale_approval.sql"),
+  // owner (662) א redefines app.automation_resume_wait() last
+  migrationFile("_automation_wait_deal_lost.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
