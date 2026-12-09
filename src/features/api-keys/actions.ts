@@ -16,7 +16,7 @@ import { apiKeysPath } from "./paths";
 const made = z.object({ id: z.string(), token: z.string().startsWith("mxz_live_"), prefix: z.string() });
 const revoked = z.object({ ok: z.literal(true), already: z.boolean() });
 
-export type CreatedKey = { token: string; prefix: string };
+export type CreatedKey = { id: string; token: string; prefix: string };
 
 export async function createApiKeyAction(orgId: string, _prev: FormState<CreatedKey>, formData: FormData): Promise<FormState<CreatedKey>> {
   // owner question 639 is open: a key is the caller's own (api_key_create refuses anyone else)
@@ -43,7 +43,7 @@ export async function createApiKeyAction(orgId: string, _prev: FormState<Created
   const parsed = made.safeParse(data);
   if (!parsed.success) return fail("לא הצלחנו ליצור את המפתח. נסו שוב.");
   revalidatePath(apiKeysPath(orgId));
-  return ok({ token: parsed.data.token, prefix: parsed.data.prefix }, "המפתח נוצר.");
+  return ok({ id: parsed.data.id, token: parsed.data.token, prefix: parsed.data.prefix }, "המפתח נוצר.");
 }
 
 export async function revokeApiKeyAction(orgId: string, keyId: string): Promise<ActionResult> {

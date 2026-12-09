@@ -16,12 +16,15 @@
 --   envelope's shape only. The plain secret is shown to the person once, right after it is made or replaced.
 -- * public.webhook_deliveries: one line per event and destination: event type, record type and id, when it happened,
 --   status (queued | delivered | failed | cancelled), tries, the last HTTP status code and a short error code, times.
---   NEVER the body sent or the body answered. Owners and admins read; server-written only. Kept 30 days by the pasted
---   purge file (_webhook_deliveries_purge.sql) through app.run_webhook_deliveries_purge (pg_cron, a no-op without it).
--- * app.webhook_events: the events waiting to be fanned out (business, event, record type and id, time); no grants.
+--   NEVER the body sent or the body answered. Owners and admins read; server-written only. Kept 90 days (owner (652) ב) by
+--   the pasted purge file (_webhook_deliveries_purge.sql) through app.run_webhook_deliveries_purge (pg_cron, a no-op
+--   without it).
+-- * app.webhook_events: the events waiting to be fanned out (business, event, record type and id, time, source and the
+--   API key's id when the change came through the API); no grants.
 --
 -- Events ("thin": ids and codes only; the customer reads the record through the API with its own key and rights):
--- lead|contact|deal .created|.updated|.deleted (to the recycle bin) and deal.won, taken from the existing outbox
+-- lead|contact|company|deal|task .created|.updated|.deleted (to the recycle bin; owner (649) ג added companies and tasks,
+-- which have a bin too) and deal.won, taken from the existing outbox
 -- (public.outbox_events, app.emit_event) by one AFTER INSERT trigger, app.webhook_fanout. The writer only probes the live
 -- destinations index and, when one subscribes, adds one compact row per event to app.webhook_events (review of 7 December
 -- 2026: no subtransaction, no delivery and no job in the writer's transaction). An import's own writes are not sent (its
@@ -36,8 +39,20 @@
 -- that no worker holds yet. pg_cron 'crm-webhook-sweep' (11 times an hour, at most 9 minutes apart, its own transaction,
 -- app.run_webhook_sweep; minutes 5, 27 and 50 also start the fan-out, each in its own transaction) ends
 -- deliveries whose job ended outside the record call (failed, job_ended). The body the worker sends: {id (the
--- delivery), type, created_at, organization_id, data {object, id}}; webhook.test (the settings page's "שליחת בדיקה")
--- carries no record.
+-- delivery), type, created_at, organization_id, data {object, id, source, api_key_id?}}; webhook.test (the settings
+-- page's "שליחת בדיקה") carries no record. Owner (650) א: changes made by an automation or through the API are sent, and
+-- data.source tells which: 'automation' (a run of the engine: the outbox origin 'automation' and app.automation_run_id
+-- naming a run of the business), 'api' (the public API's transaction-local claim crm_api_key names a key of the
+-- business; data.api_key_id = that key's id, never the token), 'user' (a person's session) or, owner (657) ב, 'system'
+-- (no person, automation or API: a public form, a booking, a server job); a receiver can ignore what its own key did
+-- (the key's id is shown on the API keys page). Coalescing never merges events of different sources or keys.
+-- Owner (654) ב: at most app.webhook_pending_max() (10,000) waiting deliveries a destination. The fan-out checks its
+-- destinations at the end of each turn (one bounded index probe each); the oldest waiting deliveries beyond the cap that
+-- no worker holds end as cancelled with code 'dropped' (their jobs refused), and the active owners and admins get one
+-- `system` notice per destination and business day (app.webhook_backlog_notices).
+-- Owner (655) ב: a destination's address uses port 443 (the default) or 8443 only; the sender refuses any other port too.
+-- Owner (656) ב: every 4xx answer but 408 and 429 is final (401 and 403 too). Owner (658) א: dropped deliveries stay
+-- 'cancelled' with code 'dropped'.
 --
 -- The worker (src/features/jobs/run-server.ts, same route and secret) claims webhook.deliver in its own pass (a batch sent
 -- concurrently) and calls with the service key only public.webhook_delivery_claim() and public.webhook_delivery_record()
@@ -48,14 +63,14 @@
 -- second limit, never follows a redirect (3xx = failure) and reads at most 64 KB of the answer. The record call ends the
 -- job itself: delivered (done); or a retry handed back uncounted after 5 minutes, 30 minutes, 2, 6 and 16 hours (6 tries
 -- in all, 24 hours 35 minutes, so even a single event's last failure is past the 24 hours); or failed (dead). A 4xx answer
--- other than 401, 403, 408 and 429 is final at once (failed, no retry, never holding the destination's other deliveries
--- back); only a retryable failure (timeout, network, 5xx, 401, 403, 408, 429, a refused address) waits for its retry and
--- holds them. Any failure
+-- other than 408 and 429 (401 and 403 included, owner (656) ב) is final at once (failed, no retry, never holding the
+-- destination's other deliveries back); only a retryable failure (timeout, network, 5xx, 408, 429, a refused address)
+-- waits for its retry and holds them. Any failure
 -- starts the destination's failing clock (failing_since; cleared by a success); a failure 24 hours or more after it
 -- switches the destination off (disabled_reason 'failing') and tells the active owners and admins once (a `system` notice
 -- naming the destination only). Waiting deliveries of a switched-off destination, a business that cannot write or without
 -- `api_access` end as cancelled (the job refused) when their turn comes. A person switches it on again (the clock starts
--- afresh). Delivery lines are kept 30 days by the pasted purge file (_webhook_deliveries_purge.sql, hourly in batches).
+-- afresh). Delivery lines are kept 90 days by the pasted purge file (_webhook_deliveries_purge.sql, hourly in batches).
 -- Every statement is safe to run twice; no statement deletes and no line starts with drop.
 
 -- ----------------------------------------------------------------------------
@@ -391,13 +406,23 @@ language sql immutable
 set search_path = ''
 as $$ select array['lead.created', 'lead.updated', 'lead.deleted',
                    'contact.created', 'contact.updated', 'contact.deleted',
-                   'deal.created', 'deal.updated', 'deal.deleted', 'deal.won']::text[] $$;
+                   'company.created', 'company.updated', 'company.deleted',
+                   'deal.created', 'deal.updated', 'deal.deleted', 'deal.won',
+                   'task.created', 'task.updated', 'task.deleted']::text[] $$;
 revoke all on function app.webhook_event_types() from public, anon, authenticated;
 
+-- = WEBHOOK_SOURCES in src/features/webhooks/model.ts: who made the change an event carries (owner (650) א)
+create or replace function app.webhook_sources() returns text[]
+language sql immutable
+set search_path = ''
+as $$ select array['user', 'automation', 'api', 'system']::text[] $$;
+revoke all on function app.webhook_sources() from public, anon, authenticated;
+
 -- The address a webhook may send to: BIZ-03's link rule (https, printable ASCII, no user name or password, a DNS host with
--- a letter top-level label, so never an IP literal; port 1..65535; at most 2,000 characters), and never a host under a
--- name that only resolves inside a network. = webhookUrlOk() in src/features/webhooks/url.ts; both read
--- tests/unit/fixtures/webhook-urls.json. The address it resolves to is judged again by the app at every send.
+-- a letter top-level label, so never an IP literal; at most 2,000 characters), never a host under a name that only
+-- resolves inside a network, and (owner (655) ב) port 443, written or not, or 8443 only. = webhookUrlOk() in
+-- src/features/webhooks/url.ts; both read tests/unit/fixtures/webhook-urls.json. The address it resolves to is judged
+-- again by the app at every send.
 create or replace function app.webhook_url_ok(p_url text) returns boolean
 language sql immutable
 set search_path = ''
@@ -405,7 +430,8 @@ as $$
   select coalesce(
     app.qr_target_url_ok(p_url)
     and lower(regexp_replace(substring(p_url from '^https://([^/?#]+)'), ':[0-9]+$', ''))
-        !~ '(^|\.)(localhost|local|internal|intranet|lan|home|corp|private|arpa|test|invalid|example|onion|localdomain)$',
+        !~ '(^|\.)(localhost|local|internal|intranet|lan|home|corp|private|arpa|test|invalid|example|onion|localdomain)$'
+    and coalesce(substring(substring(p_url from '^https://([^/?#]+)') from ':([0-9]*)$'), '443') in ('443', '8443'),
     false)
 $$;
 revoke all on function app.webhook_url_ok(text) from public, anon, authenticated;
@@ -476,9 +502,10 @@ create table if not exists public.webhooks (
   constraint webhooks_url_ok check (app.webhook_url_ok(url)),
   -- the closed list of app.webhook_event_types(), written out; each once is judged by the definers
   constraint webhooks_events_known check (
-    cardinality(events) between 1 and 10
+    cardinality(events) between 1 and 16
     and events <@ array['lead.created', 'lead.updated', 'lead.deleted', 'contact.created', 'contact.updated',
-                        'contact.deleted', 'deal.created', 'deal.updated', 'deal.deleted', 'deal.won']::text[]
+                        'contact.deleted', 'company.created', 'company.updated', 'company.deleted', 'deal.created',
+                        'deal.updated', 'deal.deleted', 'deal.won', 'task.created', 'task.updated', 'task.deleted']::text[]
     and array_position(events, null) is null),
   constraint webhooks_state_shape check (
     (is_active and disabled_at is null and disabled_reason is null)
@@ -549,16 +576,28 @@ create table if not exists public.webhook_deliveries (
   -- the OPS-04 job that carries it, and the lease of the try in flight (null when none is)
   job_id            uuid,
   sending_lease     uuid,
+  -- owner (650) א, (657) ב: who made the change (user | automation | api | system) and, for api, the key's id (never the
+  -- token; set null if the key's row is ever removed); none on a test
+  source            text,
+  api_key_id        uuid,
   created_at        timestamptz not null default now(),
   unique (organization_id, id),
   constraint webhook_deliveries_webhook_fk foreign key (organization_id, webhook_id)
     references public.webhooks (organization_id, id) on delete cascade,
   constraint webhook_deliveries_event_known check (
     event_type in ('lead.created', 'lead.updated', 'lead.deleted', 'contact.created', 'contact.updated', 'contact.deleted',
-                   'deal.created', 'deal.updated', 'deal.deleted', 'deal.won', 'webhook.test')),
+                   'company.created', 'company.updated', 'company.deleted', 'deal.created', 'deal.updated', 'deal.deleted',
+                   'deal.won', 'task.created', 'task.updated', 'task.deleted', 'webhook.test')),
   constraint webhook_deliveries_record_shape check (
     (event_type = 'webhook.test' and record_type is null and record_id is null)
     or (event_type <> 'webhook.test' and record_type = split_part(event_type, '.', 1) and record_id is not null)),
+  constraint webhook_deliveries_source_shape check (
+    (event_type = 'webhook.test' and source is null and api_key_id is null)
+    or (event_type <> 'webhook.test' and source in ('user', 'automation', 'api', 'system')
+        and (api_key_id is null or source = 'api'))),
+  -- the key of the business (its row goes only with its member, then the id is cleared)
+  constraint webhook_deliveries_api_key_fk foreign key (organization_id, api_key_id)
+    references public.api_keys (organization_id, id) on delete set null (api_key_id),
   constraint webhook_deliveries_status_known check (status in ('queued', 'delivered', 'failed', 'cancelled')),
   constraint webhook_deliveries_attempts_range check (attempts between 0 and 50),
   constraint webhook_deliveries_status_code_range check (last_status_code is null or last_status_code between 100 and 599),
@@ -568,6 +607,8 @@ create table if not exists public.webhook_deliveries (
 create index if not exists webhook_deliveries_webhook_idx
   on public.webhook_deliveries (organization_id, webhook_id, created_at desc);
 create index if not exists webhook_deliveries_created_idx on public.webhook_deliveries (created_at);
+-- the API key's foreign key (test 130)
+create index if not exists webhook_deliveries_api_key_idx on public.webhook_deliveries (organization_id, api_key_id);
 -- coalescing: an untried delivery of the same destination, record and event
 create index if not exists webhook_deliveries_untried_idx
   on public.webhook_deliveries (organization_id, webhook_id, record_id, event_type) where status = 'queued' and attempts = 0;
@@ -577,6 +618,9 @@ create index if not exists webhook_deliveries_retry_idx
   on public.webhook_deliveries (webhook_id, next_attempt_at) where status = 'queued' and attempts > 0;
 -- the sweep: a waiting delivery by its job
 create index if not exists webhook_deliveries_job_idx on public.webhook_deliveries (job_id) where status = 'queued';
+-- owner (654) ב: a destination's waiting deliveries, newest first (the cap's bounded probe and the oldest beyond it)
+create index if not exists webhook_deliveries_pending_idx
+  on public.webhook_deliveries (webhook_id, created_at desc, id desc) where status = 'queued';
 
 comment on table public.webhook_deliveries is
   'API-04: one delivery of an outgoing webhook: event, record ids, status, tries and codes only, never a body; server-written';
@@ -585,7 +629,7 @@ alter table public.webhook_deliveries enable row level security;
 revoke all on public.webhook_deliveries from anon, authenticated;
 -- every column but the worker's own (job_id, sending_lease)
 grant select (id, organization_id, webhook_id, event_type, record_type, record_id, occurred_at, status, attempts,
-              last_attempt_at, next_attempt_at, last_status_code, last_error_code, finished_at, created_at)
+              last_attempt_at, next_attempt_at, last_status_code, last_error_code, finished_at, source, api_key_id, created_at)
   on public.webhook_deliveries to authenticated;
 
 do $$
@@ -613,11 +657,20 @@ create table if not exists app.webhook_events (
   processed_at     timestamptz,
   -- the SQL state of an event the fan-out could not handle (marked processed, never lost silently)
   failed_code      text constraint webhook_events_failed_code_shape check (failed_code is null or failed_code ~ '^[0-9A-Z]{5}$'),
+  -- owner (650) א: who made the change, judged in the writer's transaction; the API key's id for 'api' (never the token)
+  source           text not null default 'user',
+  api_key_id       uuid,
   constraint webhook_events_event_known check (
     event_type in ('lead.created', 'lead.updated', 'lead.deleted', 'contact.created', 'contact.updated', 'contact.deleted',
-                   'deal.created', 'deal.updated', 'deal.deleted', 'deal.won')),
-  constraint webhook_events_record_shape check (record_type = split_part(event_type, '.', 1))
+                   'company.created', 'company.updated', 'company.deleted', 'deal.created', 'deal.updated', 'deal.deleted',
+                   'deal.won', 'task.created', 'task.updated', 'task.deleted')),
+  constraint webhook_events_record_shape check (record_type = split_part(event_type, '.', 1)),
+  constraint webhook_events_source_shape check (
+    source in ('user', 'automation', 'api', 'system') and (api_key_id is null or source = 'api')),
+  constraint webhook_events_api_key_fk foreign key (organization_id, api_key_id)
+    references public.api_keys (organization_id, id) on delete set null (api_key_id)
 );
+create index if not exists webhook_events_api_key_idx on app.webhook_events (organization_id, api_key_id);
 -- the foreign key's index (test 130)
 create index if not exists webhook_events_org_fk_idx on app.webhook_events (organization_id);
 -- the fan-out: the next business with waiting events (one index step a turn) and its oldest events
@@ -630,7 +683,7 @@ revoke all on app.webhook_events from public, anon, authenticated, service_role;
 -- Queueing one delivery (definer, no grants): the line and its job
 -- ----------------------------------------------------------------------------
 create or replace function app.webhook_enqueue(p_org uuid, p_webhook uuid, p_event text, p_record_type text, p_record uuid,
-                                               p_at timestamptz)
+                                               p_at timestamptz, p_source text, p_api_key uuid)
 returns uuid
 language plpgsql volatile security definer
 set search_path = ''
@@ -640,12 +693,13 @@ declare
   v_job uuid;
 begin
   v_job := app.enqueue_job(p_org, 'webhook.deliver', jsonb_build_object('delivery_id', v_id));
-  insert into public.webhook_deliveries (id, organization_id, webhook_id, event_type, record_type, record_id, occurred_at, job_id)
-  values (v_id, p_org, p_webhook, p_event, p_record_type, p_record, coalesce(p_at, now()), v_job);
+  insert into public.webhook_deliveries (id, organization_id, webhook_id, event_type, record_type, record_id, occurred_at, job_id,
+                                         source, api_key_id)
+  values (v_id, p_org, p_webhook, p_event, p_record_type, p_record, coalesce(p_at, now()), v_job, p_source, p_api_key);
   return v_id;
 end;
 $$;
-revoke all on function app.webhook_enqueue(uuid, uuid, text, text, uuid, timestamptz) from public, anon, authenticated, service_role;
+revoke all on function app.webhook_enqueue(uuid, uuid, text, text, uuid, timestamptz, text, uuid) from public, anon, authenticated, service_role;
 
 -- ----------------------------------------------------------------------------
 -- The events: one AFTER INSERT trigger on the outbox, in the writer's transaction. It does as little as it can: one probe
@@ -662,10 +716,15 @@ as $$
 declare
   v_events text[];
   v_status text;
+  v_claims jsonb;
   v_claim text;
+  v_source text;
+  v_key uuid;
+  v_run text;
 begin
   -- exactly <record type>.<verb>, both from closed lists
-  if new.entity_id is null or new.entity_type is null or new.entity_type not in ('lead', 'contact', 'deal')
+  if new.entity_id is null or new.entity_type is null
+     or new.entity_type not in ('lead', 'contact', 'company', 'deal', 'task')
      or new.event_type is null
      or new.event_type not in (new.entity_type || '.created', new.entity_type || '.updated', new.entity_type || '.deleted')
      or coalesce(new.payload ->> 'origin', '') = 'import' then
@@ -695,15 +754,38 @@ begin
   if app.import_write_running(new.organization_id, new.entity_type) then
     return null;
   end if;
-  v_claim := nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'crm_background';
+  v_claims := nullif(current_setting('request.jwt.claims', true), '')::jsonb;
+  v_claim := v_claims ->> 'crm_background';
   if v_claim ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
      and exists (select 1 from public.background_requests r
                   where r.id = v_claim::uuid and r.organization_id = new.organization_id
                     and r.kind = 'import' and r.status = 'running') then
     return null;
   end if;
-  insert into app.webhook_events (organization_id, event_type, record_type, record_id, occurred_at)
-  select new.organization_id, e, new.entity_type, new.entity_id, new.created_at from unnest(v_events) e;
+  -- owner (650) א, (657) ב: who made the change.
+  -- automation: the outbox origin 'automation' AND a real run of the engine: app.automation_run_id names a run of this
+  --   business (set only by app.execute_automation, the retry and the wait's resume, around the run's steps). Other server
+  --   paths that set app.automation_running (a person's handover, transfer_records; conversion; sample data) are not one.
+  -- api: the public API's transaction-local claim crm_api_key (set by public.api_* around the inner call) names a key of
+  --   this business.
+  -- user: a person's session (auth.uid()); system: anything else (a public form, a booking, a server job).
+  v_run := current_setting('app.automation_run_id', true);
+  v_claim := v_claims ->> 'crm_api_key';
+  if coalesce(new.payload ->> 'origin', '') = 'automation'
+     and v_run ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+     and exists (select 1 from public.automation_runs r where r.id = v_run::uuid and r.organization_id = new.organization_id) then
+    v_source := 'automation';
+  elsif v_claim ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        and exists (select 1 from public.api_keys k where k.id = v_claim::uuid and k.organization_id = new.organization_id) then
+    v_source := 'api';
+    v_key := v_claim::uuid;
+  elsif coalesce(new.actor_id, auth.uid()) is not null then
+    v_source := 'user';
+  else
+    v_source := 'system';
+  end if;
+  insert into app.webhook_events (organization_id, event_type, record_type, record_id, occurred_at, source, api_key_id)
+  select new.organization_id, e, new.entity_type, new.entity_id, new.created_at, v_source, v_key from unnest(v_events) e;
   return null;
 end;
 $$;
@@ -728,6 +810,14 @@ as $$
                                  where t.organization_id = p_org and t.id = p_record
                                    and j.status = 'undone' and t.deleted_at = j.undone_at)
     when 'deal' then exists (select 1 from public.deals t join public.import_jobs j
+                               on j.organization_id = t.organization_id and j.id = t.import_job_id
+                              where t.organization_id = p_org and t.id = p_record
+                                and j.status = 'undone' and t.deleted_at = j.undone_at)
+    when 'company' then exists (select 1 from public.companies t join public.import_jobs j
+                                  on j.organization_id = t.organization_id and j.id = t.import_job_id
+                                 where t.organization_id = p_org and t.id = p_record
+                                   and j.status = 'undone' and t.deleted_at = j.undone_at)
+    when 'task' then exists (select 1 from public.tasks t join public.import_jobs j
                                on j.organization_id = t.organization_id and j.id = t.import_job_id
                               where t.organization_id = p_org and t.id = p_record
                                 and j.status = 'undone' and t.deleted_at = j.undone_at)
@@ -764,8 +854,11 @@ begin
       and exists (select 1 from public.webhook_deliveries d join app.jobs j on j.id = d.job_id
                    where d.organization_id = p_org and d.webhook_id = v_hook.id and d.record_id = p_event.record_id
                      and d.event_type = p_event.event_type and d.status = 'queued' and d.attempts = 0
+                     -- never across sources or API keys (owner (650) א: a receiver may ignore its own key's changes)
+                     and d.source = p_event.source and d.api_key_id is not distinct from p_event.api_key_id
                      and d.sending_lease is null and j.status in ('queued', 'failed'));
-    perform app.webhook_enqueue(p_org, v_hook.id, p_event.event_type, p_event.record_type, p_event.record_id, p_event.occurred_at);
+    perform app.webhook_enqueue(p_org, v_hook.id, p_event.event_type, p_event.record_type, p_event.record_id, p_event.occurred_at,
+                                p_event.source, p_event.api_key_id);
     v_k := v_k + 1;
   end loop;
   return v_k;
@@ -782,6 +875,107 @@ create table if not exists app.webhook_drain_turns (
 );
 alter table app.webhook_drain_turns enable row level security;
 revoke all on app.webhook_drain_turns from public, anon, authenticated, service_role;
+
+-- ----------------------------------------------------------------------------
+-- Owner (654) ב: at most 10,000 waiting deliveries a destination. A transaction may lower the cap (setting
+-- app.webhook_pending_max, used by the tests), never raise it.
+-- ----------------------------------------------------------------------------
+create or replace function app.webhook_pending_max() returns integer
+language sql stable
+set search_path = ''
+as $$
+  select case when coalesce(current_setting('app.webhook_pending_max', true), '') ~ '^[0-9]{1,5}$'
+              then least(greatest(current_setting('app.webhook_pending_max', true)::integer, 1), 10000)
+              else 10000 end
+$$;
+revoke all on function app.webhook_pending_max() from public, anon, authenticated, service_role;
+
+-- the day (in the business's zone) a destination's owners were last told that old deliveries were dropped: one notice per
+-- destination and business day. Schema app: no grants, RLS on with no policies (RVW-15); goes with the destination.
+create table if not exists app.webhook_backlog_notices (
+  webhook_id      uuid primary key,
+  organization_id uuid not null,
+  noticed_on      date not null,
+  constraint webhook_backlog_notices_webhook_fk foreign key (organization_id, webhook_id)
+    references public.webhooks (organization_id, id) on delete cascade
+);
+create index if not exists webhook_backlog_notices_org_idx on app.webhook_backlog_notices (organization_id, webhook_id);
+alter table app.webhook_backlog_notices enable row level security;
+revoke all on app.webhook_backlog_notices from public, anon, authenticated, service_role;
+
+-- The cap, judged for every destination of a business after a fan-out turn queued deliveries (one bounded index probe a
+-- destination: is there a waiting delivery past the cap's count, newest first?). The oldest waiting deliveries beyond the
+-- cap end as cancelled with code 'dropped' and their jobs are refused; a delivery a worker holds (a try in flight, or a job
+-- that is running or locked) is never touched: in the worker's lock order, the jobs first and then their deliveries, both
+-- skip locked, so the cap may be passed for a moment and is judged again on the next turn. Answers how many it dropped. Never raises for a notice.
+create or replace function app.webhook_backlog_trim(p_org uuid) returns integer
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_max integer := app.webhook_pending_max();
+  v_hook record;
+  v_ids uuid[];
+  v_jobs uuid[];
+  v_k integer;
+  v_n integer := 0;
+  v_today date;
+begin
+  for v_hook in select w.id, w.name from public.webhooks w where w.organization_id = p_org order by w.id loop
+    continue when not exists (select 1 from public.webhook_deliveries d
+                               where d.webhook_id = v_hook.id and d.status = 'queued'
+                               order by d.created_at desc, d.id desc offset v_max limit 1);
+    -- the worker's lock order (job, then destination, then delivery): first the jobs of the waiting deliveries past the cap
+    -- that no worker holds (queued or failed, taken skip locked, so a job being claimed keeps its delivery and its delivery
+    -- row is never locked here), then only those jobs' deliveries, skip locked too
+    select array_agg(j.id) into v_jobs
+      from (select j.id from app.jobs j
+             where j.id in (select x.job_id
+                              from (select o.job_id, o.sending_lease from public.webhook_deliveries o
+                                     where o.webhook_id = v_hook.id and o.status = 'queued'
+                                     order by o.created_at desc, o.id desc offset v_max) x
+                             where x.sending_lease is null and x.job_id is not null)
+               and j.kind = 'webhook.deliver' and j.status in ('queued', 'failed')
+             for update skip locked) j;
+    continue when v_jobs is null;
+    select array_agg(d.id) into v_ids
+      from (select d.id from public.webhook_deliveries d
+             where d.job_id = any (v_jobs) and d.webhook_id = v_hook.id and d.status = 'queued' and d.sending_lease is null
+             for update skip locked) d;
+    continue when v_ids is null;
+    update public.webhook_deliveries d set status = 'cancelled', last_error_code = 'dropped', finished_at = now(),
+                                           next_attempt_at = null
+     where d.id = any (v_ids);
+    get diagnostics v_k = row_count;
+    update app.jobs j set status = 'refused', lease_id = null, locked_until = null, finished_at = now(),
+                          last_error = 'cancelled:dropped'
+     where j.id in (select d.job_id from public.webhook_deliveries d where d.id = any (v_ids));
+    continue when v_k = 0;
+    v_n := v_n + v_k;
+    -- one notice per destination and business day, to the active owners and admins
+    select (now() at time zone coalesce(o.timezone, 'Asia/Jerusalem'))::date into v_today
+      from public.organizations o where o.id = p_org;
+    insert into app.webhook_backlog_notices as b (webhook_id, organization_id, noticed_on)
+    values (v_hook.id, p_org, coalesce(v_today, current_date))
+    on conflict (webhook_id) do update set noticed_on = excluded.noticed_on where b.noticed_on < excluded.noticed_on;
+    if found then
+      begin
+        insert into public.notifications (organization_id, user_id, type, title, body, entity_type, entity_id)
+        select p_org, m.user_id, 'system', 'משלוחי webhook ישנים בוטלו',
+               'ליעד "' || v_hook.name || '" חיכו יותר מ-' || to_char(v_max, 'FM999,999')
+               || ' משלוחים, ולכן הישנים ביותר בוטלו. כדאי לבדוק שהכתובת עונה, בהגדרות > Webhooks.',
+               'webhook', v_hook.id
+          from public.memberships m
+         where m.organization_id = p_org and m.status = 'active' and m.role in ('owner', 'admin');
+      exception when others then
+        raise warning 'webhook backlog notice not sent (%): %', v_hook.id, sqlstate;
+      end;
+    end if;
+  end loop;
+  return v_n;
+end;
+$$;
+revoke all on function app.webhook_backlog_trim(uuid) from public, anon, authenticated, service_role;
 
 create or replace function app.webhook_drain(p_budget_ms integer default 10000, p_per_business integer default 500)
 returns integer
@@ -844,6 +1038,11 @@ begin
       for v_ev in select e.* from app.webhook_events e where e.id = any (v_ids) order by e.id loop
         v_k := v_k + app.webhook_fanout_event(v_org, v_ev, v_open);
       end loop;
+      -- owner (654) ב: the cap of waiting deliveries a destination, judged once the turn queued some (a redone turn's
+      -- deliveries are judged on the business's next turn)
+      if v_k > 0 then
+        perform app.webhook_backlog_trim(v_org);
+      end if;
       update app.webhook_events e set processed_at = now() where e.id = any (v_ids);
       v_n := v_n + v_k;
     exception
@@ -1096,7 +1295,7 @@ begin
          and d.created_at > now() - interval '10 minutes') >= 20 then
     raise exception 'too many tests in the business' using errcode = 'P0001', hint = 'webhooks:test_rate';
   end if;
-  v_id := app.webhook_enqueue(p_org, p_webhook, 'webhook.test', null, null, now());
+  v_id := app.webhook_enqueue(p_org, p_webhook, 'webhook.test', null, null, now(), null, null);
   return jsonb_build_object('delivery_id', v_id);
 end;
 $$;
@@ -1248,6 +1447,8 @@ begin
     'event_type', v_delivery.event_type,
     'record_type', v_delivery.record_type,
     'record_id', v_delivery.record_id,
+    'source', v_delivery.source,
+    'api_key_id', v_delivery.api_key_id,
     'occurred_at', to_char(v_delivery.occurred_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
     'attempt', v_delivery.attempts + 1);
 end;
@@ -1270,10 +1471,10 @@ declare
   v_http integer := case when p_http between 100 and 599 then p_http end;
   v_code text := case when coalesce(p_ok, false) then null
                       when p_code ~ '^[a-z0-9_]{1,40}$' then p_code else 'error' end;
-  -- the destination refused this delivery for good: a 4xx answer other than 401 and 403 (a secret being rotated at the
-  -- destination), 408 (timeout) and 429 (too many requests)
+  -- the destination refused this delivery for good: any 4xx answer but 408 (timeout) and 429 (too many requests);
+  -- owner (656) ב: 401 and 403 are final too
   v_final boolean := not coalesce(p_ok, false)
-                     and coalesce(p_http between 400 and 499 and p_http not in (401, 403, 408, 429), false);
+                     and coalesce(p_http between 400 and 499 and p_http not in (408, 429), false);
   v_test boolean;
   v_active boolean;
   v_delay interval;
@@ -1421,7 +1622,7 @@ $$;
 revoke all on function app.run_webhook_sweep() from public, anon, authenticated, service_role;
 
 -- ----------------------------------------------------------------------------
--- Retention: delivery lines older than 30 days and fanned-out events older than a day are removed by the pasted
+-- Retention: delivery lines older than 90 days (owner (652) ב) and fanned-out events older than a day are removed by the pasted
 -- _webhook_deliveries_purge.sql (it holds the delete), in batches under a time budget; this wrapper (pg_cron
 -- 'crm-webhook-deliveries-purge', hourly at :43) is a no-op while that file is missing.
 -- ----------------------------------------------------------------------------

@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/feedback";
 import { LockIcon } from "@/components/ui/icons";
+import { ApiKeyId } from "@/features/api-keys/components/key-id";
 import { NewApiKeyForm } from "@/features/api-keys/components/new-key-form";
 import { RevokeApiKeyButton } from "@/features/api-keys/components/revoke-key-button";
 import { API_KEYS_LIVE_MAX, apiKeyState, REVOKED_REASON_LABELS, scopeText, type ApiKey } from "@/features/api-keys/model";
@@ -92,6 +93,7 @@ export default async function ApiKeysPage({ params }: Props) {
                     {" · "}
                     {key.lastUsedAt ? `שימוש אחרון: ${formatDateTime(key.lastUsedAt)}` : "לא נעשה שימוש"}
                   </p>
+                  <ApiKeyId id={key.id} />
                 </div>
                 {!key.revokedAt && (admin || key.userId === context.user.id) ? <RevokeApiKeyButton orgId={orgId} keyId={key.id} name={key.name} /> : null}
               </li>

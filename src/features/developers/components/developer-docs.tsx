@@ -13,6 +13,8 @@ import {
   curlExample,
   FIELD_TYPE_LABELS,
   fieldType,
+  WEBHOOK_HEADERS,
+  webhookFacts,
   type ApiAction,
   type HttpMethod,
   type OpenApiDocument,
@@ -133,8 +135,12 @@ export function DeveloperDocs({
   );
   const schemas = doc.components.schemas as Record<
     string,
-    { properties?: Record<string, { description?: string }> }
+    { properties?: Record<string, { description?: string; enum?: string[] }> }
   >;
+  const webhooks = webhookFacts();
+  const webhookSample = Object.values(doc.webhooks)[0] as
+    | { post?: { requestBody?: { content: { "application/json": { example: unknown } } } } }
+    | undefined;
   const schemaKey = (object: ApiObject, suffix = "") =>
     `${object.charAt(0).toUpperCase()}${object.slice(1)}${suffix}`;
   const rateStatus = doc["x-mexuz-error-codes"].find(
@@ -357,6 +363,16 @@ export function DeveloperDocs({
           <Ltr>external_id</Ltr>, המזהה שלכם) ומעדכן אותה, או יוצר חדשה. כך אפשר
           לסנכרן מערכת אחרת בלי ליצור כפילויות.
         </p>
+        <p>
+          כדי לדעת על שינויים בלי לשאול כל הזמן, אפשר לקבל{" "}
+          <a
+            href="#webhooks"
+            className="text-accent-strong underline underline-offset-4"
+          >
+            webhooks
+          </a>
+          .
+        </p>
       </Section>
 
       {objects.map((object) => {
@@ -433,6 +449,25 @@ export function DeveloperDocs({
                           field
                         ]?.description ??
                         ""}
+                      {(() => {
+                        const values =
+                          schemas[schemaKey(object)]?.properties?.[field]
+                            ?.enum ??
+                          schemas[schemaKey(object, "Create")]?.properties?.[
+                            field
+                          ]?.enum;
+                        return values ? (
+                          <span className="block">
+                            ערכים מותרים:{" "}
+                            {values.map((value, i) => (
+                              <span key={value}>
+                                {i > 0 ? ", " : null}
+                                <Ltr>{value}</Ltr>
+                              </span>
+                            ))}
+                          </span>
+                        ) : null;
+                      })()}
                     </Td>
                   </Tr>
                 ))}
@@ -495,6 +530,90 @@ export function DeveloperDocs({
           </Section>
         );
       })}
+
+      <Section id="webhooks" title="Webhooks">
+        <p>
+          בעלי העסק ומנהלי מערכת מגדירים במערכת, בהגדרות, תחת &quot;Webhooks&quot;,
+          כתובת https ציבורית שאליה נשלחת בקשת POST על כל שינוי באירועים שבחרו.
+          הכתובת יכולה להשתמש רק בפורט{" "}
+          {webhooks.ports.map((port, i) => (
+            <span key={port}>
+              {i > 0 ? " או " : null}
+              <Ltr>{String(port)}</Ltr>
+            </span>
+          ))}
+          , ולא עוקבים אחרי הפניות.
+        </p>
+        <Table caption="אירועים">
+          <thead>
+            <tr>
+              <Th>אירוע</Th>
+              <Th>מתי</Th>
+            </tr>
+          </thead>
+          <tbody>
+            {webhooks.events.map((entry) => (
+              <Tr key={entry.event}>
+                <Td>
+                  <Ltr>{entry.event}</Ltr>
+                </Td>
+                <Td className="min-w-48">{entry.text}</Td>
+              </Tr>
+            ))}
+          </tbody>
+        </Table>
+        <p>
+          הגוף מכיל מזהים וקודים בלבד. את הרשומה עצמה קוראים דרך ה-API. השדה{" "}
+          <Ltr>data.source</Ltr> אומר מי עשה את השינוי:{" "}
+          {webhooks.sources.map((entry, i) => (
+            <span key={entry.source}>
+              {i > 0 ? ", " : null}
+              <Ltr>{entry.source}</Ltr> ({entry.text})
+            </span>
+          ))}
+          . כשהשינוי נעשה דרך ה-API, <Ltr>data.api_key_id</Ltr> הוא מזהה
+          המפתח (לא המפתח עצמו), כך שאפשר להתעלם משינויים שעשיתם בעצמכם. את
+          מזהה המפתח רואים במערכת, בהגדרות, תחת &quot;מפתחות API&quot;: ליד כל
+          מפתח ברשימה וגם מיד כשהוא נוצר.
+        </p>
+        {webhookSample?.post?.requestBody ? (
+          <Code label="גוף לדוגמה של webhook">
+            {json(webhookSample.post.requestBody.content["application/json"].example)}
+          </Code>
+        ) : null}
+        <Table caption="כותרות">
+          <thead>
+            <tr>
+              <Th>כותרת</Th>
+              <Th>הסבר</Th>
+            </tr>
+          </thead>
+          <tbody>
+            {WEBHOOK_HEADERS.map((header) => (
+              <Tr key={header.name}>
+                <Td>
+                  <Ltr>{header.name}</Ltr>
+                </Td>
+                <Td className="min-w-56">{header.text}</Td>
+              </Tr>
+            ))}
+          </tbody>
+        </Table>
+        <p>
+          תשובה 2xx היא הצלחה. אחרי כישלון מנסים שוב עד {webhooks.maxTries}{" "}
+          פעמים בסך הכול, אחרי{" "}
+          {webhooks.retryMinutes
+            .map((minutes) =>
+              minutes < 60 ? `${minutes} דקות` : `${minutes / 60} שעות`,
+            )
+            .join(", ")}
+          . {webhooks.finalRule} יעד שנכשל במשך 24 שעות נכבה, והבעלים ומנהלי המערכת מקבלים הודעה.
+          ליעד אחד ממתינים לכל היותר{" "}
+          {webhooks.pendingMax.toLocaleString("he-IL")} משלוחים; מעבר לזה הישנים
+          ביותר נמחקים. יומן המשלוחים נשמר {webhooks.logDays} יום. הסדר בין
+          משלוחים אינו מובטח.
+        </p>
+      </Section>
 
       <p className="border-t border-line pt-6 text-md text-ink-soft">
         שאלות על החיבור?{" "}

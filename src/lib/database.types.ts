@@ -1492,6 +1492,9 @@ export type WebhookDeliveryRow = {
   finished_at: string | null;
   job_id: string | null;
   sending_lease: string | null;
+  // owner (650) א: user | automation | api (null on a test), and the API key's id for api
+  source: string | null;
+  api_key_id: string | null;
   created_at: string;
 };
 

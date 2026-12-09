@@ -18,7 +18,21 @@ import {
   type ApiObjectPath,
 } from "@/features/public-api/fields";
 import { API_MAX_BODY_BYTES } from "@/features/public-api/request";
+import {
+  WEBHOOK_EVENT_LABELS,
+  WEBHOOK_EVENTS,
+  WEBHOOK_LOG_DAYS,
+  WEBHOOK_MAX_TRIES,
+  WEBHOOK_PENDING_MAX,
+  WEBHOOK_PORTS,
+  WEBHOOK_RETRY_MINUTES,
+  WEBHOOK_SOURCE_LABELS,
+  WEBHOOK_SOURCES,
+} from "@/features/webhooks/model";
+import { DELIVERY_HEADER, EVENT_HEADER, SIGNATURE_HEADER } from "@/features/webhooks/signature";
 import { PLAN_VALUES, SOLD_PLANS, type SoldPlan } from "@/lib/plan-keys";
+
+import { closedListOf } from "./closed-lists";
 
 export type ApiAction = "list" | "get" | "create" | "update" | "delete" | "upsert";
 export type HttpMethod = "get" | "post" | "patch" | "delete";
@@ -164,7 +178,7 @@ const SAMPLE_TEXT: Record<string, unknown> = {
   billing_kind: "monthly",
   vat_kind: "taxable",
   payment_terms: "net",
-  punch_validity_unit: "month",
+  punch_validity_unit: "months",
   industry: "שירותים",
   size: "11-50",
   competitor: "מתחרה לדוגמה",
@@ -206,9 +220,15 @@ export const FIELD_TYPE_LABELS: Record<ApiFieldType, string> = {
 
 type Schema = Record<string, unknown>;
 
-function fieldSchema(field: string): Schema {
+function fieldSchema(field: string, object: ApiObject): Schema {
   const type = fieldType(field);
   const description = FIELD_TEXT[field];
+  // owner (647) ב: a closed list's allowed values (closed-lists.ts; the test compares them with the database)
+  const values = closedListOf(object, field);
+  if (values) {
+    const base: Schema = { type: "string", enum: [...values] };
+    return description ? { ...base, description } : base;
+  }
   const base: Schema =
     type === "uuid"
       ? { type: "string", format: "uuid" }
@@ -399,7 +419,7 @@ function operation(op: ApiOperation): Schema {
   if (op.action === "list") {
     for (const name of API_LIST_PARAMS) parameters.push({ $ref: `#/components/parameters/${name}` });
     for (const field of API_FILTER_FIELDS[op.object]) {
-      parameters.push({ name: field, in: "query", required: false, description: "סינון לפי שוויון.", schema: fieldSchema(field) });
+      parameters.push({ name: field, in: "query", required: false, description: "סינון לפי שוויון.", schema: fieldSchema(field, op.object) });
     }
   }
   const record = sampleRecord(op.object);
@@ -461,7 +481,7 @@ function updateSchemaName(object: ApiObject): string {
 }
 
 function objectSchemas(object: ApiObject): Record<string, Schema> {
-  const props = (fields: readonly string[]) => Object.fromEntries(fields.map((field) => [field, fieldSchema(field)]));
+  const props = (fields: readonly string[]) => Object.fromEntries(fields.map((field) => [field, fieldSchema(field, object)]));
   const out: Record<string, Schema> = {
     [schemaName(object)]: { type: "object", description: `${API_OBJECT_NAMES[object].one}, כפי שה-API מחזיר`, properties: props(API_READ_FIELDS[object]) },
     [schemaName(object, "Create")]: {
@@ -505,6 +525,90 @@ function objectSchemas(object: ApiObject): Record<string, Schema> {
   return out;
 }
 
+/** The headers every webhook request carries (API-04). */
+export const WEBHOOK_HEADERS: { name: string; text: string }[] = [
+  { name: SIGNATURE_HEADER, text: "t=<שניות יוניקס>,v1=<HMAC-SHA256 בהקסדצימלי, בסוד של היעד, על \"<t>.<הגוף כפי שהתקבל>\">. דחו חתימה שגויה או t ישן מ-5 דקות." },
+  { name: EVENT_HEADER, text: "סוג האירוע, כמו type בגוף." },
+  { name: DELIVERY_HEADER, text: "מזהה המשלוח, כמו id בגוף. אותו משלוח יכול להגיע יותר מפעם אחת: התעלמו ממזהה שכבר טיפלתם בו." },
+];
+
+/** The rules of outgoing webhooks shown on the page and in the spec (the database's and the sender's numbers). */
+export function webhookFacts() {
+  return {
+    events: WEBHOOK_EVENTS.map((event) => ({ event, text: WEBHOOK_EVENT_LABELS[event] })),
+    sources: WEBHOOK_SOURCES.map((source) => ({ source, text: WEBHOOK_SOURCE_LABELS[source] })),
+    retryMinutes: [...WEBHOOK_RETRY_MINUTES],
+    maxTries: WEBHOOK_MAX_TRIES,
+    pendingMax: WEBHOOK_PENDING_MAX,
+    logDays: WEBHOOK_LOG_DAYS,
+    ports: [...WEBHOOK_PORTS],
+    // = public.webhook_delivery_record's final rule (owner (656) ב)
+    finalRule: "תשובת 4xx (חוץ מ-408 ו-429) היא סופית ולא נשלחת שוב.",
+  };
+}
+
+const SAMPLE_WEBHOOK_BODY = {
+  id: "3f6c2a1e-8b4d-4c2a-9e1f-1a2b3c4d5e04",
+  type: "lead.updated",
+  created_at: "2026-01-15T09:30:00.000Z",
+  organization_id: "3f6c2a1e-8b4d-4c2a-9e1f-1a2b3c4d5e05",
+  data: { object: "lead", id: "3f6c2a1e-8b4d-4c2a-9e1f-1a2b3c4d5e01", source: "api", api_key_id: "3f6c2a1e-8b4d-4c2a-9e1f-1a2b3c4d5e06" },
+};
+
+function webhookSchemas(): Record<string, Schema> {
+  return {
+    WebhookEvent: {
+      type: "object",
+      description: "גוף בקשת ה-webhook: מזהים וקודים בלבד. את הרשומה עצמה קוראים דרך ה-API עם מפתח משלכם.",
+      required: ["id", "type", "created_at", "organization_id", "data"],
+      properties: {
+        id: { type: "string", format: "uuid", description: "מזהה המשלוח (גם בכותרת X-Mexuz-Delivery)" },
+        type: { type: "string", enum: [...WEBHOOK_EVENTS, "webhook.test"] },
+        created_at: { type: "string", format: "date-time", description: "מתי קרה השינוי" },
+        organization_id: { type: "string", format: "uuid" },
+        data: {
+          type: ["object", "null"],
+          description: "null בשליחת בדיקה",
+          required: ["object", "id", "source"],
+          properties: {
+            object: { type: "string", enum: [...new Set(WEBHOOK_EVENTS.map((event) => event.split(".")[0]))] },
+            id: { type: "string", format: "uuid", description: "מזהה הרשומה" },
+            source: {
+              type: "string",
+              enum: [...WEBHOOK_SOURCES],
+              description: "מי עשה את השינוי: user (משתמש במערכת), automation (אוטומציה), api (דרך ה-API), system (בלי משתמש, אוטומציה או API: טופס ציבורי, קביעת תור, תהליך של המערכת)",
+            },
+            api_key_id: {
+              type: "string",
+              format: "uuid",
+              description: "רק כש-source הוא api: מזהה המפתח (לא המפתח עצמו; מופיע בהגדרות, ברשימת מפתחות ה-API), כדי שתוכלו להתעלם משינויים שעשיתם בעצמכם",
+            },
+          },
+        },
+      },
+    },
+  };
+}
+
+function webhookOperations(): Record<string, Schema> {
+  return Object.fromEntries(
+    WEBHOOK_EVENTS.map((event) => [
+      event,
+      {
+        post: {
+          summary: WEBHOOK_EVENT_LABELS[event],
+          description: `נשלח לכתובת שהגדרתם, עם הכותרות ${SIGNATURE_HEADER}, ${EVENT_HEADER} ו-${DELIVERY_HEADER}.`,
+          requestBody: {
+            required: true,
+            content: { "application/json": { schema: ref("WebhookEvent"), example: { ...SAMPLE_WEBHOOK_BODY, type: event, data: { ...SAMPLE_WEBHOOK_BODY.data, object: event.split(".")[0] } } } },
+          },
+          responses: { "2XX": { description: "התקבל. כל תשובה אחרת נחשבת כישלון." } },
+        },
+      },
+    ]),
+  );
+}
+
 export type OpenApiDocument = {
   openapi: "3.1.0";
   info: Schema;
@@ -512,6 +616,7 @@ export type OpenApiDocument = {
   security: Record<string, string[]>[];
   tags: { name: string; description: string }[];
   paths: Record<string, Record<string, Schema>>;
+  webhooks: Record<string, Schema>;
   components: Schema & { schemas: Record<string, Schema> };
   "x-mexuz-rate-limits": { plan: SoldPlan; name: string; perMinute: number; perDay: number }[];
   "x-mexuz-error-codes": typeof API_ERROR_CODES;
@@ -549,6 +654,7 @@ export function buildOpenApiDocument(): OpenApiDocument {
     },
   };
   for (const object of Object.values(API_OBJECT_PATHS)) Object.assign(schemas, objectSchemas(object));
+  Object.assign(schemas, webhookSchemas());
 
   const listParameters = Object.fromEntries(
     API_LIST_PARAMS.map((name) => [
@@ -596,6 +702,7 @@ export function buildOpenApiDocument(): OpenApiDocument {
     security: [{ bearerAuth: [] }],
     tags: Object.values(API_OBJECT_PATHS).map((object) => ({ name: object, description: API_OBJECT_NAMES[object].many })),
     paths,
+    webhooks: webhookOperations(),
     components: {
       securitySchemes: {
         bearerAuth: { type: "http", scheme: "bearer", bearerFormat: "mxz_live_…", description: "מפתח API מהגדרות העסק, בכותרת Authorization." },

@@ -3,6 +3,7 @@
 // poster, 2xx = delivered, 3xx = refused redirect, anything else a failure with its status code.
 
 import { isPublicAddress } from "./address";
+import { WEBHOOK_PORTS } from "./model";
 import { webhookUrlOk } from "./url";
 
 export type SendInput = { url: string; body: string; headers: Record<string, string>; timeoutMs?: number };
@@ -31,6 +32,9 @@ export async function sendWebhookWith(input: SendInput, deps: SendDeps): Promise
     return { ok: false, status: null, code: "url_invalid" };
   }
   const host = parsed.hostname.toLowerCase();
+  // owner (655) ב: 443 or 8443 only, judged again here on the parsed address (the stored one passed the same rule)
+  const port = parsed.port === "" ? 443 : Number(parsed.port);
+  if (!(WEBHOOK_PORTS as readonly number[]).includes(port)) return { ok: false, status: null, code: "url_invalid" };
   let addresses: string[];
   try {
     addresses = await deps.resolve(host);
@@ -44,7 +48,7 @@ export async function sendWebhookWith(input: SendInput, deps: SendDeps): Promise
     address: addresses[0],
     host,
     hostHeader: parsed.host,
-    port: parsed.port === "" ? 443 : Number(parsed.port),
+    port,
     path: `${parsed.pathname}${parsed.search}`,
     headers: input.headers,
     body: input.body,

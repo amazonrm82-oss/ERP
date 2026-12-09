@@ -4,7 +4,9 @@ import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { GET as openApiRoute } from "@/app/developers/openapi.json/route";
-import { API_ERROR_CODES, apiOperations, buildOpenApiDocument, fieldType, type HttpMethod } from "@/features/developers/openapi";
+import { API_CLOSED_LISTS } from "@/features/developers/closed-lists";
+import { API_ERROR_CODES, apiOperations, buildOpenApiDocument, fieldType, sampleRecord, webhookFacts, type HttpMethod } from "@/features/developers/openapi";
+import { WEBHOOK_EVENTS, WEBHOOK_SOURCES } from "@/features/webhooks/model";
 import {
   API_CREATE_ONLY_FIELDS,
   API_FILTER_FIELDS,
@@ -157,6 +159,81 @@ describe("API-06: the OpenAPI document equals the API", () => {
         expect(decl, `${table}.${field}`).toMatch(want);
       }
     }
+  });
+
+  it("lists the allowed values of every closed list, equal to the database's rules (owner (647) ב)", () => {
+    // every migration in name order: the last statement that states a rule is the one in force
+    const sql = readdirSync(join(ROOT, "supabase/migrations"))
+      .filter((f) => f.endsWith(".sql"))
+      .sort()
+      .map((f) => read(`supabase/migrations/${f}`))
+      .join("\n");
+    const quoted = (text: string | undefined) => [...(text ?? "").matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
+    const last = (re: RegExp) => {
+      const all = [...sql.matchAll(re)];
+      expect(all.length, String(re)).toBeGreaterThan(0);
+      return all[all.length - 1][1];
+    };
+    const enumOf = (type: string) => {
+      expect(sql).not.toMatch(new RegExp(`alter type public\\.${type} add value`));
+      return quoted(last(new RegExp(`create type public\\.${type} as enum \\(([^)]*)\\)`, "g")));
+    };
+    // every constraint that states the list (leads and contacts both) must give the same values
+    const everyOne = (re: RegExp, tables: string[]) => {
+      const all = [...sql.matchAll(re)].map((m) => ({ table: m[1], values: quoted(m[2]) }));
+      expect(all.map((m) => m.table).sort(), String(re)).toEqual(expect.arrayContaining(tables));
+      for (const m of all) expect(m.values, `${m.table}: ${String(re)}`).toEqual(all[0].values);
+      return all[0].values;
+    };
+    const channels = everyOne(/alter table public\.(\w+)[^;]*?check \(preferred_channel in \(([^)]*)\)\)/g, ["contacts", "leads"]);
+    const locales = everyOne(/alter table public\.(\w+)[^;]*?check \(preferred_locale in \(([^)]*)\)\)/g, ["contacts", "leads"]);
+    const genders = everyOne(/alter table public\.(\w+)[^;]*?check \(gender in \(([^)]*)\)\)/g, ["contacts", "leads"]);
+    // every currency rule is ILS only
+    const currencies = [...new Set([...sql.matchAll(/check \(currency = '([A-Z]{3})'\)/g)].map((m) => m[1]))];
+    expect(sql).not.toMatch(/check \(currency in /);
+    const terms = [...quoted(last(/when payment_terms = ('[a-z]+') then payment_days is null/g)), ...quoted(last(/when payment_terms in (\([^)]*\)) then payment_days is not null/g))];
+    // a task's type: the automation step's closed list (the column has no constraint; the app and the steps keep to it)
+    const taskTypes = quoted(last(/\(v_value #>> '\{\}'\) not in (\('todo'[^)]*\))/g));
+    const expected: Record<ApiObject, Record<string, string[]>> = {
+      lead: { currency: currencies, preferred_channel: channels, preferred_locale: locales, gender: genders },
+      contact: { preferred_channel: channels, preferred_locale: locales, gender: genders },
+      company: { payment_terms: terms },
+      deal: {
+        currency: currencies,
+        status: enumOf("stage_kind"),
+        billing_kind: quoted(last(/deals_billing_kind check \(billing_kind in \(([^)]*)\)\)/g)),
+      },
+      task: { task_type: taskTypes, status: enumOf("task_status") },
+      note: {},
+      product: {
+        currency: currencies,
+        kind: quoted(last(/products_kind_check\s+check \(kind in \(([^)]*)\)\)/g)),
+        vat_kind: quoted(last(/check \(vat_kind in \(([^)]*)\)\)/g)),
+        billing: quoted(last(/billing\s+text not null default 'one_time' check \(billing in \(([^)]*)\)\)/g)),
+        punch_validity_unit: quoted(last(/punch_validity_unit in \(([^)]*)\)\)/g)),
+      },
+    };
+    for (const object of Object.values(API_OBJECT_PATHS) as ApiObject[]) {
+      const lists = Object.fromEntries(Object.entries(API_CLOSED_LISTS[object]).map(([field, values]) => [field, [...values]]));
+      expect(lists, object).toEqual(expected[object]);
+      const name = object.charAt(0).toUpperCase() + object.slice(1);
+      for (const [field, values] of Object.entries(expected[object])) {
+        expect(API_READ_FIELDS[object], `${object}.${field}`).toContain(field);
+        expect(schema(name).properties?.[field].enum, `${object}.${field}`).toEqual(values);
+        if (API_WRITE_FIELDS[object].includes(field)) expect(schema(`${name}Create`).properties?.[field].enum).toEqual(values);
+        // the made-up examples keep to the list
+        expect(values, `${object}.${field} sample`).toContain(sampleRecord(object)[field]);
+      }
+    }
+  });
+
+  it("documents the webhooks: every event, the body with data.source and api_key_id, the rules (owner (650) א)", () => {
+    expect(Object.keys(doc.webhooks)).toEqual([...WEBHOOK_EVENTS]);
+    const event = doc.components.schemas.WebhookEvent as { properties: Record<string, { enum?: string[]; properties?: Record<string, { enum?: string[] }> }> };
+    expect(event.properties.type.enum).toEqual([...WEBHOOK_EVENTS, "webhook.test"]);
+    expect(event.properties.data.properties?.source.enum).toEqual([...WEBHOOK_SOURCES]);
+    expect(Object.keys(event.properties.data.properties ?? {})).toEqual(["object", "id", "source", "api_key_id"]);
+    expect(webhookFacts()).toMatchObject({ pendingMax: 10_000, logDays: 90, ports: [443, 8443] });
   });
 
   it("holds no key, secret or real address", () => {
