@@ -41,7 +41,7 @@
       "subject": "News from {שם העסק}",
       "body": "Hello {שם פרטי}, something new",
       "expected": {
-        "subject": "Advertisement: News from {שם העסק}",
+        "subject": "פרסומת | Advertisement: News from {שם העסק}",
         "body": "Hello {שם פרטי}, something new\n\n{שם העסק} · {טלפון העסק} · {כתובת העסק}\nTo unsubscribe: {קישור הסרה}"
       }
     },
@@ -75,7 +75,7 @@
       "body": " Sale today ",
       "expected": {
         "subject": null,
-        "body": "Advertisement: Sale today\n\n{שם העסק} · {טלפון העסק} · {כתובת העסק}\nTo unsubscribe: {קישור הסרה}"
+        "body": "פרסומת | Advertisement: Sale today\n\n{שם העסק} · {טלפון העסק} · {כתובת העסק}\nTo unsubscribe: {קישור הסרה}"
       }
     },
     {
@@ -87,6 +87,28 @@
       "expected": {
         "subject": null,
         "body": "Advertisement: Sale\n\n{שם העסק} · {טלפון העסק} · {כתובת העסק}\nTo unsubscribe: {קישור הסרה}"
+      }
+    },
+    {
+      "name": "English SMS starting with advertisement in capitals",
+      "locale": "en",
+      "channel": "sms",
+      "subject": null,
+      "body": "ADVERTISEMENT - sale",
+      "expected": {
+        "subject": null,
+        "body": "ADVERTISEMENT - sale\n\n{שם העסק} · {טלפון העסק} · {כתובת העסק}\nTo unsubscribe: {קישור הסרה}"
+      }
+    },
+    {
+      "name": "English email subject starting with advertisement in lower case",
+      "locale": "en",
+      "channel": "email",
+      "subject": "advertisement: news",
+      "body": "x",
+      "expected": {
+        "subject": "advertisement: news",
+        "body": "x\n\n{שם העסק} · {טלפון העסק} · {כתובת העסק}\nTo unsubscribe: {קישור הסרה}"
       }
     }
   ]

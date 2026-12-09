@@ -823,6 +823,8 @@ const LIMIT_MESSAGES: Record<string, string> = {
   "message_template:document_link_delete": "אי אפשר למחוק את תבנית האימייל למסמכים. אפשר לערוך את הנוסח או לכבות אותה.",
   "message_template:document_link_kind": "תבנית האימייל למסמכים נשארת אימייל מסוג מסמך מבוקש. אפשר לערוך את השם, הנושא והנוסח.",
   "message_template:document_link_field": "תבנית האימייל למסמכים חייבת לכלול את הקישור למסמך. הוסיפו לנוסח את השדה {קישור למסמך} ונסו שוב.",
+  // HEB-07: a template the system chooses by the customer's language keeps its language
+  "message_template:notice_locale": "המערכת בוחרת את התבנית הזו לפי שפת הלקוח, ולכן אי אפשר לשנות את השפה שלה. אפשר לערוך את הנוסח או לכבות אותה.",
   // EML-02 (migration record_email)
   "record_email:not_found": "הרשומה לא נמצאה, או שאין לכם גישה אליה. רעננו את הדף ונסו שוב.",
   "record_email:kind": "אפשר לשלוח אימייל רק מכרטיס של ליד, איש קשר או עסקה.",

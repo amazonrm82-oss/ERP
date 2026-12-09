@@ -20,12 +20,22 @@
 --   server-seeded template of, ONE English counterpart (app.english_notice_texts()), and only once a live lead or contact
 --   of the business prefers English, so a business with no English customer gets nothing new in its list. Seeded by plain
 --   AFTER triggers (never deferred: a pending trigger event would block a later ALTER TABLE in the same transaction) when a
---   Hebrew marked template is inserted (only while the business holds fewer than 40 templates, so the rest of a Hebrew seed
---   run keeps its places under the 50 cap), and when a lead or contact is saved preferring English (up to the cap); and once
---   below for the businesses that already have such a customer. Each is added at most once (app.english_template_seeds; an English
---   template the business already holds counts as seeded), so a deleted one is never brought back; never past the 50 cap
---   (the cap's own lock and count); a name already taken skips it until the next try. Every insert in its own block; a
---   seed never fails the write that woke it.
+--   Hebrew marked template is inserted and when a lead or contact is saved preferring English; and once below for the
+--   businesses that already have such a customer. Only for a business that exists and is writable (app.org_writable). On
+--   every path only while the business holds fewer than 40 templates (review 2): 10 places stay for the Hebrew seeders and
+--   the owner, so an anonymous English form lead can never fill the list. Each is added at most once
+--   (app.english_template_seeds; an English template the business already holds counts as seeded), so a deleted one is
+--   never brought back; a business with nothing left to seed returns before any lock (review 4); the cap's own advisory
+--   lock is taken only right before an insert, the count judged again under it; a name already taken skips it until the
+--   next try. Every insert in its own block; a seed never fails the write that woke it.
+-- * A person cannot change the language of a template the system chooses (one with notice_kind): trigger
+--   message_templates_notice_locale, hint message_template:notice_locale (review 3), so a Hebrew notice template is never
+--   silently withheld from Hebrew customers. The server's own writes (seeds) are not judged.
+-- * Accepted (review 6): the language is judged when the message is queued (the choosers), not again when it is sent; a
+--   customer who changes language between the two gets the template chosen at queue time.
+-- * Marketing envelope in English (review 1): the prefix keeps the word the law requires, "פרסומת | Advertisement: " (DRAFT
+--   until the owner answers question 668); never doubled when the text already starts with "פרסומת" or "Advertisement" in
+--   any letter case.
 -- * The composers (app.email_compose_core, app.sms_compose_core; tests 367 and 352 pin them) change in two places only,
 --   both reached only when the template's locale is 'en': the values the system writes in words (dates, punch card
 --   entries, document names) are put in English (app.message_values_english), and a marketing type gets the envelope in
@@ -107,18 +117,19 @@ $$;
 revoke all on function app.message_values_english(jsonb) from public, anon, authenticated, service_role;
 
 -- ----------------------------------------------------------------------------
--- The marketing envelope in English (= marketingEnvelope() with locale 'en'; DRAFT wording). The sender line is the same
--- merge fields; "Advertisement" (or "פרסומת") already at the start is never doubled; the unsubscribe line is not added
--- when the text already holds {קישור הסרה}. The Hebrew functions are unchanged.
+-- The marketing envelope in English (= marketingEnvelope() with locale 'en'; DRAFT wording). The prefix keeps the word the
+-- law requires: "פרסומת | Advertisement: " (review 1, until the owner answers question 668). The sender line is the same
+-- merge fields; "פרסומת", or "Advertisement" in any letter case, already at the start is never doubled; the unsubscribe
+-- line is not added when the text already holds {קישור הסרה}. The Hebrew functions are unchanged.
 -- ----------------------------------------------------------------------------
 create or replace function app.email_marketing_subject_en(p_subject text) returns text
 language sql immutable
 set search_path = ''
 as $$
-  select case when left(regexp_replace(coalesce(p_subject, ''), '^[[:space:]]+', ''), char_length('Advertisement')) = 'Advertisement'
+  select case when lower(left(regexp_replace(coalesce(p_subject, ''), '^[[:space:]]+', ''), char_length('advertisement'))) = 'advertisement'
                 or left(regexp_replace(coalesce(p_subject, ''), '^[[:space:]]+', ''), char_length('פרסומת')) = 'פרסומת'
               then coalesce(p_subject, '')
-              else 'Advertisement: ' || regexp_replace(coalesce(p_subject, ''), '^[[:space:]]+', '') end
+              else 'פרסומת | Advertisement: ' || regexp_replace(coalesce(p_subject, ''), '^[[:space:]]+', '') end
 $$;
 revoke all on function app.email_marketing_subject_en(text) from public, anon, authenticated, service_role;
 
@@ -157,9 +168,9 @@ declare
   v_body text;
   v_tail text[] := '{}';
 begin
-  v_body := case when left(v_trimmed, char_length('Advertisement')) = 'Advertisement'
+  v_body := case when lower(left(v_trimmed, char_length('advertisement'))) = 'advertisement'
                    or left(v_trimmed, char_length('פרסומת')) = 'פרסומת'
-                 then coalesce(p_body, '') else 'Advertisement: ' || v_trimmed end;
+                 then coalesce(p_body, '') else 'פרסומת | Advertisement: ' || v_trimmed end;
   if not exists (select 1 from regexp_split_to_table(v_body, E'\n') line where btrim(line, E' \t\r') = v_sender) then
     v_tail := v_tail || v_sender;
   end if;
@@ -261,8 +272,24 @@ as $$
 declare
   v_row record;
   v_added integer := 0;
+  -- review 2: every path leaves 10 places for the Hebrew seeders and the owner
+  v_room constant integer := 40;
 begin
-  if p_org is null or not exists (select 1 from public.organizations o where o.id = p_org) then
+  -- review 5: only a business that exists and can write
+  if p_org is null or not coalesce(app.org_writable(p_org), false) then
+    return 0;
+  end if;
+  -- review 4: nothing left to seed (each counterpart seeded once, or an English one held) = return before anything else
+  if not exists (select 1 from app.english_notice_texts() e
+                  where (p_kind is null or e.notice_kind = p_kind) and (p_channel is null or e.channel = p_channel)
+                    and exists (select 1 from public.message_templates t
+                                 where t.organization_id = p_org and t.notice_kind = e.notice_kind and t.channel = e.channel
+                                   and t.locale <> 'en')
+                    and not exists (select 1 from app.english_template_seeds s
+                                     where s.organization_id = p_org and s.notice_kind = e.notice_kind and s.channel = e.channel)
+                    and not exists (select 1 from public.message_templates t
+                                     where t.organization_id = p_org and t.notice_kind = e.notice_kind and t.channel = e.channel
+                                       and t.locale = 'en')) then
     return 0;
   end if;
   -- only a business with a live lead or contact who prefers English
@@ -288,13 +315,13 @@ begin
                         where s.organization_id = p_org and s.notice_kind = e.notice_kind and s.channel = e.channel)
      order by e.n
   loop
-    -- the cap's own lock (app.message_templates_cap): one insert at a time per business, judged here for every caller
-    perform pg_advisory_xact_lock(hashtextextended('message_templates:' || p_org::text, 0));
-    -- a seed woken by a Hebrew template (p_kind given) leaves 10 places for the rest of that Hebrew seed run
-    exit when (select count(*) from public.message_templates t where t.organization_id = p_org)
-              >= case when p_kind is null then 50 else 40 end;
+    -- review 4: the cheap checks first, without the lock
+    exit when (select count(*) from public.message_templates t where t.organization_id = p_org) >= v_room;
     -- a template of the business already holds the name: skipped until the next try
     continue when exists (select 1 from public.message_templates t where t.organization_id = p_org and lower(t.name) = lower(v_row.name));
+    -- the cap's own lock (app.message_templates_cap), only right before an insert; the count judged again under it
+    perform pg_advisory_xact_lock(hashtextextended('message_templates:' || p_org::text, 0));
+    exit when (select count(*) from public.message_templates t where t.organization_id = p_org) >= v_room;
     begin
       insert into public.message_templates (organization_id, name, channel, message_type, subject, body, locale, notice_kind,
                                             wording_version)
@@ -354,6 +381,31 @@ create or replace trigger contacts_zz_seed_english after insert or update of pre
 create or replace trigger leads_zz_seed_english after insert or update of preferred_locale on public.leads
   for each row when (new.preferred_locale = 'en' and new.deleted_at is null)
   execute function app.customers_seed_english();
+
+-- ----------------------------------------------------------------------------
+-- Review 3: a person cannot change the language of a template the system chooses (notice_kind set); the server's own
+-- writes are not judged. Invoker: current_user tells a person's write from the server's.
+-- ----------------------------------------------------------------------------
+create or replace function app.message_templates_notice_locale() returns trigger
+language plpgsql security invoker
+set search_path = ''
+as $$
+begin
+  -- outsider guard: a write the caller may not make is RLS's to refuse
+  if auth.uid() is not null and not app.is_admin(new.organization_id) then
+    return new;
+  end if;
+  if current_user = 'authenticated' and old.notice_kind is not null and new.locale is distinct from old.locale then
+    raise exception 'a template the system chooses keeps its language' using errcode = 'P0001',
+      hint = 'message_template:notice_locale';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function app.message_templates_notice_locale() from public, anon;
+grant execute on function app.message_templates_notice_locale() to authenticated;
+create or replace trigger message_templates_notice_locale before update of locale on public.message_templates
+  for each row execute function app.message_templates_notice_locale();
 
 -- ----------------------------------------------------------------------------
 -- DOC-15's document link: the template in the customer's language; the old two-argument form is the Hebrew choice
@@ -2259,7 +2311,7 @@ $function$;
 
 -- ----------------------------------------------------------------------------
 -- Once: the English counterparts for the businesses that already have a customer who prefers English (inserts only;
--- each business in its own block)
+-- each business in its own block; a business that cannot write is skipped inside the seeder)
 -- ----------------------------------------------------------------------------
 do $$
 declare

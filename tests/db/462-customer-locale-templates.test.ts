@@ -4,9 +4,11 @@ import envelopeFixture from "../unit/fixtures/marketing-envelope.json";
 import {
   asAdmin,
   asService,
+  asUser,
   closePool,
   createOrg,
   createUser,
+  pgError,
   type Query,
 } from "./helpers";
 
@@ -480,6 +482,139 @@ describe("HEB-07 part two: message templates in the customer's language", () => 
     expect(after.some((t) => t.locale === "en")).toBe(false);
   });
 
+  it("review 2: every path stops at 40 templates, so 10 places stay for the Hebrew seeders and the owner", async () => {
+    const org = await freshOrg("עסק כמעט מלא");
+    await allow(org);
+    await asAdmin((q) =>
+      q("select app.seed_meeting_customer_templates($1)", [org]),
+    );
+    const total = () =>
+      asAdmin(
+        async (q) =>
+          (
+            await one<{ n: number }>(
+              q,
+              "select count(*)::int as n from public.message_templates where organization_id = $1",
+              [org],
+            )
+          ).n,
+      );
+    const have = await total();
+    // three short of 40: an English lead from a public form seeds three counterparts and stops
+    await asAdmin(async (q) => {
+      for (let i = have; i < 37; i += 1) {
+        await q(
+          "insert into public.message_templates (organization_id, name, channel, message_type, body) values ($1, $2, 'sms', 'marketing', 'x')",
+          [org, `fill-${i}`],
+        );
+      }
+    });
+    await asAdmin(async (q) => {
+      const status = (
+        await one<{ id: string }>(
+          q,
+          "select id from public.lead_statuses where organization_id = $1 order by position limit 1",
+          [org],
+        )
+      ).id;
+      await q(
+        "insert into public.leads (organization_id, full_name, status_id, preferred_locale) values ($1, 'Form lead', $2, 'en')",
+        [org, status],
+      );
+    });
+    expect(await total()).toBe(40);
+    expect(
+      (await templates(org)).filter((t) => t.locale === "en"),
+    ).toHaveLength(3);
+  });
+
+  it("review 5: a business that cannot write gets no English templates", async () => {
+    const org = await freshOrg("עסק לקריאה בלבד");
+    await allow(org);
+    await asAdmin((q) =>
+      q("select app.seed_meeting_customer_templates($1)", [org]),
+    );
+    await contact(org, "he");
+    await asAdmin((q) =>
+      q("update public.organizations set status = 'read_only' where id = $1", [
+        org,
+      ]),
+    );
+    await contact(org, "en", "050-1112290");
+    expect((await templates(org)).some((t) => t.locale === "en")).toBe(false);
+    expect(
+      await asAdmin(
+        async (q) =>
+          (
+            await one<{ n: number }>(
+              q,
+              "select app.seed_english_notice_templates($1, null, null, true) as n",
+              [org],
+            )
+          ).n,
+      ),
+    ).toBe(0);
+  });
+
+  it("review 3: a person cannot change the language of a template the system chooses; the server can", async () => {
+    const ownerB = await createUser("heb07t-locale");
+    const org = await createOrg(ownerB.id, "עסק שפת תבנית");
+    await allow(org);
+    await asAdmin((q) =>
+      q("select app.seed_meeting_customer_templates($1)", [org]),
+    );
+    const notice = (await templates(org))[0].id;
+    const plain = await asAdmin(
+      async (q) =>
+        (
+          await one<{ id: string }>(
+            q,
+            "insert into public.message_templates (organization_id, name, channel, message_type, body) values ($1, 'plain', 'sms', 'marketing', 'x') returning id",
+            [org],
+          )
+        ).id,
+    );
+    const refused = await pgError(
+      asUser(ownerB.id, (q) =>
+        q("update public.message_templates set locale = 'en' where id = $1", [
+          notice,
+        ]),
+      ),
+    );
+    expect(refused.hint).toBe("message_template:notice_locale");
+    // the same language, with another change (the switch), saves as before
+    await asUser(ownerB.id, (q) =>
+      q(
+        "update public.message_templates set locale = 'he', is_active = false where id = $1",
+        [notice],
+      ),
+    );
+    // an ordinary template's language is the person's to choose
+    await asUser(ownerB.id, (q) =>
+      q("update public.message_templates set locale = 'en' where id = $1", [
+        plain,
+      ]),
+    );
+    // the server's own write is not judged
+    await asAdmin((q) =>
+      q("update public.message_templates set locale = 'en' where id = $1", [
+        notice,
+      ]),
+    );
+    expect(
+      await asAdmin(
+        async (q) =>
+          (
+            await one<{ l: string }>(
+              q,
+              "select locale as l from public.message_templates where id = $1",
+              [notice],
+            )
+          ).l,
+      ),
+    ).toBe("en");
+  });
+
   describe("the SMS composer", () => {
     let org: string;
     const prepared = async (payload: Answer): Promise<Claimed> => {
@@ -585,7 +720,7 @@ describe("HEB-07 part two: message templates in the customer's language", () => 
         }),
       );
       expect(String(answer.text)).toMatch(
-        /^Advertisement: Hello Dana, something new\.\n\nעסק הרכבה דו לשוני · 03-5550000 · הרצל 1, תל אביב\nTo unsubscribe: https:\/\/mexuz\.test\/f\/unsub\/[A-Za-z0-9_-]{64}$/,
+        /^פרסומת \| Advertisement: Hello Dana, something new\.\n\nעסק הרכבה דו לשוני · 03-5550000 · הרצל 1, תל אביב\nTo unsubscribe: https:\/\/mexuz\.test\/f\/unsub\/[A-Za-z0-9_-]{64}$/,
       );
       const he = await template("marketing", "שלום {שם פרטי}, יש חדש.", "he");
       const hebrew = await compose(
@@ -605,7 +740,10 @@ describe("HEB-07 part two: message templates in the customer's language", () => 
     it("the email composer: an English marketing email gets the subject and envelope in English", async () => {
       const c = await contact(org, "en", "052-2220012");
       await asAdmin((q) =>
-        q("insert into public.consents (organization_id, contact_id, channel, state, source, method) values ($1, $2, 'email', 'granted', 'manual', 'בשיחה')", [org, c]),
+        q(
+          "insert into public.consents (organization_id, contact_id, channel, state, source, method) values ($1, $2, 'email', 'granted', 'manual', 'בשיחה')",
+          [org, c],
+        ),
       );
       const t = await asAdmin(
         async (q) =>
@@ -617,11 +755,23 @@ describe("HEB-07 part two: message templates in the customer's language", () => 
             )
           ).id,
       );
-      const job = await prepared({ channel: "email", message_type: "marketing", template_id: t, contact_id: c });
+      const job = await prepared({
+        channel: "email",
+        message_type: "marketing",
+        template_id: t,
+        contact_id: c,
+      });
       const answer = await asService(
-        async (q) => (await one<{ r: Answer }>(q, "select public.email_job_compose($1, $2, $3) as r", [job.id, job.lease, SITE])).r,
+        async (q) =>
+          (
+            await one<{ r: Answer }>(
+              q,
+              "select public.email_job_compose($1, $2, $3) as r",
+              [job.id, job.lease, SITE],
+            )
+          ).r,
       );
-      expect(answer.subject).toBe("Advertisement: News, Dana");
+      expect(answer.subject).toBe("פרסומת | Advertisement: News, Dana");
       expect(String(answer.text)).toMatch(
         /^Hello Dana, something new\.\n\nעסק הרכבה דו לשוני · 03-5550000 · הרצל 1, תל אביב\nTo unsubscribe: https:\/\/mexuz\.test\/f\/unsub\/[A-Za-z0-9_-]{64}$/,
       );
