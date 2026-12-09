@@ -39,7 +39,9 @@ type Answer = Record<string, unknown>;
 // record's select rule); two variables and one block added. Rechecked: an email without files and the automation path
 // unchanged, the same refusal code. Needs the lead's independent review of this delta before merge.
 const REVIEWED_MD5: Record<string, string> = {
-  "email_job_compose(uuid,uuid,text)": "c5c2ae88f99865569bd24ddf80c2168f",
+  // ANS-660 (20261006021461_service_role_answer_timeouts.sql): only the statement_timeout = 60s setting was added (ALTER FUNCTION
+  // ... SET); the body is unchanged, rechecked
+  "email_job_compose(uuid,uuid,text)": "4d72b3089e0059ea249eb497fdecfcb9",
   // RVW-105, owner (399) א (_org_deletion_messages_wait.sql): one block before the writable check, a business in ADM-03's
   // deletion wait answers 'paused' (tried again, count given back) instead of 'not_writable'; every other line 021299's body.
   // Needs the lead's independent review of this delta before merge.

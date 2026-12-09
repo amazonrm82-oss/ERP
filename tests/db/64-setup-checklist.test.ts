@@ -1175,6 +1175,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // ANS-659 redefines app.api_call() and public.api_key_create() last (and re-adds two checks, validated in the next file)
       "_api_sensitive_mode.sql",
       "_api_sensitive_mode_validate.sql",
+      // ANS-660 sets the statement_timeout of the composers, lead intake and the customer answers last (ALTER FUNCTION … SET)
+      "_service_role_answer_timeouts.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

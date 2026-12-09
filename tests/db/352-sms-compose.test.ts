@@ -48,7 +48,9 @@ const REVIEWED_MD5: Record<string, string> = {
   // RVW-125 (_sms_balance_rate_give_back.sql, weekly review 19 November 2026): on the SMS06 path only, one call of
   // app.message_rate_give_back (the business's and one system shard's slot of the current minute) and the organization read
   // for it; every other line is 021326's body (rechecked by its writer with a mechanical diff). Reviewed with the weekly review's fixes (an independent review and a delta review, 22 November 2026).
-  "sms_job_compose(uuid,uuid,text)": "c84983f3d271f50006212da1a795480d",
+  // ANS-660 (20261006021461_service_role_answer_timeouts.sql): only the statement_timeout = 60s setting was added (ALTER FUNCTION
+  // ... SET); the body is 021328's, rechecked
+  "sms_job_compose(uuid,uuid,text)": "b8828559d05113b19afc804c477a1134",
   // RVW-105, owner (399) א (_org_deletion_messages_wait.sql): one block before the writable check, a business in ADM-03's
   // deletion wait answers 'paused' (tried again, count given back) instead of 'not_writable'; every other line 021283's body.
   // Reviewed with 021300 (an independent review and a delta review, 17 November 2026).

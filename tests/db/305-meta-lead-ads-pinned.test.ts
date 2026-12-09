@@ -21,7 +21,9 @@ afterAll(closePool);
 // (skip locked) and answers 'refused'. Nothing else in the function changed; the lead still goes only through intake_submit.
 const REVIEWED_MD5: Record<string, string> = {
   "public.meta_lead_claim": "c82b03ef48e6520bdf4e6e1c80f1de32",
-  "public.meta_lead_finish": "80d7a98fa4e2b865663261381d0139b6",
+  // ANS-660 (20261006021461_service_role_answer_timeouts.sql): only the statement_timeout = 60s setting was added (ALTER FUNCTION
+  // ... SET); the body is 021215's, rechecked
+  "public.meta_lead_finish": "45f1a827a3be8c5e28c463c2bb416654",
   "public.meta_lead_receive": "b75e59d41a3beb6507bf9cdaf20eabcc",
 };
 const REVIEWED_HELPER_MD5: Record<string, string> = {
@@ -63,7 +65,9 @@ describe("Meta Lead Ads functions are pinned (CAP-11, owner (145) א)", () => {
     );
     expect(Object.fromEntries(rows.map((r) => [r.name, r.md5]))).toEqual(REVIEWED_MD5);
     for (const row of rows) {
-      expect(row, row.name).toMatchObject({ definer: true, config: ["search_path=\"\""], anon: false, authenticated: false, service: true });
+      // ANS-660: meta_lead_finish also carries statement_timeout=60s (lead intake's exception to service_role's 8 s)
+      const config = row.name === "public.meta_lead_finish" ? ["search_path=\"\"", "statement_timeout=60s"] : ["search_path=\"\""];
+      expect(row, row.name).toMatchObject({ definer: true, config, anon: false, authenticated: false, service: true });
     }
   });
 

@@ -27,6 +27,9 @@ describe("rerunClosure", () => {
 
   it("reads the functions a migration defines", () => {
     expect([...definedFunctions(files["0150_b.sql"])].sort()).toEqual(["app.alpha", "public.beta"]);
+    // ANS-660: a function's setting changed by ALTER FUNCTION … SET counts too (a re-run create or replace drops it)
+    expect([...definedFunctions("alter function public.beta(integer, text[]) set statement_timeout = '60s';\nalter function app.alpha() owner to postgres;")])
+      .toEqual(["public.beta"]);
   });
 
   it("scans everything after the first start file, in name order, and grows the set", () => {

@@ -409,6 +409,8 @@ const RERUN = [
   // ANS-659 redefines app.api_call() and public.api_key_create() last (and re-adds two checks, validated in the next file)
   migrationFile("_api_sensitive_mode.sql"),
   migrationFile("_api_sensitive_mode_validate.sql"),
+  // ANS-660 sets the statement_timeout of the composers, lead intake and the customer answers last (ALTER FUNCTION … SET)
+  migrationFile("_service_role_answer_timeouts.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
