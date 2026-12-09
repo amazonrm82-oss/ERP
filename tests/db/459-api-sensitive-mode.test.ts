@@ -6,7 +6,7 @@ import { addMember, asAdmin, asMfaUser, asService, asUser, closePool, createOrg,
 afterAll(closePool);
 
 type U = { id: string; email: string };
-type Answer = { status: number; body: { data?: unknown; error?: { code: string } } };
+type Answer = { status: number; body: { data?: unknown; error?: { code: string } }; headers?: Record<string, string> };
 
 const sha = (token: string) => createHash("sha256").update(token, "utf8").digest("hex");
 
@@ -22,12 +22,12 @@ describe("the public API in sensitive information mode (ANS-659)", () => {
   const leads: string[] = [];
 
   /** A key straight into the tables, as test 449 does (a key keeps the member's own rights). */
-  const makeKey = async (user: U, target = org) => {
+  const makeKey = async (user: U, target = org, readOnly = true) => {
     const token = `mxz_live_${randomBytes(32).toString("base64url")}`;
     const id = await asAdmin(async (q) => {
       const k = (await q<{ id: string }>(
-        "insert into public.api_keys (organization_id, user_id, name, key_prefix, read_only, objects, created_by) values ($1, $2, 'test', $3, true, $4, $2) returning id",
-        [target, user.id, token.slice(0, 13), ["lead", "contact", "task"]],
+        "insert into public.api_keys (organization_id, user_id, name, key_prefix, read_only, objects, created_by) values ($1, $2, 'test', $3, $5, $4, $2) returning id",
+        [target, user.id, token.slice(0, 13), ["lead", "contact", "task"], readOnly],
       )).rows[0].id;
       await q("insert into app.api_key_secrets (api_key_id, organization_id, key_sha256) values ($1, $2, $3)", [k, target, sha(token)]);
       return k;
@@ -41,6 +41,14 @@ describe("the public API in sensitive information mode (ANS-659)", () => {
     });
   const get = (token: string, object: string, id: string) =>
     asService(async (q) => (await q<{ r: Answer }>("select public.api_get($1, $2, $3) as r", [sha(token), object, id])).rows[0].r);
+  /** A write through the API (create, update, upsert, delete), with an optional Idempotency-Key and settings set first. */
+  const write = (fn: string, token: string, args: unknown[], idem: string | null = null, cap: string | null = null) =>
+    asService(async (q) => {
+      if (cap !== null) await q("select set_config('app.record_view_hour_cap', $1, true)", [cap]);
+      const all = [sha(token), ...args, idem];
+      const ph = all.map((_, i) => `$${i + 1}`).join(", ");
+      return (await q<{ r: Answer & { body: { data?: { id: string }; result?: string } } }>(`select public.${fn}(${ph}) as r`, all)).rows[0].r;
+    });
   const views = (user: U) =>
     asAdmin(async (q) => (await q<{ kind: string; entity_type: string | null; entity_id: string | null; views: number }>(
       "select kind, entity_type, entity_id, views from public.record_views where organization_id = $1 and user_id = $2 and hour = date_trunc('hour', now(), 'UTC') order by kind, entity_id",
@@ -138,14 +146,53 @@ describe("the public API in sensitive information mode (ANS-659)", () => {
     expect(apiItems.every((i) => i.kind === "view" && i.user_id === member.id)).toBe(true);
   });
 
+  it("a create, update and upsert (a match by phone included) log the record they return; a replay logs its re-read; a delete logs nothing", async () => {
+    await clearViews();
+    const key = await makeKey(member, org, false);
+    const made = await write("api_create", key.token, ["lead", JSON.stringify({ full_name: "חדש", phone: "054-7000111" })]);
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    const id = made.body.data!.id;
+    expect(await views(member)).toEqual([{ kind: "api", entity_type: "lead", entity_id: id, views: 1 }]);
+    // an upsert that finds the lead by its phone returns it, so it is logged
+    const found = await write("api_upsert", key.token, ["lead", JSON.stringify({ phone: "+972-54-7000111", full_name: "חדש 2", match_on: "phone" })]);
+    expect(found.status, JSON.stringify(found.body)).toBeLessThan(300);
+    expect(found.body.data!.id).toBe(id);
+    expect(await views(member)).toEqual([{ kind: "api", entity_type: "lead", entity_id: id, views: 2 }]);
+    // an update, and then its idempotent replay (which re-reads the record as the member)
+    const upd = await write("api_update", key.token, ["lead", id, JSON.stringify({ full_name: "עודכן" })], "idem-659");
+    expect(upd.status).toBe(200);
+    const replay = await write("api_update", key.token, ["lead", id, JSON.stringify({ full_name: "עודכן" })], "idem-659");
+    expect(replay.status).toBe(200);
+    expect(replay.headers).toMatchObject({ "Idempotent-Replayed": "true" });
+    expect(await views(member)).toEqual([{ kind: "api", entity_type: "lead", entity_id: id, views: 4 }]);
+    // a delete answers only the id and the bin mark: not logged (the owner deletes; a member may not)
+    const ownerKey = await makeKey(owner, org, false);
+    const del = await write("api_delete", ownerKey.token, ["lead", id], "idem-659-del");
+    expect(del.status, JSON.stringify(del.body)).toBe(200);
+    expect(await views(owner)).toEqual([]);
+  });
+
+  it("when the view log cannot be written the call answers 500 and the write is rolled back", async () => {
+    await clearViews();
+    const key = await makeKey(member, org, false);
+    // an unreadable hourly cap makes app.api_view_log raise (it reads the cap only for a record not yet logged this hour)
+    const failed = await write("api_create", key.token, ["lead", JSON.stringify({ full_name: "לא יישמר", external_id: "ans659-fail" })], null, "not-a-number");
+    expect(failed.status).toBe(500);
+    expect((failed as unknown as { log_code: string }).log_code).toBe("view_log_failed");
+    expect(await asAdmin(async (q) => (await q<{ n: number }>("select count(*)::int as n from public.leads where organization_id = $1 and external_id = 'ans659-fail'", [org])).rows[0].n)).toBe(0);
+    expect(await views(member)).toEqual([]);
+  });
+
   it("past the hourly cap the rest is counted on the hour's over_cap row", async () => {
     await clearViews();
     const key = await makeKey(member);
     const a = await list(key.token, "lead", {}, 3);
     expect(a.status).toBe(200);
+    const listed = (a.body.data as unknown[]).length;
+    expect(listed).toBeGreaterThan(3);
     const rows = await views(member);
     expect(rows.filter((r) => r.kind === "api").length).toBe(3);
-    expect(rows.filter((r) => r.kind === "over_cap")).toEqual([{ kind: "over_cap", entity_type: null, entity_id: null, views: 1 }]);
+    expect(rows.filter((r) => r.kind === "over_cap")).toEqual([{ kind: "over_cap", entity_type: null, entity_id: null, views: listed - 3 }]);
   });
 
   it("the view log keeps only the four record types and the known kinds", async () => {

@@ -1,23 +1,27 @@
 -- =============================================================================
 -- ANS-659 (owner (659) ג, 9 December 2026; RVW-171): the public API in a business in sensitive information mode
 -- =============================================================================
--- (1) Every API read is logged. app.api_call (021458's body plus the marked lines) hands every record a list or a get
---     answered (status 200, not an idempotent replay of a write) to app.api_view_log, which writes PRV-05's view log
+-- (1) Every record the API hands back is logged. app.api_call (021458's body plus the marked lines) hands every record a
+--     successful answer (status below 300) returns to app.api_view_log: the rows of a list, the record of a get, the record a
+--     create, update or upsert re-read and returned (an upsert's match by phone or email included), and the record an
+--     idempotent replay re-read; never a delete's answer (id and the bin mark only). app.api_view_log writes PRV-05's view log
 --     (public.record_views) as the key's member: kind `api`, one row per member, record and UTC hour, ids and counts only,
 --     under the same per-person hourly cap as the app's views (app.record_view_hour_cap(); past it the hour's single
 --     over_cap row counts the rest). Only the four record types the log knows (lead, contact, company, deal); tasks, notes
 --     and products are not records of the log (as in the app). public.personal_data_access_log reads record_views whole,
 --     so the rows show there with action `api`. The ids were read inside the call under the member's own RLS, so the
---     helper does not judge readability again. A failure to log raises inside the call's block and answers 500: nothing
---     is read without its log line. Outside the mode the helper returns at once.
+--     helper does not judge readability again. A failure to log is raised again with hint api:view_log_failed inside the
+--     call's block and answers 500 (log_code view_log_failed); the block rolls back, so a write is undone with it and
+--     nothing is read without its log line. Outside the mode the helper returns at once.
 -- (2) Turning the mode on revokes every live API key of the business (revoked_reason `sensitive_mode`, revoked_by the
 --     person who turned it on) and tells each key's member, other than that person, one `system` notice (no key name or
 --     prefix; entity_type api_key, entity_id the business). public.sensitive_mode_set is 021412's body plus the marked
---     lines; it also answers `api_keys_revoked` (a count).
+--     lines; it also answers `api_keys_revoked` (a count). It takes the key-making lock (`api_keys:<org>`, as
+--     api_key_create) before it revokes, so a key made at the same moment is either revoked or judged against the mode.
 -- (3) While the mode is on, public.api_key_create needs the caller's own session at aal2 (hint api_key:sensitive_aal2),
 --     judged for an active member before the role check, so the person learns why. The mode already sets require_mfa, so
---     app.membership_role refuses a session without the second step anyway; this is the explicit rule. 021445's body plus
---     the marked lines.
+--     app.membership_role refuses a session without the second step anyway; this is the explicit rule, judged again after
+--     the key-making lock is taken (a mode turned on meanwhile is seen). 021445's body plus the marked lines.
 -- The two widened checks are added NOT VALID here and validated in _api_sensitive_mode_validate.sql (RVW-136).
 -- Every statement is safe to run twice; nothing is dropped but the two constraints being replaced, nothing is deleted.
 
@@ -291,12 +295,23 @@ begin
                                     'body', jsonb_build_object('data', v_inner -> 'data', 'result', v_inner ->> 'result'));
       end if;
     end if;
-    -- ANS-659 (owner (659) ג): in sensitive information mode every record a list or a get answered goes into the view
-    -- log (kind api); a failure to log fails the call (500), so nothing is read unlogged
-    if p_action in ('list', 'get') and not v_replay and (v_out ->> 'status')::integer = 200 then
-      perform app.api_view_log(v_org, v_user, p_object,
-        case when p_action = 'get' then array[(v_inner ->> 'id')::uuid]
-             else array(select (e ->> 'id')::uuid from jsonb_array_elements(coalesce(v_inner -> 'data', '[]'::jsonb)) e) end);
+    -- ANS-659 (owner (659) ג): in sensitive information mode every record a successful answer returns goes into the view
+    -- log (kind api): a list's rows, a get's record, the record a create, update or upsert returned, a replay's re-read;
+    -- never a delete's answer. A failure to log fails the call with 500 and rolls the block back, so nothing is read unlogged
+    if (v_out ->> 'status')::integer < 300 and p_action <> 'delete'
+       and coalesce(v_out -> 'body' ->> 'result', '') <> 'deleted' then
+      begin
+        perform app.api_view_log(v_org, v_user, p_object,
+          case jsonb_typeof(v_out -> 'body' -> 'data')
+            when 'array' then array(select (e ->> 'id')::uuid from jsonb_array_elements(v_out -> 'body' -> 'data') e)
+            when 'object' then array[(v_out -> 'body' -> 'data' ->> 'id')::uuid]
+            else '{}'::uuid[] end);
+      exception
+        when query_canceled then
+          raise;
+        when others then
+          raise exception 'the view log could not be written' using errcode = 'P0001', hint = 'api:view_log_failed';
+      end;
     end if;
     if v_stamp is not null and app.api_inner_stamp(v_fn) is distinct from v_stamp then
       raise exception 'an inner API function changed during the call' using errcode = 'P0001', hint = 'api:inner_changed';
@@ -310,6 +325,9 @@ begin
       v_out := case
         when v_hint = 'api:inner_changed' then
           app.api_error(500, 'internal', 'Something went wrong.') || jsonb_build_object('log_code', 'inner_changed')
+        -- ANS-659: the view log of sensitive information mode could not be written; nothing is answered
+        when v_hint = 'api:view_log_failed' then
+          app.api_error(500, 'internal', 'Something went wrong.') || jsonb_build_object('log_code', 'view_log_failed')
         when v_hint = 'api:not_found' then app.api_error(404, 'not_found', 'Not found.')
         when v_hint = 'api:forbidden' or v_state = '42501' then
           app.api_error(403, 'forbidden', 'The key''s member may not do this.', nullif(v_hint, 'api:forbidden'))
@@ -406,6 +424,8 @@ begin
   -- ANS-659 (owner (659) ג): turning the mode on revokes every live key of the business (made before the mode, maybe
   -- without a second step) and tells each key's member once, other than the person who turned it on
   if p_on and not v_was then
+    -- the key-making lock of public.api_key_create, so a key made at this moment is revoked here or refused there
+    perform pg_advisory_xact_lock(hashtextextended('api_keys:' || p_org::text, 0));
     with revoked as (
       update public.api_keys k
          set revoked_at = now(), revoked_by = auth.uid(), revoked_reason = 'sensitive_mode'
@@ -483,6 +503,11 @@ begin
     raise exception 'the key''s member must be active and not a viewer' using errcode = 'P0001', hint = 'api_key:member';
   end if;
   perform pg_advisory_xact_lock(hashtextextended('api_keys:' || p_org::text, 0));
+  -- ANS-659: judged again under the lock public.sensitive_mode_set also takes (a mode turned on meanwhile is seen here)
+  if app.org_sensitive_mode(p_org) and app.session_aal() is distinct from 'aal2' then
+    raise exception 'a key is made only after two-step verification in sensitive information mode'
+      using errcode = 'P0001', hint = 'api_key:sensitive_aal2';
+  end if;
   if (select count(*) from public.api_keys k
        where k.organization_id = p_org and k.revoked_at is null
          and (k.expires_at is null or k.expires_at > now())) >= 20 then

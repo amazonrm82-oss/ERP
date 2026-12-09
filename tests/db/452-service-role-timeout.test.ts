@@ -12,10 +12,14 @@ afterAll(closePool);
 const EXCEPTIONS = {
   // ANS-660 (owner (660) א, migration _service_role_answer_timeouts.sql): email and SMS composing, lead intake and the
   // customer's own answers (accepting a quote, signing)
+  "public.booking_manage_cancel": "60s",
+  "public.booking_manage_change": "60s",
+  "public.booking_manage_confirm": "60s",
   "public.booking_submit": "60s",
   "public.business_card_submit": "60s",
   "public.business_page_submit": "60s",
   "public.computed_number_run": "60s",
+  "public.consent_preferences_submit": "60s",
   "public.computed_refresh_run": "60s",
   "public.digest_job_compose": "60s",
   "public.email_job_compose": "60s",
@@ -25,6 +29,9 @@ const EXCEPTIONS = {
   "public.order_public_decide": "60s",
   "public.prefill_public_submit": "60s",
   "public.quote_public_answer": "60s",
+  "public.quote_public_question": "60s",
+  "public.quote_signed_pdf_public_store": "60s",
+  "public.signature_pdf_public_store": "60s",
   "public.signature_public_sign": "60s",
   "public.site_widget_submit": "60s",
   "public.sms_job_compose": "60s",
