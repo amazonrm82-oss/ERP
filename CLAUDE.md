@@ -3522,7 +3522,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `app.api_call` hands back unset claims as `'{}'`; `app.api_as_write`, `app.api_call` and `app.api_inner_ok` were last redefined there
   (test 449's pins). RVW-175 trigger `activities_merge_external_id` (`app.merge_external_id`, definer, no grants) gives the kept lead,
   contact or company the duplicate's `external_id` when it has none, on the `merged` entry. Tests 64 and 88 end with `_review_1209.sql`.
-- Owner answers 659-662 (9 December 2026; migrations 021459-021463; independent reviews and a delta review). (659) ג: in sensitive
+- Owner answers 659-662 (9 December 2026; migrations 021459-021463, applied by the courier and md5 checked 9 December 2026 (29 functions; both constraints validated); independent reviews and a delta review). (659) ג: in sensitive
   mode (PRV-05) `app.api_call` (last redefined in 021459; test 449 pins it and `app.api_view_log`) passes every lead, contact, company or
   deal a successful answer returns (list, get, create, update, upsert, an idempotent replay; never a delete) to `app.api_view_log`
   (definer, no grants): `record_views` rows of kind `api` as the key's member, under the hourly cap, shown in `personal_data_access_log`
