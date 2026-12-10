@@ -2039,6 +2039,9 @@ export type FileRow = {
   // SGN-02 (migration signature_documents): the signed document whose PDF this is (one per document, written by the server,
   // read by owners and admins only); null on every other file
   signature_document_id: string | null;
+  // HEB-07 owner (690) ב (migration pdf_locale_stored): the language a quote, order or signed-document PDF was made in
+  // ('he' | 'en'; server only, written by the PDF writers; null = made before it, read as Hebrew)
+  pdf_locale: string | null;
 };
 
 // REC-03 (migration 0104): one row per user and followed record; user_id comes from the session
@@ -5998,6 +6001,12 @@ export type Database = {
       // owner (175) ג (021190): a quote's state as sent, for those who may have its PDF made; whether a readable quote keeps one
       quote_sent_state: { Args: { p_org: string; p_quote: string }; Returns: Json };
       quote_has_sent_state: { Args: { p_org: string; p_quote: string }; Returns: boolean };
+      // owner (690) ב (021471): the language a remake of a document's stored PDF is made in ('he' when none was kept; null
+      // when the document cannot be read)
+      pdf_kept_locale: {
+        Args: { p_org: string; p_quote?: string | null; p_order?: string | null; p_signature_document?: string | null };
+        Returns: string | null;
+      };
       quote_pdf_store: { Args: { p_org: string; p_quote: string; p_user: string; p_size: number; p_sha256: string; p_name: string; p_path?: string | null }; Returns: Json };
       quote_public_pdf: { Args: { p_token: string; p_ip_hash?: string | null }; Returns: Json };
       // QUO-09 signed PDF: staff's right and the signature block to render (their own session); the server's write for staff

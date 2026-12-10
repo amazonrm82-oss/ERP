@@ -4,6 +4,8 @@ import { FILES_BUCKET } from "@/features/files/types";
 import { sha256Hex, storeAnswerFrom } from "@/features/quotes/pdf-fingerprint";
 import { dbErrorMessage } from "@/lib/errors";
 import { createServiceClient } from "@/lib/supabase/service";
+import { PDF_LOCALE_HEADER } from "@/features/customer-locale/pdf";
+import type { CustomerLocale } from "@/features/customer-locale/locale";
 
 // ORD-05 PDF (owner, 1 November 2026, answer (1) ב; CLAUDE.md hard rule 5, QUO-06's pattern): the server alone writes an
 // order's PDF. The caller (pdf-server.ts) has already checked the person's right with their own session
@@ -26,6 +28,8 @@ export async function writeOrderPdfAsServer(input: {
   name: string;
   // the orders.pdf_content_changed_at the render read (null = never changed), kept with the file
   contentStamp: string | null;
+  // owner (690) ב: the language the file was rendered in, kept on its row by the database (files.pdf_locale)
+  locale: CustomerLocale;
 }): Promise<ServerStoreResult> {
   const service = createServiceClient();
   if (!service) return { ok: false, message: NOT_MADE };
@@ -42,7 +46,7 @@ export async function writeOrderPdfAsServer(input: {
     | { error: { code?: string; message: string }; answer?: undefined; changed?: undefined }
     | { error: null; answer: ReturnType<typeof storeAnswerFrom>; changed: boolean };
   const ask = async (path: string | null): Promise<Asked> => {
-    const { data, error } = await service.rpc("order_pdf_store", { ...args, p_path: path });
+    const { data, error } = await service.rpc("order_pdf_store", { ...args, p_path: path }).setHeader(PDF_LOCALE_HEADER, input.locale);
     if (error) return { error };
     const changed = !!data && typeof data === "object" && !Array.isArray(data) && (data as { status?: unknown }).status === "changed";
     return { error: null, answer: storeAnswerFrom(data, input.orgId), changed };

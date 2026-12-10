@@ -13,6 +13,7 @@ import { isQuotePdfPath, sha256Hex } from "./pdf-fingerprint";
 import { publicQuoteFrom, QUOTE_LINK_TOKEN } from "./public";
 import { quoteSignedPdfDocument, readSignature, signedPdfBillingFrom, signedQuotePdfFileName, type QuoteSignature } from "./signed-pdf";
 import { serverLog } from "@/lib/log-server";
+import { PDF_LOCALE_HEADER } from "@/features/customer-locale/pdf";
 
 // QUO-09 signed PDF (owner, 1 November 2026, answers (3) א and (33) ב; CLAUDE.md hard rule 5, QUO-06's pattern): the server
 // alone writes an accepted quote's signed PDF, with the service key, through two service_role functions and nothing else:
@@ -76,6 +77,8 @@ export async function writeSignedQuotePdfAsServer(input: {
   bytes: Uint8Array;
   name: string;
   fingerprint: string;
+  // owner (690) ב: the language it was rendered in, kept with the file (files.pdf_locale)
+  locale: CustomerLocale;
 }): Promise<SignedStoreResult> {
   const service = createServiceClient();
   if (!service) return { ok: false, message: NOT_MADE };
@@ -88,7 +91,7 @@ export async function writeSignedQuotePdfAsServer(input: {
     p_name: input.name,
     p_fingerprint: input.fingerprint,
   };
-  return writeThrough(async (path) => service.rpc("quote_signed_pdf_store", { ...args, p_path: path }), input.bytes, input.orgId);
+  return writeThrough(async (path) => service.rpc("quote_signed_pdf_store", { ...args, p_path: path }).setHeader(PDF_LOCALE_HEADER, input.locale), input.bytes, input.orgId);
 }
 
 /**

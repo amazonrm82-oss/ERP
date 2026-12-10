@@ -4,8 +4,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logoPublicUrl } from "@/features/branding/logo";
 import type { CustomerLocale } from "@/features/customer-locale/locale";
-import { pdfLocaleFor } from "@/features/customer-locale/pdf";
-import { staffCustomerLocale } from "@/features/customer-locale/staff-locale-server";
+import { PDF_LOCALE_HEADER, pdfLocaleFor } from "@/features/customer-locale/pdf";
+import { keptDocumentPdfLocale, staffCustomerLocale } from "@/features/customer-locale/staff-locale-server";
 import { FILES_BUCKET } from "@/features/files/types";
 import { loadPdfLogo } from "@/features/pdf/logo";
 import { renderPdf } from "@/features/pdf/render";
@@ -74,13 +74,21 @@ export async function renderSignedDocumentPdf(source: SignedDocumentSource, loca
 }
 
 /**
- * HEB-07 (681) ב: the language of a signature document's customer, for staff's signed PDF, read with the person's own
- * session (app.customer_locale's people: the document's contact, else its deal's contact, else its lead; Hebrew when unknown).
+ * HEB-07 (681) ב: the language of staff's signed PDF of a signature document, read with the person's own session: the
+ * customer's (app.customer_locale's people: the document's contact, else its deal's contact, else its lead; Hebrew when
+ * unknown). Owner (690) ב: a signed copy made again after a privacy erasure changed its text replaces a file that was stored,
+ * so it is made in the language that file was made in (the kept language; Hebrew when none was kept).
  */
-export async function signatureDocumentLocale(supabase: SupabaseClient<Database>, orgId: string, docId: string): Promise<CustomerLocale | undefined> {
+export async function signatureDocumentLocale(
+  supabase: SupabaseClient<Database>,
+  orgId: string,
+  docId: string,
+  source: Pick<SignedDocumentSource, "textErased">,
+): Promise<CustomerLocale> {
+  if (source.textErased) return pdfLocaleFor(true, undefined, await keptDocumentPdfLocale(supabase, orgId, { signatureDocumentId: docId }));
   const { data, error } = await supabase.from("signature_documents").select("contact_id, lead_id, deal_id").eq("organization_id", orgId).eq("id", docId).maybeSingle();
-  if (error || !data) return undefined;
-  return staffCustomerLocale(supabase, orgId, { contactId: data.contact_id, leadId: data.lead_id, dealId: data.deal_id });
+  if (error || !data) return pdfLocaleFor(false, undefined);
+  return pdfLocaleFor(false, await staffCustomerLocale(supabase, orgId, { contactId: data.contact_id, leadId: data.lead_id, dealId: data.deal_id }));
 }
 
 /** Staff: writes the signed PDF rendered from the source their session read, for that user (checked again in the database). */
@@ -89,12 +97,12 @@ export async function writeSignedDocumentPdfAsServer(input: {
   docId: string;
   userId: string;
   source: SignedDocumentSource;
-  locale?: CustomerLocale;
+  // signatureDocumentLocale's answer; kept with the file by the database (files.pdf_locale, owner (690) ב)
+  locale: CustomerLocale;
 }): Promise<SignedPdfResult> {
   const service = createServiceClient();
   if (!service) return { ok: false, message: NOT_MADE };
-  // HEB-07 (681) ב: a signed copy made again after a privacy erasure changed its text stays Hebrew, as the quote remakes do
-  const bytes = await renderSignedDocumentPdf(input.source, pdfLocaleFor(input.source.textErased, input.locale));
+  const bytes = await renderSignedDocumentPdf(input.source, input.locale);
   const args = {
     p_org: input.orgId,
     p_doc: input.docId,
@@ -103,7 +111,7 @@ export async function writeSignedDocumentPdfAsServer(input: {
     p_sha256: sha256Hex(bytes),
     p_fingerprint: input.source.textFingerprint,
   };
-  return writeThrough(async (path) => service.rpc("signature_pdf_store", { ...args, p_path: path }), bytes, input.orgId);
+  return writeThrough(async (path) => service.rpc("signature_pdf_store", { ...args, p_path: path }).setHeader(PDF_LOCALE_HEADER, input.locale), bytes, input.orgId);
 }
 
 /**

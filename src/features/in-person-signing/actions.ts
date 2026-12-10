@@ -90,8 +90,8 @@ export async function signDocumentInPersonAction(orgId: string, docId: string, b
     if (!allowed.error && allowed.data !== null) {
       const read = readSignedDocumentSource(allowed.data);
       if (!("problem" in read)) {
-        // HEB-07 (681) ב: in the customer's language (read with the rep's own session)
-        const locale = await signatureDocumentLocale(context.supabase, orgId, docId);
+        // HEB-07 (681) ב: in the customer's language (read with the rep's own session); (690) ב: a remake in its file's language
+        const locale = await signatureDocumentLocale(context.supabase, orgId, docId, read.source);
         const stored = await writeSignedDocumentPdfAsServer({ orgId, docId, userId: context.user.id, source: read.source, locale });
         pdfLater = !stored.ok;
       }

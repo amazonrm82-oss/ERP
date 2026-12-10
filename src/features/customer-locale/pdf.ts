@@ -1,7 +1,7 @@
 import type { PdfDocument, PdfLine } from "@/features/pdf/document";
 
 import { momentParts } from "./locales/types";
-import { BASE_LOCALE, customerFormat, localeFile, type CustomerLocale } from "./locale";
+import { BASE_LOCALE, customerFormat, isCustomerLocale, localeFile, type CustomerLocale } from "./locale";
 import { customerTexts } from "./texts";
 
 // HEB-07, owner (681) ב: the PDFs a customer gets (a quote as sent and signed, an order, a statement, a signed document)
@@ -10,12 +10,26 @@ import { customerTexts } from "./texts";
 // A file already stored in Hebrew stays as it is. The base language adds nothing, so a Hebrew PDF is drawn as before.
 
 /**
- * HEB-07 (681) ב: the language a stored PDF is made in. A first file follows the customer's language; a remake replaces a
- * file that was already stored, and a stored (Hebrew) PDF is never made again in another language, so it stays Hebrew.
+ * HEB-07 (681) ב, owner (690) ב: the language a stored PDF is made in. A first file follows the customer's language; a
+ * remake replaces a file that was already stored, so it is made again in the language that file was ORIGINALLY made in
+ * (`kept`: public.pdf_kept_locale's answer, 021471; a file made before that has none, and anything we have no file for, is
+ * Hebrew), whatever the customer prefers today.
  */
-export function pdfLocaleFor(remake: boolean, customer: CustomerLocale | undefined): CustomerLocale {
-  return remake ? BASE_LOCALE : (customer ?? BASE_LOCALE);
+export function pdfLocaleFor(remake: boolean, customer: CustomerLocale | undefined, kept?: unknown): CustomerLocale {
+  return remake ? keptPdfLocale(kept) : (customer ?? BASE_LOCALE);
 }
+
+/** Owner (690) ב: a kept language as one we have a file for; null, unknown or anything else is Hebrew. */
+export function keptPdfLocale(value: unknown): CustomerLocale {
+  return isCustomerLocale(value) ? value : BASE_LOCALE;
+}
+
+/**
+ * Owner (690) ב: the request header our server sends with a staff PDF writer (public.quote_pdf_store, quote_signed_pdf_store,
+ * order_pdf_store, signature_pdf_store): the language it rendered the file in, kept on the files row (files.pdf_locale). The
+ * customer's writers never send it: there the database decides.
+ */
+export const PDF_LOCALE_HEADER = "x-crm-pdf-locale";
 
 /** The document fields of a language other than the base: direction, language and the page footer's words. */
 export function pdfLocaleFields(locale: CustomerLocale = BASE_LOCALE): Pick<PdfDocument, "direction" | "lang" | "pageLabel"> {

@@ -3,6 +3,8 @@ import "server-only";
 import { FILES_BUCKET } from "@/features/files/types";
 import { dbErrorMessage } from "@/lib/errors";
 import { createServiceClient } from "@/lib/supabase/service";
+import { PDF_LOCALE_HEADER } from "@/features/customer-locale/pdf";
+import type { CustomerLocale } from "@/features/customer-locale/locale";
 
 import { sha256Hex, storeAnswerFrom } from "./pdf-fingerprint";
 
@@ -20,7 +22,16 @@ export type ServerStoreResult = { ok: true; fileId: string } | { ok: false; mess
 const NOT_MADE = "קובץ ה-PDF לא נשמר. נסו שוב בעוד רגע.";
 const NOT_PERMITTED = "אין לכם הרשאה לשמור את קובץ ה-PDF של ההצעה הזאת.";
 
-export async function writeQuotePdfAsServer(input: { orgId: string; quoteId: string; userId: string; bytes: Uint8Array; name: string }): Promise<ServerStoreResult> {
+// owner (690) ב: `locale` is the language the file was rendered in, kept on its row by the database (request header
+// x-crm-pdf-locale; files.pdf_locale), so a later remake is made in the same language
+export async function writeQuotePdfAsServer(input: {
+  orgId: string;
+  quoteId: string;
+  userId: string;
+  bytes: Uint8Array;
+  name: string;
+  locale: CustomerLocale;
+}): Promise<ServerStoreResult> {
   const service = createServiceClient();
   if (!service) return { ok: false, message: NOT_MADE };
   const args = {
@@ -33,7 +44,7 @@ export async function writeQuotePdfAsServer(input: { orgId: string; quoteId: str
   };
   type Asked = { error: { code?: string; message: string }; answer?: undefined } | { error: null; answer: ReturnType<typeof storeAnswerFrom> };
   const ask = async (path: string | null): Promise<Asked> => {
-    const { data, error } = await service.rpc("quote_pdf_store", { ...args, p_path: path });
+    const { data, error } = await service.rpc("quote_pdf_store", { ...args, p_path: path }).setHeader(PDF_LOCALE_HEADER, input.locale);
     if (error) return { error };
     return { error: null, answer: storeAnswerFrom(data, input.orgId) };
   };

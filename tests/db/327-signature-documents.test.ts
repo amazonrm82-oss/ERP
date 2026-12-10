@@ -323,6 +323,36 @@ describe("documents for signature (SGN-02)", () => {
     }
   });
 
+  it("HEB-07 (690) ב: the customer's signed PDF keeps the language the database decided, never a header (021471)", async () => {
+    const english = await newContact(member, org, "Dana");
+    await asAdmin((q) => q("update public.contacts set preferred_locale = 'en' where id = $1", [english]));
+    const sent = await send(member, org, english);
+    const fingerprint = (await page(sent.token)).fingerprint as string;
+    expect((await sign(sent.token, { fingerprint })).status).toBe("signed");
+    // a header that claims Hebrew is ignored on the customer's path
+    const store = (path: string | null) =>
+      asService(async (q) => {
+        await q("select set_config('request.headers', $1, true)", [JSON.stringify({ "x-crm-pdf-locale": "he" })]);
+        return (await one<{ r: { status: string; path?: string; file_id?: string } }>(q, "select public.signature_pdf_public_store($1, 1234, $2, $3, $4) as r", [sent.token, "e".repeat(64), path, fingerprint])).r;
+      });
+    const first = await store(null);
+    expect(first.status).toBe("upload");
+    await asAdmin(async (q) => {
+      await q("insert into storage.objects (bucket_id, name) values ('record-files', $1) on conflict do nothing", [first.path]);
+      await q("update storage.objects set metadata = jsonb_build_object('size', 1234::bigint, 'mimetype', 'application/pdf') where bucket_id = 'record-files' and name = $1", [first.path]);
+    });
+    const done = await store(first.path ?? null);
+    expect(done.status).toBe("stored");
+    expect(await asAdmin(async (q) => (await one<{ l: string }>(q, "select pdf_locale as l from public.files where id = $1", [done.file_id])).l)).toBe("en");
+    // owners and admins read the kept language for a remake after an erasure
+    expect(await run(owner, async (q) => (await one<{ l: string }>(q, "select public.pdf_kept_locale($1, null, null, $2) as l", [org, sent.id])).l)).toBe("en");
+    // 021461's timeout is kept on both customer writers
+    const config = await asAdmin(async (q) =>
+      (await one<{ c: string[] }>(q, "select proconfig as c from pg_proc where oid = 'public.signature_pdf_public_store(text, bigint, text, text, text)'::regprocedure")).c,
+    );
+    expect(config).toContain("statement_timeout=60s");
+  });
+
   it("keeps the signed PDF once, as a server row read by owners and admins only", async () => {
     const contact = await newContact(member, org, "נועה");
     const sent = await send(member, org, contact);

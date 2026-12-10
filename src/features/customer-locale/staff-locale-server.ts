@@ -5,6 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
 
 import { BASE_LOCALE, isCustomerLocale, type CustomerLocale } from "./locale";
+import { keptPdfLocale } from "./pdf";
 
 type Client = SupabaseClient<Database>;
 
@@ -49,4 +50,27 @@ export async function staffCustomerLocale(
     // a thrown read answers Hebrew: the PDF is still made
   }
   return BASE_LOCALE;
+}
+
+/**
+ * Owner (690) ב: the language a remake of this document's stored PDF is rendered in, the one its file was originally made in
+ * (public.pdf_kept_locale, 021471, with the person's own session: kept even after the file itself was removed). A file made
+ * before 021471, a document the session cannot read and any read error answer Hebrew.
+ */
+export async function keptDocumentPdfLocale(
+  supabase: Client,
+  orgId: string,
+  doc: { quoteId?: string; orderId?: string; signatureDocumentId?: string },
+): Promise<CustomerLocale> {
+  try {
+    const { data, error } = await supabase.rpc("pdf_kept_locale", {
+      p_org: orgId,
+      p_quote: doc.quoteId ?? null,
+      p_order: doc.orderId ?? null,
+      p_signature_document: doc.signatureDocumentId ?? null,
+    });
+    return error ? BASE_LOCALE : keptPdfLocale(data);
+  } catch {
+    return BASE_LOCALE;
+  }
 }

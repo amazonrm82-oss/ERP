@@ -3,11 +3,11 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { legalTranslationLines, pdfFileName, pdfLocaleFields, pdfLocaleFor } from "@/features/customer-locale/pdf";
+import { keptPdfLocale, legalTranslationLines, PDF_LOCALE_HEADER, pdfFileName, pdfLocaleFields, pdfLocaleFor } from "@/features/customer-locale/pdf";
 import { ACCEPTED_REMAKE_SUFFIX } from "@/features/quotes/decision";
 import { SENT_REMAKE_SUFFIX } from "@/features/quotes/sent-state";
 import { signaturePdfLocale } from "@/features/signatures/pdf";
-import { staffCustomerLocale } from "@/features/customer-locale/staff-locale-server";
+import { keptDocumentPdfLocale, staffCustomerLocale } from "@/features/customer-locale/staff-locale-server";
 import { customerTexts } from "@/features/customer-locale/texts";
 
 // HEB-07 (681) ב: what a PDF takes from the customer's language, and how staff paths find that language without a migration.
@@ -87,31 +87,73 @@ describe("HEB-07 (681) ב: a PDF's language fields", () => {
     expect(lines.map((line) => line.text)).toEqual(["Translation (draft): I agree.", "The Hebrew wording is the binding version."]);
   });
 
-  it("a first stored file follows the customer; a remake of a stored file is always Hebrew", () => {
+  it("owner (690) ב: a first stored file follows the customer; a remake is made in the language its file was made in", () => {
     expect(pdfLocaleFor(false, "en")).toBe("en");
     expect(pdfLocaleFor(false, undefined)).toBe("he");
+    expect(pdfLocaleFor(false, "he", "en")).toBe("he");
+    // a remake: the kept language, whatever the customer prefers today
+    expect(pdfLocaleFor(true, "he", "en")).toBe("en");
+    expect(pdfLocaleFor(true, "en", "he")).toBe("he");
+    // nothing kept (a file made before 021471), or a language we have no file for: Hebrew
     expect(pdfLocaleFor(true, "en")).toBe("he");
-    expect(pdfLocaleFor(true, "he")).toBe("he");
+    expect(pdfLocaleFor(true, "en", null)).toBe("he");
+    expect(pdfLocaleFor(true, "en", "fr")).toBe("he");
+    expect(pdfLocaleFor(true, "en", "constructor")).toBe("he");
+    expect(keptPdfLocale("en")).toBe("en");
+    expect(keptPdfLocale(undefined)).toBe("he");
   });
 
-  it("the remake paths of a quote PDF are written in Hebrew (owner (681) ב: stored PDFs are never made again in another language)", () => {
-    const source = readFileSync(join(__dirname, "../../src/features/quotes/pdf-server.ts"), "utf8");
+  it("the kept language is read with the person's own session; an error or a throw answers Hebrew", async () => {
+    const calls: unknown[] = [];
+    const answer = (result: unknown) =>
+      ({
+        rpc: async (name: string, args: unknown) => {
+          calls.push({ name, args });
+          if (result instanceof Error) throw result;
+          return result;
+        },
+      }) as unknown as Parameters<typeof keptDocumentPdfLocale>[0];
+    expect(await keptDocumentPdfLocale(answer({ data: "en", error: null }), "o", { quoteId: "q" })).toBe("en");
+    expect(calls[0]).toEqual({ name: "pdf_kept_locale", args: { p_org: "o", p_quote: "q", p_order: null, p_signature_document: null } });
+    expect(await keptDocumentPdfLocale(answer({ data: null, error: null }), "o", { orderId: "x" })).toBe("he");
+    expect(await keptDocumentPdfLocale(answer({ data: "en", error: { message: "boom" } }), "o", { signatureDocumentId: "s" })).toBe("he");
+    expect(await keptDocumentPdfLocale(answer(new Error("down")), "o", { quoteId: "q" })).toBe("he");
+  });
+
+  it("the remake paths read the kept language, and every staff writer sends the rendered language to the database", () => {
+    const read = (path: string) => readFileSync(join(__dirname, "../../src/features", path), "utf8");
+    const quotes = read("quotes/pdf-server.ts");
     const body = (name: string) => {
-      const start = source.indexOf(`async function ${name}(`);
-      const next = source.indexOf("\nexport ", start + 1);
-      const next2 = source.indexOf("\nasync function ", start + 1);
-      const end = [next, next2].filter((n) => n > 0).sort((a, b) => a - b)[0] ?? source.length;
-      return source.slice(start, end);
+      const start = quotes.indexOf(`async function ${name}(`);
+      const next = quotes.indexOf("\nexport ", start + 1);
+      const next2 = quotes.indexOf("\nasync function ", start + 1);
+      const end = [next, next2].filter((n) => n > 0).sort((a, b) => a - b)[0] ?? quotes.length;
+      return quotes.slice(start, end);
     };
-    // remadeQuoteDocument and remakeLegacyQuotePdf never read the customer's language
-    for (const name of ["remadeQuoteDocument", "remakeLegacyQuotePdf"]) {
-      expect(body(name), name).not.toMatch(/quoteCustomerLocale|locale/);
+    // the remade document never asks the customer's language today; its callers pass the kept one
+    expect(body("remadeQuoteDocument")).not.toMatch(/quoteCustomerLocale|staffCustomerLocale/);
+    expect(body("remakeLegacyQuotePdf")).toContain("keptDocumentPdfLocale(");
+    expect(body("remakeLegacyQuotePdf")).not.toMatch(/quoteCustomerLocale/);
+    expect(body("storeQuotePdf")).toContain("keptDocumentPdfLocale(");
+    expect(read("orders/pdf-server.ts")).toContain("keptDocumentPdfLocale(");
+    expect(read("signatures/pdf-server.ts")).toMatch(/if \(source\.textErased\) return pdfLocaleFor\(true, undefined, await keptDocumentPdfLocale\(/);
+    // the four staff writers send the language in the header the database reads; the customer's writers never do
+    for (const [file, rpc] of [
+      ["quotes/pdf-store-server.ts", "quote_pdf_store"],
+      ["quotes/signed-pdf-server.ts", "quote_signed_pdf_store"],
+      ["orders/pdf-store-server.ts", "order_pdf_store"],
+      ["signatures/pdf-server.ts", "signature_pdf_store"],
+    ]) {
+      expect(read(file), file).toMatch(new RegExp(`rpc\\("${rpc}", \\{ \\.\\.\\.args, p_path: path \\}\\)\\.setHeader\\(PDF_LOCALE_HEADER, input\\.locale\\)`));
     }
-    // storeQuotePdf asks pdfLocaleFor with the remake flag
-    expect(body("storeQuotePdf")).toContain("pdfLocaleFor(remake,");
-    expect(readFileSync(join(__dirname, "../../src/features/orders/pdf-server.ts"), "utf8")).toContain("pdfLocaleFor(remake,");
-    // a staff signed-document PDF made again after a privacy erasure changed its text stays Hebrew
-    expect(readFileSync(join(__dirname, "../../src/features/signatures/pdf-server.ts"), "utf8")).toContain("pdfLocaleFor(input.source.textErased,");
+    for (const [file, rpc] of [
+      ["quotes/signed-pdf-server.ts", "quote_signed_pdf_public_store"],
+      ["signatures/pdf-server.ts", "signature_pdf_public_store"],
+    ]) {
+      const line = read(file).split("\n").find((l) => l.includes(`"${rpc}"`)) ?? "";
+      expect(line, file).not.toContain("setHeader");
+    }
+    expect(PDF_LOCALE_HEADER).toBe("x-crm-pdf-locale");
     // the Hebrew remake words of the language file are the old constants
     expect(customerTexts("he").pdf.remadeAsSent).toBe(SENT_REMAKE_SUFFIX);
     expect(customerTexts("he").pdf.remadeAsAccepted).toBe(ACCEPTED_REMAKE_SUFFIX);

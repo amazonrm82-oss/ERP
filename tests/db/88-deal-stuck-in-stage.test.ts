@@ -428,6 +428,9 @@ const RERUN = [
   migrationFile("_marketing_envelope_customer_locale.sql"),
   // HEB-07 (681) ב redefines public.signature_pdf_public() last (the signed PDF's language)
   migrationFile("_signature_pdf_locale.sql"),
+  // HEB-07 (690) ב redefines the six PDF writers last (the language kept with the file) and validates files_pdf_locale
+  migrationFile("_pdf_locale_stored.sql"),
+  migrationFile("_pdf_locale_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

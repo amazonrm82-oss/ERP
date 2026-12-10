@@ -2,7 +2,7 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { staffCustomerLocale } from "@/features/customer-locale/staff-locale-server";
+import { keptDocumentPdfLocale, staffCustomerLocale } from "@/features/customer-locale/staff-locale-server";
 import { pdfLocaleFor } from "@/features/customer-locale/pdf";
 import { loadPdfLogo } from "@/features/pdf/logo";
 import { renderPdf } from "@/features/pdf/render";
@@ -98,11 +98,14 @@ export async function storeOrderPdf(
     const data = await getOrderDocumentData(orgId, current, org.data.name);
     // PKG-06 (owner (172) ב): the PDF that a service recipient's erasure removed is made again with the remake's footer
     const remake = await recipientPdfRemakePending(supabase, orgId, { orderId: current.id });
-    // HEB-07 (681) ב: the PDF in the customer's language, read with the person's own session (Hebrew when unknown). The
-    // recipient-erasure remake replaces a stored file, so it stays Hebrew (pdfLocaleFor). A NEW VERSION after the delivery
-    // date, shipping address or notes changed is a new document, not a stored one made again, so it follows the customer's
-    // language as it is today (an earlier Hebrew version stays as it is).
-    const locale = pdfLocaleFor(remake, await staffCustomerLocale(supabase, orgId, { contactId: current.contactId, dealId: current.dealId }));
+    // HEB-07 (681) ב: the PDF in the customer's language, read with the person's own session (Hebrew when unknown). Owner
+    // (690) ב: the recipient-erasure remake replaces a stored file, so it is made in the language that file was made in
+    // (pdfLocaleFor, the kept language). A NEW VERSION after the delivery date, shipping address or notes changed is a new
+    // document, not a stored one made again, so it follows the customer's language as it is today (an earlier version stays
+    // as it is).
+    const locale = remake
+      ? pdfLocaleFor(true, undefined, await keptDocumentPdfLocale(supabase, orgId, { orderId: current.id }))
+      : pdfLocaleFor(false, await staffCustomerLocale(supabase, orgId, { contactId: current.contactId, dealId: current.dealId }));
     const note = remake ? remadeNote(new Date(), org.data.timezone || TIME_ZONE, locale) : null;
     const bytes = await renderPdf(orderPdfDocument(data, await loadPdfLogo(data.logoUrl), { remadeNote: note, locale }));
 
@@ -113,6 +116,7 @@ export async function storeOrderPdf(
       bytes,
       name: orderPdfFileName(current.numberDisplay, locale),
       contentStamp: current.pdfContentChangedAt ?? null,
+      locale,
     });
     if (stored.ok) return { ok: true, fileId: stored.fileId };
     if (!stored.changed) return { ok: false, message: stored.busy ? IN_PROGRESS : stored.message };

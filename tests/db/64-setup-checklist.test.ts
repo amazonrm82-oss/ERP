@@ -1198,6 +1198,12 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_marketing_envelope_customer_locale.sql",
       // HEB-07 (681) ב redefines public.signature_pdf_public() of _signature_documents.sql last (the signed PDF's language)
       "_signature_pdf_locale.sql",
+      // HEB-07 (690) ב redefines the six PDF writers (public.quote_pdf_store() of _recipient_erase_pdfs.sql,
+      // order_pdf_store() of _order_pdf_versions.sql, quote_signed_pdf_store() and signature_pdf_store() of
+      // _in_person_signing.sql, quote_signed_pdf_public_store() of _quote_signed_pdf.sql and signature_pdf_public_store() of
+      // _signature_documents.sql) last (the language kept with the file), and validates files_pdf_locale after it
+      "_pdf_locale_stored.sql",
+      "_pdf_locale_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

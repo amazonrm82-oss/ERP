@@ -133,8 +133,8 @@ export async function makeSignedDocumentPdfAction(orgId: string, kind: string, r
   }
   const read = readSignedDocumentSource(data);
   if ("problem" in read) return fail("החתימה השמורה אינה תקינה, לא ניתן ליצור PDF חתום.");
-  // HEB-07 (681) ב: in the customer's language (read with the person's own session)
-  const locale = await signatureDocumentLocale(context.supabase, orgId, docId);
+  // HEB-07 (681) ב: in the customer's language (read with the person's own session); (690) ב: a remake in its file's language
+  const locale = await signatureDocumentLocale(context.supabase, orgId, docId, read.source);
   const stored = await writeSignedDocumentPdfAsServer({ orgId, docId, userId: context.user.id, source: read.source, locale });
   if (!stored.ok) return fail(stored.message);
   revalidatePath(recordPath(orgId, kind, recordId));
