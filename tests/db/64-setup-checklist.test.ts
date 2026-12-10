@@ -1188,6 +1188,11 @@ describe("setup checklist and sample data (USR-04)", () => {
       // HEB-07 part two redefines the template choosers (CAL-12, PKG-03, SGN-03, QUO-18, COL-07, RET-02, SPD-04, DOC-15),
       // app.email_compose_core() and app.sms_compose_core() last (the customer's language)
       "_customer_locale_templates.sql",
+      // HEB-07 (675) ב redefines quote_public(), order_public(), signature_public(), document_public() and
+      // booking_manage_public() of _customer_locale_pages.sql last (the language kept on the link)
+      "_customer_locale_kept.sql",
+      // HEB-07 (678) ב redefines app.template_locale_ok() of _customer_locale_templates.sql last (English only for English)
+      "_customer_locale_strict_templates.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

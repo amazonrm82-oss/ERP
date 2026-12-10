@@ -420,6 +420,10 @@ const RERUN = [
   migrationFile("_customer_locale_pages.sql"),
   // HEB-07 part two redefines the template choosers and both composers last (the customer's language)
   migrationFile("_customer_locale_templates.sql"),
+  // HEB-07 (675) ב redefines the five page functions last (the language kept on the link)
+  migrationFile("_customer_locale_kept.sql"),
+  // HEB-07 (678) ב redefines app.template_locale_ok() last (English only for English)
+  migrationFile("_customer_locale_strict_templates.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
