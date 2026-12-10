@@ -6,7 +6,7 @@ import { cache } from "react";
 
 import { buttonClasses } from "@/components/ui/button";
 import { BrandScope } from "@/features/branding/components/brand-scope";
-import { HebrewOnlyNote, HebrewPart, LocaleRoot } from "@/features/customer-locale/components/locale-root";
+import { LocaleRoot } from "@/features/customer-locale/components/locale-root";
 import { customerFormat, resolveCustomerLocale } from "@/features/customer-locale/locale";
 import { LanguageSwitch } from "@/features/customer-locale/components/language-switch";
 import { customerTexts } from "@/features/customer-locale/texts";
@@ -15,7 +15,7 @@ import { PayButton } from "@/features/payment-links/components/pay-button";
 import { logoPublicUrl } from "@/features/branding/logo";
 import { PrintButton } from "@/features/print/components/print-button";
 import { QuoteAnswerArea } from "@/features/quotes/components/quote-answer-area";
-import { PublicPrivacyNotice } from "@/features/privacy-center/components/public-privacy-notice";
+import { LocalePrivacyNotice } from "@/features/customer-locale/components/privacy-notice";
 import { QuoteQuestionForm } from "@/features/quotes/components/quote-question-form";
 import { QuoteDocument } from "@/features/quotes/components/quote-document";
 import { publicQuotePdfPath } from "@/features/quotes/public";
@@ -276,10 +276,7 @@ export default async function PublicQuotePage({ params, searchParams }: Props) {
               contact only as the quote's design shows it */}
           {fingerprint || page.quote.status === "sent" || page.quote.status === "viewed" || page.quote.status === "accepted" ? (
             <>
-              <HebrewOnlyNote text={tx.legal.translationNote} className="text-sm text-ink-soft print:hidden" />
-              <HebrewPart locale={locale}>
-                <PublicPrivacyNotice contact={{ business: page.business.name, email: page.design.showBusinessDetails ? page.business.email : null, phone: page.design.showBusinessDetails ? page.business.phone : null }} className="text-sm leading-relaxed text-ink-soft print:hidden" />
-              </HebrewPart>
+              <LocalePrivacyNotice locale={locale} contact={{ business: page.business.name, email: page.design.showBusinessDetails ? page.business.email : null, phone: page.design.showBusinessDetails ? page.business.phone : null }} className="text-sm leading-relaxed text-ink-soft print:hidden" />
             </>
           ) : null}
           <PublicPageFooter builtWith={page.builtWith} className="print:hidden" locale={locale} />

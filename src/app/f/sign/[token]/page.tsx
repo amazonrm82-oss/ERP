@@ -3,15 +3,15 @@ import { headers } from "next/headers";
 
 import { NoteText } from "@/features/activities/components/note-text";
 import { BrandScope } from "@/features/branding/components/brand-scope";
-import { HebrewOnlyNote, HebrewPart, LocaleRoot } from "@/features/customer-locale/components/locale-root";
-import { resolveCustomerLocale, typedDir } from "@/features/customer-locale/locale";
+import { LocaleRoot } from "@/features/customer-locale/components/locale-root";
+import { BASE_LOCALE, localeTag, resolveCustomerLocale, typedDir } from "@/features/customer-locale/locale";
 import { LanguageSwitch } from "@/features/customer-locale/components/language-switch";
 import { customerTexts } from "@/features/customer-locale/texts";
 import { PublicBrandHeader, PublicPageFooter } from "@/features/branding/components/public-page";
 import { logoPublicUrl } from "@/features/branding/logo";
 import { isPreviewBotRequest } from "@/features/link-preview/bot-request";
 import { SignPanel } from "@/features/signatures/components/sign-panel";
-import { PublicPrivacyNotice } from "@/features/privacy-center/components/public-privacy-notice";
+import { LocalePrivacyNotice } from "@/features/customer-locale/components/privacy-notice";
 import { publicSignaturePdfPath, signatureDateText, signatureDayText } from "@/features/signatures/public";
 import { getPublicSignature } from "@/features/signatures/public-server";
 import { clientIp } from "@/lib/keyed-ip-hash";
@@ -56,7 +56,7 @@ export default async function PublicSignaturePage({ params, searchParams }: Prop
   const tx = customerTexts(locale);
   const s = tx.sign;
   // the dates in the customer's language (Hebrew = as before)
-  const dateTag = locale === "en" ? "en-IL" : undefined;
+  const dateTag = locale === BASE_LOCALE ? undefined : localeTag(locale);
   const contact = (business: string, phone: string | null) => (
     <p className="text-sm text-ink">
       {tx.common.contactPrefix}
@@ -134,10 +134,7 @@ export default async function PublicSignaturePage({ params, searchParams }: Prop
               <SignPanel token={token} fingerprint={page.fingerprint} fields={page.fields} locale={locale} />
               {/* LEGAL-2 (4): the privacy notice (section 11) */}
               <>
-                <HebrewOnlyNote text={tx.legal.translationNote} className="text-sm text-ink-soft print:hidden" />
-                <HebrewPart locale={locale}>
-                  <PublicPrivacyNotice contact={{ business: page.business, email: null, phone: page.phone }} className="text-sm leading-relaxed text-ink-soft" />
-                </HebrewPart>
+                <LocalePrivacyNotice locale={locale} contact={{ business: page.business, email: null, phone: page.phone }} className="text-sm leading-relaxed text-ink-soft" />
               </>
             </>
           ) : null}

@@ -5,7 +5,7 @@ import { headers } from "next/headers";
 import { cache } from "react";
 
 import { BrandScope } from "@/features/branding/components/brand-scope";
-import { HebrewOnlyNote, HebrewPart, LocaleRoot } from "@/features/customer-locale/components/locale-root";
+import { LocaleRoot } from "@/features/customer-locale/components/locale-root";
 import { customerFormat, resolveCustomerLocale } from "@/features/customer-locale/locale";
 import { LanguageSwitch } from "@/features/customer-locale/components/language-switch";
 import { customerTexts } from "@/features/customer-locale/texts";
@@ -18,7 +18,7 @@ import { getPublicOrder } from "@/features/orders/public-server";
 import { PrintButton } from "@/features/print/components/print-button";
 import { buttonClasses } from "@/components/ui/button";
 import { QuoteDecisionPanel } from "@/features/quotes/components/quote-decision-panel";
-import { PublicPrivacyNotice } from "@/features/privacy-center/components/public-privacy-notice";
+import { LocalePrivacyNotice } from "@/features/customer-locale/components/privacy-notice";
 import { clientIp } from "@/lib/keyed-ip-hash";
 import { BotPreviewPage } from "@/features/link-preview/components/bot-preview-page";
 import { botPreviewMetadata } from "@/features/link-preview/bot-preview";
@@ -180,10 +180,7 @@ export default async function PublicOrderPage({ params, searchParams }: Props) {
               <QuoteDecisionPanel token={token} fingerprint={page.fingerprint} subject="order" locale={locale} />
               {/* LEGAL-2 (4): the privacy notice (section 11); the contact only as the design shows it */}
               <>
-                <HebrewOnlyNote text={tx.legal.translationNote} className="text-sm text-ink-soft print:hidden" />
-                <HebrewPart locale={locale}>
-                  <PublicPrivacyNotice contact={{ business: page.business.name, email: page.design.showBusinessDetails ? page.business.email : null, phone: page.design.showBusinessDetails ? page.business.phone : null }} className="text-sm leading-relaxed text-ink-soft print:hidden" />
-                </HebrewPart>
+                <LocalePrivacyNotice locale={locale} contact={{ business: page.business.name, email: page.design.showBusinessDetails ? page.business.email : null, phone: page.design.showBusinessDetails ? page.business.phone : null }} className="text-sm leading-relaxed text-ink-soft print:hidden" />
               </>
             </>
           ) : null}

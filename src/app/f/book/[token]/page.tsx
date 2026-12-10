@@ -7,14 +7,14 @@ import { cache } from "react";
 import { buttonClasses } from "@/components/ui/button";
 import { BackIcon, ForwardIcon } from "@/components/ui/icons";
 import { PublicBookingForm } from "@/features/booking/components/public-booking-form";
-import { PublicPrivacyNotice } from "@/features/privacy-center/components/public-privacy-notice";
+import { LocalePrivacyNotice } from "@/features/customer-locale/components/privacy-notice";
 import { publicBookingPath } from "@/features/booking/paths";
 import { addDays, fromParam, slotsByDay } from "@/features/booking/public";
 import { getPublicBooking } from "@/features/booking/public-server";
 import { clientIp } from "@/lib/keyed-ip-hash";
 import { BrandScope } from "@/features/branding/components/brand-scope";
 import { LanguageSwitch } from "@/features/customer-locale/components/language-switch";
-import { HebrewOnlyNote, HebrewPart, LocaleRoot } from "@/features/customer-locale/components/locale-root";
+import { LocaleRoot } from "@/features/customer-locale/components/locale-root";
 import { customerFormat, isCustomerLocale, resolveCustomerLocale, typedDir } from "@/features/customer-locale/locale";
 import { customerTexts } from "@/features/customer-locale/texts";
 import { PublicBrandHeader, PublicPageFooter } from "@/features/branding/components/public-page";
@@ -169,10 +169,7 @@ export default async function PublicBookingPage({ params, searchParams }: Props)
               <PublicBookingForm token={token} business={page.business} startsAt={picked} timeZone={page.timeZone} questions={page.questions} backHref={weekHref(page.from)} locale={locale} />
               {/* LEGAL-2 (4): the privacy notice (section 11) */}
               <>
-                <HebrewOnlyNote text={tx.legal.translationNote} className="text-sm text-ink-soft print:hidden" />
-                <HebrewPart locale={locale}>
-                  <PublicPrivacyNotice contact={page.notice ?? { business: page.business || null, email: null, phone: null }} className="text-sm leading-relaxed text-ink-soft" />
-                </HebrewPart>
+                <LocalePrivacyNotice locale={locale} contact={page.notice ?? { business: page.business || null, email: null, phone: null }} className="text-sm leading-relaxed text-ink-soft" />
               </>
             </section>
           ) : (

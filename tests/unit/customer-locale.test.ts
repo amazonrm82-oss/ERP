@@ -6,7 +6,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { LanguageSwitch } from "@/features/customer-locale/components/language-switch";
-import { HebrewOnlyNote, HebrewPart, LocaleRoot } from "@/features/customer-locale/components/locale-root";
+import { HebrewPart, LegalTranslation, LocaleRoot } from "@/features/customer-locale/components/locale-root";
+import { LocalePrivacyNotice } from "@/features/customer-locale/components/privacy-notice";
+import { LOCALE_FILES } from "@/features/customer-locale/locales";
 import { answeredLocale, customerFormat, languageHref, localReply, own, resolveCustomerLocale, typedDir } from "@/features/customer-locale/locale";
 import { CUSTOMER_TEXTS, EN_TEXTS_VERSION, relabel } from "@/features/customer-locale/texts";
 import { formatDate, formatMoney } from "@/lib/format";
@@ -179,8 +181,7 @@ describe("the page's root", () => {
     expect(typedDir("en")).toBe("auto");
     expect(typedDir("he")).toBeUndefined();
     expect(renderToStaticMarkup(createElement("p", { dir: typedDir("he") }, "x"))).toBe("<p>x</p>");
-    expect(renderToStaticMarkup(createElement(HebrewOnlyNote, { text: null }))).toBe("");
-    expect(renderToStaticMarkup(createElement(HebrewOnlyNote, { text: "In Hebrew only" }))).toBe('<p lang="en">In Hebrew only</p>');
+    expect(renderToStaticMarkup(createElement(LegalTranslation, { locale: "he" }, "x"))).toBe("");
   });
 });
 
@@ -219,5 +220,81 @@ describe("the language switch", () => {
       // no cookie is written on a customer page
       expect(source, page).not.toMatch(/cookies\(\)/);
     }
+  });
+});
+
+// owner (682) ב: a language is one translation file (src/features/customer-locale/locales), listed once in the registry
+describe("the language files", () => {
+  it("every file is listed under its own code, names itself, and only Hebrew and English exist for now", () => {
+    expect(Object.keys(LOCALE_FILES).sort()).toEqual(["en", "he"]);
+    for (const [code, file] of Object.entries(LOCALE_FILES)) {
+      expect(file.code).toBe(code);
+      expect(file.name.length).toBeGreaterThan(0);
+      expect(["rtl", "ltr"]).toContain(file.dir);
+      expect(file.tag.startsWith(code)).toBe(true);
+      expect(file.texts).toBe(CUSTOMER_TEXTS[code as keyof typeof CUSTOMER_TEXTS]);
+    }
+    // the base language carries no draft marker; every other file does
+    expect(LOCALE_FILES.he.version).toBeNull();
+    expect(LOCALE_FILES.en.version).toBe(EN_TEXTS_VERSION);
+  });
+
+  it("every file has every key of the base file, of the same kind (a new file that misses one fails here)", () => {
+    const base = shape(LOCALE_FILES.he.texts) as Record<string, Shape>;
+    const walk = (a: Shape, b: Shape, path: string) => {
+      if (a === "nullable") return expect(b, path).toBeDefined();
+      if (typeof a === "string" || typeof b === "string") return expect(b, path).toEqual(a);
+      expect(Object.keys(b).sort(), path).toEqual(Object.keys(a).sort());
+      for (const key of Object.keys(a)) walk(a[key], b[key], `${path}.${key}`);
+    };
+    for (const [code, file] of Object.entries(LOCALE_FILES)) walk(base, shape(file.texts), code);
+    // and the formats
+    for (const file of Object.values(LOCALE_FILES)) {
+      expect(Object.keys(file.format).sort()).toEqual(Object.keys(LOCALE_FILES.he.format).sort());
+    }
+  });
+
+  it("the language switch lists every file, each in its own name", () => {
+    const html = renderToStaticMarkup(createElement(LanguageSwitch, { locale: "he", path: "/f/quote/abc", query: {} }));
+    for (const file of Object.values(LOCALE_FILES)) expect(html).toContain(file.name);
+  });
+});
+
+// owner (680) ב: on an English page the legal wordings stay in Hebrew (what is agreed to and recorded) with a draft
+// translation under them and a line that the Hebrew wording is the binding one
+describe("legal wordings on an English page", () => {
+  it("a translation is marked as a draft and followed by the binding line; nothing on a Hebrew page", () => {
+    const en = renderToStaticMarkup(createElement(LegalTranslation, { locale: "en" }, CUSTOMER_TEXTS.en.sign.wordingTranslation));
+    expect(en).toContain("Translation (draft):");
+    expect(en).toContain("The Hebrew wording is the binding version.");
+    expect(en).toContain('lang="en"');
+    expect(en).toContain("I have read the document and I approve its content.");
+    expect(renderToStaticMarkup(createElement(LegalTranslation, { locale: "he" }, "anything"))).toBe("");
+    expect(CUSTOMER_TEXTS.he.legal.draftLabel).toBeNull();
+    expect(CUSTOMER_TEXTS.he.legal.binding).toBeNull();
+  });
+
+  it("the translations hold only the translation (the label and the binding line come from the dictionary)", () => {
+    for (const text of [CUSTOMER_TEXTS.en.decision.wordingTranslation, CUSTOMER_TEXTS.en.decision.orderWordingTranslation, CUSTOMER_TEXTS.en.sign.wordingTranslation]) {
+      expect(text).toBeTruthy();
+      expect(text).not.toMatch(/translation|draft|Hebrew/i);
+    }
+  });
+
+  it("the privacy notice: the Hebrew notice unchanged, then its draft translation with the business's contacts left to right", () => {
+    const contact = { business: "סטודיו נועה", email: "noa@example.com", phone: "03-5551234" };
+    const he = renderToStaticMarkup(createElement(LocalePrivacyNotice, { locale: "he", contact }));
+    expect(he).not.toContain("Translation");
+    const en = renderToStaticMarkup(createElement(LocalePrivacyNotice, { locale: "en", contact }));
+    // the Hebrew notice, marked as Hebrew, comes first and is the same as on a Hebrew page
+    expect(en.startsWith(`<div lang="he" dir="rtl">${he}</div>`)).toBe(true);
+    expect(en).toContain("Translation (draft):");
+    expect(en).toContain("The Hebrew wording is the binding version.");
+    expect(en).toContain("the business סטודיו נועה");
+    expect(en).toContain('<bdi dir="ltr">noa@example.com</bdi>');
+    // print:hidden of the notice goes to its translation too
+    const hidden = renderToStaticMarkup(createElement(LocalePrivacyNotice, { locale: "en", contact, className: "text-sm print:hidden" }));
+    expect(hidden).toMatch(/data-legal-translation=""/);
+    expect(hidden.match(/print:hidden/g)?.length).toBe(2);
   });
 });

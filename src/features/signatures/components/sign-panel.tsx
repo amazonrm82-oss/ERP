@@ -8,7 +8,7 @@ import { FormError, FormNotice } from "@/components/ui/feedback";
 import { DateField } from "@/components/ui/date-picker";
 import { Checkbox, SelectField, TextField } from "@/components/ui/field";
 import { signerValuesProblem, signerValuesToSend, SIGNER_VALUE_MAX, type SignerField } from "@/features/document-templates/signer-fields";
-import { HebrewPart } from "@/features/customer-locale/components/locale-root";
+import { HebrewPart, LegalTranslation } from "@/features/customer-locale/components/locale-root";
 import { localReply, type CustomerLocale } from "@/features/customer-locale/locale";
 import { customerTexts, type CustomerTexts } from "@/features/customer-locale/texts";
 import { SignaturePad } from "@/features/quotes/components/signature-pad";
@@ -139,11 +139,8 @@ export function SignPanel({ token, fingerprint, send, evidence, done, fields = [
         <HebrewPart locale={locale}>
           <Checkbox label={SIGN_WORDING} checked={agreed} onChange={(event) => setAgreed(event.currentTarget.checked)} />
         </HebrewPart>
-        {s.wordingTranslation ? (
-          <p lang="en" className="text-sm text-ink-soft">
-            {s.wordingTranslation}
-          </p>
-        ) : null}
+        {/* owner (680) ב: the draft translation, and that the Hebrew wording above is the binding one */}
+        <LegalTranslation locale={locale}>{s.wordingTranslation}</LegalTranslation>
         <p className="text-sm text-ink-soft">{evidence ?? s.evidence}</p>
         <FormError message={error} />
         <Button type="submit" loading={pending} disabled={!canSign}>

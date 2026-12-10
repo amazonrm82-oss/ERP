@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { FormError, FormNotice } from "@/components/ui/feedback";
 import { Checkbox, TextareaField, TextField } from "@/components/ui/field";
 
-import { HebrewPart } from "@/features/customer-locale/components/locale-root";
+import { HebrewPart, LegalTranslation } from "@/features/customer-locale/components/locale-root";
 import { localReply, type CustomerLocale } from "@/features/customer-locale/locale";
 import { customerTexts } from "@/features/customer-locale/texts";
 import { ORDER_ACCEPT_WORDING } from "@/features/orders/public";
@@ -168,11 +168,8 @@ export function QuoteDecisionPanel({ token, fingerprint, subject = "quote", choi
           <HebrewPart locale={locale}>
             <Checkbox label={texts.wording} checked={agreed} onChange={(event) => setAgreed(event.currentTarget.checked)} />
           </HebrewPart>
-          {wordingTranslation ? (
-            <p lang="en" className="text-sm text-ink-soft">
-              {wordingTranslation}
-            </p>
-          ) : null}
+          {/* owner (680) ב: the draft translation, and that the Hebrew wording above is the binding one */}
+          <LegalTranslation locale={locale}>{wordingTranslation}</LegalTranslation>
           <p className="text-sm text-ink-soft">{evidence ?? w.evidence}</p>
           <FormError message={error} />
           <div className="flex flex-wrap gap-2">

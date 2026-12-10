@@ -9,7 +9,7 @@ import { CalendarIcon, CheckIcon } from "@/components/ui/icons";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { collectAttribution } from "@/features/intake/attribution";
 import { HONEYPOT_FIELD, STARTED_AT_FIELD } from "@/features/intake/fields";
-import { customerFormat, localReply, type CustomerLocale } from "@/features/customer-locale/locale";
+import { customerFormat, langQuery, localReply, type CustomerLocale } from "@/features/customer-locale/locale";
 import { customerTexts } from "@/features/customer-locale/texts";
 import type { BookingQuestion } from "@/lib/database.types";
 import { zoneTime } from "@/lib/format";
@@ -159,7 +159,7 @@ export function Booked({
   const ref = useRef<HTMLDivElement>(null);
   const [origin] = useState(() => (typeof window === "undefined" ? "" : window.location.origin));
   // HEB-07: a booking made on the English page keeps its personal link in English (the booking may have no known customer)
-  const manageHref = confirmation?.manageToken ? `${bookingManagePath(confirmation.manageToken)}${locale === "en" ? "?lang=en" : ""}` : null;
+  const manageHref = confirmation?.manageToken ? `${bookingManagePath(confirmation.manageToken)}${langQuery(locale)}` : null;
   // one UID per confirmation, so downloading twice updates the same calendar entry
   const [uid] = useState(() => crypto.randomUUID());
   useEffect(() => ref.current?.focus(), []);
