@@ -3573,6 +3573,16 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `document_message:no_english_template` (`document_message:templates_full` first when the list is full and no English one exists)
   and the action then calls `public.document_english_template_missing`. (688) ב: the customer pages carry a language switch. The
   advisor's findings on `english_template_restore` and `document_english_template_missing` are expected.
+  Owner answers 680-684 and 689 (10 December 2026; migrations 021469-021470, applied by the lead in statement-boundary parts and md5
+  checked 10 December 2026; independent reviews and a delta review): (680) ב legal texts show a DRAFT English translation with a line
+  that the Hebrew wording binds (`LegalTranslation`, `LocalePrivacyNotice`); (681) ב the customer's quote, order and signed-document PDFs
+  are rendered LTR in English for an English customer, business-typed text kept as typed (`src/features/customer-locale/pdf.ts`); the
+  signed-document PDF's language comes from `public.signature_pdf_public`'s `locale` (021470, `app.customer_locale_kept`), never the
+  visitor; a staff render reads the language by the database rule (`staff-locale-server.ts`, an unreadable deal = Hebrew); a remade PDF
+  (erasure credit, legacy remake) stays Hebrew (owner question 690 open). (682) ב texts live in per-language files
+  (`src/features/customer-locale/locales/`), a new language is one more file. (684) ב the marketing envelope of both composers follows
+  `app.customer_locale(org, contact, lead)`, (689) א field values follow the template's language (test 352 / 367 pins changed,
+  reviewed; `envelopeLanguage()` in `customer-language.ts`). Tests 64 and 88 end with `_signature_pdf_locale.sql`.
 - Owner answers 643-645 (7 December 2026; migrations 021453-021455; an independent review and a delta review): (643) ב shares copied by a
   lead conversion send no bell notice (`app.share_convert_copy` names the record; honoured only at trigger depth > 1) and their audit entry
   carries `conversion`; (644) ב a member changes a won deal's customer to one whose prices need approval only after an approval through
