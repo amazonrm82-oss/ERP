@@ -9,8 +9,15 @@
 -- known yet) on app.quote_links, app.order_links, app.signature_links, app.document_links and app.booking_manage_links
 -- (schema app, no grants, so no client reads or writes it). A BEFORE INSERT OR UPDATE trigger on each sets it from the live
 -- person whenever one is found (app.customer_locale_live, the rule of app.customer_locale, null when nobody is found), and
--- otherwise keeps what it held: the link is made while the customer is live, and every view of a quote, order, signature or
--- document page updates its link row (the view window), so the value follows a later change of the person's language too.
+-- otherwise keeps what it held. It runs only when it can matter (review 4): when the link is made (the customer is live
+-- then), on an update while the link holds no language yet, and when the person's language changes: an AFTER UPDATE OF
+-- preferred_locale trigger on contacts and leads (app.customer_locale_refresh_links, review 3) touches that person's link
+-- rows (at most 200 per link table, scoped by business) under the transaction setting app.customer_locale_refresh, which
+-- makes the link triggers look again. A view of the page (which updates the link's window) reads nothing more. Chosen over
+-- refreshing in the purge path because a purge reaches the links through several cascades and detach triggers, while a
+-- change of language has one place; the cost of the language change is small and rare. Accepted: a link whose record
+-- changes its customer (a deal's contact replaced) keeps the old customer's language until the new one's language changes;
+-- while either is live, the live person wins on the page.
 -- The five page functions (bodies of 021464, one call each changed) answer app.customer_locale_kept: the live person's
 -- language while one is found, else the link's kept one, else Hebrew. Nothing else in their answers changes. Statement links
 -- cascade with their record, so statement_public is not changed. Links made before this file hold no language until their
@@ -81,7 +88,8 @@ end;
 $$;
 revoke all on function app.quote_links_keep_locale() from public, anon, authenticated, service_role;
 create or replace trigger quote_links_keep_locale before insert or update on app.quote_links
-  for each row execute function app.quote_links_keep_locale();
+  for each row when (new.customer_locale is null or current_setting('app.customer_locale_refresh', true) = 'on')
+  execute function app.quote_links_keep_locale();
 
 create or replace function app.order_links_keep_locale() returns trigger
 language plpgsql security definer
@@ -97,7 +105,8 @@ end;
 $$;
 revoke all on function app.order_links_keep_locale() from public, anon, authenticated, service_role;
 create or replace trigger order_links_keep_locale before insert or update on app.order_links
-  for each row execute function app.order_links_keep_locale();
+  for each row when (new.customer_locale is null or current_setting('app.customer_locale_refresh', true) = 'on')
+  execute function app.order_links_keep_locale();
 
 create or replace function app.signature_links_keep_locale() returns trigger
 language plpgsql security definer
@@ -113,7 +122,8 @@ end;
 $$;
 revoke all on function app.signature_links_keep_locale() from public, anon, authenticated, service_role;
 create or replace trigger signature_links_keep_locale before insert or update on app.signature_links
-  for each row execute function app.signature_links_keep_locale();
+  for each row when (new.customer_locale is null or current_setting('app.customer_locale_refresh', true) = 'on')
+  execute function app.signature_links_keep_locale();
 
 create or replace function app.document_links_keep_locale() returns trigger
 language plpgsql security definer
@@ -129,7 +139,8 @@ end;
 $$;
 revoke all on function app.document_links_keep_locale() from public, anon, authenticated, service_role;
 create or replace trigger document_links_keep_locale before insert or update on app.document_links
-  for each row execute function app.document_links_keep_locale();
+  for each row when (new.customer_locale is null or current_setting('app.customer_locale_refresh', true) = 'on')
+  execute function app.document_links_keep_locale();
 
 create or replace function app.booking_manage_links_keep_locale() returns trigger
 language plpgsql security definer
@@ -145,7 +156,95 @@ end;
 $$;
 revoke all on function app.booking_manage_links_keep_locale() from public, anon, authenticated, service_role;
 create or replace trigger booking_manage_links_keep_locale before insert or update on app.booking_manage_links
-  for each row execute function app.booking_manage_links_keep_locale();
+  for each row when (new.customer_locale is null or current_setting('app.customer_locale_refresh', true) = 'on')
+  execute function app.booking_manage_links_keep_locale();
+
+-- ----------------------------------------------------------------------------
+-- (675) ב, review 3: a person's language changed: their link rows look again (at most 200 per link table)
+-- ----------------------------------------------------------------------------
+create or replace function app.customer_locale_refresh_links(p_org uuid, p_contact uuid, p_lead uuid) returns void
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+begin
+  perform set_config('app.customer_locale_refresh', 'on', true);
+  begin
+    -- the deals whose contact the person is (a link on such a deal reads that contact)
+    update app.quote_links l set customer_locale = l.customer_locale
+     where l.organization_id = p_org and l.quote_id in (
+       select q.id from public.quotes q
+        where q.organization_id = p_org
+          and (q.contact_id = p_contact
+               or q.deal_id in (select d.id from public.deals d where d.organization_id = p_org and d.contact_id = p_contact))
+        limit 200);
+    update app.order_links l set customer_locale = l.customer_locale
+     where l.organization_id = p_org and l.order_id in (
+       select o.id from public.orders o
+        where o.organization_id = p_org
+          and (o.contact_id = p_contact
+               or o.deal_id in (select d.id from public.deals d where d.organization_id = p_org and d.contact_id = p_contact))
+        limit 200);
+    update app.signature_links l set customer_locale = l.customer_locale
+     where l.organization_id = p_org and l.document_id in (
+       select sd.id from public.signature_documents sd
+        where sd.organization_id = p_org
+          and (sd.contact_id = p_contact or sd.lead_id = p_lead
+               or sd.deal_id in (select d.id from public.deals d where d.organization_id = p_org and d.contact_id = p_contact))
+        limit 200);
+    update app.document_links l set customer_locale = l.customer_locale
+     where l.organization_id = p_org and l.document_id in (
+       select ad.id from public.accounting_documents ad
+        where ad.organization_id = p_org
+          and (ad.contact_id = p_contact
+               or ad.deal_id in (select d.id from public.deals d where d.organization_id = p_org and d.contact_id = p_contact))
+        limit 200);
+    update app.booking_manage_links l set customer_locale = l.customer_locale
+     where l.organization_id = p_org and l.meeting_id in (
+       select m.id from public.meetings m
+        where m.organization_id = p_org
+          and (m.contact_id = p_contact or m.lead_id = p_lead
+               or m.deal_id in (select d.id from public.deals d where d.organization_id = p_org and d.contact_id = p_contact))
+        limit 200);
+  exception
+    when deadlock_detected or serialization_failure or lock_not_available then
+      perform set_config('app.customer_locale_refresh', '', true);
+      raise;
+    when others then
+      -- never fails the person's save; the live person still decides on the page
+      raise warning 'customer_locale_refresh_links: % (business %)', sqlstate, p_org;
+  end;
+  perform set_config('app.customer_locale_refresh', '', true);
+end;
+$$;
+revoke all on function app.customer_locale_refresh_links(uuid, uuid, uuid) from public, anon, authenticated, service_role;
+
+create or replace function app.contacts_customer_locale_links() returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+begin
+  perform app.customer_locale_refresh_links(new.organization_id, new.id, null);
+  return null;
+end;
+$$;
+revoke all on function app.contacts_customer_locale_links() from public, anon, authenticated, service_role;
+create or replace trigger contacts_zz_customer_locale_links after update of preferred_locale on public.contacts
+  for each row when (old.preferred_locale is distinct from new.preferred_locale)
+  execute function app.contacts_customer_locale_links();
+
+create or replace function app.leads_customer_locale_links() returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+begin
+  perform app.customer_locale_refresh_links(new.organization_id, null, new.id);
+  return null;
+end;
+$$;
+revoke all on function app.leads_customer_locale_links() from public, anon, authenticated, service_role;
+create or replace trigger leads_zz_customer_locale_links after update of preferred_locale on public.leads
+  for each row when (old.preferred_locale is distinct from new.preferred_locale)
+  execute function app.leads_customer_locale_links();
 
 -- ----------------------------------------------------------------------------
 -- (675) ב: the five page functions, bodies of 021464 with only the language call changed (the kept language beside the

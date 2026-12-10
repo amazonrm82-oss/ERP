@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { asAdmin, asService, asUser, closePool, createOrg, createUser, defaultPipeline, pgError, type Query } from "./helpers";
@@ -77,11 +80,41 @@ describe("the customer's language kept on the link (HEB-07, (675) ב)", () => {
   it("the live person's language wins while one is found, and the link follows it", async () => {
     const c = await quoteFor("en");
     await asUser(owner.id, (q) => q("update public.contacts set preferred_locale = 'he' where id = $1", [c.contact]));
-    expect((await page(c.token)).locale).toBe("he");
-    // the view updated the link's window, so the link now keeps Hebrew
+    // review 3: the change of language refreshes the person's links at once (before any view)
     expect(await kept(c.quote)).toBe("he");
+    expect((await page(c.token)).locale).toBe("he");
     await purge(c.contact);
     expect((await page(c.token)).locale).toBe("he");
+  });
+
+  it("a change of language reaches the person's links, and only theirs (review 3)", async () => {
+    const mine = await quoteFor(null);
+    const other = await quoteFor(null);
+    expect(await kept(mine.quote)).toBe("he");
+    await asUser(owner.id, (q) => q("update public.contacts set preferred_locale = 'en' where id = $1", [mine.contact]));
+    expect(await kept(mine.quote)).toBe("en");
+    expect(await kept(other.quote)).toBe("he");
+    // the English customer purged right after: the page stays English
+    await purge(mine.contact);
+    expect((await page(mine.token)).locale).toBe("en");
+    // a write that does not change the language leaves the links alone
+    const before = await asAdmin(async (q) => (await one<{ x: string }>(q, "select xmin::text as x from app.quote_links where quote_id = $1", [other.quote])).x);
+    await asUser(owner.id, (q) => q("update public.contacts set first_name = 'Dina' where id = $1", [other.contact]));
+    const after = await asAdmin(async (q) => (await one<{ x: string }>(q, "select xmin::text as x from app.quote_links where quote_id = $1", [other.quote])).x);
+    expect(after).toBe(before);
+  });
+
+  it("the link triggers fire only when the language can matter (review 4)", async () => {
+    const defs = await asAdmin(async (q) =>
+      (
+        await q<{ def: string }>(
+          `select pg_get_triggerdef(g.oid) as def from pg_trigger g join pg_class c on c.oid = g.tgrelid join pg_namespace n on n.oid = c.relnamespace
+            where n.nspname = 'app' and g.tgname = c.relname || '_keep_locale'`,
+        )
+      ).rows,
+    );
+    expect(defs).toHaveLength(5);
+    for (const d of defs) expect(d.def).toContain("customer_locale IS NULL");
   });
 
   it("a link with no language kept (made before this file) falls back to Hebrew once the customer is gone", async () => {
@@ -137,11 +170,43 @@ describe("the customer's language kept on the link (HEB-07, (675) ב)", () => {
         )
       ).code,
     ).toBe("23514");
-    // a write of a wrong language is put back by the live customer's
-    await asAdmin((q) => q("update app.quote_links set customer_locale = 'he' where quote_id = $1", [c.quote]));
+    // a link with no language yet takes the live customer's on its next write
+    await asAdmin(async (q) => {
+      await q("set local session_replication_role = replica");
+      await q("update app.quote_links set customer_locale = null where quote_id = $1", [c.quote]);
+    });
+    await asAdmin((q) => q("update app.quote_links set customer_locale = null where quote_id = $1", [c.quote]));
     expect(await kept(c.quote)).toBe("en");
   });
 
+
+  it("the one-time fill keeps the live customer's language on old links and leaves filled rows alone (owner (686) א)", async () => {
+    const sql = readFileSync(join(process.cwd(), "supabase/migrations/20261006021468_customer_locale_backfill.sql"), "utf8");
+    const old = await quoteFor("en");
+    const filled = await quoteFor(null);
+    const orphan = await quoteFor("en");
+    await asAdmin(async (q) => {
+      await q("set local session_replication_role = replica");
+      // links made before 021466 hold no language; one row already filled by hand with another value
+      await q("update app.quote_links set customer_locale = null where quote_id = any ($1)", [[old.quote, orphan.quote]]);
+      await q("update app.quote_links set customer_locale = 'en' where quote_id = $1", [filled.quote]);
+    });
+    await purge(orphan.contact);
+    await asAdmin(async (q) => {
+      // nobody live on the orphan's deal any more: its deal keeps no contact
+      await q(sql);
+    });
+    expect(await kept(old.quote)).toBe("en");
+    expect(await kept(filled.quote)).toBe("en");
+    expect(await kept(orphan.quote)).toBeNull();
+    // running it again changes nothing
+    const before = await asAdmin(async (q) => (await one<{ x: string }>(q, "select xmin::text as x from app.quote_links where quote_id = $1", [old.quote])).x);
+    await asAdmin((q) => q(sql));
+    const after = await asAdmin(async (q) => (await one<{ x: string }>(q, "select xmin::text as x from app.quote_links where quote_id = $1", [old.quote])).x);
+    expect(after).toBe(before);
+    expect(sql).not.toMatch(/delete from/i);
+    expect(sql).not.toMatch(/^\s*drop/im);
+  });
   it("the five page functions answer the kept language; statement_public is unchanged", async () => {
     const rows = await asAdmin((q) =>
       q<{ name: string; src: string }>(
