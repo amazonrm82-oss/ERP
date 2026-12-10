@@ -942,6 +942,16 @@ describe("owner (472) ג: an imported document stays out of debt until an owner 
       ).z,
     );
     await asAdmin((q) => q("update public.organizations set timezone = $2 where id = $1", [org, zone]));
+    // no rest days, so the collection job's working-day rule passes on any weekday in that zone (as test 267)
+    await asAdmin((q) =>
+      q(
+        `insert into public.org_calendar_settings (organization_id, rest_weekdays, holidays_rest, holiday_eves_rest, rest_occasions)
+         values ($1, '{}', false, false, '{}')
+         on conflict (organization_id) do update set rest_weekdays = excluded.rest_weekdays, holidays_rest = excluded.holidays_rest,
+           holiday_eves_rest = excluded.holiday_eves_rest, rest_occasions = excluded.rest_occasions`,
+        [org],
+      ),
+    );
     [importedContact, handContact] = await asUser(owner.id, async (q) => [
       (await one<{ id: string }>(q, "insert into public.contacts (organization_id, first_name, owner_id) values ($1, 'מיובא', $2) returning id", [org, owner.id])).id,
       (await one<{ id: string }>(q, "insert into public.contacts (organization_id, first_name, owner_id) values ($1, 'ידני', $2) returning id", [org, owner.id])).id,
