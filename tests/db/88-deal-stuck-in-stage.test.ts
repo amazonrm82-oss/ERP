@@ -424,6 +424,8 @@ const RERUN = [
   migrationFile("_customer_locale_kept.sql"),
   // HEB-07 (678) ב redefines app.template_locale_ok() last (English only for English)
   migrationFile("_customer_locale_strict_templates.sql"),
+  // HEB-07 (684) ב redefines both composers last (the marketing envelope in the customer's language)
+  migrationFile("_marketing_envelope_customer_locale.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

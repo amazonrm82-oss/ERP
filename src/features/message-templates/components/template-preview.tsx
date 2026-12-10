@@ -71,7 +71,8 @@ export function TemplatePreview({ orgId, templates, userName, businessName, busi
       : {}),
   };
   // MSG-02 (owner (88)): a marketing message is shown as it would go out, with the parts the system adds
-  const envelope = template ? marketingEnvelope(template) : null;
+  // HEB-07 (684) ב: the envelope in the picked customer's language; with no customer picked, in the template's
+  const envelope = template ? marketingEnvelope({ ...template, locale: language ?? template.locale }) : null;
   const subject = envelope?.subject ? fillMessage(envelope.subject, values) : null;
   const body = envelope ? fillMessage(envelope.body, values) : "";
   const noUnsubscribeYet = body.includes(MARKETING_UNSUBSCRIBE_TOKEN);

@@ -70,7 +70,7 @@ function SendSmsForm({ orgId, kind, recordId, phone, templates: allTemplates, qu
   const template = templates.find((t) => t.id === templateId) ?? null;
   // a marketing message carries the business's address and phone (the envelope); warned and not sent while either is missing
   const envelopeText = template && template.messageType === "marketing" ? marketingEnvelopeMissingText(marketingEnvelopeMissing(values)) : null;
-  const preview = template ? smsPreview(template, values) : null;
+  const preview = template ? smsPreview(template, values, customerLanguage) : null;
   const languageText = template ? languageMismatchText(template.locale, customerLanguage) : null;
 
   function send() {

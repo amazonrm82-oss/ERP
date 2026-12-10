@@ -703,7 +703,24 @@ describe("HEB-07 part two: message templates in the customer's language", () => 
       });
     });
 
-    it("an English marketing SMS gets the envelope in English; a Hebrew one exactly as before", async () => {
+    // owner (684) ב (_marketing_envelope_customer_locale.sql): the envelope follows the CUSTOMER's language, whatever the
+    // template's; the template's own text and its values are untouched (the whole text is compared, the link's token masked)
+    const SENDER = "עסק הרכבה דו לשוני · 03-5550000 · הרצל 1, תל אביב";
+    const UNSUB = "https://mexuz.test/f/unsub/TOKEN";
+    const smsTo = async (c: string, t: string) => {
+      const answer = await compose(
+        await prepared({
+          channel: "sms",
+          message_type: "marketing",
+          template_id: t,
+          contact_id: c,
+          sent_by_user_id: owner.id,
+        }),
+      );
+      return String(answer.text).replace(/\/f\/unsub\/[A-Za-z0-9_-]{64}$/, "/f/unsub/TOKEN");
+    };
+
+    it("an English customer gets the envelope in English, with an English or a Hebrew template (684 ב)", async () => {
       const c = await contact(org, "en", "052-2220011");
       await granted(c);
       const en = await template(
@@ -711,30 +728,33 @@ describe("HEB-07 part two: message templates in the customer's language", () => 
         "Hello {שם פרטי}, something new.",
         "en",
       );
-      const answer = await compose(
-        await prepared({
-          channel: "sms",
-          message_type: "marketing",
-          template_id: en,
-          contact_id: c,
-          sent_by_user_id: owner.id,
-        }),
-      );
-      expect(String(answer.text)).toMatch(
-        /^פרסומת \| Advertisement: Hello Dana, something new\.\n\nעסק הרכבה דו לשוני · 03-5550000 · הרצל 1, תל אביב\nTo unsubscribe: https:\/\/mexuz\.test\/f\/unsub\/[A-Za-z0-9_-]{64}$/,
+      expect(await smsTo(c, en)).toBe(
+        `פרסומת | Advertisement: Hello Dana, something new.\n\n${SENDER}\nTo unsubscribe: ${UNSUB}`,
       );
       const he = await template("marketing", "שלום {שם פרטי}, יש חדש.", "he");
-      const hebrew = await compose(
-        await prepared({
-          channel: "sms",
-          message_type: "marketing",
-          template_id: he,
-          contact_id: c,
-          sent_by_user_id: owner.id,
-        }),
+      expect(await smsTo(c, he)).toBe(
+        `פרסומת | Advertisement: שלום Dana, יש חדש.\n\n${SENDER}\nTo unsubscribe: ${UNSUB}`,
       );
-      expect(String(hebrew.text)).toMatch(
-        /^פרסומת: שלום Dana, יש חדש\.\n\nעסק הרכבה דו לשוני · 03-5550000 · הרצל 1, תל אביב\nלהסרה מרשימת התפוצה: https:\/\/mexuz\.test\/f\/unsub\/[A-Za-z0-9_-]{64}$/,
+    });
+
+    it("a Hebrew customer gets the Hebrew envelope, also with an English template (684 ב); a Hebrew template as before", async () => {
+      const c = await contact(org, "he", "052-2220013");
+      await granted(c);
+      const en = await template(
+        "marketing",
+        "Hello {שם פרטי}, something new.",
+        "en",
+      );
+      expect(await smsTo(c, en)).toBe(
+        `פרסומת: Hello Dana, something new.\n\n${SENDER}\nלהסרה מרשימת התפוצה: ${UNSUB}`,
+      );
+      const he = await template("marketing", "שלום {שם פרטי}, יש חדש.", "he");
+      expect(await smsTo(c, he)).toBe(`פרסומת: שלום Dana, יש חדש.\n\n${SENDER}\nלהסרה מרשימת התפוצה: ${UNSUB}`);
+      // no preference at all is Hebrew too
+      const none = await contact(org, null, "052-2220014");
+      await granted(none);
+      expect(await smsTo(none, en)).toBe(
+        `פרסומת: Hello Dana, something new.\n\n${SENDER}\nלהסרה מרשימת התפוצה: ${UNSUB}`,
       );
     });
 
@@ -776,6 +796,57 @@ describe("HEB-07 part two: message templates in the customer's language", () => 
       expect(String(answer.text)).toMatch(
         /^Hello Dana, something new\.\n\nעסק הרכבה דו לשוני · 03-5550000 · הרצל 1, תל אביב\nTo unsubscribe: https:\/\/mexuz\.test\/f\/unsub\/[A-Za-z0-9_-]{64}$/,
       );
+    });
+
+    it("the email composer follows the customer's language too (684 ב): English customer + Hebrew template, Hebrew customer + English template", async () => {
+      const emailTemplate = (subject: string, body: string, locale: string) =>
+        asAdmin(
+          async (q) =>
+            (
+              await one<{ id: string }>(
+                q,
+                "insert into public.message_templates (organization_id, name, channel, message_type, subject, body, locale) values ($1, $2, 'email', 'marketing', $3, $4, $5) returning id",
+                [org, `e-${Math.random().toString(36).slice(2, 10)}`, subject, body, locale],
+              )
+            ).id,
+        );
+      const emailTo = async (c: string, t: string) => {
+        const job = await prepared({ channel: "email", message_type: "marketing", template_id: t, contact_id: c });
+        const answer = await asService(
+          async (q) =>
+            (await one<{ r: Answer }>(q, "select public.email_job_compose($1, $2, $3) as r", [job.id, job.lease, SITE])).r,
+        );
+        return {
+          subject: answer.subject,
+          text: String(answer.text).replace(/\/f\/unsub\/[A-Za-z0-9_-]{64}$/, "/f/unsub/TOKEN"),
+        };
+      };
+      const withEmailGrant = async (locale: string | null, phone: string) => {
+        const c = await contact(org, locale, phone);
+        await asAdmin((q) =>
+          q(
+            "insert into public.consents (organization_id, contact_id, channel, state, source, method) values ($1, $2, 'email', 'granted', 'manual', 'בשיחה')",
+            [org, c],
+          ),
+        );
+        return c;
+      };
+      const english = await withEmailGrant("en", "052-2220015");
+      const hebrew = await withEmailGrant("he", "052-2220016");
+      const he = await emailTemplate("חדש, {שם פרטי}", "שלום {שם פרטי}, יש חדש.", "he");
+      const en = await emailTemplate("News, {שם פרטי}", "Hello {שם פרטי}, something new.", "en");
+      expect(await emailTo(english, he)).toEqual({
+        subject: "פרסומת | Advertisement: חדש, Dana",
+        text: `שלום Dana, יש חדש.\n\n${SENDER}\nTo unsubscribe: ${UNSUB}`,
+      });
+      expect(await emailTo(hebrew, en)).toEqual({
+        subject: "פרסומת: News, Dana",
+        text: `Hello Dana, something new.\n\n${SENDER}\nלהסרה מרשימת התפוצה: ${UNSUB}`,
+      });
+      expect(await emailTo(hebrew, he)).toEqual({
+        subject: "פרסומת: חדש, Dana",
+        text: `שלום Dana, יש חדש.\n\n${SENDER}\nלהסרה מרשימת התפוצה: ${UNSUB}`,
+      });
     });
   });
 });

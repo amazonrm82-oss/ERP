@@ -1,5 +1,5 @@
 {
-  "note": "HEB-07: marketingEnvelope() and the SQL envelopes (app.email_marketing_subject[_en], app.email_marketing_body[_en], app.sms_marketing_envelope[_en]) on the same cases. Hebrew cases must never change.",
+  "note": "HEB-07: marketingEnvelope() and the SQL envelopes (app.email_marketing_subject[_en], app.email_marketing_body[_en], app.sms_marketing_envelope[_en]) on the same cases. Hebrew cases must never change. Since owner (684) ב \"locale\" is the CUSTOMER's language (the composers pass app.customer_locale), not the template's.",
   "cases": [
     {
       "name": "Hebrew email",

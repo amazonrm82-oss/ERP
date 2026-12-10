@@ -31,7 +31,7 @@ export async function sendRecordSmsAction(orgId: string, kind: string, recordId:
   }
   const [setup, org] = await Promise.all([getRecordSmsSetup(orgId, kind, recordId), getOrgContext(orgId)]);
   const template = setup?.templates.find((t) => t.id === templateId);
-  if (setup && template && smsPreview(template, { ...setup.values, userName: org.user.displayName, businessName: org.org.name }).tooLong) {
+  if (setup && template && smsPreview(template, { ...setup.values, userName: org.user.displayName, businessName: org.org.name }, setup.customerLanguage).tooLong) {
     return fail(SMS_TOO_LONG);
   }
   const { data, error } = await context.supabase.rpc("record_sms_send", { p_org: orgId, p_kind: kind, p_record: recordId, p_template: templateId });

@@ -4,6 +4,7 @@
 // again; these are the dialog's own rules and texts, kept equal to the database's (tests/unit/record-email.test.ts reads
 // the migration).
 
+import type { TemplateLanguage } from "@/features/message-templates/customer-language";
 import { marketingEnvelope } from "@/features/message-templates/envelope";
 import { fillMessage, unfilledMergeFields, type MergeValues } from "@/features/message-templates/fields";
 import type { MessageType } from "@/features/messaging/providers/types";
@@ -80,9 +81,13 @@ export type EmailPreview = { subject: string | null; body: string; unfilled: str
  * The email as the customer will get it: a marketing template inside the envelope the system adds (MSG-02, owner (88)),
  * then the record's values. A field the dialog has no value for stays as it is (the sender fills it).
  */
-export function emailPreview(template: Pick<CardTemplate, "messageType" | "subject" | "body" | "locale">, values: MergeValues): EmailPreview {
-  // HEB-07 (679) א: an English template is shown inside the English envelope, as it goes out
-  const envelope = marketingEnvelope({ channel: "email", messageType: template.messageType, subject: template.subject, body: template.body, locale: template.locale });
+export function emailPreview(
+  template: Pick<CardTemplate, "messageType" | "subject" | "body">,
+  values: MergeValues,
+  customerLanguage: TemplateLanguage = "he",
+): EmailPreview {
+  // HEB-07 (679) א, (684) ב: shown inside the envelope in the CUSTOMER's language, as it goes out (the composer's rule)
+  const envelope = marketingEnvelope({ channel: "email", messageType: template.messageType, subject: template.subject, body: template.body, locale: customerLanguage });
   const subject = envelope.subject ? fillMessage(envelope.subject, values) : null;
   const body = fillMessage(envelope.body, values);
   return { subject, body, unfilled: unfilledMergeFields(`${subject ?? ""}\n${body}`), marketing: template.messageType === "marketing" };

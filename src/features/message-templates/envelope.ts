@@ -17,7 +17,8 @@ export const MARKETING_SENDER_LINE = "{שם העסק} · {טלפון העסק} �
 export const MARKETING_UNSUBSCRIBE_TOKEN = "{קישור הסרה}";
 export const MARKETING_UNSUBSCRIBE_LINE = `להסרה מרשימת התפוצה: ${MARKETING_UNSUBSCRIBE_TOKEN}`;
 
-// HEB-07 (owner (533) ב): a template whose locale is 'en' gets the same parts in English (DRAFT wording). The prefix keeps the
+// HEB-07 (owner (533) ב, (684) ב): a message to a customer who prefers English gets the same parts in English (DRAFT
+// wording), whatever the template's language; anyone else gets the Hebrew parts, also with an English template. The prefix keeps the
 // word the law requires, "פרסומת | Advertisement: " (until the owner answers question 668). Only a text that already starts
 // with "פרסומת" counts as marked; one that starts with "advertisement" (any letter case) gets "פרסומת | " in front, never a
 // second "Advertisement". The sender line is the same merge fields. The Hebrew parts never change.
@@ -31,7 +32,7 @@ export type EnvelopeInput = {
   messageType: MessageType;
   subject: string | null;
   body: string;
-  /** The template's locale; only "en" changes the wording. */
+  /** The CUSTOMER's language (owner (684) ב: the envelope follows the customer, not the template); only "en" changes the wording. */
   locale?: string | null;
 };
 export type EnvelopeOutput = { subject: string | null; body: string };

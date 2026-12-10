@@ -2,6 +2,7 @@
 // public.record_sms_send (migration sms_b_send), which judges everything again; these are the dialog's own rules and texts,
 // kept equal to the database's (tests/unit/record-sms.test.ts reads the migration). EML-02's shape, without attachments.
 
+import type { TemplateLanguage } from "@/features/message-templates/customer-language";
 import { marketingEnvelope } from "@/features/message-templates/envelope";
 import { fillMessage, unfilledMergeFields, type MergeValues } from "@/features/message-templates/fields";
 import { envelopedFilledProblem } from "@/features/message-templates/service-rule";
@@ -54,9 +55,9 @@ export type SmsPreview = { body: string; unfilled: string[]; marketing: boolean;
  * line and the unsubscribe line; MSG-02, owner (88) and (92)), then the record's values; and whether it passes the channel's cap
  * after filling (app.message_filled_problem: service 300, marketing 600). A field the dialog has no value for stays as it is.
  */
-export function smsPreview(template: Pick<CardTemplate, "messageType" | "body" | "locale">, values: MergeValues): SmsPreview {
-  // HEB-07 (679) א: an English template is shown inside the English envelope, as it goes out
-  const input = { channel: "sms" as const, messageType: template.messageType, subject: null, body: template.body, locale: template.locale };
+export function smsPreview(template: Pick<CardTemplate, "messageType" | "body">, values: MergeValues, customerLanguage: TemplateLanguage = "he"): SmsPreview {
+  // HEB-07 (679) א, (684) ב: shown inside the envelope in the CUSTOMER's language, as it goes out (the composer's rule)
+  const input = { channel: "sms" as const, messageType: template.messageType, subject: null, body: template.body, locale: customerLanguage };
   const body = fillMessage(marketingEnvelope(input).body, values);
   const tooLong = envelopedFilledProblem(input, (text) => fillMessage(text, values)) === "too_long";
   return { body, unfilled: unfilledMergeFields(body), marketing: template.messageType === "marketing", tooLong, ...smsParts(body) };

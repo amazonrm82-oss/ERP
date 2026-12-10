@@ -79,15 +79,24 @@ describe("the customer's template language", () => {
     expect(languageMismatchText("en", "he")).toContain("אנגלית");
   });
 
-  it("a card's preview of an English marketing template has the English envelope; a Hebrew one is unchanged", () => {
+  it("a card's preview has the envelope in the CUSTOMER's language, whatever the template's (684 ב)", () => {
     const values = { businessName: "Acme", businessPhone: "03-5555555", businessAddress: "Herzl 1" };
-    const english = emailPreview({ messageType: "marketing", subject: "News", body: "Hello", locale: "en" }, values);
+    // an English customer: the English envelope, with an English or a Hebrew template
+    const english = emailPreview({ messageType: "marketing", subject: "News", body: "Hello" }, values, "en");
     expect(english.subject?.startsWith(MARKETING_PREFIX_EN)).toBe(true);
+    const hebrewToEnglish = emailPreview({ messageType: "marketing", subject: "חדשות", body: "שלום" }, values, "en");
+    expect(hebrewToEnglish.subject).toBe(`${MARKETING_PREFIX_EN}חדשות`);
+    expect(hebrewToEnglish.body).toContain("To unsubscribe: {קישור הסרה}");
+    // a Hebrew customer (the default): the Hebrew envelope, also with an English template
     const hebrew = emailPreview({ messageType: "marketing", subject: "חדשות", body: "שלום" }, values);
-    expect(hebrew).toEqual(emailPreview({ messageType: "marketing", subject: "חדשות", body: "שלום", locale: "he" }, values));
+    expect(hebrew).toEqual(emailPreview({ messageType: "marketing", subject: "חדשות", body: "שלום" }, values, "he"));
     expect(hebrew.subject?.startsWith("פרסומת: ")).toBe(true);
-    const sms = smsPreview({ messageType: "marketing", body: "Hello", locale: "en" }, values);
-    expect(sms.body.startsWith(MARKETING_PREFIX_EN)).toBe(true);
+    const englishToHebrew = emailPreview({ messageType: "marketing", subject: "News", body: "Hello" }, values, "he");
+    expect(englishToHebrew.subject).toBe("פרסומת: News");
+    expect(englishToHebrew.body).toContain("להסרה מרשימת התפוצה: {קישור הסרה}");
+    const sms = smsPreview({ messageType: "marketing", body: "שלום" }, values, "en");
+    expect(sms.body.startsWith(`${MARKETING_PREFIX_EN}שלום`)).toBe(true);
+    expect(smsPreview({ messageType: "marketing", body: "Hello" }, values, "he").body.startsWith("פרסומת: Hello")).toBe(true);
   });
 
   it("the card setups read the customer's language with the user's session and list its templates first", () => {

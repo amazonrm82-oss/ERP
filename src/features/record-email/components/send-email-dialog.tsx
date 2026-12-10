@@ -85,7 +85,7 @@ function SendEmailForm({ orgId, kind, recordId, address, templates: allTemplates
   const template = templates.find((t) => t.id === templateId) ?? null;
   // a marketing message carries the business's address and phone (the envelope); warned and not sent while either is missing
   const envelopeText = template && template.messageType === "marketing" ? marketingEnvelopeMissingText(marketingEnvelopeMissing(values)) : null;
-  const preview = template ? emailPreview(template, values) : null;
+  const preview = template ? emailPreview(template, values, customerLanguage) : null;
   const languageText = template ? languageMismatchText(template.locale, customerLanguage) : null;
   // owner (198) ב: library files go with a marketing template and with a card's service template alike (a manual send
   // from the card only); a service email stays a service email, without the marketing envelope
