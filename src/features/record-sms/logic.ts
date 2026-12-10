@@ -54,8 +54,9 @@ export type SmsPreview = { body: string; unfilled: string[]; marketing: boolean;
  * line and the unsubscribe line; MSG-02, owner (88) and (92)), then the record's values; and whether it passes the channel's cap
  * after filling (app.message_filled_problem: service 300, marketing 600). A field the dialog has no value for stays as it is.
  */
-export function smsPreview(template: Pick<CardTemplate, "messageType" | "body">, values: MergeValues): SmsPreview {
-  const input = { channel: "sms" as const, messageType: template.messageType, subject: null, body: template.body };
+export function smsPreview(template: Pick<CardTemplate, "messageType" | "body" | "locale">, values: MergeValues): SmsPreview {
+  // HEB-07 (679) א: an English template is shown inside the English envelope, as it goes out
+  const input = { channel: "sms" as const, messageType: template.messageType, subject: null, body: template.body, locale: template.locale };
   const body = fillMessage(marketingEnvelope(input).body, values);
   const tooLong = envelopedFilledProblem(input, (text) => fillMessage(text, values)) === "too_long";
   return { body, unfilled: unfilledMergeFields(body), marketing: template.messageType === "marketing", tooLong, ...smsParts(body) };

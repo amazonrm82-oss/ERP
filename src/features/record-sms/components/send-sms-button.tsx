@@ -26,7 +26,8 @@ export async function SendSmsButton({ orgId, kind, recordId, userName, businessN
       kind={kind}
       recordId={recordId}
       phone={setup.phone}
-      templates={setup.templates.map((t) => ({ id: t.id, name: t.name, messageType: t.messageType, body: t.body }))}
+      templates={setup.templates.map((t) => ({ id: t.id, name: t.name, messageType: t.messageType, body: t.body, locale: t.locale }))}
+      customerLanguage={setup.customerLanguage}
       queued={setup.queued}
       values={{ ...setup.values, userName, businessName }}
       canManageTemplates={canManageTemplates}

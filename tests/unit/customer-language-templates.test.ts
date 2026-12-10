@@ -1,0 +1,99 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { describe, expect, it } from "vitest";
+
+import {
+  customerLanguageFirst,
+  customerTemplateLanguage,
+  languageMismatchText,
+  systemTemplateFor,
+  templateLanguageOk,
+} from "@/features/message-templates/customer-language";
+import { MARKETING_PREFIX_EN } from "@/features/message-templates/envelope";
+import { emailPreview } from "@/features/record-email/logic";
+import { smsPreview } from "@/features/record-sms/logic";
+
+// HEB-07, owner (679) א: a template's preview on a customer's card is in the customer's language, as the system would
+// choose it; the rule mirrors app.template_locale_ok (owner (678) ב, migration _customer_locale_strict_templates.sql).
+
+const t = (id: string, locale: string, extra: Partial<{ noticeKind: string | null; channel: string; isActive: boolean; messageType: string }> = {}) => ({
+  id,
+  name: id,
+  channel: "email",
+  messageType: "requested_document",
+  locale,
+  isActive: true,
+  noticeKind: null as string | null,
+  ...extra,
+});
+
+describe("the customer's template language", () => {
+  it("English only for a customer who prefers English; the rule matches the database's", () => {
+    expect(customerTemplateLanguage("en")).toBe("en");
+    for (const other of [null, undefined, "", "he", "ar", "ru", "fr"]) expect(customerTemplateLanguage(other)).toBe("he");
+    // = app.template_locale_ok (021467) on the same pairs as test 464
+    const pairs: [string | null, string | null, boolean][] = [
+      ["he", null, true],
+      ["he", "en", false],
+      ["en", "en", true],
+      ["en", "he", false],
+      ["en", null, false],
+      ["ar", "ar", true],
+      [null, "en", false],
+      [null, null, true],
+    ];
+    for (const [template, customer, ok] of pairs) expect(templateLanguageOk(template, customerTemplateLanguage(customer)), `${template}/${customer}`).toBe(ok);
+    const sql = readFileSync(join(process.cwd(), "supabase/migrations/20261006021467_customer_locale_strict_templates.sql"), "utf8");
+    expect(sql).toContain("when p_customer_locale is not distinct from 'en' then p_template_locale is not distinct from 'en'");
+  });
+
+  it("lists the customer's language first and keeps each group's order", () => {
+    const list = [t("a", "he"), t("b", "en"), t("c", "he"), t("d", "en")];
+    expect(customerLanguageFirst(list, "en").map((x) => x.id)).toEqual(["b", "d", "a", "c"]);
+    expect(customerLanguageFirst(list, "he").map((x) => x.id)).toEqual(["a", "c", "b", "d"]);
+  });
+
+  it("swaps a system template for the one in the customer's language, or none", () => {
+    const he = t("he", "he", { noticeKind: "document_link" });
+    const enOff = t("en-off", "en", { noticeKind: "document_link", isActive: false });
+    const en = t("en", "en", { noticeKind: "document_link" });
+    const smsEn = t("sms-en", "en", { noticeKind: "document_link", channel: "sms" });
+    const list = [he, enOff, smsEn, en];
+    expect(systemTemplateFor(list, he, "en")?.id).toBe("en");
+    expect(systemTemplateFor(list, he, "he")?.id).toBe("he");
+    expect(systemTemplateFor(list, en, "he")?.id).toBe("he");
+    // no active English one on this channel: nothing would be sent
+    expect(systemTemplateFor([he, enOff, smsEn], he, "en")).toBeNull();
+    // a template a person picks is shown as it is
+    const mine = t("mine", "he");
+    expect(systemTemplateFor(list, mine, "en")?.id).toBe("mine");
+  });
+
+  it("says when the picked card template is not in the customer's language", () => {
+    expect(languageMismatchText("en", "en")).toBeNull();
+    expect(languageMismatchText("he", "he")).toBeNull();
+    expect(languageMismatchText("he", "en")).toContain("אנגלית");
+    expect(languageMismatchText("en", "he")).toContain("אנגלית");
+  });
+
+  it("a card's preview of an English marketing template has the English envelope; a Hebrew one is unchanged", () => {
+    const values = { businessName: "Acme", businessPhone: "03-5555555", businessAddress: "Herzl 1" };
+    const english = emailPreview({ messageType: "marketing", subject: "News", body: "Hello", locale: "en" }, values);
+    expect(english.subject?.startsWith(MARKETING_PREFIX_EN)).toBe(true);
+    const hebrew = emailPreview({ messageType: "marketing", subject: "חדשות", body: "שלום" }, values);
+    expect(hebrew).toEqual(emailPreview({ messageType: "marketing", subject: "חדשות", body: "שלום", locale: "he" }, values));
+    expect(hebrew.subject?.startsWith("פרסומת: ")).toBe(true);
+    const sms = smsPreview({ messageType: "marketing", body: "Hello", locale: "en" }, values);
+    expect(sms.body.startsWith(MARKETING_PREFIX_EN)).toBe(true);
+  });
+
+  it("the card setups read the customer's language with the user's session and list its templates first", () => {
+    for (const file of ["src/features/record-email/queries.ts", "src/features/record-sms/queries.ts"]) {
+      const source = readFileSync(join(process.cwd(), file), "utf8");
+      expect(source, file).toContain("preferred_locale");
+      expect(source, file).toContain("customerLanguageFirst(");
+      expect(source, file).not.toContain("supabase/service");
+    }
+  });
+});

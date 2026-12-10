@@ -10,6 +10,7 @@ import { SelectField } from "@/components/ui/field";
 import { ChatIcon } from "@/components/ui/icons";
 import { hiddenTemplatesText, splitCardTemplates } from "@/features/message-templates/card-fields";
 import type { MergeValues } from "@/features/message-templates/fields";
+import { languageMismatchText, type TemplateLanguage } from "@/features/message-templates/customer-language";
 import { messageTemplatesPath } from "@/features/message-templates/paths";
 import { marketingEnvelopeMissing, marketingEnvelopeMissingText } from "@/features/message-sending/marketing-details";
 import { MESSAGE_TYPE_LABELS } from "@/features/message-templates/templates";
@@ -18,7 +19,7 @@ import type { MessageType } from "@/features/messaging/providers/types";
 import { sendRecordSmsAction } from "../actions";
 import { queuedSmsStateText, SMS_TOO_LONG, smsPreview, type QueuedSms, type RecordSmsKind } from "../logic";
 
-type Template = { id: string; name: string; messageType: MessageType; body: string };
+type Template = { id: string; name: string; messageType: MessageType; body: string; locale?: string | null };
 
 type Props = {
   orgId: string;
@@ -30,6 +31,8 @@ type Props = {
   values: MergeValues;
   canManageTemplates: boolean;
   timeZone: string;
+  // HEB-07 (679) א: the customer's language (the templates in it are listed first)
+  customerLanguage?: TemplateLanguage;
 };
 
 const linkClass = "font-medium text-accent underline underline-offset-4 hover:text-accent-strong";
@@ -54,7 +57,7 @@ export function SendSmsDialog(props: Props) {
   );
 }
 
-function SendSmsForm({ orgId, kind, recordId, phone, templates: allTemplates, queued, values, canManageTemplates, timeZone, onClose }: Props & { onClose: () => void }) {
+function SendSmsForm({ orgId, kind, recordId, phone, templates: allTemplates, queued, values, canManageTemplates, timeZone, customerLanguage = "he", onClose }: Props & { onClose: () => void }) {
   // EML-02 (owner, 15 November 2026): a template holding a field the card does not fill is not offered at all; one line
   // says how many were left out (the database refuses such a template too)
   const { offered: templates, hidden } = splitCardTemplates(allTemplates);
@@ -68,6 +71,7 @@ function SendSmsForm({ orgId, kind, recordId, phone, templates: allTemplates, qu
   // a marketing message carries the business's address and phone (the envelope); warned and not sent while either is missing
   const envelopeText = template && template.messageType === "marketing" ? marketingEnvelopeMissingText(marketingEnvelopeMissing(values)) : null;
   const preview = template ? smsPreview(template, values) : null;
+  const languageText = template ? languageMismatchText(template.locale, customerLanguage) : null;
 
   function send() {
     if (!template || preview?.tooLong || envelopeText) return;
@@ -120,10 +124,13 @@ function SendSmsForm({ orgId, kind, recordId, phone, templates: allTemplates, qu
             ))}
           </SelectField>
           {hiddenText ? <p className="text-sm text-ink-soft">{hiddenText}</p> : null}
+          {languageText ? <p className="text-sm text-ink-soft">{languageText}</p> : null}
           <FormError message={envelopeText} />
           {preview ? (
             <div className="space-y-2 rounded-md border border-line bg-canvas px-3 py-3" aria-label="תצוגה מקדימה">
-              <p className="break-words whitespace-pre-wrap text-md text-ink">{preview.body}</p>
+              <p dir={template?.locale === "en" ? "auto" : undefined} className="break-words whitespace-pre-wrap text-md text-ink">
+                {preview.body}
+              </p>
               <p className="text-sm text-ink-soft">{preview.parts === 1 ? `${preview.characters} תווים, הודעה אחת` : `${preview.characters} תווים, ${preview.parts} הודעות`}</p>
             </div>
           ) : null}

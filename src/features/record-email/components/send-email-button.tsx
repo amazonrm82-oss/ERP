@@ -27,7 +27,8 @@ export async function SendEmailButton({ orgId, kind, recordId, userName, busines
       kind={kind}
       recordId={recordId}
       address={setup.address}
-      templates={setup.templates.map((t) => ({ id: t.id, name: t.name, messageType: t.messageType, subject: t.subject, body: t.body }))}
+      templates={setup.templates.map((t) => ({ id: t.id, name: t.name, messageType: t.messageType, subject: t.subject, body: t.body, locale: t.locale }))}
+      customerLanguage={setup.customerLanguage}
       files={setup.files}
       library={setup.library}
       queued={setup.queued}

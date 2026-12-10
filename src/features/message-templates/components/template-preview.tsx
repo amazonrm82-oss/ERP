@@ -7,6 +7,7 @@ import { SelectField } from "@/components/ui/field";
 import { SearchPicker, type SearchPickerChoice } from "@/components/ui/search-picker";
 
 import { previewPersonAction, searchPreviewRecordsAction, type PreviewPerson } from "../actions";
+import { customerTemplateLanguage, systemTemplateFor } from "../customer-language";
 import { marketingEnvelope, MARKETING_UNSUBSCRIBE_TOKEN } from "../envelope";
 import { fillMessage, unfilledMergeFields, type MergeValues } from "../fields";
 import type { MessageTemplate } from "../queries";
@@ -32,7 +33,13 @@ export function TemplatePreview({ orgId, templates, userName, businessName, busi
   const [failure, setFailure] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
-  const template = templates.find((item) => item.id === templateId) ?? null;
+  const picked = templates.find((item) => item.id === templateId) ?? null;
+  // HEB-07 (679) א: on a picked customer, a template the system sends itself is shown in the customer's language, the one the
+  // system would send (owner (678) ב: none in that language = nothing is sent)
+  const language = person ? customerTemplateLanguage(person.preferredLocale) : null;
+  const template = picked && language ? systemTemplateFor(templates, picked, language) : picked;
+  const swapped = picked !== null && template !== null && template.id !== picked.id;
+  const missing = picked !== null && template === null;
 
   function onPick(choice: SearchPickerChoice) {
     setFailure(null);
@@ -91,6 +98,20 @@ export function TemplatePreview({ orgId, templates, userName, businessName, busi
         />
       </div>
       <FormError message={failure} />
+      {swapped && template ? (
+        <p className="text-sm text-ink-soft" role="status">
+          {language === "en"
+            ? `הלקוח מעדיף אנגלית, ולכן המערכת תשלח לו את התבנית באנגלית: ${template.name}.`
+            : `הלקוח לא מעדיף אנגלית, ולכן המערכת תשלח לו את התבנית בעברית: ${template.name}.`}
+        </p>
+      ) : null}
+      {missing ? (
+        <p className="text-sm text-ink-soft" role="status">
+          {language === "en"
+            ? "הלקוח מעדיף אנגלית, ואין תבנית פעילה כזו באנגלית. ההודעה לא תישלח לו, ובעלים ומנהלי מערכת יקבלו התראה."
+            : "אין תבנית פעילה כזו בעברית, ולכן ההודעה לא תישלח ללקוח הזה."}
+        </p>
+      ) : null}
       {template ? (
         <div className="space-y-2 rounded-md border border-line bg-canvas px-3 py-3" aria-live="polite" aria-busy={pending}>
           {subject !== null ? (
@@ -99,7 +120,9 @@ export function TemplatePreview({ orgId, templates, userName, businessName, busi
               <span className="break-words">{subject}</span>
             </p>
           ) : null}
-          <p className="break-words whitespace-pre-wrap text-md text-ink">{body}</p>
+          <p dir={template.locale === "en" ? "auto" : undefined} className="break-words whitespace-pre-wrap text-md text-ink">
+            {body}
+          </p>
         </div>
       ) : null}
       {!person ? <p className="text-sm text-ink-soft">בחרו רשומה כדי לראות את ההודעה עם השם שלה. בלי רשומה מוצגים רק השם שלכם ושם העסק.</p> : null}

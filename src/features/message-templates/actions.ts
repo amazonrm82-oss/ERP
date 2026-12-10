@@ -124,6 +124,8 @@ export type PreviewPerson = {
   firstName: string | null;
   fullName: string | null;
   gender: Gender | null;
+  // HEB-07 (679) א: the person's language (CON-10 preferred_locale, 'en' or not)
+  preferredLocale: string | null;
 };
 
 /** The picked record's names and gender for the preview, read with the user's session (a record the user cannot read is not found). */
@@ -135,7 +137,7 @@ export async function previewPersonAction(orgId: string, picked: string): Promis
   if (subject.kind === "lead") {
     const { data, error } = await context.supabase
       .from("leads")
-      .select("full_name, gender")
+      .select("full_name, gender, preferred_locale")
       .eq("organization_id", orgId)
       .eq("id", subject.id)
       .maybeSingle();
@@ -145,11 +147,12 @@ export async function previewPersonAction(orgId: string, picked: string): Promis
       firstName: firstNameOf(data.full_name),
       fullName: data.full_name,
       gender: isGender(data.gender) ? data.gender : null,
+      preferredLocale: data.preferred_locale,
     });
   }
   const { data, error } = await context.supabase
     .from("contacts")
-    .select("first_name, full_name, gender")
+    .select("first_name, full_name, gender, preferred_locale")
     .eq("organization_id", orgId)
     .eq("id", subject.id)
     .maybeSingle();
@@ -159,5 +162,6 @@ export async function previewPersonAction(orgId: string, picked: string): Promis
     firstName: data.first_name?.trim() || firstNameOf(data.full_name),
     fullName: data.full_name,
     gender: isGender(data.gender) ? data.gender : null,
+    preferredLocale: data.preferred_locale,
   });
 }

@@ -3,6 +3,7 @@ import "server-only";
 import { isGender } from "@/features/gender/gender";
 import { businessAddressLine } from "@/features/message-templates/envelope";
 import type { MergeValues } from "@/features/message-templates/fields";
+import { customerLanguageFirst, customerTemplateLanguage, type TemplateLanguage } from "@/features/message-templates/customer-language";
 import { listMessageTemplates, type MessageTemplate } from "@/features/message-templates/queries";
 import { canRecordPayments } from "@/features/permissions/keys";
 import { getMyPermissions } from "@/features/permissions/queries";
@@ -19,12 +20,14 @@ export type RecordSmsSetup = {
   // the number the SMS goes to (the record's own; a deal's contact's), as typed, shown in the dialog
   phone: string;
   templates: MessageTemplate[];
+  // HEB-07 (679) א: the customer's language; the templates in it come first and are shown as they go out
+  customerLanguage: TemplateLanguage;
   queued: (QueuedSms & { senderName: string | null })[];
   // the record's values for the preview (the user's and the business's are added by the page)
   values: MergeValues;
 };
 
-type Person = { phone: string | null; phoneE164: string | null; firstName: string | null; fullName: string | null; gender: string | null };
+type Person = { phone: string | null; phoneE164: string | null; firstName: string | null; fullName: string | null; gender: string | null; preferredLocale: string | null };
 
 /** The person the SMS goes to, read with the user's session (null = not found, or a deal without a readable contact). */
 async function recipient(orgId: string, kind: RecordSmsKind, recordId: string): Promise<Person | null> {
@@ -33,14 +36,14 @@ async function recipient(orgId: string, kind: RecordSmsKind, recordId: string): 
     const row = must(
       await supabase
         .from("leads")
-        .select("phone, phone_e164, full_name, gender")
+        .select("phone, phone_e164, full_name, gender, preferred_locale")
         .eq("organization_id", orgId)
         .eq("id", recordId)
         .is("deleted_at", null)
         .maybeSingle(),
       "record sms lead",
     );
-    return row ? { phone: row.phone, phoneE164: row.phone_e164, firstName: null, fullName: row.full_name, gender: row.gender } : null;
+    return row ? { phone: row.phone, phoneE164: row.phone_e164, firstName: null, fullName: row.full_name, gender: row.gender, preferredLocale: row.preferred_locale } : null;
   }
   let contactId: string | null = recordId;
   if (kind === "deal") {
@@ -53,14 +56,14 @@ async function recipient(orgId: string, kind: RecordSmsKind, recordId: string): 
   const row = must(
     await supabase
       .from("contacts")
-      .select("phone, phone_e164, first_name, full_name, gender")
+      .select("phone, phone_e164, first_name, full_name, gender, preferred_locale")
       .eq("organization_id", orgId)
       .eq("id", contactId)
       .is("deleted_at", null)
       .maybeSingle(),
     "record sms contact",
   );
-  return row ? { phone: row.phone, phoneE164: row.phone_e164, firstName: row.first_name, fullName: row.full_name, gender: row.gender } : null;
+  return row ? { phone: row.phone, phoneE164: row.phone_e164, firstName: row.first_name, fullName: row.full_name, gender: row.gender, preferredLocale: row.preferred_locale } : null;
 }
 
 /**
@@ -89,7 +92,8 @@ export async function getRecordSmsSetup(orgId: string, kind: RecordSmsKind, reco
   const orgPhone = org.error ? null : (org.data?.phone ?? null);
   return {
     phone: person.phone?.trim() || person.phoneE164,
-    templates: cardSmsTemplates(templates, collectionKeys && canRecordPayments(context.role, granted)),
+    templates: customerLanguageFirst(cardSmsTemplates(templates, collectionKeys && canRecordPayments(context.role, granted)), customerTemplateLanguage(person.preferredLocale)),
+    customerLanguage: customerTemplateLanguage(person.preferredLocale),
     queued: queued.map((q) => ({ ...q, senderName: q.senderId ? (names.get(q.senderId) ?? null) : null })),
     values: {
       firstName: person.firstName?.trim() || firstNameOf(person.fullName),

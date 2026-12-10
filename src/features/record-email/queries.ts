@@ -5,6 +5,7 @@ import { businessAddressLine } from "@/features/message-templates/envelope";
 import type { MergeValues } from "@/features/message-templates/fields";
 import { getLibrary } from "@/features/library/queries";
 import { isLibraryItemOfferable } from "@/features/library/validity";
+import { customerLanguageFirst, customerTemplateLanguage, type TemplateLanguage } from "@/features/message-templates/customer-language";
 import { listMessageTemplates, type MessageTemplate } from "@/features/message-templates/queries";
 import { canRecordPayments } from "@/features/permissions/keys";
 import { getMyPermissions } from "@/features/permissions/queries";
@@ -22,6 +23,8 @@ export type RecordEmailSetup = {
   // the address the email goes to (the record's own; a deal's contact's), shown in the dialog
   address: string;
   templates: MessageTemplate[];
+  // HEB-07 (679) א: the customer's language; the templates in it come first and are shown as they go out
+  customerLanguage: TemplateLanguage;
   files: PickableFile[];
   // LIB-01 (owner (197) ב): active file items valid today with a current file; the id is the item's
   library: PickableFile[];
@@ -32,7 +35,7 @@ export type RecordEmailSetup = {
 
 const FILE_COLUMN = { lead: "lead_id", contact: "contact_id", deal: "deal_id" } as const;
 
-type Person = { email: string | null; firstName: string | null; fullName: string | null; gender: string | null };
+type Person = { email: string | null; firstName: string | null; fullName: string | null; gender: string | null; preferredLocale: string | null };
 
 /** The person the email goes to, read with the user's session (null = not found, or a deal without a readable contact). */
 async function recipient(orgId: string, kind: RecordEmailKind, recordId: string): Promise<Person | null> {
@@ -41,14 +44,14 @@ async function recipient(orgId: string, kind: RecordEmailKind, recordId: string)
     const row = must(
       await supabase
         .from("leads")
-        .select("email, full_name, gender")
+        .select("email, full_name, gender, preferred_locale")
         .eq("organization_id", orgId)
         .eq("id", recordId)
         .is("deleted_at", null)
         .maybeSingle(),
       "record email lead",
     );
-    return row ? { email: row.email, firstName: null, fullName: row.full_name, gender: row.gender } : null;
+    return row ? { email: row.email, firstName: null, fullName: row.full_name, gender: row.gender, preferredLocale: row.preferred_locale } : null;
   }
   let contactId: string | null = recordId;
   if (kind === "deal") {
@@ -61,14 +64,14 @@ async function recipient(orgId: string, kind: RecordEmailKind, recordId: string)
   const row = must(
     await supabase
       .from("contacts")
-      .select("email, first_name, full_name, gender")
+      .select("email, first_name, full_name, gender, preferred_locale")
       .eq("organization_id", orgId)
       .eq("id", contactId)
       .is("deleted_at", null)
       .maybeSingle(),
     "record email contact",
   );
-  return row ? { email: row.email, firstName: row.first_name, fullName: row.full_name, gender: row.gender } : null;
+  return row ? { email: row.email, firstName: row.first_name, fullName: row.full_name, gender: row.gender, preferredLocale: row.preferred_locale } : null;
 }
 
 /**
@@ -109,7 +112,8 @@ export async function getRecordEmailSetup(orgId: string, kind: RecordEmailKind, 
   const orgPhone = org.error ? null : (org.data?.phone ?? null);
   return {
     address,
-    templates: cardEmailTemplates(templates, collectionKeys && canRecordPayments(context.role, granted)),
+    templates: customerLanguageFirst(cardEmailTemplates(templates, collectionKeys && canRecordPayments(context.role, granted)), customerTemplateLanguage(person.preferredLocale)),
+    customerLanguage: customerTemplateLanguage(person.preferredLocale),
     files: fileRows.map((f) => ({ id: f.id, name: f.name, sizeBytes: f.size_bytes })),
     library: library.items.flatMap((item) =>
       item.kind === "file" && item.file && isLibraryItemOfferable(item, today) ? [{ id: item.id, name: item.title, sizeBytes: item.file.sizeBytes }] : [],

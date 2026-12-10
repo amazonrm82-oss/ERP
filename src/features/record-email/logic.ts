@@ -33,6 +33,8 @@ export type CardTemplate = {
   isActive: boolean;
   // SGN-03 review M1: a template the system sends itself (notice_kind) is never offered on a card
   noticeKind?: string | null;
+  // HEB-07: 'en' = an English template (its marketing envelope is in English); anything else Hebrew
+  locale?: string | null;
 };
 
 /** The templates the dialog offers: active email templates of marketing or a card's service type (collection only for a payment recorder). */
@@ -78,8 +80,9 @@ export type EmailPreview = { subject: string | null; body: string; unfilled: str
  * The email as the customer will get it: a marketing template inside the envelope the system adds (MSG-02, owner (88)),
  * then the record's values. A field the dialog has no value for stays as it is (the sender fills it).
  */
-export function emailPreview(template: Pick<CardTemplate, "messageType" | "subject" | "body">, values: MergeValues): EmailPreview {
-  const envelope = marketingEnvelope({ channel: "email", messageType: template.messageType, subject: template.subject, body: template.body });
+export function emailPreview(template: Pick<CardTemplate, "messageType" | "subject" | "body" | "locale">, values: MergeValues): EmailPreview {
+  // HEB-07 (679) א: an English template is shown inside the English envelope, as it goes out
+  const envelope = marketingEnvelope({ channel: "email", messageType: template.messageType, subject: template.subject, body: template.body, locale: template.locale });
   const subject = envelope.subject ? fillMessage(envelope.subject, values) : null;
   const body = fillMessage(envelope.body, values);
   return { subject, body, unfilled: unfilledMergeFields(`${subject ?? ""}\n${body}`), marketing: template.messageType === "marketing" };
