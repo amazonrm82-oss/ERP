@@ -798,39 +798,66 @@ describe("HEB-07 part two: message templates in the customer's language", () => 
       );
     });
 
+    // email helpers (684 ב): a marketing email template, a composed email (the unsubscribe token masked), a person with an
+    // email grant
+    const emailTemplate = (subject: string, body: string, locale: string) =>
+      asAdmin(
+        async (q) =>
+          (
+            await one<{ id: string }>(
+              q,
+              "insert into public.message_templates (organization_id, name, channel, message_type, subject, body, locale) values ($1, $2, 'email', 'marketing', $3, $4, $5) returning id",
+              [org, `e-${Math.random().toString(36).slice(2, 10)}`, subject, body, locale],
+            )
+          ).id,
+      );
+    const masked = (text: unknown) => String(text).replace(/\/f\/unsub\/[A-Za-z0-9_-]{64}$/, "/f/unsub/TOKEN");
+    const emailCompose = async (payload: Answer) => {
+      const job = await prepared({ channel: "email", message_type: "marketing", ...payload });
+      const answer = await asService(
+        async (q) =>
+          (await one<{ r: Answer }>(q, "select public.email_job_compose($1, $2, $3) as r", [job.id, job.lease, SITE])).r,
+      );
+      return { subject: answer.subject, text: masked(answer.text) };
+    };
+    const emailTo = (c: string, t: string) => emailCompose({ template_id: t, contact_id: c });
+    const withEmailGrant = async (locale: string | null, phone: string) => {
+      const c = await contact(org, locale, phone);
+      await asAdmin((q) =>
+        q(
+          "insert into public.consents (organization_id, contact_id, channel, state, source, method) values ($1, $2, 'email', 'granted', 'manual', 'בשיחה')",
+          [org, c],
+        ),
+      );
+      return c;
+    };
+    // a lead with a preference, an email and a phone, granted on email and SMS (the composers' v_lead path)
+    const grantedLead = (locale: string | null, phone: string) =>
+      asAdmin(async (q) => {
+        const status = (
+          await one<{ id: string }>(
+            q,
+            "select id from public.lead_statuses where organization_id = $1 order by position limit 1",
+            [org],
+          )
+        ).id;
+        const lead = (
+          await one<{ id: string }>(
+            q,
+            "insert into public.leads (organization_id, full_name, status_id, phone, email, preferred_locale) values ($1, 'Dana Levi', $2, $3, 'dana@example.test', $4) returning id",
+            [org, status, phone, locale],
+          )
+        ).id;
+        for (const channel of ["email", "sms"]) {
+          await q(
+            "insert into public.consents (organization_id, lead_id, channel, state, source, method) values ($1, $2, $3, 'granted', 'manual', 'בשיחה')",
+            [org, lead, channel],
+          );
+        }
+        return lead;
+      });
+
     it("the email composer follows the customer's language too (684 ב): English customer + Hebrew template, Hebrew customer + English template", async () => {
-      const emailTemplate = (subject: string, body: string, locale: string) =>
-        asAdmin(
-          async (q) =>
-            (
-              await one<{ id: string }>(
-                q,
-                "insert into public.message_templates (organization_id, name, channel, message_type, subject, body, locale) values ($1, $2, 'email', 'marketing', $3, $4, $5) returning id",
-                [org, `e-${Math.random().toString(36).slice(2, 10)}`, subject, body, locale],
-              )
-            ).id,
-        );
-      const emailTo = async (c: string, t: string) => {
-        const job = await prepared({ channel: "email", message_type: "marketing", template_id: t, contact_id: c });
-        const answer = await asService(
-          async (q) =>
-            (await one<{ r: Answer }>(q, "select public.email_job_compose($1, $2, $3) as r", [job.id, job.lease, SITE])).r,
-        );
-        return {
-          subject: answer.subject,
-          text: String(answer.text).replace(/\/f\/unsub\/[A-Za-z0-9_-]{64}$/, "/f/unsub/TOKEN"),
-        };
-      };
-      const withEmailGrant = async (locale: string | null, phone: string) => {
-        const c = await contact(org, locale, phone);
-        await asAdmin((q) =>
-          q(
-            "insert into public.consents (organization_id, contact_id, channel, state, source, method) values ($1, $2, 'email', 'granted', 'manual', 'בשיחה')",
-            [org, c],
-          ),
-        );
-        return c;
-      };
       const english = await withEmailGrant("en", "052-2220015");
       const hebrew = await withEmailGrant("he", "052-2220016");
       const he = await emailTemplate("חדש, {שם פרטי}", "שלום {שם פרטי}, יש חדש.", "he");
@@ -846,6 +873,65 @@ describe("HEB-07 part two: message templates in the customer's language", () => 
       expect(await emailTo(hebrew, he)).toEqual({
         subject: "פרסומת: חדש, Dana",
         text: `שלום Dana, יש חדש.\n\n${SENDER}\nלהסרה מרשימת התפוצה: ${UNSUB}`,
+      });
+    });
+
+    it("an English LEAD gets the English envelope with a Hebrew template, on SMS and email (684 ב, the v_lead path)", async () => {
+      const lead = await grantedLead("en", "052-2220017");
+      const smsHe = await template("marketing", "שלום {שם פרטי}, יש חדש.", "he");
+      const sms = await compose(
+        await prepared({ channel: "sms", message_type: "marketing", template_id: smsHe, lead_id: lead, sent_by_user_id: owner.id }),
+      );
+      expect(masked(sms.text)).toBe(`פרסומת | Advertisement: שלום Dana, יש חדש.\n\n${SENDER}\nTo unsubscribe: ${UNSUB}`);
+      const he = await emailTemplate("חדש, {שם פרטי}", "שלום {שם פרטי}, יש חדש.", "he");
+      expect(await emailCompose({ template_id: he, lead_id: lead })).toEqual({
+        subject: "פרסומת | Advertisement: חדש, Dana",
+        text: `שלום Dana, יש חדש.\n\n${SENDER}\nTo unsubscribe: ${UNSUB}`,
+      });
+      // a lead with no preference, the same template: the Hebrew envelope
+      const hebrewLead = await grantedLead(null, "052-2220018");
+      expect(await emailCompose({ template_id: he, lead_id: hebrewLead })).toEqual({
+        subject: "פרסומת: חדש, Dana",
+        text: `שלום Dana, יש חדש.\n\n${SENDER}\nלהסרה מרשימת התפוצה: ${UNSUB}`,
+      });
+    });
+
+    it("a deal's email follows the language of the deal's contact (684 ב)", async () => {
+      const { pipeline, stage } = await asAdmin(async (q) => {
+        const p = (
+          await one<{ id: string }>(q, "select id from public.pipelines where organization_id = $1 order by position limit 1", [org])
+        ).id;
+        const st = (
+          await one<{ id: string }>(
+            q,
+            "select id from public.stages where organization_id = $1 and pipeline_id = $2 order by position limit 1",
+            [org, p],
+          )
+        ).id;
+        return { pipeline: p, stage: st };
+      });
+      const dealOf = (c: string) =>
+        asAdmin(
+          async (q) =>
+            (
+              await one<{ id: string }>(
+                q,
+                "insert into public.deals (organization_id, name, pipeline_id, stage_id, contact_id, owner_id) values ($1, 'עסקה', $2, $3, $4, $5) returning id",
+                [org, pipeline, stage, c, owner.id],
+              )
+            ).id,
+        );
+      const english = await withEmailGrant("en", "052-2220019");
+      const hebrew = await withEmailGrant("he", "052-2220020");
+      const he = await emailTemplate("חדש, {שם פרטי}", "שלום {שם פרטי}, יש חדש.", "he");
+      const en = await emailTemplate("News, {שם פרטי}", "Hello {שם פרטי}, something new.", "en");
+      expect(await emailCompose({ template_id: he, contact_id: english, deal_id: await dealOf(english) })).toEqual({
+        subject: "פרסומת | Advertisement: חדש, Dana",
+        text: `שלום Dana, יש חדש.\n\n${SENDER}\nTo unsubscribe: ${UNSUB}`,
+      });
+      expect(await emailCompose({ template_id: en, contact_id: hebrew, deal_id: await dealOf(hebrew) })).toEqual({
+        subject: "פרסומת: News, Dana",
+        text: `Hello Dana, something new.\n\n${SENDER}\nלהסרה מרשימת התפוצה: ${UNSUB}`,
       });
     });
   });

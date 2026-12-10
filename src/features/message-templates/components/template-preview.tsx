@@ -7,7 +7,7 @@ import { SelectField } from "@/components/ui/field";
 import { SearchPicker, type SearchPickerChoice } from "@/components/ui/search-picker";
 
 import { previewPersonAction, searchPreviewRecordsAction, type PreviewPerson } from "../actions";
-import { customerTemplateLanguage, systemTemplateFor } from "../customer-language";
+import { customerTemplateLanguage, envelopeLanguage, systemTemplateFor } from "../customer-language";
 import { marketingEnvelope, MARKETING_UNSUBSCRIBE_TOKEN } from "../envelope";
 import { fillMessage, unfilledMergeFields, type MergeValues } from "../fields";
 import type { MessageTemplate } from "../queries";
@@ -71,8 +71,8 @@ export function TemplatePreview({ orgId, templates, userName, businessName, busi
       : {}),
   };
   // MSG-02 (owner (88)): a marketing message is shown as it would go out, with the parts the system adds
-  // HEB-07 (684) ב: the envelope in the picked customer's language; with no customer picked, in the template's
-  const envelope = template ? marketingEnvelope({ ...template, locale: language ?? template.locale }) : null;
+  // HEB-07 (684) ב: the envelope in the picked customer's language; with no customer picked, Hebrew (the composer's rule)
+  const envelope = template ? marketingEnvelope({ ...template, locale: envelopeLanguage(language) }) : null;
   const subject = envelope?.subject ? fillMessage(envelope.subject, values) : null;
   const body = envelope ? fillMessage(envelope.body, values) : "";
   const noUnsubscribeYet = body.includes(MARKETING_UNSUBSCRIBE_TOKEN);

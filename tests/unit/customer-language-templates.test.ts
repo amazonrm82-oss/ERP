@@ -7,6 +7,7 @@ import {
   customerLanguageFirst,
   customerTemplateLanguage,
   ENGLISH_SYSTEM_TEMPLATES,
+  envelopeLanguage,
   languageMismatchText,
   offersEnglishRestore,
   systemTemplateFor,
@@ -97,6 +98,16 @@ describe("the customer's template language", () => {
     const sms = smsPreview({ messageType: "marketing", body: "שלום" }, values, "en");
     expect(sms.body.startsWith(`${MARKETING_PREFIX_EN}שלום`)).toBe(true);
     expect(smsPreview({ messageType: "marketing", body: "Hello" }, values, "he").body.startsWith("פרסומת: Hello")).toBe(true);
+  });
+
+  it("the settings preview's envelope: the picked customer's language, Hebrew with no customer, whatever the template (684 ב)", () => {
+    expect(envelopeLanguage("en")).toBe("en");
+    expect(envelopeLanguage("he")).toBe("he");
+    expect(envelopeLanguage(null)).toBe("he");
+    expect(envelopeLanguage(undefined)).toBe("he");
+    const source = readFileSync(join(process.cwd(), "src/features/message-templates/components/template-preview.tsx"), "utf8");
+    expect(source).toContain("locale: envelopeLanguage(language)");
+    expect(source).not.toContain("language ?? template.locale");
   });
 
   it("the card setups read the customer's language with the user's session and list its templates first", () => {

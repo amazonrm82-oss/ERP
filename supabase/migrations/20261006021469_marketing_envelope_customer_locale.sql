@@ -9,6 +9,9 @@
 -- 021467's rule reaches a non-English customer only on a person's own send). The English prefix keeps the word "פרסומת"
 -- (owner (668) ג); app.email_marketing_subject_en / _body_en and app.sms_marketing_envelope_en are unchanged.
 -- The merge-field VALUES still follow the template's language (app.message_values_english, unchanged).
+-- Accepted (review L2): the template is chosen when the message is queued (021465 review 6), while the envelope's language is
+-- judged here, when it is composed, from the live preference; a customer who changes language in between can get a template
+-- in one language inside the envelope of the other.
 -- The two composers are redefined with the bodies of 021465 (their latest definition), only the envelope lines changed (the
 -- condition `v_template.locale = 'en'` replaced by the customer's locale, and the comment above them). Grants are kept by
 -- create or replace. Tests 367 and 352 pin the bodies.

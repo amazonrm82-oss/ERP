@@ -10,6 +10,12 @@ export type TemplateLanguage = "he" | "en";
 export const customerTemplateLanguage = (preferredLocale: string | null | undefined): TemplateLanguage =>
   preferredLocale === "en" ? "en" : "he";
 
+/**
+ * The language of a marketing envelope (owner (684) ב): the customer's; with no customer known, Hebrew, because the composer
+ * gives every customer without an English preference the Hebrew envelope, whatever the template's language.
+ */
+export const envelopeLanguage = (customer: TemplateLanguage | null | undefined): TemplateLanguage => customer ?? "he";
+
 /** A template's language: 'en' is English, anything else (he, empty) is Hebrew. */
 export const templateLanguage = (locale: string | null | undefined): TemplateLanguage => (locale === "en" ? "en" : "he");
 
