@@ -842,9 +842,14 @@ describe("our email sends a document's link (DOC-15 part 3)", () => {
         q("insert into public.message_templates (organization_id, name, channel, message_type, subject, body) select $1, 'מילוי ' || g, 'email', 'marketing', 'נ', 'ט' from generate_series(1, greatest(0, 50 - (select count(*)::int from public.message_templates where organization_id = $1))) g", [org]),
       );
       try {
+        // the English template exists, only switched off: switching it on is the fix, so the English answer stays
+        expect((await pgError(send(owner, d))).hint).toBe("document_message:no_english_template");
+        // with no English template at all a full list answers templates_full (none could be added)
+        await asAdmin((q) => q("update public.message_templates set notice_kind = null, locale = 'he' where id = any($1::uuid[])", [english.map((r) => r.id)]));
         expect((await pgError(send(owner, d))).hint).toBe("document_message:templates_full");
       } finally {
         await asAdmin((q) => q("delete from public.message_templates where organization_id = $1 and name like 'מילוי %'", [org]));
+        await asAdmin((q) => q("update public.message_templates set notice_kind = 'document_link', locale = 'en' where id = any($1::uuid[])", [english.map((r) => r.id)]));
       }
       // a Hebrew customer still gets the Hebrew template
       await send(owner, await doc(await contact("hebrew@example.test")));

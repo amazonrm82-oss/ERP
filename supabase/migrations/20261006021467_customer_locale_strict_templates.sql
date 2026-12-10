@@ -418,8 +418,6 @@ revoke all on function app.review_requests_english() from public, anon, authenti
 create or replace trigger review_requests_english after insert or update of outcome on app.review_requests
   for each row when (new.outcome = 'no_template') execute function app.review_requests_english();
 
--- Accepted (review L3): an automatic DOC-15 document whose Hebrew and English templates are both off tells no one (the
--- button path does); nothing goes out in Hebrew either way.
 -- SPD-04: the inquiry's lead (a contact made while the leads module is off is not told: accepted); SMS and email; SMS with
 -- the business's `sms` key (as app.instant_reply_queue)
 create or replace function app.instant_replies_english() returns trigger
@@ -470,6 +468,8 @@ create or replace trigger instant_replies_english after insert or update of outc
 
 -- DOC-15: the document's customer (app.document_message_customer) on the one channel app.document_message_auto chose (kept
 -- on the row; email when the customer has one, else SMS, which it chose only with app.collection_sms_room)
+-- Accepted (review L3): an automatic DOC-15 document whose Hebrew and English templates are both off tells no one (the
+-- button path does); nothing goes out in Hebrew either way.
 create or replace function app.document_messages_english() returns trigger
 language plpgsql security definer
 set search_path = ''
@@ -635,7 +635,10 @@ begin
     -- review N4: an English customer with no active English template, whatever the Hebrew one's state; review L2: when the
     -- list is full no English template can be added either, so the person is told the list is full
     if app.customer_locale(p_org, v_contact) = 'en' then
-      if (select count(*) from public.message_templates t where t.organization_id = p_org) >= 50 then
+      if not exists (select 1 from public.message_templates t
+                      where t.organization_id = p_org and t.notice_kind = 'document_link' and t.channel = 'email'
+                        and t.locale = 'en')
+         and (select count(*) from public.message_templates t where t.organization_id = p_org) >= 50 then
         raise exception 'the template list is full' using errcode = 'P0001', hint = 'document_message:templates_full';
       end if;
       raise exception 'no English email template for documents' using errcode = 'P0001',
