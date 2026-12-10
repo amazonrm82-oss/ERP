@@ -418,6 +418,8 @@ revoke all on function app.review_requests_english() from public, anon, authenti
 create or replace trigger review_requests_english after insert or update of outcome on app.review_requests
   for each row when (new.outcome = 'no_template') execute function app.review_requests_english();
 
+-- Accepted (review L3): an automatic DOC-15 document whose Hebrew and English templates are both off tells no one (the
+-- button path does); nothing goes out in Hebrew either way.
 -- SPD-04: the inquiry's lead (a contact made while the leads module is off is not told: accepted); SMS and email; SMS with
 -- the business's `sms` key (as app.instant_reply_queue)
 create or replace function app.instant_replies_english() returns trigger
@@ -447,8 +449,11 @@ begin
     v_first := 'email';
   end if;
   if v_first is not null then
-    perform app.english_template_tell(new.organization_id, array['instant_reply_open', 'instant_reply_closed'], 'instant_reply',
-                                      array[v_first], true, null, v_lead);
+    -- review L1: only the kind the queue looked for (app.instant_reply_queue's rule, judged at the same transaction time)
+    perform app.english_template_tell(new.organization_id,
+                                      array[case when app.response_deadline(new.organization_id, now(), 0) <= now()
+                                                 then 'instant_reply_open' else 'instant_reply_closed' end],
+                                      'instant_reply', array[v_first], true, null, v_lead);
   end if;
   return null;
 exception
@@ -623,13 +628,18 @@ begin
 
   v_template := app.document_message_template_for(p_org, 'email', v_contact);
   if v_template is null then
-    -- review N4: an English customer with no active English template, whatever the Hebrew one's state
-    if app.customer_locale(p_org, v_contact) = 'en' then
-      raise exception 'no English email template for documents' using errcode = 'P0001',
-        hint = 'document_message:no_english_template';
-    end if;
+    -- review L2: a full list first (no template can be added, English or not)
     if app.document_template_list_full(p_org, 'email') then
       raise exception 'the template list is full' using errcode = 'P0001', hint = 'document_message:templates_full';
+    end if;
+    -- review N4: an English customer with no active English template, whatever the Hebrew one's state; review L2: when the
+    -- list is full no English template can be added either, so the person is told the list is full
+    if app.customer_locale(p_org, v_contact) = 'en' then
+      if (select count(*) from public.message_templates t where t.organization_id = p_org) >= 50 then
+        raise exception 'the template list is full' using errcode = 'P0001', hint = 'document_message:templates_full';
+      end if;
+      raise exception 'no English email template for documents' using errcode = 'P0001',
+        hint = 'document_message:no_english_template';
     end if;
     raise exception 'no email template for documents' using errcode = 'P0001', hint = 'document_message:no_template';
   end if;

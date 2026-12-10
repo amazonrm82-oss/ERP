@@ -837,6 +837,15 @@ describe("our email sends a document's link (DOC-15 part 3)", () => {
       } finally {
         await asAdmin((q) => q("update public.message_templates set is_active = true where organization_id = $1 and notice_kind = 'document_link' and channel = 'email' and locale is distinct from 'en'", [org]));
       }
+      // review L2: a full list (50) tells the person the list is full, not to add an English template
+      await asAdmin((q) =>
+        q("insert into public.message_templates (organization_id, name, channel, message_type, subject, body) select $1, 'מילוי ' || g, 'email', 'marketing', 'נ', 'ט' from generate_series(1, greatest(0, 50 - (select count(*)::int from public.message_templates where organization_id = $1))) g", [org]),
+      );
+      try {
+        expect((await pgError(send(owner, d))).hint).toBe("document_message:templates_full");
+      } finally {
+        await asAdmin((q) => q("delete from public.message_templates where organization_id = $1 and name like 'מילוי %'", [org]));
+      }
       // a Hebrew customer still gets the Hebrew template
       await send(owner, await doc(await contact("hebrew@example.test")));
     } finally {
