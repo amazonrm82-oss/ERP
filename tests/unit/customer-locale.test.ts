@@ -5,8 +5,9 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
+import { LanguageSwitch } from "@/features/customer-locale/components/language-switch";
 import { HebrewOnlyNote, HebrewPart, LocaleRoot } from "@/features/customer-locale/components/locale-root";
-import { answeredLocale, customerFormat, localReply, own, resolveCustomerLocale, typedDir } from "@/features/customer-locale/locale";
+import { answeredLocale, customerFormat, languageHref, localReply, own, resolveCustomerLocale, typedDir } from "@/features/customer-locale/locale";
 import { CUSTOMER_TEXTS, EN_TEXTS_VERSION, relabel } from "@/features/customer-locale/texts";
 import { formatDate, formatMoney } from "@/lib/format";
 
@@ -180,5 +181,43 @@ describe("the page's root", () => {
     expect(renderToStaticMarkup(createElement("p", { dir: typedDir("he") }, "x"))).toBe("<p>x</p>");
     expect(renderToStaticMarkup(createElement(HebrewOnlyNote, { text: null }))).toBe("");
     expect(renderToStaticMarkup(createElement(HebrewOnlyNote, { text: "In Hebrew only" }))).toBe('<p lang="en">In Hebrew only</p>');
+  });
+});
+
+// owner (673) ב: the switch between Hebrew and English on the customer pages (the address only, no cookie or storage)
+describe("the language switch", () => {
+  it("keeps the page's other parameters and replaces only lang", () => {
+    expect(languageHref("/f/quote/abc", {}, "en")).toBe("/f/quote/abc?lang=en");
+    expect(languageHref("/f/book/manage/abc", { from: "2026-12-14", lang: "en", at: "2026-12-14T09:00:00Z" }, "he")).toBe(
+      "/f/book/manage/abc?from=2026-12-14&at=2026-12-14T09%3A00%3A00Z&lang=he",
+    );
+    // a repeated parameter is dropped, never passed on as an array
+    expect(languageHref("/f/doc/abc", { from: ["a", "b"], x: undefined }, "en")).toBe("/f/doc/abc?lang=en");
+  });
+
+  it("links to the other language and marks the current one, both in their own language", () => {
+    const he = renderToStaticMarkup(createElement(LanguageSwitch, { locale: "he", path: "/f/quote/abc", query: { lang: "he" } }));
+    expect(he).toContain('aria-label="שפת הדף"');
+    expect(he).toContain('<span lang="he" dir="rtl" aria-current="true"');
+    expect(he).toContain('href="/f/quote/abc?lang=en"');
+    expect(he).toContain('hrefLang="en"');
+    expect(he).not.toContain("?lang=he");
+    const en = renderToStaticMarkup(createElement(LanguageSwitch, { locale: "en", path: "/f/quote/abc", query: { lang: "en" } }));
+    expect(en).toContain('aria-label="Page language"');
+    expect(en).toContain('href="/f/quote/abc?lang=he"');
+    expect(en).toContain('<span lang="en" dir="ltr" aria-current="true"');
+    // never printed
+    expect(en).toContain("print:hidden");
+  });
+
+  it("every customer page with a language shows it (quote, order, signature, statement, document, booking link)", () => {
+    for (const page of ["quote", "order", "sign", "statement", "doc", "book/manage"]) {
+      const source = readFileSync(join(process.cwd(), `src/app/f/${page}/[token]/page.tsx`), "utf8");
+      expect(source, page).toContain("<LanguageSwitch locale={locale}");
+      // the page honours the switch's choice over the customer's stored language
+      expect(source, page).toMatch(/resolveCustomerLocale\(\{ override: (lang|query\.lang)/);
+      // no cookie is written on a customer page
+      expect(source, page).not.toMatch(/cookies\(\)/);
+    }
   });
 });

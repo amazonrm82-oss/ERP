@@ -7,6 +7,7 @@ import { buttonClasses } from "@/components/ui/button";
 import { BrandScope } from "@/features/branding/components/brand-scope";
 import { LocaleRoot } from "@/features/customer-locale/components/locale-root";
 import { resolveCustomerLocale } from "@/features/customer-locale/locale";
+import { LanguageSwitch } from "@/features/customer-locale/components/language-switch";
 import { customerTexts } from "@/features/customer-locale/texts";
 import { PublicBrandHeader, PublicPageFooter } from "@/features/branding/components/public-page";
 import { logoPublicUrl } from "@/features/branding/logo";
@@ -38,7 +39,8 @@ export async function generateMetadata(): Promise<Metadata> {
  */
 export default async function PublicDocumentPage({ params, searchParams }: Props) {
   const { token } = await params;
-  const { lang } = await searchParams;
+  const query = await searchParams;
+  const lang = query.lang;
   // a listed preview bot gets one line, and the document is never read for it (no view counted)
   if (await isPreviewBotRequest()) {
     return (
@@ -73,6 +75,8 @@ export default async function PublicDocumentPage({ params, searchParams }: Props
     <BrandScope color={page.color}>
       <LocaleRoot locale={locale}>
         <main className="mx-auto min-h-dvh w-full max-w-3xl space-y-5 px-4 py-6 sm:px-6 sm:py-10">
+          {/* owner (673) ב: the visitor may switch the page between Hebrew and English (the address only) */}
+          <LanguageSwitch locale={locale} path={`/f/doc/${encodeURIComponent(token)}`} query={query} />
           <PublicBrandHeader
             logoUrl={logoPublicUrl(page.logoPath)}
             business={page.displayName}

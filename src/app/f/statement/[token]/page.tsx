@@ -7,6 +7,7 @@ import { buttonClasses } from "@/components/ui/button";
 import { BrandScope } from "@/features/branding/components/brand-scope";
 import { LocaleRoot } from "@/features/customer-locale/components/locale-root";
 import { resolveCustomerLocale } from "@/features/customer-locale/locale";
+import { LanguageSwitch } from "@/features/customer-locale/components/language-switch";
 import { customerTexts } from "@/features/customer-locale/texts";
 import { PublicPageFooter } from "@/features/branding/components/public-page";
 import { logoPublicUrl } from "@/features/branding/logo";
@@ -45,7 +46,8 @@ const messages = (t: ReturnType<typeof customerTexts>) => ({
  */
 export default async function PublicStatementPage({ params, searchParams }: Props) {
   const { token } = await params;
-  const { lang } = await searchParams;
+  const query = await searchParams;
+  const lang = query.lang;
   // a listed preview bot gets one line, and the statement is never read for it (no view counted)
   if (await isPreviewBotRequest()) {
     return (
@@ -78,6 +80,8 @@ export default async function PublicStatementPage({ params, searchParams }: Prop
     <BrandScope color={page.color}>
       <LocaleRoot locale={locale}>
         <main className="mx-auto min-h-dvh w-full max-w-4xl space-y-4 px-4 py-6 sm:px-6 sm:py-10">
+          {/* owner (673) ב: the visitor may switch the page between Hebrew and English (the address only) */}
+          <LanguageSwitch locale={locale} path={`/f/statement/${encodeURIComponent(token)}`} query={query} />
           {/* data-print-page: print.css leaves only the statement on paper */}
           <div data-print-page="" className="flex flex-wrap justify-end gap-2 print:hidden">
             {/* BAL-04: made on our server for this download, never stored; counts as one more opening of the page */}

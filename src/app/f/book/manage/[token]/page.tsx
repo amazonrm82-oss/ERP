@@ -13,6 +13,7 @@ import { clientIp } from "@/lib/keyed-ip-hash";
 import { BrandScope } from "@/features/branding/components/brand-scope";
 import { LocaleRoot } from "@/features/customer-locale/components/locale-root";
 import { customerFormat, isCustomerLocale, resolveCustomerLocale } from "@/features/customer-locale/locale";
+import { LanguageSwitch } from "@/features/customer-locale/components/language-switch";
 import { customerTexts } from "@/features/customer-locale/texts";
 import { PublicBrandHeader, PublicPageFooter } from "@/features/branding/components/public-page";
 import { logoPublicUrl } from "@/features/branding/logo";
@@ -100,6 +101,8 @@ export default async function BookingManagePage({ params, searchParams }: Props)
     <BrandScope color={page.brand.color}>
       <LocaleRoot locale={locale}>
         <main className="mx-auto min-h-dvh w-full max-w-xl px-5 py-10 sm:py-16">
+          {/* owner (673) ב: the visitor may switch the page between Hebrew and English (the address only) */}
+          <LanguageSwitch locale={locale} path={`/f/book/manage/${encodeURIComponent(token)}`} query={query} />
           <PublicBrandHeader logoUrl={logoUrl} business={page.business} title={m.title(page.business)} locale={locale} />
           <div className="mt-4 rounded-lg border border-line bg-surface p-4">
             <p className={page.status === "cancelled" ? "text-lead font-semibold line-through" : "text-lead font-semibold"}>{when}</p>

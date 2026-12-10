@@ -5,6 +5,7 @@ import { NoteText } from "@/features/activities/components/note-text";
 import { BrandScope } from "@/features/branding/components/brand-scope";
 import { HebrewOnlyNote, HebrewPart, LocaleRoot } from "@/features/customer-locale/components/locale-root";
 import { resolveCustomerLocale, typedDir } from "@/features/customer-locale/locale";
+import { LanguageSwitch } from "@/features/customer-locale/components/language-switch";
 import { customerTexts } from "@/features/customer-locale/texts";
 import { PublicBrandHeader, PublicPageFooter } from "@/features/branding/components/public-page";
 import { logoPublicUrl } from "@/features/branding/logo";
@@ -39,7 +40,8 @@ const messages = (t: ReturnType<typeof customerTexts>) => ({
  */
 export default async function PublicSignaturePage({ params, searchParams }: Props) {
   const { token } = await params;
-  const { lang } = await searchParams;
+  const query = await searchParams;
+  const lang = query.lang;
   // a listed preview bot reads nothing and counts nothing
   if (await isPreviewBotRequest()) {
     return (
@@ -90,6 +92,8 @@ export default async function PublicSignaturePage({ params, searchParams }: Prop
       <BrandScope color={page.color}>
         <LocaleRoot locale={locale}>
           <main className="mx-auto min-h-dvh w-full max-w-md space-y-4 px-5 py-10 sm:py-16">
+            {/* owner (673) ב: the visitor may switch the page between Hebrew and English (the address only) */}
+            <LanguageSwitch locale={locale} path={`/f/sign/${encodeURIComponent(token)}`} query={query} />
             <PublicBrandHeader logoUrl={logoPublicUrl(page.logoPath)} business={page.business} title={page.title} subtitle={<bdi>{page.business}</bdi>} locale={locale} />
             <p role="status" className="rounded-md bg-warning-soft px-3 py-2.5 text-sm text-warning">
               {s[page.state]}
@@ -107,6 +111,8 @@ export default async function PublicSignaturePage({ params, searchParams }: Prop
     <BrandScope color={page.color}>
       <LocaleRoot locale={locale}>
         <main className="mx-auto min-h-dvh w-full max-w-3xl space-y-4 px-4 py-6 sm:px-6 sm:py-10">
+          {/* owner (673) ב: the visitor may switch the page between Hebrew and English (the address only) */}
+          <LanguageSwitch locale={locale} path={`/f/sign/${encodeURIComponent(token)}`} query={query} />
           <PublicBrandHeader logoUrl={logoPublicUrl(page.logoPath)} business={page.business} title={page.title} subtitle={<bdi>{page.business}</bdi>} locale={locale} />
           {page.status === "signed" ? (
             <p role="status" className="rounded-md bg-success-soft px-3 py-2.5 text-sm text-success">

@@ -24,6 +24,8 @@ const he = {
     offline: "אין חיבור לשרת כרגע. בדקו את החיבור לאינטרנט ונסו שוב.",
     rateLimited: RATE_LIMITED_PAGE_TEXT,
     contactPrefix: "לפרטים פנו אל ",
+    // owner (673) ב: the name of the language switch at the top of the page (the language names themselves are fixed)
+    languageNav: "שפת הדף",
     byPhone: "בטלפון",
     downloadPdf: "הורדת PDF",
     print: "הדפסה",
@@ -357,6 +359,7 @@ const en: CustomerTexts = {
     offline: "No connection to the server right now. Check your internet connection and try again.",
     rateLimited: "This page was opened too many times in a short time. Please try again in a few minutes.",
     contactPrefix: "For details, contact ",
+    languageNav: "Page language",
     byPhone: "by phone at",
     downloadPdf: "Download PDF",
     print: "Print",

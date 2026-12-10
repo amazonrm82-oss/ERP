@@ -30,6 +30,22 @@ export function resolveCustomerLocale({
   return "he";
 }
 
+/**
+ * Owner (673) ב: the address of the same page in the other language, for the switch at the top of a customer page. The
+ * visitor's choice lives only in the address (?lang=he|en): nothing is written to the database, and no cookie or storage is
+ * used (customer pages stay cookieless). Every other parameter the page was opened with (a booking link's week, `from`) is
+ * kept as it was; a parameter repeated or not a plain string is dropped.
+ */
+export function languageHref(path: string, query: Record<string, string | string[] | undefined>, lang: CustomerLocale): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (key === "lang" || typeof value !== "string") continue;
+    params.set(key, value);
+  }
+  params.set("lang", lang);
+  return `${path}?${params.toString()}`;
+}
+
 /** The browser's most wanted language, by its q weights (the first listed on a tie), reduced to its two letters. */
 function firstLanguage(header: string): string | null {
   let best: { tag: string; q: number } | null = null;

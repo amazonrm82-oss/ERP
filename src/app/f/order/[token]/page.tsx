@@ -7,6 +7,7 @@ import { cache } from "react";
 import { BrandScope } from "@/features/branding/components/brand-scope";
 import { HebrewOnlyNote, HebrewPart, LocaleRoot } from "@/features/customer-locale/components/locale-root";
 import { customerFormat, resolveCustomerLocale } from "@/features/customer-locale/locale";
+import { LanguageSwitch } from "@/features/customer-locale/components/language-switch";
 import { customerTexts } from "@/features/customer-locale/texts";
 import { PublicBrandHeader, PublicPageFooter } from "@/features/branding/components/public-page";
 import { logoPublicUrl } from "@/features/branding/logo";
@@ -63,7 +64,8 @@ const messages = (t: ReturnType<typeof customerTexts>) => ({
  */
 export default async function PublicOrderPage({ params, searchParams }: Props) {
   const { token } = await params;
-  const { lang } = await searchParams;
+  const query = await searchParams;
+  const lang = query.lang;
   // WAB-05 follow-up: a listed preview bot gets one line, and nothing of the page is read or counted
   if (await isPreviewBotRequest()) return <BotPreviewPage kind="order" state={await loadBotPreview("order", token)} />;
   const page = await loadOrder(token);
@@ -107,6 +109,8 @@ export default async function PublicOrderPage({ params, searchParams }: Props) {
       <BrandScope color={page.color}>
         <LocaleRoot locale={locale}>
           <main className="mx-auto min-h-dvh w-full max-w-md space-y-4 px-5 py-10 sm:py-16">
+            {/* owner (673) ב: the visitor may switch the page between Hebrew and English (the address only) */}
+            <LanguageSwitch locale={locale} path={`/f/order/${encodeURIComponent(token)}`} query={query} />
             <PublicBrandHeader logoUrl={logoPublicUrl(page.logoPath)} business={page.business} title={tx.orderDoc.heading} subtitle={<bdi>{page.business}</bdi>} locale={locale} />
             <p role="status" className="rounded-md bg-warning-soft px-3 py-2.5 text-sm text-warning">
               {page.number ? (
@@ -133,6 +137,8 @@ export default async function PublicOrderPage({ params, searchParams }: Props) {
     <BrandScope color={page.color}>
       <LocaleRoot locale={locale}>
         <main className="mx-auto min-h-dvh w-full max-w-4xl space-y-4 px-4 py-6 sm:px-6 sm:py-10">
+          {/* owner (673) ב: the visitor may switch the page between Hebrew and English (the address only) */}
+          <LanguageSwitch locale={locale} path={`/f/order/${encodeURIComponent(token)}`} query={query} />
           {page.decision ? (
             <p role="status" className={`rounded-md px-3 py-2.5 text-sm print:hidden ${page.decision.decision === "accepted" ? "bg-success-soft text-success" : "bg-warning-soft text-warning"}`}>
               {page.decision.decision === "accepted" ? o.accepted : o.rejected}
