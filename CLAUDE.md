@@ -3579,10 +3579,23 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   are rendered LTR in English for an English customer, business-typed text kept as typed (`src/features/customer-locale/pdf.ts`); the
   signed-document PDF's language comes from `public.signature_pdf_public`'s `locale` (021470, `app.customer_locale_kept`), never the
   visitor; a staff render reads the language by the database rule (`staff-locale-server.ts`, an unreadable deal = Hebrew); a remade PDF
-  (erasure credit, legacy remake) stays Hebrew (owner question 690 open). (682) ב texts live in per-language files
+  (erasure credit, legacy remake) is made in the language its file was made in (690 ב, below). (682) ב texts live in per-language files
   (`src/features/customer-locale/locales/`), a new language is one more file. (684) ב the marketing envelope of both composers follows
   `app.customer_locale(org, contact, lead)`, (689) א field values follow the template's language (test 352 / 367 pins changed,
-  reviewed; `envelopeLanguage()` in `customer-language.ts`). Tests 64 and 88 end with `_signature_pdf_locale.sql`.
+  reviewed; `envelopeLanguage()` in `customer-language.ts`). 
+  Owner answer (690) ב (10 December 2026; migrations 021471 (applied in two statement-boundary parts) and 021472, md5 checked 10 December
+  2026; an independent review and a delta review): `files.pdf_locale` (null|he|en, server only; null = made before = Hebrew; constraint
+  `files_pdf_locale` validated in 021472) set only by BEFORE trigger `files_zz_pdf_locale` from the transaction setting `app.pdf_locale`
+  without a session, on a quote, order or signature-document PDF row. The four staff writers (`quote_pdf_store`, `quote_signed_pdf_store`,
+  `order_pdf_store`, `signature_pdf_store`, service_role only, signatures unchanged) take the language from request header
+  `x-crm-pdf-locale` set by our server (`app.pdf_locale_header`); the two customer writers store `app.customer_locale_kept`'s decision only
+  when our server's rendered language agrees (`app.pdf_locale_agreed`), else null (accepted: such a document's later remake is Hebrew).
+  `app.pdf_locales_kept` (no grants, cascades) keeps per document the language of its latest confirmed PDF (a quote's PDF as sent only;
+  filled by AFTER trigger `files_zz_pdf_locale_keep`, which fires on every files update and returns early: a future server writer must not
+  update another document's confirmed PDF row while its language setting is active). Remakes read `public.pdf_kept_locale` (invoker) over
+  `app.pdf_kept_locale_of` (definer, members); a failed read makes nothing and is retried, never a guessed Hebrew. Accepted: the kept
+  language code outlives a person's erasure. The advisor's finding on `app.pdf_locales_kept` is expected. Tests 64 and 88 end with
+  `_pdf_locale_validate.sql`.
 - Owner answers 643-645 (7 December 2026; migrations 021453-021455; an independent review and a delta review): (643) ב shares copied by a
   lead conversion send no bell notice (`app.share_convert_copy` names the record; honoured only at trigger depth > 1) and their audit entry
   carries `conversion`; (644) ב a member changes a won deal's customer to one whose prices need approval only after an approval through
