@@ -9,6 +9,14 @@ import { customerTexts } from "./texts";
 // direction. What the business typed (titles, line names, notes, terms, the document's text) is printed exactly as typed.
 // A file already stored in Hebrew stays as it is. The base language adds nothing, so a Hebrew PDF is drawn as before.
 
+/**
+ * HEB-07 (681) ב: the language a stored PDF is made in. A first file follows the customer's language; a remake replaces a
+ * file that was already stored, and a stored (Hebrew) PDF is never made again in another language, so it stays Hebrew.
+ */
+export function pdfLocaleFor(remake: boolean, customer: CustomerLocale | undefined): CustomerLocale {
+  return remake ? BASE_LOCALE : (customer ?? BASE_LOCALE);
+}
+
 /** The document fields of a language other than the base: direction, language and the page footer's words. */
 export function pdfLocaleFields(locale: CustomerLocale = BASE_LOCALE): Pick<PdfDocument, "direction" | "lang" | "pageLabel"> {
   if (locale === BASE_LOCALE) return {};

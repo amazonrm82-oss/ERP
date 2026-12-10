@@ -10,17 +10,17 @@ import { dbErrorMessage } from "@/lib/errors";
 import { TIME_ZONE } from "@/lib/app";
 
 import { staffCustomerLocale } from "@/features/customer-locale/staff-locale-server";
-import { customerTexts } from "@/features/customer-locale/texts";
+import { pdfLocaleFor } from "@/features/customer-locale/pdf";
 import type { CustomerLocale } from "@/features/customer-locale/locale";
 
 import { getQuoteDocumentData } from "./design-server";
 import { quotePdfDocument, quotePdfFileName, remadeNote } from "./pdf";
 import { writeQuotePdfAsServer } from "./pdf-store-server";
-import { acceptedChoiceChanged } from "./decision";
+import { ACCEPTED_REMAKE_SUFFIX, acceptedChoiceChanged } from "./decision";
 import { getQuoteDecision, type Quote } from "./queries";
 import { readSignature, SIGNATURE_INVALID_MESSAGE, signedQuotePdfFileName } from "./signed-pdf";
 import { renderSignedQuotePdf, writeSignedQuotePdfAsServer } from "./signed-pdf-server";
-import { linesAsSent, parseQuoteSentState, quoteAsSent, remakeRender, sentStateDiffers, wasAccepted, type QuoteSentState } from "./sent-state";
+import { linesAsSent, parseQuoteSentState, quoteAsSent, remakeRender, SENT_REMAKE_SUFFIX, sentStateDiffers, wasAccepted, type QuoteSentState } from "./sent-state";
 import { errorCode } from "@/lib/db-read";
 
 type Client = SupabaseClient<Database>;
@@ -115,12 +115,11 @@ async function remadeQuoteDocument(
   const data = sent ? { ...base, lines: linesAsSent(base.lines, sent) } : base;
   // owner (176) ב: ", כפי שנשלח" only when the state as sent differs from the quote today (totals, rate, optional selections)
   const sentMark = sent !== null && sentStateDiffers(quote, base.lines, sent);
-  // HEB-07 (681) ב: the customer's language (the suffixes are SENT_REMAKE_SUFFIX / ACCEPTED_REMAKE_SUFFIX in Hebrew)
-  const locale = await quoteCustomerLocale(supabase, orgId, quote);
-  const words = customerTexts(locale).pdf;
-  const suffix = render.kind === "sent" ? (sentMark ? words.remadeAsSent : "") : render.kind === "accepted" ? words.remadeAsAccepted : "";
-  const note = remadeNote(new Date(), org.timezone || TIME_ZONE, locale) + suffix;
-  return quotePdfDocument(data, await loadPdfLogo(data.logoUrl), { remadeNote: note, accepted: render.kind === "accepted", locale });
+  // HEB-07 (681) ב: a remake replaces a file that was already stored, and a stored file is never made again in another
+  // language: always Hebrew, whatever the customer prefers today (pdfLocaleFor)
+  const suffix = render.kind === "sent" ? (sentMark ? SENT_REMAKE_SUFFIX : "") : render.kind === "accepted" ? ACCEPTED_REMAKE_SUFFIX : "";
+  const note = remadeNote(new Date(), org.timezone || TIME_ZONE) + suffix;
+  return quotePdfDocument(data, await loadPdfLogo(data.logoUrl), { remadeNote: note, accepted: render.kind === "accepted" });
 }
 
 /**
@@ -162,8 +161,8 @@ export async function remakeLegacyQuotePdf(supabase: Client, orgId: string, quot
   // review M1: the state as sent could not be read; the old file stays as it is
   if (!doc) return false;
   const bytes = await renderPdf(doc);
-  const locale = await quoteCustomerLocale(supabase, orgId, quote);
-  const stored = await writeQuotePdfAsServer({ orgId, quoteId: quote.id, userId, bytes, name: quotePdfFileName(quote.numberDisplay, quote.title, locale) });
+  // HEB-07 (681) ב: a remade file keeps the Hebrew name, like its content
+  const stored = await writeQuotePdfAsServer({ orgId, quoteId: quote.id, userId, bytes, name: quotePdfFileName(quote.numberDisplay, quote.title) });
   if (!stored.ok) return false;
   const now = await getQuotePdfFile(supabase, orgId, quote.id);
   return now?.fingerprinted === true;
@@ -201,8 +200,9 @@ export async function storeQuotePdf(supabase: Client, orgId: string, quote: Quot
   if (org.error || !org.data) return { ok: false, message: NOT_MADE };
   // a first PDF is the live quote (still the sent state: made only while sent or viewed); a remake after a recipient's erasure
   // renders the state as sent when the quote has one (owner (175) ג), else 021187's rule (remadeQuoteDocument)
-  // HEB-07 (681) ב: the PDF in the customer's language (a stored file is never made again in another one)
-  const locale = await quoteCustomerLocale(supabase, orgId, quote);
+  // HEB-07 (681) ב: a first file is made in the customer's language; a remake (the recipient-erasure credit) replaces a
+  // file that was stored, so it stays Hebrew (pdfLocaleFor), content and name alike
+  const locale = pdfLocaleFor(remake, await quoteCustomerLocale(supabase, orgId, quote));
   let doc: PdfDocument;
   if (remake) {
     const remade = await remadeQuoteDocument(supabase, orgId, quote, org.data, true);

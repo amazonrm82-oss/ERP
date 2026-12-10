@@ -177,12 +177,23 @@ describe("HEB-07 (681) ב, (680) ב: the signed document PDF of an English-prefe
     expect(JSON.stringify(signedDocumentPdf(read.source, null))).not.toContain("Translation");
   });
 
-  it("the sign request carries only a supported language for the signed PDF", () => {
+  it("a language posted with the signature is ignored: the body is still accepted and the key is dropped", () => {
+    // review item 1: the signed PDF's language comes from the database (signature_pdf_public's `locale`, 021470), never
+    // from the visitor; an older page that sent `locale` keeps working, and the key never reaches the server's code
     const base = { fingerprint: "a".repeat(64), signerName: "דנה כהן", idNumber: null, signatureKind: "typed", signatureImage: null, agreed: true };
     expect(signBodySchema.safeParse(base).success).toBe(true);
-    expect(signBodySchema.safeParse({ ...base, locale: "en" }).success).toBe(true);
-    expect(signBodySchema.safeParse({ ...base, locale: "he" }).success).toBe(true);
-    expect(signBodySchema.safeParse({ ...base, locale: "fr" }).success).toBe(false);
-    expect(signBodySchema.safeParse({ ...base, locale: "constructor" }).success).toBe(false);
+    for (const locale of ["en", "he", "fr", "constructor"]) {
+      const parsed = signBodySchema.safeParse({ ...base, locale });
+      expect(parsed.success).toBe(true);
+      expect(parsed.success && "locale" in parsed.data).toBe(false);
+    }
+  });
+
+  it("the sign route hands the PDF writer only the token (no language from the request)", () => {
+    const route = readFileSync(join(__dirname, "../../src/features/signatures/public-server.ts"), "utf8");
+    expect(route).toContain("after(() => storeSignedDocumentPdfForCustomer(token));");
+    const writer = readFileSync(join(__dirname, "../../src/features/signatures/pdf-server.ts"), "utf8");
+    expect(writer).toContain("export async function storeSignedDocumentPdfForCustomer(token: string): Promise<void> {");
+    expect(writer).toContain("renderSignedDocumentPdf(read.source, signaturePdfLocale(raw))");
   });
 });

@@ -30,9 +30,6 @@ type Props = {
   fields?: SignerField[];
   // HEB-07: the customer's language (Hebrew = as before)
   locale?: CustomerLocale;
-  // HEB-07 (681) ב: the language signature_public answered for the customer (not the visitor's ?lang), sent with the
-  // signature so the signed PDF is made in it; nothing = Hebrew
-  pdfLocale?: CustomerLocale;
 };
 
 /**
@@ -40,7 +37,7 @@ type Props = {
  * signature and the checkbox. The signature names the fingerprint of the document shown, so it applies to exactly what the
  * customer read.
  */
-export function SignPanel({ token, fingerprint, send, evidence, done, fields = [], locale = "he", pdfLocale }: Props) {
+export function SignPanel({ token, fingerprint, send, evidence, done, fields = [], locale = "he" }: Props) {
   const w = customerTexts(locale);
   const s = w.sign;
   const said = (answer: SignReply) => localReply(s.replies, answer.status, answer.message);
@@ -70,7 +67,7 @@ export function SignPanel({ token, fingerprint, send, evidence, done, fields = [
           const response = await fetch(publicSignatureSignPath(token ?? ""), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(pdfLocale ? { ...body, locale: pdfLocale } : body),
+            body: JSON.stringify(body),
           });
           answer = (await response.json()) as SignReply;
         }

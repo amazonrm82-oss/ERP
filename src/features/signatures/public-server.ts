@@ -12,8 +12,6 @@ import { createServiceClient } from "@/lib/supabase/service";
 
 import { SIGNER_FIELDS_HEADER } from "@/features/document-templates/signer-fields";
 
-import { isCustomerLocale } from "@/features/customer-locale/locale";
-
 import { storeSignedDocumentPdfForCustomer } from "./pdf-server";
 import { signerHeaderValue } from "./signer-header";
 import {
@@ -112,8 +110,8 @@ export async function handleSignatureSign(request: Request, token: string): Prom
   if (status === "rate_limited") return rateLimitedJson({ ok: false, status, message: SIGN_MESSAGES[status] });
   if (status === "signed") {
     // the signed PDF is made after the answer went out; a failure is left for staff (the record's card)
-    const locale = isCustomerLocale(parsed.locale) ? parsed.locale : undefined;
-    after(() => storeSignedDocumentPdfForCustomer(token, locale));
+    // HEB-07 (681) ב: the PDF's language is the one the database answers (signature_pdf_public, 021470), never the visitor's
+    after(() => storeSignedDocumentPdfForCustomer(token));
     return reply(200, { ok: true, status, message: SIGN_MESSAGES[status] });
   }
   return reply(409, { ok: false, status, message: SIGN_MESSAGES[status] });

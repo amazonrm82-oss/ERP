@@ -131,7 +131,7 @@ export default async function PublicSignaturePage({ params, searchParams }: Prop
           </article>
           {page.fingerprint ? (
             <>
-              <SignPanel token={token} fingerprint={page.fingerprint} fields={page.fields} locale={locale} pdfLocale={page.locale} />
+              <SignPanel token={token} fingerprint={page.fingerprint} fields={page.fields} locale={locale} />
               {/* LEGAL-2 (4): the privacy notice (section 11) */}
               <>
                 <LocalePrivacyNotice locale={locale} contact={{ business: page.business, email: null, phone: page.phone }} className="text-sm leading-relaxed text-ink-soft" />

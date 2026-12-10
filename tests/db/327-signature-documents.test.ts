@@ -296,6 +296,33 @@ describe("documents for signature (SGN-02)", () => {
     expect((await sign(another.token, { fingerprint: "1".repeat(64) })).status).toBe("rate_limited");
   });
 
+  it("HEB-07 (681) ב: the signed PDF's source answers the customer's language from the database (021470)", async () => {
+    const pdfSource = (token: string) => asService(async (q) => (await one<{ r: Record<string, unknown> }>(q, "select public.signature_pdf_public($1) as r", [token])).r);
+    const signed = async (contact: string) => {
+      const sent = await send(member, org, contact);
+      const fingerprint = (await page(sent.token)).fingerprint as string;
+      expect((await sign(sent.token, { fingerprint })).status).toBe("signed");
+      return sent.token;
+    };
+    const english = await newContact(member, org, "Dana");
+    await asAdmin((q) => q("update public.contacts set preferred_locale = 'en' where id = $1", [english]));
+    const englishToken = await signed(english);
+    expect((await pdfSource(englishToken)).locale).toBe("en");
+    // a language we have no file for, and none, are Hebrew
+    const arabic = await newContact(member, org, "סמיר");
+    await asAdmin((q) => q("update public.contacts set preferred_locale = 'ar' where id = $1", [arabic]));
+    expect((await pdfSource(await signed(arabic))).locale).toBe("he");
+    expect((await pdfSource(await signed(await newContact(member, org, "יעל")))).locale).toBe("he");
+    // the live person decides: the English contact turned Hebrew makes the answer Hebrew
+    await asAdmin((q) => q("update public.contacts set preferred_locale = 'he' where id = $1", [english]));
+    expect((await pdfSource(englishToken)).locale).toBe("he");
+    // grants unchanged: service_role only
+    for (const role of ["anon", "authenticated"]) {
+      const allowed = await asAdmin(async (q) => (await one<{ ok: boolean }>(q, "select has_function_privilege($1, 'public.signature_pdf_public(text)', 'execute') as ok", [role])).ok);
+      expect(allowed, role).toBe(false);
+    }
+  });
+
   it("keeps the signed PDF once, as a server row read by owners and admins only", async () => {
     const contact = await newContact(member, org, "נועה");
     const sent = await send(member, org, contact);
@@ -304,7 +331,9 @@ describe("documents for signature (SGN-02)", () => {
     const fingerprint = (await page(sent.token)).fingerprint as string;
     expect((await sign(sent.token, { fingerprint })).status).toBe("signed");
     const source = await pdfSource(sent.token);
-    expect(Object.keys(source).sort()).toEqual(["brand", "business", "document", "signature"]);
+    // HEB-07 (681) ב, 021470: plus the PDF's language, from the database (a contact with no preference = Hebrew)
+    expect(Object.keys(source).sort()).toEqual(["brand", "business", "document", "locale", "signature"]);
+    expect(source.locale).toBe("he");
     expect(source.signature).toMatchObject({ signer_name: "דנה כהן", kind: "typed", fingerprint, wording_version: WORDING });
     expect(JSON.stringify(source)).not.toContain("203.0.113.5");
 

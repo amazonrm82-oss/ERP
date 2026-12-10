@@ -14,7 +14,7 @@ import { serverLog } from "@/lib/log-server";
 import { createServiceClient } from "@/lib/supabase/service";
 import type { Database } from "@/lib/database.types";
 
-import { readSignedDocumentSource, signedDocumentPdf, type SignedDocumentSource } from "./pdf";
+import { readSignedDocumentSource, signaturePdfLocale, signedDocumentPdf, type SignedDocumentSource } from "./pdf";
 import { SIGNATURE_LINK_TOKEN } from "./public";
 
 // SGN-02 (owner, 9 November 2026, answer (191) א; CLAUDE.md hard rule 5, QUO-09's pattern): the server alone writes a signed
@@ -108,7 +108,7 @@ export async function writeSignedDocumentPdfAsServer(input: {
  * The customer's route, after the signature committed: makes and keeps the signed PDF. Never throws; a failure logs one line
  * without the token, and staff make the file later from the record.
  */
-export async function storeSignedDocumentPdfForCustomer(token: string, locale?: CustomerLocale): Promise<void> {
+export async function storeSignedDocumentPdfForCustomer(token: string): Promise<void> {
   if (!SIGNATURE_LINK_TOKEN.test(token)) return;
   try {
     const service = createServiceClient();
@@ -126,7 +126,8 @@ export async function storeSignedDocumentPdfForCustomer(token: string, locale?: 
       void serverLog("error", "signature.pdf_source_refused", { reason: read.problem });
       return;
     }
-    const bytes = await renderSignedDocumentPdf(read.source, locale);
+    // HEB-07 (681) ב: the language the database answered with the source (021470), never anything the visitor sent
+    const bytes = await renderSignedDocumentPdf(read.source, signaturePdfLocale(raw));
     const args = { p_token: token, p_size: bytes.length, p_sha256: sha256Hex(bytes), p_fingerprint: read.source.textFingerprint };
     const stored = await writeThrough(async (path) => service.rpc("signature_pdf_public_store", { ...args, p_path: path }), bytes, null);
     if (!stored.ok) void serverLog("error", "signature.pdf_not_stored", { reason: stored.message === STORAGE_FULL ? "storage_full" : "not_stored" });

@@ -1196,6 +1196,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // HEB-07 (684) ב redefines app.email_compose_core() and app.sms_compose_core() of _customer_locale_templates.sql last
       // (the marketing envelope in the customer's language)
       "_marketing_envelope_customer_locale.sql",
+      // HEB-07 (681) ב redefines public.signature_pdf_public() of _signature_documents.sql last (the signed PDF's language)
+      "_signature_pdf_locale.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

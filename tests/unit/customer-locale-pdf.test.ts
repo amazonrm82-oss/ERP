@@ -1,6 +1,12 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
-import { legalTranslationLines, pdfFileName, pdfLocaleFields } from "@/features/customer-locale/pdf";
+import { legalTranslationLines, pdfFileName, pdfLocaleFields, pdfLocaleFor } from "@/features/customer-locale/pdf";
+import { ACCEPTED_REMAKE_SUFFIX } from "@/features/quotes/decision";
+import { SENT_REMAKE_SUFFIX } from "@/features/quotes/sent-state";
+import { signaturePdfLocale } from "@/features/signatures/pdf";
 import { staffCustomerLocale } from "@/features/customer-locale/staff-locale-server";
 import { customerTexts } from "@/features/customer-locale/texts";
 
@@ -49,11 +55,17 @@ describe("HEB-07 (681) ב: the staff paths' customer language", () => {
     expect(await staffCustomerLocale(client, "o", {})).toBe("he");
   });
 
-  it("an unreadable contact counts as not found; a read error answers Hebrew at once", async () => {
-    const { client, reads } = fakeClient({ contacts: { bad: "error" }, leads: { l1: { preferred_locale: "en" } } });
-    expect(await staffCustomerLocale(client, "o", { contactId: "hidden", leadId: "l1" })).toBe("en");
+  it("a named contact alone decides: one the session cannot read answers Hebrew, the deal and the lead are not asked", async () => {
+    const { client, reads } = fakeClient({
+      contacts: { bad: "error" },
+      deals: { d1: { contact_id: "hidden" } },
+      leads: { l1: { preferred_locale: "en" } },
+    });
+    expect(await staffCustomerLocale(client, "o", { contactId: "hidden", dealId: "d1", leadId: "l1" })).toBe("he");
     expect(await staffCustomerLocale(client, "o", { contactId: "bad", leadId: "l1" })).toBe("he");
-    expect(reads).toEqual(["contacts:hidden", "leads:l1", "contacts:bad"]);
+    // a deal's contact the session cannot read answers Hebrew too (the lead is not asked)
+    expect(await staffCustomerLocale(client, "o", { dealId: "d1", leadId: "l1" })).toBe("he");
+    expect(reads).toEqual(["contacts:hidden", "contacts:bad", "deals:d1", "contacts:hidden"]);
   });
 });
 
@@ -71,6 +83,43 @@ describe("HEB-07 (681) ב: a PDF's language fields", () => {
     expect(legalTranslationLines(customerTexts("he").legal, "x")).toEqual([]);
     const lines = legalTranslationLines(customerTexts("en").legal, "I agree.");
     expect(lines.map((line) => line.text)).toEqual(["Translation (draft): I agree.", "The Hebrew wording is the binding version."]);
+  });
+
+  it("a first stored file follows the customer; a remake of a stored file is always Hebrew", () => {
+    expect(pdfLocaleFor(false, "en")).toBe("en");
+    expect(pdfLocaleFor(false, undefined)).toBe("he");
+    expect(pdfLocaleFor(true, "en")).toBe("he");
+    expect(pdfLocaleFor(true, "he")).toBe("he");
+  });
+
+  it("the remake paths of a quote PDF are written in Hebrew (owner (681) ב: stored PDFs are never made again in another language)", () => {
+    const source = readFileSync(join(__dirname, "../../src/features/quotes/pdf-server.ts"), "utf8");
+    const body = (name: string) => {
+      const start = source.indexOf(`async function ${name}(`);
+      const next = source.indexOf("\nexport ", start + 1);
+      const next2 = source.indexOf("\nasync function ", start + 1);
+      const end = [next, next2].filter((n) => n > 0).sort((a, b) => a - b)[0] ?? source.length;
+      return source.slice(start, end);
+    };
+    // remadeQuoteDocument and remakeLegacyQuotePdf never read the customer's language
+    for (const name of ["remadeQuoteDocument", "remakeLegacyQuotePdf"]) {
+      expect(body(name), name).not.toMatch(/quoteCustomerLocale|locale/);
+    }
+    // storeQuotePdf asks pdfLocaleFor with the remake flag
+    expect(body("storeQuotePdf")).toContain("pdfLocaleFor(remake,");
+    expect(readFileSync(join(__dirname, "../../src/features/orders/pdf-server.ts"), "utf8")).toContain("pdfLocaleFor(remake,");
+    // the Hebrew remake words of the language file are the old constants
+    expect(customerTexts("he").pdf.remadeAsSent).toBe(SENT_REMAKE_SUFFIX);
+    expect(customerTexts("he").pdf.remadeAsAccepted).toBe(ACCEPTED_REMAKE_SUFFIX);
+  });
+
+  it("the customer's signed-document PDF takes the database's answer, never anything else", () => {
+    expect(signaturePdfLocale({ locale: "en" })).toBe("en");
+    expect(signaturePdfLocale({ locale: "he" })).toBe("he");
+    expect(signaturePdfLocale({ locale: "fr" })).toBe("he");
+    expect(signaturePdfLocale({ locale: "constructor" })).toBe("he");
+    expect(signaturePdfLocale({})).toBe("he");
+    expect(signaturePdfLocale(null)).toBe("he");
   });
 
   it("file names keep their old shape", () => {
