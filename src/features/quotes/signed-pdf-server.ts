@@ -144,7 +144,12 @@ export async function storeSignedQuotePdfForCustomer(token: string): Promise<voi
       p_name: signedQuotePdfFileName(page.quote.numberDisplay, page.quote.title, locale),
       p_fingerprint: signature.fingerprint,
     };
-    const stored = await writeThrough(async (path) => service.rpc("quote_signed_pdf_public_store", { ...args, p_path: path }), bytes, null);
+    // owner (690) ב, review 3: the language rendered goes along; the database keeps it only when it equals its own decision
+    const stored = await writeThrough(
+      async (path) => service.rpc("quote_signed_pdf_public_store", { ...args, p_path: path }).setHeader(PDF_LOCALE_HEADER, locale ?? "he"),
+      bytes,
+      null,
+    );
     if (!stored.ok) await serverLog("error", "quote_signed_pdf.not_stored", { answer: stored.busy ? "busy" : "failed" });
   } catch (err) {
     await serverLog("error", "quote_signed_pdf.failed", { error_name: err instanceof Error ? err.name : "error" });

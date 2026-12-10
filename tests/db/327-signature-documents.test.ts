@@ -323,17 +323,57 @@ describe("documents for signature (SGN-02)", () => {
     }
   });
 
-  it("HEB-07 (690) ב: the customer's signed PDF keeps the language the database decided, never a header (021471)", async () => {
+  it("HEB-07 (690) ב: the customer's signed PDF keeps the language only when the render agreed with the database (021471)", async () => {
+    const putObject = (path: string) =>
+      asAdmin(async (q) => {
+        await q("insert into storage.objects (bucket_id, name) values ('record-files', $1) on conflict do nothing", [path]);
+        await q("update storage.objects set metadata = jsonb_build_object('size', 1234::bigint, 'mimetype', 'application/pdf') where bucket_id = 'record-files' and name = $1", [path]);
+      });
     const english = await newContact(member, org, "Dana");
     await asAdmin((q) => q("update public.contacts set preferred_locale = 'en' where id = $1", [english]));
-    const sent = await send(member, org, english);
+    // header: the language the route says it rendered in (set by our server); the database keeps it only when it agrees
+    const storeWith = async (header: string | null) => {
+      const sent = await send(member, org, english);
+      const fingerprint = (await page(sent.token)).fingerprint as string;
+      expect((await sign(sent.token, { fingerprint })).status).toBe("signed");
+      const store = (path: string | null) =>
+        asService(async (q) => {
+          if (header !== null) await q("select set_config('request.headers', $1, true)", [JSON.stringify({ "x-crm-pdf-locale": header })]);
+          return (await one<{ r: { status: string; path?: string; file_id?: string } }>(q, "select public.signature_pdf_public_store($1, 1234, $2, $3, $4) as r", [sent.token, "e".repeat(64), path, fingerprint])).r;
+        });
+      const first = await store(null);
+      expect(first.status).toBe("upload");
+      await putObject(first.path!);
+      const done = await store(first.path ?? null);
+      expect(done.status).toBe("stored");
+      const locale = await asAdmin(async (q) => (await one<{ l: string | null }>(q, "select pdf_locale as l from public.files where id = $1", [done.file_id])).l);
+      return { locale, docId: sent.id };
+    };
+    // agreed: kept, and owners and admins read it for a remake after an erasure
+    const agreed = await storeWith("en");
+    expect(agreed.locale).toBe("en");
+    expect(await run(owner, async (q) => (await one<{ l: string }>(q, "select public.pdf_kept_locale($1, null, null, $2) as l", [org, agreed.docId])).l)).toBe("en");
+    // a header that disagrees, or none: nothing is stored (a visitor never chooses)
+    expect((await storeWith("he")).locale).toBeNull();
+    const none = await storeWith(null);
+    expect(none.locale).toBeNull();
+    expect(await run(owner, async (q) => (await one<{ l: string }>(q, "select public.pdf_kept_locale($1, null, null, $2) as l", [org, none.docId])).l)).toBe("he");
+    // 021461's timeout is kept on both customer writers
+    for (const fn of ["public.signature_pdf_public_store(text, bigint, text, text, text)", "public.quote_signed_pdf_public_store(text, bigint, text, text, text, text)"]) {
+      const config = await asAdmin(async (q) => (await one<{ c: string[] }>(q, "select proconfig as c from pg_proc where oid = $1::regprocedure", [fn])).c);
+      expect(config, fn).toContain("statement_timeout=60s");
+    }
+  });
+
+  it("HEB-07 (690) ב: staff's signed PDF keeps the language our server rendered in (header x-crm-pdf-locale)", async () => {
+    const contact = await newContact(member, org, "Noa");
+    const sent = await send(member, org, contact);
     const fingerprint = (await page(sent.token)).fingerprint as string;
     expect((await sign(sent.token, { fingerprint })).status).toBe("signed");
-    // a header that claims Hebrew is ignored on the customer's path
     const store = (path: string | null) =>
       asService(async (q) => {
-        await q("select set_config('request.headers', $1, true)", [JSON.stringify({ "x-crm-pdf-locale": "he" })]);
-        return (await one<{ r: { status: string; path?: string; file_id?: string } }>(q, "select public.signature_pdf_public_store($1, 1234, $2, $3, $4) as r", [sent.token, "e".repeat(64), path, fingerprint])).r;
+        await q("select set_config('request.headers', $1, true)", [JSON.stringify({ "x-crm-pdf-locale": "en" })]);
+        return (await one<{ r: { status: string; path?: string; file_id?: string } }>(q, "select public.signature_pdf_store($1, $2, $3, 1234, $4, $5, $6) as r", [org, sent.id, admin.id, "f".repeat(64), path, fingerprint])).r;
       });
     const first = await store(null);
     expect(first.status).toBe("upload");
@@ -344,13 +384,7 @@ describe("documents for signature (SGN-02)", () => {
     const done = await store(first.path ?? null);
     expect(done.status).toBe("stored");
     expect(await asAdmin(async (q) => (await one<{ l: string }>(q, "select pdf_locale as l from public.files where id = $1", [done.file_id])).l)).toBe("en");
-    // owners and admins read the kept language for a remake after an erasure
     expect(await run(owner, async (q) => (await one<{ l: string }>(q, "select public.pdf_kept_locale($1, null, null, $2) as l", [org, sent.id])).l)).toBe("en");
-    // 021461's timeout is kept on both customer writers
-    const config = await asAdmin(async (q) =>
-      (await one<{ c: string[] }>(q, "select proconfig as c from pg_proc where oid = 'public.signature_pdf_public_store(text, bigint, text, text, text)'::regprocedure")).c,
-    );
-    expect(config).toContain("statement_timeout=60s");
   });
 
   it("keeps the signed PDF once, as a server row read by owners and admins only", async () => {

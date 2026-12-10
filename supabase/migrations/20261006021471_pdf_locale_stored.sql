@@ -17,10 +17,15 @@
 --     the old public signature again beside the new one on every re-run (the reason 021161 kept its app overloads).
 --   - the customer (public.quote_signed_pdf_public_store, signature_pdf_public_store): the DATABASE decides, never the visitor:
 --     app.customer_locale_kept with the link's kept language, the same call quote_public / signature_pdf_public answer (021466,
---     021470), so the stored language is the one the page told the renderer. 021461's statement_timeout is kept.
+--     021470). Our server's route also sends the language it actually rendered in (the same header); the language is stored
+--     only when the two agree (app.pdf_locale_agreed), else null (review 3: a render that disagreed is never labelled with a
+--     language it was not made in). The visitor never sends the header. 021461's statement_timeout is kept.
 -- * A remake needs the language of a file that may be gone (021188 removes a quote's PDF as sent and an order's files; 021213
 --   removes a signed document's PDF). app.pdf_locales_kept keeps, per document, the language of its latest confirmed PDF as
---   sent (quote), PDF (order) or signed PDF (signature document), written by the AFTER trigger files_zz_pdf_locale_keep; RLS on,
+--   sent (quote; a quote's signed PDF is never kept: it is never made again), PDF (order; the latest confirmed version) or
+--   signed PDF (signature document), written by the AFTER trigger files_zz_pdf_locale_keep only when a row's pdf_locale or
+--   unconfirmed_since changed (review 2: a plain after trigger with an early return, since a BEFORE trigger's change does not
+--   fire `update of`; any later write of the row leaves the kept language alone); RLS on,
 --   no grants, cascades with the document. public.pdf_kept_locale (invoker: the document must be readable under the caller's
 --   RLS) over app.pdf_kept_locale_of (definer, members only) answers it ('he' when none was kept), for the app's remakes.
 -- Safe to run twice. No drop statement and no row removal in this file.
@@ -56,6 +61,15 @@ begin
 end;
 $$;
 revoke all on function app.pdf_locale_use(text) from public, anon, authenticated, service_role;
+
+-- the customer writers (review 3): the database's own decision, kept only when our server rendered in that same language
+create or replace function app.pdf_locale_agreed(p_decided text) returns text
+language sql stable
+set search_path = ''
+as $$
+  select case when p_decided in ('he', 'en') and app.pdf_locale_header() = p_decided then p_decided end
+$$;
+revoke all on function app.pdf_locale_agreed(text) from public, anon, authenticated, service_role;
 
 -- the link's kept language for a quote token (quote_public's v_link.customer_locale), or null
 create or replace function app.quote_token_kept_locale(p_token text) returns text
@@ -130,6 +144,10 @@ language plpgsql security definer
 set search_path = ''
 as $$
 begin
+  if tg_op = 'UPDATE' and new.pdf_locale is not distinct from old.pdf_locale
+     and new.unconfirmed_since is not distinct from old.unconfirmed_since then
+    return null;
+  end if;
   if new.pdf_locale is null or new.unconfirmed_since is not null then
     return null;
   end if;
@@ -155,7 +173,7 @@ $$;
 revoke all on function app.files_pdf_locale_keep() from public, anon, authenticated;
 
 create or replace trigger files_zz_pdf_locale_keep
-  after insert or update of pdf_locale, unconfirmed_since on public.files
+  after insert or update on public.files
   for each row execute function app.files_pdf_locale_keep();
 
 -- ----------------------------------------------------------------------------
@@ -453,8 +471,9 @@ declare
   v_quote public.quotes := app.quote_signed_pdf_token_quote(p_token);
 begin
   -- HEB-07 (690) ב: the language public.quote_signed_pdf_public answered (quote_public's rule: the live person, else the link's)
-  perform app.pdf_locale_use(app.customer_locale_kept(v_quote.organization_id, v_quote.contact_id, null, v_quote.deal_id,
-                                                      app.quote_token_kept_locale(p_token)));
+  -- (review 3) stored only when our server rendered in that same language
+  perform app.pdf_locale_use(app.pdf_locale_agreed(app.customer_locale_kept(v_quote.organization_id, v_quote.contact_id, null,
+                                                                            v_quote.deal_id, app.quote_token_kept_locale(p_token))));
   return app.quote_signed_pdf_write(v_quote.id, v_quote.organization_id, p_size, p_sha256, p_name, p_path, p_fingerprint);
 end;
 $$;
@@ -474,8 +493,9 @@ declare
   v_doc public.signature_documents := app.signature_token_document(p_token);
 begin
   -- HEB-07 (690) ב: the language public.signature_pdf_public answered (021470)
-  perform app.pdf_locale_use(app.customer_locale_kept(v_doc.organization_id, v_doc.contact_id, v_doc.lead_id, v_doc.deal_id,
-    (select l.customer_locale from app.signature_links l where l.document_id = v_doc.id)));
+  -- (review 3) stored only when our server rendered in that same language
+  perform app.pdf_locale_use(app.pdf_locale_agreed(app.customer_locale_kept(v_doc.organization_id, v_doc.contact_id, v_doc.lead_id,
+    v_doc.deal_id, (select l.customer_locale from app.signature_links l where l.document_id = v_doc.id))));
   return app.signature_pdf_write(v_doc.id, v_doc.organization_id, p_path, p_size, p_sha256, p_fingerprint);
 end;
 $$;

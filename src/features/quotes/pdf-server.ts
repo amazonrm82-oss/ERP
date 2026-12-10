@@ -164,6 +164,8 @@ export async function remakeLegacyQuotePdf(supabase: Client, orgId: string, quot
   // a remade file says so at its bottom; owner (175) ג: from the state as sent when the quote has one. Owner (690) ב: in the
   // language the file was made in (a file kept before the fingerprint existed has none: Hebrew)
   const locale = await keptDocumentPdfLocale(supabase, orgId, { quoteId: quote.id });
+  // review 1: the kept language could not be read; the old file stays as it is
+  if (locale === null) return false;
   const doc = await remadeQuoteDocument(supabase, orgId, quote, org.data, false, locale);
   // review M1: the state as sent could not be read; the old file stays as it is
   if (!doc) return false;
@@ -209,9 +211,10 @@ export async function storeQuotePdf(supabase: Client, orgId: string, quote: Quot
   // renders the state as sent when the quote has one (owner (175) ג), else 021187's rule (remadeQuoteDocument)
   // HEB-07 (681) ב: a first file is made in the customer's language; owner (690) ב: a remake (the recipient-erasure credit)
   // replaces a file that was stored, so it is made in the language that file was made in (pdfLocaleFor), content and name alike
-  const locale = remake
-    ? pdfLocaleFor(true, undefined, await keptDocumentPdfLocale(supabase, orgId, { quoteId: quote.id }))
-    : pdfLocaleFor(false, await quoteCustomerLocale(supabase, orgId, quote));
+  const kept = remake ? await keptDocumentPdfLocale(supabase, orgId, { quoteId: quote.id }) : null;
+  // review 1: the kept language could not be read; nothing is made, so the credit is kept for the next try
+  if (remake && kept === null) return { ok: false, message: NOT_MADE };
+  const locale = remake ? pdfLocaleFor(true, undefined, kept) : pdfLocaleFor(false, await quoteCustomerLocale(supabase, orgId, quote));
   let doc: PdfDocument;
   if (remake) {
     const remade = await remadeQuoteDocument(supabase, orgId, quote, org.data, true, locale);

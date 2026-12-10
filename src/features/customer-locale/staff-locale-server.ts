@@ -54,14 +54,16 @@ export async function staffCustomerLocale(
 
 /**
  * Owner (690) ב: the language a remake of this document's stored PDF is rendered in, the one its file was originally made in
- * (public.pdf_kept_locale, 021471, with the person's own session: kept even after the file itself was removed). A file made
- * before 021471, a document the session cannot read and any read error answer Hebrew.
+ * (public.pdf_kept_locale, 021471, with the person's own session: kept even after the file itself was removed). Only the
+ * database's real answer counts: 'he' when no language was kept (a file made before 021471). A read error, a throw, or a
+ * document the session cannot read (null) answers null: the caller makes nothing and the person tries again (review 1, the
+ * review-M1 pattern of the sent-state read), never a remake in a guessed language.
  */
 export async function keptDocumentPdfLocale(
   supabase: Client,
   orgId: string,
   doc: { quoteId?: string; orderId?: string; signatureDocumentId?: string },
-): Promise<CustomerLocale> {
+): Promise<CustomerLocale | null> {
   try {
     const { data, error } = await supabase.rpc("pdf_kept_locale", {
       p_org: orgId,
@@ -69,8 +71,9 @@ export async function keptDocumentPdfLocale(
       p_order: doc.orderId ?? null,
       p_signature_document: doc.signatureDocumentId ?? null,
     });
-    return error ? BASE_LOCALE : keptPdfLocale(data);
+    if (error || typeof data !== "string") return null;
+    return keptPdfLocale(data);
   } catch {
-    return BASE_LOCALE;
+    return null;
   }
 }

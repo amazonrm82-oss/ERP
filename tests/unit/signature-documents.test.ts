@@ -194,6 +194,7 @@ describe("HEB-07 (681) ב, (680) ב: the signed document PDF of an English-prefe
     expect(route).toContain("after(() => storeSignedDocumentPdfForCustomer(token));");
     const writer = readFileSync(join(__dirname, "../../src/features/signatures/pdf-server.ts"), "utf8");
     expect(writer).toContain("export async function storeSignedDocumentPdfForCustomer(token: string): Promise<void> {");
-    expect(writer).toContain("renderSignedDocumentPdf(read.source, signaturePdfLocale(raw))");
+    expect(writer).toContain("const locale = signaturePdfLocale(raw);");
+    expect(writer).toContain("renderSignedDocumentPdf(read.source, locale)");
   });
 });

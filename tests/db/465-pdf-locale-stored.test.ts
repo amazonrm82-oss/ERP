@@ -73,6 +73,10 @@ describe("the language a stored PDF was made in (HEB-07 (690) ב)", () => {
     );
     const p = await defaultPipeline(org);
     pipe = { pipelineId: p.pipelineId, stageId: p.stages.find((s) => s.kind === "open")!.id };
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = '{\"orders\": true, \"quotes\": true}'::jsonb where organization_id = $1", [org]));
+    await asAdmin((q) =>
+      q("update public.subscriptions set limit_overrides = coalesce(limit_overrides, '{}'::jsonb) || '{\"max_pdf_per_month\": 1000}'::jsonb where organization_id = $1", [org]),
+    );
   });
 
   it("is server only: no client writes it, and the constraint is valid", async () => {
@@ -134,5 +138,68 @@ describe("the language a stored PDF was made in (HEB-07 (690) ב)", () => {
       q("select set_config('app.pdf_locale', 'en', true)").then(() => q("update public.files set name = 'y.pdf' where id = $1", [file])),
     ));
     expect(await fileLocale(file)).toBeNull();
+  });
+
+  describe("orders (order_pdf_store)", () => {
+    const newOrder = () =>
+      asUser(owner.id, async (q) => {
+        const contact = (await one<{ id: string }>(q, "insert into public.contacts (organization_id, first_name, owner_id) values ($1, 'נועה', $2) returning id", [org, owner.id])).id;
+        const order = (await one<{ id: string }>(q, "insert into public.orders (organization_id, contact_id, notes) values ($1, $2, 'הערה') returning id", [org, contact])).id;
+        await q("insert into public.order_lines (organization_id, order_id, name, quantity, unit_price_agorot) values ($1, $2, 'עבודה', 1, 10000)", [org, order]);
+        await q("select public.order_confirm($1, $2)", [org, order]);
+        return order;
+      });
+    const stampOf = (orderId: string) =>
+      asAdmin(async (q) => (await one<{ s: string | null }>(q, "select pdf_content_changed_at::text as s from public.orders where id = $1", [orderId])).s);
+    const orderCall = async (orderId: string, locale: string | null, digest: string, path: string | null) => {
+      const stamp = await stampOf(orderId);
+      return asService(async (q) => {
+        await header(q, locale);
+        return (await one<{ r: Store }>(q, "select public.order_pdf_store($1, $2, $3, 20000, $4, 'order.pdf', $5, $6::timestamptz) as r", [org, orderId, owner.id, digest, path, stamp])).r;
+      });
+    };
+    const storeOrder = async (orderId: string, locale: string | null, digest: string) => {
+      const first = await orderCall(orderId, locale, digest, null);
+      expect(first.status).toBe("upload");
+      await putObject(first.path!);
+      const second = await orderCall(orderId, locale, digest, first.path!);
+      expect(second.status).toBe("stored");
+      return second.file_id!;
+    };
+    const keptOrder = (orderId: string) =>
+      asUser(owner.id, async (q) => (await one<{ l: string }>(q, "select public.pdf_kept_locale($1, null, $2) as l", [org, orderId])).l);
+    const keptRow = (orderId: string) =>
+      asAdmin(async (q) => (await q<{ pdf_locale: string; kept_at: string }>("select pdf_locale, kept_at::text from app.pdf_locales_kept where order_id = $1", [orderId])).rows);
+
+    it("keeps the language from the header; the kept language follows the latest confirmed version", async () => {
+      const order = await newOrder();
+      const first = await storeOrder(order, "en", sha("1"));
+      expect(await fileLocale(first)).toBe("en");
+      expect(await keptOrder(order)).toBe("en");
+      // a new version after a content change, made in Hebrew: the kept language follows it
+      await asUser(owner.id, (q) => q("update public.orders set notes = 'הערה חדשה' where id = $1", [order]));
+      // a version still waiting for its object does not move the kept language yet
+      const waiting = await orderCall(order, "he", sha("2"), null);
+      expect(waiting.status).toBe("upload");
+      expect(await keptOrder(order)).toBe("en");
+      await putObject(waiting.path!);
+      const second = await orderCall(order, "he", sha("2"), waiting.path!);
+      expect(second.status).toBe("stored");
+      expect(await fileLocale(second.file_id!)).toBe("he");
+      expect(await keptOrder(order)).toBe("he");
+      expect(await fileLocale(first)).toBe("en");
+    });
+
+    it("a later write of a confirmed row never changes the kept language", async () => {
+      const order = await newOrder();
+      const file = await storeOrder(order, "en", sha("3"));
+      const before = await keptRow(order);
+      expect(before).toHaveLength(1);
+      // later writes of the confirmed row (no language setting): neither the file's language nor the kept row moves
+      await asAdmin((q) => q("update public.files set name = 'renamed.pdf' where id = $1", [file]));
+      await asAdmin((q) => q("update public.files set upload_checked_at = now() where id = $1", [file]));
+      expect(await fileLocale(file)).toBe("en");
+      expect(await keptRow(order)).toEqual(before);
+    });
   });
 });

@@ -77,15 +77,19 @@ export async function renderSignedDocumentPdf(source: SignedDocumentSource, loca
  * HEB-07 (681) ב: the language of staff's signed PDF of a signature document, read with the person's own session: the
  * customer's (app.customer_locale's people: the document's contact, else its deal's contact, else its lead; Hebrew when
  * unknown). Owner (690) ב: a signed copy made again after a privacy erasure changed its text replaces a file that was stored,
- * so it is made in the language that file was made in (the kept language; Hebrew when none was kept).
+ * so it is made in the language that file was made in (the kept language; Hebrew when none was kept). Null when that language
+ * could not be read (review 1): the caller makes nothing and the person tries again.
  */
 export async function signatureDocumentLocale(
   supabase: SupabaseClient<Database>,
   orgId: string,
   docId: string,
   source: Pick<SignedDocumentSource, "textErased">,
-): Promise<CustomerLocale> {
-  if (source.textErased) return pdfLocaleFor(true, undefined, await keptDocumentPdfLocale(supabase, orgId, { signatureDocumentId: docId }));
+): Promise<CustomerLocale | null> {
+  if (source.textErased) {
+    const kept = await keptDocumentPdfLocale(supabase, orgId, { signatureDocumentId: docId });
+    return kept === null ? null : pdfLocaleFor(true, undefined, kept);
+  }
   const { data, error } = await supabase.from("signature_documents").select("contact_id, lead_id, deal_id").eq("organization_id", orgId).eq("id", docId).maybeSingle();
   if (error || !data) return pdfLocaleFor(false, undefined);
   return pdfLocaleFor(false, await staffCustomerLocale(supabase, orgId, { contactId: data.contact_id, leadId: data.lead_id, dealId: data.deal_id }));
@@ -137,9 +141,15 @@ export async function storeSignedDocumentPdfForCustomer(token: string): Promise<
       return;
     }
     // HEB-07 (681) ב: the language the database answered with the source (021470), never anything the visitor sent
-    const bytes = await renderSignedDocumentPdf(read.source, signaturePdfLocale(raw));
+    const locale = signaturePdfLocale(raw);
+    const bytes = await renderSignedDocumentPdf(read.source, locale);
     const args = { p_token: token, p_size: bytes.length, p_sha256: sha256Hex(bytes), p_fingerprint: read.source.textFingerprint };
-    const stored = await writeThrough(async (path) => service.rpc("signature_pdf_public_store", { ...args, p_path: path }), bytes, null);
+    // owner (690) ב, review 3: the language rendered goes along; the database keeps it only when it equals its own decision
+    const stored = await writeThrough(
+      async (path) => service.rpc("signature_pdf_public_store", { ...args, p_path: path }).setHeader(PDF_LOCALE_HEADER, locale),
+      bytes,
+      null,
+    );
     if (!stored.ok) void serverLog("error", "signature.pdf_not_stored", { reason: stored.message === STORAGE_FULL ? "storage_full" : "not_stored" });
   } catch (err) {
     void serverLog("error", "signature.pdf_failed", { error_name: errorFields(err).error_name });

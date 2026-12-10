@@ -10,7 +10,11 @@ import type { Quote } from "@/features/quotes/queries";
 
 const rendered: PdfDocument[] = [];
 const documentQuotes: Quote[] = [];
-const write = vi.fn(async () => ({ ok: true as const, fileId: "f-new" }));
+// the store's input is recorded (owner (690) ב: the language the file was rendered in)
+const write = vi.fn(async (input?: unknown) => {
+  void input;
+  return { ok: true as const, fileId: "f-new" };
+});
 
 vi.mock("@/features/pdf/render", () => ({
   renderPdf: async (doc: PdfDocument) => {
@@ -19,7 +23,7 @@ vi.mock("@/features/pdf/render", () => ({
   },
 }));
 vi.mock("@/features/pdf/logo", () => ({ loadPdfLogo: async () => null }));
-vi.mock("@/features/quotes/pdf-store-server", () => ({ writeQuotePdfAsServer: () => write() }));
+vi.mock("@/features/quotes/pdf-store-server", () => ({ writeQuotePdfAsServer: (input: unknown) => write(input) }));
 vi.mock("@/features/quotes/signed-pdf-server", () => ({ renderSignedQuotePdf: vi.fn(), writeSignedQuotePdfAsServer: vi.fn() }));
 vi.mock("@/features/quotes/queries", () => ({ getQuoteDecision: async () => ({ sentTotalAgorot: 11800, acceptedTotalAgorot: 17700, optionalChosen: 1 }) }));
 vi.mock("@/features/quotes/design-server", () => ({
@@ -85,6 +89,8 @@ const remakeRpcs = (sent: Rpc, has: Rpc = ok(true)) => ({
   quote_pdf_recipient_remake_allowed: ok(true),
   quote_sent_state: sent,
   quote_has_sent_state: has,
+  // owner (690) ב: no language kept for the file (made before 021471): Hebrew
+  pdf_kept_locale: ok("he"),
 });
 
 beforeEach(() => {
@@ -105,7 +111,7 @@ describe("remakes of the PDF as sent read the state as sent (review M1)", () => 
   it("owner (176) ב: a snapshot equal to the quote today gives the plain remake line, without the mark", async () => {
     const today = { subtotalAgorot: 10000, netTotalAgorot: 10000, vatAgorot: 1800, totalAgorot: 11800 } as Partial<Quote>;
     expect((await storeQuotePdf(client(remakeRpcs(ok(SENT))) as never, "o1", quote(today), "u1")).ok).toBe(true);
-    const legacy = client({ quote_pdf_remake_allowed: ok(true), quote_sent_state: ok(SENT) }, { id: "f-old", name: "a.pdf", unconfirmed_since: null, sha256: null });
+    const legacy = client({ quote_pdf_remake_allowed: ok(true), quote_sent_state: ok(SENT), pdf_kept_locale: ok("he") }, { id: "f-old", name: "a.pdf", unconfirmed_since: null, sha256: null });
     await remakeLegacyQuotePdf(legacy as never, "o1", quote(today), "u1");
     expect(rendered).toHaveLength(2);
     for (const doc of rendered) {
@@ -118,7 +124,7 @@ describe("remakes of the PDF as sent read the state as sent (review M1)", () => 
   });
 
   it("the legacy remake renders the snapshot too", async () => {
-    const legacy = client({ quote_pdf_remake_allowed: ok(true), quote_sent_state: ok(SENT) }, { id: "f-old", name: "a.pdf", unconfirmed_since: null, sha256: null });
+    const legacy = client({ quote_pdf_remake_allowed: ok(true), quote_sent_state: ok(SENT), pdf_kept_locale: ok("he") }, { id: "f-old", name: "a.pdf", unconfirmed_since: null, sha256: null });
     // the mock store answers ok, the file read back still has no fingerprint: false, but the render happened
     expect(await remakeLegacyQuotePdf(legacy as never, "o1", quote(), "u1")).toBe(false);
     expect(rendered).toHaveLength(1);
@@ -127,12 +133,28 @@ describe("remakes of the PDF as sent read the state as sent (review M1)", () => 
     expect(write).toHaveBeenCalledTimes(1);
   });
 
+  it("owner (690) ב: a remake is made in the kept language; an unreadable kept language makes nothing (review 1)", async () => {
+    expect(await storeQuotePdf(client({ ...remakeRpcs(ok(SENT)), pdf_kept_locale: ok("en") }) as never, "o1", quote(), "u1")).toEqual({ ok: true, fileId: "f-new" });
+    expect(rendered).toHaveLength(1);
+    expect(rendered[0].footerNote).not.toMatch(/נוצר מחדש/);
+    expect(write.mock.calls[0][0]).toMatchObject({ locale: "en" });
+    rendered.length = 0;
+    write.mockClear();
+    for (const kept of [boom, ok(null)]) {
+      expect(await storeQuotePdf(client({ ...remakeRpcs(ok(SENT)), pdf_kept_locale: kept }) as never, "o1", quote(), "u1")).toEqual(NOT_MADE);
+      const legacy = client({ quote_pdf_remake_allowed: ok(true), quote_sent_state: ok(SENT), pdf_kept_locale: kept }, { id: "f-old", name: "a.pdf", unconfirmed_since: null, sha256: null });
+      expect(await remakeLegacyQuotePdf(legacy as never, "o1", quote(), "u1")).toBe(false);
+    }
+    expect(rendered).toHaveLength(0);
+    expect(write).not.toHaveBeenCalled();
+  });
+
   it("an error, an unreadable answer, or an empty read of a quote that has one makes nothing", async () => {
     for (const rpcs of [remakeRpcs(boom), remakeRpcs(ok({ total_agorot: "x" })), remakeRpcs(ok(null), ok(true)), remakeRpcs(ok(null), boom)]) {
       expect(await storeQuotePdf(client(rpcs) as never, "o1", quote(), "u1")).toEqual(NOT_MADE);
     }
     for (const sent of [boom, ok({ total_agorot: "x" })]) {
-      const legacy = client({ quote_pdf_remake_allowed: ok(true), quote_sent_state: sent });
+      const legacy = client({ quote_pdf_remake_allowed: ok(true), quote_sent_state: sent, pdf_kept_locale: ok("he") });
       expect(await remakeLegacyQuotePdf(legacy as never, "o1", quote(), "u1")).toBe(false);
     }
     expect(rendered).toHaveLength(0);

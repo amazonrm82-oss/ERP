@@ -573,4 +573,66 @@ describe("the signed PDF of an accepted quote (QUO-09)", () => {
       expect(await asAdmin((q) => count(q, "select 1 from app.orphan_files where storage_path = $1", [path])), path).toBe(1);
     }
   });
+
+  it("HEB-07 (690) ב: the language of a signed PDF; the quote's kept language stays its PDF as sent's", async () => {
+    // a deal with no contact: the database decides Hebrew for the customer's route
+    const withHeader = <T,>(header: string | null, fn: (q: Query) => Promise<T>) =>
+      asService(async (q) => {
+        if (header !== null) await q("select set_config('request.headers', $1, true)", [JSON.stringify({ "x-crm-pdf-locale": header })]);
+        return fn(q);
+      });
+    const fullStore = async (call: (path: string | null) => Promise<Store>) => {
+      const first = await call(null);
+      expect(first.status).toBe("upload");
+      await putObject(first.path!);
+      const second = await call(first.path!);
+      expect(second.status).toBe("stored");
+      return second.file_id!;
+    };
+    const fileLocale = (id: string) => asAdmin(async (q) => (await one<{ l: string | null }>(q, "select pdf_locale as l from public.files where id = $1", [id])).l);
+    const kept = (quoteId: string) =>
+      asUser(owner.id, async (q) => (await one<{ l: string }>(q, "select public.pdf_kept_locale($1, $2) as l", [org, quoteId])).l);
+    const sentIn = (quoteId: string, header: string | null) =>
+      fullStore((path) =>
+        withHeader(header, async (q) => (await one<{ r: Store }>(q, "select public.quote_pdf_store($1, $2, $3, 20000, $4, 'הצעה.pdf', $5) as r", [org, quoteId, member.id, sha("a"), path])).r),
+      );
+    const publicIn = (token: string, header: string | null, fingerprint: string) =>
+      fullStore((path) =>
+        withHeader(header, async (q) =>
+          (await one<{ r: Store }>(q, "select public.quote_signed_pdf_public_store($1, 20000, $2, 'הצעה חתומה.pdf', $3, $4) as r", [token, sha("b"), path, fingerprint])).r,
+        ),
+      );
+
+    // the customer's route: a header that disagrees with the database stores nothing; the as-sent language stays kept
+    const a = await newQuote(member);
+    expect(await fileLocale(await sentIn(a, "en"))).toBe("en");
+    const tokenA = await link(member, a);
+    expect((await accept(tokenA)).status).toBe("accepted");
+    expect(await fileLocale(await publicIn(tokenA, "en", await decisionFingerprint(a)))).toBeNull();
+    expect(await kept(a)).toBe("en");
+
+    // the customer's route: an agreeing header is stored; a signed row never overwrites the quote's kept language (the PDF as
+    // sent's: the signed PDF is never made again)
+    const b = await newQuote(member);
+    expect(await fileLocale(await sentIn(b, "en"))).toBe("en");
+    const tokenB = await link(member, b);
+    expect((await accept(tokenB)).status).toBe("accepted");
+    expect(await fileLocale(await publicIn(tokenB, "he", await decisionFingerprint(b)))).toBe("he");
+    expect(await kept(b)).toBe("en");
+
+    // staff: quote_signed_pdf_store keeps the language our server rendered in
+    const c = await newQuote(member);
+    expect(await fileLocale(await sentIn(c, null))).toBeNull();
+    const tokenC = await link(member, c);
+    expect((await accept(tokenC)).status).toBe("accepted");
+    const fingerprint = await decisionFingerprint(c);
+    const staffFile = await fullStore((path) =>
+      withHeader("en", async (q) =>
+        (await one<{ r: Store }>(q, "select public.quote_signed_pdf_store($1, $2, $3, 20000, $4, 'הצעה חתומה.pdf', $5, $6) as r", [org, c, owner.id, sha("c"), path, fingerprint])).r,
+      ),
+    );
+    expect(await fileLocale(staffFile)).toBe("en");
+    // nothing kept for the PDF as sent: Hebrew
+    expect(await kept(c)).toBe("he");
+  });
 });

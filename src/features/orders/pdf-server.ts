@@ -103,8 +103,11 @@ export async function storeOrderPdf(
     // (pdfLocaleFor, the kept language). A NEW VERSION after the delivery date, shipping address or notes changed is a new
     // document, not a stored one made again, so it follows the customer's language as it is today (an earlier version stays
     // as it is).
+    const kept = remake ? await keptDocumentPdfLocale(supabase, orgId, { orderId: current.id }) : null;
+    // review 1: the kept language could not be read; nothing is made, so the credit is kept for the next try
+    if (remake && kept === null) return { ok: false, message: NOT_MADE };
     const locale = remake
-      ? pdfLocaleFor(true, undefined, await keptDocumentPdfLocale(supabase, orgId, { orderId: current.id }))
+      ? pdfLocaleFor(true, undefined, kept)
       : pdfLocaleFor(false, await staffCustomerLocale(supabase, orgId, { contactId: current.contactId, dealId: current.dealId }));
     const note = remake ? remadeNote(new Date(), org.data.timezone || TIME_ZONE, locale) : null;
     const bytes = await renderPdf(orderPdfDocument(data, await loadPdfLogo(data.logoUrl), { remadeNote: note, locale }));
