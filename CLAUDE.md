@@ -3559,6 +3559,20 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   is judged when the message is queued (accepted). Follow-ups: English PDFs and link previews, card previews by locale, English
   unsubscribe and preferences pages, a TS mirror of `message_values_english`. The advisor's finding on `app.english_template_seeds` is
   expected.
+  Owner answers 672-679 and 685-688 (10 December 2026; migrations 021466-021468, applied by the lead in statement-boundary parts and
+  md5 checked (37 functions) 10 December 2026; an independent review and delta reviews). (675) ב: each link table (quote, order,
+  signature, document, booking-manage) keeps `customer_locale` (BEFORE triggers `*_keep_locale` from `app.customer_locale_live`; a
+  language change refreshes the 200 newest links through `app.customer_locale_refresh_links` from `contacts|leads_zz_customer_locale_links`,
+  errors only warn) and the five page functions answer `app.customer_locale_kept` (the live person, else the kept language; test 253
+  pins). (686) א: 021468 filled the existing links once. (678) ב / (685) ב: `app.template_locale_ok` is strict (an English customer
+  gets only an English template, never Hebrew) and each chooser reaches an English customer only on the first channel it can reach
+  them on; nothing else is sent. AFTER triggers `*_english` on the eight outcome tables tell active owners/admins once a business,
+  kind and day (`app.english_template_gap` / `_tell` / `_missing`, `app.message_refusal_notices` reason `english_missing:<kind>`, a
+  try-lock, never fails the job). `public.english_template_restore(org, kind, channel)` (owners/admins, writable; cap 50, name rule)
+  puts an English system template back ("הוספת תבנית באנגלית"). (687) ב: a person's document send answers
+  `document_message:no_english_template` (`document_message:templates_full` first when the list is full and no English one exists)
+  and the action then calls `public.document_english_template_missing`. (688) ב: the customer pages carry a language switch. The
+  advisor's findings on `english_template_restore` and `document_english_template_missing` are expected.
 - Owner answers 643-645 (7 December 2026; migrations 021453-021455; an independent review and a delta review): (643) ב shares copied by a
   lead conversion send no bell notice (`app.share_convert_copy` names the record; honoured only at trigger depth > 1) and their audit entry
   carries `conversion`; (644) ב a member changes a won deal's customer to one whose prices need approval only after an approval through
