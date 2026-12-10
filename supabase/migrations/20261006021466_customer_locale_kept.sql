@@ -17,7 +17,9 @@
 -- refreshing in the purge path because a purge reaches the links through several cascades and detach triggers, while a
 -- change of language has one place; the cost of the language change is small and rare. Accepted: a link whose record
 -- changes its customer (a deal's contact replaced) keeps the old customer's language until the new one's language changes;
--- while either is live, the live person wins on the page.
+-- while either is live, the live person wins on the page. The refresh reads the 200 newest records per table through the
+-- contact, deal and lead indexes, waits at most 2 s for a link row (lock_timeout) and, on any error there (a lock wait,
+-- a deadlock, a serialization failure), skips with one warning instead of failing the person's save (review N5).
 -- The five page functions (bodies of 021464, one call each changed) answer app.customer_locale_kept: the live person's
 -- language while one is found, else the link's kept one, else Hebrew. Nothing else in their answers changes. Statement links
 -- cascade with their record, so statement_public is not changed. Links made before this file hold no language until their
@@ -166,53 +168,59 @@ create or replace function app.customer_locale_refresh_links(p_org uuid, p_conta
 language plpgsql volatile security definer
 set search_path = ''
 as $$
+declare
+  v_deals uuid[];
+  v_lock_timeout text := current_setting('lock_timeout');
 begin
+  -- the deals whose contact the person is (a link on such a deal reads that contact); an array, so each table is read
+  -- through its (organization_id, contact_id) and (organization_id, deal_id) indexes (a BitmapOr), never scanned
+  v_deals := case when p_contact is null then '{}'::uuid[]
+                  else array(select d.id from public.deals d where d.organization_id = p_org and d.contact_id = p_contact) end;
   perform set_config('app.customer_locale_refresh', 'on', true);
+  -- review N5: the refresh never waits long on a link row and never fails the person's save
+  perform set_config('lock_timeout', '2s', true);
   begin
-    -- the deals whose contact the person is (a link on such a deal reads that contact)
-    update app.quote_links l set customer_locale = l.customer_locale
-     where l.organization_id = p_org and l.quote_id in (
-       select q.id from public.quotes q
-        where q.organization_id = p_org
-          and (q.contact_id = p_contact
-               or q.deal_id in (select d.id from public.deals d where d.organization_id = p_org and d.contact_id = p_contact))
-        limit 200);
-    update app.order_links l set customer_locale = l.customer_locale
-     where l.organization_id = p_org and l.order_id in (
-       select o.id from public.orders o
-        where o.organization_id = p_org
-          and (o.contact_id = p_contact
-               or o.deal_id in (select d.id from public.deals d where d.organization_id = p_org and d.contact_id = p_contact))
-        limit 200);
+    if p_contact is not null then
+      update app.quote_links l set customer_locale = l.customer_locale
+       where l.organization_id = p_org and l.quote_id in (
+         select q.id from public.quotes q
+          where q.organization_id = p_org and (q.contact_id = p_contact or q.deal_id = any (v_deals))
+          order by q.created_at desc
+          limit 200);
+      update app.order_links l set customer_locale = l.customer_locale
+       where l.organization_id = p_org and l.order_id in (
+         select o.id from public.orders o
+          where o.organization_id = p_org and (o.contact_id = p_contact or o.deal_id = any (v_deals))
+          order by o.created_at desc
+          limit 200);
+      update app.document_links l set customer_locale = l.customer_locale
+       where l.organization_id = p_org and l.document_id in (
+         select ad.id from public.accounting_documents ad
+          where ad.organization_id = p_org and (ad.contact_id = p_contact or ad.deal_id = any (v_deals))
+          order by ad.created_at desc
+          limit 200);
+    end if;
     update app.signature_links l set customer_locale = l.customer_locale
      where l.organization_id = p_org and l.document_id in (
        select sd.id from public.signature_documents sd
         where sd.organization_id = p_org
-          and (sd.contact_id = p_contact or sd.lead_id = p_lead
-               or sd.deal_id in (select d.id from public.deals d where d.organization_id = p_org and d.contact_id = p_contact))
-        limit 200);
-    update app.document_links l set customer_locale = l.customer_locale
-     where l.organization_id = p_org and l.document_id in (
-       select ad.id from public.accounting_documents ad
-        where ad.organization_id = p_org
-          and (ad.contact_id = p_contact
-               or ad.deal_id in (select d.id from public.deals d where d.organization_id = p_org and d.contact_id = p_contact))
+          and (sd.contact_id = p_contact or sd.lead_id = p_lead or sd.deal_id = any (v_deals))
+        order by sd.created_at desc
         limit 200);
     update app.booking_manage_links l set customer_locale = l.customer_locale
      where l.organization_id = p_org and l.meeting_id in (
        select m.id from public.meetings m
         where m.organization_id = p_org
-          and (m.contact_id = p_contact or m.lead_id = p_lead
-               or m.deal_id in (select d.id from public.deals d where d.organization_id = p_org and d.contact_id = p_contact))
+          and (m.contact_id = p_contact or m.lead_id = p_lead or m.deal_id = any (v_deals))
+        order by m.created_at desc
         limit 200);
   exception
-    when deadlock_detected or serialization_failure or lock_not_available then
-      perform set_config('app.customer_locale_refresh', '', true);
-      raise;
     when others then
-      -- never fails the person's save; the live person still decides on the page
+      -- review N5: any failure here (a lock wait past 2 s, a deadlock) skips the refresh and keeps the person's save;
+      -- the live person still decides on the page, and the kept language follows on the next change
       raise warning 'customer_locale_refresh_links: % (business %)', sqlstate, p_org;
   end;
+  perform set_config('lock_timeout', v_lock_timeout, true);
   perform set_config('app.customer_locale_refresh', '', true);
 end;
 $$;
