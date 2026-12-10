@@ -84,7 +84,7 @@ describe("customer locale on the customer pages (HEB-07)", () => {
       ),
     );
     expect(rows.rows).toHaveLength(6);
-    for (const r of rows.rows) expect(r.src, r.name).toMatch(/'locale', app\.customer_locale\(/);
+    for (const r of rows.rows) expect(r.src, r.name).toMatch(/'locale', app\.customer_locale(_kept)?\(/);
   });
 
   it("the statement page answers the contact's language", async () => {

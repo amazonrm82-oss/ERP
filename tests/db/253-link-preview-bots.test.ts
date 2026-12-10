@@ -528,7 +528,10 @@ describe("link previews for preview bots (WAB-05)", () => {
     // not-found branch are unchanged (rechecked 22 November 2026 against the matrix above)
     // HEB-07 part one (customer_locale_pages): adds only `locale` ('he' or 'en', app.customer_locale) to the full page and the
     // status page; every not-found, unavailable and rate-limited branch is unchanged (rechecked 9 December 2026 against the matrix above)
-    "public.quote_public(text)": "7d5b846f0de9692b0df8e5e4f4023d76",
+    // HEB-07 (675) ב (customer_locale_kept): only the `locale` value changed: app.customer_locale_kept also reads the language
+    // the link kept when the customer is gone; every not-found, unavailable and rate-limited branch is unchanged (rechecked
+    // 10 December 2026 against the matrix above)
+    "public.quote_public(text)": "3ee7e55219190faa71df52ca939febf2",
     // TAX-02 (021087, bank details) adds only `bank` to the full page (rechecked 3 November 2026, RVW-65)
     // ORD-05 PDF (order_pdfs) adds only the `pdf` key to the full page; every not-found branch is unchanged (rechecked)
     // PRD-09 (product_bundles) adds only `components` to each line of the full page (rechecked)
@@ -538,7 +541,10 @@ describe("link previews for preview bots (WAB-05)", () => {
     // not-found branch are unchanged (rechecked 22 November 2026)
     // HEB-07 part one (customer_locale_pages): adds only `locale` ('he' or 'en', app.customer_locale) to the full page and the
     // status page; every not-found, unavailable and rate-limited branch is unchanged (rechecked 9 December 2026 against the matrix above)
-    "public.order_public(text,text)": "cc8afc2200728bbe2e0b425d9568320a",
+    // HEB-07 (675) ב (customer_locale_kept): only the `locale` value changed: app.customer_locale_kept also reads the language
+    // the link kept when the customer is gone; every not-found, unavailable and rate-limited branch is unchanged (rechecked
+    // 10 December 2026 against the matrix above)
+    "public.order_public(text,text)": "c6d9dee21b25d98b041ad948e99d0c25",
     // LEGAL-2 (privacy_notice_public_pages) adds only `notice` to the full answer; the not-found, unavailable and rate-limited
     // branches are unchanged (rechecked 12 November 2026 against the matrix above)
     // BRN-02 (branch_answers, owner (546) א) adds only `branch` (name, address, working hours of the page's active branch,
@@ -556,7 +562,10 @@ describe("link previews for preview bots (WAB-05)", () => {
     "public.booking_page_public(text,date,text)": "6aeb48701d429cf309470a060d5403c9",
     // HEB-07 part one (customer_locale_pages): adds only `locale` ('he' or 'en', app.customer_locale) to the found answer (the meeting's
     // customer); every not-found, unavailable and rate-limited branch is unchanged (rechecked 9 December 2026 against the matrix above)
-    "public.booking_manage_public(text,date,text)": "f8cb2621925921abc72cf39f612d7d83",
+    // HEB-07 (675) ב (customer_locale_kept): only the `locale` value changed: app.customer_locale_kept also reads the language
+    // the link kept when the customer is gone; every not-found, unavailable and rate-limited branch is unchanged (rechecked
+    // 10 December 2026 against the matrix above)
+    "public.booking_manage_public(text,date,text)": "e978097a8e32bc05fb8bab293735eadd",
     "public.business_card_public(text,text)": "3ec340a7db5b5d5cf50f79bd49f8a1d4",
     // BIZ-01 (021237): kind 'page'; its not-found rule is app.business_page_open, shared with link_preview_public (test 348)
     // review fix (12 November 2026): the page-wide view cap removed; the not-found branch is unchanged (rechecked)
