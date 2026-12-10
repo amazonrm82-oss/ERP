@@ -72,4 +72,13 @@ export type PdfDocument = {
   footerNote?: string | null;
   // printed small at the foot of every page, beside "עמוד X מתוך Y" (e.g. "אינו חשבונית מס")
   pageNote?: string | null;
+  // HEB-07 (681) ב: a document in another language than Hebrew. "ltr" mirrors the layout (the start side is the left edge:
+  // letterhead, logo, table columns, signature; the totals sit on the right) and a line with no strong character reads left
+  // to right; the text itself is still put in visual order, so what the business typed in Hebrew keeps its own direction.
+  // Default "rtl" (every Hebrew document is drawn exactly as before).
+  direction?: "rtl" | "ltr";
+  // the file's language (metadata); default "he-IL"
+  lang?: string;
+  // the words at the foot of every page; default "עמוד X מתוך Y"
+  pageLabel?: (page: number, count: number) => string;
 };

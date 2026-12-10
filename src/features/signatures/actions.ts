@@ -11,7 +11,7 @@ import { paths } from "@/lib/paths";
 import { siteOrigin } from "@/lib/site-origin";
 
 import { readSignedDocumentSource } from "./pdf";
-import { writeSignedDocumentPdfAsServer } from "./pdf-server";
+import { signatureDocumentLocale, writeSignedDocumentPdfAsServer } from "./pdf-server";
 import { publicSignaturePath, SIGNATURE_LINK_TOKEN } from "./public";
 
 // SGN-02: a document for signature from a record, with the user's session. The database decides who may (whoever may edit
@@ -133,7 +133,9 @@ export async function makeSignedDocumentPdfAction(orgId: string, kind: string, r
   }
   const read = readSignedDocumentSource(data);
   if ("problem" in read) return fail("החתימה השמורה אינה תקינה, לא ניתן ליצור PDF חתום.");
-  const stored = await writeSignedDocumentPdfAsServer({ orgId, docId, userId: context.user.id, source: read.source });
+  // HEB-07 (681) ב: in the customer's language (read with the person's own session)
+  const locale = await signatureDocumentLocale(context.supabase, orgId, docId);
+  const stored = await writeSignedDocumentPdfAsServer({ orgId, docId, userId: context.user.id, source: read.source, locale });
   if (!stored.ok) return fail(stored.message);
   revalidatePath(recordPath(orgId, kind, recordId));
   return ok();

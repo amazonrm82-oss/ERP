@@ -8,6 +8,8 @@ import { inflateSync } from "node:zlib";
 
 import { z } from "zod";
 
+import type { CustomerLocale } from "@/features/customer-locale/locale";
+import { legalTranslationLines, pdfWords } from "@/features/customer-locale/pdf";
 import { ltr, type PdfDocument, type PdfLine, type PdfLogo } from "@/features/pdf/document";
 
 import { ACCEPT_WORDING, ACCEPT_WORDING_VERSION, SIGNATURE_IMAGE, SIGNATURE_IMAGE_MAX } from "./decision";
@@ -42,8 +44,9 @@ const blockSchema = z.object({
 });
 
 /** SGN-07: the line a signed PDF prints when the customer signed in person, on the rep's device. */
-export function inPersonLine(inPerson: { repName: string | null }): string {
-  return inPerson.repName ? `נחתם פנים אל פנים, בנוכחות ${inPerson.repName}` : "נחתם פנים אל פנים, במכשיר של העסק";
+export function inPersonLine(inPerson: { repName: string | null }, locale?: CustomerLocale): string {
+  const p = pdfWords(locale).texts.pdf;
+  return inPerson.repName ? p.inPersonWith(inPerson.repName) : p.inPersonDevice;
 }
 
 const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
@@ -175,24 +178,15 @@ export function signedPdfBillingFrom(raw: unknown): SignedPdfBilling {
 /** What staff read when the stored decision's signature cannot be put on a PDF. */
 export const SIGNATURE_INVALID_MESSAGE = "החתימה השמורה אינה תקינה, לא ניתן ליצור PDF חתום.";
 
-/** "DD.MM.YYYY בשעה HH:MM" in the business's zone. */
-export function signedAtText(at: string, timeZone: string): string {
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone,
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(new Date(at));
-  const part = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
-  return `${part("day")}.${part("month")}.${part("year")} בשעה ${part("hour")}:${part("minute")}`;
+/** "DD.MM.YYYY בשעה HH:MM" in the business's zone ("DD.MM.YYYY at HH:MM" in English). */
+export function signedAtText(at: string, timeZone: string, locale?: CustomerLocale): string {
+  return pdfWords(locale).moment(at, timeZone);
 }
 
 /** The signed PDF's file name: the quote's own, marked signed. */
-export function signedQuotePdfFileName(numberDisplay: string | null, title: string): string {
-  return quotePdfFileName(numberDisplay, title).replace(/\.pdf$/, " - חתומה.pdf");
+export function signedQuotePdfFileName(numberDisplay: string | null, title: string, locale?: CustomerLocale): string {
+  // the quote's own name (cut to its length), then the mark
+  return quotePdfFileName(numberDisplay, title, locale).replace(/\.pdf$/, `${pdfWords(locale).texts.pdf.signedQuoteFile("")}.pdf`);
 }
 
 
@@ -200,39 +194,43 @@ export function signedQuotePdfFileName(numberDisplay: string | null, title: stri
  * The signed document: the quote as accepted (its stored totals are the accepted ones since QUO-08), the customer named as
  * printed when it was sent with their billing details, and the signature block at the end.
  */
-export function quoteSignedPdfDocument(data: QuoteDocumentData, logo: PdfLogo | null, signature: QuoteSignature): PdfDocument {
+export function quoteSignedPdfDocument(data: QuoteDocumentData, logo: PdfLogo | null, signature: QuoteSignature, locale?: CustomerLocale): PdfDocument {
+  const { texts } = pdfWords(locale);
+  const p = texts.pdf;
   // owner (38) ב: the customer named as printed when the quote was sent (QUO-07) with their billing address, email and tax id,
   // like the PDF as sent; staff read them with their session, the customer's route from quote_signed_pdf_public's `billing`
   // PKG-06 (review HIGH 1, lead's interim choice until the owner answers): the signed PDF does not print a punch card line's
   // service recipient ("עבור: ..."), so a privacy erasure has nothing to take from it
-  const base = quotePdfDocument({ ...data, lines: data.lines.map((line) => ({ ...line, recipientName: null })) }, logo, { accepted: true });
-  const when = signedAtText(signature.decidedAt, signature.timeZone);
-  const wording =
-    signature.wordingVersion === ACCEPT_WORDING_VERSION
-      ? `נוסח האישור (גרסה ${ltr(signature.wordingVersion)}): ${ACCEPT_WORDING}`
-      : `גרסת נוסח האישור: ${ltr(signature.wordingVersion)}`;
+  const base = quotePdfDocument({ ...data, lines: data.lines.map((line) => ({ ...line, recipientName: null })) }, logo, { accepted: true, locale });
+  const when = signedAtText(signature.decidedAt, signature.timeZone, locale);
+  const known = signature.wordingVersion === ACCEPT_WORDING_VERSION;
+  // the wording the customer agreed to is the Hebrew one, printed as it was; owner (680) ב: in another language its draft
+  // translation follows, with the line that the Hebrew wording is the binding one
+  const wording = known ? p.wordingWithText(ltr(signature.wordingVersion), ACCEPT_WORDING) : p.wordingVersion(ltr(signature.wordingVersion));
+  const translation = known ? legalTranslationLines(texts.legal, texts.decision.wordingTranslation) : [];
   const facts: PdfLine[] = [
-    { text: `שם החותם: ${signature.signerName}`, bold: true },
-    { text: `נחתם ב-${when}` },
-    ...(signature.inPerson ? [{ text: inPersonLine(signature.inPerson) }] : []),
+    { text: p.signerName(signature.signerName), bold: true },
+    { text: p.signedAt(when) },
+    ...(signature.inPerson ? [{ text: inPersonLine(signature.inPerson, locale) }] : []),
     { text: wording, muted: true, size: 8.5 },
-    { text: `טביעת האצבע של האישור, SHA-256: ${ltr(signature.fingerprint)}`, muted: true, size: 7.5 },
+    ...translation,
+    { text: p.quoteFingerprint(ltr(signature.fingerprint)), muted: true, size: 7.5 },
   ];
   const number = data.quote.numberDisplay;
   return {
     ...base,
-    title: `${base.title} (חתומה)`,
-    meta: [...base.meta, { text: "אושרה ונחתמה בידי הלקוח", bold: true, accent: true }],
+    title: p.signedQuoteTitle(base.title),
+    meta: [...base.meta, { text: p.signedQuoteMark, bold: true, accent: true }],
     blocks: [
       ...base.blocks,
       {
         kind: "signature",
-        title: "אישור הלקוח וחתימתו",
+        title: p.signedQuoteHeading,
         image: signature.image ? { data: signature.image, kind: "png" } : null,
         typedName: signature.kind === "typed" ? signature.signerName : null,
         lines: facts,
       },
     ],
-    pageNote: number ? `הצעת מחיר ${ltr(number)}, חתומה` : "הצעת מחיר חתומה",
+    pageNote: p.signedQuotePageNote(number ? ltr(number) : null),
   };
 }

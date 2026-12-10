@@ -1,6 +1,7 @@
 import "server-only";
 
 import { logoPublicUrl } from "@/features/branding/logo";
+import { resolveCustomerLocale } from "@/features/customer-locale/locale";
 import { loadPdfLogo } from "@/features/pdf/logo";
 import { renderPdf } from "@/features/pdf/render";
 import { pdfHeaders } from "@/features/quotes/pdf-fingerprint";
@@ -62,9 +63,11 @@ export async function handleStatementPdfDownload(request: Request, token: string
   if (state === "not-found") return markNotFound(text(404, PDF_MESSAGES["not-found"]));
   if (state === "rate-limited") return rateLimitedText(PDF_MESSAGES["rate-limited"], { headers: { "Referrer-Policy": "no-referrer" } });
   if (state === "not-configured") return text(503, PDF_MESSAGES["not-configured"]);
-  const bytes = await renderPdf(publicStatementPdfDocument(state, await loadPdfLogo(logoPublicUrl(state.logoPath))));
+  // HEB-07 (681) ב: the file in the page's language: the visitor's ?lang (the page's switch), else the customer's own
+  const locale = resolveCustomerLocale({ override: new URL(request.url).searchParams.get("lang"), answered: state.locale });
+  const bytes = await renderPdf(publicStatementPdfDocument(state, await loadPdfLogo(logoPublicUrl(state.logoPath)), null, locale));
   return new Response(new Uint8Array(bytes), {
     status: 200,
-    headers: { ...pdfHeaders(statementPdfFileName(state.customerName, state.today), bytes.length), "X-Robots-Tag": "noindex" },
+    headers: { ...pdfHeaders(statementPdfFileName(state.customerName, state.today, locale), bytes.length), "X-Robots-Tag": "noindex" },
   });
 }

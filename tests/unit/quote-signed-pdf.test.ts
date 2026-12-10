@@ -304,3 +304,38 @@ describe("DSN-17: the signed quote PDF is one of the customer family", () => {
     expect(doc.logo).toBe(logo);
   });
 });
+
+describe("HEB-07 (681) ב, (680) ב: the signed quote PDF of an English-preferring customer", () => {
+  it("prints the signature block in English, the Hebrew wording as agreed, its draft translation and the binding line", async () => {
+    const bytes = await renderPdf(quoteSignedPdfDocument(sample(3), null, signature(), "en"));
+    const text = pieces(bytes);
+    const all = text.join("\n");
+    expect(text).toContain("The customer's approval and signature");
+    expect(text).toContain("Approved and signed by the customer");
+    expect(all).toContain(`Signed by: ${reverse("נועה לוי")}`);
+    // the time in the business's zone, in English words
+    expect(all).toContain("02.11.2026 at 00:15");
+    expect(all).toContain(ACCEPT_WORDING_VERSION);
+    expect(all).toContain(FP);
+    // the Hebrew wording the customer agreed to is still printed, unchanged
+    expect(all).toContain(reverse("קראתי את הצעת המחיר"));
+    // owner (680) ב: its translation is marked as a draft, followed by the line that the Hebrew one binds
+    expect(all).toContain("Translation (draft):");
+    expect(all).toContain("The Hebrew wording is the binding version.");
+    expect(all).not.toContain(reverse("אושרה ונחתמה בידי הלקוח"));
+    expect(all).not.toContain("�");
+    expect(signedQuotePdfFileName("Q-1001", "x", "en")).toBe("Quote Q-1001 - signed.pdf");
+  });
+
+  it("an unknown wording version prints no translation (there is nothing to translate)", async () => {
+    const all = pieces(await renderPdf(quoteSignedPdfDocument(sample(1), null, signature({ wordingVersion: "old-1" }), "en"))).join("\n");
+    expect(all).not.toContain("Translation (draft):");
+    expect(all).toContain("old-1");
+  });
+
+  it("the Hebrew signed PDF has no translation line", async () => {
+    const all = pieces(await renderPdf(quoteSignedPdfDocument(sample(1), null, signature()))).join("\n");
+    expect(all).not.toContain("Translation");
+    expect(quoteSignedPdfDocument(sample(1), null, signature(), "he")).toEqual(quoteSignedPdfDocument(sample(1), null, signature()));
+  });
+});

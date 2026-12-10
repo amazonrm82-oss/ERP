@@ -1,6 +1,7 @@
 import "server-only";
 
 import { logoPublicUrl } from "@/features/branding/logo";
+import type { CustomerLocale } from "@/features/customer-locale/locale";
 import { FILES_BUCKET } from "@/features/files/types";
 import { loadPdfLogo } from "@/features/pdf/logo";
 import { renderPdf } from "@/features/pdf/render";
@@ -63,8 +64,8 @@ async function writeThrough(ask: Ask, bytes: Uint8Array, orgId: string | null): 
 }
 
 /** Renders the signed document; a logo that does not load is left out. */
-export async function renderSignedQuotePdf(data: QuoteDocumentData, signature: QuoteSignature): Promise<Uint8Array> {
-  return renderPdf(quoteSignedPdfDocument(data, await loadPdfLogo(data.logoUrl), signature));
+export async function renderSignedQuotePdf(data: QuoteDocumentData, signature: QuoteSignature, locale?: CustomerLocale): Promise<Uint8Array> {
+  return renderPdf(quoteSignedPdfDocument(data, await loadPdfLogo(data.logoUrl), signature, locale));
 }
 
 /** Staff: writes the signed PDF rendered with their session's data, for that user (checked again in the database). */
@@ -130,12 +131,14 @@ export async function storeSignedQuotePdfForCustomer(token: string): Promise<voi
       lines: page.lines,
       schedule: page.schedule,
     };
-    const bytes = await renderSignedQuotePdf(doc, signature);
+    // HEB-07 (681) ב: in the customer's language, as quote_public answered it inside quote_signed_pdf_public (never ?lang)
+    const locale = page.locale;
+    const bytes = await renderSignedQuotePdf(doc, signature, locale);
     const args = {
       p_token: token,
       p_size: bytes.length,
       p_sha256: sha256Hex(bytes),
-      p_name: signedQuotePdfFileName(page.quote.numberDisplay, page.quote.title),
+      p_name: signedQuotePdfFileName(page.quote.numberDisplay, page.quote.title, locale),
       p_fingerprint: signature.fingerprint,
     };
     const stored = await writeThrough(async (path) => service.rpc("quote_signed_pdf_public_store", { ...args, p_path: path }), bytes, null);

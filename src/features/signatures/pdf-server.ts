@@ -1,6 +1,10 @@
 import "server-only";
 
+import type { SupabaseClient } from "@supabase/supabase-js";
+
 import { logoPublicUrl } from "@/features/branding/logo";
+import type { CustomerLocale } from "@/features/customer-locale/locale";
+import { staffCustomerLocale } from "@/features/customer-locale/staff-locale-server";
 import { FILES_BUCKET } from "@/features/files/types";
 import { loadPdfLogo } from "@/features/pdf/logo";
 import { renderPdf } from "@/features/pdf/render";
@@ -8,6 +12,7 @@ import { isQuotePdfPath, sha256Hex } from "@/features/quotes/pdf-fingerprint";
 import { errorFields } from "@/lib/log";
 import { serverLog } from "@/lib/log-server";
 import { createServiceClient } from "@/lib/supabase/service";
+import type { Database } from "@/lib/database.types";
 
 import { readSignedDocumentSource, signedDocumentPdf, type SignedDocumentSource } from "./pdf";
 import { SIGNATURE_LINK_TOKEN } from "./public";
@@ -63,15 +68,31 @@ async function writeThrough(ask: Ask, bytes: Uint8Array, orgId: string | null): 
 }
 
 /** Renders the signed document; a logo that does not load is left out. */
-export async function renderSignedDocumentPdf(source: SignedDocumentSource): Promise<Uint8Array> {
-  return renderPdf(signedDocumentPdf(source, await loadPdfLogo(logoPublicUrl(source.logoPath))));
+export async function renderSignedDocumentPdf(source: SignedDocumentSource, locale?: CustomerLocale): Promise<Uint8Array> {
+  return renderPdf(signedDocumentPdf(source, await loadPdfLogo(logoPublicUrl(source.logoPath)), locale));
+}
+
+/**
+ * HEB-07 (681) ב: the language of a signature document's customer, for staff's signed PDF, read with the person's own
+ * session (app.customer_locale's people: the document's contact, else its deal's contact, else its lead; Hebrew when unknown).
+ */
+export async function signatureDocumentLocale(supabase: SupabaseClient<Database>, orgId: string, docId: string): Promise<CustomerLocale | undefined> {
+  const { data, error } = await supabase.from("signature_documents").select("contact_id, lead_id, deal_id").eq("organization_id", orgId).eq("id", docId).maybeSingle();
+  if (error || !data) return undefined;
+  return staffCustomerLocale(supabase, orgId, { contactId: data.contact_id, leadId: data.lead_id, dealId: data.deal_id });
 }
 
 /** Staff: writes the signed PDF rendered from the source their session read, for that user (checked again in the database). */
-export async function writeSignedDocumentPdfAsServer(input: { orgId: string; docId: string; userId: string; source: SignedDocumentSource }): Promise<SignedPdfResult> {
+export async function writeSignedDocumentPdfAsServer(input: {
+  orgId: string;
+  docId: string;
+  userId: string;
+  source: SignedDocumentSource;
+  locale?: CustomerLocale;
+}): Promise<SignedPdfResult> {
   const service = createServiceClient();
   if (!service) return { ok: false, message: NOT_MADE };
-  const bytes = await renderSignedDocumentPdf(input.source);
+  const bytes = await renderSignedDocumentPdf(input.source, input.locale);
   const args = {
     p_org: input.orgId,
     p_doc: input.docId,
@@ -87,7 +108,7 @@ export async function writeSignedDocumentPdfAsServer(input: { orgId: string; doc
  * The customer's route, after the signature committed: makes and keeps the signed PDF. Never throws; a failure logs one line
  * without the token, and staff make the file later from the record.
  */
-export async function storeSignedDocumentPdfForCustomer(token: string): Promise<void> {
+export async function storeSignedDocumentPdfForCustomer(token: string, locale?: CustomerLocale): Promise<void> {
   if (!SIGNATURE_LINK_TOKEN.test(token)) return;
   try {
     const service = createServiceClient();
@@ -105,7 +126,7 @@ export async function storeSignedDocumentPdfForCustomer(token: string): Promise<
       void serverLog("error", "signature.pdf_source_refused", { reason: read.problem });
       return;
     }
-    const bytes = await renderSignedDocumentPdf(read.source);
+    const bytes = await renderSignedDocumentPdf(read.source, locale);
     const args = { p_token: token, p_size: bytes.length, p_sha256: sha256Hex(bytes), p_fingerprint: read.source.textFingerprint };
     const stored = await writeThrough(async (path) => service.rpc("signature_pdf_public_store", { ...args, p_path: path }), bytes, null);
     if (!stored.ok) void serverLog("error", "signature.pdf_not_stored", { reason: stored.message === STORAGE_FULL ? "storage_full" : "not_stored" });

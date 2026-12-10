@@ -147,3 +147,42 @@ describe("SGN-02 (234) ב: text changed by an erasure", () => {
     expect(publicSignatureFrom({ ...base, document: { ...base.document, text_erased: true } })?.textErased).toBe(true);
   });
 });
+
+describe("HEB-07 (681) ב, (680) ב: the signed document PDF of an English-preferring customer", () => {
+  it("prints the signature block in English, the Hebrew wording as signed, its draft translation and the binding line", async () => {
+    const read = readSignedDocumentSource(source());
+    if (!("source" in read)) throw new Error("source");
+    const doc = signedDocumentPdf(read.source, null, "en");
+    expect(doc.direction).toBe("ltr");
+    const json = JSON.stringify(doc);
+    expect(json).toContain("The customer's signature");
+    expect(json).toContain("Signed by: דנה כהן");
+    // the stored Hebrew wording stays, then the translation marked as a draft and the binding line
+    expect(json).toContain(SIGN_WORDING);
+    expect(json).toContain("Translation (draft):");
+    expect(json).toContain("The Hebrew wording is the binding version.");
+    // the business's typed text is kept as typed
+    expect(json).toContain("נערך בין העסק לבין דנה כהן.");
+    const bytes = await renderPdf(doc);
+    expect(Buffer.from(bytes.subarray(0, 5)).toString("latin1")).toBe("%PDF-");
+  });
+
+  it("a wording version this code does not know gets no translation, and Hebrew is unchanged", () => {
+    const other = readSignedDocumentSource(source({ signature: { ...source().signature, wording_version: "old-1", wording: "נוסח אחר" } }));
+    if (!("source" in other)) throw new Error("source");
+    expect(JSON.stringify(signedDocumentPdf(other.source, null, "en"))).not.toContain("Translation (draft):");
+    const read = readSignedDocumentSource(source());
+    if (!("source" in read)) throw new Error("source");
+    expect(signedDocumentPdf(read.source, null, "he")).toEqual(signedDocumentPdf(read.source, null));
+    expect(JSON.stringify(signedDocumentPdf(read.source, null))).not.toContain("Translation");
+  });
+
+  it("the sign request carries only a supported language for the signed PDF", () => {
+    const base = { fingerprint: "a".repeat(64), signerName: "דנה כהן", idNumber: null, signatureKind: "typed", signatureImage: null, agreed: true };
+    expect(signBodySchema.safeParse(base).success).toBe(true);
+    expect(signBodySchema.safeParse({ ...base, locale: "en" }).success).toBe(true);
+    expect(signBodySchema.safeParse({ ...base, locale: "he" }).success).toBe(true);
+    expect(signBodySchema.safeParse({ ...base, locale: "fr" }).success).toBe(false);
+    expect(signBodySchema.safeParse({ ...base, locale: "constructor" }).success).toBe(false);
+  });
+});

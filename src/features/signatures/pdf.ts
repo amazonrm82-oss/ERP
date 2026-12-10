@@ -9,10 +9,10 @@ import { parseNote, type Inline } from "@/features/activities/markdown";
 import { ltr, type PdfBlock, type PdfDocument, type PdfLine, type PdfLogo } from "@/features/pdf/document";
 import { checkSignaturePng, inPersonLine, signedAtText, type SignatureProblem } from "@/features/quotes/signed-pdf";
 import { SIGNATURE_IMAGE, SIGNATURE_IMAGE_MAX } from "@/features/quotes/decision";
+import type { CustomerLocale } from "@/features/customer-locale/locale";
+import { legalTranslationLines, pdfLocaleFields, pdfWords } from "@/features/customer-locale/pdf";
 
-import { SIGNER_FIELDS_ERASED_LINE } from "@/features/document-templates/signer-fields";
-
-import { TEXT_ERASED_LINE } from "./states";
+import { SIGN_WORDING_VERSION } from "./public";
 
 
 /** What a signed PDF is rendered from (public.signature_pdf_public / signature_pdf_allowed). */
@@ -151,49 +151,56 @@ export function bodyBlocks(body: string): PdfBlock[] {
   return blocks;
 }
 
-/** The signed document. */
-export function signedDocumentPdf(source: SignedDocumentSource, logo: PdfLogo | null): PdfDocument {
+/** The signed document. HEB-07 (681) ב: in the customer's language (`locale`); the document's own text, title and the
+ * signed wording are printed as they are (owner (680) ב: the Hebrew wording with its draft translation under it). */
+export function signedDocumentPdf(source: SignedDocumentSource, logo: PdfLogo | null, locale?: CustomerLocale): PdfDocument {
+  const { texts } = pdfWords(locale);
+  const p = texts.pdf;
   const s = source.signature;
   const from: PdfLine[] = [{ text: source.business.name, bold: true }];
-  if (source.business.taxId) from.push({ text: `מספר עוסק ${ltr(source.business.taxId)}`, muted: true });
+  if (source.business.taxId) from.push({ text: p.docTaxId(ltr(source.business.taxId)), muted: true });
   if (source.business.phone) from.push({ text: ltr(source.business.phone), muted: true });
   if (source.business.email) from.push({ text: ltr(source.business.email), muted: true });
   // the stored text of the version that was signed, never today's constant
-  const wording = s.wording ? `נוסח האישור (גרסה ${ltr(s.wordingVersion)}): ${s.wording}` : `גרסת נוסח האישור: ${ltr(s.wordingVersion)}`;
-  const facts: PdfLine[] = [{ text: `שם החותם: ${s.signerName}`, bold: true }];
-  if (s.idNumber) facts.push({ text: `תעודת זהות: ${ltr(s.idNumber)}` });
-  // SGN-05: the fields the signer filled in, as signed
+  const wording = s.wording ? p.wordingWithText(ltr(s.wordingVersion), s.wording) : p.wordingVersion(ltr(s.wordingVersion));
+  // the draft translation only of the wording it translates (today's version)
+  const translation = s.wording && s.wordingVersion === SIGN_WORDING_VERSION ? legalTranslationLines(texts.legal, texts.sign.wordingTranslation) : [];
+  const facts: PdfLine[] = [{ text: p.signerName(s.signerName), bold: true }];
+  if (s.idNumber) facts.push({ text: p.idNumber(ltr(s.idNumber)) });
+  // SGN-05: the fields the signer filled in, as signed (their labels are the business's own words)
   if (s.fieldsErased) {
-    facts.push({ text: SIGNER_FIELDS_ERASED_LINE });
+    facts.push({ text: p.fieldsErased });
   } else {
     for (const field of s.fields) facts.push({ text: `${field.label}: ${field.value ?? "—"}` });
   }
   facts.push(
-    { text: `נחתם ב-${signedAtText(s.signedAt, s.timeZone)}` },
-    ...(s.inPerson ? [{ text: inPersonLine(s.inPerson) }] : []),
+    { text: p.signedAt(signedAtText(s.signedAt, s.timeZone, locale)) },
+    ...(s.inPerson ? [{ text: inPersonLine(s.inPerson, locale) }] : []),
     { text: wording, muted: true, size: 8.5 },
-    { text: `טביעת האצבע של המסמך, SHA-256: ${ltr(s.fingerprint)}`, muted: true, size: 7.5 },
-    ...(s.fieldsFingerprint ? [{ text: `טביעת האצבע של המסמך עם הפרטים שמולאו, SHA-256: ${ltr(s.fieldsFingerprint)}`, muted: true, size: 7.5 }] : []),
+    ...translation,
+    { text: p.docFingerprint(ltr(s.fingerprint)), muted: true, size: 7.5 },
+    ...(s.fieldsFingerprint ? [{ text: p.docFieldsFingerprint(ltr(s.fieldsFingerprint)), muted: true, size: 7.5 }] : []),
   );
   return {
-    title: `${source.title} (חתום)`,
+    title: p.signedDocTitle(source.title),
     heading: source.title,
     color: source.color,
     logo,
     from,
-    meta: [{ text: "נחתם בידי הלקוח", bold: true, accent: true }],
+    meta: [{ text: p.signedDocMark, bold: true, accent: true }],
     blocks: [
       ...bodyBlocks(source.body),
-      ...(source.textErased ? [{ kind: "paragraph" as const, text: TEXT_ERASED_LINE }] : []),
+      ...(source.textErased ? [{ kind: "paragraph" as const, text: texts.sign.textErased }] : []),
       { kind: "rule" },
       {
         kind: "signature",
-        title: "חתימת הלקוח",
+        title: p.signedDocHeading,
         image: s.image ? { data: s.image, kind: "png" } : null,
         typedName: s.kind === "typed" ? s.signerName : null,
         lines: facts,
       },
     ],
-    pageNote: `${source.title}, חתום`,
+    pageNote: p.signedDocPageNote(source.title),
+    ...pdfLocaleFields(locale),
   };
 }

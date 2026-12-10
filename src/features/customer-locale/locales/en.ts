@@ -109,6 +109,7 @@ const texts: CustomerTexts = {
     amount: "Amount",
     withVat: "incl. VAT",
     beforeVat: "before VAT",
+    beforeVatLabel: "Total before VAT",
     linesSum: (vatWord: string) => `Lines total (${vatWord})`,
     vat: "VAT",
     summary: "Summary",

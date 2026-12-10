@@ -61,10 +61,16 @@ export function partsReferenceSum(parts: { quantity: number; price: ProductPrice
  * The parts of an itemised bundle line as plain text, one per line ("· 2 ק\"ג מזגן"), for the PDFs; null when the line
  * shows no parts. Quantities are per bundle x the line's quantity; never a price.
  */
-export function bundlePartsText(display: BundleDisplay | null, parts: BundlePartSnapshot[], lineQuantity: number): string | null {
+export function bundlePartsText(
+  display: BundleDisplay | null,
+  parts: BundlePartSnapshot[],
+  lineQuantity: number,
+  // HEB-07 (681) ב: the number format of the PDF's language
+  formatQuantity: (value: number) => string = formatNumber,
+): string | null {
   if (display !== "itemised" || parts.length === 0) return null;
   return parts
-    .map((part) => `· ${formatNumber(partQuantity(part.quantity, lineQuantity))}${part.unitName ? ` ${part.unitName}` : ""} ${part.name}`)
+    .map((part) => `· ${formatQuantity(partQuantity(part.quantity, lineQuantity))}${part.unitName ? ` ${part.unitName}` : ""} ${part.name}`)
     .join("\n");
 }
 

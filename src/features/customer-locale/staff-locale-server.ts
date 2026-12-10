@@ -1,0 +1,48 @@
+import "server-only";
+
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import type { Database } from "@/lib/database.types";
+
+import { BASE_LOCALE, isCustomerLocale, type CustomerLocale } from "./locale";
+
+type Client = SupabaseClient<Database>;
+
+/**
+ * HEB-07 (681) ב: the customer's language for a PDF that staff make (a quote's PDF as sent, its signed PDF, an order's PDF,
+ * a signed document, the staff's statement), read with the person's OWN session (no migration, no service key). The rule of
+ * app.customer_locale (021464), keep in step: ONE person decides, the named contact when there is one, else the deal's
+ * contact, else the lead; 'en' (a language we have a file for) only when that person prefers it, else Hebrew. A person the
+ * session cannot read counts as not found (the next one is asked); any read error answers Hebrew, so a PDF is never held up.
+ */
+export async function staffCustomerLocale(
+  supabase: Client,
+  orgId: string,
+  people: { contactId?: string | null; dealId?: string | null; leadId?: string | null },
+): Promise<CustomerLocale> {
+  try {
+    const pick = (value: unknown): CustomerLocale => (isCustomerLocale(value) ? value : BASE_LOCALE);
+    if (people.contactId) {
+      const { data, error } = await supabase.from("contacts").select("preferred_locale").eq("organization_id", orgId).eq("id", people.contactId).maybeSingle();
+      if (error) return BASE_LOCALE;
+      if (data) return pick(data.preferred_locale);
+    }
+    if (people.dealId) {
+      const deal = await supabase.from("deals").select("contact_id").eq("organization_id", orgId).eq("id", people.dealId).maybeSingle();
+      if (deal.error) return BASE_LOCALE;
+      if (deal.data?.contact_id) {
+        const { data, error } = await supabase.from("contacts").select("preferred_locale").eq("organization_id", orgId).eq("id", deal.data.contact_id).maybeSingle();
+        if (error) return BASE_LOCALE;
+        if (data) return pick(data.preferred_locale);
+      }
+    }
+    if (people.leadId) {
+      const { data, error } = await supabase.from("leads").select("preferred_locale").eq("organization_id", orgId).eq("id", people.leadId).maybeSingle();
+      if (error) return BASE_LOCALE;
+      if (data) return pick(data.preferred_locale);
+    }
+  } catch {
+    // a thrown read answers Hebrew: the PDF is still made
+  }
+  return BASE_LOCALE;
+}

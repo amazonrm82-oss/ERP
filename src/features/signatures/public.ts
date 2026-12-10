@@ -1,4 +1,4 @@
-import { answeredLocale, type CustomerLocale } from "@/features/customer-locale/locale";
+import { answeredLocale, isCustomerLocale, type CustomerLocale } from "@/features/customer-locale/locale";
 import { z } from "zod";
 
 import { signerFieldsFrom, type SignerField } from "@/features/document-templates/signer-fields";
@@ -138,6 +138,9 @@ export const signBodySchema = z.object({
   agreed: z.literal(true),
   // SGN-05: the values of the signer fields (the database judges each one by its kind)
   fields: z.record(z.string().max(30), z.union([z.string().max(300), z.boolean()])).optional(),
+  // HEB-07 (681) ב: the language signature_public answered for the customer (the page sends it back; never the visitor's
+  // ?lang), so the signed PDF is made in it; only a language we have a file for, else Hebrew
+  locale: z.string().max(8).refine(isCustomerLocale).optional(),
 });
 export type SignBody = z.infer<typeof signBodySchema>;
 

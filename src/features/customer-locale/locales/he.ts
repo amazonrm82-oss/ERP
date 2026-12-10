@@ -54,6 +54,8 @@ const texts = {
     amount: "סכום",
     withVat: 'כולל מע"מ',
     beforeVat: 'לפני מע"מ',
+    // the stand-alone total line (the same word in Hebrew; in English a word inside parentheses reads differently)
+    beforeVatLabel: 'לפני מע"מ',
     linesSum: (vatWord: string) => `סכום השורות (${vatWord})`,
     vat: 'מע"מ',
     summary: "סיכום",

@@ -9,7 +9,7 @@ import { storeSignedQuotePdf } from "@/features/quotes/pdf-server";
 import { ACCEPT_WORDING_VERSION, decisionBodySchema, DECISION_MESSAGES, isDecisionStatus } from "@/features/quotes/decision";
 import { signaturePng } from "@/features/quotes/signed-pdf";
 import { readSignedDocumentSource } from "@/features/signatures/pdf";
-import { writeSignedDocumentPdfAsServer } from "@/features/signatures/pdf-server";
+import { signatureDocumentLocale, writeSignedDocumentPdfAsServer } from "@/features/signatures/pdf-server";
 import { signerHeaderValue } from "@/features/signatures/signer-header";
 import { SIGNER_FIELDS_HEADER } from "@/features/document-templates/signer-fields";
 import { isSignStatus, SIGN_MESSAGES, SIGN_WORDING_VERSION, signBodySchema } from "@/features/signatures/public";
@@ -90,7 +90,9 @@ export async function signDocumentInPersonAction(orgId: string, docId: string, b
     if (!allowed.error && allowed.data !== null) {
       const read = readSignedDocumentSource(allowed.data);
       if (!("problem" in read)) {
-        const stored = await writeSignedDocumentPdfAsServer({ orgId, docId, userId: context.user.id, source: read.source });
+        // HEB-07 (681) ב: in the customer's language (read with the rep's own session)
+        const locale = await signatureDocumentLocale(context.supabase, orgId, docId);
+        const stored = await writeSignedDocumentPdfAsServer({ orgId, docId, userId: context.user.id, source: read.source, locale });
         pdfLater = !stored.ok;
       }
     } else if (!allowed.error) {

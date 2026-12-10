@@ -9,7 +9,9 @@ import { isUuid } from "@/lib/paths";
 import { createClient } from "@/lib/supabase/server";
 
 import type { StatementCustomer } from "./link-actions";
-import { publicStatementPdfDocument, STATEMENT_BANK_ELSEWHERE, statementPdfFileName } from "./pdf";
+import { staffCustomerLocale } from "@/features/customer-locale/staff-locale-server";
+
+import { publicStatementPdfDocument, statementBankElsewhere, statementPdfFileName } from "./pdf";
 import { staffStatementFrom } from "./staff";
 import { errorCode } from "@/lib/db-read";
 
@@ -58,11 +60,15 @@ export async function handleStaffStatementPdf(orgId: string, kind: string, id: s
   if (view.state === "company") return text(409, COMPANY);
 
   const { statement } = view;
+  // HEB-07 (681) ב: the customer's document is in the customer's language (a contact's, as statement_public; a company has
+  // none, so Hebrew), read with the person's own session
+  const locale = kind === "contact" ? await staffCustomerLocale(supabase, orgId, { contactId: id }) : undefined;
   const doc = publicStatementPdfDocument(
     statement,
     await loadPdfLogo(logoPublicUrl(statement.logoPath)),
-    view.bankElsewhere ? STATEMENT_BANK_ELSEWHERE : null,
+    view.bankElsewhere ? statementBankElsewhere(locale) : null,
+    locale,
   );
   const bytes = await renderPdf(doc);
-  return new Response(new Uint8Array(bytes), { status: 200, headers: pdfHeaders(statementPdfFileName(statement.customerName, statement.today), bytes.length) });
+  return new Response(new Uint8Array(bytes), { status: 200, headers: pdfHeaders(statementPdfFileName(statement.customerName, statement.today, locale), bytes.length) });
 }

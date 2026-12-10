@@ -36,12 +36,15 @@ export function bankFromSnapshot(value: unknown): DocumentBank | null {
 
 export const BANK_HEADING = "פרטים להעברה בנקאית";
 
-/** The block's rows as label and value; numbers stay numbers (the screen and the PDF keep them left to right). */
-export function bankRows(bank: DocumentBank): Array<{ label: string; value: string; number: boolean }> {
-  const rows: Array<{ label: string; value: string; number: boolean }> = [];
-  if (bank.bankName) rows.push({ label: "בנק", value: bank.bankName, number: false });
-  if (bank.branch) rows.push({ label: "סניף", value: bank.branch, number: true });
-  rows.push({ label: "מספר חשבון", value: bank.account, number: true });
-  if (bank.accountName) rows.push({ label: "על שם", value: bank.accountName, number: false });
+export type BankRowKey = "bank" | "branch" | "account" | "accountName";
+
+/** The block's rows as label and value; numbers stay numbers (the screen and the PDF keep them left to right). `key` names
+ * the row in the customer pages' dictionaries (doc.bankRow), for a page or PDF in another language (HEB-07). */
+export function bankRows(bank: DocumentBank): Array<{ key: BankRowKey; label: string; value: string; number: boolean }> {
+  const rows: Array<{ key: BankRowKey; label: string; value: string; number: boolean }> = [];
+  if (bank.bankName) rows.push({ key: "bank", label: "בנק", value: bank.bankName, number: false });
+  if (bank.branch) rows.push({ key: "branch", label: "סניף", value: bank.branch, number: true });
+  rows.push({ key: "account", label: "מספר חשבון", value: bank.account, number: true });
+  if (bank.accountName) rows.push({ key: "accountName", label: "על שם", value: bank.accountName, number: false });
   return rows;
 }

@@ -6,7 +6,7 @@ import { headers } from "next/headers";
 import { buttonClasses } from "@/components/ui/button";
 import { BrandScope } from "@/features/branding/components/brand-scope";
 import { LocaleRoot } from "@/features/customer-locale/components/locale-root";
-import { resolveCustomerLocale } from "@/features/customer-locale/locale";
+import { BASE_LOCALE, resolveCustomerLocale } from "@/features/customer-locale/locale";
 import { LanguageSwitch } from "@/features/customer-locale/components/language-switch";
 import { customerTexts } from "@/features/customer-locale/texts";
 import { PublicPageFooter } from "@/features/branding/components/public-page";
@@ -85,7 +85,8 @@ export default async function PublicStatementPage({ params, searchParams }: Prop
           {/* data-print-page: print.css leaves only the statement on paper */}
           <div data-print-page="" className="flex flex-wrap justify-end gap-2 print:hidden">
             {/* BAL-04: made on our server for this download, never stored; counts as one more opening of the page */}
-            <a href={publicStatementPdfPath(token)} rel="nofollow" className={buttonClasses("secondary", "sm")}>
+            {/* HEB-07 (681) ב: the file in the page's language; ?lang only when the visitor switched away from the customer's own */}
+            <a href={`${publicStatementPdfPath(token)}${locale === (page.locale ?? BASE_LOCALE) ? "" : `?lang=${locale}`}`} rel="nofollow" className={buttonClasses("secondary", "sm")}>
               {tx.common.downloadPdf}
             </a>
             <PrintButton label={tx.common.print} />

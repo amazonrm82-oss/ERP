@@ -244,7 +244,7 @@ export function OrderDocument({ data, headingLevel = 1, locale = "he" }: { data:
               </div>
             ) : null}
             <div className="flex justify-between gap-3">
-              <dt>{t.beforeVat}</dt>
+              <dt>{t.beforeVatLabel}</dt>
               <dd className="tabular-nums">{f.money(order.netTotalAgorot)}</dd>
             </div>
             {showVat ? (

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { PAYMENT_METHOD_LABELS } from "@/features/payments/schema";
 import { renderPdf } from "@/features/pdf/render";
-import { publicStatementPdfDocument, STATEMENT_BANK_ELSEWHERE, statementPdfFileName } from "@/features/statements/pdf";
+import { publicStatementPdfDocument, STATEMENT_BANK_ELSEWHERE, statementBankElsewhere, statementPdfFileName } from "@/features/statements/pdf";
 import type { PublicStatement } from "@/features/statements/public";
 import { staffStatementFrom } from "@/features/statements/staff";
 
@@ -208,5 +208,32 @@ describe("DSN-17: the statement PDF is one of the customer family", () => {
     const doc = publicStatementPdfDocument(data, logo);
     expect(doc.color).toBe(data.color);
     expect(doc.logo).toBe(logo);
+  });
+});
+
+describe("HEB-07 (681) ב: the statement PDF of an English-preferring customer", () => {
+  it("prints English labels, document types and payment methods, left to right", async () => {
+    const pages = pdfText(await renderPdf(publicStatementPdfDocument(statement(40, 10), null, null, "en")));
+    const all = pieces(pages);
+    const text = all.join("\n");
+    expect(text).toContain("Account statement");
+    expect(text).toContain("Balance to pay");
+    expect(text).toContain("Of which overdue");
+    expect(text).toContain("Credit in your favour");
+    expect(text).toContain("Bank transfer details");
+    expect(text).toContain("12345678");
+    // the business's typed name stays as typed
+    expect(all).toContain(visual("חברת הדוגמה"));
+    pages.forEach((page, i) => expect(page.pieces.map((p) => p.text)).toContain(`Page ${i + 1} of ${pages.length}`));
+    for (const hebrew of ["ןובשח ףד", visual("יתרה לתשלום"), visual(PAYMENT_METHOD_LABELS.transfer)]) expect(text).not.toContain(hebrew);
+    expect(text).not.toContain("�");
+    expectNoIds(all);
+    expect(statementPdfFileName("Acme", "2026-11-01", "en")).toBe("Account statement - Acme - 01.11.2026.pdf");
+  });
+
+  it("Hebrew stays exactly as before", () => {
+    expect(publicStatementPdfDocument(statement(3, 2), null, null, "he")).toEqual(publicStatementPdfDocument(statement(3, 2), null));
+    expect(statementBankElsewhere()).toBe(STATEMENT_BANK_ELSEWHERE);
+    expect(statementBankElsewhere("en")).toBe("The bank details appear on the page the customer sees");
   });
 });

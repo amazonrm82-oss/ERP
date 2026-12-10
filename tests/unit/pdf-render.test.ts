@@ -245,3 +245,57 @@ describe("the quote PDF, read back from a real file (QUO-06)", () => {
     }
   });
 });
+
+describe("HEB-07 (681) ב: the quote PDF of an English-preferring customer", () => {
+  it("prints English labels, dates and totals words left to right, and keeps every typed Hebrew text exactly as typed", async () => {
+    const pages = pdfText(await renderPdf(quotePdfDocument(sample(40), null, { locale: "en" })));
+    expect(pages.length).toBeGreaterThanOrEqual(2);
+    const pieces = allPieces(pages);
+    const at = (text: string) => pages.flatMap((page) => page.pieces).find((p) => p.text === text);
+    // the fixed words are English
+    for (const word of [
+      "Quote",
+      "Number: Q-1001",
+      "Date: 26 Oct 2026",
+      "Valid until: 25 Nov 2026",
+      "To",
+      "Description",
+      "Qty",
+      "Unit price",
+      "Amount",
+      "Total before VAT",
+      "VAT 18%",
+      "Total to pay",
+      "Payment schedule",
+      "Bank transfer details",
+      "Account number: 12345678",
+      "Notes",
+      "Terms",
+    ]) {
+      expect(pieces).toContain(word);
+    }
+    pages.forEach((page, i) => expect(page.pieces.map((p) => p.text)).toContain(`Page ${i + 1} of ${pages.length}`));
+    expect(pieces).toContain("Quote Q-1001");
+    // business-typed text is the same as on the Hebrew PDF, in visual order
+    expect(pieces).toContain('מ"עב המגודה תרבח');
+    expect(pieces).toContain(".Acme Ltd רובע 2026 בושחמה תכרעמ גורדש");
+    expect(pieces).toContain("(WiFi 5G ללוכ) 1 רפסמ ץועיי תוריש");
+    expect(pieces).toContain("₪145,678.08");
+    // no Hebrew fixed word is left
+    for (const hebrew of ["ריחמ תעצה", "רואית", "םימולשת חול", "םולשתל כ\"הס"]) expect(pieces.join("\n")).not.toContain(hebrew);
+    // laid out left to right: the business at the left margin, the document's heading at the right, the description column first
+    expect(at('מ"עב המגודה תרבח')!.x).toBeLessThan(60);
+    expect(at("Quote")!.x).toBeGreaterThan(400);
+    expect(at("Description")!.x).toBeLessThan(at("Amount")!.x);
+    expect(pieces.join("\n")).not.toContain("�");
+    // a file name in English
+    expect(quotePdfFileName("Q-1001", "שדרוג", "en")).toBe("Quote Q-1001.pdf");
+  });
+
+  it("Hebrew stays exactly as before: no locale and 'he' give the same document", () => {
+    expect(quotePdfDocument(sample(3), null, { locale: "he" })).toEqual(quotePdfDocument(sample(3), null));
+    expect(quotePdfDocument(sample(3), null).direction).toBeUndefined();
+    expect(quotePdfDocument(sample(3), null, { locale: "en" }).direction).toBe("ltr");
+    expect(remadeNote(new Date("2026-10-26T22:30:00Z"), "Asia/Jerusalem", "en")).toBe("Made again on 27.10.2026 from the stored data");
+  });
+});

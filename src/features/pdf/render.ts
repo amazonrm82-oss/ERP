@@ -54,7 +54,7 @@ export async function renderPdf(doc: PdfDocument): Promise<Uint8Array> {
     autoFirstPage: false,
     bufferPages: true,
     font: regular,
-    lang: "he-IL",
+    lang: doc.lang ?? "he-IL",
     displayTitle: true,
     info: { Title: doc.title },
   });
@@ -68,6 +68,12 @@ export async function renderPdf(doc: PdfDocument): Promise<Uint8Array> {
     pdf.on("error", reject);
   });
 
+  // HEB-07 (681) ב: the start side of the page is the right edge in a Hebrew document and the left edge otherwise
+  const rtl = doc.direction !== "ltr";
+  const fallback = rtl ? "rtl" : "ltr";
+  /** The x of a box of `width` against the start (or end) margin. */
+  const startX = (width: number) => (rtl ? PAGE.width - PAGE.marginX - width : PAGE.marginX);
+  const endX = (width: number) => (rtl ? PAGE.marginX : PAGE.width - PAGE.marginX - width);
   const palette = brandPalette(isHexColor(doc.color) ? doc.color : DEFAULT_PICKER_COLOR, "light");
   const colorOf = (style: PdfTextStyle) => (style.accent ? palette.accentStrong : style.muted ? PDF_COLORS.inkSoft : PDF_COLORS.ink);
   const sizeOf = (style: PdfTextStyle) => style.size ?? BASE_SIZE;
@@ -86,13 +92,13 @@ export async function renderPdf(doc: PdfDocument): Promise<Uint8Array> {
     return width;
   };
   const wrap = (text: string, width: number, style: PdfTextStyle): Styled[] =>
-    wrapText(text, width, measure(style)).map((line) => ({ ...line, style }));
+    wrapText(text, width, measure(style), "auto", fallback).map((line) => ({ ...line, style }));
 
-  /** One visual line at the top `y`, aligned to the start (right) or end (left) of the box [x, x + width]. */
+  /** One visual line at the top `y`, aligned to the start or end of the box [x, x + width] (start = right in Hebrew). */
   const write = (line: Styled, x: number, y: number, width: number, align: "start" | "end") => {
     if (!line.text) return;
     applyStyle(line.style).fillColor(colorOf(line.style));
-    const left = align === "start" ? x + width - line.width : x;
+    const left = (align === "start") === rtl ? x + width - line.width : x;
     pdf.text(line.text, left, y, { lineBreak: false, features: LTR_RUN });
   };
   const writeLines = (lines: Styled[], x: number, y: number, width: number, align: "start" | "end") => {
@@ -121,16 +127,15 @@ export async function renderPdf(doc: PdfDocument): Promise<Uint8Array> {
   const letterheadHeight = Math.max(startHeight, endHeight) + 14;
   const drawLetterhead = () => {
     const top = PAGE.marginTop;
-    const startX = PAGE.width - PAGE.marginX - half;
     let y = top;
     if (logo) {
-      // at the start (right) edge of the page
-      pdf.image(Buffer.from(logo.data), PAGE.width - PAGE.marginX - logoBox.width, y, { fit: [logoBox.width, logoBox.height], align: "right", valign: "top" });
+      // at the start edge of the page (right in Hebrew)
+      pdf.image(Buffer.from(logo.data), startX(logoBox.width), y, { fit: [logoBox.width, logoBox.height], align: rtl ? "right" : "left", valign: "top" });
       y += logoBox.height + 8;
     }
-    writeLines(fromLines, startX, y, half, "start");
-    const endY = top + writeLines(headingLines, PAGE.marginX, top, half, "end") + 4;
-    writeLines(metaLines, PAGE.marginX, endY, half, "end");
+    writeLines(fromLines, startX(half), y, half, "start");
+    const endY = top + writeLines(headingLines, endX(half), top, half, "end") + 4;
+    writeLines(metaLines, endX(half), endY, half, "end");
     rule(top + letterheadHeight - 6, palette.accent, 2);
   };
 
@@ -139,7 +144,7 @@ export async function renderPdf(doc: PdfDocument): Promise<Uint8Array> {
   const pieces: DrawPiece[] = [];
   const gap = 12;
 
-  const textPieces = (lines: Styled[], gapBefore: number, x = PAGE.marginX, width = CONTENT, align: "start" | "end" = "start") => {
+  const textPieces = (lines: Styled[], gapBefore: number, x: number = PAGE.marginX, width: number = CONTENT, align: "start" | "end" = "start") => {
     lines.forEach((line, index) => {
       pieces.push({
         height: lineHeight(line.style),
@@ -167,8 +172,8 @@ export async function renderPdf(doc: PdfDocument): Promise<Uint8Array> {
           height: Math.max(heightOf(start), heightOf(end)),
           gapBefore: gap,
           draw: (y) => {
-            writeLines(start, PAGE.width - PAGE.marginX - half, y, half, "start");
-            writeLines(end, PAGE.marginX, y, half, "end");
+            writeLines(start, startX(half), y, half, "start");
+            writeLines(end, endX(half), y, half, "end");
           },
         });
         return;
@@ -203,6 +208,10 @@ export async function renderPdf(doc: PdfDocument): Promise<Uint8Array> {
         const boxWidth = CONTENT * 0.46;
         const labelWidth = boxWidth * 0.6;
         const valueWidth = boxWidth - labelWidth - 6;
+        // the box sits at the end side (left in Hebrew); its label at the box's start, its value at the box's end
+        const boxX = endX(boxWidth);
+        const labelX = rtl ? boxX + boxWidth - labelWidth : boxX;
+        const valueX = rtl ? boxX : boxX + boxWidth - valueWidth;
         block.rows.forEach((row, index) => {
           const style: PdfTextStyle = { bold: row.strong, muted: row.muted, size: row.strong ? 10.5 : BASE_SIZE };
           const label = wrap(row.label, labelWidth, style);
@@ -214,14 +223,14 @@ export async function renderPdf(doc: PdfDocument): Promise<Uint8Array> {
             keepWithNext: index < block.rows.length - 1,
             draw: (y) => {
               const top = row.strong ? y + 5 : y + 1;
-              if (row.strong) rule(y + 1.5, palette.accent, 1.5, PAGE.marginX, boxWidth);
-              writeLines(label, PAGE.marginX + boxWidth - labelWidth, top, labelWidth, "start");
-              writeLines(value, PAGE.marginX, top, valueWidth, "end");
+              if (row.strong) rule(y + 1.5, palette.accent, 1.5, boxX, boxWidth);
+              writeLines(label, labelX, top, labelWidth, "start");
+              writeLines(value, valueX, top, valueWidth, "end");
             },
           });
         });
         for (const note of block.notes ?? []) {
-          textPieces(wrap(note, boxWidth, { muted: true, size: 8.5 }), 2, PAGE.marginX, boxWidth, "start");
+          textPieces(wrap(note, boxWidth, { muted: true, size: 8.5 }), 2, boxX, boxWidth, "start");
         }
         return;
       }
@@ -237,10 +246,10 @@ export async function renderPdf(doc: PdfDocument): Promise<Uint8Array> {
           gapBefore: gap + 6,
           draw: (y) => {
             let top = y + writeLines(title, PAGE.marginX, y, CONTENT, "start") + 6;
-            const right = PAGE.width - PAGE.marginX;
+            const nameWidth = box.width * 1.6;
             if (block.image) {
-              // at the start (right) edge, like the logo; a broken image throws and the file is not made
-              pdf.image(Buffer.from(block.image.data), right - box.width, top, { fit: [box.width, box.height], align: "right", valign: "bottom" });
+              // at the start edge, like the logo; a broken image throws and the file is not made
+              pdf.image(Buffer.from(block.image.data), startX(box.width), top, { fit: [box.width, box.height], align: rtl ? "right" : "left", valign: "bottom" });
             } else if (typed.length > 0) {
               // the typed name, slanted like handwriting (a skew about the line's middle keeps it in its place)
               const lineTop = top + box.height - lineHeight(typedStyle);
@@ -248,11 +257,11 @@ export async function renderPdf(doc: PdfDocument): Promise<Uint8Array> {
               const skew = -0.25;
               pdf.save();
               pdf.transform(1, 0, skew, 1, -skew * middle, 0);
-              write(typed[0], right - box.width * 1.6, lineTop, box.width * 1.6, "start");
+              write(typed[0], startX(nameWidth), lineTop, nameWidth, "start");
               pdf.restore();
             }
             top += box.height + 2;
-            rule(top, PDF_COLORS.lineStrong, 0.75, right - box.width * 1.6, box.width * 1.6);
+            rule(top, PDF_COLORS.lineStrong, 0.75, startX(nameWidth), nameWidth);
             writeLines(facts, PAGE.marginX, top + 6, CONTENT, "start");
           },
         });
@@ -263,12 +272,17 @@ export async function renderPdf(doc: PdfDocument): Promise<Uint8Array> {
         const widths = block.columns.map((column) => column.width);
         const total = widths.reduce((a, b) => a + b, 0) || 1;
         const colWidths = widths.map((w) => (w / total) * CONTENT);
-        // columns run from the start (right) edge leftwards
+        // columns run from the start edge (right in Hebrew) to the end
         const colX: number[] = [];
-        let right = PAGE.width - PAGE.marginX;
+        let edge = rtl ? PAGE.width - PAGE.marginX : PAGE.marginX;
         for (const width of colWidths) {
-          right -= width;
-          colX.push(right);
+          if (rtl) {
+            edge -= width;
+            colX.push(edge);
+          } else {
+            colX.push(edge);
+            edge += width;
+          }
         }
         const headStyle: PdfTextStyle = { bold: true, size: 8.5 };
         const headLines = block.columns.map((column, i) => wrap(column.title, colWidths[i] - 2 * CELL_PAD_X, headStyle));
@@ -289,7 +303,8 @@ export async function renderPdf(doc: PdfDocument): Promise<Uint8Array> {
             const cell: PdfCell = typeof raw === "string" ? { text: raw } : raw;
             const first = i === 0 ? 0 : span - 1 + i;
             const columns = i === 0 ? span : 1;
-            const x = colX[first + columns - 1];
+            // the spanned columns' left edge
+            const x = rtl ? colX[first + columns - 1] : colX[first];
             const width = colWidths.slice(first, first + columns).reduce((a, b) => a + b, 0);
             const style: PdfTextStyle = row.group ? { ...cell, bold: true, accent: i === 0, muted: i > 0 } : cell;
             const lines = [
@@ -355,16 +370,16 @@ export async function renderPdf(doc: PdfDocument): Promise<Uint8Array> {
     drawLetterhead();
   }
 
-  // the foot of every page: "עמוד X מתוך Y" and the document's note
+  // the foot of every page: "עמוד X מתוך Y" at the end side and the document's note at the start side
   const range = pdf.bufferedPageRange();
   const footStyle: PdfTextStyle = { muted: true, size: 8 };
   for (let i = 0; i < range.count; i++) {
     pdf.switchToPage(range.start + i);
     const y = PAGE.height - PAGE.marginBottom + 18;
     rule(y - 6, PDF_COLORS.line, 0.5);
-    const count = wrap(`עמוד ${i + 1} מתוך ${range.count}`, CONTENT / 2, footStyle);
-    writeLines(count, PAGE.marginX, y, CONTENT / 2, "end");
-    if (doc.pageNote) writeLines(wrap(doc.pageNote, CONTENT / 2, footStyle), PAGE.width / 2, y, CONTENT / 2, "start");
+    const count = wrap(doc.pageLabel ? doc.pageLabel(i + 1, range.count) : `עמוד ${i + 1} מתוך ${range.count}`, CONTENT / 2, footStyle);
+    writeLines(count, rtl ? PAGE.marginX : PAGE.width / 2, y, CONTENT / 2, "end");
+    if (doc.pageNote) writeLines(wrap(doc.pageNote, CONTENT / 2, footStyle), rtl ? PAGE.width / 2 : PAGE.marginX, y, CONTENT / 2, "start");
   }
   pdf.end();
   await finished;

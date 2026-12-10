@@ -23,8 +23,15 @@ const SPACE = /\s/u;
  * paragraph and each line is then reordered on its own (UAX #9 L1/L2), so a number that wraps keeps its digits'
  * order on both lines.
  */
-export function wrapParagraph(text: string, maxWidth: number, measure: Measure, direction: Direction | "auto" = "auto"): VisualLine[] {
-  const paragraph = resolveParagraph(text, direction);
+export function wrapParagraph(
+  text: string,
+  maxWidth: number,
+  measure: Measure,
+  direction: Direction | "auto" = "auto",
+  // HEB-07 (681) ב: the direction of a paragraph with no strong character (a number, a date): the document's own
+  fallback: Direction = "rtl",
+): VisualLine[] {
+  const paragraph = resolveParagraph(text, direction, fallback);
   const dir: Direction = paragraph.level === 1 ? "rtl" : "ltr";
   const chars = paragraph.chars;
   if (chars.length === 0) return [];
@@ -71,11 +78,11 @@ export function wrapParagraph(text: string, maxWidth: number, measure: Measure, 
 }
 
 /** A text with line breaks: each paragraph wrapped on its own (an empty paragraph keeps its empty line). */
-export function wrapText(text: string, maxWidth: number, measure: Measure, direction: Direction | "auto" = "auto"): VisualLine[] {
+export function wrapText(text: string, maxWidth: number, measure: Measure, direction: Direction | "auto" = "auto", fallback: Direction = "rtl"): VisualLine[] {
   const out: VisualLine[] = [];
   for (const paragraph of text.replace(/\r\n?/g, "\n").split("\n")) {
-    const lines = wrapParagraph(paragraph, maxWidth, measure, direction);
-    out.push(...(lines.length > 0 ? lines : [{ text: "", width: 0, direction: "rtl" as const }]));
+    const lines = wrapParagraph(paragraph, maxWidth, measure, direction, fallback);
+    out.push(...(lines.length > 0 ? lines : [{ text: "", width: 0, direction: fallback }]));
   }
   // no trailing empty lines
   while (out.length > 1 && out[out.length - 1].text === "") out.pop();

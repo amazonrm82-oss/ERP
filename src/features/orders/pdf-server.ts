@@ -2,6 +2,7 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { staffCustomerLocale } from "@/features/customer-locale/staff-locale-server";
 import { loadPdfLogo } from "@/features/pdf/logo";
 import { renderPdf } from "@/features/pdf/render";
 import { remadeNote } from "@/features/quotes/pdf";
@@ -96,15 +97,17 @@ export async function storeOrderPdf(
     const data = await getOrderDocumentData(orgId, current, org.data.name);
     // PKG-06 (owner (172) ב): the PDF that a service recipient's erasure removed is made again with the remake's footer
     const remake = await recipientPdfRemakePending(supabase, orgId, { orderId: current.id });
-    const note = remake ? remadeNote(new Date(), org.data.timezone || TIME_ZONE) : null;
-    const bytes = await renderPdf(orderPdfDocument(data, await loadPdfLogo(data.logoUrl), { remadeNote: note }));
+    // HEB-07 (681) ב: the PDF in the customer's language, read with the person's own session (Hebrew when unknown)
+    const locale = await staffCustomerLocale(supabase, orgId, { contactId: current.contactId, dealId: current.dealId });
+    const note = remake ? remadeNote(new Date(), org.data.timezone || TIME_ZONE, locale) : null;
+    const bytes = await renderPdf(orderPdfDocument(data, await loadPdfLogo(data.logoUrl), { remadeNote: note, locale }));
 
     const stored = await writeOrderPdfAsServer({
       orgId,
       orderId: current.id,
       userId,
       bytes,
-      name: orderPdfFileName(current.numberDisplay),
+      name: orderPdfFileName(current.numberDisplay, locale),
       contentStamp: current.pdfContentChangedAt ?? null,
     });
     if (stored.ok) return { ok: true, fileId: stored.fileId };

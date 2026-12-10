@@ -12,6 +12,8 @@ import { createServiceClient } from "@/lib/supabase/service";
 
 import { SIGNER_FIELDS_HEADER } from "@/features/document-templates/signer-fields";
 
+import { isCustomerLocale } from "@/features/customer-locale/locale";
+
 import { storeSignedDocumentPdfForCustomer } from "./pdf-server";
 import { signerHeaderValue } from "./signer-header";
 import {
@@ -110,7 +112,8 @@ export async function handleSignatureSign(request: Request, token: string): Prom
   if (status === "rate_limited") return rateLimitedJson({ ok: false, status, message: SIGN_MESSAGES[status] });
   if (status === "signed") {
     // the signed PDF is made after the answer went out; a failure is left for staff (the record's card)
-    after(() => storeSignedDocumentPdfForCustomer(token));
+    const locale = isCustomerLocale(parsed.locale) ? parsed.locale : undefined;
+    after(() => storeSignedDocumentPdfForCustomer(token, locale));
     return reply(200, { ok: true, status, message: SIGN_MESSAGES[status] });
   }
   return reply(409, { ok: false, status, message: SIGN_MESSAGES[status] });

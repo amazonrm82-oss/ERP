@@ -190,3 +190,26 @@ describe("DSN-17: the order PDF is one of the customer family", () => {
     expect(doc.logo).toBe(logo);
   });
 });
+
+describe("HEB-07 (681) ב: the order confirmation PDF of an English-preferring customer", () => {
+  it("prints English labels left to right and keeps the typed Hebrew as typed", async () => {
+    const pages = pdfText(await renderPdf(orderPdfDocument(sample(30), null, { locale: "en" })));
+    const pieces = pages.flatMap((page) => page.pieces.map((p) => p.text));
+    const all = pieces.join("\n");
+    expect(pieces).toContain("Order confirmation");
+    expect(all).toContain("Not a tax invoice");
+    expect(all).toContain("Shipping address");
+    expect(all).toContain("Total before VAT");
+    expect(pieces).toContain(`(Model X2) 7 ${reverse("התקנת מערכת מספר")}`);
+    pages.forEach((page, i) => expect(page.pieces.map((p) => p.text)).toContain(`Page ${i + 1} of ${pages.length}`));
+    expect(all).not.toContain(reverse("אישור הזמנה"));
+    expect(all).not.toContain(reverse("לוח תשלומים"));
+    expect(all).not.toContain("�");
+    expect(orderPdfFileName("ORD-2041", "en")).toBe("Order confirmation ORD-2041.pdf");
+  });
+
+  it("Hebrew stays exactly as before", () => {
+    expect(orderPdfDocument(sample(3), null, { locale: "he" })).toEqual(orderPdfDocument(sample(3), null));
+    expect(orderPdfDocument(sample(3), null).direction).toBeUndefined();
+  });
+});
