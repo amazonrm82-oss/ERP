@@ -178,6 +178,8 @@ export const ENTITY_LABELS: Record<string, string> = {
   org_message_settings: "שעות ותקרות שליחה",
   // PRK-06
   org_privacy_settings: "אחראי פרטיות",
+  // AI-01
+  ai_settings: "הגדרות AI",
   // PRK-02
   privacy_requests: "בקשת פרטיות",
   // DQL-01

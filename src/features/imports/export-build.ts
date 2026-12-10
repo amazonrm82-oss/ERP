@@ -213,6 +213,9 @@ export const EXPORT_TABLES: ReadonlyArray<ExportTable> = [
   { table: "org_message_settings", file: "message_settings.csv" },
   // PRK-06
   { table: "org_privacy_settings", file: "privacy_settings.csv" },
+  // AI-01 / AI-02: the switch and the usage log (ids, codes and numbers only; never text)
+  { table: "ai_settings", file: "ai_settings.csv" },
+  { table: "ai_usage_log", file: "ai_usage_log.csv" },
   // PRK-02: the request log (owners/admins read it; the full export is the owner's)
   { table: "privacy_requests", file: "privacy_requests.csv" },
   { table: "org_calendar_settings", file: "calendar_settings.csv" },
@@ -247,6 +250,9 @@ export const EXPORT_COLUMNS: Partial<Record<ExportTableName, string>> = {
   // CNS-01: the address hash is not shown to anyone (column grants)
   consents:
     "id, organization_id, seq, lead_id, contact_id, subject_type, subject_id, channel, state, source, wording, wording_version, method, copied_from, import_job_id, cancels, lift_method, lift_note, recorded_by, created_at",
+  // AI-02 review H1: the finish token's hash is never selected by clients (column grants)
+  ai_usage_log:
+    "id, organization_id, user_id, action, credits, month, outcome, model, input_tokens, output_tokens, credits_returned, input_trimmed, output_cut, created_at, finished_at",
 };
 
 // readable names added next to these id columns

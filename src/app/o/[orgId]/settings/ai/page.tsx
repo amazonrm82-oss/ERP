@@ -1,0 +1,129 @@
+import type { Metadata } from "next";
+
+import { Badge } from "@/components/ui/badge";
+import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { Meter } from "@/components/ui/chart";
+import { Table, Td, Th, Tr } from "@/components/ui/table";
+import { AI_ACTION_LABELS, AI_OUTCOME_LABELS, isAiAction } from "@/features/ai/actions";
+import { AiSwitchForm } from "@/features/ai/components/ai-switch-form";
+import { getAiEnabled, getAiUsageSummary, listAiUsage } from "@/features/ai/queries";
+import { AI_TEXTS } from "@/features/ai/texts";
+import { isAdminRole } from "@/features/settings/permissions";
+import { getOrgContext, getUserNames } from "@/features/shell/queries";
+import { formatDateTime, formatNumber } from "@/lib/format";
+
+export const metadata: Metadata = { title: "AI" };
+
+type Props = { params: Promise<{ orgId: string }> };
+
+// AI-01 / AI-02: the business's AI switch (owners and admins), the month's credits by person (owners and admins), and the
+// usage log (owners and admins see everyone's, a person their own). Read with the user's session; no text is ever shown,
+// because none is kept.
+export default async function AiSettingsPage({ params }: Props) {
+  const { orgId } = await params;
+  const context = await getOrgContext(orgId);
+  const admin = isAdminRole(context.role);
+  const [enabled, summary, lines] = await Promise.all([
+    getAiEnabled(orgId),
+    admin ? getAiUsageSummary(orgId) : Promise.resolve(null),
+    listAiUsage(orgId),
+  ]);
+  const names = await getUserNames([...(summary?.byUser.map((u) => u.userId) ?? []), ...lines.map((l) => l.userId)]);
+  const nameOf = (id: string | null) => (id ? (names.get(id) ?? "משתמש") : "משתמש שעזב");
+
+  return (
+    <div className="space-y-5">
+      <p className="max-w-2xl text-sm text-ink-soft">{AI_TEXTS.explainDraft}</p>
+
+      <Card aria-labelledby="ai-switch-title">
+        <CardHeader id="ai-switch-title" title="AI בעסק" action={<Badge tone={enabled ? "success" : "neutral"}>{enabled ? "פעיל" : "כבוי"}</Badge>} />
+        <CardBody className="space-y-4 text-md">
+          {admin ? <AiSwitchForm orgId={orgId} on={enabled} /> : <p className="text-sm text-ink-soft">{AI_TEXTS.adminsOnly}</p>}
+        </CardBody>
+      </Card>
+
+      {summary ? (
+        <Card aria-labelledby="ai-credits-title">
+          <CardHeader id="ai-credits-title" title="קרדיטים החודש" />
+          <CardBody className="space-y-4 text-md">
+            {summary.quota === null ? (
+              <p>נוצלו {formatNumber(summary.used)} קרדיטים החודש. בחבילה אין תקרה.</p>
+            ) : (
+              <>
+                <p>
+                  נוצלו {formatNumber(summary.used)} מתוך {formatNumber(summary.quota)} קרדיטים החודש.
+                  {summary.used >= summary.quota ? " המכסה נגמרה: פעולות AI ייעצרו עד תחילת החודש הבא או עד הגדלת החבילה." : ""}
+                </p>
+                <Meter
+                  value={summary.used}
+                  max={Math.max(summary.quota, 1)}
+                  tone={summary.used >= summary.quota ? "alert" : "bar"}
+                  label="ניצול קרדיטי AI החודש"
+                  valueText={`${formatNumber(summary.used)} מתוך ${formatNumber(summary.quota)}`}
+                />
+              </>
+            )}
+            {summary.byUser.length === 0 ? (
+              <p className="text-sm text-ink-soft">עוד לא הופעלה פעולת AI החודש.</p>
+            ) : (
+              <Table caption="קרדיטים לפי משתמש">
+                <thead>
+                  <tr>
+                    <Th>משתמש</Th>
+                    <Th>פעולות</Th>
+                    <Th>קרדיטים</Th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {summary.byUser.map((u) => (
+                    <Tr key={u.userId ?? "gone"}>
+                      <Td>{nameOf(u.userId)}</Td>
+                      <Td>{formatNumber(u.actions)}</Td>
+                      <Td>{formatNumber(u.credits)}</Td>
+                    </Tr>
+                  ))}
+                </tbody>
+              </Table>
+            )}
+          </CardBody>
+        </Card>
+      ) : null}
+
+      <Card aria-labelledby="ai-log-title">
+        <CardHeader id="ai-log-title" title={admin ? "יומן שימוש" : "השימוש שלי"} />
+        <CardBody className="space-y-3 text-md">
+          <p className="text-sm text-ink-soft">היומן שומר מי, מתי, איזו פעולה וכמה קרדיטים, 12 חודשים. הטקסט עצמו לא נשמר.</p>
+          {lines.length === 0 ? (
+            <p className="text-sm text-ink-soft">אין עדיין שימוש.</p>
+          ) : (
+            <Table caption="50 הפעולות האחרונות" hideCaption>
+              <thead>
+                <tr>
+                  <Th>מתי</Th>
+                  {admin ? <Th>מי</Th> : null}
+                  <Th>פעולה</Th>
+                  <Th>קרדיטים</Th>
+                  <Th>תוצאה</Th>
+                </tr>
+              </thead>
+              <tbody>
+                {lines.map((l) => (
+                  <Tr key={l.id}>
+                    <Td className="whitespace-nowrap">{formatDateTime(l.createdAt)}</Td>
+                    {admin ? <Td>{nameOf(l.userId)}</Td> : null}
+                    <Td>
+                      {isAiAction(l.action) ? AI_ACTION_LABELS[l.action] : l.action}
+                      {l.inputTrimmed ? <span className="block text-sm text-ink-soft">נשלח רק החלק החדש של טקסט ארוך</span> : null}
+                    </Td>
+                    <Td>{l.creditsReturned ? 0 : formatNumber(l.credits)}</Td>
+                    <Td>{AI_OUTCOME_LABELS[l.outcome] ?? l.outcome}</Td>
+                  </Tr>
+                ))}
+              </tbody>
+            </Table>
+          )}
+        </CardBody>
+      </Card>
+    </div>
+  );
+}

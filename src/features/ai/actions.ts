@@ -1,0 +1,93 @@
+// AI-01 / AI-02: the closed list of AI action kinds. Credits mirror app.ai_action_credits() in migration ai_foundation
+// (tests/unit/ai-layer.test.ts reads the migration and compares); every kind is 1 credit (owner (691) א). The model tier
+// is the app's only (owner (692) ג): short actions go to the Haiku model, summaries to the Sonnet model
+// (providers/anthropic.ts maps a tier to a model id).
+
+export type AiModelTier = "short" | "summary";
+
+export const AI_ACTIONS = {
+  // AI-03: a paragraph that sums up the history with the customer and the next step
+  record_summary: { credits: 1, tier: "summary" },
+  // AI-04: a Hebrew message drafted from the record's context, in the business's tone
+  draft_message: { credits: 1, tier: "short" },
+  // AI-05: fields suggested from a free message or note
+  extract_fields: { credits: 1, tier: "short" },
+  // AI-06: a voice note turned into text
+  voice_note: { credits: 1, tier: "short" },
+  // AIX-01: setup suggested from a description of the business
+  setup_suggest: { credits: 1, tier: "summary" },
+  // AIX-02: column mapping and fixes for a messy import file
+  import_suggest: { credits: 1, tier: "short" },
+  // AIX-03: the order and wording of "what's next"
+  next_actions: { credits: 1, tier: "short" },
+  // AIX-04: a draft automation rule from a sentence
+  automation_draft: { credits: 1, tier: "short" },
+} as const satisfies Record<string, { credits: number; tier: AiModelTier }>;
+
+export type AiAction = keyof typeof AI_ACTIONS;
+
+export function isAiAction(value: unknown): value is AiAction {
+  return typeof value === "string" && Object.hasOwn(AI_ACTIONS, value);
+}
+
+/** The screens' Hebrew names of the action kinds. */
+export const AI_ACTION_LABELS: Record<AiAction, string> = {
+  record_summary: "סיכום רשומה",
+  draft_message: "ניסוח הודעה",
+  extract_fields: "חילוץ שדות",
+  voice_note: "הערה קולית",
+  setup_suggest: "הצעת הקמה",
+  import_suggest: "הצעות לייבוא",
+  next_actions: "מה הלאה",
+  automation_draft: "טיוטת אוטומציה",
+};
+
+/** The log's outcome codes, in Hebrew. */
+export const AI_OUTCOME_LABELS: Record<string, string> = {
+  pending: "בתהליך",
+  ok: "הצליח",
+  refused: "המודל סירב",
+  provider_error: "תקלה אצל הספק",
+  timeout: "לא נענה בזמן",
+  not_sent: "לא נשלח (הקרדיט הוחזר)",
+};
+
+/** Owner (691) א: at most this many words of text go to the provider in one action. */
+export const AI_MAX_INPUT_WORDS = 3000;
+
+/** Review M2: and at most this many characters (UTF-16 code units), the newest kept, whatever the word count. */
+export const AI_MAX_INPUT_CHARS = 40_000;
+
+/**
+ * Owner (691) א: keep only the NEWEST part of the text, cut from the start by words, so at most `maxWords` words are
+ * sent. Words are runs of non-space characters; the kept part starts at a word, its own spacing unchanged. Pure.
+ */
+export function trimToNewestWords(text: string, maxWords: number = AI_MAX_INPUT_WORDS): { text: string; trimmed: boolean } {
+  const limit = Math.max(0, Math.floor(maxWords));
+  const starts: number[] = [];
+  const word = /\S+/g;
+  let match: RegExpExecArray | null;
+  while ((match = word.exec(text)) !== null) starts.push(match.index);
+  if (starts.length <= limit) return { text, trimmed: false };
+  if (limit === 0) return { text: "", trimmed: true };
+  return { text: text.slice(starts[starts.length - limit]), trimmed: true };
+}
+
+/**
+ * Review M2: keep only the newest `maxChars` characters, never starting in the middle of a surrogate pair. Pure.
+ */
+export function trimToNewestChars(text: string, maxChars: number = AI_MAX_INPUT_CHARS): { text: string; trimmed: boolean } {
+  const limit = Math.max(0, Math.floor(maxChars));
+  if (text.length <= limit) return { text, trimmed: false };
+  let kept = text.slice(text.length - limit);
+  const first = kept.charCodeAt(0);
+  if (first >= 0xdc00 && first <= 0xdfff) kept = kept.slice(1);
+  return { text: kept, trimmed: true };
+}
+
+/** The text one action sends: the newest 3,000 words, then the newest 40,000 characters; trimmed when either cut. */
+export function trimAiInput(text: string): { text: string; trimmed: boolean } {
+  const byWords = trimToNewestWords(text);
+  const byChars = trimToNewestChars(byWords.text);
+  return { text: byChars.text, trimmed: byWords.trimmed || byChars.trimmed };
+}

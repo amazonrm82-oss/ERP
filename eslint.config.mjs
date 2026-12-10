@@ -95,6 +95,21 @@ const resendKeySelectors = [
   selector,
   message: "The Resend keys are read only by the adapter (src/features/messaging/providers/resend.ts), owner (268) א.",
 }));
+// AI-01 (owner (520) א): the Anthropic platform account's key (ANTHROPIC_API_KEY) is read in ONE file only, the adapter.
+const ANTHROPIC_ADAPTER = "src/features/ai/providers/anthropic.ts";
+const anthropicKeySelectors = [
+  "MemberExpression[property.name='ANTHROPIC_API_KEY']",
+  "MemberExpression[property.value='ANTHROPIC_API_KEY']",
+  "Property[key.name='ANTHROPIC_API_KEY']",
+  "Property[key.value='ANTHROPIC_API_KEY']",
+  "Literal[value=/ANTHROPIC_API_KEY/]",
+  "TemplateElement[value.raw=/ANTHROPIC_API_KEY/]",
+].map((selector) => ({
+  selector,
+  message: "The Anthropic key is read only by the adapter (src/features/ai/providers/anthropic.ts), owner (520) א.",
+}));
+// every block below keeps these; the adapter's own block drops only the Anthropic rule
+const baseSelectors = [...readAndDesignSelectors, ...anthropicKeySelectors];
 // BIL-03 (owner (419) א, (461) ב): the billing provider's settings and secrets (BILLING_PROVIDER, FAKE_BILLING_*, and a real
 // provider's keys under BILLING_PROVIDER_*) are read in ONE file only, the provider choice.
 const BILLING_PROVIDER_READER = "src/features/subscription-billing/providers/select.ts";
@@ -283,45 +298,49 @@ const eslintConfig = defineConfig([
   ...nextTs,
   {
     files: ["src/**/*.ts", "src/**/*.tsx"],
-    ignores: [JWT_SECRET_SIGNER, AUTH_FORWARDER, TURNSTILE_VERIFIER, INFORU_ADAPTER, RESEND_ADAPTER, BILLING_PROVIDER_READER],
+    ignores: [JWT_SECRET_SIGNER, AUTH_FORWARDER, TURNSTILE_VERIFIER, INFORU_ADAPTER, RESEND_ADAPTER, BILLING_PROVIDER_READER, ANTHROPIC_ADAPTER],
     rules: {
-      "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...resendKeySelectors, ...billingKeySelectors, ...pushSecretSelectors, ...signingSecretSelectors],
+      "no-restricted-syntax": ["error", ...baseSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...resendKeySelectors, ...billingKeySelectors, ...pushSecretSelectors, ...signingSecretSelectors],
     },
   },
   {
     files: [INFORU_ADAPTER],
-    rules: { "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...resendKeySelectors, ...billingKeySelectors, ...pushSecretSelectors, ...signingSecretSelectors] },
+    rules: { "no-restricted-syntax": ["error", ...baseSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...resendKeySelectors, ...billingKeySelectors, ...pushSecretSelectors, ...signingSecretSelectors] },
   },
   {
     files: [RESEND_ADAPTER],
-    rules: { "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...billingKeySelectors, ...pushSecretSelectors, ...signingSecretSelectors] },
+    rules: { "no-restricted-syntax": ["error", ...baseSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...billingKeySelectors, ...pushSecretSelectors, ...signingSecretSelectors] },
+  },
+  {
+    files: [ANTHROPIC_ADAPTER],
+    rules: { "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...resendKeySelectors, ...billingKeySelectors, ...pushSecretSelectors, ...signingSecretSelectors] },
   },
   {
     files: [BILLING_PROVIDER_READER],
-    rules: { "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...resendKeySelectors, ...pushSecretSelectors, ...signingSecretSelectors] },
+    rules: { "no-restricted-syntax": ["error", ...baseSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...resendKeySelectors, ...pushSecretSelectors, ...signingSecretSelectors] },
   },
   // the payment-method signer keeps every other rule of the main block (owner (464) ב)
   {
     files: [BILLING_METHOD_SIGNER],
-    rules: { "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...resendKeySelectors, ...billingKeySelectors, ...pushSecretSelectors] },
+    rules: { "no-restricted-syntax": ["error", ...baseSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...resendKeySelectors, ...billingKeySelectors, ...pushSecretSelectors] },
   },
   // the readers of the shared server secret keep every other rule of the main block
   {
     files: PUSH_SECRET_READERS,
-    rules: { "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...resendKeySelectors, ...billingKeySelectors, ...signingSecretSelectors] },
+    rules: { "no-restricted-syntax": ["error", ...baseSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...resendKeySelectors, ...billingKeySelectors, ...signingSecretSelectors] },
   },
   // the signer, the forwarder and the Turnstile check keep every other rule of the block above
   {
     files: [JWT_SECRET_SIGNER],
-    rules: { "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...resendKeySelectors, ...billingKeySelectors, ...pushSecretSelectors, ...signingSecretSelectors] },
+    rules: { "no-restricted-syntax": ["error", ...baseSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...resendKeySelectors, ...billingKeySelectors, ...pushSecretSelectors, ...signingSecretSelectors] },
   },
   {
     files: [AUTH_FORWARDER],
-    rules: { "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...jwtSecretSelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...resendKeySelectors, ...billingKeySelectors, ...pushSecretSelectors, ...signingSecretSelectors] },
+    rules: { "no-restricted-syntax": ["error", ...baseSelectors, ...jwtSecretSelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...resendKeySelectors, ...billingKeySelectors, ...pushSecretSelectors, ...signingSecretSelectors] },
   },
   {
     files: [TURNSTILE_VERIFIER],
-    rules: { "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...inforuKeySelectors, ...resendKeySelectors, ...billingKeySelectors, ...pushSecretSelectors, ...signingSecretSelectors] },
+    rules: { "no-restricted-syntax": ["error", ...baseSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...inforuKeySelectors, ...resendKeySelectors, ...billingKeySelectors, ...pushSecretSelectors, ...signingSecretSelectors] },
   },
   // FXC-08 (the service key), IMP-04 (the person's token) and FXS-12 (the sign-in forwarder): one rule, so the allow-lists
   // are judged together

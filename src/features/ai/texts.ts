@@ -1,0 +1,19 @@
+// AI-01 / AI-02: the screen's texts. The explanation of where the text goes is a DRAFT until the lawyer edits it.
+export const AI_TEXTS = {
+  explainDraft:
+    "כשמישהו בעסק מפעיל פעולת AI (למשל סיכום רשומה או ניסוח הודעה), הטקסט של הרשומות שהוא עובד עליהן נשלח ל-Anthropic בארצות הברית, רק לצורך הבקשה הזו. Anthropic לא שומרת אותו לאימון מודלים, ונתוני העסק לא משמשים הקשר לעסק אחר. עד 3,000 מילים בכל פעולה; מטקסט ארוך נשלח החלק החדש ביותר. כל פעולה עולה קרדיט אחד ממכסת החודש. (טיוטה)",
+  adminsOnly: "רק בעלים ומנהלי מערכת מפעילים או מכבים AI.",
+  turnedOn: "AI הופעל בעסק.",
+  turnedOff: "AI כובה בעסק. אף פעולת AI לא תרוץ עד שיופעל שוב.",
+  failed: "לא הצלחנו לשמור. נסו שוב.",
+  readOnlyOrAdmins: "אי אפשר להפעיל AI: רק בעלים ומנהלי מערכת מפעילים אותו, ורק כשהעסק אינו במצב קריאה בלבד.",
+  // what runAiAction answers a person
+  off: "AI כבוי בעסק. בעלים ומנהלי מערכת מפעילים אותו בהגדרות.",
+  unavailable: "AI לא זמין כרגע. נסו שוב מאוחר יותר.",
+  refused: "המודל לא ענה על הבקשה הזו.",
+  providerFailed: "לא קיבלנו תשובה מה-AI. הקרדיט של הפעולה נספר.",
+  notSent: "הבקשה לא הגיעה ל-AI. הקרדיט הוחזר. נסו שוב.",
+  empty: "אין טקסט לשלוח.",
+  // review M1: the answer stopped at the provider's length cap
+  cut: "התשובה נקטעה באמצע. אפשר לקצר את הטקסט ולנסות שוב.",
+} as const;

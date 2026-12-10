@@ -1300,6 +1300,41 @@ export type OrgSendingPausesRow = {
 };
 
 // PRK-06: the business's privacy officer (migration privacy_officer); no row = none. No data rights.
+// AI-01: the business's AI switch (migration ai_foundation); off by default, no row = off
+export type AiSettingsRow = {
+  id: string;
+  organization_id: string;
+  enabled: boolean;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+// AI-02: one row per AI action (migration ai_foundation); never prompt or output text; server writes only
+export type AiUsageOutcome = "pending" | "ok" | "refused" | "provider_error" | "timeout" | "not_sent";
+export type AiUsageLogRow = {
+  id: string;
+  organization_id: string;
+  user_id: string | null;
+  action: string;
+  credits: number;
+  month: string;
+  // one of AiUsageOutcome (a check constraint, not an enum)
+  outcome: string;
+  model: string | null;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  credits_returned: boolean;
+  // owner (691) א: the text sent was cut to its newest 3,000 words
+  input_trimmed: boolean;
+  // review M1: the answer stopped at the provider's max_tokens
+  output_cut: boolean;
+  // review H1: the SHA-256 of the one-time finish token; no client select grant (never read by the app)
+  finish_token_sha256: string | null;
+  created_at: string;
+  finished_at: string | null;
+};
+
 export type OrgPrivacySettingsRow = {
   id: string;
   organization_id: string;
@@ -4634,6 +4669,10 @@ export type Database = {
         { organization_id: string; paused?: boolean; reason?: string | null },
         { paused?: boolean; reason?: string | null }
       >;
+      // AI-01: column grants (the switch); no delete
+      ai_settings: Table<AiSettingsRow, { organization_id: string; enabled?: boolean }, { enabled?: boolean }>;
+      // AI-02: written only by public.ai_credit_take / ai_usage_finish
+      ai_usage_log: ReadOnlyTable<AiUsageLogRow>;
       // PRK-06: column grants (the officer); no delete
       org_privacy_settings: Table<
         OrgPrivacySettingsRow,
@@ -5930,6 +5969,22 @@ export type Database = {
       // LIB-02 (293) ב: the page before a link item's site (the stored link and the business's name only)
       library_link_public_link: { Args: { p_token: string; p_ip_hash?: string | null }; Returns: Json };
       // PRK-02: the business's privacy-request link (owners/admins) and the public page (service_role only)
+      // AI-01 / AI-02 (migration ai_foundation): the person's own session; never prompt or output text
+      ai_credit_take: { Args: { p_org: string; p_action: string; p_input_trimmed?: boolean }; Returns: Json };
+      ai_usage_finish: {
+        Args: {
+          p_org: string;
+          p_usage: string;
+          p_token: string;
+          p_outcome: string;
+          p_model?: string | null;
+          p_input_tokens?: number | null;
+          p_output_tokens?: number | null;
+          p_output_cut?: boolean;
+        };
+        Returns: Json;
+      };
+      ai_usage_summary: { Args: { p_org: string }; Returns: Json };
       api_key_create: {
         Args: { p_org: string; p_user: string; p_name: string; p_read_only: boolean; p_objects: string[]; p_expires_at?: string | null };
         Returns: Json;

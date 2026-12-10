@@ -926,6 +926,8 @@ describe("OPS-02: every public path has a named limit", () => {
       "src/features/messaging/providers/resend.ts",
       // DOC-06: the Morning adapter's error map reads Morning's own throttle answer (HTTP 429); it answers nobody
       "src/features/invoicing/providers/morning-api.ts",
+      // AI-01: the Anthropic adapter reads Anthropic's own throttle answer (HTTP 429); it answers nobody
+      "src/features/ai/providers/anthropic.ts",
       // API-06: the OpenAPI document describes the public API's own 429 (answered by src/features/public-api/server.ts through the helper); it answers nobody
       "src/features/developers/openapi.ts",
     ]);

@@ -135,6 +135,8 @@ describe("tenant isolation", () => {
       await q("insert into public.org_message_settings (organization_id, window_from) values ($1, '09:00')", [orgA]);
       // PRK-06
       await q("insert into public.org_privacy_settings (organization_id, privacy_officer_id) values ($1, $2)", [orgA, a.id]);
+      // AI-01
+      await q("insert into public.ai_settings (organization_id, enabled) values ($1, false)", [orgA]);
       await q("insert into public.lead_response_settings (organization_id, target_minutes) values ($1, 30)", [orgA]);
       await q("insert into public.number_sequences (organization_id, kind, prefix) values ($1, 'quote', 'Q-')", [orgA]);
       await q("insert into public.org_bank_details (organization_id, bank_name, bank_branch, bank_account) values ($1, 'בנק', '800', '1234567')", [orgA]);
@@ -319,6 +321,8 @@ describe("tenant isolation", () => {
     );
     // DOC-16: a line of A's invoice provider sync log (written only by the server's triggers; no client write grant)
     await asAdmin((q) => q("insert into public.invoice_provider_events (organization_id, provider, kind, day) values ($1, 'fake', 'connected', current_date)", [orgA]));
+    // AI-02: a usage line of A (written only by public.ai_credit_take; no client write grant)
+    await asAdmin((q) => q("insert into public.ai_usage_log (organization_id, user_id, action, credits, month) values ($1, $2, 'record_summary', 1, current_date)", [orgA, a.id]));
     // DOC-11: a document of A's provider waiting to be assigned (written only by the pull's definers; no client write grant)
     await asAdmin((q) => q("insert into public.invoice_document_inbox (organization_id, provider, provider_document_id, doc_type, number, doc_date, amount_agorot) values ($1, 'fake', 'fake_doc_tenant', 'tax_invoice', '1', '2026-11-01', 100)", [orgA]));
     // QUO-10: the customer opened A's quote (written by the server only)
@@ -582,6 +586,9 @@ describe("tenant isolation", () => {
     "org_message_settings",
     // PRK-06
     "org_privacy_settings",
+    // AI-01 / AI-02
+    "ai_settings",
+    "ai_usage_log",
     "org_bank_details",
     // CAP-10
     "lead_response_settings",
@@ -911,6 +918,10 @@ describe("tenant isolation", () => {
       org_message_settings: "skip_rest_days = skip_rest_days",
       // no delete grant at all: a permission error is the expected outcome for the delete
       org_privacy_settings: "privacy_officer_id = privacy_officer_id",
+      // no delete grant at all: a permission error is the expected outcome for the delete
+      ai_settings: "enabled = enabled",
+      // no client write grant at all (the ai_* functions write): a permission error is the expected outcome
+      ai_usage_log: "credits = credits",
       lead_response_settings: "target_minutes = target_minutes",
       // no delete grant at all: a permission error is the expected outcome for the delete
       number_sequences: "prefix = prefix",
@@ -1148,6 +1159,8 @@ describe("tenant isolation", () => {
       ["insert into public.org_sending_pauses (organization_id, paused, reason) values ($1, true, 'x')", [orgA]],
       ["insert into public.org_message_settings (organization_id) values ($1)", [orgA]],
       ["insert into public.org_privacy_settings (organization_id) values ($1)", [orgA]],
+      ["insert into public.ai_settings (organization_id) values ($1)", [orgA]],
+      ["insert into public.ai_usage_log (organization_id, action, credits, month) values ($1, 'record_summary', 1, current_date)", [orgA]],
       ["insert into public.lead_response_settings (organization_id, target_minutes) values ($1, 90)", [orgA]],
       ["insert into public.number_sequences (organization_id, kind) values ($1, 'order')", [orgA]],
       ["insert into public.org_bank_details (organization_id, bank_name) values ($1, 'x')", [orgA]],
@@ -1339,6 +1352,7 @@ describe("tenant isolation", () => {
       ["org_sending_pauses", "reason = 'HACKED'", "reason = 'HACKED'"],
       ["org_message_settings", "skip_rest_days = false", "not skip_rest_days"],
       ["org_privacy_settings", "privacy_officer_id = null", "privacy_officer_id is null"],
+      ["ai_settings", "enabled = true", "enabled"],
       ["lead_response_settings", "target_minutes = 777", "target_minutes = 777"],
       ["number_sequences", "prefix = 'HACKED'", "prefix = 'HACKED'"],
       ["org_bank_details", "bank_name = 'HACKED'", "bank_name = 'HACKED'"],

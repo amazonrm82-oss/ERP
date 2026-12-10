@@ -1565,6 +1565,33 @@ describe("roles and record visibility", () => {
     await asUser(owner.id, (q) => q("update public.org_privacy_settings set privacy_officer_id = null where organization_id = $1", [org]));
   });
 
+  it("the AI switch and usage log: everyone reads the switch, owners and admins set it; the log is the admins' and the person's own (AI-01, AI-02)", async () => {
+    for (const u of [manager, m1, viewer]) {
+      expect((await pgError(asUser(u.id, (q) => q("insert into public.ai_settings (organization_id, enabled) values ($1, false)", [org])))).code, u.email).toBe("42501");
+    }
+    await asUser(admin.id, (q) => q("insert into public.ai_settings (organization_id, enabled) values ($1, false)", [org]));
+    for (const u of [owner, admin, manager, m1, viewer]) {
+      expect(await asUser(u.id, (q) => count(q, "select 1 from public.ai_settings where organization_id = $1", [org])), u.email).toBe(1);
+    }
+    for (const u of [manager, m1, viewer]) {
+      expect(await asUser(u.id, async (q) => (await q("update public.ai_settings set enabled = true where organization_id = $1", [org])).rowCount), u.email).toBe(0);
+    }
+    expect((await pgError(asUser(owner.id, (q) => q("update public.ai_settings set updated_by = null where organization_id = $1", [org])))).code).toBe("42501");
+    expect((await pgError(asUser(owner.id, (q) => q("delete from public.ai_settings where organization_id = $1", [org])))).code).toBe("42501");
+    await asAdmin((q) =>
+      q("insert into public.ai_usage_log (organization_id, user_id, action, credits, month) values ($1, $2, 'record_summary', 1, current_date), ($1, $3, 'record_summary', 1, current_date)", [org, m1.id, manager.id]),
+    );
+    for (const u of [owner, admin]) {
+      expect(await asUser(u.id, (q) => count(q, "select 1 from public.ai_usage_log where organization_id = $1", [org])), u.email).toBe(2);
+    }
+    expect(await asUser(m1.id, (q) => count(q, "select 1 from public.ai_usage_log where organization_id = $1", [org]))).toBe(1);
+    expect(await asUser(manager.id, (q) => count(q, "select 1 from public.ai_usage_log where organization_id = $1", [org]))).toBe(1);
+    expect(await asUser(viewer.id, (q) => count(q, "select 1 from public.ai_usage_log where organization_id = $1", [org]))).toBe(0);
+    for (const u of [owner, admin, manager, m1, viewer]) {
+      expect((await pgError(asUser(u.id, (q) => q("insert into public.ai_usage_log (organization_id, action, credits, month) values ($1, 'record_summary', 1, current_date)", [org])))).code, u.email).toBe("42501");
+    }
+  });
+
   it("privacy requests: owners and admins only, the privacy officer mark adds nothing (PRK-02)", async () => {
     const id = await asAdmin(async (q) =>
       (await q<{ id: string }>(

@@ -1,0 +1,40 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+
+import { actionContext } from "@/lib/action-context";
+import { booleanArg, INVALID_ARGS, validArg } from "@/lib/action-args";
+import { fail, type FormState } from "@/lib/action-result";
+import { dbErrorMessage } from "@/lib/errors";
+
+import { aiSettingsPath } from "./paths";
+import { AI_TEXTS } from "./texts";
+
+/**
+ * AI-01: switches AI on or off for the business, with the person's own session. The table's policies decide: owners and
+ * admins only, and switching on only in a writable business. One row per business (insert when none, else update;
+ * never PostgREST upsert, whose DO UPDATE names organization_id).
+ */
+export async function setAiEnabledAction(orgId: string, on: boolean, _prev: FormState, _formData: FormData): Promise<FormState> {
+  void _prev;
+  void _formData;
+  if (!validArg(booleanArg, on)) return fail(INVALID_ARGS);
+  const context = await actionContext(orgId);
+  if (!context.ok) return context;
+  const { supabase } = context;
+
+  const update = async () => supabase.from("ai_settings").update({ enabled: on }).eq("organization_id", orgId).select("id");
+  let result = await update();
+  if (!result.error && (result.data?.length ?? 0) === 0) {
+    const inserted = await supabase.from("ai_settings").insert({ organization_id: orgId, enabled: on }).select("id");
+    if (inserted.error?.code === "23505") result = await update();
+    else result = inserted;
+  }
+  if (result.error) {
+    if (result.error.code === "42501") return fail(on ? AI_TEXTS.readOnlyOrAdmins : AI_TEXTS.adminsOnly);
+    return fail(dbErrorMessage(result.error, AI_TEXTS.failed));
+  }
+  if ((result.data?.length ?? 0) === 0) return fail(on ? AI_TEXTS.readOnlyOrAdmins : AI_TEXTS.adminsOnly);
+  revalidatePath(aiSettingsPath(orgId));
+  return { ok: true, message: on ? AI_TEXTS.turnedOn : AI_TEXTS.turnedOff };
+}

@@ -1,0 +1,79 @@
+import "server-only";
+
+import { must } from "@/lib/db-read";
+import { createClient } from "@/lib/supabase/server";
+
+export type AiUsageSummary = {
+  enabled: boolean;
+  month: string;
+  // null = no cap
+  quota: number | null;
+  used: number;
+  byUser: { userId: string | null; credits: number; actions: number }[];
+};
+
+export type AiUsageLine = {
+  id: string;
+  userId: string | null;
+  action: string;
+  credits: number;
+  outcome: string;
+  model: string | null;
+  inputTrimmed: boolean;
+  creditsReturned: boolean;
+  createdAt: string;
+};
+
+/** AI-02: the month's quota and use per person, for owners and admins (public.ai_usage_summary); null for anyone else. */
+export async function getAiUsageSummary(orgId: string): Promise<AiUsageSummary | null> {
+  const supabase = await createClient();
+  const data = must(await supabase.rpc("ai_usage_summary", { p_org: orgId }), "ai usage summary") as {
+    allowed?: boolean;
+    enabled?: boolean;
+    month?: string;
+    quota?: number | string | null;
+    used?: number;
+    by_user?: { user_id: string | null; credits: number; actions: number }[];
+  } | null;
+  if (!data?.allowed) return null;
+  return {
+    enabled: data.enabled === true,
+    month: data.month ?? "",
+    quota: data.quota === null || data.quota === undefined ? null : Number(data.quota),
+    used: Number(data.used ?? 0),
+    byUser: (data.by_user ?? []).map((u) => ({ userId: u.user_id, credits: Number(u.credits), actions: Number(u.actions) })),
+  };
+}
+
+/** AI-01: whether AI is on in the business (every member reads the switch; no row = off). */
+export async function getAiEnabled(orgId: string): Promise<boolean> {
+  const supabase = await createClient();
+  const row = must(await supabase.from("ai_settings").select("enabled").eq("organization_id", orgId).maybeSingle(), "ai settings");
+  return row?.enabled === true;
+}
+
+/** AI-02: the newest usage lines the caller reads (owners/admins: the business's; a person: their own). No text. */
+export async function listAiUsage(orgId: string, limit = 50): Promise<AiUsageLine[]> {
+  const supabase = await createClient();
+  const rows = must(
+    await supabase
+      .from("ai_usage_log")
+      .select("id, user_id, action, credits, outcome, model, input_trimmed, credits_returned, created_at")
+      .eq("organization_id", orgId)
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .limit(limit),
+    "ai usage log",
+  );
+  return (rows ?? []).map((r) => ({
+    id: r.id,
+    userId: r.user_id,
+    action: r.action,
+    credits: r.credits,
+    outcome: r.outcome,
+    model: r.model,
+    inputTrimmed: r.input_trimmed,
+    creditsReturned: r.credits_returned,
+    createdAt: r.created_at,
+  }));
+}
