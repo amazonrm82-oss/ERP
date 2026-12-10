@@ -65,7 +65,9 @@ describe("HEB-07 (681) ב: the staff paths' customer language", () => {
     expect(await staffCustomerLocale(client, "o", { contactId: "bad", leadId: "l1" })).toBe("he");
     // a deal's contact the session cannot read answers Hebrew too (the lead is not asked)
     expect(await staffCustomerLocale(client, "o", { dealId: "d1", leadId: "l1" })).toBe("he");
-    expect(reads).toEqual(["contacts:hidden", "contacts:bad", "deals:d1", "contacts:hidden"]);
+    // a named deal the session cannot read answers Hebrew (the lead is not asked)
+    expect(await staffCustomerLocale(client, "o", { dealId: "hiddenDeal", leadId: "l1" })).toBe("he");
+    expect(reads).toEqual(["contacts:hidden", "contacts:bad", "deals:d1", "contacts:hidden", "deals:hiddenDeal"]);
   });
 });
 
@@ -108,6 +110,8 @@ describe("HEB-07 (681) ב: a PDF's language fields", () => {
     // storeQuotePdf asks pdfLocaleFor with the remake flag
     expect(body("storeQuotePdf")).toContain("pdfLocaleFor(remake,");
     expect(readFileSync(join(__dirname, "../../src/features/orders/pdf-server.ts"), "utf8")).toContain("pdfLocaleFor(remake,");
+    // a staff signed-document PDF made again after a privacy erasure changed its text stays Hebrew
+    expect(readFileSync(join(__dirname, "../../src/features/signatures/pdf-server.ts"), "utf8")).toContain("pdfLocaleFor(input.source.textErased,");
     // the Hebrew remake words of the language file are the old constants
     expect(customerTexts("he").pdf.remadeAsSent).toBe(SENT_REMAKE_SUFFIX);
     expect(customerTexts("he").pdf.remadeAsAccepted).toBe(ACCEPTED_REMAKE_SUFFIX);

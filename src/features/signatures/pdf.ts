@@ -77,7 +77,6 @@ const sourceSchema = z.object({
   }),
 });
 
-/** The database's answer as the PDF's source, or why it cannot be used ("shape", or the drawn image's problem). */
 /**
  * HEB-07 (681) ב: the language of the customer's signed PDF, from public.signature_pdf_public's answer (`locale`, 021470: the
  * live person's language, else the link's, else Hebrew). Only a language we have a file for; anything else is Hebrew.
@@ -87,6 +86,7 @@ export function signaturePdfLocale(raw: Record<string, unknown> | null | undefin
   return isCustomerLocale(value) ? value : BASE_LOCALE;
 }
 
+/** The database's answer as the PDF's source, or why it cannot be used ("shape", or the drawn image's problem). */
 export function readSignedDocumentSource(raw: unknown): { source: SignedDocumentSource } | { problem: "shape" | SignatureProblem } {
   const parsed = sourceSchema.safeParse(raw);
   if (!parsed.success) return { problem: "shape" };

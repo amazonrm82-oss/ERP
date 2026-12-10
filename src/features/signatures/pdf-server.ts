@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logoPublicUrl } from "@/features/branding/logo";
 import type { CustomerLocale } from "@/features/customer-locale/locale";
+import { pdfLocaleFor } from "@/features/customer-locale/pdf";
 import { staffCustomerLocale } from "@/features/customer-locale/staff-locale-server";
 import { FILES_BUCKET } from "@/features/files/types";
 import { loadPdfLogo } from "@/features/pdf/logo";
@@ -92,7 +93,8 @@ export async function writeSignedDocumentPdfAsServer(input: {
 }): Promise<SignedPdfResult> {
   const service = createServiceClient();
   if (!service) return { ok: false, message: NOT_MADE };
-  const bytes = await renderSignedDocumentPdf(input.source, input.locale);
+  // HEB-07 (681) ב: a signed copy made again after a privacy erasure changed its text stays Hebrew, as the quote remakes do
+  const bytes = await renderSignedDocumentPdf(input.source, pdfLocaleFor(input.source.textErased, input.locale));
   const args = {
     p_org: input.orgId,
     p_doc: input.docId,
