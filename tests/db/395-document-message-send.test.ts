@@ -798,4 +798,40 @@ describe("our email sends a document's link (DOC-15 part 3)", () => {
     expect(problem.p).toBe("field_not_allowed");
   });
 
+  it("an English customer with no active English document template is told so, and the owners through a separate call (HEB-07 review 2, (687) ב)", async () => {
+    const tell = (u: U, document: string) =>
+      asUser(u.id, async (q) => (await one<{ n: number }>(q, "select public.document_english_template_missing($1, $2) as n", [org, document])).n);
+    const c = await contact("english@example.test");
+    await asAdmin((q) => q("update public.contacts set preferred_locale = 'en' where id = $1", [c]));
+    const d = await doc(c);
+    await send(owner, d);
+    const english = await asAdmin(async (q) =>
+      (await q<{ id: string }>("select id from public.message_templates where organization_id = $1 and notice_kind = 'document_link' and channel = 'email' and locale = 'en'", [org])).rows,
+    );
+    expect(english.length).toBeGreaterThan(0);
+    const since = await now();
+    await asAdmin((q) => q("update public.message_templates set is_active = false where organization_id = $1 and notice_kind = 'document_link' and channel = 'email' and locale = 'en'", [org]));
+    try {
+      expect((await pgError(send(owner, d))).hint).toBe("document_message:no_english_template");
+      // the person is told directly: no notice
+      const told = await asAdmin(async (q) => (await q("select 1 from public.notifications where organization_id = $1 and created_at >= $2 and title = 'הודעה ללקוח לא נשלחה'", [org, since])).rows);
+      expect(told).toHaveLength(0);
+      // (687) ב: the action then tells the owners and admins through its own call, judged again; once a day
+      expect((await pgError(tell(viewer, d))).code).toBe("42501");
+      expect((await pgError(tell(outsider, d))).code).toBe("42501");
+      expect(await tell(issuer, d)).toBeGreaterThan(0);
+      const toldNow = await asAdmin(async (q) =>
+        (await q<{ user_id: string }>("select user_id from public.notifications where organization_id = $1 and created_at >= $2 and title = 'הודעה ללקוח לא נשלחה' order by user_id", [org, since])).rows.map((r) => r.user_id),
+      );
+      expect(toldNow).toContain(owner.id);
+      expect(toldNow).not.toContain(member.id);
+      expect(await tell(owner, d)).toBe(0);
+      // nothing to tell for a Hebrew customer's document
+      expect(await tell(owner, await doc(await contact("he2@example.test")))).toBe(0);
+      // a Hebrew customer still gets the Hebrew template
+      await send(owner, await doc(await contact("hebrew@example.test")));
+    } finally {
+      await asAdmin((q) => q("update public.message_templates set is_active = true where organization_id = $1 and notice_kind = 'document_link' and channel = 'email' and locale = 'en'", [org]));
+    }
+  });
 });

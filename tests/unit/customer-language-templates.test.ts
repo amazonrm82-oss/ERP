@@ -6,7 +6,9 @@ import { describe, expect, it } from "vitest";
 import {
   customerLanguageFirst,
   customerTemplateLanguage,
+  ENGLISH_SYSTEM_TEMPLATES,
   languageMismatchText,
+  offersEnglishRestore,
   systemTemplateFor,
   templateLanguageOk,
 } from "@/features/message-templates/customer-language";
@@ -95,5 +97,30 @@ describe("the customer's template language", () => {
       expect(source, file).toContain("customerLanguageFirst(");
       expect(source, file).not.toContain("supabase/service");
     }
+  });
+});
+
+describe("HEB-07 review 1: adding an English system template back", () => {
+  it("the kinds and channels equal app.english_notice_texts", () => {
+    const sql = readFileSync(join(process.cwd(), "supabase/migrations/20261006021465_customer_locale_templates.sql"), "utf8");
+    const pairs = [...sql.matchAll(/^\s+\((\d+), '([a-z_]+)', '(sms|email|whatsapp)', '[a-z_]+', '/gm)].map((m) => `${m[2]}/${m[3]}`);
+    expect(pairs.length).toBe(24);
+    expect(new Set(ENGLISH_SYSTEM_TEMPLATES.map((e) => `${e.noticeKind}/${e.channel}`))).toEqual(new Set(pairs));
+  });
+
+  it("only the first Hebrew system template without an English one offers it", () => {
+    const he1 = { id: "1", channel: "sms", locale: "he", noticeKind: "meeting_day" };
+    const he2 = { id: "2", channel: "sms", locale: "he", noticeKind: "meeting_day" };
+    const heEmail = { id: "3", channel: "email", locale: "he", noticeKind: "meeting_day" };
+    const enEmail = { id: "4", channel: "email", locale: "en", noticeKind: "meeting_day" };
+    const plain = { id: "5", channel: "sms", locale: "he", noticeKind: null };
+    const whatsapp = { id: "6", channel: "whatsapp", locale: "he", noticeKind: "punch_card_low" };
+    const list = [he1, he2, heEmail, enEmail, plain, whatsapp];
+    expect(offersEnglishRestore(list, he1)).toBe(true);
+    expect(offersEnglishRestore(list, he2)).toBe(false);
+    expect(offersEnglishRestore(list, heEmail)).toBe(false);
+    expect(offersEnglishRestore(list, enEmail)).toBe(false);
+    expect(offersEnglishRestore(list, plain)).toBe(false);
+    expect(offersEnglishRestore(list, whatsapp)).toBe(false);
   });
 });

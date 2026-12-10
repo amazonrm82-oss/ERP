@@ -10,7 +10,8 @@ import { SubmitButton } from "@/components/ui/submit-button";
 import type { MessageChannel, MessageType } from "@/features/messaging/providers/types";
 import type { FormState } from "@/lib/action-result";
 
-import { addMessageTemplateAction, deleteMessageTemplateAction, updateMessageTemplateAction } from "../actions";
+import { addMessageTemplateAction, deleteMessageTemplateAction, restoreEnglishTemplateAction, updateMessageTemplateAction } from "../actions";
+import { offersEnglishRestore } from "../customer-language";
 import type { MessageTemplate } from "../queries";
 import { editedTemplateProblemText, templateProblemText, type OwnAddresses } from "../service-rule";
 import {
@@ -233,7 +234,13 @@ export function MessageTemplateList({
     <ol className="divide-y divide-line">
       {templates.map((template) =>
         editable ? (
-          <EditableRow key={`${template.id}-${template.name}-${template.body}-${template.subject}-${template.messageType}-${template.channel}`} orgId={orgId} template={template} own={own} />
+          <EditableRow
+            key={`${template.id}-${template.name}-${template.body}-${template.subject}-${template.messageType}-${template.channel}`}
+            orgId={orgId}
+            template={template}
+            own={own}
+            englishRestore={offersEnglishRestore(templates, template)}
+          />
         ) : (
           <ReadRow key={template.id} template={template} own={own} />
         ),
@@ -271,7 +278,18 @@ function ReadRow({ template, own }: { template: MessageTemplate; own: OwnAddress
   );
 }
 
-function EditableRow({ orgId, template, own }: { orgId: string; template: MessageTemplate; own: OwnAddresses }) {
+function EditableRow({
+  orgId,
+  template,
+  own,
+  englishRestore,
+}: {
+  orgId: string;
+  template: MessageTemplate;
+  own: OwnAddresses;
+  /** HEB-07 review 1: a Hebrew system template without an English counterpart offers to add it back */
+  englishRestore: boolean;
+}) {
   const [state, formAction] = useActionState<FormState, FormData>(updateMessageTemplateAction.bind(null, orgId, template.id), null);
   const failure = state && !state.ok ? state : null;
   // SPD-04, owner (282) ב: the system's instant reply templates are edited or switched off, never deleted
@@ -306,6 +324,18 @@ function EditableRow({ orgId, template, own }: { orgId: string; template: Messag
           ) : null}
         </div>
       </form>
+      {englishRestore && template.noticeKind ? (
+        <div className="space-y-1">
+          <p className="text-sm text-ink-soft">אין לתבנית הזו תבנית באנגלית, ולכן לקוחות שמעדיפים אנגלית לא יקבלו את ההודעה.</p>
+          <ActionButton
+            action={restoreEnglishTemplateAction.bind(null, orgId, template.noticeKind, template.channel)}
+            pendingText="מוסיפים…"
+            srLabel={template.name}
+          >
+            הוספת תבנית באנגלית
+          </ActionButton>
+        </div>
+      ) : null}
       {kept ? null : (
       <ActionButton
         action={deleteMessageTemplateAction.bind(null, orgId, template.id)}

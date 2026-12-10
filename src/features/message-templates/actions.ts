@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
 
 import type { SearchPickerResult } from "@/components/ui/search-picker";
 import { pickerQuery } from "@/components/ui/search-picker-logic";
@@ -10,13 +11,14 @@ import { getOrgModules } from "@/features/modules/queries";
 import { shareSearchHits, subjectFromPick, type SearchRecordsAnswer } from "@/features/share/records";
 import { getOrgTerms } from "@/features/terminology/queries";
 import { firstNameOf } from "@/features/whatsapp/templates";
-import { optionalTextArg, validArg } from "@/lib/action-args";
+import { INVALID_ARGS, optionalTextArg, validArg } from "@/lib/action-args";
 import { actionContext } from "@/lib/action-context";
 import { fail, formValues, invalid, ok, type ActionResult, type FormState } from "@/lib/action-result";
 import { dbErrorMessage, NOT_FOUND, NOT_FOUND_OR_FORBIDDEN } from "@/lib/errors";
 import { createClient } from "@/lib/supabase/server";
 import { pick } from "@/lib/validation";
 
+import { ENGLISH_SYSTEM_TEMPLATES } from "./customer-language";
 import { messageTemplatesPath } from "./paths";
 import { messageTemplateSchema, type MessageTemplateInput } from "./schema";
 import { editedTemplateProblemText } from "./service-rule";
@@ -91,6 +93,23 @@ export async function deleteMessageTemplateAction(orgId: string, templateId: str
   const { data, error } = await context.supabase.from("message_templates").delete().eq("organization_id", orgId).eq("id", templateId).select("id");
   if (error) return fail(dbErrorMessage(error));
   if (data.length === 0) return fail(NOT_FOUND_OR_FORBIDDEN);
+  revalidatePath(messageTemplatesPath(orgId));
+  return ok();
+}
+
+const englishTemplateArg = z.object({ noticeKind: z.string().max(40), channel: z.enum(["email", "sms", "whatsapp"]) });
+
+/**
+ * Review of HEB-07, item 1: put back the English DRAFT counterpart of a Hebrew system template
+ * (public.english_template_restore, owners and admins of a writable business; the database judges everything).
+ */
+export async function restoreEnglishTemplateAction(orgId: string, noticeKind: string, channel: string): Promise<ActionResult> {
+  if (!validArg(englishTemplateArg, { noticeKind, channel })) return fail(INVALID_ARGS);
+  if (!ENGLISH_SYSTEM_TEMPLATES.some((e) => e.noticeKind === noticeKind && e.channel === channel)) return fail(INVALID_ARGS);
+  const context = await actionContext(orgId);
+  if (!context.ok) return context;
+  const { error } = await context.supabase.rpc("english_template_restore", { p_org: orgId, p_kind: noticeKind, p_channel: channel });
+  if (error) return fail(dbErrorMessage(error, "לא הצלחנו להוסיף את התבנית באנגלית. נסו שוב."));
   revalidatePath(messageTemplatesPath(orgId));
   return ok();
 }

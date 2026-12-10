@@ -5890,6 +5890,10 @@ export type Database = {
       sms_balance_summary: { Args: { p_org: string }; Returns: Json };
       email_job_compose: { Args: { p_job: string; p_lease: string; p_site_url: string }; Returns: Json };
       email_quota_return: { Args: { p_job: string; p_lease: string }; Returns: Json };
+      // HEB-07 review: put back the English DRAFT counterpart of a Hebrew system template (owners/admins)
+      english_template_restore: { Args: { p_org: string; p_kind: string; p_channel: string }; Returns: Json };
+      // HEB-07 (687) ב: tell the owners and admins after a person's document send refused for a missing English template
+      document_english_template_missing: { Args: { p_org: string; p_document: string }; Returns: number };
       // SMS-05: InforU's callbacks (service_role only, migration sms_inforu_callbacks)
       sms_delivery_status: { Args: { p_provider: string; p_items: Json }; Returns: Json };
       sms_inbound_reply: { Args: { p_provider: string; p_phone: string; p_body: string }; Returns: Json };

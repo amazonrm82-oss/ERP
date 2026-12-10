@@ -59,7 +59,14 @@ export async function sendDocumentEmailAction(orgId: string, documentId: string)
   const context = await actionContext(orgId, documentId);
   if (!context.ok) return context;
   const { data, error } = await context.supabase.rpc("document_message_send", { p_org: orgId, p_document: documentId });
-  if (error) return fail(writeError(error));
+  if (error) {
+    // HEB-07, owner (687) ב: the send rolled back, so the owners and admins are told by a separate call, which judges again
+    // that the English template is really missing for this document's customer; a failure there changes nothing here
+    if (error.hint === "document_message:no_english_template") {
+      await context.supabase.rpc("document_english_template_missing", { p_org: orgId, p_document: documentId });
+    }
+    return fail(writeError(error));
+  }
   const answer = (data ?? {}) as { paused?: unknown };
   return ok({ paused: answer.paused === true });
 }

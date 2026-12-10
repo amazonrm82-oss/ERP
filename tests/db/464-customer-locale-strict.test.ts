@@ -199,13 +199,160 @@ describe("an English customer gets only English templates (HEB-07, (678) ב)", (
     const grants = await asAdmin(async (q) =>
       (
         await q<{ f: string; r: string }>(
-          `select f, r from unnest(array['app.english_template_missing(uuid,text)', 'app.english_template_gap(uuid,text[],uuid,uuid)',
-                                         'app.english_template_tell(uuid,text[],text,uuid,uuid)']) f,
+          `select f, r from unnest(array['app.english_template_missing(uuid,text)', 'app.english_template_gap(uuid,text[],text[],boolean,uuid,uuid,uuid,boolean,text)',
+                                         'app.english_template_tell(uuid,text[],text,text[],boolean,uuid,uuid,uuid,boolean,text)']) f,
                           unnest(array['anon', 'authenticated', 'service_role']) r
             where has_function_privilege(r, f, 'execute')`,
         )
       ).rows,
     );
     expect(grants).toEqual([]);
+  });
+
+  it("a notice row another job holds is skipped, never waited for (review 6)", async () => {
+    await forgetToday();
+    const { Client } = await import("pg");
+    const { TEST_DB_URL } = await import("./helpers");
+    const holder = new Client({ connectionString: TEST_DB_URL });
+    await holder.connect();
+    try {
+      await holder.query("begin");
+      await holder.query("select pg_advisory_xact_lock(hashtextextended('english_missing:' || $1 || ':review_request', 0))", [org]);
+      const told = await asAdmin(async (q) => {
+        await q("set local lock_timeout = '2s'");
+        return (await one<{ n: number }>(q, "select app.english_template_missing($1, 'review_request') as n", [org])).n;
+      });
+      expect(told).toBe(0);
+      await holder.query("rollback");
+    } finally {
+      await holder.end();
+    }
+    // once free, it tells
+    expect(await asAdmin(async (q) => (await one<{ n: number }>(q, "select app.english_template_missing($1, 'review_request') as n", [org])).n)).toBeGreaterThan(0);
+  });
+
+  it("the gap follows the chooser: its channels, its SMS rule and the deal's contact (review 5)", async () => {
+    await setActive("en", "email", false);
+    try {
+      const en = await contact("en");
+      const gap = (channels: string[], sms: boolean, c: string | null, deal: string | null = null) =>
+        asAdmin(async (q) =>
+          (await one<{ g: boolean }>(q, "select app.english_template_gap($1, array['review_request'], $2, $3, $4, null, $5) as g", [org, channels, sms, c, deal])).g,
+        );
+      expect(await gap(["sms", "email"], false, en)).toBe(true);
+      // the email channel is not the chooser's: no gap (the English SMS template is active)
+      expect(await gap(["sms"], true, en)).toBe(false);
+      expect(await gap(["whatsapp"], true, en)).toBe(false);
+      // through a deal's contact
+      const pipe = await asAdmin(async (q) => one<{ p: string; s: string }>(q, "select p.id as p, s.id as s from public.pipelines p join public.stages s on s.pipeline_id = p.id where p.organization_id = $1 limit 1", [org]));
+      const deal = await asAdmin(async (q) =>
+        (await one<{ id: string }>(q, "insert into public.deals (organization_id, name, pipeline_id, stage_id, contact_id) values ($1, 'עבודה', $2, $3, $4) returning id", [org, pipe.p, pipe.s, en])).id,
+      );
+      expect(await gap(["email"], false, null, deal)).toBe(true);
+    } finally {
+      await setActive("en", "email", true);
+    }
+  });
+
+
+  it("no channel fallback for an English customer: the first channel it can reach decides (owner (685) ב)", async () => {
+    await forgetToday();
+    await asAdmin(async (q) => {
+      await q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"sms\": true}' where organization_id = $1", [org]);
+      await q("select app.sms_balance_move($1, 'grant', 5000, null, 5000, null, null)", [org]);
+    });
+    await setActive("en", "sms", false);
+    try {
+      const withPhone = (pref: string | null) =>
+        asAdmin(async (q) =>
+          (
+            await one<{ id: string }>(
+              q,
+              "insert into public.contacts (organization_id, first_name, email, phone, preferred_locale) values ($1, 'Dana', 'dana@example.test', '0501234567', $2) returning id",
+              [org, pref],
+            )
+          ).id,
+        );
+      const en = await withPhone("en");
+      // SMS comes first and has no English template: nothing, never the English email
+      expect(await reviewPick(en)).toBe("no_template");
+      expect(await notices(owner.id, "%בקשה לביקורת%")).toHaveLength(1);
+      const gap = await asAdmin(async (q) =>
+        (await one<{ g: boolean }>(q, "select app.english_template_gap($1, array['review_request'], array['sms','email'], true, $2, null, null, true) as g", [org, en])).g,
+      );
+      expect(gap).toBe(true);
+      // a Hebrew customer is unchanged: the Hebrew SMS template is chosen (no grant: no_consent)
+      expect(await reviewPick(await withPhone(null))).toBe("no_consent");
+      // an English customer who prefers email starts with email, which has its English template
+      const byEmail = await withPhone("en");
+      await asAdmin((q) => q("update public.contacts set preferred_channel = 'email' where id = $1", [byEmail]));
+      expect(await reviewPick(byEmail)).toBe("no_consent");
+    } finally {
+      await setActive("en", "sms", true);
+      await asAdmin((q) => q("update public.subscriptions set feature_overrides = feature_overrides - 'sms' where organization_id = $1", [org]));
+    }
+  });
+  describe("adding an English system template back (review 1)", () => {
+    const restore = (u: string, kind: string, channel: string) =>
+      asUser(u, async (q) => (await one<{ r: { status: string; id: string } }>(q, "select public.english_template_restore($1, $2, $3) as r", [org, kind, channel])).r);
+    const englishEmail = () =>
+      asAdmin(async (q) =>
+        (await q<{ id: string; name: string; is_active: boolean }>(
+          "select id, name, is_active from public.message_templates where organization_id = $1 and notice_kind = 'review_request' and channel = 'email' and locale = 'en'",
+          [org],
+        )).rows,
+      );
+
+    it("only owners and admins; an English one already held is answered, never doubled", async () => {
+      expect((await pgError(restore(member.id, "review_request", "email"))).code).toBe("42501");
+      const r = await restore(owner.id, "review_request", "email");
+      expect(r.status).toBe("exists");
+      expect(await englishEmail()).toHaveLength(1);
+    });
+
+    it("puts the DRAFT back after a delete, whatever the seeds row says, and the audit names the person", async () => {
+      await asAdmin((q) => q("delete from public.message_templates where organization_id = $1 and notice_kind = 'review_request' and channel = 'email' and locale = 'en'", [org]));
+      const r = await restore(admin.id, "review_request", "email");
+      expect(r.status).toBe("added");
+      const rows = await englishEmail();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ id: r.id, name: "בקשת ביקורת (אימייל, אנגלית)", is_active: true });
+      const audit = await asAdmin(async (q) =>
+        (await q<{ actor_id: string }>("select actor_id from public.audit_log where organization_id = $1 and entity_type = 'message_templates' and entity_id = $2 and action = 'insert'", [org, r.id])).rows,
+      );
+      expect(audit.map((a) => a.actor_id)).toEqual([admin.id]);
+    });
+
+    it("a taken name gets a number; no Hebrew template of the kind = nothing to add back", async () => {
+      await asAdmin(async (q) => {
+        await q("delete from public.message_templates where organization_id = $1 and notice_kind = 'review_request' and channel = 'email' and locale = 'en'", [org]);
+        await q("insert into public.message_templates (organization_id, name, channel, message_type, body) values ($1, 'בקשת ביקורת (אימייל, אנגלית)', 'sms', 'marketing', 'שלום')", [org]);
+      });
+      const r = await restore(owner.id, "review_request", "email");
+      expect((await englishEmail()).map((t) => t.name)).toEqual(["בקשת ביקורת (אימייל, אנגלית) 2"]);
+      expect(r.status).toBe("added");
+      expect((await pgError(restore(owner.id, "meeting_day", "sms"))).hint).toBe("english_template:no_hebrew");
+      expect((await pgError(restore(owner.id, "review_request", "fax"))).hint).toBe("english_template:no_hebrew");
+    });
+
+    it("the real cap of 50 holds", async () => {
+      await asAdmin(async (q) => {
+        await q("delete from public.message_templates where organization_id = $1 and notice_kind = 'review_request' and channel = 'email' and locale = 'en'", [org]);
+        const { n } = await one<{ n: number }>(q, "select count(*)::int as n from public.message_templates where organization_id = $1", [org]);
+        for (let i = n; i < 50; i++) {
+          await q("insert into public.message_templates (organization_id, name, channel, message_type, body) values ($1, $2, 'sms', 'marketing', 'שלום')", [org, `מילוי ${i}`]);
+        }
+      });
+      expect((await pgError(restore(owner.id, "review_request", "email"))).hint).toBe("message_templates:max");
+    });
+
+    it("callable by authenticated only", async () => {
+      const grants = await asAdmin(async (q) =>
+        (await q<{ r: string }>(
+          "select r from unnest(array['anon', 'authenticated', 'service_role']) r where has_function_privilege(r, 'public.english_template_restore(uuid,text,text)', 'execute')",
+        )).rows.map((x) => x.r),
+      );
+      expect(grants).toEqual(["authenticated"]);
+    });
   });
 });
