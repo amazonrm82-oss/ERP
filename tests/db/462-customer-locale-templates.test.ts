@@ -123,9 +123,10 @@ describe("HEB-07 part two: message templates in the customer's language", () => 
           )
         ).rows,
     );
+    // owner (678) ב (_customer_locale_strict_templates.sql): for an English customer only an English template counts
     expect(rows.map((r) => r.ok)).toEqual([
       true,
-      true,
+      false,
       true,
       false,
       false,
@@ -301,7 +302,7 @@ describe("HEB-07 part two: message templates in the customer's language", () => 
     }
   });
 
-  it("an English customer gets the English template, a Hebrew or Arabic one the Hebrew; a deleted English one falls back and is not brought back", async () => {
+  it("an English customer gets the English template, a Hebrew or Arabic one the Hebrew; a deleted English one is not brought back", async () => {
     const org = await freshOrg("עסק בוחר שפה");
     await allow(org);
     await asAdmin((q) =>
@@ -366,15 +367,15 @@ describe("HEB-07 part two: message templates in the customer's language", () => 
         )!.id,
     ).toBe(true);
 
-    // the English one switched off, then deleted: the English customer falls back to Hebrew
+    // the English one switched off, then deleted: owner (678) ב, the English customer gets no Hebrew template (nothing chosen)
     await asAdmin((q) =>
       q("update public.message_templates set is_active = false where id = $1", [
         id("en", "email"),
       ]),
     );
     expect(await meetingPick(org, en)).toEqual({
-      id: id("he", "email"),
-      channel: "email",
+      id: null,
+      channel: null,
     });
     await asAdmin((q) =>
       q("delete from public.message_templates where id = $1", [
@@ -382,8 +383,8 @@ describe("HEB-07 part two: message templates in the customer's language", () => 
       ]),
     );
     expect(await meetingPick(org, en)).toEqual({
-      id: id("he", "email"),
-      channel: "email",
+      id: null,
+      channel: null,
     });
     // a new English customer, or seeding again, never brings it back
     await contact(org, "en", "050-1112202");
