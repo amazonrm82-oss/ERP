@@ -13,6 +13,7 @@ import { addDays, fromParam, slotsByDay } from "@/features/booking/public";
 import { getPublicBooking } from "@/features/booking/public-server";
 import { clientIp } from "@/lib/keyed-ip-hash";
 import { BrandScope } from "@/features/branding/components/brand-scope";
+import { LanguageSwitch } from "@/features/customer-locale/components/language-switch";
 import { HebrewOnlyNote, HebrewPart, LocaleRoot } from "@/features/customer-locale/components/locale-root";
 import { customerFormat, isCustomerLocale, resolveCustomerLocale, typedDir } from "@/features/customer-locale/locale";
 import { customerTexts } from "@/features/customer-locale/texts";
@@ -88,6 +89,7 @@ export default async function PublicBookingPage({ params, searchParams }: Props)
       <BrandScope color={page.brand.color}>
         <LocaleRoot locale={locale}>
           <main className="mx-auto min-h-dvh w-full max-w-xl px-5 py-10 sm:py-16">
+            <LanguageSwitch locale={locale} path={publicBookingPath(token)} query={query} />
             <PublicBrandHeader logoUrl={logoPublicUrl(page.brand.logoPath)} business={page.business} title={page.title} locale={locale} />
             <p role="status" className="mt-6 rounded-lg border border-line bg-surface p-4 text-md">
               {b.noReps}
@@ -126,6 +128,8 @@ export default async function PublicBookingPage({ params, searchParams }: Props)
     <BrandScope color={page.brand.color}>
       <LocaleRoot locale={locale}>
         <main className="mx-auto min-h-dvh w-full max-w-xl px-5 py-10 sm:py-16">
+          {/* HEB-07, owner (688) ב: the language switch keeps the week and the picked time */}
+          <LanguageSwitch locale={locale} path={base} query={query} />
           <PublicBrandHeader
             logoUrl={logoUrl}
             business={page.business}

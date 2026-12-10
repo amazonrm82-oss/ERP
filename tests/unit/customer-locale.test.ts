@@ -210,8 +210,8 @@ describe("the language switch", () => {
     expect(en).toContain("print:hidden");
   });
 
-  it("every customer page with a language shows it (quote, order, signature, statement, document, booking link)", () => {
-    for (const page of ["quote", "order", "sign", "statement", "doc", "book/manage"]) {
+  it("every customer page with a language shows it (quote, order, signature, statement, document, booking page and link)", () => {
+    for (const page of ["quote", "order", "sign", "statement", "doc", "book", "book/manage"]) {
       const source = readFileSync(join(process.cwd(), `src/app/f/${page}/[token]/page.tsx`), "utf8");
       expect(source, page).toContain("<LanguageSwitch locale={locale}");
       // the page honours the switch's choice over the customer's stored language
