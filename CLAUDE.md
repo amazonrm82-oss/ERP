@@ -3539,6 +3539,26 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   sale. (662) א (021463): `app.automation_resume_wait` ends a wait `record_closed` when its deal is in a lost stage, unless the run's own
   trigger or the rule's conditions require a lost deal (`app.automation_wait_keeps_lost`, mirroring 021432). (663) א is today's rule.
   Tests 64 and 88 end with `_automation_wait_deal_lost.sql`.
+- Customer language (HEB-07, owner (533) ב: Hebrew and English only; migrations 021464 and 021465, applied and md5 checked 9 and 10
+  December 2026; independent reviews and delta reviews; open questions 664-671 built as (א), 668 as (ג)). `app.customer_locale(org,
+  contact, lead, deal)` (definer, no grants): the named contact alone, else the deal's contact, else the lead; 'en' only for
+  `preferred_locale = 'en'`, else 'he'. Part one (021464): `quote_public`, `order_public`, `signature_public`, `statement_public`,
+  `document_public` and `booking_manage_public` answer `locale` (test 253 and 275 pins rechecked); the customer pages render through
+  `src/features/customer-locale/` (`LocaleRoot`, `HebrewPart` keeps legal text and business-typed text in Hebrew and RTL, DRAFT English
+  texts `en-draft-1`). The courier retyped one line of `booking_manage_public`; the lead sent that statement again from the committed file
+  (md5 then matched). Part two (021465, sent by the lead in five statement-boundary parts): the eight server choosers (CAL-12, PKG-03,
+  SGN-03, QUO-18, COL-07, RET-02, SPD-04 and DOC-15's new `app.document_message_template_for`) take an English marked template first for
+  an English customer and never for anyone else (`app.template_locale_ok`); person-chosen templates are unchanged. English DRAFT
+  counterparts (`app.english_notice_texts`, `wording_version` 'en-draft-1') are seeded by `app.seed_english_notice_templates` only once a
+  live lead or contact of a writable business prefers English, at most once each (`app.english_template_seeds`, no grants), only below
+  40 templates, the cap's lock taken only right before an insert. Trigger `message_templates_notice_locale` (hint
+  `message_template:notice_locale`) keeps a person from changing a system template's language. The composers `app.email_compose_core` /
+  `app.sms_compose_core` (test 367 / 352 pins changed, reviewed) differ only for an English template: values in English
+  (`app.message_values_english`) and the marketing envelope `app.marketing_prefix_en` ("פרסומת | Advertisement: ", never doubled; the
+  word פרסומת is always kept, owner question 668; = `marketingEnvelope()` locale 'en', fixture `marketing-envelope.json`). The language
+  is judged when the message is queued (accepted). Follow-ups: English PDFs and link previews, card previews by locale, English
+  unsubscribe and preferences pages, a TS mirror of `message_values_english`. The advisor's finding on `app.english_template_seeds` is
+  expected.
 - Owner answers 643-645 (7 December 2026; migrations 021453-021455; an independent review and a delta review): (643) ב shares copied by a
   lead conversion send no bell notice (`app.share_convert_copy` names the record; honoured only at trigger depth > 1) and their audit entry
   carries `conversion`; (644) ב a member changes a won deal's customer to one whose prices need approval only after an approval through
