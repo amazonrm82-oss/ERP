@@ -828,6 +828,15 @@ describe("our email sends a document's link (DOC-15 part 3)", () => {
       expect(await tell(owner, d)).toBe(0);
       // nothing to tell for a Hebrew customer's document
       expect(await tell(owner, await doc(await contact("he2@example.test")))).toBe(0);
+      // review N4: the Hebrew template switched off too, still the English answer (and the tell judges it the same)
+      await asAdmin((q) => q("update public.message_templates set is_active = false where organization_id = $1 and notice_kind = 'document_link' and channel = 'email' and locale is distinct from 'en'", [org]));
+      try {
+        expect((await pgError(send(owner, d))).hint).toBe("document_message:no_english_template");
+        await asAdmin((q) => q("delete from app.message_refusal_notices where organization_id = $1 and reason = 'english_missing:document_link'", [org]));
+        expect(await tell(owner, d)).toBeGreaterThan(0);
+      } finally {
+        await asAdmin((q) => q("update public.message_templates set is_active = true where organization_id = $1 and notice_kind = 'document_link' and channel = 'email' and locale is distinct from 'en'", [org]));
+      }
       // a Hebrew customer still gets the Hebrew template
       await send(owner, await doc(await contact("hebrew@example.test")));
     } finally {

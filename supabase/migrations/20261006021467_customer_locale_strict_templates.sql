@@ -275,18 +275,28 @@ set search_path = ''
 as $$
 declare
   v_doc public.signature_documents;
+  v_contact uuid;
 begin
   select * into v_doc from public.signature_documents d where d.organization_id = new.organization_id and d.id = new.document_id;
   if v_doc.id is null then
     return null;
   end if;
+  -- review N3: the person app.send_signature_customer_reminders reads (the lead, else the contact, else the deal's live
+  -- contact), handed over as the chooser takes them: a binned contact is nobody, never the deal's
   if v_doc.lead_id is not null then
     perform app.english_template_tell(new.organization_id, array['signature_reminder'], 'signature_reminder',
                                       array['sms', 'email'], app.sms_channel_open(new.organization_id), null, v_doc.lead_id, null, true);
   else
-    perform app.english_template_tell(new.organization_id, array['signature_reminder'], 'signature_reminder',
-                                      array['sms', 'email'], app.sms_channel_open(new.organization_id),
-                                      v_doc.contact_id, null, v_doc.deal_id, true);
+    v_contact := v_doc.contact_id;
+    if v_contact is null and v_doc.deal_id is not null then
+      select dl.contact_id into v_contact from public.deals dl
+       where dl.organization_id = v_doc.organization_id and dl.id = v_doc.deal_id and dl.deleted_at is null;
+    end if;
+    if v_contact is not null then
+      perform app.english_template_tell(new.organization_id, array['signature_reminder'], 'signature_reminder',
+                                        array['sms', 'email'], app.sms_channel_open(new.organization_id),
+                                        v_contact, null, null, true);
+    end if;
   end if;
   return null;
 exception
@@ -309,18 +319,36 @@ set search_path = ''
 as $$
 declare
   v_quote public.quotes;
+  v_contact uuid;
+  v_first text;
 begin
   select * into v_quote from public.quotes q where q.organization_id = new.organization_id and q.id = new.quote_id;
-  if v_quote.id is not null then
+  if v_quote.id is null then
+    return null;
+  end if;
+  v_contact := app.quote_message_customer(v_quote);
+  -- review N3: the first channel app.quote_reminder_template reaches (the one a person last sent on, then email, then SMS;
+  -- an email of its plain shape, SMS with a phone while the SMS channel is open), handed over as the only channel
+  select o.ch into v_first
+    from public.contacts cu
+    cross join lateral (
+      select ch, ord from (values ((select j.payload ->> 'channel' from app.jobs j
+                                     where j.organization_id = v_quote.organization_id and j.kind = 'message.send'
+                                       and j.payload ->> 'quote_id' = v_quote.id::text
+                                       and (j.payload ? 'reply_to_user_id' or j.payload ? 'sent_by_user_id')
+                                     order by j.created_at desc, j.id desc limit 1), 0),
+                               ('email', 1), ('sms', 2)) v(ch, ord)
+       where ch in ('email', 'sms')
+    ) o
+   where cu.organization_id = v_quote.organization_id and cu.id = v_contact and cu.deleted_at is null
+     and case when o.ch = 'email' then btrim(coalesce(cu.email, '')) ~ '^[^@[:space:]]+@[^@[:space:]]+$'
+              else nullif(btrim(coalesce(cu.phone_e164, '')), '') is not null
+                   and app.sms_channel_open(v_quote.organization_id) end
+   order by o.ord
+   limit 1;
+  if v_first is not null then
     perform app.english_template_tell(new.organization_id, array['quote_reminder'], 'quote_reminder',
-                                      array['email', 'sms'], app.sms_channel_open(new.organization_id),
-                                      app.quote_message_customer(v_quote), null, null, false,
-                                      -- the channel a person last sent the quote on comes first (as app.quote_reminder_template)
-                                      (select j.payload ->> 'channel' from app.jobs j
-                                        where j.organization_id = v_quote.organization_id and j.kind = 'message.send'
-                                          and j.payload ->> 'quote_id' = v_quote.id::text
-                                          and (j.payload ? 'reply_to_user_id' or j.payload ? 'sent_by_user_id')
-                                        order by j.created_at desc, j.id desc limit 1));
+                                      array[v_first], true, v_contact, null);
   end if;
   return null;
 exception
@@ -398,12 +426,30 @@ set search_path = ''
 as $$
 declare
   v_lead uuid;
+  v_payload jsonb;
+  v_phone text;
+  v_email text;
+  v_first text;
 begin
-  select s.lead_id into v_lead from public.form_submissions s
+  select s.lead_id, s.payload into v_lead, v_payload from public.form_submissions s
    where s.organization_id = new.organization_id and s.id = new.submission_id;
-  perform app.english_template_tell(new.organization_id, array['instant_reply_open', 'instant_reply_closed'], 'instant_reply',
-                                    array['sms', 'email'], coalesce(app.org_has_feature(new.organization_id, 'sms'), false),
-                                    null, v_lead);
+  select l.phone_e164, l.email into v_phone, v_email
+    from public.leads l where l.organization_id = new.organization_id and l.id = v_lead and l.deleted_at is null;
+  -- review N3: as app.instant_reply_queue: SMS when the typed phone is the record's and the business has `sms`, else
+  -- email when the typed email is the record's; the first of them is the only channel
+  if v_phone is not null
+     and app.normalize_phone(nullif(btrim(coalesce(v_payload ->> 'phone', '')), '')) = v_phone
+     and coalesce(app.org_has_feature(new.organization_id, 'sms'), false) then
+    v_first := 'sms';
+  elsif v_email is not null
+     and nullif(lower(btrim(coalesce(v_payload ->> 'email', ''))), '') = lower(btrim(v_email))
+     and lower(btrim(coalesce(v_payload ->> 'email', ''))) ~ '^[^@[:space:]]+@[^@[:space:]]+$' then
+    v_first := 'email';
+  end if;
+  if v_first is not null then
+    perform app.english_template_tell(new.organization_id, array['instant_reply_open', 'instant_reply_closed'], 'instant_reply',
+                                      array[v_first], true, null, v_lead);
+  end if;
   return null;
 exception
   when deadlock_detected or serialization_failure or lock_not_available then
@@ -577,10 +623,8 @@ begin
 
   v_template := app.document_message_template_for(p_org, 'email', v_contact);
   if v_template is null then
-    if app.customer_locale(p_org, v_contact) = 'en'
-       and exists (select 1 from public.message_templates t
-                    where t.organization_id = p_org and t.channel = 'email' and t.is_active
-                      and t.notice_kind = 'document_link' and t.locale is distinct from 'en') then
+    -- review N4: an English customer with no active English template, whatever the Hebrew one's state
+    if app.customer_locale(p_org, v_contact) = 'en' then
       raise exception 'no English email template for documents' using errcode = 'P0001',
         hint = 'document_message:no_english_template';
     end if;
@@ -1242,13 +1286,11 @@ begin
     return 0;
   end if;
   v_contact := app.document_message_customer(v_doc);
+  -- review N4: in step with the enqueue's branch (no active English template, whatever the Hebrew one's state)
   if v_contact is null or app.customer_locale(p_org, v_contact) <> 'en'
      or exists (select 1 from public.message_templates t
                  where t.organization_id = p_org and t.channel = 'email' and t.is_active
-                   and t.notice_kind = 'document_link' and t.locale = 'en')
-     or not exists (select 1 from public.message_templates t
-                     where t.organization_id = p_org and t.channel = 'email' and t.is_active
-                       and t.notice_kind = 'document_link' and t.locale is distinct from 'en') then
+                   and t.notice_kind = 'document_link' and t.locale = 'en') then
     return 0;
   end if;
   return app.english_template_missing(p_org, 'document_link');
