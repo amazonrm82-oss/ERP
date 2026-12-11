@@ -3597,7 +3597,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   language code outlives a person's erasure. The advisor's finding on `app.pdf_locales_kept` is expected. Tests 64 and 88 end with
   `_pdf_locale_validate.sql`.
 - AI foundation (AI-01, AI-02, migrations 021473 (applied in two statement-boundary parts and md5 checked 11 December 2026) and
-  021474 (to be pasted by hand); owner (520) א, (521) א, (691)-(697); an independent review and a delta review): one server-side model
+  021474 (pasted by hand by the owner, md5 checked 11 December 2026); owner (520) א, (521) א, (691)-(697); an independent review and a delta review): one server-side model
   provider layer (`src/features/ai/providers/`: fake, and Anthropic through fetch in `anthropic.ts`, the ONLY reader of
   `ANTHROPIC_API_KEY`; lint refuses the name elsewhere; no key = the fake or nothing). `runAiAction(org, action, input)`
   (`src/features/ai/run-server.ts`, with the user's own session, no service key) sends at most the newest 3,000 words and 40,000
