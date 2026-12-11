@@ -252,7 +252,7 @@ export const EXPORT_COLUMNS: Partial<Record<ExportTableName, string>> = {
     "id, organization_id, seq, lead_id, contact_id, subject_type, subject_id, channel, state, source, wording, wording_version, method, copied_from, import_job_id, cancels, lift_method, lift_note, recorded_by, created_at",
   // AI-02 review H1: the finish token's hash is never selected by clients (column grants)
   ai_usage_log:
-    "id, organization_id, user_id, action, credits, month, outcome, model, input_tokens, output_tokens, credits_returned, input_trimmed, output_cut, created_at, finished_at",
+    "id, organization_id, user_id, action, credits, month, outcome, model, input_tokens, output_tokens, credits_returned, input_trimmed, output_cut, by_automation, created_at, finished_at",
 };
 
 // readable names added next to these id columns

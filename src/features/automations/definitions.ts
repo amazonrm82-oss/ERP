@@ -255,7 +255,9 @@ export type ActionType =
   // DOC-18: a task to issue a document from the deal or the contact (never a document, never a request to the provider)
   | "prepare_document"
   // AUT-12: run another rule of the same business and record type (plan key automation_flows)
-  | "run_automation";
+  | "run_automation"
+  // AUT-14: summarize or classify the record through AI, saved as a note or a field (never sent to a customer)
+  | "ai_step";
 
 export const ACTION_LABELS: Record<ActionType, string> = {
   create_task: "יצירת משימה",
@@ -272,6 +274,7 @@ export const ACTION_LABELS: Record<ActionType, string> = {
   send_email: "שליחת אימייל",
   prepare_document: "הכנת מסמך להפקה",
   run_automation: "הפעלת אוטומציה אחרת",
+  ai_step: "צעד AI",
 };
 
 export function actionsFor(entity: Entity): ActionType[] {
@@ -289,6 +292,7 @@ export function actionsFor(entity: Entity): ActionType[] {
     "set_lead_status",
     "move_deal_stage",
     "set_field",
+    "ai_step",
     "run_automation",
   ];
   return all.filter(
@@ -303,6 +307,8 @@ export function actionsFor(entity: Entity): ActionType[] {
       (type !== "send_sms" || entity === "lead" || entity === "contact" || entity === "deal") &&
       // AUT-08: an email goes to a lead, a contact or a deal's contact
       (type !== "send_email" || entity === "lead" || entity === "contact" || entity === "deal") &&
+      // AUT-14: an AI step summarizes or classifies a lead, a contact or a deal
+      (type !== "ai_step" || entity === "lead" || entity === "contact" || entity === "deal") &&
       (type !== "add_tag" || entity !== "task") &&
       (type !== "set_lead_status" || entity === "lead") &&
       (type !== "move_deal_stage" || entity === "deal"),
@@ -322,7 +328,7 @@ export type BuiltinSetField = "source_id" | "task_type" | "preferred_channel" | 
  */
 export function actionOffered(
   type: ActionType,
-  lookups: { quotes?: boolean; sms?: boolean; documents?: boolean; automationFlows?: boolean },
+  lookups: { quotes?: boolean; sms?: boolean; documents?: boolean; automationFlows?: boolean; aiAutomation?: boolean },
   current?: string,
 ): boolean {
   if (type === current) return true;
@@ -332,6 +338,8 @@ export function actionOffered(
   // DOC-18: a document step only with the plan's documents key
   if (type === "prepare_document") return !!lookups.documents;
   if (type === "send_sms") return !!lookups.sms;
+  // AUT-14 (owner (701) ב): an AI step only while the plan leaves the automations AI credits
+  if (type === "ai_step") return !!lookups.aiAutomation;
   return true;
 }
 

@@ -8,6 +8,8 @@ import { createReportHandler } from "@/features/report-schedules/send-handler";
 import { createInvitationHandler } from "@/features/invitations/send-handler";
 import { createBillingNoticeHandler } from "@/features/billing-notices/send-handler";
 import { createComputedJobHandler } from "@/features/computed-fields/job-handler";
+import { createAiStepHandler } from "@/features/ai/automation-step-handler";
+import { aiProvider } from "@/features/ai/providers/select";
 import { createWebhookDeliverHandler } from "@/features/webhooks/deliver-handler";
 import { sendWebhook } from "@/features/webhooks/deliver-server";
 import { openWebhookSecret } from "@/features/webhooks/secret-server";
@@ -32,7 +34,7 @@ import { requestIdOf } from "@/lib/request-id";
 import { bearerSecretMatches } from "@/lib/shared-secret";
 import { createServiceClient } from "@/lib/supabase/service";
 
-import { createRegistry, type ClaimedJob } from "./registry";
+import { createRegistry, parseClaimed, type ClaimedJob } from "./registry";
 import { runJobs, type QueueCalls, type RunLog, type RunSummary } from "./runner";
 
 const json = (status: number, body: Record<string, unknown>) =>
@@ -61,6 +63,13 @@ const WAITLIST_BUDGET_MS = 10_000;
 // FLD-12: the computed values' batches (each one bounded in the database), claimed 2 at a time, for at most 10 seconds a run
 const COMPUTED_BATCH = 2;
 const COMPUTED_BUDGET_MS = 10_000;
+// AUT-14 (review M4): automations' AI steps (each one model call within its tier's timeout, at most 60 s), claimed 3 at a
+// time and run side by side, after the import/export pass, in their own small share: batches start only for
+// AI_STEP_BUDGET_MS and only while the run is younger than AI_STEP_START_BEFORE_MS, so the pass never takes the import/export
+// pass's time and the run still ends well under JOBS_RUN_MAX_MS (worst case: started by 60 s, a 60 s call, then the webhooks)
+const AI_STEP_BATCH = 3;
+const AI_STEP_BUDGET_MS = 8_000;
+const AI_STEP_START_BEFORE_MS = 60_000;
 // API-04: outgoing webhook deliveries (each at most 10 seconds on the network), claimed 20 at a time and sent side by side
 // (at most 4 to one destination: the claim hands a busy destination's job back). The LAST pass, with its own fixed budget:
 // batches start for up to WEBHOOK_BUDGET_MS after every other pass ended, whatever is left of their 50 s, so even a long
@@ -77,7 +86,7 @@ export function jobTimeLeftMs(now: number, claimedAt: number, routeStartedAt: nu
  * The background job worker (OPS-04), route POST /api/jobs/run. Called by the database (app.wake_job_worker, through
  * pg_net, every minute while work is due), never by a user: it carries the push dispatcher's shared secret, checked
  * timing-safe before anything else. With the service role it calls only public.claim_jobs(), public.finish_job() and,
- * for message.send, public.job_message_may_send() and, for a composing SMS provider (InforU, SMS-05), public.sms_job_compose() and public.sms_quota_return() (owner (326) ב), and for the composing email provider (Resend, EML-01, owner (195) א) public.email_job_compose() and public.email_quota_return(), for digest.send (USR-11 / WAB-03) only public.digest_job_compose(), for report.send (RPT-03) only public.scheduled_report_compose(), for invite.send (USR-09) only public.invitation_job_compose(), for signup.send (WEB-05, owner (418) ב) only public.signup_job_compose(), for billing.notice (BIL-09, owner (511) א) only public.billing_notice_compose(), for waitlist.send (LND-13's sender, owner (491) א; the only kind without a business, claimed in its own pass) only public.waitlist_claim_jobs(), public.waitlist_job_compose() and public.waitlist_job_sent(), for invoice.issue (DOC-07, owner (398) א) only public.invoice_issue_claim() and public.invoice_issue_record(), for documents.pull and documents.import (DOC-11 / DOC-12, owner (270) (2) א) only public.invoice_documents_claim() and public.invoice_documents_record(), for payment_link.create (LNK-02, owner (394) א) only public.payment_link_page_claim() and public.payment_link_page_record(), for payment_link.refund (LNK-07) only public.payment_link_refund_claim() and public.payment_link_refund_record(), for billing.charge (BIL-03/04/07, owner (419) א) only public.billing_claim() and public.billing_record(), for computed.refresh and computed.number (FLD-12, owner (540) ב, (542) ב) only public.computed_refresh_run() and public.computed_number_run(), for webhook.deliver (API-04, owner (636) א) only public.webhook_delivery_claim() and public.webhook_delivery_record(), reading Storage only at the paths the composer answered (email-attachments-server.ts); for import.run and export.run (IMP-04, owner (155) א, (160) א) only
+ * for message.send, public.job_message_may_send() and, for a composing SMS provider (InforU, SMS-05), public.sms_job_compose() and public.sms_quota_return() (owner (326) ב), and for the composing email provider (Resend, EML-01, owner (195) א) public.email_job_compose() and public.email_quota_return(), for digest.send (USR-11 / WAB-03) only public.digest_job_compose(), for report.send (RPT-03) only public.scheduled_report_compose(), for invite.send (USR-09) only public.invitation_job_compose(), for signup.send (WEB-05, owner (418) ב) only public.signup_job_compose(), for billing.notice (BIL-09, owner (511) א) only public.billing_notice_compose(), for waitlist.send (LND-13's sender, owner (491) א; the only kind without a business, claimed in its own pass) only public.waitlist_claim_jobs(), public.waitlist_job_compose() and public.waitlist_job_sent(), for invoice.issue (DOC-07, owner (398) א) only public.invoice_issue_claim() and public.invoice_issue_record(), for documents.pull and documents.import (DOC-11 / DOC-12, owner (270) (2) א) only public.invoice_documents_claim() and public.invoice_documents_record(), for payment_link.create (LNK-02, owner (394) א) only public.payment_link_page_claim() and public.payment_link_page_record(), for payment_link.refund (LNK-07) only public.payment_link_refund_claim() and public.payment_link_refund_record(), for billing.charge (BIL-03/04/07, owner (419) א) only public.billing_claim() and public.billing_record(), for computed.refresh and computed.number (FLD-12, owner (540) ב, (542) ב) only public.computed_refresh_run() and public.computed_number_run(), for webhook.deliver (API-04, owner (636) א) only public.webhook_delivery_claim() and public.webhook_delivery_record(), for ai.step (AUT-14, owner (707) א) only public.ai_step_compose() and public.ai_step_record(), reading Storage only at the paths the composer answered (email-attachments-server.ts); for import.run and export.run (IMP-04, owner (155) א, (160) א) only
  * public.background_job_begin(), background_job_progress() and background_job_end(), and, through the token source it hands
  * this client to (src/features/background/user-token.ts), background_job_token() before every signing of the person's token. No table is read or written with
  * the service role, and Storage is read only in the one line that hands the attachment downloader a reader of record-files (CLAUDE.md hard rule 5, wave 3 use (1)): a background job's own work is done with a short-lived token
@@ -361,6 +370,39 @@ export async function runJobsRoute(request: Request): Promise<Response> {
     }),
   });
 
+  // AUT-14 (owner (707) א): one AI step of an automation, while a model provider is configured (else the jobs wait); the
+  // composer answers only the job's own record and reserves the automations' credit, the record saves the answer as a note or
+  // a field marked "נוצר ב-AI" as the server; nothing goes to a customer
+  const model = aiProvider();
+  const aiStepRegistry = createRegistry({
+    "ai.step": model
+      ? createAiStepHandler({
+          provider: model,
+          compose: async (job) => {
+            const { data, error } = await supabase.rpc("ai_step_compose", { p_job: job.id, p_lease: job.lease });
+            if (error) throw new Error("compose failed");
+            return data;
+          },
+          record: async (job, input) => {
+            const { data, error } = await supabase.rpc("ai_step_record", {
+              p_job: job.id,
+              p_lease: job.lease,
+              p_outcome: input.outcome,
+              p_text: input.text ?? undefined,
+              p_model: input.model ?? undefined,
+              p_input_tokens: input.inputTokens ?? undefined,
+              p_output_tokens: input.outputTokens ?? undefined,
+              p_input_trimmed: input.inputTrimmed,
+              p_output_cut: input.outputCut,
+              p_code: input.code ?? undefined,
+            });
+            if (error) throw new Error("record failed");
+            return data;
+          },
+        })
+      : null,
+  });
+
   // API-04 (owner (636) א): one delivery of an outgoing webhook; the claim and the record end the job in the database (the
   // live lease only); the secret is opened here only for the one signature, the address judged again at the send
   const webhookRegistry = createRegistry({
@@ -465,6 +507,20 @@ export async function runJobsRoute(request: Request): Promise<Response> {
     // OPS-06: the run's lines carry the request id the proxy set
     const requestId = requestIdOf(request.headers);
     const log: RunLog = (entry) => logEvent("error", "jobs.finish_not_recorded", { ...entry, request_id: requestId });
+    // AUT-14 delta N3: while an AI provider is configured, ai.step is asked for at the start of every run (claim_jobs stamps
+    // app.job_kind_seen), so a long import/export pass that leaves the AI pass no time never makes the engine think the AI
+    // service is gone. A job this claim takes is handed straight back, uncounted (finish_job with started = false); the AI
+    // pass below claims it again. Nothing new is called with the service key.
+    if (aiStepRegistry.kinds.length > 0) {
+      try {
+        const early = calls(undefined, undefined);
+        for (const job of parseClaimed(await early.claim(["ai.step"], 1))) {
+          await early.finish(job, { ok: false, error: null, final: false, started: false });
+        }
+      } catch {
+        // the AI pass claims again later in this run
+      }
+    }
     const messages = await runJobs(calls(undefined, Object.keys(providers)), registry, { log });
     // review 8: the daily summaries after the messages, in a small batch and their own budget
     const digestLeft = 50_000 - (Date.now() - startedAt);
@@ -498,6 +554,17 @@ export async function runJobsRoute(request: Request): Promise<Response> {
       left > 5_000 && backgroundRegistry.kinds.length > 0
         ? await runJobs(calls(BACKGROUND_LEASE_SECONDS, undefined), backgroundRegistry, { batch: 1, budgetMs: Math.min(left, BACKGROUND_RUN_BUDGET_MS), log })
         : { claimed: 0, done: 0, failed: 0, ended: 0, released: 0, unconfirmed: 0 };
+    // AUT-14 (review M4): the automations' AI steps after the import/export pass, 3 side by side, in their own small share
+    const aiLeft = AI_STEP_START_BEFORE_MS - (Date.now() - startedAt);
+    const aiSteps: RunSummary =
+      aiLeft > 1_000 && aiStepRegistry.kinds.length > 0
+        ? await runJobs(calls(undefined, undefined), aiStepRegistry, {
+            batch: AI_STEP_BATCH,
+            budgetMs: Math.min(aiLeft, AI_STEP_BUDGET_MS),
+            log,
+            concurrent: true,
+          })
+        : { claimed: 0, done: 0, failed: 0, ended: 0, released: 0, unconfirmed: 0 };
     // API-04: the outgoing webhooks last, in their own fixed budget (not a share of the 50 s above)
     const webhooks: RunSummary = await runJobs(calls(undefined, undefined), webhookRegistry, {
       batch: WEBHOOK_BATCH,
@@ -505,7 +572,7 @@ export async function runJobsRoute(request: Request): Promise<Response> {
       log,
       concurrent: true,
     });
-    const passes = [messages, digests, waitlist, computed, jobs, webhooks];
+    const passes = [messages, digests, waitlist, computed, jobs, aiSteps, webhooks];
     const total = (key: keyof RunSummary) => passes.reduce((sum, pass) => sum + pass[key], 0);
     const summary: RunSummary = {
       claimed: total("claimed"),

@@ -7,6 +7,7 @@ import { FLOW_PROBLEM_TEXT, MANUAL_WAIT_TEXT, WAIT_MAX, flowProblem, hasFlowBloc
 import { DEBT_OVERDUE_MAX_DAYS, FEATURE_MISSING, TRIGGERS, docTypesProblem, isPrepareDocumentType, paymentLinkServiceOnly, triggerFlags, triggerOf, type Entity } from "./definitions";
 import type { Lookups } from "./queries";
 import type { Rule } from "./schema";
+import { aiStepAction, aiStepDraft } from "./ai-step";
 import { createDealAction, createDealDraft, createQuoteAction, createQuoteDraft } from "./create-records";
 import { dateTriggerConfig, dateTriggerDraft } from "./date-trigger";
 import { fieldTriggerConfig } from "./field-trigger";
@@ -192,6 +193,11 @@ export function toDbRule(rule: Rule, lookups: Lookups): DbRule | string {
       if (entity !== "deal" && entity !== "contact") return "הכנת מסמך מתאימה רק לעסקאות ולאנשי קשר.";
       if (!lookups.documents) return FEATURE_MISSING.documents;
       actions.push({ type: "prepare_document", document_type: action.document_type });
+    } else if (action.type === "ai_step") {
+      // AUT-14: the record type, the target field and the plan (the database judges them again on save)
+      const built = aiStepAction(entity, action, lookups);
+      if (typeof built === "string") return built;
+      actions.push(built);
     } else if (action.type === "run_automation") {
       // AUT-12: an existing rule of the same record type (the database also refuses the rule itself)
       if (!lookups.automationFlows) return FEATURE_MISSING_FLOWS;
@@ -330,6 +336,8 @@ export function fromDbRule(
         return [{ type: "prepare_document", document_type: isPrepareDocumentType(a.document_type) ? a.document_type : "" }];
       case "run_automation":
         return [{ type: "run_automation", automation_id: str(a.automation_id) }];
+      case "ai_step":
+        return [aiStepDraft(a)];
       // AUT-10: a wait with conditions is the builder's "wait until"; conditions travel as JSON in the draft
       case "wait":
         return [

@@ -10,6 +10,7 @@ import { describeFieldTrigger } from "./field-trigger";
 import { describeScheduleTrigger } from "./schedule-trigger";
 import { describeSendEmail } from "./send-email";
 import { describeSendSms } from "./send-sms";
+import { describeAiStep } from "./ai-step";
 import { describeSetField } from "./set-field";
 
 type Json = Record<string, unknown>;
@@ -111,6 +112,9 @@ export function describeRule(
       case "prepare_document":
         // DOC-18: a task to issue the document; nothing is issued by the rule
         return `${label}: ${isPrepareDocumentType(a.document_type) ? DOCUMENT_TYPE_LABELS[a.document_type] : "סוג לא ידוע"} (משימה לאחראי, בלי הפקה אוטומטית)`;
+      case "ai_step":
+        // AUT-14: summarize or classify through AI, saved on the record (never sent to a customer)
+        return `${label}: ${describeAiStep(a, rule.entity as Entity, lookups.fields)}`;
       case "run_automation":
         // AUT-12: another rule of the same record type
         return `${label}: "${nameIn(lookups.automations ?? [], a.automation_id)}"`;
@@ -224,6 +228,10 @@ export const STEP_ERRORS: Record<string, string> = {
   "a wait does not run in a run a person started": "נעצר בהמתנה: הרצה שאדם הפעיל (כפתור או בדיקה) לא ממתינה, כי ההמשך היה רץ בלעדיו",
   // a button rule runs only from a button (a person)
   "a button automation runs only from a button": "לא הופעלה: אוטומציה של כפתור רצה רק כשמישהו לוחץ על הכפתור",
+  // AUT-14: an AI step (app.automation_ai_step)
+  "an AI step runs on a lead, a contact or a deal": "צעד AI רץ רק על ליד, איש קשר או עסקה",
+  "the AI step is not valid": "צעד ה-AI לא תקין. כדאי לערוך את האוטומציה",
+  "the AI step's field does not fit": "השדה שנבחר לצעד ה-AI נמחק, הוסתר או כבר לא מתאים",
 };
 
 /**
@@ -278,6 +286,14 @@ export const STEP_WARNINGS: Record<string, string> = {
   "the automation to run stopped at a wait": "האוטומציה שנבחרה נעצרה בהמתנה: הרצה שאדם הפעיל לא ממתינה",
   "the automation to run is already in this chain": "האוטומציה שנבחרה כבר רצה בשרשרת הזו, ולכן לא הופעלה שוב",
   "automation chain too deep": "לא הופעלה: שרשרת האוטומציות הגיעה ל-3 אוטומציות זו אחר זו",
+  // AUT-14: an AI step that queued nothing
+  "AI is switched off in this business": "לא נשלח ל-AI: ה-AI כבוי בעסק",
+  "AI is not open yet": "לא נשלח ל-AI: יכולות ה-AI עוד לא נפתחו",
+  "the business cannot write": "לא נשלח ל-AI: העסק לקריאה בלבד",
+  "sensitive mode is on in this business": "לא נשלח ל-AI: מצב רגיש פעיל בעסק",
+  "the AI service was not available in the last day": "לא נשלח ל-AI: שירות ה-AI לא היה זמין ביממה האחרונה",
+  "the AI credits of automations are used up": "לא נשלח ל-AI: קרדיטי ה-AI של האוטומציות לחודש נוצלו",
+  "the AI step was already queued in this run": "צעד ה-AI כבר נשלח בהרצה הזו",
 };
 
 /** "שורה אחת" / "3 שורות" / "חלק מהשורות" (no count). */

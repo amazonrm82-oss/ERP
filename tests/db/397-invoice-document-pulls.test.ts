@@ -61,13 +61,15 @@ const REVIEWED_MD5: Record<string, string> = {
   // BIL-09 (_billing_notice_emails.sql, owner (511) א, was f15b0894…): billing.notice added, every other kind unchanged
   // FLD-12 (_computed_stored_values.sql, owner (540) ב, (542) ב, was 72c60811…): computed.refresh and computed.number added, every other kind unchanged
   // API-04 (_outgoing_webhooks.sql, owner (636) א, was 3a73051f…): webhook.deliver added, every other kind unchanged
-  "app.job_kinds": "d31b0e3d2d4f525605676a5900c62f1c",
+  // AUT-14 (_ai_automation_step.sql, owner (707) א, was d31b0e3d…): ai.step added, every other kind unchanged
+  "app.job_kinds": "f5a335f2b794b02b0c0381f2ad43526b",
   // 021345's body plus one branch: exactly {pull_id} for the two kinds
   // LND-13 sender (_landing_waitlist_sender.sql, owner (491) א, was 014c6e2d…): 021354's body plus one branch, exactly {waitlist_id}
   // BIL-09 (_billing_notice_emails.sql, owner (511) א, was 42245913…): 021367's body plus one branch, exactly {request_id, user_id, kind}
   // FLD-12 (_computed_stored_values.sql, owner (540) ב, (542) ב, was d4045117…): 021384's body plus two branches, exactly {object_type} and {numbering_id}
   // API-04 (_outgoing_webhooks.sql, owner (636) א, was 25a93f58…): 021410's body plus one branch, exactly {delivery_id}
-  "app.job_payload_ok": "6360726c9be268f5470598246f1fa096",
+  // AUT-14 (_ai_automation_step.sql, owner (707) א, was 6360726c…): 021456's body plus one branch, exactly {automation_id, run_id, step_key, entity_type, record_id}
+  "app.job_payload_ok": "ce9dca3d0ae4ce0c87abfc719c20ef8a",
   // 021377 (_invoice_lookup_by_match.sql, was 0bf68f6e39618b6a1f84822734ca960b): 021355's body; the periodic pull starts 2 days
   // before the last done pull's last day (was 1), so a document held back while its issue request was live is read again.
   "app.queue_invoice_document_pulls": "357ae20979cadad3bc4db3f6bccf1c52",

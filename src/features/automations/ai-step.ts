@@ -1,0 +1,120 @@
+import type { FieldDefinition } from "@/features/custom-fields/types";
+import { AI_STEP_FIELD_TYPES, AI_STEP_INSTRUCTIONS_MAX, AI_STEP_MODES, type AiStepMode } from "@/features/ai/automation-step";
+import type { Json } from "@/lib/database.types";
+
+import type { Entity } from "./definitions";
+
+// AUT-14 (owner's answers (700) א, (701) ב, (707) א): a step that summarizes or classifies the rule's record through AI and
+// saves the result as a note on it or in one of its fields, marked "נוצר ב-AI"; it never sends anything to a customer. The
+// engine queues one job per run and step (app.automation_ai_step); the database checks the shape (app.automation_actions_ok)
+// and, on a person's save, the record type, the field and the plan (trigger automations_ai_step_check).
+
+export { AI_STEP_FIELD_TYPES, AI_STEP_INSTRUCTIONS_MAX, AI_STEP_MODES };
+
+/** The record types an AI step fits (= the trigger's 'automation:ai_step'). */
+export const AI_STEP_ENTITIES: readonly Entity[] = ["lead", "contact", "deal"];
+
+export const AI_STEP_MODE_LABELS: Record<AiStepMode, string> = {
+  summarize: "סיכום הרשומה",
+  classify: "סיווג הרשומה",
+};
+
+/** = errors.ts "feature:ai_automation". */
+export const AI_STEP_NOT_IN_PLAN =
+  "צעדי AI באוטומציות אינם כלולים בחבילה הנוכחית. בעלי העסק רואים את השימוש ב\"הגדרות > חבילה ושימוש\", ושם גם איך מגדילים את החבילה.";
+
+/** The fields a mode may write on a record type: active, of the mode's types, never unique or read-only. */
+export function aiStepTargetFields(entity: Entity, mode: AiStepMode, fields: Partial<Record<string, FieldDefinition[]>>): FieldDefinition[] {
+  if (!AI_STEP_ENTITIES.includes(entity)) return [];
+  return (fields[entity] ?? []).filter(
+    (field) => field.isActive && AI_STEP_FIELD_TYPES[mode].includes(field.type) && !field.isUnique && !field.isReadOnly,
+  );
+}
+
+/** The guidance as it may be stored (= the database's shape: \r\n folded, trimmed, no control character but \n), or null. */
+export function cleanAiStepInstructions(raw: string | undefined): string | null | false {
+  const value = (raw ?? "").replace(/\r\n?/g, "\n").replace(/^[ \n]+|[ \n]+$/g, "");
+  if (value === "") return null;
+  if ([...value].length > AI_STEP_INSTRUCTIONS_MAX) return false;
+  if (/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/.test(value)) return false;
+  return value;
+}
+
+/** The builder's values -> the stored step, or a Hebrew message. */
+export function aiStepAction(
+  entity: Entity,
+  input: { mode: AiStepMode; target: string; instructions?: string },
+  lookups: { aiAutomation?: boolean; fields: Partial<Record<string, FieldDefinition[]>> },
+): Record<string, Json> | string {
+  if (!lookups.aiAutomation) return AI_STEP_NOT_IN_PLAN;
+  if (!AI_STEP_ENTITIES.includes(entity)) return "צעד AI מתאים רק לאוטומציה של לידים, אנשי קשר או עסקאות.";
+  if (input.mode === "classify" && input.target === "note") return "סיווג נשמר בשדה בחירה. יש לבחור שדה.";
+  if (input.target !== "note") {
+    const key = input.target.startsWith("cf:") ? input.target.slice(3) : "";
+    if (!aiStepTargetFields(entity, input.mode, lookups.fields).some((field) => field.key === key)) {
+      return input.mode === "classify"
+        ? "יש לבחור שדה בחירה פעיל לסיווג."
+        : "יש לבחור שדה טקסט פעיל לסיכום, או לשמור את הסיכום כהערה.";
+    }
+  }
+  const instructions = cleanAiStepInstructions(input.instructions);
+  if (instructions === false) return `ההנחיה לצעד ה-AI עד ${AI_STEP_INSTRUCTIONS_MAX} תווים, בלי תווים מיוחדים.`;
+  return { type: "ai_step", mode: input.mode, target: input.target, ...(instructions ? { instructions } : {}) };
+}
+
+/** A stored step -> the builder's values. */
+export function aiStepDraft(action: Record<string, unknown>): Record<string, string> {
+  return {
+    type: "ai_step",
+    mode: action.mode === "classify" ? "classify" : "summarize",
+    target: typeof action.target === "string" ? action.target : "note",
+    instructions: typeof action.instructions === "string" ? action.instructions : "",
+  };
+}
+
+/** `סיכום הרשומה, נשמר כהערה` for a rule's description. */
+export function describeAiStep(action: Record<string, unknown>, entity: Entity, fields: Partial<Record<string, FieldDefinition[]>>): string {
+  const mode: AiStepMode = action.mode === "classify" ? "classify" : "summarize";
+  const target = typeof action.target === "string" ? action.target : "note";
+  const where =
+    target === "note"
+      ? "נשמר כהערה"
+      : `נשמר בשדה "${(fields[entity] ?? []).find((field) => `cf:${field.key}` === target)?.label ?? "שדה שנמחק"}"`;
+  return `${AI_STEP_MODE_LABELS[mode]}, ${where}, מסומן "נוצר ב-AI"`;
+}
+
+/** The run log's line of a step's AI state (the step's `ai` and `ai_code`), or null when there is none. */
+export function aiStepLogText(step: { ai?: string; aiCode?: string }): string | null {
+  switch (step.ai) {
+    case "queued":
+      return "נשלח לעיבוד AI. התוצאה תישמר ברשומה בדקות הקרובות.";
+    case "done":
+      return "בוצע: התוצאה נשמרה ברשומה, מסומנת \"נוצר ב-AI\".";
+    case "failed":
+      if (step.aiCode === "expired") return "לא נשמר: העיבוד לא הושלם בזמן, והקרדיט הוחזר.";
+      // delta N5: nothing was sent and the credit went back
+      if (step.aiCode === "input_too_large") return "לא נשלח: הרשומה וההגדרות של הצעד גדולות מדי לשליחה ל-AI, והקרדיט הוחזר.";
+      return "לא נשמר: תקלה אצל ספק ה-AI.";
+    case "refused":
+      return `לא נשמר: ${AI_STEP_REFUSALS[step.aiCode ?? ""] ?? "התנאים לצעד כבר לא מתקיימים."}`;
+    default:
+      return null;
+  }
+}
+
+const AI_STEP_REFUSALS: Record<string, string> = {
+  rule_changed: "האוטומציה כובתה או נערכה מאז.",
+  record_gone: "הרשומה נמחקה או בסל המחזור.",
+  ai_off: "ה-AI כובה בעסק.",
+  not_yet: "יכולות ה-AI עוד לא נפתחו.",
+  read_only: "העסק לקריאה בלבד.",
+  field_gone: "השדה נמחק, הוסתר או שונה.",
+  cap: "קרדיטי ה-AI של האוטומציות לחודש נוצלו.",
+  empty: "המודל לא החזיר טקסט.",
+  not_an_option: "המודל לא בחר אחת מהאפשרויות של השדה.",
+  field_value: "התשובה לא מתאימה לשדה.",
+  write_failed: "השמירה ברשומה נכשלה.",
+  stale_event: "עבר יותר מיום מאז שהאוטומציה רצה.",
+  sensitive_mode: "מצב רגיש פעיל בעסק, ולכן לא נשלח מידע ל-AI.",
+  invalid: "הצעד לא תקין.",
+};

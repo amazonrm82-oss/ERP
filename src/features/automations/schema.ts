@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { BUSINESS_DAYS_FREE_MAX } from "@/features/calendar-days/business-days";
 
+import { AI_STEP_INSTRUCTIONS_MAX, AI_STEP_MODES } from "./ai-step";
 import { DEAL_NAME_MAX, NOTE_BODY_MAX } from "./create-records";
 import { DATE_DIRECTIONS, DATE_TRIGGER_MAX_DAYS } from "./date-trigger";
 import { LINKS } from "./condition-match";
@@ -101,6 +102,13 @@ const actionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("send_email"), template_id: z.guid({ error: "יש לבחור תבנית אימייל." }) }),
   // DOC-18: a task to issue one type of document (checked against the record type and the plan in toDbRule)
   z.object({ type: z.literal("prepare_document"), document_type: z.enum(PREPARE_DOCUMENT_TYPES, { error: "יש לבחור סוג מסמך." }) }),
+  // AUT-14: summarize or classify the record through AI (the target field is checked against the business's fields in toDbRule)
+  z.object({
+    type: z.literal("ai_step"),
+    mode: z.enum(AI_STEP_MODES, { error: "יש לבחור מה צעד ה-AI עושה." }),
+    target: z.string().min(1, { error: "יש לבחור איפה לשמור את התוצאה." }).max(60),
+    instructions: z.string().max(AI_STEP_INSTRUCTIONS_MAX * 2, { error: "ההנחיה ארוכה מדי." }).optional(),
+  }),
   // AUT-12: another rule of the business, of the same record type (checked against the business's rules in toDbRule)
   z.object({ type: z.literal("run_automation"), automation_id: z.guid({ error: "יש לבחור אוטומציה להפעלה." }) }),
   // AUT-10: waits and branches (the shape of the whole list is checked in toDbRule, flowProblem())

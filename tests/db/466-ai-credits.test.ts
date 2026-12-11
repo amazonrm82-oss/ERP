@@ -85,14 +85,14 @@ describe("AI switch and credits (AI-01, AI-02)", () => {
     expect(over.hint).toBe("limit:ai_credits");
     expect(await used(org)).toBe(5);
 
-    // the log has no column that can hold text the model read or wrote
+    // the log has no column that can hold text the model read or wrote (AUT-14 adds by_automation, a boolean)
     const columns = await asAdmin(async (q) =>
       (await q<{ c: string }>("select column_name as c from information_schema.columns where table_schema = 'public' and table_name = 'ai_usage_log'")).rows.map((r) => r.c),
     );
     expect(columns.sort()).toEqual(
       [
         "action", "created_at", "credits", "credits_returned", "finish_token_sha256", "finished_at", "id", "input_tokens",
-        "input_trimmed", "model", "month", "organization_id", "outcome", "output_cut", "output_tokens", "user_id",
+        "input_trimmed", "model", "month", "organization_id", "outcome", "output_cut", "output_tokens", "user_id", "by_automation",
       ].sort(),
     );
   });

@@ -1208,6 +1208,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       // AI-03 (702) ב redefines the activity rules, app.search_notes(), app.files_links_check(), app.notify_mentions() and
       // app.notify_followers_of_entry() last (an AI summary is a person's note, neither contact nor activity)
       "_ai_summary_note_rules.sql",
+      // AUT-14 (707) א redefines app.job_kinds() and app.job_payload_ok() of _outgoing_webhooks.sql, the flow functions of
+      // _automation_waits_branches.sql and app.ai_usage_expire() / public.ai_usage_summary() last (the automation AI step)
+      "_ai_automation_step.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

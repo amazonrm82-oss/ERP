@@ -18,6 +18,7 @@ import { describeRule, quotaSkipLabel, retryLine, STEP_ERRORS, stepWarningTexts 
 import { getAutomation, getDormantCount, getLookups, listRuns, listTestRecords, listVersions } from "@/features/automations/queries";
 import { KEPT_VERSIONS, versionSaver } from "@/features/automations/versions";
 import { FLOW_LOG_LABELS, flowLogText } from "@/features/automations/flow";
+import { aiStepLogText } from "@/features/automations/ai-step";
 import { canManageAutomations } from "@/features/permissions/keys";
 import { getMyPermissions } from "@/features/permissions/queries";
 import { ruleAuthorshipLine } from "@/features/automations/authorship";
@@ -198,16 +199,16 @@ export default async function AutomationPage({ params, searchParams }: Props) {
                       </Link>
                     ) : null}
                   </p>
-                  {run.steps.some((s) => s.status !== "ok" || s.warning || s.action === "wait" || s.action === "branch") ? (
+                  {run.steps.some((s) => s.status !== "ok" || s.warning || s.action === "wait" || s.action === "branch" || s.ai) ? (
                     <ul className="text-sm">
                       {run.steps.map((step, i) => (
-                        <li key={i} className={step.status !== "ok" ? "text-danger" : step.warning ? "text-warning" : "text-ink-soft"}>
+                        <li key={i} className={step.status !== "ok" ? "text-danger" : step.warning || step.ai === "failed" || step.ai === "refused" ? "text-warning" : "text-ink-soft"}>
                           {ACTION_LABELS[step.action as ActionType] ?? FLOW_LOG_LABELS[step.action ?? ""] ?? "הרצה"}:{" "}
                           {step.status !== "ok"
                             ? (STEP_ERRORS[step.error ?? ""] ?? step.error ?? "נכשל")
                             : step.warning
                               ? stepWarningTexts(step).join(" · ")
-                              : (flowLogText(step, formatDateTime) ?? "בוצע")}
+                              : (aiStepLogText(step) ?? flowLogText(step, formatDateTime) ?? "בוצע")}
                           {step.attempt ? ` (ניסיון ${step.attempt})` : null}
                         </li>
                       ))}

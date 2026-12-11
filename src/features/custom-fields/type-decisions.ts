@@ -267,6 +267,14 @@ for (const [place, extra] of Object.entries(FLD12)) {
   Object.assign(entry.decisions, extra.decisions);
   entry.note = entry.note ? `${entry.note}. ${extra.note}` : extra.note;
 }
+// AUT-14's own file: which custom field types an automation AI step may write (AI_STEP_FIELD_TYPES = app.ai_step_field_types)
+FIELD_TYPE_SWITCHES["src/features/ai/automation-step.ts"] = {
+  what: "the types an automation AI step writes (AUT-14)",
+  decisions: {
+    rich_text: "handled", duration: "excluded", status: "handled", ...B_EXCLUDED, ...C_EXCLUDED,
+  },
+  note: "a summary goes to text, long text or rich text, a classification to a select or a status field; never a number, a link, a file or a computed field",
+};
 // FLD-12's own file: which custom field types a formula reads (FORMULA_INPUT_TYPES)
 FIELD_TYPE_SWITCHES["src/features/computed-fields/config.ts"] = {
   what: "the types a formula reads (FLD-12)",

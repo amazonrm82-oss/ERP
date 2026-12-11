@@ -89,6 +89,8 @@ function blankFields(type: ActionType | BuilderFlowType): Draft {
       return { type, document_type: "" };
     case "run_automation":
       return { type, automation_id: "" };
+    case "ai_step":
+      return { type, mode: "summarize", target: "note", instructions: "" };
   }
 }
 

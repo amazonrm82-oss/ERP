@@ -116,6 +116,13 @@ function prepareDocumentStepSql(): string {
   return sql.slice(start, sql.indexOf("$$;", sql.indexOf("as $$", start)));
 }
 
+// AUT-14: app.automation_ai_step answers its step entry with a warning when it queues nothing
+function aiStepSql(): string {
+  const sql = latestMigrationText("create or replace function app.automation_ai_step(")!;
+  const start = sql.indexOf("create or replace function app.automation_ai_step(");
+  return sql.slice(start, sql.indexOf("$$;", sql.indexOf("as $$", start)));
+}
+
 describe("run log warnings", () => {
   it("every warning the engine writes has a Hebrew text (the latest app.run_automation_actions)", () => {
     // the newest migration that redefines the engine's action runner (0095, then HEB-03, then HEB-08 and its follow-up)
@@ -132,8 +139,15 @@ describe("run log warnings", () => {
       ...[...prepareDocumentStepSql().matchAll(/return '((?:[^']|'')+)'/g)].map((m) => m[1].replaceAll("''", "'")),
       // AUT-12: app.automation_run_other answers the run_automation step with its warning
       ...[...runOtherStepSql().matchAll(/'warning', '((?:[^']|'')+)'/g)].map((m) => m[1].replaceAll("''", "'")),
+      // AUT-14: app.automation_ai_step's warnings (nothing queued) and its "already queued" entry
+      ...[...aiStepSql().matchAll(/v_warning := '([^']+)'/g)].map((m) => m[1]),
+      ...[...aiStepSql().matchAll(/'warning', '((?:[^']|'')+)'/g)].map((m) => m[1].replaceAll("''", "'")),
     ];
     expect([...new Set(written)].sort()).toEqual([
+      // AUT-14: an AI step that queued nothing (AI off, not open yet, the business read-only, the automations' cap spent) or
+      // was already queued in this run
+      "AI is not open yet",
+      "AI is switched off in this business",
       // LNK-05 (owner (416) א): a payment link rule's template is judged again at send time
       "a payment link rule sends a service template only",
       // SMS-02 (review F4): one SMS per rule and record a business day
@@ -147,13 +161,18 @@ describe("run log warnings", () => {
       // SMS-02: a send_sms step queued while customer sending is paused (HEB-09)
       "customer sending is paused",
       "no reason is set",
+      "sensitive mode is on in this business",
       "some lines were not copied",
       "some template lines were skipped",
+      "the AI credits of automations are used up",
+      "the AI service was not available in the last day",
+      "the AI step was already queued in this run",
       // AUT-12: the run_automation step
       "the automation to run did not run: its conditions do not hold",
       "the automation to run had steps that failed",
       "the automation to run is already in this chain",
       "the automation to run stopped at a wait",
+      "the business cannot write",
       "the business-day offset is invalid",
       "the customer is on hold",
       "the customer's company is on hold",
