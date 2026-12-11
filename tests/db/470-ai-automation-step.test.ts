@@ -31,10 +31,10 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.ai_step_key": "91d4e697c6b25c789749d60d38035a62",
   "app.ai_step_later_steps": "6c66f2e1f389eada4181ba5b60801289",
   "app.ai_step_pause": "571009cd805367c0aab46f454d60d19e",
-  "app.ai_step_release": "83d4a17d7eb8a62b84f22983c5759f6b",
+  "app.ai_step_release": "69d0524ec8c2b46ac63235ca533278af",
   "app.ai_step_session_skips": "fa7a6ade58578badf39878dc5595e91e",
   "app.ai_step_steps_after": "871819d2431ff7c2ea3a6766e036b830",
-  "app.automation_resume_wait": "ac115724ef5c40a1527c59b3c8cdf955",
+  "app.automation_resume_wait": "0be0de0b051c0a153398a51272a50bcf",
   "app.ai_step_occurrence": "949b664de77b3ce6cf02b4fe74d725d9",
   "app.ai_step_rule_occurrence": "e25954a4e4668811029882ff9f0e6cfc",
   "app.ai_step_mention_plain": "8d62587335f11de399c5b23152f7c6e3",
@@ -430,6 +430,9 @@ describe("AI step in automations (AUT-14)", () => {
     expect(await compose(first)).toMatchObject({ mode: "summarize" });
     expect(await record(first, "ok", "ראשון")).toEqual({ status: "done" });
     await finish(first);
+    // the record only makes the wait due; the waits cron goes on and queues the second step
+    expect((await claim()).filter((j) => j.payload.record_id === lead)).toHaveLength(0);
+    await asAdmin((q) => q("select app.resume_automation_waits(100, 1000)"));
     const [second] = (await claim()).filter((j) => j.payload.record_id === lead);
     expect(second.payload.step_key).not.toBe(first.payload.step_key);
     expect(await compose(second)).toMatchObject({ mode: "summarize" });
@@ -580,6 +583,8 @@ describe("AI step in automations (AUT-14)", () => {
   // ---------------------------------------------------------------------------------------------------------------------
   // owner (719) ב: the run waits for the AI step's result, then goes on
   // ---------------------------------------------------------------------------------------------------------------------
+  // the waits cron (crm-automation-waits, every 5 minutes) goes on with a run whose AI step ended
+  const waitsCron = () => asAdmin((q) => q("select app.resume_automation_waits(100, 1000)"));
   const tagOf = async () => {
     const tag = randomUUID();
     await own((q) => q("insert into public.tags (id, organization_id, name) values ($1, $2, $3)", [tag, org, `תגית ${++n}`]));
@@ -609,6 +614,10 @@ describe("AI step in automations (AUT-14)", () => {
     await compose(job);
     expect(await record(job, "ok", "חם")).toEqual({ status: "done" });
     await finish(job);
+    // the record only makes the wait due (the run still waits); the waits cron goes on with it
+    expect((await runRow(runId)).status).toBe("waiting");
+    expect(await asAdmin((q) => count(q, "select 1 from app.automation_waits where run_id = $1 and resume_at <= now() and ended_at is null", [runId]))).toBe(1);
+    await waitsCron();
     const fields = await asAdmin((q) => one<{ mood: string; summary: string }>(q, "select custom_fields ->> 'mood' as mood, custom_fields ->> 'summary_t' as summary from public.leads where id = $1", [lead]));
     expect(fields).toEqual({ mood: "חם", summary: "ענף" });
     const run = await runRow(runId);
@@ -637,6 +646,8 @@ describe("AI step in automations (AUT-14)", () => {
       await compose(job);
       expect(await record(job, "ok", "סיכום")).toEqual({ status: "done" });
       await finish(job);
+      expect(await hasTag(lead, tag)).toBe(0);
+      await waitsCron();
       expect(await hasTag(lead, tag)).toBe(1);
       expect(await asAdmin((q) => count(q, "select 1 from public.activities where lead_id = $1 and type = 'automation_note'", [lead]))).toBe(1);
       expect((await runRow(runId)).status).toBe("success");
@@ -657,6 +668,7 @@ describe("AI step in automations (AUT-14)", () => {
     );
     expect(answer).toEqual({ status: "failed", code: "input_too_large" });
     await finish(job, false, true);
+    await waitsCron();
     expect(await hasTag(lead, tag)).toBe(1);
     const run = await runRow(runId);
     expect(run.steps[0]).toMatchObject({ ai: "failed", ai_code: "input_too_large" });
@@ -671,6 +683,7 @@ describe("AI step in automations (AUT-14)", () => {
     const [job2] = (await claim()).filter((j) => j.payload.record_id === lead2);
     expect(await compose(job2)).toEqual({ refused: "stale_event" });
     await finish(job2, false, true);
+    await waitsCron();
     expect(await hasTag(lead2, tag2)).toBe(1);
     expect(auto).not.toBe(auto2);
   });
@@ -695,6 +708,48 @@ describe("AI step in automations (AUT-14)", () => {
     expect(await compose(job)).toEqual({ refused: "finished" });
     await finish(job, false, true);
     expect(auto).toBeTruthy();
+  });
+
+  it("(719) ב: a step that ended is never overwritten by the backstop", async () => {
+    const tag = await tagOf();
+    const lead = await insertLead(owner.id, org, { full_name: "ליד שהסתיים" });
+    const auto = await serverRule([{ type: "ai_step", mode: "summarize", target: "note" }, { type: "add_tag", tag_id: tag }]);
+    const runId = await serverRun(auto, lead);
+    const [job] = (await claim()).filter((j) => j.payload.record_id === lead);
+    await compose(job);
+    expect(await record(job, "ok", "סיכום")).toEqual({ status: "done" });
+    await finish(job);
+    // the wait's deadline passes before the cron runs: the step stays done
+    await asAdmin((q) => q("update app.automation_waits set resume_at = now() - interval '26 hours' where run_id = $1", [runId]));
+    await waitsCron();
+    const run = await runRow(runId);
+    expect(run.steps[0]).toMatchObject({ ai: "done" });
+    expect(run.steps[0].ai_code).toBeUndefined();
+    expect(await asAdmin((q) => one<{ state: string }>(q, "select state from app.ai_step_jobs where run_id = $1", [runId]))).toEqual({ state: "done" });
+    expect(await hasTag(lead, tag)).toBe(1);
+    expect(auto).toBeTruthy();
+  });
+
+  it("(719) ב: an AI wait over waits or branches ends feature_off when the business loses automation_flows", async () => {
+    const lead = await insertLead(owner.id, org, { full_name: "ליד בזרימה" });
+    const auto = await serverRule([
+      { type: "ai_step", mode: "summarize", target: "note" },
+      { type: "branch_if", conditions: [{ field: "full_name", op: "not_empty" }] },
+      { type: "set_field", field: "cf:summary_t", value: "בזרימה" },
+      { type: "branch_end" },
+    ]);
+    const runId = await serverRun(auto, lead);
+    expect((await runRow(runId)).status).toBe("waiting");
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"automation_flows\": false}' where organization_id = $1", [org]));
+    try {
+      await waitsCron();
+      expect(await aiWaits(runId)).toEqual([expect.objectContaining({ end_reason: "feature_off" })]);
+      expect((await runRow(runId)).status).toBe("stopped");
+      expect(await asAdmin((q) => one<{ v: string | null }>(q, "select custom_fields ->> 'summary_t' as v from public.leads where id = $1", [lead]))).toEqual({ v: null });
+    } finally {
+      await asAdmin((q) => q("update public.subscriptions set feature_overrides = feature_overrides - 'automation_flows' where organization_id = $1", [org]));
+    }
+    for (const job of (await claim()).filter((j) => j.payload.record_id === lead)) await finish(job, false, true);
   });
 
   it("(719) ב: a button run never waits: the AI step queues, the later steps are logged as not run", async () => {

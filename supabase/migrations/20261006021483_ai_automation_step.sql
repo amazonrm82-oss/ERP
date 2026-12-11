@@ -364,8 +364,10 @@ end;
 $$;
 revoke all on function app.ai_step_pause(public.automations, uuid, uuid, jsonb, integer, integer, text) from public, anon, authenticated, service_role;
 
--- the step ended (written, refused or failed for good): its wait is due now and continues in this transaction when it can;
--- when the run cannot continue here (busy, or an error), the wait stays due and the waits cron (every 5 minutes) takes it
+-- the step ended (written, refused or failed for good): its wait becomes due now, and the waits cron (crm-automation-waits,
+-- every 5 minutes) goes on with the run. Never resumed here: the rest of the automation must not run inside the worker's
+-- service_role call (its statement timeout) nor take the wait row against the cron's order (wait, then step row). A wait
+-- row the cron holds is skipped (it is resuming it, or the 25-hour backstop will)
 create or replace function app.ai_step_release(p_org uuid, p_run uuid, p_key text) returns void
 language plpgsql security definer
 set search_path = ''
@@ -373,17 +375,13 @@ as $$
 declare
   v_wait uuid;
 begin
-  update app.automation_waits w set resume_at = least(w.resume_at, now())
+  select w.id into v_wait from app.automation_waits w
    where w.organization_id = p_org and w.run_id = p_run and w.ai_step_key = p_key and w.ended_at is null
-  returning w.id into v_wait;
+   for update skip locked;
   if v_wait is null then
     return;
   end if;
-  begin
-    perform app.automation_resume_wait(v_wait);
-  exception when others then
-    raise warning 'automation wait % was left to the waits job: %', v_wait, sqlstate;
-  end;
+  update app.automation_waits set resume_at = least(resume_at, now()) where id = v_wait;
 end;
 $$;
 revoke all on function app.ai_step_release(uuid, uuid, text) from public, anon, authenticated, service_role;
@@ -1808,6 +1806,7 @@ declare
   v_status text;
   v_slot integer;
   v_labelled boolean;
+  v_ai_state text;
 begin
   select * into v_wait from app.automation_waits w
    where w.id = p_wait and w.ended_at is null
@@ -1819,10 +1818,11 @@ begin
   -- AUT-14 (719) ב: a wait for an AI step's result. When its deadline came while the step had not ended (the job died, no
   -- provider), the step ends 'failed' with code 'timeout' on the run's log, and the rest of the run goes on
   if v_wait.ai_step_key is not null then
-    if exists (select 1 from app.ai_step_jobs s
-                where s.run_id = v_wait.run_id and s.step_key = v_wait.ai_step_key and s.organization_id = v_wait.organization_id
-                  and s.state = 'queued') then
-      perform 1 from app.ai_step_jobs s where s.run_id = v_wait.run_id and s.step_key = v_wait.ai_step_key for update;
+    -- the step's row locked first, then judged: a step that ended meanwhile is never overwritten
+    select s.state into v_ai_state from app.ai_step_jobs s
+     where s.run_id = v_wait.run_id and s.step_key = v_wait.ai_step_key and s.organization_id = v_wait.organization_id
+     for update;
+    if v_ai_state = 'queued' then
       perform app.ai_step_mark(v_wait.organization_id, v_wait.run_id, v_wait.ai_step_key, 'failed', 'timeout');
     end if;
   end if;
@@ -1842,8 +1842,10 @@ begin
     perform app.automation_wait_end(v_wait, 'org_closed');
     return 'ended';
   end if;
-  -- AUT-14: a wait for an AI step's result is internal, in every plan (no automation_flows)
-  if (v_wait.ai_step_key is null and not app.org_has_feature(v_wait.organization_id, 'automation_flows'))
+  -- AUT-14: a wait for an AI step's result is internal, in every plan (no automation_flows), unless the run's copy holds
+  -- waits or branches: a flow rule whose business lost the key ends 'feature_off' like any wait
+  if ((v_wait.ai_step_key is null or app.automation_has_flow_blocks(v_wait.actions))
+      and not app.org_has_feature(v_wait.organization_id, 'automation_flows'))
      or not app.automation_trigger_flags_ok(v_wait.organization_id, v_wait.trigger_type) then
     perform app.automation_wait_end(v_wait, 'feature_off');
     return 'ended';
@@ -1970,9 +1972,10 @@ begin
     select w.* from public.automations a
       join app.automation_waits w on w.organization_id = a.organization_id and w.automation_id = a.id and w.ended_at is null
      where not a.is_active
-        -- AUT-14: a wait for an AI step's result needs no automation_flows: only a business that cannot write ends it here
-        or (w.ai_step_key is not null and not app.org_writable(w.organization_id))
-        or w.ai_step_key is null and a.organization_id in (
+        -- AUT-14: a wait for an AI step's result over a plain list needs no automation_flows: only a business that cannot
+        -- write ends it here; one over waits or branches ends like any wait
+        or (w.ai_step_key is not null and not app.automation_has_flow_blocks(w.actions) and not app.org_writable(w.organization_id))
+        or (w.ai_step_key is null or app.automation_has_flow_blocks(w.actions)) and a.organization_id in (
              select o.organization_id
                from (select distinct a2.organization_id from public.automations a2
                       where exists (select 1 from app.automation_waits x
