@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 
 import { AiRecordCard } from "@/features/ai/components/ai-record-card";
+import { getAiEnabled } from "@/features/ai/queries";
 
 import { getBranchPicker } from "@/features/branches/queries";
 import { branchName } from "@/features/branches/model";
@@ -122,7 +123,7 @@ export default async function LeadPage({ params, searchParams }: Props) {
   // FLD-06 part B: the names of the record links and files this record holds, as this viewer may read them
   const fields = await withFieldRefs(orgId, fieldDefs, [lead.custom_fields]);
   // LEAD-04: the requested product, and whether the plan has the product catalog
-  const [tags, owners, productsEnabled, requestedProduct, hasQuotes, branchPicker] = await Promise.all([
+  const [tags, owners, productsEnabled, requestedProduct, hasQuotes, branchPicker, aiDraftOn] = await Promise.all([
     listTags(orgId),
     getUserNames([lead.owner_id]),
     requestedProductEnabled(orgId),
@@ -131,6 +132,8 @@ export default async function LeadPage({ params, searchParams }: Props) {
     orgHasFeature(orgId, "quotes"),
     // BRN-01
     getBranchPicker(orgId),
+    // AI-04: the WhatsApp window offers an AI draft while AI is on (never to a viewer)
+    context.canWrite && context.role !== "viewer" ? getAiEnabled(orgId) : Promise.resolve(false),
     // PRV-05: a view of the lead (logged only in sensitive information mode)
     logRecordView(orgId, "lead", leadId),
   ]);
@@ -205,7 +208,13 @@ export default async function LeadPage({ params, searchParams }: Props) {
           callLog={context.canWrite ? { orgId, subject: { kind: "lead", id: lead.id }, name } : undefined}
           whatsappLog={
             context.canWrite
-              ? { orgId, subject: { kind: "lead", id: lead.id }, name, values: recordTemplateValues({ fullName: lead.full_name, gender: lead.gender }, context) }
+              ? {
+                  orgId,
+                  subject: { kind: "lead", id: lead.id },
+                  name,
+                  values: recordTemplateValues({ fullName: lead.full_name, gender: lead.gender }, context),
+                  ai: aiDraftOn ? { kind: "lead", recordId: lead.id } : undefined,
+                }
               : undefined
           }
           preferred={preferredContactChannel(lead.preferred_channel)}

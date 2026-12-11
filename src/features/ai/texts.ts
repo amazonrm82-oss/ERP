@@ -16,6 +16,13 @@ export const AI_TEXTS = {
   empty: "אין טקסט לשלוח.",
   // review M1: the answer stopped at the provider's length cap
   cut: "התשובה נקטעה באמצע. אפשר לקצר את הטקסט ולנסות שוב.",
+  // AI-04: the tone of message drafts
+  toneTitle: "הטון של הודעות שה-AI מנסח",
+  toneHint: "ה-AI מנסח טיוטה בלבד. הנציג קורא, מתקן ושולח בעצמו.",
+  toneNone: "בלי העדפה (מקצועי ונעים)",
+  toneSave: "שמירת הטון",
+  toneSaved: "הטון נשמר.",
+  toneAdminsOnly: "רק בעלים ומנהלי מערכת קובעים את הטון, ורק כשהעסק אינו במצב קריאה בלבד.",
 } as const;
 
 // AI-03: the record's AI card and its summary

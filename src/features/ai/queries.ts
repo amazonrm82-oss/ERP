@@ -3,6 +3,8 @@ import "server-only";
 import { must } from "@/lib/db-read";
 import { createClient } from "@/lib/supabase/server";
 
+import { isAiTone, type AiTone } from "./tone";
+
 export type AiUsageSummary = {
   enabled: boolean;
   month: string;
@@ -50,6 +52,13 @@ export async function getAiEnabled(orgId: string): Promise<boolean> {
   const supabase = await createClient();
   const row = must(await supabase.from("ai_settings").select("enabled").eq("organization_id", orgId).maybeSingle(), "ai settings");
   return row?.enabled === true;
+}
+
+/** AI-01 / AI-04: the switch and the tone of message drafts (no row = off, no tone). */
+export async function getAiSettings(orgId: string): Promise<{ enabled: boolean; tone: AiTone | null }> {
+  const supabase = await createClient();
+  const row = must(await supabase.from("ai_settings").select("enabled, tone").eq("organization_id", orgId).maybeSingle(), "ai settings");
+  return { enabled: row?.enabled === true, tone: isAiTone(row?.tone) ? row.tone : null };
 }
 
 /** AI-02: the newest usage lines the caller reads (owners/admins: the business's; a person: their own). No text. */

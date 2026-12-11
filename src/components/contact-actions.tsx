@@ -6,6 +6,7 @@ import { CallLogButton } from "@/features/activities/components/call-log-button"
 import type { TimelineSubject } from "@/features/activities/schema";
 import { WhatsappButton } from "@/features/whatsapp/components/whatsapp-button";
 import type { TemplateValues } from "@/features/whatsapp/templates";
+import type { AiDraftTarget } from "@/features/ai/components/ai-draft-helper";
 import { telUrl, whatsappUrl } from "@/lib/format";
 
 type Props = {
@@ -20,7 +21,7 @@ type Props = {
   callLog?: { orgId: string; subject: TimelineSubject; name: string };
   // someone who can write (a record page, and since the WA-01 follow-up a list row): WhatsApp offers the
   // templates and logs the message
-  whatsappLog?: { orgId: string; subject: TimelineSubject; name: string; values: TemplateValues };
+  whatsappLog?: { orgId: string; subject: TimelineSubject; name: string; values: TemplateValues; ai?: AiDraftTarget };
   // a record page (CON-10): the person's preferred channel; its button comes first and it is named
   preferred?: { channel: string; label: string } | null;
 };

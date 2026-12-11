@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 
 import { AiRecordCard } from "@/features/ai/components/ai-record-card";
+import { getAiEnabled } from "@/features/ai/queries";
 
 import { getOrgTerms } from "@/features/terminology/queries";
 import { createdLineText } from "@/features/imports/history";
@@ -135,7 +136,12 @@ export default async function ContactPage({ params, searchParams }: Props) {
   }
   // FLD-06 part B: the names of the record links and files this record holds, as this viewer may read them
   // PRV-05: a view of the contact (logged only in sensitive information mode)
-  const [fields] = await Promise.all([withFieldRefs(orgId, fieldDefs, [contact.custom_fields]), logRecordView(orgId, "contact", contact.id)]);
+  const [fields, aiDraftOn] = await Promise.all([
+    withFieldRefs(orgId, fieldDefs, [contact.custom_fields]),
+    // AI-04: the WhatsApp window offers an AI draft while AI is on (never to a viewer)
+    context.canWrite && context.role !== "viewer" ? getAiEnabled(orgId) : Promise.resolve(false),
+    logRecordView(orgId, "contact", contact.id),
+  ]);
   const canEdit = canEditRecordHint(context, contact.owner_id);
   // LEAD-08: with companies switched off, the company field, the companies card and the domain note are left out
   const modules = await getOrgModules(orgId);
@@ -229,6 +235,7 @@ export default async function ContactPage({ params, searchParams }: Props) {
                   subject: { kind: "contact", id: contact.id },
                   name,
                   values: recordTemplateValues({ firstName: contact.first_name, fullName: contact.full_name, gender: contact.gender }, context),
+                  ai: aiDraftOn ? { kind: "contact", recordId: contact.id } : undefined,
                 }
               : undefined
           }

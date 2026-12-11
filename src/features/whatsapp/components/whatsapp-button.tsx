@@ -8,6 +8,7 @@ import { FormError } from "@/components/ui/feedback";
 import { TextareaField } from "@/components/ui/field";
 import { ChatIcon } from "@/components/ui/icons";
 import type { TimelineSubject } from "@/features/activities/schema";
+import { AiDraftHelper, type AiDraftTarget } from "@/features/ai/components/ai-draft-helper";
 
 import { loadWhatsappTemplatesAction, logWhatsappMessageAction, type TemplateChoice } from "../actions";
 import { fillTemplate, MESSAGE_MAX, missingPlaceholders, whatsappMessageUrl, type TemplateValues } from "../templates";
@@ -31,6 +32,8 @@ type Props = {
   autoStart?: boolean;
   // WA-01 follow-up: a 44px icon in a list row, named after the person
   iconOnly?: boolean;
+  // AI-04: offered only while AI is on and the person may use it; the draft replaces the text, which the person edits
+  ai?: AiDraftTarget;
 };
 
 const NO_TEMPLATE = "";
@@ -40,7 +43,7 @@ const NO_TEMPLATE = "";
  * lets the person change the text, opens wa.me with it, and logs the message on the
  * timeline. One message, sent by the person from their own WhatsApp; nothing is sent by us.
  */
-export function WhatsappButton({ phoneE164, orgId, subject, name, values, preselectId = null, fallbackText = null, wide, autoStart, iconOnly }: Props) {
+export function WhatsappButton({ phoneE164, orgId, subject, name, values, preselectId = null, fallbackText = null, wide, autoStart, iconOnly, ai }: Props) {
   const [open, setOpen] = useState(false);
   const [templates, setTemplates] = useState<TemplateChoice[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -151,6 +154,18 @@ export function WhatsappButton({ phoneE164, orgId, subject, name, values, presel
               ))}
             </div>
           </fieldset>
+          {ai ? (
+            <AiDraftHelper
+              orgId={orgId}
+              kind={ai.kind}
+              recordId={ai.recordId}
+              channel="whatsapp"
+              onDraft={(draft) => {
+                setChoice(NO_TEMPLATE);
+                setText(draft);
+              }}
+            />
+          ) : null}
           <TextareaField
             label="ההודעה"
             rows={5}

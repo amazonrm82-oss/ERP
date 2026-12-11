@@ -6,7 +6,9 @@ import { Meter } from "@/components/ui/chart";
 import { Table, Td, Th, Tr } from "@/components/ui/table";
 import { AI_ACTION_LABELS, AI_OUTCOME_LABELS, isAiAction } from "@/features/ai/actions";
 import { AiSwitchForm } from "@/features/ai/components/ai-switch-form";
-import { getAiEnabled, getAiUsageSummary, listAiUsage } from "@/features/ai/queries";
+import { AiToneForm } from "@/features/ai/components/ai-tone-form";
+import { getAiSettings, getAiUsageSummary, listAiUsage } from "@/features/ai/queries";
+import { AI_TONE_LABELS } from "@/features/ai/tone";
 import { AI_TEXTS } from "@/features/ai/texts";
 import { isAdminRole } from "@/features/settings/permissions";
 import { getOrgContext, getUserNames } from "@/features/shell/queries";
@@ -23,8 +25,8 @@ export default async function AiSettingsPage({ params }: Props) {
   const { orgId } = await params;
   const context = await getOrgContext(orgId);
   const admin = isAdminRole(context.role);
-  const [enabled, summary, lines] = await Promise.all([
-    getAiEnabled(orgId),
+  const [{ enabled, tone }, summary, lines] = await Promise.all([
+    getAiSettings(orgId),
     admin ? getAiUsageSummary(orgId) : Promise.resolve(null),
     listAiUsage(orgId),
   ]);
@@ -39,6 +41,16 @@ export default async function AiSettingsPage({ params }: Props) {
         <CardHeader id="ai-switch-title" title="AI בעסק" action={<Badge tone={enabled ? "success" : "neutral"}>{enabled ? "פעיל" : "כבוי"}</Badge>} />
         <CardBody className="space-y-4 text-md">
           {admin ? <AiSwitchForm orgId={orgId} on={enabled} /> : <p className="text-sm text-ink-soft">{AI_TEXTS.adminsOnly}</p>}
+          {/* AI-04: the tone of message drafts */}
+          <div className="border-t border-line pt-4">
+            {admin ? (
+              <AiToneForm orgId={orgId} tone={tone} />
+            ) : (
+              <p className="text-sm text-ink-soft">
+                {AI_TEXTS.toneTitle}: {tone ? AI_TONE_LABELS[tone] : AI_TEXTS.toneNone}
+              </p>
+            )}
+          </div>
         </CardBody>
       </Card>
 
