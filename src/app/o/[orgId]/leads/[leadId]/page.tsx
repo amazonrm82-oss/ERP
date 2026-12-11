@@ -1,5 +1,7 @@
 import { Suspense } from "react";
 
+import { AiRecordCard } from "@/features/ai/components/ai-record-card";
+
 import { getBranchPicker } from "@/features/branches/queries";
 import { branchName } from "@/features/branches/model";
 import { RecordConsents } from "@/features/consents/components/record-consents";
@@ -236,6 +238,10 @@ export default async function LeadPage({ params, searchParams }: Props) {
 
         <div className="order-1 space-y-5 lg:order-2">
 
+          {/* AI-03: the record's AI helper (summary); its read waits in Suspense */}
+          <Suspense fallback={null}>
+            <AiRecordCard orgId={orgId} kind="lead" recordId={lead.id} role={context.role} canWrite={context.canWrite} />
+          </Suspense>
           <RecordTasks orgId={orgId} subject={{ kind: "lead", id: lead.id }} canWrite={context.canWrite} />
           <RecordMeetings orgId={orgId} subject={{ kind: "lead", id: lead.id }} canWrite={context.canWrite} timeZone={context.org.timeZone} userId={context.user.id} />
           {isConverted ? (

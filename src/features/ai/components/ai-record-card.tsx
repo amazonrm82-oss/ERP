@@ -1,0 +1,54 @@
+import Link from "next/link";
+
+import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import type { MembershipRole } from "@/lib/database.types";
+import { isAdminRole } from "@/features/settings/permissions";
+
+import { aiSettingsPath } from "../paths";
+import { getAiEnabled } from "../queries";
+import type { AiRecordKind } from "../record-ai";
+import { AI_RECORD_TEXTS } from "../texts";
+
+import { AiSummaryButton } from "./ai-summary-button";
+
+type Props = {
+  orgId: string;
+  kind: AiRecordKind;
+  recordId: string;
+  role: MembershipRole;
+  canWrite: boolean;
+};
+
+const linkClass = "font-medium text-accent underline underline-offset-4 hover:text-accent-strong";
+
+/**
+ * AI-03: the record's AI helper card (lead, contact, deal). Nothing for a viewer or a person who cannot write (the
+ * database refuses them a credit anyway); while AI is off it shows only to owners and admins, with the way to switch it
+ * on. Every action runs with the person's own session and nothing it answers is saved by itself.
+ */
+export async function AiRecordCard({ orgId, kind, recordId, role, canWrite }: Props) {
+  if (!canWrite || role === "viewer") return null;
+  const enabled = await getAiEnabled(orgId);
+  if (!enabled) {
+    if (!isAdminRole(role)) return null;
+    return (
+      <Card aria-labelledby="ai-card-title" className="print:hidden">
+        <CardHeader id="ai-card-title" title={AI_RECORD_TEXTS.cardTitle} />
+        <CardBody className="space-y-2 text-sm text-ink-soft">
+          <p>{AI_RECORD_TEXTS.offForAdmin}</p>
+          <Link href={aiSettingsPath(orgId)} className={linkClass}>
+            {AI_RECORD_TEXTS.offLink}
+          </Link>
+        </CardBody>
+      </Card>
+    );
+  }
+  return (
+    <Card aria-labelledby="ai-card-title" className="print:hidden">
+      <CardHeader id="ai-card-title" title={AI_RECORD_TEXTS.cardTitle} />
+      <CardBody className="space-y-5">
+        <AiSummaryButton orgId={orgId} kind={kind} recordId={recordId} />
+      </CardBody>
+    </Card>
+  );
+}

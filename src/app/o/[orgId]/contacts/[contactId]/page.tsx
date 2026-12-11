@@ -1,5 +1,7 @@
 import { Suspense } from "react";
 
+import { AiRecordCard } from "@/features/ai/components/ai-record-card";
+
 import { getOrgTerms } from "@/features/terminology/queries";
 import { createdLineText } from "@/features/imports/history";
 import { ManualAutomationsButton } from "@/features/automations/components/manual-automations-button";
@@ -260,6 +262,10 @@ export default async function ContactPage({ params, searchParams }: Props) {
         <div className="order-1 space-y-5 lg:order-2">
 
           <RecordSummaryCard orgId={orgId} type="contact" id={contact.id} currency={context.org.currency} timeZone={context.org.timeZone} />
+          {/* AI-03: the record's AI helper (summary); its read waits in Suspense */}
+          <Suspense fallback={null}>
+            <AiRecordCard orgId={orgId} kind="contact" recordId={contact.id} role={context.role} canWrite={context.canWrite} />
+          </Suspense>
           <RecordTasks orgId={orgId} subject={{ kind: "contact", id: contact.id }} canWrite={context.canWrite} />
           <RecordMeetings orgId={orgId} subject={{ kind: "contact", id: contact.id }} canWrite={context.canWrite} timeZone={context.org.timeZone} userId={context.user.id} />
           <div className="print:hidden empty:hidden">

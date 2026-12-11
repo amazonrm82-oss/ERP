@@ -17,3 +17,14 @@ export const AI_TEXTS = {
   // review M1: the answer stopped at the provider's length cap
   cut: "התשובה נקטעה באמצע. אפשר לקצר את הטקסט ולנסות שוב.",
 } as const;
+
+// AI-03: the record's AI card and its summary
+export const AI_RECORD_TEXTS = {
+  cardTitle: "עוזר AI",
+  offForAdmin: "AI כבוי בעסק. אפשר להפעיל אותו בהגדרות.",
+  offLink: "להגדרות AI",
+  summaryButton: "סיכום AI",
+  summaryPending: "מסכמים…",
+  summaryNote: "נוצר ב-AI מהנתונים שיש לכם הרשאה לראות. לא נשמר. כדאי לבדוק לפני שמסתמכים עליו.",
+  trimmedNote: "ההיסטוריה ארוכה, ולכן נשלח רק החלק החדש שלה.",
+} as const;
