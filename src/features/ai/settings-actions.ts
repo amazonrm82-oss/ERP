@@ -9,7 +9,7 @@ import { dbErrorMessage } from "@/lib/errors";
 
 import { aiSettingsPath } from "./paths";
 import { AI_TEXTS } from "./texts";
-import { isAiTone } from "./tone";
+import { cleanToneNote, isAiTone } from "./tone";
 
 /**
  * AI-01: switches AI on or off for the business, with the person's own session. The table's policies decide: owners and
@@ -41,8 +41,9 @@ export async function setAiEnabledAction(orgId: string, on: boolean, _prev: Form
 }
 
 /**
- * AI-04 (open question 698, built as (א) meanwhile): the tone of AI message drafts, a closed list ("" = none). Owners and
- * admins only, through the column grant and the table's policies; one row per business as above.
+ * AI-04 (owner's answer (698) ג): the tone of AI message drafts, a closed list ("" = none), and the business's own voice,
+ * a free description of up to 300 characters ("" = none) added to every draft. Owners and admins only, through the column
+ * grants and the table's policies; one row per business as above.
  */
 export async function setAiToneAction(orgId: string, _prev: FormState, formData: FormData): Promise<FormState> {
   void _prev;
@@ -50,14 +51,17 @@ export async function setAiToneAction(orgId: string, _prev: FormState, formData:
   const value = typeof raw === "string" ? raw.trim() : "";
   if (value !== "" && !isAiTone(value)) return fail(INVALID_ARGS);
   const tone = value === "" ? null : value;
+  const rawNote = formData.get("tone_note");
+  const toneNote = cleanToneNote(typeof rawNote === "string" ? rawNote : "");
+  if (toneNote === false) return fail(AI_TEXTS.toneNoteInvalid);
   const context = await actionContext(orgId);
   if (!context.ok) return context;
   const { supabase } = context;
 
-  const update = async () => supabase.from("ai_settings").update({ tone }).eq("organization_id", orgId).select("id");
+  const update = async () => supabase.from("ai_settings").update({ tone, tone_note: toneNote }).eq("organization_id", orgId).select("id");
   let result = await update();
   if (!result.error && (result.data?.length ?? 0) === 0) {
-    const inserted = await supabase.from("ai_settings").insert({ organization_id: orgId, tone }).select("id");
+    const inserted = await supabase.from("ai_settings").insert({ organization_id: orgId, tone, tone_note: toneNote }).select("id");
     if (inserted.error?.code === "23505") result = await update();
     else result = inserted;
   }

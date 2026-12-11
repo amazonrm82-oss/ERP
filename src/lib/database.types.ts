@@ -1307,6 +1307,8 @@ export type AiSettingsRow = {
   enabled: boolean;
   // AI-04: the tone of AI message drafts (migration ai_tone; check constraint formal|friendly|brief = AI_TONES); null = none
   tone: string | null;
+  // AI-04 (698 ג): the business's own voice, 1..300 characters, no control characters (migration ai_tone_note); null = none
+  tone_note: string | null;
   updated_by: string | null;
   created_at: string;
   updated_at: string;
@@ -4674,8 +4676,8 @@ export type Database = {
       // AI-01: column grants (the switch); no delete
       ai_settings: Table<
         AiSettingsRow,
-        { organization_id: string; enabled?: boolean; tone?: AiSettingsRow["tone"] },
-        { enabled?: boolean; tone?: AiSettingsRow["tone"] }
+        { organization_id: string; enabled?: boolean; tone?: AiSettingsRow["tone"]; tone_note?: string | null },
+        { enabled?: boolean; tone?: AiSettingsRow["tone"]; tone_note?: string | null }
       >;
       // AI-02: written only by public.ai_credit_take / ai_usage_finish
       ai_usage_log: ReadOnlyTable<AiUsageLogRow>;

@@ -54,11 +54,15 @@ export async function getAiEnabled(orgId: string): Promise<boolean> {
   return row?.enabled === true;
 }
 
-/** AI-01 / AI-04: the switch and the tone of message drafts (no row = off, no tone). */
-export async function getAiSettings(orgId: string): Promise<{ enabled: boolean; tone: AiTone | null }> {
+/** AI-01 / AI-04: the switch, the tone and the business's own voice for message drafts (no row = off, none). */
+export async function getAiSettings(orgId: string): Promise<{ enabled: boolean; tone: AiTone | null; toneNote: string | null }> {
   const supabase = await createClient();
-  const row = must(await supabase.from("ai_settings").select("enabled, tone").eq("organization_id", orgId).maybeSingle(), "ai settings");
-  return { enabled: row?.enabled === true, tone: isAiTone(row?.tone) ? row.tone : null };
+  const row = must(await supabase.from("ai_settings").select("enabled, tone, tone_note").eq("organization_id", orgId).maybeSingle(), "ai settings");
+  return {
+    enabled: row?.enabled === true,
+    tone: isAiTone(row?.tone) ? row.tone : null,
+    toneNote: typeof row?.tone_note === "string" && row.tone_note !== "" ? row.tone_note : null,
+  };
 }
 
 /** AI-02: the newest usage lines the caller reads (owners/admins: the business's; a person: their own). No text. */

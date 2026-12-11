@@ -25,7 +25,7 @@ export default async function AiSettingsPage({ params }: Props) {
   const { orgId } = await params;
   const context = await getOrgContext(orgId);
   const admin = isAdminRole(context.role);
-  const [{ enabled, tone }, summary, lines] = await Promise.all([
+  const [{ enabled, tone, toneNote }, summary, lines] = await Promise.all([
     getAiSettings(orgId),
     admin ? getAiUsageSummary(orgId) : Promise.resolve(null),
     listAiUsage(orgId),
@@ -44,11 +44,16 @@ export default async function AiSettingsPage({ params }: Props) {
           {/* AI-04: the tone of message drafts */}
           <div className="border-t border-line pt-4">
             {admin ? (
-              <AiToneForm orgId={orgId} tone={tone} />
+              <AiToneForm orgId={orgId} tone={tone} toneNote={toneNote} />
             ) : (
-              <p className="text-sm text-ink-soft">
-                {AI_TEXTS.toneTitle}: {tone ? AI_TONE_LABELS[tone] : AI_TEXTS.toneNone}
-              </p>
+              <div className="space-y-1 text-sm text-ink-soft">
+                <p>
+                  {AI_TEXTS.toneTitle}: {tone ? AI_TONE_LABELS[tone] : AI_TEXTS.toneNone}
+                </p>
+                <p className="break-words">
+                  {AI_TEXTS.toneNoteTitle}: {toneNote ?? AI_TEXTS.toneNoteNone}
+                </p>
+              </div>
             )}
           </div>
         </CardBody>

@@ -28,7 +28,7 @@ export const AI_ENTRY_MAX_CHARS = 600;
 export const BLOCK_MAX_WORDS = Math.floor(AI_MAX_INPUT_WORDS * 0.8);
 export const BLOCK_MAX_CHARS = Math.floor(AI_MAX_INPUT_CHARS * 0.8);
 
-const TAGS = ["record_data", "request", "source_text"];
+const TAGS = ["record_data", "request", "source_text", "business_voice"];
 
 /**
  * Text that goes inside a data block: NFKC-folded (a full-width "＜" becomes "<"), format characters (bidi marks,

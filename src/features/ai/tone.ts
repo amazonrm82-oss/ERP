@@ -22,3 +22,21 @@ export const AI_TONE_INSTRUCTIONS: Record<AiTone | "none", string> = {
   brief: "כתוב קצר וענייני: שניים-שלושה משפטים, בלי הקדמות.",
   none: "כתוב בטון מקצועי ונעים.",
 };
+
+// AI-04 (owner's answer (698) ג, 11 December 2026): besides the list, owners and admins write the business's own voice, up to
+// this many characters, added to every message draft (public.ai_settings.tone_note, migration ai_tone_note; the unit test
+// compares the two). One line: no control characters, new lines included.
+export const AI_TONE_NOTE_MAX = 300;
+
+/**
+ * The voice as it may be stored: trimmed, inner runs of white space folded to one space (so a new line typed in the box
+ * becomes a space), null when empty; `false` when it is too long or holds a control or format character the database
+ * refuses.
+ */
+export function cleanToneNote(raw: string): string | null | false {
+  const value = raw.replace(/[\r\n\t]+/g, " ").replace(/ {2,}/g, " ").trim();
+  if (value === "") return null;
+  if ([...value].length > AI_TONE_NOTE_MAX) return false;
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(value)) return false;
+  return value;
+}
