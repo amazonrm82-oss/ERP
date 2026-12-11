@@ -6,10 +6,10 @@ import { asCustomValues } from "@/features/custom-fields/types";
 import { getLead } from "@/features/leads/queries";
 import { SUBJECT_COLUMN } from "@/features/activities/schema";
 import { must } from "@/lib/db-read";
-import { formatDate } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 
-import { CUSTOM_PREFIX, extractableFields, type AiExtractKind, type ExtractField } from "./extract-ai";
+import { zonedText } from "./record-ai";
+import { CUSTOM_PREFIX, EXTRACT_NOTE_TYPES, extractableFields, type AiExtractKind, type ExtractField } from "./extract-ai";
 
 export type ExtractState = { fields: ExtractField[]; current: Record<string, string | null> };
 
@@ -34,14 +34,11 @@ export async function readExtractState(orgId: string, kind: AiExtractKind, recor
   return { fields, current };
 }
 
-// the timeline kinds a person may pick as the text to read
-const NOTE_TYPES = ["note", "share_note", "import_note", "inquiry"] as const;
-
 /**
  * AI-05: the record's newest notes the person may pick as the text to read (20), read with their session; someone
  * else's private note is never offered (owners and admins read them on screen). Each is named by its date and start.
  */
-export async function listExtractNotes(orgId: string, kind: AiExtractKind, recordId: string, userId: string): Promise<Array<{ id: string; label: string }>> {
+export async function listExtractNotes(orgId: string, kind: AiExtractKind, recordId: string, userId: string, timeZone: string): Promise<Array<{ id: string; label: string }>> {
   const supabase = await createClient();
   const rows = must(
     await supabase
@@ -49,7 +46,7 @@ export async function listExtractNotes(orgId: string, kind: AiExtractKind, recor
       .select("id, body, occurred_at, is_private, created_by")
       .eq("organization_id", orgId)
       .eq(SUBJECT_COLUMN[kind], recordId)
-      .in("type", [...NOTE_TYPES])
+      .in("type", [...EXTRACT_NOTE_TYPES])
       .not("body", "is", null)
       .order("occurred_at", { ascending: false })
       .order("id", { ascending: false })
@@ -60,6 +57,6 @@ export async function listExtractNotes(orgId: string, kind: AiExtractKind, recor
     .filter((row) => !(row.is_private && row.created_by !== userId) && (row.body ?? "").trim() !== "")
     .map((row) => {
       const start = (row.body ?? "").replace(/\s+/g, " ").trim();
-      return { id: row.id, label: `${formatDate(row.occurred_at)}: ${start.length > 60 ? `${start.slice(0, 60)}…` : start}` };
+      return { id: row.id, label: `${zonedText(row.occurred_at, timeZone, false)}: ${start.length > 60 ? `${start.slice(0, 60)}…` : start}` };
     });
 }

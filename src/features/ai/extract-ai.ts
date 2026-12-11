@@ -7,11 +7,15 @@ import type { FieldDefinition } from "@/features/custom-fields/types";
 import { isCalendarDate } from "@/lib/calendar-date";
 import { optionalEmail, optionalPhone } from "@/lib/validation";
 
+import { trimToNewestChars, trimToNewestWords } from "./actions";
 import { neutralize, oneLine } from "./record-ai";
 
 /** AI-05: extraction is offered on leads and contacts only (open question 703, built as (א) meanwhile). */
 export const AI_EXTRACT_KINDS = ["lead", "contact"] as const;
 export type AiExtractKind = (typeof AI_EXTRACT_KINDS)[number];
+
+/** AI-05: the timeline kinds a person may pick as the text to read (review L9: the only ones the action reads). */
+export const EXTRACT_NOTE_TYPES = ["note", "share_note", "import_note", "inquiry"] as const;
 
 export type ExtractFieldType = "text" | "phone" | "email" | "date" | "number" | "select";
 
@@ -90,8 +94,17 @@ export function extractSystem(fields: ExtractField[]): string {
   ].join("\n");
 }
 
-export function extractInput(source: string): string {
-  return `<source_text>\n${neutralize(source.trim(), 20_000)}\n</source_text>`;
+// review M1: the source is cut to its newest part BEFORE it is wrapped, so runAiAction's own cut (3,000 words, 40,000
+// characters) never removes the opening <source_text> tag
+export const EXTRACT_SOURCE_MAX_WORDS = 2700;
+export const EXTRACT_SOURCE_MAX_CHARS = 35_000;
+
+/** The source text in its block, and whether only its newest part went. */
+export function extractInput(source: string): { text: string; trimmed: boolean } {
+  const clean = neutralize(source.trim(), Number.MAX_SAFE_INTEGER);
+  const byWords = trimToNewestWords(clean, EXTRACT_SOURCE_MAX_WORDS);
+  const byChars = trimToNewestChars(byWords.text, EXTRACT_SOURCE_MAX_CHARS);
+  return { text: `<source_text>\n${byChars.text}\n</source_text>`, trimmed: byWords.trimmed || byChars.trimmed };
 }
 
 const answerSchema = z.object({ fields: z.record(z.string(), z.unknown()) });

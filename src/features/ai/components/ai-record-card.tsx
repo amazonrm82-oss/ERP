@@ -3,6 +3,8 @@ import Link from "next/link";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import type { MembershipRole } from "@/lib/database.types";
 import { isAdminRole } from "@/features/settings/permissions";
+import { serverLog } from "@/lib/log-server";
+
 import { listExtractNotes } from "../extract-server";
 
 import { aiSettingsPath } from "../paths";
@@ -21,6 +23,10 @@ type Props = {
   canWrite: boolean;
   // AI-05: whose private notes may be offered as a source
   userId: string;
+  // AI-05 (review L5): the extraction panel shows only to someone who may edit the record (the database decides again)
+  canEdit?: boolean;
+  // review L8: the note labels' dates in the business's zone
+  timeZone: string;
 };
 
 const linkClass = "font-medium text-accent underline underline-offset-4 hover:text-accent-strong";
@@ -30,7 +36,7 @@ const linkClass = "font-medium text-accent underline underline-offset-4 hover:te
  * database refuses them a credit anyway); while AI is off it shows only to owners and admins, with the way to switch it
  * on. Every action runs with the person's own session and nothing it answers is saved by itself.
  */
-export async function AiRecordCard({ orgId, kind, recordId, role, canWrite, userId }: Props) {
+export async function AiRecordCard({ orgId, kind, recordId, role, canWrite, userId, canEdit = false, timeZone }: Props) {
   if (!canWrite || role === "viewer") return null;
   const enabled = await getAiEnabled(orgId);
   if (!enabled) {
@@ -53,8 +59,18 @@ export async function AiRecordCard({ orgId, kind, recordId, role, canWrite, user
       <CardBody className="space-y-5">
         <AiSummaryButton orgId={orgId} kind={kind} recordId={recordId} />
         {/* AI-05: field values from a message or a note (leads and contacts) */}
-        {kind !== "deal" ? <AiExtractPanel orgId={orgId} kind={kind} recordId={recordId} notes={await listExtractNotes(orgId, kind, recordId, userId)} /> : null}
+        {kind !== "deal" && canEdit ? <AiExtractPanel orgId={orgId} kind={kind} recordId={recordId} notes={await safeNotes(orgId, kind, recordId, userId, timeZone)} /> : null}
       </CardBody>
     </Card>
   );
+}
+
+// review L6: a failed read of the notes never breaks the page; the panel then offers only the pasted text
+async function safeNotes(orgId: string, kind: "lead" | "contact", recordId: string, userId: string, timeZone: string) {
+  try {
+    return await listExtractNotes(orgId, kind, recordId, userId, timeZone);
+  } catch {
+    await serverLog("warn", "ai.extract_notes_failed", { org_id: orgId });
+    return [];
+  }
 }

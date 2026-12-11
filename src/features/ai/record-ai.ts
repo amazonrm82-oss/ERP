@@ -23,21 +23,23 @@ export type RecordFacts = {
 // at most this many timeline entries, each cut to this many characters
 export const AI_RECORD_MAX_ENTRIES = 40;
 export const AI_ENTRY_MAX_CHARS = 600;
-// the record block stays well inside runAiAction's caps, so its own cut never removes the block's opening tag
-const BLOCK_MAX_WORDS = Math.floor(AI_MAX_INPUT_WORDS * 0.8);
-const BLOCK_MAX_CHARS = Math.floor(AI_MAX_INPUT_CHARS * 0.8);
+// the record block stays well inside runAiAction's caps (with room for a <request> of at most 500 characters after it),
+// so its own cut never removes the block's opening tag
+export const BLOCK_MAX_WORDS = Math.floor(AI_MAX_INPUT_WORDS * 0.8);
+export const BLOCK_MAX_CHARS = Math.floor(AI_MAX_INPUT_CHARS * 0.8);
 
 const TAGS = ["record_data", "request", "source_text"];
 
 /**
- * Text that goes inside a data block: our tag names are broken so the text cannot close the block, control characters
- * (other than new lines and tabs) are dropped, and it is cut to `max` characters.
+ * Text that goes inside a data block: NFKC-folded (a full-width "＜" becomes "<"), format characters (bidi marks,
+ * zero-width joiners and the like) and control characters (other than new lines and tabs) dropped, then our tag names
+ * broken so the text cannot close the block or open another; cut to `max` characters.
  */
 export function neutralize(text: string, max = 5000): string {
   let out = "";
-  for (const char of text) {
+  for (const char of text.normalize("NFKC")) {
     const code = char.codePointAt(0) ?? 0;
-    if ((code < 32 && char !== "\n" && char !== "\t") || code === 127) continue;
+    if ((code < 32 && char !== "\n" && char !== "\t") || code === 127 || /\p{Cf}/u.test(char)) continue;
     out += char;
   }
   for (const tag of TAGS) out = out.replace(new RegExp(`<\\s*/?\\s*${tag}`, "gi"), `(${tag}`);
@@ -56,18 +58,30 @@ function wordCount(text: string): number {
  * action's caps, the oldest entries are left out.
  */
 export function recordDataBlock(facts: RecordFacts): string {
-  const tail: string[] = [`סוג הרשומה: ${oneLine(facts.typeName, 60)}`];
-  for (const [label, value] of facts.fields) {
-    const text = value?.trim();
-    if (text) tail.push(`${oneLine(label, 80)}: ${neutralize(text, 2000)}`);
-  }
-  if (facts.openTasks.length > 0) {
-    tail.push("משימות פתוחות:");
-    for (const task of facts.openTasks.slice(0, 20)) tail.push(`- ${oneLine(task.title, 200)}${task.due ? ` (עד ${oneLine(task.due, 40)})` : ""}`);
-  } else {
-    tail.push("משימות פתוחות: אין");
-  }
-  tail.push(facts.nextMeeting ? `הפגישה הבאה: ${oneLine(facts.nextMeeting.title, 200)}, ${oneLine(facts.nextMeeting.at, 40)}` : "הפגישה הבאה: אין");
+  // the details, tasks and meeting are bounded too: when they alone would take more than half of the block's room,
+  // they are written again with shorter values and fewer tasks (review L1)
+  const tailWith = (valueMax: number, taskCount: number, titleMax: number) => {
+    const tail: string[] = [`סוג הרשומה: ${oneLine(facts.typeName, 60)}`];
+    for (const [label, value] of facts.fields.slice(0, 20)) {
+      const text = value?.trim();
+      if (text) tail.push(`${oneLine(label, 80)}: ${neutralize(text, valueMax)}`);
+    }
+    if (facts.openTasks.length > 0) {
+      tail.push("משימות פתוחות:");
+      for (const task of facts.openTasks.slice(0, taskCount)) tail.push(`- ${oneLine(task.title, titleMax)}${task.due ? ` (עד ${oneLine(task.due, 40)})` : ""}`);
+    } else {
+      tail.push("משימות פתוחות: אין");
+    }
+    tail.push(facts.nextMeeting ? `הפגישה הבאה: ${oneLine(facts.nextMeeting.title, titleMax)}, ${oneLine(facts.nextMeeting.at, 40)}` : "הפגישה הבאה: אין");
+    return tail;
+  };
+  const fits = (lines: string[], share: number) => {
+    const text = lines.join("\n");
+    return wordCount(text) <= BLOCK_MAX_WORDS * share && text.length <= BLOCK_MAX_CHARS * share;
+  };
+  let tail = tailWith(2000, 20, 200);
+  if (!fits(tail, 0.5)) tail = tailWith(400, 10, 120);
+  if (!fits(tail, 0.5)) tail = tailWith(80, 5, 60);
 
   const history = facts.entries
     .slice(0, AI_RECORD_MAX_ENTRIES)
@@ -99,4 +113,19 @@ export const SUMMARY_SYSTEM = [
 
 export function summaryInput(facts: RecordFacts): string {
   return `${recordDataBlock(facts)}\n\nסכם את הרשומה.`;
+}
+
+/**
+ * A date (and time) as the business reads it, in its own time zone (review L8). An unknown zone falls back to Israel's.
+ */
+export function zonedText(iso: string | null | undefined, timeZone: string, withTime = true): string {
+  if (!iso) return "";
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return "";
+  const options: Intl.DateTimeFormatOptions = withTime ? { dateStyle: "medium", timeStyle: "short" } : { dateStyle: "medium" };
+  try {
+    return new Intl.DateTimeFormat("he-IL", { ...options, timeZone }).format(at);
+  } catch {
+    return new Intl.DateTimeFormat("he-IL", { ...options, timeZone: "Asia/Jerusalem" }).format(at);
+  }
 }

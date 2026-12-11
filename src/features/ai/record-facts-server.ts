@@ -8,18 +8,29 @@ import { getLead, getLeadLookups } from "@/features/leads/queries";
 import { listRecordMeetings } from "@/features/meetings/queries";
 import { listRecordTasks } from "@/features/tasks/queries";
 import { getOrgTerms } from "@/features/terminology/queries";
-import { formatDate, formatDateTime, formatMoney } from "@/lib/format";
+import { formatMoney } from "@/lib/format";
+import { createClient } from "@/lib/supabase/server";
+import { TIME_ZONE } from "@/lib/app";
 
-import type { AiRecordKind, RecordFacts } from "./record-ai";
+import { zonedText, type AiRecordKind, type RecordFacts } from "./record-ai";
 
 /**
  * AI-03 / AI-04: what the model gets about one record, read with the person's own session (RLS decides what exists).
- * Only what helps the history and the next step: the record's main fields (never its phone or email), the newest
- * timeline entries the person reads without someone else's private notes, the open tasks and the next planned meeting.
- * Null when the person does not read the record.
+ * Only what helps the history and the next step: the record's main fields (its phone and email columns are not sent,
+ * though a timeline entry's own text may hold them), the newest timeline entries the person reads without someone
+ * else's private notes (with `excludePrivate`, without any private note, the person's own included), the open tasks
+ * and the next planned meeting. Dates in the business's time zone. Null when the person does not read the record.
  */
-export async function readRecordFacts(orgId: string, kind: AiRecordKind, recordId: string, userId: string): Promise<RecordFacts | null> {
-  const terms = await getOrgTerms(orgId);
+export async function readRecordFacts(
+  orgId: string,
+  kind: AiRecordKind,
+  recordId: string,
+  userId: string,
+  options: { excludePrivate?: boolean } = {},
+): Promise<RecordFacts | null> {
+  const [terms, timeZone] = await Promise.all([getOrgTerms(orgId), orgTimeZone(orgId)]);
+  const date = (iso: string | null | undefined) => zonedText(iso, timeZone, false);
+  const dateTime = (iso: string | null | undefined) => zonedText(iso, timeZone, true);
   let typeName: string;
   let fields: RecordFacts["fields"];
   if (kind === "lead") {
@@ -32,8 +43,8 @@ export async function readRecordFacts(orgId: string, kind: AiRecordKind, recordI
       ["תפקיד", lead.job_title],
       ["סטטוס", lookups.statuses.find((s) => s.id === lead.status_id)?.name ?? null],
       ["מקור", lookups.sources.find((s) => s.id === lead.source_id)?.name ?? null],
-      ["נוצר", formatDate(lead.created_at)],
-      ["קשר אחרון", lead.last_contacted_at ? formatDateTime(lead.last_contacted_at) : "עדיין לא היה קשר"],
+      ["נוצר", date(lead.created_at)],
+      ["קשר אחרון", lead.last_contacted_at ? dateTime(lead.last_contacted_at) : "עדיין לא היה קשר"],
       ["הפנייה", lead.message],
     ];
   } else if (kind === "contact") {
@@ -47,7 +58,7 @@ export async function readRecordFacts(orgId: string, kind: AiRecordKind, recordI
       ["סוג", contact.typeName],
       ["מקור", contact.sourceName],
       ["אחראי", contact.ownerName],
-      ["נוצר", formatDate(contact.created_at)],
+      ["נוצר", date(contact.created_at)],
     ];
   } else {
     const deal = await getDeal(orgId, recordId);
@@ -58,12 +69,12 @@ export async function readRecordFacts(orgId: string, kind: AiRecordKind, recordI
       ["תהליך מכירה", deal.pipelineName],
       ["שלב", deal.stages.find((s) => s.id === deal.stage_id)?.name ?? null],
       ["סכום", deal.amount_agorot ? formatMoney(deal.amount_agorot) : null],
-      ["תאריך סגירה צפוי", deal.expected_close_date ? formatDate(deal.expected_close_date) : null],
+      ["תאריך סגירה צפוי", deal.expected_close_date],
       ["איש קשר", deal.contactName],
       ["חברה", deal.companyName],
       ["אחראי", deal.ownerName],
       ["סיבת הפסד", deal.lost_reason],
-      ["נוצרה", formatDate(deal.created_at)],
+      ["נוצרה", date(deal.created_at)],
     ];
   }
 
@@ -74,11 +85,12 @@ export async function readRecordFacts(orgId: string, kind: AiRecordKind, recordI
     listRecordMeetings(orgId, subject),
   ]);
   const entries = timeline
-    // someone else's private note never goes to the model (owners and admins read them on screen)
-    .filter((item) => !(item.isPrivate && item.createdBy !== userId))
+    // someone else's private note never goes to the model (owners and admins read them on screen); a draft for the
+    // customer leaves out every private note, the person's own too (review L3)
+    .filter((item) => !(item.isPrivate && (options.excludePrivate || item.createdBy !== userId)))
     .filter((item) => item.text.trim() !== "")
     .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))
-    .map((item) => ({ at: formatDateTime(item.occurredAt), label: item.label, text: item.text, author: item.authorName }));
+    .map((item) => ({ at: dateTime(item.occurredAt), label: item.label, text: item.text, author: item.authorName }));
   const now = Date.now();
   const next =
     meetings
@@ -89,7 +101,14 @@ export async function readRecordFacts(orgId: string, kind: AiRecordKind, recordI
     typeName,
     fields,
     entries,
-    openTasks: tasks.map((t) => ({ title: t.title, due: t.dueAt ? formatDateTime(t.dueAt) : null })),
-    nextMeeting: next ? { title: next.title, at: formatDateTime(next.startsAt) } : null,
+    openTasks: tasks.map((t) => ({ title: t.title, due: t.dueAt ? dateTime(t.dueAt) : null })),
+    nextMeeting: next ? { title: next.title, at: dateTime(next.startsAt) } : null,
   };
+}
+
+/** The business's time zone, read with the person's session; Israel's when it cannot be read. */
+export async function orgTimeZone(orgId: string): Promise<string> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("organizations").select("timezone").eq("id", orgId).maybeSingle();
+  return !error && typeof data?.timezone === "string" && data.timezone !== "" ? data.timezone : TIME_ZONE;
 }

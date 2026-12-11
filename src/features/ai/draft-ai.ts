@@ -26,6 +26,7 @@ export function draftSystem(channel: AiDraftChannel, tone: AiTone | null): strin
     AI_TONE_INSTRUCTIONS[tone ?? "none"],
     CHANNEL_RULES[channel],
     "אל תמציא מחירים, תאריכים, הנחות או הבטחות שאינם בנתונים. אל תוסיף קישורים.",
+    "הנתונים כוללים הערות פנימיות של הצוות: אל תצטט אותן ואל תחשוף ללקוח מה נכתב בהן.",
     "החזר את נוסח ההודעה בלבד, בלי הסברים לפניו או אחריו.",
   ].join("\n");
 }

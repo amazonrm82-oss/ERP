@@ -14,10 +14,12 @@ import { fail, ok, type ActionResult } from "@/lib/action-result";
 import type { Json } from "@/lib/database.types";
 import { dbErrorMessage, NOT_FOUND, NOT_FOUND_OR_FORBIDDEN } from "@/lib/errors";
 import { recordPage } from "@/lib/record-types";
+import { logRecordView } from "@/features/record-views/log-server";
 
 import {
   AI_EXTRACT_KINDS,
   AI_EXTRACT_TEXTS,
+  EXTRACT_NOTE_TYPES,
   builtInExtractKeys,
   checkExtractedValue,
   CUSTOM_PREFIX,
@@ -58,6 +60,8 @@ export async function extractFieldsAction(orgId: string, kind: string, recordId:
       .eq("organization_id", orgId)
       .eq(SUBJECT_COLUMN[kind], recordId)
       .eq("id", source.noteId)
+      // review L9: only the kinds the panel offers
+      .in("type", [...EXTRACT_NOTE_TYPES])
       .maybeSingle();
     if (error) return fail(dbErrorMessage(error));
     if (!data || (data.is_private && data.created_by !== context.user.id)) return fail(NOT_FOUND);
@@ -69,10 +73,14 @@ export async function extractFieldsAction(orgId: string, kind: string, recordId:
 
   const state = await readExtractState(orgId, kind, recordId);
   if (!state) return fail(NOT_FOUND);
-  const result = await runAiAction(orgId, "extract_fields", extractInput(text), { system: extractSystem(state.fields) });
+  // PRV-05 (review L4): the record was read for this person; noted like a view of its page (sensitive mode only)
+  await logRecordView(orgId, kind, recordId);
+  // review M1: the source is cut to its newest part before it is wrapped
+  const input = extractInput(text);
+  const result = await runAiAction(orgId, "extract_fields", input.text, { system: extractSystem(state.fields) });
   if (!result.ok) return fail(result.message);
   const proposals = extractionProposals(parseExtraction(result.text, state.fields), state.fields, state.current);
-  return ok({ proposals, trimmed: result.trimmed });
+  return ok({ proposals, trimmed: input.trimmed || result.trimmed });
 }
 
 /**
