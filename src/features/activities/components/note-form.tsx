@@ -15,6 +15,7 @@ import { addNoteAction } from "../actions";
 import { defaultLogChoice, logChoices, type LogChoice } from "@/features/activity-types/types";
 
 import { PRIVATE_NOTE_HINT, type TimelineSubject } from "../schema";
+import { DictationHint } from "./dictation-hint";
 import { NoteEditor } from "./note-editor";
 
 type Props = {
@@ -75,6 +76,8 @@ export function NoteForm({ orgId, subject, mentions, choices = BASE_CHOICES }: P
         error={failure?.fieldErrors?.body}
         mentions={mentions}
       />
+      {/* AI-06 (706) ג: the keyboard's microphone, on touch screens only */}
+      <DictationHint />
       {/* GAP-05: a note only; the database refuses a private call or meeting */}
       <Checkbox
         key={`private-${failure?.values?.private ?? ""}`}

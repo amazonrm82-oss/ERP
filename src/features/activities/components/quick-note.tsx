@@ -4,6 +4,8 @@ import { useActionState, useEffect, useRef } from "react";
 
 import { FormError, FormNotice } from "@/components/ui/feedback";
 import { Checkbox, TextareaField } from "@/components/ui/field";
+
+import { DictationHint } from "./dictation-hint";
 import { SubmitButton } from "@/components/ui/submit-button";
 import type { FormState } from "@/lib/action-result";
 
@@ -32,6 +34,8 @@ export function QuickNote({ orgId, subject, className, onSaved }: { orgId: strin
         defaultValue={failure?.values?.body}
         error={failure?.fieldErrors?.body}
       />
+      {/* AI-06 (706) ג: the keyboard's microphone, on touch screens only */}
+      <DictationHint className="mt-1" />
       {/* GAP-05 */}
       <Checkbox
         key={`private-${failure?.values?.private ?? ""}`}
