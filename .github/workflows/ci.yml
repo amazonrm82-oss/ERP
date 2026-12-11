@@ -19,7 +19,8 @@ on:
 permissions:
   contents: read
 
-# Since the repository became private (26 November 2026) its runners have less memory, and Node's default heap (about 2 GB)
+# While the repository was private (26 November to 9 December 2026; public again until 1 February 2027 for the Actions
+# quota, owner (713) א) its runners had less memory, and Node's default heap (about 2 GB)
 # ran out in the typecheck and the build. Every Node process of every job gets 4 GB.
 env:
   NODE_OPTIONS: --max-old-space-size=4096

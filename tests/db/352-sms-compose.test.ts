@@ -61,11 +61,11 @@ const REVIEWED_MD5: Record<string, string> = {
   // HEB-07 part two (_customer_locale_templates.sql, was a56555a4…): the same body plus two places reached only when the
   // template's locale is 'en' (app.message_values_english on the fill values, app.sms_marketing_envelope_en instead of the
   // Hebrew envelope); a Hebrew template goes through the old lines byte for byte. Rechecked by its writer with a diff of
-  // pg_get_functiondef before and after (5 lines added, 1 changed). Needs the lead's review.
+  // pg_get_functiondef before and after (5 lines added, 1 changed). Reviewed by the lead and an independent review, 10 December 2026.
   // HEB-07 owner (684) ב (_marketing_envelope_customer_locale.sql, was 0bde5747…): 021465's body with only the envelope's
   // condition changed, `v_template.locale = 'en'` -> `app.customer_locale(v_org.id, v_contact, v_lead) = 'en'` (and the
   // comment above it); the values' line (by the template) unchanged. Rechecked by its writer with a diff of the two files'
-  // bodies (2 lines changed, nothing else). Needs the lead's review.
+  // bodies (2 lines changed, nothing else). Reviewed by the lead and an independent review, 10 December 2026.
   "app.sms_compose_core(uuid,uuid,text)": "9e01a96cd6d3f8fcceabb3c46265d8a3",
   // SMS-06: a job charged from the balance (sms_metered) gets its segments back (app.sms_balance_refund) instead of a month
   // decrement; a job counted before SMS-06 is returned to its month as before; sms_metered is cleared with the count.

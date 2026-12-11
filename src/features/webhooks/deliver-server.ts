@@ -8,7 +8,7 @@ import { sendWebhookWith, type PostTarget, type PostResult, type SendInput, type
 // API-04 (owner (636) א): the real network side of one delivery. The host is resolved here, every address it resolves to
 // must be public (address.ts), and the connection goes to the vetted address itself (no second lookup, so DNS rebinding
 // cannot swap it), with the host name as TLS server name and Host header, so the certificate is checked for the host.
-// No redirect is followed, 10 seconds in all, at most 64 KB of the answer read, never kept.
+// No redirect is followed, at most 5 seconds of DNS lookup and then 10 seconds for the request, at most 64 KB of the answer read, never kept.
 
 const LOOKUP_MS = 5_000;
 const ANSWER_MAX = 64 * 1024;

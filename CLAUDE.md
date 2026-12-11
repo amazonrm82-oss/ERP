@@ -3556,7 +3556,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `app.sms_compose_core` (test 367 / 352 pins changed, reviewed) differ only for an English template: values in English
   (`app.message_values_english`) and the marketing envelope `app.marketing_prefix_en` ("פרסומת | Advertisement: ", never doubled; the
   word פרסומת is always kept, owner question 668; = `marketingEnvelope()` locale 'en', fixture `marketing-envelope.json`). The language
-  is judged when the message is queued (accepted). Follow-ups: English PDFs and link previews, card previews by locale, English
+  is judged when the message is queued (accepted). Follow-ups: English link previews (English PDFs built, (681) ב), card previews by locale, English
   unsubscribe and preferences pages, a TS mirror of `message_values_english`. The advisor's finding on `app.english_template_seeds` is
   expected.
   Owner answers 672-679 and 685-688 (10 December 2026; migrations 021466-021468, applied by the lead in statement-boundary parts and
@@ -3614,7 +3614,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   are removed after 12 months by the pasted `app.ai_usage_log_purge_rows` through `app.run_ai_usage_log_purge` (pg_cron
   `crm-ai-usage-log-purge` 02:25 UTC, a no-op until pasted). Anthropic is already a listed subprocessor (021244). The advisor's findings
   on the three definers and `app.ai_usage_months` are expected.
-- AI actions (AI-03..AI-06, owner (698)-(712); migrations 021475-021480; independent reviews and delta reviews): a card "עוזר AI" on
+- AI actions (AI-03..AI-06, owner (698)-(712); migrations 021475-021480, applied by the lead (021479 in three statement-boundary parts) and md5 checked 11 December 2026; independent reviews and delta reviews): a card "עוזר AI" on
   lead, contact and deal pages (`src/features/ai/components/ai-record-card.tsx`). Every model call goes through `runAiAction` with the
   person's own session; record text goes to the model in neutralized blocks (`neutralize`: NFKC, Unicode Cf removed, our tag names
   broken) that are cut to 80% of the caps before `trimAiInput`. AI-03 summary (`record_summary`): shown, saved only on the person's

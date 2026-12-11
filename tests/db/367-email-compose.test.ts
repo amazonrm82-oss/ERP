@@ -50,11 +50,11 @@ const REVIEWED_MD5: Record<string, string> = {
   // HEB-07 part two (_customer_locale_templates.sql, was f9bf4ca5…): the same body plus two places reached only when the
   // template's locale is 'en' (app.message_values_english on the fill values, app.email_marketing_subject_en / _body_en
   // instead of the Hebrew envelope); a Hebrew template goes through the old lines byte for byte. Rechecked by its writer with
-  // a diff of pg_get_functiondef before and after (5 lines added, 2 changed). Needs the lead's review.
+  // a diff of pg_get_functiondef before and after (5 lines added, 2 changed). Reviewed by the lead and an independent review, 10 December 2026.
   // HEB-07 owner (684) ב (_marketing_envelope_customer_locale.sql, was 2b13a941…): 021465's body with only the envelope's
   // condition changed, `v_template.locale = 'en'` -> `app.customer_locale(v_org.id, v_contact, v_lead) = 'en'` (subject and
   // body, and the comment above them); the values' line (by the template) unchanged. Rechecked by its writer with a diff of
-  // the two files' bodies (3 lines changed, nothing else). Needs the lead's review.
+  // the two files' bodies (3 lines changed, nothing else). Reviewed by the lead and an independent review, 10 December 2026.
   "app.email_compose_core(uuid,uuid,text)": "033eefe981026580e7c881caacd93093",
   "app.email_usage_give_back(uuid)": "c952eaea4bb85cf196cf49280e8b7816",
   "email_quota_return(uuid,uuid)": "9a75bbbe4baa464daf175f376f2be501",
