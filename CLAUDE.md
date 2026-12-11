@@ -3631,6 +3631,21 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   applied only for what the person ticks, through the ordinary update ($merge); the panel shows only to someone who may edit the
   record. AI-06 (706 ג): no dictation of ours, only a hint beside the note box on touch screens about the keyboard microphone. Each AI
   action logs a `record_view_log` read (sensitive mode). Tests 64 and 88 end with `_ai_summary_note_rules.sql`.
+- AI subprocessor gate and reservation expiry (RVW-186/RVW-187, owner (714) ב and (715) ב, 11 December 2026; migrations 021481 and
+  021482; an independent review): a new subprocessor entry 'Anthropic (יכולות AI)' (DRAFT wording, 14 days' notice, announced once, as
+  021286), found by id through `app.ai_processor_entry` (one row, RLS on, no grants). Until it is in force (`app.ai_processor_in_force` /
+  `app.ai_processor_state`: not cancelled, its day begun in Israel, not ended; a cancelled or missing entry keeps AI closed),
+  `public.ai_credit_take` refuses with hint `ai:not_yet` (also in a business that already switched AI on) and trigger
+  `ai_settings_processor` refuses switching AI on (outsiders get RLS's 42501 first); `public.ai_availability()` (authenticated) feeds
+  "יכולות ה-AI ייפתחו ב-<date>" on `/settings/ai` and the record card (a failed read leaves the line out). The privacy policy text is
+  unchanged until the lawyer's round. A reservation still `pending` after `app.ai_reservation_minutes()` (10) becomes outcome `expired`
+  (`credits_returned`, token hash cleared, credits off its own month, never below 0) through `app.ai_usage_expire`, run inside every
+  `ai_credit_take` before the quota decision and by pg_cron `crm-ai-usage-expiry` (:07 and :59, test 438's spread; between runs the
+  usage display may count an expired reservation up to about an hour); a late finish answers `not_found`; the hourly 60 still counts
+  expired rows. Lock order: log rows (skip locked), then months ascending. Accepted (review): a provider call whose server dies before
+  its finish gets its credit back after 10 minutes; a rare 40P01 after a time-zone change across a month boundary. The constraint
+  `ai_usage_log_outcome_check` is changed only while it lacks 'expired' (safe re-run). The advisor's finding on `app.ai_processor_entry`
+  is expected.
 - Owner answers 643-645 (7 December 2026; migrations 021453-021455; an independent review and a delta review): (643) ב shares copied by a
   lead conversion send no bell notice (`app.share_convert_copy` names the record; honoured only at trigger depth > 1) and their audit entry
   carries `conversion`; (644) ב a member changes a won deal's customer to one whose prices need approval only after an approval through
