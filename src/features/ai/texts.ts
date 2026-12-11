@@ -37,6 +37,12 @@ export const AI_RECORD_TEXTS = {
   offLink: "להגדרות AI",
   summaryButton: "סיכום AI",
   summaryPending: "מסכמים…",
-  summaryNote: "נוצר ב-AI מהנתונים שיש לכם הרשאה לראות. לא נשמר. כדאי לבדוק לפני שמסתמכים עליו.",
+  summaryNote: "נוצר ב-AI מהנתונים שיש לכם הרשאה לראות. לא נשמר אלא אם תשמרו אותו כהערה. כדאי לבדוק לפני שמסתמכים עליו.",
+  // owner's answer (702) ב: saved only when the person presses
+  saveAsNote: "שמירה כהערה",
+  savingNote: "שומרים…",
+  savedNote: "הסיכום נשמר כהערה בציר הזמן, עם הכותרת \"סיכום AI\".",
+  summaryNoteEmpty: "אין סיכום לשמור.",
+  summaryNoteFailed: "לא הצלחנו לשמור את הסיכום כהערה. נסו שוב.",
   trimmedNote: "ההיסטוריה ארוכה, ולכן נשלח רק החלק החדש שלה.",
 } as const;

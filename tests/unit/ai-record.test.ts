@@ -17,7 +17,7 @@ import {
 } from "@/features/ai/extract-ai";
 import { cleanDraft, draftInput, draftSystem, splitEmailDraft, VOICE_RULE, voiceText } from "@/features/ai/draft-ai";
 import { AI_TONE_INSTRUCTIONS, AI_TONE_LABELS, AI_TONE_NOTE_MAX, AI_TONES, cleanToneNote, isAiTone } from "@/features/ai/tone";
-import { BLOCK_MAX_CHARS, BLOCK_MAX_WORDS, neutralize, zonedText, recordDataBlock, summaryInput, SUMMARY_SYSTEM, type RecordFacts } from "@/features/ai/record-ai";
+import { AI_SUMMARY_NOTE_HEADING, AI_SUMMARY_NOTE_TEXT_MAX, summaryNoteBody, BLOCK_MAX_CHARS, BLOCK_MAX_WORDS, neutralize, zonedText, recordDataBlock, summaryInput, SUMMARY_SYSTEM, type RecordFacts } from "@/features/ai/record-ai";
 
 // AI-03..AI-05: what a record's AI actions send to the model and how their answers are read (pure parts).
 
@@ -179,6 +179,24 @@ describe("AI-04 (698 ג, 704 ב, 705 א): the business's voice, email drafts to 
   it("a deal's draft is addressed to the deal's contact", () => {
     expect(draftSystem("whatsapp", null, { forDeal: true })).toContain("לאיש הקשר של העסקה");
     expect(draftSystem("whatsapp", null)).not.toContain("לאיש הקשר של העסקה");
+  });
+});
+
+describe("AI-03 (702 ב): a summary saved as a note", () => {
+  it("starts with the fixed heading, keeps the text as shown and stays inside a note's 5,000 characters", () => {
+    expect(summaryNoteBody("  הלקוחה ביקשה הצעה.\nהצעד הבא: להתקשר.  ")).toBe(`${AI_SUMMARY_NOTE_HEADING}\n\nהלקוחה ביקשה הצעה.\nהצעד הבא: להתקשר.`);
+    expect(summaryNoteBody("   ")).toBeNull();
+    expect(summaryNoteBody("א".repeat(6000))!.length).toBe(AI_SUMMARY_NOTE_HEADING.length + 2 + AI_SUMMARY_NOTE_TEXT_MAX);
+    expect(AI_SUMMARY_NOTE_HEADING.length + 2 + AI_SUMMARY_NOTE_TEXT_MAX).toBeLessThanOrEqual(5000);
+  });
+
+  it("the save action is called only from the button, never from the summary action", () => {
+    const actions = readFileSync(join(__dirname, "..", "..", "src", "features", "ai", "record-actions.ts"), "utf8");
+    const summarize = actions.slice(actions.indexOf("export async function summarizeRecordAction"), actions.indexOf("const summaryTextArg"));
+    expect(summarize).not.toContain(".insert(");
+    const button = readFileSync(join(__dirname, "..", "..", "src", "features", "ai", "components", "ai-summary-button.tsx"), "utf8");
+    expect(button.match(/saveSummaryNoteAction\(/g)).toHaveLength(1);
+    expect(button).toMatch(/function save\(\)[\s\S]*saveSummaryNoteAction/);
   });
 });
 

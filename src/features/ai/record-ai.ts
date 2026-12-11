@@ -111,6 +111,18 @@ export const SUMMARY_SYSTEM = [
   "הסתמך רק על הנתונים שקיבלת. אם חסר מידע, אמור זאת. בלי כותרות, בלי רשימות ובלי עיצוב.",
 ].join("\n");
 
+// AI-03, owner's answer (702) ב: a summary saved as a note starts with this fixed line, so it is visibly marked
+export const AI_SUMMARY_NOTE_HEADING = "סיכום AI";
+// notes hold 5,000 characters; the heading and a blank line take the rest
+export const AI_SUMMARY_NOTE_TEXT_MAX = 4_900;
+
+/** The note's body: the fixed heading, a blank line and the summary as shown (already cleaned); null when empty. */
+export function summaryNoteBody(text: string): string | null {
+  const summary = text.trim();
+  if (summary === "") return null;
+  return `${AI_SUMMARY_NOTE_HEADING}\n\n${summary.slice(0, AI_SUMMARY_NOTE_TEXT_MAX)}`;
+}
+
 export function summaryInput(facts: RecordFacts): string {
   return `${recordDataBlock(facts)}\n\nסכם את הרשומה.`;
 }
