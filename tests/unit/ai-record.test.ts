@@ -194,6 +194,13 @@ describe("AI-04 (698 ג, 704 ב, 705 א): the business's voice, email drafts to 
   });
 
   it("a deal's draft is addressed to the deal's contact", () => {
+    // the deal page's WhatsApp window goes to the deal's contact, logs on the deal and drafts from the deal (705 א)
+    const page = readFileSync(join(__dirname, "..", "..", "src", "app", "o", "[orgId]", "deals", "[dealId]", "page.tsx"), "utf8");
+    expect(page).toContain("context.canWrite && deal.contactWhatsapp ? (");
+    expect(page).toContain('subject={{ kind: "deal", id: deal.id }}');
+    expect(page).toContain('ai={aiDraftOn ? { kind: "deal", recordId: deal.id } : undefined}');
+    const actions = readFileSync(join(__dirname, "..", "..", "src", "features", "ai", "draft-actions.ts"), "utf8");
+    expect(actions).toContain('forDeal: kind === "deal"');
     expect(draftSystem("whatsapp", null, { forDeal: true })).toContain("לאיש הקשר של העסקה");
     expect(draftSystem("whatsapp", null)).not.toContain("לאיש הקשר של העסקה");
   });

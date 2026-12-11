@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 
 import { AiRecordCard } from "@/features/ai/components/ai-record-card";
+import { getAiEnabled } from "@/features/ai/queries";
 
 import { getBranchPicker } from "@/features/branches/queries";
 import { branchName } from "@/features/branches/model";
@@ -11,6 +12,8 @@ import { createdLineText } from "@/features/imports/history";
 import { ManualAutomationsButton } from "@/features/automations/components/manual-automations-button";
 import { SendEmailButton } from "@/features/record-email/components/send-email-button";
 import { SendSmsButton } from "@/features/record-sms/components/send-sms-button";
+import { WhatsappButton } from "@/features/whatsapp/components/whatsapp-button";
+import { recordTemplateValues } from "@/features/whatsapp/templates";
 import { byGender } from "@/features/terminology/terms";
 import { FollowButton } from "@/features/followers/components/follow-button";
 import { ShareButton } from "@/features/record-shares/components/share-button";
@@ -129,7 +132,12 @@ export default async function DealPage({ params, searchParams }: Props) {
   }
   // FLD-06 part B: the names of the record links and files this record holds, as this viewer may read them
   // PRV-05: a view of the deal (logged only in sensitive information mode)
-  const [fields] = await Promise.all([withFieldRefs(orgId, fieldDefs, [deal.custom_fields]), logRecordView(orgId, "deal", deal.id)]);
+  const [fields, aiDraftOn] = await Promise.all([
+    withFieldRefs(orgId, fieldDefs, [deal.custom_fields]),
+    // AI-04 (705) א: the WhatsApp window to the deal's contact offers an AI draft while AI is on (never to a viewer)
+    context.canWrite && context.role !== "viewer" && deal.contactWhatsapp ? getAiEnabled(orgId) : Promise.resolve(false),
+    logRecordView(orgId, "deal", deal.id),
+  ]);
   const canEdit = canEditRecordHint(context, deal.owner_id);
   // LEAD-08: with companies switched off the deal's company field is left out (null)
   const modules = await getOrgModules(orgId);
@@ -257,6 +265,21 @@ export default async function DealPage({ params, searchParams }: Props) {
                   canManageTemplates={isAdminRole(context.role)}
                 />
               </Suspense>
+            ) : null}
+            {/* AI-04 (705) א: a WhatsApp message to the deal's contact (WA-01's window, logged on the deal's timeline), with the
+                AI draft written from the deal */}
+            {context.canWrite && deal.contactWhatsapp ? (
+              <WhatsappButton
+                phoneE164={deal.contactWhatsapp.phoneE164}
+                orgId={orgId}
+                subject={{ kind: "deal", id: deal.id }}
+                name={deal.contactName ?? deal.contactWhatsapp.fullName ?? ""}
+                values={recordTemplateValues(
+                  { firstName: deal.contactWhatsapp.firstName, fullName: deal.contactWhatsapp.fullName, gender: deal.contactWhatsapp.gender },
+                  context,
+                )}
+                ai={aiDraftOn ? { kind: "deal", recordId: deal.id } : undefined}
+              />
             ) : null}
           </>
         }

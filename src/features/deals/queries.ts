@@ -399,7 +399,12 @@ export async function getDeal(orgId: string, dealId: string) {
       .order("position", { ascending: true }),
     supabase.from("pipelines").select("name").eq("organization_id", orgId).eq("id", data.pipeline_id).maybeSingle(),
     data.contact_id
-      ? supabase.from("contacts").select("full_name, email, phone").eq("organization_id", orgId).eq("id", data.contact_id).maybeSingle()
+      ? supabase
+          .from("contacts")
+          .select("full_name, first_name, email, phone, phone_e164, gender, deleted_at")
+          .eq("organization_id", orgId)
+          .eq("id", data.contact_id)
+          .maybeSingle()
       : Promise.resolve({ data: null }),
     data.company_id
       ? supabase.from("companies").select("name").eq("organization_id", orgId).eq("id", data.company_id).maybeSingle()
@@ -413,6 +418,18 @@ export async function getDeal(orgId: string, dealId: string) {
     pipelineName: pipeline.data?.name ?? null,
     contactName: contact.data ? contact.data.full_name || contact.data.email || contact.data.phone || "איש קשר ללא שם" : null,
     contactPhone: contact.data?.phone ?? null,
+    // AI-04 (705) א: the deal's contact for the deal page's WhatsApp window, read with the person's session; null when the
+    // contact is not read, is in the recycle bin or has no number WhatsApp can use
+    contactWhatsapp:
+      data.contact_id && contact.data && !contact.data.deleted_at && contact.data.phone_e164
+        ? {
+            id: data.contact_id,
+            phoneE164: contact.data.phone_e164,
+            firstName: contact.data.first_name,
+            fullName: contact.data.full_name,
+            gender: contact.data.gender,
+          }
+        : null,
     companyName: company.data?.name ?? null,
     ownerName: data.owner_id ? (owners.get(data.owner_id) ?? null) : null,
   };
