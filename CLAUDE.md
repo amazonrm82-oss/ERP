@@ -3614,6 +3614,23 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   are removed after 12 months by the pasted `app.ai_usage_log_purge_rows` through `app.run_ai_usage_log_purge` (pg_cron
   `crm-ai-usage-log-purge` 02:25 UTC, a no-op until pasted). Anthropic is already a listed subprocessor (021244). The advisor's findings
   on the three definers and `app.ai_usage_months` are expected.
+- AI actions (AI-03..AI-06, owner (698)-(712); migrations 021475-021480; independent reviews and delta reviews): a card "עוזר AI" on
+  lead, contact and deal pages (`src/features/ai/components/ai-record-card.tsx`). Every model call goes through `runAiAction` with the
+  person's own session; record text goes to the model in neutralized blocks (`neutralize`: NFKC, Unicode Cf removed, our tag names
+  broken) that are cut to 80% of the caps before `trimAiInput`. AI-03 summary (`record_summary`): shown, saved only on the person's
+  click as activity type `ai_summary` (first line "סיכום AI", trigger `activities_zz_ai_summary`, hint `ai_summary:mark`), which is
+  NEITHER contact (not in `app.contact_types()`) NOR activity (skipped like `share_note` by the nine functions above) and may be private
+  (constraint `activities_private_types`: note or ai_summary, added not valid in 021478, validated in 021480); the save starts private
+  when the summary used the person's own private notes, open tasks, the next meeting or names a linked record (`summaryMaySeeMore`).
+  AI-04 drafts (`draft_message`): in the WhatsApp window (lead, contact, and the deal's contact on the deal page; a message from the
+  deal page is logged on the deal and on its contact, 708 א) and as a draft to COPY beside the card's email and SMS sends (no new send
+  path, 704 ב); private entries never go into a draft. `ai_settings.tone` (closed list, 021476) is the business's default and the rep
+  picks a tone per draft (709 ב); `ai_settings.tone_note` (021477, 1..300 characters, line breaks allowed, no other control
+  character) is the business voice, always added in its own `<business_voice>` block as style guidance that never overrides the rules.
+  AI-05 (`extract_fields`): proposed values for built-in fields and active plain custom fields, checked with zod and the forms' rules,
+  applied only for what the person ticks, through the ordinary update ($merge); the panel shows only to someone who may edit the
+  record. AI-06 (706 ג): no dictation of ours, only a hint beside the note box on touch screens about the keyboard microphone. Each AI
+  action logs a `record_view_log` read (sensitive mode). Tests 64 and 88 end with `_ai_summary_note_rules.sql`.
 - Owner answers 643-645 (7 December 2026; migrations 021453-021455; an independent review and a delta review): (643) ב shares copied by a
   lead conversion send no bell notice (`app.share_convert_copy` names the record; honoured only at trigger depth > 1) and their audit entry
   carries `conversion`; (644) ב a member changes a won deal's customer to one whose prices need approval only after an approval through
@@ -4802,7 +4819,7 @@ that back.
   `app.contact_types()`) and NOT activity: `app.scheduled_no_activity`, `app.automation_run_facts`, `app.automation_event_still_holds`,
   `app.deal_attention_rows` and `public.report_pipeline_cleanup` skip it like `import_note`; it is a note for `app.search_notes`,
   `app.files_links_check` (REC-07 files), `app.notify_mentions` and `app.notify_followers_of_entry`. All nine were last redefined in
-  021091 (keep the `share_note` lines beside the `import_note` ones). Share notes saved as `note` before 021090 stay notes. Sign-out (`SignOutButton`, `mfa-gate`) clears
+  021479 (keep the `share_note` and `ai_summary` lines beside the `import_note` ones). Share notes saved as `note` before 021090 stay notes. Sign-out (`SignOutButton`, `mfa-gate`) clears
   `share-v1` (`src/features/share/device.ts`). The worker refuses a share POST whose `Sec-Fetch-Site` is cross-site (check on a
   device). Follow-up: a signed-out fallback POST is re-sent by the proxy's 307 to /login (shared ground).
 - App shortcuts (USR-08, no migration): four manifest shortcuts go to `/app/go/[target]` (`src/features/shortcuts/shortcuts.ts`),
