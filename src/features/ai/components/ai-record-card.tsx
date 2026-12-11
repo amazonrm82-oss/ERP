@@ -8,9 +8,9 @@ import { serverLog } from "@/lib/log-server";
 import { listExtractNotes } from "../extract-server";
 
 import { aiSettingsPath } from "../paths";
-import { getAiEnabled } from "../queries";
+import { getAiAvailability, getAiEnabled } from "../queries";
 import type { AiRecordKind } from "../record-ai";
-import { AI_RECORD_TEXTS } from "../texts";
+import { AI_RECORD_TEXTS, aiNotYetText } from "../texts";
 
 import { AiExtractPanel } from "./ai-extract-panel";
 import { AiSummaryButton } from "./ai-summary-button";
@@ -53,6 +53,18 @@ export async function AiRecordCard({ orgId, kind, recordId, role, canWrite, user
       </Card>
     );
   }
+  // (714) ב: until the AI subprocessor entry is in force the card says when AI opens instead of failing on a press
+  const availability = await safeAvailability(orgId);
+  if (availability && !availability.inForce) {
+    return (
+      <Card aria-labelledby="ai-card-title" className="print:hidden">
+        <CardHeader id="ai-card-title" title={AI_RECORD_TEXTS.cardTitle} />
+        <CardBody className="text-sm text-ink-soft">
+          <p role="status">{aiNotYetText(availability.opensOn)}</p>
+        </CardBody>
+      </Card>
+    );
+  }
   return (
     <Card aria-labelledby="ai-card-title" className="print:hidden">
       <CardHeader id="ai-card-title" title={AI_RECORD_TEXTS.cardTitle} />
@@ -72,5 +84,15 @@ async function safeNotes(orgId: string, kind: "lead" | "contact", recordId: stri
   } catch {
     await serverLog("warn", "ai.extract_notes_failed", { org_id: orgId });
     return [];
+  }
+}
+
+// a failed read never breaks the page; the card then shows as before (the database refuses a credit anyway)
+async function safeAvailability(orgId: string) {
+  try {
+    return await getAiAvailability();
+  } catch {
+    await serverLog("warn", "ai.availability_failed", { org_id: orgId });
+    return null;
   }
 }

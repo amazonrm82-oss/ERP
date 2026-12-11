@@ -5993,6 +5993,8 @@ export type Database = {
         Returns: Json;
       };
       ai_usage_summary: { Args: { p_org: string }; Returns: Json };
+      // RVW-186 (714) ב: whether the AI subprocessor entry is in force, and its day while still ahead
+      ai_availability: { Args: Record<string, never>; Returns: Json };
       api_key_create: {
         Args: { p_org: string; p_user: string; p_name: string; p_read_only: boolean; p_objects: string[]; p_expires_at?: string | null };
         Returns: Json;

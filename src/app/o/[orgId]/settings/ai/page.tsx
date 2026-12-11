@@ -7,9 +7,9 @@ import { Table, Td, Th, Tr } from "@/components/ui/table";
 import { AI_ACTION_LABELS, AI_OUTCOME_LABELS, isAiAction } from "@/features/ai/actions";
 import { AiSwitchForm } from "@/features/ai/components/ai-switch-form";
 import { AiToneForm } from "@/features/ai/components/ai-tone-form";
-import { getAiSettings, getAiUsageSummary, listAiUsage } from "@/features/ai/queries";
+import { getAiAvailability, getAiSettings, getAiUsageSummary, listAiUsage } from "@/features/ai/queries";
 import { AI_TONE_LABELS } from "@/features/ai/tone";
-import { AI_TEXTS } from "@/features/ai/texts";
+import { AI_TEXTS, aiNotYetText } from "@/features/ai/texts";
 import { isAdminRole } from "@/features/settings/permissions";
 import { getOrgContext, getUserNames } from "@/features/shell/queries";
 import { formatDateTime, formatNumber } from "@/lib/format";
@@ -25,7 +25,9 @@ export default async function AiSettingsPage({ params }: Props) {
   const { orgId } = await params;
   const context = await getOrgContext(orgId);
   const admin = isAdminRole(context.role);
-  const [{ enabled, tone, toneNote }, summary, lines] = await Promise.all([
+  const [availability, { enabled, tone, toneNote }, summary, lines] = await Promise.all([
+    // review M1: a failed read never breaks the page; the line is then left out (the database still refuses a credit)
+    getAiAvailability().catch(() => null),
     getAiSettings(orgId),
     admin ? getAiUsageSummary(orgId) : Promise.resolve(null),
     listAiUsage(orgId),
@@ -36,6 +38,12 @@ export default async function AiSettingsPage({ params }: Props) {
   return (
     <div className="space-y-5">
       <p className="max-w-2xl text-sm text-ink-soft">{AI_TEXTS.explainDraft}</p>
+      {/* (714) ב: AI waits for its own subprocessor entry */}
+      {availability === null || availability.inForce ? null : (
+        <p role="status" className="max-w-2xl rounded-md border border-line bg-surface p-3 text-md font-medium">
+          {aiNotYetText(availability.opensOn)}
+        </p>
+      )}
 
       <Card aria-labelledby="ai-switch-title">
         <CardHeader id="ai-switch-title" title="AI בעסק" action={<Badge tone={enabled ? "success" : "neutral"}>{enabled ? "פעיל" : "כבוי"}</Badge>} />

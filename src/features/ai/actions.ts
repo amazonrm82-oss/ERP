@@ -50,6 +50,8 @@ export const AI_OUTCOME_LABELS: Record<string, string> = {
   provider_error: "תקלה אצל הספק",
   timeout: "לא נענה בזמן",
   not_sent: "לא נשלח (הקרדיט הוחזר)",
+  // (715) ב: a reservation nobody finished within 10 minutes
+  expired: "לא הושלמה, הקרדיטים הוחזרו",
 };
 
 /** Owner (691) א: at most this many words of text go to the provider in one action. */

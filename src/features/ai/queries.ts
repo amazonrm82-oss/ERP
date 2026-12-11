@@ -50,6 +50,21 @@ export async function getAiUsageSummary(orgId: string): Promise<AiUsageSummary |
   };
 }
 
+export type AiAvailability = { inForce: boolean; opensOn: string | null };
+
+/**
+ * (714) ב: whether AI may run at all (its own subprocessor entry is in force) and, while not, the day it opens
+ * (public.ai_availability; the platform's public facts only).
+ */
+export async function getAiAvailability(): Promise<AiAvailability> {
+  const supabase = await createClient();
+  const data = must(await supabase.rpc("ai_availability"), "ai availability") as { in_force?: unknown; opens_on?: unknown } | null;
+  return {
+    inForce: data?.in_force === true,
+    opensOn: typeof data?.opens_on === "string" && /^\d{4}-\d{2}-\d{2}$/.test(data.opens_on) ? data.opens_on : null,
+  };
+}
+
 /** AI-01: whether AI is on in the business (every member reads the switch; no row = off). */
 export async function getAiEnabled(orgId: string): Promise<boolean> {
   const supabase = await createClient();
