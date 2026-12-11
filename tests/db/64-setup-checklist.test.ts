@@ -1211,6 +1211,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // AUT-14 (707) א redefines app.job_kinds() and app.job_payload_ok() of _outgoing_webhooks.sql, the flow functions of
       // _automation_waits_branches.sql and app.ai_usage_expire() / public.ai_usage_summary() last (the automation AI step)
       "_ai_automation_step.sql",
+      // and validates the AI step wait's foreign key after it
+      "_ai_step_wait_fk_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

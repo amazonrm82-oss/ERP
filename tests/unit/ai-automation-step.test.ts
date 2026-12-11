@@ -9,7 +9,7 @@ import { AI_STEP_FIELD_TYPES, aiStepAnswer, aiStepInput, aiStepSystem, parseAiSt
 import { createFakeAiProvider } from "@/features/ai/providers/fake";
 import { neutralize } from "@/features/ai/record-ai";
 import type { AiRequest, AiResult } from "@/features/ai/providers/types";
-import { aiStepAction, aiStepLogText, cleanAiStepInstructions } from "@/features/automations/ai-step";
+import { aiStepAction, aiStepButtonNote, aiStepLogText, cleanAiStepInstructions, waitingForAi } from "@/features/automations/ai-step";
 import { actionOffered, actionsFor } from "@/features/automations/definitions";
 import { STEP_ERRORS, STEP_WARNINGS } from "@/features/automations/describe";
 import type { FieldDefinition } from "@/features/custom-fields/types";
@@ -294,5 +294,26 @@ describe("AUT-14: the builder", () => {
     expect(aiStepLogText({ ai: "queued" })).toContain("נשלח לעיבוד AI");
     expect(aiStepLogText({ ai: "refused", aiCode: "not_an_option" })).toContain("אחת מהאפשרויות");
     expect(aiStepLogText({})).toBeNull();
+  });
+});
+
+describe("AUT-14 (719) ב: the run waits for the AI result", () => {
+  it("the builder warns only for a button rule with a step after an AI step", () => {
+    const ai = { type: "ai_step" };
+    const tag = { type: "add_tag" };
+    expect(aiStepButtonNote(true, [ai, tag])).toBe(true);
+    expect(aiStepButtonNote(true, [ai, { type: "branch_if" }, tag, { type: "branch_end" }])).toBe(true);
+    expect(aiStepButtonNote(false, [ai, tag])).toBe(false);
+    expect(aiStepButtonNote(true, [tag, ai])).toBe(false);
+    expect(aiStepButtonNote(true, [ai, { type: "branch_end" }])).toBe(false);
+    expect(aiStepButtonNote(true, [tag])).toBe(false);
+  });
+
+  it("a waiting run whose last step is a queued AI step reads 'waiting for the AI result'; a timeout reads in Hebrew", () => {
+    expect(waitingForAi({ status: "waiting", steps: [{ action: "add_tag" }, { action: "ai_step", ai: "queued" }] })).toBe(true);
+    expect(waitingForAi({ status: "waiting", steps: [{ action: "wait" }] })).toBe(false);
+    expect(waitingForAi({ status: "success", steps: [{ action: "ai_step", ai: "queued" }] })).toBe(false);
+    expect(aiStepLogText({ ai: "failed", aiCode: "timeout" })).toContain("תוך יממה");
+    expect(STEP_WARNINGS["runs only in an automatic run, after the AI result"]).toBe("רץ רק בהפעלה אוטומטית, אחרי תוצאת ה-AI");
   });
 });

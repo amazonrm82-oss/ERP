@@ -292,6 +292,8 @@ export const STEP_WARNINGS: Record<string, string> = {
   "the business cannot write": "לא נשלח ל-AI: העסק לקריאה בלבד",
   "sensitive mode is on in this business": "לא נשלח ל-AI: מצב רגיש פעיל בעסק",
   "the AI service was not available in the last day": "לא נשלח ל-AI: שירות ה-AI לא היה זמין ביממה האחרונה",
+  // AUT-14 (719) ב: a step after an AI step in a run with a session (a button press, a test run) never runs
+  "runs only in an automatic run, after the AI result": "רץ רק בהפעלה אוטומטית, אחרי תוצאת ה-AI",
   "the AI credits of automations are used up": "לא נשלח ל-AI: קרדיטי ה-AI של האוטומציות לחודש נוצלו",
   "the AI step was already queued in this run": "צעד ה-AI כבר נשלח בהרצה הזו",
 };

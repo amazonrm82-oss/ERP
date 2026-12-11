@@ -30,7 +30,7 @@ import { CHANNEL_CHOICES, isDateSetField, LOCALE_CHOICES, RELATIVE_DATE_MAX_DAYS
 
 import { WAIT_MAX, WAIT_UNIT_LABELS, WAIT_UNITS, isBuilderFlowType } from "../flow";
 import { blankAction, draftConditions, draftOf, stepPayload, type Draft } from "../builder-drafts";
-import { AI_STEP_INSTRUCTIONS_MAX, AI_STEP_MODE_LABELS, AI_STEP_MODES, aiStepTargetFields } from "../ai-step";
+import { AI_STEP_BUTTON_NOTE, AI_STEP_INSTRUCTIONS_MAX, AI_STEP_MODE_LABELS, AI_STEP_MODES, aiStepButtonNote, aiStepTargetFields } from "../ai-step";
 
 import { ConditionsEditor } from "./conditions-editor";
 import { FlowEditor } from "./flow-editor";
@@ -394,6 +394,7 @@ export function RuleBuilder({ orgId, lookups, edit }: Props) {
               />
             )}
           />
+          {aiStepButtonNote(!!trigger.manual, actions) ? <p className="text-sm text-warning">{AI_STEP_BUTTON_NOTE}</p> : null}
           <p className="text-sm text-ink-soft">בכותרות, בשם העסקה ובהערה אפשר לכתוב {"{{name}}"} במקום שם הרשומה.</p>
         </section>
       </div>
@@ -751,6 +752,7 @@ function ActionFields({ manual, orgId, entity, action, index, lookups, selfId, o
             התוצאה נשמרת ברשומה ומסומנת &quot;נוצר ב-AI&quot;, ולעולם לא נשלחת ללקוח.{" "}
             {mode === "classify" ? "בסיווג נשמרת רק אחת מהאפשרויות של השדה; תשובה אחרת לא נשמרת. " : ""}
             כל צעד עולה קרדיט אחד ממכסת האוטומציות (20% מקרדיטי ה-AI של החודש). הצעד רץ רק כשה-AI מופעל בעסק.
+            {" "}הצעדים שאחריו רצים אחרי שהתוצאה נשמרת, בדרך כלל תוך כמה דקות.
           </p>
           {lookups.aiSensitive ? (
             <p className="text-sm text-ink-soft">מצב רגיש פעיל בעסק, ולכן צעד AI לא שולח שום מידע ל-AI כל עוד המצב פעיל. הריצה תירשם עם הסבר.</p>

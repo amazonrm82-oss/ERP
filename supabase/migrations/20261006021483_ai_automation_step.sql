@@ -259,6 +259,133 @@ revoke all on function app.job_kinds() from public, anon, authenticated;
 
 insert into app.job_kind_seen (kind) select k from unnest(app.job_kinds()) k on conflict (kind) do nothing;
 
+-- ----------------------------------------------------------------------------
+-- Owner (719) ב: the run waits for the AI step's result when steps follow it
+-- ----------------------------------------------------------------------------
+-- A wait of the AUT-11 machinery bound to the step's app.ai_step_jobs row: kind 'time' (its deadline is the 25-hour backstop,
+-- so the waits cron resumes it then without a new kind in the table's check), marked by ai_step_key. It holds the run's own
+-- copy of the steps, as every wait does, and needs no plan key: it is internal, never a step of the rule.
+alter table app.automation_waits add column if not exists ai_step_key text;
+-- covers the foreign key below (test 130: partial only on the key's own IS NOT NULL)
+create index if not exists automation_waits_ai_step_idx on app.automation_waits (run_id, ai_step_key)
+  where ai_step_key is not null;
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'automation_waits_ai_step_fkey'
+                   and conrelid = 'app.automation_waits'::regclass) then
+    -- not valid: every stored row has no AI step (null), and the constraint holds for every new row
+    alter table app.automation_waits add constraint automation_waits_ai_step_fkey
+      foreign key (run_id, ai_step_key) references app.ai_step_jobs (run_id, step_key) on delete cascade not valid;
+  end if;
+end;
+$$;
+
+-- the AI step's backstop: a wait whose job never ends is resumed by the waits cron this long after it was queued
+create or replace function app.ai_step_wait_hours() returns integer
+language sql immutable
+set search_path = ''
+as $$ select 25 $$;
+revoke all on function app.ai_step_wait_hours() from public, anon, authenticated, service_role;
+
+-- the flow markers (waits, branches) of a list: no step of their own
+create or replace function app.ai_step_marker(p_type text) returns boolean
+language sql immutable
+set search_path = ''
+as $$ select coalesce(p_type, '') in ('wait', 'wait_else', 'wait_end', 'branch_if', 'branch_elif', 'branch_else', 'branch_end') $$;
+revoke all on function app.ai_step_marker(text) from public, anon, authenticated, service_role;
+
+-- the steps the run would still reach from p_from (before p_stop, null = the end), in order: a section that ends (an elif,
+-- an else, a wait's otherwise) jumps past its block as app.automation_flow_exec does; flow markers are no steps. Every
+-- section of a later branch is not judged here, so its first section stands for it (a log of what may run, never a run).
+create or replace function app.ai_step_later_steps(p_actions jsonb, p_from integer, p_stop integer) returns jsonb
+language plpgsql stable
+set search_path = ''
+as $$
+declare
+  v_blocks jsonb := app.automation_flow_parse(p_actions) -> 'blocks';
+  v_n integer := case when jsonb_typeof(p_actions) = 'array' then jsonb_array_length(p_actions) else 0 end;
+  v_pc integer := greatest(p_from, 1);
+  v_type text;
+  v_out jsonb := '[]'::jsonb;
+  v_guard integer := 0;
+begin
+  while v_pc <= v_n and (p_stop is null or v_pc < p_stop) and v_guard < 200 loop
+    v_guard := v_guard + 1;
+    v_type := coalesce(p_actions -> (v_pc - 1) ->> 'type', '');
+    if v_type in ('branch_elif', 'branch_else', 'wait_else') and v_blocks -> v_pc::text ? 'end' then
+      v_pc := (v_blocks -> v_pc::text ->> 'end')::integer + 1;
+    elsif app.ai_step_marker(v_type) then
+      v_pc := v_pc + 1;
+    else
+      v_out := v_out || jsonb_build_array(p_actions -> (v_pc - 1));
+      v_pc := v_pc + 1;
+    end if;
+  end loop;
+  return v_out;
+end;
+$$;
+revoke all on function app.ai_step_later_steps(jsonb, integer, integer) from public, anon, authenticated, service_role;
+
+-- whether the run would still reach a step after p_from
+create or replace function app.ai_step_steps_after(p_actions jsonb, p_from integer, p_stop integer) returns boolean
+language sql stable
+set search_path = ''
+as $$ select jsonb_array_length(app.ai_step_later_steps(p_actions, p_from, p_stop)) > 0 $$;
+revoke all on function app.ai_step_steps_after(jsonb, integer, integer) from public, anon, authenticated, service_role;
+
+-- a run with a session (a button press, an admin's test run) never waits (AUT-12): each later step is logged as not run
+create or replace function app.ai_step_session_skips(p_actions jsonb, p_from integer, p_stop integer) returns jsonb
+language sql stable
+set search_path = ''
+as $$
+  select coalesce(jsonb_agg(jsonb_build_object('action', x.a ->> 'type', 'status', 'ok', 'skipped', true,
+                                               'warning', 'runs only in an automatic run, after the AI result') order by x.o),
+                  '[]'::jsonb)
+    from jsonb_array_elements(app.ai_step_later_steps(p_actions, p_from, p_stop)) with ordinality x(a, o)
+$$;
+revoke all on function app.ai_step_session_skips(jsonb, integer, integer) from public, anon, authenticated, service_role;
+
+-- the run waits for the step's result: one wait bound to the step's row, the run's own copy of the steps
+create or replace function app.ai_step_pause(p_auto public.automations, p_entity_id uuid, p_run uuid, p_actions jsonb,
+                                             p_next_pc integer, p_next_stop integer, p_key text) returns void
+language plpgsql security definer
+set search_path = ''
+as $$
+declare
+  v_version integer;
+begin
+  select r.version_no into v_version from public.automation_runs r where r.organization_id = p_auto.organization_id and r.id = p_run;
+  insert into app.automation_waits (organization_id, automation_id, run_id, entity_type, entity_id, version_no, actions,
+                                    trigger_type, trigger_config, kind, resume_at, next_pc, next_stop, ai_step_key)
+  values (p_auto.organization_id, p_auto.id, p_run, p_auto.entity_type, p_entity_id, v_version, p_actions,
+          p_auto.trigger_type, coalesce(p_auto.trigger_config, '{}'::jsonb), 'time',
+          now() + make_interval(hours => app.ai_step_wait_hours()), p_next_pc, p_next_stop, p_key);
+end;
+$$;
+revoke all on function app.ai_step_pause(public.automations, uuid, uuid, jsonb, integer, integer, text) from public, anon, authenticated, service_role;
+
+-- the step ended (written, refused or failed for good): its wait becomes due now, and the waits cron (crm-automation-waits,
+-- every 5 minutes) goes on with the run. Never resumed here: the rest of the automation must not run inside the worker's
+-- service_role call (its statement timeout) nor take the wait row against the cron's order (wait, then step row). A wait
+-- row the cron holds is skipped (it is resuming it, or the 25-hour backstop will)
+create or replace function app.ai_step_release(p_org uuid, p_run uuid, p_key text) returns void
+language plpgsql security definer
+set search_path = ''
+as $$
+declare
+  v_wait uuid;
+begin
+  select w.id into v_wait from app.automation_waits w
+   where w.organization_id = p_org and w.run_id = p_run and w.ai_step_key = p_key and w.ended_at is null
+   for update skip locked;
+  if v_wait is null then
+    return;
+  end if;
+  update app.automation_waits set resume_at = least(resume_at, now()) where id = v_wait;
+end;
+$$;
+revoke all on function app.ai_step_release(uuid, uuid, text) from public, anon, authenticated, service_role;
+
 -- the step's key (review L6, delta N1): its JSON and which of the rule's identical steps it is (1 = the first equal step of
 -- the rule's FULL list, 2 = the second, ...), never its place in a list being run: a retry (AUT-06) runs only the failed
 -- steps, so a place there is not the place in the rule
@@ -405,6 +532,8 @@ declare
   v_batch jsonb := '[]'::jsonb;
   v_action jsonb;
   v_index bigint;
+  v_ai jsonb;
+  v_stored jsonb;
   v_sub public.automations;
 begin
   -- AUT-10: waits and branches
@@ -422,11 +551,26 @@ begin
       if v_action ->> 'type' = 'ai_step' then
         -- AUT-14: one ai.step job, once per run and step
         begin
-          v_steps := v_steps || jsonb_build_array(app.automation_ai_step(p_auto, v_action, p_entity_id, p_run,
-                                                                           app.ai_step_rule_occurrence(p_auto, p_auto.actions, v_index::integer, p_run)));
+          v_ai := app.automation_ai_step(p_auto, v_action, p_entity_id, p_run,
+                                         app.ai_step_rule_occurrence(p_auto, p_auto.actions, v_index::integer, p_run));
         exception when others then
-          v_steps := v_steps || jsonb_build_array(jsonb_build_object('action', 'ai_step', 'status', 'error', 'error', left(sqlerrm, 300)));
+          v_ai := jsonb_build_object('action', 'ai_step', 'status', 'error', 'error', left(sqlerrm, 300));
         end;
+        v_steps := v_steps || jsonb_build_array(v_ai);
+        -- owner (719) ב: a queued AI step with steps after it holds the run until its result (app.ai_step_pause); a run with a
+        -- session never waits (AUT-12), so its later steps are logged as not run; a retry (AUT-06 runs a filtered list) goes on
+        if v_ai ->> 'ai' = 'queued' and app.ai_step_steps_after(p_auto.actions, v_index::integer + 1, null) then
+          if auth.uid() is not null then
+            return jsonb_build_object('steps', v_steps || app.ai_step_session_skips(p_auto.actions, v_index::integer + 1, null),
+                                      'waiting', false);
+          end if;
+          select a.actions into v_stored from public.automations a
+           where a.organization_id = p_auto.organization_id and a.id = p_auto.id;
+          if v_stored = p_auto.actions then
+            perform app.ai_step_pause(p_auto, p_entity_id, p_run, p_auto.actions, v_index::integer + 1, null, v_ai ->> 'step_key');
+            return jsonb_build_object('steps', v_steps, 'waiting', true);
+          end if;
+        end if;
       else
         begin
           v_steps := v_steps || jsonb_build_array(app.automation_run_other(p_auto, v_action, p_entity_id));
@@ -471,6 +615,7 @@ declare
   v_chosen integer;
   v_interval interval;
   v_version integer;
+  v_ai jsonb;
 begin
   if v_blocks is null then
     -- a list the parser refuses never runs (a person cannot save one; a server write is judged here)
@@ -570,11 +715,21 @@ begin
     elsif v_type = 'ai_step' then
       -- AUT-14: one ai.step job, once per run and step
       begin
-        v_steps := v_steps || jsonb_build_array(app.automation_ai_step(p_auto, v_step, p_entity_id, p_run,
-                                                                         app.ai_step_occurrence(p_actions, v_pc)));
+        v_ai := app.automation_ai_step(p_auto, v_step, p_entity_id, p_run, app.ai_step_occurrence(p_actions, v_pc));
       exception when others then
-        v_steps := v_steps || jsonb_build_array(jsonb_build_object('action', 'ai_step', 'status', 'error', 'error', left(sqlerrm, 300)));
+        v_ai := jsonb_build_object('action', 'ai_step', 'status', 'error', 'error', left(sqlerrm, 300));
       end;
+      v_steps := v_steps || jsonb_build_array(v_ai);
+      -- owner (719) ב: the run waits for the result when steps follow (in a branch too: the run continues from the next
+      -- place of this same list); a run with a session never waits, its later steps are logged as not run
+      if v_ai ->> 'ai' = 'queued' and app.ai_step_steps_after(p_actions, v_pc + 1, p_stop) then
+        if auth.uid() is not null then
+          v_steps := v_steps || app.ai_step_session_skips(p_actions, v_pc + 1, p_stop);
+          exit;
+        end if;
+        perform app.ai_step_pause(p_auto, p_entity_id, p_run, p_actions, v_pc + 1, p_stop, v_ai ->> 'step_key');
+        return jsonb_build_object('steps', v_steps, 'waiting', true);
+      end if;
       v_pc := v_pc + 1;
 
     elsif v_type = 'run_automation' then
@@ -1298,6 +1453,7 @@ begin
   -- resumed after a wait keeps its first row)
   if v_row.created_at < now() - interval '24 hours' then
     perform app.ai_step_mark(v_org, v_row.run_id, v_row.step_key, 'refused', 'stale_event');
+    perform app.ai_step_release(v_org, v_row.run_id, v_row.step_key);
     return jsonb_build_object('refused', 'stale_event');
   end if;
 
@@ -1305,6 +1461,7 @@ begin
   if v_judge ? 'refused' then
     -- review L6: every refusal is marked on the run's log, 'invalid' too
     perform app.ai_step_mark(v_org, v_row.run_id, v_row.step_key, 'refused', v_judge ->> 'refused');
+    perform app.ai_step_release(v_org, v_row.run_id, v_row.step_key);
     return jsonb_build_object('refused', v_judge ->> 'refused');
   end if;
   v_step := v_judge -> 'step';
@@ -1324,6 +1481,7 @@ begin
   select * into v_m from app.ai_usage_months where organization_id = v_org and month = v_month for update;
   if v_cap is not null and v_m.automation_credits + v_credits > v_cap then
     perform app.ai_step_mark(v_org, v_row.run_id, v_row.step_key, 'refused', 'cap');
+    perform app.ai_step_release(v_org, v_row.run_id, v_row.step_key);
     return jsonb_build_object('refused', 'cap');
   end if;
   update app.ai_usage_months set automation_credits = automation_credits + v_credits
@@ -1433,6 +1591,7 @@ begin
   select * into v_usage from public.ai_usage_log l where l.organization_id = v_org and l.id = v_row.usage_id for update;
   if v_usage.id is null or v_usage.outcome <> 'pending' then
     perform app.ai_step_mark(v_org, v_row.run_id, v_row.step_key, 'failed', 'expired');
+    perform app.ai_step_release(v_org, v_row.run_id, v_row.step_key);
     return jsonb_build_object('status', 'failed', 'code', 'expired');
   end if;
   update public.ai_usage_log
@@ -1450,12 +1609,14 @@ begin
     -- delta N5: an input too large never fits: final, nothing sent, the credit back
     if p_code = 'input_too_large' then
       perform app.ai_step_mark(v_org, v_row.run_id, v_row.step_key, 'failed', 'input_too_large');
+      perform app.ai_step_release(v_org, v_row.run_id, v_row.step_key);
       return jsonb_build_object('status', 'failed', 'code', 'input_too_large');
     end if;
     return jsonb_build_object('status', 'retry');
   end if;
   if p_outcome <> 'ok' then
     perform app.ai_step_mark(v_org, v_row.run_id, v_row.step_key, 'failed', p_outcome);
+    perform app.ai_step_release(v_org, v_row.run_id, v_row.step_key);
     return jsonb_build_object('status', 'failed', 'code', p_outcome);
   end if;
 
@@ -1468,6 +1629,7 @@ begin
   get diagnostics v_locked = row_count;
   if v_locked = 0 then
     perform app.ai_step_mark(v_org, v_row.run_id, v_row.step_key, 'refused', 'record_gone');
+    perform app.ai_step_release(v_org, v_row.run_id, v_row.step_key);
     return jsonb_build_object('status', 'refused', 'code', 'record_gone');
   end if;
 
@@ -1475,12 +1637,14 @@ begin
   v_judge := app.ai_step_judge(v_row);
   if v_judge ? 'refused' then
     perform app.ai_step_mark(v_org, v_row.run_id, v_row.step_key, 'refused', v_judge ->> 'refused');
+    perform app.ai_step_release(v_org, v_row.run_id, v_row.step_key);
     return jsonb_build_object('status', 'refused', 'code', v_judge ->> 'refused');
   end if;
   v_step := v_judge -> 'step';
   v_text := app.ai_step_mention_plain(app.ai_step_clean_text(p_text));
   if v_text = '' then
     perform app.ai_step_mark(v_org, v_row.run_id, v_row.step_key, 'refused', 'empty');
+    perform app.ai_step_release(v_org, v_row.run_id, v_row.step_key);
     return jsonb_build_object('status', 'refused', 'code', 'empty');
   end if;
   if v_step ->> 'target' <> 'note' then
@@ -1492,6 +1656,7 @@ begin
       v_value := btrim(regexp_replace(v_value, '^["''״`]+|["''״`.]+$', '', 'g'));
       if v_value = '' or not coalesce(v_def.options, '[]'::jsonb) @> jsonb_build_array(v_value) then
         perform app.ai_step_mark(v_org, v_row.run_id, v_row.step_key, 'refused', 'not_an_option');
+        perform app.ai_step_release(v_org, v_row.run_id, v_row.step_key);
         return jsonb_build_object('status', 'refused', 'code', 'not_an_option');
       end if;
     elsif v_def.field_type = 'text' then
@@ -1501,6 +1666,7 @@ begin
     end if;
     if not app.custom_value_ok(v_def.field_type, v_def.options, to_jsonb(v_value)) then
       perform app.ai_step_mark(v_org, v_row.run_id, v_row.step_key, 'refused', 'field_value');
+      perform app.ai_step_release(v_org, v_row.run_id, v_row.step_key);
       return jsonb_build_object('status', 'refused', 'code', 'field_value');
     end if;
   end if;
@@ -1563,15 +1729,18 @@ begin
   perform set_config('app.automation_run_id', '', true);
   if v_text is null then
     perform app.ai_step_mark(v_org, v_row.run_id, v_row.step_key, 'refused', 'write_failed');
+    perform app.ai_step_release(v_org, v_row.run_id, v_row.step_key);
     return jsonb_build_object('status', 'refused', 'code', 'write_failed');
   end if;
   -- review L2: nothing written (the row left between the lock and the write cannot happen, but a write that changed no row
   -- is never reported done)
   if v_written <> 1 then
     perform app.ai_step_mark(v_org, v_row.run_id, v_row.step_key, 'refused', 'record_gone');
+    perform app.ai_step_release(v_org, v_row.run_id, v_row.step_key);
     return jsonb_build_object('status', 'refused', 'code', 'record_gone');
   end if;
   perform app.ai_step_mark(v_org, v_row.run_id, v_row.step_key, 'done', null);
+  perform app.ai_step_release(v_org, v_row.run_id, v_row.step_key);
   return jsonb_build_object('status', 'done');
 end;
 $$;
@@ -1612,5 +1781,309 @@ revoke all on function app.audit_log_ai_step() from public, anon, authenticated,
 
 create or replace trigger audit_log_ai_step before insert on public.audit_log
   for each row execute function app.audit_log_ai_step();
+
+
+-- ----------------------------------------------------------------------------
+-- AUT-14 (719) ב: the waits machinery knows the AI step's wait
+-- ----------------------------------------------------------------------------
+-- 021463's body (marked): the AI wait's backstop, and no automation_flows needed for it
+create or replace function app.automation_resume_wait(p_wait uuid) returns text
+language plpgsql security definer
+set search_path = ''
+as $$
+declare
+  v_wait app.automation_waits%rowtype;
+  v_auto public.automations%rowtype;
+  v_run public.automation_runs%rowtype;
+  v_record jsonb;
+  v_from integer;
+  v_stop integer;
+  v_note jsonb;
+  v_result jsonb;
+  v_steps jsonb;
+  v_ok integer;
+  v_total integer;
+  v_status text;
+  v_slot integer;
+  v_labelled boolean;
+  v_ai_state text;
+begin
+  select * into v_wait from app.automation_waits w
+   where w.id = p_wait and w.ended_at is null
+     and ((w.kind = 'time' and w.resume_at <= now()) or (w.kind = 'until' and w.next_check_at <= now()))
+   for update skip locked;
+  if not found then
+    return null;
+  end if;
+  -- AUT-14 (719) ב: a wait for an AI step's result. When its deadline came while the step had not ended (the job died, no
+  -- provider), the step ends 'failed' with code 'timeout' on the run's log, and the rest of the run goes on
+  if v_wait.ai_step_key is not null then
+    -- the step's row locked first, then judged: a step that ended meanwhile is never overwritten
+    select s.state into v_ai_state from app.ai_step_jobs s
+     where s.run_id = v_wait.run_id and s.step_key = v_wait.ai_step_key and s.organization_id = v_wait.organization_id
+     for update;
+    if v_ai_state = 'queued' then
+      perform app.ai_step_mark(v_wait.organization_id, v_wait.run_id, v_wait.ai_step_key, 'failed', 'timeout');
+    end if;
+  end if;
+  select * into v_run from public.automation_runs r where r.organization_id = v_wait.organization_id and r.id = v_wait.run_id;
+  select * into v_auto from public.automations a where a.organization_id = v_wait.organization_id and a.id = v_wait.automation_id;
+  if v_run.id is null or v_auto.id is null then
+    update app.automation_waits set ended_at = now(), end_reason = 'rule_off' where id = v_wait.id;
+    return 'ended';
+  end if;
+  -- the reasons to stop: the rule is off (a rule switched off stops its waiting runs), the business cannot write or lost the
+  -- key, the record is gone or in the recycle bin
+  if not v_auto.is_active then
+    perform app.automation_wait_end(v_wait, 'rule_off');
+    return 'ended';
+  end if;
+  if not app.org_writable(v_wait.organization_id) then
+    perform app.automation_wait_end(v_wait, 'org_closed');
+    return 'ended';
+  end if;
+  -- AUT-14: a wait for an AI step's result is internal, in every plan (no automation_flows), unless the run's copy holds
+  -- waits or branches: a flow rule whose business lost the key ends 'feature_off' like any wait
+  if ((v_wait.ai_step_key is null or app.automation_has_flow_blocks(v_wait.actions))
+      and not app.org_has_feature(v_wait.organization_id, 'automation_flows'))
+     or not app.automation_trigger_flags_ok(v_wait.organization_id, v_wait.trigger_type) then
+    perform app.automation_wait_end(v_wait, 'feature_off');
+    return 'ended';
+  end if;
+  v_record := app.automation_record(v_wait.entity_type, v_wait.organization_id, v_wait.entity_id);
+  if v_record is null or (v_record ->> 'deleted_at') is not null then
+    perform app.automation_wait_end(v_wait, 'record_gone');
+    return 'ended';
+  end if;
+
+  if v_wait.kind = 'time' then
+    v_from := v_wait.next_pc;
+    v_stop := v_wait.next_stop;
+    v_note := '[]'::jsonb;
+  elsif app.automation_conditions_match(v_record, v_wait.conditions) then
+    v_from := v_wait.next_pc;
+    v_stop := v_wait.next_stop;
+    v_note := jsonb_build_array(jsonb_build_object('action', 'wait', 'status', 'ok', 'held', true));
+  elsif v_wait.resume_at <= now() then
+    -- (577) ב: the wait ended without the conditions holding: the otherwise section, then the run ends
+    v_note := jsonb_build_array(jsonb_build_object('action', 'wait', 'status', 'ok', 'held', false));
+    v_from := v_wait.else_pc;
+    v_stop := v_wait.else_stop;
+  else
+    -- the back-off: 15 minutes after the first check, then hourly, never past the deadline
+    update app.automation_waits
+       set checks = checks + 1,
+           next_check_at = least(resume_at, now() + case when checks = 0 then interval '15 minutes' else interval '1 hour' end)
+     where id = v_wait.id;
+    return 'checked';
+  end if;
+
+  -- owner (596) ב: after a wait, when a step is left to run (v_from is set: the steps after the wait, or the otherwise
+  -- section of an until-wait), a lead must not be converted or in a status of kind converted or disqualified (else
+  -- 'record_closed') and the rule's own conditions must still hold (as app.retry_automation_run judges them; else
+  -- 'conditions'); the run then stops. When nothing is left to run (an until-wait past its deadline without its condition
+  -- and without an otherwise section, or a wait that is the last step) neither is judged and the run ends as before. An
+  -- until-wait judges its own condition above, as before; a check that finds it not yet held returned above.
+  -- owner (597) ב: a lead in a status of kind disqualified goes on when the rule starts from a disqualification or its
+  -- conditions require a disqualified status (app.automation_wait_keeps_disqualified); a converted lead always stops.
+  -- owner (598) ב: the rule's conditions are judged without their working-hours and weekday items
+  -- (app.automation_conditions_untimed); everywhere else they are judged as before.
+  if v_from is not null and v_wait.entity_type = 'lead'
+     and ((v_record ->> 'converted_at') is not null
+          or exists (select 1 from public.lead_statuses s
+                      where s.organization_id = v_wait.organization_id
+                        and s.id = (v_record ->> 'status_id')::uuid
+                        and (s.kind = 'converted'
+                             or (s.kind = 'disqualified'
+                                 and not app.automation_wait_keeps_disqualified(v_wait.organization_id, v_wait.trigger_type,
+                                                                                v_wait.trigger_config, v_auto.conditions))))) then
+    perform app.automation_wait_end(v_wait, 'record_closed');
+    return 'ended';
+  end if;
+  -- owner (662) א: a deal in a stage of kind lost stops the same way, unless the rule starts from the loss or its
+  -- conditions require a lost deal (app.automation_wait_keeps_lost)
+  if v_from is not null and v_wait.entity_type = 'deal'
+     and app.automation_stage_lost(v_wait.organization_id, v_record ->> 'stage_id')
+     and not app.automation_wait_keeps_lost(v_wait.organization_id, v_wait.trigger_type, v_wait.trigger_config,
+                                            v_auto.conditions) then
+    perform app.automation_wait_end(v_wait, 'record_closed');
+    return 'ended';
+  end if;
+  if v_from is not null and not app.automation_conditions_match(v_record, app.automation_conditions_untimed(v_auto.conditions)) then
+    perform app.automation_wait_end(v_wait, 'conditions');
+    return 'ended';
+  end if;
+
+  update app.automation_waits set ended_at = now(), end_reason = 'resumed' where id = v_wait.id;
+  -- the run's version of the steps (579 א) and the trigger it started with, with the rule's own identity
+  v_auto.actions := v_wait.actions;
+  v_auto.trigger_type := v_wait.trigger_type;
+  v_auto.trigger_config := v_wait.trigger_config;
+  perform set_config('app.automation_running', 'on', true);
+  perform set_config('app.automation_chain', coalesce(v_run.chain, jsonb_build_array(v_run.automation_id::text))::text, true);
+  perform set_config('app.automation_chain_parent', '', true);
+  perform set_config('app.automation_run_id', v_run.id::text, true);
+  v_slot := (txid_current() % 65536)::integer;
+  perform 1 from app.automation_rule_runs where slot = v_slot for update skip locked;
+  v_labelled := found;
+  if v_labelled then
+    update app.automation_rule_runs
+       set txid = txid_current(), organization_id = v_auto.organization_id, rule_id = v_auto.id
+     where slot = v_slot;
+  end if;
+  if v_from is null then
+    v_result := jsonb_build_object('steps', '[]'::jsonb, 'waiting', false);
+  else
+    v_result := app.automation_flow_exec(v_auto, v_wait.entity_id, v_run.id, v_wait.actions, v_from, v_stop);
+  end if;
+  if v_labelled then
+    update app.automation_rule_runs set rule_id = null where slot = v_slot and txid = txid_current();
+  end if;
+  perform set_config('app.automation_running', 'off', true);
+  perform set_config('app.automation_chain', '', true);
+  perform set_config('app.automation_run_id', '', true);
+
+  v_steps := coalesce(v_run.steps, '[]'::jsonb) || v_note || coalesce(v_result -> 'steps', '[]'::jsonb);
+  select count(*) filter (where s ->> 'status' = 'ok'), count(*) into v_ok, v_total from jsonb_array_elements(v_steps) s;
+  v_status := case when coalesce((v_result ->> 'waiting')::boolean, false) then 'waiting'
+                   when v_ok = v_total then 'success' when v_ok = 0 then 'failed' else 'partial' end;
+  update public.automation_runs set steps = v_steps, status = v_status where id = v_run.id;
+  return v_status;
+end;
+$$;
+revoke all on function app.automation_resume_wait(uuid) from public, anon, authenticated, service_role;
+
+-- 021420's body (marked): an AI wait is ended here only when its business cannot write or its rule is off
+create or replace function app.resume_automation_waits(p_per_org integer default 100, p_limit integer default 1000) returns integer
+language plpgsql security definer
+set search_path = ''
+as $$
+declare
+  v_wait app.automation_waits%rowtype;
+  v_id uuid;
+  v_count integer := 0;
+  v_done integer := 0;
+  v_start timestamptz := clock_timestamp();
+begin
+  -- the waits of rules switched off, of businesses that cannot write or lost the key (whenever they were due); the business
+  -- checks run once per business that has open waits
+  -- driven from the rules (a small table) through the open-waits index, never a scan of every open wait
+  for v_wait in
+    select w.* from public.automations a
+      join app.automation_waits w on w.organization_id = a.organization_id and w.automation_id = a.id and w.ended_at is null
+     where not a.is_active
+        -- AUT-14: a wait for an AI step's result over a plain list needs no automation_flows: only a business that cannot
+        -- write ends it here; one over waits or branches ends like any wait
+        or (w.ai_step_key is not null and not app.automation_has_flow_blocks(w.actions) and not app.org_writable(w.organization_id))
+        or (w.ai_step_key is null or app.automation_has_flow_blocks(w.actions)) and a.organization_id in (
+             select o.organization_id
+               from (select distinct a2.organization_id from public.automations a2
+                      where exists (select 1 from app.automation_waits x
+                                     where x.organization_id = a2.organization_id and x.automation_id = a2.id and x.ended_at is null)) o
+              where not app.org_writable(o.organization_id) or not app.org_has_feature(o.organization_id, 'automation_flows'))
+     order by w.created_at
+     limit p_limit
+     for update of w skip locked
+  loop
+    exit when clock_timestamp() - v_start > interval '60 seconds';
+    begin
+      perform app.automation_wait_end(v_wait,
+        case when not exists (select 1 from public.automations a where a.organization_id = v_wait.organization_id and a.id = v_wait.automation_id and a.is_active)
+             then 'rule_off'
+             when not app.org_writable(v_wait.organization_id) then 'org_closed'
+             else 'feature_off' end);
+    exception when others then
+      raise warning 'automation wait % could not be ended: %', v_wait.id, sqlerrm;
+    end;
+  end loop;
+
+  -- first the waits whose time came (fixed waits; until-waits at their deadline), then the condition checks with what is
+  -- left of the pass; at most p_per_org per business in each part
+  for v_id in
+    select u.id from (
+      (select 1 as part, x.id, x.due from (
+         select w.id, w.resume_at as due,
+                row_number() over (partition by w.organization_id order by w.resume_at, w.id) as n
+           from app.automation_waits w
+          where w.ended_at is null and w.resume_at <= now() and (w.kind = 'time' or w.next_check_at <= now())
+       ) x
+        where x.n <= p_per_org
+        order by x.due, x.id
+        limit p_limit)
+      union all
+      (select 2 as part, y.id, y.due from (
+         select w.id, w.next_check_at as due,
+                row_number() over (partition by w.organization_id order by w.next_check_at, w.id) as n
+           from app.automation_waits w
+          where w.ended_at is null and w.kind = 'until' and w.next_check_at <= now() and w.resume_at > now()
+       ) y
+        where y.n <= p_per_org
+        order by y.due, y.id
+        limit p_limit)
+    ) u
+    order by u.part, u.due, u.id
+  loop
+    exit when v_done >= p_limit or clock_timestamp() - v_start > interval '60 seconds';
+    v_done := v_done + 1;
+    begin
+      if app.automation_resume_wait(v_id) is not null then
+        v_count := v_count + 1;
+      end if;
+    exception when others then
+      raise warning 'automation wait % failed: %', v_id, sqlerrm;
+      -- the attempt counts (its changes were rolled back); 3 errors end the wait
+      begin
+        update app.automation_waits w
+           set attempts = w.attempts + 1,
+               next_check_at = now() + interval '15 minutes',
+               resume_at = case when w.kind = 'time' then now() + interval '15 minutes' else w.resume_at end
+         where w.id = v_id;
+        select * into v_wait from app.automation_waits w where w.id = v_id;
+        if v_wait.attempts >= 3 then
+          perform app.automation_wait_end(v_wait, 'error');
+        end if;
+      exception when others then
+        raise warning 'automation wait % could not be recorded: %', v_id, sqlerrm;
+      end;
+    end;
+  end loop;
+  return v_count;
+end;
+$$;
+
+-- 021417's body (marked): a run that waited for an AI result is not retried
+create or replace function app.automation_runs_retry_plan() returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+declare
+  v_trigger text;
+  v_config jsonb;
+  v_actions jsonb;
+begin
+  if new.status in ('failed', 'partial') and new.retry_count = 0 and new.next_retry_at is null and new.retry_note is null
+     and new.run_key not like 'manual:%' and new.run_key not like 'chain:%' and old.status is distinct from new.status then
+    select a.trigger_type, a.trigger_config, a.actions into v_trigger, v_config, v_actions from public.automations a
+     where a.organization_id = new.organization_id and a.id = new.automation_id;
+    -- AUT-14 (719) ב: a run that waited for an AI step's result is not retried step by step either (its log is no longer
+    -- one entry per step of the rule)
+    if exists (select 1 from app.automation_waits w where w.organization_id = new.organization_id and w.run_id = new.id) then
+      return new;
+    end if;
+    -- AUT-12 / AUT-10: a rule with a wait or a branch is not retried step by step
+    if jsonb_typeof(v_actions) = 'array'
+       and exists (select 1 from jsonb_array_elements(v_actions) s
+                    where s ->> 'type' in ('wait', 'wait_else', 'wait_end', 'branch_if', 'branch_elif', 'branch_else', 'branch_end')) then
+      return new;
+    end if;
+    new.event_facts := app.automation_run_facts(v_trigger, v_config, new.entity_type, new.organization_id, new.entity_id, new.run_key);
+    if new.event_facts is not null then
+      new.next_retry_at := now() + app.automation_retry_delay(0);
+    end if;
+  end if;
+  return new;
+end;
+$$;
+revoke all on function app.automation_runs_retry_plan() from public, anon, authenticated, service_role;
 
 notify pgrst, 'reload schema';

@@ -437,6 +437,7 @@ const RERUN = [
   migrationFile("_ai_summary_note_rules.sql"),
   // AUT-14 (707) א redefines the job kinds, the payload check and the automation flow functions last (the AI step)
   migrationFile("_ai_automation_step.sql"),
+  migrationFile("_ai_step_wait_fk_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
