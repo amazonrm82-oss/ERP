@@ -1244,6 +1244,27 @@ and build this CRM here instead. The old code is preserved on the branch
   להפיק אותו ידנית" to `notify_user_id` and active owners/admins (`recurring_cycle:closed` tells nobody); a payment link's maker (else
   owners/admins) is told through `app.payment_link_notice`, never for an erased customer, `invoice:payment_changed` or
   `invoice:order_cancelled`. Errors are caught with one warning except 40P01/40001/55P03.
+  In use (AUT-14, owner 11 December 2026, answers (700) א, (701) ב, (707) א; migration 021483; an independent review and two delta
+  reviews): the OPS-04 worker (same route and secret) claims `ai.step` (payload `{automation_id, run_id, step_key, entity_type,
+  record_id}` only; `step_key` = md5 of which of the rule's identical steps it is and its JSON, so an AUT-06 retry keeps the rule's
+  key), queued by an automation's AI step through `app.automation_ai_step`, once per run and step, only while a worker asked for the
+  kind in the last day (while an AI provider is configured the worker asks at the start of every run and hands back uncounted any job
+  claimed then), AI is on and open (`app.ai_processor_in_force`), the business is writable and not in sensitive mode (PRV-05; questions
+  716-720 built as (א)). The worker runs it in its own pass after the import/export pass (3 side by side, batches started for at most 8 s
+  and only in the run's first 60 s) and with the service key calls only `claim_jobs`/`finish_job` and `public.ai_step_compose()` /
+  `public.ai_step_record()` (service_role, the live lease). Compose refuses a step queued more than 24 hours ago (`stale_event`), judges
+  again the rule, the step by its key, the record (lead, contact or deal, not in the bin), AI, the gate, writability, sensitive mode and
+  the target field, expires stale reservations, takes one credit from the automations' monthly cap (`app.ai_automation_cap` = 20% of the
+  business's AI credits, counted apart in `app.ai_usage_months.automation_credits`; one `system` notice to active owners/admins at 100%)
+  and answers the record's own facts only (`app.ai_step_record_facts`: no phone or email, no sensitive custom fields, no private
+  entries); every refusal is marked on the run's log. Record finishes the usage row (`not_sent` gives the credit back; `not_sent` with
+  `input_too_large` ends the step when the record cannot fit the model's input, never cut from its start), locks the record row, judges
+  everything again, flattens mention tokens and writes as the automation an `automation_note` beginning "נוצר ב-AI", a text field
+  prefixed "נוצר ב-AI", or a classification (an existing option only, plus a note "נוצר ב-AI: <field> סווג כ-<option>"); it counts the
+  written row and re-raises 40P01/40001/55P03 so the job retries; the audit entry carries `changes.ai_step`. Nothing is ever sent to a
+  customer. Pinned by md5 in test 470 (18 functions); a change needs a fresh review. Accepted (review): a failed release of the early
+  claim can cost a job one try (rare); a classification shows the model only a field's first 100 options. The advisor's finding on
+  `app.ai_step_jobs` is expected.
   In use (FLD-12 follow-up, owner 29 and 30 November 2026, answers (540) ב, (542) ב, (543) ב, (547) ב; migration 021410, applied in six
   statement-boundary parts by the lead with the owner's approval of 30 November 2026 and md5 checked (37 functions); an independent review
   and three delta reviews): two OPS-04 job kinds done wholly in the database, `computed.refresh` (payload `{object_type}`) and
