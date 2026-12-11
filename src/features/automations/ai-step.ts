@@ -111,4 +111,7 @@ const AI_STEP_REFUSALS: Record<string, string> = {
   not_an_option: "המודל לא בחר אחת מהאפשרויות של השדה.",
   field_value: "התשובה לא מתאימה לשדה.",
   write_failed: "השמירה ברשומה נכשלה.",
+  stale_event: "עבר יותר מיום מאז שהאוטומציה רצה.",
+  sensitive_mode: "מצב רגיש פעיל בעסק, ולכן לא נשלח מידע ל-AI.",
+  invalid: "הצעד לא תקין.",
 };

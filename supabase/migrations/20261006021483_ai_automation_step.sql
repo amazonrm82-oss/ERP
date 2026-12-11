@@ -259,10 +259,18 @@ revoke all on function app.job_kinds() from public, anon, authenticated;
 
 insert into app.job_kind_seen (kind) select k from unnest(app.job_kinds()) k on conflict (kind) do nothing;
 
+-- the step's key: its place in the rule's list (1-based) and its JSON (review L6)
+create or replace function app.ai_step_key(p_index integer, p_step jsonb) returns text
+language sql immutable
+set search_path = ''
+as $$ select md5(p_index::text || ':' || p_step::text) $$;
+revoke all on function app.ai_step_key(integer, jsonb) from public, anon, authenticated, service_role;
+
 -- ----------------------------------------------------------------------------
 -- The engine's step: queue one ai.step job (once per run and step), or say why not
 -- ----------------------------------------------------------------------------
-create or replace function app.automation_ai_step(p_auto public.automations, p_step jsonb, p_entity_id uuid, p_run uuid) returns jsonb
+create or replace function app.automation_ai_step(p_auto public.automations, p_step jsonb, p_entity_id uuid, p_run uuid,
+                                                  p_index integer) returns jsonb
 language plpgsql security definer
 set search_path = ''
 as $$
@@ -279,7 +287,7 @@ begin
   if p_auto.entity_type not in ('lead', 'contact', 'deal') then
     raise exception 'an AI step runs on a lead, a contact or a deal';
   end if;
-  if not app.automation_ai_step_shape_ok(p_step) or p_run is null then
+  if not app.automation_ai_step_shape_ok(p_step) or p_run is null or p_index is null or p_index < 1 then
     raise exception 'the AI step is not valid';
   end if;
   v_record := app.automation_record(p_auto.entity_type, v_org, p_entity_id);
@@ -292,7 +300,8 @@ begin
   if app.ai_step_target_problem(v_org, p_auto.entity_type, p_step) is not null then
     raise exception 'the AI step''s field does not fit';
   end if;
-  v_key := md5(p_step::text);
+  -- review L6: the step's place in the rule's list is in its key, so two identical steps are two steps
+  v_key := app.ai_step_key(p_index, p_step);
 
   -- nothing is queued while the step could not run; the step is done with a warning (never retried by AUT-06)
   if not app.ai_enabled(v_org) then
@@ -301,6 +310,13 @@ begin
     v_warning := 'AI is not open yet';
   elsif not app.org_writable(v_org) then
     v_warning := 'the business cannot write';
+  elsif app.org_sensitive_mode(v_org) then
+    -- review L5 (PRV-05): there is no person to log a view against, so nothing is sent while sensitive mode is on
+    v_warning := 'sensitive mode is on in this business';
+  elsif not exists (select 1 from app.job_kind_seen s
+                     where s.kind = 'ai.step' and s.last_claimed_at > now() - interval '1 day') then
+    -- review M4 (c): no worker asked for ai.step in the last day (no AI provider): queue nothing
+    v_warning := 'no AI provider';
   else
     v_cap := app.ai_automation_cap(v_org);
     v_credits := (app.ai_automation_action_credits() ->> case p_step ->> 'mode' when 'classify' then 'automation_classify'
@@ -331,7 +347,7 @@ begin
   return jsonb_build_object('action', 'ai_step', 'status', 'ok', 'ai', 'queued', 'step_key', v_key);
 end;
 $$;
-revoke all on function app.automation_ai_step(public.automations, jsonb, uuid, uuid) from public, anon, authenticated, service_role;
+revoke all on function app.automation_ai_step(public.automations, jsonb, uuid, uuid, integer) from public, anon, authenticated, service_role;
 
 -- 021420's body; an ai_step is taken out of the plain batches like run_automation (AUT-14)
 CREATE OR REPLACE FUNCTION app.automation_run_steps(p_auto automations, p_entity_id uuid, p_run uuid)
@@ -344,13 +360,14 @@ declare
   v_steps jsonb := '[]'::jsonb;
   v_batch jsonb := '[]'::jsonb;
   v_action jsonb;
+  v_index bigint;
   v_sub public.automations;
 begin
   -- AUT-10: waits and branches
   if app.automation_has_flow_blocks(p_auto.actions) then
     return app.automation_flow_exec(p_auto, p_entity_id, p_run, p_auto.actions, 1, null);
   end if;
-  for v_action in select * from jsonb_array_elements(case when jsonb_typeof(p_auto.actions) = 'array' then p_auto.actions else '[]'::jsonb end) loop
+  for v_action, v_index in select x.a, x.o from jsonb_array_elements(case when jsonb_typeof(p_auto.actions) = 'array' then p_auto.actions else '[]'::jsonb end) with ordinality x(a, o) loop
     if v_action ->> 'type' in ('run_automation', 'ai_step') then
       if jsonb_array_length(v_batch) > 0 then
         v_sub := p_auto;
@@ -361,7 +378,7 @@ begin
       if v_action ->> 'type' = 'ai_step' then
         -- AUT-14: one ai.step job, once per run and step
         begin
-          v_steps := v_steps || jsonb_build_array(app.automation_ai_step(p_auto, v_action, p_entity_id, p_run));
+          v_steps := v_steps || jsonb_build_array(app.automation_ai_step(p_auto, v_action, p_entity_id, p_run, v_index::integer));
         exception when others then
           v_steps := v_steps || jsonb_build_array(jsonb_build_object('action', 'ai_step', 'status', 'error', 'error', left(sqlerrm, 300)));
         end;
@@ -508,7 +525,7 @@ begin
     elsif v_type = 'ai_step' then
       -- AUT-14: one ai.step job, once per run and step
       begin
-        v_steps := v_steps || jsonb_build_array(app.automation_ai_step(p_auto, v_step, p_entity_id, p_run));
+        v_steps := v_steps || jsonb_build_array(app.automation_ai_step(p_auto, v_step, p_entity_id, p_run, v_pc));
       exception when others then
         v_steps := v_steps || jsonb_build_array(jsonb_build_object('action', 'ai_step', 'status', 'error', 'error', left(sqlerrm, 300)));
       end;
@@ -971,7 +988,9 @@ begin
     return jsonb_build_object('allowed', false);
   end if;
   v_cap := app.ai_automation_cap(p_org);
-  return jsonb_build_object('allowed', true, 'available', v_cap is null or v_cap > 0, 'enabled', app.ai_enabled(p_org))
+  -- review L5: 'sensitive' = sensitive mode is on, so the builder says an AI step sends nothing while it is
+  return jsonb_build_object('allowed', true, 'available', v_cap is null or v_cap > 0, 'enabled', app.ai_enabled(p_org),
+                            'sensitive', app.org_sensitive_mode(p_org))
     || case when app.is_admin(p_org) then jsonb_build_object(
          'cap', v_cap,
          'used', coalesce((select m.automation_credits from app.ai_usage_months m
@@ -1079,6 +1098,26 @@ revoke all on function app.ai_step_record_facts(uuid, text, uuid) from public, a
 
 -- the model's text as it may be stored: \r folded to \n, controls (other than \n and \t) and invisible / direction marks
 -- removed, trimmed
+-- review L7: a mention token (@[Name](user:<uuid>), REC-02's grammar = app.mention_ids) in the model's text becomes plain
+-- "@Name" (WA-01's plainMentions), repeated until no token is left, so a saved note or field never mentions anyone
+create or replace function app.ai_step_mention_plain(p_text text) returns text
+language plpgsql immutable
+set search_path = ''
+as $$
+declare
+  v_text text := p_text;
+  v_i integer := 0;
+begin
+  while v_text is not null and cardinality(app.mention_ids(v_text)) > 0 and v_i < 50 loop
+    v_text := regexp_replace(v_text,
+      '@\[([^]\n]{1,100})\]\(user:[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\)', '@\1', 'g');
+    v_i := v_i + 1;
+  end loop;
+  return v_text;
+end;
+$$;
+revoke all on function app.ai_step_mention_plain(text) from public, anon, authenticated, service_role;
+
 create or replace function app.ai_step_clean_text(p_text text) returns text
 language sql immutable
 set search_path = ''
@@ -1126,9 +1165,10 @@ begin
   if v_auto.id is null or not v_auto.is_active or v_auto.entity_type <> p_row.entity_type then
     return jsonb_build_object('refused', 'rule_changed');
   end if;
-  select a into v_step
-    from jsonb_array_elements(case when jsonb_typeof(v_auto.actions) = 'array' then v_auto.actions else '[]'::jsonb end) a
-   where a ->> 'type' = 'ai_step' and md5(a::text) = p_row.step_key
+  select x.a into v_step
+    from jsonb_array_elements(case when jsonb_typeof(v_auto.actions) = 'array' then v_auto.actions else '[]'::jsonb end)
+         with ordinality x(a, o)
+   where x.a ->> 'type' = 'ai_step' and app.ai_step_key(x.o::integer, x.a) = p_row.step_key
    limit 1;
   if v_step is null or not app.automation_ai_step_shape_ok(v_step) then
     return jsonb_build_object('refused', 'rule_changed');
@@ -1150,6 +1190,9 @@ begin
   end if;
   if not app.org_writable(p_row.organization_id) then
     return jsonb_build_object('refused', 'read_only');
+  end if;
+  if app.org_sensitive_mode(p_row.organization_id) then
+    return jsonb_build_object('refused', 'sensitive_mode');
   end if;
   if app.ai_step_target_problem(p_row.organization_id, p_row.entity_type, v_step) is not null then
     return jsonb_build_object('refused', 'field_gone');
@@ -1205,15 +1248,29 @@ begin
   if v_row.composed_lease is not distinct from p_lease then
     return jsonb_build_object('refused', 'composed');
   end if;
+  -- review M4 (d): a run more than a day old is not acted on any more
+  if not exists (select 1 from public.automation_runs r
+                  where r.organization_id = v_org and r.id = v_row.run_id and r.created_at > now() - interval '24 hours') then
+    perform app.ai_step_mark(v_org, v_row.run_id, v_row.step_key, 'refused', 'stale_event');
+    return jsonb_build_object('refused', 'stale_event');
+  end if;
 
   v_judge := app.ai_step_judge(v_row);
   if v_judge ? 'refused' then
-    if v_judge ->> 'refused' <> 'invalid' then
-      perform app.ai_step_mark(v_org, v_row.run_id, v_row.step_key, 'refused', v_judge ->> 'refused');
-    end if;
+    -- review L6: every refusal is marked on the run's log, 'invalid' too
+    perform app.ai_step_mark(v_org, v_row.run_id, v_row.step_key, 'refused', v_judge ->> 'refused');
     return jsonb_build_object('refused', v_judge ->> 'refused');
   end if;
   v_step := v_judge -> 'step';
+
+  -- review L1: an earlier lease's reservation whose record was rolled back (a lock conflict re-raised there) is ended as
+  -- that try's provider outcome: the model ran, so its credit stays counted; this lease takes its own
+  if v_row.usage_id is not null then
+    update public.ai_usage_log set outcome = 'provider_error', finished_at = now()
+     where organization_id = v_org and id = v_row.usage_id and outcome = 'pending';
+  end if;
+  -- review L3: reservations left pending past their window go back first, as public.ai_credit_take does
+  perform app.ai_usage_expire(v_org, 200);
 
   -- (701) ב: the automation cap, under the month row's lock (the persons' quota is not touched)
   v_action := case v_step ->> 'mode' when 'classify' then 'automation_classify' else 'automation_summary' end;
@@ -1290,6 +1347,8 @@ declare
   v_slot integer;
   v_labelled boolean := false;
   v_prev_rule uuid;
+  v_written integer := 0;
+  v_locked integer;
 begin
   select * into v_job from app.jobs j where j.id = p_job for update;
   if v_job.id is null or v_job.kind <> 'ai.step' or v_job.status <> 'running' or v_job.lease_id is distinct from p_lease
@@ -1349,6 +1408,18 @@ begin
     return jsonb_build_object('status', 'failed', 'code', p_outcome);
   end if;
 
+  -- review L2: the record's row is locked before it is judged again, so nothing moves it into the bin between the judgement
+  -- and the write; a row that is gone or binned is refused here
+  v_table := app.automation_table(v_row.entity_type);
+  execute format('select 1 from public.%I where organization_id = $1 and id = $2 and deleted_at is null for no key update',
+                 v_table)
+    using v_org, v_row.record_id;
+  get diagnostics v_locked = row_count;
+  if v_locked = 0 then
+    perform app.ai_step_mark(v_org, v_row.run_id, v_row.step_key, 'refused', 'record_gone');
+    return jsonb_build_object('status', 'refused', 'code', 'record_gone');
+  end if;
+
   -- judged again before anything is written
   v_judge := app.ai_step_judge(v_row);
   if v_judge ? 'refused' then
@@ -1356,7 +1427,7 @@ begin
     return jsonb_build_object('status', 'refused', 'code', v_judge ->> 'refused');
   end if;
   v_step := v_judge -> 'step';
-  v_text := app.ai_step_clean_text(p_text);
+  v_text := app.ai_step_mention_plain(app.ai_step_clean_text(p_text));
   if v_text = '' then
     perform app.ai_step_mark(v_org, v_row.run_id, v_row.step_key, 'refused', 'empty');
     return jsonb_build_object('status', 'refused', 'code', 'empty');
@@ -1400,24 +1471,37 @@ begin
      where slot = v_slot;
   end if;
   begin
-    if v_step ->> 'target' = 'note' then
+    if v_step ->> 'target' <> 'note' then
+      execute format(
+        'update public.%I set custom_fields = coalesce(custom_fields, ''{}''::jsonb) || jsonb_build_object($1, $2::text)
+          where organization_id = $3 and id = $4 and deleted_at is null', v_table)
+        using v_def.key, v_value, v_org, v_row.record_id;
+      get diagnostics v_written = row_count;
+    end if;
+    -- a summary to a note is the note; a classification also leaves one visible note (review M3), so the field's value is
+    -- marked "נוצר ב-AI" on the timeline; a summary to a field carries the mark in its value
+    if v_step ->> 'target' = 'note' or (v_step ->> 'mode' = 'classify' and v_written = 1) then
       insert into public.activities (organization_id, type, body, metadata, lead_id, contact_id, deal_id, created_by)
-      values (v_org, 'automation_note', 'נוצר ב-AI' || chr(10) || chr(10) || left(v_text, 4900),
+      values (v_org, 'automation_note',
+              case when v_step ->> 'target' = 'note' then 'נוצר ב-AI' || chr(10) || chr(10) || left(v_text, 4900)
+                   else 'נוצר ב-AI: ' || left(v_def.label, 200) || ' סווג כ-' || left(v_value, 500) end,
               jsonb_build_object('automation_id', v_row.automation_id, 'automation_name', v_judge ->> 'automation_name',
                                  'ai_step', true, 'run_id', v_row.run_id),
               case when v_row.entity_type = 'lead' then v_row.record_id end,
               case when v_row.entity_type = 'contact' then v_row.record_id end,
               case when v_row.entity_type = 'deal' then v_row.record_id end,
               null);
-    else
-      v_table := app.automation_table(v_row.entity_type);
-      execute format(
-        'update public.%I set custom_fields = coalesce(custom_fields, ''{}''::jsonb) || jsonb_build_object($1, $2::text)
-          where organization_id = $3 and id = $4 and deleted_at is null', v_table)
-        using v_def.key, v_value, v_org, v_row.record_id;
+      if v_step ->> 'target' = 'note' then
+        get diagnostics v_written = row_count;
+      end if;
     end if;
-  exception when others then
-    v_text := null;
+  exception
+    -- review L1: a lock conflict or a serialization failure is not this step's failure: the whole record is rolled back
+    -- (the usage row included) and the job is tried again under a new lease (the composer ends this lease's reservation)
+    when sqlstate '40P01' or sqlstate '40001' or sqlstate '55P03' then
+      raise;
+    when others then
+      v_text := null;
   end;
   if v_labelled then
     update app.automation_rule_runs set rule_id = v_prev_rule where slot = v_slot and txid = txid_current();
@@ -1429,6 +1513,12 @@ begin
   if v_text is null then
     perform app.ai_step_mark(v_org, v_row.run_id, v_row.step_key, 'refused', 'write_failed');
     return jsonb_build_object('status', 'refused', 'code', 'write_failed');
+  end if;
+  -- review L2: nothing written (the row left between the lock and the write cannot happen, but a write that changed no row
+  -- is never reported done)
+  if v_written <> 1 then
+    perform app.ai_step_mark(v_org, v_row.run_id, v_row.step_key, 'refused', 'record_gone');
+    return jsonb_build_object('status', 'refused', 'code', 'record_gone');
   end if;
   perform app.ai_step_mark(v_org, v_row.run_id, v_row.step_key, 'done', null);
   return jsonb_build_object('status', 'done');

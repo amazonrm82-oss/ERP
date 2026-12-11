@@ -28,15 +28,17 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.ai_step_clean_text": "e25b74144246854bb3825d7f0527d382",
   "app.ai_step_fact": "b66ed2a3676bf8544a11bff2b80bc357",
   "app.ai_step_field_types": "9ea037a4bd803ebd7bedc6bda2427079",
-  "app.ai_step_judge": "6d8e7d4e6b766363847c6c179a8d0347",
+  "app.ai_step_key": "13ad295a94dbe8544d05da67c5735255",
+  "app.ai_step_mention_plain": "8d62587335f11de399c5b23152f7c6e3",
+  "app.ai_step_judge": "6619efbd2b3674881a5443dbd454922d",
   "app.ai_step_mark": "88c11170ae7b5cb818655378684f7f07",
   "app.ai_step_record_facts": "546fe6f4352911854a216ee2865421f9",
   "app.ai_step_target_problem": "d86ee2d6f7910e2e0ea4d7857b1019a5",
   "app.audit_log_ai_step": "1531d858f9c0272c47cdfe2d8cf51391",
-  "app.automation_ai_step": "eec9bc47090e5eed92ccf75b6c5234b6",
+  "app.automation_ai_step": "36d7d1deb28f7e433810548b4fd97d27",
   "app.automation_ai_step_shape_ok": "24d1b7089fba87588d23f9ae54ff5da7",
-  "public.ai_step_compose": "b58271a150c3a39eeef0bb37063cb8b7",
-  "public.ai_step_record": "b43e987ccd380bdb2026a8faaa130d5d",
+  "public.ai_step_compose": "bd0b1a901288fc18f5ca0f5e76add104",
+  "public.ai_step_record": "9d5dc10bef9612271c8ab963a3f0ff7c",
 };
 
 /**
@@ -102,7 +104,11 @@ describe("AI step in automations (AUT-14)", () => {
     return { lead, auto, job: job as Job };
   };
 
+  // review M4 (c): a worker asked for ai.step in the last day (else the engine queues nothing)
+  const workerAsked = (when = "now()") => asAdmin((q) => q(`update app.job_kind_seen set last_claimed_at = ${when} where kind = 'ai.step'`));
+
   beforeAll(async () => {
+    await workerAsked();
     owner = await createUser("ais-owner");
     otherOwner = await createUser("ais-other");
     org = await createOrg(owner.id, "עסק צעדי AI");
@@ -195,7 +201,7 @@ describe("AI step in automations (AUT-14)", () => {
     const again = await asAdmin(async (q) =>
       (await one<{ r: Record<string, unknown> }>(
         q,
-        "select app.automation_ai_step(a, a.actions -> 0, $2, $3) as r from public.automations a where a.id = $1",
+        "select app.automation_ai_step(a, a.actions -> 0, $2, $3, 1) as r from public.automations a where a.id = $1",
         [auto, lead, job.payload.run_id],
       )).r,
     );
@@ -272,6 +278,11 @@ describe("AI step in automations (AUT-14)", () => {
       one<{ origin: string }>(q, "select payload ->> 'origin' as origin from public.outbox_events where entity_id = $1 and event_type = 'lead.updated' order by id desc limit 1", [second.lead]),
     );
     expect(event.origin).toBe("automation");
+    // review M3: the classification is marked on the timeline too (the rejected answer of the first job left nothing)
+    const notes = await asAdmin(async (q) =>
+      (await q<{ body: string; created_by: string | null }>("select body, created_by from public.activities where lead_id = any ($1) and type = 'automation_note'", [[lead, second.lead]])).rows,
+    );
+    expect(notes).toEqual([{ body: "נוצר ב-AI: שדה mood סווג כ-חם", created_by: null }]);
     await finish(second.job);
     expect(lead).not.toBe(second.lead);
     expect(auto).not.toBe(second.auto);
@@ -396,16 +407,121 @@ describe("AI step in automations (AUT-14)", () => {
     expect(summary.automation_cap).toBe(20);
     expect(summary.automation_used).toBeGreaterThan(0);
     const status = await asUser(member.id, async (q) => (await one<{ r: Record<string, unknown> }>(q, "select public.ai_automation_status($1) as r", [org])).r);
-    expect(status).toEqual({ allowed: true, available: true, enabled: true });
+    expect(status).toEqual({ allowed: true, available: true, enabled: true, sensitive: false });
     const outsider = await asUser(otherOwner.id, async (q) => (await one<{ r: Record<string, unknown> }>(q, "select public.ai_automation_status($1) as r", [org])).r);
     expect(outsider).toEqual({ allowed: false });
+  });
+
+  it("review L6: two identical steps of one rule are two steps, each with its own key", async () => {
+    const lead = await insertLead(owner.id, org, { full_name: "ליד עם שני צעדים" });
+    const step = { type: "ai_step", mode: "summarize", target: "note" };
+    const auto = await rule([step, step]);
+    const run = await runNow(auto, lead);
+    expect(run.steps).toEqual([
+      expect.objectContaining({ action: "ai_step", ai: "queued" }),
+      expect.objectContaining({ action: "ai_step", ai: "queued" }),
+    ]);
+    expect(run.steps[0].step_key).not.toBe(run.steps[1].step_key);
+    const jobs = (await claim()).filter((j) => j.payload.record_id === lead);
+    expect(jobs).toHaveLength(2);
+    // each job judges its own step by its place: both compose
+    for (const job of jobs) expect(await compose(job)).toMatchObject({ mode: "summarize" });
+    for (const job of jobs) await finish(job, false);
+  });
+
+  it("review M4 (c): while no worker asked for ai.step in the last day, nothing is queued", async () => {
+    await workerAsked("now() - interval '2 days'");
+    try {
+      const lead = await insertLead(owner.id, org, { full_name: "ליד בלי ספק" });
+      const auto = await rule([{ type: "ai_step", mode: "summarize", target: "note" }]);
+      const run = await runNow(auto, lead);
+      expect(run.steps[0]).toMatchObject({ status: "ok", warning: "no AI provider" });
+      expect(await asAdmin((q) => count(q, "select 1 from app.ai_step_jobs where record_id = $1", [lead]))).toBe(0);
+    } finally {
+      await workerAsked();
+    }
+  });
+
+  it("review M4 (d): a run more than a day old is refused stale_event, and the log says so", async () => {
+    const { lead, auto, job } = await queued([{ type: "ai_step", mode: "summarize", target: "note" }]);
+    await asAdmin((q) => q("update public.automation_runs set created_at = now() - interval '25 hours' where id = $1", [job.payload.run_id]));
+    const start = await months();
+    expect(await compose(job)).toEqual({ refused: "stale_event" });
+    expect((await months()).automation_credits).toBe(start.automation_credits);
+    expect((await runOf(auto, lead)).steps[0]).toMatchObject({ ai: "refused", ai_code: "stale_event" });
+    await finish(job, false);
+  });
+
+  it("review L2: a record binned after compose is refused record_gone at record, nothing written", async () => {
+    const { lead, job } = await queued([{ type: "ai_step", mode: "summarize", target: "cf:summary_l" }]);
+    await compose(job);
+    await asAdmin((q) => q("update public.leads set deleted_at = now() where id = $1", [lead]));
+    expect(await record(job, "ok", "טקסט")).toEqual({ status: "refused", code: "record_gone" });
+    expect(await asAdmin((q) => one<{ v: string | null }>(q, "select custom_fields ->> 'summary_l' as v from public.leads where id = $1", [lead]))).toEqual({ v: null });
+    await finish(job, false);
+  });
+
+  it("review L7: a mention token in the model's text is saved as plain text", async () => {
+    const { lead, job } = await queued([{ type: "ai_step", mode: "summarize", target: "note" }]);
+    await compose(job);
+    expect(await record(job, "ok", `לעדכן את @[דנה](user:${member.id}) מחר`)).toEqual({ status: "done" });
+    const note = await asAdmin((q) => one<{ body: string }>(q, "select body from public.activities where lead_id = $1 and type = 'automation_note'", [lead]));
+    expect(note.body).toBe("נוצר ב-AI\n\nלעדכן את @דנה מחר");
+    expect(await asAdmin((q) => count(q, "select 1 from public.notifications where user_id = $1 and type = 'mention'", [member.id]))).toBe(0);
+    await finish(job);
+  });
+
+  it("review L1: a lease whose record was rolled back keeps its credit; the next lease composes anew", async () => {
+    const { job } = await queued([{ type: "ai_step", mode: "summarize", target: "note" }]);
+    const start = await months();
+    const first = await compose(job);
+    // the record call was rolled back (a lock conflict re-raised): the job is handed back and claimed again
+    await finish(job, false, false);
+    await asAdmin((q) => q("update app.jobs set next_run_at = now() where id = $1", [job.id]));
+    const [retry] = (await claim()).filter((j) => j.id === job.id);
+    const second = await compose(retry);
+    expect(second.usage_id).not.toBe(first.usage_id);
+    expect(await asAdmin((q) => one<{ outcome: string }>(q, "select outcome from public.ai_usage_log where id = $1", [first.usage_id]))).toEqual({ outcome: "provider_error" });
+    expect((await months()).automation_credits).toBe(start.automation_credits + 2);
+    expect(await record(job, "ok", "ישן")).toEqual({ refused: "stale" });
+    expect(await record(retry, "ok", "חדש")).toEqual({ status: "done" });
+    await finish(retry);
+  });
+
+  it("review L5: in sensitive mode nothing goes to the model: the engine warns, compose refuses", async () => {
+    const pending = await queued([{ type: "ai_step", mode: "summarize", target: "note" }]);
+    const sensitive = (on: boolean) =>
+      asAdmin(async (q) => {
+        await q("set local session_replication_role = replica");
+        await q(
+          "insert into public.org_privacy_settings (organization_id, sensitive_mode) values ($1, $2) on conflict (organization_id) do update set sensitive_mode = excluded.sensitive_mode",
+          [org, on],
+        );
+      });
+    await sensitive(true);
+    try {
+      const status = await asUser(member.id, async (q) => (await one<{ r: Record<string, unknown> }>(q, "select public.ai_automation_status($1) as r", [org])).r);
+      expect(status).toMatchObject({ sensitive: true });
+      const lead = await insertLead(owner.id, org, { full_name: "ליד במצב רגיש" });
+      const auto = await rule([{ type: "ai_step", mode: "summarize", target: "note" }]);
+      const run = await runNow(auto, lead);
+      expect(run.steps[0]).toMatchObject({ status: "ok", warning: "sensitive mode is on in this business" });
+      expect(await asAdmin((q) => count(q, "select 1 from app.ai_step_jobs where record_id = $1", [lead]))).toBe(0);
+      const start = await months();
+      expect(await compose(pending.job)).toEqual({ refused: "sensitive_mode" });
+      expect((await months()).automation_credits).toBe(start.automation_credits);
+      expect((await runOf(pending.auto, pending.lead)).steps[0]).toMatchObject({ ai: "refused", ai_code: "sensitive_mode" });
+    } finally {
+      await sensitive(false);
+    }
+    await finish(pending.job, false);
   });
 
   it("only service_role runs the worker's functions; nothing of the step is a client's", async () => {
     for (const sql of ["select public.ai_step_compose($1, $1)", "select public.ai_step_record($1, $1, 'ok')"]) {
       expect((await pgError(asUser(owner.id, (q) => q(sql, [randomUUID()])))).code).toBe("42501");
     }
-    for (const sql of ["select app.automation_ai_step(null, '{}', null, null)", "select app.ai_step_record_facts($1, 'lead', $1)"]) {
+    for (const sql of ["select app.automation_ai_step(null, '{}', null, null, 1)", "select app.ai_step_record_facts($1, 'lead', $1)"]) {
       expect((await pgError(asUser(owner.id, (q) => q(sql, sql.includes("$1") ? [randomUUID()] : [])))).code).toBe("42501");
     }
     expect((await pgError(asUser(owner.id, (q) => q("select * from app.ai_step_jobs")))).code).toBe("42501");

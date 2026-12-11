@@ -58,6 +58,8 @@ export type Lookups = {
   automationFlows?: boolean;
   // AUT-14 (owner (701) ב): whether the plan leaves the automations AI credits (the "AI step" is offered and saved only then)
   aiAutomation?: boolean;
+  // AUT-14 review L5: sensitive mode (PRV-05) is on, so an AI step sends nothing (the builder says so)
+  aiSensitive?: boolean;
   // AUT-12: the business's rules, for a "run another automation" step (same record type, never the rule itself)
   automations?: Array<{ id: string; name: string; entity: string; isActive: boolean; triggerType?: string }>;
 };
@@ -80,6 +82,7 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
   let recordsPayments: boolean;
   let automationFlows: boolean;
   let aiAutomation: boolean;
+  let aiSensitive: boolean;
   try {
     const [[lead, contact, company, deal], hasPayments, hasQuotes, hasDocuments, hasSms, context, granted, hasPaymentLinks, hasFlows, aiStatus] = await Promise.all([
       Promise.all((["lead", "contact", "company", "deal"] as const).map((type) => listFieldDefinitions(orgId, type))),
@@ -101,6 +104,7 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
     sms = hasSms;
     automationFlows = hasFlows;
     aiAutomation = aiStatus.available;
+    aiSensitive = aiStatus.sensitive;
     recordsPayments = canRecordPayments(context.role, granted);
   } catch (error) {
     return { data: null, error: { message: error instanceof Error ? error.message : "field definitions query failed" } };
@@ -206,6 +210,7 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
       })),
       automationFlows,
       aiAutomation,
+      aiSensitive,
       automations: (rules.data ?? []).map((r) => ({ id: r.id, name: r.name, entity: r.entity_type, isActive: r.is_active, triggerType: r.trigger_type })),
     },
     error: null,

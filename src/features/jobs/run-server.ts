@@ -63,10 +63,13 @@ const WAITLIST_BUDGET_MS = 10_000;
 // FLD-12: the computed values' batches (each one bounded in the database), claimed 2 at a time, for at most 10 seconds a run
 const COMPUTED_BATCH = 2;
 const COMPUTED_BUDGET_MS = 10_000;
-// AUT-14: automations' AI steps (each one model call, at most 60 s), claimed one at a time, started for at most 10 seconds a
-// run (after the computed values)
-const AI_STEP_BATCH = 1;
-const AI_STEP_BUDGET_MS = 10_000;
+// AUT-14 (review M4): automations' AI steps (each one model call within its tier's timeout, at most 60 s), claimed 3 at a
+// time and run side by side, after the import/export pass, in their own small share: batches start only for
+// AI_STEP_BUDGET_MS and only while the run is younger than AI_STEP_START_BEFORE_MS, so the pass never takes the import/export
+// pass's time and the run still ends well under JOBS_RUN_MAX_MS (worst case: started by 60 s, a 60 s call, then the webhooks)
+const AI_STEP_BATCH = 3;
+const AI_STEP_BUDGET_MS = 8_000;
+const AI_STEP_START_BEFORE_MS = 60_000;
 // API-04: outgoing webhook deliveries (each at most 10 seconds on the network), claimed 20 at a time and sent side by side
 // (at most 4 to one destination: the claim hands a busy destination's job back). The LAST pass, with its own fixed budget:
 // batches start for up to WEBHOOK_BUDGET_MS after every other pass ended, whatever is left of their 50 s, so even a long
@@ -530,17 +533,22 @@ export async function runJobsRoute(request: Request): Promise<Response> {
       computedLeft > 5_000
         ? await runJobs(calls(undefined, undefined), computedRegistry, { batch: COMPUTED_BATCH, budgetMs: Math.min(computedLeft - 5_000, COMPUTED_BUDGET_MS), log })
         : { claimed: 0, done: 0, failed: 0, ended: 0, released: 0, unconfirmed: 0 };
-    // AUT-14: the automations' AI steps after the computed values, one at a time, in their own budget
-    const aiLeft = 50_000 - (Date.now() - startedAt);
-    const aiSteps: RunSummary =
-      aiLeft > 5_000 && aiStepRegistry.kinds.length > 0
-        ? await runJobs(calls(undefined, undefined), aiStepRegistry, { batch: AI_STEP_BATCH, budgetMs: Math.min(aiLeft - 5_000, AI_STEP_BUDGET_MS), log })
-        : { claimed: 0, done: 0, failed: 0, ended: 0, released: 0, unconfirmed: 0 };
     // what the messages and summaries left of the run's time; a background job that does not fit waits for the next run
     const left = 50_000 - (Date.now() - startedAt);
     const jobs: RunSummary =
       left > 5_000 && backgroundRegistry.kinds.length > 0
         ? await runJobs(calls(BACKGROUND_LEASE_SECONDS, undefined), backgroundRegistry, { batch: 1, budgetMs: Math.min(left, BACKGROUND_RUN_BUDGET_MS), log })
+        : { claimed: 0, done: 0, failed: 0, ended: 0, released: 0, unconfirmed: 0 };
+    // AUT-14 (review M4): the automations' AI steps after the import/export pass, 3 side by side, in their own small share
+    const aiLeft = AI_STEP_START_BEFORE_MS - (Date.now() - startedAt);
+    const aiSteps: RunSummary =
+      aiLeft > 1_000 && aiStepRegistry.kinds.length > 0
+        ? await runJobs(calls(undefined, undefined), aiStepRegistry, {
+            batch: AI_STEP_BATCH,
+            budgetMs: Math.min(aiLeft, AI_STEP_BUDGET_MS),
+            log,
+            concurrent: true,
+          })
         : { claimed: 0, done: 0, failed: 0, ended: 0, released: 0, unconfirmed: 0 };
     // API-04: the outgoing webhooks last, in their own fixed budget (not a share of the 50 s above)
     const webhooks: RunSummary = await runJobs(calls(undefined, undefined), webhookRegistry, {
@@ -549,7 +557,7 @@ export async function runJobsRoute(request: Request): Promise<Response> {
       log,
       concurrent: true,
     });
-    const passes = [messages, digests, waitlist, computed, aiSteps, jobs, webhooks];
+    const passes = [messages, digests, waitlist, computed, jobs, aiSteps, webhooks];
     const total = (key: keyof RunSummary) => passes.reduce((sum, pass) => sum + pass[key], 0);
     const summary: RunSummary = {
       claimed: total("claimed"),

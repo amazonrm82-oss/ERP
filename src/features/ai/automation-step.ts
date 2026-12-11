@@ -6,9 +6,10 @@
 
 import { z } from "zod";
 
-import { AI_AUTOMATION_ACTIONS, trimAiInput, type AiModelTier } from "./actions";
-import { DATA_RULE, neutralize, oneLine } from "./record-ai";
+import { AI_AUTOMATION_ACTIONS, AI_MAX_INPUT_CHARS, AI_MAX_INPUT_WORDS, trimAiInput, type AiModelTier } from "./actions";
+import { BLOCK_MAX_CHARS, BLOCK_MAX_WORDS, DATA_RULE, neutralize, oneLine } from "./record-ai";
 import { AI_TONE_NOTE_MAX } from "./tone";
+import { plainMentions } from "@/features/whatsapp/templates";
 
 /** The record types the step serves (= AI-03's). */
 export const AI_STEP_ENTITIES = ["lead", "contact", "deal"] as const;
@@ -119,24 +120,56 @@ export function aiStepSystem(ready: AiStepReady): string {
   return lines.join("\n");
 }
 
-/** The record (its own facts only), the business's guidance and, for a classification, the options, as data blocks. */
+const wordCount = (text: string) => (text.match(/\S+/g) ?? []).length;
+
+/**
+ * The record (its own facts only), the business's guidance and, for a classification, the options, as data blocks.
+ * Review M1: every part is cut to its room BEFORE it is joined, as recordDataBlock does, so the joined text is never over the
+ * caps and the record block always keeps its opening and closing tags: the record's facts are shortened first when they alone
+ * would take more than half of the block's room, then the oldest history entries are left out until the block fits the room
+ * the other blocks leave. `trimmed` = an entry or a value was cut.
+ */
 export function aiStepInput(ready: AiStepReady): { text: string; trimmed: boolean } {
-  const facts = [`סוג הרשומה: ${TYPE_WORDS[ready.entity_type]}`];
-  for (const [label, value] of ready.record.fields) facts.push(`${oneLine(label, 80)}: ${neutralize(value, 500)}`);
+  const others: string[] = [];
+  const guidance = ready.instructions ? neutralize(ready.instructions.replace(/\r\n?/g, "\n").trim(), AI_STEP_INSTRUCTIONS_MAX).trim() : "";
+  if (guidance) others.push(`<business_voice>\n${guidance}\n</business_voice>`);
+  if (ready.mode === "classify" && ready.target.kind === "field") {
+    others.push(`<options>\n${(ready.target.options ?? []).map((option) => oneLine(option, 100)).join("\n")}\n</options>`);
+  }
+  others.push(ready.mode === "classify" ? "סווג את הרשומה." : "סכם את הרשומה.");
+  const othersText = others.join("\n\n");
+  // the record block's room: the block caps, less what the other blocks take (and the blank lines between them)
+  const roomWords = Math.max(0, Math.min(BLOCK_MAX_WORDS, AI_MAX_INPUT_WORDS - wordCount(othersText)));
+  const roomChars = Math.max(0, Math.min(BLOCK_MAX_CHARS, AI_MAX_INPUT_CHARS - othersText.length - 2));
+  const fits = (text: string, share = 1) => wordCount(text) <= roomWords * share && text.length <= roomChars * share;
+
+  let trimmed = false;
+  const factsWith = (valueMax: number, count: number) => {
+    const facts = [`סוג הרשומה: ${TYPE_WORDS[ready.entity_type]}`];
+    for (const [label, value] of ready.record.fields.slice(0, count)) facts.push(`${oneLine(label, 80)}: ${neutralize(value, valueMax)}`);
+    return facts;
+  };
+  let facts = factsWith(500, ready.record.fields.length);
+  for (const [valueMax, count] of [[200, 40], [80, 20], [40, 10], [20, 5]] as const) {
+    if (fits(facts.join("\n"), 0.5)) break;
+    facts = factsWith(valueMax, count);
+    trimmed = true;
+  }
   const history = [...ready.record.entries]
     .reverse()
     .map((entry) => `- [${oneLine(entry.at, 40)}] ${ENTRY_LABELS[entry.type] ?? "רשומה"}: ${oneLine(entry.text, 600)}`);
-  const blocks = [
-    ["<record_data>", "היסטוריה (מהישן לחדש):", ...(history.length > 0 ? history : ["אין רשומות בציר הזמן."]), "", ...facts, "</record_data>"].join("\n"),
-  ];
-  const guidance = ready.instructions ? neutralize(ready.instructions.replace(/\r\n?/g, "\n").trim(), AI_STEP_INSTRUCTIONS_MAX).trim() : "";
-  if (guidance) blocks.push(`<business_voice>\n${guidance}\n</business_voice>`);
-  if (ready.mode === "classify" && ready.target.kind === "field") {
-    blocks.push(`<options>\n${(ready.target.options ?? []).map((option) => oneLine(option, 200)).join("\n")}\n</options>`);
+  const build = (lines: string[]) =>
+    ["<record_data>", "היסטוריה (מהישן לחדש):", ...(lines.length > 0 ? lines : ["אין רשומות בציר הזמן."]), "", ...facts, "</record_data>"].join("\n");
+  let kept = history;
+  let block = build(kept);
+  while (kept.length > 0 && !fits(block)) {
+    kept = kept.slice(1);
+    block = build(kept);
+    trimmed = true;
   }
-  blocks.push(ready.mode === "classify" ? "סווג את הרשומה." : "סכם את הרשומה.");
-  // the record block is the part cut when long: the newest part is kept (trimAiInput keeps the end)
-  return trimAiInput(blocks.join("\n\n"));
+  // a last guard only: with the parts cut above this never cuts (the test holds a long record to it)
+  const joined = trimAiInput([block, othersText].join("\n\n"));
+  return { text: joined.text, trimmed: trimmed || joined.trimmed };
 }
 
 export function aiStepTier(ready: AiStepReady): AiModelTier {
@@ -153,7 +186,8 @@ const answerSchema = z.string().trim().min(1).max(20_000);
 export function aiStepAnswer(ready: AiStepReady, text: unknown): string | null {
   const parsed = answerSchema.safeParse(typeof text === "string" ? cleanAnswer(text) : text);
   if (!parsed.success) return null;
-  if (ready.mode !== "classify") return parsed.data;
+  // review L7: a mention token the model wrote becomes plain "@Name" (WA-01's rule), so a saved summary never mentions anyone
+  if (ready.mode !== "classify") return plainMentions(parsed.data);
   if (ready.target.kind !== "field") return null;
   const first = parsed.data.split("\n")[0].trim().replace(/^["'״`]+|["'״`.]+$/g, "").trim();
   return (ready.target.options ?? []).includes(first) ? first : null;

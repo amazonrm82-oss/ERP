@@ -31,7 +31,8 @@ export const AI_ENTRY_MAX_CHARS = 600;
 export const BLOCK_MAX_WORDS = Math.floor(AI_MAX_INPUT_WORDS * 0.8);
 export const BLOCK_MAX_CHARS = Math.floor(AI_MAX_INPUT_CHARS * 0.8);
 
-const TAGS = ["record_data", "request", "source_text", "business_voice"];
+// AUT-14 (review M2): "options" too, so record text cannot open or close the AI step's list of options
+const TAGS = ["record_data", "request", "source_text", "business_voice", "options"];
 
 /**
  * Text that goes inside a data block: NFKC-folded (a full-width "＜" becomes "<"), format characters (bidi marks,

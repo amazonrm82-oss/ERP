@@ -140,15 +140,17 @@ export async function aiDraftDefaults(orgId: string): Promise<{ tone: AiTone | n
  * AUT-14: whether the plan offers the automation AI step (the automations' cap above 0, or no cap) and whether AI is on
  * (public.ai_automation_status, every member). A failed read offers nothing and never breaks the builder.
  */
-export async function getAiAutomationStatus(orgId: string): Promise<{ available: boolean; enabled: boolean }> {
+export async function getAiAutomationStatus(orgId: string): Promise<{ available: boolean; enabled: boolean; sensitive: boolean }> {
+  const none = { available: false, enabled: false, sensitive: false };
   try {
     const supabase = await createClient();
     const { data, error } = await supabase.rpc("ai_automation_status", { p_org: orgId });
-    if (error) return { available: false, enabled: false };
-    const r = data as { allowed?: unknown; available?: unknown; enabled?: unknown } | null;
-    return { available: r?.allowed === true && r.available === true, enabled: r?.enabled === true };
+    if (error) return none;
+    const r = data as { allowed?: unknown; available?: unknown; enabled?: unknown; sensitive?: unknown } | null;
+    // review L5: sensitive mode on = an AI step sends nothing (the builder says so)
+    return { available: r?.allowed === true && r.available === true, enabled: r?.enabled === true, sensitive: r?.sensitive === true };
   } catch (error) {
     unstable_rethrow(error);
-    return { available: false, enabled: false };
+    return none;
   }
 }

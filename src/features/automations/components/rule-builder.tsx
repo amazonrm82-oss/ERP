@@ -752,6 +752,9 @@ function ActionFields({ manual, orgId, entity, action, index, lookups, selfId, o
             {mode === "classify" ? "בסיווג נשמרת רק אחת מהאפשרויות של השדה; תשובה אחרת לא נשמרת. " : ""}
             כל צעד עולה קרדיט אחד ממכסת האוטומציות (20% מקרדיטי ה-AI של החודש). הצעד רץ רק כשה-AI מופעל בעסק.
           </p>
+          {lookups.aiSensitive ? (
+            <p className="text-sm text-ink-soft">מצב רגיש פעיל בעסק, ולכן צעד AI לא שולח שום מידע ל-AI כל עוד המצב פעיל. הריצה תירשם עם הסבר.</p>
+          ) : null}
         </div>
       );
     }
