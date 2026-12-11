@@ -17,6 +17,7 @@ import { plainMentions } from "@/features/whatsapp/templates";
 import { AI_RECORD_KINDS, AI_SUMMARY_ARG_MAX, summaryMaySeeMore, summaryNoteBody, summaryInput, SUMMARY_SYSTEM } from "./record-ai";
 import { AI_RECORD_TEXTS } from "./texts";
 import { readRecordFacts } from "./record-facts-server";
+import { seenThroughShareOrDeputy } from "./summary-access-server";
 import { runAiAction } from "./run-server";
 
 const recordKindArg = z.enum(AI_RECORD_KINDS);
@@ -40,7 +41,9 @@ export async function summarizeRecordAction(orgId: string, kind: string, recordI
   await logRecordView(orgId, kind, recordId);
   const result = await runAiAction(orgId, "record_summary", summaryInput(facts), { system: SUMMARY_SYSTEM });
   if (!result.ok) return fail(result.message);
-  return ok({ text: result.text.trim(), trimmed: result.trimmed, cut: result.cut, private: summaryMaySeeMore(facts) });
+  // owner (711) ב: also private when the person reads the record through a share or as a deputy
+  const startsPrivate = summaryMaySeeMore(facts) || (await seenThroughShareOrDeputy(context.supabase, orgId, kind, recordId, context.user.id));
+  return ok({ text: result.text.trim(), trimmed: result.trimmed, cut: result.cut, private: startsPrivate });
 }
 
 const summaryTextArg = z.string().min(1).max(AI_SUMMARY_ARG_MAX);
