@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 
 import { AiRecordCard } from "@/features/ai/components/ai-record-card";
-import { getAiEnabled } from "@/features/ai/queries";
+import { aiDraftDefaults } from "@/features/ai/queries";
 
 import { getBranchPicker } from "@/features/branches/queries";
 import { branchName } from "@/features/branches/model";
@@ -133,7 +133,7 @@ export default async function LeadPage({ params, searchParams }: Props) {
     // BRN-01
     getBranchPicker(orgId),
     // AI-04: the WhatsApp window offers an AI draft while AI is on (never to a viewer)
-    context.canWrite && context.role !== "viewer" ? getAiEnabled(orgId) : Promise.resolve(false),
+    aiDraftDefaults(orgId),
     // PRV-05: a view of the lead (logged only in sensitive information mode)
     logRecordView(orgId, "lead", leadId),
   ]);
@@ -213,7 +213,7 @@ export default async function LeadPage({ params, searchParams }: Props) {
                   subject: { kind: "lead", id: lead.id },
                   name,
                   values: recordTemplateValues({ fullName: lead.full_name, gender: lead.gender }, context),
-                  ai: aiDraftOn ? { kind: "lead", recordId: lead.id } : undefined,
+                  ai: aiDraftOn ? { kind: "lead", recordId: lead.id, tone: aiDraftOn.tone } : undefined,
                 }
               : undefined
           }

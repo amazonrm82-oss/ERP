@@ -17,7 +17,7 @@ export const AI_TEXTS = {
   // review M1: the answer stopped at the provider's length cap
   cut: "התשובה נקטעה באמצע. אפשר לקצר את הטקסט ולנסות שוב.",
   // AI-04: the tone of message drafts
-  toneTitle: "הטון של הודעות שה-AI מנסח",
+  toneTitle: "הטון של הודעות שה-AI מנסח (ברירת המחדל; הנציג יכול לבחור אחר בכל ניסוח)",
   toneHint: "ה-AI מנסח טיוטה בלבד. הנציג קורא, מתקן ושולח בעצמו.",
   toneNone: "בלי העדפה (מקצועי ונעים)",
   toneSave: "שמירת הטון והקול",

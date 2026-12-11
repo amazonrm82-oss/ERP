@@ -14,7 +14,7 @@ import { AI_DRAFT_CHANNELS, AI_DRAFT_INSTRUCTION_MAX, AI_DRAFT_TEXTS, cleanDraft
 import { AI_RECORD_KINDS } from "./record-ai";
 import { readRecordFacts } from "./record-facts-server";
 import { runAiAction } from "./run-server";
-import { isAiTone } from "./tone";
+import { AI_TONES, isAiTone } from "./tone";
 
 // AI-04: the draft; `subject` only for an email draft to copy (704 ב)
 export type AiDraftAnswer = { text: string; subject: string | null; trimmed: boolean; cut: boolean };
@@ -22,7 +22,8 @@ export type AiDraftAnswer = { text: string; subject: string | null; trimmed: boo
 const recordKindArg = z.enum(AI_RECORD_KINDS);
 const channelArg = z.enum(AI_DRAFT_CHANNELS);
 const instructionArg = z.string().max(AI_DRAFT_INSTRUCTION_MAX * 4);
-const optionsArg = z.object({ withSubject: z.boolean().optional() }).strict();
+// AI-04 (709 ב): the tone the person picked for this draft, from the closed list ("none" = no tone); absent = the business's
+const optionsArg = z.object({ withSubject: z.boolean().optional(), tone: z.enum([...AI_TONES, "none"]).optional() }).strict();
 
 /**
  * AI-04: a message to the customer drafted from the record and the person's short instruction, in the business's tone.
@@ -36,7 +37,7 @@ export async function draftMessageAction(
   recordId: string,
   channel: string,
   instruction: string,
-  options: { withSubject?: boolean } = {},
+  options: { withSubject?: boolean; tone?: string } = {},
 ): Promise<ActionResult<AiDraftAnswer>> {
   if (!validArg(recordKindArg, kind) || !validArg(channelArg, channel) || !validArg(instructionArg, instruction) || !validArg(optionsArg, options)) {
     return fail(INVALID_ARGS);
@@ -52,7 +53,8 @@ export async function draftMessageAction(
   await logRecordView(orgId, kind, recordId);
   // a tone that cannot be read is no tone (the draft still comes out professional); one redacted line (review L7)
   if (settings.error) await serverLog("warn", "ai.tone_read_failed", { org_id: orgId, code: errorCode(settings.error) });
-  const tone = !settings.error && isAiTone(settings.data?.tone) ? settings.data.tone : null;
+  const businessTone = !settings.error && isAiTone(settings.data?.tone) ? settings.data.tone : null;
+  const tone = options.tone === undefined ? businessTone : isAiTone(options.tone) ? options.tone : null;
   const voice = !settings.error && typeof settings.data?.tone_note === "string" ? voiceText(settings.data.tone_note) : "";
   const withSubject = options.withSubject === true && channel === "email";
   const system = draftSystem(channel, tone, { hasVoice: voice !== "", withSubject, forDeal: kind === "deal" });

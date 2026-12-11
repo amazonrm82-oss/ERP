@@ -10,9 +10,13 @@ import { BoltIcon } from "@/components/ui/icons";
 import { draftMessageAction } from "../draft-actions";
 import { AI_DRAFT_INSTRUCTION_MAX, AI_DRAFT_TEXTS, type AiDraftChannel } from "../draft-ai";
 import type { AiRecordKind } from "../record-ai";
+import type { AiTone } from "../tone";
 import { AI_TEXTS } from "../texts";
 
-export type AiDraftTarget = { kind: AiRecordKind; recordId: string };
+import { AiTonePick, toneArg } from "./ai-tone-pick";
+
+// AI-04 (709 ב): `tone` = the business's tone, preselected in the draft window
+export type AiDraftTarget = { kind: AiRecordKind; recordId: string; tone?: AiTone | null };
 
 type Props = AiDraftTarget & {
   orgId: string;
@@ -25,9 +29,10 @@ type Props = AiDraftTarget & {
  * AI-04: "ניסוח עם AI" inside a send window. The person writes what the message should say; the draft (in the
  * business's tone) replaces the window's text, and nothing is sent until the person sends it themselves.
  */
-export function AiDraftHelper({ orgId, kind, recordId, channel, onDraft }: Props) {
+export function AiDraftHelper({ orgId, kind, recordId, tone: businessTone = null, channel, onDraft }: Props) {
   const [open, setOpen] = useState(false);
   const [instruction, setInstruction] = useState("");
+  const [tone, setTone] = useState<AiTone | "">(businessTone ?? "");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -37,7 +42,7 @@ export function AiDraftHelper({ orgId, kind, recordId, channel, onDraft }: Props
     setError(null);
     setNotice(null);
     startTransition(async () => {
-      const result = await draftMessageAction(orgId, kind, recordId, channel, instruction);
+      const result = await draftMessageAction(orgId, kind, recordId, channel, instruction, { tone: toneArg(tone) });
       if (result.ok && result.data) {
         onDraft(result.data.text);
         setNotice(result.data.cut ? `${AI_DRAFT_TEXTS.done} ${AI_TEXTS.cut}` : AI_DRAFT_TEXTS.done);
@@ -52,6 +57,7 @@ export function AiDraftHelper({ orgId, kind, recordId, channel, onDraft }: Props
         {AI_DRAFT_TEXTS.button}
       </Button>
       <div id={panelId} hidden={!open} className="space-y-2 rounded-md border border-line p-3">
+        <AiTonePick value={tone} onChange={setTone} disabled={pending} />
         <TextareaField
           label={AI_DRAFT_TEXTS.instruction}
           rows={2}

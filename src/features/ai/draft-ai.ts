@@ -90,6 +90,8 @@ export const AI_DRAFT_TEXTS = {
   pending: "מנסחים…",
   done: "הנוסח הוכנס להודעה. קראו ותקנו לפני השליחה.",
   emptyDraft: "ה-AI לא החזיר נוסח. נסו לנסח את הבקשה אחרת.",
+  // (709) ב: the tone of this one draft; the business's own voice is always added
+  tone: "טון לניסוח הזה",
   // (704) ב: a draft to copy beside the email and SMS card sends, which stay template-only
   copyIntro: "טיוטה להעתקה בלבד: אפשר להדביק אותה בתוכנת הדואר או בטלפון. השליחה מכאן נשארת מתבנית.",
   copyDone: "הטיוטה מוכנה. קראו ותקנו לפני שמשתמשים בה.",

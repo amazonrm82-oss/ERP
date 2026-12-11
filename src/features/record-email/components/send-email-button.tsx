@@ -1,5 +1,5 @@
 import type { RecordEmailKind } from "../logic";
-import { aiDraftsOffered } from "@/features/ai/queries";
+import { aiDraftDefaults } from "@/features/ai/queries";
 
 import { getRecordEmailSetup } from "../queries";
 
@@ -22,7 +22,7 @@ type Props = {
  */
 export async function SendEmailButton({ orgId, kind, recordId, userName, businessName, timeZone, canManageTemplates }: Props) {
   // AI-04 (704) ב: a draft to copy beside the template-only send, while AI is on and for a person who may write
-  const [setup, aiDraft] = await Promise.all([getRecordEmailSetup(orgId, kind, recordId), aiDraftsOffered(orgId)]);
+  const [setup, aiDraft] = await Promise.all([getRecordEmailSetup(orgId, kind, recordId), aiDraftDefaults(orgId)]);
   if (!setup) return null;
   return (
     <SendEmailDialog
@@ -38,7 +38,8 @@ export async function SendEmailButton({ orgId, kind, recordId, userName, busines
       values={{ ...setup.values, userName, businessName }}
       canManageTemplates={canManageTemplates}
       timeZone={timeZone}
-      aiDraft={aiDraft}
+      aiDraft={aiDraft !== null}
+      aiTone={aiDraft?.tone ?? null}
     />
   );
 }

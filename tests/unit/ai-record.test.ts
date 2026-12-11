@@ -194,9 +194,21 @@ describe("AI-04 (698 ג, 704 ב, 705 א): the business's voice, email drafts to 
       ["record-sms/components/send-sms-dialog.tsx", "sms"],
     ]) {
       const text = readFileSync(join(root, ...dialog.split("/")), "utf8");
-      expect(text).toContain(`{aiDraft ? <AiCopyDraft orgId={orgId} kind={kind} recordId={recordId} channel="${channel}" /> : null}`);
+      expect(text).toContain(`{aiDraft ? <AiCopyDraft orgId={orgId} kind={kind} recordId={recordId} channel="${channel}" defaultTone={aiTone} /> : null}`);
       // the AI draft never reaches the send: the send action still takes the template id only
       expect(text).not.toMatch(/draftMessageAction/);
+    }
+  });
+
+  it("each draft window lets the person pick the tone of this draft, the business's preselected (709 ב)", () => {
+    const root = join(__dirname, "..", "..", "src", "features", "ai");
+    const actions = readFileSync(join(root, "draft-actions.ts"), "utf8");
+    expect(actions).toContain('tone: z.enum([...AI_TONES, "none"]).optional()');
+    expect(actions).toContain("const tone = options.tone === undefined ? businessTone : isAiTone(options.tone) ? options.tone : null;");
+    for (const file of ["ai-draft-helper.tsx", "ai-copy-draft.tsx"]) {
+      const text = readFileSync(join(root, "components", file), "utf8");
+      expect(text).toContain("<AiTonePick value={tone} onChange={setTone} disabled={pending} />");
+      expect(text).toContain("tone: toneArg(tone)");
     }
   });
 
@@ -205,7 +217,7 @@ describe("AI-04 (698 ג, 704 ב, 705 א): the business's voice, email drafts to 
     const page = readFileSync(join(__dirname, "..", "..", "src", "app", "o", "[orgId]", "deals", "[dealId]", "page.tsx"), "utf8");
     expect(page).toContain("context.canWrite && deal.contactWhatsapp ? (");
     expect(page).toContain('subject={{ kind: "deal", id: deal.id }}');
-    expect(page).toContain('ai={aiDraftOn ? { kind: "deal", recordId: deal.id } : undefined}');
+    expect(page).toContain('ai={aiDraftOn ? { kind: "deal", recordId: deal.id, tone: aiDraftOn.tone } : undefined}');
     const actions = readFileSync(join(__dirname, "..", "..", "src", "features", "ai", "draft-actions.ts"), "utf8");
     expect(actions).toContain('forDeal: kind === "deal"');
     expect(draftSystem("whatsapp", null, { forDeal: true })).toContain("לאיש הקשר של העסקה");

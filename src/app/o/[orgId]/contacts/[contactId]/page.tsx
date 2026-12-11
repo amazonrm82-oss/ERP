@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 
 import { AiRecordCard } from "@/features/ai/components/ai-record-card";
-import { getAiEnabled } from "@/features/ai/queries";
+import { aiDraftDefaults } from "@/features/ai/queries";
 
 import { getOrgTerms } from "@/features/terminology/queries";
 import { createdLineText } from "@/features/imports/history";
@@ -139,7 +139,7 @@ export default async function ContactPage({ params, searchParams }: Props) {
   const [fields, aiDraftOn] = await Promise.all([
     withFieldRefs(orgId, fieldDefs, [contact.custom_fields]),
     // AI-04: the WhatsApp window offers an AI draft while AI is on (never to a viewer)
-    context.canWrite && context.role !== "viewer" ? getAiEnabled(orgId) : Promise.resolve(false),
+    aiDraftDefaults(orgId),
     logRecordView(orgId, "contact", contact.id),
   ]);
   const canEdit = canEditRecordHint(context, contact.owner_id);
@@ -235,7 +235,7 @@ export default async function ContactPage({ params, searchParams }: Props) {
                   subject: { kind: "contact", id: contact.id },
                   name,
                   values: recordTemplateValues({ firstName: contact.first_name, fullName: contact.full_name, gender: contact.gender }, context),
-                  ai: aiDraftOn ? { kind: "contact", recordId: contact.id } : undefined,
+                  ai: aiDraftOn ? { kind: "contact", recordId: contact.id, tone: aiDraftOn.tone } : undefined,
                 }
               : undefined
           }

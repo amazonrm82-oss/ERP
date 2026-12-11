@@ -159,6 +159,7 @@ export function WhatsappButton({ phoneE164, orgId, subject, name, values, presel
               orgId={orgId}
               kind={ai.kind}
               recordId={ai.recordId}
+              tone={ai.tone ?? null}
               channel="whatsapp"
               onDraft={(draft) => {
                 setChoice(NO_TEMPLATE);

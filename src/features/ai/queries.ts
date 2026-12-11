@@ -95,17 +95,18 @@ export async function listAiUsage(orgId: string, limit = 50): Promise<AiUsageLin
 }
 
 /**
- * AI-04 (704 ב, 705 א): whether a record's send windows offer "ניסוח עם AI": AI on in the business, and a person who
- * may write and is not a viewer (the database refuses them a credit anyway). A failed read offers nothing and never
- * breaks the page.
+ * AI-04 (704 ב, 705 א, 709 ב): whether a record's send windows offer "ניסוח עם AI" (AI on in the business, and a person who
+ * may write and is not a viewer; the database refuses them a credit anyway) and the business's tone, which each draft
+ * window preselects. null = not offered. A failed read offers nothing and never breaks the page.
  */
-export async function aiDraftsOffered(orgId: string): Promise<boolean> {
+export async function aiDraftDefaults(orgId: string): Promise<{ tone: AiTone | null } | null> {
   try {
     const context = await getOrgContext(orgId);
-    if (!context.canWrite || context.role === "viewer") return false;
-    return await getAiEnabled(orgId);
+    if (!context.canWrite || context.role === "viewer") return null;
+    const settings = await getAiSettings(orgId);
+    return settings.enabled ? { tone: settings.tone } : null;
   } catch (error) {
     unstable_rethrow(error);
-    return false;
+    return null;
   }
 }
