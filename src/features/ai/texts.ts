@@ -43,6 +43,11 @@ export const AI_RECORD_TEXTS = {
   savingNote: "שומרים…",
   savedNote: "הסיכום נשמר כהערה בציר הזמן, עם הכותרת \"סיכום AI\".",
   summaryNoteEmpty: "אין סיכום לשמור.",
+  // review H2: who sees the saved summary
+  privateNote: "הערה פרטית",
+  privateWhy: "הסיכום נכתב גם מהערות פרטיות שלכם, ממשימות או מפגישה, שאולי לא כולם רואים.",
+  privateSeenBy: "הערה פרטית מוצגת רק לכם ולמנהלי המערכת של העסק.",
+  publicSeenBy: "הערה שאינה פרטית מוצגת לכל מי שרואה את הרשומה.",
   summaryNoteFailed: "לא הצלחנו לשמור את הסיכום כהערה. נסו שוב.",
   trimmedNote: "ההיסטוריה ארוכה, ולכן נשלח רק החלק החדש שלה.",
 } as const;

@@ -45,7 +45,8 @@ const LOGGED_TYPE_VALUES = ["note", "call", "meeting", "whatsapp", "email", "sms
 // Several entries may be pinned at once; pinned ones come first, newest first, then the rest.
 // WAB-06: a note saved from a share ('share_note') is a person's note too (pinned, edited and deleted like one, files and
 // formatting), but it is not contact and the log form never offers it (activities_insert / _update / _delete policies).
-export const PINNABLE_TYPES = [...LOGGED_TYPE_VALUES, "share_note"] as const;
+// AI-03 (702) ב: a saved AI summary ('ai_summary') is the same: the person's note, not contact (first line "סיכום AI").
+export const PINNABLE_TYPES = [...LOGGED_TYPE_VALUES, "share_note", "ai_summary"] as const;
 
 export function isPinnableType(type: string): boolean {
   return (PINNABLE_TYPES as readonly string[]).includes(type);
@@ -134,7 +135,7 @@ export const NOTE_LOCKED = "לא ניתן לשנות את הרשומה הזו. �
 // GAP-12: said when removing an import's note touched nothing
 export const IMPORT_NOTE_LOCKED = "לא ניתן למחוק את ההערה הזו. ייתכן שכבר נמחקה. הערה מייבוא מוחקים בעלים ומנהלי מערכת בלבד.";
 
-// GAP-05: only a note can be private (check activities_private_note in the database)
+// GAP-05: only a note can be private (check activities_private_types in the database; also an AI summary, 702 ב)
 export const PRIVATE_NOTE_TYPE = "note";
 export const PRIVATE_ONLY_NOTE = "רק הערה יכולה להיות פרטית. שיחות, פגישות והודעות גלויות לכל מי שרואה את הרשומה.";
 // the hint next to the checkbox: who will see the note
@@ -168,12 +169,12 @@ export const noteEditSchema = z
 export const TIMELINE_FILTERS = [
   { key: "all", label: "הכול" },
   // GAP-12: a note from an imported file is a note, not a change
-  { key: "note", label: "הערות", types: ["note", "import_note", "share_note"] },
+  { key: "note", label: "הערות", types: ["note", "import_note", "share_note", "ai_summary"] },
   { key: "call", label: "שיחות", types: ["call"] },
   { key: "meeting", label: "פגישות", types: ["meeting"] },
   { key: "message", label: "הודעות", types: ["whatsapp", "email", "sms"] },
   // everything the system wrote: status and stage changes, conversions, repeat inquiries
-  { key: "system", label: "שינויים", excludeTypes: [...LOGGED_TYPE_VALUES, "import_note", "share_note"] },
+  { key: "system", label: "שינויים", excludeTypes: [...LOGGED_TYPE_VALUES, "import_note", "share_note", "ai_summary"] },
 ] as const satisfies ReadonlyArray<{ key: string; label: string; types?: readonly string[]; excludeTypes?: readonly string[] }>;
 
 export type TimelineFilterKey = (typeof TIMELINE_FILTERS)[number]["key"];

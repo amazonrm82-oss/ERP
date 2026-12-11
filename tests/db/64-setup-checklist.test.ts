@@ -1205,6 +1205,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_pdf_locale_stored.sql",
       "_pdf_locale_validate.sql",
       "_money_allocation_candidates_jit.sql",
+      // AI-03 (702) ב redefines the activity rules, app.search_notes(), app.files_links_check(), app.notify_mentions() and
+      // app.notify_followers_of_entry() last (an AI summary is a person's note, neither contact nor activity)
+      "_ai_summary_note_rules.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

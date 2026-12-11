@@ -63,6 +63,8 @@ const TYPE_LABELS: Record<string, string> = {
   import_note: "הערה מייבוא",
   // WAB-06: what a person shared from the phone; their note, but not contact with the customer
   share_note: "הערת שיתוף",
+  // AI-03 (702) ב: an AI summary the person saved; their note, but not contact with the customer
+  ai_summary: "סיכום AI",
 };
 
 function metaString(metadata: Json, key: string): string | null {

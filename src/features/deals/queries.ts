@@ -11,6 +11,7 @@ import { sortColumn, type CustomSortKey, type Sort } from "@/lib/sort";
 import { teamFilterIds } from "@/features/settings/team-tree";
 import { createClient } from "@/lib/supabase/server";
 import { must, errorCode } from "@/lib/db-read";
+import { serverLog } from "@/lib/log-server";
 import { readAllPages, readAllPagesByIds } from "@/lib/paged-read";
 import { listFieldDefinitions } from "@/features/custom-fields/queries";
 import type { FieldDefinition } from "@/features/custom-fields/types";
@@ -411,6 +412,10 @@ export async function getDeal(orgId: string, dealId: string) {
       : Promise.resolve({ data: null }),
     getUserNames([data.owner_id]),
   ]);
+  // review L5: a failed read of the contact leaves its name and the WhatsApp window out (fail-safe), one redacted line
+  if ("error" in contact && contact.error) {
+    await serverLog("warn", "deal.contact_read_failed", { org_id: orgId, code: errorCode(contact.error) });
+  }
 
   return {
     ...data,

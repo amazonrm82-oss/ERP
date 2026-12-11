@@ -74,10 +74,11 @@ export function cleanDraft(text: string): string {
  * 150 characters, one line), the rest the body. A draft without such a line is all body.
  */
 export function splitEmailDraft(text: string): { subject: string | null; body: string } {
-  const match = /^\s*(?:נושא|subject)\s*:\s*(.*)\n+([\s\S]*)$/i.exec(text);
+  const match = /^\s*(?:נושא|subject)\s*:[^\S\n]*([^\n]*)(?:\n+([\s\S]*))?$/i.exec(text);
   if (!match) return { subject: null, body: text.trim() };
   const subject = match[1].replace(/\s+/g, " ").trim().slice(0, 150);
-  return { subject: subject === "" ? null : subject, body: match[2].trim() };
+  // review L7: a subject-only answer has no body (the action then answers "no draft")
+  return { subject: subject === "" ? null : subject, body: (match[2] ?? "").trim() };
 }
 
 // AI-04: the send window's texts

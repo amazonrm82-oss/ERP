@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 
 import { AiRecordCard } from "@/features/ai/components/ai-record-card";
-import { getAiEnabled } from "@/features/ai/queries";
+import { aiDraftsOffered } from "@/features/ai/queries";
 
 import { getBranchPicker } from "@/features/branches/queries";
 import { branchName } from "@/features/branches/model";
@@ -135,7 +135,8 @@ export default async function DealPage({ params, searchParams }: Props) {
   const [fields, aiDraftOn] = await Promise.all([
     withFieldRefs(orgId, fieldDefs, [deal.custom_fields]),
     // AI-04 (705) א: the WhatsApp window to the deal's contact offers an AI draft while AI is on (never to a viewer)
-    context.canWrite && context.role !== "viewer" && deal.contactWhatsapp ? getAiEnabled(orgId) : Promise.resolve(false),
+    // review L6: a failed read of the switch offers no draft and never breaks the page
+    deal.contactWhatsapp ? aiDraftsOffered(orgId) : Promise.resolve(false),
     logRecordView(orgId, "deal", deal.id),
   ]);
   const canEdit = canEditRecordHint(context, deal.owner_id);

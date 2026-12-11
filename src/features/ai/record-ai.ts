@@ -15,7 +15,7 @@ export type RecordFacts = {
   // label and value; empty values are left out
   fields: Array<[string, string | null | undefined]>;
   // the timeline, NEWEST first as it is read; private notes of others are already left out by the reader
-  entries: Array<{ at: string; label: string; text: string; author?: string | null }>;
+  entries: Array<{ at: string; label: string; text: string; author?: string | null; private?: boolean }>;
   openTasks: Array<{ title: string; due: string | null }>;
   nextMeeting: { title: string; at: string } | null;
 };
@@ -113,8 +113,18 @@ export const SUMMARY_SYSTEM = [
 
 // AI-03, owner's answer (702) ב: a summary saved as a note starts with this fixed line, so it is visibly marked
 export const AI_SUMMARY_NOTE_HEADING = "סיכום AI";
-// notes hold 5,000 characters; the heading and a blank line take the rest
+// notes hold 5,000 characters; the heading and a blank line take the rest (a longer summary is cut, review M3)
 export const AI_SUMMARY_NOTE_TEXT_MAX = 4_900;
+// what the save action accepts back from the screen before it cuts (review M3)
+export const AI_SUMMARY_ARG_MAX = 10_000;
+
+/**
+ * Review H2: whether a summary was written from anything the record's other readers may not see: the person's own
+ * private notes, open tasks (their visibility is not the record's) or the next meeting. Then the save box starts private.
+ */
+export function summaryMaySeeMore(facts: RecordFacts): boolean {
+  return facts.entries.some((entry) => entry.private === true) || facts.openTasks.length > 0 || facts.nextMeeting !== null;
+}
 
 /** The note's body: the fixed heading, a blank line and the summary as shown (already cleaned); null when empty. */
 export function summaryNoteBody(text: string): string | null {

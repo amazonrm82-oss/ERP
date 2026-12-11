@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 
 import { Button } from "@/components/ui/button";
 import { FormError, FormNotice } from "@/components/ui/feedback";
+import { Checkbox } from "@/components/ui/field";
 import { BoltIcon } from "@/components/ui/icons";
 
 import type { AiRecordKind } from "../record-ai";
@@ -16,7 +17,9 @@ import { AI_RECORD_TEXTS, AI_TEXTS } from "../texts";
  * press and once per summary; nothing is saved by itself.
  */
 export function AiSummaryButton({ orgId, kind, recordId }: { orgId: string; kind: AiRecordKind; recordId: string }) {
-  const [answer, setAnswer] = useState<{ text: string; trimmed: boolean; cut: boolean } | null>(null);
+  const [answer, setAnswer] = useState<{ text: string; trimmed: boolean; cut: boolean; private: boolean } | null>(null);
+  // review H2: starts ticked when the summary may hold what other readers of the record do not see
+  const [isPrivate, setIsPrivate] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [saving, startSaving] = useTransition();
@@ -27,7 +30,7 @@ export function AiSummaryButton({ orgId, kind, recordId }: { orgId: string; kind
     if (!answer || saved) return;
     setSaveError(null);
     startSaving(async () => {
-      const result = await saveSummaryNoteAction(orgId, kind, recordId, answer.text);
+      const result = await saveSummaryNoteAction(orgId, kind, recordId, answer.text, isPrivate);
       if (result.ok) setSaved(true);
       else setSaveError(result.message);
     });
@@ -39,7 +42,10 @@ export function AiSummaryButton({ orgId, kind, recordId }: { orgId: string; kind
     setSaveError(null);
     startTransition(async () => {
       const result = await summarizeRecordAction(orgId, kind, recordId);
-      if (result.ok && result.data) setAnswer(result.data);
+      if (result.ok && result.data) {
+        setAnswer(result.data);
+        setIsPrivate(result.data.private);
+      }
       else setError(result.ok ? AI_TEXTS.unavailable : result.message);
     });
   }
@@ -62,9 +68,19 @@ export function AiSummaryButton({ orgId, kind, recordId }: { orgId: string; kind
             </p>
             <div className="space-y-2">
               {saved ? null : (
-                <Button variant="ghost" size="sm" onClick={save} loading={saving} disabled={saving || pending}>
-                  {saving ? AI_RECORD_TEXTS.savingNote : AI_RECORD_TEXTS.saveAsNote}
-                </Button>
+                <>
+                  <Checkbox
+                    label={AI_RECORD_TEXTS.privateNote}
+                    hint={answer.private ? AI_RECORD_TEXTS.privateWhy : undefined}
+                    checked={isPrivate}
+                    onChange={(event) => setIsPrivate(event.target.checked)}
+                    disabled={saving}
+                  />
+                  <p className="text-sm text-ink-soft">{isPrivate ? AI_RECORD_TEXTS.privateSeenBy : AI_RECORD_TEXTS.publicSeenBy}</p>
+                  <Button variant="ghost" size="sm" onClick={save} loading={saving} disabled={saving || pending}>
+                    {saving ? AI_RECORD_TEXTS.savingNote : AI_RECORD_TEXTS.saveAsNote}
+                  </Button>
+                </>
               )}
               <FormError message={saveError} />
               <FormNotice message={saved ? AI_RECORD_TEXTS.savedNote : null} />

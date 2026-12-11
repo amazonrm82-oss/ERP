@@ -14,7 +14,7 @@ describe("pinning a timeline entry (REC-01)", () => {
       expect(isPinnableType(type)).toBe(false);
     }
     // WAB-06: a note saved from a share is a person's note too
-    expect([...PINNABLE_TYPES].sort()).toEqual([...LOGGED_TYPES.map((t) => t.value), "share_note"].sort());
+    expect([...PINNABLE_TYPES].sort()).toEqual([...LOGGED_TYPES.map((t) => t.value), "share_note", "ai_summary"].sort());
   });
 
   it("the author may pin their own entry, whatever their role (except read-only)", () => {

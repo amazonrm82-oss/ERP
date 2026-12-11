@@ -1069,6 +1069,7 @@ const LIMIT_MESSAGES: Record<string, string> = {
   // CAL-13: the meetings card asks about at most 200 meetings at once
   "meeting_order_draft:too_many": "יותר מדי פגישות בבת אחת. רעננו את הדף.",
   // WAB-06: the share flow always sends the mark; a direct write without it
+  "ai_summary:mark": "סיכום AI נשמר עם השורה הראשונה \"סיכום AI\". השאירו אותה בתחילת ההערה.",
   "share_note:mark": "הערת שיתוף מתחילה בשורה \"שותף מהטלפון\". נסו לשתף שוב.",
   // WAB-07: an imported WhatsApp chat
   "whatsapp_import:body": "השיחה ריקה או ארוכה מדי לרשומה אחת. ייצאו מ-WhatsApp חלק קצר יותר של השיחה.",

@@ -3970,7 +3970,7 @@ export type ActivityInsert = {
   metadata?: Json;
   occurred_at?: string;
   is_pinned?: boolean;
-  // only on a note (check activities_private_note)
+  // only on a note or an AI summary (check activities_private_types)
   is_private?: boolean;
   lead_id?: string | null;
   contact_id?: string | null;

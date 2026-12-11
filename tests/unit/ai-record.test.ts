@@ -17,7 +17,7 @@ import {
 } from "@/features/ai/extract-ai";
 import { cleanDraft, draftInput, draftSystem, splitEmailDraft, VOICE_RULE, voiceText } from "@/features/ai/draft-ai";
 import { AI_TONE_INSTRUCTIONS, AI_TONE_LABELS, AI_TONE_NOTE_MAX, AI_TONES, cleanToneNote, isAiTone } from "@/features/ai/tone";
-import { AI_SUMMARY_NOTE_HEADING, AI_SUMMARY_NOTE_TEXT_MAX, summaryNoteBody, BLOCK_MAX_CHARS, BLOCK_MAX_WORDS, neutralize, zonedText, recordDataBlock, summaryInput, SUMMARY_SYSTEM, type RecordFacts } from "@/features/ai/record-ai";
+import { AI_SUMMARY_NOTE_HEADING, AI_SUMMARY_NOTE_TEXT_MAX, summaryMaySeeMore, summaryNoteBody, BLOCK_MAX_CHARS, BLOCK_MAX_WORDS, neutralize, zonedText, recordDataBlock, summaryInput, SUMMARY_SYSTEM, type RecordFacts } from "@/features/ai/record-ai";
 
 // AI-03..AI-05: what a record's AI actions send to the model and how their answers are read (pure parts).
 
@@ -173,6 +173,8 @@ describe("AI-04 (698 ג, 704 ב, 705 א): the business's voice, email drafts to 
     expect(splitEmailDraft("נושא: הפגישה מחר\n\nשלום דנה,\nנתראה.")).toEqual({ subject: "הפגישה מחר", body: "שלום דנה,\nנתראה." });
     expect(splitEmailDraft("שלום דנה")).toEqual({ subject: null, body: "שלום דנה" });
     expect(splitEmailDraft("נושא:   \nגוף")).toEqual({ subject: null, body: "גוף" });
+    // review L7: a subject-only answer
+    expect(splitEmailDraft("נושא: רק נושא")).toEqual({ subject: "רק נושא", body: "" });
     expect(splitEmailDraft(`נושא: ${"א".repeat(200)}\nגוף`).subject).toHaveLength(150);
   });
 
@@ -212,6 +214,20 @@ describe("AI-03 (702 ב): a summary saved as a note", () => {
     expect(summaryNoteBody("   ")).toBeNull();
     expect(summaryNoteBody("א".repeat(6000))!.length).toBe(AI_SUMMARY_NOTE_HEADING.length + 2 + AI_SUMMARY_NOTE_TEXT_MAX);
     expect(AI_SUMMARY_NOTE_HEADING.length + 2 + AI_SUMMARY_NOTE_TEXT_MAX).toBeLessThanOrEqual(5000);
+  });
+
+  it("starts private when the summary may hold what other readers do not see (review H2)", () => {
+    const base = facts({ entries: [{ at: "x", label: "הערה", text: "גלוי" }], openTasks: [], nextMeeting: null });
+    expect(summaryMaySeeMore(base)).toBe(false);
+    expect(summaryMaySeeMore({ ...base, entries: [{ at: "x", label: "הערה", text: "פרטי", private: true }] })).toBe(true);
+    expect(summaryMaySeeMore({ ...base, openTasks: [{ title: "להתקשר", due: null }] })).toBe(true);
+    expect(summaryMaySeeMore({ ...base, nextMeeting: { title: "פגישה", at: "מחר" } })).toBe(true);
+  });
+
+  it("is saved as its own type with the person's choice of privacy, never as a contact note", () => {
+    const actions = readFileSync(join(__dirname, "..", "..", "src", "features", "ai", "record-actions.ts"), "utf8");
+    expect(actions).toContain('type: "ai_summary", body, is_private: isPrivate');
+    expect(actions).not.toContain('type: "note"');
   });
 
   it("the save action is called only from the button, never from the summary action", () => {

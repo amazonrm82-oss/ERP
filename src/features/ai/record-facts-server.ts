@@ -90,7 +90,7 @@ export async function readRecordFacts(
     .filter((item) => !(item.isPrivate && (options.excludePrivate || item.createdBy !== userId)))
     .filter((item) => item.text.trim() !== "")
     .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))
-    .map((item) => ({ at: dateTime(item.occurredAt), label: item.label, text: item.text, author: item.authorName }));
+    .map((item) => ({ at: dateTime(item.occurredAt), label: item.label, text: item.text, author: item.authorName, private: item.isPrivate }));
   const now = Date.now();
   const next =
     meetings
