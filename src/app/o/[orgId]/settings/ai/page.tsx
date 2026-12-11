@@ -26,7 +26,8 @@ export default async function AiSettingsPage({ params }: Props) {
   const context = await getOrgContext(orgId);
   const admin = isAdminRole(context.role);
   const [availability, { enabled, tone, toneNote }, summary, lines] = await Promise.all([
-    getAiAvailability(),
+    // review M1: a failed read never breaks the page; the line is then left out (the database still refuses a credit)
+    getAiAvailability().catch(() => null),
     getAiSettings(orgId),
     admin ? getAiUsageSummary(orgId) : Promise.resolve(null),
     listAiUsage(orgId),
@@ -38,7 +39,7 @@ export default async function AiSettingsPage({ params }: Props) {
     <div className="space-y-5">
       <p className="max-w-2xl text-sm text-ink-soft">{AI_TEXTS.explainDraft}</p>
       {/* (714) ב: AI waits for its own subprocessor entry */}
-      {availability.inForce ? null : (
+      {availability === null || availability.inForce ? null : (
         <p role="status" className="max-w-2xl rounded-md border border-line bg-surface p-3 text-md font-medium">
           {aiNotYetText(availability.opensOn)}
         </p>

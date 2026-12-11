@@ -147,9 +147,19 @@ create or replace trigger ai_settings_processor before insert or update of enabl
 -- ----------------------------------------------------------------------------
 -- (715) ב: unfinished reservations expire
 -- ----------------------------------------------------------------------------
-alter table public.ai_usage_log drop constraint if exists ai_usage_log_outcome_check;
-alter table public.ai_usage_log add constraint ai_usage_log_outcome_check
-  check (outcome in ('pending', 'ok', 'refused', 'provider_error', 'timeout', 'not_sent', 'expired')) not valid;
+-- Review L1: changed only while the stored check does not yet know 'expired', so a re-run of this file after 021482 never
+-- turns the validated check back into an unvalidated one.
+do $$
+begin
+  if not exists (select 1 from pg_constraint c
+                  where c.conrelid = 'public.ai_usage_log'::regclass and c.conname = 'ai_usage_log_outcome_check'
+                    and pg_get_constraintdef(c.oid) like '%expired%') then
+    alter table public.ai_usage_log drop constraint if exists ai_usage_log_outcome_check;
+    alter table public.ai_usage_log add constraint ai_usage_log_outcome_check
+      check (outcome in ('pending', 'ok', 'refused', 'provider_error', 'timeout', 'not_sent', 'expired')) not valid;
+  end if;
+end;
+$$;
 
 create index if not exists ai_usage_log_pending_idx on public.ai_usage_log (organization_id, created_at)
   where outcome = 'pending';
