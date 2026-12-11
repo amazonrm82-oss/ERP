@@ -8,7 +8,8 @@ import { fail, type FormState } from "@/lib/action-result";
 import { dbErrorMessage } from "@/lib/errors";
 
 import { aiSettingsPath } from "./paths";
-import { AI_TEXTS } from "./texts";
+import { getAiAvailability } from "./queries";
+import { AI_TEXTS, aiNotYetText } from "./texts";
 import { cleanToneNote, isAiTone } from "./tone";
 
 /**
@@ -33,6 +34,8 @@ export async function setAiEnabledAction(orgId: string, on: boolean, _prev: Form
   }
   if (result.error) {
     if (result.error.code === "42501") return fail(on ? AI_TEXTS.readOnlyOrAdmins : AI_TEXTS.adminsOnly);
+    // (714) ב: switching on waits for the AI subprocessor entry
+    if (result.error.hint === "ai:not_yet") return fail(aiNotYetText(await getAiAvailability().then((a) => a.opensOn, () => null)));
     return fail(dbErrorMessage(result.error, AI_TEXTS.failed));
   }
   if ((result.data?.length ?? 0) === 0) return fail(on ? AI_TEXTS.readOnlyOrAdmins : AI_TEXTS.adminsOnly);

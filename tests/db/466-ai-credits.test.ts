@@ -39,6 +39,11 @@ describe("AI switch and credits (AI-01, AI-02)", () => {
     member = await addMember(org, owner.id, "member", "ai-member");
     viewer = await addMember(org, owner.id, "viewer", "ai-viewer");
     await setQuota(org, 5, 0);
+    // (714) ב: AI opens only once its subprocessor entry is in force (tests/db/469 covers the wait); move its day back
+    await asAdmin(async (q) => {
+      await q("set local session_replication_role = replica");
+      await q("update public.subprocessors set effective_from = current_date - 1 where id = (select subprocessor_id from app.ai_processor_entry)");
+    });
   });
 
   it("AI is off by default: nothing is taken", async () => {

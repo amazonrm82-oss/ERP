@@ -8,7 +8,7 @@ import { createClient } from "@/lib/supabase/server";
 import { AI_ACTIONS, isAiAction, trimAiInput, type AiAction } from "./actions";
 import { aiProvider } from "./providers/select";
 import type { AiProvider } from "./providers/types";
-import { AI_TEXTS } from "./texts";
+import { AI_TEXTS, aiNotYetText } from "./texts";
 
 // `cut`: the answer stopped at the provider's length cap; the caller shows it as partial (AI_TEXTS.cut)
 export type AiActionResult = { ok: true; text: string; trimmed: boolean; cut: boolean } | { ok: false; message: string };
@@ -48,6 +48,7 @@ export async function runAiAction(orgId: string, action: AiAction, input: string
   const taken = await supabase.rpc("ai_credit_take", { p_org: orgId, p_action: action, p_input_trimmed: trimmed });
   if (taken.error) {
     if (taken.error.hint === "ai:off") return { ok: false, message: AI_TEXTS.off };
+    if (taken.error.hint === "ai:not_yet") return { ok: false, message: await notYetMessage(supabase) };
     return { ok: false, message: dbErrorMessage(taken.error, AI_TEXTS.unavailable) };
   }
   const reserved = taken.data as { usage_id?: unknown; finish_token?: unknown } | null;
@@ -79,4 +80,11 @@ export async function runAiAction(orgId: string, action: AiAction, input: string
   if (result.code === "not_sent") return { ok: false, message: AI_TEXTS.notSent };
   if (result.code === "refused") return { ok: false, message: AI_TEXTS.refused };
   return { ok: false, message: AI_TEXTS.providerFailed };
+}
+
+// (714) ב: "יכולות ה-AI ייפתחו ב-<date>"; a failed read still says it is not open yet
+async function notYetMessage(supabase: Awaited<ReturnType<typeof createClient>>): Promise<string> {
+  const availability = await supabase.rpc("ai_availability");
+  const opensOn = (availability.data as { opens_on?: unknown } | null)?.opens_on;
+  return aiNotYetText(!availability.error && typeof opensOn === "string" ? opensOn : null);
 }

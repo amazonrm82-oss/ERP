@@ -1,3 +1,5 @@
+import { formatDate } from "@/lib/format";
+
 // AI-01 / AI-02: the screen's texts. The explanation of where the text goes is a DRAFT until the lawyer edits it.
 export const AI_TEXTS = {
   explainDraft:
@@ -14,6 +16,8 @@ export const AI_TEXTS = {
   providerFailed: "לא קיבלנו תשובה מה-AI. הקרדיט של הפעולה נספר.",
   notSent: "הבקשה לא הגיעה ל-AI. הקרדיט הוחזר. נסו שוב.",
   empty: "אין טקסט לשלוח.",
+  // (714) ב: AI waits for its subprocessor entry to be in force
+  notYetUnknown: "יכולות ה-AI עוד לא זמינות.",
   // review M1: the answer stopped at the provider's length cap
   cut: "התשובה נקטעה באמצע. אפשר לקצר את הטקסט ולנסות שוב.",
   // AI-04: the tone of message drafts
@@ -51,3 +55,9 @@ export const AI_RECORD_TEXTS = {
   summaryNoteFailed: "לא הצלחנו לשמור את הסיכום כהערה. נסו שוב.",
   trimmedNote: "ההיסטוריה ארוכה, ולכן נשלח רק החלק החדש שלה.",
 } as const;
+
+/** (714) ב: the line shown while the AI subprocessor entry is not in force yet ("" date or none = no date known). */
+export function aiNotYetText(opensOn: string | null): string {
+  const day = opensOn ? formatDate(opensOn) : "";
+  return day ? `יכולות ה-AI ייפתחו ב-${day}.` : AI_TEXTS.notYetUnknown;
+}
