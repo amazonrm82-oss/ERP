@@ -1337,6 +1337,8 @@ export type AiUsageLogRow = {
   finish_token_sha256: string | null;
   created_at: string;
   finished_at: string | null;
+  // AUT-14: an automation's AI step (no user; counted in the automations' own cap)
+  by_automation: boolean;
 };
 
 export type OrgPrivacySettingsRow = {
@@ -5993,6 +5995,24 @@ export type Database = {
         Returns: Json;
       };
       ai_usage_summary: { Args: { p_org: string }; Returns: Json };
+      // AUT-14 (migration ai_automation_step): whether the plan offers the automation AI step (members)
+      ai_automation_status: { Args: { p_org: string }; Returns: Json };
+      // AUT-14: the worker's two functions, service_role only, on the job's live lease
+      ai_step_compose: { Args: { p_job: string; p_lease: string }; Returns: Json };
+      ai_step_record: {
+        Args: {
+          p_job: string;
+          p_lease: string;
+          p_outcome: string;
+          p_text?: string | null;
+          p_model?: string | null;
+          p_input_tokens?: number | null;
+          p_output_tokens?: number | null;
+          p_input_trimmed?: boolean;
+          p_output_cut?: boolean;
+        };
+        Returns: Json;
+      };
       // RVW-186 (714) ב: whether the AI subprocessor entry is in force, and its day while still ahead
       ai_availability: { Args: Record<string, never>; Returns: Json };
       api_key_create: {

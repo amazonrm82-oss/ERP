@@ -30,6 +30,7 @@ import { CHANNEL_CHOICES, isDateSetField, LOCALE_CHOICES, RELATIVE_DATE_MAX_DAYS
 
 import { WAIT_MAX, WAIT_UNIT_LABELS, WAIT_UNITS, isBuilderFlowType } from "../flow";
 import { blankAction, draftConditions, draftOf, stepPayload, type Draft } from "../builder-drafts";
+import { AI_STEP_INSTRUCTIONS_MAX, AI_STEP_MODE_LABELS, AI_STEP_MODES, aiStepTargetFields } from "../ai-step";
 
 import { ConditionsEditor } from "./conditions-editor";
 import { FlowEditor } from "./flow-editor";
@@ -705,6 +706,55 @@ function ActionFields({ manual, orgId, entity, action, index, lookups, selfId, o
           </p>
         </div>
       );
+    case "ai_step": {
+      // AUT-14: summarize or classify the record through AI; the result is saved on the record, never sent to a customer
+      const mode = action.mode === "classify" ? "classify" : "summarize";
+      const fields = aiStepTargetFields(entity, mode, lookups.fields);
+      const instructions = action.instructions ?? "";
+      return (
+        <div className="space-y-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <SelectField
+              label={`מה צעד ה-AI עושה (פעולה ${n})`}
+              value={mode}
+              onChange={(e) => onChange({ mode: e.target.value, target: e.target.value === "classify" ? "" : "note" })}
+              controlSize="sm"
+            >
+              {AI_STEP_MODES.map((m) => (
+                <option key={m} value={m}>
+                  {AI_STEP_MODE_LABELS[m]}
+                </option>
+              ))}
+            </SelectField>
+            <SelectField label="איפה לשמור את התוצאה" value={action.target} onChange={(e) => onChange({ target: e.target.value })} controlSize="sm">
+              {mode === "summarize" ? <option value="note">הערה ברשומה</option> : <option value="">בחירת שדה בחירה</option>}
+              {fields.map((field) => (
+                <option key={field.key} value={`cf:${field.key}`}>
+                  {`שדה: ${field.label}`}
+                </option>
+              ))}
+            </SelectField>
+          </div>
+          {mode === "classify" && fields.length === 0 ? (
+            <p className="text-sm text-ink-soft">אין שדה בחירה פעיל שאפשר לסווג אליו. מוסיפים שדה בחירה בהגדרות השדות, ואז מרעננים את הדף.</p>
+          ) : null}
+          <TextareaField
+            label="הנחיה ל-AI (לא חובה)"
+            value={instructions}
+            onChange={(e) => onChange({ instructions: e.target.value })}
+            maxLength={AI_STEP_INSTRUCTIONS_MAX}
+            rows={2}
+            hint={`${[...instructions].length}/${AI_STEP_INSTRUCTIONS_MAX}. ${mode === "classify" ? "למשל: לפי רמת העניין שהלקוח הביע." : "למשל: להדגיש מה הלקוח ביקש ומה התקציב."}`}
+          />
+          <p className="text-sm text-ink-soft">
+            ה-AI קורא רק את הרשומה הזו: השדות שלה (בלי טלפון, אימייל ושדות רגישים) ו-20 הרשומות האחרונות בציר הזמן שלה, בלי הערות פרטיות.
+            התוצאה נשמרת ברשומה ומסומנת &quot;נוצר ב-AI&quot;, ולעולם לא נשלחת ללקוח.{" "}
+            {mode === "classify" ? "בסיווג נשמרת רק אחת מהאפשרויות של השדה; תשובה אחרת לא נשמרת. " : ""}
+            כל צעד עולה קרדיט אחד ממכסת האוטומציות (20% מקרדיטי ה-AI של החודש). הצעד רץ רק כשה-AI מופעל בעסק.
+          </p>
+        </div>
+      );
+    }
     case "run_automation": {
       // AUT-12: another rule of the same record type; it runs with its own conditions and counts in the monthly runs
       // a button rule is offered only to a button rule (it runs only when a person presses)

@@ -15,6 +15,9 @@ export type AiUsageSummary = {
   quota: number | null;
   used: number;
   byUser: { userId: string | null; credits: number; actions: number }[];
+  // AUT-14 (701) ב: the automations' own cap (null = none) and use this month
+  automationCap: number | null;
+  automationUsed: number;
 };
 
 export type AiUsageLine = {
@@ -26,6 +29,8 @@ export type AiUsageLine = {
   model: string | null;
   inputTrimmed: boolean;
   creditsReturned: boolean;
+  // AUT-14: an automation's AI step (no person)
+  byAutomation: boolean;
   createdAt: string;
 };
 
@@ -39,6 +44,8 @@ export async function getAiUsageSummary(orgId: string): Promise<AiUsageSummary |
     quota?: number | string | null;
     used?: number;
     by_user?: { user_id: string | null; credits: number; actions: number }[];
+    automation_cap?: number | string | null;
+    automation_used?: number;
   } | null;
   if (!data?.allowed) return null;
   return {
@@ -47,6 +54,8 @@ export async function getAiUsageSummary(orgId: string): Promise<AiUsageSummary |
     quota: data.quota === null || data.quota === undefined ? null : Number(data.quota),
     used: Number(data.used ?? 0),
     byUser: (data.by_user ?? []).map((u) => ({ userId: u.user_id, credits: Number(u.credits), actions: Number(u.actions) })),
+    automationCap: data.automation_cap === null || data.automation_cap === undefined ? null : Number(data.automation_cap),
+    automationUsed: Number(data.automation_used ?? 0),
   };
 }
 
@@ -89,7 +98,7 @@ export async function listAiUsage(orgId: string, limit = 50): Promise<AiUsageLin
   const rows = must(
     await supabase
       .from("ai_usage_log")
-      .select("id, user_id, action, credits, outcome, model, input_trimmed, credits_returned, created_at")
+      .select("id, user_id, action, credits, outcome, model, input_trimmed, credits_returned, by_automation, created_at")
       .eq("organization_id", orgId)
       .order("created_at", { ascending: false })
       .order("id", { ascending: false })
@@ -105,6 +114,7 @@ export async function listAiUsage(orgId: string, limit = 50): Promise<AiUsageLin
     model: r.model,
     inputTrimmed: r.input_trimmed,
     creditsReturned: r.credits_returned,
+    byAutomation: r.by_automation === true,
     createdAt: r.created_at,
   }));
 }
@@ -123,5 +133,22 @@ export async function aiDraftDefaults(orgId: string): Promise<{ tone: AiTone | n
   } catch (error) {
     unstable_rethrow(error);
     return null;
+  }
+}
+
+/**
+ * AUT-14: whether the plan offers the automation AI step (the automations' cap above 0, or no cap) and whether AI is on
+ * (public.ai_automation_status, every member). A failed read offers nothing and never breaks the builder.
+ */
+export async function getAiAutomationStatus(orgId: string): Promise<{ available: boolean; enabled: boolean }> {
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.rpc("ai_automation_status", { p_org: orgId });
+    if (error) return { available: false, enabled: false };
+    const r = data as { allowed?: unknown; available?: unknown; enabled?: unknown } | null;
+    return { available: r?.allowed === true && r.available === true, enabled: r?.enabled === true };
+  } catch (error) {
+    unstable_rethrow(error);
+    return { available: false, enabled: false };
   }
 }

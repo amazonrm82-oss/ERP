@@ -42,6 +42,34 @@ export const AI_ACTION_LABELS: Record<AiAction, string> = {
   automation_draft: "טיוטת אוטומציה",
 };
 
+/**
+ * AUT-14 (owner (701) ב): the automation step's two action kinds, paid from the automations' own cap (20% of the month's
+ * credits). Mirrors app.ai_automation_action_credits() in migration ai_automation_step (tests/unit/ai-automation-step.test.ts
+ * reads it); never taken by a person (runAiAction knows only AI_ACTIONS).
+ */
+export const AI_AUTOMATION_ACTIONS = {
+  automation_summary: { credits: 1, tier: "summary" },
+  automation_classify: { credits: 1, tier: "short" },
+} as const satisfies Record<string, { credits: number; tier: AiModelTier }>;
+
+export type AiAutomationAction = keyof typeof AI_AUTOMATION_ACTIONS;
+
+export function isAiAutomationAction(value: unknown): value is AiAutomationAction {
+  return typeof value === "string" && Object.hasOwn(AI_AUTOMATION_ACTIONS, value);
+}
+
+export const AI_AUTOMATION_ACTION_LABELS: Record<AiAutomationAction, string> = {
+  automation_summary: "סיכום באוטומציה",
+  automation_classify: "סיווג באוטומציה",
+};
+
+/** The Hebrew name of any logged action kind (a person's or an automation's); an unknown code as it is. */
+export function aiActionLabel(action: string): string {
+  if (isAiAction(action)) return AI_ACTION_LABELS[action];
+  if (isAiAutomationAction(action)) return AI_AUTOMATION_ACTION_LABELS[action];
+  return action;
+}
+
 /** The log's outcome codes, in Hebrew. */
 export const AI_OUTCOME_LABELS: Record<string, string> = {
   pending: "בתהליך",

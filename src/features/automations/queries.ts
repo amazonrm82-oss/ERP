@@ -1,6 +1,7 @@
 import "server-only";
 import { getOrgTerms } from "@/features/terminology/queries";
 
+import { getAiAutomationStatus } from "@/features/ai/queries";
 import { listFieldDefinitions } from "@/features/custom-fields/queries";
 import type { FieldDefinition } from "@/features/custom-fields/types";
 import { cardUnfillableFields } from "@/features/message-templates/card-fields";
@@ -55,6 +56,8 @@ export type Lookups = {
   emailTemplates?: Array<{ id: string; name: string; messageType: string; isActive: boolean; missing?: string[] }>;
   // AUT-12 (owner (583) ב): whether the plan has automation_flows (run another automation, waits and branches)
   automationFlows?: boolean;
+  // AUT-14 (owner (701) ב): whether the plan leaves the automations AI credits (the "AI step" is offered and saved only then)
+  aiAutomation?: boolean;
   // AUT-12: the business's rules, for a "run another automation" step (same record type, never the rule itself)
   automations?: Array<{ id: string; name: string; entity: string; isActive: boolean; triggerType?: string }>;
 };
@@ -76,8 +79,9 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
   let sms: boolean;
   let recordsPayments: boolean;
   let automationFlows: boolean;
+  let aiAutomation: boolean;
   try {
-    const [[lead, contact, company, deal], hasPayments, hasQuotes, hasDocuments, hasSms, context, granted, hasPaymentLinks, hasFlows] = await Promise.all([
+    const [[lead, contact, company, deal], hasPayments, hasQuotes, hasDocuments, hasSms, context, granted, hasPaymentLinks, hasFlows, aiStatus] = await Promise.all([
       Promise.all((["lead", "contact", "company", "deal"] as const).map((type) => listFieldDefinitions(orgId, type))),
       orgHasFeature(orgId, "payments"),
       orgHasFeature(orgId, "quotes"),
@@ -87,6 +91,7 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
       getMyPermissions(orgId),
       orgHasFeature(orgId, "payment_links"),
       orgHasFeature(orgId, "automation_flows"),
+      getAiAutomationStatus(orgId),
     ]);
     fields = { lead, contact, company, deal };
     paymentLinks = hasPaymentLinks;
@@ -95,6 +100,7 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
     documents = hasDocuments;
     sms = hasSms;
     automationFlows = hasFlows;
+    aiAutomation = aiStatus.available;
     recordsPayments = canRecordPayments(context.role, granted);
   } catch (error) {
     return { data: null, error: { message: error instanceof Error ? error.message : "field definitions query failed" } };
@@ -199,6 +205,7 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
         missing: cardUnfillableFields({ messageType: t.message_type, subject: t.subject, body: t.body }),
       })),
       automationFlows,
+      aiAutomation,
       automations: (rules.data ?? []).map((r) => ({ id: r.id, name: r.name, entity: r.entity_type, isActive: r.is_active, triggerType: r.trigger_type })),
     },
     error: null,
@@ -299,6 +306,9 @@ export type RunItem = {
     branch?: number | string;
     until?: string;
     held?: boolean;
+    // AUT-14: an AI step's state (queued, done, failed, refused) and its code
+    ai?: string;
+    aiCode?: string;
   }>;
   // AUT-06: retries of the failed steps
   retryCount: number;
@@ -338,6 +348,8 @@ export async function listRuns(orgId: string, automationId: string): Promise<Run
       branch: typeof s.branch === "number" || typeof s.branch === "string" ? s.branch : undefined,
       until: typeof s.until === "string" ? s.until : undefined,
       held: typeof s.held === "boolean" ? s.held : undefined,
+      ai: typeof s.ai === "string" ? s.ai : undefined,
+      aiCode: typeof s.ai_code === "string" ? s.ai_code : undefined,
     })),
     retryCount: row.retry_count ?? 0,
     nextRetryAt: row.next_retry_at ?? null,

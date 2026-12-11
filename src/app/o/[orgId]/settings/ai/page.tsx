@@ -4,7 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Meter } from "@/components/ui/chart";
 import { Table, Td, Th, Tr } from "@/components/ui/table";
-import { AI_ACTION_LABELS, AI_OUTCOME_LABELS, isAiAction } from "@/features/ai/actions";
+import { AI_OUTCOME_LABELS, aiActionLabel } from "@/features/ai/actions";
 import { AiSwitchForm } from "@/features/ai/components/ai-switch-form";
 import { AiToneForm } from "@/features/ai/components/ai-tone-form";
 import { getAiAvailability, getAiSettings, getAiUsageSummary, listAiUsage } from "@/features/ai/queries";
@@ -88,6 +88,12 @@ export default async function AiSettingsPage({ params }: Props) {
                 />
               </>
             )}
+            {/* AUT-14 (701) ב: the automations' own share, 20% of the month's credits */}
+            <p className="text-sm text-ink-soft">
+              {summary.automationCap === null
+                ? `צעדי AI באוטומציות השתמשו החודש ב-${formatNumber(summary.automationUsed)} קרדיטים.`
+                : `צעדי AI באוטומציות: ${formatNumber(summary.automationUsed)} מתוך ${formatNumber(summary.automationCap)} קרדיטים החודש (20% מהמכסה, בנפרד מהמכסה של המשתמשים).`}
+            </p>
             {summary.byUser.length === 0 ? (
               <p className="text-sm text-ink-soft">עוד לא הופעלה פעולת AI החודש.</p>
             ) : (
@@ -135,9 +141,9 @@ export default async function AiSettingsPage({ params }: Props) {
                 {lines.map((l) => (
                   <Tr key={l.id}>
                     <Td className="whitespace-nowrap">{formatDateTime(l.createdAt)}</Td>
-                    {admin ? <Td>{nameOf(l.userId)}</Td> : null}
+                    {admin ? <Td>{l.byAutomation ? "אוטומציה" : nameOf(l.userId)}</Td> : null}
                     <Td>
-                      {isAiAction(l.action) ? AI_ACTION_LABELS[l.action] : l.action}
+                      {aiActionLabel(l.action)}
                       {l.inputTrimmed ? <span className="block text-sm text-ink-soft">נשלח רק החלק החדש של טקסט ארוך</span> : null}
                     </Td>
                     <Td>{l.creditsReturned ? 0 : formatNumber(l.credits)}</Td>
