@@ -61,8 +61,11 @@ describe("AI draft business voice (AI-04, 698 ג)", () => {
     expect(await note(org)).toBeNull();
   });
 
-  it("the constraint refuses empty, untrimmed, over 300 characters and control characters (new lines included)", async () => {
-    for (const bad of ["", " רווח", "רווח ", "א".repeat(301), "שורה\nשנייה", "טאב\tכאן", `בל${String.fromCharCode(7)}`]) {
+  it("several lines pass (710 ב); the constraint refuses empty, untrimmed, over 300 characters and other control characters", async () => {
+    await asUser(owner.id, (q) => q("update public.ai_settings set tone_note = $2 where organization_id = $1", [org, "פונים בשם פרטי.\n\nחותמים: צוות הסטודיו"]));
+    expect(await note(org)).toBe("פונים בשם פרטי.\n\nחותמים: צוות הסטודיו");
+    await asUser(owner.id, (q) => q("update public.ai_settings set tone_note = null where organization_id = $1", [org]));
+    for (const bad of ["", " רווח", "רווח ", "\nשורה", "שורה\n", "א".repeat(301), "שורה\r\nשנייה", "טאב\tכאן", `בל${String.fromCharCode(7)}`]) {
       const error = await pgError(asUser(owner.id, (q) => q("update public.ai_settings set tone_note = $2 where organization_id = $1", [org, bad])));
       expect(error.code).toBe("23514");
     }

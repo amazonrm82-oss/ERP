@@ -50,7 +50,7 @@ export default async function AiSettingsPage({ params }: Props) {
                 <p>
                   {AI_TEXTS.toneTitle}: {tone ? AI_TONE_LABELS[tone] : AI_TEXTS.toneNone}
                 </p>
-                <p className="break-words">
+                <p className="break-words whitespace-pre-line">
                   {AI_TEXTS.toneNoteTitle}: {toneNote ?? AI_TEXTS.toneNoteNone}
                 </p>
               </div>

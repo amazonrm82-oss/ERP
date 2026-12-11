@@ -23,20 +23,27 @@ export const AI_TONE_INSTRUCTIONS: Record<AiTone | "none", string> = {
   none: "כתוב בטון מקצועי ונעים.",
 };
 
-// AI-04 (owner's answer (698) ג, 11 December 2026): besides the list, owners and admins write the business's own voice, up to
-// this many characters, added to every message draft (public.ai_settings.tone_note, migration ai_tone_note; the unit test
-// compares the two). One line: no control characters, new lines included.
+// AI-04 (owner's answers (698) ג and (710) ב, 11 December 2026): besides the list, owners and admins write the business's
+// own voice, up to this many characters, on several lines if they like, added to every message draft
+// (public.ai_settings.tone_note, migration ai_tone_note; the unit test compares the two). A line break is "\n" only.
 export const AI_TONE_NOTE_MAX = 300;
 
 /**
- * The voice as it may be stored: trimmed, inner runs of white space folded to one space (so a new line typed in the box
- * becomes a space), null when empty; `false` when it is too long or holds a control or format character the database
- * refuses.
+ * The voice as it may be stored: "\r\n" and "\r" folded to "\n", tabs to spaces, runs of spaces folded and trimmed on
+ * each line, more than one empty line folded to one, then trimmed; null when empty; `false` when it is too long or holds
+ * another control character the database refuses.
  */
 export function cleanToneNote(raw: string): string | null | false {
-  const value = raw.replace(/[\r\n\t]+/g, " ").replace(/ {2,}/g, " ").trim();
+  const value = raw
+    .replace(/\r\n?/g, "\n")
+    .replace(/\t/g, " ")
+    .split("\n")
+    .map((line) => line.replace(/ {2,}/g, " ").trim())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
   if (value === "") return null;
   if ([...value].length > AI_TONE_NOTE_MAX) return false;
-  if (/[\u0000-\u001f\u007f-\u009f]/.test(value)) return false;
+  if (/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/.test(value)) return false;
   return value;
 }

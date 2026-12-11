@@ -143,7 +143,10 @@ describe("AI-04 (698 ג, 704 ב, 705 א): the business's voice, email drafts to 
     const between = sql.match(/char_length\(tone_note\) between 1 and (\d+)/);
     expect(Number(between?.[1])).toBe(AI_TONE_NOTE_MAX);
     expect(cleanToneNote("   ")).toBeNull();
-    expect(cleanToneNote("  פונים   בשם\nפרטי  ")).toBe("פונים בשם פרטי");
+    expect(cleanToneNote("  פונים   בשם \r\nפרטי  ")).toBe("פונים בשם\nפרטי");
+    expect(cleanToneNote("א\n\n\n\nב\tג")).toBe("א\n\nב ג");
+    const between2 = sql.match(/btrim\(tone_note, ' ' \|\| chr\(10\)\)/);
+    expect(between2).not.toBeNull();
     expect(cleanToneNote("א".repeat(300))).toBe("א".repeat(300));
     expect(cleanToneNote("א".repeat(301))).toBe(false);
     expect(cleanToneNote(`בל${String.fromCharCode(7)}`)).toBe(false);
@@ -162,6 +165,8 @@ describe("AI-04 (698 ג, 704 ב, 705 א): the business's voice, email drafts to 
     expect(input.indexOf("<request>")).toBeGreaterThan(input.indexOf("</business_voice>"));
     expect(draftInput(facts(), "תזכורת", null)).not.toContain("business_voice");
     expect(draftInput(facts(), "תזכורת", "   ")).not.toContain("business_voice");
+    // several lines stay lines inside the block (710 ב)
+    expect(draftInput(facts(), "תזכורת", "שורה אחת\r\nשורה שתיים")).toContain("<business_voice>\nשורה אחת\nשורה שתיים\n</business_voice>");
     expect(voiceText("א".repeat(400)).length).toBeLessThanOrEqual(AI_TONE_NOTE_MAX + 1);
     expect(voiceText(`קול${String.fromCharCode(0x202e)}הפוך`)).toBe("קולהפוך");
   });

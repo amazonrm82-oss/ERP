@@ -48,9 +48,9 @@ export function draftSystem(
   ].join("\n");
 }
 
-/** The business's voice as its block's text: one line, neutralized like record data; "" when there is none. */
+/** The business's voice as its block's text (its own lines kept, 710 ב), neutralized like record data; "" when none. */
 export function voiceText(voice: string | null | undefined): string {
-  return voice ? neutralize(voice.replace(/\s+/g, " ").trim(), AI_TONE_NOTE_MAX) : "";
+  return voice ? neutralize(voice.replace(/\r\n?/g, "\n").trim(), AI_TONE_NOTE_MAX).trim() : "";
 }
 
 export function draftInput(facts: RecordFacts, instruction: string, voice?: string | null): string {
