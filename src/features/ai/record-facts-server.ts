@@ -103,6 +103,7 @@ export async function readRecordFacts(
     entries,
     openTasks: tasks.map((t) => ({ title: t.title, due: t.dueAt ? dateTime(t.dueAt) : null })),
     nextMeeting: next ? { title: next.title, at: dateTime(next.startsAt) } : null,
+    namesLinked: kind !== "lead" && fields.some(([label, value]) => (label === "איש קשר" || label === "חברה") && Boolean(value)),
   };
 }
 

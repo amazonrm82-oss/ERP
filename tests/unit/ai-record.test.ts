@@ -235,6 +235,10 @@ describe("AI-03 (702 ב): a summary saved as a note", () => {
   it("starts with the fixed heading, keeps the text as shown and stays inside a note's 5,000 characters", () => {
     expect(summaryNoteBody("  הלקוחה ביקשה הצעה.\nהצעד הבא: להתקשר.  ")).toBe(`${AI_SUMMARY_NOTE_HEADING}\n\nהלקוחה ביקשה הצעה.\nהצעד הבא: להתקשר.`);
     expect(summaryNoteBody("   ")).toBeNull();
+    // delta review L2: an emoji on the edge is never split into a lone surrogate
+    const cut = summaryNoteBody("א".repeat(AI_SUMMARY_NOTE_TEXT_MAX - 1) + "😀😀")!;
+    expect(cut.endsWith("😀")).toBe(true);
+    expect(/[\uD800-\uDBFF]$/.test(cut)).toBe(false);
     expect(summaryNoteBody("א".repeat(6000))!.length).toBe(AI_SUMMARY_NOTE_HEADING.length + 2 + AI_SUMMARY_NOTE_TEXT_MAX);
     expect(AI_SUMMARY_NOTE_HEADING.length + 2 + AI_SUMMARY_NOTE_TEXT_MAX).toBeLessThanOrEqual(5000);
   });
@@ -245,6 +249,8 @@ describe("AI-03 (702 ב): a summary saved as a note", () => {
     expect(summaryMaySeeMore({ ...base, entries: [{ at: "x", label: "הערה", text: "פרטי", private: true }] })).toBe(true);
     expect(summaryMaySeeMore({ ...base, openTasks: [{ title: "להתקשר", due: null }] })).toBe(true);
     expect(summaryMaySeeMore({ ...base, nextMeeting: { title: "פגישה", at: "מחר" } })).toBe(true);
+    // delta review L1: a contact's or deal's summary naming a linked record starts private
+    expect(summaryMaySeeMore({ ...base, namesLinked: true })).toBe(true);
   });
 
   it("is saved as its own type with the person's choice of privacy, never as a contact note", () => {

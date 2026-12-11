@@ -18,6 +18,9 @@ export type RecordFacts = {
   entries: Array<{ at: string; label: string; text: string; author?: string | null; private?: boolean }>;
   openTasks: Array<{ title: string; due: string | null }>;
   nextMeeting: { title: string; at: string } | null;
+  // the facts name another record (a deal's contact or company, a contact's company), which another reader of this
+  // record may not read (delta review L1): a saved summary then starts private
+  namesLinked?: boolean;
 };
 
 // at most this many timeline entries, each cut to this many characters
@@ -123,14 +126,20 @@ export const AI_SUMMARY_ARG_MAX = 10_000;
  * private notes, open tasks (their visibility is not the record's) or the next meeting. Then the save box starts private.
  */
 export function summaryMaySeeMore(facts: RecordFacts): boolean {
-  return facts.entries.some((entry) => entry.private === true) || facts.openTasks.length > 0 || facts.nextMeeting !== null;
+  return (
+    facts.entries.some((entry) => entry.private === true) ||
+    facts.openTasks.length > 0 ||
+    facts.nextMeeting !== null ||
+    facts.namesLinked === true
+  );
 }
 
 /** The note's body: the fixed heading, a blank line and the summary as shown (already cleaned); null when empty. */
 export function summaryNoteBody(text: string): string | null {
   const summary = text.trim();
   if (summary === "") return null;
-  return `${AI_SUMMARY_NOTE_HEADING}\n\n${summary.slice(0, AI_SUMMARY_NOTE_TEXT_MAX)}`;
+  // cut by code points, so an emoji on the edge is never split into a lone surrogate (delta review L2)
+  return `${AI_SUMMARY_NOTE_HEADING}\n\n${Array.from(summary).slice(0, AI_SUMMARY_NOTE_TEXT_MAX).join("")}`;
 }
 
 export function summaryInput(facts: RecordFacts): string {
