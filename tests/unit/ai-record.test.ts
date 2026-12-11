@@ -176,6 +176,23 @@ describe("AI-04 (698 ג, 704 ב, 705 א): the business's voice, email drafts to 
     expect(splitEmailDraft(`נושא: ${"א".repeat(200)}\nגוף`).subject).toHaveLength(150);
   });
 
+  it("the card's email and SMS windows offer a draft to copy only, and the copy box sends nothing", () => {
+    const root = join(__dirname, "..", "..", "src", "features");
+    const copy = readFileSync(join(root, "ai", "components", "ai-copy-draft.tsx"), "utf8");
+    expect(copy).toContain("draftMessageAction(");
+    expect(copy).toContain("navigator.clipboard.writeText");
+    expect(copy).not.toMatch(/send(Record)?(Email|Sms)|record_(email|sms)_send|\.insert\(|from\("activities"\)/);
+    for (const [dialog, channel] of [
+      ["record-email/components/send-email-dialog.tsx", "email"],
+      ["record-sms/components/send-sms-dialog.tsx", "sms"],
+    ]) {
+      const text = readFileSync(join(root, ...dialog.split("/")), "utf8");
+      expect(text).toContain(`{aiDraft ? <AiCopyDraft orgId={orgId} kind={kind} recordId={recordId} channel="${channel}" /> : null}`);
+      // the AI draft never reaches the send: the send action still takes the template id only
+      expect(text).not.toMatch(/draftMessageAction/);
+    }
+  });
+
   it("a deal's draft is addressed to the deal's contact", () => {
     expect(draftSystem("whatsapp", null, { forDeal: true })).toContain("לאיש הקשר של העסקה");
     expect(draftSystem("whatsapp", null)).not.toContain("לאיש הקשר של העסקה");

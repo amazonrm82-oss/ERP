@@ -1,7 +1,10 @@
 import "server-only";
 
+import { unstable_rethrow } from "next/navigation";
+
 import { must } from "@/lib/db-read";
 import { createClient } from "@/lib/supabase/server";
+import { getOrgContext } from "@/features/shell/queries";
 
 import { isAiTone, type AiTone } from "./tone";
 
@@ -89,4 +92,20 @@ export async function listAiUsage(orgId: string, limit = 50): Promise<AiUsageLin
     creditsReturned: r.credits_returned,
     createdAt: r.created_at,
   }));
+}
+
+/**
+ * AI-04 (704 ב, 705 א): whether a record's send windows offer "ניסוח עם AI": AI on in the business, and a person who
+ * may write and is not a viewer (the database refuses them a credit anyway). A failed read offers nothing and never
+ * breaks the page.
+ */
+export async function aiDraftsOffered(orgId: string): Promise<boolean> {
+  try {
+    const context = await getOrgContext(orgId);
+    if (!context.canWrite || context.role === "viewer") return false;
+    return await getAiEnabled(orgId);
+  } catch (error) {
+    unstable_rethrow(error);
+    return false;
+  }
 }

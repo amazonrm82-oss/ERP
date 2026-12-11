@@ -1,4 +1,6 @@
 import type { RecordSmsKind } from "../logic";
+import { aiDraftsOffered } from "@/features/ai/queries";
+
 import { getRecordSmsSetup } from "../queries";
 
 import { SendSmsDialog } from "./send-sms-dialog";
@@ -18,7 +20,8 @@ type Props = {
  * when the record has no phone to send to (a deal: its contact's). The page wraps it in <Suspense>, so the card renders first.
  */
 export async function SendSmsButton({ orgId, kind, recordId, userName, businessName, timeZone, canManageTemplates }: Props) {
-  const setup = await getRecordSmsSetup(orgId, kind, recordId);
+  // AI-04 (704) ב: a draft to copy beside the template-only send, while AI is on and for a person who may write
+  const [setup, aiDraft] = await Promise.all([getRecordSmsSetup(orgId, kind, recordId), aiDraftsOffered(orgId)]);
   if (!setup) return null;
   return (
     <SendSmsDialog
@@ -32,6 +35,7 @@ export async function SendSmsButton({ orgId, kind, recordId, userName, businessN
       values={{ ...setup.values, userName, businessName }}
       canManageTemplates={canManageTemplates}
       timeZone={timeZone}
+      aiDraft={aiDraft}
     />
   );
 }

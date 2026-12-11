@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState, useTransition } from "react";
 
 import { Button } from "@/components/ui/button";
+import { AiCopyDraft } from "@/features/ai/components/ai-copy-draft";
 import { Dialog } from "@/components/ui/dialog";
 import { FormError } from "@/components/ui/feedback";
 import { Checkbox, SelectField } from "@/components/ui/field";
@@ -31,6 +32,8 @@ import {
 type Template = { id: string; name: string; messageType: MessageType; subject: string | null; body: string; locale?: string | null };
 
 type Props = {
+  // AI-04 (704) ב: "ניסוח עם AI" as a draft to copy (AI on, a person who may write); the send stays template-only
+  aiDraft?: boolean;
   orgId: string;
   kind: RecordEmailKind;
   recordId: string;
@@ -70,7 +73,7 @@ export function SendEmailDialog(props: Props) {
   );
 }
 
-function SendEmailForm({ orgId, kind, recordId, address, templates: allTemplates, files, library, queued, values, canManageTemplates, timeZone, customerLanguage = "he", onClose }: Props & { onClose: () => void }) {
+function SendEmailForm({ orgId, kind, recordId, address, templates: allTemplates, files, library, queued, values, canManageTemplates, timeZone, customerLanguage = "he", aiDraft = false, onClose }: Props & { onClose: () => void }) {
   // EML-02 (owner, 15 November 2026): a template holding a field the card does not fill is not offered at all; one line
   // says how many were left out (the database refuses such a template too)
   const { offered: templates, hidden } = splitCardTemplates(allTemplates);
@@ -225,6 +228,8 @@ function SendEmailForm({ orgId, kind, recordId, address, templates: allTemplates
           ביטול
         </Button>
       </div>
+
+      {aiDraft ? <AiCopyDraft orgId={orgId} kind={kind} recordId={recordId} channel="email" /> : null}
 
       {queued.length > 0 ? (
         <section aria-labelledby={`sent-emails-${recordId}`} className="space-y-2 border-t border-line pt-3">
