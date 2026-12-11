@@ -3596,6 +3596,24 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `app.pdf_kept_locale_of` (definer, members); a failed read makes nothing and is retried, never a guessed Hebrew. Accepted: the kept
   language code outlives a person's erasure. The advisor's finding on `app.pdf_locales_kept` is expected. Tests 64 and 88 end with
   `_pdf_locale_validate.sql`.
+- AI foundation (AI-01, AI-02, migrations 021473 (applied in two statement-boundary parts and md5 checked 11 December 2026) and
+  021474 (to be pasted by hand); owner (520) א, (521) א, (691)-(697); an independent review and a delta review): one server-side model
+  provider layer (`src/features/ai/providers/`: fake, and Anthropic through fetch in `anthropic.ts`, the ONLY reader of
+  `ANTHROPIC_API_KEY`; lint refuses the name elsewhere; no key = the fake or nothing). `runAiAction(org, action, input)`
+  (`src/features/ai/run-server.ts`, with the user's own session, no service key) sends at most the newest 3,000 words and 40,000
+  characters (691 א); action kinds and model tiers (short = Haiku, summary = Sonnet, 692 ג) are the closed table `AI_ACTIONS` =
+  `app.ai_action_credits`. `public.ai_settings` (one row per business, off by default, no row = off; members read, owners/admins write
+  `enabled`, switching on needs a writable business; `updated_by` stamped). `public.ai_credit_take` (definer: an active non-viewer by
+  `app.membership_role` of a writable business with AI on) reserves the action's credits under the month row lock of
+  `app.ai_usage_months` (month in the business zone) against `ai_credits_per_month` + `ai_credits_per_user_per_month` x paid seats
+  (hint `limit:ai_credits`; `system` notices to owners/admins at 80% and 100%), at most 60 actions a person an hour (hint `ai:rate`), and
+  answers a one-time `finish_token`; only its SHA-256 is kept (`finish_token_sha256`, no client select grant). `public.ai_usage_finish`
+  (the same person with the token, once) records the outcome; `not_sent` (surely nothing ran at the provider) gives the credits back
+  to the row's month; a reservation never finished stays counted. `public.ai_usage_log` holds no prompt or output text (owners/admins
+  read all rows, a person their own; no client writes). `public.ai_usage_summary` for the `/settings/ai` card (owners/admins). Rows
+  are removed after 12 months by the pasted `app.ai_usage_log_purge_rows` through `app.run_ai_usage_log_purge` (pg_cron
+  `crm-ai-usage-log-purge` 02:25 UTC, a no-op until pasted). Anthropic is already a listed subprocessor (021244). The advisor's findings
+  on the three definers and `app.ai_usage_months` are expected.
 - Owner answers 643-645 (7 December 2026; migrations 021453-021455; an independent review and a delta review): (643) ב shares copied by a
   lead conversion send no bell notice (`app.share_convert_copy` names the record; honoured only at trigger depth > 1) and their audit entry
   carries `conversion`; (644) ב a member changes a won deal's customer to one whose prices need approval only after an approval through
