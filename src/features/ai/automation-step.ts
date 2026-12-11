@@ -6,7 +6,7 @@
 
 import { z } from "zod";
 
-import { AI_AUTOMATION_ACTIONS, AI_MAX_INPUT_CHARS, AI_MAX_INPUT_WORDS, trimAiInput, type AiModelTier } from "./actions";
+import { AI_AUTOMATION_ACTIONS, AI_MAX_INPUT_CHARS, AI_MAX_INPUT_WORDS, type AiModelTier } from "./actions";
 import { BLOCK_MAX_CHARS, BLOCK_MAX_WORDS, DATA_RULE, neutralize, oneLine } from "./record-ai";
 import { AI_TONE_NOTE_MAX } from "./tone";
 import { plainMentions } from "@/features/whatsapp/templates";
@@ -122,28 +122,49 @@ export function aiStepSystem(ready: AiStepReady): string {
 
 const wordCount = (text: string) => (text.match(/\S+/g) ?? []).length;
 
+/** Delta N5: the options a classification shows the model: at most 100, each cut to 100 characters. */
+export const AI_STEP_OPTIONS_MAX = 100;
+export const AI_STEP_OPTION_CHARS = 100;
+/** Delta N5: the options block's fixed share of the caps; past it the step is refused, never cut from the start. */
+export const AI_STEP_OPTIONS_SHARE = 0.25;
+/** Delta N5: the least room the record block must have; below it the step is refused (input_too_large). */
+export const AI_STEP_RECORD_MIN_WORDS = 300;
+export const AI_STEP_RECORD_MIN_CHARS = 3_000;
+
+export type AiStepInput = { text: string; trimmed: boolean } | { tooLarge: true };
+
 /**
  * The record (its own facts only), the business's guidance and, for a classification, the options, as data blocks.
  * Review M1: every part is cut to its room BEFORE it is joined, as recordDataBlock does, so the joined text is never over the
  * caps and the record block always keeps its opening and closing tags: the record's facts are shortened first when they alone
  * would take more than half of the block's room, then the oldest history entries are left out until the block fits the room
- * the other blocks leave. `trimmed` = an entry or a value was cut.
+ * the other blocks leave. Delta N5: the options are capped (count, length, a fixed share of the caps), and when the other
+ * blocks leave the record less than its least room the answer is `tooLarge` (the worker sends nothing and the credit goes
+ * back). `trimmed` = an entry, a value or an option was cut.
  */
-export function aiStepInput(ready: AiStepReady): { text: string; trimmed: boolean } {
+export function aiStepInput(ready: AiStepReady): AiStepInput {
+  let trimmed = false;
   const others: string[] = [];
   const guidance = ready.instructions ? neutralize(ready.instructions.replace(/\r\n?/g, "\n").trim(), AI_STEP_INSTRUCTIONS_MAX).trim() : "";
   if (guidance) others.push(`<business_voice>\n${guidance}\n</business_voice>`);
   if (ready.mode === "classify" && ready.target.kind === "field") {
-    others.push(`<options>\n${(ready.target.options ?? []).map((option) => oneLine(option, 100)).join("\n")}\n</options>`);
+    const all = ready.target.options ?? [];
+    const options = all.slice(0, AI_STEP_OPTIONS_MAX).map((option) => oneLine(option, AI_STEP_OPTION_CHARS));
+    if (all.length > AI_STEP_OPTIONS_MAX || options.some((option, i) => option !== all[i])) trimmed = true;
+    const block = `<options>\n${options.join("\n")}\n</options>`;
+    if (wordCount(block) > AI_MAX_INPUT_WORDS * AI_STEP_OPTIONS_SHARE || block.length > AI_MAX_INPUT_CHARS * AI_STEP_OPTIONS_SHARE) {
+      return { tooLarge: true };
+    }
+    others.push(block);
   }
   others.push(ready.mode === "classify" ? "סווג את הרשומה." : "סכם את הרשומה.");
   const othersText = others.join("\n\n");
   // the record block's room: the block caps, less what the other blocks take (and the blank lines between them)
-  const roomWords = Math.max(0, Math.min(BLOCK_MAX_WORDS, AI_MAX_INPUT_WORDS - wordCount(othersText)));
-  const roomChars = Math.max(0, Math.min(BLOCK_MAX_CHARS, AI_MAX_INPUT_CHARS - othersText.length - 2));
+  const roomWords = Math.min(BLOCK_MAX_WORDS, AI_MAX_INPUT_WORDS - wordCount(othersText));
+  const roomChars = Math.min(BLOCK_MAX_CHARS, AI_MAX_INPUT_CHARS - othersText.length - 2);
+  if (roomWords < AI_STEP_RECORD_MIN_WORDS || roomChars < AI_STEP_RECORD_MIN_CHARS) return { tooLarge: true };
   const fits = (text: string, share = 1) => wordCount(text) <= roomWords * share && text.length <= roomChars * share;
 
-  let trimmed = false;
   const factsWith = (valueMax: number, count: number) => {
     const facts = [`סוג הרשומה: ${TYPE_WORDS[ready.entity_type]}`];
     for (const [label, value] of ready.record.fields.slice(0, count)) facts.push(`${oneLine(label, 80)}: ${neutralize(value, valueMax)}`);
@@ -167,9 +188,10 @@ export function aiStepInput(ready: AiStepReady): { text: string; trimmed: boolea
     block = build(kept);
     trimmed = true;
   }
-  // a last guard only: with the parts cut above this never cuts (the test holds a long record to it)
-  const joined = trimAiInput([block, othersText].join("\n\n"));
-  return { text: joined.text, trimmed: trimmed || joined.trimmed };
+  // with the facts at their shortest and no history the block is a few hundred characters, under the least room; a block
+  // that still does not fit is refused rather than cut from its start
+  if (!fits(block)) return { tooLarge: true };
+  return { text: [block, othersText].join("\n\n"), trimmed };
 }
 
 export function aiStepTier(ready: AiStepReady): AiModelTier {

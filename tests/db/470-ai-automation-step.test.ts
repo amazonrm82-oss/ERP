@@ -28,17 +28,19 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.ai_step_clean_text": "e25b74144246854bb3825d7f0527d382",
   "app.ai_step_fact": "b66ed2a3676bf8544a11bff2b80bc357",
   "app.ai_step_field_types": "9ea037a4bd803ebd7bedc6bda2427079",
-  "app.ai_step_key": "13ad295a94dbe8544d05da67c5735255",
+  "app.ai_step_key": "91d4e697c6b25c789749d60d38035a62",
+  "app.ai_step_occurrence": "949b664de77b3ce6cf02b4fe74d725d9",
+  "app.ai_step_rule_occurrence": "e25954a4e4668811029882ff9f0e6cfc",
   "app.ai_step_mention_plain": "8d62587335f11de399c5b23152f7c6e3",
-  "app.ai_step_judge": "6619efbd2b3674881a5443dbd454922d",
+  "app.ai_step_judge": "ac2c6dff223ff72421d6bc7efcbbc458",
   "app.ai_step_mark": "88c11170ae7b5cb818655378684f7f07",
   "app.ai_step_record_facts": "546fe6f4352911854a216ee2865421f9",
   "app.ai_step_target_problem": "d86ee2d6f7910e2e0ea4d7857b1019a5",
   "app.audit_log_ai_step": "1531d858f9c0272c47cdfe2d8cf51391",
-  "app.automation_ai_step": "36d7d1deb28f7e433810548b4fd97d27",
+  "app.automation_ai_step": "59a7aca09449816d646e4b129ef2fce4",
   "app.automation_ai_step_shape_ok": "24d1b7089fba87588d23f9ae54ff5da7",
-  "public.ai_step_compose": "bd0b1a901288fc18f5ca0f5e76add104",
-  "public.ai_step_record": "9d5dc10bef9612271c8ab963a3f0ff7c",
+  "public.ai_step_compose": "0b888b380ea032f184a98eb28058b0a3",
+  "public.ai_step_record": "1c75e6fc943b030f0b9ef7d5ef4f73ad",
 };
 
 /**
@@ -435,16 +437,16 @@ describe("AI step in automations (AUT-14)", () => {
       const lead = await insertLead(owner.id, org, { full_name: "ליד בלי ספק" });
       const auto = await rule([{ type: "ai_step", mode: "summarize", target: "note" }]);
       const run = await runNow(auto, lead);
-      expect(run.steps[0]).toMatchObject({ status: "ok", warning: "no AI provider" });
+      expect(run.steps[0]).toMatchObject({ status: "ok", warning: "the AI service was not available in the last day" });
       expect(await asAdmin((q) => count(q, "select 1 from app.ai_step_jobs where record_id = $1", [lead]))).toBe(0);
     } finally {
       await workerAsked();
     }
   });
 
-  it("review M4 (d): a run more than a day old is refused stale_event, and the log says so", async () => {
+  it("review M4 (d), delta N2: a step queued more than a day ago is refused stale_event, and the log says so", async () => {
     const { lead, auto, job } = await queued([{ type: "ai_step", mode: "summarize", target: "note" }]);
-    await asAdmin((q) => q("update public.automation_runs set created_at = now() - interval '25 hours' where id = $1", [job.payload.run_id]));
+    await asAdmin((q) => q("update app.ai_step_jobs set created_at = now() - interval '25 hours' where job_id = $1", [job.id]));
     const start = await months();
     expect(await compose(job)).toEqual({ refused: "stale_event" });
     expect((await months()).automation_credits).toBe(start.automation_credits);
@@ -471,7 +473,7 @@ describe("AI step in automations (AUT-14)", () => {
     await finish(job);
   });
 
-  it("review L1: a lease whose record was rolled back keeps its credit; the next lease composes anew", async () => {
+  it("review L1 / delta N4: a lease whose record was rolled back is left pending, and the expiry gives its credit back", async () => {
     const { job } = await queued([{ type: "ai_step", mode: "summarize", target: "note" }]);
     const start = await months();
     const first = await compose(job);
@@ -481,11 +483,109 @@ describe("AI step in automations (AUT-14)", () => {
     const [retry] = (await claim()).filter((j) => j.id === job.id);
     const second = await compose(retry);
     expect(second.usage_id).not.toBe(first.usage_id);
-    expect(await asAdmin((q) => one<{ outcome: string }>(q, "select outcome from public.ai_usage_log where id = $1", [first.usage_id]))).toEqual({ outcome: "provider_error" });
+    expect(await asAdmin((q) => one<{ outcome: string }>(q, "select outcome from public.ai_usage_log where id = $1", [first.usage_id]))).toEqual({ outcome: "pending" });
     expect((await months()).automation_credits).toBe(start.automation_credits + 2);
     expect(await record(job, "ok", "ישן")).toEqual({ refused: "stale" });
     expect(await record(retry, "ok", "חדש")).toEqual({ status: "done" });
     await finish(retry);
+    // the earlier lease's reservation goes back after its window, as any unfinished one
+    await asAdmin((q) => q("update public.ai_usage_log set created_at = now() - interval '11 minutes' where id = $1", [first.usage_id]));
+    await asAdmin((q) => q("select app.ai_usage_expire($1, 10)", [org]));
+    expect(await asAdmin((q) => one<{ outcome: string }>(q, "select outcome from public.ai_usage_log where id = $1", [first.usage_id]))).toEqual({ outcome: "expired" });
+    expect((await months()).automation_credits).toBe(start.automation_credits + 1);
+  });
+
+  // a rule run by the server (no session), as the outbox runs it: field_changed of status_id with no value (no lead's
+  // status changes here), so only these tests run it and the event still holds at a retry
+  const serverRule = (actions: unknown[]) =>
+    asUser(owner.id, async (q) =>
+      (
+        await one<{ id: string }>(
+          q,
+          "insert into public.automations (organization_id, name, entity_type, trigger_type, trigger_config, actions) values ($1, $2, 'lead', 'field_changed', '{\"field\": \"status_id\"}', $3) returning id",
+          [org, `צעד AI שרת ${++n}`, JSON.stringify(actions)],
+        )
+      ).id,
+    );
+  const serverRun = (auto: string, lead: string) =>
+    asAdmin(async (q) => {
+      const key = `event:ai-${++n}`;
+      await q("select app.execute_automation(a, $2, $3) from public.automations a where a.id = $1", [auto, lead, key]);
+      return (await one<{ id: string }>(q, "select id from public.automation_runs where automation_id = $1 and run_key = $2", [auto, key])).id;
+    });
+
+  it("delta N1: an AI step that is not first, failed and retried (AUT-06) is keyed as in the rule and composes", async () => {
+    const lead = await insertLead(owner.id, org, { full_name: "ליד לניסיון חוזר" });
+    const step = { type: "ai_step", mode: "summarize", target: "cf:summary_l" };
+    const auto = await serverRule([{ type: "set_field", field: "cf:summary_t", value: "לפני" }, step, step]);
+    // the field is hidden at the run: both AI steps fail, the first step works
+    await asAdmin((q) => q("update public.field_definitions set is_active = false where organization_id = $1 and key = 'summary_l'", [org]));
+    const runId = await serverRun(auto, lead);
+    await asAdmin((q) => q("update public.field_definitions set is_active = true where organization_id = $1 and key = 'summary_l'", [org]));
+    const before = await asAdmin((q) => one<{ status: string; steps: Array<Record<string, unknown>> }>(q, "select status, steps from public.automation_runs where id = $1", [runId]));
+    expect(before.status).toBe("partial");
+    expect(before.steps.map((x) => x.status)).toEqual(["ok", "error", "error"]);
+    await asAdmin((q) => q("update public.automation_runs set next_retry_at = now() - interval '1 second' where id = $1", [runId]));
+    expect(await asAdmin(async (q) => (await one<{ r: string }>(q, "select app.retry_automation_run($1) as r", [runId])).r)).toBe("success");
+    const after = await asAdmin((q) => one<{ steps: Array<Record<string, unknown>> }>(q, "select steps from public.automation_runs where id = $1", [runId]));
+    expect(after.steps[1]).toMatchObject({ action: "ai_step", ai: "queued", attempt: 2 });
+    expect(after.steps[2]).toMatchObject({ action: "ai_step", ai: "queued", attempt: 2 });
+    expect(after.steps[1].step_key).not.toBe(after.steps[2].step_key);
+    // the keys are the rule's (occurrence 1 and 2), so each job judges its own step and composes
+    const jobs = (await claim()).filter((j) => j.payload.record_id === lead);
+    expect(jobs).toHaveLength(2);
+    for (const job of jobs) expect(await compose(job)).toMatchObject({ mode: "summarize", target: { kind: "field" } });
+    for (const job of jobs) await finish(job, false);
+  });
+
+  it("delta N1: a retry of the second of two identical steps keys it as the second", async () => {
+    const lead = await insertLead(owner.id, org, { full_name: "ליד לניסיון חוזר שני" });
+    const step = { type: "ai_step", mode: "summarize", target: "note" };
+    const auto = await serverRule([step, { type: "add_tag", tag_id: randomUUID() }, step]);
+    const runId = await serverRun(auto, lead);
+    const run = await asAdmin((q) => one<{ steps: Array<Record<string, unknown>> }>(q, "select steps from public.automation_runs where id = $1", [runId]));
+    expect(run.steps.map((x) => x.status)).toEqual(["ok", "error", "ok"]);
+    const firstKeys = [run.steps[0].step_key, run.steps[2].step_key];
+    // write the third step's entry as failed (stored data), so a retry runs the tag step and the second AI step
+    await asAdmin((q) =>
+      q("update public.automation_runs set steps = jsonb_set(steps, '{2}', '{\"action\": \"ai_step\", \"status\": \"error\", \"error\": \"x\"}'), next_retry_at = now() - interval '1 second' where id = $1", [runId]),
+    );
+    await asAdmin((q) => q("update app.ai_step_jobs set state = 'refused' where run_id = $1", [runId]));
+    await asAdmin((q) => q("select app.retry_automation_run($1)", [runId]));
+    const again = await asAdmin((q) => one<{ steps: Array<Record<string, unknown>> }>(q, "select steps from public.automation_runs where id = $1", [runId]));
+    // the key is the third step's own (occurrence 2): already queued in this run, never confused with the first
+    expect(again.steps[2]).toMatchObject({ action: "ai_step", warning: "the AI step was already queued in this run", step_key: firstKeys[1] });
+    for (const job of (await claim()).filter((j) => j.payload.record_id === lead)) await finish(job, false);
+  });
+
+  it("delta N2: a step queued after a wait on a run more than a day old composes", async () => {
+    const lead = await insertLead(owner.id, org, { full_name: "ליד אחרי המתנה" });
+    const auto = await serverRule([{ type: "wait", amount: 2, unit: "days" }, { type: "ai_step", mode: "summarize", target: "note" }]);
+    const runId = await serverRun(auto, lead);
+    expect(await asAdmin((q) => count(q, "select 1 from app.ai_step_jobs where run_id = $1", [runId]))).toBe(0);
+    // two days later: the run's row is old, the wait is due
+    await asAdmin((q) => q("update public.automation_runs set created_at = now() - interval '2 days' where id = $1", [runId]));
+    await asAdmin((q) => q("update app.automation_waits set resume_at = now() - interval '1 second' where run_id = $1", [runId]));
+    await asAdmin((q) => q("select app.resume_automation_waits(100, 1000)"));
+    expect(await asAdmin((q) => count(q, "select 1 from app.ai_step_jobs where run_id = $1", [runId]))).toBe(1);
+    const [job] = (await claim()).filter((j) => j.payload.record_id === lead);
+    expect(await compose(job)).toMatchObject({ mode: "summarize" });
+    await finish(job, false);
+  });
+
+  it("delta N5: a step too large records not_sent with input_too_large: the credit back, the step ended", async () => {
+    const { lead, auto, job } = await queued([{ type: "ai_step", mode: "summarize", target: "note" }]);
+    const start = await months();
+    await compose(job);
+    const answer = await asService(async (q) =>
+      (await one<{ r: Record<string, unknown> }>(q, "select public.ai_step_record($1, $2, 'not_sent', null, null, null, null, false, false, 'input_too_large') as r", [job.id, job.lease])).r,
+    );
+    expect(answer).toEqual({ status: "failed", code: "input_too_large" });
+    expect((await months()).automation_credits).toBe(start.automation_credits);
+    expect((await runOf(auto, lead)).steps[0]).toMatchObject({ ai: "failed", ai_code: "input_too_large" });
+    // the code goes with not_sent only
+    expect((await pgError(asService((q) => q("select public.ai_step_record($1, $2, 'ok', 'x', null, null, null, false, false, 'input_too_large')", [job.id, job.lease])))).code).toBe("22023");
+    await finish(job, false, true);
   });
 
   it("review L5: in sensitive mode nothing goes to the model: the engine warns, compose refuses", async () => {

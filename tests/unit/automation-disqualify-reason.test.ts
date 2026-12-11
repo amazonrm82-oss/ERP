@@ -160,12 +160,12 @@ describe("run log warnings", () => {
       "automation chain too deep",
       // SMS-02: a send_sms step queued while customer sending is paused (HEB-09)
       "customer sending is paused",
-      "no AI provider",
       "no reason is set",
       "sensitive mode is on in this business",
       "some lines were not copied",
       "some template lines were skipped",
       "the AI credits of automations are used up",
+      "the AI service was not available in the last day",
       "the AI step was already queued in this run",
       // AUT-12: the run_automation step
       "the automation to run did not run: its conditions do not hold",

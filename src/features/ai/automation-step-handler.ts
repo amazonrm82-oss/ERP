@@ -17,6 +17,8 @@ export type AiStepRecordInput = {
   outputTokens: number | null;
   inputTrimmed: boolean;
   outputCut: boolean;
+  // delta N5: with outcome not_sent only, the record and the rule's text did not fit the model's input (final)
+  code?: "input_too_large";
 };
 
 export function createAiStepHandler(deps: {
@@ -33,7 +35,25 @@ export function createAiStepHandler(deps: {
       return { status: "failed", error: `refused ${composed.refused}`, final: true };
     }
 
-    const { text: input, trimmed } = aiStepInput(composed);
+    const prepared = aiStepInput(composed);
+    if ("tooLarge" in prepared) {
+      // delta N5: nothing is sent; the credit goes back and the step ends (it would never fit)
+      const refused = parseAiStepRecorded(
+        await deps.record(job, {
+          outcome: "not_sent",
+          text: null,
+          model: null,
+          inputTokens: null,
+          outputTokens: null,
+          inputTrimmed: false,
+          outputCut: false,
+          code: "input_too_large",
+        }),
+      );
+      if (refused && "refused" in refused && refused.refused === "stale") return { status: "failed", error: "stale lease" };
+      return { status: "failed", error: "failed input_too_large", final: true };
+    }
+    const { text: input, trimmed } = prepared;
     const result = await deps.provider.complete({
       tier: aiStepTier(composed),
       system: aiStepSystem(composed),

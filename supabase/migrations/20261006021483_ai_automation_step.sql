@@ -259,18 +259,62 @@ revoke all on function app.job_kinds() from public, anon, authenticated;
 
 insert into app.job_kind_seen (kind) select k from unnest(app.job_kinds()) k on conflict (kind) do nothing;
 
--- the step's key: its place in the rule's list (1-based) and its JSON (review L6)
-create or replace function app.ai_step_key(p_index integer, p_step jsonb) returns text
+-- the step's key (review L6, delta N1): its JSON and which of the rule's identical steps it is (1 = the first equal step of
+-- the rule's FULL list, 2 = the second, ...), never its place in a list being run: a retry (AUT-06) runs only the failed
+-- steps, so a place there is not the place in the rule
+create or replace function app.ai_step_key(p_occurrence integer, p_step jsonb) returns text
 language sql immutable
 set search_path = ''
-as $$ select md5(p_index::text || ':' || p_step::text) $$;
+as $$ select md5(p_occurrence::text || ':' || p_step::text) $$;
 revoke all on function app.ai_step_key(integer, jsonb) from public, anon, authenticated, service_role;
+
+-- how many steps equal to the one at p_index (1-based) stand in the list up to and including it
+create or replace function app.ai_step_occurrence(p_list jsonb, p_index integer) returns integer
+language sql immutable
+set search_path = ''
+as $$
+  select count(*)::integer
+    from jsonb_array_elements(case when jsonb_typeof(p_list) = 'array' then p_list else '[]'::jsonb end) with ordinality x(a, o)
+   where x.o <= p_index and x.a = p_list -> (p_index - 1)
+$$;
+revoke all on function app.ai_step_occurrence(jsonb, integer) from public, anon, authenticated, service_role;
+
+-- the occurrence of the step at p_index of the list being run, counted in the rule's stored list. A plain run runs the
+-- stored list itself. A retry (AUT-06, only rules without waits or branches) runs the rule's steps whose logged status is not
+-- 'ok', in order (app.retry_automation_run): the k-th equal step of that list is the k-th equal step of the stored list
+-- whose logged entry is not 'ok'. Null = not found (the engine refuses the step).
+create or replace function app.ai_step_rule_occurrence(p_auto public.automations, p_list jsonb, p_index integer, p_run uuid)
+returns integer
+language plpgsql stable security definer
+set search_path = ''
+as $$
+declare
+  v_full jsonb;
+  v_steps jsonb;
+  v_step jsonb := p_list -> (p_index - 1);
+  v_k integer := app.ai_step_occurrence(p_list, p_index);
+  v_pos integer;
+begin
+  select a.actions into v_full from public.automations a where a.organization_id = p_auto.organization_id and a.id = p_auto.id;
+  if v_full is null or v_full = p_list then
+    return v_k;
+  end if;
+  select r.steps into v_steps from public.automation_runs r where r.organization_id = p_auto.organization_id and r.id = p_run;
+  select x.o into v_pos
+    from jsonb_array_elements(case when jsonb_typeof(v_full) = 'array' then v_full else '[]'::jsonb end) with ordinality x(a, o)
+   where x.a = v_step and coalesce(v_steps -> (x.o::integer - 1) ->> 'status', '') <> 'ok'
+   order by x.o
+   offset v_k - 1 limit 1;
+  return case when v_pos is null then null else app.ai_step_occurrence(v_full, v_pos) end;
+end;
+$$;
+revoke all on function app.ai_step_rule_occurrence(public.automations, jsonb, integer, uuid) from public, anon, authenticated, service_role;
 
 -- ----------------------------------------------------------------------------
 -- The engine's step: queue one ai.step job (once per run and step), or say why not
 -- ----------------------------------------------------------------------------
 create or replace function app.automation_ai_step(p_auto public.automations, p_step jsonb, p_entity_id uuid, p_run uuid,
-                                                  p_index integer) returns jsonb
+                                                  p_occurrence integer) returns jsonb
 language plpgsql security definer
 set search_path = ''
 as $$
@@ -287,7 +331,7 @@ begin
   if p_auto.entity_type not in ('lead', 'contact', 'deal') then
     raise exception 'an AI step runs on a lead, a contact or a deal';
   end if;
-  if not app.automation_ai_step_shape_ok(p_step) or p_run is null or p_index is null or p_index < 1 then
+  if not app.automation_ai_step_shape_ok(p_step) or p_run is null or p_occurrence is null or p_occurrence < 1 then
     raise exception 'the AI step is not valid';
   end if;
   v_record := app.automation_record(p_auto.entity_type, v_org, p_entity_id);
@@ -300,8 +344,8 @@ begin
   if app.ai_step_target_problem(v_org, p_auto.entity_type, p_step) is not null then
     raise exception 'the AI step''s field does not fit';
   end if;
-  -- review L6: the step's place in the rule's list is in its key, so two identical steps are two steps
-  v_key := app.ai_step_key(p_index, p_step);
+  -- review L6 / delta N1: which of the rule's identical steps it is, so two identical steps are two steps
+  v_key := app.ai_step_key(p_occurrence, p_step);
 
   -- nothing is queued while the step could not run; the step is done with a warning (never retried by AUT-06)
   if not app.ai_enabled(v_org) then
@@ -316,7 +360,7 @@ begin
   elsif not exists (select 1 from app.job_kind_seen s
                      where s.kind = 'ai.step' and s.last_claimed_at > now() - interval '1 day') then
     -- review M4 (c): no worker asked for ai.step in the last day (no AI provider): queue nothing
-    v_warning := 'no AI provider';
+    v_warning := 'the AI service was not available in the last day';
   else
     v_cap := app.ai_automation_cap(v_org);
     v_credits := (app.ai_automation_action_credits() ->> case p_step ->> 'mode' when 'classify' then 'automation_classify'
@@ -378,7 +422,8 @@ begin
       if v_action ->> 'type' = 'ai_step' then
         -- AUT-14: one ai.step job, once per run and step
         begin
-          v_steps := v_steps || jsonb_build_array(app.automation_ai_step(p_auto, v_action, p_entity_id, p_run, v_index::integer));
+          v_steps := v_steps || jsonb_build_array(app.automation_ai_step(p_auto, v_action, p_entity_id, p_run,
+                                                                           app.ai_step_rule_occurrence(p_auto, p_auto.actions, v_index::integer, p_run)));
         exception when others then
           v_steps := v_steps || jsonb_build_array(jsonb_build_object('action', 'ai_step', 'status', 'error', 'error', left(sqlerrm, 300)));
         end;
@@ -525,7 +570,8 @@ begin
     elsif v_type = 'ai_step' then
       -- AUT-14: one ai.step job, once per run and step
       begin
-        v_steps := v_steps || jsonb_build_array(app.automation_ai_step(p_auto, v_step, p_entity_id, p_run, v_pc));
+        v_steps := v_steps || jsonb_build_array(app.automation_ai_step(p_auto, v_step, p_entity_id, p_run,
+                                                                         app.ai_step_occurrence(p_actions, v_pc)));
       exception when others then
         v_steps := v_steps || jsonb_build_array(jsonb_build_object('action', 'ai_step', 'status', 'error', 'error', left(sqlerrm, 300)));
       end;
@@ -1168,7 +1214,7 @@ begin
   select x.a into v_step
     from jsonb_array_elements(case when jsonb_typeof(v_auto.actions) = 'array' then v_auto.actions else '[]'::jsonb end)
          with ordinality x(a, o)
-   where x.a ->> 'type' = 'ai_step' and app.ai_step_key(x.o::integer, x.a) = p_row.step_key
+   where x.a ->> 'type' = 'ai_step' and app.ai_step_key(app.ai_step_occurrence(v_auto.actions, x.o::integer), x.a) = p_row.step_key
    limit 1;
   if v_step is null or not app.automation_ai_step_shape_ok(v_step) then
     return jsonb_build_object('refused', 'rule_changed');
@@ -1248,9 +1294,9 @@ begin
   if v_row.composed_lease is not distinct from p_lease then
     return jsonb_build_object('refused', 'composed');
   end if;
-  -- review M4 (d): a run more than a day old is not acted on any more
-  if not exists (select 1 from public.automation_runs r
-                  where r.organization_id = v_org and r.id = v_row.run_id and r.created_at > now() - interval '24 hours') then
+  -- review M4 (d), delta N2: a step queued more than a day ago is not acted on any more (the step's own queueing time: a run
+  -- resumed after a wait keeps its first row)
+  if v_row.created_at < now() - interval '24 hours' then
     perform app.ai_step_mark(v_org, v_row.run_id, v_row.step_key, 'refused', 'stale_event');
     return jsonb_build_object('refused', 'stale_event');
   end if;
@@ -1263,12 +1309,8 @@ begin
   end if;
   v_step := v_judge -> 'step';
 
-  -- review L1: an earlier lease's reservation whose record was rolled back (a lock conflict re-raised there) is ended as
-  -- that try's provider outcome: the model ran, so its credit stays counted; this lease takes its own
-  if v_row.usage_id is not null then
-    update public.ai_usage_log set outcome = 'provider_error', finished_at = now()
-     where organization_id = v_org and id = v_row.usage_id and outcome = 'pending';
-  end if;
+  -- delta N4: an earlier lease's reservation left pending (its record rolled back by a re-raised lock conflict, or a worker
+  -- that died before or after the provider call) is left alone: the 10-minute expiry gives its credit back
   -- review L3: reservations left pending past their window go back first, as public.ai_credit_take does
   perform app.ai_usage_expire(v_org, 200);
 
@@ -1327,7 +1369,7 @@ grant execute on function public.ai_step_compose(uuid, uuid) to service_role;
 create or replace function public.ai_step_record(
   p_job uuid, p_lease uuid, p_outcome text, p_text text default null, p_model text default null,
   p_input_tokens integer default null, p_output_tokens integer default null,
-  p_input_trimmed boolean default false, p_output_cut boolean default false
+  p_input_trimmed boolean default false, p_output_cut boolean default false, p_code text default null
 ) returns jsonb
 language plpgsql security definer
 set search_path = ''
@@ -1360,6 +1402,10 @@ begin
   end if;
   if p_outcome is null or p_outcome not in ('ok', 'refused', 'provider_error', 'timeout', 'not_sent') then
     raise exception 'unknown outcome' using errcode = '22023', hint = 'ai:outcome';
+  end if;
+  -- delta N5: the one code the worker may name, with not_sent only: the record and the rule's text did not fit the model's input
+  if p_code is not null and (p_code <> 'input_too_large' or p_outcome is distinct from 'not_sent') then
+    raise exception 'unknown code' using errcode = '22023', hint = 'ai:outcome';
   end if;
   if p_model is not null and p_model !~ '^[A-Za-z0-9._:-]{1,64}$' then
     p_model := null;
@@ -1400,6 +1446,11 @@ begin
     if v_usage.credits > 0 then
       update app.ai_usage_months set automation_credits = greatest(automation_credits - v_usage.credits, 0)
        where organization_id = v_org and month = v_usage.month;
+    end if;
+    -- delta N5: an input too large never fits: final, nothing sent, the credit back
+    if p_code = 'input_too_large' then
+      perform app.ai_step_mark(v_org, v_row.run_id, v_row.step_key, 'failed', 'input_too_large');
+      return jsonb_build_object('status', 'failed', 'code', 'input_too_large');
     end if;
     return jsonb_build_object('status', 'retry');
   end if;
@@ -1524,8 +1575,8 @@ begin
   return jsonb_build_object('status', 'done');
 end;
 $$;
-revoke all on function public.ai_step_record(uuid, uuid, text, text, text, integer, integer, boolean, boolean) from public, anon, authenticated;
-grant execute on function public.ai_step_record(uuid, uuid, text, text, text, integer, integer, boolean, boolean) to service_role;
+revoke all on function public.ai_step_record(uuid, uuid, text, text, text, integer, integer, boolean, boolean, text) from public, anon, authenticated;
+grant execute on function public.ai_step_record(uuid, uuid, text, text, text, integer, integer, boolean, boolean, text) to service_role;
 
 -- ----------------------------------------------------------------------------
 -- The audit entry of a field the step wrote names the rule and the run

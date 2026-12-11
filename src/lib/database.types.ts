@@ -6010,6 +6010,7 @@ export type Database = {
           p_output_tokens?: number | null;
           p_input_trimmed?: boolean;
           p_output_cut?: boolean;
+          p_code?: string | null;
         };
         Returns: Json;
       };

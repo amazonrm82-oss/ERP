@@ -91,7 +91,10 @@ export function aiStepLogText(step: { ai?: string; aiCode?: string }): string | 
     case "done":
       return "בוצע: התוצאה נשמרה ברשומה, מסומנת \"נוצר ב-AI\".";
     case "failed":
-      return step.aiCode === "expired" ? "לא נשמר: העיבוד לא הושלם בזמן, והקרדיט הוחזר." : "לא נשמר: תקלה אצל ספק ה-AI.";
+      if (step.aiCode === "expired") return "לא נשמר: העיבוד לא הושלם בזמן, והקרדיט הוחזר.";
+      // delta N5: nothing was sent and the credit went back
+      if (step.aiCode === "input_too_large") return "לא נשלח: הרשומה וההגדרות של הצעד גדולות מדי לשליחה ל-AI, והקרדיט הוחזר.";
+      return "לא נשמר: תקלה אצל ספק ה-AI.";
     case "refused":
       return `לא נשמר: ${AI_STEP_REFUSALS[step.aiCode ?? ""] ?? "התנאים לצעד כבר לא מתקיימים."}`;
     default:

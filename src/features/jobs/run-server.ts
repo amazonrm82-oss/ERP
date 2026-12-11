@@ -34,7 +34,7 @@ import { requestIdOf } from "@/lib/request-id";
 import { bearerSecretMatches } from "@/lib/shared-secret";
 import { createServiceClient } from "@/lib/supabase/service";
 
-import { createRegistry, type ClaimedJob } from "./registry";
+import { createRegistry, parseClaimed, type ClaimedJob } from "./registry";
 import { runJobs, type QueueCalls, type RunLog, type RunSummary } from "./runner";
 
 const json = (status: number, body: Record<string, unknown>) =>
@@ -394,6 +394,7 @@ export async function runJobsRoute(request: Request): Promise<Response> {
               p_output_tokens: input.outputTokens ?? undefined,
               p_input_trimmed: input.inputTrimmed,
               p_output_cut: input.outputCut,
+              p_code: input.code ?? undefined,
             });
             if (error) throw new Error("record failed");
             return data;
@@ -506,6 +507,20 @@ export async function runJobsRoute(request: Request): Promise<Response> {
     // OPS-06: the run's lines carry the request id the proxy set
     const requestId = requestIdOf(request.headers);
     const log: RunLog = (entry) => logEvent("error", "jobs.finish_not_recorded", { ...entry, request_id: requestId });
+    // AUT-14 delta N3: while an AI provider is configured, ai.step is asked for at the start of every run (claim_jobs stamps
+    // app.job_kind_seen), so a long import/export pass that leaves the AI pass no time never makes the engine think the AI
+    // service is gone. A job this claim takes is handed straight back, uncounted (finish_job with started = false); the AI
+    // pass below claims it again. Nothing new is called with the service key.
+    if (aiStepRegistry.kinds.length > 0) {
+      try {
+        const early = calls(undefined, undefined);
+        for (const job of parseClaimed(await early.claim(["ai.step"], 1))) {
+          await early.finish(job, { ok: false, error: null, final: false, started: false });
+        }
+      } catch {
+        // the AI pass claims again later in this run
+      }
+    }
     const messages = await runJobs(calls(undefined, Object.keys(providers)), registry, { log });
     // review 8: the daily summaries after the messages, in a small batch and their own budget
     const digestLeft = 50_000 - (Date.now() - startedAt);

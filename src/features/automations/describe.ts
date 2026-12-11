@@ -291,7 +291,7 @@ export const STEP_WARNINGS: Record<string, string> = {
   "AI is not open yet": "לא נשלח ל-AI: יכולות ה-AI עוד לא נפתחו",
   "the business cannot write": "לא נשלח ל-AI: העסק לקריאה בלבד",
   "sensitive mode is on in this business": "לא נשלח ל-AI: מצב רגיש פעיל בעסק",
-  "no AI provider": "לא נשלח ל-AI: אין כרגע חיבור לספק AI",
+  "the AI service was not available in the last day": "לא נשלח ל-AI: שירות ה-AI לא היה זמין ביממה האחרונה",
   "the AI credits of automations are used up": "לא נשלח ל-AI: קרדיטי ה-AI של האוטומציות לחודש נוצלו",
   "the AI step was already queued in this run": "צעד ה-AI כבר נשלח בהרצה הזו",
 };
