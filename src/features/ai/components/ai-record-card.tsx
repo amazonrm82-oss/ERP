@@ -3,12 +3,14 @@ import Link from "next/link";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import type { MembershipRole } from "@/lib/database.types";
 import { isAdminRole } from "@/features/settings/permissions";
+import { listExtractNotes } from "../extract-server";
 
 import { aiSettingsPath } from "../paths";
 import { getAiEnabled } from "../queries";
 import type { AiRecordKind } from "../record-ai";
 import { AI_RECORD_TEXTS } from "../texts";
 
+import { AiExtractPanel } from "./ai-extract-panel";
 import { AiSummaryButton } from "./ai-summary-button";
 
 type Props = {
@@ -17,16 +19,18 @@ type Props = {
   recordId: string;
   role: MembershipRole;
   canWrite: boolean;
+  // AI-05: whose private notes may be offered as a source
+  userId: string;
 };
 
 const linkClass = "font-medium text-accent underline underline-offset-4 hover:text-accent-strong";
 
 /**
- * AI-03: the record's AI helper card (lead, contact, deal). Nothing for a viewer or a person who cannot write (the
+ * AI-03 / AI-05: the record's AI helper card (lead, contact, deal; field extraction on leads and contacts). Nothing for a viewer or a person who cannot write (the
  * database refuses them a credit anyway); while AI is off it shows only to owners and admins, with the way to switch it
  * on. Every action runs with the person's own session and nothing it answers is saved by itself.
  */
-export async function AiRecordCard({ orgId, kind, recordId, role, canWrite }: Props) {
+export async function AiRecordCard({ orgId, kind, recordId, role, canWrite, userId }: Props) {
   if (!canWrite || role === "viewer") return null;
   const enabled = await getAiEnabled(orgId);
   if (!enabled) {
@@ -48,6 +52,8 @@ export async function AiRecordCard({ orgId, kind, recordId, role, canWrite }: Pr
       <CardHeader id="ai-card-title" title={AI_RECORD_TEXTS.cardTitle} />
       <CardBody className="space-y-5">
         <AiSummaryButton orgId={orgId} kind={kind} recordId={recordId} />
+        {/* AI-05: field values from a message or a note (leads and contacts) */}
+        {kind !== "deal" ? <AiExtractPanel orgId={orgId} kind={kind} recordId={recordId} notes={await listExtractNotes(orgId, kind, recordId, userId)} /> : null}
       </CardBody>
     </Card>
   );

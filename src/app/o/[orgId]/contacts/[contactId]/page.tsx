@@ -271,7 +271,7 @@ export default async function ContactPage({ params, searchParams }: Props) {
           <RecordSummaryCard orgId={orgId} type="contact" id={contact.id} currency={context.org.currency} timeZone={context.org.timeZone} />
           {/* AI-03: the record's AI helper (summary); its read waits in Suspense */}
           <Suspense fallback={null}>
-            <AiRecordCard orgId={orgId} kind="contact" recordId={contact.id} role={context.role} canWrite={context.canWrite} />
+            <AiRecordCard orgId={orgId} kind="contact" recordId={contact.id} role={context.role} canWrite={context.canWrite} userId={context.user.id} />
           </Suspense>
           <RecordTasks orgId={orgId} subject={{ kind: "contact", id: contact.id }} canWrite={context.canWrite} />
           <RecordMeetings orgId={orgId} subject={{ kind: "contact", id: contact.id }} canWrite={context.canWrite} timeZone={context.org.timeZone} userId={context.user.id} />

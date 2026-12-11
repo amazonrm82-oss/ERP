@@ -341,7 +341,7 @@ export default async function DealPage({ params, searchParams }: Props) {
 
           {/* AI-03: the record's AI helper (summary); its read waits in Suspense */}
           <Suspense fallback={null}>
-            <AiRecordCard orgId={orgId} kind="deal" recordId={deal.id} role={context.role} canWrite={context.canWrite} />
+            <AiRecordCard orgId={orgId} kind="deal" recordId={deal.id} role={context.role} canWrite={context.canWrite} userId={context.user.id} />
           </Suspense>
           <RecordTasks orgId={orgId} subject={{ kind: "deal", id: deal.id }} canWrite={context.canWrite} />
           <RecordMeetings orgId={orgId} subject={{ kind: "deal", id: deal.id }} canWrite={context.canWrite} timeZone={context.org.timeZone} userId={context.user.id} />
