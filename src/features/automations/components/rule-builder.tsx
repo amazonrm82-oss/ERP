@@ -30,7 +30,7 @@ import { CHANNEL_CHOICES, isDateSetField, LOCALE_CHOICES, RELATIVE_DATE_MAX_DAYS
 
 import { WAIT_MAX, WAIT_UNIT_LABELS, WAIT_UNITS, isBuilderFlowType } from "../flow";
 import { blankAction, draftConditions, draftOf, stepPayload, type Draft } from "../builder-drafts";
-import { AI_STEP_INSTRUCTIONS_MAX, AI_STEP_MODE_LABELS, AI_STEP_MODES, aiStepTargetFields } from "../ai-step";
+import { AI_STEP_BUTTON_NOTE, AI_STEP_INSTRUCTIONS_MAX, AI_STEP_MODE_LABELS, AI_STEP_MODES, aiStepButtonNote, aiStepTargetFields } from "../ai-step";
 
 import { ConditionsEditor } from "./conditions-editor";
 import { FlowEditor } from "./flow-editor";
@@ -394,6 +394,7 @@ export function RuleBuilder({ orgId, lookups, edit }: Props) {
               />
             )}
           />
+          {aiStepButtonNote(!!trigger.manual, actions) ? <p className="text-sm text-warning">{AI_STEP_BUTTON_NOTE}</p> : null}
           <p className="text-sm text-ink-soft">בכותרות, בשם העסקה ובהערה אפשר לכתוב {"{{name}}"} במקום שם הרשומה.</p>
         </section>
       </div>

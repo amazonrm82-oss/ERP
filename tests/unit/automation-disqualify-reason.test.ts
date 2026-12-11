@@ -123,6 +123,12 @@ function aiStepSql(): string {
   return sql.slice(start, sql.indexOf("$$;", sql.indexOf("as $$", start)));
 }
 
+function aiStepSkipsSql(): string {
+  const sql = latestMigrationText("create or replace function app.ai_step_session_skips(")!;
+  const start = sql.indexOf("create or replace function app.ai_step_session_skips(");
+  return sql.slice(start, sql.indexOf("$$;", sql.indexOf("as $$", start)));
+}
+
 describe("run log warnings", () => {
   it("every warning the engine writes has a Hebrew text (the latest app.run_automation_actions)", () => {
     // the newest migration that redefines the engine's action runner (0095, then HEB-03, then HEB-08 and its follow-up)
@@ -142,6 +148,8 @@ describe("run log warnings", () => {
       // AUT-14: app.automation_ai_step's warnings (nothing queued) and its "already queued" entry
       ...[...aiStepSql().matchAll(/v_warning := '([^']+)'/g)].map((m) => m[1]),
       ...[...aiStepSql().matchAll(/'warning', '((?:[^']|'')+)'/g)].map((m) => m[1].replaceAll("''", "'")),
+      // AUT-14 (719) ב: a later step of a run with a session after a queued AI step is logged as not run
+      ...[...aiStepSkipsSql().matchAll(/'warning', '((?:[^']|'')+)'/g)].map((m) => m[1].replaceAll("''", "'")),
     ];
     expect([...new Set(written)].sort()).toEqual([
       // AUT-14: an AI step that queued nothing (AI off, not open yet, the business read-only, the automations' cap spent) or
@@ -161,6 +169,7 @@ describe("run log warnings", () => {
       // SMS-02: a send_sms step queued while customer sending is paused (HEB-09)
       "customer sending is paused",
       "no reason is set",
+      "runs only in an automatic run, after the AI result",
       "sensitive mode is on in this business",
       "some lines were not copied",
       "some template lines were skipped",

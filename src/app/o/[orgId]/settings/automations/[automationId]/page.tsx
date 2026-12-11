@@ -18,7 +18,7 @@ import { describeRule, quotaSkipLabel, retryLine, STEP_ERRORS, stepWarningTexts 
 import { getAutomation, getDormantCount, getLookups, listRuns, listTestRecords, listVersions } from "@/features/automations/queries";
 import { KEPT_VERSIONS, versionSaver } from "@/features/automations/versions";
 import { FLOW_LOG_LABELS, flowLogText } from "@/features/automations/flow";
-import { aiStepLogText } from "@/features/automations/ai-step";
+import { aiStepLogText, WAITING_FOR_AI_LABEL, waitingForAi } from "@/features/automations/ai-step";
 import { canManageAutomations } from "@/features/permissions/keys";
 import { getMyPermissions } from "@/features/permissions/queries";
 import { ruleAuthorshipLine } from "@/features/automations/authorship";
@@ -186,7 +186,7 @@ export default async function AutomationPage({ params, searchParams }: Props) {
               return (
                 <li key={run.id} className="space-y-1 px-4 py-3 sm:px-5">
                   <p className="flex flex-wrap items-center gap-2 text-sm">
-                    <Badge tone={status.tone}>{quotaSkipLabel(run) ?? status.label}</Badge>
+                    <Badge tone={status.tone}>{quotaSkipLabel(run) ?? (waitingForAi(run) ? WAITING_FOR_AI_LABEL : status.label)}</Badge>
                     <span className="text-ink-soft">{formatDateTime(run.createdAt)}</span>
                     {run.versionNo ? <span className="text-ink-soft">גרסה {run.versionNo}</span> : null}
                     {recordPath ? (

@@ -92,6 +92,8 @@ export function aiStepLogText(step: { ai?: string; aiCode?: string }): string | 
       return "בוצע: התוצאה נשמרה ברשומה, מסומנת \"נוצר ב-AI\".";
     case "failed":
       if (step.aiCode === "expired") return "לא נשמר: העיבוד לא הושלם בזמן, והקרדיט הוחזר.";
+      // AUT-14 (719) ב: the waits job's backstop ended a step whose result never came
+      if (step.aiCode === "timeout") return "לא נשמר: לא התקבלה תוצאה מה-AI תוך יממה, וההרצה המשיכה.";
       // delta N5: nothing was sent and the credit went back
       if (step.aiCode === "input_too_large") return "לא נשלח: הרשומה וההגדרות של הצעד גדולות מדי לשליחה ל-AI, והקרדיט הוחזר.";
       return "לא נשמר: תקלה אצל ספק ה-AI.";
@@ -118,3 +120,26 @@ const AI_STEP_REFUSALS: Record<string, string> = {
   sensitive_mode: "מצב רגיש פעיל בעסק, ולכן לא נשלח מידע ל-AI.",
   invalid: "הצעד לא תקין.",
 };
+
+// the flow markers of a list (waits and branches): no step of their own (= app.ai_step_marker)
+const FLOW_MARKERS = new Set(["wait", "wait_else", "wait_end", "branch_if", "branch_elif", "branch_else", "branch_end"]);
+
+/**
+ * AUT-14 (owner (719) ב): whether a button rule holds a step after an AI step. A run with a session never waits, so such a
+ * step never runs from the button (the builder says so, "רץ רק בהפעלה אוטומטית").
+ */
+export function aiStepButtonNote(manual: boolean, steps: ReadonlyArray<{ type?: string | null }>): boolean {
+  if (!manual) return false;
+  const first = steps.findIndex((step) => step.type === "ai_step");
+  return first >= 0 && steps.slice(first + 1).some((step) => !FLOW_MARKERS.has(step.type ?? ""));
+}
+
+export const AI_STEP_BUTTON_NOTE = "בהפעלה בכפתור, הצעדים שאחרי צעד ה-AI לא ירוצו: הם רצים רק בהפעלה אוטומטית, אחרי תוצאת ה-AI.";
+
+/** AUT-14 (719) ב: a run waiting for an AI step's result (its last logged step is an AI step still queued). */
+export function waitingForAi(run: { status: string; steps: ReadonlyArray<{ action?: string | null; ai?: string | null }> }): boolean {
+  const last = run.steps[run.steps.length - 1];
+  return run.status === "waiting" && last?.action === "ai_step" && last.ai === "queued";
+}
+
+export const WAITING_FOR_AI_LABEL = "ממתין לתוצאת AI";
