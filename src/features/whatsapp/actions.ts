@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
 
 import { quickLogType, typeRefused } from "@/features/activity-types/quick-log";
 import { sanitizeNote } from "@/features/activities/markdown";
@@ -20,6 +21,9 @@ import { sentMessageSchema, templateSchema, type SentMessage } from "./schema";
 import { saveOrder } from "@/lib/reorder";
 
 // WA-01: owners and admins manage the list; RLS refuses everyone else (0 rows / 42501).
+
+// (708) א: the deal's contact a message from the deal page is logged on too
+const uuidArg = z.uuid();
 
 const DUPLICATE_NAME = "כבר יש תבנית בשם הזה.";
 
@@ -55,14 +59,22 @@ export async function loadWhatsappTemplatesAction(orgId: string): Promise<Action
  * as a WhatsApp entry, with the user's session (activities_insert: a writer who can see the
  * record). The entry counts as contact with the customer, like a logged call. The app cannot
  * know whether the message was sent in the end; it logs what the person opened.
+ * AI-04 (owner's answer (708) א): a message sent from a DEAL's page to the deal's contact (`toContactId`) is logged on the
+ * deal and also on that contact, one entry each, in one insert, only when the server finds the deal's own contact_id equal
+ * to it and the person reads that contact live (both read with the person's session); else on the deal alone.
  */
-export async function logWhatsappMessageAction(orgId: string, subject: TimelineSubject, message: SentMessage): Promise<ActionResult> {
+export async function logWhatsappMessageAction(
+  orgId: string,
+  subject: TimelineSubject,
+  message: SentMessage,
+  toContactId: string | null = null,
+): Promise<ActionResult> {
   const parsedSubject = subjectSchema.safeParse(subject);
   if (!parsedSubject.success) {
     return fail(NOT_FOUND);
   }
   const parsed = sentMessageSchema.safeParse(message);
-  if (!parsed.success) {
+  if (!parsed.success || (toContactId !== null && (parsedSubject.data.kind !== "deal" || !validArg(uuidArg, toContactId)))) {
     return fail(INVALID_ARGS);
   }
   const context = await actionContext(orgId, parsedSubject.data.id, ...(parsed.data.templateId ? [parsed.data.templateId] : []));
@@ -97,16 +109,37 @@ export async function logWhatsappMessageAction(orgId: string, subject: TimelineS
     activity_type_id: typeId,
   };
   activity[SUBJECT_COLUMN[parsedSubject.data.kind]] = parsedSubject.data.id;
-  let { error } = await context.supabase.from("activities").insert(activity);
+  // (708) א: the deal's own contact, read live with the person's session, gets its own entry
+  const contactId = toContactId !== null ? await dealContactToLog(context, orgId, parsedSubject.data.id, toContactId) : null;
+  const rows = (typeIdOf: string | null): ActivityInsert[] => [
+    { ...activity, activity_type_id: typeIdOf },
+    ...(contactId ? [{ organization_id: orgId, type: "whatsapp", body: activity.body, metadata: activity.metadata, activity_type_id: typeIdOf, contact_id: contactId }] : []),
+  ];
+  let { error } = await context.supabase.from("activities").insert(rows(typeId));
   if (error && typeId && typeRefused(error)) {
     // the type was hidden or removed meanwhile: log the message with its kind alone
-    ({ error } = await context.supabase.from("activities").insert({ ...activity, activity_type_id: null }));
+    ({ error } = await context.supabase.from("activities").insert(rows(null)));
   }
   if (error) {
     return fail(dbErrorMessage(error, "ההודעה נפתחה ב-WhatsApp, אבל לא הצלחנו לרשום אותה בציר הזמן."));
   }
   revalidatePath(recordPage(parsedSubject.data.kind, orgId, parsedSubject.data.id));
+  if (contactId) revalidatePath(recordPage("contact", orgId, contactId));
   return ok();
+}
+
+/** (708) א: the contact to log on too: the deal's own contact_id, equal to the one named, read live; else null. */
+async function dealContactToLog(context: Context, orgId: string, dealId: string, contactId: string): Promise<string | null> {
+  const deal = await context.supabase.from("deals").select("contact_id").eq("organization_id", orgId).eq("id", dealId).maybeSingle();
+  if (deal.error || deal.data?.contact_id !== contactId) return null;
+  const contact = await context.supabase
+    .from("contacts")
+    .select("id")
+    .eq("organization_id", orgId)
+    .eq("id", contactId)
+    .is("deleted_at", null)
+    .maybeSingle();
+  return !contact.error && contact.data ? contactId : null;
 }
 
 export async function addTemplateAction(orgId: string, _prev: FormState, formData: FormData): Promise<FormState> {

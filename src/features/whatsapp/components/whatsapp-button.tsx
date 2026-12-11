@@ -34,6 +34,8 @@ type Props = {
   iconOnly?: boolean;
   // AI-04: offered only while AI is on and the person may use it; the draft replaces the text, which the person edits
   ai?: AiDraftTarget;
+  // AI-04 (708) א: on a deal's page, the deal's contact the message goes to; logged on its timeline too (the server checks)
+  logContactId?: string | null;
 };
 
 const NO_TEMPLATE = "";
@@ -43,7 +45,7 @@ const NO_TEMPLATE = "";
  * lets the person change the text, opens wa.me with it, and logs the message on the
  * timeline. One message, sent by the person from their own WhatsApp; nothing is sent by us.
  */
-export function WhatsappButton({ phoneE164, orgId, subject, name, values, preselectId = null, fallbackText = null, wide, autoStart, iconOnly, ai }: Props) {
+export function WhatsappButton({ phoneE164, orgId, subject, name, values, preselectId = null, fallbackText = null, wide, autoStart, iconOnly, ai, logContactId = null }: Props) {
   const [open, setOpen] = useState(false);
   const [templates, setTemplates] = useState<TemplateChoice[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -106,7 +108,7 @@ export function WhatsappButton({ phoneE164, orgId, subject, name, values, presel
       setChoice(NO_TEMPLATE);
       setText("");
       startLogging(async () => {
-        const answer = await logWhatsappMessageAction(orgId, subject, message);
+        const answer = await logWhatsappMessageAction(orgId, subject, message, logContactId);
         setResult(answer.ok ? { ok: true, message: "ההודעה נרשמה בציר הזמן." } : { ok: false, message: answer.message });
       });
     }, 0);

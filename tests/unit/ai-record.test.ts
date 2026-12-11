@@ -218,6 +218,12 @@ describe("AI-04 (698 ג, 704 ב, 705 א): the business's voice, email drafts to 
     expect(page).toContain("context.canWrite && deal.contactWhatsapp ? (");
     expect(page).toContain('subject={{ kind: "deal", id: deal.id }}');
     expect(page).toContain('ai={aiDraftOn ? { kind: "deal", recordId: deal.id, tone: aiDraftOn.tone } : undefined}');
+    // (708) א: logged on the contact too, only when the server finds it is the deal's own live contact
+    expect(page).toContain("logContactId={deal.contactWhatsapp.id}");
+    const wa = readFileSync(join(__dirname, "..", "..", "src", "features", "whatsapp", "actions.ts"), "utf8");
+    expect(wa).toContain('parsedSubject.data.kind !== "deal"');
+    expect(wa).toContain("deal.data?.contact_id !== contactId");
+    expect(wa).toContain('.is("deleted_at", null)');
     const actions = readFileSync(join(__dirname, "..", "..", "src", "features", "ai", "draft-actions.ts"), "utf8");
     expect(actions).toContain('forDeal: kind === "deal"');
     expect(draftSystem("whatsapp", null, { forDeal: true })).toContain("לאיש הקשר של העסקה");

@@ -267,8 +267,8 @@ export default async function DealPage({ params, searchParams }: Props) {
                 />
               </Suspense>
             ) : null}
-            {/* AI-04 (705) א: a WhatsApp message to the deal's contact (WA-01's window, logged on the deal's timeline), with the
-                AI draft written from the deal */}
+            {/* AI-04 (705) א: a WhatsApp message to the deal's contact (WA-01's window), with the AI draft written from the
+                deal; (708) א logged on the deal's and the contact's timelines */}
             {context.canWrite && deal.contactWhatsapp ? (
               <WhatsappButton
                 phoneE164={deal.contactWhatsapp.phoneE164}
@@ -280,6 +280,7 @@ export default async function DealPage({ params, searchParams }: Props) {
                   context,
                 )}
                 ai={aiDraftOn ? { kind: "deal", recordId: deal.id, tone: aiDraftOn.tone } : undefined}
+                logContactId={deal.contactWhatsapp.id}
               />
             ) : null}
           </>
