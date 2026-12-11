@@ -431,6 +431,8 @@ const RERUN = [
   // HEB-07 (690) ב redefines the six PDF writers last (the language kept with the file) and validates files_pdf_locale
   migrationFile("_pdf_locale_stored.sql"),
   migrationFile("_pdf_locale_validate.sql"),
+  // the allocation window's candidates without JIT (test 249 timed out on CI after 257 analyzed its bulk fixture)
+  migrationFile("_money_allocation_candidates_jit.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

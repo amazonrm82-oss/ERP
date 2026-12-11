@@ -1204,6 +1204,7 @@ describe("setup checklist and sample data (USR-04)", () => {
       // _signature_documents.sql) last (the language kept with the file), and validates files_pdf_locale after it
       "_pdf_locale_stored.sql",
       "_pdf_locale_validate.sql",
+      "_money_allocation_candidates_jit.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
