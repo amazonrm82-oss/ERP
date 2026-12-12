@@ -30,7 +30,7 @@ import { CHANNEL_CHOICES, isDateSetField, LOCALE_CHOICES, RELATIVE_DATE_MAX_DAYS
 
 import { WAIT_MAX, WAIT_UNIT_LABELS, WAIT_UNITS, isBuilderFlowType } from "../flow";
 import { blankAction, draftConditions, draftOf, stepPayload, type Draft } from "../builder-drafts";
-import { AI_STEP_BUTTON_NOTE, AI_STEP_INSTRUCTIONS_MAX, AI_STEP_MODE_LABELS, AI_STEP_MODES, aiStepButtonNote, aiStepTargetFields } from "../ai-step";
+import { AI_STEP_BUTTON_NOTE, AI_STEP_INSTRUCTIONS_MAX, AI_STEP_MODE_LABELS, AI_STEP_MODES, AI_STEP_TAG_NOTE, aiStepButtonNote, aiStepTargetFields } from "../ai-step";
 
 import { ConditionsEditor } from "./conditions-editor";
 import { FlowEditor } from "./flow-editor";
@@ -750,7 +750,7 @@ function ActionFields({ manual, orgId, entity, action, index, lookups, selfId, o
           <p className="text-sm text-ink-soft">
             ה-AI קורא רק את הרשומה הזו: השדות שלה (בלי טלפון, אימייל ושדות רגישים) ו-20 הרשומות האחרונות בציר הזמן שלה, בלי הערות פרטיות.
             התוצאה נשמרת ברשומה ומסומנת &quot;נוצר ב-AI&quot;, ולעולם לא נשלחת ללקוח.{" "}
-            {mode === "classify" ? "בסיווג נשמרת רק אחת מהאפשרויות של השדה; תשובה אחרת לא נשמרת. " : ""}
+            {mode === "classify" ? `בסיווג נשמרת רק אחת מהאפשרויות של השדה; תשובה אחרת לא נשמרת. ${AI_STEP_TAG_NOTE}, כך שאפשר להמשיך לפיה בתנאי "יש תגית". ` : ""}
             כל צעד עולה קרדיט אחד ממכסת האוטומציות (20% מקרדיטי ה-AI של החודש). הצעד רץ רק כשה-AI מופעל בעסק.
             {" "}הצעדים שאחריו רצים אחרי שהתוצאה נשמרת, בדרך כלל תוך כמה דקות.
           </p>

@@ -72,6 +72,9 @@ export function aiStepDraft(action: Record<string, unknown>): Record<string, str
   };
 }
 
+/** AUT-14 (721) ג: a classification is also written as a tag on the record (= public.ai_step_record). */
+export const AI_STEP_TAG_NOTE = "הסיווג נשמר גם כתגית";
+
 /** `סיכום הרשומה, נשמר כהערה` for a rule's description. */
 export function describeAiStep(action: Record<string, unknown>, entity: Entity, fields: Partial<Record<string, FieldDefinition[]>>): string {
   const mode: AiStepMode = action.mode === "classify" ? "classify" : "summarize";
@@ -80,7 +83,8 @@ export function describeAiStep(action: Record<string, unknown>, entity: Entity, 
     target === "note"
       ? "נשמר כהערה"
       : `נשמר בשדה "${(fields[entity] ?? []).find((field) => `cf:${field.key}` === target)?.label ?? "שדה שנמחק"}"`;
-  return `${AI_STEP_MODE_LABELS[mode]}, ${where}, מסומן "נוצר ב-AI"`;
+  // AUT-14 (721) ג: a classification is also kept as a tag on the record
+  return `${AI_STEP_MODE_LABELS[mode]}, ${where}, מסומן "נוצר ב-AI"${mode === "classify" ? `. ${AI_STEP_TAG_NOTE}` : ""}`;
 }
 
 /** The run log's line of a step's AI state (the step's `ai` and `ai_code`), or null when there is none. */
@@ -89,6 +93,9 @@ export function aiStepLogText(step: { ai?: string; aiCode?: string }): string | 
     case "queued":
       return "נשלח לעיבוד AI. התוצאה תישמר ברשומה בדקות הקרובות.";
     case "done":
+      // AUT-14 (721) ג: the field and the note were written; the tag was not added
+      if (step.aiCode === "tag_too_long") return "בוצע: הסיווג נשמר ברשומה, מסומן \"נוצר ב-AI\". התגית לא נוספה: שם האפשרות ארוך מ-40 תווים.";
+      if (step.aiCode === "tag_failed") return "בוצע: הסיווג נשמר ברשומה, מסומן \"נוצר ב-AI\". התגית לא נוספה.";
       return "בוצע: התוצאה נשמרה ברשומה, מסומנת \"נוצר ב-AI\".";
     case "failed":
       if (step.aiCode === "expired") return "לא נשמר: העיבוד לא הושלם בזמן, והקרדיט הוחזר.";

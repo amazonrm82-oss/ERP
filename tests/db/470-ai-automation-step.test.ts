@@ -46,7 +46,8 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.automation_ai_step": "59a7aca09449816d646e4b129ef2fce4",
   "app.automation_ai_step_shape_ok": "24d1b7089fba87588d23f9ae54ff5da7",
   "public.ai_step_compose": "e5eb85976f9df7012cb74db91b7d3509",
-  "public.ai_step_record": "b20501170c792a9122599cd196116430",
+  // (721) ג, migration 021485: a classification is also written as a tag (021483's body plus the marked lines)
+  "public.ai_step_record": "9c817815d324c7ee57f746231c2bfdf1",
 };
 
 /**
@@ -839,6 +840,111 @@ describe("AI step in automations (AUT-14)", () => {
       await sensitive(false);
     }
     await finish(pending.job, false);
+  });
+
+  describe("(721) ג: a classification is also written as a tag", () => {
+    const long = "א".repeat(45);
+    const tagsNamed = (name: string) =>
+      asAdmin(async (q) =>
+        (await q<{ id: string; name: string; created_by: string | null }>("select id, name, created_by from public.tags where organization_id = $1 and lower(btrim(name)) = lower(btrim($2))", [org, name])).rows,
+      );
+    const leadRow = (lead: string) =>
+      asAdmin((q) => one<{ level: string | null; tag_ids: string[] }>(q, "select custom_fields ->> 'level' as level, tag_ids from public.leads where id = $1", [lead]));
+
+    beforeAll(async () => {
+      await own((q) =>
+        q("insert into public.field_definitions (organization_id, object_type, key, label, field_type, options) values ($1, 'lead', 'level', 'דחיפות', 'select', $2)", [
+          org,
+          JSON.stringify(["Urgent", "Later"]),
+        ]),
+      );
+      // an option longer than a tag's name may be (40): set by the server, so the tag cannot be made
+      await asAdmin((q) =>
+        q("update public.field_definitions set options = options || jsonb_build_array($2::text) where organization_id = $1 and object_type = 'lead' and key = 'level'", [org, long]),
+      );
+    });
+
+    it("a missing tag is made by the server and added in the same update as the field, as the rule's change", async () => {
+      expect(await tagsNamed("Urgent")).toEqual([]);
+      const { lead, auto, job } = await queued([{ type: "ai_step", mode: "classify", target: "cf:level" }]);
+      await compose(job);
+      expect(await record(job, "ok", "Urgent")).toEqual({ status: "done" });
+      const tags = await tagsNamed("Urgent");
+      expect(tags).toEqual([{ id: expect.any(String), name: "Urgent", created_by: null }]);
+      expect(await leadRow(lead)).toEqual({ level: "Urgent", tag_ids: [tags[0].id] });
+      // one update carries both, marked as the rule's (audit and outbox)
+      const audit = await asAdmin((q) =>
+        one<{ changed: string[]; ai: Record<string, string> }>(
+          q,
+          "select (select array_agg(k order by k) from jsonb_object_keys(changes) k where k in ('custom_fields', 'tag_ids')) as changed, changes -> 'ai_step' as ai from public.audit_log where entity_type = 'leads' and entity_id = $1 and action = 'update' order by id desc limit 1",
+          [lead],
+        ),
+      );
+      expect(audit).toEqual({ changed: ["custom_fields", "tag_ids"], ai: { automation_id: auto, run_id: job.payload.run_id } });
+      const event = await asAdmin((q) =>
+        one<{ origin: string; changed: string[] }>(q, "select payload ->> 'origin' as origin, array(select jsonb_array_elements_text(payload -> 'changed')) as changed from public.outbox_events where entity_id = $1 and event_type = 'lead.updated' order by id desc limit 1", [lead]),
+      );
+      expect(event.origin).toBe("automation");
+      expect(event.changed).toContain("tag_ids");
+      expect((await runOf(auto, lead)).steps[0]).toMatchObject({ action: "ai_step", ai: "done" });
+      expect((await runOf(auto, lead)).steps[0]).not.toHaveProperty("ai_code");
+      await finish(job);
+    });
+
+    // one queued job of a new classify rule on a given lead
+    const queueOn = async (lead: string) => {
+      const auto = await rule([{ type: "ai_step", mode: "classify", target: "cf:level" }]);
+      await runNow(auto, lead);
+      const jobs = await claim();
+      const job = jobs.find((j) => j.payload.record_id === lead) as Job;
+      expect(job).toBeDefined();
+      for (const other of jobs.filter((j) => j !== job)) await finish(other, false);
+      return job;
+    };
+
+    it("an existing tag is reused (case and spaces as the tags' rule) and never added twice", async () => {
+      const existing = await own(async (q) => (await one<{ id: string }>(q, "insert into public.tags (organization_id, name) values ($1, '  later ') returning id", [org])).id);
+      const lead = await insertLead(owner.id, org, { full_name: `ליד ${++n}`, tag_ids: [existing] });
+      const job = await queueOn(lead);
+      await compose(job);
+      expect(await record(job, "ok", "Later")).toEqual({ status: "done" });
+      expect((await tagsNamed("Later")).map((t) => t.id)).toEqual([existing]);
+      expect(await leadRow(lead)).toEqual({ level: "Later", tag_ids: [existing] });
+      await finish(job);
+
+      // another classification of the same record into an option whose tag it already holds adds nothing
+      const urgent = (await tagsNamed("Urgent")).map((t) => t.id);
+      expect(urgent).toHaveLength(1);
+      await asAdmin((q) => q("update public.leads set tag_ids = array_append(tag_ids, $2) where id = $1", [lead, urgent[0]]));
+      const second = await queueOn(lead);
+      await compose(second);
+      expect(await record(second, "ok", "Urgent")).toEqual({ status: "done" });
+      expect(await leadRow(lead)).toEqual({ level: "Urgent", tag_ids: [existing, urgent[0]] });
+      expect(await tagsNamed("Urgent")).toHaveLength(1);
+      await finish(second);
+    });
+
+    it("a summary never tags", async () => {
+      const before = await asAdmin((q) => count(q, "select 1 from public.tags where organization_id = $1", [org]));
+      const { lead, job } = await queued([{ type: "ai_step", mode: "summarize", target: "note" }]);
+      await compose(job);
+      expect(await record(job, "ok", "Urgent")).toEqual({ status: "done" });
+      expect((await leadRow(lead)).tag_ids).toEqual([]);
+      expect(await asAdmin((q) => count(q, "select 1 from public.tags where organization_id = $1", [org]))).toBe(before);
+      await finish(job);
+    });
+
+    it("a tag that cannot be made never stops the field and the note: done, with the code on the log", async () => {
+      const { lead, auto, job } = await queued([{ type: "ai_step", mode: "classify", target: "cf:level" }]);
+      await compose(job);
+      expect(await record(job, "ok", long)).toEqual({ status: "done", code: "tag_too_long" });
+      expect(await leadRow(lead)).toEqual({ level: long, tag_ids: [] });
+      expect(await tagsNamed(long)).toEqual([]);
+      const notes = await asAdmin(async (q) => (await q<{ body: string }>("select body from public.activities where lead_id = $1 and type = 'automation_note'", [lead])).rows);
+      expect(notes).toEqual([{ body: `נוצר ב-AI: דחיפות סווג כ-${long}` }]);
+      expect((await runOf(auto, lead)).steps[0]).toMatchObject({ action: "ai_step", ai: "done", ai_code: "tag_too_long" });
+      await finish(job);
+    });
   });
 
   it("only service_role runs the worker's functions; nothing of the step is a client's", async () => {

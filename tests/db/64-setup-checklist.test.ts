@@ -1213,6 +1213,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_ai_automation_step.sql",
       // and validates the AI step wait's foreign key after it
       "_ai_step_wait_fk_validate.sql",
+      // AUT-14 (721) ג redefines public.ai_step_record() last (a classification is also written as a tag)
+      "_ai_step_classify_tag.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
