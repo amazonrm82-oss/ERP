@@ -58,7 +58,8 @@ import { hasMissingNames, MissingNamesPanel } from "./missing-names";
 import { NewFieldForm } from "./new-field-form";
 import { AiImportPanel } from "./ai-import-panel";
 
-type CustomField = { key: string; label: string };
+// sensitive: PRK-01 privacy_class (AIX-02 never sends such a column to the AI)
+type CustomField = { key: string; label: string; sensitive?: boolean };
 // canCreateFields: owners and admins may add a custom field while mapping (IMP-01)
 // canImportProducts: owners and admins write the product catalog (PRD-05)
 // FLD-10: terms = the business's words for leads, contacts and deals
@@ -555,6 +556,7 @@ export function ImportWizard({
               entity={entity}
               sheet={sheet}
               mapping={mapping}
+              sensitiveKeys={customFields[entity].filter((f) => f.sensitive).map((f) => `${CUSTOM_PREFIX}${f.key}`)}
               // consent columns need the importer's declaration: never suggested by the AI
               targets={targets.filter((t) => !t.key.startsWith("consent_")).map((t) => ({ key: t.key, label: t.label }))}
               onApply={(fixed, next) => {

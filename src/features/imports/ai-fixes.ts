@@ -33,18 +33,34 @@ export function fixIsraeliPhone(value: string): string {
   if (raw.startsWith("+") && !digits.startsWith("972")) return value;
   if (digits.startsWith("00972")) digits = digits.slice(5);
   else if (digits.startsWith("972")) digits = digits.slice(3);
-  else if (digits.startsWith("0")) digits = digits.slice(1);
+  // "+972 (0)50-..." and "0501234567": one leading 0 of the local form
+  if (digits.startsWith("0")) digits = digits.slice(1);
   // national number: mobile 5X (9 digits), landline area 2,3,4,8,9 (8 digits), 7X numbers (9 digits)
   const ok = /^5\d{8}$/.test(digits) || /^[23489]\d{7}$/.test(digits) || /^7\d{8}$/.test(digits);
   return ok ? `0${digits}` : value;
 }
 
+// titles written before a name: dropped by the split (review L5), never kept as a first name
+const TITLES = /^(?:ד["'״׳]?ר|דוקטור|פרופ['׳]?|פרופסור|עו["'״׳]?ד|רו["'״׳]?ח|מר|גב['׳]|גברת|הרב|dr|mr|mrs|ms|prof)\.?(?:\s+|$)/i;
+
+/** The name without a leading title ("ד"ר", "עו"ד", "מר", "גב'", "Dr."), however many. */
+export function stripTitle(value: string): string {
+  let text = trimCell(value);
+  for (let i = 0; i < 3; i += 1) {
+    const next = text.replace(TITLES, "").trim();
+    if (next === text) break;
+    text = next;
+  }
+  return text;
+}
+
 /**
  * A full name split into first and last: "דנה כהן" -> ["דנה", "כהן"], "דנה בת שבע כהן" -> ["דנה", "בת שבע כהן"],
- * "כהן, דנה" (last name first, with a comma) -> ["דנה", "כהן"]; one word is a first name only.
+ * "כהן, דנה" (last name first, with a comma) -> ["דנה", "כהן"]; one word is a first name only. A leading title is dropped.
+ * `lastFirst`: the column writes the last name first without a comma ("כהן דנה"), as the person said.
  */
-export function splitFullName(value: string): [string, string] {
-  const text = trimCell(value);
+export function splitFullName(value: string, lastFirst = false): [string, string] {
+  const text = stripTitle(value);
   if (text === "") return ["", ""];
   const comma = text.indexOf(",");
   if (comma > 0 && text.indexOf(",", comma + 1) < 0) {
@@ -53,27 +69,34 @@ export function splitFullName(value: string): [string, string] {
     if (first && last) return [first, last];
   }
   const space = text.indexOf(" ");
-  return space < 0 ? [text, ""] : [text.slice(0, space), text.slice(space + 1)];
+  if (space < 0) return [text, ""];
+  if (lastFirst) return [text.slice(space + 1), text.slice(0, space)];
+  return [text.slice(0, space), text.slice(space + 1)];
 }
 
-type DateOrder = "dmy" | "mdy";
+export type DateOrder = "dmy" | "mdy";
 const DATE_PARTS = /^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{2}|\d{4})$/;
 const ISO = /^(\d{4})-(\d{1,2})-(\d{1,2})$/;
 
 /**
  * The order of a date column's day and month, read from its own cells: a first part above 12 = day first, a second
- * part above 12 = month first; both seen, or neither (every cell could be either), = day first, as written in Israel.
+ * part above 12 = month first. Both seen = day first (as written in Israel). When no cell tells (every written date
+ * could be either), "ambiguous": the column is left as it is unless the person picks the order (review L5).
  */
-export function detectDateOrder(cells: readonly string[]): DateOrder {
+export function detectDateOrder(cells: readonly string[]): DateOrder | "ambiguous" {
   let dayFirst = false;
   let monthFirst = false;
+  let seen = false;
   for (const cell of cells) {
     const m = DATE_PARTS.exec(cell.trim());
     if (!m) continue;
+    seen = true;
     if (Number(m[1]) > 12) dayFirst = true;
     if (Number(m[2]) > 12) monthFirst = true;
   }
-  return monthFirst && !dayFirst ? "mdy" : "dmy";
+  if (monthFirst && !dayFirst) return "mdy";
+  if (dayFirst) return "dmy";
+  return seen ? "ambiguous" : "dmy";
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -106,32 +129,43 @@ export function fixDate(value: string, order: DateOrder, thisYear: number = new 
 }
 
 export type SheetShape = { headers: string[]; rows: string[][] };
-export type ColumnFix = { column: number; fix: ImportFix };
+// lastFirst: a split of a column written last name first; dateOrder: the order the person picked for an ambiguous column
+export type ColumnFix = { column: number; fix: ImportFix; lastFirst?: boolean; dateOrder?: DateOrder };
 
 /**
  * Runs the chosen fixes on every row. A split adds two new columns at the end (first name, last name) and answers where
  * they are, so the wizard maps them; the original column stays in the file (the person decides whether to import it).
  * Pure: the sheet given is not changed.
  */
-export function applyImportFixes(sheet: SheetShape, fixes: readonly ColumnFix[], thisYear?: number): { sheet: SheetShape; splits: Array<{ column: number; first: number; last: number }> } {
+export function applyImportFixes(
+  sheet: SheetShape,
+  fixes: readonly ColumnFix[],
+  thisYear?: number,
+): { sheet: SheetShape; splits: Array<{ column: number; first: number; last: number }>; ambiguousDates: number[] } {
   const headers = [...sheet.headers];
   const rows = sheet.rows.map((row) => [...row]);
   const splits: Array<{ column: number; first: number; last: number }> = [];
+  const ambiguousDates: number[] = [];
   const width = sheet.headers.length;
-  for (const { column, fix } of fixes) {
+  for (const { column, fix, lastFirst, dateOrder } of fixes) {
     if (column < 0 || column >= width) continue;
     if (fix === "trim") for (const row of rows) row[column] = trimCell(row[column] ?? "");
     else if (fix === "phone_il") for (const row of rows) row[column] = fixIsraeliPhone(row[column] ?? "");
     else if (fix === "date") {
-      const order = detectDateOrder(rows.map((row) => row[column] ?? ""));
+      const detected = detectDateOrder(rows.map((row) => row[column] ?? ""));
+      const order = dateOrder ?? (detected === "ambiguous" ? null : detected);
+      if (order === null) {
+        ambiguousDates.push(column);
+        continue;
+      }
       for (const row of rows) row[column] = fixDate(row[column] ?? "", order, thisYear);
     } else if (fix === "split_name") {
       if (splits.some((s) => s.column === column)) continue;
       const first = headers.length;
       headers.push(`${sheet.headers[column]} (שם פרטי)`, `${sheet.headers[column]} (שם משפחה)`);
-      for (const row of rows) row.push(...splitFullName(row[column] ?? ""));
+      for (const row of rows) row.push(...splitFullName(row[column] ?? "", lastFirst === true));
       splits.push({ column, first, last: first + 1 });
     }
   }
-  return { sheet: { headers, rows }, splits };
+  return { sheet: { headers, rows }, splits, ambiguousDates };
 }

@@ -17,6 +17,7 @@ import {
   SETUP_MAX,
   SETUP_OBJECT_LABELS,
   SETUP_STAGE_KIND_LABELS,
+  type SetupDropped,
   type SetupProposal,
   type SetupTemplateChoice,
 } from "../setup-ai";
@@ -46,6 +47,8 @@ export function AiSetupPanel({ orgId, templates }: Props) {
   const [description, setDescription] = useState("");
   const [proposal, setProposal] = useState<SetupProposal | null>(null);
   const [kept, setKept] = useState<Kept | null>(null);
+  // review L3, L7: what the rules left out of the AI's answer, with the reason
+  const [dropped, setDropped] = useState<SetupDropped[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -59,6 +62,7 @@ export function AiSetupPanel({ orgId, templates }: Props) {
       if (result.ok && result.data) {
         setProposal(result.data.proposal);
         setKept(keepAll(result.data.proposal));
+        setDropped(result.data.dropped);
         if (result.data.empty) setNotice(AI_SETUP_TEXTS.empty);
       } else setError(result.ok ? AI_TEXTS.unavailable : result.message);
     });
@@ -83,6 +87,7 @@ export function AiSetupPanel({ orgId, templates }: Props) {
       if (result.ok) {
         setProposal(null);
         setKept(null);
+        setDropped([]);
         setNotice(result.message ?? null);
       } else setError(result.message);
     });
@@ -123,6 +128,16 @@ export function AiSetupPanel({ orgId, templates }: Props) {
           <p>
             <Badge tone="accent">{AI_SETUP_TEXTS.note}</Badge>
           </p>
+          {dropped.length > 0 ? (
+            <div className="text-sm text-ink-soft">
+              <p className="font-medium">{AI_SETUP_TEXTS.droppedTitle}</p>
+              <ul className="mt-1 list-disc space-y-0.5 ps-5">
+                {dropped.slice(0, 20).map((d, i) => (
+                  <li key={i} className="break-words">{`${d.item} (${d.reason})`}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
           <SelectField label={AI_SETUP_TEXTS.template} value={proposal.template ?? ""} onChange={(event) => edit((p) => ({ ...p, template: event.target.value || null }))}>
             <option value="">{AI_SETUP_TEXTS.templateNone}</option>
             {templates.map((t) => (

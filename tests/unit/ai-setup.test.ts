@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 
+import fixture from "./fixtures/medical-words.json";
+import { MEDICAL_WORDS } from "@/features/ai/medical-words";
+
 import { createFakeAiProvider } from "@/features/ai/providers/fake";
 import {
   cleanName,
   cleanSetupProposal,
+  cleanSetupProposalReport,
   EMPTY_TAKEN,
   hasMedicalWord,
   parseSetupAnswer,
@@ -95,6 +99,27 @@ describe("cleanSetupProposal (AIX-01)", () => {
     expect(hasMedicalWord("שאלון רפואי")).toBe(true);
     expect(hasMedicalWord("Health form")).toBe(true);
     expect(hasMedicalWord("סוג שיעור")).toBe(false);
+  });
+
+  it("the medical check folds plurals, final letters, points and quote marks (review M1)", () => {
+    for (const text of fixture.medical) expect(hasMedicalWord(text), text).toBe(true);
+    for (const text of fixture.plain) expect(hasMedicalWord(text), text).toBe(false);
+    // test 356's closed list is kept whole
+    for (const word of MEDICAL_WORDS) expect(hasMedicalWord(word), word).toBe(true);
+    expect(cleanName("רגישויות", 60)).toBeNull();
+    const choice = cleanSetupProposal({ fields: [{ object_type: "lead", label: "שאלה", field_type: "select", options: ["כן", "אלרגיות"] }] }, templates);
+    expect(choice.fields).toEqual([]);
+  });
+
+  it("reports what it left out and why (review L3, L7)", () => {
+    const { dropped } = cleanSetupProposalReport(good, templates, { ...EMPTY_TAKEN, sources: ["המלצה"] });
+    expect(dropped).toContainEqual({ item: "מצב בריאות", reason: "נוגע במידע רפואי או בריאותי" });
+    expect(dropped).toContainEqual({ item: "שדה מחושב", reason: "לא עומד בכללים" });
+    expect(dropped).toContainEqual({ item: "המלצה", reason: "כבר קיים" });
+    expect(dropped).toContainEqual({ item: "חמישית", reason: "מעבר למספר המותר" });
+    const noOpen = cleanSetupProposalReport({ pipeline: { name: "תהליך", stages: [{ name: "נרשם", kind: "won" }] } }, templates);
+    expect(noOpen.proposal.pipeline).toBeNull();
+    expect(noOpen.dropped).toEqual([{ item: "תהליך", reason: "תהליך המכירה בלי שלב פתוח" }]);
   });
 
   it("keeps at most three valid automations of the template rule", () => {

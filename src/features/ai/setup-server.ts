@@ -9,6 +9,7 @@ import { getExistingLists, getTemplatePreviews } from "@/features/industry-templ
 import { describeApplyResult } from "@/features/industry-templates/schema";
 import type { Database } from "@/lib/database.types";
 import { must } from "@/lib/db-read";
+import { saveOrder } from "@/lib/reorder";
 import { dbErrorMessage } from "@/lib/errors";
 import { createClient } from "@/lib/supabase/server";
 
@@ -142,6 +143,18 @@ export async function applySetupProposal(supabase: Supabase, orgId: string, prop
         position += 1;
         result.counts.statuses += 1;
       }
+    }
+    // review L6: open statuses come before the closed ones (converted, not relevant), as the industry template adds them
+    if (result.counts.statuses > 0) {
+      const { data: rows, error } = await supabase
+        .from("lead_statuses")
+        .select("id, kind")
+        .eq("organization_id", orgId)
+        .order("position")
+        .order("id");
+      const ordered = error ? null : [...rows.filter((r) => r.kind === "open"), ...rows.filter((r) => r.kind !== "open")].map((r) => r.id);
+      const failed = ordered ? await saveOrder(supabase, "lead_statuses", orgId, ordered) : "read";
+      if (failed) skip("סדר הסטטוסים", "הסטטוסים החדשים נוספו בסוף הרשימה; אפשר לסדר אותם בהגדרות");
     }
   }
 

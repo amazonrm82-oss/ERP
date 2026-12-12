@@ -46,7 +46,8 @@ export default async function NewImportPage({ params, searchParams }: Props) {
   ]);
   // AIX-02: the AI suggestion is offered while AI is on and open; a failed read only hides it
   const canAi = await aiOpen(orgId);
-  const short = (defs: typeof lead) => defs.map((d) => ({ key: d.key, label: d.label }));
+  // AIX-02 (review M2): a field marked sensitive is never offered to, nor its column sent to, the AI suggestion
+  const short = (defs: typeof lead) => defs.map((d) => ({ key: d.key, label: d.label, sensitive: d.privacyClass === "sensitive" }));
 
   return (
     <>

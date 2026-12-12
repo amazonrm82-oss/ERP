@@ -12,7 +12,10 @@ import { STAGE_COLOR_VALUES } from "@/features/deals/stage-colors";
 import { messageTextProblem } from "@/features/message-templates/schema";
 import { MESSAGE_TEMPLATE_BODY_MAX, MESSAGE_TEMPLATE_NAME_MAX, MESSAGE_TEMPLATE_SUBJECT_MAX } from "@/features/message-templates/templates";
 
+import { hasMedicalWord } from "./medical-words";
 import { neutralize, oneLine } from "./record-ai";
+
+export { hasMedicalWord };
 
 /** How much one proposal may hold (the screen shows every item; the person ticks what to keep). */
 export const SETUP_MAX = {
@@ -77,20 +80,6 @@ export const EMPTY_TAKEN: SetupTaken = { pipelines: [], statuses: [], sources: [
 
 /** A template or kit the model may start from: the business's own list (ADM-06's current versions). */
 export type SetupTemplateChoice = { key: string; title: string };
-
-// VRT-01: words that would make a name, label, option or message hold health or medical information. The clinics kit
-// holds none; nothing the model proposes may either (the same list as tests/db/356 and tests/unit/industry-kits).
-export const SETUP_MEDICAL_WORDS = [
-  "אבחנה", "אבחון", "תרופה", "תרופות", "מחלה", "מחלות", "רגישות", "אלרגיה", "כאב", "תסמין", "סימפטום", "רפואי", "רפואית",
-  "בריאותי", "הצהרת בריאות", "מצב בריאות", "ניתוח", "הריון", "לחץ דם", "סוכרת", "קופת חולים", "מרשם", "רופא", "היסטוריה",
-  "diagnos", "medic", "allerg", "health",
-];
-
-/** True when the text names something medical (any of the closed words, case folded). */
-export function hasMedicalWord(text: string): boolean {
-  const folded = text.normalize("NFKC").toLowerCase();
-  return SETUP_MEDICAL_WORDS.some((word) => folded.includes(word.toLowerCase()));
-}
 
 /** A name as it may be saved: one line, no control or format characters, spaces folded, cut to `max`; null when empty. */
 export function cleanName(value: unknown, max: number): string | null {
@@ -170,6 +159,8 @@ function cleanField(raw: unknown): SetupField | null {
   const label = cleanName(item.label, 80);
   if (!objectType || !fieldType || !label) return null;
   if (!OPTION_TYPES.includes(fieldType)) return { object_type: objectType, label, field_type: fieldType, options: [] };
+  // an option that names something medical makes the whole field medical (review M1)
+  if (asArray(item.options).some((o) => typeof o === "string" && hasMedicalWord(o))) return null;
   const options: string[] = [];
   for (const option of asArray(item.options)) {
     const text = cleanName(option, 100);
@@ -222,59 +213,100 @@ function cleanMessage(raw: unknown): SetupMessage | null {
  * business already has (`taken`). A template key outside `templates` becomes null. Never throws.
  */
 export function cleanSetupProposal(value: unknown, templates: readonly SetupTemplateChoice[], taken: SetupTaken = EMPTY_TAKEN): SetupProposal {
-  const raw = asObject(value);
-  const template = typeof raw.template === "string" && templates.some((t) => t.key === raw.template) ? raw.template : null;
+  return cleanSetupProposalReport(value, templates, taken).proposal;
+}
 
-  const unique = <T>(items: T[], key: (item: T) => string, have: readonly string[], max: number): T[] => {
+/** An item the rules left out, and why (review L3, L7: shown to the person, never silently dropped). */
+export type SetupDropped = { item: string; reason: string };
+
+export const SETUP_DROP_REASONS = {
+  medical: "נוגע במידע רפואי או בריאותי",
+  invalid: "לא עומד בכללים",
+  exists: "כבר קיים",
+  max: "מעבר למספר המותר",
+  noOpenStage: "תהליך המכירה בלי שלב פתוח",
+} as const;
+
+// the name a person would recognize an item by, from whatever the item is (cut, one line)
+function rawItemName(item: unknown): string {
+  const o = asObject(item);
+  const name = typeof item === "string" ? item : [o.name, o.label, o.title].find((v) => typeof v === "string");
+  const text = typeof name === "string" ? name.replace(/\s+/g, " ").trim() : "";
+  return text === "" ? "פריט בלי שם" : [...text].slice(0, 60).join("");
+}
+
+// every text of a raw item, to tell a medical drop from any other
+function rawTexts(item: unknown): string {
+  if (typeof item === "string") return item;
+  try {
+    return JSON.stringify(item ?? "");
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * cleanSetupProposal with what it left out: every raw item that did not make it, with its reason (medical, invalid,
+ * already there, over the list's limit, a process without an open stage).
+ */
+export function cleanSetupProposalReport(
+  value: unknown,
+  templates: readonly SetupTemplateChoice[],
+  taken: SetupTaken = EMPTY_TAKEN,
+): { proposal: SetupProposal; dropped: SetupDropped[] } {
+  const raw = asObject(value);
+  const dropped: SetupDropped[] = [];
+  const template = typeof raw.template === "string" && templates.some((t) => t.key === raw.template) ? raw.template : null;
+  const why = (item: unknown) => (hasMedicalWord(rawTexts(item)) ? SETUP_DROP_REASONS.medical : SETUP_DROP_REASONS.invalid);
+
+  function list<T>(items: unknown, clean: (item: unknown) => T | null, key: (item: T) => string, have: readonly string[], max: number): T[] {
     const seen = new Set(have.map(fold));
     const out: T[] = [];
-    for (const item of items) {
-      const k = fold(key(item));
-      if (seen.has(k)) continue;
+    for (const item of asArray(items).slice(0, 100)) {
+      const cleaned = clean(item);
+      if (cleaned === null) {
+        dropped.push({ item: rawItemName(item), reason: why(item) });
+        continue;
+      }
+      const k = fold(key(cleaned));
+      if (seen.has(k)) {
+        // a repeat inside the proposal is not news to the person; only a name the business has is reported
+        if (have.some((h) => fold(h) === k)) dropped.push({ item: rawItemName(item), reason: SETUP_DROP_REASONS.exists });
+        continue;
+      }
+      if (out.length >= max) {
+        dropped.push({ item: rawItemName(item), reason: SETUP_DROP_REASONS.max });
+        continue;
+      }
       seen.add(k);
-      out.push(item);
-      if (out.length >= max) break;
+      out.push(cleaned);
     }
     return out;
-  };
-
-  let pipeline: SetupProposal["pipeline"] = null;
-  const rawPipeline = asObject(raw.pipeline);
-  const pipelineName = cleanName(rawPipeline.name, 80);
-  if (pipelineName && !taken.pipelines.some((p) => fold(p) === fold(pipelineName))) {
-    const stages = cleanStages(rawPipeline.stages);
-    if (stages) pipeline = { name: pipelineName, stages };
   }
 
-  const names = (list: unknown, max: number) =>
-    asArray(list)
-      .map((n) => cleanName(n, max))
-      .filter((n): n is string => n !== null);
+  let pipeline: SetupProposal["pipeline"] = null;
+  if (raw.pipeline !== null && raw.pipeline !== undefined) {
+    const rawPipeline = asObject(raw.pipeline);
+    const pipelineName = cleanName(rawPipeline.name, 80);
+    if (!pipelineName) dropped.push({ item: rawItemName(rawPipeline), reason: why(rawPipeline.name) });
+    else if (taken.pipelines.some((p) => fold(p) === fold(pipelineName))) dropped.push({ item: pipelineName, reason: SETUP_DROP_REASONS.exists });
+    else {
+      const stages = cleanStages(rawPipeline.stages);
+      if (stages) pipeline = { name: pipelineName, stages };
+      else dropped.push({ item: pipelineName, reason: SETUP_DROP_REASONS.noOpenStage });
+    }
+  }
 
-  return {
+  const proposal: SetupProposal = {
     template,
     pipeline,
-    statuses: unique(names(raw.statuses, 60), (n) => n, taken.statuses, SETUP_MAX.statuses),
-    sources: unique(names(raw.sources, 60), (n) => n, taken.sources, SETUP_MAX.sources),
-    fields: unique(
-      asArray(raw.fields).map(cleanField).filter((f): f is SetupField => f !== null),
-      (f) => `${f.object_type}:${f.label}`,
-      taken.fields,
-      SETUP_MAX.fields,
-    ),
-    automations: unique(
-      asArray(raw.automations).map(cleanAutomation).filter((a): a is SetupAutomation => a !== null),
-      (a) => a.name,
-      taken.automations,
-      SETUP_MAX.automations,
-    ),
-    messages: unique(
-      asArray(raw.messages).map(cleanMessage).filter((m): m is SetupMessage => m !== null),
-      (m) => m.name,
-      taken.messages,
-      SETUP_MAX.messages,
-    ),
+    statuses: list(raw.statuses, (n) => cleanName(n, 60), (n) => n, taken.statuses, SETUP_MAX.statuses),
+    sources: list(raw.sources, (n) => cleanName(n, 60), (n) => n, taken.sources, SETUP_MAX.sources),
+    fields: list(raw.fields, cleanField, (f) => `${f.object_type}:${f.label}`, taken.fields, SETUP_MAX.fields),
+    automations: list(raw.automations, cleanAutomation, (a) => a.name, taken.automations, SETUP_MAX.automations),
+    messages: list(raw.messages, cleanMessage, (m) => m.name, taken.messages, SETUP_MAX.messages),
   };
+  return { proposal, dropped };
 }
 
 /** True when the proposal holds nothing to create. */
@@ -292,6 +324,11 @@ export function setupProposalIsEmpty(proposal: SetupProposal): boolean {
 
 /** The model's answer read defensively: the JSON object found in it (a code fence allowed), then cleanSetupProposal. */
 export function parseSetupAnswer(output: string, templates: readonly SetupTemplateChoice[], taken: SetupTaken): SetupProposal {
+  return parseSetupAnswerReport(output, templates, taken).proposal;
+}
+
+/** parseSetupAnswer with what the rules left out. */
+export function parseSetupAnswerReport(output: string, templates: readonly SetupTemplateChoice[], taken: SetupTaken): { proposal: SetupProposal; dropped: SetupDropped[] } {
   const start = output.indexOf("{");
   const end = output.lastIndexOf("}");
   let raw: unknown = {};
@@ -302,7 +339,7 @@ export function parseSetupAnswer(output: string, templates: readonly SetupTempla
       raw = {};
     }
   }
-  return cleanSetupProposal(raw, templates, taken);
+  return cleanSetupProposalReport(raw, templates, taken);
 }
 
 /** The rule as the automation engine stores it (the industry templates' shape): switched off by the caller. */
@@ -394,6 +431,8 @@ export const AI_SETUP_TEXTS = {
   addedNothing: "לא נוצר דבר חדש.",
   skippedTitle: "לא נוצרו:",
   failed: "לא הצלחנו ליצור את ההקמה. נסו שוב.",
+  droppedTitle: "לא נכללו בהצעה",
+  dropped: (items: string) => `לא נכללו: ${items}.`,
 } as const;
 
 export const SETUP_FIELD_TYPE_LABELS: Record<SetupFieldType, string> = {

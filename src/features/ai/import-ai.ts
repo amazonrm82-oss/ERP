@@ -8,6 +8,7 @@ import { z } from "zod";
 
 import { IMPORT_FIX_LABELS, IMPORT_FIXES, isImportFix, type ImportFix } from "@/features/imports/ai-fixes";
 
+import { hasMedicalWord } from "./medical-words";
 import { neutralize, oneLine } from "./record-ai";
 
 export const IMPORT_AI_MAX = { columns: 200, rows: 20, cell: 100, header: 80 } as const;
@@ -28,12 +29,36 @@ export const importSuggestArg = z
       .max(400),
     // columns the person marked sensitive: never sent
     sensitive: z.array(z.number().int().min(0).max(IMPORT_AI_MAX.columns - 1)).max(IMPORT_AI_MAX.columns),
+    // the wizard's current mapping (review M2: a column mapped to a sensitive field is never sent)
+    mapping: z.array(z.string().max(80)).max(IMPORT_AI_MAX.columns),
   })
   .strict();
 
 export type ImportSuggestRequest = z.infer<typeof importSuggestArg>;
 
 const colId = (index: number) => `c${index}`;
+
+/**
+ * Review M2: the columns never sent, whatever the person ticked: a header that names something medical, and a column
+ * mapped to a custom field marked sensitive (privacy_class, PRK-01). `sensitiveKeys` are "cf:<key>" of such fields.
+ */
+export function importBlockedColumns(headers: readonly string[], mapping: readonly string[], sensitiveKeys: ReadonlySet<string>): number[] {
+  const out: number[] = [];
+  headers.forEach((header, index) => {
+    if (hasMedicalWord(header) || sensitiveKeys.has(mapping[index] ?? "")) out.push(index);
+  });
+  return out;
+}
+
+/** The request as it may go to the model: blocked columns added to the sensitive ones, sensitive fields never offered. */
+export function importSafeRequest(request: ImportSuggestRequest, sensitiveKeys: ReadonlySet<string>): ImportSuggestRequest {
+  const blocked = importBlockedColumns(request.headers, request.mapping, sensitiveKeys);
+  return {
+    ...request,
+    sensitive: [...new Set([...request.sensitive, ...blocked])].sort((a, b) => a - b),
+    targets: request.targets.filter((t) => !sensitiveKeys.has(t.key) && !t.key.startsWith("consent_")),
+  };
+}
 
 /** The data block: one line per column that may be sent: its id, header and up to 20 sample values, each cut. */
 export function importInput(request: ImportSuggestRequest): string {
@@ -114,6 +139,14 @@ export const AI_IMPORT_TEXTS = {
   privacy: "שורת הכותרות ועד 20 שורות לדוגמה נשלחות לשירות ה-AI (Anthropic) לצורך ההצעה בלבד. עמודה שסימנתם כרגישה לא נשלחת בכלל.",
   sensitiveTitle: "עמודות שלא נשלחות ל-AI",
   sensitive: (header: string) => `לא לשלוח: ${header}`,
+  sensitiveAuto: "עמודות שממופות לשדה רגיש, או שהכותרת שלהן נוגעת במידע רפואי, מסומנות מראש ולא נשלחות בכל מקרה.",
+  ambiguousDate: "לא ברור אם היום או החודש כתוב ראשון. העמודה תישאר כמו שהיא, אלא אם תבחרו:",
+  dateKeep: "לא לשנות",
+  dateDmy: "יום ראשון (31/12/2026)",
+  dateMdy: "חודש ראשון (12/31/2026)",
+  ambiguousLeft: (headers: string) => `תאריכים שלא שונו כי הסדר לא ברור: ${headers}.`,
+  lastFirst: "שם המשפחה כתוב ראשון",
+  notAllowed: "אין לכם הרשאה לייבא בעסק הזה.",
   button: "הצעת AI",
   pending: "מכינים הצעה…",
   note: "הצעה של AI, אפשר לערוך. רק מה שמסומן יוחל.",

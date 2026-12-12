@@ -13,13 +13,15 @@ import { paths } from "@/lib/paths";
 import { runAiAction } from "./run-server";
 import {
   AI_SETUP_TEXTS,
-  cleanSetupProposal,
+  cleanSetupProposalReport,
   parseSetupAnswer,
+  parseSetupAnswerReport,
   SETUP_MAX,
   setupInput,
   setupProposalArg,
   setupProposalIsEmpty,
   setupSystem,
+  type SetupDropped,
   type SetupProposal,
 } from "./setup-ai";
 import { applySetupProposal, describeSetupResult, readSetupContext, takenWithTemplate } from "./setup-server";
@@ -40,7 +42,7 @@ async function adminContext(orgId: string) {
  * the description in its own data block; the answer is read defensively (cleanSetupProposal: closed lists, capped names,
  * nothing medical, nothing the business or the chosen template already has). Nothing is created here.
  */
-export async function suggestSetupAction(orgId: string, description: unknown): Promise<ActionResult<{ proposal: SetupProposal; empty: boolean }>> {
+export async function suggestSetupAction(orgId: string, description: unknown): Promise<ActionResult<{ proposal: SetupProposal; empty: boolean; dropped: SetupDropped[] }>> {
   if (!validArg(descriptionArg, description)) return fail(INVALID_ARGS);
   if (description.trim().length < 10) return fail(AI_SETUP_TEXTS.emptyDescription);
   const context = await adminContext(orgId);
@@ -51,8 +53,8 @@ export async function suggestSetupAction(orgId: string, description: unknown): P
   if (!result.ok) return fail(result.message);
   // first the template the model picked, then its extras judged against what that template adds
   const first = parseSetupAnswer(result.text, templates, taken);
-  const proposal = parseSetupAnswer(result.text, templates, takenWithTemplate(taken, previews, first.template));
-  return ok({ proposal, empty: setupProposalIsEmpty(proposal) });
+  const { proposal, dropped } = parseSetupAnswerReport(result.text, templates, takenWithTemplate(taken, previews, first.template));
+  return ok({ proposal, empty: setupProposalIsEmpty(proposal), dropped });
 }
 
 /**
@@ -66,11 +68,19 @@ export async function applySetupAction(orgId: string, proposal: unknown): Promis
   if (!context.ok) return context;
   const { templates, taken } = await readSetupContext(orgId);
   // the template's own additions are judged by the database; the extras against what exists now (again after it)
-  const clean = cleanSetupProposal(proposal, templates, taken);
-  if (setupProposalIsEmpty(clean)) return fail(AI_SETUP_TEXTS.nothingPicked);
+  // review L3: what the rules leave out of the person's approved copy is named in the answer, never dropped silently
+  const { proposal: clean, dropped } = cleanSetupProposalReport(proposal, templates, taken);
+  if (setupProposalIsEmpty(clean)) {
+    return fail(dropped.length > 0 ? `${AI_SETUP_TEXTS.nothingPicked} ${droppedText(dropped)}` : AI_SETUP_TEXTS.nothingPicked);
+  }
   const applied = await applySetupProposal(context.supabase, orgId, clean);
   if (!applied.ok) return fail(applied.message);
   // the lists show on many pages (settings, boards, forms, the record cards)
   revalidatePath(paths.org(orgId), "layout");
-  return { ok: true, message: describeSetupResult(applied.result) };
+  const message = describeSetupResult(applied.result);
+  return { ok: true, message: dropped.length > 0 ? `${message} ${droppedText(dropped)}` : message };
+}
+
+function droppedText(dropped: SetupDropped[]): string {
+  return AI_SETUP_TEXTS.dropped(dropped.map((d) => `${d.item} (${d.reason})`).join("; "));
 }
