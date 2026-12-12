@@ -3686,6 +3686,16 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   draft (hidden field `ai_draft=1`) is saved switched off. The Hebrew evaluation set `tests/ai-eval/` runs against the fake provider in
   `tests/unit/ai-eval.test.ts`; the real run is `AI_PROVIDER=anthropic node scripts/ai-eval.mjs` by hand, never in CI (`docs/ai-eval.md`):
   before a release that touches AI and on every model or provider change. The script never reads the key (the adapter does).
+- Conversation summary (AIX-07, owner (722) ב, (729) א; no migration; an independent review): 'סיכום שיחה' in the record AI card (lead,
+  contact, deal). The person pastes or dictates with the keyboard microphone (no recording, no audio) up to 10,000 characters.
+  `analyzeCallNotesAction` (`src/features/ai/call-notes-actions.ts`) runs `runAiAction` with kind `voice_note` (AI-06's, unused since
+  (706) ג) and the person's own session, sending only the pasted text (neutralized `<source_text>`), the business's today, the closed task
+  types and, only for a lead or contact the server judges the person may edit (`canEditRecordHint`), AI-05's field list minus
+  `privacy_class = 'sensitive'` fields (`call-notes-server.ts`). `parseCallNotes` (zod): a summary up to 2,000 characters, up to 5 tasks
+  with dates today..+365, fields by AI-05's parser, mention tokens flattened. Nothing is saved before the person ticks: tasks through the
+  ordinary insert with the person's session (titles cleaned on the server), fields through `applyExtractedFieldsAction`, the summary as an
+  `ai_summary` entry ('סיכום AI', 'סיכום שיחה:', `metadata.kind = 'call_summary'`), starting private by (711) ב (`seenThroughShareOrDeputy`).
+  Evaluation capabilities `call_notes_summary` (80%) and `call_notes_fields` (90%).
 - AI subprocessor gate and reservation expiry (RVW-186/RVW-187, owner (714) ב and (715) ב, 11 December 2026; migrations 021481 and
   021482; an independent review): a new subprocessor entry 'Anthropic (יכולות AI)' (DRAFT wording, 14 days' notice, announced once, as
   021286), found by id through `app.ai_processor_entry` (one row, RLS on, no grants). Until it is in force (`app.ai_processor_in_force` /
