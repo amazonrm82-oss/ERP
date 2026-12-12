@@ -361,7 +361,8 @@ export const EVAL_CASES: EvalCase[] = [
       name: "ליד מגוגל: שיחה של דנה",
       trigger: "lead:created",
       conditions: [{ key: "source", value: "so2" }],
-      actions: [{ type: "create_task", title: "להתקשר לליד", task_type: "call", due_amount: 2, due_unit: "days", assign: "m2" }],
+      // owner (726) ג: only the member the sentence names goes to the model, so דנה is m1
+      actions: [{ type: "create_task", title: "להתקשר לליד", task_type: "call", due_amount: 2, due_unit: "days", assign: "m1" }],
     }),
   },
   {

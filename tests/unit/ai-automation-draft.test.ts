@@ -4,6 +4,7 @@ import {
   automationDraftInput,
   automationDraftSystem,
   draftCatalog,
+  mentionedMembers,
   offeredDraftActions,
   parseAutomationDraft,
   AIX04_BLOCK_MAX_WORDS,
@@ -221,6 +222,50 @@ describe("AIX-04 parseAutomationDraft", () => {
     const answer = await fake.complete({ tier: "short", system: automationDraftSystem(), input: "x" });
     if (!answer.ok) throw new Error("fake failed");
     expect(parse(answer.text)).toBe(AIX04_TEXTS.noTrigger);
+  });
+});
+
+describe("AIX-04 staff names only when the sentence names a person (726 ג)", () => {
+  const members = [
+    { id: ME, name: "אני" },
+    { id: DANA, name: "דנה כהן" },
+    { id: "16161616-1616-4616-8616-161616161616", name: "משה לוי" },
+    { id: "17171717-1717-4717-8717-171717171717", name: "א" },
+  ];
+  const lookups = { ...AIX04_LOOKUPS, members };
+
+  it("decides by the sentence, in our code, before the call", () => {
+    expect(mentionedMembers("כשנוצר ליד מפייסבוק, תשלח לי התראה", members)).toEqual([]);
+    expect(mentionedMembers("תעביר את הליד לדנה", members).map((m) => m.id)).toEqual([DANA]);
+    expect(mentionedMembers("שהמשימה תהיה של משה לוי", members).map((m) => m.id)).toEqual(["16161616-1616-4616-8616-161616161616"]);
+    expect(mentionedMembers("ולמשה ולדנה התראה", members)).toHaveLength(2);
+    // folded like search: final letters and quotes do not matter; a part of another word is not the name
+    expect(mentionedMembers("תודיע לדנה כהן", [{ id: "x", name: "דנה כהן" }])).toHaveLength(1);
+    expect(mentionedMembers("מדנהלים", members)).toEqual([]);
+    expect(mentionedMembers("א ב ג", members)).toEqual([]);
+  });
+
+  it("sends no member names when nobody is named, only me and owner", () => {
+    const { text, catalog: sent } = automationDraftInput("כשנוצר ליד חדש תשלח לי התראה", lookups);
+    expect(text).not.toContain("דנה");
+    expect(text).not.toContain("משה");
+    expect(sent.refs.member).toEqual([]);
+    expect(text).toContain('רק "me"');
+    // "me" still works when the model answers it
+    const draft = parseAutomationDraft(JSON.stringify({ trigger: "lead:created", actions: [{ type: "notify", to: "me", title: "חדש" }] }), lookups, sent, ME);
+    if (typeof draft === "string") throw new Error(draft);
+    expect(draft.initial.actions).toEqual([{ type: "notify", to: "user", user_id: ME, title: "חדש" }]);
+    // a member ref the model makes up is not known
+    const made = parseAutomationDraft(JSON.stringify({ trigger: "lead:created", actions: [{ type: "notify", to: "m1", title: "x" }] }), lookups, sent, ME);
+    if (typeof made === "string") throw new Error(made);
+    expect(made.initial.actions).toEqual([]);
+  });
+
+  it("sends only the named member when one is named", () => {
+    const { text, catalog: sent } = automationDraftInput("כשנוצר ליד תשלח התראה לדנה", lookups);
+    expect(text).toContain("דנה כהן");
+    expect(text).not.toContain("משה");
+    expect(sent.refs.member.map((m) => m.id)).toEqual([DANA]);
   });
 });
 

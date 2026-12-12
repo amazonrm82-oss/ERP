@@ -5,12 +5,15 @@
 // defensively: every trigger, condition and step is checked against what the builder offers this business, every ref is
 // mapped back to an id of this business's lists, and whatever is not recognized is dropped with a visible note. The normal
 // save path (toDbRule and the database) judges the rule again, plan keys included.
-// Owner (727) ג: a lead rule's draft
+// Owner (726) ג: the staff's names go to the model only when the sentence names a person (mentionedMembers, decided here
+// before the call); otherwise the person is only "me" and the record's owner "owner". Owner (727) ג: a lead rule's draft
 // may test "answered / not answered" (the AUT-05 condition), also in a branch after a wait ("לא נענה שעה").
 
 import { z } from "zod";
 
 import { neutralize, oneLine } from "@/features/ai/record-ai";
+
+import { searchNorm } from "@/lib/search-norm";
 
 import { ANSWERED_CONDITION, answeredOffered, fieldConditionsFor, MAX_CONDITION_ITEMS, type ConditionItem } from "./conditions";
 import type { BuilderInitial } from "./convert";
@@ -113,6 +116,7 @@ function catalogText(catalog: DraftCatalog, offeredActions: readonly DraftAction
   for (const t of catalog.triggers) lines.push(`- ${t.key}: ${oneLine(t.label, 80)}${t.number ? ` (מספר: ${oneLine(t.number.label, 40)})` : ""}`);
   lines.push(`פעולות אפשריות: ${offeredActions.join(", ")}`);
   if (offeredActions.includes("wait")) lines.push(`פיצול אפשרי: ${AIX04_BRANCH_TYPES.join(", ")}`);
+  if (catalog.refs.member.length === 0) lines.push('משתמשים בעסק: רק "me" (מי שכתב את הבקשה) ו-"owner" (האחראי על הרשומה).');
   for (const kind of Object.keys(catalog.refs) as RefKind[]) {
     const items = catalog.refs[kind];
     if (items.length === 0) continue;
@@ -127,17 +131,41 @@ export function offeredDraftActions(lookups: Lookups): DraftActionType[] {
   return AIX04_ACTIONS.filter((type) => (type === "wait" ? !!lookups.automationFlows : actionOffered(type as ActionType, lookups)));
 }
 
+// a word of the sentence may carry up to two of these letters in front of a name ("לדנה", "שלדנה", "ולמשה")
+const NAME_PREFIX = /^[ולהמבכש]{0,2}$/;
+const words = (text: string) => searchNorm(text).split(/[^\p{L}\p{N}]+/u).filter((w) => w !== "");
+
+/**
+ * Owner (726) ג: the members the sentence names, decided in our code before the call: a member's whole name (every word,
+ * in order, folded like search), or their first name as a word of the sentence, alone or after up to two Hebrew prefix
+ * letters ("לדנה"). A first name of one letter never matches. Only these members' names go to the model.
+ */
+export function mentionedMembers<T extends { name: string }>(sentence: string, members: readonly T[]): T[] {
+  const said = words(sentence);
+  const joined = ` ${said.join(" ")} `;
+  return members.filter((member) => {
+    const name = words(member.name);
+    if (name.length === 0) return false;
+    if (name.length > 1 && joined.includes(` ${name.join(" ")} `)) return true;
+    const first = name[0];
+    if (first.length < 2) return false;
+    return said.some((w) => w.endsWith(first) && NAME_PREFIX.test(w.slice(0, w.length - first.length)));
+  });
+}
+
 /**
  * The text that goes to the model: the business's lists in <business_lists>, then the sentence in <request>. While the
  * lists are too long, fewer items of each list go (40, 25, 15, 8). Answers the catalog that went, for the parser.
+ * Members go only when the sentence names them (owner (726) ג); else the person is "me" and the record's owner "owner".
  */
 export function automationDraftInput(sentence: string, lookups: Lookups): { text: string; catalog: DraftCatalog } {
   const offered = offeredDraftActions(lookups);
-  let catalog = draftCatalog(lookups, AIX04_LIST_MAX);
+  const sent: Lookups = { ...lookups, members: mentionedMembers(sentence, lookups.members) };
+  let catalog = draftCatalog(sent, AIX04_LIST_MAX);
   let block = catalogText(catalog, offered);
   for (const max of [25, 15, 8]) {
     if (wordCount(block) <= AIX04_BLOCK_MAX_WORDS && block.length <= AIX04_BLOCK_MAX_CHARS) break;
-    catalog = draftCatalog(lookups, max);
+    catalog = draftCatalog(sent, max);
     block = catalogText(catalog, offered);
   }
   const request = neutralize(sentence.replace(/\s+/g, " ").trim(), AIX04_SENTENCE_MAX);
