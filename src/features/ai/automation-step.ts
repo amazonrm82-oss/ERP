@@ -64,7 +64,11 @@ export function parseAiStepComposed(data: unknown): AiStepComposed | null {
   return parsed.success ? parsed.data : null;
 }
 
-/** What the record function answered: done, retry (nothing ran at the provider), failed or refused (final), or its refusal. */
+/**
+ * What the record function answered: done, retry (nothing ran at the provider), failed or refused (final), or its refusal.
+ * AUT-14 (721) ג: a done answer may carry a code (the classification's tag was not added); it is still done, so the first
+ * shape takes it and drops the code (the run's log keeps it).
+ */
 const recordedSchema = z.union([
   z.object({ status: z.enum(["done", "retry"]) }),
   z.object({ status: z.enum(["failed", "refused"]), code: z.string().regex(/^[a-z_]{1,40}$/) }),

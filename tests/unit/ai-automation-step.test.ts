@@ -5,11 +5,11 @@ import { describe, expect, it, vi } from "vitest";
 
 import { AI_AUTOMATION_ACTIONS, aiActionLabel } from "@/features/ai/actions";
 import { createAiStepHandler, type AiStepRecordInput } from "@/features/ai/automation-step-handler";
-import { AI_STEP_FIELD_TYPES, aiStepAnswer, aiStepInput, aiStepSystem, parseAiStepComposed, type AiStepReady } from "@/features/ai/automation-step";
+import { AI_STEP_FIELD_TYPES, aiStepAnswer, aiStepInput, aiStepSystem, parseAiStepComposed, parseAiStepRecorded, type AiStepReady } from "@/features/ai/automation-step";
 import { createFakeAiProvider } from "@/features/ai/providers/fake";
 import { neutralize } from "@/features/ai/record-ai";
 import type { AiRequest, AiResult } from "@/features/ai/providers/types";
-import { aiStepAction, aiStepButtonNote, aiStepLogText, cleanAiStepInstructions, waitingForAi } from "@/features/automations/ai-step";
+import { AI_STEP_TAG_NOTE, aiStepAction, aiStepButtonNote, aiStepLogText, cleanAiStepInstructions, describeAiStep, waitingForAi } from "@/features/automations/ai-step";
 import { actionOffered, actionsFor } from "@/features/automations/definitions";
 import { STEP_ERRORS, STEP_WARNINGS } from "@/features/automations/describe";
 import type { FieldDefinition } from "@/features/custom-fields/types";
@@ -229,6 +229,11 @@ describe("AUT-14: the worker's handler", () => {
     return { outcome: await handler(job), requests, recorded };
   };
 
+  it("(721) ג: a done answer whose tag was not added still ends the job done", async () => {
+    const { outcome } = await run(ready(), () => ({ ok: true, text: "הלקוח מעוניין.", model: "fake-summary", inputTokens: 3, outputTokens: 2 }), { status: "done", code: "tag_failed" });
+    expect(outcome).toEqual({ status: "done" });
+  });
+
   it("a summary: one provider call with the record, recorded as ok, done", async () => {
     const { outcome, requests, recorded } = await run(ready(), () => ({ ok: true, text: "הלקוח מעוניין.", model: "fake-summary", inputTokens: 3, outputTokens: 2 }));
     expect(outcome).toEqual({ status: "done" });
@@ -294,6 +299,29 @@ describe("AUT-14: the builder", () => {
     expect(aiStepLogText({ ai: "queued" })).toContain("נשלח לעיבוד AI");
     expect(aiStepLogText({ ai: "refused", aiCode: "not_an_option" })).toContain("אחת מהאפשרויות");
     expect(aiStepLogText({})).toBeNull();
+  });
+});
+
+describe("AUT-14 (721) ג: a classification is also written as a tag", () => {
+  it("the rule's description and the builder say so; a summary does not", () => {
+    expect(AI_STEP_TAG_NOTE).toBe("הסיווג נשמר גם כתגית");
+    const fields = { lead: [] };
+    expect(describeAiStep({ mode: "classify", target: "cf:mood" }, "lead", fields)).toContain(AI_STEP_TAG_NOTE);
+    expect(describeAiStep({ mode: "summarize", target: "note" }, "lead", fields)).not.toContain("תגית");
+  });
+
+  it("a done answer that names a tag code is still done; the run log says the tag was not added", () => {
+    expect(parseAiStepRecorded({ status: "done", code: "tag_too_long" })).toEqual({ status: "done" });
+    expect(parseAiStepRecorded({ status: "done" })).toEqual({ status: "done" });
+    expect(aiStepLogText({ ai: "done" })).toContain("בוצע");
+    expect(aiStepLogText({ ai: "done", aiCode: "tag_too_long" })).toContain("ארוך מ-40 תווים");
+    expect(aiStepLogText({ ai: "done", aiCode: "tag_failed" })).toContain("התגית לא נוספה");
+  });
+
+  it("the migration's codes are the ones the log reads", () => {
+    const migration = readFileSync(join(process.cwd(), "supabase/migrations/20261006021485_ai_step_classify_tag.sql"), "utf8");
+    const codes = [...migration.matchAll(/v_tag_code := '([a-z_]+)'/g)].map((m) => m[1]);
+    expect([...new Set(codes)].sort()).toEqual(["tag_failed", "tag_too_long"]);
   });
 });
 
