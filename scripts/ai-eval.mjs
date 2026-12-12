@@ -15,10 +15,7 @@ if (provider === "") {
   console.error("AI_PROVIDER is not set (anthropic for the real run, fake only to check the harness).");
   process.exit(2);
 }
-if (provider === "anthropic" && !(process.env.ANTHROPIC_API_KEY ?? "").trim()) {
-  console.error("ANTHROPIC_API_KEY is not set: the real evaluation needs the key.");
-  process.exit(2);
-}
+// The key is read only by the provider adapter (src/features/ai/providers/anthropic.ts); without it every case fails there.
 
 const only = process.argv[2];
 const result = spawnSync("npx", ["vitest", "run", "--config", "vitest.ai-eval.config.mts", "--reporter", "verbose"], {

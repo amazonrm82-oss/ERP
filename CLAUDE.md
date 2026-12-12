@@ -3668,6 +3668,13 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   applied only for what the person ticks, through the ordinary update ($merge); the panel shows only to someone who may edit the
   record. AI-06 (706 ג): no dictation of ours, only a hint beside the note box on touch screens about the keyboard microphone. Each AI
   action logs a `record_view_log` read (sensitive mode). Tests 64 and 88 end with `_ai_summary_note_rules.sql`.
+- AI automation drafts and evaluation (AIX-04, AIX-06; no migration; an independent review): on `/settings/automations/new` a person who
+  may manage automations types one sentence; `draftAutomationFromSentenceAction` (`src/features/automations/ai-draft*.ts`) runs
+  `automation_draft` through `runAiAction` with the business's lists as short refs (never ids) in a neutralized `<business_lists>` block,
+  reads the answer strictly against what the builder offers this business and plan, and prefills the builder; a rule saved from a
+  draft (hidden field `ai_draft=1`) is saved switched off. The Hebrew evaluation set `tests/ai-eval/` runs against the fake provider in
+  `tests/unit/ai-eval.test.ts`; the real run is `AI_PROVIDER=anthropic node scripts/ai-eval.mjs` by hand, never in CI (`docs/ai-eval.md`):
+  before a release that touches AI and on every model or provider change. The script never reads the key (the adapter does).
 - AI subprocessor gate and reservation expiry (RVW-186/RVW-187, owner (714) ב and (715) ב, 11 December 2026; migrations 021481 and
   021482; an independent review): a new subprocessor entry 'Anthropic (יכולות AI)' (DRAFT wording, 14 days' notice, announced once, as
   021286), found by id through `app.ai_processor_entry` (one row, RLS on, no grants). Until it is in force (`app.ai_processor_in_force` /
