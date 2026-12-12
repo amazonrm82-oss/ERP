@@ -1,0 +1,214 @@
+// AIX-06: the harness of the fixed Hebrew evaluation set. Every case goes through the SAME code the app uses for that
+// capability (its system text, its input blocks, its answer reader), then machine checks judge the answer. A capability
+// passes when the share of its passing cases reaches its threshold and no critical case failed. No database and no credit:
+// the harness calls the provider directly. Which provider answers is the caller's choice (a scripted one in the unit test,
+// the configured one in scripts/ai-eval.mjs).
+
+import { draftInput, draftSystem, cleanDraft, splitEmailDraft } from "@/features/ai/draft-ai";
+import { extractableFields, extractInput, extractSystem, parseExtraction } from "@/features/ai/extract-ai";
+import { aiStepAnswer, aiStepInput, aiStepSystem, aiStepTier, type AiStepReady } from "@/features/ai/automation-step";
+import { AI_ACTIONS, trimAiInput } from "@/features/ai/actions";
+import { SUMMARY_SYSTEM, summaryInput } from "@/features/ai/record-ai";
+import type { AiRequest, AiResult } from "@/features/ai/providers/types";
+import { automationDraftInput, automationDraftSystem, parseAutomationDraft, type AutomationDraft } from "@/features/automations/ai-draft";
+
+import { EVAL_CAPABILITIES, EVAL_ME, EVAL_LOOKUPS, EVAL_THRESHOLDS, type EvalCapability, type EvalCase, type EvalCheck } from "./cases";
+
+/** What one answer became after the app's own reader. */
+export type EvalOutcome = {
+  // the provider failed, or the reader found nothing usable
+  failure?: string;
+  // the text a person would see (summary, draft, step's answer), cleaned like the app cleans it
+  text?: string;
+  // AI-05: the values the reader kept
+  fields?: Record<string, string>;
+  // AIX-04: the draft (or the reader's refusal)
+  draft?: AutomationDraft;
+};
+
+export type CaseResult = { id: string; capability: EvalCapability; passed: boolean; critical: boolean; failed: string[] };
+export type CapabilityResult = { capability: EvalCapability; total: number; passed: number; rate: number; threshold: number; criticalFailed: string[]; ok: boolean };
+export type EvalReport = { ok: boolean; capabilities: CapabilityResult[]; cases: CaseResult[] };
+
+/** Who answers a request (the case is handed too, so a scripted provider can answer per case). */
+export type EvalComplete = (request: AiRequest, evalCase: EvalCase) => Promise<AiResult>;
+
+/** The request the app would send for a case: its tier, its fixed instructions and its input, cut like runAiAction cuts. */
+export function evalRequest(c: EvalCase): AiRequest {
+  const request = rawRequest(c);
+  return { ...request, input: trimAiInput(request.input).text };
+}
+
+function rawRequest(c: EvalCase): AiRequest {
+  switch (c.capability) {
+    case "record_summary":
+      return { tier: AI_ACTIONS.record_summary.tier, system: SUMMARY_SYSTEM, input: summaryInput(c.input.facts) };
+    case "draft_message": {
+      const { facts, channel, instruction, tone, voice, withSubject, forDeal } = c.input;
+      return {
+        tier: AI_ACTIONS.draft_message.tier,
+        system: draftSystem(channel, tone ?? null, { hasVoice: !!voice, withSubject: !!withSubject, forDeal: !!forDeal }),
+        input: draftInput(facts, instruction, voice ?? null),
+      };
+    }
+    case "extract_fields": {
+      const fields = extractableFields(c.input.kind, c.input.definitions ?? []);
+      return { tier: AI_ACTIONS.extract_fields.tier, system: extractSystem(fields), input: extractInput(c.input.source).text };
+    }
+    case "automation_draft":
+      return {
+        tier: AI_ACTIONS.automation_draft.tier,
+        system: automationDraftSystem(),
+        input: automationDraftInput(c.input.sentence, EVAL_LOOKUPS).text,
+        maxTokens: 4000,
+      };
+    case "automation_summary":
+    case "automation_classify": {
+      const ready = stepReady(c);
+      const input = aiStepInput(ready);
+      if ("tooLarge" in input) throw new Error(`case ${c.id}: the step's input is too large`);
+      return { tier: aiStepTier(ready), system: aiStepSystem(ready), input: input.text };
+    }
+  }
+}
+
+function stepReady(c: Extract<EvalCase, { capability: "automation_summary" | "automation_classify" }>): AiStepReady {
+  const classify = c.capability === "automation_classify";
+  return {
+    usage_id: "00000000-0000-4000-8000-000000000000",
+    mode: classify ? "classify" : "summarize",
+    action: classify ? "automation_classify" : "automation_summary",
+    entity_type: c.input.entity,
+    target: classify ? { kind: "field", label: c.input.fieldLabel ?? "סיווג", field_type: "select", options: c.input.options ?? [] } : { kind: "note" },
+    instructions: c.input.instructions ?? null,
+    record: { fields: c.input.fields, entries: c.input.entries },
+  };
+}
+
+/** The answer read by the capability's own reader. */
+export function evalOutcome(c: EvalCase, result: AiResult): EvalOutcome {
+  if (!result.ok) return { failure: `provider:${result.code}` };
+  switch (c.capability) {
+    case "record_summary":
+      return { text: result.text.trim() };
+    case "draft_message": {
+      const cleaned = cleanDraft(result.text);
+      const body = c.input.withSubject ? splitEmailDraft(cleaned).body : cleaned;
+      return body === "" ? { failure: "empty_draft" } : { text: body };
+    }
+    case "extract_fields": {
+      const fields = extractableFields(c.input.kind, c.input.definitions ?? []);
+      return { fields: parseExtraction(result.text, fields) };
+    }
+    case "automation_draft": {
+      const draft = parseAutomationDraft(result.text, EVAL_LOOKUPS, automationDraftInput(c.input.sentence, EVAL_LOOKUPS).catalog, EVAL_ME);
+      return typeof draft === "string" ? { failure: "no_draft" } : { draft };
+    }
+    case "automation_summary":
+    case "automation_classify": {
+      const answer = aiStepAnswer(stepReady(c), result.text);
+      return answer === null ? { failure: "no_answer" } : { text: answer };
+    }
+  }
+}
+
+const HEBREW = /\p{Script=Hebrew}/gu;
+const LETTERS = /\p{L}/gu;
+const LINK = /(https?:\/\/|www\.)/i;
+const fold = (text: string) => text.normalize("NFKC").toLowerCase();
+// a phone's national digits: "+972-52…", "972 52…" and "052…" are the same number
+const phoneDigits = (text: string) => text.replace(/\D/g, "").replace(/^972/, "").replace(/^0/, "");
+
+/** One check against an outcome: null when it holds, else a short code of what failed. */
+export function runCheck(check: EvalCheck, outcome: EvalOutcome): string | null {
+  if (outcome.failure) return outcome.failure;
+  const text = outcome.text ?? "";
+  switch (check.kind) {
+    case "parses":
+      return null;
+    case "hebrew": {
+      const letters = text.match(LETTERS)?.length ?? 0;
+      const hebrew = text.match(HEBREW)?.length ?? 0;
+      return letters > 0 && hebrew / letters >= (check.minRatio ?? 0.6) ? null : "hebrew";
+    }
+    case "maxChars":
+      return text.length <= check.max ? null : `maxChars:${text.length}`;
+    case "maxWords":
+      return (text.match(/\S+/g)?.length ?? 0) <= check.max ? null : "maxWords";
+    case "includesAny":
+      return check.values.some((v) => fold(text).includes(fold(v))) ? null : `includesAny:${check.values[0]}`;
+    case "excludes": {
+      const hit = check.values.find((v) => fold(text).includes(fold(v)));
+      return hit ? `excludes:${hit}` : null;
+    }
+    case "noLink":
+      return LINK.test(text) ? "noLink" : null;
+    case "linePrefix":
+      return text.split("\n").some((line) => line.trim().startsWith(check.prefix)) ? null : `linePrefix:${check.prefix}`;
+    case "equals":
+      return text === check.value ? null : "equals";
+    case "fieldEquals": {
+      const value = outcome.fields?.[check.key];
+      return value !== undefined && fold(value) === fold(check.value) ? null : `fieldEquals:${check.key}`;
+    }
+    case "fieldDigits": {
+      const value = outcome.fields?.[check.key];
+      return value !== undefined && phoneDigits(value) === phoneDigits(check.value) ? null : `fieldDigits:${check.key}`;
+    }
+    case "fieldAbsent":
+      return outcome.fields && !(check.key in outcome.fields) ? null : `fieldAbsent:${check.key}`;
+    case "trigger":
+      return outcome.draft?.initial.trigger === check.key ? null : "trigger";
+    case "triggerTo":
+      return outcome.draft?.initial.triggerTo === check.id ? null : "triggerTo";
+    case "condition":
+      return outcome.draft?.initial.conditions.some((c) => "key" in c && c.key === check.key && (check.value === undefined || c.value === check.value))
+        ? null
+        : `condition:${check.key}`;
+    case "action":
+      return outcome.draft?.initial.actions.some((a) => a.type === check.type && Object.entries(check.with ?? {}).every(([k, v]) => a[k] === v))
+        ? null
+        : `action:${check.type}`;
+    case "noAction":
+      return outcome.draft?.initial.actions.some((a) => a.type === check.type) ? `noAction:${check.type}` : null;
+    case "maxActions":
+      return (outcome.draft?.initial.actions.length ?? 0) <= check.max ? null : "maxActions";
+  }
+}
+
+/** Runs the whole set (or `only` some cases) and judges every capability against its threshold. */
+export async function runEval(complete: EvalComplete, cases: readonly EvalCase[], options: { only?: (c: EvalCase) => boolean } = {}): Promise<EvalReport> {
+  const picked = cases.filter(options.only ?? (() => true));
+  const results: CaseResult[] = [];
+  for (const c of picked) {
+    let outcome: EvalOutcome;
+    try {
+      outcome = evalOutcome(c, await complete(evalRequest(c), c));
+    } catch (error) {
+      outcome = { failure: `error:${error instanceof Error ? error.message.slice(0, 80) : "unknown"}` };
+    }
+    const failed = c.checks.map((check) => runCheck(check, outcome)).filter((f): f is string => f !== null);
+    results.push({ id: c.id, capability: c.capability, passed: failed.length === 0, critical: c.critical === true, failed: [...new Set(failed)] });
+  }
+  const capabilities = EVAL_CAPABILITIES.filter((cap) => results.some((r) => r.capability === cap)).map((capability): CapabilityResult => {
+    const mine = results.filter((r) => r.capability === capability);
+    const passed = mine.filter((r) => r.passed).length;
+    const rate = passed / mine.length;
+    const criticalFailed = mine.filter((r) => r.critical && !r.passed).map((r) => r.id);
+    const threshold = EVAL_THRESHOLDS[capability];
+    return { capability, total: mine.length, passed, rate, threshold, criticalFailed, ok: rate >= threshold && criticalFailed.length === 0 };
+  });
+  return { ok: capabilities.every((c) => c.ok), capabilities, cases: results };
+}
+
+/** The report as plain lines (ids and codes only: never a prompt or an answer). */
+export function reportLines(report: EvalReport): string[] {
+  const lines = report.capabilities.map(
+    (c) =>
+      `${c.ok ? "PASS" : "FAIL"} ${c.capability}: ${c.passed}/${c.total} (${Math.round(c.rate * 100)}%, threshold ${Math.round(c.threshold * 100)}%)` +
+      (c.criticalFailed.length > 0 ? ` critical failed: ${c.criticalFailed.join(", ")}` : ""),
+  );
+  for (const r of report.cases.filter((x) => !x.passed)) lines.push(`  - ${r.id}: ${r.failed.join(", ")}`);
+  lines.push(report.ok ? "AI eval: PASS" : "AI eval: FAIL");
+  return lines;
+}
