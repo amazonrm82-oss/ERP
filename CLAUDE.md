@@ -1274,7 +1274,13 @@ and build this CRM here instead. The old code is preserved on the branch
   (021420), `app.automation_runs_retry_plan` (021417), `app.automation_run_steps` and `app.automation_flow_exec` (021420),
   `app.automation_actions_ok`, `app.ai_usage_expire`, `public.ai_usage_summary`, `app.job_kinds` and `app.job_payload_ok` were last
   redefined in 021483. Accepted (review): a failed release of the early claim can cost a job one try; a classification shows the model
-  only a field's first 100 options. The advisor's finding on `app.ai_step_jobs` is expected.
+  only a field's first 100 options. The advisor's findings on `app.ai_step_jobs` and `public.ai_automation_status` are expected.
+  Since 021485 (owner (721) ג; an independent review) a classification is also written as a tag: `public.ai_step_record` (test 470's
+  pin changed) finds the business's tag whose trimmed name equals the option under lower() (else the server makes it, `created_by`
+  null, so only owners/admins rename or delete it) and adds it to `tag_ids` in the same update as the field, never twice, as the
+  rule's change; a tag that cannot be made (`tag_too_long` over 40 characters, else `tag_failed`) never stops the field or the note:
+  the step ends done with that code on the run's log. Summaries never tag; an earlier classification's tag stays (questions 723-725
+  built as (א)). Tests 64 and 88 end with `_ai_step_classify_tag.sql`.
   In use (FLD-12 follow-up, owner 29 and 30 November 2026, answers (540) ב, (542) ב, (543) ב, (547) ב; migration 021410, applied in six
   statement-boundary parts by the lead with the owner's approval of 30 November 2026 and md5 checked (37 functions); an independent review
   and three delta reviews): two OPS-04 job kinds done wholly in the database, `computed.refresh` (payload `{object_type}`) and
