@@ -440,6 +440,8 @@ const RERUN = [
   migrationFile("_ai_step_wait_fk_validate.sql"),
   // AUT-14 (721) ג redefines public.ai_step_record() last (a classification is also written as a tag)
   migrationFile("_ai_step_classify_tag.sql"),
+  // AUT-14 (723) ג, (724) ג, (725) ב redefine public.ai_step_record() and app.automations_ai_step_check() last
+  migrationFile("_ai_step_tag_answers.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

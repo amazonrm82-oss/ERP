@@ -1215,6 +1215,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_ai_step_wait_fk_validate.sql",
       // AUT-14 (721) ג redefines public.ai_step_record() last (a classification is also written as a tag)
       "_ai_step_classify_tag.sql",
+      // AUT-14 (723) ג, (724) ג, (725) ב redefine public.ai_step_record() and app.automations_ai_step_check() last
+      "_ai_step_tag_answers.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

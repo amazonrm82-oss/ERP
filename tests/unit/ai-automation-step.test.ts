@@ -9,7 +9,14 @@ import { AI_STEP_FIELD_TYPES, aiStepAnswer, aiStepInput, aiStepSystem, parseAiSt
 import { createFakeAiProvider } from "@/features/ai/providers/fake";
 import { neutralize } from "@/features/ai/record-ai";
 import type { AiRequest, AiResult } from "@/features/ai/providers/types";
-import { AI_STEP_TAG_NOTE, aiStepAction, aiStepButtonNote, aiStepLogText, cleanAiStepInstructions, describeAiStep, waitingForAi } from "@/features/automations/ai-step";
+import {
+  AI_STEP_OPTION_TOO_LONG,
+  AI_STEP_TAG_NAME_MAX,
+  AI_STEP_TAG_NOTE,
+  AI_STEP_TAG_REPLACE_NOTE,
+  aiStepAction,
+  aiStepOptionTooLong,
+  aiStepTargetFields, aiStepButtonNote, aiStepLogText, cleanAiStepInstructions, describeAiStep, waitingForAi } from "@/features/automations/ai-step";
 import { actionOffered, actionsFor } from "@/features/automations/definitions";
 import { STEP_ERRORS, STEP_WARNINGS } from "@/features/automations/describe";
 import type { FieldDefinition } from "@/features/custom-fields/types";
@@ -322,6 +329,43 @@ describe("AUT-14 (721) ג: a classification is also written as a tag", () => {
     const migration = readFileSync(join(process.cwd(), "supabase/migrations/20261006021485_ai_step_classify_tag.sql"), "utf8");
     const codes = [...migration.matchAll(/v_tag_code := '([a-z_]+)'/g)].map((m) => m[1]);
     expect([...new Set(codes)].sort()).toEqual(["tag_failed", "tag_too_long"]);
+  });
+});
+
+describe("AUT-14 (723) ג, (724) ג: the classification's tag", () => {
+  const long = "א".repeat(41);
+  const fields = {
+    lead: [field("mood", "select", { options: ["חם", "קר"] }), field("level", "select", { options: ["Urgent", `  ${"ב".repeat(40)}  `] }), field("big", "select", { options: ["חם", long] })],
+  };
+
+  it("an option over 40 characters (after trim) is a tag's name no more (= app.ai_step_option_too_long)", () => {
+    expect(AI_STEP_TAG_NAME_MAX).toBe(40);
+    expect(aiStepOptionTooLong(fields.lead[0])).toBe(false);
+    expect(aiStepOptionTooLong(fields.lead[1])).toBe(false);
+    expect(aiStepOptionTooLong(fields.lead[2])).toBe(true);
+    const migration = readFileSync(join(process.cwd(), "supabase/migrations/20261006021486_ai_step_tag_answers.sql"), "utf8");
+    expect(migration).toContain("char_length(btrim(o.v)) > 40");
+  });
+
+  it("the builder never offers such a field for a new classification, only as the step's stored field", () => {
+    expect(aiStepTargetFields("lead", "classify", fields).map((f) => f.key)).toEqual(["mood", "level"]);
+    expect(aiStepTargetFields("lead", "classify", fields, "cf:big").map((f) => f.key)).toEqual(["mood", "level", "big"]);
+    expect(aiStepTargetFields("lead", "classify", fields, "cf:mood").map((f) => f.key)).toEqual(["mood", "level"]);
+  });
+
+  it("saving: a new or changed step on such a field is refused; the same stored step is kept", () => {
+    const lookups = { aiAutomation: true, fields };
+    expect(aiStepAction("lead", { mode: "classify", target: "cf:big" }, lookups)).toBe(AI_STEP_OPTION_TOO_LONG);
+    const stored = { type: "ai_step", mode: "classify", target: "cf:big", instructions: "קצר" };
+    expect(aiStepAction("lead", { mode: "classify", target: "cf:big", instructions: "קצר" }, { ...lookups, storedActions: [stored] })).toEqual(stored);
+    // changed guidance is a changed step
+    expect(aiStepAction("lead", { mode: "classify", target: "cf:big", instructions: "אחר" }, { ...lookups, storedActions: [stored] })).toBe(AI_STEP_OPTION_TOO_LONG);
+    expect(aiStepAction("lead", { mode: "classify", target: "cf:level" }, lookups)).toEqual({ type: "ai_step", mode: "classify", target: "cf:level" });
+  });
+
+  it("the builder says a new classification replaces the step's own earlier tag of the field", () => {
+    expect(AI_STEP_TAG_REPLACE_NOTE).toContain("אותו שדה");
+    expect(AI_STEP_TAG_REPLACE_NOTE).toContain("ידנית נשארת");
   });
 });
 

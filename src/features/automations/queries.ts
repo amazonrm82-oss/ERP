@@ -60,6 +60,8 @@ export type Lookups = {
   aiAutomation?: boolean;
   // AUT-14 review L5: sensitive mode (PRV-05) is on, so an AI step sends nothing (the builder says so)
   aiSensitive?: boolean;
+  // AUT-14 (724) ג: the rule's steps as saved, on an edit (a stored classification keeps a field that gained a long option)
+  storedActions?: readonly unknown[];
   // AUT-12: the business's rules, for a "run another automation" step (same record type, never the rule itself)
   automations?: Array<{ id: string; name: string; entity: string; isActive: boolean; triggerType?: string }>;
 };
