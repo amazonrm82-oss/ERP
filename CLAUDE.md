@@ -3707,6 +3707,17 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   are never sent (judged on the server from the field definitions, whatever the browser's mapping says); the model only picks a mapping
   and fixes from a closed list that run in our code (`src/features/imports/ai-fixes.ts`); the import right (and the catalog right for
   products) is checked before a credit is taken.
+- Answered condition (owner (727) ג, (726) ג, migration 021487; an independent review): AUT-05's item `{kind: answered, value: true|false}`
+  (lead rules, on the lead itself; top level, "or" groups, branches, until-waits) holds when `app.lead_answered(org, lead)` (definer, no
+  grants: a non-private activity of a contact type a person logged; the rule of the waiting screen and `app.check_lead_responses`, test
+  471 compares them and `CONTACT_TYPES`) equals the value. `app.automation_conditions_match` works it out at call time, only when asked
+  and only for a lead of the record's own business, so it is judged again at retries, branches, until-wait checks and after a wait
+  (`app.automation_conditions_untimed` keeps it); hours and weekday are worked out only for hours/weekday items.
+  `app.automation_condition_item_ok` is strict only for the `answered` kind (hours and weekday items answer as in 020785, NULL included,
+  so stored rules stay updatable). `app.automation_condition_item`, `app.automation_conditions_match` and
+  `app.automation_condition_item_ok` were last redefined in 021487. AIX-04: staff names go to the model only for members the sentence
+  names (`mentionedMembers`: full name, or first name as a word with up to two prefix letters, folded by `searchNorm`; question 735
+  built as (א)), else only "me" and "owner"; a draft may hold one level of branch (`if`/`else`/`end_if`) and the answered condition.
 - AI subprocessor gate and reservation expiry (RVW-186/RVW-187, owner (714) ב and (715) ב, 11 December 2026; migrations 021481 and
   021482; an independent review): a new subprocessor entry 'Anthropic (יכולות AI)' (DRAFT wording, 14 days' notice, announced once, as
   021286), found by id through `app.ai_processor_entry` (one row, RLS on, no grants). Until it is in force (`app.ai_processor_in_force` /
