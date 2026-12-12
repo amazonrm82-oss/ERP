@@ -1,0 +1,158 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+
+import { booleanArg, INVALID_ARGS, validArg } from "@/lib/action-args";
+import { actionContext } from "@/lib/action-context";
+import { fail, ok, type ActionResult } from "@/lib/action-result";
+import { isCalendarDate } from "@/lib/calendar-date";
+import type { ActivityInsert, TaskInsert } from "@/lib/database.types";
+import { dbErrorMessage, NOT_FOUND } from "@/lib/errors";
+import { zonedIso } from "@/lib/format";
+import { paths } from "@/lib/paths";
+import { recordPage } from "@/lib/record-types";
+import { logRecordView } from "@/features/record-views/log-server";
+import { sanitizeNote } from "@/features/activities/markdown";
+import { SUBJECT_COLUMN } from "@/features/activities/schema";
+import { TASK_TYPE_VALUES } from "@/features/tasks/schema";
+import { plainMentions } from "@/features/whatsapp/templates";
+
+import {
+  AI_CALL_TEXTS,
+  CALL_NOTES_MAX_CHARS,
+  CALL_SUMMARY_KIND,
+  CALL_SUMMARY_MAX,
+  CALL_TASK_TITLE_MAX,
+  CALL_TASKS_MAX,
+  callNotesInput,
+  callNotesSystem,
+  callSummaryNoteBody,
+  callTaskDue,
+  parseCallNotes,
+  type CallTaskProposal,
+} from "./call-notes-ai";
+import { businessToday, readCallNotesState } from "./call-notes-server";
+import { extractionProposals, type ExtractProposal } from "./extract-ai";
+import { AI_RECORD_KINDS } from "./record-ai";
+import { runAiAction } from "./run-server";
+import { AI_TEXTS } from "./texts";
+
+const recordKindArg = z.enum(AI_RECORD_KINDS);
+const notesArg = z.string().max(CALL_NOTES_MAX_CHARS);
+const tasksArg = z
+  .array(
+    z
+      .object({
+        title: z.string().min(1).max(CALL_TASK_TITLE_MAX),
+        type: z.enum(TASK_TYPE_VALUES),
+        dueDate: z.string().nullable(),
+      })
+      .strict(),
+  )
+  .min(1)
+  .max(CALL_TASKS_MAX);
+const summaryArg = z.string().min(1).max(CALL_SUMMARY_MAX * 2);
+
+export type CallNotesResult = {
+  summary: string;
+  tasks: CallTaskProposal[];
+  // AI-05's proposals (leads and contacts only), each against what the record holds now
+  proposals: ExtractProposal[];
+  trimmed: boolean;
+  cut: boolean;
+};
+
+/**
+ * AIX-07 (owner (722) ב): what was said in a call or meeting, pasted or dictated by the person, turned into a summary,
+ * proposed tasks and proposed field values. Read and sent with the person's own session through runAiAction (action kind
+ * 'voice_note', AI-06's, unused since (706) ג: "a spoken note turned into text and suggestions"); nothing is saved here.
+ * Only the pasted text goes to the model, in its own neutralized block, with the record's allowed field list (labels
+ * only: no values, no sensitive fields; none when `withFields` is false).
+ */
+export async function analyzeCallNotesAction(
+  orgId: string,
+  kind: string,
+  recordId: string,
+  text: string,
+  withFields: boolean,
+): Promise<ActionResult<CallNotesResult>> {
+  if (!validArg(recordKindArg, kind) || !validArg(booleanArg, withFields)) return fail(INVALID_ARGS);
+  if (typeof text === "string" && text.length > CALL_NOTES_MAX_CHARS) return fail(AI_CALL_TEXTS.tooLong);
+  if (!validArg(notesArg, text)) return fail(INVALID_ARGS);
+  if (text.trim() === "") return fail(AI_CALL_TEXTS.empty);
+  const context = await actionContext(orgId, recordId);
+  if (!context.ok) return context;
+  const read = await readCallNotesState(orgId, kind, recordId);
+  if (!read) return fail(NOT_FOUND);
+  // the field part only for someone the card offers it to (who may edit the record); the apply path judges again
+  const state = withFields ? read : { fields: [], current: {} };
+  // PRV-05: the record was read for this person; noted like a view of its page (sensitive mode only)
+  await logRecordView(orgId, kind, recordId);
+  const { today } = await businessToday(orgId);
+  const input = callNotesInput(text);
+  const result = await runAiAction(orgId, "voice_note", input.text, { system: callNotesSystem(today, state.fields) });
+  if (!result.ok) return fail(result.message);
+  const answer = parseCallNotes(result.text, state.fields, today);
+  if (!answer) return fail(AI_CALL_TEXTS.nothing);
+  return ok({
+    summary: answer.summary,
+    tasks: answer.tasks,
+    proposals: extractionProposals(answer.fields, state.fields, state.current),
+    trimmed: input.trimmed || result.trimmed,
+    cut: result.cut,
+  });
+}
+
+/**
+ * AIX-07: the proposed tasks the person ticked, created with their own session through the ordinary task insert, linked
+ * to the record; no owner is sent, so each is the person's (the database's default owner). Every task is checked again:
+ * a one-line title (mentions flattened), a type of the closed list, a due date from the business's today up to a year
+ * ahead (else none), due at 09:00 like a task form's date. All or nothing.
+ */
+export async function createCallTasksAction(orgId: string, kind: string, recordId: string, tasks: unknown): Promise<ActionResult<{ created: number }>> {
+  if (!validArg(recordKindArg, kind) || !validArg(tasksArg, tasks)) return fail(INVALID_ARGS);
+  const context = await actionContext(orgId, recordId);
+  if (!context.ok) return context;
+  const { today, timeZone } = await businessToday(orgId);
+  const rows: TaskInsert[] = [];
+  for (const task of tasks) {
+    const title = plainMentions(task.title).replace(/\s+/g, " ").trim();
+    if (title === "") return fail(INVALID_ARGS);
+    const day = task.dueDate !== null && isCalendarDate(task.dueDate) ? callTaskDue(task.dueDate, today) : null;
+    const row: TaskInsert = {
+      organization_id: orgId,
+      title: title.slice(0, CALL_TASK_TITLE_MAX),
+      task_type: task.type,
+      due_at: day ? zonedIso(day, "09:00:00", timeZone) : null,
+    };
+    row[SUBJECT_COLUMN[kind]] = recordId;
+    rows.push(row);
+  }
+  // RLS: the person writes in the business and reads the record (composite keys keep it inside)
+  const { data, error } = await context.supabase.from("tasks").insert(rows).select("id");
+  if (error) return fail(dbErrorMessage(error, AI_CALL_TEXTS.tasksFailed));
+  revalidatePath(paths.tasks(orgId));
+  revalidatePath(recordPage(kind, orgId, recordId));
+  return ok({ created: data.length });
+}
+
+/**
+ * AIX-07: the conversation summary as shown, saved only on the person's press as an AI-03 entry of type 'ai_summary'
+ * (first line "סיכום AI", kept by trigger activities_zz_ai_summary; never contact, never activity), its second line
+ * "סיכום שיחה:" and `metadata.kind = 'call_summary'`. Written with the person's own session; cleaned like any note,
+ * mention tokens flattened; private as the person chose.
+ */
+export async function saveCallSummaryAction(orgId: string, kind: string, recordId: string, text: string, isPrivate: boolean): Promise<ActionResult<{ id: string }>> {
+  if (!validArg(recordKindArg, kind) || !validArg(summaryArg, text) || !validArg(booleanArg, isPrivate)) return fail(INVALID_ARGS);
+  const context = await actionContext(orgId, recordId);
+  if (!context.ok) return context;
+  const body = callSummaryNoteBody(plainMentions(sanitizeNote(text)));
+  if (body === null) return fail(AI_TEXTS.empty);
+  const row: ActivityInsert = { organization_id: orgId, type: "ai_summary", body, is_private: isPrivate, metadata: { kind: CALL_SUMMARY_KIND } };
+  row[SUBJECT_COLUMN[kind]] = recordId;
+  const { data, error } = await context.supabase.from("activities").insert(row).select("id").single();
+  if (error) return fail(dbErrorMessage(error, AI_CALL_TEXTS.summaryFailed));
+  revalidatePath(recordPage(kind, orgId, recordId));
+  return ok({ id: data.id });
+}
