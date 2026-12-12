@@ -12,20 +12,22 @@ import { DictationHint } from "@/features/activities/components/dictation-hint";
 
 import { analyzeCallNotesAction, createCallTasksAction, saveCallSummaryAction, type CallNotesResult } from "../call-notes-actions";
 import { AI_CALL_TEXTS, CALL_NOTES_MAX_CHARS, CALL_TASK_TYPE_LABELS } from "../call-notes-ai";
-import { applyExtractedFieldsAction } from "../extract-actions";
-import { AI_EXTRACT_TEXTS } from "../extract-ai";
+import { AI_EXTRACT_TEXTS, proposalHint } from "../extract-ai";
 import type { AiRecordKind } from "../record-ai";
 import { AI_RECORD_TEXTS, AI_TEXTS } from "../texts";
+import { applyAiProposals, useAiDealStageMove, type AiDealContext } from "./ai-deal-stage-move";
 
-type Props = { orgId: string; kind: AiRecordKind; recordId: string; canEdit: boolean };
+// deal: the deal page's facts for a stage move (owner (737) ב); absent on a lead or contact
+type Props = { orgId: string; kind: AiRecordKind; recordId: string; canEdit: boolean; deal?: AiDealContext };
 
 /**
  * AIX-07 (owner (722) ב): the person pastes or dictates (the keyboard's microphone) what was said in a call or meeting;
  * the AI answers a summary, proposed tasks and proposed field values, all marked "הצעה של AI". Nothing is saved by itself:
  * the summary is saved as a note only on its button, only the ticked tasks are created (the person's own, linked to the
- * record), and only the ticked field values are written through AI-05's path (leads and contacts, for who may edit).
+ * record), and only the ticked field values are written through AI-05's path (leads, contacts and deals, for who may
+ * edit; a deal's stage through the stage's own move, owner (737) ב).
  */
-export function AiCallNotesPanel({ orgId, kind, recordId, canEdit }: Props) {
+export function AiCallNotesPanel({ orgId, kind, recordId, canEdit, deal }: Props) {
   const [text, setText] = useState("");
   const [answer, setAnswer] = useState<CallNotesResult | null>(null);
   const [summary, setSummary] = useState("");
@@ -41,6 +43,7 @@ export function AiCallNotesPanel({ orgId, kind, recordId, canEdit }: Props) {
   const [savingSummary, startSummary] = useTransition();
   const [creatingTasks, startTasks] = useTransition();
   const [applyingFields, startFields] = useTransition();
+  const stageMove = useAiDealStageMove(orgId, recordId, deal);
 
   const proposals = answer?.withFields ? answer.proposals : [];
 
@@ -92,14 +95,11 @@ export function AiCallNotesPanel({ orgId, kind, recordId, canEdit }: Props) {
 
   function applyFields() {
     if (!answer) return;
-    const values = Object.fromEntries(proposals.filter((p) => pickedFields.has(p.key)).map((p) => [p.key, p.proposed]));
     startFields(async () => {
-      const result = await applyExtractedFieldsAction(orgId, kind, recordId, values);
-      if (result.ok) {
-        setFieldsState({ done: result.message ?? AI_EXTRACT_TEXTS.saved, error: null });
-        setAnswer({ ...answer, proposals: answer.proposals.filter((p) => !pickedFields.has(p.key)) });
-        setPickedFields(new Set());
-      } else setFieldsState({ done: null, error: result.message });
+      const result = await applyAiProposals(orgId, kind, recordId, proposals, pickedFields, kind === "deal" ? stageMove.move : null);
+      setAnswer({ ...answer, proposals: answer.proposals.filter((p) => !result.saved.includes(p.key)) });
+      setPickedFields((current) => new Set([...current].filter((key) => !result.saved.includes(key))));
+      setFieldsState(result.ok ? { done: result.message, error: null } : { done: null, error: result.message });
     });
   }
 
@@ -122,6 +122,7 @@ export function AiCallNotesPanel({ orgId, kind, recordId, canEdit }: Props) {
       </Button>
       <FormError message={error} />
       <FormNotice message={notice} />
+      {stageMove.dialogs}
       <div aria-live="polite" className="space-y-4">
         {answer ? (
           <div className="space-y-4 rounded-md border border-line bg-canvas p-3">
@@ -164,7 +165,7 @@ export function AiCallNotesPanel({ orgId, kind, recordId, canEdit }: Props) {
                       <li key={`${index}-${task.title}`} className="min-w-0 break-words">
                         <Checkbox
                           label={task.title}
-                          hint={`${CALL_TASK_TYPE_LABELS[task.type]} · ${task.dueDate ? formatDate(task.dueDate) : AI_CALL_TEXTS.noDue}`}
+                          hint={`${CALL_TASK_TYPE_LABELS[task.type]} · ${task.dueDate ? formatDate(task.dueDate) : AI_CALL_TEXTS.noDue}${task.moved ? `. ${task.moved}` : ""}`}
                           checked={pickedTasks.has(index)}
                           onChange={(event) => setPickedTasks((current) => toggle(current, index, event.target.checked))}
                           disabled={creatingTasks}
@@ -193,7 +194,7 @@ export function AiCallNotesPanel({ orgId, kind, recordId, canEdit }: Props) {
                         <li key={p.key} className="min-w-0 break-words">
                           <Checkbox
                             label={`${p.label}: ${p.proposed}`}
-                            hint={`עכשיו: ${p.current || AI_EXTRACT_TEXTS.emptyNow}${p.replacesContact ? `. ${AI_EXTRACT_TEXTS.replacesContact}` : ""}`}
+                            hint={proposalHint(p)}
                             checked={pickedFields.has(p.key)}
                             onChange={(event) => setPickedFields((current) => toggle(current, p.key, event.target.checked))}
                             disabled={applyingFields}
@@ -207,7 +208,7 @@ export function AiCallNotesPanel({ orgId, kind, recordId, canEdit }: Props) {
                   </>
                 )}
                 <FormError message={fieldsState.error} />
-                <FormNotice message={fieldsState.done} />
+                <FormNotice message={fieldsState.done ?? stageMove.moved} />
               </section>
             ) : null}
           </div>

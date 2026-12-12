@@ -14,6 +14,9 @@ import { paths } from "@/lib/paths";
 import { recordPage } from "@/lib/record-types";
 import { logRecordView } from "@/features/record-views/log-server";
 import { canEditRecordHint, getOrgContextAllowClosed } from "@/features/shell/queries";
+import { getCalendarSettings } from "@/features/calendar-days/queries";
+import type { CalendarSettings } from "@/features/calendar-days/holidays";
+import { serverLog } from "@/lib/log-server";
 import { sanitizeNote } from "@/features/activities/markdown";
 import { SUBJECT_COLUMN } from "@/features/activities/schema";
 import { TASK_TYPE_VALUES } from "@/features/tasks/schema";
@@ -30,6 +33,7 @@ import {
   callNotesSystem,
   callSummaryNoteBody,
   callTaskDue,
+  callTaskWorkingDay,
   parseCallNotes,
   type CallTaskProposal,
 } from "./call-notes-ai";
@@ -49,6 +53,8 @@ const tasksArg = z
         title: z.string().min(1).max(CALL_TASK_TITLE_MAX),
         type: z.enum(TASK_TYPE_VALUES),
         dueDate: z.string().nullable(),
+        // the proposal's notice (owner (739) ב), sent back with the task; never read: the date is moved again here
+        moved: z.string().max(200).optional(),
       })
       .strict(),
   )
@@ -59,7 +65,8 @@ const summaryArg = z.string().min(1).max(CALL_SUMMARY_MAX * 2);
 export type CallNotesResult = {
   summary: string;
   tasks: CallTaskProposal[];
-  // AI-05's proposals (leads and contacts only), each against what the record holds now
+  // AI-05's proposals (for who may edit the lead, contact or deal), each against what the record holds now; a deal's
+  // stage proposal carries its stage
   proposals: ExtractProposal[];
   trimmed: boolean;
   cut: boolean;
@@ -89,18 +96,19 @@ export async function analyzeCallNotesAction(
   if (!context.ok) return context;
   const read = await readCallNotesState(orgId, kind, recordId);
   if (!read) return fail(NOT_FOUND);
-  // review L1: the field part is decided here, never by the browser: a lead or contact, for someone AI-05's panel is
-  // offered to (canEditRecordHint, the record pages' rule); the apply path's update is judged by RLS again
+  // review L1: the field part is decided here, never by the browser: for someone AI-05's panel is offered to
+  // (canEditRecordHint, the record pages' rule; deals too since owner (737) ב); the apply path's update is judged by RLS again
   const org = await getOrgContextAllowClosed(orgId);
-  const withFields = kind !== "deal" && canEditRecordHint(org, read.ownerId);
-  const state = withFields ? read : { fields: [], current: {} };
+  const withFields = canEditRecordHint(org, read.ownerId);
+  const state = withFields ? read : { fields: [], current: {}, stages: [] };
   // PRV-05: the record was read for this person; noted like a view of its page (sensitive mode only)
   await logRecordView(orgId, kind, recordId);
   const { today } = await businessToday(orgId);
   const input = callNotesInput(text);
   const result = await runAiAction(orgId, "voice_note", input.text, { system: callNotesSystem(today, state.fields) });
   if (!result.ok) return fail(result.message);
-  const answer = parseCallNotes(result.text, state.fields, today);
+  // owner (739) ב: a proposed date on a rest day moves to the next working day (shown in the proposal)
+  const answer = parseCallNotes(result.text, state.fields, today, await calendarOrNull(orgId));
   if (!answer) return fail(AI_CALL_TEXTS.nothing);
   // review L2: the summary's private box starts ticked by AI-03's rule (711) ב: the person reads the record only through a
   // record share or as an absence deputy
@@ -110,30 +118,43 @@ export async function analyzeCallNotesAction(
     withFields,
     summary: answer.summary,
     tasks: answer.tasks,
-    proposals: extractionProposals(answer.fields, state.fields, state.current),
+    proposals: extractionProposals(answer.fields, state.fields, state.current, state.stages),
     trimmed: input.trimmed || result.trimmed,
     cut: result.cut,
   });
+}
+
+// the business's rest days (CAL-03); a failed read moves nothing (the dates stay as proposed), one redacted line
+async function calendarOrNull(orgId: string): Promise<CalendarSettings | null> {
+  try {
+    return await getCalendarSettings(orgId);
+  } catch {
+    await serverLog("warn", "ai.call_notes_calendar_failed", { org_id: orgId });
+    return null;
+  }
 }
 
 /**
  * AIX-07: the proposed tasks the person ticked, created with their own session through the ordinary task insert, linked
  * to the record; no owner is sent, so each is the person's (the database's default owner). Every task is checked again:
  * a one-line title (mentions flattened), a type of the closed list, a due date from the business's today up to a year
- * ahead (else none), due at 09:00 like a task form's date. All or nothing.
+ * ahead (else none), moved off a rest day to the next working day (owner (739) ב), due at 09:00 like a task form's date.
+ * All or nothing.
  */
 export async function createCallTasksAction(orgId: string, kind: string, recordId: string, tasks: unknown): Promise<ActionResult<{ created: number }>> {
   if (!validArg(recordKindArg, kind) || !validArg(tasksArg, tasks)) return fail(INVALID_ARGS);
   const context = await actionContext(orgId, recordId);
   if (!context.ok) return context;
   const { today, timeZone } = await businessToday(orgId);
+  const calendar = await calendarOrNull(orgId);
   const rows: TaskInsert[] = [];
   for (const task of tasks) {
     // review L3: the same one-line cleaning as the proposals (NFKC, control and bidi/format characters dropped, our tags
     // broken, mentions flattened), whatever the browser sent back
     const title = oneLine(plainMentions(task.title), CALL_TASK_TITLE_MAX).replace(/…$/, "").trim();
     if (title === "") return fail(INVALID_ARGS);
-    const day = task.dueDate !== null && isCalendarDate(task.dueDate) ? callTaskDue(task.dueDate, today) : null;
+    const plain = task.dueDate !== null && isCalendarDate(task.dueDate) ? callTaskDue(task.dueDate, today) : null;
+    const day = callTaskWorkingDay(plain, today, calendar).dueDate;
     const row: TaskInsert = {
       organization_id: orgId,
       title: title.slice(0, CALL_TASK_TITLE_MAX),

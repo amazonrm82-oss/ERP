@@ -11,6 +11,9 @@ import { addDays } from "@/lib/calendar-grid";
 import { TASK_TYPE_VALUES } from "@/features/tasks/schema";
 import { TASK_CODE_LABELS } from "@/features/activity-types/types";
 import { plainMentions } from "@/features/whatsapp/templates";
+import { addBusinessDays } from "@/features/calendar-days/business-days";
+import type { CalendarSettings } from "@/features/calendar-days/holidays";
+import { movedToWorkingDayNotice } from "@/features/calendar-days/rest-day-note";
 
 import { AI_SUMMARY_NOTE_HEADING } from "./record-ai";
 import { extractInput, extractSystem, parseExtraction, type ExtractField } from "./extract-ai";
@@ -27,7 +30,9 @@ export const CALL_TASK_TITLE_MAX = 300;
 export const CALL_SUMMARY_MAX = 2_000;
 
 export type CallTaskType = (typeof TASK_TYPE_VALUES)[number];
-export type CallTaskProposal = { title: string; type: CallTaskType; dueDate: string | null };
+// moved: owner (739) ב, the model's date fell on a rest day of the business and was moved to the next working day; the
+// proposal says so (HEB-02's wording) before the person ticks it
+export type CallTaskProposal = { title: string; type: CallTaskType; dueDate: string | null; moved?: string };
 export type CallNotesAnswer = { summary: string; tasks: CallTaskProposal[]; fields: Record<string, string> };
 
 export const CALL_TASK_TYPE_LABELS: Record<CallTaskType, string> = {
@@ -39,7 +44,7 @@ export const CALL_TASK_TYPE_LABELS: Record<CallTaskType, string> = {
 
 /**
  * The fixed instructions: today's date in the business's zone (so "מחר" and "ביום חמישי" can be worked out), the closed
- * list of task types and, for leads and contacts, AI-05's closed list of fields (an empty list = no fields asked).
+ * list of task types and, for whoever may edit the lead, contact or deal, AI-05's closed list of fields (an empty list = no fields asked).
  */
 export function callNotesSystem(today: string, fields: ExtractField[]): string {
   const types = TASK_TYPE_VALUES.map((t) => `"${t}" (${CALL_TASK_TYPE_LABELS[t]})`).join(", ");
@@ -93,14 +98,32 @@ export function callTaskDue(value: unknown, today: string): string | null {
   return value >= today && value <= addDays(today, CALL_TASK_MAX_DAYS) ? value : null;
 }
 
+/**
+ * Owner (739) ב: a due date on a rest day of the business (CAL-03 settings) moves to the next working day
+ * (addBusinessDays(…, 0), HEB-02). `moved` is set only when the day changed. A moved day past the year's bound, or a
+ * calendar with no working day near, leaves no date / the day as it is. No calendar = nothing moves.
+ */
+export function callTaskWorkingDay(day: string | null, today: string, calendar: CalendarSettings | null): { dueDate: string | null; moved: boolean } {
+  if (day === null || calendar === null) return { dueDate: day, moved: false };
+  let next: string;
+  try {
+    next = addBusinessDays(calendar, day, 0);
+  } catch {
+    return { dueDate: day, moved: false };
+  }
+  if (next === day) return { dueDate: day, moved: false };
+  return callTaskDue(next, today) === null ? { dueDate: null, moved: false } : { dueDate: next, moved: true };
+}
+
 /** One task as the model proposed it, or null when it has no usable title. An unknown type becomes "todo". */
-export function callTask(raw: unknown, today: string): CallTaskProposal | null {
+export function callTask(raw: unknown, today: string, calendar: CalendarSettings | null = null): CallTaskProposal | null {
   const parsed = taskSchema.safeParse(raw);
   if (!parsed.success) return null;
   const title = cleanLine(parsed.data.title, CALL_TASK_TITLE_MAX);
   if (title === "") return null;
   const type = (TASK_TYPE_VALUES as readonly unknown[]).includes(parsed.data.type) ? (parsed.data.type as CallTaskType) : "todo";
-  return { title, type, dueDate: callTaskDue(parsed.data.due_date, today) };
+  const due = callTaskWorkingDay(callTaskDue(parsed.data.due_date, today), today, calendar);
+  return { title, type, dueDate: due.dueDate, ...(due.moved && due.dueDate ? { moved: movedToWorkingDayNotice(due.dueDate) } : {}) };
 }
 
 /** The summary as shown: neutralized, mention tokens flattened, at most CALL_SUMMARY_MAX characters. */
@@ -113,9 +136,10 @@ export function callSummaryText(value: unknown): string {
 /**
  * The model's answer read defensively: the JSON object found in it (a code fence around it is allowed), its shape
  * checked with zod; tasks of the closed type list with bounded dates (at most CALL_TASKS_MAX, the same title once);
- * fields through AI-05's parser against this record's allowed list. Anything unreadable gives null; nothing throws.
+ * fields through AI-05's parser against this record's allowed list; a date on a rest day moved to the next working day
+ * (owner (739) ב). Anything unreadable gives null; nothing throws.
  */
-export function parseCallNotes(output: string, fields: ExtractField[], today: string): CallNotesAnswer | null {
+export function parseCallNotes(output: string, fields: ExtractField[], today: string, calendar: CalendarSettings | null = null): CallNotesAnswer | null {
   const start = output.indexOf("{");
   const end = output.lastIndexOf("}");
   if (start < 0 || end <= start) return null;
@@ -131,7 +155,7 @@ export function parseCallNotes(output: string, fields: ExtractField[], today: st
   const tasks: CallTaskProposal[] = [];
   const seen = new Set<string>();
   for (const item of parsed.data.tasks ?? []) {
-    const task = callTask(item, today);
+    const task = callTask(item, today, calendar);
     if (!task || seen.has(task.title)) continue;
     seen.add(task.title);
     tasks.push(task);

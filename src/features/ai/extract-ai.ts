@@ -5,19 +5,21 @@ import { z } from "zod";
 
 import type { FieldDefinition } from "@/features/custom-fields/types";
 import { isCalendarDate } from "@/lib/calendar-date";
+import type { StageKind } from "@/lib/database.types";
+import { parseMoneyToAgorot } from "@/lib/format";
 import { optionalEmail, optionalPhone } from "@/lib/validation";
 
 import { trimToNewestChars, trimToNewestWords } from "./actions";
 import { neutralize, oneLine } from "./record-ai";
 
-/** AI-05: extraction is offered on leads and contacts only (open question 703, built as (א) meanwhile). */
-export const AI_EXTRACT_KINDS = ["lead", "contact"] as const;
+/** AI-05: extraction is offered on leads, contacts and (owner (737) ב) deals. */
+export const AI_EXTRACT_KINDS = ["lead", "contact", "deal"] as const;
 export type AiExtractKind = (typeof AI_EXTRACT_KINDS)[number];
 
 /** AI-05: the timeline kinds a person may pick as the text to read (review L9: the only ones the action reads). */
 export const EXTRACT_NOTE_TYPES = ["note", "share_note", "import_note", "inquiry"] as const;
 
-export type ExtractFieldType = "text" | "phone" | "email" | "date" | "number" | "select";
+export type ExtractFieldType = "text" | "phone" | "email" | "date" | "number" | "select" | "money";
 
 /** A field the model may propose a value for. `key` is a built-in column or "cf:<custom key>". */
 export type ExtractField = { key: string; label: string; type: ExtractFieldType; max?: number; options?: string[] };
@@ -38,7 +40,34 @@ const BUILT_IN_FIELDS: Record<AiExtractKind, ExtractField[]> = {
     { key: "job_title", label: "תפקיד", type: "text", max: 120 },
     { key: "birth_date", label: "תאריך לידה", type: "date" },
   ],
+  // owner (737) ב: the deal's amount (shekels, written as amount_agorot) and expected close date; its stage is offered
+  // apart (STAGE_FIELD_KEY) and moves only through record-move's path, never through the ordinary update
+  deal: [
+    { key: "amount", label: "סכום העסקה (₪)", type: "money" },
+    { key: "expected_close_date", label: "תאריך סגירה צפוי", type: "date" },
+  ],
 };
+
+/** The deal's stage as a proposal key: a choice among the deal's own pipeline's stage names (a closed list). */
+export const STAGE_FIELD_KEY = "stage_id";
+
+/** The largest deal amount an extraction may propose, in agorot (a billion shekels). */
+export const EXTRACT_MONEY_MAX_AGOROT = 100_000_000_000;
+
+/** Agorot as the shekels text a proposal shows and the apply path reads back ("12500", "12500.5"). */
+export function agorotText(agorot: number): string {
+  return agorot % 100 === 0 ? String(agorot / 100) : (agorot / 100).toFixed(2).replace(/0$/, "");
+}
+
+type AiDefinition = Pick<FieldDefinition, "key" | "label" | "type" | "options" | "isActive" | "isReadOnly"> & Pick<Partial<FieldDefinition>, "privacyClass">;
+
+/**
+ * Owner (738) ב: the custom field definitions that may go to the AI at all. A field marked sensitive (PRK-01) never goes:
+ * neither its label nor its value. The one rule for AI-05 and AIX-07 (extractableFields applies it).
+ */
+export function aiAllowedDefinitions<T extends Pick<Partial<FieldDefinition>, "privacyClass">>(definitions: ReadonlyArray<T>): T[] {
+  return definitions.filter((d) => d.privacyClass !== "sensitive");
+}
 
 /** The built-in columns an extraction may write, per record type (the apply action writes nothing else). */
 export function builtInExtractKeys(kind: AiExtractKind): string[] {
@@ -52,22 +81,35 @@ export const CUSTOM_PREFIX = "cf:";
 
 /**
  * The fields an extraction may propose on a record: its built-in fields and its active custom fields of a plain type
- * (text, number, date, select). A read-only custom field that already holds a value is left out (the database keeps it).
+ * (text, number, date, select), never a sensitive one (aiAllowedDefinitions). A read-only custom field that already holds
+ * a value is left out (the database keeps it). A deal also gets its stage, a choice among `stageNames` (its own pipeline's
+ * stages, in order; none = no stage offered).
  */
 export function extractableFields(
   kind: AiExtractKind,
-  definitions: ReadonlyArray<Pick<FieldDefinition, "key" | "label" | "type" | "options" | "isActive" | "isReadOnly">>,
+  definitions: ReadonlyArray<AiDefinition>,
   customValues: Record<string, unknown> = {},
+  stageNames: ReadonlyArray<string> = [],
 ): ExtractField[] {
   const custom: ExtractField[] = [];
-  for (const def of definitions) {
+  for (const def of aiAllowedDefinitions(definitions)) {
     const type = CUSTOM_TYPES[def.type];
     if (!type || !def.isActive) continue;
     const stored = customValues[def.key];
     if (def.isReadOnly && stored !== null && stored !== undefined && stored !== "") continue;
     custom.push({ key: `${CUSTOM_PREFIX}${def.key}`, label: def.label, type, max: 500, ...(type === "select" ? { options: [...def.options] } : {}) });
   }
-  return [...BUILT_IN_FIELDS[kind], ...custom.slice(0, 40)];
+  const names = [...new Set(stageNames.map((n) => n.trim()).filter((n) => n !== ""))];
+  const stage: ExtractField[] = kind === "deal" && names.length > 0 ? [{ key: STAGE_FIELD_KEY, label: "שלב", type: "select", max: 200, options: names }] : [];
+  return [...BUILT_IN_FIELDS[kind], ...stage, ...custom.slice(0, 40)];
+}
+
+/** A deal stage as the panels move it: its id and kind (the won window and the required fields depend on them). */
+export type StageTarget = { id: string; name: string; kind: StageKind };
+
+/** The stage a proposed name points at: the first stage of that name in the pipeline's order; null when none. */
+export function stageTargetByName(stages: ReadonlyArray<StageTarget>, name: string): StageTarget | null {
+  return stages.find((s) => s.name.trim() === name) ?? null;
 }
 
 const TYPE_HINTS: Record<ExtractFieldType, string> = {
@@ -77,6 +119,7 @@ const TYPE_HINTS: Record<ExtractFieldType, string> = {
   date: "תאריך בפורמט YYYY-MM-DD",
   number: "מספר",
   select: "אחד מהערכים",
+  money: "סכום בשקלים, מספר בלבד",
 };
 
 /** AI-05: the fixed instructions of an extraction, with the closed list of fields it may fill. */
@@ -134,6 +177,10 @@ export function checkExtractedValue(field: ExtractField, value: unknown): string
     }
     case "select":
       return field.options?.includes(text) ? text : null;
+    case "money": {
+      const agorot = parseMoneyToAgorot(text);
+      return agorot !== null && agorot > 0 && agorot <= EXTRACT_MONEY_MAX_AGOROT ? agorotText(agorot) : null;
+    }
     default:
       return /[\r\n]/.test(text) ? null : text;
   }
@@ -178,20 +225,44 @@ export type ExtractProposal = {
   replacesContact: boolean;
   // ticked when the record's field is empty
   checked: boolean;
+  // a deal's stage proposal: the stage it moves to (moved only through record-move, never the ordinary update)
+  stage?: StageTarget;
 };
 
-/** The proposals the person reviews: one per proposed value that differs from what the record holds. */
-export function extractionProposals(values: Record<string, string>, fields: ExtractField[], current: Record<string, string | null | undefined>): ExtractProposal[] {
+/**
+ * The proposals the person reviews: one per proposed value that differs from what the record holds. A deal's stage
+ * proposal carries its stage (by name among `stages`), is dropped when the name names none, and starts unticked (a move
+ * is the person's decision).
+ */
+export function extractionProposals(
+  values: Record<string, string>,
+  fields: ExtractField[],
+  current: Record<string, string | null | undefined>,
+  stages: ReadonlyArray<StageTarget> = [],
+): ExtractProposal[] {
   const out: ExtractProposal[] = [];
   for (const field of fields) {
     const proposed = values[field.key];
     if (proposed === undefined) continue;
     const now = (current[field.key] ?? "").trim();
     if (now === proposed || (field.type === "email" && now.toLowerCase() === proposed)) continue;
+    if (field.key === STAGE_FIELD_KEY) {
+      const stage = stageTargetByName(stages, proposed);
+      if (stage) out.push({ key: field.key, label: field.label, type: field.type, current: now, proposed, replacesContact: false, checked: false, stage });
+      continue;
+    }
     const replacesContact = (field.type === "phone" || field.type === "email") && now !== "";
     out.push({ key: field.key, label: field.label, type: field.type, current: now, proposed, replacesContact, checked: now === "" });
   }
   return out;
+}
+
+/** The line under a proposal: what the field holds now, and a warning or the stage rule when it applies. */
+export function proposalHint(p: Pick<ExtractProposal, "current" | "replacesContact" | "stage">): string {
+  const parts = [`עכשיו: ${p.current || AI_EXTRACT_TEXTS.emptyNow}`];
+  if (p.replacesContact) parts.push(AI_EXTRACT_TEXTS.replacesContact);
+  if (p.stage) parts.push(AI_EXTRACT_TEXTS.stageHint);
+  return parts.join(". ");
 }
 
 // AI-05: the extraction panel's texts
@@ -213,4 +284,8 @@ export const AI_EXTRACT_TEXTS = {
   saved: "השדות נשמרו.",
   saveFailed: "לא הצלחנו לשמור את השדות. נסו שוב.",
   invalidValue: (label: string) => `הערך שהוצע לשדה "${label}" אינו תקין. בקשו הצעה חדשה.`,
+  // owner (737) ב: a deal's stage moves through the stage's own rules (required fields, the close window)
+  stageHint: "המעבר בין שלבים נעשה לפי כללי השלב: אם חסרים שדות חובה או שזה שלב זכייה, ייפתח חלון להשלמה.",
+  stageMoved: (name: string) => `העסקה הועברה לשלב ${name}.`,
+  stageWonNoWindow: "מעבר לשלב זכייה נעשה מכרטיס השלב בעמוד העסקה.",
 } as const;
