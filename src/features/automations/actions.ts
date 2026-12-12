@@ -30,7 +30,8 @@ function rulePage(orgId: string, id: string, askDormant: boolean): string {
   return askDormant ? `${paths.settingsAutomation(orgId, id)}?${DORMANT_ASK_PARAM}=1` : paths.settingsAutomation(orgId, id);
 }
 
-async function insertRule(orgId: string, raw: unknown, templateKey: string | null): Promise<ActionResult<{ id: string; dormant: boolean }>> {
+// AIX-04: a rule the builder got as a draft from AI is saved switched off (never activated by itself)
+async function insertRule(orgId: string, raw: unknown, templateKey: string | null, options: { off?: boolean } = {}): Promise<ActionResult<{ id: string; dormant: boolean }>> {
   const context = await actionContext(orgId);
   if (!context.ok) {
     return context;
@@ -49,7 +50,7 @@ async function insertRule(orgId: string, raw: unknown, templateKey: string | nul
   }
   const { data, error } = await context.supabase
     .from("automations")
-    .insert({ organization_id: orgId, template_key: templateKey, ...rule })
+    .insert({ organization_id: orgId, template_key: templateKey, ...rule, ...(options.off ? { is_active: false } : {}) })
     .select("id, trigger_type, is_active")
     .single();
   if (error) {
@@ -67,7 +68,8 @@ export async function createAutomationAction(orgId: string, _prev: FormState, fo
   } catch {
     return fail("לא הצלחנו לקרוא את האוטומציה. רעננו את הדף ונסו שוב.");
   }
-  const result = await insertRule(orgId, raw, null);
+  // AIX-04: the builder marks a rule that started as an AI draft; it is saved switched off
+  const result = await insertRule(orgId, raw, null, { off: formData.get("ai_draft") === "1" });
   if (!result.ok) {
     return result;
   }
