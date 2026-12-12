@@ -56,6 +56,7 @@ import { presetFor, presetMapping, presetMarkText, sourceSystem, SOURCE_SYSTEMS,
 import { collectListCells, creatableCount, MAX_CREATED_NAMES, mapsListColumn, NAMES_CREATED, type CreatedNames, type MissingNames } from "../list-names";
 import { hasMissingNames, MissingNamesPanel } from "./missing-names";
 import { NewFieldForm } from "./new-field-form";
+import { AiImportPanel } from "./ai-import-panel";
 
 type CustomField = { key: string; label: string };
 // canCreateFields: owners and admins may add a custom field while mapping (IMP-01)
@@ -74,6 +75,8 @@ type Props = {
   terms?: OrgTerms;
   // IMP-04: the server can run a large file in the background (the browser path stays for every size)
   canBackground?: boolean;
+  // AIX-02: AI is on and open in the business (the suggestion is still judged by the server)
+  canAi?: boolean;
 };
 
 type Sheet = { fileName: string; headers: string[]; rows: string[][] };
@@ -151,6 +154,7 @@ export function ImportWizard({
   initialEntity = "lead",
   terms = DEFAULT_TERMS,
   canBackground = false,
+  canAi = false,
 }: Props) {
   const [customFields, setCustomFields] = useState(initialFields);
   // the column whose "new field" form is open
@@ -545,6 +549,22 @@ export function ImportWizard({
               ))}
             </ul>
           </div>
+          {canAi ? (
+            <AiImportPanel
+              orgId={orgId}
+              entity={entity}
+              sheet={sheet}
+              mapping={mapping}
+              // consent columns need the importer's declaration: never suggested by the AI
+              targets={targets.filter((t) => !t.key.startsWith("consent_")).map((t) => ({ key: t.key, label: t.label }))}
+              onApply={(fixed, next) => {
+                setSheet({ ...sheet, headers: fixed.headers, rows: fixed.rows });
+                setMapping(next);
+                setMarks(next.map(() => null));
+                setNewFieldFor(null);
+              }}
+            />
+          ) : null}
           {ownHint ? (
             <div className="rounded-lg border border-line bg-surface p-4 text-sm sm:p-5">
               <p className="font-medium">{isProduct ? "מוצר שכבר קיים" : "כפילויות"}</p>
