@@ -32,6 +32,9 @@ import { WAIT_MAX, WAIT_UNIT_LABELS, WAIT_UNITS, isBuilderFlowType } from "../fl
 import { blankAction, draftConditions, draftOf, stepPayload, type Draft } from "../builder-drafts";
 import { AI_STEP_BUTTON_NOTE, AI_STEP_INSTRUCTIONS_MAX, AI_STEP_MODE_LABELS, AI_STEP_MODES, AI_STEP_TAG_NOTE, aiStepButtonNote, aiStepTargetFields } from "../ai-step";
 
+import { AIX04_TEXTS } from "../ai-draft";
+
+import { AiDraftBanner } from "./ai-draft-card";
 import { ConditionsEditor } from "./conditions-editor";
 import { FlowEditor } from "./flow-editor";
 import { FlowConnector } from "./flow-parts";
@@ -49,16 +52,18 @@ type Props = {
   lookups: Lookups;
   // editing an existing rule: its id and saved values (its record type cannot change)
   edit?: { id: string; initial: BuilderInitial };
+  // AIX-04: a new rule that starts from an AI draft (the notes list what did not go into it); saved switched off
+  aiDraft?: { initial: BuilderInitial; notes: string[]; cut?: boolean };
 };
 
 /** "When … if … then …" form for a new automation, or to edit one. */
-export function RuleBuilder({ orgId, lookups, edit }: Props) {
+export function RuleBuilder({ orgId, lookups, edit, aiDraft }: Props) {
   const [state, formAction] = useActionState<FormState, FormData>(
     edit ? updateAutomationAction.bind(null, orgId, edit.id) : createAutomationAction.bind(null, orgId),
     null,
   );
   const failure = state && !state.ok ? state : null;
-  const initial = edit?.initial;
+  const initial = edit?.initial ?? aiDraft?.initial;
 
   const [name, setName] = useState(initial?.name ?? "");
   const [triggerKey, setTriggerKey] = useState(initial?.trigger ?? TRIGGERS[0].key);
@@ -86,7 +91,7 @@ export function RuleBuilder({ orgId, lookups, edit }: Props) {
     initial?.actions.length ? initial.actions.map(draftOf) : [blankAction("create_task")],
   );
   // an existing rule keeps its record type
-  const fixedEntity = initial ? TRIGGERS.find((t) => t.key === initial.trigger)?.entity : undefined;
+  const fixedEntity = edit ? TRIGGERS.find((t) => t.key === edit.initial.trigger)?.entity : undefined;
 
   const trigger = TRIGGERS.find((t) => t.key === triggerKey)!;
   const entity = trigger.entity;
@@ -143,7 +148,9 @@ export function RuleBuilder({ orgId, lookups, edit }: Props) {
   return (
     <form action={formAction} className="space-y-5" noValidate>
       <input type="hidden" name="rule" value={payload} />
+      {aiDraft && !edit ? <input type="hidden" name="ai_draft" value="1" /> : null}
       <FormError message={failure?.message} />
+      {aiDraft && !edit ? <AiDraftBanner notes={aiDraft.notes} cut={aiDraft.cut === true} /> : null}
 
       <TextField label="שם האוטומציה" value={name} onChange={(e) => setName(e.target.value)} required maxLength={80} placeholder="למשל: ליד מפייסבוק לצוות מכירות" />
 
@@ -154,7 +161,7 @@ export function RuleBuilder({ orgId, lookups, edit }: Props) {
             <SelectField label="מה קורה" value={triggerKey} onChange={(e) => changeTrigger(e.target.value)}>
               {ENTITY_GROUPS.filter((group) => !fixedEntity || group.entity === fixedEntity).map((group) => (
                 <optgroup key={group.entity} label={group.label}>
-                  {TRIGGERS.filter((t) => t.entity === group.entity && triggerOffered(t, lookups, initial?.trigger)).map((t) => (
+                  {TRIGGERS.filter((t) => t.entity === group.entity && triggerOffered(t, lookups, edit?.initial.trigger)).map((t) => (
                     <option key={t.key} value={t.key}>
                       {t.label}
                     </option>
@@ -399,7 +406,7 @@ export function RuleBuilder({ orgId, lookups, edit }: Props) {
         </section>
       </div>
 
-      <SubmitButton pendingText="שומרים…">{edit ? "שמירת השינויים" : "שמירה והפעלה"}</SubmitButton>
+      <SubmitButton pendingText="שומרים…">{edit ? "שמירת השינויים" : aiDraft ? AIX04_TEXTS.saveOff : "שמירה והפעלה"}</SubmitButton>
     </form>
   );
 }
