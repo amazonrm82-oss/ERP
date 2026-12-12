@@ -284,3 +284,9 @@ FIELD_TYPE_SWITCHES["src/features/computed-fields/config.ts"] = {
   },
   note: "numbers, amounts, percents, ratings, durations (minutes) and dates only (= app.formula_input_kind); never another computed field",
 };
+// AIX-01's own file: which custom field types a setup proposal may create (SETUP_FIELD_TYPES)
+FIELD_TYPE_SWITCHES["src/features/ai/setup-ai.ts"] = {
+  what: "the types an AI setup proposal creates (AIX-01)",
+  decisions: { rich_text: "excluded", duration: "excluded", status: "excluded", ...B_EXCLUDED, ...C_EXCLUDED },
+  note: "the industry templates' plain types only (text, number, currency, percent, select, multi_select, checkbox, date, url)",
+};

@@ -5,6 +5,7 @@ import { notFound, redirect } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
+import { AiSetupCard } from "@/features/ai/components/ai-setup-card";
 import { getPipeline } from "@/features/deals/queries";
 import { getTemplatePreviews } from "@/features/industry-templates/queries";
 import { getLeadLookups } from "@/features/leads/queries";
@@ -90,6 +91,10 @@ async function IndustryStep({ orgId }: { orgId: string }) {
   ];
   return (
     <>
+      {/* AIX-01: describe the business and get an editable setup proposal; nothing is created before approval */}
+      <div className="mb-6">
+        <AiSetupCard orgId={orgId} templates={Object.values(previews).map((t) => ({ key: t.key, title: t.title }))} />
+      </div>
       <IndustryStepForm orgId={orgId} industry={settings.industry} previews={previews} />
       <section aria-labelledby="setup-lists-title" className="mt-6 border-t border-line pt-5">
         <h3 id="setup-lists-title" className="font-semibold">
