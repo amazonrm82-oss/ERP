@@ -1281,6 +1281,17 @@ and build this CRM here instead. The old code is preserved on the branch
   rule's change; a tag that cannot be made (`tag_too_long` over 40 characters, else `tag_failed`) never stops the field or the note:
   the step ends done with that code on the run's log. Summaries never tag; an earlier classification's tag stays (questions 723-725
   built as (א)). Tests 64 and 88 end with `_ai_step_classify_tag.sql`.
+  Since 021486 (owner (723) ג, (724) ג, (725) ב; an independent review) a classification that writes a tag removes, in the same update,
+  the tags the step itself added earlier for the SAME field that are still on the record, kept in `app.ai_step_tags` (ids and the field
+  key; RLS on, no grants; composite FKs cascade with the business, tag, lead, contact or deal; rows released, never deleted). A tag a
+  person put, or one the step found already on the record, is never recorded and stays; a tag a person removed is released at the next
+  write. Accepted: a person who removes and puts back (or re-adds) the step's tag between two runs is not seen; a person's delete of a
+  tag can rarely meet a step in 40P01. A NEW or changed classify step on a field with an option over 40 characters after trimming spaces
+  is refused (`app.ai_step_option_too_long` in `app.automations_ai_step_check`, hint `automation:ai_step_field`; also a version restore
+  or a copy; the builder hides such a field unless it is the stored step's own); a stored one keeps 021485's run (code `tag_too_long`).
+  The note reads 'נוצר ב-AI: <field> סווג כ-<option> ונוספה התגית <tag>' when this write added the tag. `public.ai_step_record` (test
+  470's pin changed) and `app.automations_ai_step_check` were last redefined in 021486 (questions 730-732 built as (א)). Tests 64 and
+  88 end with `_ai_step_tag_answers.sql`. The advisor's finding on `app.ai_step_tags` is expected.
   In use (FLD-12 follow-up, owner 29 and 30 November 2026, answers (540) ב, (542) ב, (543) ב, (547) ב; migration 021410, applied in six
   statement-boundary parts by the lead with the owner's approval of 30 November 2026 and md5 checked (37 functions); an independent review
   and three delta reviews): two OPS-04 job kinds done wholly in the database, `computed.refresh` (payload `{object_type}`) and

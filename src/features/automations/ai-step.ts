@@ -28,7 +28,7 @@ export const AI_STEP_TAG_NAME_MAX = 40;
 
 /** AUT-14 (724) ג: a select/status field with an option a tag cannot be named by (over 40 characters after trim). */
 export function aiStepOptionTooLong(field: Pick<FieldDefinition, "options">): boolean {
-  return (field.options ?? []).some((option) => [...option.trim()].length > AI_STEP_TAG_NAME_MAX);
+  return (field.options ?? []).some((option) => [...option.replace(/^ +| +$/g, "")].length > AI_STEP_TAG_NAME_MAX);
 }
 
 export const AI_STEP_OPTION_TOO_LONG = `לשדה הזה יש אפשרות ארוכה מ-${AI_STEP_TAG_NAME_MAX} תווים, ולכן אי אפשר לבחור אותו לסיווג: הסיווג נשמר גם כתגית, ושם של תגית הוא עד ${AI_STEP_TAG_NAME_MAX} תווים. אפשר לקצר את האפשרויות בהגדרות השדות.`;
