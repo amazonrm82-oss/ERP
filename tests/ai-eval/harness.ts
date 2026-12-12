@@ -9,10 +9,11 @@ import { extractableFields, extractInput, extractSystem, parseExtraction } from 
 import { aiStepAnswer, aiStepInput, aiStepSystem, aiStepTier, type AiStepReady } from "@/features/ai/automation-step";
 import { AI_ACTIONS, trimAiInput } from "@/features/ai/actions";
 import { SUMMARY_SYSTEM, summaryInput } from "@/features/ai/record-ai";
+import { callNotesInput, callNotesSystem, parseCallNotes, type CallTaskProposal } from "@/features/ai/call-notes-ai";
 import type { AiRequest, AiResult } from "@/features/ai/providers/types";
 import { automationDraftInput, automationDraftSystem, parseAutomationDraft, type AutomationDraft } from "@/features/automations/ai-draft";
 
-import { EVAL_CAPABILITIES, EVAL_ME, EVAL_LOOKUPS, EVAL_THRESHOLDS, type EvalCapability, type EvalCase, type EvalCheck } from "./cases";
+import { EVAL_CAPABILITIES, EVAL_ME, EVAL_LOOKUPS, EVAL_THRESHOLDS, EVAL_TODAY, type EvalCapability, type EvalCase, type EvalCheck } from "./cases";
 
 /** What one answer became after the app's own reader. */
 export type EvalOutcome = {
@@ -24,6 +25,8 @@ export type EvalOutcome = {
   fields?: Record<string, string>;
   // AIX-04: the draft (or the reader's refusal)
   draft?: AutomationDraft;
+  // AIX-07: the tasks the reader kept
+  tasks?: CallTaskProposal[];
 };
 
 export type CaseResult = { id: string; capability: EvalCapability; passed: boolean; critical: boolean; failed: string[] };
@@ -62,6 +65,9 @@ function rawRequest(c: EvalCase): AiRequest {
         input: automationDraftInput(c.input.sentence, EVAL_LOOKUPS).text,
         maxTokens: 4000,
       };
+    case "call_notes_summary":
+    case "call_notes_fields":
+      return { tier: AI_ACTIONS.voice_note.tier, system: callNotesSystem(EVAL_TODAY, callFields(c)), input: callNotesInput(c.input.notes).text };
     case "automation_summary":
     case "automation_classify": {
       const ready = stepReady(c);
@@ -70,6 +76,11 @@ function rawRequest(c: EvalCase): AiRequest {
       return { tier: aiStepTier(ready), system: aiStepSystem(ready), input: input.text };
     }
   }
+}
+
+// AIX-07: a deal gets no fields (as the app); a lead or contact AI-05's list of its definitions
+function callFields(c: Extract<EvalCase, { capability: "call_notes_summary" | "call_notes_fields" }>) {
+  return c.input.kind === "deal" ? [] : extractableFields(c.input.kind, c.input.definitions ?? []);
 }
 
 function stepReady(c: Extract<EvalCase, { capability: "automation_summary" | "automation_classify" }>): AiStepReady {
@@ -103,6 +114,11 @@ export function evalOutcome(c: EvalCase, result: AiResult): EvalOutcome {
     case "automation_draft": {
       const draft = parseAutomationDraft(result.text, EVAL_LOOKUPS, automationDraftInput(c.input.sentence, EVAL_LOOKUPS).catalog, EVAL_ME);
       return typeof draft === "string" ? { failure: "no_draft" } : { draft };
+    }
+    case "call_notes_summary":
+    case "call_notes_fields": {
+      const answer = parseCallNotes(result.text, callFields(c), EVAL_TODAY);
+      return answer === null ? { failure: "no_answer" } : { text: answer.summary, fields: answer.fields, tasks: answer.tasks };
     }
     case "automation_summary":
     case "automation_classify": {
@@ -173,6 +189,23 @@ export function runCheck(check: EvalCheck, outcome: EvalOutcome): string | null 
       return outcome.draft?.initial.actions.some((a) => a.type === check.type) ? `noAction:${check.type}` : null;
     case "maxActions":
       return (outcome.draft?.initial.actions.length ?? 0) <= check.max ? null : "maxActions";
+    case "taskCount": {
+      const count = outcome.tasks?.length ?? 0;
+      return count >= (check.min ?? 0) && count <= (check.max ?? Number.MAX_SAFE_INTEGER) ? null : `taskCount:${count}`;
+    }
+    case "task":
+      return (outcome.tasks ?? []).some(
+        (t) =>
+          (check.type === undefined || t.type === check.type) &&
+          (check.due === undefined || t.dueDate === check.due) &&
+          (check.titleAny === undefined || check.titleAny.some((v) => fold(t.title).includes(fold(v)))),
+      )
+        ? null
+        : `task:${check.type ?? "any"}`;
+    case "tasksExclude": {
+      const hit = check.values.find((v) => (outcome.tasks ?? []).some((t) => fold(t.title).includes(fold(v))));
+      return hit ? `tasksExclude:${hit}` : null;
+    }
   }
 }
 
