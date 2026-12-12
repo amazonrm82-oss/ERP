@@ -1,5 +1,7 @@
 // AUT-05: the builder's conditions: "or" groups, a condition on a linked record, working hours and the weekday.
 // Stored shape and engine rule: migration automation_conditions and condition-match.ts.
+// Owner (727) ג: "answered / not answered" of a lead rule ({kind: "answered", value: true|false}, migration
+// automation_answered_condition), on the lead itself only.
 
 import type { Json } from "@/lib/database.types";
 
@@ -49,6 +51,19 @@ export const WEEKDAYS = ["א׳", "ב׳", "ג׳", "ד׳", "ה׳", "ו׳", "ש׳"]
 
 const isTimeKey = (key: string) => TIME_CONDITIONS.some((t) => t.key === key);
 
+/**
+ * Owner (727) ג: whether a person answered the lead (the waiting-leads rule: a non-private contact entry a person logged,
+ * app.lead_answered), judged when the rule runs, again after a wait and at a retry. Lead rules only, on the lead itself.
+ */
+export const ANSWERED_CONDITION = { key: "answered", label: "מענה לליד" } as const;
+export const ANSWERED_CHOICES = [
+  { value: "no", label: "הליד לא נענה" },
+  { value: "yes", label: "הליד נענה" },
+] as const;
+const isAnsweredKey = (key: string) => key === ANSWERED_CONDITION.key;
+/** The record types whose rules may test "answered" (on the record itself). */
+export const answeredOffered = (entity: Entity, on?: ConditionLink) => entity === "lead" && !on;
+
 /** The field conditions offered for a record type, on the record itself or on one linked record. */
 export function fieldConditionsFor(entity: Entity, on?: ConditionLink): ConditionOption[] {
   const target: Entity = on ?? entity;
@@ -56,7 +71,7 @@ export function fieldConditionsFor(entity: Entity, on?: ConditionLink): Conditio
 }
 
 export function knownConditionKey(key: string): boolean {
-  return isTimeKey(key) || CONDITIONS.some((c) => c.key === key);
+  return isTimeKey(key) || isAnsweredKey(key) || CONDITIONS.some((c) => c.key === key);
 }
 
 /** The weekday choice as stored in the builder: "0,2,4" -> [0, 2, 4] (sorted, unique, 0..6), or null when none is valid. */
@@ -85,6 +100,11 @@ function leafToDb(leaf: ConditionLeaf, entity: Entity, lookups: Lookups): Stored
     const days = weekdaysFrom(leaf.value);
     if (!days) return "יש לבחור לפחות יום אחד.";
     return { kind: "weekday", days };
+  }
+  if (isAnsweredKey(leaf.key)) {
+    if (!answeredOffered(entity, leaf.on)) return "התנאי \"מענה לליד\" חל רק באוטומציה של לידים, על הליד עצמו.";
+    if (leaf.value !== "yes" && leaf.value !== "no") return "יש לבחור אם הליד נענה או לא.";
+    return { kind: "answered", value: leaf.value === "yes" };
   }
   if (leaf.on && !LINKS_FOR[entity].includes(leaf.on)) return "הרשומה המקושרת לא מתאימה לסוג הרשומה.";
   const option = CONDITIONS.find((c) => c.key === leaf.key);
@@ -136,6 +156,7 @@ const linkOf = (value: unknown): ConditionLink | undefined =>
 function leafFromDb(c: DbCondition, entity: Entity): ConditionLeaf | null {
   if (c.kind === "hours") return c.value === "in" || c.value === "out" ? { key: "hours", value: c.value } : null;
   if (c.kind === "weekday") return Array.isArray(c.days) ? { key: "weekday", value: c.days.map(String).join(",") } : null;
+  if (c.kind === "answered") return typeof c.value === "boolean" && answeredOffered(entity) ? { key: "answered", value: c.value ? "yes" : "no" } : null;
   const on = linkOf(c.on);
   if (c.on !== undefined && (!on || !LINKS_FOR[entity].includes(on))) return null;
   const option = CONDITIONS.find((o) => o.field === c.field && o.op === c.op && o.entities.includes(on ?? entity));
@@ -167,6 +188,10 @@ function describeLeaf(c: DbCondition, lookups: Lookups): string {
   if (c.kind === "weekday") {
     const days = Array.isArray(c.days) ? c.days.filter((d): d is number => typeof d === "number" && d >= 0 && d <= 6) : [];
     return days.length === 1 ? `ביום ${WEEKDAYS[days[0]]}` : `בימים ${days.map((d) => WEEKDAYS[d]).join(", ")}`;
+  }
+  if (c.kind === "answered") {
+    if (typeof c.value !== "boolean") return "תנאי לא מוכר";
+    return ANSWERED_CHOICES.find((choice) => choice.value === (c.value ? "yes" : "no"))!.label;
   }
   const option = CONDITIONS.find((o) => o.field === c.field && o.op === c.op);
   if (!option) return "תנאי לא מוכר";
@@ -211,6 +236,8 @@ export function fitConditions(items: ConditionItem[], entity: Entity): Condition
   const fits = (leaf: ConditionLeaf) =>
     isTimeKey(leaf.key)
       ? !leaf.on
+      : isAnsweredKey(leaf.key)
+      ? answeredOffered(entity, leaf.on)
       : (!leaf.on || LINKS_FOR[entity].includes(leaf.on)) && fieldConditionsFor(entity, leaf.on).some((c) => c.key === leaf.key);
   return items.flatMap((item): ConditionItem[] => {
     if (!isGroup(item)) return fits(item) ? [item] : [];

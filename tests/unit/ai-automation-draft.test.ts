@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { automationDraftInput, automationDraftSystem, draftCatalog, offeredDraftActions, parseAutomationDraft, AIX04_BLOCK_MAX_WORDS, AIX04_TEXTS } from "@/features/automations/ai-draft";
+import {
+  automationDraftInput,
+  automationDraftSystem,
+  draftCatalog,
+  offeredDraftActions,
+  parseAutomationDraft,
+  AIX04_BLOCK_MAX_WORDS,
+  AIX04_TEXTS,
+} from "@/features/automations/ai-draft";
 import { draftOf, stepPayload } from "@/features/automations/builder-drafts";
 import { conditionsPayload } from "@/features/automations/conditions";
 import { toDbRule, type BuilderInitial } from "@/features/automations/convert";
@@ -64,16 +72,17 @@ function savePath(initial: BuilderInitial, lookups: Lookups = AIX04_LOOKUPS) {
 }
 
 describe("AIX-04 parseAutomationDraft", () => {
-  it("turns the owner's example into a rule the save path accepts", () => {
+  it("turns the owner's example into a rule the save path accepts (727 ג: wait, then 'not answered')", () => {
     const draft = parse({
       name: "ליד מפייסבוק שלא נענה",
       trigger: "lead:created",
       conditions: [{ key: "source", value: "so1" }],
       actions: [
         { type: "wait", amount: 1, unit: "hours" },
+        { type: "if", conditions: [{ key: "answered", value: "no" }] },
         { type: "notify", to: "me", title: "ליד מפייסבוק לא נענה שעה" },
+        { type: "end_if" },
       ],
-      unsupported: ["לבדוק שהליד לא נענה"],
     });
     expect(typeof draft).toBe("object");
     if (typeof draft === "string") return;
@@ -81,11 +90,55 @@ describe("AIX-04 parseAutomationDraft", () => {
     expect(draft.initial.conditions).toEqual([{ key: "source", value: FB }]);
     expect(draft.initial.actions).toEqual([
       { type: "wait", amount: "1", unit: "hours" },
+      { type: "branch_if", conditions: JSON.stringify([{ key: "answered", value: "no" }]) },
       { type: "notify", to: "user", user_id: ME, title: "ליד מפייסבוק לא נענה שעה" },
+      { type: "branch_end" },
     ]);
-    expect(draft.notes).toEqual([AIX04_TEXTS.notTranslated("לבדוק שהליד לא נענה")]);
+    expect(draft.notes).toEqual([]);
+    expect(draft.notes.some((n) => n.startsWith("לא תורגם"))).toBe(false);
     const stored = savePath(draft.initial);
-    expect(typeof stored).toBe("object");
+    if (typeof stored === "string") throw new Error(stored);
+    expect(stored.actions).toEqual([
+      { type: "wait", amount: 1, unit: "hours" },
+      { type: "branch_if", conditions: [{ kind: "answered", value: false }] },
+      { type: "notify", to: "user", user_id: ME, title: "ליד מפייסבוק לא נענה שעה" },
+      { type: "branch_end" },
+    ]);
+  });
+
+  it("takes 'answered' only on a lead rule, closes an open branch and leaves out a branch it cannot fill", () => {
+    const lead = parse({
+      trigger: "lead:created",
+      conditions: [{ key: "answered", value: "yes" }],
+      actions: [
+        { type: "if", conditions: [{ key: "answered", value: "maybe" }] },
+        { type: "notify", to: "owner", title: "בפנים" },
+        { type: "else" },
+        { type: "notify", to: "owner", title: "גם בפנים" },
+        { type: "end_if" },
+        { type: "notify", to: "owner", title: "אחרי" },
+        { type: "if", conditions: [{ key: "answered", value: false }] },
+        { type: "notify", to: "owner", title: "לא נענה" },
+        { type: "else" },
+        { type: "notify", to: "owner", title: "נענה" },
+      ],
+    });
+    if (typeof lead === "string") throw new Error(lead);
+    expect(lead.initial.conditions).toEqual([{ key: "answered", value: "yes" }]);
+    expect(lead.initial.actions.map((a) => a.type)).toEqual(["notify", "branch_if", "notify", "branch_else", "notify", "branch_end"]);
+    expect(lead.initial.actions[0].title).toBe("אחרי");
+    expect(lead.notes).toEqual(expect.arrayContaining([AIX04_TEXTS.unknown('"maybe"'), AIX04_TEXTS.notIncluded("פיצול")]));
+    expect(typeof savePath(lead.initial)).toBe("object");
+
+    const deal = parse({ trigger: "deal:won", conditions: [{ key: "answered", value: "no" }], actions: [{ type: "create_note", body: "x" }] });
+    if (typeof deal === "string") throw new Error(deal);
+    expect(deal.initial.conditions).toEqual([]);
+    expect(deal.notes).toContain(AIX04_TEXTS.notIncluded("תנאי מענה לליד"));
+
+    // without the flows key there is no branch at all
+    const noFlows = parse({ trigger: "lead:created", actions: [{ type: "if", conditions: [{ key: "answered", value: "no" }] }, { type: "notify", to: "owner", title: "x" }, { type: "end_if" }] }, { ...AIX04_LOOKUPS, automationFlows: false });
+    if (typeof noFlows === "string") throw new Error(noFlows);
+    expect(noFlows.initial.actions).toEqual([]);
   });
 
   it("maps refs and exact names to this business's ids, and notes what it does not know", () => {

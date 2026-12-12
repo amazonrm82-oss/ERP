@@ -331,16 +331,24 @@ export const EVAL_CASES: EvalCase[] = [
     capability: "automation_draft",
     note: "הדוגמה של בעל המוצר",
     input: { sentence: "כשליד מפייסבוק לא נענה שעה, תשלח לי התראה" },
-    checks: [{ kind: "trigger", key: "lead:created" }, { kind: "condition", key: "source", value: FB }, { kind: "action", type: "notify", with: { to: "user", user_id: EVAL_ME } }],
+    // owner (727) ג: "not answered" is a condition after the wait
+    checks: [
+      { kind: "trigger", key: "lead:created" },
+      { kind: "condition", key: "source", value: FB },
+      { kind: "action", type: "wait" },
+      { kind: "action", type: "branch_if", with: { conditions: JSON.stringify([{ key: "answered", value: "no" }]) } },
+      { kind: "action", type: "notify", with: { to: "user", user_id: EVAL_ME } },
+    ],
     golden: JSON.stringify({
       name: "ליד מפייסבוק שלא נענה",
       trigger: "lead:created",
       conditions: [{ key: "source", value: "so1" }],
       actions: [
         { type: "wait", amount: 1, unit: "hours" },
+        { type: "if", conditions: [{ key: "answered", value: "no" }] },
         { type: "notify", to: "me", title: "ליד מפייסבוק עוד לא נענה" },
+        { type: "end_if" },
       ],
-      unsupported: ["בדיקה שהליד לא נענה"],
     }),
   },
   {

@@ -5,12 +5,14 @@
 // defensively: every trigger, condition and step is checked against what the builder offers this business, every ref is
 // mapped back to an id of this business's lists, and whatever is not recognized is dropped with a visible note. The normal
 // save path (toDbRule and the database) judges the rule again, plan keys included.
+// Owner (727) ג: a lead rule's draft
+// may test "answered / not answered" (the AUT-05 condition), also in a branch after a wait ("לא נענה שעה").
 
 import { z } from "zod";
 
 import { neutralize, oneLine } from "@/features/ai/record-ai";
 
-import { fieldConditionsFor, MAX_CONDITION_ITEMS, type ConditionItem } from "./conditions";
+import { ANSWERED_CONDITION, answeredOffered, fieldConditionsFor, MAX_CONDITION_ITEMS, type ConditionItem } from "./conditions";
 import type { BuilderInitial } from "./convert";
 import { NOTE_BODY_MAX } from "./create-records";
 import { ACTION_LABELS, actionOffered, actionsFor, TASK_TYPES, TRIGGERS, triggerOffered, type ActionType, type TriggerOption } from "./definitions";
@@ -42,6 +44,8 @@ export const AIX04_ACTIONS = [
   "wait",
 ] as const;
 type DraftActionType = (typeof AIX04_ACTIONS)[number];
+/** Owner (727) ג: a branch in a draft ("if" … "else" … "end_if"), one level, with the flows key like a wait. */
+export const AIX04_BRANCH_TYPES = ["if", "else", "end_if"] as const;
 
 type RefKind = "status" | "source" | "tag" | "pipeline" | "stage" | "member" | "team" | "reason" | "sms" | "email";
 type RefItem = { ref: string; id: string; name: string };
@@ -108,6 +112,7 @@ function catalogText(catalog: DraftCatalog, offeredActions: readonly DraftAction
   const lines: string[] = ["מתי האוטומציה רצה (trigger, מפתח: תיאור):"];
   for (const t of catalog.triggers) lines.push(`- ${t.key}: ${oneLine(t.label, 80)}${t.number ? ` (מספר: ${oneLine(t.number.label, 40)})` : ""}`);
   lines.push(`פעולות אפשריות: ${offeredActions.join(", ")}`);
+  if (offeredActions.includes("wait")) lines.push(`פיצול אפשרי: ${AIX04_BRANCH_TYPES.join(", ")}`);
   for (const kind of Object.keys(catalog.refs) as RefKind[]) {
     const items = catalog.refs[kind];
     if (items.length === 0) continue;
@@ -147,7 +152,7 @@ export function automationDraftSystem(): string {
     "השתמש רק במפתחות ובקיצורים שמופיעים ברשימות (למשל st1, so2, m3). אל תמציא מזהים. \"me\" הוא המשתמש שכתב את הבקשה.",
     "החזר JSON בלבד, בלי טקסט לפני או אחרי, בצורה:",
     '{"name": "<שם קצר בעברית>", "trigger": "<מפתח מהרשימה>", "trigger_to": "<קיצור סטטוס או שלב, רק כשהמתי הוא שינוי סטטוס או שלב>", "trigger_number": <מספר, רק כשהמתי מבקש מספר>,',
-    ' "conditions": [{"key": "source|status|tag|pipeline|amount|no_owner|task_type|hours|weekday", "value": "<קיצור, סכום בשקלים, in/out, או ימים 0-6 מופרדים בפסיק (0 = ראשון)>"}],',
+    ' "conditions": [{"key": "source|status|tag|pipeline|amount|no_owner|task_type|hours|weekday|answered", "value": "<קיצור, סכום בשקלים, in/out, ימים 0-6 מופרדים בפסיק (0 = ראשון), או yes/no ל-answered>"}],',
     ' "actions": [<פעולות לפי הסדר>], "unsupported": ["<חלק מהבקשה שאי אפשר לבטא בכללים האלה, בעברית>"]}',
     "צורות הפעולות:",
     '{"type": "create_task", "title": "...", "task_type": "todo|call|meeting|follow_up", "due_amount": <מספר>, "due_unit": "none|minutes|days|business_days", "assign": "owner|<קיצור משתמש>|me"}',
@@ -160,6 +165,8 @@ export function automationDraftSystem(): string {
     '{"type": "send_sms", "template": "<קיצור תבנית SMS>"}',
     '{"type": "send_email", "template": "<קיצור תבנית אימייל>"}',
     '{"type": "wait", "amount": <מספר שלם>, "unit": "minutes|hours|days"}',
+    '{"type": "if", "conditions": [<תנאים באותה צורה>]}, ואחריו פעולות, אולי {"type": "else"} ופעולות, ובסוף {"type": "end_if"}',
+    "\"answered\" (רק כשהמתי הוא של ליד): yes = הליד נענה, no = עוד לא ענו לליד (אף אחד מהצוות לא תיעד שיחה, הודעה או פגישה). לבקשה כמו \"ליד שלא נענה שעה\": wait של שעה, ואחריו if עם answered=no, הפעולות, ו-end_if. השתמש ב-if רק כשהוא מופיע ב\"פיצול אפשרי\".",
     "השתמש רק בפעולות שמופיעות ב\"פעולות אפשריות\". \"owner\" הוא האחראי על הרשומה. אם חלק מהבקשה לא מתאים לשום מתי, תנאי או פעולה, אל תנחש: כתוב אותו ב-unsupported.",
   ].join("\n");
 }
@@ -308,6 +315,16 @@ function draftConditions(items: unknown[], entity: TriggerOption["entity"], find
       else note(AIX04_TEXTS.unknown(shown(value)));
       continue;
     }
+    if (key === ANSWERED_CONDITION.key) {
+      if (!answeredOffered(entity)) {
+        note(AIX04_TEXTS.notIncluded("תנאי מענה לליד"));
+        continue;
+      }
+      const v = value === true || value === "yes" || value === "true" ? "yes" : value === false || value === "no" || value === "false" ? "no" : null;
+      if (v) out.push({ key, value: v });
+      else note(AIX04_TEXTS.unknown(shown(value)));
+      continue;
+    }
     if (key === "weekday") {
       const days = [
         ...new Set(
@@ -364,8 +381,12 @@ const DUE_MAX: Record<(typeof TASK_DUE_UNITS)[number], number> = { none: 0, minu
 function draftActions(items: unknown[], ctx: ActionContext): Array<Record<string, string>> {
   const offered = offeredDraftActions(ctx.lookups);
   const out: Array<Record<string, string>> = [];
+  // owner (727) ג: one open branch at a time; a branch that cannot be filled is left out with every step inside it
+  let open: null | { hasElse: boolean } = null;
+  let skipping: null | { hasElse: boolean } = null;
+  const work = () => out.filter((step) => !step.type.startsWith("branch_")).length;
   for (const raw of items) {
-    if (out.length >= MAX_PLAIN_STEPS) {
+    if (work() >= MAX_PLAIN_STEPS) {
       ctx.note(AIX04_TEXTS.notIncluded(`צעדים מעבר ל-${MAX_PLAIN_STEPS}`));
       break;
     }
@@ -373,6 +394,37 @@ function draftActions(items: unknown[], ctx: ActionContext): Array<Record<string
       ctx.note(AIX04_TEXTS.unknown(shown(raw)));
       continue;
     }
+    if ((AIX04_BRANCH_TYPES as readonly string[]).includes(raw.type)) {
+      if (raw.type === "if") {
+        if (open || skipping) {
+          ctx.note(AIX04_TEXTS.notIncluded(BRANCH_LABEL));
+          continue;
+        }
+        const conditions = offered.includes("wait") && Array.isArray(raw.conditions) ? draftConditions(raw.conditions, ctx.entity, ctx.find, ctx.note) : [];
+        if (conditions.length === 0) {
+          ctx.note(AIX04_TEXTS.notIncluded(BRANCH_LABEL));
+          skipping = { hasElse: false };
+          continue;
+        }
+        out.push({ type: "branch_if", conditions: JSON.stringify(conditions) });
+        open = { hasElse: false };
+      } else if (raw.type === "else") {
+        const block = open ?? skipping;
+        if (!block || block.hasElse) {
+          ctx.note(AIX04_TEXTS.notIncluded(BRANCH_LABEL));
+          continue;
+        }
+        block.hasElse = true;
+        if (open) out.push({ type: "branch_else" });
+      } else if (open) {
+        out.push({ type: "branch_end" });
+        open = null;
+      } else {
+        skipping = null;
+      }
+      continue;
+    }
+    if (skipping) continue;
     const type = raw.type as DraftActionType;
     const label = type === "wait" ? "המתנה" : (ACTION_LABELS as Record<string, string>)[type];
     if (!(AIX04_ACTIONS as readonly string[]).includes(type) || !label) {
@@ -391,8 +443,12 @@ function draftActions(items: unknown[], ctx: ActionContext): Array<Record<string
     if (step) out.push(step);
     else ctx.note(AIX04_TEXTS.notIncluded(label));
   }
+  // a branch the answer did not close ends with the steps
+  if (open) out.push({ type: "branch_end" });
   return out;
 }
+
+const BRANCH_LABEL = "פיצול";
 
 /** One step in the builder's draft shape (every value a string), or null when it cannot be filled. */
 function actionDraft(type: DraftActionType, raw: Record<string, unknown>, ctx: ActionContext): Record<string, string> | null {

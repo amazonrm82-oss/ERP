@@ -5,6 +5,9 @@ import { Checkbox, Select, SelectField, TextField } from "@/components/ui/field"
 
 import type { ConditionLink } from "../condition-match";
 import {
+  ANSWERED_CHOICES,
+  ANSWERED_CONDITION,
+  answeredOffered,
   countLeaves,
   fieldConditionsFor,
   HOURS_CHOICES,
@@ -77,7 +80,7 @@ export function ConditionsEditor({
             value={leaf.key}
             onChange={(e) => {
               const key = e.target.value;
-              change({ key, value: key === "hours" ? "in" : "", ...(leaf.on ? { on: leaf.on } : {}) });
+              change({ key, value: key === "hours" ? "in" : key === ANSWERED_CONDITION.key ? "no" : "", ...(leaf.on ? { on: leaf.on } : {}) });
             }}
           >
             {options.map((option) => (
@@ -85,6 +88,7 @@ export function ConditionsEditor({
                 {option.label}
               </option>
             ))}
+            {answeredOffered(entity, leaf.on) ? <option value={ANSWERED_CONDITION.key}>{ANSWERED_CONDITION.label}</option> : null}
             {timeAllowed
               ? TIME_CONDITIONS.map((option) => (
                   <option key={option.key} value={option.key}>
@@ -108,6 +112,17 @@ export function ConditionsEditor({
       return (
         <SelectField label={valueLabel} hideLabel value={leaf.value} onChange={(e) => set(e.target.value)} controlSize="sm">
           {HOURS_CHOICES.map((choice) => (
+            <option key={choice.value} value={choice.value}>
+              {choice.label}
+            </option>
+          ))}
+        </SelectField>
+      );
+    }
+    if (leaf.key === ANSWERED_CONDITION.key) {
+      return (
+        <SelectField label={valueLabel} hideLabel value={leaf.value} onChange={(e) => set(e.target.value)} controlSize="sm">
+          {ANSWERED_CHOICES.map((choice) => (
             <option key={choice.value} value={choice.value}>
               {choice.label}
             </option>

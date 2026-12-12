@@ -54,5 +54,13 @@
   {"name": "number value compares as text", "conditions": [{"field": "probability", "op": "eq", "value": 50}], "records": {"self": {"probability": 50}}, "ctx": {}, "expected": true},
   {"name": "a text value with a fraction against a whole number", "conditions": [{"field": "amount_agorot", "op": "eq", "value": "1.0"}], "records": {"self": {"amount_agorot": 1}}, "ctx": {}, "expected": false},
   {"name": "a text value against the same whole number", "conditions": [{"field": "amount_agorot", "op": "eq", "value": "1"}], "records": {"self": {"amount_agorot": 1}}, "ctx": {}, "expected": true},
-  {"name": "gte with a fraction in the value", "conditions": [{"field": "amount_agorot", "op": "gte", "value": "0.5"}], "records": {"self": {"amount_agorot": 1}}, "ctx": {}, "expected": true}
+  {"name": "gte with a fraction in the value", "conditions": [{"field": "amount_agorot", "op": "gte", "value": "0.5"}], "records": {"self": {"amount_agorot": 1}}, "ctx": {}, "expected": true},
+  {"name": "answered, asked answered", "conditions": [{"kind": "answered", "value": true}], "records": {"self": {}}, "ctx": {"answered": true}, "expected": true},
+  {"name": "answered, asked not answered", "conditions": [{"kind": "answered", "value": false}], "records": {"self": {}}, "ctx": {"answered": true}, "expected": false},
+  {"name": "not answered, asked not answered", "conditions": [{"kind": "answered", "value": false}], "records": {"self": {}}, "ctx": {"answered": false}, "expected": true},
+  {"name": "answered unknown (not a lead)", "conditions": [{"kind": "answered", "value": false}], "records": {"self": {}}, "ctx": {}, "expected": false},
+  {"name": "answered with a text value", "conditions": [{"kind": "answered", "value": "false"}], "records": {"self": {}}, "ctx": {"answered": false}, "expected": false},
+  {"name": "answered with no value", "conditions": [{"kind": "answered"}], "records": {"self": {}}, "ctx": {"answered": false}, "expected": false},
+  {"name": "not answered or a tag", "conditions": [{"any": [{"kind": "answered", "value": false}, {"field": "tag_ids", "op": "has_tag", "value": "vip"}]}], "records": {"self": {"tag_ids": []}}, "ctx": {"answered": false}, "expected": true},
+  {"name": "not answered and a source", "conditions": [{"kind": "answered", "value": false}, {"field": "source_id", "op": "eq", "value": "s1"}], "records": {"self": {"source_id": "s2"}}, "ctx": {"answered": false}, "expected": false}
 ]
