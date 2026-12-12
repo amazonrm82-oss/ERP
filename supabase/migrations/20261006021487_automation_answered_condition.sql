@@ -6,7 +6,7 @@
 -- * "Answered" is the one existing rule (the waiting-leads screen, src/features/leads/waiting.ts; the response-time check
 --   app.check_lead_responses; the reports' app.contact_types()): an activity on the lead of a contact type that a person
 --   logged (created_by set) and that is not private. app.lead_answered(org, lead) states it once (definer, no grants);
---   test 466 compares it with check_lead_responses's predicate and the TS list CONTACT_TYPES.
+--   test 471 compares it with check_lead_responses's predicate and the TS list CONTACT_TYPES.
 -- * app.automation_conditions_match works it out at the time of the call, only when an item asks and only for a lead of
 --   the record's own business; for any other record the item does not hold. So it is judged when the run starts, again at
 --   an AUT-06 retry, at a branch, at each check of an until-wait, and after a wait (app.automation_resume_wait's
@@ -14,7 +14,8 @@
 --   weekday are now worked out only when an hours or weekday item asks (before, any "kind" item asked; same answers).
 -- * app.automation_condition_item (the pure rule; = conditionTreeMatch() in src/features/automations/condition-match.ts,
 --   shared fixture tests/unit/fixtures/automation-conditions.json) and app.automation_condition_item_ok (the shape a person
---   may save) learn the new kind. Old stored conditions are judged exactly as before.
+--   may save) learn the new kind. Old stored conditions are judged exactly as before; the shape check answers exactly as
+--   020785 for hours and weekday items (a NULL included), and is strict only for the new kind.
 -- Redefined (020785's bodies plus the lines marked 021487): app.automation_condition_item,
 -- app.automation_conditions_match, app.automation_condition_item_ok. New: app.lead_answered.
 -- Every statement is safe to run twice. No drops, no row removal.
@@ -177,18 +178,18 @@ begin
     return true;
   end if;
   if p_item ? 'kind' then
-    -- 021487: a missing value or list is not a shape (coalesce; before, a weekday item without days was let through)
-    return coalesce(case p_item ->> 'kind'
+    return case p_item ->> 'kind'
       when 'hours' then p_item ->> 'value' in ('in', 'out')
       when 'weekday' then jsonb_typeof(p_item -> 'days') = 'array'
         and jsonb_array_length(p_item -> 'days') between 1 and 7
         and not exists (select 1 from jsonb_array_elements(p_item -> 'days') d
                          where jsonb_typeof(d) <> 'number' or d::text !~ '^[0-6]$')
         and (select count(distinct d) from jsonb_array_elements(p_item -> 'days') d) = jsonb_array_length(p_item -> 'days')
-      -- 021487 (owner (727) ג): {kind: answered, value: true|false}, on the record itself
-      when 'answered' then jsonb_typeof(p_item -> 'value') = 'boolean' and not p_item ? 'on'
+      -- 021487 (owner (727) ג): {kind: answered, value: true|false}, on the record itself; strict (never null), while
+      -- hours and weekday keep 020785's answers exactly (a stored rule's old items must stay updatable)
+      when 'answered' then coalesce(jsonb_typeof(p_item -> 'value') = 'boolean' and not p_item ? 'on', false)
       else false
-    end, false);
+    end;
   end if;
   -- a value is text (the builder writes text; a JSON number would compare by PostgreSQL's own number text, which the TS
   -- mirror cannot see after JSON parsing); a number comparison needs a value that is a number

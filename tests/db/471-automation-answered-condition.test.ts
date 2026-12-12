@@ -128,6 +128,30 @@ describe("automation condition: the lead was answered (727 ג)", () => {
     expect(branch.hint).toMatch(/^automation:/);
   });
 
+  it("the shape check is strict only for 'answered': old hours/weekday items answer as in 020785", async () => {
+    const ok = (conditions: unknown) =>
+      asAdmin(
+        async (q) =>
+          (
+            await one<{ r: boolean | null }>(q, "select app.automation_actions_ok($1::jsonb) as r", [
+              JSON.stringify([{ type: "branch_if", conditions }, setField("x"), { type: "branch_end" }]),
+            ])
+          ).r,
+      );
+    const item = (it: unknown) =>
+      asAdmin(async (q) => (await one<{ r: boolean | null }>(q, "select app.automation_condition_item_ok($1::jsonb, true) as r", [JSON.stringify(it)])).r);
+    // a malformed old item keeps 020785's NULL, which the checks let through (a stored rule stays updatable)
+    expect(await item({ kind: "hours" })).toBeNull();
+    expect(await item({ kind: "weekday" })).toBeNull();
+    expect(await ok([{ kind: "hours" }])).toBe(true);
+    // the new kind is strict
+    expect(await item({ kind: "answered" })).toBe(false);
+    expect(await item({ kind: "answered", value: "no" })).toBe(false);
+    expect(await item({ kind: "answered", value: false })).toBe(true);
+    expect(await ok([{ kind: "answered" }])).toBe(false);
+    expect(await ok([{ kind: "answered", value: false }])).toBe(true);
+  });
+
   it("after a wait, a branch on 'not answered' runs only for a lead nobody answered meanwhile", async () => {
     const auto = await rule([
       { type: "wait", amount: 1, unit: "hours" },
