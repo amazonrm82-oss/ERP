@@ -23,12 +23,46 @@ export const AI_STEP_MODE_LABELS: Record<AiStepMode, string> = {
 export const AI_STEP_NOT_IN_PLAN =
   "צעדי AI באוטומציות אינם כלולים בחבילה הנוכחית. בעלי העסק רואים את השימוש ב\"הגדרות > חבילה ושימוש\", ושם גם איך מגדילים את החבילה.";
 
-/** The fields a mode may write on a record type: active, of the mode's types, never unique or read-only. */
-export function aiStepTargetFields(entity: Entity, mode: AiStepMode, fields: Partial<Record<string, FieldDefinition[]>>): FieldDefinition[] {
+/** A tag's name limit (the tags' check, after trim); a classification's option becomes a tag (= app.ai_step_option_too_long). */
+export const AI_STEP_TAG_NAME_MAX = 40;
+
+/** AUT-14 (724) ג: a select/status field with an option a tag cannot be named by (over 40 characters after trim). */
+export function aiStepOptionTooLong(field: Pick<FieldDefinition, "options">): boolean {
+  return (field.options ?? []).some((option) => [...option.trim()].length > AI_STEP_TAG_NAME_MAX);
+}
+
+export const AI_STEP_OPTION_TOO_LONG = `לשדה הזה יש אפשרות ארוכה מ-${AI_STEP_TAG_NAME_MAX} תווים, ולכן אי אפשר לבחור אותו לסיווג: הסיווג נשמר גם כתגית, ושם של תגית הוא עד ${AI_STEP_TAG_NAME_MAX} תווים. אפשר לקצר את האפשרויות בהגדרות השדות.`;
+
+/**
+ * The fields a mode may write on a record type: active, of the mode's types, never unique or read-only; for a
+ * classification also never a field with an option over 40 characters (724 ג), unless it is `keep`, the step's stored
+ * target (a stored step keeps its field, the database does not judge it again).
+ */
+export function aiStepTargetFields(
+  entity: Entity,
+  mode: AiStepMode,
+  fields: Partial<Record<string, FieldDefinition[]>>,
+  keep?: string,
+): FieldDefinition[] {
   if (!AI_STEP_ENTITIES.includes(entity)) return [];
   return (fields[entity] ?? []).filter(
-    (field) => field.isActive && AI_STEP_FIELD_TYPES[mode].includes(field.type) && !field.isUnique && !field.isReadOnly,
+    (field) =>
+      field.isActive &&
+      AI_STEP_FIELD_TYPES[mode].includes(field.type) &&
+      !field.isUnique &&
+      !field.isReadOnly &&
+      (mode !== "classify" || !aiStepOptionTooLong(field) || keep === `cf:${field.key}`),
   );
+}
+
+/** Whether the rule as stored holds exactly this step (= the trigger's "a step the rule already held"). */
+function storedStepHeld(stored: readonly unknown[] | undefined, step: Record<string, Json>): boolean {
+  const same = (a: unknown) => {
+    if (!a || typeof a !== "object" || Array.isArray(a)) return false;
+    const entries = Object.entries(a as Record<string, unknown>);
+    return entries.length === Object.keys(step).length && entries.every(([key, value]) => step[key] === value);
+  };
+  return (stored ?? []).some(same);
 }
 
 /** The guidance as it may be stored (= the database's shape: \r\n folded, trimmed, no control character but \n), or null. */
@@ -44,14 +78,16 @@ export function cleanAiStepInstructions(raw: string | undefined): string | null 
 export function aiStepAction(
   entity: Entity,
   input: { mode: AiStepMode; target: string; instructions?: string },
-  lookups: { aiAutomation?: boolean; fields: Partial<Record<string, FieldDefinition[]>> },
+  // storedActions: the rule's steps as saved (an edit), so a stored classification keeps a field that gained a long option
+  lookups: { aiAutomation?: boolean; fields: Partial<Record<string, FieldDefinition[]>>; storedActions?: readonly unknown[] },
 ): Record<string, Json> | string {
   if (!lookups.aiAutomation) return AI_STEP_NOT_IN_PLAN;
   if (!AI_STEP_ENTITIES.includes(entity)) return "צעד AI מתאים רק לאוטומציה של לידים, אנשי קשר או עסקאות.";
   if (input.mode === "classify" && input.target === "note") return "סיווג נשמר בשדה בחירה. יש לבחור שדה.";
   if (input.target !== "note") {
     const key = input.target.startsWith("cf:") ? input.target.slice(3) : "";
-    if (!aiStepTargetFields(entity, input.mode, lookups.fields).some((field) => field.key === key)) {
+    // the option length is judged below (724 ג), with its own message
+    if (!aiStepTargetFields(entity, input.mode, lookups.fields, input.target).some((field) => field.key === key)) {
       return input.mode === "classify"
         ? "יש לבחור שדה בחירה פעיל לסיווג."
         : "יש לבחור שדה טקסט פעיל לסיכום, או לשמור את הסיכום כהערה.";
@@ -59,7 +95,13 @@ export function aiStepAction(
   }
   const instructions = cleanAiStepInstructions(input.instructions);
   if (instructions === false) return `ההנחיה לצעד ה-AI עד ${AI_STEP_INSTRUCTIONS_MAX} תווים, בלי תווים מיוחדים.`;
-  return { type: "ai_step", mode: input.mode, target: input.target, ...(instructions ? { instructions } : {}) };
+  const step: Record<string, Json> = { type: "ai_step", mode: input.mode, target: input.target, ...(instructions ? { instructions } : {}) };
+  // AUT-14 (724) ג: a new or changed classification never names a field with an option over 40 characters
+  if (input.mode === "classify") {
+    const field = (lookups.fields[entity] ?? []).find((f) => `cf:${f.key}` === input.target);
+    if (field && aiStepOptionTooLong(field) && !storedStepHeld(lookups.storedActions, step)) return AI_STEP_OPTION_TOO_LONG;
+  }
+  return step;
 }
 
 /** A stored step -> the builder's values. */
@@ -74,6 +116,9 @@ export function aiStepDraft(action: Record<string, unknown>): Record<string, str
 
 /** AUT-14 (721) ג: a classification is also written as a tag on the record (= public.ai_step_record). */
 export const AI_STEP_TAG_NOTE = "הסיווג נשמר גם כתגית";
+
+/** AUT-14 (723) ג: a new classification removes the tag the step added for an earlier one of the same field. */
+export const AI_STEP_TAG_REPLACE_NOTE = "תגית שהצעד הוסיף בסיווג קודם של אותו שדה מוסרת בסיווג חדש; תגית שמישהו הוסיף ידנית נשארת.";
 
 /** `סיכום הרשומה, נשמר כהערה` for a rule's description. */
 export function describeAiStep(action: Record<string, unknown>, entity: Entity, fields: Partial<Record<string, FieldDefinition[]>>): string {

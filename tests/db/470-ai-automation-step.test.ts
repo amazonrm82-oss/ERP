@@ -47,7 +47,8 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.automation_ai_step_shape_ok": "24d1b7089fba87588d23f9ae54ff5da7",
   "public.ai_step_compose": "e5eb85976f9df7012cb74db91b7d3509",
   // (721) ג, migration 021485: a classification is also written as a tag (021483's body plus the marked lines)
-  "public.ai_step_record": "9c817815d324c7ee57f746231c2bfdf1",
+  // (723) ג, (725) ב, migration 021486: the step's own earlier tag of the field is removed; the note names the added tag
+  "public.ai_step_record": "04d8ff6b30ba6303501bd0e34b2402b0",
 };
 
 /**
@@ -291,7 +292,8 @@ describe("AI step in automations (AUT-14)", () => {
     const notes = await asAdmin(async (q) =>
       (await q<{ body: string; created_by: string | null }>("select body, created_by from public.activities where lead_id = any ($1) and type = 'automation_note'", [[lead, second.lead]])).rows,
     );
-    expect(notes).toEqual([{ body: "נוצר ב-AI: שדה mood סווג כ-חם", created_by: null }]);
+    // (725) ב: the tag the write added is named
+    expect(notes).toEqual([{ body: "נוצר ב-AI: שדה mood סווג כ-חם ונוספה התגית חם", created_by: null }]);
     await finish(second.job);
     expect(lead).not.toBe(second.lead);
     expect(auto).not.toBe(second.auto);
@@ -852,17 +854,25 @@ describe("AI step in automations (AUT-14)", () => {
       asAdmin((q) => one<{ level: string | null; tag_ids: string[] }>(q, "select custom_fields ->> 'level' as level, tag_ids from public.leads where id = $1", [lead]));
 
     beforeAll(async () => {
+      // room in the automations' AI cap for the runs below (20% of the month's credits)
+      await setQuota(1000);
       await own((q) =>
         q("insert into public.field_definitions (organization_id, object_type, key, label, field_type, options) values ($1, 'lead', 'level', 'דחיפות', 'select', $2)", [
           org,
           JSON.stringify(["Urgent", "Later"]),
         ]),
       );
-      // an option longer than a tag's name may be (40): set by the server, so the tag cannot be made
-      await asAdmin((q) =>
-        q("update public.field_definitions set options = options || jsonb_build_array($2::text) where organization_id = $1 and object_type = 'lead' and key = 'level'", [org, long]),
-      );
     });
+    // (724) ג: an option longer than a tag's name may be (40), added by the server after a rule was saved, and taken away
+    const longOption = (on: boolean) =>
+      asAdmin((q) =>
+        q(
+          on
+            ? "update public.field_definitions set options = options || jsonb_build_array($2::text) where organization_id = $1 and object_type = 'lead' and key = 'level'"
+            : "update public.field_definitions set options = options - $2::text where organization_id = $1 and object_type = 'lead' and key = 'level'",
+          [org, long],
+        ),
+      );
 
     it("a missing tag is made by the server and added in the same update as the field, as the rule's change", async () => {
       expect(await tagsNamed("Urgent")).toEqual([]);
@@ -935,15 +945,170 @@ describe("AI step in automations (AUT-14)", () => {
     });
 
     it("a tag that cannot be made never stops the field and the note: done, with the code on the log", async () => {
-      const { lead, auto, job } = await queued([{ type: "ai_step", mode: "classify", target: "cf:level" }]);
-      await compose(job);
-      expect(await record(job, "ok", long)).toEqual({ status: "done", code: "tag_too_long" });
+      // (724) ג: a stored rule whose field gained a long option since keeps running as 021485 does
+      const lead = await insertLead(owner.id, org, { full_name: `ליד ${++n}` });
+      const auto = await rule([{ type: "ai_step", mode: "classify", target: "cf:level" }]);
+      await longOption(true);
+      let job = undefined as unknown as Job;
+      try {
+        await runNow(auto, lead);
+        const jobs = await claim();
+        job = jobs.find((j) => j.payload.record_id === lead) as Job;
+        for (const other of jobs.filter((j) => j !== job)) await finish(other, false);
+        await compose(job);
+        expect(await record(job, "ok", long)).toEqual({ status: "done", code: "tag_too_long" });
+      } finally {
+        await longOption(false);
+      }
       expect(await leadRow(lead)).toEqual({ level: long, tag_ids: [] });
       expect(await tagsNamed(long)).toEqual([]);
       const notes = await asAdmin(async (q) => (await q<{ body: string }>("select body from public.activities where lead_id = $1 and type = 'automation_note'", [lead])).rows);
       expect(notes).toEqual([{ body: `נוצר ב-AI: דחיפות סווג כ-${long}` }]);
       expect((await runOf(auto, lead)).steps[0]).toMatchObject({ action: "ai_step", ai: "done", ai_code: "tag_too_long" });
       await finish(job);
+    });
+
+    const classifyAs = async (lead: string, option: string) => {
+      const job = await queueOn(lead);
+      await compose(job);
+      expect(await record(job, "ok", option)).toEqual({ status: "done" });
+      await finish(job);
+      return job;
+    };
+    const tagId = async (name: string) => {
+      const tags = await tagsNamed(name);
+      expect(tags).toHaveLength(1);
+      return tags[0];
+    };
+    const tracked = (lead: string) =>
+      asAdmin(async (q) =>
+        (await q<{ tag_id: string; active: boolean }>("select tag_id, released_at is null as active from app.ai_step_tags where record_id = $1 order by added_at, tag_id", [lead])).rows,
+      );
+    const lastNote = (lead: string) =>
+      asAdmin(async (q) => (await one<{ body: string }>(q, "select body from public.activities where lead_id = $1 and type = 'automation_note' order by created_at desc, id desc limit 1", [lead])).body);
+
+    it("(723) ג: a later classification into another option removes the tag the step added for that field, in the same update", async () => {
+      const lead = await insertLead(owner.id, org, { full_name: `ליד ${++n}` });
+      const other = await tagOf();
+      await asAdmin((q) => q("update public.leads set tag_ids = array[$2::uuid] where id = $1", [lead, other]));
+      await classifyAs(lead, "Urgent");
+      const urgent = await tagId("Urgent");
+      const later = await tagId("Later");
+      expect(await leadRow(lead)).toEqual({ level: "Urgent", tag_ids: [other, urgent.id] });
+      // (725) ב: the note names the tag by its stored name
+      expect(await lastNote(lead)).toBe(`נוצר ב-AI: דחיפות סווג כ-Urgent ונוספה התגית ${urgent.name.trim()}`);
+      expect(await tracked(lead)).toEqual([{ tag_id: urgent.id, active: true }]);
+
+      const job = await classifyAs(lead, "Later");
+      expect(await leadRow(lead)).toEqual({ level: "Later", tag_ids: [other, later.id] });
+      expect(await lastNote(lead)).toBe(`נוצר ב-AI: דחיפות סווג כ-Later ונוספה התגית ${later.name.trim()}`);
+      // one update, the rule's: the field and the tags together
+      const audit = await asAdmin((q) =>
+        one<{ changed: string[]; ai: Record<string, string> }>(
+          q,
+          "select (select array_agg(k order by k) from jsonb_object_keys(changes) k where k in ('custom_fields', 'tag_ids')) as changed, changes -> 'ai_step' as ai from public.audit_log where entity_type = 'leads' and entity_id = $1 and action = 'update' order by id desc limit 1",
+          [lead],
+        ),
+      );
+      expect(audit.changed).toEqual(["custom_fields", "tag_ids"]);
+      expect(audit.ai).toMatchObject({ run_id: job.payload.run_id });
+      const rows = await tracked(lead);
+      expect(rows).toEqual(expect.arrayContaining([{ tag_id: urgent.id, active: false }, { tag_id: later.id, active: true }]));
+      expect(rows).toHaveLength(2);
+
+      // back to Urgent: Later goes, Urgent is the step's again
+      await classifyAs(lead, "Urgent");
+      expect(await leadRow(lead)).toEqual({ level: "Urgent", tag_ids: [other, urgent.id] });
+      expect(await tracked(lead)).toEqual(expect.arrayContaining([{ tag_id: urgent.id, active: true }, { tag_id: later.id, active: false }]));
+    });
+
+    it("(723) ג: a tag a person put, named like an option, stays; the note does not say it was added", async () => {
+      const urgent = await tagId("Urgent");
+      const later = await tagId("Later");
+      const lead = await insertLead(owner.id, org, { full_name: `ליד ${++n}`, tag_ids: [urgent.id] });
+      await classifyAs(lead, "Urgent");
+      expect(await leadRow(lead)).toEqual({ level: "Urgent", tag_ids: [urgent.id] });
+      expect(await lastNote(lead)).toBe("נוצר ב-AI: דחיפות סווג כ-Urgent");
+      expect(await tracked(lead)).toEqual([]);
+      await classifyAs(lead, "Later");
+      expect(await leadRow(lead)).toEqual({ level: "Later", tag_ids: [urgent.id, later.id] });
+    });
+
+    it("(723) ג: a tag a person removed is the step's no more, so putting it back by hand keeps it", async () => {
+      const urgent = await tagId("Urgent");
+      const later = await tagId("Later");
+      const lead = await insertLead(owner.id, org, { full_name: `ליד ${++n}` });
+      await classifyAs(lead, "Urgent");
+      expect((await leadRow(lead)).tag_ids).toEqual([urgent.id]);
+      // a person takes the step's tag off; the next write sees it gone and releases it
+      await own((q) => q("select public.change_record_tags('leads', $1, $2, '{}'::uuid[], $3::uuid[])", [org, lead, [urgent.id]]));
+      await classifyAs(lead, "Later");
+      expect(await leadRow(lead)).toEqual({ level: "Later", tag_ids: [later.id] });
+      expect(await tracked(lead)).toEqual(expect.arrayContaining([{ tag_id: urgent.id, active: false }, { tag_id: later.id, active: true }]));
+      // the person puts it back: it is theirs now
+      await own((q) => q("select public.change_record_tags('leads', $1, $2, $3::uuid[], '{}'::uuid[])", [org, lead, [urgent.id]]));
+      await classifyAs(lead, "Later");
+      // change_record_tags keeps no order: compared as a set
+      const row = await leadRow(lead);
+      expect({ ...row, tag_ids: [...row.tag_ids].sort() }).toEqual({ level: "Later", tag_ids: [later.id, urgent.id].sort() });
+      expect(await tracked(lead)).toEqual(expect.arrayContaining([{ tag_id: urgent.id, active: false }, { tag_id: later.id, active: true }]));
+    });
+
+    it("(723) ג: only the same field's tags are removed", async () => {
+      await own((q) =>
+        q("insert into public.field_definitions (organization_id, object_type, key, label, field_type, options) values ($1, 'lead', 'temper', 'מזג', 'select', $2)", [
+          org,
+          JSON.stringify(["Calm", "Angry"]),
+        ]),
+      );
+      const lead = await insertLead(owner.id, org, { full_name: `ליד ${++n}` });
+      await classifyAs(lead, "Urgent");
+      const auto = await rule([{ type: "ai_step", mode: "classify", target: "cf:temper" }]);
+      for (const option of ["Calm", "Angry"]) {
+        await runNow(auto, lead);
+        const jobs = await claim();
+        const job = jobs.find((j) => j.payload.record_id === lead) as Job;
+        for (const o of jobs.filter((j) => j !== job)) await finish(o, false);
+        await compose(job);
+        expect(await record(job, "ok", option)).toEqual({ status: "done" });
+        await finish(job);
+      }
+      const urgent = await tagId("Urgent");
+      const angry = await tagId("Angry");
+      expect((await leadRow(lead)).tag_ids).toEqual([urgent.id, angry.id]);
+    });
+
+    it("(724) ג: a new or changed classify step may not name a field with an option over 40 characters; a stored one stays", async () => {
+      const stored = await rule([{ type: "ai_step", mode: "classify", target: "cf:level" }]);
+      await longOption(true);
+      try {
+        expect((await pgError(rule([{ type: "ai_step", mode: "classify", target: "cf:level" }]))).hint).toBe("automation:ai_step_field");
+        // the stored step, unchanged, keeps saving (another change to the rule)
+        await own((q) => q("update public.automations set name = name || ' (עודכן)' where id = $1", [stored]));
+        // a changed step is a new step
+        expect(
+          (
+            await pgError(
+              own((q) =>
+                q("update public.automations set actions = $2 where id = $1", [stored, JSON.stringify([{ type: "ai_step", mode: "classify", target: "cf:level", instructions: "אחרת" }])]),
+              ),
+            )
+          ).hint,
+        ).toBe("automation:ai_step_field");
+        // a summary into another field is not judged by it
+        await rule([{ type: "ai_step", mode: "summarize", target: "note" }]);
+        // an option of exactly 40 characters after trim is fine
+        await longOption(false);
+        await asAdmin((q) =>
+          q("update public.field_definitions set options = options || jsonb_build_array($2::text) where organization_id = $1 and object_type = 'lead' and key = 'level'", [org, ` ${"ג".repeat(40)} `]),
+        );
+        await rule([{ type: "ai_step", mode: "classify", target: "cf:level" }]);
+      } finally {
+        await longOption(false);
+        await asAdmin((q) =>
+          q("update public.field_definitions set options = options - $2::text where organization_id = $1 and object_type = 'lead' and key = 'level'", [org, ` ${"ג".repeat(40)} `]),
+        );
+      }
     });
   });
 
@@ -955,6 +1120,8 @@ describe("AI step in automations (AUT-14)", () => {
       expect((await pgError(asUser(owner.id, (q) => q(sql, sql.includes("$1") ? [randomUUID()] : [])))).code).toBe("42501");
     }
     expect((await pgError(asUser(owner.id, (q) => q("select * from app.ai_step_jobs")))).code).toBe("42501");
+    expect((await pgError(asUser(owner.id, (q) => q("select * from app.ai_step_tags")))).code).toBe("42501");
+    expect((await pgError(asService((q) => q("select * from app.ai_step_tags")))).code).toBe("42501");
     expect((await pgError(asService((q) => q("select * from app.ai_step_jobs")))).code).toBe("42501");
   });
 

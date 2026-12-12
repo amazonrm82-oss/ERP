@@ -96,14 +96,22 @@ export async function updateAutomationAction(orgId: string, id: string, _prev: F
   if (lookups.error) {
     return fail(dbErrorMessage(lookups.error));
   }
-  const rule = toDbRule(parsed.data, lookups.data);
-  if (typeof rule === "string") {
-    return fail(rule);
-  }
-  const { data: current, error: currentError } = await context.supabase.from("automations").select("entity_type, trigger_type, is_active").eq("organization_id", orgId).eq("id", id).maybeSingle();
+  const { data: current, error: currentError } = await context.supabase
+    .from("automations")
+    .select("entity_type, trigger_type, is_active, actions")
+    .eq("organization_id", orgId)
+    .eq("id", id)
+    .maybeSingle();
   if (currentError) return fail(dbErrorMessage(currentError));
   if (!current) {
     return fail(NOT_FOUND_OR_FORBIDDEN);
+  }
+  // AUT-14 (724) ג: a stored classification keeps its field (the database judges only a new or changed step; a change of
+  // the record type is refused below)
+  const stored = Array.isArray(current.actions) ? current.actions : [];
+  const rule = toDbRule(parsed.data, { ...lookups.data, storedActions: stored });
+  if (typeof rule === "string") {
+    return fail(rule);
   }
   if (current.entity_type !== rule.entity_type) {
     return fail("אי אפשר לשנות את סוג הרשומה של אוטומציה קיימת. אפשר ליצור אוטומציה חדשה.");
