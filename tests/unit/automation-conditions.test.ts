@@ -129,6 +129,30 @@ describe("automation conditions in the builder (AUT-05)", () => {
     ).toEqual(["אחד מאלה: איש הקשר: יש תגית VIP או המקור הוא פייסבוק", "בשעות העבודה של האחראי", "בימים א׳, ב׳", "ביום ו׳"]);
   });
 
+  it("'answered / not answered' (727 ג): lead rules only, on the lead itself, stored as {kind: answered, value}", () => {
+    const db = storeRule("lead:created", [{ key: "answered", value: "no" }, { any: [{ key: "answered", value: "yes" }, { key: "source", value: FB }] }]);
+    if (typeof db === "string") throw new Error(db);
+    expect(db.conditions).toEqual([{ kind: "answered", value: false }, { any: [{ kind: "answered", value: true }, { field: "source_id", op: "eq", value: FB }] }]);
+    expect(fromDbRule({ name: "כלל", entity: "lead", triggerType: "created", triggerConfig: {}, conditions: db.conditions, actions: [] })?.conditions).toEqual([
+      { key: "answered", value: "no" },
+      { any: [{ key: "answered", value: "yes" }, { key: "source", value: FB }] },
+    ]);
+    // the engine's rule on the stored shape
+    expect(conditionTreeMatch(db.conditions, { self: { source_id: FB } }, { answered: false })).toBe(true);
+    expect(conditionTreeMatch(db.conditions, { self: { source_id: "other" } }, { answered: false })).toBe(false);
+    expect(conditionTreeMatch(db.conditions, { self: { source_id: FB } }, {})).toBe(false);
+    expect(conditionTreeMatch([db.conditions[0]], { self: {} }, { answered: false })).toBe(true);
+    // not on another record type, not on a linked record, and a yes/no value only
+    expect(storeRule("deal:created", [{ key: "answered", value: "no" }])).toBe("התנאי \"מענה לליד\" חל רק באוטומציה של לידים, על הליד עצמו.");
+    expect(storeRule("task:created", [{ key: "answered", value: "no", on: "lead" }])).toBe("התנאי \"מענה לליד\" חל רק באוטומציה של לידים, על הליד עצמו.");
+    expect(storeRule("lead:created", [{ key: "answered", value: "maybe" }])).toBe("יש לבחור אם הליד נענה או לא.");
+    // a stored item on another record type is left out of the builder; a trigger change drops it
+    expect(fromDbRule({ name: "כלל", entity: "contact", triggerType: "created", triggerConfig: {}, conditions: [{ kind: "answered", value: false }], actions: [] })?.conditions).toEqual([]);
+    expect(fitConditions([{ key: "answered", value: "no" }, { key: "no_owner", value: "" }], "contact")).toEqual([{ key: "no_owner", value: "" }]);
+    const describe_ = describeRule({ entity: "lead", triggerType: "created", triggerConfig: {}, conditions: db.conditions, actions: [] }, lookups).conditions;
+    expect(describe_).toEqual(["הליד לא נענה", "אחד מאלה: הליד נענה או המקור הוא פייסבוק"]);
+  });
+
   it("a trigger of another record type keeps only the conditions that still fit", () => {
     expect(
       fitConditions(

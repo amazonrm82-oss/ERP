@@ -3,10 +3,11 @@
 //
 // conditions: an array whose items all must hold. An item is a leaf {field, op, value?, on?} judged on records[on ?? "self"],
 // an "or" group {any: [item, ...]} (2..10 items, no group inside), {kind: "hours", value: "in" | "out"} or
-// {kind: "weekday", days: [0..6]}. Anything else does not hold.
+// {kind: "weekday", days: [0..6]} or, owner (727) ג, {kind: "answered", value: true | false} (ctx.answered: whether a
+// person answered the lead, computed by the engine only for a lead). Anything else does not hold.
 
 export type ConditionRecords = Partial<Record<"self" | "contact" | "company" | "deal" | "lead", Record<string, unknown> | null>>;
-export type ConditionContext = { in_hours?: boolean; weekday?: number };
+export type ConditionContext = { in_hours?: boolean; weekday?: number; answered?: boolean };
 
 export const LINKS = ["contact", "company", "deal", "lead"] as const;
 export type ConditionLink = (typeof LINKS)[number];
@@ -80,6 +81,9 @@ export function conditionItemMatch(item: unknown, records: ConditionRecords, ctx
     }
     if (item.kind === "weekday") {
       return Array.isArray(item.days) && typeof ctx.weekday === "number" && item.days.some((d) => typeof d === "number" && d === ctx.weekday);
+    }
+    if (item.kind === "answered") {
+      return typeof ctx.answered === "boolean" && typeof item.value === "boolean" && ctx.answered === item.value;
     }
     return false;
   }

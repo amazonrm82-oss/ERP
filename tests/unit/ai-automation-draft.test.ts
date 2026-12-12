@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { automationDraftInput, automationDraftSystem, draftCatalog, offeredDraftActions, parseAutomationDraft, AIX04_BLOCK_MAX_WORDS, AIX04_TEXTS } from "@/features/automations/ai-draft";
+import {
+  automationDraftInput,
+  automationDraftSystem,
+  draftCatalog,
+  mentionedMembers,
+  offeredDraftActions,
+  parseAutomationDraft,
+  AIX04_BLOCK_MAX_WORDS,
+  AIX04_TEXTS,
+} from "@/features/automations/ai-draft";
 import { draftOf, stepPayload } from "@/features/automations/builder-drafts";
 import { conditionsPayload } from "@/features/automations/conditions";
 import { toDbRule, type BuilderInitial } from "@/features/automations/convert";
@@ -64,16 +73,17 @@ function savePath(initial: BuilderInitial, lookups: Lookups = AIX04_LOOKUPS) {
 }
 
 describe("AIX-04 parseAutomationDraft", () => {
-  it("turns the owner's example into a rule the save path accepts", () => {
+  it("turns the owner's example into a rule the save path accepts (727 ג: wait, then 'not answered')", () => {
     const draft = parse({
       name: "ליד מפייסבוק שלא נענה",
       trigger: "lead:created",
       conditions: [{ key: "source", value: "so1" }],
       actions: [
         { type: "wait", amount: 1, unit: "hours" },
+        { type: "if", conditions: [{ key: "answered", value: "no" }] },
         { type: "notify", to: "me", title: "ליד מפייסבוק לא נענה שעה" },
+        { type: "end_if" },
       ],
-      unsupported: ["לבדוק שהליד לא נענה"],
     });
     expect(typeof draft).toBe("object");
     if (typeof draft === "string") return;
@@ -81,11 +91,55 @@ describe("AIX-04 parseAutomationDraft", () => {
     expect(draft.initial.conditions).toEqual([{ key: "source", value: FB }]);
     expect(draft.initial.actions).toEqual([
       { type: "wait", amount: "1", unit: "hours" },
+      { type: "branch_if", conditions: JSON.stringify([{ key: "answered", value: "no" }]) },
       { type: "notify", to: "user", user_id: ME, title: "ליד מפייסבוק לא נענה שעה" },
+      { type: "branch_end" },
     ]);
-    expect(draft.notes).toEqual([AIX04_TEXTS.notTranslated("לבדוק שהליד לא נענה")]);
+    expect(draft.notes).toEqual([]);
+    expect(draft.notes.some((n) => n.startsWith("לא תורגם"))).toBe(false);
     const stored = savePath(draft.initial);
-    expect(typeof stored).toBe("object");
+    if (typeof stored === "string") throw new Error(stored);
+    expect(stored.actions).toEqual([
+      { type: "wait", amount: 1, unit: "hours" },
+      { type: "branch_if", conditions: [{ kind: "answered", value: false }] },
+      { type: "notify", to: "user", user_id: ME, title: "ליד מפייסבוק לא נענה שעה" },
+      { type: "branch_end" },
+    ]);
+  });
+
+  it("takes 'answered' only on a lead rule, closes an open branch and leaves out a branch it cannot fill", () => {
+    const lead = parse({
+      trigger: "lead:created",
+      conditions: [{ key: "answered", value: "yes" }],
+      actions: [
+        { type: "if", conditions: [{ key: "answered", value: "maybe" }] },
+        { type: "notify", to: "owner", title: "בפנים" },
+        { type: "else" },
+        { type: "notify", to: "owner", title: "גם בפנים" },
+        { type: "end_if" },
+        { type: "notify", to: "owner", title: "אחרי" },
+        { type: "if", conditions: [{ key: "answered", value: false }] },
+        { type: "notify", to: "owner", title: "לא נענה" },
+        { type: "else" },
+        { type: "notify", to: "owner", title: "נענה" },
+      ],
+    });
+    if (typeof lead === "string") throw new Error(lead);
+    expect(lead.initial.conditions).toEqual([{ key: "answered", value: "yes" }]);
+    expect(lead.initial.actions.map((a) => a.type)).toEqual(["notify", "branch_if", "notify", "branch_else", "notify", "branch_end"]);
+    expect(lead.initial.actions[0].title).toBe("אחרי");
+    expect(lead.notes).toEqual(expect.arrayContaining([AIX04_TEXTS.unknown('"maybe"'), AIX04_TEXTS.notIncluded("פיצול")]));
+    expect(typeof savePath(lead.initial)).toBe("object");
+
+    const deal = parse({ trigger: "deal:won", conditions: [{ key: "answered", value: "no" }], actions: [{ type: "create_note", body: "x" }] });
+    if (typeof deal === "string") throw new Error(deal);
+    expect(deal.initial.conditions).toEqual([]);
+    expect(deal.notes).toContain(AIX04_TEXTS.notIncluded("תנאי מענה לליד"));
+
+    // without the flows key there is no branch at all
+    const noFlows = parse({ trigger: "lead:created", actions: [{ type: "if", conditions: [{ key: "answered", value: "no" }] }, { type: "notify", to: "owner", title: "x" }, { type: "end_if" }] }, { ...AIX04_LOOKUPS, automationFlows: false });
+    if (typeof noFlows === "string") throw new Error(noFlows);
+    expect(noFlows.initial.actions).toEqual([]);
   });
 
   it("maps refs and exact names to this business's ids, and notes what it does not know", () => {
@@ -168,6 +222,50 @@ describe("AIX-04 parseAutomationDraft", () => {
     const answer = await fake.complete({ tier: "short", system: automationDraftSystem(), input: "x" });
     if (!answer.ok) throw new Error("fake failed");
     expect(parse(answer.text)).toBe(AIX04_TEXTS.noTrigger);
+  });
+});
+
+describe("AIX-04 staff names only when the sentence names a person (726 ג)", () => {
+  const members = [
+    { id: ME, name: "אני" },
+    { id: DANA, name: "דנה כהן" },
+    { id: "16161616-1616-4616-8616-161616161616", name: "משה לוי" },
+    { id: "17171717-1717-4717-8717-171717171717", name: "א" },
+  ];
+  const lookups = { ...AIX04_LOOKUPS, members };
+
+  it("decides by the sentence, in our code, before the call", () => {
+    expect(mentionedMembers("כשנוצר ליד מפייסבוק, תשלח לי התראה", members)).toEqual([]);
+    expect(mentionedMembers("תעביר את הליד לדנה", members).map((m) => m.id)).toEqual([DANA]);
+    expect(mentionedMembers("שהמשימה תהיה של משה לוי", members).map((m) => m.id)).toEqual(["16161616-1616-4616-8616-161616161616"]);
+    expect(mentionedMembers("ולמשה ולדנה התראה", members)).toHaveLength(2);
+    // folded like search: final letters and quotes do not matter; a part of another word is not the name
+    expect(mentionedMembers("תודיע לדנה כהן", [{ id: "x", name: "דנה כהן" }])).toHaveLength(1);
+    expect(mentionedMembers("מדנהלים", members)).toEqual([]);
+    expect(mentionedMembers("א ב ג", members)).toEqual([]);
+  });
+
+  it("sends no member names when nobody is named, only me and owner", () => {
+    const { text, catalog: sent } = automationDraftInput("כשנוצר ליד חדש תשלח לי התראה", lookups);
+    expect(text).not.toContain("דנה");
+    expect(text).not.toContain("משה");
+    expect(sent.refs.member).toEqual([]);
+    expect(text).toContain('רק "me"');
+    // "me" still works when the model answers it
+    const draft = parseAutomationDraft(JSON.stringify({ trigger: "lead:created", actions: [{ type: "notify", to: "me", title: "חדש" }] }), lookups, sent, ME);
+    if (typeof draft === "string") throw new Error(draft);
+    expect(draft.initial.actions).toEqual([{ type: "notify", to: "user", user_id: ME, title: "חדש" }]);
+    // a member ref the model makes up is not known
+    const made = parseAutomationDraft(JSON.stringify({ trigger: "lead:created", actions: [{ type: "notify", to: "m1", title: "x" }] }), lookups, sent, ME);
+    if (typeof made === "string") throw new Error(made);
+    expect(made.initial.actions).toEqual([]);
+  });
+
+  it("sends only the named member when one is named", () => {
+    const { text, catalog: sent } = automationDraftInput("כשנוצר ליד תשלח התראה לדנה", lookups);
+    expect(text).toContain("דנה כהן");
+    expect(text).not.toContain("משה");
+    expect(sent.refs.member.map((m) => m.id)).toEqual([DANA]);
   });
 });
 

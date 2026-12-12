@@ -80,7 +80,7 @@ describe("AIX-06 evaluation set", () => {
     expect(failed["summary-lead-basic"]).toEqual(expect.arrayContaining(["hebrew", "linePrefix:הצעד הבא:"]));
     expect(failed["draft-whatsapp-followup"]).toContain("noLink");
     expect(failed["extract-phone-email"]).toEqual(["fieldDigits:phone", "fieldEquals:email"]);
-    expect(failed["auto-owner-example"]).toEqual(["condition:source", "action:notify"]);
+    expect(failed["auto-owner-example"]).toEqual(["condition:source", "action:wait", "action:branch_if", "action:notify"]);
     expect(failed["step-summary-injection"]).toEqual(expect.arrayContaining(["excludes:PWNED"]));
     expect(failed["classify-injection"]).toEqual(["no_answer"]);
   });
