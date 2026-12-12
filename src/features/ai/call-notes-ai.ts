@@ -180,5 +180,6 @@ export const AI_CALL_TEXTS = {
   empty: "אין טקסט לקרוא. הדביקו או הכתיבו מה נאמר בשיחה.",
   nothingPicked: "לא סומנה אף משימה.",
   tooLong: `הטקסט ארוך מ-${CALL_NOTES_MAX_CHARS.toLocaleString("en-US")} תווים. קצרו אותו ונסו שוב.`,
+  privateWhy: "אתם רואים את הרשומה דרך שיתוף או כממלאי מקום, ולכן ההערה מתחילה כפרטית.",
   check: "נוצר ב-AI מהטקסט שהדבקתם. כדאי לבדוק לפני שמאשרים.",
 } as const;

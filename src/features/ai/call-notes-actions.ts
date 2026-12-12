@@ -13,6 +13,7 @@ import { zonedIso } from "@/lib/format";
 import { paths } from "@/lib/paths";
 import { recordPage } from "@/lib/record-types";
 import { logRecordView } from "@/features/record-views/log-server";
+import { canEditRecordHint, getOrgContextAllowClosed } from "@/features/shell/queries";
 import { sanitizeNote } from "@/features/activities/markdown";
 import { SUBJECT_COLUMN } from "@/features/activities/schema";
 import { TASK_TYPE_VALUES } from "@/features/tasks/schema";
@@ -34,7 +35,8 @@ import {
 } from "./call-notes-ai";
 import { businessToday, readCallNotesState } from "./call-notes-server";
 import { extractionProposals, type ExtractProposal } from "./extract-ai";
-import { AI_RECORD_KINDS } from "./record-ai";
+import { AI_RECORD_KINDS, oneLine } from "./record-ai";
+import { seenThroughShareOrDeputy } from "./summary-access-server";
 import { runAiAction } from "./run-server";
 import { AI_TEXTS } from "./texts";
 
@@ -61,6 +63,9 @@ export type CallNotesResult = {
   proposals: ExtractProposal[];
   trimmed: boolean;
   cut: boolean;
+  // the save box starts ticked (owner (711) ב), and whether field proposals were asked at all
+  private: boolean;
+  withFields: boolean;
 };
 
 /**
@@ -68,16 +73,15 @@ export type CallNotesResult = {
  * proposed tasks and proposed field values. Read and sent with the person's own session through runAiAction (action kind
  * 'voice_note', AI-06's, unused since (706) ג: "a spoken note turned into text and suggestions"); nothing is saved here.
  * Only the pasted text goes to the model, in its own neutralized block, with the record's allowed field list (labels
- * only: no values, no sensitive fields; none when `withFields` is false).
+ * only: no values, no sensitive fields; none unless the server judges the person may edit a lead or contact).
  */
 export async function analyzeCallNotesAction(
   orgId: string,
   kind: string,
   recordId: string,
   text: string,
-  withFields: boolean,
 ): Promise<ActionResult<CallNotesResult>> {
-  if (!validArg(recordKindArg, kind) || !validArg(booleanArg, withFields)) return fail(INVALID_ARGS);
+  if (!validArg(recordKindArg, kind)) return fail(INVALID_ARGS);
   if (typeof text === "string" && text.length > CALL_NOTES_MAX_CHARS) return fail(AI_CALL_TEXTS.tooLong);
   if (!validArg(notesArg, text)) return fail(INVALID_ARGS);
   if (text.trim() === "") return fail(AI_CALL_TEXTS.empty);
@@ -85,7 +89,10 @@ export async function analyzeCallNotesAction(
   if (!context.ok) return context;
   const read = await readCallNotesState(orgId, kind, recordId);
   if (!read) return fail(NOT_FOUND);
-  // the field part only for someone the card offers it to (who may edit the record); the apply path judges again
+  // review L1: the field part is decided here, never by the browser: a lead or contact, for someone AI-05's panel is
+  // offered to (canEditRecordHint, the record pages' rule); the apply path's update is judged by RLS again
+  const org = await getOrgContextAllowClosed(orgId);
+  const withFields = kind !== "deal" && canEditRecordHint(org, read.ownerId);
   const state = withFields ? read : { fields: [], current: {} };
   // PRV-05: the record was read for this person; noted like a view of its page (sensitive mode only)
   await logRecordView(orgId, kind, recordId);
@@ -95,7 +102,12 @@ export async function analyzeCallNotesAction(
   if (!result.ok) return fail(result.message);
   const answer = parseCallNotes(result.text, state.fields, today);
   if (!answer) return fail(AI_CALL_TEXTS.nothing);
+  // review L2: the summary's private box starts ticked by AI-03's rule (711) ב: the person reads the record only through a
+  // record share or as an absence deputy
+  const startsPrivate = await seenThroughShareOrDeputy(context.supabase, orgId, kind, recordId, context.user.id);
   return ok({
+    private: startsPrivate,
+    withFields,
     summary: answer.summary,
     tasks: answer.tasks,
     proposals: extractionProposals(answer.fields, state.fields, state.current),
@@ -117,7 +129,9 @@ export async function createCallTasksAction(orgId: string, kind: string, recordI
   const { today, timeZone } = await businessToday(orgId);
   const rows: TaskInsert[] = [];
   for (const task of tasks) {
-    const title = plainMentions(task.title).replace(/\s+/g, " ").trim();
+    // review L3: the same one-line cleaning as the proposals (NFKC, control and bidi/format characters dropped, our tags
+    // broken, mentions flattened), whatever the browser sent back
+    const title = oneLine(plainMentions(task.title), CALL_TASK_TITLE_MAX).replace(/…$/, "").trim();
     if (title === "") return fail(INVALID_ARGS);
     const day = task.dueDate !== null && isCalendarDate(task.dueDate) ? callTaskDue(task.dueDate, today) : null;
     const row: TaskInsert = {

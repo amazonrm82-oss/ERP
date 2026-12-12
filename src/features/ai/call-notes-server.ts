@@ -18,10 +18,12 @@ import type { AiRecordKind } from "./record-ai";
  * every custom field marked sensitive (PRK-01), so neither its label nor its value goes to the model; a deal gets no
  * fields (AI-05 is offered on leads and contacts only, owner question 703).
  */
-export async function readCallNotesState(orgId: string, kind: AiRecordKind, recordId: string): Promise<ExtractState | null> {
+export type CallNotesState = ExtractState & { ownerId: string | null };
+
+export async function readCallNotesState(orgId: string, kind: AiRecordKind, recordId: string): Promise<CallNotesState | null> {
   if (kind === "deal") {
     const deal = await getDeal(orgId, recordId);
-    return deal ? { fields: [], current: {} } : null;
+    return deal ? { fields: [], current: {}, ownerId: null } : null;
   }
   const [record, definitions] = await Promise.all([
     kind === "lead" ? getLead(orgId, recordId) : getContact(orgId, recordId),
@@ -37,7 +39,7 @@ export async function readCallNotesState(orgId: string, kind: AiRecordKind, reco
     const value = field.key.startsWith(CUSTOM_PREFIX) ? custom[field.key.slice(CUSTOM_PREFIX.length)] : row[field.key];
     current[field.key] = value === null || value === undefined ? null : String(value);
   }
-  return { fields, current };
+  return { fields, current, ownerId: typeof row.owner_id === "string" ? row.owner_id : null };
 }
 
 /** The business's today ("YYYY-MM-DD") in its own time zone, read with the person's session; Israel's when unknown. */

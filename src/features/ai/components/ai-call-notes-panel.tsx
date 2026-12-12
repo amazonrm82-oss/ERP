@@ -42,18 +42,18 @@ export function AiCallNotesPanel({ orgId, kind, recordId, canEdit }: Props) {
   const [creatingTasks, startTasks] = useTransition();
   const [applyingFields, startFields] = useTransition();
 
-  const proposals = canEdit ? (answer?.proposals ?? []) : [];
+  const proposals = answer?.withFields ? answer.proposals : [];
 
   function analyze() {
     setError(null);
     setNotice(null);
     startTransition(async () => {
-      const result = await analyzeCallNotesAction(orgId, kind, recordId, text, canEdit && kind !== "deal");
+      const result = await analyzeCallNotesAction(orgId, kind, recordId, text);
       if (result.ok && result.data) {
         const data = result.data;
         setAnswer(data);
         setSummary(data.summary);
-        setIsPrivate(false);
+        setIsPrivate(data.private);
         setPickedTasks(new Set(data.tasks.map((_task, index) => index)));
         setPickedFields(new Set(data.proposals.filter((p) => p.checked).map((p) => p.key)));
         setSummaryState({ saved: false, error: null });
@@ -141,7 +141,7 @@ export function AiCallNotesPanel({ orgId, kind, recordId, canEdit }: Props) {
                 />
                 {summaryState.saved ? null : (
                   <>
-                    <Checkbox label={AI_RECORD_TEXTS.privateNote} checked={isPrivate} onChange={(event) => setIsPrivate(event.target.checked)} disabled={savingSummary} />
+                    <Checkbox label={AI_RECORD_TEXTS.privateNote} hint={answer.private ? AI_CALL_TEXTS.privateWhy : undefined} checked={isPrivate} onChange={(event) => setIsPrivate(event.target.checked)} disabled={savingSummary} />
                     <p className="text-sm text-ink-soft">{isPrivate ? AI_RECORD_TEXTS.privateSeenBy : AI_RECORD_TEXTS.publicSeenBy}</p>
                     <Button variant="ghost" size="sm" onClick={saveSummary} loading={savingSummary} disabled={savingSummary || summary.trim() === ""}>
                       {savingSummary ? AI_CALL_TEXTS.savingSummary : AI_CALL_TEXTS.saveSummary}
@@ -181,7 +181,7 @@ export function AiCallNotesPanel({ orgId, kind, recordId, canEdit }: Props) {
               <FormNotice message={tasksState.done} />
             </section>
 
-            {canEdit && kind !== "deal" ? (
+            {canEdit && answer.withFields ? (
               <section className="space-y-2">
                 <h4 className="text-sm font-medium">{AI_CALL_TEXTS.fieldsTitle}</h4>
                 {proposals.length === 0 ? (

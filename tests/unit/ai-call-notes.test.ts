@@ -157,4 +157,14 @@ describe("AIX-07 conversation summary", () => {
     expect(failed["call-fields-new-phone"]).toEqual(["fieldDigits:phone", "taskCount:1"]);
     expect(report.capabilities.every((c) => !c.ok)).toBe(true);
   });
+  it("review fixes: fields decided on the server, the private box by (711) ב, task titles cleaned on the server", () => {
+    const actions = readFileSync(join(process.cwd(), "src/features/ai/call-notes-actions.ts"), "utf8");
+    expect(actions).toMatch(/withFields = kind !== "deal" && canEditRecordHint\(org, read\.ownerId\)/);
+    expect(actions).not.toMatch(/withFields: boolean,\n\): Promise/);
+    expect(actions).toMatch(/seenThroughShareOrDeputy\(context\.supabase, orgId, kind, recordId, context\.user\.id\)/);
+    expect(actions).toMatch(/oneLine\(plainMentions\(task\.title\), CALL_TASK_TITLE_MAX\)/);
+    const panel = readFileSync(join(process.cwd(), "src/features/ai/components/ai-call-notes-panel.tsx"), "utf8");
+    expect(panel).toMatch(/analyzeCallNotesAction\(orgId, kind, recordId, text\)/);
+    expect(panel).toMatch(/setIsPrivate\(data\.private\)/);
+  });
 });
