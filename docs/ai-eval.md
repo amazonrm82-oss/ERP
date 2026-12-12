@@ -48,3 +48,10 @@ AI_PROVIDER=anthropic ANTHROPIC_API_KEY=<מפתח> node scripts/ai-eval.mjs draf
 
 לא משחררים. מתקנים את ההוראות או את הקורא, או נשארים עם המודל הקודם. שינוי בדוגמה או בסף משנה את רף השחרור, ולכן כותבים אותו בהודעת
 ה-commit.
+
+## הרצה ב-GitHub Actions (תשובת בעל המוצר 728 ב)
+
+ה-workflow `AI evaluation` (`.github/workflows/ai-eval.yml`) רץ רק ביד: Actions, AI evaluation, Run workflow. הוא לא רץ על push
+או על pull request, כי המאגר ציבורי, והמפתח הוא סוד של GitHub Actions (`ANTHROPIC_API_KEY`, בעל המוצר מגדיר אותו ב-Settings,
+Secrets and variables, Actions) שרק הרצה ידנית מקבלת. אפשר להריץ יכולת אחת (`only`) ולנסות מודל אחר (`model_short`,
+`model_summary`). הפלט: מזהי דוגמאות, קודים ושיעורים בלבד.

@@ -1,0 +1,60 @@
+name: AI evaluation
+
+# AIX-06, owner (728) ב (12 December 2026): the Hebrew AI evaluation set (tests/ai-eval/, docs/ai-eval.md) against the real
+# model provider, run ONLY by hand (Actions > AI evaluation > Run workflow): before a release that touches AI and on every
+# model or provider change. Never on push or pull_request: the repository is public, and the API key is a secret of GitHub
+# Actions (ANTHROPIC_API_KEY, set by the owner) that only this hand-started run receives. The run's output holds case ids,
+# codes and rates only, never a prompt, an answer or the key.
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "One capability or one case id (empty = the whole set)"
+        required: false
+        default: ""
+      model_short:
+        description: "Optional model id for short actions (empty = the app's default)"
+        required: false
+        default: ""
+      model_summary:
+        description: "Optional model id for summaries (empty = the app's default)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-eval
+  cancel-in-progress: false
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Run the evaluation set
+        env:
+          AI_PROVIDER: anthropic
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          AI_MODEL_SHORT: ${{ inputs.model_short }}
+          AI_MODEL_SUMMARY: ${{ inputs.model_summary }}
+          ONLY: ${{ inputs.only }}
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "The secret ANTHROPIC_API_KEY is not set in the repository's Actions secrets." >&2
+            exit 2
+          fi
+          if [ -n "$ONLY" ] && ! printf '%s' "$ONLY" | grep -Eq '^[a-z0-9_-]{1,80}$'; then
+            echo "only: a capability or case id (letters, digits, _ and -)." >&2
+            exit 2
+          fi
+          node scripts/ai-eval.mjs ${ONLY:+"$ONLY"}
