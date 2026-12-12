@@ -3696,6 +3696,17 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   ordinary insert with the person's session (titles cleaned on the server), fields through `applyExtractedFieldsAction`, the summary as an
   `ai_summary` entry ('סיכום AI', 'סיכום שיחה:', `metadata.kind = 'call_summary'`), starting private by (711) ב (`seenThroughShareOrDeputy`).
   Evaluation capabilities `call_notes_summary` (80%) and `call_notes_fields` (90%).
+- AI setup and import suggestions (AIX-01, AIX-02; no migration; an independent review and two delta reviews): in the setup wizard an
+  owner/admin describes the business; `setup_suggest` proposes a template, sales process, statuses, sources, fields, 3 automations and
+  message templates; `cleanSetupProposal` judges it on suggestion and again on approval (closed lists, names capped, duplicates and
+  over-limit items reported); approved items are created with the person's session (template through `apply_industry_template`,
+  automations switched off, message templates as inactive marketing ones, open statuses ordered before closed). Health content is
+  refused by `hasMedicalWord` (`src/features/ai/medical-words.ts`: test 356's list plus stems, folded for niqqud, Cf, quote marks,
+  final letters and separators; fixture `medical-words.json`; over-matching accepted). In the import wizard `import_suggest` gets the
+  header and up to 20 sample rows; columns mapped to, or whose header names, a `privacy_class = 'sensitive'` field, and medical headers,
+  are never sent (judged on the server from the field definitions, whatever the browser's mapping says); the model only picks a mapping
+  and fixes from a closed list that run in our code (`src/features/imports/ai-fixes.ts`); the import right (and the catalog right for
+  products) is checked before a credit is taken.
 - AI subprocessor gate and reservation expiry (RVW-186/RVW-187, owner (714) ב and (715) ב, 11 December 2026; migrations 021481 and
   021482; an independent review): a new subprocessor entry 'Anthropic (יכולות AI)' (DRAFT wording, 14 days' notice, announced once, as
   021286), found by id through `app.ai_processor_entry` (one row, RLS on, no grants). Until it is in force (`app.ai_processor_in_force` /
