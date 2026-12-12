@@ -125,15 +125,27 @@ describe("import suggestion (AIX-02)", () => {
       mapping: ["full_name", "", "cf:f_secret", ""],
       targets: [...request.targets, { key: "cf:f_secret", label: "שדה רגיש" }],
     };
-    const sensitiveKeys = new Set(["cf:f_secret"]);
-    expect(importBlockedColumns(req.headers, req.mapping, sensitiveKeys)).toEqual([1, 2]);
-    const safe = importSafeRequest(req, sensitiveKeys);
+    const sensitive = [{ key: "cf:f_secret", label: "שדה רגיש" }];
+    expect(importBlockedColumns(req.headers, req.mapping, sensitive)).toEqual([1, 2]);
+    const safe = importSafeRequest(req, sensitive);
     expect(safe.sensitive).toEqual([1, 2]);
     expect(safe.targets.map((t) => t.key)).not.toContain("cf:f_secret");
     const input = importInput(safe);
     expect(input).not.toContain("בוטנים");
     expect(input).not.toContain("סוד");
     expect(input).toContain("0501234567");
+  });
+
+  it("a header that names a sensitive field is blocked whatever the mapping says (delta review 4)", () => {
+    const sensitive = [{ key: "cf:f_ssn", label: "מספר תעודת זהות" }];
+    const headers = ["Name", "מספר_תעודת-זהות", "f_ssn", "מספר תעודת זהות\u200f", "Tel"];
+    // a lying mapping: the sensitive columns mapped to plain fields or to nothing
+    const mapping = ["full_name", "phone", "", "email", ""];
+    expect(importBlockedColumns(headers, mapping, sensitive)).toEqual([1, 2, 3]);
+    const safe = importSafeRequest({ ...request, headers, rows: [["Dana", "123456782", "987654321", "555", "050"]], mapping, sensitive: [] }, sensitive);
+    const input = importInput(safe);
+    for (const secret of ["123456782", "987654321", "555"]) expect(input).not.toContain(secret);
+    expect(importBlockedColumns(["אלר\u200dגיות"], [""], [])).toEqual([0]);
   });
 
   it("keeps only offered fields, each once, and only fixes from the closed list", () => {

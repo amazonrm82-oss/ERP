@@ -109,6 +109,9 @@ describe("cleanSetupProposal (AIX-01)", () => {
     expect(cleanName("רגישויות", 60)).toBeNull();
     const choice = cleanSetupProposal({ fields: [{ object_type: "lead", label: "שאלה", field_type: "select", options: ["כן", "אלרגיות"] }] }, templates);
     expect(choice.fields).toEqual([]);
+    // delta review 7: a format character inside an option does not hide it
+    const hidden = cleanSetupProposal({ fields: [{ object_type: "lead", label: "שאלה", field_type: "select", options: ["כן", "אלר\u200dגיה"] }] }, templates);
+    expect(hidden.fields).toEqual([]);
   });
 
   it("reports what it left out and why (review L3, L7)", () => {

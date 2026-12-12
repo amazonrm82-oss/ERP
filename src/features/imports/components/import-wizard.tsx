@@ -556,7 +556,7 @@ export function ImportWizard({
               entity={entity}
               sheet={sheet}
               mapping={mapping}
-              sensitiveKeys={customFields[entity].filter((f) => f.sensitive).map((f) => `${CUSTOM_PREFIX}${f.key}`)}
+              sensitiveFields={customFields[entity].filter((f) => f.sensitive).map((f) => ({ key: `${CUSTOM_PREFIX}${f.key}`, label: f.label }))}
               // consent columns need the importer's declaration: never suggested by the AI
               targets={targets.filter((t) => !t.key.startsWith("consent_")).map((t) => ({ key: t.key, label: t.label }))}
               onApply={(fixed, next) => {

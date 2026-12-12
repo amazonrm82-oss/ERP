@@ -1,7 +1,7 @@
 "use server";
 
 import { listFieldDefinitions } from "@/features/custom-fields/queries";
-import { canImportWith } from "@/features/permissions/keys";
+import { canEditCatalog, canImportWith } from "@/features/permissions/keys";
 import { getMyPermissions } from "@/features/permissions/queries";
 import { getOrgContext } from "@/features/shell/queries";
 import { INVALID_ARGS, validArg } from "@/lib/action-args";
@@ -26,10 +26,12 @@ export async function suggestImportAction(orgId: string, request: unknown): Prom
   if (!context.ok) return context;
   const [org, granted] = await Promise.all([getOrgContext(orgId), getMyPermissions(orgId)]);
   if (!org.canWrite || !canImportWith(org.role, granted)) return fail(AI_IMPORT_TEXTS.notAllowed);
+  // delta review 5: products also need the catalog right, as the import page asks
+  if (request.entity === "product" && !canEditCatalog(org.role, granted)) return fail(AI_IMPORT_TEXTS.notAllowed);
 
   const definitions = FIELD_OBJECTS.has(request.entity) ? await listFieldDefinitions(orgId, request.entity as "lead" | "contact" | "company" | "deal", { includeInactive: true }) : [];
-  const sensitiveKeys = new Set(definitions.filter((d) => d.privacyClass === "sensitive").map((d) => `cf:${d.key}`));
-  const safe = importSafeRequest(request, sensitiveKeys);
+  const sensitive = definitions.filter((d) => d.privacyClass === "sensitive").map((d) => ({ key: `cf:${d.key}`, label: d.label }));
+  const safe = importSafeRequest(request, sensitive);
   if (safe.headers.every((_, i) => safe.sensitive.includes(i))) return fail(AI_IMPORT_TEXTS.allSensitive);
   if (safe.targets.length === 0) return fail(AI_IMPORT_TEXTS.none);
 

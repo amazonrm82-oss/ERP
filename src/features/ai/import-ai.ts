@@ -8,7 +8,7 @@ import { z } from "zod";
 
 import { IMPORT_FIX_LABELS, IMPORT_FIXES, isImportFix, type ImportFix } from "@/features/imports/ai-fixes";
 
-import { hasMedicalWord } from "./medical-words";
+import { foldMedical, hasMedicalWord } from "./medical-words";
 import { neutralize, oneLine } from "./record-ai";
 
 export const IMPORT_AI_MAX = { columns: 200, rows: 20, cell: 100, header: 80 } as const;
@@ -38,25 +38,37 @@ export type ImportSuggestRequest = z.infer<typeof importSuggestArg>;
 
 const colId = (index: number) => `c${index}`;
 
+/** A custom field marked sensitive (PRK-01): "cf:<key>" and its label. */
+export type SensitiveField = { key: string; label: string };
+
+// a header or a field's name as compared: folded like the medical check, all spaces removed
+const nameKey = (text: string) => foldMedical(text).replace(/ /g, "");
+
 /**
- * Review M2: the columns never sent, whatever the person ticked: a header that names something medical, and a column
- * mapped to a custom field marked sensitive (privacy_class, PRK-01). `sensitiveKeys` are "cf:<key>" of such fields.
+ * Review M2 and delta review 4: the columns never sent, whatever the person ticked and whatever the mapping says: a
+ * header that names something medical, a header that names a sensitive field (its label or key, folded, separators
+ * and spaces ignored), and a column mapped to a sensitive field.
  */
-export function importBlockedColumns(headers: readonly string[], mapping: readonly string[], sensitiveKeys: ReadonlySet<string>): number[] {
+export function importBlockedColumns(headers: readonly string[], mapping: readonly string[], sensitive: readonly SensitiveField[]): number[] {
+  const keys = new Set(sensitive.map((f) => f.key));
+  const names = new Set(
+    sensitive.flatMap((f) => [nameKey(f.label), nameKey(f.key.replace(/^cf:/, ""))]).filter((n) => n !== ""),
+  );
   const out: number[] = [];
   headers.forEach((header, index) => {
-    if (hasMedicalWord(header) || sensitiveKeys.has(mapping[index] ?? "")) out.push(index);
+    if (hasMedicalWord(header) || keys.has(mapping[index] ?? "") || names.has(nameKey(header))) out.push(index);
   });
   return out;
 }
 
 /** The request as it may go to the model: blocked columns added to the sensitive ones, sensitive fields never offered. */
-export function importSafeRequest(request: ImportSuggestRequest, sensitiveKeys: ReadonlySet<string>): ImportSuggestRequest {
-  const blocked = importBlockedColumns(request.headers, request.mapping, sensitiveKeys);
+export function importSafeRequest(request: ImportSuggestRequest, sensitive: readonly SensitiveField[]): ImportSuggestRequest {
+  const keys = new Set(sensitive.map((f) => f.key));
+  const blocked = importBlockedColumns(request.headers, request.mapping, sensitive);
   return {
     ...request,
     sensitive: [...new Set([...request.sensitive, ...blocked])].sort((a, b) => a - b),
-    targets: request.targets.filter((t) => !sensitiveKeys.has(t.key) && !t.key.startsWith("consent_")),
+    targets: request.targets.filter((t) => !keys.has(t.key) && !t.key.startsWith("consent_")),
   };
 }
 

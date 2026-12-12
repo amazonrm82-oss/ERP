@@ -8,7 +8,7 @@ import { FormError, FormNotice } from "@/components/ui/feedback";
 import { Checkbox, Select } from "@/components/ui/field";
 import { BoltIcon } from "@/components/ui/icons";
 import { suggestImportAction } from "@/features/ai/import-actions";
-import { AI_IMPORT_TEXTS, IMPORT_AI_MAX, importBlockedColumns, type ImportAiColumn, type ImportAiTarget } from "@/features/ai/import-ai";
+import { AI_IMPORT_TEXTS, IMPORT_AI_MAX, importBlockedColumns, type ImportAiColumn, type ImportAiTarget, type SensitiveField } from "@/features/ai/import-ai";
 import { AI_TEXTS } from "@/features/ai/texts";
 
 import {
@@ -33,8 +33,8 @@ type Props = {
   mapping: string[];
   // the fields the wizard offers now
   targets: ImportAiTarget[];
-  // "cf:<key>" of custom fields marked sensitive (PRK-01): their columns are never sent
-  sensitiveKeys: string[];
+  // custom fields marked sensitive (PRK-01, "cf:<key>" and label): their columns are never sent
+  sensitiveFields: SensitiveField[];
   onApply: (sheet: SheetShape, mapping: string[]) => void;
 };
 
@@ -64,15 +64,15 @@ function example(fix: ImportFix, cells: string[], row: Row): { before: string; a
  * example. Only what stays ticked is applied: the fixes run here, in the browser, on every row (imports/ai-fixes.ts),
  * the mapping is filled, and the person checks it before the usual preview and duplicate check.
  */
-export function AiImportPanel({ orgId, entity, sheet, mapping, targets, sensitiveKeys, onApply }: Props) {
+export function AiImportPanel({ orgId, entity, sheet, mapping, targets, sensitiveFields, onApply }: Props) {
   const [sensitive, setSensitive] = useState<Set<number>>(new Set());
   const [rows, setRows] = useState<Row[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const label = (key: string | null) => targets.find((t) => t.key === key)?.label ?? "";
-  const sensitiveSet = new Set(sensitiveKeys);
-  const blocked = new Set(importBlockedColumns(sheet.headers.slice(0, IMPORT_AI_MAX.columns), mapping, sensitiveSet));
+  const sensitiveSet = new Set(sensitiveFields.map((f) => f.key));
+  const blocked = new Set(importBlockedColumns(sheet.headers.slice(0, IMPORT_AI_MAX.columns), mapping, sensitiveFields));
   const offered = targets.filter((t) => !sensitiveSet.has(t.key));
 
   function suggest() {
@@ -127,7 +127,8 @@ export function AiImportPanel({ orgId, entity, sheet, mapping, targets, sensitiv
       return copy;
     });
   const update = (index: number, change: Partial<Row>) => setRows((rs) => (rs ? rs.map((r, i) => (i === index ? { ...r, ...change } : r)) : rs));
-  const columnCells = (column: number) => sheet.rows.slice(0, 200).map((row) => row[column] ?? "");
+  // delta review 6: every row, as the apply reads it, so the example and the applied order agree
+  const columnCells = (column: number) => sheet.rows.map((row) => row[column] ?? "");
 
   return (
     <section aria-labelledby="ai-import-title" className="space-y-3 rounded-lg border border-line bg-surface p-4 sm:p-5">
