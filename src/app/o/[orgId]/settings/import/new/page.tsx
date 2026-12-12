@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, unstable_rethrow } from "next/navigation";
 
 import { PageHeader } from "@/components/ui/page-header";
 import { getOrgTerms } from "@/features/terminology/queries";
 import { listFieldDefinitions } from "@/features/custom-fields/queries";
 import { withoutComputed } from "@/features/computed-fields/config";
+import { getAiAvailability, getAiEnabled } from "@/features/ai/queries";
 import { backgroundJobsReady } from "@/features/background/user-token";
 import { ImportWizard } from "@/features/imports/components/import-wizard";
 import { canEditCatalog, canImportWith } from "@/features/permissions/keys";
@@ -43,7 +44,10 @@ export default async function NewImportPage({ params, searchParams }: Props) {
     // GAP-12: the punch card balance columns need the punch_cards key
     orgHasFeature(orgId, "punch_cards"),
   ]);
-  const short = (defs: typeof lead) => defs.map((d) => ({ key: d.key, label: d.label }));
+  // AIX-02: the AI suggestion is offered while AI is on and open; a failed read only hides it
+  const canAi = await aiOpen(orgId);
+  // AIX-02 (review M2): a field marked sensitive is never offered to, nor its column sent to, the AI suggestion
+  const short = (defs: typeof lead) => defs.map((d) => ({ key: d.key, label: d.label, sensitive: d.privacyClass === "sensitive" }));
 
   return (
     <>
@@ -58,7 +62,17 @@ export default async function NewImportPage({ params, searchParams }: Props) {
         initialEntity={initialEntity === "product" && !catalog ? "lead" : initialEntity}
         terms={terms}
         canBackground={backgroundJobsReady()}
+        canAi={canAi}
       />
     </>
   );
+}
+
+async function aiOpen(orgId: string): Promise<boolean> {
+  try {
+    return (await getAiEnabled(orgId)) && (await getAiAvailability()).inForce;
+  } catch (error) {
+    unstable_rethrow(error);
+    return false;
+  }
 }
