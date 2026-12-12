@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 
 import { Detail, DetailList } from "@/components/detail-list";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { AiSetupCard } from "@/features/ai/components/ai-setup-card";
 import { INDUSTRIES, TEAM_SIZES } from "@/features/onboarding/options";
 import { BrandingSettings } from "@/features/branding/components/branding-settings";
 import { getOrgBranding } from "@/features/branding/queries";
@@ -42,6 +43,13 @@ export default async function OrganizationSettingsPage({ params }: Props) {
         <OrganizationSettingsForm orgId={orgId} settings={settings} />
         <BrandingSettings orgId={orgId} logoUrl={branding.logoUrl} color={branding.color} />
         <IndustryTemplateCard orgId={orgId} industry={settings.industry} previews={previews} applied={applied} />
+        {/* AIX-01 (owner (741) ב): the setup wizard's "suggest a setup from a description", here too, next to the kit choice */}
+        {/* the panel carries its own heading (id ai-setup-title); while AI is off or not open yet it is one line */}
+        <Card>
+          <CardBody>
+            <AiSetupCard orgId={orgId} templates={Object.values(previews).map((t) => ({ key: t.key, title: t.title }))} />
+          </CardBody>
+        </Card>
         <OrgSecurityCard orgId={orgId} requireMfa={settings.requireMfa} />
         <SupportAccessCard orgId={orgId} grant={grant} />
       </>
