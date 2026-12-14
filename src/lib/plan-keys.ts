@@ -101,7 +101,8 @@ const FEATURES: Record<string, Record<SoldPlan, boolean>> = {
   money_waiting_actions: ALL,
   instant_reply: ALL, // SPD-04
   email_sync: ALL, // email and calendar sync
-  whatsapp_inbox: ALL, // messages paid from the wallet
+  // WA-02 / WA-03 (owner (750) ב, 14 December 2026, migration whatsapp_inbound): from Basic up, as webhook_intake
+  whatsapp_inbox: BASIC_UP,
   goals: ALL, // one goal for the business
   // basic and up
   auto_reassign: BASIC_UP, // SPD-03

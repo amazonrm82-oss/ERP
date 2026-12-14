@@ -2,16 +2,17 @@
 -- WA-02, WA-03, WAB-04 (WhatsApp, part one): a WhatsApp Cloud connection per business and the inbound webhook
 -- =============================================================================
 -- Owner, 26 November 2026, answer (523) א: built now against a FAKE provider, connected to Meta's Cloud API once Meta
--- approves the app. Open questions 747-751 (14 December 2026) are built on the lead's interim choices, all (א):
+-- approves the app. Owner's answers of 14 December 2026 (DECISIONS.md, 747-752):
 --   (747) א the text of a message is kept, read by whoever reads the record, removed with the record (purge, privacy
 --         erasure, retention: the rows cascade with it);
 --   (748) א a number the business does not know makes a lead through the business's normal distribution (CAP-08), source
 --         "WhatsApp" (the default managed source of kind 'whatsapp', made again once per business when missing);
---   (749) א a number that matches a contact goes to the contact; else to an open lead;
---   (750) א every plan, as the 13 October pricing: the existing plan key `whatsapp_inbox` (true in the four sold plans since
---         014620, false in the hidden free plan) joins app.plan_key_defaults; it is not on the landing page's list until
---         the inbox (MSG-07) is built;
---   (751) the wallet (WA-06) is not built.
+--   (749) ב a number that matches an OPEN lead goes to the open lead first; only without one, to a contact;
+--   (750) ב the plan key `whatsapp_inbox` from Basic up (as webhook_intake / lead_distribution): the personal plan now holds
+--         false (the hidden free plan already did), basic, pro and business true; it joins app.plan_key_defaults; it is not
+--         on the landing page's list until the inbox (MSG-07) is built;
+--   (751) the wallet (WA-06) is a separate later branch;
+--   (752) א the proof that a business holds a number comes from Meta's Embedded Signup (below).
 -- CLAUDE.md hard rule 5, wave 3 use (2) (owner, 26 October 2026, approved): "one inbound webhook per provider, refused
 -- before the database and without logging the body when the signature is not valid". The route
 -- (src/features/whatsapp/cloud/webhook-server.ts) calls with the service role ONLY public.whatsapp_inbound(); no table is
@@ -25,8 +26,8 @@
 -- * FAIL CLOSED on number ownership (owner question 752): nothing a person writes proves the business holds the number (a
 --   person could write a connection through the API with any number id). The proof is the existing server-only column
 --   integrations.verified_at (no client grant; app.integrations_check clears it on a person's insert), and NOTHING in this
---   branch sets it for a WhatsApp connection: the real proof (Meta's embedded signup, a server-signed binding or a verify
---   step) waits for the owner's answer. Until then:
+--   branch sets it for a WhatsApp connection. Owner (752) א: the future Meta Embedded Signup exchange (a token Meta issues to
+--   our server for the business's number) sets it, in its own reviewed migration. Until then:
 --   - public.whatsapp_inbound takes a number's messages only for a LIVE (connected or error) AND VERIFIED connection; an
 --     unverified one answers `not_taken` and stores nothing;
 --   - the cross-business uniqueness (integrations_whatsapp_number_live) covers only verified live connections, so an
@@ -43,7 +44,7 @@
 --   minute per business (app.whatsapp_inbound_counts), then {rate_limited: true} and Meta sends the post again. Each
 --   message in its own exception block (one bad entry never fails the post): deduped by the provider message id (unique
 --   per business and provider on public.messages), the sender's number E.164 matched under a per-sender advisory lock to a
---   live contact (its primary phone or a CON-01 further phone), else an open lead (leads module on), else a new lead
+--   open lead (leads module on), else a live contact (its primary phone or a CON-01 further phone), else a new lead
 --   through public.intake_submit with the business's own server-made form of kind 'whatsapp' (made once by
 --   app.whatsapp_intake_form; CAP-08 distribution, lead_new notices, the WhatsApp source, the leads-off contact path, all
 --   intake_submit's own rules). A reaction or a system message from an unknown number makes nothing. Statuses
@@ -61,9 +62,25 @@
 -- ----------------------------------------------------------------------------
 -- The plan key (750) א
 -- ----------------------------------------------------------------------------
--- The four sold plans hold whatsapp_inbox = true since 014620 (the 13 October pricing: "messages from the wallet"); the
--- hidden free plan holds false, as that pricing set it. Nothing changes in public.plans: the key only joins the
--- restrictive fallback, so a plan that does not hold it has it off.
+-- (750) ב from Basic up: personal false, basic / pro / business true (the hidden free plan already holds false); read by
+-- tests/unit/plan-keys.test.ts
+with delta as (
+  select e.key, e.value as v
+    from jsonb_each($delta$
+{
+  "personal": { "limits": {}, "features": { "whatsapp_inbox": false } },
+  "basic": { "limits": {}, "features": { "whatsapp_inbox": true } },
+  "pro": { "limits": {}, "features": { "whatsapp_inbox": true } },
+  "business": { "limits": {}, "features": { "whatsapp_inbox": true } }
+}
+$delta$::jsonb) e
+)
+update public.plans p
+   set limits = p.limits || (d.v -> 'limits'),
+       features = p.features || (d.v -> 'features')
+  from delta d
+ where p.key = d.key
+   and (p.limits, p.features) is distinct from (p.limits || (d.v -> 'limits'), p.features || (d.v -> 'features'));
 -- the value of a wave 2 key that a plan does not hold: the most restrictive (021450's body plus whatsapp_inbox)
 create or replace function app.plan_key_defaults() returns jsonb
 language sql immutable
@@ -646,20 +663,22 @@ begin
                  'utm_campaign', v_headline,
                  'utm_content', app.whatsapp_text(v_ref -> 'source_id', 200))) end;
 
-      -- (749) א a contact first (its primary phone or a further one), then an open lead
-      select c.id into v_contact from public.contacts c
-       where c.organization_id = v_org and c.deleted_at is null
-         and (c.phone_e164 = v_e164
-              or c.id in (select ch.contact_id from public.contact_channels ch
-                           where ch.organization_id = v_org and ch.value_e164 = v_e164))
-       order by c.created_at desc, c.id
-       limit 1;
-      if v_contact is null and v_leads_on then
+      -- (749) ב an open lead first (leads module on), then a contact (its primary phone or a further one)
+      if v_leads_on then
         select l.id into v_lead from public.leads l
           join public.lead_statuses s on s.organization_id = l.organization_id and s.id = l.status_id
          where l.organization_id = v_org and l.deleted_at is null and l.converted_at is null
            and s.kind = 'open' and l.phone_e164 = v_e164
          order by l.created_at desc, l.id
+         limit 1;
+      end if;
+      if v_lead is null then
+        select c.id into v_contact from public.contacts c
+         where c.organization_id = v_org and c.deleted_at is null
+           and (c.phone_e164 = v_e164
+                or c.id in (select ch.contact_id from public.contact_channels ch
+                             where ch.organization_id = v_org and ch.value_e164 = v_e164))
+         order by c.created_at desc, c.id
          limit 1;
       end if;
 

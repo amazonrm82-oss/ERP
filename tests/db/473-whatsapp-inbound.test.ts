@@ -98,9 +98,19 @@ describe("WhatsApp inbound (WA-02, WA-03, WAB-04)", () => {
     // without the key nothing is taken in
     expect(await inbound(number, [{ id: msgId(), from: phone(), type: "text", body: "שלום" }])).toEqual({ status: "not_taken" });
     await asAdmin((q) => q(`update public.subscriptions set feature_overrides = '{}' where organization_id = $1`, [org]));
-    // every sold plan holds the key (750 א, as the 13 October pricing)
+    // (750) ב from Basic up: personal and the hidden free plan hold false
     const plans = await asAdmin(async (q) => (await q<{ key: string }>("select key from public.plans where (features ->> 'whatsapp_inbox')::boolean order by key")).rows.map((r) => r.key));
-    expect(plans).toEqual(["basic", "business", "personal", "pro"]);
+    expect(plans).toEqual(["basic", "business", "pro"]);
+    const off = await asAdmin(async (q) => (await q<{ key: string; v: unknown }>("select key, features -> 'whatsapp_inbox' as v from public.plans where key in ('personal', 'free') order by key")).rows);
+    expect(off).toEqual([{ key: "free", v: false }, { key: "personal", v: false }]);
+    // a business on the personal plan is refused
+    const plan = await asAdmin(async (q) => (await q<{ p: string }>("select plan_key as p from public.subscriptions where organization_id = $1", [org])).rows[0].p);
+    await asAdmin((q) => q("update public.subscriptions set plan_key = 'personal' where organization_id = $1", [org]));
+    expect(
+      await pgError(asUser(owner.id, (q) => q("insert into public.integrations (organization_id, provider, external_id, name) values ($1, 'whatsapp_cloud', '79', 'x')", [org]))),
+    ).toMatchObject({ hint: "feature:whatsapp_inbox" });
+    expect(await inbound(number, [{ id: msgId(), from: phone(), type: "text", body: "שלום" }])).toEqual({ status: "not_taken" });
+    await asAdmin((q) => q("update public.subscriptions set plan_key = $2 where organization_id = $1", [org, plan]));
   });
 
   it("question 752, fail closed: an unverified connection takes nothing, blocks nobody, and no client sets the proof", async () => {
@@ -160,16 +170,20 @@ describe("WhatsApp inbound (WA-02, WA-03, WAB-04)", () => {
     expect(await pgError(asUser(owner.id, (q) => q("delete from public.forms where organization_id = $1 and kind = 'whatsapp'", [org])))).toMatchObject({ hint: "form:whatsapp" });
   });
 
-  it("a known number: a contact first (also a further phone), then an open lead; a reaction from an unknown number makes nothing", async () => {
+  it("a known number: an open lead first, then a contact (also a further phone); a reaction from an unknown number makes nothing", async () => {
     const contactPhone = phone();
     const contact = await asUser(owner.id, async (q) =>
       (await q<{ id: string }>("insert into public.contacts (organization_id, first_name, phone) values ($1, 'איש', $2) returning id", [org, `+${contactPhone}`])).rows[0].id,
     );
-    // (749) א an open lead with the same number loses to the contact
-    await insertLead(owner.id, org, { full_name: "ליד פתוח", phone: `+${contactPhone}` });
+    // without an open lead the message goes to the contact
     const a = msgId();
     await inbound(number, [{ id: a, from: contactPhone, type: "text", body: "היי" }]);
     expect(await messageOf(a)).toMatchObject({ contact_id: contact, lead_id: null, w_contact: contact });
+    // (749) ב an open lead with the same number wins over the contact
+    const openLead = await insertLead(owner.id, org, { full_name: "ליד פתוח", phone: `+${contactPhone}` });
+    const a2 = msgId();
+    await inbound(number, [{ id: a2, from: contactPhone, type: "text", body: "שוב" }]);
+    expect(await messageOf(a2)).toMatchObject({ lead_id: openLead, contact_id: null, w_lead: openLead });
     const further = phone();
     await asUser(owner.id, (q) => q("insert into public.contact_channels (organization_id, contact_id, kind, value) values ($1, $2, 'phone', $3)", [org, contact, `+${further}`]));
     const b = msgId();
@@ -298,5 +312,5 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.whatsapp_intake_form": "79788dc8c1d515dca5c945c9f7f4b34a",
   "app.whatsapp_lead_source": "5f52ae2b11af1bdcfd0ba9d59c6ceded",
   "app.whatsapp_text": "6ff4746c63e98303d89ad1098f415912",
-  "public.whatsapp_inbound": "6f6a738b7950d5a6472499bf1b4931f8",
+  "public.whatsapp_inbound": "5c32edec591d4b2062fe09348f95a741",
 };
