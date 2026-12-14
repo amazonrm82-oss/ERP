@@ -251,6 +251,16 @@ describe("AIX-04 staff names only when the sentence names a person (726 ג)", ()
     expect(mentionedMembers("א ב ג", members)).toEqual([]);
   });
 
+  it("a first name alone counts only after ל (735 ב)", () => {
+    const tal = [{ id: "t", name: "טל אברהם" }];
+    expect(mentionedMembers("שלח לטל התראה", tal)).toHaveLength(1);
+    expect(mentionedMembers("ולטל משימה", tal)).toHaveLength(1);
+    expect(mentionedMembers("הטל הזה על המשימה", tal)).toEqual([]);
+    expect(mentionedMembers("טל משימה כשנוצר ליד", tal)).toEqual([]);
+    expect(mentionedMembers("שהמשימה תהיה של טל אברהם", tal)).toHaveLength(1);
+    expect(mentionedMembers("תעביר לטל אברהם", tal)).toHaveLength(1);
+  });
+
   it("sends no member names when nobody is named, only me and owner", () => {
     const { text, catalog: sent } = automationDraftInput("כשנוצר ליד חדש תשלח לי התראה", lookups);
     expect(text).not.toContain("דנה");

@@ -131,25 +131,32 @@ export function offeredDraftActions(lookups: Lookups): DraftActionType[] {
   return AIX04_ACTIONS.filter((type) => (type === "wait" ? !!lookups.automationFlows : actionOffered(type as ActionType, lookups)));
 }
 
-// a word of the sentence may carry up to two of these letters in front of a name ("לדנה", "שלדנה", "ולמשה")
+// a word of the sentence may carry up to two of these letters in front of a whole name ("לדנה כהן", "שלמשה לוי")
 const NAME_PREFIX = /^[ולהמבכש]{0,2}$/;
+// owner (735) ב: a first name alone counts only right after "ל" (or "ול"): "לטל", "ולטל"; never "טל" or "הטל"
+const FIRST_NAME_PREFIX = /^ו?ל$/;
 const words = (text: string) => searchNorm(text).split(/[^\p{L}\p{N}]+/u).filter((w) => w !== "");
 
 /**
- * Owner (726) ג: the members the sentence names, decided in our code before the call: a member's whole name (every word,
- * in order, folded like search), or their first name as a word of the sentence, alone or after up to two Hebrew prefix
- * letters ("לדנה"). A first name of one letter never matches. Only these members' names go to the model.
+ * Owner (726) ג, (735) ב: the members the sentence names, decided in our code before the call: a member's whole name
+ * (every word, in order, folded like search; its first word may carry up to two Hebrew prefix letters), or their first
+ * name only as "ל" + the name ("לדנה", "ולדנה"), so a first name that is also a plain word ("טל", "שי", "חן") is not sent
+ * by itself. A first name of one letter never matches. Only these members' names go to the model.
  */
 export function mentionedMembers<T extends { name: string }>(sentence: string, members: readonly T[]): T[] {
   const said = words(sentence);
-  const joined = ` ${said.join(" ")} `;
+  const prefixed = (w: string, name: string, rule: RegExp) => w.endsWith(name) && rule.test(w.slice(0, w.length - name.length));
   return members.filter((member) => {
     const name = words(member.name);
     if (name.length === 0) return false;
-    if (name.length > 1 && joined.includes(` ${name.join(" ")} `)) return true;
+    if (name.length > 1) {
+      for (let i = 0; i + name.length <= said.length; i += 1) {
+        if (prefixed(said[i], name[0], NAME_PREFIX) && name.slice(1).every((part, k) => said[i + 1 + k] === part)) return true;
+      }
+    }
     const first = name[0];
     if (first.length < 2) return false;
-    return said.some((w) => w.endsWith(first) && NAME_PREFIX.test(w.slice(0, w.length - first.length)));
+    return said.some((w) => prefixed(w, first, FIRST_NAME_PREFIX));
   });
 }
 

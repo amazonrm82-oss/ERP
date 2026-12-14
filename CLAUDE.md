@@ -3716,8 +3716,18 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `app.automation_condition_item_ok` is strict only for the `answered` kind (hours and weekday items answer as in 020785, NULL included,
   so stored rules stay updatable). `app.automation_condition_item`, `app.automation_conditions_match` and
   `app.automation_condition_item_ok` were last redefined in 021487. AIX-04: staff names go to the model only for members the sentence
-  names (`mentionedMembers`: full name, or first name as a word with up to two prefix letters, folded by `searchNorm`; question 735
-  built as (א)), else only "me" and "owner"; a draft may hold one level of branch (`if`/`else`/`end_if`) and the answered condition.
+  names (`mentionedMembers`, folded by `searchNorm`: the whole name, its first word with up to two prefix letters; a first name alone
+  only as "ל"/"ול" + the name, owner (735) ב), else only "me" and "owner"; a draft may hold one level of branch (`if`/`else`/`end_if`)
+  and the answered condition.
+  Since 021488 (owner (730) ב, (733) ב, (734) ב; an independent review): a classification whose new tag could not be written
+  (`tag_too_long`/`tag_failed`) still removes the step's earlier tags of that field (`public.ai_step_record`, test 470's pin changed);
+  an `answered` item is saved only on a lead rule (no `on`) or a task rule with `on: "lead"` (the task's live lead of the same business;
+  no lead or a binned lead = fails), refused elsewhere by `app.automation_answered_misplaced` (granted to authenticated) in
+  `app.automations_conditions_check` (trigger now `before insert or update of conditions, actions`; a flow step's conditions are judged
+  only when the stored rule did not hold that exact step, so stored rules stay saveable; hint `automation:conditions`).
+  `public.ai_step_record`, `app.automation_condition_item`, `app.automation_conditions_match`, `app.automation_condition_item_ok` and
+  `app.automations_conditions_check` were last redefined in 021488. Tests 64 and 88 end with `_ai_tag_answered_answers.sql`.
+  Accepted (review): platform automation templates are not judged by the placement rule.
 - AI subprocessor gate and reservation expiry (RVW-186/RVW-187, owner (714) ב and (715) ב, 11 December 2026; migrations 021481 and
   021482; an independent review): a new subprocessor entry 'Anthropic (יכולות AI)' (DRAFT wording, 14 days' notice, announced once, as
   021286), found by id through `app.ai_processor_entry` (one row, RLS on, no grants). Until it is in force (`app.ai_processor_in_force` /
