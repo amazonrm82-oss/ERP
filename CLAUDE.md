@@ -3707,6 +3707,15 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   are never sent (judged on the server from the field definitions, whatever the browser's mapping says); the model only picks a mapping
   and fixes from a closed list that run in our code (`src/features/imports/ai-fixes.ts`); the import right (and the catalog right for
   products) is checked before a credit is taken.
+- Business card scan (BIZ-06, migration 021489: `app.ai_action_credits` adds `card_scan`, 1 credit; an independent review; owner
+  questions 744-746 built as (א)): "סריקת כרטיס" on `/leads/new` and `/contacts/new` while AI is on and open. The browser scales the
+  photo to JPEG (1600 px, at most 950 KB, inside Next's 1 MB Server Action body; `next.config.ts` unchanged); `scanCardAction`
+  checks type, size, the bytes' signature, the person's write right, the leads module and the PRM-03 custom role's create scope
+  BEFORE `runAiAction('card_scan', …)` with the person's own session. `AiRequest.image` is allowed only for `AI_IMAGE_ACTIONS`
+  (`card_scan`); the image is never stored, logged or put in the usage log. The answer is read into the create form's own fields
+  and AI-05's allowed custom fields (never sensitive, never a medical label), each judged by `checkExtractedValue` after NFKC; the
+  person ticks values, they fill the form (what was typed is kept), and nothing is saved until the person saves it. Eval capability
+  `card_scan_fields` (90%, cards drawn by `scripts/ai-eval-cards.mjs`).
 - Answered condition (owner (727) ג, (726) ג, migration 021487; an independent review): AUT-05's item `{kind: answered, value: true|false}`
   (lead rules, on the lead itself; top level, "or" groups, branches, until-waits) holds when `app.lead_answered(org, lead)` (definer, no
   grants: a non-private activity of a contact type a person logged; the rule of the waiting screen and `app.check_lead_responses`, test
