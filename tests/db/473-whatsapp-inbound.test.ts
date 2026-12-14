@@ -38,6 +38,9 @@ describe("WhatsApp inbound (WA-02, WA-03, WAB-04)", () => {
       await q("select public.integration_secret_set($1, $2, $3, 1)", [o, made, envelope(`VG9rZW4${o.slice(0, 4)}`)]);
       return made;
     });
+  // question 752: the proof that a business holds a number is server-only and nothing in this branch sets it; the tests set
+  // it as the future proof would, with the admin connection
+  const verify = (id: string) => asAdmin((q) => q("update public.integrations set verified_at = now() where id = $1", [id]));
   const messageOf = (providerId: string) =>
     asAdmin(async (q) =>
       (
@@ -61,7 +64,8 @@ describe("WhatsApp inbound (WA-02, WA-03, WAB-04)", () => {
     number = String(100000000000 + next());
     otherNumber = String(100000000000 + next());
     conn = await connect(owner, org, number);
-    await connect(outsider, otherOrg, otherNumber);
+    await verify(conn);
+    await verify(await connect(outsider, otherOrg, otherNumber));
   });
 
   it("a connection: digits only, owners and admins, one live connection per number, the plan key and the number quota", async () => {
@@ -74,11 +78,13 @@ describe("WhatsApp inbound (WA-02, WA-03, WAB-04)", () => {
     expect(
       (await pgError(asUser(member.id, (q) => q("insert into public.integrations (organization_id, provider, external_id, name) values ($1, 'whatsapp_cloud', '55', 'x')", [org])))).code,
     ).toBe("42501");
-    // another business's live number: the second connection never goes live
+    // another business's VERIFIED number: a second connection may go live but stays unverified, takes nothing, and can
+    // never be verified while the other one holds the number
     const taken = await asUser(admin.id, async (q) =>
       (await q<{ id: string }>("insert into public.integrations (organization_id, provider, external_id, name) values ($1, 'whatsapp_cloud', $2, 'x') returning id", [org, otherNumber])).rows[0].id,
     );
-    expect((await pgError(asUser(admin.id, (q) => q("select public.integration_secret_set($1, $2, $3, 1)", [org, taken, envelope("QQQQQQQQ")]))) ).code).toBe("23505");
+    await asUser(admin.id, (q) => q("select public.integration_secret_set($1, $2, $3, 1)", [org, taken, envelope("QQQQQQQQ")]));
+    expect((await pgError(verify(taken))).code).toBe("23505");
     await asUser(admin.id, (q) => q("delete from public.integrations where id = $1", [taken]));
     // the number quota (pro trial: 3); over it = limit
     await asAdmin((q) => q(`update public.subscriptions set limit_overrides = '{"max_whatsapp_numbers": 1}' where organization_id = $1`, [org]));
@@ -95,6 +101,29 @@ describe("WhatsApp inbound (WA-02, WA-03, WAB-04)", () => {
     // every sold plan holds the key (750 א, as the 13 October pricing)
     const plans = await asAdmin(async (q) => (await q<{ key: string }>("select key from public.plans where (features ->> 'whatsapp_inbox')::boolean order by key")).rows.map((r) => r.key));
     expect(plans).toEqual(["basic", "business", "personal", "pro"]);
+  });
+
+  it("question 752, fail closed: an unverified connection takes nothing, blocks nobody, and no client sets the proof", async () => {
+    const shared = String(100000000000 + next());
+    const mine = await connect(owner, org, shared);
+    const theirs = await connect(outsider, otherOrg, shared);
+    // two businesses hold the same unverified number, both live
+    const live = await asAdmin(async (q) => (await q<{ n: string }>("select count(*) as n from public.integrations where external_id = $1 and status = 'connected' and verified_at is null", [shared])).rows[0].n);
+    expect(Number(live)).toBe(2);
+    const id = msgId();
+    expect(await inbound(shared, [{ id, from: phone(), type: "text", body: "שלום" }], [{ id: "wamid.X", status: "read" }])).toEqual({ status: "not_taken" });
+    expect(await asAdmin((q) => count(q, "select 1 from public.messages where provider = 'whatsapp_cloud' and provider_message_id = $1", [id]))).toBe(0);
+    // no client sets the proof, not even the business owner, on insert or update
+    expect((await pgError(asUser(owner.id, (q) => q("update public.integrations set verified_at = now() where id = $1", [mine])))).code).toBe("42501");
+    expect(
+      (await pgError(asUser(owner.id, (q) => q("insert into public.integrations (organization_id, provider, external_id, name, verified_at) values ($1, 'whatsapp_cloud', '4242', 'x', now())", [org])))).code,
+    ).toBe("42501");
+    // once one of them is verified, that one takes the number's messages; the other stays unverified and cannot be verified
+    await verify(theirs);
+    expect(await inbound(shared, [{ id, from: phone(), type: "text", body: "שלום" }])).toMatchObject({ status: "ok", received: 1 });
+    expect(await asAdmin(async (q) => (await q<{ org: string }>("select organization_id as org from public.messages where provider_message_id = $1", [id])).rows[0].org)).toBe(otherOrg);
+    expect((await pgError(verify(mine))).code).toBe("23505");
+    for (const c of [mine, theirs]) await asAdmin((q) => q("delete from public.integrations where id = $1", [c]));
   });
 
   it("an unknown number makes a lead through the intake: the business's WhatsApp form, the source WhatsApp, the text kept", async () => {
@@ -269,5 +298,5 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.whatsapp_intake_form": "79788dc8c1d515dca5c945c9f7f4b34a",
   "app.whatsapp_lead_source": "5f52ae2b11af1bdcfd0ba9d59c6ceded",
   "app.whatsapp_text": "6ff4746c63e98303d89ad1098f415912",
-  "public.whatsapp_inbound": "4434d444ee6f27a2a969b777e37c91e7",
+  "public.whatsapp_inbound": "6f6a738b7950d5a6472499bf1b4931f8",
 };

@@ -10,6 +10,8 @@ export type WhatsAppConnection = {
   displayPhone: string | null;
   status: "pending" | "connected" | "disconnected" | "error";
   secretSetAt: string | null;
+  /** server-only proof that the business holds the number (question 752); until it is set, no message is taken */
+  verifiedAt: string | null;
 };
 
 const STATUSES = new Set(["pending", "connected", "disconnected", "error"]);
@@ -23,7 +25,7 @@ export async function listWhatsAppConnections(orgId: string): Promise<WhatsAppCo
   const rows = must(
     await supabase
       .from("integrations")
-      .select("id, external_id, name, status, secret_set_at, config")
+      .select("id, external_id, name, status, secret_set_at, verified_at, config")
       .eq("organization_id", orgId)
       .eq("provider", "whatsapp_cloud")
       .order("created_at")
@@ -39,6 +41,7 @@ export async function listWhatsAppConnections(orgId: string): Promise<WhatsAppCo
       displayPhone: typeof config.display_phone === "string" ? config.display_phone : null,
       status: (STATUSES.has(row.status) ? row.status : "pending") as WhatsAppConnection["status"],
       secretSetAt: row.secret_set_at,
+      verifiedAt: row.verified_at,
     };
   });
 }

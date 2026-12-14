@@ -103,7 +103,7 @@ export async function connectNumberAction(orgId: string, _prev: FormState, formD
     return fail(problem, { values: values(formData) });
   }
   revalidateWhatsApp(orgId);
-  return { ok: true, message: "המספר חובר. הודעות שיגיעו אליו יופיעו ברשומה של הלקוח, ומספר חדש ייכנס כליד." };
+  return { ok: true, message: "המספר חובר. ממתין לאימות החיבור, הודעות עדיין לא נקלטות." };
 }
 
 /** Replaces a number's token (an expired or revoked one); the connection becomes connected again. */

@@ -20,12 +20,18 @@
 -- * public.integrations takes provider 'whatsapp_cloud' (INT-02's table and envelope; external_id = Meta's phone number id,
 --   digits). The access token is encrypted in the app and stored only through public.integration_secret_set (unchanged; its
 --   envelope is bound to business, connection and phone number id). config holds the WABA id and the display number.
---   One LIVE (connected or error) connection per phone number id across businesses (unique partial index); the webhook
---   routes a number's messages to that connection's business. A person adds a connection only with `whatsapp_inbox` and
---   within max_whatsapp_numbers (trigger integrations_whatsapp_check; app.integrations_check, pinned by test 305, is
---   unchanged). FOLLOW-UP / owner question: nothing in the database proves the business holds the number (the connect
---   action checks the token with the provider, but a person could write a connection through the API with any number id).
---   Until Meta's embedded signup (a token Meta issues to our server for the number) a squatter could hold a number id first.
+--   A person adds a connection only with `whatsapp_inbox` and within max_whatsapp_numbers (trigger
+--   integrations_whatsapp_check; app.integrations_check and integration_secret_set, pinned by test 305, are unchanged).
+-- * FAIL CLOSED on number ownership (owner question 752): nothing a person writes proves the business holds the number (a
+--   person could write a connection through the API with any number id). The proof is the existing server-only column
+--   integrations.verified_at (no client grant; app.integrations_check clears it on a person's insert), and NOTHING in this
+--   branch sets it for a WhatsApp connection: the real proof (Meta's embedded signup, a server-signed binding or a verify
+--   step) waits for the owner's answer. Until then:
+--   - public.whatsapp_inbound takes a number's messages only for a LIVE (connected or error) AND VERIFIED connection; an
+--     unverified one answers `not_taken` and stores nothing;
+--   - the cross-business uniqueness (integrations_whatsapp_number_live) covers only verified live connections, so an
+--     unverified connection never blocks or claims another business's number, and several businesses may hold the same
+--     unverified number id.
 -- * public.whatsapp_messages: the TEXT of a WhatsApp message (747 א), one row per public.messages row of channel
 --   'whatsapp' (composite FK, cascade), on the same lead or contact (composite FKs, cascade: purge, erasure, retention and
 --   person erasure take it). Read by whoever reads the record (the activities rule, as public.messages); NO client writes;
@@ -162,10 +168,11 @@ begin
 end;
 $$;
 
--- one LIVE connection per phone number id across businesses: the webhook names a number
+-- one VERIFIED live connection per phone number id across businesses: the webhook names a number (an unverified
+-- connection blocks nobody; question 752)
 create unique index if not exists integrations_whatsapp_number_live
   on public.integrations (external_id)
-  where provider = 'whatsapp_cloud' and status in ('connected', 'error');
+  where provider = 'whatsapp_cloud' and status in ('connected', 'error') and verified_at is not null;
 
 -- A new WhatsApp connection: a phone number id of digits, the plan key, and max_whatsapp_numbers. Definer (it counts the
 -- business's connections under a lock); every writer, the outsider guard first (RVW-23).
@@ -552,9 +559,15 @@ begin
     return jsonb_build_object('rate_limited', true);
   end if;
 
+  -- only a live AND verified connection takes a number's messages (fail closed, question 752)
   select i.organization_id into v_org from public.integrations i
-   where i.provider = 'whatsapp_cloud' and i.external_id = p_phone_number_id and i.status in ('connected', 'error');
+   where i.provider = 'whatsapp_cloud' and i.external_id = p_phone_number_id and i.status in ('connected', 'error')
+     and i.verified_at is not null;
   if v_org is null then
+    if exists (select 1 from public.integrations i
+                where i.provider = 'whatsapp_cloud' and i.external_id = p_phone_number_id and i.status in ('connected', 'error')) then
+      return jsonb_build_object('status', 'not_taken');
+    end if;
     return jsonb_build_object('status', 'unknown_number');
   end if;
   -- (750) א the plan key; a cancelled or deleted business (or one waiting for deletion) takes nothing

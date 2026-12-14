@@ -74,7 +74,9 @@ export default async function WhatsAppSettingsPage({ params }: Props) {
       </Card>
 
       {connections.map((connection) => {
-        const status = STATUS[connection.status];
+        const live = connection.status === "connected" || connection.status === "error";
+        // question 752: until the server proves the business holds the number, no message is taken (fail closed)
+        const status = live && !connection.verifiedAt ? { label: "ממתין לאימות", tone: "warning" as BadgeTone } : STATUS[connection.status];
         const titleId = `wa-${connection.id}`;
         return (
           <Card key={connection.id} aria-labelledby={titleId}>
@@ -91,6 +93,11 @@ export default async function WhatsAppSettingsPage({ params }: Props) {
                   מזהה המספר: <span dir="ltr">{connection.phoneNumberId}</span>
                 </span>
               </div>
+              {live && !connection.verifiedAt ? (
+                <p role="status" className="rounded-md bg-warning-soft px-3 py-2.5 text-sm text-warning">
+                  ממתין לאימות החיבור, הודעות עדיין לא נקלטות.
+                </p>
+              ) : null}
               {canWrite ? (
                 <div className="space-y-3">
                   {ready && editable ? <ReplaceNumberTokenForm orgId={orgId} integrationId={connection.id} /> : null}
