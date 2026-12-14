@@ -209,6 +209,96 @@ describe("automation condition: the lead was answered (727 ג)", () => {
     await off(auto);
   });
 
+  it("(733) ב: an 'answered' item is refused where it can never hold, in the conditions and in a flow step", async () => {
+    const notify = { type: "notify", to: "owner", title: "x" };
+    for (const [entity, item] of [
+      ["contact", { kind: "answered", value: false }],
+      ["deal", { kind: "answered", value: true }],
+      ["company", { any: [{ kind: "answered", value: false }, { field: "name", op: "not_empty" }] }],
+      ["task", { kind: "answered", value: false }],
+      ["contact", { kind: "answered", value: false, on: "lead" }],
+      ["lead", { kind: "answered", value: false, on: "lead" }],
+    ] as const) {
+      expect((await pgError(rule([notify], [item], entity))).hint, `${entity} ${JSON.stringify(item)}`).toBe("automation:conditions");
+    }
+    // a branch and an until-wait of a deal rule
+    const branch = await pgError(rule([{ type: "branch_if", conditions: [{ kind: "answered", value: false }] }, notify, { type: "branch_end" }], [], "deal"));
+    expect(branch.hint).toBe("automation:conditions");
+    const until = await pgError(
+      rule([{ type: "wait", amount: 1, unit: "hours", conditions: [{ kind: "answered", value: true }] }, { type: "wait_end" }, notify], [], "contact"),
+    );
+    expect(until.hint).toBe("automation:conditions");
+  });
+
+  it("(733) ב: a stored rule holding such an item stays saveable for other edits", async () => {
+    const notify = { type: "notify", to: "owner", title: "x" };
+    const flowStep = { type: "branch_if", conditions: [{ kind: "answered", value: false }] };
+    // stored before 021488 (written here by the server)
+    const id = await asAdmin(
+      async (q) =>
+        (
+          await one<{ id: string }>(
+            q,
+            "insert into public.automations (organization_id, name, entity_type, trigger_type, trigger_config, conditions, actions, is_active) values ($1, 'ישן', 'contact', 'created', '{}', $2, $3, false) returning id",
+            [org, JSON.stringify([{ kind: "answered", value: false }]), JSON.stringify([flowStep, notify, { type: "branch_end" }])],
+          )
+        ).id,
+    );
+    await own((q) => q("update public.automations set name = 'ישן (עודכן)' where id = $1", [id]));
+    // another step changes, the stored branch is unchanged
+    await own((q) => q("update public.automations set actions = $2 where id = $1", [id, JSON.stringify([flowStep, { ...notify, title: "y" }, { type: "branch_end" }])]));
+    // a changed branch is judged
+    expect(
+      (
+        await pgError(
+          own((q) =>
+            q("update public.automations set actions = $2 where id = $1", [id, JSON.stringify([{ ...flowStep, conditions: [{ kind: "answered", value: true }] }, notify, { type: "branch_end" }])]),
+          ),
+        )
+      ).hint,
+    ).toBe("automation:conditions");
+    // changed conditions are judged as a whole
+    expect(
+      (await pgError(own((q) => q("update public.automations set conditions = $2 where id = $1", [id, JSON.stringify([{ kind: "answered", value: true }])])))).hint,
+    ).toBe("automation:conditions");
+    await own((q) => q("update public.automations set conditions = '[]' where id = $1", [id]));
+  });
+
+  it("(734) ב: a task rule tests the lead the task is linked to", async () => {
+    const lead = await insertLead(owner.id, org, { full_name: "ליד של משימה" });
+    const task = (leadId: string | null) =>
+      own(async (q) => (await one<{ id: string }>(q, "insert into public.tasks (organization_id, title, lead_id) values ($1, 'משימה', $2) returning id", [org, leadId])).id);
+    const linked = await task(lead);
+    const alone = await task(null);
+    const no = [{ kind: "answered", value: false, on: "lead" }];
+    const yes = [{ kind: "answered", value: true, on: "lead" }];
+    expect(await matches("task", linked, no)).toBe(true);
+    expect(await matches("task", linked, yes)).toBe(false);
+    expect(await matches("task", linked, [{ any: [{ kind: "answered", value: false, on: "lead" }, { field: "title", op: "empty" }] }])).toBe(true);
+    // on the task itself it never holds
+    expect(await matches("task", linked, [{ kind: "answered", value: false }])).toBe(false);
+    expect(await matches("task", alone, no)).toBe(false);
+    expect(await matches("task", alone, yes)).toBe(false);
+    await log(lead, "call");
+    expect(await matches("task", linked, yes)).toBe(true);
+    expect(await matches("task", linked, no)).toBe(false);
+    // a lead in the recycle bin: no answer either way
+    await asAdmin((q) => q("update public.leads set deleted_at = now() where id = $1", [lead]));
+    expect(await matches("task", linked, yes)).toBe(false);
+    expect(await matches("task", linked, no)).toBe(false);
+    await asAdmin((q) => q("update public.leads set deleted_at = null where id = $1", [lead]));
+
+    // a person saves it on a task rule, and the rule runs on it
+    const quiet = await insertLead(owner.id, org, { full_name: "ליד שקט למשימה" });
+    const auto = await rule([{ type: "notify", to: "owner", title: "משימה על ליד שלא נענה" }], no, "task");
+    await task(quiet);
+    await task(lead);
+    await drain();
+    const told = await asAdmin((q) => count(q, "select 1 from public.notifications where organization_id = $1 and title = 'משימה על ליד שלא נענה'", [org]));
+    expect(told).toBe(1);
+    await off(auto);
+  });
+
   it("the fixture's answered cases are also the SQL rule's", async () => {
     type Case = { name: string; conditions: unknown; records: unknown; ctx: unknown; expected: boolean | "error" };
     const cases = (JSON.parse(readFileSync("tests/unit/fixtures/automation-conditions.json", "utf8")) as Case[]).filter((c) => c.name.includes("answered"));
