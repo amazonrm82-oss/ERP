@@ -4,6 +4,8 @@ import { useActionState, useEffect, useRef, useState, useSyncExternalStore, useT
 
 import Link from "next/link";
 
+import { pickerLabelName } from "@/components/ui/search-picker-logic";
+
 import { ButtonLink } from "@/components/ui/button";
 import { FormError } from "@/components/ui/feedback";
 import { SelectField, TextareaField, TextField } from "@/components/ui/field";
@@ -250,7 +252,11 @@ export function LeadForm({ orgId, statuses, sources, fields, reasons, products =
           error={errors.disqualify_reason}
         />
       ) : null}
-      {products ? <RequestedProductPicker orgId={orgId} initial={null} error={errors.requested_product_id} /> : null}
+      {products ? <RequestedProductPicker
+          orgId={orgId}
+          initial={values.requested_product_id ? { id: values.requested_product_id, name: values[pickerLabelName("requested_product_id")] || "המוצר שנבחר" } : null}
+          error={errors.requested_product_id}
+        /> : null}
       <LeadChannelField value={values.preferred_channel ?? ""} error={errors.preferred_channel} />
       <LeadLocaleField value={values.preferred_locale ?? ""} error={errors.preferred_locale} />
       <GenderField value={values.gender ?? ""} error={errors.gender} className="sm:max-w-xs" />

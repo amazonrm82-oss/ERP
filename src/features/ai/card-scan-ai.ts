@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import type { FieldDefinition } from "@/features/custom-fields/types";
 import { inputName } from "@/features/custom-fields/types";
+import { asRoleScopes, customRoleScope } from "@/features/custom-roles/matrix";
 
 import { aiAllowedDefinitions, checkExtractedValue, CUSTOM_PREFIX, extractableFields, type ExtractField } from "./extract-ai";
 import { hasMedicalWord } from "./medical-words";
@@ -54,7 +55,8 @@ export function imageBytesMatch(bytes: Uint8Array, mediaType: AiImageMediaType):
 
 /**
  * The create form's built-in fields a scan may fill. Keys are the form's own input names, so a proposal fills the form
- * as it is. A lead's form has no job title: what else the card says (title, address, website) goes to its first note.
+ * as it is. A lead's form has no job title: what else the card says (title, address, website) goes to the lead's message
+ * field (the create form's "הודעה או הערה ראשונה", leads.message).
  */
 const BUILT_IN: Record<CardScanKind, ExtractField[]> = {
   lead: [
@@ -62,7 +64,7 @@ const BUILT_IN: Record<CardScanKind, ExtractField[]> = {
     { key: "phone", label: "טלפון", type: "phone" },
     { key: "email", label: "אימייל", type: "email" },
     { key: "company_name", label: "חברה", type: "text", max: 200 },
-    { key: "message", label: "הערה ראשונה (תפקיד, כתובת, אתר)", type: "text", max: 500 },
+    { key: "message", label: "הודעה (תפקיד, כתובת, אתר)", type: "text", max: 500 },
   ],
   contact: [
     { key: "first_name", label: "שם פרטי", type: "text", max: 100 },
@@ -130,8 +132,11 @@ const MENTION = /@\[[^\]]*\]\(user:/;
 export function cardScanValue(field: ExtractField, value: unknown): string | null {
   if (typeof value !== "string" && typeof value !== "number") return null;
   const raw = String(value);
-  if (SUSPECT.test(raw) || MENTION.test(raw)) return null;
+  // review L1: judged after folding (NFKC turns full-width ＜ ［ ： ／ into ASCII; format characters such as U+200B are
+  // removed), on the folded text before oneLine breaks our tag names, and on the cleaned text itself
+  const folded = raw.normalize("NFKC").replace(/\p{Cf}/gu, "");
   const clean = oneLine(raw, (field.max ?? 500) + 1);
+  if ([folded, clean].some((text) => SUSPECT.test(text) || MENTION.test(text))) return null;
   if (clean.length > (field.max ?? 500)) return null;
   // only free text is judged (an email or a number is not words; "hmo" may sit inside an address)
   if ((field.type === "text" || field.type === "select") && hasMedicalWord(clean)) return null;
@@ -179,20 +184,39 @@ export function cardScanProposals(values: Record<string, string>, fields: Extrac
 }
 
 /**
- * The create form filled again: what the person already typed in it (`typed`, the form's own string fields by input
- * name), with the ticked proposals over it. A contact's phones and emails travel as one JSON field each ("phones",
- * "emails"); a scanned phone or email replaces that field so the form starts from the scanned one. Next's own action
- * fields ("$ACTION_…") and the prefill marker are left out. Pure.
+ * The create form filled again: what the person already typed in it, with the ticked proposals over it. `typed` is the
+ * form's FormData entries: a name sent more than once (a multi_select's ticked boxes) is joined with "\n", as the form
+ * reads it back; `unchecked` names the form's checkboxes that are not ticked, kept as "" so a box the person cleared
+ * stays clear instead of falling back to its default. A contact's phones and emails travel as one JSON field each
+ * ("phones", "emails"); a scanned phone or email replaces that field so the form starts from the scanned one. Next's own
+ * action fields ("$ACTION_…") and the prefill marker are left out. Pure.
  */
-export function mergeTypedPrefill(typed: ReadonlyArray<[string, unknown]>, scanned: Record<string, string>): Record<string, string> {
+export function mergeTypedPrefill(
+  typed: ReadonlyArray<[string, unknown]>,
+  scanned: Record<string, string>,
+  unchecked: ReadonlyArray<string> = [],
+): Record<string, string> {
   const out: Record<string, string> = {};
+  for (const name of unchecked) out[name] = "";
+  const seen = new Set<string>();
   for (const [name, value] of typed) {
     if (typeof value !== "string" || name.startsWith("$ACTION") || name === "prefill_unsaved") continue;
-    out[name] = value;
+    out[name] = seen.has(name) ? `${out[name]}\n${value}` : value;
+    seen.add(name);
   }
   if (scanned.phone !== undefined) delete out.phones;
   if (scanned.email !== undefined) delete out.emails;
   return { ...out, ...scanned };
+}
+
+/**
+ * PRM-03: whether the person's custom role lets them create this kind of record (the create form's own rule; the
+ * database's restrictive policies judge the save again). Owners and admins are never narrowed, and no custom role = the
+ * built-in role decides. `scopes` is the custom role's matrix as stored (asRoleScopes reads it, = app.custom_role_scope).
+ */
+export function cardScanRoleAllows(role: string | null, customRoleId: string | null, scopes: unknown, kind: CardScanKind): boolean {
+  if (role === "owner" || role === "admin" || !customRoleId) return true;
+  return customRoleScope(asRoleScopes(scopes), kind, "create") !== "none";
 }
 
 /** The ticked proposals as the create form's prefill (input name -> value). */
@@ -220,5 +244,6 @@ export const CARD_SCAN_TEXTS = {
   tooLarge: "התמונה גדולה מדי. נסו תמונה אחרת.",
   unreadable: "לא הצלחנו לקרוא את התמונה. נסו תמונה אחרת.",
   notAllowed: "אין לכם הרשאה ליצור רשומה כזו.",
+  roleCheckFailed: "לא הצלחנו לבדוק את ההרשאה. נסו שוב.",
   leadsOff: "המודול של הלידים כבוי בעסק.",
 } as const;

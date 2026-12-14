@@ -13,6 +13,7 @@ import {
   cardScanSystem,
   cardScanValue,
   imageBytesMatch,
+  cardScanRoleAllows,
   isCardScanMediaType,
   mergeTypedPrefill,
   parseCardScan,
@@ -186,6 +187,11 @@ describe("BIZ-06: the fields a scan may fill", () => {
       fields,
     );
     expect(values).toEqual({ email: "dana@example.co.il" });
+    // review L1: judged after NFKC and with format characters removed
+    expect(cardScanValue(fields[0], "［x］（ｈｔｔｐｓ：／／evil.example）")).toBeNull();
+    expect(cardScanValue(fields[0], "＜b＞דנה＜/b＞")).toBeNull();
+    expect(cardScanValue(fields[4], "@\u200b[מנהל](user:00000000-0000-4000-8000-000000000000)")).toBeNull();
+    expect(cardScanValue(fields[4], "@[מנהל]\u200b(user:00000000-0000-4000-8000-000000000000)")).toBeNull();
     // control and format characters are cleaned, not kept
     expect(cardScanValue(fields[0], "דנה‏ לוי")).toBe("דנה לוי");
   });
@@ -223,6 +229,44 @@ describe("BIZ-06: the fields a scan may fill", () => {
       emails: '[{"value":"a@b.co"}]',
       phone: "052-1234567",
     });
+  });
+
+  it("review L2: a multi_select keeps every ticked box, a cleared checkbox stays cleared, billing fields are kept", () => {
+    const typed: Array<[string, unknown]> = [
+      ["cf_tags", "א"],
+      ["cf_tags", "ג"],
+      ["cf_vip", "on"],
+      ["billing_name", "דנה בע\"מ"],
+      ["billing_address", "הרצל 1"],
+      ["payment_terms", "net"],
+    ];
+    expect(mergeTypedPrefill(typed, { first_name: "דנה" }, ["cf_newsletter"])).toEqual({
+      cf_tags: "א\nג",
+      cf_vip: "on",
+      cf_newsletter: "",
+      billing_name: 'דנה בע"מ',
+      billing_address: "הרצל 1",
+      payment_terms: "net",
+      first_name: "דנה",
+    });
+    // the contact form hands the prefill to its billing section and custom pickers
+    const contactForm = readFileSync(join(root, "src", "features", "contacts", "components", "contact-form.tsx"), "utf8");
+    expect(contactForm).toContain("<BillingSection subject=\"contact\" values={failure?.values ?? prefill ?? {}}");
+    expect(contactForm).toContain("submitted={failure?.values} prefill={prefill}");
+    const inputs = readFileSync(join(root, "src", "features", "custom-fields", "components", "custom-field-inputs.tsx"), "utf8");
+    // multi_select reads its value split on "\n"; a checkbox is ticked only by "on", so "" keeps it clear
+    expect(inputs).toContain('const picked = value.split("\\n");');
+    expect(inputs).toContain('defaultChecked={value === "on"}');
+    expect(inputs).toContain("(prefill?.[name] ?? inputValue(field, initial))");
+  });
+
+  it("review L3: a custom role's create scope for the kind", () => {
+    expect(cardScanRoleAllows("member", null, null, "lead")).toBe(true);
+    expect(cardScanRoleAllows("owner", "r1", { lead: { create: false } }, "lead")).toBe(true);
+    expect(cardScanRoleAllows("admin", "r1", { lead: { create: false } }, "lead")).toBe(true);
+    expect(cardScanRoleAllows("member", "r1", { lead: { create: false } }, "lead")).toBe(false);
+    expect(cardScanRoleAllows("member", "r1", { lead: { create: false } }, "contact")).toBe(true);
+    expect(cardScanRoleAllows("manager", "r1", { contact: { create: false } }, "contact")).toBe(false);
   });
 
   it("the fake provider's answer reads into proposals for both kinds", () => {
