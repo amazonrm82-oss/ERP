@@ -77,9 +77,14 @@
 --   and UTC day in app.whatsapp_drop_days; pg_cron crm-whatsapp-drops writes one app.platform_log line
 --   'whatsapp.dropped' per business and ended day (counts only). Rows stay (removal needs a hand-pasted delete).
 -- * L4: no escaped character classes (the control-character class is built with chr()).
+-- Delta review: M-a the number and name written after intake on the 753 path are marked as an automation's write
+-- (app.automation_running, one statement), so no automation starts; a missing name stands in as 'WhatsApp', never the
+-- number. M-b every "store nothing" answer raises inside the entry's block (hints whatsapp:refused / whatsapp:failed), so
+-- what intake wrote rolls back. L3 a lead converted into a live contact comes before the newest lead. L5 only content
+-- types count as engagement (app.whatsapp_engagement_types).
 --
 -- New check constraints are added NOT VALID here and validated in 021491 (RVW-136). No destructive statements, no
--- `delete from`, no escaped code points; every statement is safe to run twice.
+-- row removal of any kind, no escaped code points; every statement is safe to run twice.
 
 -- ----------------------------------------------------------------------------
 -- The plan key (750) א
@@ -687,6 +692,7 @@ declare
   v_lead uuid;
   v_previous uuid;
   v_previous_contact uuid;
+  v_running text;
   v_message uuid;
   v_token text;
   v_result jsonb;
@@ -820,16 +826,21 @@ begin
       -- (753) ב a lead with the number that is not open (a closed status, or converted): the most recent one. Converted
       -- into a live contact: the message goes to that contact (as intake's repeat inquiry would). Otherwise it stays
       -- closed and untouched, and the message makes a NEW lead below that points back to it.
+      -- review L3: among the number's live leads, one converted into a LIVE contact comes first (its contact takes the
+      -- message), before the newest lead is treated as closed
       if v_leads_on and v_lead is null and v_contact is null then
-        select l.id, l.converted_contact_id into v_previous, v_previous_contact from public.leads l
-         where l.organization_id = v_org and l.deleted_at is null and l.phone_e164 = v_e164
+        select l.converted_contact_id into v_previous_contact from public.leads l
+          join public.contacts c on c.organization_id = l.organization_id and c.id = l.converted_contact_id
+         where l.organization_id = v_org and l.deleted_at is null and l.phone_e164 = v_e164 and c.deleted_at is null
          order by l.created_at desc, l.id
          limit 1;
-        if v_previous_contact is not null
-           and exists (select 1 from public.contacts c where c.organization_id = v_org and c.id = v_previous_contact
-                          and c.deleted_at is null) then
+        if v_previous_contact is not null then
           v_contact := v_previous_contact;
-          v_previous := null;
+        else
+          select l.id into v_previous from public.leads l
+           where l.organization_id = v_org and l.deleted_at is null and l.phone_e164 = v_e164
+           order by l.created_at desc, l.id
+           limit 1;
         end if;
       end if;
 
@@ -847,10 +858,11 @@ begin
         -- (753) ב: with a closed lead on the number, intake is given the sender WITHOUT the number, so its repeat-inquiry
         -- match (by phone) cannot attach the message to the closed lead; every other rule of intake holds (distribution,
         -- notices, source, limits). The number is written on the new lead right after (below). Intake needs a name, a
-        -- phone or an email: the number stands in for a missing name and is taken back below.
+        -- phone or an email: a neutral 'WhatsApp' stands in for a missing name and is taken back below (review M-a: never
+        -- the number, so the inquiry's history holds no stand-in phone).
         v_result := public.intake_submit(v_token, 'whatsapp',
                       jsonb_strip_nulls(jsonb_build_object(
-                        'full_name', case when v_previous is null then v_name else coalesce(v_name, v_e164) end,
+                        'full_name', case when v_previous is null then v_name else coalesce(v_name, 'WhatsApp') end,
                         'phone', case when v_previous is null then v_e164 end,
                         'message', v_body, 'attribution', v_attr)),
                       null, 'whatsapp-cloud', false);
@@ -859,26 +871,31 @@ begin
         elsif v_result ->> 'lead_id' ~ '^[0-9a-f-]{36}$' then
           v_lead := (v_result ->> 'lead_id')::uuid;
         end if;
+        -- review M-b: every "store nothing" answer below raises, so this entry's subtransaction rolls back what intake
+        -- wrote; the handler counts it
         if v_contact is null and v_lead is null then
-          v_failed := v_failed + 1;
-          continue;
+          raise exception 'whatsapp entry not stored' using errcode = 'P0001', hint = 'whatsapp:failed';
         end if;
-        -- review M2 (a): intake may answer a record in the bin (its repeat-inquiry match); nothing is stored on it
+        -- review M2 (a): intake may answer a record in the bin; nothing is stored on it
         if (v_contact is not null and exists (select 1 from public.contacts c where c.organization_id = v_org
                                                  and c.id = v_contact and c.deleted_at is not null))
            or (v_contact is null and exists (select 1 from public.leads l where l.organization_id = v_org
                                                 and l.id = v_lead and l.deleted_at is not null)) then
-          v_refused := v_refused + 1;
-          continue;
+          raise exception 'whatsapp entry refused' using errcode = 'P0001', hint = 'whatsapp:refused';
         end if;
         if v_previous is not null then
           if v_lead is null or v_contact is not null then
             -- not a new lead of this business (never expected with leads on): nothing is stored
-            v_failed := v_failed + 1;
-            continue;
+            raise exception 'whatsapp entry not stored' using errcode = 'P0001', hint = 'whatsapp:failed';
           end if;
+          -- review M-a: the number and name are the intake's own data, not a change: the write is marked as an
+          -- automation's for its one statement (as transfer_records does), so it starts no automation, then the
+          -- previous value comes back
+          v_running := current_setting('app.automation_running', true);
+          perform set_config('app.automation_running', 'on', true);
           update public.leads l set phone = v_e164, full_name = v_name
            where l.organization_id = v_org and l.id = v_lead;
+          perform set_config('app.automation_running', coalesce(v_running, ''), true);
           -- one server entry with no author on the new lead: the closed lead it follows (its id only, never its name, so
           -- an erasure of the old lead leaves nothing of it here); neither contact nor activity
           insert into public.activities (organization_id, type, lead_id, body, metadata, created_by)
@@ -903,6 +920,10 @@ begin
       if v_hint = 'rate_limited' or v_state in ('40P01', '40001', '55P03', '23505') then
         -- Meta sends the post again; what was stored is not stored twice
         v_retry := v_retry + 1;
+      elsif v_hint = 'whatsapp:refused' then
+        v_refused := v_refused + 1;
+      elsif v_hint = 'whatsapp:failed' then
+        v_failed := v_failed + 1;
       else
         v_failed := v_failed + 1;
         raise warning 'whatsapp message not stored (%): %', v_org, v_state;
@@ -920,6 +941,20 @@ revoke all on function public.whatsapp_inbound(text, jsonb, jsonb) from public, 
 grant execute on function public.whatsapp_inbound(text, jsonb, jsonb) to service_role;
 -- lead intake's exception to the server role's 8 seconds (owner (660) א; a post can make up to 500 records through intake)
 alter function public.whatsapp_inbound(text, jsonb, jsonb) set statement_timeout = '60s';
+
+-- ----------------------------------------------------------------------------
+-- Review L5: the WhatsApp message types that are the customer's engagement (H2): text, image, audio, video, document,
+-- sticker, location, contacts, interactive and button replies, order, and unsupported (a real message Meta cannot show).
+-- A reaction, a WhatsApp `system` notice and an unknown type ('other') are not. Other channels count every inbound row.
+-- ----------------------------------------------------------------------------
+create or replace function app.whatsapp_engagement_types() returns text[]
+language sql immutable
+set search_path = ''
+as $$
+  select array['text', 'image', 'audio', 'video', 'document', 'sticker', 'location', 'contacts', 'interactive', 'button',
+               'order', 'unsupported']::text[]
+$$;
+revoke all on function app.whatsapp_engagement_types() from public, anon, authenticated, service_role;
 
 -- ----------------------------------------------------------------------------
 -- (753) ב: the "previous closed lead" entry is the server's; a person never writes, changes or removes it
@@ -1005,7 +1040,7 @@ declare
                                           when 'deal' then ' and t.status = ''open''' else '' end;
   -- WA-03 review H2: the customer's own inbound message (any channel) is activity for a lead or a contact
   v_inbound text := case when p_auto.entity_type in ('lead', 'contact')
-                         then format(', (select max(m.occurred_at) from public.messages m where m.organization_id = t.organization_id and m.%I = t.id and m.direction = ''inbound'')', v_fk)
+                         then format(', (select max(m.occurred_at) from public.messages m where m.organization_id = t.organization_id and m.%I = t.id and m.direction = ''inbound'' and not exists (select 1 from public.whatsapp_messages w where w.organization_id = m.organization_id and w.message_id = m.id and w.message_type <> all (app.whatsapp_engagement_types())))', v_fk)
                          else '' end;
 begin
   select c.after_at, c.after_id into v_after_at, v_after_id from app.scan_cursor_get(p_auto) c;
@@ -1087,7 +1122,7 @@ begin
         p_entity || '_id', app.automation_table(p_entity),
         -- WA-03 review H2: the customer's own inbound message (any channel) is activity for a lead or a contact
         case when p_entity in ('lead', 'contact')
-             then format(', (select max(m.occurred_at) from public.messages m where m.organization_id = $1 and m.%I = $2 and m.direction = %L)', p_entity || '_id', 'inbound')
+             then format(', (select max(m.occurred_at) from public.messages m where m.organization_id = $1 and m.%I = $2 and m.direction = %L and not exists (select 1 from public.whatsapp_messages w where w.organization_id = m.organization_id and w.message_id = m.id and w.message_type <> all (app.whatsapp_engagement_types())))', p_entity || '_id', 'inbound')
              else '' end)
         into v_last using p_org, p_id;
       return case when v_last is not null then jsonb_build_object('last_at', v_last) end;
@@ -1230,7 +1265,7 @@ begin
         p_entity || '_id', app.automation_table(p_entity),
         -- WA-03 review H2: the customer's own inbound message (any channel) is activity for a lead or a contact
         case when p_entity in ('lead', 'contact')
-             then format(', (select max(m.occurred_at) from public.messages m where m.organization_id = $1 and m.%I = $2 and m.direction = %L)', p_entity || '_id', 'inbound')
+             then format(', (select max(m.occurred_at) from public.messages m where m.organization_id = $1 and m.%I = $2 and m.direction = %L and not exists (select 1 from public.whatsapp_messages w where w.organization_id = m.organization_id and w.message_id = m.id and w.message_type <> all (app.whatsapp_engagement_types())))', p_entity || '_id', 'inbound')
              else '' end)
         into v_last using p_org, p_id;
       return coalesce(v_last = (p_facts ->> 'last_at')::timestamptz, false);
@@ -1394,7 +1429,11 @@ AS $function$
      -- WA-03 review H2: a message the customer sent (any channel, inbound) since the cutoff
      and not exists (select 1 from public.messages ms
                       where ms.organization_id = p_org and ms.lead_id = l.id and ms.direction = 'inbound'
-                        and (ms.occurred_at >= p_cutoff or ms.created_at >= p_cutoff));
+                        and (ms.occurred_at >= p_cutoff or ms.created_at >= p_cutoff)
+                        -- review L5: a reaction or a WhatsApp notice is not engagement (whatsapp_messages_message_unique)
+                        and not exists (select 1 from public.whatsapp_messages w
+                                         where w.organization_id = ms.organization_id and w.message_id = ms.id
+                                           and w.message_type <> all (app.whatsapp_engagement_types())));
 $function$;
 revoke all on function app.lead_retention_candidates(uuid, timestamptz, uuid) from public, anon, authenticated, service_role;
 
