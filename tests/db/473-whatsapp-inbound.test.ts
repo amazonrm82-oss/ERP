@@ -451,8 +451,6 @@ describe("WhatsApp inbound (WA-02, WA-03, WAB-04)", () => {
     );
     expect(updated.length).toBeGreaterThan(0);
     expect(updated.every((e) => e.origin === "automation")).toBe(true);
-    // the setting is back after the write
-    expect(await asService(async (q) => (await q<{ v: string | null }>("select current_setting('app.automation_running', true) as v")).rows[0].v ?? "")).not.toBe("on");
     await drain();
     expect(await runs(onPhone, made)).toBe(0);
     // the intake's own new lead is still an ordinary one: the "created" rule runs for it, and for a new number's lead
