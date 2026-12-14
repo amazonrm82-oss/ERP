@@ -75,7 +75,7 @@ export function ContactForm({
       <ContactFields values={values} errors={failure?.fieldErrors ?? {}} companies={companies} types={types} />
       <CustomFieldInputs definitions={fields} submitted={failure?.values} prefill={prefill} errors={failure?.fieldErrors} objectType="contact" />
       <ValidationRulesCheck orgId={orgId} objectType="contact" />
-      <BillingSection subject="contact" values={failure?.values ?? {}} errors={failure?.fieldErrors ?? {}} priceLists={priceLists} fromCompanyHint />
+      <BillingSection subject="contact" values={failure?.values ?? prefill ?? {}} errors={failure?.fieldErrors ?? {}} priceLists={priceLists} fromCompanyHint />
       <div className="flex flex-wrap gap-2 pt-1">
         <SubmitButton pendingText="יוצרים איש קשר…">יצירת איש קשר</SubmitButton>
         <ButtonLink href={paths.contacts(orgId)} variant="ghost">

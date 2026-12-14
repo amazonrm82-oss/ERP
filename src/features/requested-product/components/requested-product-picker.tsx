@@ -4,6 +4,7 @@ import { useEffect, useId, useState, useTransition } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/field";
+import { pickerLabelName } from "@/components/ui/search-picker-logic";
 
 import { searchRequestedProductsAction } from "../actions";
 import type { RequestedProductHit } from "../queries";
@@ -55,6 +56,8 @@ export function RequestedProductPicker({ orgId, initial, error, name = REQUESTED
   return (
     <div>
       <input type="hidden" name={name} value={picked?.id ?? ""} />
+      {/* the picked product's name, so a form drawn again from its own values (a failed save, BIZ-06's fill) shows it */}
+      <input type="hidden" name={pickerLabelName(name)} value={picked?.name ?? ""} />
       {picked ? (
         <>
           <p className="mb-1.5 block text-sm font-medium text-ink">{label}</p>

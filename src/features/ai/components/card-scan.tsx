@@ -4,7 +4,6 @@ import { useEffect, useRef, useState, useTransition, type ComponentProps } from 
 
 import { Button, buttonClasses } from "@/components/ui/button";
 import { FormError, FormNotice } from "@/components/ui/feedback";
-import { Checkbox } from "@/components/ui/field";
 import { BoltIcon, UploadIcon } from "@/components/ui/icons";
 import { ContactForm } from "@/features/contacts/components/contact-form";
 import { LeadForm } from "@/features/leads/components/lead-form";
@@ -197,18 +196,26 @@ export function CardScanPanel({ orgId, kind, onFill }: PanelProps) {
         <fieldset className="space-y-3">
           <legend className="mb-2 text-sm text-ink-soft">{CARD_SCAN_TEXTS.replaces}</legend>
           {proposals.map((p) => (
-            <Checkbox
-              key={p.key}
-              label={p.label}
-              hint={p.value}
-              checked={picked.has(p.key)}
-              onChange={(event) => {
-                const next = new Set(picked);
-                if (event.target.checked) next.add(p.key);
-                else next.delete(p.key);
-                setPicked(next);
-              }}
-            />
+            // the row of the ui Checkbox, with the value shown left to right for a phone or an email (review L4)
+            <label key={p.key} className="flex items-start gap-3">
+              <input
+                type="checkbox"
+                className="mt-0.5 size-5 shrink-0 rounded-sm border-line-control accent-[var(--color-accent)]"
+                checked={picked.has(p.key)}
+                onChange={(event) => {
+                  const next = new Set(picked);
+                  if (event.target.checked) next.add(p.key);
+                  else next.delete(p.key);
+                  setPicked(next);
+                }}
+              />
+              <span className="min-w-0">
+                <span className="block text-md text-ink">{p.label}</span>
+                <span className="block text-sm break-words text-ink-soft" dir={p.ltr ? "ltr" : undefined}>
+                  {p.value}
+                </span>
+              </span>
+            </label>
           ))}
           <Button onClick={fill}>{CARD_SCAN_TEXTS.fill}</Button>
         </fieldset>
@@ -226,7 +233,12 @@ type FillState = { round: number; prefill: Record<string, string> | undefined; f
 function nextFill(frame: HTMLDivElement | null, scanned: Record<string, string>) {
   const form = frame?.querySelector("form");
   const typed = form ? [...new FormData(form).entries()] : [];
-  const prefill = mergeTypedPrefill(typed, scanned);
+  // review L2: a checkbox the person left clear stays clear (FormData leaves it out); disabled ones (a hidden conditional
+  // field) are not the person's
+  const boxes = form ? [...form.querySelectorAll<HTMLInputElement>('input[type="checkbox"][name]')].filter((box) => !box.disabled) : [];
+  const ticked = new Set(boxes.filter((box) => box.checked).map((box) => box.name));
+  const unchecked = [...new Set(boxes.filter((box) => !ticked.has(box.name)).map((box) => box.name))];
+  const prefill = mergeTypedPrefill(typed, scanned, unchecked);
   return (s: FillState): FillState => ({ round: s.round + 1, prefill, filled: true });
 }
 

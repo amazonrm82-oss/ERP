@@ -292,7 +292,7 @@ function fieldInput(
             name={name}
             label={field.label}
             required={required}
-            initial={initialChoice(value, submitted?.[pickerLabelName(name)], "איש קשר")}
+            initial={initialChoice(value, (submitted ?? prefill)?.[pickerLabelName(name)], "איש קשר")}
             error={errors[name]}
             hint={field.helpText ?? undefined}
           />
@@ -343,7 +343,7 @@ function fieldInput(
           name={name}
           label={field.label}
           required={required}
-          initial={initialChoice(value, submitted?.[pickerLabelName(name)] ?? field.refs?.[value]?.label, RECORD_LINK_FALLBACK)}
+          initial={initialChoice(value, (submitted ?? prefill)?.[pickerLabelName(name)] ?? field.refs?.[value]?.label, RECORD_LINK_FALLBACK)}
           error={errors[name]}
           hint={common.hint}
         />
