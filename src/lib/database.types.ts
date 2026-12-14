@@ -5580,6 +5580,7 @@ export type Database = {
       meta_lead_summary: { Args: { p_org: string }; Returns: Json };
       // WA-03: the WhatsApp Cloud webhook (service_role only)
       whatsapp_inbound: { Args: { p_phone_number_id: string; p_messages: Json; p_statuses: Json }; Returns: Json };
+      whatsapp_inbound_rate_take: { Args: { p_phone_number_id: string; p_n: number }; Returns: Json };
       // SPD-07: the site widget's display settings and its short form (service_role only)
       site_widget_public: { Args: { p_token: string; p_ip_hash?: string | null }; Returns: Json };
       site_widget_submit: {

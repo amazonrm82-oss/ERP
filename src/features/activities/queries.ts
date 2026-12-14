@@ -12,7 +12,7 @@ import { isWhatsappImport } from "@/features/whatsapp/chat-import";
 
 import { moneyEntryKind, moneyEntryLabel } from "./money-entries";
 import { quoteEntryBy, quoteEntryKind, quoteEntryText } from "./quote-entries";
-import { conversionText, recordLinkRemovedText, responsePassText, signedDocumentLink, stageChangeText } from "./system-entries";
+import { conversionText, previousLeadLink, previousLeadText, recordLinkRemovedText, responsePassText, signedDocumentLink, stageChangeText } from "./system-entries";
 import { CALL_OUTCOME_LABEL, managesTeamChain, SUBJECT_COLUMN, type TimelineFilter, type TimelineSubject } from "./schema";
 
 export type TimelineItem = {
@@ -217,6 +217,10 @@ export async function getTimeline(
       // in the business's words (the stored text keeps today's words)
       text = recordLinkRemovedText(metaString(activity.metadata, "target_type"), terms) ?? text;
       isUserContent = false;
+    } else if (activity.type === "system" && metaString(activity.metadata, "kind") === "whatsapp_previous_lead") {
+      // WA-03 (753) ב: written by the database; drawn in the business's words, with a link to the earlier lead
+      text = previousLeadText(terms);
+      isUserContent = false;
     } else if (activity.type === "system" && metaString(activity.metadata, "kind") === "signature_fields_kept") {
       // SGN-05 (536) א: written by the database when the signer filled another value than the record holds (labels only)
       isUserContent = false;
@@ -282,7 +286,9 @@ export async function getTimeline(
       link:
         activity.type === "system" && metaString(activity.metadata, "kind") === "signature_fields_kept"
           ? signedDocumentLink(orgId, metaString(activity.metadata, "document_record_type"), metaString(activity.metadata, "document_record_id"), metaString(activity.metadata, "signature_document_id"))
-          : null,
+          : activity.type === "system" && metaString(activity.metadata, "kind") === "whatsapp_previous_lead"
+            ? previousLeadLink(orgId, terms, metaString(activity.metadata, "previous_lead_id"))
+            : null,
     };
   });
 }

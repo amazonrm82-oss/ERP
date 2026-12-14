@@ -74,6 +74,7 @@ import { getSupabaseEnv } from "@/lib/env";
  *   (the lead through intake_submit);
  * - the WhatsApp Cloud webhook (src/features/whatsapp/cloud/webhook-server.ts, route /api/whatsapp/webhook; WA-03,
  *   owner (523) א, wave 3 use (2)): the client is made only after the X-Hub-Signature-256 check passed, and calls only
+ *   public.whatsapp_inbound_rate_take() (first, the limits in their own short transaction) and
  *   public.whatsapp_inbound() (messages and delivery statuses of a connected number; a new number's lead through
  *   intake_submit);
  * - "test connection" of a Meta page with its stored token (src/features/integrations/test-server.ts;

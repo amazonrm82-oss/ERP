@@ -40,6 +40,12 @@ describe("WhatsApp inbound (WA-02, WA-03, WAB-04)", () => {
     });
   // question 752: the proof that a business holds a number is server-only and nothing in this branch sets it; the tests set
   // it as the future proof would, with the admin connection
+  // touch_row keeps created_at: back-dating is a test-only write with the triggers off
+  const backdate = (lead: string) =>
+    asAdmin(async (q) => {
+      await q("set local session_replication_role = replica");
+      await q("update public.leads set created_at = now() - interval '3 years' where id = $1", [lead]);
+    });
   const verify = (id: string) => asAdmin((q) => q("update public.integrations set verified_at = now() where id = $1", [id]));
   const messageOf = (providerId: string) =>
     asAdmin(async (q) =>
@@ -140,7 +146,7 @@ describe("WhatsApp inbound (WA-02, WA-03, WAB-04)", () => {
     const from = phone();
     const id = msgId();
     const answer = await inbound(number, [{ id, from, timestamp: String(Math.floor(Date.now() / 1000)), type: "text", body: "שלום, אפשר פרטים?", name: "דנה כהן" }]);
-    expect(answer).toEqual({ status: "ok", received: 1, duplicates: 0, ignored: 0, retry: 0, failed: 0, statuses: 0 });
+    expect(answer).toEqual({ status: "ok", received: 1, duplicates: 0, ignored: 0, retry: 0, failed: 0, refused: 0, statuses: 0 });
     const message = await messageOf(id);
     expect(message).toMatchObject({ contact_id: null, channel: "whatsapp", direction: "inbound", status: "received", provider: "whatsapp_cloud", message_type: "text", body: "שלום, אפשר פרטים?" });
     expect(message.w_lead).toBe(message.lead_id);
@@ -276,6 +282,166 @@ describe("WhatsApp inbound (WA-02, WA-03, WAB-04)", () => {
     expect(await messageOf(id)).toMatchObject({ contact_id: keep, w_contact: keep, body: "לפני המיזוג" });
   });
 
+  it("review H1: the limits are taken in their own short call, never inside the intake work", async () => {
+    const take = (num: string, n: number) => asService(async (q) => (await q<{ r: Answer }>("select public.whatsapp_inbound_rate_take($1, $2) as r", [num, n])).rows[0].r);
+    expect(await take(number, 1)).toEqual({ ok: true });
+    expect(await take(number, 0)).toEqual({ ok: true });
+    expect(await take("12ab", 1)).toEqual({ refused: "input" });
+    expect(await take(number, 501)).toEqual({ refused: "input" });
+    // an unknown number counts only in the total
+    expect(await take("999999999999999", 1)).toEqual({ ok: true });
+    // the business's 600 a minute: once over, refused (the counter row is set to this minute's cap first)
+    await asAdmin((q) =>
+      q("insert into app.whatsapp_inbound_counts (scope, minute, n) values ($1, date_trunc('minute', now()), 600) on conflict (scope) do update set minute = excluded.minute, n = 600", [`org:${org}`]),
+    );
+    expect(await take(number, 1)).toEqual({ rate_limited: true });
+    // the other business is not held by it
+    expect(await take(otherNumber, 1)).toEqual({ ok: true });
+    await asAdmin((q) => q("update app.whatsapp_inbound_counts set n = 0 where scope = $1", [`org:${org}`]));
+    // the intake function itself takes no counter, so no counter row is held across its work
+    const src = await asAdmin(async (q) => (await q<{ s: string }>("select prosrc as s from pg_proc where proname = 'whatsapp_inbound' and pronamespace = 'public'::regnamespace")).rows[0].s);
+    expect(src).not.toContain("whatsapp_inbound_take");
+    expect((await pgError(asUser(owner.id, (q) => q("select public.whatsapp_inbound_rate_take('1', 1)")))).code).toBe("42501");
+    expect((await pgError(asAnon((q) => q("select public.whatsapp_inbound_rate_take('1', 1)")))).code).toBe("42501");
+  });
+
+  it("review H2: an inbound message keeps a lead from the retention policy and is activity for the no-activity trigger", async () => {
+    const from = phone();
+    const lead = await insertLead(owner.id, org, { full_name: "ישן", phone: `+${from}` });
+    await backdate(lead);
+    const candidate = () =>
+      asAdmin((q) => count(q, "select 1 from app.lead_retention_candidates($1, now() - interval '1 year', $2)", [org, lead]));
+    expect(await candidate()).toBe(1);
+    // no activity: the last activity is its creation
+    const facts = () =>
+      asAdmin(async (q) => (await q<{ r: Answer }>("select app.automation_run_facts('no_activity', '{}', 'lead', $1, $2, 'x') as r", [org, lead])).rows[0].r);
+    const before = (await facts()).last_at as string;
+    const at = Math.floor(Date.now() / 1000) - 86400;
+    await inbound(number, [{ id: msgId(), from, timestamp: String(at), type: "text", body: "עדיין מעוניין" }]);
+    expect(await candidate()).toBe(0);
+    const after = (await facts()).last_at as string;
+    expect(new Date(after).getTime()).toBe(at * 1000);
+    expect(new Date(after).getTime()).toBeGreaterThan(new Date(before).getTime());
+    // the retry check reads the same rule
+    const holds = await asAdmin(async (q) =>
+      (await q<{ r: boolean }>("select app.automation_event_still_holds('no_activity', '{}', 'lead', $1, $2, '{}'::jsonb, $3) as r", [org, lead, JSON.stringify({ last_at: after })])).rows[0].r,
+    );
+    expect(holds).toBe(true);
+    // an outbound message is not the customer's engagement
+    const lead2 = await insertLead(owner.id, org, { full_name: "שקט" });
+    await backdate(lead2);
+    await asAdmin((q) =>
+      q("insert into public.messages (organization_id, lead_id, channel, direction, status, provider, provider_message_id) values ($1, $2, 'whatsapp', 'outbound', 'sent', 'whatsapp_cloud', $3)", [org, lead2, msgId()]),
+    );
+    expect(await asAdmin((q) => count(q, "select 1 from app.lead_retention_candidates($1, now() - interval '1 year', $2)", [org, lead2]))).toBe(1);
+  });
+
+  it("review M1: a converted lead's messages and texts move to its contact", async () => {
+    const from = phone();
+    const lead = await insertLead(owner.id, org, { full_name: "להמרה", phone: `+${from}` });
+    const id = msgId();
+    await inbound(number, [{ id, from, type: "text", body: "לפני ההמרה" }]);
+    expect(await messageOf(id)).toMatchObject({ lead_id: lead, w_lead: lead });
+    const contact = await asUser(owner.id, async (q) => (await q<{ id: string }>("insert into public.contacts (organization_id, first_name) values ($1, 'מומר') returning id", [org])).rows[0].id);
+    await asAdmin((q) => q("update public.leads set converted_at = now(), converted_contact_id = $2 where id = $1", [lead, contact]));
+    expect(await messageOf(id)).toMatchObject({ lead_id: null, contact_id: contact, w_lead: null, w_contact: contact, body: "לפני ההמרה" });
+  });
+
+  it("owner (753) ב: a closed lead's number makes a new lead that points to it; the closed lead stays; never a binned record", async () => {
+    const from = phone();
+    const closedStatus = await asAdmin(async (q) => (await q<{ id: string }>("select id from public.lead_statuses where organization_id = $1 and kind <> 'open' and kind <> 'converted' order by position limit 1", [org])).rows[0].id);
+    const older = await insertLead(owner.id, org, { full_name: "סגור ישן", phone: `+${from}` });
+    const closed = await insertLead(owner.id, org, { full_name: "סגור", phone: `+${from}` });
+    // the most recent closed lead is the later one made
+    await asAdmin((q) => q("update public.leads set status_id = $2 where id = any($1)", [[closed, older], closedStatus]));
+    const activitiesOf = (lead: string) => asAdmin((q) => count(q, "select 1 from public.activities where lead_id = $1", [lead]));
+    const closedBefore = await activitiesOf(closed);
+    const id = msgId();
+    expect(await inbound(number, [{ id, from, type: "text", body: "חזרתי" }])).toMatchObject({ received: 1, refused: 0 });
+    const message = await messageOf(id);
+    expect(message.lead_id).not.toBe(closed);
+    expect(message.lead_id).not.toBe(older);
+    const made = await asAdmin(async (q) =>
+      (
+        await q<Answer>(
+          "select l.full_name, l.phone_e164, l.message, s.kind as source_kind, ls.kind as status_kind from public.leads l join public.lead_sources s on s.id = l.source_id join public.lead_statuses ls on ls.id = l.status_id where l.id = $1",
+          [message.lead_id],
+        )
+      ).rows[0],
+    );
+    // no profile name: the number stood in for intake only, and the new lead holds none
+    expect(made).toEqual({ full_name: null, phone_e164: `+${from}`, message: "חזרתי", source_kind: "whatsapp", status_kind: "open" });
+    // the closed lead is untouched: no inquiry entry, the same status
+    expect(await activitiesOf(closed)).toBe(closedBefore);
+    expect(await asAdmin(async (q) => (await q<{ s: string }>("select status_id as s from public.leads where id = $1", [closed])).rows[0].s)).toBe(closedStatus);
+    // one server entry with no author on the new lead, pointing to the most recent closed lead
+    const entry = await asAdmin(async (q) =>
+      (await q<Answer>("select id, type, created_by, metadata from public.activities where lead_id = $1 and metadata ->> 'kind' = 'whatsapp_previous_lead'", [message.lead_id])).rows,
+    );
+    expect(entry).toHaveLength(1);
+    expect(entry[0]).toMatchObject({ type: "system", created_by: null, metadata: { kind: "whatsapp_previous_lead", previous_lead_id: closed } });
+    // a person never writes, changes or removes it
+    for (const sql of [
+      ["update public.activities set body = 'x' where id = $1", [entry[0].id]],
+      ["delete from public.activities where id = $1", [entry[0].id]],
+      ["insert into public.activities (organization_id, type, lead_id, body, metadata) values ($1, 'note', $2, 'x', '{\"kind\": \"whatsapp_previous_lead\"}')", [org, message.lead_id]],
+    ] as const) {
+      expect(await pgError(asUser(owner.id, (q) => q(sql[0], [...sql[1]])))).toMatchObject({ hint: "activity:whatsapp_previous_lead" });
+    }
+    // the next message goes to the new open lead
+    const next2 = msgId();
+    await inbound(number, [{ id: next2, from, type: "text", body: "שוב", name: "דני" }]);
+    expect(await messageOf(next2)).toMatchObject({ lead_id: message.lead_id });
+
+    // a lead converted into a LIVE contact: the message goes to that contact
+    const convPhone = phone();
+    const conv = await insertLead(owner.id, org, { full_name: "הומר", phone: `+${convPhone}` });
+    const convContact = await asUser(owner.id, async (q) => (await q<{ id: string }>("insert into public.contacts (organization_id, first_name) values ($1, 'הלקוח') returning id", [org])).rows[0].id);
+    await asAdmin((q) => q("update public.leads set converted_at = now(), converted_contact_id = $2 where id = $1", [conv, convContact]));
+    const toContact = msgId();
+    await inbound(number, [{ id: toContact, from: convPhone, type: "text", body: "ללקוח" }]);
+    expect(await messageOf(toContact)).toMatchObject({ contact_id: convContact, lead_id: null });
+    // M2 (a): a converted lead whose contact is in the bin is closed: nothing is stored on the binned contact; a new lead
+    await asAdmin((q) => q("update public.contacts set deleted_at = now() where id = $1", [convContact]));
+    const notBinned = msgId();
+    expect(await inbound(number, [{ id: notBinned, from: convPhone, type: "text", body: "שוב", name: "שם" }])).toMatchObject({ received: 1 });
+    const fresh = await messageOf(notBinned);
+    expect(fresh.contact_id).toBeNull();
+    expect(fresh.lead_id).not.toBe(conv);
+    expect(await asAdmin((q) => count(q, "select 1 from public.messages where contact_id = $1 and provider_message_id = $2", [convContact, notBinned]))).toBe(0);
+    expect(await asAdmin(async (q) => (await q<{ n: string }>("select full_name as n from public.leads where id = $1", [fresh.lead_id])).rows[0].n)).toBe("שם");
+  });
+
+  it("review L2: what a known business never got is counted per day and logged once per business and day, counts only", async () => {
+    const day = () =>
+      asAdmin(async (q) => (await q<Answer>("select not_taken, ignored, refused, failed from app.whatsapp_drop_days where organization_id = $1 and day = (now() at time zone 'UTC')::date", [org])).rows[0] ?? {});
+    const before = await day();
+    await inbound(number, [{ id: msgId(), from: phone(), type: "reaction" }, { id: "bad id", from: phone(), type: "text" }]);
+    const after = await day();
+    expect(Number(after.ignored)).toBe(Number(before.ignored ?? 0) + 1);
+    expect(Number(after.failed)).toBe(Number(before.failed ?? 0) + 1);
+    // an unknown number names no business and counts nowhere
+    const rows = await asAdmin((q) => count(q, "select 1 from app.whatsapp_drop_days", []));
+    await inbound("999999999999999", [{ id: msgId(), from: phone(), type: "reaction" }]);
+    expect(await asAdmin((q) => count(q, "select 1 from app.whatsapp_drop_days", []))).toBe(rows);
+    // the day is logged after it ended, once
+    await asAdmin((q) => q("update app.whatsapp_drop_days set day = day - 1 where organization_id = $1 and day = (now() at time zone 'UTC')::date", [org]));
+    await asAdmin((q) => q("select app.flush_whatsapp_drops()"));
+    const log = await asAdmin(async (q) =>
+      (await q<{ details: Answer }>("select details from app.platform_log where action = 'whatsapp.dropped' and organization_id = $1 order by id desc limit 1", [org])).rows[0],
+    );
+    expect(Object.keys(log.details).sort()).toEqual(["day", "failed", "ignored", "not_taken", "refused", "total"]);
+    expect(Number(log.details.ignored)).toBe(Number(after.ignored));
+    const logged = await asAdmin((q) => count(q, "select 1 from app.platform_log where action = 'whatsapp.dropped' and organization_id = $1", [org]));
+    await asAdmin((q) => q("select app.flush_whatsapp_drops()"));
+    expect(await asAdmin((q) => count(q, "select 1 from app.platform_log where action = 'whatsapp.dropped' and organization_id = $1", [org]))).toBe(logged);
+  });
+
+  it("review L4: a message body keeps line breaks and drops other control characters", async () => {
+    const body = await asAdmin(async (q) => (await q<{ b: string }>("select app.whatsapp_body(to_jsonb('a' || chr(7) || 'b' || chr(10) || 'c' || chr(127))) as b")).rows[0].b);
+    expect(body).toBe("ab\nc");
+  });
+
   it("only the server role may call the webhook's function; its body and helpers are the reviewed ones", async () => {
     expect((await pgError(asUser(owner.id, (q) => q("select public.whatsapp_inbound('1', '[]', '[]')")))).code).toBe("42501");
     expect((await pgError(asAnon((q) => q("select public.whatsapp_inbound('1', '[]', '[]')")))).code).toBe("42501");
@@ -289,8 +455,9 @@ describe("WhatsApp inbound (WA-02, WA-03, WAB-04)", () => {
                     has_function_privilege('authenticated', p.oid, 'execute') as authenticated,
                     has_function_privilege('service_role', p.oid, 'execute') as service
                from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-              where (n.nspname = 'public' and p.proname = 'whatsapp_inbound')
-                 or (n.nspname = 'app' and p.proname in ('whatsapp_inbound_take', 'whatsapp_intake_form', 'whatsapp_lead_source', 'whatsapp_text', 'whatsapp_body', 'integrations_whatsapp_check', 'merge_whatsapp_messages'))
+              where (n.nspname = 'public' and p.proname in ('whatsapp_inbound', 'whatsapp_inbound_rate_take'))
+                 or (n.nspname = 'app' and p.proname in ('whatsapp_inbound_take', 'whatsapp_intake_form', 'whatsapp_lead_source', 'whatsapp_text', 'whatsapp_body', 'integrations_whatsapp_check', 'merge_whatsapp_messages',
+                                                          'whatsapp_drop_note', 'flush_whatsapp_drops', 'convert_lead_messages', 'activities_whatsapp_previous_guard'))
               order by 1`,
           )
         ).rows,
@@ -299,18 +466,23 @@ describe("WhatsApp inbound (WA-02, WA-03, WAB-04)", () => {
     // conditions of hard rule 5 (one service_role function, no direct table access, rate limits, no cross-business reach)
     expect(Object.fromEntries(rows.map((r) => [r.name, r.md5]))).toEqual(REVIEWED_MD5);
     for (const row of rows) {
-      expect(row, row.name).toMatchObject({ anon: false, authenticated: false, service: row.name === "public.whatsapp_inbound" });
+      expect(row, row.name).toMatchObject({ anon: false, authenticated: false, service: row.name.startsWith("public.") });
     }
   });
 });
 
 const REVIEWED_MD5: Record<string, string> = {
+  "app.activities_whatsapp_previous_guard": "bd1ab8d64942c04bf229f74a19bc4e87",
+  "app.convert_lead_messages": "48845d7b1f462f7b9ba4000cabbfb240",
+  "app.flush_whatsapp_drops": "9f7c3ea6f2ac78827e4d0e8c45082f4f",
   "app.integrations_whatsapp_check": "8f64f8611eed4a19ed9392d37e0832ce",
   "app.merge_whatsapp_messages": "762edb3a3c2b6e28565b809d22308478",
-  "app.whatsapp_body": "e883d0c67579916f6ff984e3bc40c1b1",
+  "app.whatsapp_body": "08cb2e5c5e71aa4c9c10765cffcd29dc",
+  "app.whatsapp_drop_note": "a9cea2156ca6d231b82dd1a233415bff",
   "app.whatsapp_inbound_take": "ddba3a10a146c1636d64705b567754d5",
   "app.whatsapp_intake_form": "79788dc8c1d515dca5c945c9f7f4b34a",
   "app.whatsapp_lead_source": "5f52ae2b11af1bdcfd0ba9d59c6ceded",
   "app.whatsapp_text": "6ff4746c63e98303d89ad1098f415912",
-  "public.whatsapp_inbound": "5c32edec591d4b2062fe09348f95a741",
+  "public.whatsapp_inbound": "0d696bb5780685fe0982d857a5429db4",
+  "public.whatsapp_inbound_rate_take": "8fa0e98bcfb1e5f736eaa548cb5d17fc",
 };

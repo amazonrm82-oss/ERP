@@ -1,6 +1,6 @@
 // FLD-10 part three: timeline entries the app draws itself, in the business's words (pure; unit tested).
 
-import { byGender, type OrgTerms } from "@/features/terminology/terms";
+import { byGender, withPrefixThe, type OrgTerms } from "@/features/terminology/terms";
 import { recordPage, recordTypeNames } from "@/lib/record-types";
 import { signatureDocAnchor } from "@/features/signatures/paths";
 
@@ -31,6 +31,20 @@ export function responsePassText(
   const to = meta.toUserId ? names.get(meta.toUserId) : undefined;
   const lead = terms.lead;
   return `${lead.theSingular} ${byGender(lead, "הועבר", "הועברה")}${from ? ` מ${from}` : ""}${to ? ` ל${to}` : ""} כי לא נוצר קשר בתוך ${target} דקות`;
+}
+
+/**
+ * WA-03, owner (753) ב: a WhatsApp message from the number of a closed lead made a new lead; the entry names the earlier
+ * lead by id only (metadata {kind: whatsapp_previous_lead, previous_lead_id}). Text in the business's words, and a link to it.
+ */
+export function previousLeadText(terms: OrgTerms): string {
+  const lead = terms.lead;
+  return `פנייה חדשה ממספר של ${lead.singular} ${byGender(lead, "קודם", "קודמת")} ${byGender(lead, "שנסגר", "שנסגרה")}.`;
+}
+
+export function previousLeadLink(orgId: string, terms: OrgTerms, leadId: string | null): { href: string; label: string } | null {
+  if (!leadId || !UUID.test(leadId)) return null;
+  return { href: recordPage("lead", orgId, leadId), label: `${withPrefixThe("ל", terms.lead)} ${byGender(terms.lead, "הקודם", "הקודמת")}` };
 }
 
 /** A lead converted to a contact. */

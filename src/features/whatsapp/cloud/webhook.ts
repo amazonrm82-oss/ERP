@@ -23,7 +23,11 @@ export type InboundAnswer = {
   retry?: number;
 };
 
+export type RateAnswer = { ok?: boolean; rate_limited?: boolean; refused?: string };
+
 export type WhatsAppDb = {
+  /** the limits, taken in their own short call before the work (never held across it) */
+  rateTake(phoneNumberId: string, items: number): Promise<RateAnswer>;
   inbound(phoneNumberId: string, messages: InboundMessage[], statuses: InboundStatus[]): Promise<InboundAnswer>;
 };
 
@@ -96,6 +100,12 @@ export async function webhookRoute(request: Request, deps: WhatsAppWebhookDeps):
   let again = false;
   try {
     for (const batch of batches) {
+      const rate = await db.rateTake(batch.phoneNumberId, batch.messages.length + batch.statuses.length);
+      if (rate.ok !== true) {
+        // over a limit (or refused input): nothing of this number is taken now; Meta sends the post again
+        again = true;
+        continue;
+      }
       const answer = await db.inbound(batch.phoneNumberId, batch.messages, batch.statuses);
       if (answer.rate_limited === true || (answer.retry ?? 0) > 0) again = true;
     }
