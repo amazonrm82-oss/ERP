@@ -4,7 +4,8 @@ import { Card, CardBody } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
 import { listCompanyOptions } from "@/features/companies/queries";
 import { getOrgModules } from "@/features/modules/queries";
-import { ContactForm } from "@/features/contacts/components/contact-form";
+import { ScannableContactForm } from "@/features/ai/components/card-scan";
+import { cardScanOffered } from "@/features/ai/card-scan-server";
 import { canSetCustomerPriceList } from "@/features/billing/queries";
 import { listPriceLists } from "@/features/price-lists/queries";
 import { listFieldDefinitions } from "@/features/custom-fields/queries";
@@ -37,12 +38,14 @@ export default async function NewContactPage({ params }: Props) {
   }
 
   // LEAD-08: with companies switched off there is no company field (null)
-  const [companies, fields, types, priceLists, canSetPriceList] = await Promise.all([
+  const [companies, fields, types, priceLists, canSetPriceList, scan] = await Promise.all([
     getOrgModules(orgId).then((modules) => (modules.companies ? listCompanyOptions(orgId) : null)),
     listFieldDefinitions(orgId, "contact"),
     listRecordTypes(orgId, "contact"),
     listPriceLists(orgId),
     canSetCustomerPriceList(orgId),
+    // BIZ-06: "סריקת כרטיס" while AI is on and open
+    cardScanOffered(orgId),
   ]);
 
   return (
@@ -50,7 +53,7 @@ export default async function NewContactPage({ params }: Props) {
       <PageHeader title={term.newOne} back={back} />
       <Card>
         <CardBody>
-          <ContactForm orgId={orgId} companies={companies} fields={fields} types={types} priceLists={canSetPriceList ? priceLists : null} />
+          <ScannableContactForm scan={scan} orgId={orgId} companies={companies} fields={fields} types={types} priceLists={canSetPriceList ? priceLists : null} />
         </CardBody>
       </Card>
     </div>

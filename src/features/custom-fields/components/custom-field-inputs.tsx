@@ -21,6 +21,9 @@ type Props = {
   stored?: CustomValues;
   // what the user typed, after a failed submit (keyed by input name)
   submitted?: Record<string, string>;
+  // BIZ-06: starting values of a create form by input name (a scanned card), over the fields' default values; a failed
+  // submit's values still win
+  prefill?: Record<string, string>;
   errors?: Record<string, string>;
   // FLD-09: the record type (for built-in controlling fields) and the record's built-in values
   // ("builtin:status" → id) that the form may not have an input for
@@ -45,7 +48,7 @@ function ReadOnlyValue({ field, values }: { field: FieldDefinition; values: Cust
 }
 
 /** Inputs for a record's active custom fields. Renders nothing when there are none. */
-export function CustomFieldInputs({ definitions: allDefinitions, stored, submitted, errors = {}, objectType, builtins, record }: Props) {
+export function CustomFieldInputs({ definitions: allDefinitions, stored, submitted, prefill, errors = {}, objectType, builtins, record }: Props) {
   // FLD-12: a computed field is shown on the card, never typed in (the database refuses a person's value)
   const definitions = allDefinitions.filter((field) => !isComputedField(field));
   const editing = stored !== undefined;
@@ -153,7 +156,7 @@ export function CustomFieldInputs({ definitions: allDefinitions, stored, submitt
           return state.visible ? <ReadOnlyValue key={field.id} field={field} values={stored} /> : null;
         }
         const conditional = watching && field.condition ? conditionApplies(field.condition, definitions, objectType) : false;
-        const input = fieldInput(field, state.required, submitted, initial, errors, conditional);
+        const input = fieldInput(field, state.required, submitted, initial, errors, conditional, prefill);
         if (!conditional) return input;
         // a hidden field is not sent, nor its marker: an edit keeps its stored value (the server skips it)
         return (
@@ -174,11 +177,12 @@ function fieldInput(
   initial: CustomValues,
   errors: Record<string, string>,
   conditional: boolean,
+  prefill?: Record<string, string>,
 ): ReactNode {
   const name = inputName(field.key);
   // a conditional field that was hidden when the form was sent was not posted: start from the record again
   const wasHidden = conditional && submitted !== undefined && !(shownMarkerName(field.key) in submitted);
-  const value = submitted && !wasHidden ? (submitted[name] ?? "") : inputValue(field, initial);
+  const value = submitted && !wasHidden ? (submitted[name] ?? "") : (prefill?.[name] ?? inputValue(field, initial));
   const common = {
     label: field.label,
     name,

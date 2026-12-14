@@ -264,7 +264,7 @@ export function LeadForm({ orgId, statuses, sources, fields, reasons, products =
         defaultValue={values.message}
         error={errors.message}
       />
-      <CustomFieldInputs definitions={fields} submitted={failure?.values} errors={errors} objectType="lead" />
+      <CustomFieldInputs definitions={fields} submitted={failure?.values} prefill={prefill} errors={errors} objectType="lead" />
       <ValidationRulesCheck orgId={orgId} objectType="lead" />
       <div className="flex flex-wrap gap-2 pt-1">
         <SubmitButton pendingText="יוצרים ליד…">יצירת ליד</SubmitButton>
