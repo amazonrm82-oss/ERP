@@ -645,6 +645,26 @@ and build this CRM here instead. The old code is preserved on the branch
    direct download. The thirteen functions are pinned by md5 in test 309; a change needs a fresh review. Without the secret nothing is
    registered and the jobs wait. End-to-end check on the local stack: `tests/e2e/background-jobs.mjs` (header says how to run it;
    passed 9 November 2026). The advisor's findings on `background_request_submit` / `background_request_cancel` are expected.
+   In use (WA-03, owner 26 October 2026 wave 3 use (2), answers (523) א, (747)-(753); migrations 021490 and 021491; an independent
+   review and two delta reviews): the WhatsApp Cloud webhook (`src/features/whatsapp/cloud/webhook-server.ts`, route
+   `/api/whatsapp/webhook`, exact public path in proxy.ts, OPS-02 list): GET answers only Meta's challenge against
+   `WHATSAPP_VERIFY_TOKEN`; POST is refused (401) before the body is parsed, logged or the database called unless `X-Hub-Signature-256`
+   matches `WHATSAPP_APP_SECRET`; 256 KB, 500 items. It calls only `public.whatsapp_inbound_rate_take()` (its own short call: 6,000 items
+   a minute in total, 600 per business; not ok = 429) and then `public.whatsapp_inbound()` (service_role, 60 s). A business is found only
+   by a LIVE and VERIFIED connection of the number (`integrations.verified_at`, server only; owner (752) א: set only by the future Meta
+   Embedded Signup exchange, nothing sets it now, so no number receives anything yet; the cross-business unique index covers verified
+   live connections only). Plan key `whatsapp_inbox` (basic and up, (750) ב). Matching under a per-sender lock: an open lead, then a
+   lead converted into a live contact (its contact), then a live contact, else a new lead through `intake_submit` with the business's
+   server-made form of kind `whatsapp` (source "WhatsApp", the usual distribution); a number held only by a closed lead makes a NEW lead
+   ((753) ב; intake called without the phone, which is then written under `app.automation_running`) with a `system` entry
+   `whatsapp_previous_lead` (id only; guard `app.activities_whatsapp_previous_guard`, neither contact nor activity). Text in
+   `public.whatsapp_messages` (read like `public.messages`, no client writes, not audited; cascades with the record; merge and
+   conversion move it, `app.convert_lead_messages`) beside a `public.messages` row ((747) א). WAB-04: a click-to-WhatsApp referral is
+   the new lead's attribution. An inbound content message (`app.whatsapp_engagement_types`; any inbound SMS/email row too) is engagement
+   for `app.lead_retention_candidates` and activity for `app.scheduled_no_activity`, `app.automation_run_facts`,
+   `app.automation_event_still_holds` (all four last redefined in 021490; keep those lines). Drops per business and day in
+   `app.whatsapp_drop_days`, one `app.platform_log` line `whatsapp.dropped` (pg_cron `crm-whatsapp-drops`). Fake provider only
+   (`WHATSAPP_PROVIDER`). Pinned by md5 in test 473. In the eslint allow-list. The advisor's findings on the new app tables are expected.
    In use (CAP-11, owner 4 and 8 November 2026, answers (126) א, (143)-(148); migrations 021179-021182; four independent reviews):
    the Meta Lead Ads webhook (`src/features/meta-leads/webhook-server.ts`, route `/api/meta/leads`: GET answers only Meta's
    challenge against `META_VERIFY_TOKEN`; POST is refused before the database, without logging the body, unless its
