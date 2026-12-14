@@ -5,7 +5,7 @@ import type { TimelineFilterKey, TimelineSubject } from "@/features/activities/s
 import { must } from "@/lib/db-read";
 import { createClient } from "@/lib/supabase/server";
 
-import { MESSAGE_TIMELINE_TYPE, messageEntryLabel, messageEntryText } from "./timeline-entry";
+import { MESSAGE_TIMELINE_TYPE, messageEntryLabel, messageEntryText, whatsappEntryText } from "./timeline-entry";
 
 export { mergeTimeline } from "./timeline-entry";
 
@@ -13,7 +13,8 @@ export const MESSAGES_ON_TIMELINE = 50;
 
 /**
  * MSG-03: the messages of a lead or contact as read-only timeline entries (newest 50), read with the user's session: the
- * messages_select policy shows them to whoever reads the record. Shown under "הכול" and "הודעות" only.
+ * messages_select policy shows them to whoever reads the record. Shown under "הכול" and "הודעות" only. WA-03: a WhatsApp
+ * message shows its kept text.
  */
 export async function messageTimelineItems(orgId: string, subject: TimelineSubject, filter: TimelineFilterKey): Promise<TimelineItem[]> {
   if ((subject.kind !== "lead" && subject.kind !== "contact") || (filter !== "all" && filter !== "message")) return [];
@@ -29,6 +30,16 @@ export async function messageTimelineItems(orgId: string, subject: TimelineSubje
       .limit(MESSAGES_ON_TIMELINE),
     "timeline messages",
   );
+  // WA-03 (747 א): the text of the WhatsApp messages among them, read with the same session (whatsapp_messages_select)
+  const whatsappIds = rows.filter((row) => row.channel === "whatsapp").map((row) => row.id);
+  const contents = new Map<string, { type: string; body: string | null }>();
+  if (whatsappIds.length > 0) {
+    const texts = must(
+      await supabase.from("whatsapp_messages").select("message_id, message_type, body").eq("organization_id", orgId).in("message_id", whatsappIds),
+      "timeline whatsapp texts",
+    );
+    for (const t of texts) contents.set(t.message_id, { type: t.message_type, body: t.body });
+  }
   // SMS-05b: the "no delivery report" line is judged against the time the page is drawn
   const now = Date.now();
   return rows.map((row) => ({
@@ -36,8 +47,9 @@ export async function messageTimelineItems(orgId: string, subject: TimelineSubje
     type: MESSAGE_TIMELINE_TYPE,
     label: messageEntryLabel(row),
     icon: null,
-    text: messageEntryText(row, now),
-    isUserContent: false,
+    text: row.channel === "whatsapp" ? whatsappEntryText(row, contents.get(row.id), now) : messageEntryText(row, now),
+    // the customer's own words are drawn like user content (plain text, never Markdown)
+    isUserContent: row.channel === "whatsapp" && !!contents.get(row.id)?.body,
     body: "",
     occurredAt: row.occurred_at,
     authorName: null,

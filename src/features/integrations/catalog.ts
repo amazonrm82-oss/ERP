@@ -1,6 +1,7 @@
 /**
  * INT-01: the integrations catalog, by category. Only what the code really has is "available": Meta Lead Ads (CAP-11, a
- * business's own page connected by its page token). SMS goes out through one platform account (owner's answer 207), so
+ * business's own page connected by its page token) and WhatsApp Business (WA-02, a number connected by its access token,
+ * against the fake provider until Meta approves the app). SMS goes out through one platform account (owner's answer 207), so
  * the SMS providers are shown as managed by the system, never as a business's connection. Email and payment providers are
  * not chosen yet (owner decisions): shown as coming soon, without naming a provider.
  */
@@ -13,7 +14,7 @@ export type CatalogItem = {
   description: string;
   availability: CatalogAvailability;
   /** the provider code in public.integrations, for an item a business connects itself */
-  provider?: "meta_lead_ads";
+  provider?: "meta_lead_ads" | "whatsapp_cloud";
 };
 
 export type CatalogCategory = { key: string; label: string; items: CatalogItem[] };
@@ -29,6 +30,19 @@ export const INTEGRATIONS_CATALOG: readonly CatalogCategory[] = [
         description: "מי שממלא טופס לידים במודעה נכנס למערכת כליד, עם המקור ושם הקמפיין.",
         availability: "available",
         provider: "meta_lead_ads",
+      },
+    ],
+  },
+  {
+    key: "whatsapp",
+    label: "WhatsApp",
+    items: [
+      {
+        key: "whatsapp_cloud",
+        name: "WhatsApp Business (חיבור רשמי)",
+        description: "הודעות למספר העסקי נשמרות ברשומה של הלקוח, ומספר חדש נכנס כליד.",
+        availability: "available",
+        provider: "whatsapp_cloud",
       },
     ],
   },

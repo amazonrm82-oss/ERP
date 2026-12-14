@@ -37,6 +37,8 @@ const PUBLIC_EXACT = [
   "/industries/studio",
   "/developers",
   "/developers/openapi.json",
+  // WA-03: the WhatsApp Cloud webhook (its own signature check, before the database)
+  "/api/whatsapp/webhook",
 ];
 
 export const PUBLIC_PREFIXES = [

@@ -1,0 +1,132 @@
+import type { Metadata } from "next";
+
+import { ActionButton } from "@/components/action-button";
+import { Badge, type BadgeTone } from "@/components/ui/badge";
+import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { currentSecretKey } from "@/features/integrations/keys-server";
+import { isAdminRole } from "@/features/settings/permissions";
+import { orgHasFeature } from "@/features/settings/queries";
+import { getOrgContext } from "@/features/shell/queries";
+import { deleteNumberAction, setNumberStatusAction } from "@/features/whatsapp/cloud/actions";
+import { ConnectNumberForm, ReplaceNumberTokenForm } from "@/features/whatsapp/cloud/components/connect-number-form";
+import { listWhatsAppConnections, type WhatsAppConnection } from "@/features/whatsapp/cloud/queries";
+import { whatsappCloudProvider } from "@/features/whatsapp/cloud/select";
+
+export const metadata: Metadata = { title: "WhatsApp Business" };
+
+type Props = { params: Promise<{ orgId: string }> };
+
+const STATUS: Record<WhatsAppConnection["status"], { label: string; tone: BadgeTone }> = {
+  connected: { label: "מחובר", tone: "success" },
+  pending: { label: "ממתין לטוקן", tone: "neutral" },
+  disconnected: { label: "מנותק", tone: "neutral" },
+  error: { label: "WhatsApp לא מקבלת את הטוקן", tone: "danger" },
+};
+
+/**
+ * WA-02 / WA-03 (owner (523) א): the business's official WhatsApp numbers (WhatsApp Cloud API). Owners and admins connect a
+ * number (its access token is stored encrypted, INT-02). Messages to the number are kept on the customer's record; a number
+ * the business does not know comes in as a new lead through the normal distribution, source "WhatsApp".
+ */
+export default async function WhatsAppSettingsPage({ params }: Props) {
+  const { orgId } = await params;
+  const { role, canWrite } = await getOrgContext(orgId);
+  if (!isAdminRole(role)) {
+    return (
+      <Card aria-labelledby="wa-title">
+        <CardHeader id="wa-title" title="WhatsApp Business" />
+        <CardBody>
+          <p className="text-md text-ink-soft">את החיבור ל-WhatsApp מנהלים בעלי העסק ומנהלי המערכת.</p>
+        </CardBody>
+      </Card>
+    );
+  }
+  const [inPlan, connections] = await Promise.all([orgHasFeature(orgId, "whatsapp_inbox"), listWhatsAppConnections(orgId)]);
+  const ready = whatsappCloudProvider() !== null && currentSecretKey() !== null;
+  const editable = canWrite && inPlan;
+
+  return (
+    <div className="space-y-6">
+      <Card aria-labelledby="wa-title">
+        <CardHeader id="wa-title" title="WhatsApp Business" />
+        <CardBody className="space-y-4">
+          <p className="text-md text-ink-soft">
+            חיבור רשמי של מספר WhatsApp עסקי. הודעה שמגיעה למספר נשמרת בציר הזמן של איש הקשר או הליד. הודעה ממספר שלא מוכר לעסק נכנסת כליד חדש
+            עם המקור &quot;WhatsApp&quot;, לפי חלוקת הלידים הרגילה. ליד שהגיע ממודעה של &quot;לחצו לשיחה ב-WhatsApp&quot; נשמר עם פרטי המודעה.
+          </p>
+          <p className="text-sm text-ink-soft">
+            שליחת הודעות מהמערכת, תבניות ותיבת שיחות יגיעו בהמשך. בינתיים הכפתור &quot;WhatsApp&quot; ברשומה ממשיך לפתוח את השיחה בטלפון שלכם.
+          </p>
+          {!inPlan ? (
+            <p role="status" className="rounded-md bg-warning-soft px-3 py-2.5 text-sm text-warning">
+              חיבור WhatsApp אינו כלול בחבילה הנוכחית. בעלי העסק רואים את השימוש ב&quot;הגדרות &gt; חבילה ושימוש&quot;, ושם גם איך מגדילים את החבילה.
+            </p>
+          ) : !ready ? (
+            <p role="status" className="rounded-md bg-warning-soft px-3 py-2.5 text-sm text-warning">
+              החיבור ל-WhatsApp עוד לא הופעל במערכת. נעדכן כשיהיה אפשר לחבר מספר.
+            </p>
+          ) : !canWrite ? (
+            <p className="text-md text-ink-soft">העסק במצב קריאה בלבד, ולכן אי אפשר לחבר מספרים או לשנות אותם.</p>
+          ) : (
+            <ConnectNumberForm orgId={orgId} />
+          )}
+        </CardBody>
+      </Card>
+
+      {connections.map((connection) => {
+        const status = STATUS[connection.status];
+        const titleId = `wa-${connection.id}`;
+        return (
+          <Card key={connection.id} aria-labelledby={titleId}>
+            <CardHeader id={titleId} title={connection.name} />
+            <CardBody className="space-y-4">
+              <div className="flex flex-wrap items-center gap-2 text-md">
+                <Badge tone={status.tone}>{status.label}</Badge>
+                {connection.displayPhone ? (
+                  <span className="text-sm text-ink-soft">
+                    המספר: <span dir="ltr">{connection.displayPhone}</span>
+                  </span>
+                ) : null}
+                <span className="text-sm text-ink-soft">
+                  מזהה המספר: <span dir="ltr">{connection.phoneNumberId}</span>
+                </span>
+              </div>
+              {canWrite ? (
+                <div className="space-y-3">
+                  {ready && editable ? <ReplaceNumberTokenForm orgId={orgId} integrationId={connection.id} /> : null}
+                  <div className="flex flex-wrap gap-2">
+                    {connection.status === "connected" || connection.status === "error" ? (
+                      <ActionButton
+                        action={setNumberStatusAction.bind(null, orgId, connection.id, false)}
+                        pendingText="מנתקים…"
+                        srLabel={connection.name}
+                        confirm="לנתק את המספר? הודעות חדשות אליו לא ייכנסו למערכת עד שתחברו אותו שוב."
+                        confirmLabel="ניתוק המספר"
+                      >
+                        ניתוק המספר
+                      </ActionButton>
+                    ) : connection.status === "disconnected" && connection.secretSetAt && editable ? (
+                      <ActionButton action={setNumberStatusAction.bind(null, orgId, connection.id, true)} pendingText="מחברים…" srLabel={connection.name}>
+                        חיבור מחדש
+                      </ActionButton>
+                    ) : null}
+                    <ActionButton
+                      action={deleteNumberAction.bind(null, orgId, connection.id)}
+                      pendingText="מוחקים…"
+                      variant="danger-ghost"
+                      srLabel={connection.name}
+                      confirm="למחוק את החיבור? הטוקן השמור יימחק. הודעות שכבר נקלטו נשארות ברשומות."
+                      confirmLabel="מחיקת החיבור"
+                    >
+                      מחיקת החיבור
+                    </ActionButton>
+                  </div>
+                </div>
+              ) : null}
+            </CardBody>
+          </Card>
+        );
+      })}
+    </div>
+  );
+}

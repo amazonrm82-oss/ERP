@@ -35,6 +35,8 @@ const EXCEPTIONS = {
   "public.signature_public_sign": "60s",
   "public.site_widget_submit": "60s",
   "public.sms_job_compose": "60s",
+  // WA-03 (migration _whatsapp_inbound.sql): the WhatsApp webhook makes new leads through intake_submit
+  "public.whatsapp_inbound": "60s",
 };
 
 describe("ANS-645: the server role's statement timeout", () => {

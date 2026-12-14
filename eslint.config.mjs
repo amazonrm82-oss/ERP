@@ -230,6 +230,8 @@ const serviceKeyAllowList = {
     "src/features/orders/pdf-public-server.ts",
     // CAP-11 (owner, 4 November 2026, answer (126) א): the Meta Lead Ads webhook and its sweep
     "src/features/meta-leads/webhook-server.ts",
+    // WA-03 (owner (523) א, wave 3 use (2)): the WhatsApp Cloud webhook (public.whatsapp_inbound), after its signature is checked
+    "src/features/whatsapp/cloud/webhook-server.ts",
     // SMS-05 (owner (318) א, wave 3 use (2)): InforU's delivery reports and replies (public.sms_delivery_status,
     // public.sms_inbound_reply), after the secret in the path is checked
     "src/features/inforu-callbacks/webhook-server.ts",

@@ -1219,6 +1219,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_ai_step_tag_answers.sql",
       // AUT-14 (730) ב redefines public.ai_step_record() last; (733) ב, (734) ב the answered condition's functions
       "_ai_tag_answered_answers.sql",
+      // WA-03 redefines app.guard_form() of _public_api.sql and app.plan_key_defaults() last
+      "_whatsapp_inbound.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

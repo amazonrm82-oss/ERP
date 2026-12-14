@@ -3633,6 +3633,24 @@ export type MessageRow = {
   updated_at: string;
 };
 
+// WA-03 (owner (747) א, migration whatsapp_inbound): the text of a WhatsApp message, one row per public.messages row of
+// channel whatsapp, on the same lead or contact. Written by the server only; read by whoever reads the record.
+export type WhatsAppMessageRow = {
+  id: string;
+  organization_id: string;
+  message_id: string;
+  lead_id: string | null;
+  contact_id: string | null;
+  // inbound | outbound
+  direction: string;
+  // text | image | audio | video | document | sticker | location | contacts | interactive | button | reaction | order | system | unsupported | other
+  message_type: string;
+  body: string | null;
+  occurred_at: string;
+  created_at: string;
+  updated_at: string;
+};
+
 // QUO-02: a line of a quote (migration quotes). kind item | group; unit_name, total_agorot and a product line's
 // vat_exempt and billing are set by trigger quote_lines_check.
 export type QuoteLineRow = {
@@ -4975,6 +4993,8 @@ export type Database = {
       library_links: ReadOnlyTable<LibraryLinkRow>;
       // MSG-03: no client writes
       messages: ReadOnlyTable<MessageRow>;
+      // WA-03: no client writes
+      whatsapp_messages: ReadOnlyTable<WhatsAppMessageRow>;
       // PKG-01, PKG-02: written only by the punch_card_* functions and the meetings trigger
       punch_cards: ReadOnlyTable<PunchCardRow>;
       punch_card_uses: ReadOnlyTable<PunchCardUseRow>;
@@ -5558,6 +5578,8 @@ export type Database = {
       integration_test_claim: { Args: { p_org: string; p_integration: string; p_user: string }; Returns: Json };
       integration_test_finish: { Args: { p_org: string; p_integration: string; p_lease: string; p_result: string }; Returns: string };
       meta_lead_summary: { Args: { p_org: string }; Returns: Json };
+      // WA-03: the WhatsApp Cloud webhook (service_role only)
+      whatsapp_inbound: { Args: { p_phone_number_id: string; p_messages: Json; p_statuses: Json }; Returns: Json };
       // SPD-07: the site widget's display settings and its short form (service_role only)
       site_widget_public: { Args: { p_token: string; p_ip_hash?: string | null }; Returns: Json };
       site_widget_submit: {

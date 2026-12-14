@@ -246,6 +246,8 @@ const WAVE2_FEATURE_LIST = [
   "api_access",
   // owner (641) ב (migration public_api)
   "webhook_intake",
+  // WA-02 / WA-03 (owner (750) א, migration whatsapp_inbound): an older key of the 13 October pricing given the fallback
+  "whatsapp_inbox",
 ] as const;
 const WAVE2_LIMIT_LIST = [
   "max_products", "max_price_lists", "max_quote_templates", "max_booking_pages", "max_booking_pages_per_user",

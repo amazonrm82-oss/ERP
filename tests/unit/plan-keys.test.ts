@@ -59,7 +59,7 @@ describe("plan prices, limits and flags (owner's pricing, 13 October 2026)", () 
     }
     expect(seed).toEqual(PLAN_VALUES);
     // the latest app.plan_key_defaults()
-    expect(quoted(migration("_public_api.sql"), "json")).toEqual(PLAN_KEY_FALLBACK);
+    expect(quoted(migration("_whatsapp_inbound.sql"), "json")).toEqual(PLAN_KEY_FALLBACK);
   });
 
   it("a wave 2 key a plan does not hold falls back to the most restrictive value", () => {

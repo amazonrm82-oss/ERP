@@ -16,6 +16,7 @@ import { metaLeadsSettingsPath } from "@/features/meta-leads/paths";
 import { isAdminRole } from "@/features/settings/permissions";
 import { orgHasFeature } from "@/features/settings/queries";
 import { getOrgContext } from "@/features/shell/queries";
+import { whatsappSettingsPath } from "@/features/whatsapp/cloud/paths";
 
 export const metadata: Metadata = { title: "אינטגרציות" };
 
@@ -54,7 +55,14 @@ export default async function IntegrationsPage({ params }: Props) {
       </Card>
     );
   }
-  const [connections, metaInPlan] = await Promise.all([listIntegrationConnections(orgId), orgHasFeature(orgId, "meta_leads")]);
+  const [allConnections, metaInPlan, whatsappInPlan] = await Promise.all([
+    listIntegrationConnections(orgId),
+    orgHasFeature(orgId, "meta_leads"),
+    orgHasFeature(orgId, "whatsapp_inbox"),
+  ]);
+  // WA-02: a WhatsApp number is managed on its own page; the cards below are the Meta pages' (test, log)
+  const connections = allConnections.filter((c) => c.provider === "meta_lead_ads");
+  const whatsappCount = allConnections.filter((c) => c.provider === "whatsapp_cloud").length;
   const metaReady = metaGraphProvider() !== null && currentSecretKey() !== null;
   const when = new Intl.DateTimeFormat("he-IL", { timeZone: org?.timeZone, dateStyle: "short", timeStyle: "short" });
   const metaCount = connections.filter((c) => c.provider === "meta_lead_ads").length;
@@ -88,6 +96,15 @@ export default async function IntegrationsPage({ params }: Props) {
                           <span className="text-ink-soft">{metaCount === 1 ? "דף אחד מחובר. " : `${metaCount} דפים מחוברים. `}</span>
                         ) : null}
                         <TextLink href={metaLeadsSettingsPath(orgId)}>{metaCount > 0 ? "ניהול הדפים והטפסים" : "חיבור דף"}</TextLink>
+                      </p>
+                    ) : item.provider === "whatsapp_cloud" ? (
+                      <p className="text-sm">
+                        {!whatsappInPlan ? (
+                          <span className="text-ink-soft">לא כלול בחבילה הנוכחית. </span>
+                        ) : whatsappCount > 0 ? (
+                          <span className="text-ink-soft">{whatsappCount === 1 ? "מספר אחד מחובר. " : `${whatsappCount} מספרים מחוברים. `}</span>
+                        ) : null}
+                        <TextLink href={whatsappSettingsPath(orgId)}>{whatsappCount > 0 ? "ניהול המספרים" : "חיבור מספר"}</TextLink>
                       </p>
                     ) : item.availability === "platform" ? (
                       <p className="text-sm">

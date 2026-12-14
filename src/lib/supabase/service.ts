@@ -72,6 +72,10 @@ import { getSupabaseEnv } from "@/lib/env";
  *   public.meta_lead_claim() (which answers the page token's ciphertext, decrypted on the
  *   server with PROVIDER_SECRETS_KEY for one Graph API call) and public.meta_lead_finish()
  *   (the lead through intake_submit);
+ * - the WhatsApp Cloud webhook (src/features/whatsapp/cloud/webhook-server.ts, route /api/whatsapp/webhook; WA-03,
+ *   owner (523) א, wave 3 use (2)): the client is made only after the X-Hub-Signature-256 check passed, and calls only
+ *   public.whatsapp_inbound() (messages and delivery statuses of a connected number; a new number's lead through
+ *   intake_submit);
  * - "test connection" of a Meta page with its stored token (src/features/integrations/test-server.ts;
  *   INT-01, owner 10 November 2026, answer (227) ב), inside an owner's or admin's request AFTER their own session
  *   was checked: it calls only public.integration_test_claim() (the person checked again, 5 tests per connection

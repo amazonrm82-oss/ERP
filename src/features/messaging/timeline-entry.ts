@@ -152,3 +152,28 @@ export function mergeTimeline<T extends { pinned: boolean; occurredAt: string }>
   const rest = [...unpinned, ...messages].filter((x) => time(x) >= floor).sort((a, b) => time(b) - time(a));
   return [...pinned, ...rest];
 }
+
+// WA-03 (747 א): a WhatsApp message keeps its text; a message without text (media, a location, a contact card) shows its
+// kind only until media is kept (WA-05).
+const WHATSAPP_TYPE: Record<string, string> = {
+  image: "תמונה",
+  audio: "הודעה קולית",
+  video: "סרטון",
+  document: "מסמך",
+  sticker: "מדבקה",
+  location: "מיקום",
+  contacts: "כרטיס איש קשר",
+  reaction: "תגובה בסמל",
+  order: "הזמנה",
+  interactive: "בחירה מתפריט",
+  button: "לחיצה על כפתור",
+};
+
+/** The entry's line for a WhatsApp message: its text, else its kind, then the delivery status of an outbound one. */
+export function whatsappEntryText(message: MessageEntryInput, content: { type: string; body: string | null } | undefined, now: number = Date.now()): string {
+  const status = message.direction === "inbound" ? "" : messageEntryText(message, now);
+  const kind = content ? (WHATSAPP_TYPE[content.type] ?? "הודעה בלי טקסט") : null;
+  const text = content?.body ? content.body : kind ? `(${kind}; התוכן לא נשמר במערכת)` : "";
+  if (!text) return status || STATUS[message.status] || "";
+  return status ? `${text}\n${status}` : text;
+}

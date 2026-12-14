@@ -11,9 +11,9 @@ const migrations = join(process.cwd(), "supabase/migrations");
 const migration = readFileSync(join(migrations, readdirSync(migrations).find((f) => f.endsWith("_integration_events.sql"))!), "utf8");
 
 describe("integrations catalog (INT-01)", () => {
-  it("only Meta Lead Ads is a business's own connection; SMS is the platform's; email and payments are coming", () => {
+  it("Meta Lead Ads and WhatsApp Business (WA-02) are a business's own connections; SMS is the platform's; email and payments are coming", () => {
     const items = INTEGRATIONS_CATALOG.flatMap((c) => c.items);
-    expect(items.filter((i) => i.availability === "available").map((i) => i.provider)).toEqual(["meta_lead_ads"]);
+    expect(items.filter((i) => i.availability === "available").map((i) => i.provider)).toEqual(["meta_lead_ads", "whatsapp_cloud"]);
     expect(INTEGRATIONS_CATALOG.find((c) => c.key === "sms")!.items.every((i) => i.availability === "platform")).toBe(true);
     for (const key of ["email", "payments"]) {
       expect(INTEGRATIONS_CATALOG.find((c) => c.key === key)!.items.every((i) => i.availability === "coming_soon"), key).toBe(true);

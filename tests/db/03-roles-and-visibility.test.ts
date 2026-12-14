@@ -1070,6 +1070,44 @@ describe("roles and record visibility", () => {
     }
   });
 
+  it("the text of a WhatsApp message follows its record: whoever reads it reads the text, nobody writes it (WA-03)", async () => {
+    await setVisibility("own");
+    const lead = await insertLead(m1.id, org, { full_name: "ליד עם וואטסאפ" });
+    const ids = await asAdmin(async (q) => {
+      const message = (
+        await q<{ id: string }>(
+          "insert into public.messages (organization_id, lead_id, channel, direction, status, provider, provider_message_id) values ($1, $2, 'whatsapp', 'inbound', 'received', 'whatsapp_cloud', $3) returning id",
+          [org, lead, `wamid.ROLES${lead.slice(0, 8)}`],
+        )
+      ).rows[0].id;
+      return (
+        await q<{ id: string }>(
+          "insert into public.whatsapp_messages (organization_id, message_id, lead_id, direction, message_type, body) values ($1, $2, $3, 'inbound', 'text', 'היי') returning id",
+          [org, message, lead],
+        )
+      ).rows.map((r) => r.id);
+    });
+    const seen = (u: U) => asUser(u.id, (q) => count(q, "select 1 from public.whatsapp_messages where id = any($1)", [ids]));
+    for (const u of [owner, admin, m1]) expect(await seen(u), u.email).toBe(1);
+    for (const u of [m2, viewer]) expect(await seen(u), u.email).toBe(0);
+    await setVisibility("org");
+    for (const u of [m2, viewer]) expect(await seen(u), u.email).toBe(1);
+    for (const u of [owner, admin, m1, viewer]) {
+      expect((await pgError(asUser(u.id, (q) => q("update public.whatsapp_messages set body = 'x' where id = $1", [ids[0]])))).code, u.email).toBe("42501");
+      expect((await pgError(asUser(u.id, (q) => q("delete from public.whatsapp_messages where id = $1", [ids[0]])))).code, u.email).toBe("42501");
+      expect(
+        (
+          await pgError(
+            asUser(u.id, (q) =>
+              q("insert into public.whatsapp_messages (organization_id, message_id, lead_id, direction, message_type) values ($1, gen_random_uuid(), $2, 'inbound', 'text')", [org, lead]),
+            ),
+          )
+        ).code,
+        u.email,
+      ).toBe("42501");
+    }
+  });
+
   it("a contact's punch cards and their entries follow the contact; nobody writes them directly (PKG-01, PKG-02)", async () => {
     await setVisibility("own");
     const contact = await asUser(m1.id, async (q) =>

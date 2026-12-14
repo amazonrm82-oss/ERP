@@ -500,6 +500,14 @@ export const PUBLIC_ENTRY_POINTS: Record<string, Entry> = {
     refusal: JSON_429 + " (Meta sends it again; what was taken is not taken twice); 401 / 403 / 413 / 503",
     sender: { leftOut: "(43) א: server-to-server from Meta's servers, which post for many businesses from shared addresses; the signature is the secret" },
   },
+  "/api/whatsapp/webhook": {
+    guard: "database",
+    functions: ["whatsapp_inbound"],
+    limit:
+      "WA-03: POST refused (401) BEFORE the database unless X-Hub-Signature-256 is the HMAC of the raw body with WHATSAPP_APP_SECRET (timing-safe), bodies over 256 KB refused (413), at most 500 messages and statuses a post; then 6,000 items a minute in total and 600 per business (app.whatsapp_inbound_counts), a message id taken once per business; intake_submit's 500 per form an hour for new numbers; GET answers only the challenge against WHATSAPP_VERIFY_TOKEN and reads nothing",
+    refusal: JSON_429 + " (Meta sends it again; what was stored is not stored twice); 400 / 401 / 403 / 413 / 503",
+    sender: { leftOut: "(43) א: server-to-server from Meta's servers, which post for many businesses from shared addresses; the signature is the secret" },
+  },
   "/api/sms/inforu/status/[secret]": {
     guard: "database",
     functions: ["sms_delivery_status"],

@@ -444,6 +444,8 @@ const RERUN = [
   migrationFile("_ai_step_tag_answers.sql"),
   // AUT-14 (730) ב redefines public.ai_step_record() last; (733) ב, (734) ב the answered condition's functions
   migrationFile("_ai_tag_answered_answers.sql"),
+  // WA-03 redefines app.guard_form() of _public_api.sql and app.plan_key_defaults() last
+  migrationFile("_whatsapp_inbound.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
