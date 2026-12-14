@@ -14,6 +14,7 @@ import {
   cardScanValue,
   imageBytesMatch,
   isCardScanMediaType,
+  mergeTypedPrefill,
   parseCardScan,
   scaledSize,
 } from "@/features/ai/card-scan-ai";
@@ -204,6 +205,24 @@ describe("BIZ-06: the fields a scan may fill", () => {
       ["cf:industry", "cf_industry", false],
     ]);
     expect(cardScanPrefill(proposals, new Set(["phone", "cf:industry"]))).toEqual({ phone: "052-1234567", cf_industry: "שיווק" });
+  });
+
+  it("filling keeps what the person typed, the scanned values over it; a scanned phone replaces the contact's phones list", () => {
+    const typed: Array<[string, unknown]> = [
+      ["$ACTION_ID_abc", ""],
+      ["prefill_unsaved", "1"],
+      ["first_name", "דני"],
+      ["job_title", "מנהל"],
+      ["phones", '[{"value":"03-1111111"}]'],
+      ["emails", '[{"value":"a@b.co"}]'],
+      ["photo", new Blob()],
+    ];
+    expect(mergeTypedPrefill(typed, { first_name: "דנה", phone: "052-1234567" })).toEqual({
+      first_name: "דנה",
+      job_title: "מנהל",
+      emails: '[{"value":"a@b.co"}]',
+      phone: "052-1234567",
+    });
   });
 
   it("the fake provider's answer reads into proposals for both kinds", () => {

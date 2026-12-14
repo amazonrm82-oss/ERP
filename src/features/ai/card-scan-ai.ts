@@ -178,6 +178,23 @@ export function cardScanProposals(values: Record<string, string>, fields: Extrac
     }));
 }
 
+/**
+ * The create form filled again: what the person already typed in it (`typed`, the form's own string fields by input
+ * name), with the ticked proposals over it. A contact's phones and emails travel as one JSON field each ("phones",
+ * "emails"); a scanned phone or email replaces that field so the form starts from the scanned one. Next's own action
+ * fields ("$ACTION_…") and the prefill marker are left out. Pure.
+ */
+export function mergeTypedPrefill(typed: ReadonlyArray<[string, unknown]>, scanned: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [name, value] of typed) {
+    if (typeof value !== "string" || name.startsWith("$ACTION") || name === "prefill_unsaved") continue;
+    out[name] = value;
+  }
+  if (scanned.phone !== undefined) delete out.phones;
+  if (scanned.email !== undefined) delete out.emails;
+  return { ...out, ...scanned };
+}
+
 /** The ticked proposals as the create form's prefill (input name -> value). */
 export function cardScanPrefill(proposals: ReadonlyArray<CardScanProposal>, picked: ReadonlySet<string>): Record<string, string> {
   return Object.fromEntries(proposals.filter((p) => picked.has(p.key)).map((p) => [p.name, p.value]));
@@ -195,7 +212,7 @@ export const CARD_SCAN_TEXTS = {
   reading: "קוראים את הכרטיס…",
   none: "לא מצאנו בתמונה ערכים לשדות. נסו תמונה חדה יותר.",
   fill: "מילוי הטופס",
-  replaces: "מה שכבר הוקלד בטופס יוחלף בערכים שסומנו.",
+  replaces: "הערכים שיסומנו ימולאו בטופס במקום מה שכתוב בשדות האלה.",
   nothingPicked: "לא סומן אף שדה.",
   filled: "הטופס מולא. בדקו את הפרטים ושמרו.",
   close: "סגירה",

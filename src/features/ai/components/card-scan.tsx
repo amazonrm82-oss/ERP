@@ -16,6 +16,7 @@ import {
   CARD_SCAN_MAX_EDGE,
   CARD_SCAN_TEXTS,
   cardScanPrefill,
+  mergeTypedPrefill,
   scaledSize,
   type CardScanKind,
   type CardScanProposal,
@@ -216,27 +217,34 @@ export function CardScanPanel({ orgId, kind, onFill }: PanelProps) {
   );
 }
 
-/** The scan's result filling the create form: the form is mounted again with the ticked values as its prefill. */
-function useScanFill() {
-  const [state, setState] = useState<{ round: number; prefill: Record<string, string> | undefined; filled: boolean }>({ round: 0, prefill: undefined, filled: false });
-  return {
-    round: state.round,
-    prefill: state.prefill,
-    filled: state.filled,
-    fill: (prefill: Record<string, string>) => setState((s) => ({ round: s.round + 1, prefill, filled: true })),
-  };
+type FillState = { round: number; prefill: Record<string, string> | undefined; filled: boolean };
+
+/**
+ * The scan's result filling the create form: the form is mounted again with what the person already typed in it and the
+ * ticked values over it as its prefill (FormGuard then treats it as unsaved).
+ */
+function nextFill(frame: HTMLDivElement | null, scanned: Record<string, string>) {
+  const form = frame?.querySelector("form");
+  const typed = form ? [...new FormData(form).entries()] : [];
+  const prefill = mergeTypedPrefill(typed, scanned);
+  return (s: FillState): FillState => ({ round: s.round + 1, prefill, filled: true });
 }
+
+const NO_FILL: FillState = { round: 0, prefill: undefined, filled: false };
 
 type LeadProps = ComponentProps<typeof LeadForm> & { scan: boolean };
 
 /** BIZ-06: the new-lead form with "סריקת כרטיס" above it (`scan` = AI is on and open in the business). */
 export function ScannableLeadForm({ scan, ...props }: LeadProps) {
-  const fill = useScanFill();
+  const frame = useRef<HTMLDivElement>(null);
+  const [fill, setFill] = useState<FillState>(NO_FILL);
   return (
     <div className="space-y-4">
-      {scan ? <CardScanPanel orgId={props.orgId} kind="lead" onFill={fill.fill} /> : null}
+      {scan ? <CardScanPanel orgId={props.orgId} kind="lead" onFill={(scanned) => setFill(nextFill(frame.current, scanned))} /> : null}
       {fill.filled ? <FormNotice message={CARD_SCAN_TEXTS.filled} /> : null}
-      <LeadForm key={fill.round} {...props} prefill={fill.prefill ?? props.prefill} />
+      <div ref={frame}>
+        <LeadForm key={fill.round} {...props} prefill={fill.prefill ?? props.prefill} />
+      </div>
     </div>
   );
 }
@@ -245,12 +253,15 @@ type ContactProps = ComponentProps<typeof ContactForm> & { scan: boolean };
 
 /** BIZ-06: the new-contact form with "סריקת כרטיס" above it. */
 export function ScannableContactForm({ scan, ...props }: ContactProps) {
-  const fill = useScanFill();
+  const frame = useRef<HTMLDivElement>(null);
+  const [fill, setFill] = useState<FillState>(NO_FILL);
   return (
     <div className="space-y-4">
-      {scan ? <CardScanPanel orgId={props.orgId} kind="contact" onFill={fill.fill} /> : null}
+      {scan ? <CardScanPanel orgId={props.orgId} kind="contact" onFill={(scanned) => setFill(nextFill(frame.current, scanned))} /> : null}
       {fill.filled ? <FormNotice message={CARD_SCAN_TEXTS.filled} /> : null}
-      <ContactForm key={fill.round} {...props} prefill={fill.prefill ?? props.prefill} />
+      <div ref={frame}>
+        <ContactForm key={fill.round} {...props} prefill={fill.prefill ?? props.prefill} />
+      </div>
     </div>
   );
 }
