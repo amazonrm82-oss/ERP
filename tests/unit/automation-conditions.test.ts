@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { conditionTreeMatch, type ConditionContext, type ConditionRecords } from "@/features/automations/condition-match";
-import { fitConditions, LINKS_FOR } from "@/features/automations/conditions";
+import { ANSWERED_PLACE_MESSAGE, answeredOffered, fitConditions, LINKS_FOR } from "@/features/automations/conditions";
 import { fromDbRule, toDbRule } from "@/features/automations/convert";
 import { CONDITIONS } from "@/features/automations/definitions";
 import { describeRule } from "@/features/automations/describe";
@@ -143,14 +143,37 @@ describe("automation conditions in the builder (AUT-05)", () => {
     expect(conditionTreeMatch(db.conditions, { self: { source_id: FB } }, {})).toBe(false);
     expect(conditionTreeMatch([db.conditions[0]], { self: {} }, { answered: false })).toBe(true);
     // not on another record type, not on a linked record, and a yes/no value only
-    expect(storeRule("deal:created", [{ key: "answered", value: "no" }])).toBe("התנאי \"מענה לליד\" חל רק באוטומציה של לידים, על הליד עצמו.");
-    expect(storeRule("task:created", [{ key: "answered", value: "no", on: "lead" }])).toBe("התנאי \"מענה לליד\" חל רק באוטומציה של לידים, על הליד עצמו.");
+    expect(storeRule("deal:created", [{ key: "answered", value: "no" }])).toBe(ANSWERED_PLACE_MESSAGE);
+    expect(storeRule("lead:created", [{ key: "answered", value: "no", on: "lead" }])).toBe(ANSWERED_PLACE_MESSAGE);
+    // (734) ב: a task rule tests its linked lead, never the task itself
+    expect(storeRule("task:created", [{ key: "answered", value: "no" }])).toBe(ANSWERED_PLACE_MESSAGE);
     expect(storeRule("lead:created", [{ key: "answered", value: "maybe" }])).toBe("יש לבחור אם הליד נענה או לא.");
     // a stored item on another record type is left out of the builder; a trigger change drops it
     expect(fromDbRule({ name: "כלל", entity: "contact", triggerType: "created", triggerConfig: {}, conditions: [{ kind: "answered", value: false }], actions: [] })?.conditions).toEqual([]);
     expect(fitConditions([{ key: "answered", value: "no" }, { key: "no_owner", value: "" }], "contact")).toEqual([{ key: "no_owner", value: "" }]);
     const describe_ = describeRule({ entity: "lead", triggerType: "created", triggerConfig: {}, conditions: db.conditions, actions: [] }, lookups).conditions;
     expect(describe_).toEqual(["הליד לא נענה", "אחד מאלה: הליד נענה או המקור הוא פייסבוק"]);
+  });
+
+  it("'answered' on a task rule (734 ב): on the linked lead, stored with on: lead", () => {
+    const db = storeRule("task:created", [{ key: "answered", value: "no", on: "lead" }]);
+    if (typeof db === "string") throw new Error(db);
+    expect(db.conditions).toEqual([{ kind: "answered", value: false, on: "lead" }]);
+    expect(fromDbRule({ name: "כלל", entity: "task", triggerType: "created", triggerConfig: {}, conditions: db.conditions, actions: [] })?.conditions).toEqual([
+      { key: "answered", value: "no", on: "lead" },
+    ]);
+    // a stored item without "on" on a task rule is not the builder's
+    expect(fromDbRule({ name: "כלל", entity: "task", triggerType: "created", triggerConfig: {}, conditions: [{ kind: "answered", value: false }], actions: [] })?.conditions).toEqual([]);
+    expect(conditionTreeMatch(db.conditions, { self: {} }, { answered_lead: false })).toBe(true);
+    expect(conditionTreeMatch(db.conditions, { self: {} }, { answered: false })).toBe(false);
+    expect(fitConditions([{ key: "answered", value: "no", on: "lead" }], "task")).toEqual([{ key: "answered", value: "no", on: "lead" }]);
+    expect(fitConditions([{ key: "answered", value: "no", on: "lead" }], "lead")).toEqual([]);
+    expect(answeredOffered("task", "lead")).toBe(true);
+    expect(answeredOffered("task")).toBe(false);
+    expect(answeredOffered("deal", "contact")).toBe(false);
+    expect(describeRule({ entity: "task", triggerType: "created", triggerConfig: {}, conditions: db.conditions, actions: [] }, lookups).conditions).toEqual([
+      "הליד: הליד לא נענה",
+    ]);
   });
 
   it("a trigger of another record type keeps only the conditions that still fit", () => {

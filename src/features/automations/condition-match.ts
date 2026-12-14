@@ -4,10 +4,11 @@
 // conditions: an array whose items all must hold. An item is a leaf {field, op, value?, on?} judged on records[on ?? "self"],
 // an "or" group {any: [item, ...]} (2..10 items, no group inside), {kind: "hours", value: "in" | "out"} or
 // {kind: "weekday", days: [0..6]} or, owner (727) ג, {kind: "answered", value: true | false} (ctx.answered: whether a
-// person answered the lead, computed by the engine only for a lead). Anything else does not hold.
+// person answered the lead, computed by the engine only for a lead); owner (734) ב, with on: "lead" on a task rule
+// (ctx.answered_lead: the task's live linked lead). Anything else does not hold.
 
 export type ConditionRecords = Partial<Record<"self" | "contact" | "company" | "deal" | "lead", Record<string, unknown> | null>>;
-export type ConditionContext = { in_hours?: boolean; weekday?: number; answered?: boolean };
+export type ConditionContext = { in_hours?: boolean; weekday?: number; answered?: boolean; answered_lead?: boolean };
 
 export const LINKS = ["contact", "company", "deal", "lead"] as const;
 export type ConditionLink = (typeof LINKS)[number];
@@ -83,7 +84,9 @@ export function conditionItemMatch(item: unknown, records: ConditionRecords, ctx
       return Array.isArray(item.days) && typeof ctx.weekday === "number" && item.days.some((d) => typeof d === "number" && d === ctx.weekday);
     }
     if (item.kind === "answered") {
-      return typeof ctx.answered === "boolean" && typeof item.value === "boolean" && ctx.answered === item.value;
+      // owner (734) ב: on "lead" (a task rule) reads the linked lead's answer; any other "on" never holds
+      const answer = item.on === undefined || item.on === null ? ctx.answered : item.on === "lead" ? ctx.answered_lead : undefined;
+      return typeof answer === "boolean" && typeof item.value === "boolean" && answer === item.value;
     }
     return false;
   }

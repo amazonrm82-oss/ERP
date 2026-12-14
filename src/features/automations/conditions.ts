@@ -1,7 +1,8 @@
 // AUT-05: the builder's conditions: "or" groups, a condition on a linked record, working hours and the weekday.
 // Stored shape and engine rule: migration automation_conditions and condition-match.ts.
 // Owner (727) ג: "answered / not answered" of a lead rule ({kind: "answered", value: true|false}, migration
-// automation_answered_condition), on the lead itself only.
+// automation_answered_condition), on the lead itself; owner (734) ב, also on a task rule, on the lead the task is linked to
+// ({kind: "answered", value, on: "lead"}, migration ai_tag_answered_answers). The database refuses it anywhere else (733) ב.
 
 import type { Json } from "@/lib/database.types";
 
@@ -53,7 +54,8 @@ const isTimeKey = (key: string) => TIME_CONDITIONS.some((t) => t.key === key);
 
 /**
  * Owner (727) ג: whether a person answered the lead (the waiting-leads rule: a non-private contact entry a person logged,
- * app.lead_answered), judged when the rule runs, again after a wait and at a retry. Lead rules only, on the lead itself.
+ * app.lead_answered), judged when the rule runs, again after a wait and at a retry. Lead rules on the lead itself, and
+ * (734) ב task rules on their linked lead (no lead or a lead in the recycle bin: it does not hold).
  */
 export const ANSWERED_CONDITION = { key: "answered", label: "מענה לליד" } as const;
 export const ANSWERED_CHOICES = [
@@ -61,8 +63,11 @@ export const ANSWERED_CHOICES = [
   { value: "yes", label: "הליד נענה" },
 ] as const;
 const isAnsweredKey = (key: string) => key === ANSWERED_CONDITION.key;
-/** The record types whose rules may test "answered" (on the record itself). */
-export const answeredOffered = (entity: Entity, on?: ConditionLink) => entity === "lead" && !on;
+export const ANSWERED_PLACE_MESSAGE = "התנאי \"מענה לליד\" חל רק באוטומציה של לידים, על הליד עצמו, או באוטומציה של משימות, על הליד שהמשימה מקושרת אליו.";
+/** Where a rule may test "answered" (= app.automation_answered_misplaced): a lead rule on the lead, a task rule on its lead. */
+export const answeredOffered = (entity: Entity, on?: ConditionLink) => (entity === "lead" && !on) || (entity === "task" && on === "lead");
+/** The "on" an answered condition takes on a rule of this record type (the builder's and the draft's default). */
+export const answeredOn = (entity: Entity): ConditionLink | undefined => (entity === "task" ? "lead" : undefined);
 
 /** The field conditions offered for a record type, on the record itself or on one linked record. */
 export function fieldConditionsFor(entity: Entity, on?: ConditionLink): ConditionOption[] {
@@ -102,9 +107,9 @@ function leafToDb(leaf: ConditionLeaf, entity: Entity, lookups: Lookups): Stored
     return { kind: "weekday", days };
   }
   if (isAnsweredKey(leaf.key)) {
-    if (!answeredOffered(entity, leaf.on)) return "התנאי \"מענה לליד\" חל רק באוטומציה של לידים, על הליד עצמו.";
+    if (!answeredOffered(entity, leaf.on)) return ANSWERED_PLACE_MESSAGE;
     if (leaf.value !== "yes" && leaf.value !== "no") return "יש לבחור אם הליד נענה או לא.";
-    return { kind: "answered", value: leaf.value === "yes" };
+    return leaf.on ? { kind: "answered", value: leaf.value === "yes", on: leaf.on } : { kind: "answered", value: leaf.value === "yes" };
   }
   if (leaf.on && !LINKS_FOR[entity].includes(leaf.on)) return "הרשומה המקושרת לא מתאימה לסוג הרשומה.";
   const option = CONDITIONS.find((c) => c.key === leaf.key);
@@ -156,7 +161,11 @@ const linkOf = (value: unknown): ConditionLink | undefined =>
 function leafFromDb(c: DbCondition, entity: Entity): ConditionLeaf | null {
   if (c.kind === "hours") return c.value === "in" || c.value === "out" ? { key: "hours", value: c.value } : null;
   if (c.kind === "weekday") return Array.isArray(c.days) ? { key: "weekday", value: c.days.map(String).join(",") } : null;
-  if (c.kind === "answered") return typeof c.value === "boolean" && answeredOffered(entity) ? { key: "answered", value: c.value ? "yes" : "no" } : null;
+  if (c.kind === "answered") {
+    const on = linkOf(c.on);
+    if ((c.on !== undefined && !on) || typeof c.value !== "boolean" || !answeredOffered(entity, on)) return null;
+    return { key: "answered", value: c.value ? "yes" : "no", ...(on ? { on } : {}) };
+  }
   const on = linkOf(c.on);
   if (c.on !== undefined && (!on || !LINKS_FOR[entity].includes(on))) return null;
   const option = CONDITIONS.find((o) => o.field === c.field && o.op === c.op && o.entities.includes(on ?? entity));
@@ -191,7 +200,9 @@ function describeLeaf(c: DbCondition, lookups: Lookups): string {
   }
   if (c.kind === "answered") {
     if (typeof c.value !== "boolean") return "תנאי לא מוכר";
-    return ANSWERED_CHOICES.find((choice) => choice.value === (c.value ? "yes" : "no"))!.label;
+    const text = ANSWERED_CHOICES.find((choice) => choice.value === (c.value ? "yes" : "no"))!.label;
+    const on = linkOf(c.on);
+    return on ? `${LINK_LABELS[on]}: ${text}` : text;
   }
   const option = CONDITIONS.find((o) => o.field === c.field && o.op === c.op);
   if (!option) return "תנאי לא מוכר";

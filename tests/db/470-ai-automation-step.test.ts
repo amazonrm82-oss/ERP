@@ -48,7 +48,8 @@ const REVIEWED_MD5: Record<string, string> = {
   "public.ai_step_compose": "e5eb85976f9df7012cb74db91b7d3509",
   // (721) ג, migration 021485: a classification is also written as a tag (021483's body plus the marked lines)
   // (723) ג, (725) ב, migration 021486: the step's own earlier tag of the field is removed; the note names the added tag
-  "public.ai_step_record": "04d8ff6b30ba6303501bd0e34b2402b0",
+  // (730) ב, migration 021488: rechecked: only the removal's guard changed (also when the new tag could not be written)
+  "public.ai_step_record": "1fbfdfe8b795842cbb85c6d413af78f5",
 };
 
 /**
@@ -1076,6 +1077,52 @@ describe("AI step in automations (AUT-14)", () => {
       const urgent = await tagId("Urgent");
       const angry = await tagId("Angry");
       expect((await leadRow(lead)).tag_ids).toEqual([urgent.id, angry.id]);
+    });
+
+    it("(730) ב: a classification whose tag cannot be written still removes the tag the step added earlier for that field", async () => {
+      const lead = await insertLead(owner.id, org, { full_name: `ליד ${++n}` });
+      const other = await tagOf();
+      await asAdmin((q) => q("update public.leads set tag_ids = array[$2::uuid] where id = $1", [lead, other]));
+      await classifyAs(lead, "Urgent");
+      const urgent = await tagId("Urgent");
+      expect(await leadRow(lead)).toEqual({ level: "Urgent", tag_ids: [other, urgent.id] });
+      // the rule is saved before the field gains the long option ((724) ג refuses a new one after)
+      const job = await queueOn(lead);
+      await longOption(true);
+      try {
+        await compose(job);
+        // the run's log keeps its code
+        expect(await record(job, "ok", long)).toEqual({ status: "done", code: "tag_too_long" });
+      } finally {
+        await longOption(false);
+      }
+      // the step's own earlier tag left in the same update as the field; a tag a person put stays
+      expect(await leadRow(lead)).toEqual({ level: long, tag_ids: [other] });
+      expect(await tracked(lead)).toEqual([{ tag_id: urgent.id, active: false }]);
+      expect(await lastNote(lead)).toBe(`נוצר ב-AI: דחיפות סווג כ-${long}`);
+      const audit = await asAdmin((q) =>
+        one<{ changed: string[] }>(
+          q,
+          "select (select array_agg(k order by k) from jsonb_object_keys(changes) k where k in ('custom_fields', 'tag_ids')) as changed from public.audit_log where entity_type = 'leads' and entity_id = $1 and action = 'update' order by id desc limit 1",
+          [lead],
+        ),
+      );
+      expect(audit.changed).toEqual(["custom_fields", "tag_ids"]);
+      expect((await runOf(job.payload.automation_id, lead)).steps[0]).toMatchObject({ ai: "done", ai_code: "tag_too_long" });
+      await finish(job);
+      // (731) א: a tag a person put, named like the option, is never removed by it
+      const kept = await insertLead(owner.id, org, { full_name: `ליד ${++n}`, tag_ids: [urgent.id] });
+      await classifyAs(kept, "Urgent");
+      const again = await queueOn(kept);
+      await longOption(true);
+      try {
+        await compose(again);
+        expect(await record(again, "ok", long)).toEqual({ status: "done", code: "tag_too_long" });
+        await finish(again);
+      } finally {
+        await longOption(false);
+      }
+      expect(await leadRow(kept)).toEqual({ level: long, tag_ids: [urgent.id] });
     });
 
     it("(724) ג: a new or changed classify step may not name a field with an option over 40 characters; a stored one stays", async () => {

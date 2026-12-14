@@ -136,6 +136,12 @@ describe("AIX-04 parseAutomationDraft", () => {
     expect(deal.initial.conditions).toEqual([]);
     expect(deal.notes).toContain(AIX04_TEXTS.notIncluded("תנאי מענה לליד"));
 
+    // (734) ב: on a task rule it tests the lead the task is linked to
+    const task = parse({ trigger: "task:due_soon", conditions: [{ key: "answered", value: "no" }], actions: [{ type: "notify", to: "owner", title: "x" }] });
+    if (typeof task === "string") throw new Error(task);
+    expect(task.initial.conditions).toEqual([{ key: "answered", value: "no", on: "lead" }]);
+    expect(typeof savePath(task.initial)).toBe("object");
+
     // without the flows key there is no branch at all
     const noFlows = parse({ trigger: "lead:created", actions: [{ type: "if", conditions: [{ key: "answered", value: "no" }] }, { type: "notify", to: "owner", title: "x" }, { type: "end_if" }] }, { ...AIX04_LOOKUPS, automationFlows: false });
     if (typeof noFlows === "string") throw new Error(noFlows);

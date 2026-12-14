@@ -62,5 +62,12 @@
   {"name": "answered with a text value", "conditions": [{"kind": "answered", "value": "false"}], "records": {"self": {}}, "ctx": {"answered": false}, "expected": false},
   {"name": "answered with no value", "conditions": [{"kind": "answered"}], "records": {"self": {}}, "ctx": {"answered": false}, "expected": false},
   {"name": "not answered or a tag", "conditions": [{"any": [{"kind": "answered", "value": false}, {"field": "tag_ids", "op": "has_tag", "value": "vip"}]}], "records": {"self": {"tag_ids": []}}, "ctx": {"answered": false}, "expected": true},
-  {"name": "not answered and a source", "conditions": [{"kind": "answered", "value": false}, {"field": "source_id", "op": "eq", "value": "s1"}], "records": {"self": {"source_id": "s2"}}, "ctx": {"answered": false}, "expected": false}
+  {"name": "not answered and a source", "conditions": [{"kind": "answered", "value": false}, {"field": "source_id", "op": "eq", "value": "s1"}], "records": {"self": {"source_id": "s2"}}, "ctx": {"answered": false}, "expected": false},
+  {"name": "answered on the linked lead, asked not answered", "conditions": [{"kind": "answered", "value": false, "on": "lead"}], "records": {"self": {}}, "ctx": {"answered_lead": false}, "expected": true},
+  {"name": "answered on the linked lead, asked answered", "conditions": [{"kind": "answered", "value": true, "on": "lead"}], "records": {"self": {}}, "ctx": {"answered_lead": false}, "expected": false},
+  {"name": "answered on the linked lead reads only answered_lead", "conditions": [{"kind": "answered", "value": true, "on": "lead"}], "records": {"self": {}}, "ctx": {"answered": true}, "expected": false},
+  {"name": "answered on the record itself reads only answered", "conditions": [{"kind": "answered", "value": true}], "records": {"self": {}}, "ctx": {"answered_lead": true}, "expected": false},
+  {"name": "answered on a linked contact never holds", "conditions": [{"kind": "answered", "value": true, "on": "contact"}], "records": {"self": {}}, "ctx": {"answered": true, "answered_lead": true}, "expected": false},
+  {"name": "answered on a null on is the record itself", "conditions": [{"kind": "answered", "value": true, "on": null}], "records": {"self": {}}, "ctx": {"answered": true}, "expected": true},
+  {"name": "answered on the linked lead in an or group", "conditions": [{"any": [{"kind": "answered", "value": true, "on": "lead"}, {"field": "title", "op": "empty"}]}], "records": {"self": {"title": "x"}}, "ctx": {"answered_lead": true}, "expected": true}
 ]

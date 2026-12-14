@@ -15,7 +15,7 @@ import { neutralize, oneLine } from "@/features/ai/record-ai";
 
 import { searchNorm } from "@/lib/search-norm";
 
-import { ANSWERED_CONDITION, answeredOffered, fieldConditionsFor, MAX_CONDITION_ITEMS, type ConditionItem } from "./conditions";
+import { ANSWERED_CONDITION, answeredOffered, answeredOn, fieldConditionsFor, MAX_CONDITION_ITEMS, type ConditionItem } from "./conditions";
 import type { BuilderInitial } from "./convert";
 import { NOTE_BODY_MAX } from "./create-records";
 import { ACTION_LABELS, actionOffered, actionsFor, TASK_TYPES, TRIGGERS, triggerOffered, type ActionType, type TriggerOption } from "./definitions";
@@ -194,7 +194,7 @@ export function automationDraftSystem(): string {
     '{"type": "send_email", "template": "<קיצור תבנית אימייל>"}',
     '{"type": "wait", "amount": <מספר שלם>, "unit": "minutes|hours|days"}',
     '{"type": "if", "conditions": [<תנאים באותה צורה>]}, ואחריו פעולות, אולי {"type": "else"} ופעולות, ובסוף {"type": "end_if"}',
-    "\"answered\" (רק כשהמתי הוא של ליד): yes = הליד נענה, no = עוד לא ענו לליד (אף אחד מהצוות לא תיעד שיחה, הודעה או פגישה). לבקשה כמו \"ליד שלא נענה שעה\": wait של שעה, ואחריו if עם answered=no, הפעולות, ו-end_if. השתמש ב-if רק כשהוא מופיע ב\"פיצול אפשרי\".",
+    "\"answered\" (רק כשהמתי הוא של ליד, או של משימה, ואז על הליד שהמשימה מקושרת אליו): yes = הליד נענה, no = עוד לא ענו לליד (אף אחד מהצוות לא תיעד שיחה, הודעה או פגישה). לבקשה כמו \"ליד שלא נענה שעה\": wait של שעה, ואחריו if עם answered=no, הפעולות, ו-end_if. השתמש ב-if רק כשהוא מופיע ב\"פיצול אפשרי\".",
     "השתמש רק בפעולות שמופיעות ב\"פעולות אפשריות\". \"owner\" הוא האחראי על הרשומה. אם חלק מהבקשה לא מתאים לשום מתי, תנאי או פעולה, אל תנחש: כתוב אותו ב-unsupported.",
   ].join("\n");
 }
@@ -344,12 +344,14 @@ function draftConditions(items: unknown[], entity: TriggerOption["entity"], find
       continue;
     }
     if (key === ANSWERED_CONDITION.key) {
-      if (!answeredOffered(entity)) {
+      // (734) ב: on a task rule, on the lead the task is linked to
+      const on = answeredOn(entity);
+      if (!answeredOffered(entity, on)) {
         note(AIX04_TEXTS.notIncluded("תנאי מענה לליד"));
         continue;
       }
       const v = value === true || value === "yes" || value === "true" ? "yes" : value === false || value === "no" || value === "false" ? "no" : null;
-      if (v) out.push({ key, value: v });
+      if (v) out.push(on ? { key, value: v, on } : { key, value: v });
       else note(AIX04_TEXTS.unknown(shown(value)));
       continue;
     }
