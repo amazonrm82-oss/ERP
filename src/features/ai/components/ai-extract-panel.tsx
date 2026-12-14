@@ -38,6 +38,7 @@ export function AiExtractPanel({ orgId, kind, recordId, notes, deal }: Props) {
   function propose() {
     setError(null);
     setNotice(null);
+    stageMove.clearMoved();
     startTransition(async () => {
       const result = await extractFieldsAction(orgId, kind, recordId, noteId ? { noteId } : { text });
       if (result.ok && result.data) {
@@ -52,10 +53,12 @@ export function AiExtractPanel({ orgId, kind, recordId, notes, deal }: Props) {
     if (!proposals) return;
     setError(null);
     setNotice(null);
+    stageMove.clearMoved();
     startSaving(async () => {
-      const result = await applyAiProposals(orgId, kind, recordId, proposals, picked, kind === "deal" ? stageMove.move : null);
-      const left = proposals.filter((p) => !result.saved.includes(p.key));
-      setProposals(result.ok || left.length === 0 ? null : left);
+      // a stage whose window (close window, required fields) opened stays proposed until that window saves
+      const result = await applyAiProposals(orgId, kind, recordId, proposals, picked, kind === "deal" ? stageMove.move : null, forget);
+      const left = proposals.filter((p) => !result.saved.includes(p.key) && (!result.ok || result.waiting.includes(p.key)));
+      setProposals(left.length === 0 ? null : left);
       setPicked((current) => new Set([...current].filter((key) => !result.saved.includes(key))));
       if (result.ok) {
         setText("");
@@ -63,6 +66,15 @@ export function AiExtractPanel({ orgId, kind, recordId, notes, deal }: Props) {
         setNotice(result.message);
       } else setError(result.message);
     });
+  }
+
+  // a proposal saved later, by the window its move opened
+  function forget(key: string) {
+    setProposals((current) => {
+      const left = (current ?? []).filter((p) => p.key !== key);
+      return left.length === 0 ? null : left;
+    });
+    setPicked((current) => new Set([...current].filter((k) => k !== key)));
   }
 
   function toggle(key: string, on: boolean) {

@@ -94,7 +94,7 @@ export async function extractFieldsAction(orgId: string, kind: string, recordId:
   const input = extractInput(text);
   const result = await runAiAction(orgId, "extract_fields", input.text, { system: extractSystem(state.fields) });
   if (!result.ok) return fail(result.message);
-  const proposals = extractionProposals(parseExtraction(result.text, state.fields), state.fields, state.current, state.stages);
+  const proposals = extractionProposals(parseExtraction(result.text, state.fields), state.fields, state.current, state.stages, state.computedKeys);
   return ok({ proposals, trimmed: input.trimmed || result.trimmed });
 }
 

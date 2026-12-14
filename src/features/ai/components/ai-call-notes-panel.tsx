@@ -50,6 +50,7 @@ export function AiCallNotesPanel({ orgId, kind, recordId, canEdit, deal }: Props
   function analyze() {
     setError(null);
     setNotice(null);
+    stageMove.clearMoved();
     startTransition(async () => {
       const result = await analyzeCallNotesAction(orgId, kind, recordId, text);
       if (result.ok && result.data) {
@@ -95,12 +96,20 @@ export function AiCallNotesPanel({ orgId, kind, recordId, canEdit, deal }: Props
 
   function applyFields() {
     if (!answer) return;
+    stageMove.clearMoved();
     startFields(async () => {
-      const result = await applyAiProposals(orgId, kind, recordId, proposals, pickedFields, kind === "deal" ? stageMove.move : null);
-      setAnswer({ ...answer, proposals: answer.proposals.filter((p) => !result.saved.includes(p.key)) });
+      // a stage whose window (close window, required fields) opened stays proposed until that window saves (forgetField)
+      const result = await applyAiProposals(orgId, kind, recordId, proposals, pickedFields, kind === "deal" ? stageMove.move : null, forgetField);
+      setAnswer((current) => (current ? { ...current, proposals: current.proposals.filter((p) => !result.saved.includes(p.key)) } : current));
       setPickedFields((current) => new Set([...current].filter((key) => !result.saved.includes(key))));
       setFieldsState(result.ok ? { done: result.message, error: null } : { done: null, error: result.message });
     });
+  }
+
+  // a field proposal saved later, by the window its move opened
+  function forgetField(key: string) {
+    setAnswer((current) => (current ? { ...current, proposals: current.proposals.filter((p) => p.key !== key) } : current));
+    setPickedFields((current) => new Set([...current].filter((k) => k !== key)));
   }
 
   const toggle = <T,>(set: Set<T>, value: T, on: boolean) => {

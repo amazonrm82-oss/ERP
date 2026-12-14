@@ -125,7 +125,7 @@ describe("(737) ב field suggestions on deals", () => {
     expect(move).toMatch(/DealWonDialog/);
     expect(move).not.toMatch(/from\("deals"\)/);
     const page = read("src/app/o/[orgId]/deals/[dealId]/page.tsx");
-    expect(page).toMatch(/kind="deal"[\s\S]*canEdit=\{canEdit\}[\s\S]*closeWindow \}\}/);
+    expect(page).toMatch(/kind="deal"[\s\S]*canEdit=\{canEdit\}[\s\S]*closeWindow,\n/);
   });
 });
 

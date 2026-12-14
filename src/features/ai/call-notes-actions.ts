@@ -100,7 +100,7 @@ export async function analyzeCallNotesAction(
   // (canEditRecordHint, the record pages' rule; deals too since owner (737) ב); the apply path's update is judged by RLS again
   const org = await getOrgContextAllowClosed(orgId);
   const withFields = canEditRecordHint(org, read.ownerId);
-  const state = withFields ? read : { fields: [], current: {}, stages: [] };
+  const state = withFields ? read : { fields: [], current: {}, stages: [], computedKeys: [] };
   // PRV-05: the record was read for this person; noted like a view of its page (sensitive mode only)
   await logRecordView(orgId, kind, recordId);
   const { today } = await businessToday(orgId);
@@ -118,7 +118,7 @@ export async function analyzeCallNotesAction(
     withFields,
     summary: answer.summary,
     tasks: answer.tasks,
-    proposals: extractionProposals(answer.fields, state.fields, state.current, state.stages),
+    proposals: extractionProposals(answer.fields, state.fields, state.current, state.stages, state.computedKeys),
     trimmed: input.trimmed || result.trimmed,
     cut: result.cut,
   });

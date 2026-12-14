@@ -375,7 +375,17 @@ export default async function DealPage({ params, searchParams }: Props) {
               userId={context.user.id}
               canEdit={canEdit}
               timeZone={context.org.timeZone}
-              deal={{ name: deal.name, amountAgorot: amount, ownerId: deal.owner_id, stageKind: stage?.kind ?? null, closeWindow }}
+              deal={{
+                name: deal.name,
+                amountAgorot: amount,
+                ownerId: deal.owner_id,
+                stageKind: stage?.kind ?? null,
+                closeWindow,
+                lossReasons: lossOptions,
+                competitor: deal.competitor,
+                lossReason: lossReason ? { id: lossReason.id, name: lossReason.name } : null,
+                term: terms.deal,
+              }}
             />
           </Suspense>
           <RecordTasks orgId={orgId} subject={{ kind: "deal", id: deal.id }} canWrite={context.canWrite} />

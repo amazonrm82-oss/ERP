@@ -6,6 +6,7 @@ import { z } from "zod";
 import type { FieldDefinition } from "@/features/custom-fields/types";
 import { isCalendarDate } from "@/lib/calendar-date";
 import type { StageKind } from "@/lib/database.types";
+import { byGender, DEFAULT_TERMS, type TermForms } from "@/features/terminology/terms";
 import { parseMoneyToAgorot } from "@/lib/format";
 import { optionalEmail, optionalPhone } from "@/lib/validation";
 
@@ -43,10 +44,26 @@ const BUILT_IN_FIELDS: Record<AiExtractKind, ExtractField[]> = {
   // owner (737) ב: the deal's amount (shekels, written as amount_agorot) and expected close date; its stage is offered
   // apart (STAGE_FIELD_KEY) and moves only through record-move's path, never through the ordinary update
   deal: [
-    { key: "amount", label: "סכום העסקה (₪)", type: "money" },
+    // the label is written in the business's word for a deal (FLD-10, dealAmountLabel); this one is today's word
+    { key: "amount", label: dealAmountLabel(DEFAULT_TERMS.deal), type: "money" },
     { key: "expected_close_date", label: "תאריך סגירה צפוי", type: "date" },
   ],
 };
+
+/** "סכום העסקה (₪)" / "סכום התיק (₪)": the deal amount's label in the business's word for a deal (FLD-10). */
+export function dealAmountLabel(term: TermForms): string {
+  return `סכום ${term.theSingular} (₪)`;
+}
+
+/**
+ * A deal's amount as the proposal shows it now: 0 with no amount source (nothing typed, nothing worked out) reads as
+ * empty, not "0" (review); any other amount in shekels.
+ */
+export function dealAmountShown(row: { amount_agorot?: unknown; amount_source?: unknown }): string | null {
+  if (typeof row.amount_agorot !== "number") return null;
+  if (row.amount_agorot === 0 && (row.amount_source === null || row.amount_source === undefined)) return null;
+  return agorotText(row.amount_agorot);
+}
 
 /** The deal's stage as a proposal key: a choice among the deal's own pipeline's stage names (a closed list). */
 export const STAGE_FIELD_KEY = "stage_id";
@@ -90,6 +107,7 @@ export function extractableFields(
   definitions: ReadonlyArray<AiDefinition>,
   customValues: Record<string, unknown> = {},
   stageNames: ReadonlyArray<string> = [],
+  dealTerm: TermForms = DEFAULT_TERMS.deal,
 ): ExtractField[] {
   const custom: ExtractField[] = [];
   for (const def of aiAllowedDefinitions(definitions)) {
@@ -101,15 +119,42 @@ export function extractableFields(
   }
   const names = [...new Set(stageNames.map((n) => n.trim()).filter((n) => n !== ""))];
   const stage: ExtractField[] = kind === "deal" && names.length > 0 ? [{ key: STAGE_FIELD_KEY, label: "שלב", type: "select", max: 200, options: names }] : [];
-  return [...BUILT_IN_FIELDS[kind], ...stage, ...custom.slice(0, 40)];
+  const builtIn = BUILT_IN_FIELDS[kind].map((f) => (kind === "deal" && f.key === "amount" ? { ...f, label: dealAmountLabel(dealTerm) } : f));
+  return [...builtIn, ...stage, ...custom.slice(0, 40)];
 }
 
 /** A deal stage as the panels move it: its id and kind (the won window and the required fields depend on them). */
 export type StageTarget = { id: string; name: string; kind: StageKind };
 
-/** The stage a proposed name points at: the first stage of that name in the pipeline's order; null when none. */
+const STAGE_KIND_LABELS: Record<StageKind, string> = { open: "פתוח", won: "זכייה", lost: "הפסד" };
+
+/**
+ * The stage choices the model and the person see, in the pipeline's order. A name that repeats in the pipeline is marked
+ * with its stage's kind in brackets ("סגירה (זכייה)", "סגירה (הפסד)"); a name that repeats within the same kind cannot be
+ * told apart and is left out (review: never a guess at the first of them).
+ */
+export function stageChoices(stages: ReadonlyArray<StageTarget>): Array<{ label: string; stage: StageTarget }> {
+  const byName = new Map<string, StageTarget[]>();
+  for (const s of stages) {
+    const name = s.name.replace(/\s+/g, " ").trim();
+    if (name === "") continue;
+    byName.set(name, [...(byName.get(name) ?? []), s]);
+  }
+  const out: Array<{ label: string; stage: StageTarget }> = [];
+  for (const s of stages) {
+    const name = s.name.replace(/\s+/g, " ").trim();
+    const same = byName.get(name);
+    if (!same) continue;
+    if (same.length === 1) out.push({ label: name, stage: s });
+    else if (same.filter((o) => o.kind === s.kind).length === 1) out.push({ label: `${name} (${STAGE_KIND_LABELS[s.kind]})`, stage: s });
+  }
+  // a marked label that happens to equal another stage's own name is ambiguous too
+  return out.filter((c) => out.filter((o) => o.label === c.label).length === 1);
+}
+
+/** The stage a proposed choice points at (a label of stageChoices); null when none. */
 export function stageTargetByName(stages: ReadonlyArray<StageTarget>, name: string): StageTarget | null {
-  return stages.find((s) => s.name.trim() === name) ?? null;
+  return stageChoices(stages).find((c) => c.label === name)?.stage ?? null;
 }
 
 const TYPE_HINTS: Record<ExtractFieldType, string> = {
@@ -125,7 +170,12 @@ const TYPE_HINTS: Record<ExtractFieldType, string> = {
 /** AI-05: the fixed instructions of an extraction, with the closed list of fields it may fill. */
 export function extractSystem(fields: ExtractField[]): string {
   const list = fields.map((f) => {
-    const options = f.type === "select" && f.options?.length ? `: ${f.options.slice(0, 30).map((o) => JSON.stringify(oneLine(o, 60))).join(", ")}` : "";
+    // a deal's stage goes whole (every stage of the pipeline, each name up to the field's 200): a cut name never matches
+    const stage = f.key === STAGE_FIELD_KEY;
+    const options =
+      f.type === "select" && f.options?.length
+        ? `: ${(stage ? f.options : f.options.slice(0, 30)).map((o) => JSON.stringify(oneLine(o, stage ? 200 : 60))).join(", ")}`
+        : "";
     return `- ${JSON.stringify(f.key)}: ${oneLine(f.label, 60)} (${TYPE_HINTS[f.type]}${options})`;
   });
   return [
@@ -227,6 +277,8 @@ export type ExtractProposal = {
   checked: boolean;
   // a deal's stage proposal: the stage it moves to (moved only through record-move, never the ordinary update)
   stage?: StageTarget;
+  // the field holds a value the system worked out (a deal's amount from its lines or first year): applying replaces it
+  replacesComputed?: boolean;
 };
 
 /**
@@ -239,6 +291,7 @@ export function extractionProposals(
   fields: ExtractField[],
   current: Record<string, string | null | undefined>,
   stages: ReadonlyArray<StageTarget> = [],
+  computedKeys: ReadonlyArray<string> = [],
 ): ExtractProposal[] {
   const out: ExtractProposal[] = [];
   for (const field of fields) {
@@ -252,15 +305,17 @@ export function extractionProposals(
       continue;
     }
     const replacesContact = (field.type === "phone" || field.type === "email") && now !== "";
-    out.push({ key: field.key, label: field.label, type: field.type, current: now, proposed, replacesContact, checked: now === "" });
+    const replacesComputed = computedKeys.includes(field.key) && now !== "";
+    out.push({ key: field.key, label: field.label, type: field.type, current: now, proposed, replacesContact, checked: now === "", ...(replacesComputed ? { replacesComputed } : {}) });
   }
   return out;
 }
 
 /** The line under a proposal: what the field holds now, and a warning or the stage rule when it applies. */
-export function proposalHint(p: Pick<ExtractProposal, "current" | "replacesContact" | "stage">): string {
+export function proposalHint(p: Pick<ExtractProposal, "current" | "replacesContact" | "stage" | "replacesComputed">): string {
   const parts = [`עכשיו: ${p.current || AI_EXTRACT_TEXTS.emptyNow}`];
   if (p.replacesContact) parts.push(AI_EXTRACT_TEXTS.replacesContact);
+  if (p.replacesComputed) parts.push(AI_EXTRACT_TEXTS.replacesComputed);
   if (p.stage) parts.push(AI_EXTRACT_TEXTS.stageHint);
   return parts.join(". ");
 }
@@ -286,6 +341,10 @@ export const AI_EXTRACT_TEXTS = {
   invalidValue: (label: string) => `הערך שהוצע לשדה "${label}" אינו תקין. בקשו הצעה חדשה.`,
   // owner (737) ב: a deal's stage moves through the stage's own rules (required fields, the close window)
   stageHint: "המעבר בין שלבים נעשה לפי כללי השלב: אם חסרים שדות חובה או שזה שלב זכייה, ייפתח חלון להשלמה.",
-  stageMoved: (name: string) => `העסקה הועברה לשלב ${name}.`,
-  stageWonNoWindow: "מעבר לשלב זכייה נעשה מכרטיס השלב בעמוד העסקה.",
+  // FLD-10: in the business's word for a deal
+  stageMoved: (name: string, term: TermForms = DEFAULT_TERMS.deal) => `${term.theSingular} ${byGender(term, "הועבר", "הועברה")} לשלב ${name}.`,
+  stageMoving: (dealName: string, stageName: string, term: TermForms = DEFAULT_TERMS.deal) =>
+    `${term.theSingular} ${dealName} ${byGender(term, "עובר", "עוברת")} לשלב ${stageName}`.replace(/\s+/g, " "),
+  stageWonNoWindow: (term: TermForms = DEFAULT_TERMS.deal) => `מעבר לשלב זכייה נעשה מכרטיס השלב בעמוד ${term.theSingular}.`,
+  replacesComputed: "יחליף את הסכום המחושב.",
 } as const;

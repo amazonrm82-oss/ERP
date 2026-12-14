@@ -31,7 +31,8 @@ export const CALL_SUMMARY_MAX = 2_000;
 
 export type CallTaskType = (typeof TASK_TYPE_VALUES)[number];
 // moved: owner (739) ב, the model's date fell on a rest day of the business and was moved to the next working day; the
-// proposal says so (HEB-02's wording) before the person ticks it
+// proposal says so (HEB-02's wording) before the person ticks it. When the next working day is past the year's bound (or
+// none is near), the date is kept as proposed and this line says so (review: never a date dropped in silence).
 export type CallTaskProposal = { title: string; type: CallTaskType; dueDate: string | null; moved?: string };
 export type CallNotesAnswer = { summary: string; tasks: CallTaskProposal[]; fields: Record<string, string> };
 
@@ -100,19 +101,20 @@ export function callTaskDue(value: unknown, today: string): string | null {
 
 /**
  * Owner (739) ב: a due date on a rest day of the business (CAL-03 settings) moves to the next working day
- * (addBusinessDays(…, 0), HEB-02). `moved` is set only when the day changed. A moved day past the year's bound, or a
- * calendar with no working day near, leaves no date / the day as it is. No calendar = nothing moves.
+ * (addBusinessDays(…, 0), HEB-02). `moved` is set only when the day changed. When the next working day is past the
+ * year's bound, or the calendar has no working day near, the rest day is kept as proposed and `kept` is set, so the
+ * proposal shows a warning line (review: a date is never removed in silence). No calendar = nothing moves.
  */
-export function callTaskWorkingDay(day: string | null, today: string, calendar: CalendarSettings | null): { dueDate: string | null; moved: boolean } {
+export function callTaskWorkingDay(day: string | null, today: string, calendar: CalendarSettings | null): { dueDate: string | null; moved: boolean; kept?: true } {
   if (day === null || calendar === null) return { dueDate: day, moved: false };
   let next: string;
   try {
     next = addBusinessDays(calendar, day, 0);
   } catch {
-    return { dueDate: day, moved: false };
+    return { dueDate: day, moved: false, kept: true };
   }
   if (next === day) return { dueDate: day, moved: false };
-  return callTaskDue(next, today) === null ? { dueDate: null, moved: false } : { dueDate: next, moved: true };
+  return callTaskDue(next, today) === null ? { dueDate: day, moved: false, kept: true } : { dueDate: next, moved: true };
 }
 
 /** One task as the model proposed it, or null when it has no usable title. An unknown type becomes "todo". */
@@ -123,7 +125,8 @@ export function callTask(raw: unknown, today: string, calendar: CalendarSettings
   if (title === "") return null;
   const type = (TASK_TYPE_VALUES as readonly unknown[]).includes(parsed.data.type) ? (parsed.data.type as CallTaskType) : "todo";
   const due = callTaskWorkingDay(callTaskDue(parsed.data.due_date, today), today, calendar);
-  return { title, type, dueDate: due.dueDate, ...(due.moved && due.dueDate ? { moved: movedToWorkingDayNotice(due.dueDate) } : {}) };
+  const note = due.moved && due.dueDate ? movedToWorkingDayNotice(due.dueDate) : due.kept ? AI_CALL_TEXTS.restDayKept : null;
+  return { title, type, dueDate: due.dueDate, ...(note ? { moved: note } : {}) };
 }
 
 /** The summary as shown: neutralized, mention tokens flattened, at most CALL_SUMMARY_MAX characters. */
@@ -206,4 +209,5 @@ export const AI_CALL_TEXTS = {
   tooLong: `הטקסט ארוך מ-${CALL_NOTES_MAX_CHARS.toLocaleString("en-US")} תווים. קצרו אותו ונסו שוב.`,
   privateWhy: "אתם רואים את הרשומה דרך שיתוף או כממלאי מקום, ולכן ההערה מתחילה כפרטית.",
   check: "נוצר ב-AI מהטקסט שהדבקתם. כדאי לבדוק לפני שמאשרים.",
+  restDayKept: "התאריך חל ביום מנוחה של העסק, ויום העבודה הבא רחוק מדי. התאריך נשאר כפי שהוצע, כדאי לבדוק.",
 } as const;
