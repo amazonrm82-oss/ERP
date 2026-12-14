@@ -16,6 +16,8 @@ type Env = Record<string, string | undefined>;
  * The call (POST https://api.anthropic.com/v1/messages, headers x-api-key, anthropic-version, content-type), every
  * field checked against the claude-api skill (10 December 2026; review M1):
  *   {model, max_tokens, system, messages: [{role: "user", content: <the text>}], output_config: {effort}}
+ *   - BIZ-06 (card_scan only): content is [{type: "image", source: {type: "base64", media_type, data}}, {type: "text",
+ *     text}], the image block before the text (claude-api skill, 14 December 2026); the image is never logged;
  *   - no `thinking` field: on the 5.5 models omitting it runs adaptive thinking (the mode both accept at every effort);
  *   - short tier (Haiku 5.5): effort "low" (thinks briefly or not at all on simple requests), max_tokens 8,000, 30 s;
  *   - summary tier (Sonnet 5.5): effort "medium", max_tokens 16,000 (thinking counts toward it), 60 s;
@@ -91,7 +93,18 @@ export function anthropicRequestBody(request: AiRequest, model: string): Record<
     model,
     max_tokens: request.maxTokens ?? tier.maxTokens,
     system: request.system,
-    messages: [{ role: "user", content: request.input }],
+    // BIZ-06: an image goes as a base64 image block before the text block (claude-api skill, Vision: base64 source)
+    messages: [
+      {
+        role: "user",
+        content: request.image
+          ? [
+              { type: "image", source: { type: "base64", media_type: request.image.mediaType, data: request.image.base64 } },
+              { type: "text", text: request.input },
+            ]
+          : request.input,
+      },
+    ],
     output_config: { effort: tier.effort },
   };
   if (FALLBACK_MODELS.has(model)) body.fallbacks = "default";

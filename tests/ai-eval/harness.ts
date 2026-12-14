@@ -4,12 +4,16 @@
 // the harness calls the provider directly. Which provider answers is the caller's choice (a scripted one in the unit test,
 // the configured one in scripts/ai-eval.mjs).
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { draftInput, draftSystem, cleanDraft, splitEmailDraft } from "@/features/ai/draft-ai";
 import { extractableFields, extractInput, extractSystem, parseExtraction } from "@/features/ai/extract-ai";
 import { aiStepAnswer, aiStepInput, aiStepSystem, aiStepTier, type AiStepReady } from "@/features/ai/automation-step";
 import { AI_ACTIONS, trimAiInput } from "@/features/ai/actions";
 import { SUMMARY_SYSTEM, summaryInput } from "@/features/ai/record-ai";
 import { callNotesInput, callNotesSystem, parseCallNotes, type CallTaskProposal } from "@/features/ai/call-notes-ai";
+import { CARD_SCAN_INPUT, cardScanFields, cardScanSystem, parseCardScan } from "@/features/ai/card-scan-ai";
 import type { AiRequest, AiResult } from "@/features/ai/providers/types";
 import { automationDraftInput, automationDraftSystem, parseAutomationDraft, type AutomationDraft } from "@/features/automations/ai-draft";
 
@@ -68,6 +72,14 @@ function rawRequest(c: EvalCase): AiRequest {
     case "call_notes_summary":
     case "call_notes_fields":
       return { tier: AI_ACTIONS.voice_note.tier, system: callNotesSystem(EVAL_TODAY, callFields(c)), input: callNotesInput(c.input.notes).text };
+    case "card_scan_fields":
+      // BIZ-06: the card's PNG goes as the image, before the fixed text, as the app sends a scanned photo
+      return {
+        tier: AI_ACTIONS.card_scan.tier,
+        system: cardScanSystem(cardScanFields(c.input.kind, c.input.definitions ?? [])),
+        input: CARD_SCAN_INPUT,
+        image: { mediaType: "image/png", base64: readFileSync(join(CARDS_DIR, `${c.input.card}.png`)).toString("base64") },
+      };
     case "automation_summary":
     case "automation_classify": {
       const ready = stepReady(c);
@@ -97,6 +109,9 @@ function stepReady(c: Extract<EvalCase, { capability: "automation_summary" | "au
   };
 }
 
+// BIZ-06: the made-up cards (scripts/ai-eval-cards.mjs draws them)
+const CARDS_DIR = join(__dirname, "cards");
+
 /** The answer read by the capability's own reader. */
 export function evalOutcome(c: EvalCase, result: AiResult): EvalOutcome {
   if (!result.ok) return { failure: `provider:${result.code}` };
@@ -121,6 +136,8 @@ export function evalOutcome(c: EvalCase, result: AiResult): EvalOutcome {
       const answer = parseCallNotes(result.text, callFields(c), EVAL_TODAY);
       return answer === null ? { failure: "no_answer" } : { text: answer.summary, fields: answer.fields, tasks: answer.tasks };
     }
+    case "card_scan_fields":
+      return { fields: parseCardScan(result.text, cardScanFields(c.input.kind, c.input.definitions ?? [])) };
     case "automation_summary":
     case "automation_classify": {
       const answer = aiStepAnswer(stepReady(c), result.text);

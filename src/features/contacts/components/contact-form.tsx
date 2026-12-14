@@ -73,7 +73,7 @@ export function ContactForm({
       <FormError message={failure?.message} />
       {failure?.fieldErrors?.allow_duplicate ? <DuplicateNotice href={failure.fieldErrors.allow_duplicate} createLabel="ליצור איש קשר חדש בכל זאת" /> : null}
       <ContactFields values={values} errors={failure?.fieldErrors ?? {}} companies={companies} types={types} />
-      <CustomFieldInputs definitions={fields} submitted={failure?.values} errors={failure?.fieldErrors} objectType="contact" />
+      <CustomFieldInputs definitions={fields} submitted={failure?.values} prefill={prefill} errors={failure?.fieldErrors} objectType="contact" />
       <ValidationRulesCheck orgId={orgId} objectType="contact" />
       <BillingSection subject="contact" values={failure?.values ?? {}} errors={failure?.fieldErrors ?? {}} priceLists={priceLists} fromCompanyHint />
       <div className="flex flex-wrap gap-2 pt-1">

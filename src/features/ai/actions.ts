@@ -1,4 +1,4 @@
-// AI-01 / AI-02: the closed list of AI action kinds. Credits mirror app.ai_action_credits() in migration ai_foundation
+// AI-01 / AI-02: the closed list of AI action kinds. Credits mirror app.ai_action_credits() (last defined in migration ai_card_scan)
 // (tests/unit/ai-layer.test.ts reads the migration and compares); every kind is 1 credit (owner (691) א). The model tier
 // is the app's only (owner (692) ג): short actions go to the Haiku model, summaries to the Sonnet model
 // (providers/anthropic.ts maps a tier to a model id).
@@ -22,6 +22,9 @@ export const AI_ACTIONS = {
   next_actions: { credits: 1, tier: "short" },
   // AIX-04: a draft automation rule from a sentence
   automation_draft: { credits: 1, tier: "short" },
+  // BIZ-06: a photo of a business card read into proposed fields of a new lead or contact (the only kind that carries an
+  // image; owner questions 744-746 built as (א): 1 credit, the image never stored). Migration ai_card_scan.
+  card_scan: { credits: 1, tier: "short" },
 } as const satisfies Record<string, { credits: number; tier: AiModelTier }>;
 
 export type AiAction = keyof typeof AI_ACTIONS;
@@ -29,6 +32,9 @@ export type AiAction = keyof typeof AI_ACTIONS;
 export function isAiAction(value: unknown): value is AiAction {
   return typeof value === "string" && Object.hasOwn(AI_ACTIONS, value);
 }
+
+/** BIZ-06: the only action kind that may send an image to the provider (runAiAction refuses an image for any other). */
+export const AI_IMAGE_ACTIONS: ReadonlySet<AiAction> = new Set<AiAction>(["card_scan"]);
 
 /** The screens' Hebrew names of the action kinds. */
 export const AI_ACTION_LABELS: Record<AiAction, string> = {
@@ -40,6 +46,7 @@ export const AI_ACTION_LABELS: Record<AiAction, string> = {
   import_suggest: "הצעות לייבוא",
   next_actions: "מה הלאה",
   automation_draft: "טיוטת אוטומציה",
+  card_scan: "סריקת כרטיס",
 };
 
 /**

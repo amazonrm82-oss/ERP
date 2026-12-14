@@ -4,7 +4,8 @@ import { Card, CardBody } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
 import { listFieldDefinitions } from "@/features/custom-fields/queries";
 import { activeReasonNames } from "@/features/disqualify-reasons/queries";
-import { LeadForm } from "@/features/leads/components/lead-form";
+import { ScannableLeadForm } from "@/features/ai/components/card-scan";
+import { cardScanOffered } from "@/features/ai/card-scan-server";
 import { getBranchPicker } from "@/features/branches/queries";
 import { getLeadLookups } from "@/features/leads/queries";
 import { requestedProductEnabled } from "@/features/requested-product/queries";
@@ -35,7 +36,7 @@ export default async function NewLeadPage({ params }: Props) {
     );
   }
 
-  const [{ statuses, sources }, fields, reasons, products, branchPicker] = await Promise.all([
+  const [{ statuses, sources }, fields, reasons, products, branchPicker, scan] = await Promise.all([
     getLeadLookups(orgId),
     listFieldDefinitions(orgId, "lead"),
     activeReasonNames(orgId),
@@ -43,6 +44,8 @@ export default async function NewLeadPage({ params }: Props) {
     requestedProductEnabled(orgId),
     // BRN-01
     getBranchPicker(orgId),
+    // BIZ-06: "סריקת כרטיס" while AI is on and open
+    cardScanOffered(orgId),
   ]);
 
   return (
@@ -50,7 +53,7 @@ export default async function NewLeadPage({ params }: Props) {
       <PageHeader title={term.newOne} back={back} />
       <Card>
         <CardBody>
-          <LeadForm orgId={orgId} userId={user.id} statuses={statuses} sources={sources} fields={fields} reasons={reasons} products={products} branches={branchPicker.pick ? branchPicker.options : undefined} />
+          <ScannableLeadForm scan={scan} orgId={orgId} userId={user.id} statuses={statuses} sources={sources} fields={fields} reasons={reasons} products={products} branches={branchPicker.pick ? branchPicker.options : undefined} />
         </CardBody>
       </Card>
     </div>
