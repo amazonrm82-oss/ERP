@@ -36,8 +36,15 @@ const answer = (body: unknown, status = 200) => new Response(JSON.stringify(body
 const request = { tier: "summary" as const, system: "s", input: "שלום עולם", maxTokens: 100 };
 
 describe("AI-02: the closed list of actions", () => {
-  it("equals app.ai_action_credits() in the migration, one credit each, and every kind has a tier and a label", () => {
-    const sql = readFileSync(join(root, "supabase", "migrations", "20261006021473_ai_foundation.sql"), "utf8");
+  it("equals app.ai_action_credits() in its latest migration, one credit each, and every kind has a tier and a label", () => {
+    // BIZ-06: the newest migration that defines the function wins (ai_card_scan added card_scan)
+    const dir = join(root, "supabase", "migrations");
+    const defining = readdirSync(dir)
+      .filter((f) => f.endsWith(".sql"))
+      .sort()
+      .filter((f) => /create or replace function app\.ai_action_credits\(\)/.test(readFileSync(join(dir, f), "utf8")));
+    expect(defining.length).toBeGreaterThan(0);
+    const sql = readFileSync(join(dir, defining.at(-1)!), "utf8");
     const body = sql.match(/function app\.ai_action_credits\(\)[\s\S]*?select '(\{[\s\S]*?\})'::jsonb/);
     expect(body).not.toBeNull();
     const credits = JSON.parse(body![1]) as Record<string, number>;

@@ -13,7 +13,14 @@ export type AiRequest = {
   input: string;
   // optional cap on thinking plus the answer; the adapter's per-tier default otherwise
   maxTokens?: number;
+  // BIZ-06: one image sent before the text (only the card_scan action may carry it; runAiAction refuses it for any other).
+  // Held in memory for this one call only: never logged, stored or written to the usage log.
+  image?: AiImage;
 };
+
+export const AI_IMAGE_MEDIA_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
+export type AiImageMediaType = (typeof AI_IMAGE_MEDIA_TYPES)[number];
+export type AiImage = { mediaType: AiImageMediaType; base64: string };
 
 /**
  * What a provider answers. `not_sent`: surely nothing ran at the provider (it never got the request, or refused it
