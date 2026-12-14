@@ -160,6 +160,8 @@ describe("plan prices and states", () => {
       await q(migration("_punch_cards_plan.sql"));
       // owner (641) ב (migration public_api): the seed's old `api` key moves to webhook_intake and is removed again
       await q("select app.carry_api_feature()");
+      // owner (750) ב (migration whatsapp_inbound): whatsapp_inbox from Basic up, so personal holds false again
+      await q(migration("_whatsapp_inbound.sql"));
       expect(await snapshot(false)).toEqual(values);
       await q("rollback to savepoint s");
     });
