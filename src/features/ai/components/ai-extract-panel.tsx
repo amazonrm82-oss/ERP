@@ -7,13 +7,15 @@ import { FormError, FormNotice } from "@/components/ui/feedback";
 import { Checkbox, SelectField, TextareaField } from "@/components/ui/field";
 import { BoltIcon } from "@/components/ui/icons";
 
-import { applyExtractedFieldsAction, extractFieldsAction } from "../extract-actions";
-import { AI_EXTRACT_TEXTS, type AiExtractKind, type ExtractProposal } from "../extract-ai";
+import { extractFieldsAction } from "../extract-actions";
+import { AI_EXTRACT_TEXTS, proposalHint, type AiExtractKind, type ExtractProposal } from "../extract-ai";
 import { AI_RECORD_TEXTS, AI_TEXTS } from "../texts";
+import { applyAiProposals, useAiDealStageMove, type AiDealContext } from "./ai-deal-stage-move";
 
 export type NoteChoice = { id: string; label: string };
 
-type Props = { orgId: string; kind: AiExtractKind; recordId: string; notes: NoteChoice[] };
+// deal: the deal page's facts for a stage move (owner (737) ב); absent on a lead or contact
+type Props = { orgId: string; kind: AiExtractKind; recordId: string; notes: NoteChoice[]; deal?: AiDealContext };
 
 const SOURCE_MAX = 20_000;
 
@@ -22,7 +24,7 @@ const SOURCE_MAX = 20_000;
  * holds now and what is proposed; a field that is empty starts ticked, a filled one does not, and a phone or email that
  * would replace the record's own carries a warning. Only the ticked ones are saved, through the record's ordinary update.
  */
-export function AiExtractPanel({ orgId, kind, recordId, notes }: Props) {
+export function AiExtractPanel({ orgId, kind, recordId, notes, deal }: Props) {
   const [text, setText] = useState("");
   const [noteId, setNoteId] = useState("");
   const [proposals, setProposals] = useState<ExtractProposal[] | null>(null);
@@ -31,10 +33,12 @@ export function AiExtractPanel({ orgId, kind, recordId, notes }: Props) {
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [saving, startSaving] = useTransition();
+  const stageMove = useAiDealStageMove(orgId, recordId, deal);
 
   function propose() {
     setError(null);
     setNotice(null);
+    stageMove.clearMoved();
     startTransition(async () => {
       const result = await extractFieldsAction(orgId, kind, recordId, noteId ? { noteId } : { text });
       if (result.ok && result.data) {
@@ -47,19 +51,30 @@ export function AiExtractPanel({ orgId, kind, recordId, notes }: Props) {
 
   function apply() {
     if (!proposals) return;
-    const values = Object.fromEntries(proposals.filter((p) => picked.has(p.key)).map((p) => [p.key, p.proposed]));
     setError(null);
     setNotice(null);
+    stageMove.clearMoved();
     startSaving(async () => {
-      const result = await applyExtractedFieldsAction(orgId, kind, recordId, values);
+      // a stage whose window (close window, required fields) opened stays proposed until that window saves
+      const result = await applyAiProposals(orgId, kind, recordId, proposals, picked, kind === "deal" ? stageMove.move : null, forget);
+      const left = proposals.filter((p) => !result.saved.includes(p.key) && (!result.ok || result.waiting.includes(p.key)));
+      setProposals(left.length === 0 ? null : left);
+      setPicked((current) => new Set([...current].filter((key) => !result.saved.includes(key))));
       if (result.ok) {
-        setProposals(null);
-        setPicked(new Set());
         setText("");
         setNoteId("");
-        setNotice(result.message ?? AI_EXTRACT_TEXTS.saved);
+        setNotice(result.message);
       } else setError(result.message);
     });
+  }
+
+  // a proposal saved later, by the window its move opened
+  function forget(key: string) {
+    setProposals((current) => {
+      const left = (current ?? []).filter((p) => p.key !== key);
+      return left.length === 0 ? null : left;
+    });
+    setPicked((current) => new Set([...current].filter((k) => k !== key)));
   }
 
   function toggle(key: string, on: boolean) {
@@ -100,7 +115,8 @@ export function AiExtractPanel({ orgId, kind, recordId, notes }: Props) {
         {pending ? AI_EXTRACT_TEXTS.pending : AI_EXTRACT_TEXTS.button}
       </Button>
       <FormError message={error} />
-      <FormNotice message={notice} />
+      <FormNotice message={notice ?? stageMove.moved} />
+      {stageMove.dialogs}
       <div aria-live="polite" className="space-y-3">
         {proposals && proposals.length === 0 ? <p className="text-sm text-ink-soft">{AI_EXTRACT_TEXTS.none}</p> : null}
         {proposals && proposals.length > 0 ? (
@@ -110,7 +126,7 @@ export function AiExtractPanel({ orgId, kind, recordId, notes }: Props) {
                 <li key={p.key} className="min-w-0 break-words">
                   <Checkbox
                     label={`${p.label}: ${p.proposed}`}
-                    hint={`עכשיו: ${p.current || AI_EXTRACT_TEXTS.emptyNow}${p.replacesContact ? `. ${AI_EXTRACT_TEXTS.replacesContact}` : ""}`}
+                    hint={proposalHint(p)}
                     checked={picked.has(p.key)}
                     onChange={(event) => toggle(p.key, event.target.checked)}
                   />

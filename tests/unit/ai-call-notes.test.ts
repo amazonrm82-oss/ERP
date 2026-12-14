@@ -133,9 +133,12 @@ describe("AIX-07 conversation summary", () => {
     expect(actions).toMatch(/metadata: \{ kind: CALL_SUMMARY_KIND \}/);
   });
 
-  it("leaves sensitive custom fields out before the model sees the list", () => {
+  it("leaves sensitive custom fields out before the model sees the list, through AI-05's reader (owner (738) ב)", () => {
     const server = readFileSync(join(process.cwd(), "src/features/ai/call-notes-server.ts"), "utf8");
-    expect(server).toMatch(/privacyClass !== "sensitive"/);
+    expect(server).toMatch(/return readExtractState\(orgId, kind, recordId\)/);
+    const extract = readFileSync(join(process.cwd(), "src/features/ai/extract-ai.ts"), "utf8");
+    expect(extract).toMatch(/privacyClass !== "sensitive"/);
+    expect(extract).toMatch(/for \(const def of aiAllowedDefinitions\(definitions\)\)/);
   });
 
   it("the evaluation set judges the summary at 80% and the tasks and fields at 90%, and its checks catch wrong answers", async () => {
@@ -159,7 +162,8 @@ describe("AIX-07 conversation summary", () => {
   });
   it("review fixes: fields decided on the server, the private box by (711) ב, task titles cleaned on the server", () => {
     const actions = readFileSync(join(process.cwd(), "src/features/ai/call-notes-actions.ts"), "utf8");
-    expect(actions).toMatch(/withFields = kind !== "deal" && canEditRecordHint\(org, read\.ownerId\)/);
+    // owner (737) ב: deals get fields too, for whoever the server judges may edit them
+    expect(actions).toMatch(/withFields = canEditRecordHint\(org, read\.ownerId\)/);
     expect(actions).not.toMatch(/withFields: boolean,\n\): Promise/);
     expect(actions).toMatch(/seenThroughShareOrDeputy\(context\.supabase, orgId, kind, recordId, context\.user\.id\)/);
     expect(actions).toMatch(/oneLine\(plainMentions\(task\.title\), CALL_TASK_TITLE_MAX\)/);

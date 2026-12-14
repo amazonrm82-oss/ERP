@@ -55,7 +55,7 @@ function rawRequest(c: EvalCase): AiRequest {
       };
     }
     case "extract_fields": {
-      const fields = extractableFields(c.input.kind, c.input.definitions ?? []);
+      const fields = extractableFields(c.input.kind, c.input.definitions ?? [], {}, c.input.stages ?? []);
       return { tier: AI_ACTIONS.extract_fields.tier, system: extractSystem(fields), input: extractInput(c.input.source).text };
     }
     case "automation_draft":
@@ -78,9 +78,10 @@ function rawRequest(c: EvalCase): AiRequest {
   }
 }
 
-// AIX-07: a deal gets no fields (as the app); a lead or contact AI-05's list of its definitions
+// AIX-07: AI-05's list of the record's definitions (and a deal's stages, owner (737) ב), as the app builds it for who may
+// edit. The harness applies no rest-day calendar: moving a date (owner (739) ב) is plain code, tested in the unit tests.
 function callFields(c: Extract<EvalCase, { capability: "call_notes_summary" | "call_notes_fields" }>) {
-  return c.input.kind === "deal" ? [] : extractableFields(c.input.kind, c.input.definitions ?? []);
+  return extractableFields(c.input.kind, c.input.definitions ?? [], {}, c.input.stages ?? []);
 }
 
 function stepReady(c: Extract<EvalCase, { capability: "automation_summary" | "automation_classify" }>): AiStepReady {
@@ -108,7 +109,7 @@ export function evalOutcome(c: EvalCase, result: AiResult): EvalOutcome {
       return body === "" ? { failure: "empty_draft" } : { text: body };
     }
     case "extract_fields": {
-      const fields = extractableFields(c.input.kind, c.input.definitions ?? []);
+      const fields = extractableFields(c.input.kind, c.input.definitions ?? [], {}, c.input.stages ?? []);
       return { fields: parseExtraction(result.text, fields) };
     }
     case "automation_draft": {

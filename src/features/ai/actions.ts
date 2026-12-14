@@ -12,7 +12,7 @@ export const AI_ACTIONS = {
   draft_message: { credits: 1, tier: "short" },
   // AI-05: fields suggested from a free message or note
   extract_fields: { credits: 1, tier: "short" },
-  // AI-06: a voice note turned into text
+  // AI-06, used since AIX-07 for a conversation summary (owner (736) ב: labelled "סיכום שיחה")
   voice_note: { credits: 1, tier: "short" },
   // AIX-01: setup suggested from a description of the business
   setup_suggest: { credits: 1, tier: "summary" },
@@ -35,7 +35,7 @@ export const AI_ACTION_LABELS: Record<AiAction, string> = {
   record_summary: "סיכום רשומה",
   draft_message: "ניסוח הודעה",
   extract_fields: "חילוץ שדות",
-  voice_note: "הערה קולית",
+  voice_note: "סיכום שיחה",
   setup_suggest: "הצעת הקמה",
   import_suggest: "הצעות לייבוא",
   next_actions: "מה הלאה",

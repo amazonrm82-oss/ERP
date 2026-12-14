@@ -13,6 +13,7 @@ import type { AiRecordKind } from "../record-ai";
 import { AI_RECORD_TEXTS, aiNotYetText } from "../texts";
 
 import { AiCallNotesPanel } from "./ai-call-notes-panel";
+import type { AiDealContext } from "./ai-deal-stage-move";
 import { AiExtractPanel } from "./ai-extract-panel";
 import { AiSummaryButton } from "./ai-summary-button";
 
@@ -28,16 +29,18 @@ type Props = {
   canEdit?: boolean;
   // review L8: the note labels' dates in the business's zone
   timeZone: string;
+  // owner (737) ב: the deal page's facts for a proposed stage move (the close window, the current stage's kind)
+  deal?: AiDealContext;
 };
 
 const linkClass = "font-medium text-accent underline underline-offset-4 hover:text-accent-strong";
 
 /**
- * AI-03 / AI-05 / AIX-07: the record's AI helper card (lead, contact, deal; field extraction on leads and contacts). Nothing for a viewer or a person who cannot write (the
+ * AI-03 / AI-05 / AIX-07: the record's AI helper card (lead, contact, deal; field extraction on all three since (737) ב). Nothing for a viewer or a person who cannot write (the
  * database refuses them a credit anyway); while AI is off it shows only to owners and admins, with the way to switch it
  * on. Every action runs with the person's own session and nothing it answers is saved by itself.
  */
-export async function AiRecordCard({ orgId, kind, recordId, role, canWrite, userId, canEdit = false, timeZone }: Props) {
+export async function AiRecordCard({ orgId, kind, recordId, role, canWrite, userId, canEdit = false, timeZone, deal }: Props) {
   if (!canWrite || role === "viewer") return null;
   const enabled = await getAiEnabled(orgId);
   if (!enabled) {
@@ -71,17 +74,17 @@ export async function AiRecordCard({ orgId, kind, recordId, role, canWrite, user
       <CardHeader id="ai-card-title" title={AI_RECORD_TEXTS.cardTitle} />
       <CardBody className="space-y-5">
         <AiSummaryButton orgId={orgId} kind={kind} recordId={recordId} />
-        {/* AI-05: field values from a message or a note (leads and contacts) */}
-        {kind !== "deal" && canEdit ? <AiExtractPanel orgId={orgId} kind={kind} recordId={recordId} notes={await safeNotes(orgId, kind, recordId, userId, timeZone)} /> : null}
+        {/* AI-05: field values from a message or a note (leads, contacts and, since (737) ב, deals) */}
+        {canEdit ? <AiExtractPanel orgId={orgId} kind={kind} recordId={recordId} notes={await safeNotes(orgId, kind, recordId, userId, timeZone)} deal={deal} /> : null}
         {/* AIX-07 (722) ב: a call or meeting pasted or dictated, turned into a summary, tasks and field values to approve */}
-        <AiCallNotesPanel orgId={orgId} kind={kind} recordId={recordId} canEdit={canEdit} />
+        <AiCallNotesPanel orgId={orgId} kind={kind} recordId={recordId} canEdit={canEdit} deal={deal} />
       </CardBody>
     </Card>
   );
 }
 
 // review L6: a failed read of the notes never breaks the page; the panel then offers only the pasted text
-async function safeNotes(orgId: string, kind: "lead" | "contact", recordId: string, userId: string, timeZone: string) {
+async function safeNotes(orgId: string, kind: AiRecordKind, recordId: string, userId: string, timeZone: string) {
   try {
     return await listExtractNotes(orgId, kind, recordId, userId, timeZone);
   } catch {
