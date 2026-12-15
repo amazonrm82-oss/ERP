@@ -67,4 +67,12 @@ describe("main menu", () => {
     expect(new Set(items.map((entry) => entry.href)).size).toBe(items.length);
     expect(createItems(ORG, undefined, on).map((entry) => entry.key)).toEqual(createItems(ORG).map((entry) => entry.key));
   });
+
+  it("BIZ-06 (746 ב): card scan in the '+' menu only when offered, opening the scan on the new lead (the new contact with leads off)", () => {
+    expect(createItems(ORG).some((entry) => entry.key === "card_scan")).toBe(false);
+    const lead = createItems(ORG, undefined, undefined, { cardScan: true }).find((entry) => entry.key === "card_scan");
+    expect(lead).toMatchObject({ label: "סריקת כרטיס ביקור", href: `/o/${ORG}/leads/new?scan=1` });
+    const contact = createItems(ORG, undefined, { ...DEFAULT_MODULES, leads: false }, { cardScan: true }).find((entry) => entry.key === "card_scan");
+    expect(contact?.href).toBe(`/o/${ORG}/contacts/new?scan=1`);
+  });
 });

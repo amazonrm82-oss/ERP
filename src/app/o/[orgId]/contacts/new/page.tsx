@@ -20,10 +20,12 @@ export async function generateMetadata({ params }: { params: Promise<{ orgId: st
   return { title: (await getOrgTerms((await params).orgId)).contact.newOne };
 }
 
-type Props = { params: Promise<{ orgId: string }> };
+type Props = { params: Promise<{ orgId: string }>; searchParams: Promise<{ scan?: string | string[] }> };
 
-export default async function NewContactPage({ params }: Props) {
+export default async function NewContactPage({ params, searchParams }: Props) {
   const { orgId } = await params;
+  // BIZ-06 (746 ב): "סריקת כרטיס ביקור" from the "+" menu opens the scan at once
+  const scanOpen = (await searchParams).scan === "1";
   const { canWrite } = await getOrgContext(orgId);
   const term = (await getOrgTerms(orgId)).contact;
   const back = { href: paths.contacts(orgId), label: term.plural };
@@ -53,7 +55,7 @@ export default async function NewContactPage({ params }: Props) {
       <PageHeader title={term.newOne} back={back} />
       <Card>
         <CardBody>
-          <ScannableContactForm scan={scan} orgId={orgId} companies={companies} fields={fields} types={types} priceLists={canSetPriceList ? priceLists : null} />
+          <ScannableContactForm scan={scan} scanOpen={scanOpen} orgId={orgId} companies={companies} fields={fields} types={types} priceLists={canSetPriceList ? priceLists : null} />
         </CardBody>
       </Card>
     </div>

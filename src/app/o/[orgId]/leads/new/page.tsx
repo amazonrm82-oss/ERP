@@ -19,10 +19,12 @@ export async function generateMetadata({ params }: { params: Promise<{ orgId: st
   return { title: (await getOrgTerms((await params).orgId)).lead.newOne };
 }
 
-type Props = { params: Promise<{ orgId: string }> };
+type Props = { params: Promise<{ orgId: string }>; searchParams: Promise<{ scan?: string | string[] }> };
 
-export default async function NewLeadPage({ params }: Props) {
+export default async function NewLeadPage({ params, searchParams }: Props) {
   const { orgId } = await params;
+  // BIZ-06 (746 ב): "סריקת כרטיס ביקור" from the "+" menu opens the scan at once
+  const scanOpen = (await searchParams).scan === "1";
   const { canWrite, user } = await getOrgContext(orgId);
   const term = (await getOrgTerms(orgId)).lead;
   const back = { href: paths.leads(orgId), label: term.plural };
@@ -53,7 +55,7 @@ export default async function NewLeadPage({ params }: Props) {
       <PageHeader title={term.newOne} back={back} />
       <Card>
         <CardBody>
-          <ScannableLeadForm scan={scan} orgId={orgId} userId={user.id} statuses={statuses} sources={sources} fields={fields} reasons={reasons} products={products} branches={branchPicker.pick ? branchPicker.options : undefined} />
+          <ScannableLeadForm scan={scan} scanOpen={scanOpen} orgId={orgId} userId={user.id} statuses={statuses} sources={sources} fields={fields} reasons={reasons} products={products} branches={branchPicker.pick ? branchPicker.options : undefined} />
         </CardBody>
       </Card>
     </div>

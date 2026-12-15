@@ -34,6 +34,7 @@ import { PlanBadge } from "@/features/shell/components/plan-badge";
 import { UserMenu } from "@/features/shell/components/user-menu";
 import { isAdminRole } from "@/features/settings/permissions";
 import { quickSaleOffered } from "@/features/quick-sale/queries";
+import { cardScanOffered } from "@/features/ai/card-scan-server";
 import { orgHasFeature } from "@/features/settings/queries";
 import { ORG_STATUS_NOTICES, ROLE_LABELS } from "@/features/shell/labels";
 import { getOrgContextAllowClosed } from "@/features/shell/queries";
@@ -108,7 +109,7 @@ export default async function OrgLayout({ children, params }: Props) {
   const hasThemeCookie = (await cookies()).has(THEME_COOKIE);
   // APR-02 (owner (571) ב): owners, admins and managers see "אישורים" with what waits for their decision
   const approver = context.role === "owner" || context.role === "admin" || context.role === "manager";
-  const [notifications, unread, branding, trialEnd, frame, terms, storedModules, quickSale, unownedLeads, waitingApprovals] = await Promise.all([
+  const [notifications, unread, branding, trialEnd, frame, terms, storedModules, quickSale, cardScan, unownedLeads, waitingApprovals] = await Promise.all([
     listNotifications(org.id, user.id, 8),
     countUnread(org.id, user.id),
     getOrgBranding(org.id),
@@ -121,6 +122,8 @@ export default async function OrgLayout({ children, params }: Props) {
     getOrgModules(org.id),
     // GAP-08: the quick sale in the "+" menu, for whoever records payments
     context.canWrite ? quickSaleOffered(org.id) : Promise.resolve(false),
+    // BIZ-06 (746 ב): "סריקת כרטיס ביקור" in the "+" menu while AI is on and open; a failed read hides it
+    context.canWrite ? cardScanOffered(org.id) : Promise.resolve(false),
     // SPD-01: the leads nobody owns, next to "לידים שמחכים", for who can take them; a failed read shows no counter
     context.canWrite ? countUnownedLeads(org.id).catch(() => null) : Promise.resolve(null),
     // APR-02: one count call; a failed read shows no counter and never breaks the page
@@ -171,7 +174,7 @@ export default async function OrgLayout({ children, params }: Props) {
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {/* REC-08: create anything from any screen, for who may write */}
-          {context.canWrite ? <CreateMenu orgId={org.id} terms={terms} modules={modules} quickSale={quickSale} /> : null}
+          {context.canWrite ? <CreateMenu orgId={org.id} terms={terms} modules={modules} quickSale={quickSale} cardScan={cardScan} /> : null}
           <GlobalSearch orgId={org.id} />
           <NotificationBell
             // new server data (after marking read, or navigation) starts the bell afresh

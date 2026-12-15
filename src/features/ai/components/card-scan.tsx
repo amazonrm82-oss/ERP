@@ -57,14 +57,20 @@ async function preparePhoto(file: File): Promise<Blob | null> {
   }
 }
 
-type PanelProps = { orgId: string; kind: CardScanKind; onFill: (prefill: Record<string, string>) => void };
+type PanelProps = {
+  orgId: string;
+  kind: CardScanKind;
+  onFill: (prefill: Record<string, string>) => void;
+  /** BIZ-06 (746 ב): opened from the "+" menu, the panel starts open */
+  startOpen?: boolean;
+};
 
 /**
  * BIZ-06: "סריקת כרטיס". Take or pick a photo (the phone opens its camera), see it, read it with one AI action, review the
  * proposed fields (all ticked) and fill the create form with the ticked ones. Nothing is saved here.
  */
-export function CardScanPanel({ orgId, kind, onFill }: PanelProps) {
-  const [open, setOpen] = useState(false);
+export function CardScanPanel({ orgId, kind, onFill, startOpen = false }: PanelProps) {
+  const [open, setOpen] = useState(startOpen);
   // the photo and its preview address; the address lives only while it is shown (revoked when replaced or unmounted)
   const [photo, setPhotoState] = useState<{ blob: Blob; url: string } | null>(null);
   const [proposals, setProposals] = useState<CardScanProposal[] | null>(null);
@@ -244,15 +250,15 @@ function nextFill(frame: HTMLDivElement | null, scanned: Record<string, string>)
 
 const NO_FILL: FillState = { round: 0, prefill: undefined, filled: false };
 
-type LeadProps = ComponentProps<typeof LeadForm> & { scan: boolean };
+type LeadProps = ComponentProps<typeof LeadForm> & { scan: boolean; scanOpen?: boolean };
 
 /** BIZ-06: the new-lead form with "סריקת כרטיס" above it (`scan` = AI is on and open in the business). */
-export function ScannableLeadForm({ scan, ...props }: LeadProps) {
+export function ScannableLeadForm({ scan, scanOpen = false, ...props }: LeadProps) {
   const frame = useRef<HTMLDivElement>(null);
   const [fill, setFill] = useState<FillState>(NO_FILL);
   return (
     <div className="space-y-4">
-      {scan ? <CardScanPanel orgId={props.orgId} kind="lead" onFill={(scanned) => setFill(nextFill(frame.current, scanned))} /> : null}
+      {scan ? <CardScanPanel orgId={props.orgId} kind="lead" startOpen={scanOpen} onFill={(scanned) => setFill(nextFill(frame.current, scanned))} /> : null}
       {fill.filled ? <FormNotice message={CARD_SCAN_TEXTS.filled} /> : null}
       <div ref={frame}>
         <LeadForm key={fill.round} {...props} prefill={fill.prefill ?? props.prefill} />
@@ -261,15 +267,15 @@ export function ScannableLeadForm({ scan, ...props }: LeadProps) {
   );
 }
 
-type ContactProps = ComponentProps<typeof ContactForm> & { scan: boolean };
+type ContactProps = ComponentProps<typeof ContactForm> & { scan: boolean; scanOpen?: boolean };
 
 /** BIZ-06: the new-contact form with "סריקת כרטיס" above it. */
-export function ScannableContactForm({ scan, ...props }: ContactProps) {
+export function ScannableContactForm({ scan, scanOpen = false, ...props }: ContactProps) {
   const frame = useRef<HTMLDivElement>(null);
   const [fill, setFill] = useState<FillState>(NO_FILL);
   return (
     <div className="space-y-4">
-      {scan ? <CardScanPanel orgId={props.orgId} kind="contact" onFill={(scanned) => setFill(nextFill(frame.current, scanned))} /> : null}
+      {scan ? <CardScanPanel orgId={props.orgId} kind="contact" startOpen={scanOpen} onFill={(scanned) => setFill(nextFill(frame.current, scanned))} /> : null}
       {fill.filled ? <FormNotice message={CARD_SCAN_TEXTS.filled} /> : null}
       <div ref={frame}>
         <ContactForm key={fill.round} {...props} prefill={fill.prefill ?? props.prefill} />

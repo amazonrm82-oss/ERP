@@ -286,6 +286,16 @@ export function UploadIcon(props: IconProps) {
   );
 }
 
+// BIZ-06: "סריקת כרטיס" in the "+" menu
+export function CameraIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M4.5 8.5A1.5 1.5 0 0 1 6 7h2l1.5-2h5L16 7h2a1.5 1.5 0 0 1 1.5 1.5V18a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 18z" />
+      <circle cx="12" cy="13" r="3.25" />
+    </Icon>
+  );
+}
+
 export function FormIcon(props: IconProps) {
   return (
     <Icon {...props}>

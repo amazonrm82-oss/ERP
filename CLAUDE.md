@@ -3728,7 +3728,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   and fixes from a closed list that run in our code (`src/features/imports/ai-fixes.ts`); the import right (and the catalog right for
   products) is checked before a credit is taken.
 - Business card scan (BIZ-06, migration 021489: `app.ai_action_credits` adds `card_scan`, 1 credit; an independent review; owner
-  questions 744-746 built as (א)): "סריקת כרטיס" on `/leads/new` and `/contacts/new` while AI is on and open. The browser scales the
+  questions 744-746 built as (א)): "סריקת כרטיס" on `/leads/new` and `/contacts/new` while AI is on and open; owner (746) ב: also "סריקת כרטיס ביקור" in the "+" menu (`createItems` option `cardScan`, from `cardScanOffered` in the business layout), opening `/leads/new?scan=1` (contacts while leads are off) with the scan panel open. The browser scales the
   photo to JPEG (1600 px, at most 950 KB, inside Next's 1 MB Server Action body; `next.config.ts` unchanged); `scanCardAction`
   checks type, size, the bytes' signature, the person's write right, the leads module and the PRM-03 custom role's create scope
   BEFORE `runAiAction('card_scan', …)` with the person's own session. `AiRequest.image` is allowed only for `AI_IMAGE_ACTIONS`

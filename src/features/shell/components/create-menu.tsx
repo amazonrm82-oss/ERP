@@ -15,8 +15,21 @@ import { createItems } from "../nav";
  * from any screen by opening that type's own create screen. The layout shows it
  * only to users who may write (not a viewer, not a read-only organization).
  * GAP-08: "מכירה מהירה" joins it for whoever records payments while the plan holds payments and products.
+ * BIZ-06 (746 ב): "סריקת כרטיס ביקור" joins it while AI is on and open in the business.
  */
-export function CreateMenu({ orgId, terms, modules, quickSale = false }: { orgId: string; terms?: OrgTerms; modules?: OrgModules; quickSale?: boolean }) {
+export function CreateMenu({
+  orgId,
+  terms,
+  modules,
+  quickSale = false,
+  cardScan = false,
+}: {
+  orgId: string;
+  terms?: OrgTerms;
+  modules?: OrgModules;
+  quickSale?: boolean;
+  cardScan?: boolean;
+}) {
   return (
     <Popover
       label="יצירה"
@@ -27,7 +40,7 @@ export function CreateMenu({ orgId, terms, modules, quickSale = false }: { orgId
     >
       {(close) => (
         <ul className="py-1.5">
-          {createItems(orgId, terms, modules, { quickSale }).map((item) => (
+          {createItems(orgId, terms, modules, { quickSale, cardScan }).map((item) => (
             <li key={item.key}>
               <Link href={item.href} onClick={close} className="flex min-h-11 items-center gap-3 px-4 text-md hover:bg-canvas">
                 <item.icon className="size-5 shrink-0 text-ink-soft" />
