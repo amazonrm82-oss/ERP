@@ -446,7 +446,7 @@ const RERUN = [
   migrationFile("_ai_tag_answered_answers.sql"),
   // WA-03 redefines app.guard_form() of _public_api.sql and app.plan_key_defaults() last
   migrationFile("_whatsapp_inbound.sql"),
-  // RVW-196 redefines the merge triggers of messages and WhatsApp texts last
+  // RVW-196, RVW-197 redefine the merge triggers of messages and WhatsApp texts and public.whatsapp_inbound() last
   migrationFile("_review_1215.sql"),
 ];
 

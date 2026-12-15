@@ -373,8 +373,13 @@ describe("WhatsApp inbound (WA-02, WA-03, WAB-04)", () => {
         )
       ).rows[0],
     );
-    // no profile name: the number stood in for intake only, and the new lead holds none
-    expect(made).toEqual({ full_name: null, phone_e164: `+${from}`, message: "חזרתי", source_kind: "whatsapp", status_kind: "open" });
+    // no profile name: RVW-197, the lead keeps the stand-in name intake made, the one its notice and inquiry carry (never
+    // the number)
+    expect(made).toEqual({ full_name: "WhatsApp", phone_e164: `+${from}`, message: "חזרתי", source_kind: "whatsapp", status_kind: "open" });
+    const inquiry = await asAdmin(async (q) =>
+      (await q<{ n: string }>("select payload ->> 'full_name' as n from public.form_submissions where organization_id = $1 and lead_id = $2", [org, message.lead_id])).rows,
+    );
+    expect(inquiry).toEqual([{ n: "WhatsApp" }]);
     // the closed lead is untouched: no inquiry entry, the same status
     expect(await activitiesOf(closed)).toBe(closedBefore);
     expect(await asAdmin(async (q) => (await q<{ s: string }>("select status_id as s from public.leads where id = $1", [closed])).rows[0].s)).toBe(closedStatus);
@@ -629,6 +634,8 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.whatsapp_intake_form": "79788dc8c1d515dca5c945c9f7f4b34a",
   "app.whatsapp_lead_source": "5f52ae2b11af1bdcfd0ba9d59c6ceded",
   "app.whatsapp_text": "6ff4746c63e98303d89ad1098f415912",
-  "public.whatsapp_inbound": "6e36d921e931c78c957ada992b09f423",
+  // RVW-197 (_review_1215.sql): the 753 path writes only the number after intake, the name intake made stays; the
+  // statement is still marked as an automation's and the setting given back; no other line changed
+  "public.whatsapp_inbound": "3b8e0e46b878cac4178591b1bde7c17b",
   "public.whatsapp_inbound_rate_take": "8fa0e98bcfb1e5f736eaa548cb5d17fc",
 };
