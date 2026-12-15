@@ -464,6 +464,64 @@ describe("WhatsApp inbound (WA-02, WA-03, WAB-04)", () => {
     for (const r of [onPhone, onCreate]) await asAdmin((q) => q("update public.automations set is_active = false where id = $1", [r]));
   });
 
+  it("RVW-196: a lead merge sends the duplicate's messages and texts to the kept lead's contact when it is converted", async () => {
+    // a message stored straight on a lead (as the queue's record of a message does for a lead converted later)
+    const onLead = async (lead: string) => {
+      const id = msgId();
+      await asAdmin(async (q) => {
+        const m = (
+          await q<{ id: string }>(
+            "insert into public.messages (organization_id, lead_id, channel, direction, status, provider, provider_message_id) values ($1, $2, 'whatsapp', 'inbound', 'received', 'whatsapp_cloud', $3) returning id",
+            [org, lead, id],
+          )
+        ).rows[0].id;
+        await q("insert into public.whatsapp_messages (organization_id, message_id, lead_id, direction, message_type, body) values ($1, $2, $3, 'inbound', 'text', 'על הכפיל')", [org, m, lead]);
+      });
+      return id;
+    };
+    const newContact = (name: string) =>
+      asUser(owner.id, async (q) => (await q<{ id: string }>("insert into public.contacts (organization_id, first_name) values ($1, $2) returning id", [org, name])).rows[0].id);
+    const convert = (lead: string, contact: string) =>
+      asAdmin((q) => q("update public.leads set converted_at = now(), converted_contact_id = $2 where id = $1", [lead, contact]));
+    const merge = (keep: string, dup: string) => asUser(owner.id, (q) => q("select public.merge_records($1, 'lead', $2, $3, '{}')", [org, keep, dup]));
+
+    // the review's order: the duplicate is converted, so the merge copies its conversion to the kept lead first and
+    // writes the merged entry after
+    const keepPhone = phone();
+    const keep = await insertLead(owner.id, org, { full_name: "נשמר", phone: `+${keepPhone}` });
+    const keepMsg = msgId();
+    await inbound(number, [{ id: keepMsg, from: keepPhone, type: "text", body: "על הנשמר" }]);
+    expect(await messageOf(keepMsg)).toMatchObject({ lead_id: keep, w_lead: keep });
+    const dup = await insertLead(owner.id, org, { full_name: "כפיל" });
+    const contact = await newContact("איש הקשר");
+    await convert(dup, contact);
+    const dupMsg = await onLead(dup);
+    await merge(keep, dup);
+    expect(await messageOf(keepMsg)).toMatchObject({ lead_id: null, contact_id: contact, w_lead: null, w_contact: contact });
+    expect(await messageOf(dupMsg)).toMatchObject({ lead_id: null, contact_id: contact, w_lead: null, w_contact: contact, body: "על הכפיל" });
+
+    // the simpler case: the kept lead was converted already and the duplicate is not
+    const keep2 = await insertLead(owner.id, org, { full_name: "נשמר מומר" });
+    const contact2 = await newContact("איש קשר שני");
+    await convert(keep2, contact2);
+    const dupPhone = phone();
+    const dup2 = await insertLead(owner.id, org, { full_name: "כפיל פתוח", phone: `+${dupPhone}` });
+    const dup2Msg = msgId();
+    await inbound(number, [{ id: dup2Msg, from: dupPhone, type: "text", body: "על הכפיל הפתוח" }]);
+    expect(await messageOf(dup2Msg)).toMatchObject({ lead_id: dup2, w_lead: dup2 });
+    await merge(keep2, dup2);
+    expect(await messageOf(dup2Msg)).toMatchObject({ lead_id: null, contact_id: contact2, w_lead: null, w_contact: contact2 });
+
+    // a kept lead that is not converted keeps them on the lead, as before
+    const keep3 = await insertLead(owner.id, org, { full_name: "נשמר פתוח" });
+    const dup3Phone = phone();
+    const dup3 = await insertLead(owner.id, org, { full_name: "כפיל שלישי", phone: `+${dup3Phone}` });
+    const dup3Msg = msgId();
+    await inbound(number, [{ id: dup3Msg, from: dup3Phone, type: "text", body: "שלישי" }]);
+    await merge(keep3, dup3);
+    expect(await messageOf(dup3Msg)).toMatchObject({ lead_id: keep3, contact_id: null, w_lead: keep3, w_contact: null });
+  });
+
   it("delta review M-b: a refused entry rolls back what intake wrote", async () => {
     const from = phone();
     // a test-only trigger bins the lead intake makes, so intake answers a binned record; all of it in one transaction
@@ -561,7 +619,9 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.convert_lead_messages": "48845d7b1f462f7b9ba4000cabbfb240",
   "app.flush_whatsapp_drops": "9f7c3ea6f2ac78827e4d0e8c45082f4f",
   "app.integrations_whatsapp_check": "8f64f8611eed4a19ed9392d37e0832ce",
-  "app.merge_whatsapp_messages": "762edb3a3c2b6e28565b809d22308478",
+  // RVW-196 (_review_1215.sql): a kept lead that is converted sends the duplicate's texts to its contact (the branch of
+  // app.merge_library_links); nothing else changed
+  "app.merge_whatsapp_messages": "a4a38a4a8edb54a80109cead9384c6af",
   "app.whatsapp_body": "08cb2e5c5e71aa4c9c10765cffcd29dc",
   "app.whatsapp_drop_note": "a9cea2156ca6d231b82dd1a233415bff",
   "app.whatsapp_engagement_types": "ea16c5cd249d9a3afecbf5f94d2c3945",

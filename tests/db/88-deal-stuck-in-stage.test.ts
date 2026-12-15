@@ -446,6 +446,8 @@ const RERUN = [
   migrationFile("_ai_tag_answered_answers.sql"),
   // WA-03 redefines app.guard_form() of _public_api.sql and app.plan_key_defaults() last
   migrationFile("_whatsapp_inbound.sql"),
+  // RVW-196 redefines the merge triggers of messages and WhatsApp texts last
+  migrationFile("_review_1215.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
