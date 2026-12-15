@@ -58,6 +58,9 @@ describe("notification kinds (USR-06)", () => {
     expect(notificationHref(org, "lead", id)).toBe(`/o/${org}/leads/${id}`);
     // QUO-09: an accepted or declined quote leads to the quote
     expect(notificationHref(org, "quote", id)).toBe(`/o/${org}/quotes/${id}`);
+    // MSG-07 (765) א: a conversation given to me leads to that conversation in the inbox
+    expect(notificationHref(org, "conversation_lead", id)).toBe(`/o/${org}/inbox/lead/${id}`);
+    expect(notificationHref(org, "conversation_contact", id)).toBe(`/o/${org}/inbox/contact/${id}`);
     expect(notificationHref(org, "something", id)).toBeNull();
     expect(notificationHref(org, "meeting", null)).toBeNull();
   });

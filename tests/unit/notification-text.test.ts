@@ -62,6 +62,21 @@ const CASES: Case[] = [
   { pattern: "follow", field: "title", row: row("follow", "עדכון בליד שבמעקב: ליד"), masculine: "עדכון במתעניין שבמעקב: מתעניין", feminine: "עדכון בפנייה שבמעקב: פנייה" },
   { pattern: "follow", field: "title", row: row("follow", "עדכון באיש קשר שבמעקב: רון"), masculine: "עדכון בלקוח שבמעקב: רון", feminine: "עדכון במטופל שבמעקב: רון" },
   { pattern: "follow", field: "title", row: row("follow", "עדכון בעסקה שבמעקב: חוזה"), masculine: "עדכון בתיק שבמעקב: חוזה", feminine: "עדכון בהזדמנות שבמעקב: חוזה" },
+  // MSG-07 (765) א: a conversation of the inbox given to a member
+  {
+    pattern: "conversation_assigned",
+    field: "title",
+    row: row("conversation_assigned", "הוקצתה לך שיחה עם ליד: דנה כהן"),
+    masculine: "הוקצתה לך שיחה עם מתעניין: דנה כהן",
+    feminine: "הוקצתה לך שיחה עם פנייה: דנה כהן",
+  },
+  {
+    pattern: "conversation_assigned",
+    field: "title",
+    row: row("conversation_assigned", "הוקצתה לך שיחה עם איש קשר: איש קשר"),
+    masculine: "הוקצתה לך שיחה עם לקוח: לקוח",
+    feminine: "הוקצתה לך שיחה עם מטופל: מטופל",
+  },
   {
     pattern: "suspended_first_lead",
     field: "title",

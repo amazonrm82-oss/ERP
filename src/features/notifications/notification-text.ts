@@ -171,6 +171,18 @@ export const NOTIFICATION_PATTERNS: readonly Pattern[] = [
     literals: ["עדכון בליד שבמעקב: ", "עדכון באיש קשר שבמעקב: ", "עדכון בעסקה שבמעקב: ", "ליד", "איש קשר"],
   },
   {
+    // app.conversation_assigned_notify (MSG-07, owner (765) א); a record without a name is called by its word
+    id: "conversation_assigned",
+    field: "title",
+    types: ["conversation_assigned"],
+    re: /^הוקצתה לך שיחה עם (ליד|איש קשר): ([\s\S]*)$/,
+    render: (m, t) => {
+      const kind = WORD[m[1]];
+      return `הוקצתה לך שיחה עם ${t[kind].singular}: ${recordName(kind, m[2], t)}`;
+    },
+    literals: ["הוקצתה לך שיחה עם ליד: ", "הוקצתה לך שיחה עם איש קשר: ", "ליד", "איש קשר"],
+  },
+  {
     // app.suspended_lead_arrived (BIL-09): the first lead of a closed business, to its owner
     id: "suspended_first_lead",
     field: "title",
