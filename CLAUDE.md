@@ -4468,6 +4468,27 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   lease-bound) has its first caller in the SMS composer (021247, In use (SMS-05 sender)). The advisor's
   findings on `record_sms_queue`, `sms_sender_verify(_start)`, the two `platform_*sms_sender*` functions and the four new app tables
   (`sms_optout_counts`, `sms_quota_months`, `sms_quota_notices`, `sms_sender_checks`) are expected.
+- Conversation inbox (MSG-07, migration 021495; lead's choices, owner questions 764-766 built as (א), (ג), (א); core, no plan key; an
+  independent review and a delta review): `public.conversation_states` (one row per lead or contact that has messages; composite FKs
+  cascade with the record; `assigned_to` composite FK to memberships, on delete set null of the column; status open|waiting|closed,
+  `last_message_at`, `last_direction`, `last_inbound_at`, `channels`) is made and kept by the server from every new `public.messages`
+  row (trigger `messages_conversation_state` → `app.conversation_touch`; it catches EVERY error with one warning, so it never fails a
+  message write, `app.jobs_record_message` or WA-03 inbound; an inbound message reopens a closed or waiting conversation). Clients read
+  it by the record's rule (`app.can_read_activity_subject`, as `messages_select`) and update only `assigned_to` and `status` (column
+  grants; `app.can_write`, the read rule and the PRM-03 edit scope through `app.conversation_edit_scope_ok`); no client insert or delete.
+  The invoker trigger `conversation_states_person` stamps `updated_by` / `status_changed_at` and judges the assignee through the definer
+  `app.conversation_assignee_ok` (caller's membership first; active non-viewer, `app.user_can_read_record` or a live REC-12 share, and
+  `app.user_role_scope_covers`; hint `conversation:assignee`). Conversion (`leads_conversation_convert`) and merge
+  (`activities_merge_conversation_state`) fold the state through `app.conversation_fold_quietly` (source row FOR UPDATE, then
+  `app.conversation_lock` advisory locks in a fixed order, `insert … on conflict`; the assignee carried only while it still qualifies;
+  any error a warning, so a conversion or merge never fails because of the inbox). Listed rows are filtered by the inlined computed
+  field `public.conversation_listed` (record live, a lead not converted). Audited only on a person's change. Accepted (reviews): a merge
+  racing a multi-message WhatsApp post can, as the deadlock victim, skip the fold (the kept record loses the duplicate's assignee and
+  status); a racing person's change can be folded stale; the two app definers answer within the caller's own business only. A new
+  trigger on `public.messages` must be added to test 369's pinned list. Pages `/o/[org]/inbox` and `/o/[org]/inbox/[kind]/[recordId]`
+  (`src/features/inbox/`); replies are the existing WA-01 wa.me templates and the EML-02 / SMS card sends; the internal note is a
+  private note (`QuickNote internal`). The advisor's `function_search_path_mutable` on `conversation_listed` and its findings on the
+  two app definers are expected. Follow-ups: a bell notice to a new assignee; an outbound message does not reopen a closed conversation.
 - WhatsApp wallet (WA-06, owner (750) ב, (751) א; migrations 021492 and 021493 (021493 validates the three billing checks added not
   valid), applied by the lead (021492 in four statement-boundary parts) and md5 checked 15 December 2026; an independent review and two delta reviews; owner questions 754-759 built as (א)): WhatsApp messages a business SENDS (part two;
   no sender yet) are paid from a prepaid wallet in agorot (numeric, 4 places) at a price per Meta category (`app.whatsapp_categories()` =
