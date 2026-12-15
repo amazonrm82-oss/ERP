@@ -450,6 +450,8 @@ const RERUN = [
   migrationFile("_review_1215.sql"),
   // WA-03 outbound / WA-04 redefine app.job_payload_ok() last (deal_id and sent_by_user_id on WhatsApp)
   migrationFile("_whatsapp_outbound.sql"),
+  // and validates the cap-wait list it added not valid
+  migrationFile("_whatsapp_outbound_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

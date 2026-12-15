@@ -1226,6 +1226,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_review_1215.sql",
       // WA-03 outbound / WA-04 redefine app.job_payload_ok() last (deal_id and sent_by_user_id on WhatsApp)
       "_whatsapp_outbound.sql",
+      // and validates the cap-wait list it added not valid
+      "_whatsapp_outbound_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
