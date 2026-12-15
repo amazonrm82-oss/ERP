@@ -141,6 +141,46 @@ describe("WA-05 review (7): a download past the time limit is aborted", () => {
   });
 });
 
+describe("WA-05 delta review (4): a throwing download and a slow upload", () => {
+  it("a download that throws at once is a try again, never left hanging", async () => {
+    const recorded: MediaRecordInput[] = [];
+    const handler = createWhatsAppMediaHandler({
+      provider: {
+        ...createFakeCloudProvider(),
+        downloadMedia: () => {
+          throw new Error("sync");
+        },
+      },
+      openToken: () => "fake-token",
+      claim: async () => claimAnswer("M1"),
+      record: async (_job, input) => {
+        recorded.push(input);
+        return { status: "retry" };
+      },
+      upload: async () => ({ ok: true }),
+    });
+    expect(await handler(job)).toEqual({ status: "failed", error: "media not downloaded yet" });
+    expect(recorded).toEqual([{ outcome: "retry" }]);
+  });
+
+  it("an upload past its time limit records nothing kept and tries again", async () => {
+    const recorded: MediaRecordInput[] = [];
+    const handler = createWhatsAppMediaHandler({
+      provider: createFakeCloudProvider(),
+      openToken: (sealed) => `fake-${sealed.phoneNumberId}-t`,
+      claim: async () => claimAnswer("M1"),
+      record: async (_job, input) => {
+        recorded.push(input);
+        return { status: "retry" };
+      },
+      upload: () => new Promise(() => undefined),
+      uploadTimeoutMs: 20,
+    });
+    expect(await handler(job)).toEqual({ status: "failed", error: "media not downloaded yet" });
+    expect(recorded).toEqual([{ outcome: "retry" }]);
+  });
+});
+
 describe("WA-05: the message's line", () => {
   const inbound = { channel: "whatsapp", direction: "inbound", status: "received" };
   it("says where the file is, or why it was not kept; a location shows its point", () => {

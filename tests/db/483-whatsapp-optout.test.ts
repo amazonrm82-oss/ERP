@@ -131,6 +131,29 @@ describe("WhatsApp opt-out by reply (772 ב)", () => {
     expect(await consents(lead)).toHaveLength(1);
   });
 
+  it("an opt-out that fails is tried again and leaves one log line with its SQLSTATE (delta review (2))", async () => {
+    const lead = await insertLead(owner.id, org, { phone: "052-3330008" });
+    const logs = () =>
+      asAdmin(
+        async (q) =>
+          (await q<Answer>("select details from app.platform_log where action = 'whatsapp.optout_failed' and organization_id = $1 order by id", [org])).rows,
+      );
+    // a failure that is not a lock conflict: the counter's insert refused
+    await asAdmin((q) => q("alter table app.whatsapp_optout_counts add constraint whatsapp_optout_counts_test_fail check (n < 0) not valid"));
+    const id = msgId();
+    try {
+      expect(await inbound(number, [{ id, from: "972523330008", type: "text", body: "הסר" }])).toMatchObject({ received: 0, retry: 1 });
+    } finally {
+      await asAdmin((q) => q("alter table app.whatsapp_optout_counts drop constraint whatsapp_optout_counts_test_fail"));
+    }
+    expect(await stored(id)).toBe("0");
+    expect(await consents(lead)).toEqual([]);
+    expect(await logs()).toEqual([{ details: { sqlstate: "23514" } }]);
+    // Meta's repeat is judged and kept
+    expect(await inbound(number, [{ id, from: "972523330008", type: "text", body: "הסר" }])).toMatchObject({ received: 1 });
+    expect(await consents(lead)).toHaveLength(1);
+  });
+
   it("a button's or a list's reply is judged too, and Meta's 'Stop promotions' button (review (6))", async () => {
     const a = await insertLead(owner.id, org, { phone: "052-3330004" });
     const b = await insertLead(owner.id, org, { phone: "052-3330005" });

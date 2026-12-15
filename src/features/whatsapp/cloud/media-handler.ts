@@ -13,6 +13,8 @@ import type { CloudMediaResult, WhatsAppCloudProvider } from "./types";
 
 /** Every download ends within this (the lease is far longer). */
 export const WHATSAPP_MEDIA_TIMEOUT_MS = 30_000;
+/** Every upload too: past it nothing is recorded as kept, the job tries again with a new path. */
+export const WHATSAPP_MEDIA_UPLOAD_TIMEOUT_MS = 30_000;
 
 export type MediaClaim = {
   mediaId: string;
@@ -81,7 +83,10 @@ function withTimeout<T>(work: (signal: AbortSignal) => Promise<T>, ms: number): 
       resolve(null);
     }, ms);
   });
-  const running = work(controller.signal).catch((error: unknown) => {
+  // a synchronous throw becomes a rejection, so the timer is always cleared below
+  const running = Promise.resolve()
+    .then(() => work(controller.signal))
+    .catch((error: unknown) => {
     if (controller.signal.aborted) return null;
     throw error;
   });
@@ -97,6 +102,7 @@ export function createWhatsAppMediaHandler(deps: {
   upload: (path: string, bytes: Uint8Array, mime: string) => Promise<{ ok: boolean }>;
   openToken: (sealed: { secret: string; integrationId: string; phoneNumberId: string }, organizationId: string) => string | null;
   timeoutMs?: number;
+  uploadTimeoutMs?: number;
 }): JobHandler {
   // what the record's answer means for the job: kept or ended = done; try again = a failed try; anything else = a failed try
   const finish = async (job: ClaimedJob, input: MediaRecordInput) => {
@@ -140,7 +146,8 @@ export function createWhatsAppMediaHandler(deps: {
 
     let uploaded: { ok: boolean };
     try {
-      uploaded = await deps.upload(claimed.path, result.bytes, mime);
+      const bytes = result.bytes;
+      uploaded = (await withTimeout(() => deps.upload(claimed.path, bytes, mime), deps.uploadTimeoutMs ?? WHATSAPP_MEDIA_UPLOAD_TIMEOUT_MS)) ?? { ok: false };
     } catch {
       uploaded = { ok: false };
     }

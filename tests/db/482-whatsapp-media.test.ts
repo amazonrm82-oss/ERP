@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { addMember, asAdmin, asAnon, asService, asUser, closePool, count, createOrg, createUser, pgError } from "./helpers";
+import { addMember, asAdmin, asAnon, asService, asUser, closePool, count, createOrg, createUser, insertLead, pgError } from "./helpers";
 
 afterAll(closePool);
 
@@ -373,6 +373,31 @@ describe("WhatsApp inbound media (WA-05)", () => {
     expect(await asUser(owner.id, (q) => count(q, "select 1 from public.files where id = $1", [fileId]))).toBe(1);
   });
 
+  it("delta review (1): a merge into a converted lead takes the duplicate's file to the contact with its message", async () => {
+    const id = msgId();
+    await inbound(number, [image(phone(), id, "image/png")]);
+    const row = await textRow(id);
+    const media = await mediaRow(row.id);
+    const l = await lease(media.job_id);
+    const answer = await claim(media.job_id, l);
+    await upload(answer.path, 444, "image/png");
+    expect(await record(media.job_id, l, "uploaded", 444, "image/png")).toEqual({ status: "stored" });
+    const fileId = (await textRow(id)).media_file_id;
+    // the kept lead, converted into a contact
+    const keep = await insertLead(owner.id, org, {});
+    const converted = await asUser(
+      owner.id,
+      async (q) => (await q<{ r: { contact_id: string } }>("select public.convert_lead($1, false, null, null) as r", [keep])).rows[0].r,
+    );
+    await asUser(owner.id, (q) => q("select public.merge_records($1, 'lead', $2, $3, '{}')", [org, keep, row.lead_id]));
+    expect(await textRow(id)).toMatchObject({ lead_id: null, contact_id: converted.contact_id, media_file_id: fileId });
+    const file = () => asAdmin(async (q) => (await q<Answer>("select lead_id, contact_id from public.files where id = $1", [fileId])).rows[0]);
+    expect(await file()).toEqual({ lead_id: null, contact_id: converted.contact_id });
+    // purging the kept lead never takes it
+    await asAdmin((q) => q("delete from public.leads where id = $1", [keep]));
+    expect(await file()).toEqual({ lead_id: null, contact_id: converted.contact_id });
+  });
+
   it("review (9): a document's own name loses bidi and invisible characters", async () => {
     const names = await asAdmin(
       async (q) =>
@@ -420,12 +445,14 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.sweep_whatsapp_media": "0eca4d4b3cd27e484d67b10856351dbb",
   // owner (772) ב (_whatsapp_optout.sql, was b6b45d54…), then the lead's review (_whatsapp_media_review.sql, was fd83412e…):
   // 021500's body with the opt-out of a text, button or list reply judged BEFORE the media step's catch-all; a rate-limited
-  // answer or a failure raises hint rate_limited (the entry is retried), 'invalid' writes one platform_log line, and Meta's
-  // "Stop promotions" button counts; the media and location steps are unchanged
-  "app.whatsapp_inbound_extras": "3adfbfa00eaa59006005cd3a943bc039",
+  // answer raises hint rate_limited and any other failure a warning and hint whatsapp:optout_failed (both retried; the
+  // second logged by public.whatsapp_inbound), 'invalid' writes one platform_log line, and Meta's "Stop promotions" button
+  // counts; the media and location steps are unchanged
+  "app.whatsapp_inbound_extras": "bf35b727bf862050be7c397377cc0845",
   "app.whatsapp_media_daily_limit": "bf1759cad371a5c31b3997911b31b23f",
-  // review (4) (_whatsapp_media_review.sql): a stored file follows its message to another lead or contact
-  "app.whatsapp_media_file_follow": "429fafaeb8a16b9d73f3ac294d2039d8",
+  // review (4) (_whatsapp_media_review.sql): a stored file follows its message to another lead or contact, also from the
+  // kept lead of a merge into a converted lead (delta review)
+  "app.whatsapp_media_file_follow": "b690b0529112b0350a819682eb5e47ff",
   "app.whatsapp_media_end": "ffa723445e6faba1ca443867e3271be8",
   // review (9) (_whatsapp_media_review.sql, was 1421fb78…): bidi and invisible characters removed from a declared name
   "app.whatsapp_media_file_name": "03706e886c45214d28e38f43aa0be219",
