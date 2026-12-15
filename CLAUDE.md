@@ -4488,7 +4488,12 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   trigger on `public.messages` must be added to test 369's pinned list. Pages `/o/[org]/inbox` and `/o/[org]/inbox/[kind]/[recordId]`
   (`src/features/inbox/`); replies are the existing WA-01 wa.me templates and the EML-02 / SMS card sends; the internal note is a
   private note (`QuickNote internal`). The advisor's `function_search_path_mutable` on `conversation_listed` and its findings on the
-  two app definers are expected. Follow-ups: a bell notice to a new assignee; an outbound message does not reopen a closed conversation.
+  two app definers are expected. Since 021496/021497 (owner (765) א) a person's change of a conversation's assignee sends the new assignee one bell notice of the
+  mutable kind `conversation_assigned` (trigger `conversation_states_assigned_notice` → `app.conversation_assigned_notify`, definer, no
+  grants; never to the person who assigned themselves, never for the server's fold or reopen or a cleared assignee), naming only the
+  record type and name (pattern `conversation_assigned` in notification-text.ts) with entity_type `conversation_lead|conversation_contact`
+  linking to `/o/[org]/inbox/[kind]/[recordId]`. The kinds constraints were re-added not valid in 021496 and validated in 021497; tests 64
+  and 88 end with those two files. Follow-up: an outbound message does not reopen a closed conversation.
 - WhatsApp wallet (WA-06, owner (750) ב, (751) א; migrations 021492 and 021493 (021493 validates the three billing checks added not
   valid), applied by the lead (021492 in four statement-boundary parts) and md5 checked 15 December 2026; an independent review and two delta reviews; owner questions 754-759 built as (א)): WhatsApp messages a business SENDS (part two;
   no sender yet) are paid from a prepaid wallet in agorot (numeric, 4 places) at a price per Meta category (`app.whatsapp_categories()` =

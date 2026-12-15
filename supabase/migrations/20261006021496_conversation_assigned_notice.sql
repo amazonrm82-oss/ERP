@@ -15,7 +15,7 @@
 --   to the owner (notifications_closed_org), the person's muted / bell-only kinds and quiet hours
 --   (notifications_apply_settings).
 -- * The kinds constraints are 021442's lists plus 'conversation_assigned'. Re-added NOT VALID here (no scan under the
---   lock of this file's transaction) and validated in the next file (021498).
+--   lock of this file's transaction) and validated in the next file (021497).
 -- Every statement is safe to run twice.
 
 alter table public.notifications
