@@ -169,6 +169,7 @@ export const PERSON_EXPORT_LEFT_OUT: Readonly<Record<string, string>> = {
   message_templates: "the business's shared message texts (MSG-02); not about any person",
   document_templates: "the business's document texts (SGN-01); not about any person, nothing filled is stored",
   validation_rules: "the business's validation rules (FLD-11); not about any person",
+  conversation_states: "the staff's inbox state of the conversation (MSG-07: assignee, status, times, channels); the messages themselves are in",
   approval_requests:
     "APR-02: a staff member's internal request to approve a draft quote's discount or amount (ids, amounts, staff notes); the quote itself is in",
   branches: "the business's branches (BRN-01); not about any customer (a record's branch id is in its row)",

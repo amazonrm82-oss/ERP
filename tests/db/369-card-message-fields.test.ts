@@ -63,7 +63,10 @@ const SENDER_NOTICE_MD5 = "57d1c65f2b45743a46439bea1d989702";
 // SMS-06 follow-up item 2 (_sms_packs_followups.sql) splits it: messages_sms_failed_refund keeps the insert path (row) and
 // messages_sms_failed_refund_batch takes the update path (one statement trigger, refunds in business order, same rule, same
 // writes: schema app only, never fails the write). NEEDS A FRESH INDEPENDENT REVIEW before merge.
-const MESSAGES_TRIGGERS = ["messages_refused_sender_notice", "messages_sms_failed_refund", "messages_sms_failed_refund_batch", "messages_touch"];
+// MSG-07 (_conversation_inbox.sql) adds messages_conversation_state: a new message keeps its record's inbox state in
+// public.conversation_states (insert or update of that one row; an inbound message reopens a closed or waiting conversation);
+// it never fails the message's write (errors caught with one warning, lock errors re-raised). NEEDS A FRESH INDEPENDENT REVIEW.
+const MESSAGES_TRIGGERS = ["messages_conversation_state", "messages_refused_sender_notice", "messages_sms_failed_refund", "messages_sms_failed_refund_batch", "messages_touch"];
 
 describe("the fields a card's message fills (EML-02, 15 November 2026)", () => {
   let owner: { id: string }, member: { id: string }, viewer: { id: string };

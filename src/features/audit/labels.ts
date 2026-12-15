@@ -74,6 +74,8 @@ export const ENTITY_LABELS: Record<string, string> = {
   pipeline_access: "הרשאה לתהליך מכירה",
   // REC-12
   record_shares: "שיתוף רשומה",
+  // MSG-07
+  conversation_states: "שיחה",
   // API-01
   api_keys: "מפתח API",
   webhooks: "Webhook",
@@ -386,6 +388,8 @@ export const FIELD_LABELS: Record<string, string> = {
   last_source_id: "מקור אחרון",
   last_campaign: "קמפיין אחרון",
   owner_id: "אחראי",
+  // MSG-07: the conversation's assignee
+  assigned_to: "נציג",
   team_id: "צוות",
   stage_id: "שלב",
   pipeline_id: "תהליך מכירה",

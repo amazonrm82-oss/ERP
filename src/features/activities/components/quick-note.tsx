@@ -18,7 +18,20 @@ import { PRIVATE_NOTE_HINT, type TimelineSubject } from "../schema";
  * the timeline like any note.
  */
 // onSaved: after each saved note (UX-01's side panel redraws its timeline)
-export function QuickNote({ orgId, subject, className, onSaved }: { orgId: string; subject: TimelineSubject; className?: string; onSaved?: () => void }) {
+// internal (MSG-07): the inbox's internal note, always a private note (GAP-05), never sent to the customer
+export function QuickNote({
+  orgId,
+  subject,
+  className,
+  onSaved,
+  internal = false,
+}: {
+  orgId: string;
+  subject: TimelineSubject;
+  className?: string;
+  onSaved?: () => void;
+  internal?: boolean;
+}) {
   const [state, formAction] = useActionState<FormState<{ id: string }>, FormData>(addNoteAction.bind(null, orgId, subject), null);
   useSaved(state, onSaved);
   const failure = state && !state.ok ? state : null;
@@ -26,7 +39,8 @@ export function QuickNote({ orgId, subject, className, onSaved }: { orgId: strin
     <form action={formAction} className={className}>
       <input type="hidden" name="type" value="note" />
       <TextareaField
-        label="הערה קצרה"
+        label={internal ? "הערה פנימית" : "הערה קצרה"}
+        hint={internal ? "רק לצוות: נשמרת כהערה פרטית ברשומה ולא נשלחת ללקוח." : undefined}
         name="body"
         rows={2}
         maxLength={5000}
@@ -37,19 +51,23 @@ export function QuickNote({ orgId, subject, className, onSaved }: { orgId: strin
       {/* AI-06 (706) ג: the keyboard's microphone, on touch screens only */}
       <DictationHint className="mt-1" />
       {/* GAP-05 */}
-      <Checkbox
-        key={`private-${failure?.values?.private ?? ""}`}
-        name="private"
-        label="הערה פרטית"
-        hint={PRIVATE_NOTE_HINT}
-        defaultChecked={failure?.values?.private === "on"}
-        className="mt-2"
-      />
+      {internal ? (
+        <input type="hidden" name="private" value="on" />
+      ) : (
+        <Checkbox
+          key={`private-${failure?.values?.private ?? ""}`}
+          name="private"
+          label="הערה פרטית"
+          hint={PRIVATE_NOTE_HINT}
+          defaultChecked={failure?.values?.private === "on"}
+          className="mt-2"
+        />
+      )}
       <div className="mt-2 flex flex-wrap items-center gap-3">
         <SubmitButton size="sm" pendingText="שומרים…">
           שמירת ההערה
         </SubmitButton>
-        <FormNotice message={state?.ok ? "ההערה נשמרה בציר הזמן." : null} className="py-1.5" />
+        <FormNotice message={state?.ok ? (internal ? "ההערה הפנימית נשמרה ברשומה." : "ההערה נשמרה בציר הזמן.") : null} className="py-1.5" />
       </div>
       {failure?.fieldErrors?.private ? <FormError message={failure.fieldErrors.private} className="mt-2" /> : null}
       {failure && !failure.fieldErrors ? <FormError message={failure.message} className="mt-2" /> : null}

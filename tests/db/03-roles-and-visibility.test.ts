@@ -1108,6 +1108,25 @@ describe("roles and record visibility", () => {
     }
   });
 
+  it("a conversation's state follows its record: readers see it, writers who read it change status and assignee (MSG-07)", async () => {
+    await setVisibility("own");
+    const lead = await insertLead(m1.id, org, { full_name: "ליד עם שיחה" });
+    await asAdmin((q) => q("insert into public.messages (organization_id, lead_id, channel, direction, status) values ($1, $2, 'sms', 'inbound', 'received')", [org, lead]));
+    const seen = (u: U) => asUser(u.id, (q) => count(q, "select 1 from public.conversation_states where lead_id = $1", [lead]));
+    const close = (u: U) => asUser(u.id, async (q) => (await q("update public.conversation_states set status = 'closed' where lead_id = $1", [lead])).rowCount);
+    for (const u of [owner, admin, m1]) expect(await seen(u), u.email).toBe(1);
+    for (const u of [m2, viewer]) expect(await seen(u), u.email).toBe(0);
+    for (const u of [m2, viewer]) expect(await close(u), u.email).toBe(0);
+    for (const u of [owner, admin, m1]) expect(await close(u), u.email).toBe(1);
+    await setVisibility("org");
+    expect(await seen(viewer)).toBe(1);
+    expect(await close(viewer)).toBe(0);
+    for (const u of [owner, admin, m1, viewer]) {
+      expect((await pgError(asUser(u.id, (q) => q("delete from public.conversation_states where lead_id = $1", [lead])))).code, u.email).toBe("42501");
+      expect((await pgError(asUser(u.id, (q) => q("insert into public.conversation_states (organization_id, lead_id) values ($1, $2)", [org, lead])))).code, u.email).toBe("42501");
+    }
+  });
+
   it("a contact's punch cards and their entries follow the contact; nobody writes them directly (PKG-01, PKG-02)", async () => {
     await setVisibility("own");
     const contact = await asUser(m1.id, async (q) =>
