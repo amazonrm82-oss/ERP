@@ -451,6 +451,10 @@ const RERUN = [
   // MSG-07 (765) א re-adds the notification kinds constraints of _record_shares.sql last, and validates them after it
   migrationFile("_conversation_assigned_notice.sql"),
   migrationFile("_conversation_assigned_notice_validate.sql"),
+  // WA-03 outbound / WA-04 redefine app.job_payload_ok() last (deal_id and sent_by_user_id on WhatsApp)
+  migrationFile("_whatsapp_outbound.sql"),
+  // and validates the cap-wait list it added not valid
+  migrationFile("_whatsapp_outbound_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

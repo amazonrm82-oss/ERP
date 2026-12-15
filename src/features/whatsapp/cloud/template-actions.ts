@@ -1,0 +1,94 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+
+import { INVALID_ARGS, validArg } from "@/lib/action-args";
+import { actionContext } from "@/lib/action-context";
+import { fail, invalid, type ActionResult, type FormState } from "@/lib/action-result";
+import { dbErrorMessage, NOT_FOUND_OR_FORBIDDEN } from "@/lib/errors";
+import { pick } from "@/lib/validation";
+
+import { whatsappSettingsPath } from "./paths";
+import {
+  CLOUD_TEMPLATE_CATEGORIES,
+  CLOUD_TEMPLATE_LANGUAGES,
+  MARKETING_OPTOUT_EXAMPLE,
+  marketingEnvelopeProblem,
+  TEMPLATE_BODY_MAX,
+  TEMPLATE_NAME,
+  templateVariables,
+} from "./templates";
+
+const templateSchema = z
+  .object({
+  name: z.string().trim().regex(TEMPLATE_NAME, "שם התבנית: אותיות באנגלית קטנות, ספרות וקו תחתון בלבד (עד 100)."),
+  language: z.enum(CLOUD_TEMPLATE_LANGUAGES),
+  category: z.enum(CLOUD_TEMPLATE_CATEGORIES),
+  body: z
+    .string()
+    .trim()
+    .min(1, "כתבו את גוף ההודעה.")
+    .max(TEMPLATE_BODY_MAX, `עד ${TEMPLATE_BODY_MAX} תווים.`)
+    .refine((body) => templateVariables(body) >= 0, "המשתנים צריכים להיות ממוספרים ברצף: {{1}}, {{2}} וכן הלאה, עד 20."),
+  })
+  // Israel's spam law: a marketing template begins with "פרסומת" and carries an opt-out line (the database judges it again)
+  .superRefine((value, ctx) => {
+    if (value.category !== "marketing") return;
+    const problem = marketingEnvelopeProblem(value.body);
+    if (problem === "prefix") ctx.addIssue({ code: "custom", path: ["body"], message: "תבנית שיווקית מתחילה במילה \"פרסומת\"." });
+    if (problem === "optout") {
+      ctx.addIssue({ code: "custom", path: ["body"], message: `בתבנית שיווקית צריכה להיות שורת הסרה, למשל: ${MARKETING_OPTOUT_EXAMPLE}.` });
+    }
+  });
+
+/**
+ * WA-04 (owner (762) א): owners and admins add, change, remove and submit the business's WhatsApp templates, with their own
+ * session (RLS, the column grants and app.whatsapp_cloud_templates_guard decide; only a draft or a rejected template
+ * changes). Submitting goes through public.whatsapp_template_submit; the status is the server's.
+ */
+export async function saveCloudTemplateAction(orgId: string, templateId: string | null, _prev: FormState, formData: FormData): Promise<FormState> {
+  const context = templateId ? await actionContext(orgId, templateId) : await actionContext(orgId);
+  if (!context.ok) return context;
+  const parsed = templateSchema.safeParse(pick(formData, ["name", "language", "category", "body"]));
+  if (!parsed.success) return invalid(parsed.error, formData);
+  const { supabase } = context;
+  if (templateId) {
+    const { data, error } = await supabase
+      .from("whatsapp_cloud_templates")
+      .update(parsed.data)
+      .eq("organization_id", orgId)
+      .eq("id", templateId)
+      .select("id");
+    if (error) return fail(dbErrorMessage(error));
+    if (data.length === 0) return fail(NOT_FOUND_OR_FORBIDDEN);
+  } else {
+    const { error } = await supabase.from("whatsapp_cloud_templates").insert({ organization_id: orgId, ...parsed.data });
+    if (error) return fail(error.code === "23505" ? "כבר יש תבנית בשם הזה ובשפה הזו." : dbErrorMessage(error));
+  }
+  revalidatePath(whatsappSettingsPath(orgId));
+  return { ok: true, message: templateId ? "התבנית נשמרה." : "התבנית נוספה כטיוטה." };
+}
+
+export async function deleteCloudTemplateAction(orgId: string, templateId: string): Promise<ActionResult> {
+  const context = await actionContext(orgId, templateId);
+  if (!context.ok) return context;
+  const { data, error } = await context.supabase.from("whatsapp_cloud_templates").delete().eq("organization_id", orgId).eq("id", templateId).select("id");
+  if (error) return fail(dbErrorMessage(error));
+  if (data.length === 0) return fail(NOT_FOUND_OR_FORBIDDEN);
+  revalidatePath(whatsappSettingsPath(orgId));
+  return { ok: true, message: "התבנית נמחקה." };
+}
+
+export async function submitCloudTemplateAction(orgId: string, templateId: string): Promise<ActionResult> {
+  if (!validArg(z.string(), templateId)) return fail(INVALID_ARGS);
+  const context = await actionContext(orgId, templateId);
+  if (!context.ok) return context;
+  const { data, error } = await context.supabase.rpc("whatsapp_template_submit", { p_org: orgId, p_template: templateId });
+  if (error) return fail(dbErrorMessage(error));
+  revalidatePath(whatsappSettingsPath(orgId));
+  const status = data && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, unknown>).status : null;
+  if (status === "approved") return { ok: true, message: "התבנית אושרה ואפשר לשלוח אותה." };
+  if (status === "rejected") return { ok: true, message: "WhatsApp דחתה את התבנית. אפשר לתקן אותה ולשלוח שוב." };
+  return { ok: true, message: "התבנית נשלחה לאישור של WhatsApp." };
+}

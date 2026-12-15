@@ -665,6 +665,46 @@ and build this CRM here instead. The old code is preserved on the branch
    `app.automation_event_still_holds` (all four last redefined in 021490; keep those lines). Drops per business and day in
    `app.whatsapp_drop_days`, one `app.platform_log` line `whatsapp.dropped` (pg_cron `crm-whatsapp-drops`). Fake provider only
    (`WHATSAPP_PROVIDER`). Pinned by md5 in test 473. In the eslint allow-list. The advisor's findings on the new app tables are expected.
+   In use (WA-03 outbound / WA-04, owner 15 December 2026, answers (760) א, (761) א, (762) א, (767) ב, (768) ב, (770) ב, (771) א;
+   migrations 021498 and 021499 (021499 validates `jobs_cap_wait_known`, `whatsapp_messages_integration_fk`, `whatsapp_messages_from_e164`);
+   an independent review and two delta reviews): the OPS-04 worker (same route and secret) sends WhatsApp through the Cloud adapter
+   (`src/features/messaging/providers/whatsapp-cloud.ts`, `MESSAGING_PROVIDER_WHATSAPP=whatsapp_cloud`, fake only through
+   `WHATSAPP_PROVIDER`) and calls with the service key only `public.whatsapp_job_compose()` (service_role, the live lease, stamped once
+   per lease) beside `claim_jobs`, `job_message_may_send` and `finish_job`. A person who may write to the record (761 א) sends through
+   `public.whatsapp_send` (invoker) over `app.whatsapp_send_enqueue` (definer: the record's rule, its own number, a live verified
+   connection with a stored secret, free text only inside the customer's 24-hour window, else an approved template; 60 a person an hour;
+   a loaded, priced wallet); the job is `message.send` with ids only, the text and variables kept in `app.whatsapp_sends` (no grants;
+   composite FKs to the deal, template and sender's membership). The composer judges again the business (writable, ADM-03 wait, HEB-09),
+   the plan key, the record (FOR KEY SHARE), the sender still an active non-viewer (`whatsapp_sender_gone`), the template's approval,
+   category and content, the marketing envelope, and for free text the number and connection of the NEWEST inbound message (inbound rows
+   keep `whatsapp_messages.integration_id` and `from_e164`): sent only from that connection and only to that number while it is the
+   record's phone or a contact's further phone, else `window_other_number` / `window_other_connection` (no recorded connection fails
+   closed); consent on the number actually used (service: `app.consent_service_blocked`; marketing: suppressed then granted; null
+   refuses); then charges `app.whatsapp_balance_charge` (free text = 'service'; a template its category; no room waits 15 minutes with
+   `cap_wait = 'whatsapp_balance'`, reachable by `message_cancel_waiting`, refused `whatsapp_balance_expired` after 24 hours) and gives
+   usage and charge back on every refusal path. It answers `{to, phone_number_id, integration_id, secret, kind, text | template_name,
+   language, variables}` or `{refused}`; the secret's ciphertext is opened in memory bound to the business and connection (INT-02,
+   `src/features/whatsapp/cloud/token-server.ts`), never logged. A template (770 ב) goes from the number the customer last wrote to, else
+   the oldest live verified connection. (768 ב) free text inside the window is exempt from sending hours through
+   `app.whatsapp_reply_exempt(job)` (definer, no grants: a WhatsApp `message.send` job whose send row is free text), read by one line of
+   `public.job_message_may_send` and one of `app.message_move_waiting` (both last redefined in 021498; test 284's pin changed, reviewed);
+   rates, caps, consent and the pause still apply; a template waits for sending hours. A message.send job on channel whatsapp with no
+   send row (PKG-03's chooser) is refused `whatsapp_unsupported` with one owners' notice through `app.message_send_refused`
+   (`app.message_send_refusal_text` last redefined in 021498). Triggers on `public.messages`: `messages_whatsapp_outbound_text` writes the
+   text into `public.whatsapp_messages` only for a message sent, delivered or read; `messages_whatsapp_failed_refund` / `_batch` refund a
+   failed delivery (the batch's scan inside an exception block); pg_cron `crm-whatsapp-sends-sweep` (01:25, 03:25, 04:25 UTC) refunds
+   refused charged jobs and empties ended texts. WA-04: `public.whatsapp_cloud_templates` (owners/admins of a writable business with
+   `whatsapp_inbox`; status, rejection code, dates and `meta_template_id` server-only; 100 a business; audited, a category change too)
+   through `public.whatsapp_template_submit`; only `app.whatsapp_template_decide` sets the status (simulated while `app.settings`
+   `whatsapp_templates_fake` is 'on', 767 ב). A marketing template must begin with "פרסומת" and hold the reply word הסר in quotation marks
+   (`app.whatsapp_marketing_envelope_problem` = `marketingEnvelopeProblem()`, shared fixture `whatsapp-marketing-envelope.json`), judged at
+   save, submit and compose. `public.whatsapp_inbound` was last redefined in 021498 (test 473's pin changed, reviewed); `app.job_payload_ok`
+   in 021498 (tests 381, 387, 397). 19 functions pinned by md5 in test 479. Tests 64 and 88 end with `_whatsapp_outbound_validate.sql`.
+   Accepted (reviews): a lease that runs out after Meta accepted a message keeps its charge (as SMS); a count given back around midnight
+   can land on the new day; templates are per business, not per WhatsApp account; a primary-number block cancels a reply to a further
+   phone; a message recorded before 021498 carries no number, so free text to that record waits for the customer's next message; a
+   WhatsApp "הסר" reply is not yet an opt-out (owner question 772). Incoming media (769 א) is approved and not built. The advisor's
+   findings on the new authenticated definers and `app.whatsapp_sends` are expected.
    In use (CAP-11, owner 4 and 8 November 2026, answers (126) א, (143)-(148); migrations 021179-021182; four independent reviews):
    the Meta Lead Ads webhook (`src/features/meta-leads/webhook-server.ts`, route `/api/meta/leads`: GET answers only Meta's
    challenge against `META_VERIFY_TOKEN`; POST is refused before the database, without logging the body, unless its

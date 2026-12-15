@@ -6,6 +6,8 @@ import {
   messagePurpose,
   type ComposedEmail,
   type ComposedSms,
+  type ComposedWhatsApp,
+  type ComposedWhatsAppSealed,
   type EmailAttachmentRef,
   type LoadedEmail,
   type MessageChannel,
@@ -27,7 +29,8 @@ export type ComposeAnswer = { ok: true; content: ComposedSms } | { ok: false; co
 const CODE = /^[A-Za-z0-9_.:-]{1,64}$/;
 // the composer's refusals that are not final (the job waits and is tried again). SMS-06: 'sms_balance' = the final text's
 // segments did not fit the prepaid balance; the database already put the job back to wait (its finish changes nothing)
-const RETRY_REFUSALS = new Set(["paused", "site_url", "sms_balance"]);
+// WA-03 outbound: 'whatsapp_balance' = the wallet had no room; the database already put the job back to wait (as SMS-06)
+const RETRY_REFUSALS = new Set(["paused", "site_url", "sms_balance", "whatsapp_balance"]);
 
 /** Parses the composer's answer; anything malformed is null (a failed try, never a send). */
 export function parseComposed(data: unknown): ComposeAnswer | null {
@@ -38,6 +41,33 @@ export function parseComposed(data: unknown): ComposeAnswer | null {
   if (typeof r.text !== "string" || r.text.trim() === "") return null;
   if (r.sender !== null && typeof r.sender !== "string") return null;
   return { ok: true, content: { to: r.to, sender: r.sender, text: r.text } };
+}
+
+export type ComposeWhatsAppAnswer = { ok: true; content: ComposedWhatsAppSealed } | { ok: false; code: string };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** WA-03 outbound: parses public.whatsapp_job_compose's answer strictly; anything malformed is null (a failed try). */
+export function parseComposedWhatsApp(data: unknown): ComposeWhatsAppAnswer | null {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return null;
+  const r = data as Record<string, unknown>;
+  if (typeof r.refused === "string") return CODE.test(r.refused) ? { ok: false, code: r.refused } : null;
+  if (typeof r.to !== "string" || !/^[+][1-9][0-9]{7,14}$/.test(r.to)) return null;
+  if (typeof r.phone_number_id !== "string" || !/^[0-9]{1,40}$/.test(r.phone_number_id)) return null;
+  if (typeof r.integration_id !== "string" || !UUID.test(r.integration_id)) return null;
+  if (typeof r.secret !== "string" || r.secret.length === 0 || r.secret.length > 10_000) return null;
+  const base = { to: r.to, phoneNumberId: r.phone_number_id, integrationId: r.integration_id, secret: r.secret };
+  if (r.kind === "text") {
+    if (typeof r.text !== "string" || r.text.trim() === "" || r.text.length > 4096) return null;
+    return { ok: true, content: { ...base, kind: "text", text: r.text } };
+  }
+  if (r.kind === "template") {
+    if (typeof r.template_name !== "string" || !/^[a-z0-9_]{1,100}$/.test(r.template_name)) return null;
+    if (r.language !== "he" && r.language !== "en") return null;
+    if (!Array.isArray(r.variables) || r.variables.length > 20 || !r.variables.every((v) => typeof v === "string" && v.length <= 1000)) return null;
+    return { ok: true, content: { ...base, kind: "template", templateName: r.template_name, language: r.language, variables: r.variables as string[] } };
+  }
+  return null;
 }
 
 export type ComposeEmailAnswer = { ok: true; content: ComposedEmail } | { ok: false; code: string };
@@ -215,6 +245,10 @@ export function createSendHandler(deps: {
   timeLeftMs?: (job: ClaimedJob) => number | null;
   // SMS-05c: whether marketing SMS may go out (SMS_MARKETING_ENABLED=on); not given = off
   smsMarketingOn?: () => boolean;
+  // WA-03 outbound: public.whatsapp_job_compose (service_role, the live lease only) and the token opened in memory (INT-02;
+  // null = it cannot be read now: nothing is sent, the job ends failed and its charge is given back)
+  composeWhatsApp?: ComposeCall;
+  openWhatsAppToken?: (sealed: ComposedWhatsAppSealed, job: ClaimedJob) => string | null;
   now?: () => number;
 }): JobHandler {
   const now = deps.now ?? Date.now;
@@ -243,7 +277,30 @@ export function createSendHandler(deps: {
     if (!answer.may_send) return { status: "ended", reason: answer.reason };
     let content: ComposedSms | undefined;
     let emailContent: LoadedEmail | undefined;
-    if (provider.composes && to.channel === "email") {
+    let whatsappContent: ComposedWhatsApp | undefined;
+    if (provider.composes && to.channel === "whatsapp") {
+      // WA-03 outbound: the number, the business's connection and what to send come from the database, for this lease only;
+      // the wallet was charged there. A refusal ends the job as the SMS composer's does (a recorded failure gives the
+      // charge back); the waits are tried again.
+      if (!deps.composeWhatsApp || !deps.openWhatsAppToken) return { status: "failed", error: "no composer for channel" };
+      const composed = parseComposedWhatsApp(await deps.composeWhatsApp(job));
+      if (!composed) return { status: "failed", error: "composer answered nothing" };
+      if (!composed.ok) {
+        if (composed.code === "stale") return { status: "failed", error: "stale lease" };
+        if (RETRY_REFUSALS.has(composed.code)) return { status: "failed", error: `waiting ${composed.code}` };
+        return { status: "failed", error: `refused ${composed.code}`, final: true, receipt: { provider: null, errorCode: composed.code } };
+      }
+      const token = deps.openWhatsAppToken(composed.content, job);
+      if (token === null) {
+        return { status: "failed", error: "refused secret_unreadable", final: true, receipt: { provider: null, errorCode: "secret_unreadable" } };
+      }
+      // the sealed token and the connection id stay here: only the opened token goes to the adapter
+      const c = composed.content;
+      whatsappContent =
+        c.kind === "text"
+          ? { kind: "text", to: c.to, phoneNumberId: c.phoneNumberId, token, text: c.text }
+          : { kind: "template", to: c.to, phoneNumberId: c.phoneNumberId, token, templateName: c.templateName, language: c.language, variables: c.variables };
+    } else if (provider.composes && to.channel === "email") {
       // EML-01: the address, the subject, the text, the reply-to and the files come from the database, for this lease only;
       // a refusal ends the job as the SMS composer's does
       if (!deps.composeEmail || !deps.loadAttachment) return { status: "failed", error: "no composer for channel" };
@@ -286,6 +343,7 @@ export function createSendHandler(deps: {
       ...to,
       ...(content ? { content } : {}),
       ...(emailContent ? { emailContent } : {}),
+      ...(whatsappContent ? { whatsappContent } : {}),
     });
     // MSG-03: the provider's code with its message id (sent) or its error code (failed) go back to the queue, which
     // records the message; the database drops a value of the wrong shape

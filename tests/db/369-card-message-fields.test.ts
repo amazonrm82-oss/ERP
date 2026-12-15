@@ -65,8 +65,22 @@ const SENDER_NOTICE_MD5 = "57d1c65f2b45743a46439bea1d989702";
 // writes: schema app only, never fails the write). NEEDS A FRESH INDEPENDENT REVIEW before merge.
 // MSG-07 (_conversation_inbox.sql) adds messages_conversation_state: a new message keeps its record's inbox state in
 // public.conversation_states (insert or update of that one row; an inbound message reopens a closed or waiting conversation);
-// it never fails the message's write (errors caught with one warning, lock errors re-raised). NEEDS A FRESH INDEPENDENT REVIEW.
-const MESSAGES_TRIGGERS = ["messages_conversation_state", "messages_refused_sender_notice", "messages_sms_failed_refund", "messages_sms_failed_refund_batch", "messages_touch"];
+// it never fails the message's write (every error caught with one warning); reviewed before merge (an independent review and a
+// delta review, 15 December 2026).
+// WA-03 outbound (_whatsapp_outbound.sql) adds messages_whatsapp_failed_refund (insert, row) and _batch (update, statement):
+// a failed WhatsApp delivery gives the wallet's charge back (schema app only, never fails the write), and
+// messages_whatsapp_outbound_text, which writes the sent text into public.whatsapp_messages (outbound) and clears the copy kept in
+// app.whatsapp_sends; it writes a PUBLIC table; reviewed before merge (an independent review and two delta reviews, 15 December 2026).
+const MESSAGES_TRIGGERS = [
+  "messages_conversation_state",
+  "messages_refused_sender_notice",
+  "messages_sms_failed_refund",
+  "messages_sms_failed_refund_batch",
+  "messages_touch",
+  "messages_whatsapp_failed_refund",
+  "messages_whatsapp_failed_refund_batch",
+  "messages_whatsapp_outbound_text",
+];
 
 describe("the fields a card's message fills (EML-02, 15 November 2026)", () => {
   let owner: { id: string }, member: { id: string }, viewer: { id: string };

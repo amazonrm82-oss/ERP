@@ -32,7 +32,8 @@ const REVIEWED_MD5: Record<string, string> = {
   // FLD-12 (_computed_stored_values.sql, owner (540) ב, (542) ב, was d4045117…): 021384's body plus two branches, exactly {object_type} and {numbering_id}
   // API-04 (_outgoing_webhooks.sql, owner (636) א, was 25a93f58…): 021410's body plus one branch, exactly {delivery_id}
   // AUT-14 (_ai_automation_step.sql, owner (707) א, was 6360726c…): 021456's body plus one branch, exactly {automation_id, run_id, step_key, entity_type, record_id}
-  "app.job_payload_ok": "ce9dca3d0ae4ce0c87abfc719c20ef8a",
+  // WA-03 outbound / WA-04 (_whatsapp_outbound.sql): deal_id and sent_by_user_id also on a WhatsApp message.send; rechecked
+  "app.job_payload_ok": "a773802eb4afd8c13cc764e5627c1b6b",
   "app.payment_link_refund_notice": "cb4670d41f7dedfcdcb4228beb353a4c",
   "app.payment_link_refund_room": "017e752938c8f68846a8d376e2977175",
   // review of the LNK branch (2, 3): PAY-08's check, 021154's body plus the open provider requests and refund:provider_made

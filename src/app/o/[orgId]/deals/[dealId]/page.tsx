@@ -12,6 +12,7 @@ import { createdLineText } from "@/features/imports/history";
 import { ManualAutomationsButton } from "@/features/automations/components/manual-automations-button";
 import { SendEmailButton } from "@/features/record-email/components/send-email-button";
 import { SendSmsButton } from "@/features/record-sms/components/send-sms-button";
+import { SendWhatsAppButton } from "@/features/record-whatsapp/components/send-whatsapp-button";
 import { WhatsappButton } from "@/features/whatsapp/components/whatsapp-button";
 import { recordTemplateValues } from "@/features/whatsapp/templates";
 import { byGender } from "@/features/terminology/terms";
@@ -265,6 +266,12 @@ export default async function DealPage({ params, searchParams }: Props) {
                   timeZone={context.org.timeZone}
                   canManageTemplates={isAdminRole(context.role)}
                 />
+              </Suspense>
+            ) : null}
+            {/* WA-03 outbound: a WhatsApp message from the business's number (free text in the window, else an approved template) */}
+            {context.canWrite ? (
+              <Suspense fallback={null}>
+                <SendWhatsAppButton orgId={orgId} kind="deal" recordId={deal.id} timeZone={context.org.timeZone} />
               </Suspense>
             ) : null}
             {/* AI-04 (705) א: a WhatsApp message to the deal's contact (WA-01's window), with the AI draft written from the

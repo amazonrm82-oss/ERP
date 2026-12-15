@@ -105,6 +105,19 @@ export const REFUSED: Record<string, string> = {
   subject_too_long: "לא נשלחה: שורת הנושא ארוכה מדי.",
   attachment_changed: "לא נשלחה: קובץ מצורף כבר לא זמין לשליחה.",
   attachments_too_large: "לא נשלחה: הקבצים המצורפים גדולים מדי.",
+  // WA-03 outbound: the WhatsApp composer's own final codes (021498) and the worker's
+  not_whatsapp: "לא נשלחה: ההודעה לא מתאימה לערוץ.",
+  window_closed: "לא נשלחה: עברו 24 שעות מההודעה האחרונה של הלקוח, ואפשר לשלוח רק תבנית מאושרת.",
+  no_number: "לא נשלחה: אין לעסק מספר WhatsApp מחובר ומאומת.",
+  template_not_approved: "לא נשלחה: התבנית כבר לא מאושרת ב-WhatsApp.",
+  whatsapp_balance_expired: "לא נשלחה: לא הייתה יתרה בארנק WhatsApp במשך 24 שעות.",
+  no_price: "לא נשלחה: עוד לא נקבע מחיר להודעות מהסוג הזה.",
+  secret_unreadable: "לא נשלחה: לא ניתן היה לקרוא את פרטי החיבור של המספר. כדאי לחבר אותו מחדש.",
+  whatsapp_unsupported: "לא נשלחה: הודעות אוטומטיות ב-WhatsApp עוד לא נשלחות מהמספר המחובר.",
+  whatsapp_sender_gone: "לא נשלחה: מי ששלח אותה כבר לא חבר פעיל בעסק.",
+  window_other_number: "לא נשלחה: מספר הטלפון ברשומה השתנה אחרי ההודעה האחרונה של הלקוח, ואפשר לשלוח רק תבנית מאושרת.",
+  window_other_connection: "לא נשלחה: הלקוח כתב למספר אחר של העסק, שכבר לא מחובר, ואפשר לשלוח רק תבנית מאושרת.",
+  marketing_envelope: "לא נשלחה: בתבנית השיווקית חסרים המילה \"פרסומת\" או שורת ההסרה.",
 };
 
 /** The entry's label: channel and direction ("SMS יוצא"); an unknown channel reads "הודעה". */

@@ -1,0 +1,105 @@
+// WA-04: the business's WhatsApp Cloud templates (public.whatsapp_cloud_templates) and the rules of a person's send. The
+// database is the judge (021498); these mirror its pure rules so a form can say what is wrong before it is sent:
+// templateVariables() = app.whatsapp_template_variables, variableProblem() = app.whatsapp_variable_ok, fillCloudTemplate()
+// = app.whatsapp_template_fill (shared fixture tests/unit/fixtures/whatsapp-template-variables.json).
+
+export const CLOUD_TEMPLATE_CATEGORIES = ["utility", "marketing", "authentication"] as const;
+export type CloudTemplateCategory = (typeof CLOUD_TEMPLATE_CATEGORIES)[number];
+export const CLOUD_TEMPLATE_LANGUAGES = ["he", "en"] as const;
+export type CloudTemplateLanguage = (typeof CLOUD_TEMPLATE_LANGUAGES)[number];
+export const CLOUD_TEMPLATE_STATUSES = ["draft", "pending", "approved", "rejected", "paused"] as const;
+export type CloudTemplateStatus = (typeof CLOUD_TEMPLATE_STATUSES)[number];
+
+export const CATEGORY_LABELS: Record<CloudTemplateCategory, string> = {
+  utility: "עדכון שירות",
+  marketing: "שיווק",
+  authentication: "קוד אימות",
+};
+export const LANGUAGE_LABELS: Record<CloudTemplateLanguage, string> = { he: "עברית", en: "אנגלית" };
+export const STATUS_LABELS: Record<CloudTemplateStatus, string> = {
+  draft: "טיוטה",
+  pending: "ממתינה לאישור WhatsApp",
+  approved: "מאושרת",
+  rejected: "נדחתה",
+  paused: "מושהית",
+};
+
+export const TEMPLATE_NAME = /^[a-z0-9_]{1,100}$/;
+export const TEMPLATE_BODY_MAX = 1024;
+export const TEMPLATE_VARIABLES_MAX = 20;
+export const FREE_TEXT_MAX = 4096;
+export const VARIABLE_MAX = 1000;
+
+/** The number of variables {{1}}..{{n}} (each once or more, none skipped, n <= 20); 0 = none; -1 = invalid. */
+export function templateVariables(body: string): number {
+  const all = [...body.matchAll(/\{\{([^}]*)\}\}/g)].map((m) => m[1]);
+  if (all.some((inner) => !/^[0-9]{1,2}$/.test(inner))) return -1;
+  const numbers = new Set(all.map((inner) => Number(inner)));
+  if (numbers.size === 0) return 0;
+  const max = Math.max(...numbers);
+  if (numbers.has(0) || max > TEMPLATE_VARIABLES_MAX || max !== numbers.size) return -1;
+  return max;
+}
+
+/**
+ * Israel's spam law for a MARKETING template (the WhatsApp counterpart of marketingEnvelope()): the text begins with
+ * "פרסומת" and carries an opt-out instruction: the reply word הסר in quotation marks (any of " ' ״ “ ” on each side), e.g.
+ * להסרה השיבו "הסר"; a bare הסר ("הסר דאגות") is no instruction. The database
+ * judges the same rule (app.whatsapp_marketing_envelope_problem; shared fixture whatsapp-marketing-envelope.json).
+ */
+export const MARKETING_PREFIX = "פרסומת";
+export const MARKETING_OPTOUT_EXAMPLE = 'להסרה השיבו "הסר"';
+export function marketingEnvelopeProblem(body: string): "prefix" | "optout" | null {
+  // spaces, tabs and line breaks only, as the database's trim (never other invisible characters)
+  const text = body.replace(/^[ \t\n\r]+|[ \t\n\r]+$/g, "");
+  if (!text.startsWith(MARKETING_PREFIX)) return "prefix";
+  if (!/["'״“”]הסר["'״“”]/.test(text)) return "optout";
+  return null;
+}
+
+const CONTROL = /[\u0001-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
+
+/** A variable's value Meta accepts: 1..1000 characters, no line break or tab, never 4 spaces in a row. */
+export function variableProblem(value: string): "empty" | "too_long" | "line_break" | "spaces" | null {
+  const trimmed = value.trim();
+  if (trimmed.length === 0) return "empty";
+  if ([...trimmed].length > VARIABLE_MAX) return "too_long";
+  if (/[\t\n\r]/.test(value) || CONTROL.test(value)) return "line_break";
+  if (value.includes("    ")) return "spaces";
+  return null;
+}
+
+/** A body with its values in place ({{n}} replaced from the last number down, as the database does). */
+export function fillCloudTemplate(body: string, values: readonly string[]): string {
+  let out = body;
+  for (let i = values.length; i >= 1; i -= 1) out = out.split(`{{${i}}}`).join(values[i - 1]);
+  return out;
+}
+
+/** Free text a person sends inside the window: 1..4096 characters after trimming, line breaks kept. */
+export function freeTextProblem(text: string): "empty" | "too_long" | "control" | null {
+  const trimmed = text.trim();
+  if (trimmed.length === 0) return "empty";
+  if ([...trimmed].length > FREE_TEXT_MAX) return "too_long";
+  if (CONTROL.test(text)) return "control";
+  return null;
+}
+
+/** The customer's 24-hour window: open until the newest inbound WhatsApp message + 24 hours (null = never opened). */
+export const WINDOW_HOURS = 24;
+export function windowUntil(lastInboundAt: string | null): Date | null {
+  if (!lastInboundAt) return null;
+  const at = Date.parse(lastInboundAt);
+  return Number.isNaN(at) ? null : new Date(at + WINDOW_HOURS * 3_600_000);
+}
+export function windowOpen(lastInboundAt: string | null, now: number = Date.now()): boolean {
+  const until = windowUntil(lastInboundAt);
+  return until !== null && until.getTime() > now;
+}
+
+export function isCloudTemplateStatus(value: unknown): value is CloudTemplateStatus {
+  return typeof value === "string" && (CLOUD_TEMPLATE_STATUSES as readonly string[]).includes(value);
+}
+export function isCloudTemplateCategory(value: unknown): value is CloudTemplateCategory {
+  return typeof value === "string" && (CLOUD_TEMPLATE_CATEGORIES as readonly string[]).includes(value);
+}

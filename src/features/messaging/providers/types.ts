@@ -75,7 +75,25 @@ export type OutgoingMessage = {
   // EML-01: what a composing email provider (Resend) sends, as public.email_job_compose answered it for this job's live
   // lease, with the attachments read from Storage at the paths it answered. Never logged or kept.
   emailContent?: LoadedEmail;
+  // WA-03 outbound (owner (760) א): what the WhatsApp Cloud adapter sends, as public.whatsapp_job_compose answered it for this
+  // job's live lease, with the business's token decrypted in memory (INT-02). Never logged or kept.
+  whatsappContent?: ComposedWhatsApp;
 };
+
+/** WA-03 outbound: the record's current number, the business's number id and its token (decrypted), and what to send. */
+export type ComposedWhatsApp = {
+  to: string;
+  phoneNumberId: string;
+  token: string;
+} & ({ kind: "text"; text: string } | { kind: "template"; templateName: string; language: string; variables: string[] });
+
+/** WA-03 outbound: the composer's answer before the token is opened (the token's ciphertext, bound to the connection). */
+export type ComposedWhatsAppSealed = {
+  to: string;
+  phoneNumberId: string;
+  integrationId: string;
+  secret: string;
+} & ({ kind: "text"; text: string } | { kind: "template"; templateName: string; language: string; variables: string[] });
 
 export type ComposedSms = { to: string; sender: string | null; text: string };
 

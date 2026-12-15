@@ -654,6 +654,9 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.whatsapp_text": "6ff4746c63e98303d89ad1098f415912",
   // RVW-197 (_review_1215.sql): the 753 path writes only the number after intake, the name intake made stays; the
   // statement is still marked as an automation's and the setting given back; no other line changed
-  "public.whatsapp_inbound": "3b8e0e46b878cac4178591b1bde7c17b",
+  // owner (770) ב and the delta review (_whatsapp_outbound.sql): 021494's body plus the connection's id read with the business
+  // and, on the inbound text's row, that id and the number it came from (whatsapp_messages.integration_id, from_e164); no
+  // other line changed. NEEDS A FRESH INDEPENDENT REVIEW before merge.
+  "public.whatsapp_inbound": "6223308fd7378aefd6ec21350010cc7d",
   "public.whatsapp_inbound_rate_take": "8fa0e98bcfb1e5f736eaa548cb5d17fc",
 };
