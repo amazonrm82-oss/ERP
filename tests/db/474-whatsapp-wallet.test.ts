@@ -249,6 +249,56 @@ describe("WA-06: the WhatsApp wallet (021492)", () => {
     expect((await notices()).rows).toHaveLength(3);
   });
 
+  it("review 3: a lock or serialization failure in the notice reaches the caller (the charge too); any other error only warns", async () => {
+    const { org } = await paidOrg("wa06-notice-raise");
+    await setPrice("marketing", 13, 100);
+    await load(org, 1000);
+    for (let i = 0; i < 7; i++) await charge(org, "marketing", randomUUID()); // 300 left; the next charge sends the low notice
+    const ROLLBACK = "rollback: test-only trigger";
+    const outcome = await asAdmin(async (q) => {
+      // a test-only trigger on notifications that raises the SQLSTATE named in a transaction setting; all of it rolls back below
+      await q(`create function public.t474_notice_raise() returns trigger language plpgsql as $f$
+               begin
+                 if current_setting('t474.raise', true) is not null and current_setting('t474.raise', true) <> '' then
+                   raise exception 'test' using errcode = current_setting('t474.raise', true);
+                 end if;
+                 return new;
+               end $f$`);
+      await q("create trigger t474_notice_raise before insert on public.notifications for each row execute function public.t474_notice_raise()");
+      const codes: Record<string, string | number | null> = {};
+      for (const code of ["40P01", "40001", "55P03"]) {
+        await q("savepoint s");
+        await q("select set_config('t474.raise', $1, true)", [code]);
+        try {
+          await q("select app.whatsapp_balance_notice($1, 'low', 100)", [org]);
+          codes[code] = null;
+        } catch (error) {
+          codes[code] = (error as { code?: string }).code ?? "none";
+        }
+        await q("rollback to savepoint s");
+      }
+      await q("select set_config('t474.raise', 'P0001', true)");
+      codes.other = (await one<{ n: number }>(q, "select app.whatsapp_balance_notice($1, 'low', 100) as n", [org])).n;
+      // through the charge: a 55P03 in its notice undoes the whole charge
+      await q("savepoint s");
+      await q("select set_config('t474.raise', '55P03', true)");
+      try {
+        await q("select app.whatsapp_balance_charge($1, 'marketing', $2)", [org, randomUUID()]);
+        codes.charge = null;
+      } catch (error) {
+        codes.charge = (error as { code?: string }).code ?? "none";
+      }
+      await q("rollback to savepoint s");
+      throw Object.assign(new Error(ROLLBACK), { codes });
+    }).catch((error: Error & { codes?: Record<string, unknown> }) => {
+      if (error.message !== ROLLBACK) throw error;
+      return error.codes;
+    });
+    expect(outcome).toEqual({ "40P01": "40P01", "40001": "40001", "55P03": "55P03", other: 0, charge: "55P03" });
+    expect(await balance(org)).toBe(300);
+    expect(await asAdmin((q) => count(q, "select 1 from pg_proc where proname = 't474_notice_raise'"))).toBe(0);
+  });
+
   it("isolation: a business's reads show its own wallet only; members other than owners/admins learn nothing", async () => {
     const a = await paidOrg("wa06-iso-a");
     const b = await paidOrg("wa06-iso-b");

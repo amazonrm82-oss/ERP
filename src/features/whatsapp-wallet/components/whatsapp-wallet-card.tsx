@@ -50,7 +50,7 @@ export function WhatsAppWalletCard({
           {!wallet.loaded ? <Badge tone="neutral">לא נטען</Badge> : low ? <Badge tone="danger">יתרה נמוכה</Badge> : <Badge tone="success">פעיל</Badge>}
         </p>
         <p className="text-md">{whatsappWalletLine(wallet)}</p>
-        {wallet.inPlan === false ? <p className="text-sm text-ink-soft">WhatsApp אינו כלול בחבילה הנוכחית.</p> : null}
+        {wallet.inPlan === false ? <p className="text-sm text-ink-soft">WhatsApp אינו כלול בחבילה הנוכחית. כדי לטעון את הארנק צריך חבילה שכוללת WhatsApp.</p> : null}
         <p className="text-md text-ink-soft">{WHATSAPP_WALLET_TEXT}</p>
 
         <div>

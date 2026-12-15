@@ -130,6 +130,9 @@ create table if not exists app.whatsapp_balance_movements (
     or (kind = 'clear' and balance_after = 0 and ref_id is null and category is null and load_agorot is null))
 );
 create index if not exists whatsapp_balance_movements_org_seq_idx on app.whatsapp_balance_movements (organization_id, seq desc);
+-- the last clear of a business, read inside the wallet lock on every charge and give-back (a wallet never cleared has no row)
+create index if not exists whatsapp_balance_movements_org_clear_idx on app.whatsapp_balance_movements (organization_id, seq)
+  where kind = 'clear';
 create index if not exists whatsapp_balance_movements_org_ref_idx on app.whatsapp_balance_movements (organization_id, ref_id, seq)
   where ref_id is not null;
 alter table app.whatsapp_balance_movements enable row level security;
@@ -231,7 +234,8 @@ create or replace trigger whatsapp_balance_movements_frozen
   before update on app.whatsapp_balance_movements
   for each row execute function app.whatsapp_balance_movements_frozen();
 
--- One `system` notice to the business's active owners (amounts only). Never raises.
+-- One `system` notice to the business's active owners (amounts only). A lock or serialization failure (40P01, 40001, 55P03)
+-- reaches the caller, so the charge is retried; any other error is a warning and sends nothing.
 create or replace function app.whatsapp_balance_notice(p_org uuid, p_kind text, p_balance numeric) returns integer
 language plpgsql volatile security definer
 set search_path = ''
@@ -244,12 +248,12 @@ begin
   if p_kind = 'low' then
     v_title := 'יתרת ארנק ה-WhatsApp נמוכה';
     v_body := 'נשארו ' || app.whatsapp_amount_text(p_balance) || ' בארנק הודעות ה-WhatsApp של העסק. כדי שההודעות ימשיכו לצאת, '
-              || 'אפשר לטעון את הארנק ב"הגדרות > חבילה ושימוש".';
+              || 'טעינת הארנק או החלפת חבילה: "הגדרות > חבילה ושימוש".';
   elsif p_kind = 'zero' then
     v_title := 'ארנק ה-WhatsApp ריק';
     v_body := 'ארנק הודעות ה-WhatsApp של העסק הגיע ל-0. הודעות שיווק לא יישלחו עד הטעינה הבאה. הודעות שירות ממשיכות לצאת עד '
               || app.whatsapp_amount_text(app.whatsapp_service_overdraft()) || ' במינוס, שיקוזזו מהטעינה הבאה. '
-              || 'אפשר לטעון את הארנק ב"הגדרות > חבילה ושימוש".';
+              || 'טעינת הארנק או החלפת חבילה: "הגדרות > חבילה ושימוש".';
   else
     return 0;
   end if;
