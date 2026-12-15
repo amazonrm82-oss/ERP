@@ -252,7 +252,7 @@ export default async function AdminOrgPage({ params }: { params: Promise<{ orgId
             {me.role === "owner" ? (
               <PlatformForm action={whatsappGrantAction.bind(null, orgId)} submitLabel="טעינת הארנק">
                 <TextField label="סכום בשקלים, לפני מע״מ" name="amount" inputMode="numeric" dir="ltr" required hint="סכום שלם, 1 עד 100,000" />
-                <TextField label="הערה (לא חובה)" name="note" maxLength={200} hint="למשל מספר הקבלה. נרשמת בארנק של העסק." />
+                <TextField label="הערה (לא חובה)" name="note" maxLength={200} hint="למשל מספר הקבלה. נשמרת ביומן הארנק ונראית לצוות בלבד, לא לעסק." />
               </PlatformForm>
             ) : (
               <p className="text-sm text-ink-soft">טעינת הארנק מותרת לבעל הפלטפורמה.</p>

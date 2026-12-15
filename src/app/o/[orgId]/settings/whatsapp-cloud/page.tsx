@@ -13,6 +13,7 @@ import { listWhatsAppConnections, type WhatsAppConnection } from "@/features/wha
 import { whatsappCloudProvider } from "@/features/whatsapp/cloud/select";
 import { WhatsAppWalletCard } from "@/features/whatsapp-wallet/components/whatsapp-wallet-card";
 import { getWhatsAppWallet } from "@/features/whatsapp-wallet/queries";
+import { showWhatsAppWallet } from "@/features/whatsapp-wallet/wallet";
 import { paths } from "@/lib/paths";
 
 export const metadata: Metadata = { title: "WhatsApp Business" };
@@ -139,7 +140,7 @@ export default async function WhatsAppSettingsPage({ params }: Props) {
       })}
 
       {/* WA-06 (owner (751) א): the prepaid wallet that pays for messages the business sends; loaded on the plan screen */}
-      {wallet && inPlan ? <WhatsAppWalletCard wallet={wallet} id="whatsapp-wallet-cloud-title" planHref={paths.settingsPlan(orgId)} /> : null}
+      {wallet && showWhatsAppWallet(wallet) ? <WhatsAppWalletCard wallet={wallet} id="whatsapp-wallet-cloud-title" planHref={inPlan ? paths.settingsPlan(orgId) : null} /> : null}
     </div>
   );
 }

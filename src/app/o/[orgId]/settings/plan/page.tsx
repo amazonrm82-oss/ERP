@@ -12,6 +12,7 @@ import { SmsBalanceCard } from "@/features/sms-balance/components/sms-balance-ca
 import { getSmsBalance, getSmsPackOffers } from "@/features/sms-balance/queries";
 import { WhatsAppWalletCard } from "@/features/whatsapp-wallet/components/whatsapp-wallet-card";
 import { getWhatsAppPackOffers, getWhatsAppWallet } from "@/features/whatsapp-wallet/queries";
+import { showWhatsAppWallet } from "@/features/whatsapp-wallet/wallet";
 import { getOrgContextForOwner } from "@/features/shell/queries";
 import { trialEndBannerText } from "@/features/trial-end/notice";
 import { getTrialEndNotice } from "@/features/trial-end/queries";
@@ -156,11 +157,12 @@ export default async function PlanUsagePage({ params }: Props) {
       ) : null}
 
       {/* WA-06 (owner (750) ב, (751) א): WhatsApp messages the business sends are paid from a prepaid wallet; the inbox is in the plan */}
-      {waWallet && waWallet.inPlan ? (
+      {/* review 5: also shown when the plan lost the inbox but the wallet holds (or owes) money; buying only with the inbox */}
+      {waWallet && showWhatsAppWallet(waWallet) ? (
         <WhatsAppWalletCard
           wallet={waWallet}
           purchase={
-            billing
+            billing && waWallet.inPlan
               ? { orgId, providerReady: billing.providerReady, owner: billing.summary.owner, hasMethod: billing.summary.method !== null, offers: waOffers }
               : null
           }

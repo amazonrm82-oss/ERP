@@ -22,7 +22,8 @@
 --   service message may take it down to minus app.whatsapp_service_overdraft() (500 agorot), which the next load covers.
 -- * Charging (for part two): app.whatsapp_balance_charge(org, category, ref) takes the category's CURRENT customer price,
 --   refuses 'category' | 'no_price' | 'no_balance' (never loaded, or cleared) | 'no_room', and is idempotent per ref (a job or
---   message id: a ref charged and not given back is never charged again). app.whatsapp_balance_refund(ref) gives the last
+--   message id, scoped by business: a ref charged and not given back since the wallet's last clear is never charged again).
+--   app.whatsapp_balance_refund(org, ref) gives the last
 --   charge back once, never into a balance cleared after the charge (judged by seq). Both count the business's month in its
 --   zone and category in app.whatsapp_usage_months (messages and agorot; a give-back lowers the charge's own month). No grants.
 -- * Notices (`system`, to active owners): once when a charge takes the balance to 20% of the last load or below, once when it
@@ -129,7 +130,8 @@ create table if not exists app.whatsapp_balance_movements (
     or (kind = 'clear' and balance_after = 0 and ref_id is null and category is null and load_agorot is null))
 );
 create index if not exists whatsapp_balance_movements_org_seq_idx on app.whatsapp_balance_movements (organization_id, seq desc);
-create index if not exists whatsapp_balance_movements_ref_idx on app.whatsapp_balance_movements (ref_id) where ref_id is not null;
+create index if not exists whatsapp_balance_movements_org_ref_idx on app.whatsapp_balance_movements (organization_id, ref_id, seq)
+  where ref_id is not null;
 alter table app.whatsapp_balance_movements enable row level security;
 revoke all on app.whatsapp_balance_movements from public, anon, authenticated, service_role;
 
@@ -178,6 +180,7 @@ alter table app.billing_requests add constraint billing_requests_charge_shape ch
      and total_agorot = net_agorot + vat_agorot and total_agorot > 0 and whatsapp_pack_agorot is null
   or kind = 'charge' and purpose = 'whatsapp_pack' and whatsapp_pack_agorot is not null and sms_pack is null
      and plan_key is null and billing_cycle is null and seats is null and period_start is null and period_end is null
+     and net_agorot is not null and total_agorot is not null
      and net_agorot = whatsapp_pack_agorot and vat_rate_bp is not null and vat_agorot is not null
      and total_agorot = net_agorot + vat_agorot and total_agorot > 0) not valid;
 
@@ -256,9 +259,12 @@ begin
    where m.organization_id = p_org and m.status = 'active' and m.role = 'owner';
   get diagnostics v_count = row_count;
   return v_count;
-exception when others then
-  raise warning 'whatsapp_balance_notice: % (business %)', sqlstate, p_org;
-  return 0;
+exception
+  when deadlock_detected or serialization_failure or lock_not_available then
+    raise;
+  when others then
+    raise warning 'whatsapp_balance_notice: % (business %)', sqlstate, p_org;
+    return 0;
 end;
 $$;
 revoke all on function app.whatsapp_balance_notice(uuid, text, numeric) from public, anon, authenticated, service_role;
@@ -334,13 +340,17 @@ begin
   end if;
   insert into app.whatsapp_balances (organization_id) values (p_org) on conflict (organization_id) do nothing;
   select * into v_row from app.whatsapp_balances b where b.organization_id = p_org for update;
-  if (select count(*) filter (where m.kind = 'charge') - count(*) filter (where m.kind = 'refund')
-        from app.whatsapp_balance_movements m
-       where m.ref_id = p_ref and m.organization_id = p_org and m.kind in ('charge', 'refund')) > 0 then
-    return null;
-  end if;
+  -- a cleared (or never loaded) wallet charges nothing, whatever the ref's history
   if v_row.loaded_at is null then
     return 'no_balance';
+  end if;
+  -- idempotent per business and ref, counting only what happened since the wallet's last clear
+  if (select count(*) filter (where m.kind = 'charge') - count(*) filter (where m.kind = 'refund')
+        from app.whatsapp_balance_movements m
+       where m.organization_id = p_org and m.ref_id = p_ref and m.kind in ('charge', 'refund')
+         and m.seq > coalesce((select max(c.seq) from app.whatsapp_balance_movements c
+                                where c.organization_id = p_org and c.kind = 'clear'), 0)) > 0 then
+    return null;
   end if;
   v_floor := case when p_category in ('utility', 'service') then -app.whatsapp_service_overdraft() else 0 end;
   if v_row.balance_agorot - v_price < v_floor then
@@ -361,43 +371,44 @@ $$;
 revoke all on function app.whatsapp_balance_charge(uuid, text, uuid) from public, anon, authenticated, service_role;
 
 -- A message's charge given back (nothing sent, a failed delivery): true when something was given back. Idempotent: only while
--- the ref's charges outnumber its give-backs, and never into a balance cleared after the charge (judged by seq).
-create or replace function app.whatsapp_balance_refund(p_ref uuid) returns boolean
+-- the ref's charges in that business since the wallet's last clear outnumber its give-backs, so never into a balance cleared
+-- after the charge (judged by seq). Every read is scoped by the business (a ref is unique only inside one).
+create or replace function app.whatsapp_balance_refund(p_org uuid, p_ref uuid) returns boolean
 language plpgsql volatile security definer
 set search_path = ''
 as $$
 declare
-  v_org uuid;
+  v_clear_seq bigint;
   v_open integer;
   v_last app.whatsapp_balance_movements;
 begin
-  select m.organization_id into v_org from app.whatsapp_balance_movements m
-   where m.ref_id = p_ref and m.kind = 'charge' limit 1;
-  if v_org is null then
+  if p_org is null or p_ref is null then
     return false;
   end if;
-  perform 1 from app.whatsapp_balances b where b.organization_id = v_org for update;
+  perform 1 from app.whatsapp_balances b where b.organization_id = p_org for update;
+  if not found then
+    return false;
+  end if;
+  -- only what happened since the wallet's last clear counts: nothing is ever given back into a balance cleared after its charge
+  select coalesce(max(c.seq), 0) into v_clear_seq
+    from app.whatsapp_balance_movements c where c.organization_id = p_org and c.kind = 'clear';
   select count(*) filter (where m.kind = 'charge') - count(*) filter (where m.kind = 'refund') into v_open
     from app.whatsapp_balance_movements m
-   where m.ref_id = p_ref and m.organization_id = v_org and m.kind in ('charge', 'refund');
-  if v_open <= 0 then
+   where m.organization_id = p_org and m.ref_id = p_ref and m.kind in ('charge', 'refund') and m.seq > v_clear_seq;
+  if coalesce(v_open, 0) <= 0 then
     return false;
   end if;
   select * into v_last from app.whatsapp_balance_movements m
-   where m.ref_id = p_ref and m.organization_id = v_org and m.kind = 'charge'
+   where m.organization_id = p_org and m.ref_id = p_ref and m.kind = 'charge' and m.seq > v_clear_seq
    order by m.seq desc limit 1;
-  if exists (select 1 from app.whatsapp_balance_movements m
-              where m.organization_id = v_org and m.kind = 'clear' and m.seq > v_last.seq) then
-    return false;
-  end if;
-  perform app.whatsapp_balance_move(v_org, 'refund', -v_last.amount_agorot, v_last.category, p_ref, null, null, v_last.usage_month);
+  perform app.whatsapp_balance_move(p_org, 'refund', -v_last.amount_agorot, v_last.category, p_ref, null, null, v_last.usage_month);
   update app.whatsapp_usage_months u
      set messages = greatest(u.messages - 1, 0), amount_agorot = greatest(u.amount_agorot + v_last.amount_agorot, 0)
-   where u.organization_id = v_org and u.month = v_last.usage_month and u.category = v_last.category;
+   where u.organization_id = p_org and u.month = v_last.usage_month and u.category = v_last.category;
   return true;
 end;
 $$;
-revoke all on function app.whatsapp_balance_refund(uuid) from public, anon, authenticated, service_role;
+revoke all on function app.whatsapp_balance_refund(uuid, uuid) from public, anon, authenticated, service_role;
 
 -- a business marked deleted, or cancelled (but by BIL-10's own closing step), loses its wallet: one 'clear' movement to 0
 create or replace function app.whatsapp_balance_clear(p_org uuid, p_reason text) returns boolean

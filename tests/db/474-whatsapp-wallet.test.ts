@@ -33,7 +33,8 @@ const balance = (org: string) =>
 const load = (org: string, amount: number) => asAdmin((q) => q("select app.whatsapp_balance_move($1, 'grant', $2, null, null, null, null)", [org, amount]));
 const charge = (org: string, category: string, ref: string) =>
   asAdmin(async (q) => (await one<{ r: string | null }>(q, "select app.whatsapp_balance_charge($1, $2, $3) as r", [org, category, ref])).r);
-const refund = (ref: string) => asAdmin(async (q) => (await one<{ r: boolean }>(q, "select app.whatsapp_balance_refund($1) as r", [ref])).r);
+const refund = (org: string, ref: string) =>
+  asAdmin(async (q) => (await one<{ r: boolean }>(q, "select app.whatsapp_balance_refund($1, $2) as r", [org, ref])).r);
 const setPrice = (category: string, cost: number | null, price: number | null) =>
   asAdmin(async (q) => {
     await q(
@@ -175,10 +176,10 @@ describe("WA-06: the WhatsApp wallet (021492)", () => {
     expect(await charge(org, "marketing", ref)).toBeNull();
     expect(await charge(org, "marketing", ref)).toBeNull();
     expect(await balance(org)).toBe(980);
-    expect(await refund(ref)).toBe(true);
-    expect(await refund(ref)).toBe(false);
+    expect(await refund(org, ref)).toBe(true);
+    expect(await refund(org, ref)).toBe(false);
     expect(await balance(org)).toBe(1000);
-    expect(await refund(randomUUID())).toBe(false);
+    expect(await refund(org, randomUUID())).toBe(false);
     // after a give-back the same ref may be charged again (a later try that went out)
     expect(await charge(org, "marketing", ref)).toBeNull();
     expect(await balance(org)).toBe(980);
@@ -189,9 +190,41 @@ describe("WA-06: the WhatsApp wallet (021492)", () => {
     // cleared after the charge: nothing is given back
     await asAdmin((q) => q("select app.whatsapp_balance_clear($1, 'בדיקה')", [org]));
     expect(await balance(org)).toBe(0);
-    expect(await refund(ref)).toBe(false);
+    expect(await refund(org, ref)).toBe(false);
     expect(await balance(org)).toBe(0);
     expect(await charge(org, "marketing", randomUUID())).toBe("no_balance");
+    // review 3: the ref charged before the clear is refused too, never answered as "already charged"
+    expect(await charge(org, "marketing", ref)).toBe("no_balance");
+    // reloaded: the ref is charged afresh, and given back exactly once
+    await load(org, 1000);
+    expect(await charge(org, "marketing", ref)).toBeNull();
+    expect(await balance(org)).toBe(980);
+    expect(await refund(org, ref)).toBe(true);
+    expect(await refund(org, ref)).toBe(false);
+    expect(await balance(org)).toBe(1000);
+  });
+
+  it("review 2: the same ref in two businesses is charged and given back in each, apart", async () => {
+    const a = await paidOrg("wa06-ref-a");
+    const b = await paidOrg("wa06-ref-b");
+    await setPrice("marketing", 13, 20);
+    await setPrice("utility", 2, 300);
+    await load(a.org, 1000);
+    await load(b.org, 1000);
+    const ref = randomUUID();
+    expect(await charge(a.org, "marketing", ref)).toBeNull();
+    expect(await charge(b.org, "utility", ref)).toBeNull();
+    expect([await balance(a.org), await balance(b.org)]).toEqual([980, 700]);
+    expect(await refund(b.org, ref)).toBe(true);
+    expect([await balance(a.org), await balance(b.org)]).toEqual([980, 1000]);
+    expect(await refund(b.org, ref)).toBe(false);
+    expect(await refund(a.org, ref)).toBe(true);
+    expect([await balance(a.org), await balance(b.org)]).toEqual([1000, 1000]);
+    // a business never gives back another's charge
+    const c = await paidOrg("wa06-ref-c");
+    await load(c.org, 1000);
+    expect(await refund(c.org, ref)).toBe(false);
+    expect(await balance(c.org)).toBe(1000);
   });
 
   it("notices: once at 20% of the last load, once at 0, re-armed by the next load; to active owners only", async () => {
@@ -425,6 +458,19 @@ describe("WA-06: the WhatsApp wallet (021492)", () => {
         ),
       );
       expect(both.code).toBe("23514");
+      // review 1: a wallet request always names its net and its total
+      for (const [net, total] of [["null", "5900"], ["5000", "null"]]) {
+        const missing = await pgError(
+          asAdmin((q) =>
+            q(
+              `insert into app.billing_requests (organization_id, kind, purpose, status, whatsapp_pack_agorot, net_agorot, vat_rate_bp, vat_agorot, total_agorot, provider)
+               values ($1, 'charge', 'whatsapp_pack', 'pending', 5000, ${net}, 1800, 900, ${total}, 'fake')`,
+              [org],
+            ),
+          ),
+        );
+        expect(missing.code).toBe("23514");
+      }
     });
   });
 });

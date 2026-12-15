@@ -87,6 +87,11 @@ export function parseWhatsAppWallet(raw: unknown): WhatsAppWallet | null {
   };
 }
 
+/** Whether the wallet's card is shown: the inbox is in the plan, or the wallet holds (or owes) something (review 5). */
+export function showWhatsAppWallet(w: WhatsAppWallet): boolean {
+  return w.inPlan === true || w.loaded || w.balanceAgorot !== 0;
+}
+
 /** An amount in agorot as shekels, with up to 4 decimals for a price per message (13.5 agorot = ₪0.135). */
 export function shekelText(agorot: number): string {
   const value = Math.abs(agorot) / 100;

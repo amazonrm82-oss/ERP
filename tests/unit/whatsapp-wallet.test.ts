@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { marginText, parsePackAmounts, parsePlatformWhatsAppPrices } from "@/features/whatsapp-wallet/platform";
 import { parseWhatsAppPackQuote, whatsappPurchaseBlockedText } from "@/features/whatsapp-wallet/purchase";
-import { parseWhatsAppWallet, shekelText, WHATSAPP_CATEGORIES, WHATSAPP_SERVICE_OVERDRAFT, whatsappWalletLine } from "@/features/whatsapp-wallet/wallet";
+import { parseWhatsAppWallet, shekelText, showWhatsAppWallet, WHATSAPP_CATEGORIES, WHATSAPP_SERVICE_OVERDRAFT, whatsappWalletLine } from "@/features/whatsapp-wallet/wallet";
 
 // WA-06 (owner (751) א): the WhatsApp wallet's mirrors and parsers
 const migration = () => {
@@ -69,6 +69,11 @@ describe("WA-06: parsing the wallet", () => {
     expect(whatsappWalletLine({ ...w, balanceAgorot: -300 })).toContain("במינוס");
     expect(shekelText(13.5)).toContain("0.135");
     expect(shekelText(5000)).toContain("50");
+    // review 5: shown without the inbox while the wallet holds or owes money
+    expect(showWhatsAppWallet({ ...w, inPlan: false, loaded: false, balanceAgorot: 0 })).toBe(false);
+    expect(showWhatsAppWallet({ ...w, inPlan: false, loaded: true, balanceAgorot: 0 })).toBe(true);
+    expect(showWhatsAppWallet({ ...w, inPlan: false, loaded: false, balanceAgorot: -20 })).toBe(true);
+    expect(showWhatsAppWallet({ ...w, inPlan: true, loaded: false, balanceAgorot: 0 })).toBe(true);
   });
 });
 
