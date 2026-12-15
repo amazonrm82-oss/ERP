@@ -12,24 +12,34 @@
 --   whatsapp_template:punch_card), judged again on every change of the content; one marked template per business, kind and
 --   language (unique index whatsapp_cloud_templates_punch_card_one, 23505). The mark is not content: a submitted or approved
 --   template can be marked or unmarked.
--- * app.whatsapp_sends.automatic (null | 'punch_card', server only): a send the server queued, with no sender
---   (whatsapp_sends_automatic_shape: a utility template to a contact, sent_by null; added not valid here and validated in
---   _punch_card_whatsapp_validate.sql). The composer accepts a send with no sender only with this mark.
+-- * app.whatsapp_sends.automatic (null | 'punch_card') and notice_kind (low | expiry), server only: a send the server
+--   queued, with no sender (whatsapp_sends_automatic_shape: a utility template to a contact, sent_by null, the kind set;
+--   added not valid here and validated in _punch_card_whatsapp_validate.sql). The composer accepts a send with no sender
+--   only with this mark, and refuses it when the template's mark no longer equals its kind.
+-- * public.claim_jobs (021151's body plus one stamp): a message.send claim stamps the channels the worker asked for in
+--   app.message_channels_asked (at most once a minute per channel); app.message_channel_asked(channel) = asked in the
+--   last day. A deployment without a WhatsApp provider never asks for 'whatsapp', so no punch card notice goes there.
+--   Pinned in test 284.
 -- * app.punch_card_whatsapp_template(org, contact, kind) (definer, no grants): the approved, marked utility template with 3
---   variables, in the customer's language (app.template_locale_ok), only while the WhatsApp path can send: the key
---   whatsapp_inbox, a live verified connection with a token (app.whatsapp_send_connection), a loaded wallet with a utility
---   price, and the live contact's phone and first name (a value Meta accepts). Else null.
--- * app.punch_card_notice_template (021467's body): WhatsApp only when the contact PREFERS it and the template above exists
---   (then that Cloud template's id with channel 'whatsapp'); otherwise the preferred channel, then SMS, then email, from the
---   message templates as before (a message template on channel whatsapp is no longer chosen). HEB-07 (685) ב: an English
---   customer reaches WhatsApp only through an English Cloud template, else the first of SMS and email as before.
+--   variables, in the customer's language (app.template_locale_ok), only while the WhatsApp path can send: a worker asked
+--   for the channel (app.message_channel_asked), the key whatsapp_inbox, a live verified connection with a token
+--   (app.whatsapp_send_connection), a loaded wallet with a utility price and room for one utility charge (down to minus
+--   app.whatsapp_service_overdraft()), and the live contact's phone and first name (a value Meta accepts). Else null.
+-- * app.punch_card_notice_template (021467's body): now the SMS and email choice only (the preferred channel, then SMS,
+--   then email, from the message templates as before; a message template on channel whatsapp is no longer chosen).
+-- * app.punch_card_notice_choice(org, contact, kind, card) (definer, no grants): WhatsApp only when the contact PREFERS it,
+--   the template above exists and the card's values can be filled (app.punch_card_whatsapp_values); then that Cloud
+--   template's id with channel 'whatsapp'; else app.punch_card_notice_template. HEB-07 (685) ב: an English customer reaches
+--   WhatsApp only through an English Cloud template, else the first of SMS and email as before. Read by
+--   app.send_punch_card_alerts, app.punch_card_notice_targets (021183's body) and app.punch_card_customer_notices_english.
 -- * app.punch_card_whatsapp_values(org, card, contact, kind, language) (definer, no grants): the three values from the card,
 --   judged by app.whatsapp_variable_ok, put in English for an English template (app.message_values_english); null = cannot.
 -- * app.punch_card_whatsapp_enqueue (definer, no grants): one message.send (payload {channel whatsapp, contact_id,
 --   message_type punch_card_notice, punch_card_id, event_at}, ids only) and its send row (kind template, category utility,
 --   sent_by null, automatic 'punch_card').
 -- * app.send_punch_card_alerts (021183's body): a WhatsApp choice goes through the enqueue above, never through
---   app.message_template_sendable / app.message_send_refused (no owners' notice).
+--   app.message_template_sendable / app.message_send_refused (no owners' notice); an enqueue that makes no job falls back
+--   to the SMS and email choice.
 -- * public.whatsapp_job_compose (021498's body): the sender check holds for a person's send only; an automatic punch card send
 --   is judged as PKG-03's FUTURE SENDER: the payload's type and card, the card re-read (active, held or paid for by the job's
 --   contact, not past its last day), the punch_cards key, the business's customer-messages switch, the template still marked;
@@ -63,17 +73,147 @@ comment on column public.whatsapp_cloud_templates.punch_card_kind is
 -- An automatic send has no sender, only a mark
 -- ----------------------------------------------------------------------------
 alter table app.whatsapp_sends add column if not exists automatic text;
+-- review 4: the notice's kind (low | expiry), so the composer refuses when the template's mark no longer equals it
+alter table app.whatsapp_sends add column if not exists notice_kind text;
 do $$
 begin
   if not exists (select 1 from pg_constraint where conname = 'whatsapp_sends_automatic_shape'
                   and conrelid = 'app.whatsapp_sends'::regclass) then
     alter table app.whatsapp_sends add constraint whatsapp_sends_automatic_shape
-      check (automatic is null
-             or (automatic = 'punch_card' and kind = 'template' and category = 'utility' and sent_by is null
-                 and contact_id is not null and lead_id is null)) not valid;
+      check ((automatic is null and notice_kind is null)
+             or (automatic = 'punch_card' and notice_kind in ('low', 'expiry') and kind = 'template' and category = 'utility'
+                 and sent_by is null and contact_id is not null and lead_id is null)) not valid;
   end if;
 end;
 $$;
+
+-- ----------------------------------------------------------------------------
+-- Review 3: the message channels a worker has a provider for. public.claim_jobs stamps the channels it was asked for
+-- (p_channels of a message.send claim), at most once a minute per channel; a channel asked in the last day is "asked"
+-- ----------------------------------------------------------------------------
+create table if not exists app.message_channels_asked (
+  channel       text primary key check (channel in ('email', 'sms', 'whatsapp')),
+  last_asked_at timestamptz not null
+);
+alter table app.message_channels_asked enable row level security;
+revoke all on app.message_channels_asked from public, anon, authenticated, service_role;
+-- one row per channel, made here, so a claim only updates (never "asked" until a worker asks)
+insert into app.message_channels_asked (channel, last_asked_at)
+values ('email', 'epoch'), ('sms', 'epoch'), ('whatsapp', 'epoch')
+on conflict (channel) do nothing;
+
+create or replace function app.message_channel_asked(p_channel text) returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select exists (select 1 from app.message_channels_asked a
+                  where a.channel = p_channel and a.last_asked_at > now() - interval '1 day')
+$$;
+revoke all on function app.message_channel_asked(text) from public, anon, authenticated, service_role;
+
+-- ----------------------------------------------------------------------------
+-- public.claim_jobs: 021151's body plus the channels stamp (review 3)
+-- ----------------------------------------------------------------------------
+create or replace function public.claim_jobs(p_kinds text[], p_limit integer default 20, p_lease_seconds integer default 120,
+                                             p_channels text[] default null)
+returns jsonb
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_limit integer := least(greatest(coalesce(p_limit, 20), 1), 100);
+  v_lease interval := make_interval(secs => least(greatest(coalesce(p_lease_seconds, 120), 30), 900));
+  v_result jsonb;
+begin
+  if p_kinds is null or cardinality(p_kinds) = 0 then
+    return '[]'::jsonb;
+  end if;
+
+  -- a worker asked for these kinds now (app.job_wake_kinds wakes it every minute for them); at most once a minute
+  -- per kind, and never waiting on another worker's open claim (skip locked)
+  update app.job_kind_seen s set last_claimed_at = now()
+   where s.kind in (select x.kind from app.job_kind_seen x
+                     where x.kind = any (p_kinds)
+                       and (x.last_claimed_at is null or x.last_claimed_at < now() - interval '1 minute')
+                     for update skip locked);
+
+  -- PKG-03 (773) ג review 3: the message channels this worker has a provider for, at most once a minute per channel
+  if 'message.send' = any (p_kinds) and p_channels is not null then
+    -- (the three rows exist; never waiting on another worker's open claim, as the kinds above)
+    update app.message_channels_asked a set last_asked_at = now()
+     where a.channel in (select x.channel from app.message_channels_asked x
+                          where x.channel = any (p_channels) and x.last_asked_at < now() - interval '1 minute'
+                          for update skip locked);
+  end if;
+
+  -- a lease that ran out on the last try: the job is dead
+  update app.jobs j
+     set status = 'dead', lease_id = null, locked_until = null, finished_at = now(),
+         last_error = 'lease expired'
+   where j.id in (select x.id from app.jobs x
+                   where x.status = 'running' and x.locked_until < now()
+                     and x.attempts >= app.job_max_attempts() and x.kind = any (p_kinds)
+                     and app.job_channel_asked(x.kind, x.payload, p_channels)
+                   for update skip locked);
+
+  with orgs as (
+    select j.organization_id, min(j.next_run_at) as first_at
+      from app.jobs j
+     where j.kind = any (p_kinds)
+       and ((j.status in ('queued', 'failed') and j.next_run_at <= now())
+            or (j.status = 'running' and j.locked_until < now()))
+       -- never past the last try (review L-b): such a job never takes a place another business's or job's turn needs
+       and j.attempts < app.job_max_attempts()
+       -- MSG-01: a message of a channel the worker has no provider for is not claimed; it waits, uncounted
+       and app.job_channel_asked(j.kind, j.payload, p_channels)
+     group by j.organization_id
+     order by first_at
+     limit 500
+  ), cand as (
+    select c.id, c.rn, c.next_run_at
+      from orgs o
+      cross join lateral (
+        select j.id, j.next_run_at, row_number() over (order by j.next_run_at, j.id) as rn
+          from app.jobs j
+         where j.organization_id = o.organization_id
+           and j.kind = any (p_kinds)
+           and ((j.status in ('queued', 'failed') and j.next_run_at <= now())
+                or (j.status = 'running' and j.locked_until < now()))
+           and j.attempts < app.job_max_attempts()
+           and app.job_channel_asked(j.kind, j.payload, p_channels)
+         order by j.next_run_at, j.id
+         limit v_limit
+      ) c
+  ), picked as (
+    select j.id, c.rn, c.next_run_at as due_at
+      from app.jobs j
+      join cand c on c.id = j.id
+     where ((j.status in ('queued', 'failed') and j.next_run_at <= now())
+            or (j.status = 'running' and j.locked_until < now()))
+       -- never past the last try: a job the dead-on-last-try update skipped (locked) waits for the next claim
+       and j.attempts < app.job_max_attempts()
+       and app.job_channel_asked(j.kind, j.payload, p_channels)
+     order by c.rn, c.next_run_at, c.id
+     limit v_limit
+     for update of j skip locked
+  ), claimed as (
+    update app.jobs j
+       set status = 'running', attempts = j.attempts + 1, lease_id = gen_random_uuid(),
+           locked_until = now() + v_lease, started_at = now()
+      from picked p
+     where j.id = p.id
+    returning j.id, j.lease_id, j.kind, j.organization_id, j.payload, j.attempts, p.rn, p.due_at
+  )
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'id', c.id, 'lease', c.lease_id, 'kind', c.kind, 'organization_id', c.organization_id,
+           'payload', c.payload, 'attempt', c.attempts) order by c.rn, c.due_at, c.id), '[]'::jsonb)
+    into v_result
+    from claimed c;
+  return v_result;
+end;
+$$;
+revoke all on function public.claim_jobs(text[], integer, integer, text[]) from public, anon, authenticated;
+grant execute on function public.claim_jobs(text[], integer, integer, text[]) to service_role;
 
 -- ----------------------------------------------------------------------------
 -- app.whatsapp_cloud_templates_guard: 021498's body plus the punch card mark's rule
@@ -205,38 +345,30 @@ as $$
      and nullif(btrim(coalesce(c.phone_e164, '')), '') is not null
      and nullif(btrim(coalesce(c.first_name, '')), '') is not null
      and app.whatsapp_variable_ok(btrim(c.first_name))
+     -- review 3: a worker has a WhatsApp provider (it asked for the channel in the last day)
+     and app.message_channel_asked('whatsapp')
      and coalesce(app.org_has_feature(p_org, 'whatsapp_inbox'), false)
      and app.whatsapp_send_connection(p_org) is not null
-     and exists (select 1 from app.whatsapp_balances b where b.organization_id = p_org and b.loaded_at is not null)
-     and exists (select 1 from app.whatsapp_prices p where p.category = 'utility' and p.price_agorot is not null)
+     -- review 1: a loaded wallet with room for one utility charge (utility goes down to minus the service overdraft)
+     and exists (select 1 from app.whatsapp_balances b
+                   join app.whatsapp_prices p on p.category = 'utility' and p.price_agorot is not null
+                  where b.organization_id = p_org and b.loaded_at is not null
+                    and b.balance_agorot - p.price_agorot >= -app.whatsapp_service_overdraft())
    order by t.created_at, t.id
    limit 1
 $$;
 revoke all on function app.punch_card_whatsapp_template(uuid, uuid, text) from public, anon, authenticated, service_role;
 
 -- ----------------------------------------------------------------------------
--- app.punch_card_notice_template: 021467's body; WhatsApp only through an approved Cloud template the contact can get
+-- app.punch_card_notice_template: 021467's body, the SMS and email choice only (a message template on WhatsApp is not sent:
+-- Meta needs its own approval; app.punch_card_notice_choice adds the business's Cloud template)
 -- ----------------------------------------------------------------------------
 create or replace function app.punch_card_notice_template(p_org uuid, p_contact uuid, p_kind text)
-returns table(template_id uuid, channel text)
-language plpgsql stable security definer
-set search_path = ''
-as $$
-declare
-  v_wa uuid;
-begin
-  -- (773) ג: WhatsApp when the contact prefers it and the business's approved template of the kind can go to them
-  if exists (select 1 from public.contacts c
-              where c.organization_id = p_org and c.id = p_contact and c.deleted_at is null
-                and c.preferred_channel = 'whatsapp') then
-    v_wa := app.punch_card_whatsapp_template(p_org, p_contact, p_kind);
-    if v_wa is not null then
-      return query select v_wa, 'whatsapp'::text;
-      return;
-    end if;
-  end if;
-  -- else the message templates, SMS and email (a message template on WhatsApp is not sent: Meta needs its own approval)
-  return query
+ RETURNS TABLE(template_id uuid, channel text)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
   select t.id, t.channel
     from public.contacts c
     cross join lateral (
@@ -259,10 +391,39 @@ begin
               and nullif(btrim(case when f.ch = 'email' then c.email else c.phone_e164 end), '') is not null
               and (f.ch <> 'sms' or app.sms_channel_open(p_org))))
    order by o.ord, (t.locale = 'en') desc, t.created_at, t.id
-   limit 1;
+   limit 1
+$function$;
+revoke all on function app.punch_card_notice_template(uuid, uuid, text) from public, anon, authenticated, service_role;
+
+-- ----------------------------------------------------------------------------
+-- The choice for one card and person: the business's approved WhatsApp template when the contact prefers WhatsApp and it
+-- can be sent with the card's values now (review 2: the same values the enqueue fills), else SMS and email
+-- ----------------------------------------------------------------------------
+create or replace function app.punch_card_notice_choice(p_org uuid, p_contact uuid, p_kind text, p_card uuid)
+returns table(template_id uuid, channel text)
+language plpgsql stable security definer
+set search_path = ''
+as $$
+declare
+  v_wa uuid;
+  v_language text;
+begin
+  if exists (select 1 from public.contacts c
+              where c.organization_id = p_org and c.id = p_contact and c.deleted_at is null
+                and c.preferred_channel = 'whatsapp') then
+    v_wa := app.punch_card_whatsapp_template(p_org, p_contact, p_kind);
+    if v_wa is not null then
+      select t.language into v_language from public.whatsapp_cloud_templates t where t.organization_id = p_org and t.id = v_wa;
+      if app.punch_card_whatsapp_values(p_org, p_card, p_contact, p_kind, v_language) is not null then
+        return query select v_wa, 'whatsapp'::text;
+        return;
+      end if;
+    end if;
+  end if;
+  return query select nt.template_id, nt.channel from app.punch_card_notice_template(p_org, p_contact, p_kind) nt;
 end;
 $$;
-revoke all on function app.punch_card_notice_template(uuid, uuid, text) from public, anon, authenticated, service_role;
+revoke all on function app.punch_card_notice_choice(uuid, uuid, text, uuid) from public, anon, authenticated, service_role;
 
 -- ----------------------------------------------------------------------------
 -- The automatic send: the job (ids only) and its send row
@@ -293,8 +454,9 @@ begin
   v_job := app.enqueue_job(p_org, 'message.send',
                            jsonb_build_object('channel', 'whatsapp', 'contact_id', p_contact, 'message_type', 'punch_card_notice',
                                               'punch_card_id', p_card, 'event_at', p_event_at));
-  insert into app.whatsapp_sends (job_id, organization_id, contact_id, kind, template_id, variables, category, sent_by, automatic)
-  values (v_job, p_org, p_contact, 'template', v_tpl.id, v_vars, 'utility', null, 'punch_card');
+  insert into app.whatsapp_sends (job_id, organization_id, contact_id, kind, template_id, variables, category, sent_by, automatic,
+                                  notice_kind)
+  values (v_job, p_org, p_contact, 'template', v_tpl.id, v_vars, 'utility', null, 'punch_card', p_kind);
   return v_job;
 end;
 $$;
@@ -522,16 +684,24 @@ begin
       v_problem := null;
       v_job := null;
       select nt.template_id, nt.channel into v_template, v_channel
-        from app.punch_card_notice_template(v_row.organization_id, v_target, v_kind) nt;
+        from app.punch_card_notice_choice(v_row.organization_id, v_target, v_kind, v_row.card_id) nt;
       if v_template is not null and v_channel = 'whatsapp' then
-        -- (773) ג: the business's approved Cloud template (the chooser picked it only when it can go): the job and its send
+        -- (773) ג: the business's approved Cloud template (the choice picked it only when it can go): the job and its send
         -- row; nothing is told to the owners
         v_event_day := case when v_kind = 'expiry' then v_row.expires_on
                             else least(v_row.expires_on, v_row.today + 7) end;
         v_job := app.punch_card_whatsapp_enqueue(
           v_row.organization_id, v_target, v_row.card_id, v_kind, v_template,
           to_char(((v_event_day + 1)::timestamp at time zone v_row.zone) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'));
-      elsif v_template is not null then
+        -- review 2: no job made = the SMS and email choice, never a notice marked done with nothing queued
+        v_template := null;
+        v_channel := null;
+        if v_job is null then
+          select nt.template_id, nt.channel into v_template, v_channel
+            from app.punch_card_notice_template(v_row.organization_id, v_target, v_kind) nt;
+        end if;
+      end if;
+      if v_template is not null then
         v_problem := app.message_template_sendable(v_row.organization_id, v_template);
         if v_problem is null then
           -- review finding 1: every message ends; held past its event (no provider for the channel, a pause) it is
@@ -580,6 +750,51 @@ begin
 end;
 $$;
 revoke all on function app.send_punch_card_alerts(uuid[]) from public, anon, authenticated, service_role;
+
+-- ----------------------------------------------------------------------------
+-- app.punch_card_notice_targets: 021183's body; the holder is reachable by app.punch_card_notice_choice
+-- ----------------------------------------------------------------------------
+create or replace function app.punch_card_notice_targets(p_org uuid, p_card uuid, p_kind text) returns uuid[]
+language plpgsql stable security definer
+set search_path = ''
+as $$
+declare
+  v_holder uuid;
+  v_payer uuid;
+  v_paid_by_other boolean;
+  v_to text;
+begin
+  select c.contact_id,
+         case when c.payer_contact_id is distinct from c.contact_id
+                   and exists (select 1 from public.contacts p where p.organization_id = c.organization_id
+                                  and p.id = c.payer_contact_id and p.deleted_at is null)
+              then c.payer_contact_id end,
+         (c.payer_contact_id is not null and c.payer_contact_id is distinct from c.contact_id) or c.payer_company_id is not null
+    into v_holder, v_payer, v_paid_by_other
+    from public.punch_cards c where c.organization_id = p_org and c.id = p_card;
+  if v_holder is null then
+    return '{}';
+  end if;
+  select s.notices_to into v_to from public.punch_card_alert_settings s where s.organization_id = p_org;
+  -- review finding 3: "payer only" on a card someone else paid for never falls back to the holder: no live payer contact
+  -- (a company paid, or the payer is gone) = no message
+  if coalesce(v_to, 'both') = 'payer' and v_paid_by_other then
+    return case when v_payer is null then '{}'::uuid[] else array[v_payer] end;
+  end if;
+  if v_payer is null then
+    return array[v_holder];
+  end if;
+  -- (773) ג review 2: the same choice the job makes (WhatsApp only when it can be sent with this card's values)
+  if exists (select 1 from app.punch_card_notice_choice(p_org, v_holder, p_kind, p_card)) then
+    return array[v_holder, v_payer];
+  end if;
+  return array[v_payer];
+end;
+$$;
+revoke all on function app.punch_card_notice_targets(uuid, uuid, text) from public, anon, authenticated, service_role;
+
+-- ----------------------------------------------------------------------------
+-- app.order_lines_check: the body of 020595, plus the recipient's set-null (like a price list's)
 
 -- ----------------------------------------------------------------------------
 -- public.whatsapp_job_compose: 021498's body; an automatic punch card send judged as PKG-03's sender
@@ -770,13 +985,18 @@ begin
       -- held or paid for by that contact, not past its last day; the key and the business's switch; the template still
       -- marked; the values filled again from the card now
       if v_send.automatic = 'punch_card' then
+        -- review 4: the template still carries the notice's own kind
         if (v_job.payload ->> 'message_type') is distinct from 'punch_card_notice'
-           or v_contact is null or v_tpl.punch_card_kind is null then
+           or v_contact is null or v_tpl.punch_card_kind is null
+           or v_tpl.punch_card_kind is distinct from v_send.notice_kind then
           v_refusal := 'template_changed';
           exit judge;
         end if;
-        select * into v_card from public.punch_cards c
-         where c.organization_id = v_org.id and c.id::text = (v_job.payload ->> 'punch_card_id');
+        -- review 6: by the primary key (the payload's id checked first)
+        if (v_job.payload ->> 'punch_card_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+          select * into v_card from public.punch_cards c
+           where c.organization_id = v_org.id and c.id = (v_job.payload ->> 'punch_card_id')::uuid;
+        end if;
         if v_card.id is null or v_card.status <> 'active'
            or (v_card.contact_id is distinct from v_contact and v_card.payer_contact_id is distinct from v_contact)
            or (v_card.expires_on is not null
@@ -792,7 +1012,7 @@ begin
           v_refusal := 'messages_off';
           exit judge;
         end if;
-        v_send.variables := app.punch_card_whatsapp_values(v_org.id, v_card.id, v_contact, v_tpl.punch_card_kind, v_tpl.language);
+        v_send.variables := app.punch_card_whatsapp_values(v_org.id, v_card.id, v_contact, v_send.notice_kind, v_tpl.language);
         if v_send.variables is null then
           v_refusal := 'card_changed';
           exit judge;
@@ -900,7 +1120,7 @@ begin
     case when v_card.payer_contact_id is distinct from v_card.contact_id then v_card.payer_contact_id end]
   loop
     continue when v_target is null;
-    continue when exists (select 1 from app.punch_card_notice_template(new.organization_id, v_target, new.kind));
+    continue when exists (select 1 from app.punch_card_notice_choice(new.organization_id, v_target, new.kind, new.card_id));
     perform app.english_template_tell(new.organization_id, array['punch_card_' || new.kind], 'punch_card_' || new.kind,
                                       array['sms', 'email'], app.sms_channel_open(new.organization_id),
                                       v_target, null, null, true);

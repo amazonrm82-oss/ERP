@@ -19,7 +19,7 @@ const envelope = (body: string) => `ps1.1.AAAAAAAAAAAAAAAA.${body}.BBBBBBBBBBBBB
 const REVIEWED_MD5: Record<string, string> = {
   // PKG-03 on WhatsApp (owner (773) ג, _punch_card_whatsapp.sql): an automatic punch card send judged as PKG-03's sender;
   // changed, needs a fresh review
-  "whatsapp_job_compose(uuid,uuid)": "398b49001753db4426049dc5f2b07d15",
+  "whatsapp_job_compose(uuid,uuid)": "2207debd6d2373143a68bf4f3c984eeb",
   "app.whatsapp_usage_give_back(uuid)": "230024e48008728d3aae95e014d77574",
   "app.whatsapp_send_connection(uuid)": "31d746cd53722788d992696779992437",
   "app.whatsapp_window_until(uuid,uuid,uuid)": "e5ae0e1e92ff83720cf3fb79c9351a4a",
@@ -41,9 +41,11 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.whatsapp_record_connection(uuid,uuid,uuid)": "01922c320eab8ca5daefd3487e891da5",
   "app.message_move_waiting(uuid,uuid,timestamp with time zone,text,text,text)": "8a572f837528fd869a51665619132744",
   // owner (773) ג: the automatic punch card send (new, needs a fresh review)
-  "app.punch_card_whatsapp_enqueue(uuid,uuid,uuid,text,uuid,text)": "61ea4caf076c5169160c9d7f7f78b004",
+  "app.punch_card_whatsapp_enqueue(uuid,uuid,uuid,text,uuid,text)": "6cfbee36379452633478cbdc04ada064",
   "app.punch_card_whatsapp_values(uuid,uuid,uuid,text,text)": "15d448b5ededd882e9e9510a49df618c",
-  "app.punch_card_whatsapp_template(uuid,uuid,text)": "2bd8d60fb6cb1a02c34920aa303553cd",
+  "app.punch_card_whatsapp_template(uuid,uuid,text)": "415bab0267eae480e532088fc4def444",
+  "app.punch_card_notice_choice(uuid,uuid,text,uuid)": "b60f8a5a928ed0e9d1590e4b061fdaec",
+  "app.message_channel_asked(text)": "47f489f4a80f51eb8ec2abb0f5d05433",
 };
 
 /**
@@ -604,7 +606,9 @@ describe("WhatsApp outbound (WA-03, WA-04)", () => {
                               'app.message_move_waiting(uuid, uuid, timestamptz, text, text, text)'::regprocedure,
                               'app.punch_card_whatsapp_enqueue(uuid, uuid, uuid, text, uuid, text)'::regprocedure,
                               'app.punch_card_whatsapp_values(uuid, uuid, uuid, text, text)'::regprocedure,
-                              'app.punch_card_whatsapp_template(uuid, uuid, text)'::regprocedure)`,
+                              'app.punch_card_whatsapp_template(uuid, uuid, text)'::regprocedure,
+                              'app.punch_card_notice_choice(uuid, uuid, text, uuid)'::regprocedure,
+                              'app.message_channel_asked(text)'::regprocedure)`,
           )
         ).rows,
     );

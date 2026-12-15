@@ -49,7 +49,7 @@ describe("punch card notices on WhatsApp (PKG-03, owner (773) ג)", () => {
       (
         await q<{ id: string; payload: Answer; send: Answer | null }>(
           `select j.id, j.payload,
-                  (select jsonb_build_object('automatic', s.automatic, 'sent_by', s.sent_by, 'kind', s.kind, 'category', s.category,
+                  (select jsonb_build_object('automatic', s.automatic, 'notice_kind', s.notice_kind, 'sent_by', s.sent_by, 'kind', s.kind, 'category', s.category,
                                              'template_id', s.template_id, 'variables', s.variables)
                      from app.whatsapp_sends s where s.job_id = j.id) as send
              from app.jobs j where j.organization_id = $1 and j.payload ->> 'contact_id' = $2 order by j.created_at, j.id`,
@@ -142,6 +142,8 @@ describe("punch card notices on WhatsApp (PKG-03, owner (773) ג)", () => {
          on conflict (category) do update set price_agorot = excluded.price_agorot`,
       );
     });
+    // review 3: a worker with a WhatsApp provider asked for the channel (claim_jobs stamps it)
+    await asService((q) => q("select public.claim_jobs(array['message.send'], 1, 120, array['whatsapp'])"));
     // the job's first look at the business seeds the SMS notices and starts its alerts
     await run();
   });
@@ -207,6 +209,7 @@ describe("punch card notices on WhatsApp (PKG-03, owner (773) ג)", () => {
     expect(got[0].payload).not.toHaveProperty("template_id");
     expect(got[0].send).toEqual({
       automatic: "punch_card",
+      notice_kind: "low",
       sent_by: null,
       kind: "template",
       category: "utility",
@@ -287,6 +290,98 @@ describe("punch card notices on WhatsApp (PKG-03, owner (773) ג)", () => {
     expect(got[0].send).toMatchObject({ template_id: enTpl, variables: ["Tom", "כרטיסיית יוגה", "1 entry left"] });
   });
 
+  const queuedWa = async (first: string) => {
+    const c = await contact({ first });
+    const id = await card(c);
+    await addEntry(id);
+    await run();
+    const got = await jobs(c);
+    expect(got.map((j) => j.payload.channel)).toEqual(["whatsapp"]);
+    return { contact: c, card: id, job: got[0].id };
+  };
+
+  it("review 1, 3: no room for a utility charge, or no worker asking for WhatsApp, = SMS", async () => {
+    // a price above what the wallet holds plus the overdraft
+    await asAdmin((q) => q("update app.whatsapp_prices set price_agorot = 100000 where category = 'utility'"));
+    const poor = await contact({ first: "עני" });
+    await addEntry(await card(poor));
+    await run();
+    expect((await jobs(poor)).map((j) => j.payload.channel)).toEqual(["sms"]);
+    await asAdmin((q) => q("update app.whatsapp_prices set price_agorot = 20 where category = 'utility'"));
+    // no worker asked for the channel in the last day
+    await asAdmin((q) => q("update app.message_channels_asked set last_asked_at = now() - interval '2 days' where channel = 'whatsapp'"));
+    const unasked = await contact({ first: "שקט" });
+    await addEntry(await card(unasked));
+    await run();
+    expect((await jobs(unasked)).map((j) => j.payload.channel)).toEqual(["sms"]);
+    await asService((q) => q("select public.claim_jobs(array['message.send'], 1, 120, array['whatsapp'])"));
+    expect(await asAdmin(async (q) => (await one<{ a: boolean }>(q, "select app.message_channel_asked('whatsapp') as a")).a)).toBe(true);
+  });
+
+  it("review 2: a card whose values cannot be filled goes by SMS, and the notice row keeps its job", async () => {
+    const odd = await contact({ first: "רוני" });
+    const id = await card(odd);
+    // four spaces in a row: a value Meta refuses
+    await asAdmin((q) => q("update public.punch_cards set name = 'יוגה    מתקדמת' where id = $1", [id]));
+    expect(
+      await asAdmin(async (q) => (await one<{ j: string | null }>(q, "select app.punch_card_whatsapp_enqueue($1, $2, $3, 'low', $4, null) as j", [org, odd, id, low])).j),
+    ).toBeNull();
+    await addEntry(id);
+    await run();
+    expect((await jobs(odd)).map((j) => j.payload.channel)).toEqual(["sms"]);
+    const row = await asAdmin(async (q) => one<{ job: string | null }>(q, "select job_id as job from app.punch_card_customer_notices where card_id = $1 and kind = 'low'", [id]));
+    expect(row.job).not.toBeNull();
+  });
+
+  it("review 7: pause, a business that cannot write, a card past its last day and a changed mark are refused at compose", async () => {
+    const a = await queuedWa("עדי");
+    await asAdmin((q) => q("insert into public.org_sending_pauses (organization_id, paused, reason) values ($1, true, 'בדיקה') on conflict (organization_id) do update set paused = true", [org]));
+    expect(await compose(await claim(a.job))).toEqual({ refused: "paused" });
+    await asAdmin((q) => q("update public.org_sending_pauses set paused = false, reason = null where organization_id = $1", [org]));
+    const b = await queuedWa("בר");
+    await asAdmin((q) => q("update public.organizations set status = 'read_only' where id = $1", [org]));
+    expect(await compose(await claim(b.job))).toEqual({ refused: "not_writable" });
+    await asAdmin((q) => q("update public.organizations set status = 'active' where id = $1", [org]));
+    const c = await queuedWa("חן");
+    await asAdmin((q) => q("update public.punch_cards set expires_on = (now() at time zone $2)::date - 1 where id = $1", [c.card, zone]));
+    expect(await compose(await claim(c.job))).toEqual({ refused: "card_changed" });
+    // the template now marked for the other kind
+    const d = await queuedWa("דנה");
+    expect(await mark(owner, low, "expiry")).toBe(1);
+    expect(await compose(await claim(d.job))).toEqual({ refused: "template_changed" });
+    expect(await mark(owner, low, "low")).toBe(1);
+  });
+
+  it("an expiry notice on WhatsApp, and a notice to the payer", async () => {
+    const exp = await template(owner, { name: "punch_expiry", body: "שלום {{1}}, הכרטיסייה {{2}} בתוקף עד {{3}}." });
+    expect(await mark(owner, exp, "expiry")).toBe(1);
+    expect(await submit(exp)).toMatchObject({ status: "approved" });
+    const holder = await contact({ first: "יעל" });
+    const id = await card(holder);
+    await asAdmin((q) =>
+      q("update public.punch_cards set activated_at = now() - interval '60 days', expires_on = (now() at time zone $2)::date + 5 where id = $1", [id, zone]),
+    );
+    await run();
+    const got = await jobs(holder);
+    expect(got.map((j) => j.payload.channel)).toEqual(["whatsapp"]);
+    const day = await asAdmin(async (q) => (await one<{ d: string }>(q, "select app.sms_hebrew_date((now() at time zone $1)::date + 5, false) as d", [zone])).d);
+    expect(got[0].send).toMatchObject({ notice_kind: "expiry", template_id: exp, variables: ["יעל", "כרטיסיית יוגה", day] });
+    expect(await compose(await claim(got[0].id))).toMatchObject({ template_name: "punch_expiry", variables: ["יעל", "כרטיסיית יוגה", day] });
+
+    // a card another contact paid for: the payer (who prefers WhatsApp) gets the notice too, and the composer accepts the payer
+    const holder2 = await contact({ first: "מאיה", preferred: "sms" });
+    const payer = await contact({ first: "אבא" });
+    const id2 = await card(holder2);
+    await asAdmin((q) => q("update public.punch_cards set payer_contact_id = $2 where id = $1", [id2, payer]));
+    await addEntry(id2);
+    await run();
+    expect((await jobs(holder2)).map((j) => j.payload.channel)).toEqual(["sms"]);
+    const paid = await jobs(payer);
+    expect(paid.map((j) => j.payload.channel)).toEqual(["whatsapp"]);
+    expect(paid[0].send).toMatchObject({ variables: ["אבא", "כרטיסיית יוגה", "נשארה כניסה אחת"] });
+    expect(await compose(await claim(paid[0].id))).toMatchObject({ kind: "template", variables: ["אבא", "כרטיסיית יוגה", "נשארה כניסה אחת"] });
+  });
+
   it("nothing crosses businesses; the new functions reach no client role; the send row's shape holds", async () => {
     // another business's template is never chosen
     expect(
@@ -298,12 +393,12 @@ describe("punch card notices on WhatsApp (PKG-03, owner (773) ג)", () => {
       (
         await q<{ name: string; acl: string | null }>(
           `select p.oid::regprocedure::text as name, array_to_string(p.proacl, ',') as acl from pg_proc p
-            where p.proname in ('punch_card_whatsapp_template', 'punch_card_whatsapp_values', 'punch_card_whatsapp_enqueue', 'punch_card_notice_template')
+            where p.proname in ('punch_card_whatsapp_template', 'punch_card_whatsapp_values', 'punch_card_whatsapp_enqueue', 'punch_card_notice_template', 'punch_card_notice_choice', 'message_channel_asked')
               and p.pronamespace = 'app'::regnamespace`,
         )
       ).rows,
     );
-    expect(acl).toHaveLength(4);
+    expect(acl).toHaveLength(6);
     for (const r of acl) expect(r.acl ?? "", r.name).not.toMatch(/(anon|authenticated|service_role)=/);
     // automatic only for a utility template to a contact with no sender
     expect(

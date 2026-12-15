@@ -17,7 +17,9 @@ const setKey = (value: string | null) =>
 // md5 of the worker's three functions as reviewed: body, security definer, settings and arguments (see the (55) test)
 const REVIEWED_MD5 = {
   // MSG-01 (021151): p_channels, a channel without a provider is not claimed (rechecked: three independent reviews, 3 November 2026)
-  claim_jobs: "3f6b474aca13963df4616cfd19e20010",
+  // PKG-03 on WhatsApp (owner (773) ג, _punch_card_whatsapp.sql): a message.send claim stamps the channels it was asked for in
+  // app.message_channels_asked (at most once a minute, skip locked); changed, needs a fresh review
+  claim_jobs: "93825fd39ab7825324577dc91105f26c",
   // MSG-03 (021152): three optional arguments, the provider's receipt and the message outcome kept on the job
   // (rechecked: three independent reviews, 3 November 2026)
   finish_job: "058e58191682d7520d64729e26adbd91",
