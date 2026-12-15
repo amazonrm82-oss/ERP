@@ -666,7 +666,7 @@ and build this CRM here instead. The old code is preserved on the branch
    `app.whatsapp_drop_days`, one `app.platform_log` line `whatsapp.dropped` (pg_cron `crm-whatsapp-drops`). Fake provider only
    (`WHATSAPP_PROVIDER`). Pinned by md5 in test 473. In the eslint allow-list. The advisor's findings on the new app tables are expected.
    In use (WA-03 outbound / WA-04, owner 15 December 2026, answers (760) א, (761) א, (762) א, (767) ב, (768) ב, (770) ב, (771) א;
-   migrations 021498 and 021499 (021499 validates `jobs_cap_wait_known`, `whatsapp_messages_integration_fk`, `whatsapp_messages_from_e164`);
+   migrations 021498 and 021499 (021499 validates `jobs_cap_wait_known`, `whatsapp_messages_integration_fk`, `whatsapp_messages_from_e164`; 021498 applied by the lead in nine statement-boundary parts, both md5 checked (28 functions) 15 December 2026);
    an independent review and two delta reviews): the OPS-04 worker (same route and secret) sends WhatsApp through the Cloud adapter
    (`src/features/messaging/providers/whatsapp-cloud.ts`, `MESSAGING_PROVIDER_WHATSAPP=whatsapp_cloud`, fake only through
    `WHATSAPP_PROVIDER`) and calls with the service key only `public.whatsapp_job_compose()` (service_role, the live lease, stamped once
