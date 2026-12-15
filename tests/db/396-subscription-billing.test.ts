@@ -19,8 +19,10 @@ type Answer = Record<string, unknown>;
 // only by Mexuz staff; the webhook charges nothing). Values filled by the writer of 021345-021348; needs the lead's review.
 const REVIEWED_MD5: Record<string, string> = {
   // SMS-04 / BIL-13 (021385, owner (510) א): one line, a pack's charge refused 'billing:closed' when
-  // app.billing_sms_pack_refusal no longer holds; needs a fresh review
-  "public.billing_claim": "1f16d91e79b87aab480ba0cb4095ae5d",
+  // app.billing_sms_pack_refusal no longer holds. WA-06 (021492, owner (751) א): one more line, a WhatsApp wallet pack's
+  // charge refused 'billing:closed' when app.billing_whatsapp_pack_refusal no longer holds; rechecked: nothing else changed;
+  // needs a delta review
+  "public.billing_claim": "af9f74b46c34b375be79bc80fee1348d",
   "public.billing_record": "9f25f1d7f01d0f336f7737092e4ebbe2",
   // RVW-141 (021395): token.saved for a setup request is refused (the request ends failed) when the request is more than
   // an hour old or its requester is no longer an active owner; rechecked: nothing else in the body changed, the token is
@@ -29,10 +31,15 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.billing_job_request": "31a45c29623fc4252bd87e2792095073",
   // SMS-04 / BIL-13 (021385, owner (510) א): a paid pack grants its segments once (app.billing_sms_grants,
   // app.sms_balance_move 'purchase') and never reopens the business; needs a fresh review
-  "app.billing_apply_paid": "59fbce5d0576c4980736b160c2121669",
+  // WA-06 (021492): a paid WhatsApp wallet pack loads once (app.billing_whatsapp_grants, app.whatsapp_balance_move
+  // 'purchase') and never reopens the business; rechecked: the subscription branches, the invoice and the SMS pack branch are
+  // unchanged; needs a delta review
+  "app.billing_apply_paid": "22bab9db6e253f511d8a781f2d4dc966",
   // SMS-04 / BIL-13 (021385, the lead's review): a failed, ours-failed or unclear SMS pack charge tells the owners in a
   // pack's own words (three new branches before the subscription ones, which are unchanged); needs a delta review
-  "app.billing_charge_end": "12ec2af86021aa63df5bacf20cfc2a6c",
+  // WA-06 (021492): three more branches in a wallet pack's own words (DRAFT) beside the SMS pack's; the subscription
+  // branches are unchanged; needs a delta review
+  "app.billing_charge_end": "6f31ad2bf3025c4d1122a2dcb282592d",
   "app.billing_close_for_payment": "ec659c363b054b4c0e1283ca01ec4e91",
   // BIL-10 (021371, owner (505) ב): also reopens a business the cancel run closed, ends its cancel row and clears the flag
   // (its BIL-11 row is left to BIL-11's own run); needs a fresh review

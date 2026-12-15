@@ -6339,6 +6339,16 @@ export type Database = {
       platform_health_watch: { Args: { p_limit?: number; p_offset?: number }; Returns: Json };
       // ADM-07: unit prices (platform owner sets, logged; finance and the owner read) and cost against payment per month
       platform_set_unit_price: { Args: { p_key: string; p_price: number | null }; Returns: undefined };
+      // WA-06 (owner (751) א): the WhatsApp wallet (prices and packs set by the platform owner, aal2; staff read)
+      platform_set_whatsapp_price: { Args: { p_category: string; p_meta_cost: number | null; p_price: number | null }; Returns: undefined };
+      platform_set_whatsapp_packs: { Args: { p_packs: number[] }; Returns: Json };
+      platform_whatsapp_prices: { Args: Record<string, never>; Returns: Json };
+      platform_whatsapp_balance: { Args: { p_org: string }; Returns: Json };
+      platform_whatsapp_grant: { Args: { p_org: string; p_amount: number; p_note: string | null }; Returns: Json };
+      whatsapp_prices_for: { Args: { p_org: string }; Returns: Json };
+      whatsapp_balance_summary: { Args: { p_org: string }; Returns: Json };
+      billing_whatsapp_pack_quote: { Args: { p_org: string; p_amount: number }; Returns: Json };
+      billing_whatsapp_pack_begin: { Args: { p_org: string; p_key: string; p_amount: number; p_shown_total: number }; Returns: Json };
       platform_unit_prices: { Args: Record<string, never>; Returns: Json };
       platform_org_costs: { Args: { p_month: string; p_org?: string | null; p_limit?: number; p_offset?: number; p_months?: number }; Returns: Json };
       // DOC-06's removed sandbox probe (owner (500)): the function stays, executable by no client role since 021378

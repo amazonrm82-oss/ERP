@@ -14,7 +14,7 @@ export const REQUEST_STATUSES = ["unrecorded", "failed", "paid", "pending", "pag
 export type RequestStatus = (typeof REQUEST_STATUSES)[number];
 
 // SMS-04 / BIL-13: an SMS pack the owner bought (= public.platform_billing_requests' purpose list)
-export const REQUEST_PURPOSES = ["purchase", "seats", "upgrade", "renewal", "method", "sms_pack"] as const;
+export const REQUEST_PURPOSES = ["purchase", "seats", "upgrade", "renewal", "method", "sms_pack", "whatsapp_pack"] as const;
 export type RequestPurpose = (typeof REQUEST_PURPOSES)[number];
 
 export const INVOICE_STATUSES = { pending: "ממתינה להפקה", issued: "הופקה" } as const;

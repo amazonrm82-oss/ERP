@@ -69,6 +69,11 @@ export const ACTION_LABELS: Record<string, string> = {
   "billing.unpaid_suspension_gave_up": "סגירת עסק שלא שילם נעצרה אחרי שלושה כישלונות",
   // SMS-04 / BIL-13 (owner (510) א): an SMS pack the owner bought
   "sms.purchase": "רכישת חבילת SMS",
+  // WA-06 (owner (751) א): the WhatsApp wallet
+  "whatsapp.purchase": "טעינת ארנק WhatsApp בתשלום",
+  "whatsapp.grant": "טעינת ארנק WhatsApp ידנית",
+  "whatsapp.price": "שינוי מחיר הודעת WhatsApp",
+  "whatsapp.packs": "שינוי סכומי הטעינה של ארנק WhatsApp",
   // ADM-02: the billing screen
   "billing.requests_read": "צפייה ברשימת חיובי המנוי",
   "billing.invoices_read": "צפייה ברשימת החשבוניות של Mexuz",
