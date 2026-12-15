@@ -903,6 +903,8 @@ const LIMIT_MESSAGES: Record<string, string> = {
   "whatsapp_template:locked": "תבנית שנשלחה לאישור לא משנים. אפשר לשנות טיוטה או תבנית שנדחתה, או ליצור תבנית חדשה.",
   "whatsapp_template:marketing_envelope": "תבנית שיווקית מתחילה במילה \"פרסומת\" ויש בה שורת הסרה. הוסיפו אותן, למשל: להסרה השיבו \"הסר\".",
   "whatsapp_template:not_found": "התבנית לא נמצאה. רעננו את הדף ונסו שוב.",
+  // PKG-03 (773) ג: the punch card mark
+  "whatsapp_template:punch_card": "תבנית לכרטיסייה היא תבנית שירות עם שלושה משתנים בדיוק. בחרו תבנית כזו: {{1}} שם פרטי, {{2}} שם הכרטיסייה, {{3}} הכניסות שנשארו או תאריך התוקף.",
   // WA-03 outbound (021498): a person's send from a record's card
   "whatsapp_send:kind": "אפשר לשלוח WhatsApp רק מכרטיס של ליד, איש קשר או עסקה.",
   "whatsapp_send:not_permitted": NO_PERMISSION,

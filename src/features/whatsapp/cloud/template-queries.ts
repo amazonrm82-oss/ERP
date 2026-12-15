@@ -3,7 +3,15 @@ import "server-only";
 import { must } from "@/lib/db-read";
 import { createClient } from "@/lib/supabase/server";
 
-import { isCloudTemplateCategory, isCloudTemplateStatus, type CloudTemplateCategory, type CloudTemplateLanguage, type CloudTemplateStatus } from "./templates";
+import {
+  isCloudTemplateCategory,
+  isCloudTemplateStatus,
+  isPunchCardKind,
+  type CloudTemplateCategory,
+  type CloudTemplateLanguage,
+  type CloudTemplateStatus,
+  type PunchCardKind,
+} from "./templates";
 
 export type CloudTemplate = {
   id: string;
@@ -16,6 +24,8 @@ export type CloudTemplate = {
   rejectionCode: string | null;
   submittedAt: string | null;
   decidedAt: string | null;
+  // PKG-03 (773) ג: the business's punch card notice of this kind
+  punchCardKind: PunchCardKind | null;
 };
 
 /** WA-04: the business's WhatsApp Cloud templates, read with the user's session (members read; Meta's id is never read). */
@@ -24,7 +34,7 @@ export async function listCloudTemplates(orgId: string): Promise<CloudTemplate[]
   const rows = must(
     await supabase
       .from("whatsapp_cloud_templates")
-      .select("id, name, language, category, body, variables, status, rejection_code, submitted_at, decided_at")
+      .select("id, name, language, category, body, variables, status, rejection_code, submitted_at, decided_at, punch_card_kind")
       .eq("organization_id", orgId)
       .order("name")
       .order("language"),
@@ -44,6 +54,7 @@ export async function listCloudTemplates(orgId: string): Promise<CloudTemplate[]
             rejectionCode: row.rejection_code,
             submittedAt: row.submitted_at,
             decidedAt: row.decided_at,
+            punchCardKind: isPunchCardKind(row.punch_card_kind) ? row.punch_card_kind : null,
           },
         ]
       : [],

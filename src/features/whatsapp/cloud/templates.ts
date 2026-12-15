@@ -103,3 +103,20 @@ export function isCloudTemplateStatus(value: unknown): value is CloudTemplateSta
 export function isCloudTemplateCategory(value: unknown): value is CloudTemplateCategory {
   return typeof value === "string" && (CLOUD_TEMPLATE_CATEGORIES as readonly string[]).includes(value);
 }
+
+// PKG-03 (owner (773) ג): a utility template with exactly 3 variables can be the business's punch card notice of a kind
+// (whatsapp_cloud_templates.punch_card_kind; the guard judges it again, hint whatsapp_template:punch_card)
+export const PUNCH_CARD_KINDS = ["low", "expiry"] as const;
+export type PunchCardKind = (typeof PUNCH_CARD_KINDS)[number];
+export const PUNCH_CARD_KIND_LABELS: Record<PunchCardKind, string> = {
+  low: "כרטיסייה: נשארו מעט כניסות",
+  expiry: "כרטיסייה: התוקף מתקרב",
+};
+export const PUNCH_CARD_VARIABLES = 3;
+export function isPunchCardKind(value: unknown): value is PunchCardKind {
+  return typeof value === "string" && (PUNCH_CARD_KINDS as readonly string[]).includes(value);
+}
+/** Whether a template may carry the punch card mark (= the guard's rule). */
+export function punchCardMarkable(template: { category: CloudTemplateCategory; variables: number }): boolean {
+  return template.category === "utility" && template.variables === PUNCH_CARD_VARIABLES;
+}

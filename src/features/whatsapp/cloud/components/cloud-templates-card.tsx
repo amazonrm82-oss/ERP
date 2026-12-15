@@ -11,7 +11,7 @@ import { SelectField, TextareaField, TextField } from "@/components/ui/field";
 import { SubmitButton } from "@/components/ui/submit-button";
 import type { FormState } from "@/lib/action-result";
 
-import { deleteCloudTemplateAction, saveCloudTemplateAction, submitCloudTemplateAction } from "../template-actions";
+import { deleteCloudTemplateAction, saveCloudTemplateAction, setCloudTemplatePunchCardAction, submitCloudTemplateAction } from "../template-actions";
 import type { CloudTemplate } from "../template-queries";
 import {
   MARKETING_OPTOUT_EXAMPLE,
@@ -19,6 +19,9 @@ import {
   CLOUD_TEMPLATE_CATEGORIES,
   CLOUD_TEMPLATE_LANGUAGES,
   LANGUAGE_LABELS,
+  PUNCH_CARD_KIND_LABELS,
+  PUNCH_CARD_KINDS,
+  punchCardMarkable,
   STATUS_LABELS,
   TEMPLATE_BODY_MAX,
   type CloudTemplateStatus,
@@ -48,6 +51,11 @@ export function CloudTemplatesCard({ orgId, templates, editable }: Props) {
           ללקוח שכתב לעסק ב-24 השעות האחרונות אפשר לענות בטקסט חופשי. אחרי 24 שעות WhatsApp מרשה לשלוח רק תבנית שהיא אישרה מראש. משתנים
           כותבים כ-{"{{1}}"}, {"{{2}}"} וכן הלאה, ואת הערכים ממלאים בזמן השליחה.
         </p>
+        <p className="text-md text-ink-soft">
+          הודעות הכרטיסייה האוטומטיות נשלחות ב-WhatsApp ללקוח שמעדיף WhatsApp, רק מתבנית שירות מאושרת שסומנה להן, עם שלושה משתנים:{" "}
+          {"{{1}}"} שם פרטי, {"{{2}}"} שם הכרטיסייה, {"{{3}}"} הכניסות שנשארו או תאריך התוקף. עד שהתבנית מאושרת ההודעה יוצאת ב-SMS או
+          באימייל.
+        </p>
         {templates.length === 0 ? <p className="text-md text-ink-soft">עוד אין תבניות.</p> : null}
         <ul className="space-y-3">
           {templates.map((t) => (
@@ -64,6 +72,13 @@ export function CloudTemplatesCard({ orgId, templates, editable }: Props) {
               <p dir={t.language === "en" ? "ltr" : undefined} className="break-words whitespace-pre-wrap text-md text-ink">
                 {t.body}
               </p>
+              {t.punchCardKind ? (
+                <p className="text-sm text-ink-soft">
+                  משמשת להודעה האוטומטית &quot;{PUNCH_CARD_KIND_LABELS[t.punchCardKind]}&quot;
+                  {t.status === "approved" ? "." : ", אחרי שתאושר."}
+                </p>
+              ) : null}
+              {editable && editing !== t.id && (punchCardMarkable(t) || t.punchCardKind) ? <PunchCardMark orgId={orgId} template={t} /> : null}
               {t.status === "rejected" ? <p className="text-sm text-danger">WhatsApp דחתה את התבנית. אפשר לתקן אותה ולשלוח שוב לאישור.</p> : null}
               {editable && editing === t.id ? (
                 <TemplateForm orgId={orgId} template={t} onDone={() => setEditing(null)} />
@@ -161,5 +176,30 @@ function TemplateForm({ orgId, template, onDone }: { orgId: string; template: Cl
       </div>
       <FormNotice message={state?.ok ? (state.message ?? null) : null} />
     </form>
+  );
+}
+
+/** PKG-03 (owner (773) ג): mark the template as the business's punch card notice of a kind, or clear the mark. */
+function PunchCardMark({ orgId, template }: { orgId: string; template: CloudTemplate }) {
+  const [kind, setKind] = useState<string>(template.punchCardKind ?? "");
+  return (
+    <div className="flex flex-wrap items-end gap-2">
+      <SelectField label="הודעת כרטיסייה אוטומטית" name={`punch_card_kind_${template.id}`} value={kind} onChange={(e) => setKind(e.target.value)}>
+        <option value="">לא בשימוש</option>
+        {PUNCH_CARD_KINDS.map((k) => (
+          <option key={k} value={k}>
+            {PUNCH_CARD_KIND_LABELS[k]}
+          </option>
+        ))}
+      </SelectField>
+      <ActionButton
+        action={setCloudTemplatePunchCardAction.bind(null, orgId, template.id, kind)}
+        pendingText="שומרים…"
+        srLabel={template.name}
+        disabled={kind === (template.punchCardKind ?? "")}
+      >
+        שמירת הסימון
+      </ActionButton>
+    </div>
   );
 }

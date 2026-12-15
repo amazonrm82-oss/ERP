@@ -455,6 +455,10 @@ const RERUN = [
   migrationFile("_whatsapp_outbound.sql"),
   // and validates the cap-wait list it added not valid
   migrationFile("_whatsapp_outbound_validate.sql"),
+  // PKG-03 on WhatsApp (773) ג redefines the punch card chooser, the alerts job and the WhatsApp composer last, and validates
+  // its two checks after it
+  migrationFile("_punch_card_whatsapp.sql"),
+  migrationFile("_punch_card_whatsapp_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
