@@ -645,7 +645,7 @@ and build this CRM here instead. The old code is preserved on the branch
    direct download. The thirteen functions are pinned by md5 in test 309; a change needs a fresh review. Without the secret nothing is
    registered and the jobs wait. End-to-end check on the local stack: `tests/e2e/background-jobs.mjs` (header says how to run it;
    passed 9 November 2026). The advisor's findings on `background_request_submit` / `background_request_cancel` are expected.
-   In use (WA-03, owner 26 October 2026 wave 3 use (2), answers (523) א, (747)-(753); migrations 021490 and 021491; an independent
+   In use (WA-03, owner 26 October 2026 wave 3 use (2), answers (523) א, (747)-(753); migrations 021490 and 021491, applied by the lead in five statement-boundary parts and md5 checked 15 December 2026; an independent
    review and two delta reviews): the WhatsApp Cloud webhook (`src/features/whatsapp/cloud/webhook-server.ts`, route
    `/api/whatsapp/webhook`, exact public path in proxy.ts, OPS-02 list): GET answers only Meta's challenge against
    `WHATSAPP_VERIFY_TOKEN`; POST is refused (401) before the body is parsed, logged or the database called unless `X-Hub-Signature-256`
@@ -1264,7 +1264,7 @@ and build this CRM here instead. The old code is preserved on the branch
   להפיק אותו ידנית" to `notify_user_id` and active owners/admins (`recurring_cycle:closed` tells nobody); a payment link's maker (else
   owners/admins) is told through `app.payment_link_notice`, never for an erased customer, `invoice:payment_changed` or
   `invoice:order_cancelled`. Errors are caught with one warning except 40P01/40001/55P03.
-  In use (AUT-14, owner 11 December 2026, answers (700) א, (701) ב, (707) א, (716)-(720); migrations 021483 and 021484 (021484
+  In use (AUT-14, owner 11 December 2026, answers (700) א, (701) ב, (707) א, (716)-(720); migrations 021483 and 021484, applied by the lead and md5 checked 12 December 2026 (021484
   validates the wait's FK); an independent review and four delta reviews): the OPS-04 worker (same route and secret) claims `ai.step`
   (payload `{automation_id, run_id, step_key, entity_type, record_id}` only; `step_key` = md5 of which of the rule's identical steps it is
   and its JSON, so an AUT-06 retry keeps the rule's key), queued by an automation's AI step through `app.automation_ai_step`, once per
@@ -1295,13 +1295,13 @@ and build this CRM here instead. The old code is preserved on the branch
   `app.automation_actions_ok`, `app.ai_usage_expire`, `public.ai_usage_summary`, `app.job_kinds` and `app.job_payload_ok` were last
   redefined in 021483. Accepted (review): a failed release of the early claim can cost a job one try; a classification shows the model
   only a field's first 100 options. The advisor's findings on `app.ai_step_jobs` and `public.ai_automation_status` are expected.
-  Since 021485 (owner (721) ג; an independent review) a classification is also written as a tag: `public.ai_step_record` (test 470's
+  Since 021485 (owner (721) ג; an independent review; applied and md5 checked 12 December 2026) a classification is also written as a tag: `public.ai_step_record` (test 470's
   pin changed) finds the business's tag whose trimmed name equals the option under lower() (else the server makes it, `created_by`
   null, so only owners/admins rename or delete it) and adds it to `tag_ids` in the same update as the field, never twice, as the
   rule's change; a tag that cannot be made (`tag_too_long` over 40 characters, else `tag_failed`) never stops the field or the note:
   the step ends done with that code on the run's log. Summaries never tag; an earlier classification's tag stays (questions 723-725
   built as (א)). Tests 64 and 88 end with `_ai_step_classify_tag.sql`.
-  Since 021486 (owner (723) ג, (724) ג, (725) ב; an independent review) a classification that writes a tag removes, in the same update,
+  Since 021486 (owner (723) ג, (724) ג, (725) ב; an independent review; applied and md5 checked 14 December 2026) a classification that writes a tag removes, in the same update,
   the tags the step itself added earlier for the SAME field that are still on the record, kept in `app.ai_step_tags` (ids and the field
   key; RLS on, no grants; composite FKs cascade with the business, tag, lead, contact or deal; rows released, never deleted). A tag a
   person put, or one the step found already on the record, is never recorded and stays; a tag a person removed is released at the next
@@ -3727,7 +3727,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   are never sent (judged on the server from the field definitions, whatever the browser's mapping says); the model only picks a mapping
   and fixes from a closed list that run in our code (`src/features/imports/ai-fixes.ts`); the import right (and the catalog right for
   products) is checked before a credit is taken.
-- Business card scan (BIZ-06, migration 021489: `app.ai_action_credits` adds `card_scan`, 1 credit; an independent review; owner
+- Business card scan (BIZ-06, migration 021489, applied and md5 checked 14 December 2026: `app.ai_action_credits` adds `card_scan`, 1 credit; an independent review; owner
   questions 744-746 built as (א)): "סריקת כרטיס" on `/leads/new` and `/contacts/new` while AI is on and open; owner (746) ב: also "סריקת כרטיס ביקור" in the "+" menu (`createItems` option `cardScan`, from `cardScanOffered` in the business layout), opening `/leads/new?scan=1` (contacts while leads are off) with the scan panel open. The browser scales the
   photo to JPEG (1600 px, at most 950 KB, inside Next's 1 MB Server Action body; `next.config.ts` unchanged); `scanCardAction`
   checks type, size, the bytes' signature, the person's write right, the leads module and the PRM-03 custom role's create scope
@@ -3736,7 +3736,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   and AI-05's allowed custom fields (never sensitive, never a medical label), each judged by `checkExtractedValue` after NFKC; the
   person ticks values, they fill the form (what was typed is kept), and nothing is saved until the person saves it. Eval capability
   `card_scan_fields` (90%, cards drawn by `scripts/ai-eval-cards.mjs`).
-- Answered condition (owner (727) ג, (726) ג, migration 021487; an independent review): AUT-05's item `{kind: answered, value: true|false}`
+- Answered condition (owner (727) ג, (726) ג, migration 021487, applied and md5 checked 14 December 2026; an independent review): AUT-05's item `{kind: answered, value: true|false}`
   (lead rules, on the lead itself; top level, "or" groups, branches, until-waits) holds when `app.lead_answered(org, lead)` (definer, no
   grants: a non-private activity of a contact type a person logged; the rule of the waiting screen and `app.check_lead_responses`, test
   471 compares them and `CONTACT_TYPES`) equals the value. `app.automation_conditions_match` works it out at call time, only when asked
@@ -3748,7 +3748,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   names (`mentionedMembers`, folded by `searchNorm`: the whole name, its first word with up to two prefix letters; a first name alone
   only as "ל"/"ול" + the name, owner (735) ב), else only "me" and "owner"; a draft may hold one level of branch (`if`/`else`/`end_if`)
   and the answered condition.
-  Since 021488 (owner (730) ב, (733) ב, (734) ב; an independent review): a classification whose new tag could not be written
+  Since 021488 (owner (730) ב, (733) ב, (734) ב; an independent review; applied and md5 checked 14 December 2026): a classification whose new tag could not be written
   (`tag_too_long`/`tag_failed`) still removes the step's earlier tags of that field (`public.ai_step_record`, test 470's pin changed);
   an `answered` item is saved only on a lead rule (no `on`) or a task rule with `on: "lead"` (the task's live lead of the same business;
   no lead or a binned lead = fails), refused elsewhere by `app.automation_answered_misplaced` (granted to authenticated) in
@@ -3758,7 +3758,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `app.automations_conditions_check` were last redefined in 021488. Tests 64 and 88 end with `_ai_tag_answered_answers.sql`.
   Accepted (review): platform automation templates are not judged by the placement rule.
 - AI subprocessor gate and reservation expiry (RVW-186/RVW-187, owner (714) ב and (715) ב, 11 December 2026; migrations 021481 and
-  021482; an independent review): a new subprocessor entry 'Anthropic (יכולות AI)' (DRAFT wording, 14 days' notice, announced once, as
+  021482, applied and md5 checked 11 December 2026; an independent review): a new subprocessor entry 'Anthropic (יכולות AI)' (DRAFT wording, 14 days' notice, announced once, as
   021286), found by id through `app.ai_processor_entry` (one row, RLS on, no grants). Until it is in force (`app.ai_processor_in_force` /
   `app.ai_processor_state`: not cancelled, its day begun in Israel, not ended; a cancelled or missing entry keeps AI closed),
   `public.ai_credit_take` refuses with hint `ai:not_yet` (also in a business that already switched AI on) and trigger
@@ -4291,8 +4291,8 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   with `_messages.sql`, `_message_types.sql`.
 - Message types (CNS-07/MSG-04, migration 021153; owner (73) א): see hard rule 5. `app.enqueue_job` requires `message_type` (hint
   `job:message_type`); a job without one (queued before) is marketing. Mirrored by `MESSAGE_TYPES` / `SERVICE_MESSAGE_TYPES` in
-  `src/features/messaging/providers/types.ts`. Follow-ups: conversion leaves a lead's messages on the lead; inbound needs the
-  per-provider webhook (wave 3 use (2)).
+  `src/features/messaging/providers/types.ts`. Since 021490 conversion moves a lead's messages to its contact (`leads_messages_convert`) and inbound WhatsApp arrives
+  through its webhook (WA-03); a merge into a converted lead still leaves the duplicate's messages on the lead (RVW-196).
 - Message templates (MSG-02, migration 021158; owner (68) א, (73) א, (88): every plan, no key): `public.message_templates` (managed
   list: members read, owners/admins of a writable org write, 50 per org hint `message_templates:max`, audited; name 1..80 unique
   ignoring case; channel email|sms|whatsapp; `message_type` from `app.message_types()` (a db test pins the check to the function);
@@ -4773,7 +4773,7 @@ that back.
 
 - `supabase/migrations/<timestamp>_<name>.sql`, applied in name order. Never edit a migration that
   has been applied to a hosted project; add a new one.
-- Pushing to `main` (owner, 9 December 2026, replacing the rule of 2 December): the lead pushes to `main` WITHOUT waiting for the owner once every step passed: `lint`, `typecheck`, `build`, `test:db`, `test:unit`, an independent review where this file asks for one, CI green (checks and e2e) on that exact commit, and the batch's migrations applied to the hosted project and verified (md5, policies, grants, advisors); then it tells the owner what went in. The order stays RVW-161's: a migration is applied to the hosted project right before the push that carries its code, so the hosted database never runs ahead of `main`. Everything on hard rule 3's go-ahead list (drops, bulk deletes or rewrites, Auth/API/billing settings, anything that costs money) and every other stop-and-ask item still needs the owner's explicit go-ahead first. The work branch is pushed freely.
+- Pushing to `main` (owner, 9 December 2026, replacing the rule of 2 December): the lead pushes to `main` WITHOUT waiting for the owner once every step passed: `lint`, `typecheck`, `build`, `test:db`, `test:unit`, an independent review where this file asks for one, CI green (checks and e2e) on that exact commit, and the batch's migrations applied to the hosted project and verified (md5, policies, grants, advisors); then it tells the owner what went in. The order stays RVW-161's: a migration is applied to the hosted project right before the push that carries its code, so the hosted database never runs ahead of `main`. Everything on hard rule 3's go-ahead list (drops, bulk deletes or rewrites, Auth/API/billing settings, anything that costs money) and every other stop-and-ask item still needs the owner's explicit go-ahead first. The work branch is pushed freely. The "applied … and md5 checked <date>" line of each migration goes into the same commit that marks the backlog (RVW-194). A new AI capability or a change to an AI prompt goes to `main` only after a green run of the `AI evaluation` workflow on that commit, or a hand run recorded in DECISIONS.md (RVW-195).
 - Applying to the hosted project (owner's decision, 8 October 2026; hard rule 3). After `lint`,
   `typecheck`, `build` and `test:db` pass: apply the migration with the Supabase connector's
   `apply_migration` (name = the file name without `.sql`, query = the file's content, unchanged);
@@ -4960,7 +4960,7 @@ that back.
   `app.contact_types()`) and NOT activity: `app.scheduled_no_activity`, `app.automation_run_facts`, `app.automation_event_still_holds`,
   `app.deal_attention_rows` and `public.report_pipeline_cleanup` skip it like `import_note`; it is a note for `app.search_notes`,
   `app.files_links_check` (REC-07 files), `app.notify_mentions` and `app.notify_followers_of_entry`. All nine were last redefined in
-  021479 (keep the `share_note` and `ai_summary` lines beside the `import_note` ones). Share notes saved as `note` before 021090 stay notes. Sign-out (`SignOutButton`, `mfa-gate`) clears
+  021479 (the first three again in 021490) (keep the `share_note` and `ai_summary` lines beside the `import_note` ones). Share notes saved as `note` before 021090 stay notes. Sign-out (`SignOutButton`, `mfa-gate`) clears
   `share-v1` (`src/features/share/device.ts`). The worker refuses a share POST whose `Sec-Fetch-Site` is cross-site (check on a
   device). Follow-up: a signed-out fallback POST is re-sent by the proxy's 307 to /login (shared ground).
 - App shortcuts (USR-08, no migration): four manifest shortcuts go to `/app/go/[target]` (`src/features/shortcuts/shortcuts.ts`),
