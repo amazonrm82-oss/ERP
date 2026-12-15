@@ -1,0 +1,51 @@
+import "server-only";
+
+import { must } from "@/lib/db-read";
+import { createClient } from "@/lib/supabase/server";
+
+import { isCloudTemplateCategory, isCloudTemplateStatus, type CloudTemplateCategory, type CloudTemplateLanguage, type CloudTemplateStatus } from "./templates";
+
+export type CloudTemplate = {
+  id: string;
+  name: string;
+  language: CloudTemplateLanguage;
+  category: CloudTemplateCategory;
+  body: string;
+  variables: number;
+  status: CloudTemplateStatus;
+  rejectionCode: string | null;
+  submittedAt: string | null;
+  decidedAt: string | null;
+};
+
+/** WA-04: the business's WhatsApp Cloud templates, read with the user's session (members read; Meta's id is never read). */
+export async function listCloudTemplates(orgId: string): Promise<CloudTemplate[]> {
+  const supabase = await createClient();
+  const rows = must(
+    await supabase
+      .from("whatsapp_cloud_templates")
+      .select("id, name, language, category, body, variables, status, rejection_code, submitted_at, decided_at")
+      .eq("organization_id", orgId)
+      .order("name")
+      .order("language"),
+    "whatsapp cloud templates",
+  );
+  return rows.flatMap((row) =>
+    isCloudTemplateCategory(row.category) && isCloudTemplateStatus(row.status) && (row.language === "he" || row.language === "en")
+      ? [
+          {
+            id: row.id,
+            name: row.name,
+            language: row.language,
+            category: row.category,
+            body: row.body,
+            variables: row.variables,
+            status: row.status,
+            rejectionCode: row.rejection_code,
+            submittedAt: row.submitted_at,
+            decidedAt: row.decided_at,
+          },
+        ]
+      : [],
+  );
+}

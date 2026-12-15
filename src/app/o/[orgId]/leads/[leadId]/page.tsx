@@ -13,6 +13,7 @@ import { createdLineText } from "@/features/imports/history";
 import { ManualAutomationsButton } from "@/features/automations/components/manual-automations-button";
 import { SendEmailButton } from "@/features/record-email/components/send-email-button";
 import { SendSmsButton } from "@/features/record-sms/components/send-sms-button";
+import { SendWhatsAppButton } from "@/features/record-whatsapp/components/send-whatsapp-button";
 import { FollowButton } from "@/features/followers/components/follow-button";
 import { ShareButton } from "@/features/record-shares/components/share-button";
 import { getFollowState } from "@/features/followers/queries";
@@ -191,6 +192,12 @@ export default async function LeadPage({ params, searchParams }: Props) {
                   timeZone={context.org.timeZone}
                   canManageTemplates={isAdminRole(context.role)}
                 />
+              </Suspense>
+            ) : null}
+            {/* WA-03 outbound: a WhatsApp message from the business's number (free text in the window, else an approved template) */}
+            {context.canWrite ? (
+              <Suspense fallback={null}>
+                <SendWhatsAppButton orgId={orgId} kind="lead" recordId={lead.id} timeZone={context.org.timeZone} />
               </Suspense>
             ) : null}
           </>

@@ -1,0 +1,164 @@
+"use client";
+
+import { useActionState, useState } from "react";
+
+import { ActionButton } from "@/components/action-button";
+import { Badge, type BadgeTone } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { FormError, FormNotice } from "@/components/ui/feedback";
+import { SelectField, TextareaField, TextField } from "@/components/ui/field";
+import { SubmitButton } from "@/components/ui/submit-button";
+import type { FormState } from "@/lib/action-result";
+
+import { deleteCloudTemplateAction, saveCloudTemplateAction, submitCloudTemplateAction } from "../template-actions";
+import type { CloudTemplate } from "../template-queries";
+import {
+  CATEGORY_LABELS,
+  CLOUD_TEMPLATE_CATEGORIES,
+  CLOUD_TEMPLATE_LANGUAGES,
+  LANGUAGE_LABELS,
+  STATUS_LABELS,
+  TEMPLATE_BODY_MAX,
+  type CloudTemplateStatus,
+} from "../templates";
+
+const TONE: Record<CloudTemplateStatus, BadgeTone> = {
+  draft: "neutral",
+  pending: "warning",
+  approved: "success",
+  rejected: "danger",
+  paused: "warning",
+};
+
+type Props = { orgId: string; templates: CloudTemplate[]; editable: boolean };
+
+/**
+ * WA-04 (owner (762) א): the business's WhatsApp templates. Owners and admins add a draft, change a draft or a rejected one,
+ * submit it for WhatsApp's approval and remove it. Only an approved template is sent outside the customer's 24-hour window.
+ */
+export function CloudTemplatesCard({ orgId, templates, editable }: Props) {
+  const [editing, setEditing] = useState<string | "new" | null>(null);
+  return (
+    <Card aria-labelledby="wa-templates-title">
+      <CardHeader id="wa-templates-title" title="תבניות הודעה של WhatsApp" />
+      <CardBody className="space-y-4">
+        <p className="text-md text-ink-soft">
+          ללקוח שכתב לעסק ב-24 השעות האחרונות אפשר לענות בטקסט חופשי. אחרי 24 שעות WhatsApp מרשה לשלוח רק תבנית שהיא אישרה מראש. משתנים
+          כותבים כ-{"{{1}}"}, {"{{2}}"} וכן הלאה, ואת הערכים ממלאים בזמן השליחה.
+        </p>
+        {templates.length === 0 ? <p className="text-md text-ink-soft">עוד אין תבניות.</p> : null}
+        <ul className="space-y-3">
+          {templates.map((t) => (
+            <li key={t.id} className="space-y-2 rounded-md border border-line p-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <span dir="ltr" className="font-medium text-ink">
+                  {t.name}
+                </span>
+                <Badge tone={TONE[t.status]}>{STATUS_LABELS[t.status]}</Badge>
+                <span className="text-sm text-ink-soft">
+                  {CATEGORY_LABELS[t.category]} · {LANGUAGE_LABELS[t.language]}
+                </span>
+              </div>
+              <p dir={t.language === "en" ? "ltr" : undefined} className="break-words whitespace-pre-wrap text-md text-ink">
+                {t.body}
+              </p>
+              {t.status === "rejected" ? <p className="text-sm text-danger">WhatsApp דחתה את התבנית. אפשר לתקן אותה ולשלוח שוב לאישור.</p> : null}
+              {editable && editing === t.id ? (
+                <TemplateForm orgId={orgId} template={t} onDone={() => setEditing(null)} />
+              ) : editable ? (
+                <div className="flex flex-wrap gap-2">
+                  {t.status === "draft" || t.status === "rejected" ? (
+                    <>
+                      <Button variant="secondary" size="sm" onClick={() => setEditing(t.id)}>
+                        עריכה
+                      </Button>
+                      <ActionButton action={submitCloudTemplateAction.bind(null, orgId, t.id)} pendingText="שולחים…" srLabel={t.name}>
+                        שליחה לאישור
+                      </ActionButton>
+                    </>
+                  ) : null}
+                  <ActionButton
+                    action={deleteCloudTemplateAction.bind(null, orgId, t.id)}
+                    pendingText="מוחקים…"
+                    srLabel={t.name}
+                    confirm="למחוק את התבנית? הודעות שכבר נשלחו ממנה נשארות בציר הזמן."
+                    confirmLabel="מחיקת התבנית"
+                  >
+                    מחיקה
+                  </ActionButton>
+                </div>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+        {editable ? (
+          editing === "new" ? (
+            <TemplateForm orgId={orgId} template={null} onDone={() => setEditing(null)} />
+          ) : (
+            <Button variant="secondary" onClick={() => setEditing("new")}>
+              תבנית חדשה
+            </Button>
+          )
+        ) : (
+          <p className="text-sm text-ink-soft">תבניות מוסיפים ומשנים בעלי העסק ומנהלי המערכת, כשהעסק פעיל ו-WhatsApp כלול בחבילה.</p>
+        )}
+      </CardBody>
+    </Card>
+  );
+}
+
+function TemplateForm({ orgId, template, onDone }: { orgId: string; template: CloudTemplate | null; onDone: () => void }) {
+  const [state, formAction] = useActionState<FormState, FormData>(saveCloudTemplateAction.bind(null, orgId, template?.id ?? null), null);
+  const failure = state && !state.ok ? state : null;
+  const errors = failure?.fieldErrors ?? {};
+  const values = failure?.values;
+  return (
+    <form action={formAction} className="space-y-3" noValidate>
+      <FormError message={failure && !failure.fieldErrors ? failure.message : null} />
+      <div className="grid gap-3 sm:grid-cols-3">
+        <TextField
+          label="שם התבנית ב-WhatsApp"
+          name="name"
+          dir="ltr"
+          maxLength={100}
+          required
+          defaultValue={values?.name ?? template?.name ?? ""}
+          error={errors.name}
+          hint="אותיות באנגלית קטנות, ספרות וקו תחתון"
+        />
+        <SelectField label="שפה" name="language" defaultValue={values?.language ?? template?.language ?? "he"} error={errors.language}>
+          {CLOUD_TEMPLATE_LANGUAGES.map((l) => (
+            <option key={l} value={l}>
+              {LANGUAGE_LABELS[l]}
+            </option>
+          ))}
+        </SelectField>
+        <SelectField label="סוג" name="category" defaultValue={values?.category ?? template?.category ?? "utility"} error={errors.category}>
+          {CLOUD_TEMPLATE_CATEGORIES.map((c) => (
+            <option key={c} value={c}>
+              {CATEGORY_LABELS[c]}
+            </option>
+          ))}
+        </SelectField>
+      </div>
+      <TextareaField
+        label="גוף ההודעה"
+        name="body"
+        rows={4}
+        maxLength={TEMPLATE_BODY_MAX}
+        required
+        defaultValue={values?.body ?? template?.body ?? ""}
+        error={errors.body}
+        hint="לדוגמה: שלום {{1}}, התור שלך נקבע ל-{{2}}."
+      />
+      <div className="flex flex-wrap gap-2">
+        <SubmitButton>{template ? "שמירה" : "הוספת טיוטה"}</SubmitButton>
+        <Button variant="secondary" onClick={onDone}>
+          סגירה
+        </Button>
+      </div>
+      <FormNotice message={state?.ok ? (state.message ?? null) : null} />
+    </form>
+  );
+}

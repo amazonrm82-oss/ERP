@@ -8,6 +8,7 @@ import { createdLineText } from "@/features/imports/history";
 import { ManualAutomationsButton } from "@/features/automations/components/manual-automations-button";
 import { SendEmailButton } from "@/features/record-email/components/send-email-button";
 import { SendSmsButton } from "@/features/record-sms/components/send-sms-button";
+import { SendWhatsAppButton } from "@/features/record-whatsapp/components/send-whatsapp-button";
 import { byGender } from "@/features/terminology/terms";
 import { RecordConsents } from "@/features/consents/components/record-consents";
 import { FollowButton } from "@/features/followers/components/follow-button";
@@ -205,6 +206,12 @@ export default async function ContactPage({ params, searchParams }: Props) {
                   timeZone={context.org.timeZone}
                   canManageTemplates={isAdminRole(context.role)}
                 />
+              </Suspense>
+            ) : null}
+            {/* WA-03 outbound: a WhatsApp message from the business's number (free text in the window, else an approved template) */}
+            {context.canWrite ? (
+              <Suspense fallback={null}>
+                <SendWhatsAppButton orgId={orgId} kind="contact" recordId={contact.id} timeZone={context.org.timeZone} />
               </Suspense>
             ) : null}
           </>

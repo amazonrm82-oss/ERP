@@ -11,6 +11,8 @@ import { deleteNumberAction, setNumberStatusAction } from "@/features/whatsapp/c
 import { ConnectNumberForm, ReplaceNumberTokenForm } from "@/features/whatsapp/cloud/components/connect-number-form";
 import { listWhatsAppConnections, type WhatsAppConnection } from "@/features/whatsapp/cloud/queries";
 import { whatsappCloudProvider } from "@/features/whatsapp/cloud/select";
+import { CloudTemplatesCard } from "@/features/whatsapp/cloud/components/cloud-templates-card";
+import { listCloudTemplates } from "@/features/whatsapp/cloud/template-queries";
 import { WhatsAppWalletCard } from "@/features/whatsapp-wallet/components/whatsapp-wallet-card";
 import { getWhatsAppWallet } from "@/features/whatsapp-wallet/queries";
 import { showWhatsAppWallet } from "@/features/whatsapp-wallet/wallet";
@@ -45,7 +47,12 @@ export default async function WhatsAppSettingsPage({ params }: Props) {
       </Card>
     );
   }
-  const [inPlan, connections, wallet] = await Promise.all([orgHasFeature(orgId, "whatsapp_inbox"), listWhatsAppConnections(orgId), getWhatsAppWallet(orgId)]);
+  const [inPlan, connections, wallet, templates] = await Promise.all([
+    orgHasFeature(orgId, "whatsapp_inbox"),
+    listWhatsAppConnections(orgId),
+    getWhatsAppWallet(orgId),
+    listCloudTemplates(orgId),
+  ]);
   const ready = whatsappCloudProvider() !== null && currentSecretKey() !== null;
   const editable = canWrite && inPlan;
 
@@ -59,7 +66,8 @@ export default async function WhatsAppSettingsPage({ params }: Props) {
             עם המקור &quot;WhatsApp&quot;, לפי חלוקת הלידים הרגילה. ליד שהגיע ממודעה של &quot;לחצו לשיחה ב-WhatsApp&quot; נשמר עם פרטי המודעה.
           </p>
           <p className="text-sm text-ink-soft">
-            שליחת הודעות מהמערכת, תבניות ותיבת שיחות יגיעו בהמשך. בינתיים הכפתור &quot;WhatsApp&quot; ברשומה ממשיך לפתוח את השיחה בטלפון שלכם.
+            מכרטיס הלקוח אפשר לשלוח הודעה מהמספר המחובר (&quot;WhatsApp מהמערכת&quot;): טקסט חופשי עד 24 שעות מההודעה האחרונה של הלקוח, ואחר כך רק
+            תבנית מאושרת. כל הודעה נגבית מארנק ה-WhatsApp. הכפתור &quot;WhatsApp&quot; ברשומה ממשיך לפתוח את השיחה בטלפון שלכם.
           </p>
           {!inPlan ? (
             <p role="status" className="rounded-md bg-warning-soft px-3 py-2.5 text-sm text-warning">
@@ -138,6 +146,9 @@ export default async function WhatsAppSettingsPage({ params }: Props) {
           </Card>
         );
       })}
+
+      {/* WA-04 (owner (762) א): message templates; status is set by the server only */}
+      {inPlan ? <CloudTemplatesCard orgId={orgId} templates={templates} editable={editable && isAdminRole(role)} /> : null}
 
       {/* WA-06 (owner (751) א): the prepaid wallet that pays for messages the business sends; loaded on the plan screen */}
       {wallet && showWhatsAppWallet(wallet) ? <WhatsAppWalletCard wallet={wallet} id="whatsapp-wallet-cloud-title" planHref={inPlan ? paths.settingsPlan(orgId) : null} /> : null}
