@@ -765,6 +765,8 @@ describe("tenant isolation", () => {
     "messages",
     // WA-03
     "whatsapp_messages",
+    // MSG-07 (the server makes the state of A's contact's conversation from its messages)
+    "conversation_states",
     // PKG-01, PKG-02
     "punch_cards",
     "punch_card_uses",
@@ -1063,6 +1065,8 @@ describe("tenant isolation", () => {
       messages: "status = status",
       // WA-03: no client write grant at all (public.whatsapp_inbound writes): a permission error is the expected outcome
       whatsapp_messages: "body = body",
+      // MSG-07: update of assignee and status only, no delete grant: a permission error is the expected outcome for the delete
+      conversation_states: "status = status",
       // no client write grant at all (the punch_card_* functions and the meetings trigger write): a permission error is expected
       punch_cards: "name = name",
       punch_card_uses: "used_on = used_on",
@@ -1273,6 +1277,7 @@ describe("tenant isolation", () => {
       ["insert into public.privacy_requests (organization_id, request_type, requester_name, contact_kind, contact_value, target_date) values ($1, 'access', 'x', 'email', 'x@example.com', current_date)", [orgA]],
       ["insert into public.messages (organization_id, contact_id, channel, direction, status) values ($1, $2, 'sms', 'outbound', 'sent')", [orgA, ids.contactA]],
       ["insert into public.whatsapp_messages (organization_id, message_id, contact_id, direction, message_type) values ($1, gen_random_uuid(), $2, 'inbound', 'text')", [orgA, ids.contactA]],
+      ["insert into public.conversation_states (organization_id, lead_id) values ($1, $2)", [orgA, ids.leadA]],
       ["insert into public.punch_cards (organization_id, contact_id, product_id, name, entries_total) values ($1, $2, (select id from public.products where organization_id = $1 and kind = 'punch_card' limit 1), 'x', 5)", [orgA, ids.contactA]],
       ["insert into public.punch_card_uses (organization_id, card_id, used_on) values ($1, $2, current_date)", [orgA, ids.punchCardA]],
       ["insert into public.consent_blocklist (organization_id, kind, channel, reason) values ($1, 'phone', 'sms', 'other')", [orgA]],
@@ -1461,6 +1466,7 @@ describe("tenant isolation", () => {
       ["privacy_requests", "status = 'refused'", "status = 'refused'"],
       ["messages", "status = 'failed'", "status = 'failed'"],
       ["whatsapp_messages", "body = 'HACKED'", "body = 'HACKED'"],
+      ["conversation_states", "status = 'closed'", "status = 'closed'"],
       ["punch_cards", "entries_total = 777", "entries_total = 777"],
       ["punch_card_uses", "returned_at = now(), return_kind = 'manual', return_reason = 'HACKED'", "return_reason = 'HACKED'"],
       ["consent_blocklist", "removed_at = now(), removed_reason = 'other'", "removed_at is not null"],

@@ -607,6 +607,8 @@ const LIMIT_MESSAGES: Record<string, string> = {
   "record_shares:max": "אפשר לשתף עד 2,000 רשומות בעסק. הסירו שיתופים שכבר לא צריך, ואז שתפו.",
   "record_shares:record_max": "אפשר לשתף רשומה עם עד 50 משתמשים. הסירו שיתוף שכבר לא צריך, ואז שתפו.",
   "record_share:self": "אין צורך לשתף רשומה עם עצמכם. בחרו משתמש אחר.",
+  // MSG-07: the conversation's assignee must be an active member, not a viewer, who reads the record
+  "conversation:assignee": "אי אפשר להקצות את השיחה לנציג הזה: הוא לא פעיל, הוא צופה בלבד, או שאין לו גישה לרשומה. בחרו נציג אחר.",
   "record_share:member": "אפשר לשתף רק עם משתמש פעיל בעסק. בחרו משתמש פעיל.",
   "record_share:viewer_edit": "משתמש צפייה לא עורך רשומות, ולכן אפשר לשתף איתו לצפייה בלבד. בחרו \"צפייה\".",
   "record_share:ends_on": "תאריך הסיום כבר עבר. בחרו היום או תאריך מאוחר יותר.",

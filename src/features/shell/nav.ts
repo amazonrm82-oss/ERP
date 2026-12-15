@@ -7,6 +7,7 @@ import {
   CalendarIcon,
   CameraIcon,
   ChartIcon,
+  ChatIcon,
   CheckIcon,
   CheckSquareIcon,
   HomeIcon,
@@ -20,6 +21,7 @@ import {
 } from "@/components/ui/icons";
 import { approvalsPath } from "@/features/approvals/paths";
 import { calendarPath } from "@/features/calendar/range";
+import { inboxPath } from "@/features/inbox/paths";
 import { DEFAULT_MODULES, type OrgModules } from "@/features/modules/modules";
 import { ordersPath } from "@/features/orders/paths";
 import { productsPath } from "@/features/products/paths";
@@ -59,6 +61,8 @@ export function navItems(
     // SPD-01 (owner, 9 November 2026): the leads nobody answered yet, with the count of those nobody owns; under "עוד" on a phone
     // SPD-01 (lead's interim choice): the counter counts leads nobody owns, which the "everything I see" tab lists
     { key: "waiting", label: waitingPlural(terms.lead), href: `${paths.leadsWaiting(orgId)}?who=all`, icon: PhoneIcon, mobile: false },
+    // MSG-07: the conversation inbox of every channel, under "עוד" on a phone; not for a viewer, like the waiting leads
+    { key: "inbox", label: "שיחות", href: inboxPath(orgId), icon: ChatIcon, mobile: false },
     { key: "contacts", label: terms.contact.plural, href: paths.contacts(orgId), icon: UsersIcon, mobile: !modules.leads },
     { key: "companies", label: "חברות", href: paths.companies(orgId), icon: BuildingIcon, mobile: false },
     { key: "deals", label: terms.deal.plural, href: paths.deals(orgId), icon: BoardIcon, mobile: true },
@@ -77,7 +81,7 @@ export function navItems(
     { key: "reports", label: "דוחות", href: paths.reports(orgId), icon: ChartIcon, mobile: false },
     { key: "settings", label: "הגדרות", href: paths.settings(orgId), icon: SettingsIcon, mobile: false },
   ];
-  return items.filter((item) => moduleOn(item.key, modules) && !(options.viewer && item.key === "waiting"));
+  return items.filter((item) => moduleOn(item.key, modules) && !(options.viewer && (item.key === "waiting" || item.key === "inbox")));
 }
 
 /** LEAD-08: whether a menu or "+" entry belongs to a module the business switched off (ORD-01: orders also need the plan). */

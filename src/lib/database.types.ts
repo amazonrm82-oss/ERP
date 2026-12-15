@@ -3651,6 +3651,28 @@ export type WhatsAppMessageRow = {
   updated_at: string;
 };
 
+// MSG-07: the inbox state of a lead's or contact's conversation (migration conversation_inbox). Made and kept by the
+// server from public.messages; a person changes only assigned_to and status (open | waiting | closed).
+export type ConversationStateRow = {
+  id: string;
+  organization_id: string;
+  lead_id: string | null;
+  contact_id: string | null;
+  assigned_to: string | null;
+  // open | waiting | closed
+  status: string;
+  status_changed_at: string | null;
+  last_message_at: string;
+  // inbound | outbound
+  last_direction: string;
+  last_inbound_at: string | null;
+  // email | sms | whatsapp
+  channels: string[];
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 // QUO-02: a line of a quote (migration quotes). kind item | group; unit_name, total_agorot and a product line's
 // vat_exempt and billing are set by trigger quote_lines_check.
 export type QuoteLineRow = {
@@ -4995,6 +5017,7 @@ export type Database = {
       messages: ReadOnlyTable<MessageRow>;
       // WA-03: no client writes
       whatsapp_messages: ReadOnlyTable<WhatsAppMessageRow>;
+      conversation_states: Table<ConversationStateRow, Record<string, never>, { assigned_to?: string | null; status?: string }>;
       // PKG-01, PKG-02: written only by the punch_card_* functions and the meetings trigger
       punch_cards: ReadOnlyTable<PunchCardRow>;
       punch_card_uses: ReadOnlyTable<PunchCardUseRow>;
