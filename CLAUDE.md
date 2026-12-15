@@ -4528,7 +4528,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   trigger on `public.messages` must be added to test 369's pinned list. Pages `/o/[org]/inbox` and `/o/[org]/inbox/[kind]/[recordId]`
   (`src/features/inbox/`); replies are the existing WA-01 wa.me templates and the EML-02 / SMS card sends; the internal note is a
   private note (`QuickNote internal`). The advisor's `function_search_path_mutable` on `conversation_listed` and its findings on the
-  two app definers are expected. Since 021496/021497 (owner (765) א) a person's change of a conversation's assignee sends the new assignee one bell notice of the
+  two app definers are expected. Since 021496/021497 (owner (765) א; applied and md5 checked 15 December 2026) a person's change of a conversation's assignee sends the new assignee one bell notice of the
   mutable kind `conversation_assigned` (trigger `conversation_states_assigned_notice` → `app.conversation_assigned_notify`, definer, no
   grants; never to the person who assigned themselves, never for the server's fold or reopen or a cleared assignee), naming only the
   record type and name (pattern `conversation_assigned` in notification-text.ts) with entity_type `conversation_lead|conversation_contact`
