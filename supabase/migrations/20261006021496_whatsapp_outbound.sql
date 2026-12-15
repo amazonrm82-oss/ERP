@@ -82,6 +82,11 @@
 --   (public.whatsapp_messages.integration_id, written by public.whatsapp_inbound, 021494's body plus that id;
 --   app.whatsapp_record_connection), else from the first; free text never from another number ('window_other_connection');
 --   (771) א a template's category change is audited by app.audit_row (tested).
+-- * Delta review of 15 December 2026: an inbound message keeps the number it came from (whatsapp_messages.from_e164, written
+--   by public.whatsapp_inbound); free text goes only to that number while it is still one of the record's own numbers (its
+--   phone, or a contact's further phone; else 'window_other_number', which replaces the audit-history check) and only from
+--   the connection it came in on (none recorded = 'window_other_connection', fail closed); the marketing envelope needs the
+--   reply word הסר in quotation marks; the cap-wait list is re-added only while it lacks 'whatsapp_balance'.
 -- No statement starts with drop; nothing is deleted; no escaped code points. Every statement is safe to run twice.
 
 -- ----------------------------------------------------------------------------
@@ -158,16 +163,16 @@ $$;
 revoke all on function app.whatsapp_text_ok(text) from public, anon, authenticated, service_role;
 
 -- Israel's spam law for a MARKETING template (the WhatsApp counterpart of marketingEnvelope()): the text, spaces, tabs and line
--- breaks trimmed, begins with the word פרסומת and carries an opt-out instruction holding the whole word הסר (no Hebrew letter
--- right before or after it), e.g. להסרה השיבו "הסר". null = fine, 'prefix' or 'optout' (= marketingEnvelopeProblem(),
--- shared fixture whatsapp-marketing-envelope.json)
+-- breaks trimmed, begins with פרסומת, and carries an opt-out instruction: the reply word הסר in quotation marks (any of
+-- " ' ״ “ ” on each side), e.g. להסרה השיבו "הסר". A bare הסר (say "הסר דאגות") is no instruction. null = fine, 'prefix' or
+-- 'optout' (= marketingEnvelopeProblem(), shared fixture whatsapp-marketing-envelope.json)
 create or replace function app.whatsapp_marketing_envelope_problem(p_body text) returns text
 language sql immutable
 set search_path = ''
 as $$
   select case
     when btrim(coalesce(p_body, ''), ' ' || chr(9) || chr(10) || chr(13)) not like 'פרסומת%' then 'prefix'
-    when btrim(coalesce(p_body, ''), ' ' || chr(9) || chr(10) || chr(13)) !~ '(^|[^א-ת])הסר([^א-ת]|$)' then 'optout'
+    when btrim(coalesce(p_body, ''), ' ' || chr(9) || chr(10) || chr(13)) !~ '["''״“”]הסר["''״“”]' then 'optout'
   end
 $$;
 revoke all on function app.whatsapp_marketing_envelope_problem(text) from public, anon, authenticated, service_role;
@@ -750,9 +755,18 @@ revoke all on app.whatsapp_sends from public, anon, authenticated, service_role;
 
 -- review (8): a WhatsApp send waiting for the wallet is a cap waiter (the owners' "cancel the waiting" takes it, as SMS-06's);
 -- added not valid here, validated in the next migration (RVW-136)
-alter table app.jobs drop constraint if exists jobs_cap_wait_known;
-alter table app.jobs add constraint jobs_cap_wait_known
-  check (cap_wait is null or cap_wait in ('over_cap', 'day_quota', 'sms_off', 'sms_balance', 'whatsapp_balance')) not valid;
+-- (delta review) only while the list lacks the value, so running this file again after the validation leaves it valid
+do $$
+begin
+  if not exists (select 1 from pg_constraint c
+                  where c.conrelid = 'app.jobs'::regclass and c.conname = 'jobs_cap_wait_known'
+                    and pg_get_constraintdef(c.oid) like '%whatsapp_balance%') then
+    alter table app.jobs drop constraint if exists jobs_cap_wait_known;
+    alter table app.jobs add constraint jobs_cap_wait_known
+      check (cap_wait is null or cap_wait in ('over_cap', 'day_quota', 'sms_off', 'sms_balance', 'whatsapp_balance')) not valid;
+  end if;
+end;
+$$;
 
 -- review (2): the owners' notice names why an automatic WhatsApp message was not sent (021267's body plus one reason)
 create or replace function app.message_send_refusal_text(p_reason text) returns text
@@ -1087,6 +1101,8 @@ declare
   v_charge text;
   v_refusal text;
   v_answer jsonb;
+  v_last_conn uuid;
+  v_from text;
 begin
   select * into v_job from app.jobs j where j.id = p_job for update;
   if v_job.id is null or v_job.kind <> 'message.send' or v_job.status <> 'running' or p_lease is null
@@ -1176,30 +1192,6 @@ begin
       v_refusal := 'address_changed';
       exit judge;
     end if;
-    -- consent again on that number: a service category (free text the customer opened, utility, authentication) is refused
-    -- only on the blocklist or an erasure block; marketing needs no opt-out and a recorded grant (cannot check = refused)
-    if v_send.category <> 'marketing' then
-      v_on := app.consent_service_blocked(v_org.id, 'whatsapp', v_phone);
-      if v_on is null then
-        v_refusal := 'consent_unknown';
-        exit judge;
-      elsif v_on then
-        v_refusal := 'consent_blocked';
-        exit judge;
-      end if;
-    else
-      v_on := app.consent_suppressed(v_org.id, 'whatsapp', v_phone);
-      if v_on is null then
-        v_refusal := 'consent_unknown';
-        exit judge;
-      elsif v_on then
-        v_refusal := 'consent_suppressed';
-        exit judge;
-      elsif app.consent_granted(v_org.id, 'whatsapp', v_phone) is not true then
-        v_refusal := 'consent_missing';
-        exit judge;
-      end if;
-    end if;
     -- a message sent from a deal goes to the deal's contact: still the deal's contact, the deal still live
     if v_job.payload ? 'deal_id' then
       select dl.contact_id into v_deal_contact from public.deals dl
@@ -1227,30 +1219,32 @@ begin
         v_refusal := 'window_closed';
         exit judge;
       end if;
-      -- (770) ב: the window is the number's the customer wrote to; free text never goes from another one
-      if app.whatsapp_last_inbound_connection(v_org.id, v_lead, v_contact) is distinct from v_conn.id
-         and app.whatsapp_last_inbound_connection(v_org.id, v_lead, v_contact) is not null then
+      -- (770) ב and the delta review: the customer's newest inbound message names the connection it came in on and the number
+      -- it came from. Free text goes only from that connection (none recorded = refused, fail closed) and only to that
+      -- number, while it is still one of the record's own numbers (its phone, or a contact's further phone); else refused
+      select w.integration_id, w.from_e164 into v_last_conn, v_from
+        from public.whatsapp_messages w
+       where w.organization_id = v_org.id and w.direction = 'inbound'
+         and ((v_lead is not null and w.lead_id = v_lead) or (v_contact is not null and w.contact_id = v_contact))
+       order by w.occurred_at desc, w.id desc
+       limit 1;
+      if v_last_conn is null or v_last_conn is distinct from v_conn.id then
         v_refusal := 'window_other_connection';
         exit judge;
       end if;
-      -- review (8): the window was opened by the customer's message on the number the record held then; a phone changed to
-      -- another number after that message was recorded (the record's audit history, which keeps the typed phone; the webhook
-      -- writes a new lead's phone in the same transaction as the message, so the same moment never counts) means the window
-      -- is not this number's
-      if exists (
-           select 1 from public.audit_log a
-            where a.organization_id = v_org.id
-              and a.entity_type = case when v_lead is not null then 'leads' else 'contacts' end
-              and a.entity_id = coalesce(v_lead, v_contact)
-              and a.action = 'update'
-              and a.changes ? 'phone'
-              and app.normalize_phone(a.changes -> 'phone' ->> 'old') is distinct from app.normalize_phone(a.changes -> 'phone' ->> 'new')
-              and a.created_at > (select max(m.created_at) from public.messages m
-                                   where m.organization_id = v_org.id and m.channel = 'whatsapp' and m.direction = 'inbound'
-                                     and ((v_lead is not null and m.lead_id = v_lead)
-                                          or (v_contact is not null and m.contact_id = v_contact)))) then
+      if v_from is null then
         v_refusal := 'window_other_number';
         exit judge;
+      end if;
+      if v_from is distinct from v_phone then
+        if v_contact is not null and exists (
+             select 1 from public.contact_channels ch
+              where ch.organization_id = v_org.id and ch.contact_id = v_contact and ch.kind = 'phone' and ch.value_e164 = v_from) then
+          v_phone := v_from;
+        else
+          v_refusal := 'window_other_number';
+          exit judge;
+        end if;
       end if;
     else
       select * into v_tpl from public.whatsapp_cloud_templates t
@@ -1265,6 +1259,30 @@ begin
       end if;
       if v_send.variables is null or cardinality(v_send.variables) <> v_tpl.variables then
         v_refusal := 'template_changed';
+        exit judge;
+      end if;
+    end if;
+    -- consent again on the number the message goes to (review of 15 December 2026: judged after the free text's number): a service category (free text the customer opened, utility, authentication) is refused
+    -- only on the blocklist or an erasure block; marketing needs no opt-out and a recorded grant (cannot check = refused)
+    if v_send.category <> 'marketing' then
+      v_on := app.consent_service_blocked(v_org.id, 'whatsapp', v_phone);
+      if v_on is null then
+        v_refusal := 'consent_unknown';
+        exit judge;
+      elsif v_on then
+        v_refusal := 'consent_blocked';
+        exit judge;
+      end if;
+    else
+      v_on := app.consent_suppressed(v_org.id, 'whatsapp', v_phone);
+      if v_on is null then
+        v_refusal := 'consent_unknown';
+        exit judge;
+      elsif v_on then
+        v_refusal := 'consent_suppressed';
+        exit judge;
+      elsif app.consent_granted(v_org.id, 'whatsapp', v_phone) is not true then
+        v_refusal := 'consent_missing';
         exit judge;
       end if;
     end if;
@@ -1473,6 +1491,16 @@ revoke all on function app.whatsapp_sends_sweep(integer) from public, anon, auth
 -- (composite FK, set null of the column when the connection is deleted; full index) is written by public.whatsapp_inbound
 -- (redefined below: 021494's body plus the connection's id, three lines; test 473's pin) for every inbound message.
 alter table public.whatsapp_messages add column if not exists integration_id uuid;
+-- the delta review: the number an inbound message came from (E.164, server only like the row; null on outbound rows)
+alter table public.whatsapp_messages add column if not exists from_e164 text;
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'whatsapp_messages_from_e164') then
+    alter table public.whatsapp_messages add constraint whatsapp_messages_from_e164
+      check (from_e164 is null or (direction = 'inbound' and from_e164 ~ '^[+][1-9][0-9]{6,14}$')) not valid;
+  end if;
+end;
+$$;
 do $$
 begin
   if not exists (select 1 from pg_constraint where conname = 'whatsapp_messages_integration_fk') then
@@ -1733,10 +1761,11 @@ begin
                                    provider_message_id, occurred_at)
       values (v_org, v_lead, v_contact, 'whatsapp', 'inbound', 'received', 'whatsapp_cloud', v_id, v_at)
       returning id into v_message;
-      -- owner (770) ב: the number (connection) the customer wrote to, so a reply goes from it
+      -- owner (770) ב: the number (connection) the customer wrote to, and the number they wrote from, so a reply goes from
+      -- the one to the other
       insert into public.whatsapp_messages (organization_id, message_id, lead_id, contact_id, direction, message_type, body, occurred_at,
-                                            integration_id)
-      values (v_org, v_message, v_lead, v_contact, 'inbound', v_type, v_body, v_at, v_integration);
+                                            integration_id, from_e164)
+      values (v_org, v_message, v_lead, v_contact, 'inbound', v_type, v_body, v_at, v_integration, v_e164);
       v_received := v_received + 1;
     exception when others then
       get stacked diagnostics v_state = returned_sqlstate, v_hint = pg_exception_hint;
@@ -1785,19 +1814,6 @@ as $$
 $$;
 revoke all on function app.whatsapp_record_connection(uuid, uuid, uuid) from public, anon, authenticated, service_role;
 
--- The connection the customer's newest inbound message came in on (null = no inbound message, or one recorded before 770)
-create or replace function app.whatsapp_last_inbound_connection(p_org uuid, p_lead uuid, p_contact uuid) returns uuid
-language sql stable security definer
-set search_path = ''
-as $$
-  select w.integration_id
-    from public.whatsapp_messages w
-   where w.organization_id = p_org and w.direction = 'inbound'
-     and ((p_lead is not null and w.lead_id = p_lead) or (p_contact is not null and w.contact_id = p_contact))
-   order by w.occurred_at desc, w.id desc
-   limit 1
-$$;
-revoke all on function app.whatsapp_last_inbound_connection(uuid, uuid, uuid) from public, anon, authenticated, service_role;
 
 -- (768) ב: free text a person sends inside the customer's 24-hour window is a reply in a conversation the customer opened, so
 -- it goes at once even outside the business's sending hours; a template still waits for them. The one rule both readers ask:

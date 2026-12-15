@@ -17,7 +17,7 @@ const envelope = (body: string) => `ps1.1.AAAAAAAAAAAAAAAA.${body}.BBBBBBBBBBBBB
 // md5 of the worker's composer and the helpers it calls, as reviewed (body, security definer, settings and arguments: test
 // 352's shape). A change fails here until it gets a fresh independent review; then update the md5.
 const REVIEWED_MD5: Record<string, string> = {
-  "whatsapp_job_compose(uuid,uuid)": "d9b5579a10244357b6aecc548fad4738",
+  "whatsapp_job_compose(uuid,uuid)": "dd52bcd4279cc8d90b88023f1f20ee36",
   "app.whatsapp_usage_give_back(uuid)": "230024e48008728d3aae95e014d77574",
   "app.whatsapp_send_connection(uuid)": "31d746cd53722788d992696779992437",
   "app.whatsapp_window_until(uuid,uuid,uuid)": "e5ae0e1e92ff83720cf3fb79c9351a4a",
@@ -32,11 +32,10 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.messages_whatsapp_failed_refund()": "688c0a1704bf3c73226d6659177752a7",
   "app.messages_whatsapp_failed_refund_batch()": "e961b67643e255588a9dd0351f0cd8dd",
   "app.whatsapp_cloud_templates_guard()": "e7ff1236686e243f56db015ad9d64d72",
-  "app.whatsapp_marketing_envelope_problem(text)": "5416824be75e2823e60b5a3d10adcb07",
+  "app.whatsapp_marketing_envelope_problem(text)": "f395fe7224a33a957ca66aba14eb32f1",
   // owner (768) ב, (770) ב
   "app.whatsapp_reply_exempt(uuid)": "1385fa234401f6a2f9e768deb733dc1b",
   "app.whatsapp_record_connection(uuid,uuid,uuid)": "01922c320eab8ca5daefd3487e891da5",
-  "app.whatsapp_last_inbound_connection(uuid,uuid,uuid)": "be8d15b6d642446844e44e9502664b9d",
   "app.message_move_waiting(uuid,uuid,timestamp with time zone,text,text,text)": "8a572f837528fd869a51665619132744",
 };
 
@@ -187,7 +186,7 @@ describe("WhatsApp outbound (WA-03, WA-04)", () => {
     expect(await asAdmin(async (q) => (await q<Answer>("select rejection_code from public.whatsapp_cloud_templates where id = $1", [bad])).rows[0])).toEqual({
       rejection_code: "fake_rejected",
     });
-    await asUser(owner.id, (q) => q("update public.whatsapp_cloud_templates set body = 'פרסומת: מבצע חדש. הסר' where id = $1", [bad]));
+    await asUser(owner.id, (q) => q(`update public.whatsapp_cloud_templates set body = 'פרסומת: מבצע חדש. להסרה השיבו "הסר"' where id = $1`, [bad]));
     expect(await asAdmin(async (q) => (await q<Answer>("select status, rejection_code from public.whatsapp_cloud_templates where id = $1", [bad])).rows[0])).toEqual({
       status: "draft",
       rejection_code: null,
@@ -305,7 +304,7 @@ describe("WhatsApp outbound (WA-03, WA-04)", () => {
     await asAdmin((q) => q("update public.messages set occurred_at = now() where lead_id = $1 and direction = 'inbound'", [lead]));
 
     // a marketing template needs a recorded grant on the number
-    const promo = await template(owner, org, { name: `promo_${next()}`, category: "marketing", body: "פרסומת: מבצע לחברים. להסרה השיבו הסר" });
+    const promo = await template(owner, org, { name: `promo_${next()}`, category: "marketing", body: 'פרסומת: מבצע לחברים. להסרה השיבו "הסר"' });
     await submit(owner, org, promo);
     const b = await send(member, org, "lead", lead, null, promo, []);
     expect(await asAdmin(async (q) => (await q<{ t: string }>("select payload ->> 'message_type' as t from app.jobs where id = $1", [b.job_id])).rows[0].t)).toBe("marketing");
@@ -351,7 +350,7 @@ describe("WhatsApp outbound (WA-03, WA-04)", () => {
       expect(await asAdmin(async (q) => (await q<{ p: string | null }>("select app.whatsapp_marketing_envelope_problem($1) as p", [body])).rows[0].p), body).toBe(problem);
     }
     // the guard: a new or changed marketing template without the envelope is refused; a utility one needs none
-    for (const body of ["מבצע לחג. הסר", "פרסומת: מבצע לחג"]) {
+    for (const body of ['מבצע לחג. "הסר"', "פרסומת: מבצע לחג", "פרסומת: הסר דאגות"]) {
       expect(await pgError(template(owner, org, { name: `env_${next()}`, category: "marketing", body }))).toMatchObject({ hint: "whatsapp_template:marketing_envelope" });
     }
     const plain = await template(owner, org, { name: `env_${next()}`, category: "utility", body: "התור שלך מחר" });
@@ -517,6 +516,34 @@ describe("WhatsApp outbound (WA-03, WA-04)", () => {
     }
   });
 
+  it("delta review: free text goes to the number the customer wrote from (a further phone too), from the connection it came in on", async () => {
+    // a contact whose FURTHER phone writes in: the reply goes to that number, not the primary one
+    const primary = phone();
+    const further = phone();
+    const contact = await asUser(member.id, async (q) =>
+      (await q<{ id: string }>("insert into public.contacts (organization_id, first_name, phone) values ($1, 'אור', $2) returning id", [org, `+${primary}`])).rows[0].id,
+    );
+    await asUser(member.id, (q) => q("insert into public.contact_channels (organization_id, contact_id, kind, value) values ($1, $2, 'phone', $3)", [org, contact, `+${further}`]));
+    await inbound(number, [{ id: `wamid.F${next()}=`, from: further, type: "text", body: "מהמספר השני שלי" }]);
+    expect(
+      await asAdmin(async (q) => (await q<{ f: string }>("select from_e164 as f from public.whatsapp_messages where contact_id = $1 and direction = 'inbound'", [contact])).rows[0].f),
+    ).toBe(`+${further}`);
+    const a = await send(member, org, "contact", contact, "תשובה");
+    expect(await compose(await claim(a.job_id as string))).toMatchObject({ to: `+${further}` });
+    // the further phone removed from the contact: the number that wrote is not the record's any more
+    const b = await send(member, org, "contact", contact, "עוד תשובה");
+    await asUser(member.id, (q) => q("delete from public.contact_channels where organization_id = $1 and contact_id = $2", [org, contact]));
+    expect(await compose(await claim(b.job_id as string))).toEqual({ refused: "window_other_number" });
+
+    // the newest inbound message has no recorded connection (before 770, or its connection deleted): fail closed
+    const from = phone();
+    const lead = await insertLead(member.id, org, { phone: `+${from}`, owner_id: member.id });
+    await inbound(number, [{ id: `wamid.X${next()}=`, from, type: "text", body: "היי" }]);
+    const c = await send(member, org, "lead", lead, "תשובה");
+    await asAdmin((q) => q("update public.whatsapp_messages set integration_id = null where lead_id = $1 and direction = 'inbound'", [lead]));
+    expect(await compose(await claim(c.job_id as string))).toEqual({ refused: "window_other_connection" });
+  });
+
   it("the nightly sweep gives back the charge of a job the queue refused after a charged try, and empties texts", async () => {
     const from = phone();
     const lead = await insertLead(member.id, org, { phone: `+${from}`, owner_id: member.id });
@@ -567,7 +594,6 @@ describe("WhatsApp outbound (WA-03, WA-04)", () => {
                               'app.whatsapp_marketing_envelope_problem(text)'::regprocedure,
                               'app.whatsapp_reply_exempt(uuid)'::regprocedure,
                               'app.whatsapp_record_connection(uuid, uuid, uuid)'::regprocedure,
-                              'app.whatsapp_last_inbound_connection(uuid, uuid, uuid)'::regprocedure,
                               'app.message_move_waiting(uuid, uuid, timestamptz, text, text, text)'::regprocedure)`,
           )
         ).rows,

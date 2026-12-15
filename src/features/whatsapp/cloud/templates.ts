@@ -42,8 +42,9 @@ export function templateVariables(body: string): number {
 }
 
 /**
- * Israel's spam law for a MARKETING template (the WhatsApp counterpart of marketingEnvelope()): the text begins with the
- * word "פרסומת" and carries an opt-out instruction holding the whole word "הסר" (e.g. להסרה השיבו "הסר"). The database
+ * Israel's spam law for a MARKETING template (the WhatsApp counterpart of marketingEnvelope()): the text begins with
+ * "פרסומת" and carries an opt-out instruction: the reply word הסר in quotation marks (any of " ' ״ “ ” on each side), e.g.
+ * להסרה השיבו "הסר"; a bare הסר ("הסר דאגות") is no instruction. The database
  * judges the same rule (app.whatsapp_marketing_envelope_problem; shared fixture whatsapp-marketing-envelope.json).
  */
 export const MARKETING_PREFIX = "פרסומת";
@@ -52,7 +53,7 @@ export function marketingEnvelopeProblem(body: string): "prefix" | "optout" | nu
   // spaces, tabs and line breaks only, as the database's trim (never other invisible characters)
   const text = body.replace(/^[ \t\n\r]+|[ \t\n\r]+$/g, "");
   if (!text.startsWith(MARKETING_PREFIX)) return "prefix";
-  if (!/(^|[^א-ת])הסר([^א-ת]|$)/.test(text)) return "optout";
+  if (!/["'״“”]הסר["'״“”]/.test(text)) return "optout";
   return null;
 }
 
