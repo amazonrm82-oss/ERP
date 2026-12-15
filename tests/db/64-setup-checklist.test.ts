@@ -1232,6 +1232,10 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_whatsapp_outbound.sql",
       // and validates the cap-wait list it added not valid
       "_whatsapp_outbound_validate.sql",
+      // PKG-03 on WhatsApp (773) ג redefines app.send_punch_card_alerts(), app.punch_card_notice_template(),
+      // public.whatsapp_job_compose() and the templates' guard last, and validates its two checks after it
+      "_punch_card_whatsapp.sql",
+      "_punch_card_whatsapp_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

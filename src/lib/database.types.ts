@@ -3676,6 +3676,8 @@ export type WhatsAppCloudTemplateRow = {
   created_by: string | null;
   created_at: string;
   updated_at: string;
+  // PKG-03 (773) ג: null | low | expiry, the business's punch card notice of that kind (owners/admins)
+  punch_card_kind: string | null;
 };
 
 // MSG-07: the inbox state of a lead's or contact's conversation (migration conversation_inbox). Made and kept by the
@@ -5049,7 +5051,7 @@ export type Database = {
       whatsapp_cloud_templates: Table<
         WhatsAppCloudTemplateRow,
         { organization_id: string; name: string; language: string; category: string; body: string },
-        { name?: string; language?: string; category?: string; body?: string }
+        { name?: string; language?: string; category?: string; body?: string; punch_card_kind?: string | null }
       >;
       // PKG-01, PKG-02: written only by the punch_card_* functions and the meetings trigger
       punch_cards: ReadOnlyTable<PunchCardRow>;

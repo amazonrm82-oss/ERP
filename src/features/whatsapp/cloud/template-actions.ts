@@ -15,6 +15,7 @@ import {
   CLOUD_TEMPLATE_LANGUAGES,
   MARKETING_OPTOUT_EXAMPLE,
   marketingEnvelopeProblem,
+  PUNCH_CARD_KINDS,
   TEMPLATE_BODY_MAX,
   TEMPLATE_NAME,
   templateVariables,
@@ -91,4 +92,25 @@ export async function submitCloudTemplateAction(orgId: string, templateId: strin
   if (status === "approved") return { ok: true, message: "התבנית אושרה ואפשר לשלוח אותה." };
   if (status === "rejected") return { ok: true, message: "WhatsApp דחתה את התבנית. אפשר לתקן אותה ולשלוח שוב." };
   return { ok: true, message: "התבנית נשלחה לאישור של WhatsApp." };
+}
+
+/**
+ * PKG-03 (owner (773) ג): owners and admins mark a utility template with 3 variables as the business's punch card notice of a
+ * kind, or clear the mark, with their own session (the update policy, the column grant and the guard decide; one per kind
+ * and language). The automatic notice goes on WhatsApp only once the marked template is approved.
+ */
+export async function setCloudTemplatePunchCardAction(orgId: string, templateId: string, kind: string): Promise<ActionResult> {
+  if (!validArg(z.string(), templateId) || !validArg(z.enum(["", ...PUNCH_CARD_KINDS]), kind)) return fail(INVALID_ARGS);
+  const context = await actionContext(orgId, templateId);
+  if (!context.ok) return context;
+  const { data, error } = await context.supabase
+    .from("whatsapp_cloud_templates")
+    .update({ punch_card_kind: kind === "" ? null : kind })
+    .eq("organization_id", orgId)
+    .eq("id", templateId)
+    .select("id");
+  if (error) return fail(error.code === "23505" ? "כבר יש תבנית לכרטיסייה מהסוג הזה ובשפה הזו. הסירו את הסימון ממנה קודם." : dbErrorMessage(error));
+  if (data.length === 0) return fail(NOT_FOUND_OR_FORBIDDEN);
+  revalidatePath(whatsappSettingsPath(orgId));
+  return { ok: true, message: kind === "" ? "הסימון הוסר." : "התבנית סומנה להודעות הכרטיסייה." };
 }

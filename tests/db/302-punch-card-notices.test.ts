@@ -223,7 +223,7 @@ describe("punch card notices to the customer (PKG-03)", () => {
     expect(await asAdmin(async (q) => (await one<{ ok: boolean }>(q, "select 'punch_card_notice' = any (app.service_message_types()) as ok")).ok)).toBe(true);
   });
 
-  it("the channel: the preferred one when it has an address and a template, else SMS, WhatsApp, email", async () => {
+  it("the channel: the preferred one when it has an address and a template, else SMS, then email (WhatsApp only through an approved Meta template, test 481)", async () => {
     // the low notice gets a WhatsApp copy and an email copy (the server's mark, as a migration would)
     const low = await template("punch_card_low");
     await asAdmin((q) =>
@@ -244,7 +244,9 @@ describe("punch card notices to the customer (PKG-03)", () => {
     await run();
     const channel = async (c: string) => (await jobs(c)).map((j) => j.channel);
     expect(await channel(prefersEmail)).toEqual(["email"]);
-    expect(await channel(prefersWa)).toEqual(["whatsapp"]);
+    // owner (773) ג: a message template on WhatsApp is never chosen; without the business's approved Cloud template the notice
+    // goes to the next channel
+    expect(await channel(prefersWa)).toEqual(["sms"]);
     expect(await channel(prefersEmailNoAddress)).toEqual(["sms"]);
     expect(await channel(emailOnly)).toEqual(["email"]);
     expect(await channel(phonePreferred)).toEqual(["sms"]);

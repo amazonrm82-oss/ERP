@@ -17,7 +17,9 @@ const envelope = (body: string) => `ps1.1.AAAAAAAAAAAAAAAA.${body}.BBBBBBBBBBBBB
 // md5 of the worker's composer and the helpers it calls, as reviewed (body, security definer, settings and arguments: test
 // 352's shape). A change fails here until it gets a fresh independent review; then update the md5.
 const REVIEWED_MD5: Record<string, string> = {
-  "whatsapp_job_compose(uuid,uuid)": "dd52bcd4279cc8d90b88023f1f20ee36",
+  // PKG-03 on WhatsApp (owner (773) ג, _punch_card_whatsapp.sql): an automatic punch card send judged as PKG-03's sender;
+  // changed, needs a fresh review
+  "whatsapp_job_compose(uuid,uuid)": "2207debd6d2373143a68bf4f3c984eeb",
   "app.whatsapp_usage_give_back(uuid)": "230024e48008728d3aae95e014d77574",
   "app.whatsapp_send_connection(uuid)": "31d746cd53722788d992696779992437",
   "app.whatsapp_window_until(uuid,uuid,uuid)": "e5ae0e1e92ff83720cf3fb79c9351a4a",
@@ -31,12 +33,19 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.messages_whatsapp_outbound_text()": "fadf835ef9c8ae17e9d9089790f9fc82",
   "app.messages_whatsapp_failed_refund()": "688c0a1704bf3c73226d6659177752a7",
   "app.messages_whatsapp_failed_refund_batch()": "e961b67643e255588a9dd0351f0cd8dd",
-  "app.whatsapp_cloud_templates_guard()": "e7ff1236686e243f56db015ad9d64d72",
+  // (773) ג: the punch card mark's rule added; changed, needs a fresh review
+  "app.whatsapp_cloud_templates_guard()": "446d5b5ea2f899338632b360794bf5cc",
   "app.whatsapp_marketing_envelope_problem(text)": "f395fe7224a33a957ca66aba14eb32f1",
   // owner (768) ב, (770) ב
   "app.whatsapp_reply_exempt(uuid)": "1385fa234401f6a2f9e768deb733dc1b",
   "app.whatsapp_record_connection(uuid,uuid,uuid)": "01922c320eab8ca5daefd3487e891da5",
   "app.message_move_waiting(uuid,uuid,timestamp with time zone,text,text,text)": "8a572f837528fd869a51665619132744",
+  // owner (773) ג: the automatic punch card send (new, needs a fresh review)
+  "app.punch_card_whatsapp_enqueue(uuid,uuid,uuid,text,uuid,text)": "6cfbee36379452633478cbdc04ada064",
+  "app.punch_card_whatsapp_values(uuid,uuid,uuid,text,text)": "15d448b5ededd882e9e9510a49df618c",
+  "app.punch_card_whatsapp_template(uuid,uuid,text)": "415bab0267eae480e532088fc4def444",
+  "app.punch_card_notice_choice(uuid,uuid,text,uuid)": "b60f8a5a928ed0e9d1590e4b061fdaec",
+  "app.message_channel_asked(text)": "47f489f4a80f51eb8ec2abb0f5d05433",
 };
 
 /**
@@ -594,7 +603,12 @@ describe("WhatsApp outbound (WA-03, WA-04)", () => {
                               'app.whatsapp_marketing_envelope_problem(text)'::regprocedure,
                               'app.whatsapp_reply_exempt(uuid)'::regprocedure,
                               'app.whatsapp_record_connection(uuid, uuid, uuid)'::regprocedure,
-                              'app.message_move_waiting(uuid, uuid, timestamptz, text, text, text)'::regprocedure)`,
+                              'app.message_move_waiting(uuid, uuid, timestamptz, text, text, text)'::regprocedure,
+                              'app.punch_card_whatsapp_enqueue(uuid, uuid, uuid, text, uuid, text)'::regprocedure,
+                              'app.punch_card_whatsapp_values(uuid, uuid, uuid, text, text)'::regprocedure,
+                              'app.punch_card_whatsapp_template(uuid, uuid, text)'::regprocedure,
+                              'app.punch_card_notice_choice(uuid, uuid, text, uuid)'::regprocedure,
+                              'app.message_channel_asked(text)'::regprocedure)`,
           )
         ).rows,
     );
