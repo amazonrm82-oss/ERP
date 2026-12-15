@@ -794,9 +794,6 @@ $$;
 revoke all on function app.punch_card_notice_targets(uuid, uuid, text) from public, anon, authenticated, service_role;
 
 -- ----------------------------------------------------------------------------
--- app.order_lines_check: the body of 020595, plus the recipient's set-null (like a price list's)
-
--- ----------------------------------------------------------------------------
 -- public.whatsapp_job_compose: 021498's body; an automatic punch card send judged as PKG-03's sender
 -- ----------------------------------------------------------------------------
 create or replace function public.whatsapp_job_compose(p_job uuid, p_lease uuid) returns jsonb
