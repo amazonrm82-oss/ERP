@@ -35,7 +35,10 @@ export async function listConversations(
   let query = supabase
     .from("conversation_states")
     .select("id, lead_id, contact_id, status, assigned_to, last_message_at, last_direction, channels")
-    .eq("organization_id", orgId);
+    .eq("organization_id", orgId)
+    // a live record, and a lead that is not converted (computed field public.conversation_listed): a converted lead's or
+    // a binned record's state is never listed
+    .filter("conversation_listed", "eq", "true");
   if (filters.who === "mine") query = query.eq("assigned_to", userId);
   if (filters.who === "unassigned") query = query.is("assigned_to", null);
   if (filters.status) query = query.eq("status", filters.status);

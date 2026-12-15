@@ -5291,6 +5291,9 @@ export type Database = {
       // computed field on leads, contacts, companies, deals, tasks and products (FXC-11): the normalized text the lists
       // search, used as a filter (`search_text=like.*…*`), not called as an RPC
       search_text: { Args: Record<string, never>; Returns: string };
+      // MSG-07: computed field on conversation_states (a live record, and a lead that is not converted), used as a filter
+      // (`conversation_listed=eq.true`), not called as an RPC
+      conversation_listed: { Args: Record<string, never>; Returns: boolean };
       report_goal_forecast: { Args: { p_org: string; p_pipeline?: string | null; p_owner?: string | null }; Returns: Json };
       // MNY-05: open deals that need a decision, stuck or past their close date (migration pipeline_cleanup)
       report_pipeline_cleanup: { Args: { p_org: string; p_owner?: string | null }; Returns: Json };

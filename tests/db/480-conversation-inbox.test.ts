@@ -107,23 +107,97 @@ describe("conversation inbox (MSG-07)", () => {
     expect((await stateOf("lead_id", lead))[0]).toMatchObject({ status: "open", last_direction: "inbound" });
     await asUser(member.id, (q) => q("update public.conversation_states set status = 'waiting' where lead_id = $1", [lead]));
     await message(lead, null, "email", "inbound");
-    expect((await stateOf("lead_id", lead))[0].status).toBe("open");
+    const reopened = (await stateOf("lead_id", lead))[0];
+    expect(reopened.status).toBe("open");
+    // the server's reopen is not audited (a person's changes are: closed, then waiting)
+    const entries = await asAdmin((q) =>
+      count(q, "select 1 from public.audit_log where entity_type = 'conversation_states' and entity_id = $1", [reopened.id]),
+    );
+    expect(entries).toBe(2);
   });
 
-  it("a conversion moves the lead's state to its contact", async () => {
+  it("a conversion carries the lead's state to its contact; the lead's row stays and is no longer listed", async () => {
     const lead = await insertLead(member.id, org, { owner_id: member.id, phone: "0501234999" });
     await message(lead, null, "whatsapp", "inbound");
     await asUser(member.id, (q) => q("update public.conversation_states set assigned_to = $2, status = 'waiting' where lead_id = $1", [lead, member.id]));
     const contact = await asUser(member.id, async (q) =>
       (await q<{ r: { contact_id: string } }>("select public.convert_lead($1) as r", [lead])).rows[0].r.contact_id,
     );
-    expect(await stateOf("lead_id", lead)).toHaveLength(0);
     expect((await stateOf("contact_id", contact))[0]).toMatchObject({ assigned_to: member.id, status: "waiting" });
+    const listed = (u: U, where: string, id: string) =>
+      asUser(u.id, (q) => count(q, `select 1 from public.conversation_states s where ${where} = $1 and public.conversation_listed(s)`, [id]));
+    expect(await listed(member, "lead_id", lead)).toBe(0);
+    expect(await listed(member, "contact_id", contact)).toBe(1);
     // the contact's own messages keep folding into the same state
     await message(null, contact, "sms", "inbound");
     const rows = await stateOf("contact_id", contact);
     expect(rows).toHaveLength(1);
     expect(rows[0].status).toBe("open");
+  });
+
+  it("a conversion into a contact that already has a state merges into it, also while a message for it is being written", async () => {
+    // sequential: the contact keeps its own status and assignee, takes the lead's channels
+    const contact = await asUser(owner.id, async (q) =>
+      (await q<{ id: string }>("insert into public.contacts (organization_id, first_name, owner_id) values ($1, 'לקוח קיים', $2) returning id", [org, member.id])).rows[0].id,
+    );
+    await message(null, contact, "email", "outbound");
+    await asUser(owner.id, (q) => q("update public.conversation_states set status = 'closed', assigned_to = $2 where contact_id = $1", [contact, admin.id]));
+    const lead = await insertLead(member.id, org, { owner_id: member.id });
+    await message(lead, null, "whatsapp", "outbound");
+    await asAdmin((q) => q("update public.leads set converted_at = now(), converted_contact_id = $2 where id = $1", [lead, contact]));
+    const rows = await stateOf("contact_id", contact);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ status: "closed", assigned_to: admin.id });
+    expect([...(rows[0].channels as string[])].sort()).toEqual(["email", "whatsapp"]);
+
+    // concurrent: a message for a fresh contact is being written (its state row not committed) while a lead converts into
+    // it; the conversion waits for the message, then merges (no unique violation, nothing fails)
+    const contact2 = await asUser(owner.id, async (q) =>
+      (await q<{ id: string }>("insert into public.contacts (organization_id, first_name, owner_id) values ($1, 'לקוח במקביל', $2) returning id", [org, member.id])).rows[0].id,
+    );
+    const lead2 = await insertLead(member.id, org, { owner_id: member.id });
+    await message(lead2, null, "sms", "inbound");
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let started!: () => void;
+    const begun = new Promise<void>((r) => (started = r));
+    const writer = asAdmin(async (q) => {
+      await q("insert into public.messages (organization_id, contact_id, channel, direction, status) values ($1, $2, 'email', 'inbound', 'received')", [org, contact2]);
+      started();
+      await gate;
+    });
+    await begun;
+    const converter = asAdmin((q) => q("update public.leads set converted_at = now(), converted_contact_id = $2 where id = $1", [lead2, contact2]));
+    await new Promise((r) => setTimeout(r, 300));
+    release();
+    await Promise.all([writer, converter]);
+    const rows2 = await stateOf("contact_id", contact2);
+    expect(rows2).toHaveLength(1);
+    expect([...(rows2[0].channels as string[])].sort()).toEqual(["email", "sms"]);
+  });
+
+  it("a merge waits for a message being written on the duplicate, then folds it; nothing fails", async () => {
+    const keep = await insertLead(owner.id, org, { full_name: "כפיל במקביל א" });
+    const dup = await insertLead(owner.id, org, { full_name: "כפיל במקביל ב" });
+    await message(dup, null, "sms", "outbound", "now() - interval '1 hour'");
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let started!: () => void;
+    const begun = new Promise<void>((r) => (started = r));
+    const writer = asAdmin(async (q) => {
+      await q("insert into public.messages (organization_id, lead_id, channel, direction, status) values ($1, $2, 'whatsapp', 'inbound', 'received')", [org, dup]);
+      started();
+      await gate;
+    });
+    await begun;
+    const merger = asUser(owner.id, (q) => q("select public.merge_records($1, 'lead', $2, $3, '{}')", [org, keep, dup]));
+    await new Promise((r) => setTimeout(r, 300));
+    release();
+    await Promise.all([writer, merger]);
+    const rows = await stateOf("lead_id", keep);
+    expect(rows).toHaveLength(1);
+    expect([...(rows[0].channels as string[])].sort()).toEqual(["sms", "whatsapp"]);
+    expect(rows[0].last_direction).toBe("inbound");
   });
 
   it("a merge folds the duplicate's state into the kept record's", async () => {
@@ -157,5 +231,54 @@ describe("conversation inbox (MSG-07)", () => {
     );
     // an owner of org may not assign org's member to another business's conversation (RLS first: nothing to update)
     expect(await asUser(owner.id, async (q) => (await q("update public.conversation_states set status = 'closed' where lead_id = $1", [theirs])).rowCount)).toBe(0);
+  });
+  it("a binned record's conversation is not listed", async () => {
+    const lead = await insertLead(member.id, org, { owner_id: member.id });
+    await message(lead, null, "sms", "inbound");
+    const listed = () => asUser(owner.id, (q) => count(q, "select 1 from public.conversation_states s where lead_id = $1 and public.conversation_listed(s)", [lead]));
+    expect(await listed()).toBe(1);
+    await asUser(owner.id, (q) => q("update public.leads set deleted_at = now() where id = $1", [lead]));
+    expect(await listed()).toBe(0);
+  });
+
+  it("a merge carries the duplicate's assignee only while they may take the kept record", async () => {
+    // own visibility: the member reads the duplicate they own, not the kept lead the owner owns
+    const keep = await insertLead(owner.id, org, { full_name: "שמור" });
+    const dup = await insertLead(member.id, org, { full_name: "כפול", owner_id: member.id });
+    await message(dup, null, "sms", "inbound");
+    await asUser(member.id, (q) => q("update public.conversation_states set assigned_to = $2 where lead_id = $1", [dup, member.id]));
+    await asUser(owner.id, (q) => q("select public.merge_records($1, 'lead', $2, $3, '{}')", [org, keep, dup]));
+    const rows = await stateOf("lead_id", keep);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].assigned_to).toBeNull();
+  });
+
+  it("PRM-03: a custom role narrows who may be assigned (view scope) and who may change the state (edit scope)", async () => {
+    await asUser(owner.id, (q) => q("update public.organizations set record_visibility = 'org' where id = $1", [org]));
+    const role = async (name: string, scopes: unknown) =>
+      asAdmin(async (q) =>
+        (await q<{ id: string }>("insert into public.custom_roles (organization_id, name, base_role, scopes) values ($1, $2, 'member', $3) returning id", [org, name, JSON.stringify(scopes)])).rows[0].id,
+      );
+    const viewOwn = await role("רואה רק את שלו", { lead: { view: "own" } });
+    const editNone = await role("לא עורך", { lead: { view: "all", edit: "none" } });
+    const give = (u: U, r: string | null) => asAdmin((q) => q("update public.memberships set custom_role_id = $3 where organization_id = $1 and user_id = $2", [org, u.id, r]));
+    const lead = await insertLead(member.id, org, { owner_id: member.id });
+    await message(lead, null, "whatsapp", "inbound");
+    try {
+      const assign = (to: string) => asUser(member.id, async (q) => (await q("update public.conversation_states set assigned_to = $2 where lead_id = $1", [lead, to])).rowCount);
+      expect(await assign(other.id)).toBe(1);
+      await asUser(member.id, (q) => q("update public.conversation_states set assigned_to = null where lead_id = $1", [lead]));
+      await give(other, viewOwn);
+      expect(await pgError(assign(other.id))).toMatchObject({ code: "P0001", hint: "conversation:assignee" });
+
+      await give(other, editNone);
+      const close = (u: U) => asUser(u.id, async (q) => (await q("update public.conversation_states set status = 'closed' where lead_id = $1", [lead])).rowCount);
+      expect(await asUser(other.id, (q) => count(q, "select 1 from public.conversation_states where lead_id = $1", [lead]))).toBe(1);
+      expect(await close(other)).toBe(0);
+      expect(await close(member)).toBe(1);
+    } finally {
+      await give(other, null);
+      await asUser(owner.id, (q) => q("update public.organizations set record_visibility = 'own' where id = $1", [org]));
+    }
   });
 });
