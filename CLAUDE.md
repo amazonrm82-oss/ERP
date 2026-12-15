@@ -705,6 +705,21 @@ and build this CRM here instead. The old code is preserved on the branch
    phone; a message recorded before 021498 carries no number, so free text to that record waits for the customer's next message; a
    WhatsApp "הסר" reply is not yet an opt-out (owner question 772). Incoming media (769 א) is approved and not built. The advisor's
    findings on the new authenticated definers and `app.whatsapp_sends` are expected.
+   Since 021500 (owner (773) ג; migrations 021500 (applied by the lead in four statement-boundary parts) and 021501 (validates
+   `whatsapp_cloud_templates_punch_card_kind`, `whatsapp_sends_automatic_shape`), md5 checked (12 functions) 15 December 2026; an
+   independent review and a delta review) PKG-03's customer notice goes on WhatsApp only through a utility Cloud template the
+   business marked `whatsapp_cloud_templates.punch_card_kind` low|expiry (one per business, kind and language; 3 variables: first
+   name, card name, entries left or last day, `app.punch_card_whatsapp_values`) once Meta approved it, for a contact who prefers
+   WhatsApp, while a worker asked for the channel (`app.message_channel_asked`, from `app.message_channels_asked`, stamped by
+   `public.claim_jobs`, test 284's pin changed, reviewed; its advisor finding is expected), the business has `whatsapp_inbox`, a live
+   verified connection and a wallet with room for a utility charge (`app.punch_card_whatsapp_template`, chosen by
+   `app.punch_card_notice_choice`). `app.punch_card_whatsapp_enqueue` queues the job (ids only) with a send row marked
+   `automatic = 'punch_card'` and `notice_kind`; `public.whatsapp_job_compose` judges such a row as PKG-03's sender (the card by
+   `punch_card_id`, active, held or paid for by the job's contact, not past its last day, the key and the business's switch, the
+   template still marked) and fills the values again. Until such a template is approved the notice falls to SMS or email as before
+   (`app.punch_card_notice_template` no longer offers a message template on WhatsApp), with no owners' notice.
+   `app.send_punch_card_alerts`, `app.punch_card_notice_targets` and `app.punch_card_customer_notices_english` were last redefined in
+   021500. Tests 64 and 88 end with `_punch_card_whatsapp_validate.sql`.
    In use (CAP-11, owner 4 and 8 November 2026, answers (126) א, (143)-(148); migrations 021179-021182; four independent reviews):
    the Meta Lead Ads webhook (`src/features/meta-leads/webhook-server.ts`, route `/api/meta/leads`: GET answers only Meta's
    challenge against `META_VERIFY_TOKEN`; POST is refused before the database, without logging the body, unless its
