@@ -4468,6 +4468,31 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   lease-bound) has its first caller in the SMS composer (021247, In use (SMS-05 sender)). The advisor's
   findings on `record_sms_queue`, `sms_sender_verify(_start)`, the two `platform_*sms_sender*` functions and the four new app tables
   (`sms_optout_counts`, `sms_quota_months`, `sms_quota_notices`, `sms_sender_checks`) are expected.
+- WhatsApp wallet (WA-06, owner (750) ב, (751) א; migrations 021492 and 021493 (021493 validates the three billing checks added not
+  valid); an independent review and two delta reviews; owner questions 754-759 built as (א)): WhatsApp messages a business SENDS (part two;
+  no sender yet) are paid from a prepaid wallet in agorot (numeric, 4 places) at a price per Meta category (`app.whatsapp_categories()` =
+  `WHATSAPP_CATEGORIES`: marketing|utility|authentication|service) in `app.whatsapp_prices` (Meta's cost beside the customer's price; staff
+  only see the cost; no price seeded, a category without a customer price is never charged, 'no_price'), set by
+  `public.platform_set_whatsapp_price` and packs by `public.platform_set_whatsapp_packs` (platform owner, aal2, logged). Balance
+  `app.whatsapp_balances` / movements `app.whatsapp_balance_movements` (grant|purchase|charge|refund|clear, SMS-06's shape: one writer
+  `app.whatsapp_balance_move`, guard trigger `whatsapp_balances_guard`, frozen movements, `seq` under the balance lock; the last clear read
+  through the partial index `whatsapp_balance_movements_org_clear_idx`). Floor: marketing and authentication never below 0, utility and
+  service to minus `app.whatsapp_service_overdraft()` (500 agorot). `app.whatsapp_balance_charge(org, category, ref)` (current customer
+  price; answers category|no_price|no_balance (never loaded or cleared, judged first)|no_room; a ref charged and not refunded since that
+  business's last clear is never charged again) and `app.whatsapp_balance_refund(org, ref)` (that business's last open charge of the ref
+  since its last clear, once, the wallet row locked first); usage per month and category in `app.whatsapp_usage_months`. Notices
+  (`system`, active owners) at 20% of the last load and at 0, once until the next load; `app.whatsapp_balance_notice` re-raises
+  40P01/40001/55P03 (test 474). Cleared on deletion or cancellation except BIL-10's own closing step (`organizations_whatsapp_balance_clear`);
+  suspended and read-only keep it. Buying: `public.billing_whatsapp_pack_quote` / `_begin` (purpose `whatsapp_pack`, amount + VAT recomputed
+  under the lock, a paid pack loads once through `app.billing_whatsapp_grants`, never reopens a business); `public.billing_claim`,
+  `app.billing_apply_paid`, `app.billing_charge_end` (test 396 pins), `app.billing_description` and `public.platform_billing_requests` were
+  last redefined in 021492. Hand loads `public.platform_whatsapp_grant` (platform owner, logged); reads `public.platform_whatsapp_balance`
+  (staff), `public.whatsapp_prices_for` (members, customer prices only), `public.whatsapp_balance_summary` (owners/admins). The card on
+  `/settings/plan` and the WhatsApp settings page shows without `whatsapp_inbox` while the wallet was loaded or its balance is not 0 (it
+  then says a plan with WhatsApp is needed to load); buying needs the key. THE FUTURE SENDER (WhatsApp part two) checks `app.org_writable`
+  and the HEB-09 pause (`app.customer_sending_paused`) before it charges; the charge judges only the wallet. Fake billing provider only.
+  The advisor's findings on the six app tables and on `whatsapp_balance_summary`, `whatsapp_prices_for`, `billing_whatsapp_pack_quote` /
+  `_begin` are expected. 021493 always follows 021492.
 - SMS packs (SMS-06, migration 021326, applied by the courier and md5 checked 19 November 2026; owner 18-19 November 2026, answers (437) א, (438) א, (439) א, (445) ב, (446) א, (447) א,
   (448) א, (449) א; an independent review and a delta review): SMS to customers is paid from a prepaid balance of segments, packs
   300/1,000/5,000 (35/99/390 ₪ before VAT, `app.sms_packs()` = `SMS_PACKS`). `app.sms_balances` (one row per business) and
