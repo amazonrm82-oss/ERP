@@ -232,8 +232,19 @@ export function checkExtractedValue(field: ExtractField, value: unknown): string
       return agorot !== null && agorot > 0 && agorot <= EXTRACT_MONEY_MAX_AGOROT ? agorotText(agorot) : null;
     }
     default:
-      return /[\r\n]/.test(text) ? null : text;
+      return extractedText(text);
   }
+}
+
+// RVW-200 (b): a text value the model proposes is written to the record's columns: one line (a line or paragraph break
+// drops it), with control, direction (bidi) and zero-width characters removed, as the forms' built-in text rule asks.
+const LINE_BREAK = /[\r\n\u2028\u2029]/;
+const HIDDEN_CHARS = /[\p{Cc}\p{Cf}]/gu;
+
+function extractedText(text: string): string | null {
+  if (LINE_BREAK.test(text)) return null;
+  const clean = text.replace(HIDDEN_CHARS, "").trim();
+  return clean === "" ? null : clean;
 }
 
 /**

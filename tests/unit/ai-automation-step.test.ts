@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 import { AI_AUTOMATION_ACTIONS, aiActionLabel } from "@/features/ai/actions";
-import { createAiStepHandler, type AiStepRecordInput } from "@/features/ai/automation-step-handler";
+import { AI_STEP_UNMATCHED_MAX, createAiStepHandler, type AiStepRecordInput } from "@/features/ai/automation-step-handler";
 import { AI_STEP_FIELD_TYPES, aiStepAnswer, aiStepInput, aiStepSystem, parseAiStepComposed, parseAiStepRecorded, type AiStepReady } from "@/features/ai/automation-step";
 import { createFakeAiProvider } from "@/features/ai/providers/fake";
 import { neutralize } from "@/features/ai/record-ai";
@@ -272,6 +272,23 @@ describe("AUT-14: the worker's handler", () => {
     const { requests, recorded } = await run(composed, () => ({ ok: true, text: "'קר'", model: "fake-short", inputTokens: 1, outputTokens: 1 }));
     expect(requests[0].tier).toBe("short");
     expect(recorded[0].text).toBe("קר");
+  });
+
+  it("RVW-200 (c): the model's raw text never goes to the database; an unmatched classification sends its first line only", async () => {
+    const composed = ready({ mode: "classify", action: "automation_classify", target: { kind: "field", label: "מצב", field_type: "select", options: ["חם", "קר"] } });
+    const unmatched = await run(composed, () => ({ ok: true, text: "פושר\nכי הלקוח עוד חושב, וכאן עוד טקסט ארוך", model: "fake-short", inputTokens: 1, outputTokens: 1 }), { status: "refused", code: "not_an_option" });
+    expect(unmatched.recorded[0].text).toBe("פושר");
+    expect(unmatched.outcome).toEqual({ status: "failed", error: "refused not_an_option", final: true });
+    const long = await run(composed, () => ({ ok: true, text: "ב".repeat(500), model: "fake-short", inputTokens: 1, outputTokens: 1 }), { status: "refused", code: "not_an_option" });
+    expect(long.recorded[0].text).toBe("ב".repeat(AI_STEP_UNMATCHED_MAX));
+    // an empty answer goes as null (the database answers empty)
+    const empty = await run(composed, () => ({ ok: true, text: "  \n ", model: "fake-short", inputTokens: 1, outputTokens: 1 }), { status: "refused", code: "empty" });
+    expect(empty.recorded[0].text).toBeNull();
+    const emptySummary = await run(ready(), () => ({ ok: true, text: "\u200B ", model: "fake-summary", inputTokens: 1, outputTokens: 1 }), { status: "refused", code: "empty" });
+    expect(emptySummary.recorded[0].text).toBeNull();
+    // a summary over the answer's limit is dropped, never sent raw
+    const huge = await run(ready(), () => ({ ok: true, text: "א".repeat(20_001), model: "fake-summary", inputTokens: 1, outputTokens: 1 }), { status: "refused", code: "empty" });
+    expect(huge.recorded[0].text).toBeNull();
   });
 });
 

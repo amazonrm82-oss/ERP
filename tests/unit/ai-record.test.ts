@@ -315,6 +315,19 @@ describe("AI-05: field extraction", () => {
     expect(checkExtractedValue(byKey("first_name"), "  ")).toBeNull();
   });
 
+  it("RVW-200 (b): a text value loses control, direction and zero-width characters; a line or paragraph break drops it", () => {
+    const byKey = (k: string) => fields.find((f) => f.key === k)!;
+    expect(checkExtractedValue(byKey("first_name"), "\u202Eדנה\u202C")).toBe("דנה");
+    expect(checkExtractedValue(byKey("first_name"), "ד\u200Bנ\u200Fה\u0007")).toBe("דנה");
+    expect(checkExtractedValue(byKey("job_title"), "\uFEFFמנהלת\u0085 שיווק\u2066")).toBe("מנהלת שיווק");
+    expect(checkExtractedValue(byKey("cf:city"), "חיפה\u061C")).toBe("חיפה");
+    expect(checkExtractedValue(byKey("first_name"), "\u200E\u200F\u0000")).toBeNull();
+    expect(checkExtractedValue(byKey("first_name"), "שורה\u2028שנייה")).toBeNull();
+    expect(checkExtractedValue(byKey("first_name"), "שורה\rשנייה")).toBeNull();
+    // a choice still has to equal an option as it is
+    expect(checkExtractedValue(byKey("cf:plan"), "פרו\u200B")).toBeNull();
+  });
+
   it("reads the model's answer defensively: JSON (fenced or not), allowed keys only, bad values dropped, never throws", () => {
     const answer = '```json\n{"fields": {"first_name": "דנה", "phone": "0501234567", "cf:plan": "זהב", "owner_id": "x", "__proto__": "y", "cf:city": "חיפה"}}\n```';
     expect(parseExtraction(answer, fields)).toEqual({ first_name: "דנה", phone: "0501234567", "cf:city": "חיפה" });
