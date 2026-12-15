@@ -281,4 +281,51 @@ describe("conversation inbox (MSG-07)", () => {
       await asUser(owner.id, (q) => q("update public.organizations set record_visibility = 'own' where id = $1", [org]));
     }
   });
+
+  it("(765) א: a person's new assignee gets a mutable bell notice naming the record only; never self, the server or a clear", async () => {
+    const lead = await insertLead(member.id, org, { owner_id: member.id, full_name: "דנה שיחה" });
+    await message(lead, null, "whatsapp", "inbound");
+    let contact = lead;
+    // this test's records only (earlier tests gave conversations to the same members)
+    const notices = (u: U) =>
+      asAdmin(async (q) =>
+        (await q<Row>(
+          `select title, body, entity_type, entity_id from public.notifications
+            where organization_id = $1 and user_id = $2 and type = 'conversation_assigned' and entity_id = any($3::uuid[]) order by created_at`,
+          [org, u.id, [lead, contact]],
+        )).rows,
+      );
+    const assign = (by: U, to: string | null) =>
+      asUser(by.id, (q) => q("update public.conversation_states set assigned_to = $2 where lead_id = $1", [lead, to]));
+
+    await assign(member, admin.id);
+    expect(await notices(admin)).toEqual([{ title: "הוקצתה לך שיחה עם ליד: דנה שיחה", body: null, entity_type: "conversation_lead", entity_id: lead }]);
+    // the same assignee again, or a status change, tells nobody
+    await assign(member, admin.id);
+    await asUser(member.id, (q) => q("update public.conversation_states set status = 'waiting' where lead_id = $1", [lead]));
+    expect(await notices(admin)).toHaveLength(1);
+    // assigning oneself, and clearing, tell nobody
+    await assign(member, member.id);
+    expect(await notices(member)).toHaveLength(0);
+    await assign(owner, null);
+    // the server's write (a fold, a reopen) never tells
+    await asAdmin((q) => q("update public.conversation_states set assigned_to = $2 where lead_id = $1", [lead, member.id]));
+    expect(await notices(member)).toHaveLength(0);
+
+    // a contact's conversation, and the kind can be muted
+    contact = (await asAdmin((q) =>
+      q<{ id: string }>("insert into public.contacts (organization_id, first_name, owner_id) values ($1, 'רון', $2) returning id", [org, member.id]),
+    )).rows[0].id;
+    await message(null, contact, "sms", "inbound");
+    await asUser(admin.id, (q) => q("update public.conversation_states set assigned_to = $2 where contact_id = $1", [contact, member.id]));
+    expect(await notices(member)).toEqual([{ title: "הוקצתה לך שיחה עם איש קשר: רון", body: null, entity_type: "conversation_contact", entity_id: contact }]);
+    await asUser(admin.id, (q) => q("select public.set_notification_settings($1, '{}'::text[], false, null, null)", [["conversation_assigned"]]));
+    try {
+      await asUser(member.id, (q) => q("update public.conversation_states set assigned_to = $2 where contact_id = $1", [contact, admin.id]));
+      expect(await notices(admin)).toHaveLength(1);
+    } finally {
+      // tests that re-run older migrations re-add the kinds constraint with older lists (as 446 does for record_shared)
+      await asUser(admin.id, (q) => q("select public.set_notification_settings('{}'::text[], '{}'::text[], false, null, null)"));
+    }
+  });
 });

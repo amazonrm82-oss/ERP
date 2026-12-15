@@ -1224,6 +1224,10 @@ describe("setup checklist and sample data (USR-04)", () => {
       // RVW-196, RVW-197 redefine app.merge_messages() of _messages.sql, app.merge_whatsapp_messages() and
       // public.whatsapp_inbound() of _whatsapp_inbound.sql last
       "_review_1215.sql",
+      // MSG-07 (765) א re-adds the notification kinds constraints of _record_shares.sql last (conversation_assigned),
+      // and validates them after it
+      "_conversation_assigned_notice.sql",
+      "_conversation_assigned_notice_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

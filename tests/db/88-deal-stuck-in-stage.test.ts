@@ -448,6 +448,9 @@ const RERUN = [
   migrationFile("_whatsapp_inbound.sql"),
   // RVW-196, RVW-197 redefine the merge triggers of messages and WhatsApp texts and public.whatsapp_inbound() last
   migrationFile("_review_1215.sql"),
+  // MSG-07 (765) א re-adds the notification kinds constraints of _record_shares.sql last, and validates them after it
+  migrationFile("_conversation_assigned_notice.sql"),
+  migrationFile("_conversation_assigned_notice_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

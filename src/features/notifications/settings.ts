@@ -32,6 +32,8 @@ export const NOTIFICATION_KINDS = [
   // LIB-02: the customer opened a library item the person sent by a tracked link (once a day per link)
   // REC-12 (owner, 2 December 2026, answer (629) ב): a record was shared with me
   { key: "record_shared", label: "שיתפו איתי רשומה", group: "records", shown: true },
+  // MSG-07 (owner, 15 December 2026, answer (765) א): a person gave me a conversation of the inbox
+  { key: "conversation_assigned", label: "הקצו לי שיחה בתיבת השיחות", group: "records", shown: true },
   { key: "library_viewed", label: "לקוח פתח קישור ששלחתי מספריית התוכן", group: "records", shown: true },
   { key: "automation", label: "התראות מאוטומציות", group: "automations", shown: true },
   { key: "automation_failed", label: "אוטומציה נכשלה (למנהלים)", group: "automations", shown: true },

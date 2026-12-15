@@ -1,6 +1,7 @@
 import { apiKeysPath } from "@/features/api-keys/paths";
 import { approvalsPath } from "@/features/approvals/paths";
 import { calendarPath } from "@/features/calendar/range";
+import { conversationPath } from "@/features/inbox/paths";
 import { invoiceInboxPath, invoicingSettingsPath } from "@/features/invoicing/paths";
 import { cleanupPath } from "@/features/data-quality/paths";
 import { messageTemplatesPath } from "@/features/message-templates/paths";
@@ -107,6 +108,11 @@ export function notificationHref(orgId: string, entityType: string | null, entit
     // APR-02: an approval asked of me, or my request decided (its id); the approvals page lists both, with the quote
     case "approval_request":
       return approvalsPath(orgId);
+    // MSG-07 (765) א: a conversation of the inbox was given to me (the id is the lead or contact)
+    case "conversation_lead":
+      return conversationPath(orgId, "lead", entityId);
+    case "conversation_contact":
+      return conversationPath(orgId, "contact", entityId);
     default:
       return null;
   }
