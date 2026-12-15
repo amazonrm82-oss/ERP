@@ -113,6 +113,10 @@ export const REFUSED: Record<string, string> = {
   whatsapp_balance_expired: "לא נשלחה: לא הייתה יתרה בארנק WhatsApp במשך 24 שעות.",
   no_price: "לא נשלחה: עוד לא נקבע מחיר להודעות מהסוג הזה.",
   secret_unreadable: "לא נשלחה: לא ניתן היה לקרוא את פרטי החיבור של המספר. כדאי לחבר אותו מחדש.",
+  whatsapp_unsupported: "לא נשלחה: הודעות אוטומטיות ב-WhatsApp עוד לא נשלחות מהמספר המחובר.",
+  whatsapp_sender_gone: "לא נשלחה: מי ששלח אותה כבר לא חבר פעיל בעסק.",
+  window_other_number: "לא נשלחה: מספר הטלפון ברשומה השתנה אחרי ההודעה האחרונה של הלקוח, ואפשר לשלוח רק תבנית מאושרת.",
+  marketing_envelope: "לא נשלחה: בתבנית השיווקית חסרים המילה \"פרסומת\" או שורת ההסרה.",
 };
 
 /** The entry's label: channel and direction ("SMS יוצא"); an unknown channel reads "הודעה". */

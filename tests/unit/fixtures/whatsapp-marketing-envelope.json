@@ -1,0 +1,54 @@
+[
+  {
+    "body": "פרסומת: מבצע לחג. להסרה השיבו \"הסר\"",
+    "problem": null
+  },
+  {
+    "body": "  פרסומת\nשלום {{1}}\nלהסרה השיבו הסר",
+    "problem": null
+  },
+  {
+    "body": "פרסומת מהעסק. הסר",
+    "problem": null
+  },
+  {
+    "body": "פרסומת: מבצע. כתבו 'הסר' להסרה",
+    "problem": null
+  },
+  {
+    "body": "מבצע לחג. להסרה השיבו \"הסר\"",
+    "problem": "prefix"
+  },
+  {
+    "body": "שלום, פרסומת. הסר",
+    "problem": "prefix"
+  },
+  {
+    "body": "‏פרסומת: מבצע. הסר",
+    "problem": "prefix"
+  },
+  {
+    "body": "פרסומת: מבצע לחג",
+    "problem": "optout"
+  },
+  {
+    "body": "פרסומת: מבצע. להסרה השיבו",
+    "problem": "optout"
+  },
+  {
+    "body": "פרסומת: הסרנו את המחיר",
+    "problem": "optout"
+  },
+  {
+    "body": "פרסומת: מהסרט",
+    "problem": "optout"
+  },
+  {
+    "body": "פרסומות שלנו. הסר",
+    "problem": "prefix"
+  },
+  {
+    "body": " פרסומת: מבצע. הסר",
+    "problem": "prefix"
+  }
+]

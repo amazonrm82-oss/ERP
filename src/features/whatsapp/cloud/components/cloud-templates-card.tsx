@@ -14,6 +14,7 @@ import type { FormState } from "@/lib/action-result";
 import { deleteCloudTemplateAction, saveCloudTemplateAction, submitCloudTemplateAction } from "../template-actions";
 import type { CloudTemplate } from "../template-queries";
 import {
+  MARKETING_OPTOUT_EXAMPLE,
   CATEGORY_LABELS,
   CLOUD_TEMPLATE_CATEGORIES,
   CLOUD_TEMPLATE_LANGUAGES,
@@ -150,7 +151,7 @@ function TemplateForm({ orgId, template, onDone }: { orgId: string; template: Cl
         required
         defaultValue={values?.body ?? template?.body ?? ""}
         error={errors.body}
-        hint="לדוגמה: שלום {{1}}, התור שלך נקבע ל-{{2}}."
+        hint={`לדוגמה: שלום {{1}}, התור שלך נקבע ל-{{2}}. תבנית שיווקית מתחילה במילה "פרסומת" ויש בה שורת הסרה, למשל: ${MARKETING_OPTOUT_EXAMPLE}`}
       />
       <div className="flex flex-wrap gap-2">
         <SubmitButton>{template ? "שמירה" : "הוספת טיוטה"}</SubmitButton>

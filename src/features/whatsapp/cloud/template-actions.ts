@@ -10,9 +10,18 @@ import { dbErrorMessage, NOT_FOUND_OR_FORBIDDEN } from "@/lib/errors";
 import { pick } from "@/lib/validation";
 
 import { whatsappSettingsPath } from "./paths";
-import { CLOUD_TEMPLATE_CATEGORIES, CLOUD_TEMPLATE_LANGUAGES, TEMPLATE_BODY_MAX, TEMPLATE_NAME, templateVariables } from "./templates";
+import {
+  CLOUD_TEMPLATE_CATEGORIES,
+  CLOUD_TEMPLATE_LANGUAGES,
+  MARKETING_OPTOUT_EXAMPLE,
+  marketingEnvelopeProblem,
+  TEMPLATE_BODY_MAX,
+  TEMPLATE_NAME,
+  templateVariables,
+} from "./templates";
 
-const templateSchema = z.object({
+const templateSchema = z
+  .object({
   name: z.string().trim().regex(TEMPLATE_NAME, "שם התבנית: אותיות באנגלית קטנות, ספרות וקו תחתון בלבד (עד 100)."),
   language: z.enum(CLOUD_TEMPLATE_LANGUAGES),
   category: z.enum(CLOUD_TEMPLATE_CATEGORIES),
@@ -22,7 +31,16 @@ const templateSchema = z.object({
     .min(1, "כתבו את גוף ההודעה.")
     .max(TEMPLATE_BODY_MAX, `עד ${TEMPLATE_BODY_MAX} תווים.`)
     .refine((body) => templateVariables(body) >= 0, "המשתנים צריכים להיות ממוספרים ברצף: {{1}}, {{2}} וכן הלאה, עד 20."),
-});
+  })
+  // Israel's spam law: a marketing template begins with "פרסומת" and carries an opt-out line (the database judges it again)
+  .superRefine((value, ctx) => {
+    if (value.category !== "marketing") return;
+    const problem = marketingEnvelopeProblem(value.body);
+    if (problem === "prefix") ctx.addIssue({ code: "custom", path: ["body"], message: "תבנית שיווקית מתחילה במילה \"פרסומת\"." });
+    if (problem === "optout") {
+      ctx.addIssue({ code: "custom", path: ["body"], message: `בתבנית שיווקית צריכה להיות שורת הסרה, למשל: ${MARKETING_OPTOUT_EXAMPLE}.` });
+    }
+  });
 
 /**
  * WA-04 (owner (762) א): owners and admins add, change, remove and submit the business's WhatsApp templates, with their own

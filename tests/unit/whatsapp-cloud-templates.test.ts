@@ -2,13 +2,21 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { fillCloudTemplate, freeTextProblem, templateVariables, variableProblem, windowOpen } from "@/features/whatsapp/cloud/templates";
+import { fillCloudTemplate, freeTextProblem, marketingEnvelopeProblem, templateVariables, variableProblem, windowOpen } from "@/features/whatsapp/cloud/templates";
 
+const envelopeFixture = JSON.parse(readFileSync(path.join(__dirname, "fixtures", "whatsapp-marketing-envelope.json"), "utf8")) as {
+  body: string;
+  problem: "prefix" | "optout" | null;
+}[];
 const fixture = JSON.parse(readFileSync(path.join(__dirname, "fixtures", "whatsapp-template-variables.json"), "utf8")) as { body: string; variables: number }[];
 
 describe("WA-04 template rules (= app.whatsapp_template_variables, shared fixture)", () => {
   it.each(fixture)("variables of %j", ({ body, variables }) => {
     expect(templateVariables(body)).toBe(variables);
+  });
+
+  it.each(envelopeFixture)("a marketing template's envelope (= app.whatsapp_marketing_envelope_problem): %j", ({ body, problem }) => {
+    expect(marketingEnvelopeProblem(body)).toBe(problem);
   });
 
   it("a value Meta accepts", () => {

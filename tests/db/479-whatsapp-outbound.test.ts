@@ -17,10 +17,22 @@ const envelope = (body: string) => `ps1.1.AAAAAAAAAAAAAAAA.${body}.BBBBBBBBBBBBB
 // md5 of the worker's composer and the helpers it calls, as reviewed (body, security definer, settings and arguments: test
 // 352's shape). A change fails here until it gets a fresh independent review; then update the md5.
 const REVIEWED_MD5: Record<string, string> = {
-  "whatsapp_job_compose(uuid,uuid)": "57f8cf9f89faf75c9aef3deec0caf36d",
-  "app.whatsapp_usage_give_back(uuid)": "6fd0b1b0440c0831bb0eba553c9fb916",
+  "whatsapp_job_compose(uuid,uuid)": "d863669e9d11c4462eab6af34e400b35",
+  "app.whatsapp_usage_give_back(uuid)": "230024e48008728d3aae95e014d77574",
   "app.whatsapp_send_connection(uuid)": "31d746cd53722788d992696779992437",
   "app.whatsapp_window_until(uuid,uuid,uuid)": "e5ae0e1e92ff83720cf3fb79c9351a4a",
+  // review (6): every new function of the migration
+  "app.whatsapp_send_enqueue(uuid,text,uuid,text,uuid,text[])": "19a4a4760ca22cdde5a69f944f0cacae",
+  "whatsapp_send(uuid,text,uuid,text,uuid,text[])": "0bcd1df18c6a7081e9893ec40b170671",
+  "whatsapp_template_submit(uuid,uuid)": "e0d33f78cf91c4d728fe7f471fb575bc",
+  "app.whatsapp_template_decide(uuid,uuid,text,text,text)": "b76adf7d03fb11196c66631a348193ce",
+  "app.whatsapp_templates_fake()": "9fb6882e5589daab67f2421ffb3e4234",
+  "app.whatsapp_sends_sweep(integer)": "a60053826a20f29d7d7f5a1b4f601859",
+  "app.messages_whatsapp_outbound_text()": "fadf835ef9c8ae17e9d9089790f9fc82",
+  "app.messages_whatsapp_failed_refund()": "688c0a1704bf3c73226d6659177752a7",
+  "app.messages_whatsapp_failed_refund_batch()": "e961b67643e255588a9dd0351f0cd8dd",
+  "app.whatsapp_cloud_templates_guard()": "e7ff1236686e243f56db015ad9d64d72",
+  "app.whatsapp_marketing_envelope_problem(text)": "5416824be75e2823e60b5a3d10adcb07",
 };
 
 /**
@@ -165,12 +177,12 @@ describe("WhatsApp outbound (WA-03, WA-04)", () => {
     expect(await pgError(submit(owner, org, id))).toMatchObject({ hint: "whatsapp_template:locked" });
     expect((await pgError(submit(member, org, id))).code).toBe("42501");
     // a rejected template comes back to draft when changed
-    const bad = await template(owner, org, { name: "promo_reject", category: "marketing", body: "מבצע" });
+    const bad = await template(owner, org, { name: "promo_reject", category: "marketing", body: 'פרסומת: מבצע. להסרה השיבו "הסר"' });
     expect(await submit(owner, org, bad)).toEqual({ status: "rejected" });
     expect(await asAdmin(async (q) => (await q<Answer>("select rejection_code from public.whatsapp_cloud_templates where id = $1", [bad])).rows[0])).toEqual({
       rejection_code: "fake_rejected",
     });
-    await asUser(owner.id, (q) => q("update public.whatsapp_cloud_templates set body = 'מבצע חדש' where id = $1", [bad]));
+    await asUser(owner.id, (q) => q("update public.whatsapp_cloud_templates set body = 'פרסומת: מבצע חדש. הסר' where id = $1", [bad]));
     expect(await asAdmin(async (q) => (await q<Answer>("select status, rejection_code from public.whatsapp_cloud_templates where id = $1", [bad])).rows[0])).toEqual({
       status: "draft",
       rejection_code: null,
@@ -244,9 +256,14 @@ describe("WhatsApp outbound (WA-03, WA-04)", () => {
     const composed = await compose(job);
     expect(composed).toMatchObject({ kind: "template", template_name: expect.stringMatching(/^reminder_/), language: "he", variables: ["דנה", "יום ראשון"] });
     expect(await balance(org)).toBe(before - 20);
-    // the provider refused it for good: failed, the charge given back, the text kept with the failed message
+    // the provider refused it for good: failed, the charge given back; review (5): no text kept for a message never accepted
     await finish(job, false, null, "131026");
-    expect(await textOf(job.id)).toMatchObject({ status: "failed", body: "שלום דנה, התור שלך ב-יום ראשון." });
+    expect(await textOf(job.id)).toMatchObject({ status: "failed", direction: null, body: null });
+    expect(await asAdmin(async (q) => (await q<Answer>("select body, variables, recorded_at is not null as rec from app.whatsapp_sends where job_id = $1", [job.id])).rows[0])).toEqual({
+      body: null,
+      variables: null,
+      rec: true,
+    });
     expect(await balance(org)).toBe(before);
 
     // sent, then a failed delivery status from the webhook gives it back once
@@ -283,7 +300,7 @@ describe("WhatsApp outbound (WA-03, WA-04)", () => {
     await asAdmin((q) => q("update public.messages set occurred_at = now() where lead_id = $1 and direction = 'inbound'", [lead]));
 
     // a marketing template needs a recorded grant on the number
-    const promo = await template(owner, org, { name: `promo_${next()}`, category: "marketing", body: "מבצע לחברים" });
+    const promo = await template(owner, org, { name: `promo_${next()}`, category: "marketing", body: "פרסומת: מבצע לחברים. להסרה השיבו הסר" });
     await submit(owner, org, promo);
     const b = await send(member, org, "lead", lead, null, promo, []);
     expect(await asAdmin(async (q) => (await q<{ t: string }>("select payload ->> 'message_type' as t from app.jobs where id = $1", [b.job_id])).rows[0].t)).toBe("marketing");
@@ -301,6 +318,13 @@ describe("WhatsApp outbound (WA-03, WA-04)", () => {
     expect(await compose(jc)).toEqual({ refused: "whatsapp_balance" });
     const queued = await asAdmin(async (q) => (await q<Answer>("select status, lease_id, last_error, usage_counted from app.jobs where id = $1", [jc.id])).rows[0]);
     expect(queued).toEqual({ status: "queued", lease_id: null, last_error: "waiting:whatsapp_balance", usage_counted: false });
+    // review (8): a cap waiter, so the owners' "cancel the waiting" reaches it (shown on a second waiting job)
+    expect(await asAdmin(async (q) => (await q<{ w: string }>("select cap_wait as w from app.jobs where id = $1", [jc.id])).rows[0].w)).toBe("whatsapp_balance");
+    const c2 = await send(member, org, "lead", lead, null, tpl, []);
+    expect(await compose(await claim(c2.job_id as string))).toEqual({ refused: "whatsapp_balance" });
+    expect(await asUser(owner.id, async (q) => (await q<{ n: number }>("select public.message_cancel_waiting($1, 'whatsapp') as n", [org])).rows[0].n)).toBeGreaterThanOrEqual(1);
+    expect(await asAdmin(async (q) => (await q<{ s: string }>("select status as s from app.jobs where id = $1", [c2.job_id])).rows[0].s)).toBe("refused");
+    await asAdmin((q) => q("update app.jobs set status = 'queued', cap_wait = 'whatsapp_balance', finished_at = null, last_error = 'waiting:whatsapp_balance' where id = $1", [jc.id]));
     await asAdmin((q) => q("update app.whatsapp_sends set balance_wait_since = now() - interval '25 hours' where job_id = $1", [jc.id]));
     await asAdmin((q) => q("update app.jobs set next_run_at = now() where id = $1", [jc.id]));
     expect(await compose(await claim(jc.id))).toEqual({ refused: "whatsapp_balance_expired" });
@@ -311,6 +335,101 @@ describe("WhatsApp outbound (WA-03, WA-04)", () => {
     const d = await send(member, org, "lead", lead, "שוב");
     expect(await compose(await claim(d.job_id as string))).toEqual({ refused: "paused" });
     await asUser(owner.id, (q) => q("update public.org_sending_pauses set paused = false, reason = null where organization_id = $1", [org]));
+  });
+
+  it("review (1): a marketing template carries the spam law's envelope (= marketingEnvelopeProblem(), shared fixture)", async () => {
+    const fixture = JSON.parse(readFileSync(path.join(__dirname, "..", "unit", "fixtures", "whatsapp-marketing-envelope.json"), "utf8")) as {
+      body: string;
+      problem: string | null;
+    }[];
+    for (const { body, problem } of fixture) {
+      expect(await asAdmin(async (q) => (await q<{ p: string | null }>("select app.whatsapp_marketing_envelope_problem($1) as p", [body])).rows[0].p), body).toBe(problem);
+    }
+    // the guard: a new or changed marketing template without the envelope is refused; a utility one needs none
+    for (const body of ["מבצע לחג. הסר", "פרסומת: מבצע לחג"]) {
+      expect(await pgError(template(owner, org, { name: `env_${next()}`, category: "marketing", body }))).toMatchObject({ hint: "whatsapp_template:marketing_envelope" });
+    }
+    const plain = await template(owner, org, { name: `env_${next()}`, category: "utility", body: "התור שלך מחר" });
+    expect(await pgError(asUser(owner.id, (q) => q("update public.whatsapp_cloud_templates set category = 'marketing' where id = $1", [plain])))).toMatchObject({
+      hint: "whatsapp_template:marketing_envelope",
+    });
+    // a stored one without it (written past the guard) is never submitted, and the composer refuses it if ever approved
+    await asAdmin(async (q) => {
+      await q("set session_replication_role = replica");
+      await q("update public.whatsapp_cloud_templates set category = 'marketing' where id = $1", [plain]);
+      await q("set session_replication_role = origin");
+    });
+    expect(await pgError(submit(owner, org, plain))).toMatchObject({ hint: "whatsapp_template:marketing_envelope" });
+    await asUser(owner.id, (q) => q("delete from public.whatsapp_cloud_templates where id = $1", [plain]));
+  });
+
+  it("review (2): a WhatsApp job with no send row (an automatic chooser's) is refused, its count given back, the owners told once", async () => {
+    const contact = await asUser(member.id, async (q) =>
+      (await q<{ id: string }>("insert into public.contacts (organization_id, first_name, phone) values ($1, 'רון', $2) returning id", [org, `+${phone()}`])).rows[0].id,
+    );
+    const mt = await asAdmin(async (q) => (await q<{ id: string }>("select id from public.message_templates where organization_id = $1 limit 1", [org])).rows[0].id);
+    const enqueue = () =>
+      asAdmin(
+        async (q) =>
+          (
+            await q<{ id: string }>("select app.enqueue_job($1, 'message.send', $2, null) as id", [
+              org,
+              JSON.stringify({ channel: "whatsapp", contact_id: contact, message_type: "marketing", template_id: mt }),
+            ])
+          ).rows[0].id,
+      );
+    const told = () =>
+      asAdmin((q) => count(q, "select 1 from public.notifications where organization_id = $1 and type = 'system' and body like '%הודעות אוטומטיות ב-WhatsApp%'", [org]));
+    const before = await told();
+    const job = await claim(await enqueue());
+    expect(await compose(job)).toEqual({ refused: "whatsapp_unsupported" });
+    expect(await asAdmin(async (q) => (await q<{ u: boolean }>("select usage_counted as u from app.jobs where id = $1", [job.id])).rows[0].u)).toBe(false);
+    expect(await told()).toBeGreaterThan(before);
+    // once a business day per template: a second job tells no one again
+    const told1 = await told();
+    expect(await compose(await claim(await enqueue()))).toEqual({ refused: "whatsapp_unsupported" });
+    expect(await told()).toBe(told1);
+    // a job of another channel handed to this composer gives its count back too
+    const sms = await asAdmin(
+      async (q) =>
+        (
+          await q<{ id: string }>("select app.enqueue_job($1, 'message.send', $2, null) as id", [
+            org,
+            JSON.stringify({ channel: "sms", contact_id: contact, message_type: "marketing", template_id: mt }),
+          ])
+        ).rows[0].id,
+    );
+    const rows = await asService(async (q) => (await q<{ r: Claimed[] }>("select public.claim_jobs(array['message.send'], 100, 120, array['sms']) as r")).rows[0].r);
+    const smsJob = rows.find((r) => r.id === sms) as Claimed;
+    expect(smsJob).toBeDefined();
+    await asAdmin((q) => q("update app.jobs set send_checked_lease = lease_id, usage_counted = true where id = $1", [sms]));
+    expect(await compose(smsJob)).toEqual({ refused: "not_whatsapp" });
+    expect(await asAdmin(async (q) => (await q<{ u: boolean }>("select usage_counted as u from app.jobs where id = $1", [sms])).rows[0].u)).toBe(false);
+  });
+
+  it("review (8): the composer refuses a sender who left, a window opened by another number, and a deleted template", async () => {
+    const from = phone();
+    const sender = await addMember(org, owner.id, "member", `wa2-sender-${next()}`);
+    const lead = await insertLead(sender.id, org, { phone: `+${from}`, owner_id: sender.id });
+    await inbound(number, [{ id: `wamid.G${next()}=`, from, type: "text", body: "היי" }]);
+    const a = await send(sender, org, "lead", lead, "תשובה");
+    await asAdmin((q) => q("update public.memberships set status = 'suspended' where organization_id = $1 and user_id = $2", [org, sender.id]));
+    expect(await compose(await claim(a.job_id as string))).toEqual({ refused: "whatsapp_sender_gone" });
+    await asAdmin((q) => q("update public.memberships set status = 'active' where organization_id = $1 and user_id = $2", [org, sender.id]));
+    // the record's phone changed after the customer's message: the window is not this number's
+    const b = await send(member, org, "lead", lead, "תשובה");
+    expect((await asUser(owner.id, (q) => q("update public.leads set phone = $2 where id = $1", [lead, `+${phone()}`]))).rowCount).toBe(1);
+    expect(await compose(await claim(b.job_id as string))).toEqual({ refused: "window_other_number" });
+    // a template deleted after the send empties the column and the composer refuses it
+    const contact = await asUser(member.id, async (q) =>
+      (await q<{ id: string }>("insert into public.contacts (organization_id, first_name, phone) values ($1, 'טל', $2) returning id", [org, `+${phone()}`])).rows[0].id,
+    );
+    const tpl = await template(owner, org, { name: `gone_${next()}`, body: "שלום" });
+    await submit(owner, org, tpl);
+    const c = await send(member, org, "contact", contact, null, tpl, []);
+    await asUser(owner.id, (q) => q("delete from public.whatsapp_cloud_templates where id = $1", [tpl]));
+    expect(await asAdmin(async (q) => (await q<{ t: string | null }>("select template_id as t from app.whatsapp_sends where job_id = $1", [c.job_id])).rows[0].t)).toBeNull();
+    expect(await compose(await claim(c.job_id as string))).toEqual({ refused: "template_not_approved" });
   });
 
   it("the nightly sweep gives back the charge of a job the queue refused after a charged try, and empties texts", async () => {
@@ -350,12 +469,28 @@ describe("WhatsApp outbound (WA-03, WA-04)", () => {
                     array_to_string(p.proacl, ',') as acl
                from pg_proc p
               where p.oid in ('public.whatsapp_job_compose(uuid, uuid)'::regprocedure, 'app.whatsapp_usage_give_back(uuid)'::regprocedure,
-                              'app.whatsapp_send_connection(uuid)'::regprocedure, 'app.whatsapp_window_until(uuid, uuid, uuid)'::regprocedure)`,
+                              'app.whatsapp_send_connection(uuid)'::regprocedure, 'app.whatsapp_window_until(uuid, uuid, uuid)'::regprocedure,
+                              'app.whatsapp_send_enqueue(uuid, text, uuid, text, uuid, text[])'::regprocedure,
+                              'public.whatsapp_send(uuid, text, uuid, text, uuid, text[])'::regprocedure,
+                              'public.whatsapp_template_submit(uuid, uuid)'::regprocedure,
+                              'app.whatsapp_template_decide(uuid, uuid, text, text, text)'::regprocedure,
+                              'app.whatsapp_templates_fake()'::regprocedure, 'app.whatsapp_sends_sweep(integer)'::regprocedure,
+                              'app.messages_whatsapp_outbound_text()'::regprocedure,
+                              'app.messages_whatsapp_failed_refund()'::regprocedure,
+                              'app.messages_whatsapp_failed_refund_batch()'::regprocedure,
+                              'app.whatsapp_cloud_templates_guard()'::regprocedure,
+                              'app.whatsapp_marketing_envelope_problem(text)'::regprocedure)`,
           )
         ).rows,
     );
     expect(Object.fromEntries(rows.map((r) => [r.name, r.md5]))).toEqual(REVIEWED_MD5);
-    for (const r of rows) expect(r.acl ?? "", r.name).not.toMatch(/(^|,)(anon|authenticated)=/);
+    // a person's three calls are for authenticated only; everything else no client role
+    const personal = ["app.whatsapp_send_enqueue(uuid,text,uuid,text,uuid,text[])", "whatsapp_send(uuid,text,uuid,text,uuid,text[])", "whatsapp_template_submit(uuid,uuid)"];
+    for (const r of rows) {
+      expect(r.acl ?? "", r.name).not.toMatch(/(^|,)anon=/);
+      if (personal.includes(r.name)) expect(r.acl ?? "", r.name).toMatch(/(^|,)authenticated=X/);
+      else expect(r.acl ?? "", r.name).not.toMatch(/(^|,)authenticated=/);
+    }
     expect(rows.find((r) => r.name === "whatsapp_job_compose(uuid,uuid)")?.acl).toMatch(/service_role=X/);
     for (const r of rows.filter((x) => x.name.startsWith("app."))) expect(r.acl ?? "", r.name).not.toMatch(/service_role=/);
   });

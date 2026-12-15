@@ -63,6 +63,18 @@
 --   path, statement trigger messages_whatsapp_failed_refund_batch for the update path, in business then job order, as
 --   SMS-06); an 'unknown' outcome stays charged. pg_cron crm-whatsapp-sends-sweep (01:25, 03:25, 04:25 UTC) gives back the charge of a
 --   job the queue refused after a charged try and empties the text of every ended job.
+-- * Independent review of 15 December 2026: (1) a marketing template carries the spam law's envelope (begins with פרסומת,
+--   an opt-out line with the word הסר; app.whatsapp_marketing_envelope_problem = marketingEnvelopeProblem(), shared fixture),
+--   judged by the guard on every new or changed content, by the submit and by the composer; (2) every refusal gives the
+--   count back, also for a job of another channel or with no send row; a WhatsApp job with no send row (PKG-03's punch
+--   card notice, the only automatic chooser that picks WhatsApp) is refused 'whatsapp_unsupported' and the owners are told
+--   once a business day per template (app.message_send_refused; app.message_send_refusal_text redefined with that reason);
+--   (5) the text is kept only for a message the provider accepted; (7) the update-path refund never fails the update;
+--   (8) composite FKs from the send row to the deal, the template and the sender's membership (set null of the column),
+--   the composer refuses a sender who is no longer an active non-viewer member ('whatsapp_sender_gone') and free text after the
+--   record's phone changed to another number since the customer's last message ('window_other_number'), and a send
+--   waiting for the wallet is a cap waiter ('whatsapp_balance', jobs_cap_wait_known added not valid here and validated in
+--   _whatsapp_outbound_validate.sql), so public.message_cancel_waiting reaches it.
 -- No statement starts with drop; nothing is deleted; no escaped code points. Every statement is safe to run twice.
 
 -- ----------------------------------------------------------------------------
@@ -137,6 +149,21 @@ as $$
      and p_text !~ ('[' || chr(1) || '-' || chr(8) || chr(11) || chr(12) || chr(14) || '-' || chr(31) || chr(127) || ']')
 $$;
 revoke all on function app.whatsapp_text_ok(text) from public, anon, authenticated, service_role;
+
+-- Israel's spam law for a MARKETING template (the WhatsApp counterpart of marketingEnvelope()): the text, spaces, tabs and line
+-- breaks trimmed, begins with the word פרסומת and carries an opt-out instruction holding the whole word הסר (no Hebrew letter
+-- right before or after it), e.g. להסרה השיבו "הסר". null = fine, 'prefix' or 'optout' (= marketingEnvelopeProblem(),
+-- shared fixture whatsapp-marketing-envelope.json)
+create or replace function app.whatsapp_marketing_envelope_problem(p_body text) returns text
+language sql immutable
+set search_path = ''
+as $$
+  select case
+    when btrim(coalesce(p_body, ''), ' ' || chr(9) || chr(10) || chr(13)) not like 'פרסומת%' then 'prefix'
+    when btrim(coalesce(p_body, ''), ' ' || chr(9) || chr(10) || chr(13)) !~ '(^|[^א-ת])הסר([^א-ת]|$)' then 'optout'
+  end
+$$;
+revoke all on function app.whatsapp_marketing_envelope_problem(text) from public, anon, authenticated, service_role;
 
 -- ----------------------------------------------------------------------------
 -- WA-04: the templates
@@ -244,6 +271,12 @@ begin
   if new.variables < 0 then
     raise exception 'the template''s variables are not numbered 1, 2, 3' using errcode = 'P0001', hint = 'whatsapp_template:variables';
   end if;
+  -- review (1): a marketing template carries the spam law's envelope, judged on every new or changed content
+  if new.category = 'marketing'
+     and (tg_op = 'INSERT' or (new.name, new.language, new.category, new.body) is distinct from (old.name, old.language, old.category, old.body))
+     and app.whatsapp_marketing_envelope_problem(new.body) is not null then
+    raise exception 'a marketing template needs its envelope' using errcode = 'P0001', hint = 'whatsapp_template:marketing_envelope';
+  end if;
   return new;
 end;
 $$;
@@ -306,6 +339,9 @@ begin
   end if;
   if v_row.status not in ('draft', 'rejected') then
     raise exception 'the template was already submitted' using errcode = 'P0001', hint = 'whatsapp_template:locked';
+  end if;
+  if v_row.category = 'marketing' and app.whatsapp_marketing_envelope_problem(v_row.body) is not null then
+    raise exception 'a marketing template needs its envelope' using errcode = 'P0001', hint = 'whatsapp_template:marketing_envelope';
   end if;
   update public.whatsapp_cloud_templates t
      set status = 'pending', submitted_at = now(), rejection_code = null, decided_at = null
@@ -670,7 +706,7 @@ create table if not exists app.whatsapp_sends (
   template_id        uuid,
   variables          text[],
   category           text not null check (category in ('marketing', 'utility', 'authentication', 'service')),
-  sent_by            uuid not null,
+  sent_by            uuid,
   counted_on         date,
   balance_wait_since timestamptz,
   charged_at         timestamptz,
@@ -678,21 +714,62 @@ create table if not exists app.whatsapp_sends (
   recorded_at        timestamptz,
   created_at         timestamptz not null default now(),
   constraint whatsapp_sends_one_record check (num_nonnulls(lead_id, contact_id) = 1),
+  -- a template send keeps its template while the template lives (a deleted template empties the column; the composer then
+  -- refuses); the sender stays while a member of the business (the composer refuses a sender who is gone)
   constraint whatsapp_sends_shape check (
     (kind = 'text' and template_id is null and variables is null and category = 'service')
-    or (kind = 'template' and template_id is not null and body is null and category <> 'service')),
+    or (kind = 'template' and body is null and category <> 'service')),
   constraint whatsapp_sends_lead_fk foreign key (organization_id, lead_id)
     references public.leads (organization_id, id) on delete cascade,
   constraint whatsapp_sends_contact_fk foreign key (organization_id, contact_id)
-    references public.contacts (organization_id, id) on delete cascade
+    references public.contacts (organization_id, id) on delete cascade,
+  constraint whatsapp_sends_deal_fk foreign key (organization_id, deal_id)
+    references public.deals (organization_id, id) on delete set null (deal_id),
+  constraint whatsapp_sends_template_fk foreign key (organization_id, template_id)
+    references public.whatsapp_cloud_templates (organization_id, id) on delete set null (template_id),
+  constraint whatsapp_sends_sender_fk foreign key (organization_id, sent_by)
+    references public.memberships (organization_id, user_id) on delete set null (sent_by)
 );
 create index if not exists whatsapp_sends_lead_idx on app.whatsapp_sends (organization_id, lead_id);
 create index if not exists whatsapp_sends_contact_idx on app.whatsapp_sends (organization_id, contact_id);
 create index if not exists whatsapp_sends_sender_idx on app.whatsapp_sends (sent_by, created_at);
+create index if not exists whatsapp_sends_deal_idx on app.whatsapp_sends (organization_id, deal_id);
+create index if not exists whatsapp_sends_template_idx on app.whatsapp_sends (organization_id, template_id);
+create index if not exists whatsapp_sends_member_idx on app.whatsapp_sends (organization_id, sent_by);
 create index if not exists whatsapp_sends_open_idx on app.whatsapp_sends (created_at)
   where recorded_at is null and (body is not null or variables is not null or (charged_at is not null and refunded_at is null));
 alter table app.whatsapp_sends enable row level security;
 revoke all on app.whatsapp_sends from public, anon, authenticated, service_role;
+
+-- review (8): a WhatsApp send waiting for the wallet is a cap waiter (the owners' "cancel the waiting" takes it, as SMS-06's);
+-- added not valid here, validated in the next migration (RVW-136)
+alter table app.jobs drop constraint if exists jobs_cap_wait_known;
+alter table app.jobs add constraint jobs_cap_wait_known
+  check (cap_wait is null or cap_wait in ('over_cap', 'day_quota', 'sms_off', 'sms_balance', 'whatsapp_balance')) not valid;
+
+-- review (2): the owners' notice names why an automatic WhatsApp message was not sent (021267's body plus one reason)
+create or replace function app.message_send_refusal_text(p_reason text) returns text
+language sql immutable
+set search_path = ''
+as $$
+  select case p_reason
+    when 'too_long' then 'ארוכה מדי: אחרי מילוי השדות היא עוברת את מספר התווים המותר בערוץ הזה'
+    when 'field_not_allowed' then 'יש בתבנית שדה שלא מתאים לסוג ההודעה'
+    when 'glued_address' then 'יש בתבנית כתובת צמודה לטקסט'
+    when 'external_link' then 'יש בתבנית קישור חיצוני'
+    -- SPD-04 (282) ב
+    when 'offer' then 'יש בתבנית מחיר, הנחה או מילה שיווקית'
+    when 'inactive' then 'התבנית כבויה'
+    -- RVW-89: the business's own setup
+    when 'unfilled_field' then 'שדה בהודעה לא התמלא (למשל כתובת העסק או הטלפון חסרים בהגדרות המסמכים, או פרט חסר אצל הלקוח)'
+    when 'feature_off' then 'סוג ההודעה כבוי בהגדרות או לא כלול בחבילה'
+    when 'link_blocked' then 'הקישורים החיצוניים של העסק כובו על ידי צוות המערכת'
+    when 'link_invalid' then 'הקישור לביקורת לא תקין'
+    -- WA-03 outbound, review (2): an automatic message on WhatsApp is not sent from the connected number
+    when 'whatsapp_unsupported' then 'הודעות אוטומטיות ב-WhatsApp עוד לא נשלחות מהמספר המחובר, כי WhatsApp מרשה מחוץ לשיחה רק תבנית שהיא אישרה'
+  end;
+$$;
+revoke all on function app.message_send_refusal_text(text) from public, anon, authenticated;
 
 -- The customer's 24-hour window on a record: the newest inbound WhatsApp message + 24 hours (null = never opened)
 create or replace function app.whatsapp_window_until(p_org uuid, p_lead uuid, p_contact uuid) returns timestamptz
@@ -942,25 +1019,36 @@ declare
   v_job app.jobs;
   v_send app.whatsapp_sends;
   v_marketing boolean;
+  v_day date;
+  v_channel text;
 begin
   select * into v_job from app.jobs j where j.id = p_job for update;
-  if v_job.id is null or v_job.kind <> 'message.send' or (v_job.payload ->> 'channel') is distinct from 'whatsapp' then
+  if v_job.id is null or v_job.kind <> 'message.send' then
     return false;
   end if;
+  v_channel := v_job.payload ->> 'channel';
+  -- review (2): the wallet's charge back (a WhatsApp send of this part only)
   select * into v_send from app.whatsapp_sends s where s.job_id = p_job for update;
   if v_send.job_id is not null and v_send.charged_at is not null and v_send.refunded_at is null then
     if app.whatsapp_balance_refund(v_job.organization_id, p_job) then
       update app.whatsapp_sends s set refunded_at = now() where s.job_id = p_job;
     end if;
   end if;
-  if not v_job.usage_counted or v_send.counted_on is null then
+  if not v_job.usage_counted or v_channel is null or v_channel not in ('email', 'sms', 'whatsapp') then
     return false;
+  end if;
+  -- review (2): every refusal gives the count back, also for a job with no send row (an automatic chooser's) or of another
+  -- channel; the day is the send row's stamp, else the business's today (the send check counted it moments ago)
+  v_day := v_send.counted_on;
+  if v_day is null then
+    select (now() at time zone app.intake_zone(o.timezone))::date into v_day
+      from public.organizations o where o.id = v_job.organization_id;
   end if;
   v_marketing := not coalesce((v_job.payload ->> 'message_type') = any (app.service_message_types()), false);
   update app.message_usage_days u
      set marketing = greatest(u.marketing - case when v_marketing then 1 else 0 end, 0),
          service = greatest(u.service - case when v_marketing then 0 else 1 end, 0)
-   where u.organization_id = v_job.organization_id and u.channel = 'whatsapp' and u.day = v_send.counted_on;
+   where u.organization_id = v_job.organization_id and u.channel = v_channel and u.day = v_day;
   -- a later try is counted again by the send check
   update app.jobs j set usage_counted = false where j.id = p_job;
   update app.whatsapp_sends s set counted_on = null where s.job_id = p_job;
@@ -1002,13 +1090,22 @@ begin
   end if;
   update app.jobs j set composed_lease = p_lease where j.id = p_job;
   if (v_job.payload ->> 'channel') is distinct from 'whatsapp' then
+    -- review (2): every refusal gives the count back
+    perform app.whatsapp_usage_give_back(p_job);
     return jsonb_build_object('refused', 'not_whatsapp');
   end if;
   select * into v_send from app.whatsapp_sends s
    where s.job_id = p_job and s.organization_id = v_job.organization_id for update;
   if v_send.job_id is null then
-    -- not a person's send of this part (no text or template to send): nothing is sent
-    return jsonb_build_object('refused', 'unsupported');
+    -- review (2): a message an automatic chooser queued on WhatsApp (PKG-03's punch card notice, from a message template):
+    -- a Cloud message outside the window needs an approved Meta template, which such a template is not, so nothing is
+    -- sent; the count back, and the owners told once a day per template (never silent)
+    perform app.whatsapp_usage_give_back(p_job);
+    perform app.message_send_refused(v_job.organization_id,
+                                     case when (v_job.payload ->> 'template_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                                          then (v_job.payload ->> 'template_id')::uuid end,
+                                     'whatsapp_unsupported');
+    return jsonb_build_object('refused', 'whatsapp_unsupported');
   end if;
   update app.whatsapp_sends s
      set counted_on = coalesce(s.counted_on, (select (now() at time zone app.intake_zone(o.timezone))::date
@@ -1034,6 +1131,13 @@ begin
     end if;
     if not coalesce(app.org_has_feature(v_org.id, 'whatsapp_inbox'), false) then
       v_refusal := 'feature_off';
+      exit judge;
+    end if;
+    -- review (8): the person who sent it is still an active member who writes (never a viewer)
+    if v_send.sent_by is null or not exists (
+         select 1 from public.memberships m
+          where m.organization_id = v_org.id and m.user_id = v_send.sent_by and m.status = 'active' and m.role <> 'viewer') then
+      v_refusal := 'whatsapp_sender_gone';
       exit judge;
     end if;
     -- the record, live, with its CURRENT phone; the send row and the payload name the same record
@@ -1115,11 +1219,34 @@ begin
         v_refusal := 'window_closed';
         exit judge;
       end if;
+      -- review (8): the window was opened by the customer's message on the number the record held then; a phone changed to
+      -- another number after that message was recorded (the record's audit history, which keeps the typed phone; the webhook
+      -- writes a new lead's phone in the same transaction as the message, so the same moment never counts) means the window
+      -- is not this number's
+      if exists (
+           select 1 from public.audit_log a
+            where a.organization_id = v_org.id
+              and a.entity_type = case when v_lead is not null then 'leads' else 'contacts' end
+              and a.entity_id = coalesce(v_lead, v_contact)
+              and a.action = 'update'
+              and a.changes ? 'phone'
+              and app.normalize_phone(a.changes -> 'phone' ->> 'old') is distinct from app.normalize_phone(a.changes -> 'phone' ->> 'new')
+              and a.created_at > (select max(m.created_at) from public.messages m
+                                   where m.organization_id = v_org.id and m.channel = 'whatsapp' and m.direction = 'inbound'
+                                     and ((v_lead is not null and m.lead_id = v_lead)
+                                          or (v_contact is not null and m.contact_id = v_contact)))) then
+        v_refusal := 'window_other_number';
+        exit judge;
+      end if;
     else
       select * into v_tpl from public.whatsapp_cloud_templates t
        where t.organization_id = v_org.id and t.id = v_send.template_id for share;
       if v_tpl.id is null or v_tpl.status <> 'approved' or v_tpl.category <> v_send.category then
         v_refusal := 'template_not_approved';
+        exit judge;
+      end if;
+      if v_tpl.category = 'marketing' and app.whatsapp_marketing_envelope_problem(v_tpl.body) is not null then
+        v_refusal := 'marketing_envelope';
         exit judge;
       end if;
       if v_send.variables is null or cardinality(v_send.variables) <> v_tpl.variables then
@@ -1146,8 +1273,10 @@ begin
     -- as SMS-06's balance wait: the count and the rate slot back, the attempt not counted, tried again in 15 minutes
     perform app.whatsapp_usage_give_back(p_job);
     perform app.message_rate_give_back(v_org.id, 'whatsapp', date_trunc('minute', now()));
+    -- review (8): a cap waiter, so the owners' "cancel the waiting" (public.message_cancel_waiting) takes it
     update app.jobs j set status = 'queued', attempts = greatest(j.attempts - 1, 0), lease_id = null, locked_until = null,
-                          next_run_at = now() + interval '15 minutes', last_error = 'waiting:whatsapp_balance'
+                          next_run_at = now() + interval '15 minutes', last_error = 'waiting:whatsapp_balance',
+                          cap_wait = 'whatsapp_balance'
      where j.id = p_job;
     update app.whatsapp_sends s set balance_wait_since = coalesce(s.balance_wait_since, now()) where s.job_id = p_job;
     return jsonb_build_object('refused', 'whatsapp_balance');
@@ -1185,6 +1314,11 @@ begin
   begin
     select * into v_send from app.whatsapp_sends s where s.job_id = new.job_id and s.organization_id = new.organization_id;
     if v_send.job_id is null then
+      return null;
+    end if;
+    -- review (5): the text is kept only for a message the provider accepted; any other end only empties the copy
+    if new.status not in ('sent', 'delivered', 'read') then
+      update app.whatsapp_sends s set body = null, variables = null, recorded_at = now() where s.job_id = new.job_id;
       return null;
     end if;
     if v_send.kind = 'text' then
@@ -1246,23 +1380,28 @@ as $$
 declare
   v_row record;
 begin
-  for v_row in
-    select n.organization_id, n.job_id
-      from new_rows n
-      join old_rows o on o.id = n.id
-     where n.channel = 'whatsapp' and n.direction = 'outbound' and n.status = 'failed' and n.job_id is not null
-       and o.status is distinct from 'failed'
-       and coalesce(n.provider_error_code, '') not like 'unknown\_%'
-     order by n.organization_id, n.job_id
-  loop
-    begin
-      if app.whatsapp_balance_refund(v_row.organization_id, v_row.job_id) then
-        update app.whatsapp_sends s set refunded_at = now() where s.job_id = v_row.job_id;
-      end if;
-    exception when others then
-      raise warning 'messages_whatsapp_failed_refund_batch: job % (%)', v_row.job_id, sqlstate;
-    end;
-  end loop;
+  -- review (7): the scan itself is guarded too, so it never fails another channel's status update (an SMS report)
+  begin
+    for v_row in
+      select n.organization_id, n.job_id
+        from new_rows n
+        join old_rows o on o.id = n.id
+       where n.channel = 'whatsapp' and n.direction = 'outbound' and n.status = 'failed' and n.job_id is not null
+         and o.status is distinct from 'failed'
+         and coalesce(n.provider_error_code, '') not like 'unknown\_%'
+       order by n.organization_id, n.job_id
+    loop
+      begin
+        if app.whatsapp_balance_refund(v_row.organization_id, v_row.job_id) then
+          update app.whatsapp_sends s set refunded_at = now() where s.job_id = v_row.job_id;
+        end if;
+      exception when others then
+        raise warning 'messages_whatsapp_failed_refund_batch: job % (%)', v_row.job_id, sqlstate;
+      end;
+    end loop;
+  exception when others then
+    raise warning 'messages_whatsapp_failed_refund_batch: scan (%)', sqlstate;
+  end;
   return null;
 end;
 $$;

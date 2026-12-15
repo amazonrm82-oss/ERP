@@ -899,6 +899,7 @@ const LIMIT_MESSAGES: Record<string, string> = {
   "whatsapp_cloud_templates:max": "אפשר לשמור עד 100 תבניות WhatsApp. מחקו תבנית שלא בשימוש כדי להוסיף חדשה.",
   "whatsapp_template:variables": "המשתנים בתבנית לא ממוספרים ברצף. כתבו אותם כ-{{1}}, {{2}} וכן הלאה, עד 20.",
   "whatsapp_template:locked": "תבנית שנשלחה לאישור לא משנים. אפשר לשנות טיוטה או תבנית שנדחתה, או ליצור תבנית חדשה.",
+  "whatsapp_template:marketing_envelope": "תבנית שיווקית מתחילה במילה \"פרסומת\" ויש בה שורת הסרה. הוסיפו אותן, למשל: להסרה השיבו \"הסר\".",
   "whatsapp_template:not_found": "התבנית לא נמצאה. רעננו את הדף ונסו שוב.",
   // WA-03 outbound (021496): a person's send from a record's card
   "whatsapp_send:kind": "אפשר לשלוח WhatsApp רק מכרטיס של ליד, איש קשר או עסקה.",
