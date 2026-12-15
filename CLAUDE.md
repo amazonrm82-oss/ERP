@@ -703,7 +703,7 @@ and build this CRM here instead. The old code is preserved on the branch
    Accepted (reviews): a lease that runs out after Meta accepted a message keeps its charge (as SMS); a count given back around midnight
    can land on the new day; templates are per business, not per WhatsApp account; a primary-number block cancels a reply to a further
    phone; a message recorded before 021498 carries no number, so free text to that record waits for the customer's next message; a
-   WhatsApp "הסר" reply is not yet an opt-out (owner question 772). Incoming media (769 א) is approved and not built. The advisor's
+   WhatsApp "הסר" reply is an opt-out since 021504 (772 ב) and incoming media is kept since 021502 (769 א), both below. The advisor's
    findings on the new authenticated definers and `app.whatsapp_sends` are expected.
    Since 021500 (owner (773) ג; migrations 021500 (applied by the lead in four statement-boundary parts) and 021501 (validates
    `whatsapp_cloud_templates_punch_card_kind`, `whatsapp_sends_automatic_shape`), md5 checked (12 functions) 15 December 2026; an
@@ -720,6 +720,48 @@ and build this CRM here instead. The old code is preserved on the branch
    (`app.punch_card_notice_template` no longer offers a message template on WhatsApp), with no owners' notice.
    `app.send_punch_card_alerts`, `app.punch_card_notice_targets` and `app.punch_card_customer_notices_english` were last redefined in
    021500. Tests 64 and 88 end with `_punch_card_whatsapp_validate.sql`.
+   In use (WA-05 inbound media, owner 15 December 2026, answer (769) א; migrations 021502, 021503 (validates
+   `whatsapp_messages_media_shape`, `_location_shape`, `_media_file_fk`) and 021506 (review fixes); an independent review and two
+   delta reviews): `public.whatsapp_inbound` (021498's body plus one call; last redefined in 021506; test 473's pin changed) hands each
+   item to `app.whatsapp_inbound_extras` (definer, no grants, never fails the entry but re-raises 40P01/40001/55P03): a location keeps
+   its point (`whatsapp_messages.latitude|longitude`); a media item (image, audio, video, document, sticker) whose declared type,
+   folded, is in `app.file_allowed_types()` (else `not_stored`/`type`, nothing downloaded), within 500 a business per UTC day
+   (`daily_limit`), and only while a worker asked for the kind in the last day (`unavailable`), gets one row in `app.whatsapp_media`
+   (no grants; Meta's media id, declared type and a document's name) and one OPS-04 job `whatsapp.media` (payload `{media_row_id}`
+   only); `whatsapp_messages.media_state|media_code|media_file_id` are server-only. The OPS-04 worker (same route and secret) claims it
+   in its own pass (3 side by side, batches started for 8 s and only in the run's first 60 s) while a WhatsApp Cloud provider is
+   configured, and calls with the service key only `public.whatsapp_media_claim()` and `public.whatsapp_media_record()` (service_role,
+   the live lease; job row, media row, text row). The claim re-checks the business (`app.org_takes_leads`), `whatsapp_inbox`, the record
+   the text row names now (in the bin = `record_gone`), the connection the message came in on (live, verified, a stored token; else
+   `connection`) and quota room; it mints a new `<org>/<uuid>` path per lease (an earlier lease's goes to the orphan cleanup) and
+   answers `{media_id, mime, phone_number_id, integration_id, secret, path, max_bytes}` (ciphertext only, opened in memory by
+   `openWhatsAppToken`, INT-02). The worker downloads through the provider layer (`downloadMedia`, fake only, 30 s) and uploads with
+   upsert off only to that path (30 s; the one storage line of `run-server.ts`; unit scan). The record keeps a confirmed record file (no
+   uploader) on the text row's lead or contact only when `app.record_file_object` shows the object with exactly the stated size and
+   type, the type is allowed, the size is 1..25 MB and `app.files_quota_ok` holds under files_before_insert's lock; else it ends not
+   stored (type|size|quota|gone|provider|record_gone|feature_off) and the path goes to the orphan cleanup; a retry on the last try ends
+   `provider`. The file follows every record-file rule (read by whoever reads the record, cascades with it, counted in `storage_gb`,
+   removable; `media_file_id` then set null) and follows its message when a conversion or merge moves it (trigger
+   `whatsapp_messages_media_file_follow`, `app.whatsapp_media_file_follow`, also from a lead merged into a converted lead). pg_cron
+   `crm-whatsapp-media-sweep` (`23 0,1,3-23 * * *`, `app.sweep_whatsapp_media`) ends pending rows whose job ended or died, or older
+   than 2 days, as `expired`. `app.job_kinds` and `app.job_payload_ok` were last redefined in 021502 (pins in tests 381, 387, 397).
+   Voice notes and videos are not stored while their types are outside ALLOWED_TYPES (owner question 777). Pinned by md5 in test 482.
+   The advisor's finding on `app.whatsapp_media` is expected.
+   Owner (772) ב (migrations 021504 and 021505 (021505 validates `consent_blocklist_reason`); same reviews): an inbound WhatsApp text,
+   or a button or list reply, that is an opt-out reply (`app.sms_optout_reply`, the SMS word list, whole message) is judged by
+   `app.whatsapp_inbound_optout` (definer, no grants; called only from `app.whatsapp_inbound_extras`, last redefined in 021506, after
+   the message is stored) for the business the message arrived at. `public.sms_inbound_optout`'s rule on channel `whatsapp`: the number
+   joins the blocklist with the server-only reason `whatsapp_reply` (hash only; waits in `app.consent_blocklist_pending` without the
+   key; supersedes a link's own entry; counts-only audit), outside the owners' 100,000 cap (`public.consent_blocklist_add_noted` last
+   redefined in 021504), also stopping service messages on that channel like `sms_reply`; records holding the number as primary phone
+   get the withdrawn `whatsapp` consent (source `unsubscribe`, method 'תשובת "הסר" ב-WhatsApp'); idempotent; 600 a minute per
+   business (`app.whatsapp_optout_counts`), over it the entry fails so Meta retries. An opt-out that fails for another reason raises a
+   warning and fails the entry with hint `whatsapp:optout_failed`, which `public.whatsapp_inbound` counts as a retry and logs once in
+   `app.platform_log` as `whatsapp.optout_failed` {sqlstate}. Label "בקשת הסרה ב-WhatsApp" (`BLOCKLIST_REASONS`). Pinned in test 483.
+   The advisor's finding on `app.whatsapp_optout_counts` is expected. Tests 64 and 88 end with `_whatsapp_media_review.sql`.
+   Accepted (review): an upload cut at 30 s keeps running, and an object landing after the nightly cleanup handled its path stays
+   unreferenced (as quote PDFs); an opt-out that keeps failing makes Meta retry the entry until it gives up, so the message is lost with it
+   ((772) ב: never lose an opt-out quietly).
    In use (CAP-11, owner 4 and 8 November 2026, answers (126) א, (143)-(148); migrations 021179-021182; four independent reviews):
    the Meta Lead Ads webhook (`src/features/meta-leads/webhook-server.ts`, route `/api/meta/leads`: GET answers only Meta's
    challenge against `META_VERIFY_TOKEN`; POST is refused before the database, without logging the body, unless its
