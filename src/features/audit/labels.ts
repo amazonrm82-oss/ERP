@@ -60,6 +60,7 @@ export const ENTITY_LABELS: Record<string, string> = {
   checklist_templates: "תבנית רשימת תיוג",
   // WA-01
   whatsapp_templates: "תבנית WhatsApp",
+  whatsapp_cloud_templates: "תבנית WhatsApp לשליחה מהמספר",
   // MSG-02
   message_templates: "תבנית הודעה",
   document_templates: "תבנית מסמך",

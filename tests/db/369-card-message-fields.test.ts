@@ -63,7 +63,19 @@ const SENDER_NOTICE_MD5 = "57d1c65f2b45743a46439bea1d989702";
 // SMS-06 follow-up item 2 (_sms_packs_followups.sql) splits it: messages_sms_failed_refund keeps the insert path (row) and
 // messages_sms_failed_refund_batch takes the update path (one statement trigger, refunds in business order, same rule, same
 // writes: schema app only, never fails the write). NEEDS A FRESH INDEPENDENT REVIEW before merge.
-const MESSAGES_TRIGGERS = ["messages_refused_sender_notice", "messages_sms_failed_refund", "messages_sms_failed_refund_batch", "messages_touch"];
+// WA-03 outbound (_whatsapp_outbound.sql) adds messages_whatsapp_failed_refund (insert, row) and _batch (update, statement):
+// a failed WhatsApp delivery gives the wallet's charge back (schema app only, never fails the write), and
+// messages_whatsapp_outbound_text, which writes the sent text into public.whatsapp_messages (outbound) and clears the copy kept in
+// app.whatsapp_sends; it writes a PUBLIC table. NEEDS A FRESH INDEPENDENT REVIEW before merge.
+const MESSAGES_TRIGGERS = [
+  "messages_refused_sender_notice",
+  "messages_sms_failed_refund",
+  "messages_sms_failed_refund_batch",
+  "messages_touch",
+  "messages_whatsapp_failed_refund",
+  "messages_whatsapp_failed_refund_batch",
+  "messages_whatsapp_outbound_text",
+];
 
 describe("the fields a card's message fills (EML-02, 15 November 2026)", () => {
   let owner: { id: string }, member: { id: string }, viewer: { id: string };

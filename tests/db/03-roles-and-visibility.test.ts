@@ -1667,6 +1667,8 @@ describe("roles and record visibility", () => {
       "insert into public.disqualify_reasons (organization_id, name) values ($1, 'x')",
       "insert into public.record_type_options (organization_id, object_type, name) values ($1, 'contact', 'x')",
       "insert into public.whatsapp_templates (organization_id, name, body) values ($1, 'x', 'x')",
+      // WA-04 (762 א): the templates sent through Meta are created by owners and admins only
+      "insert into public.whatsapp_cloud_templates (organization_id, name, language, category, body) values ($1, 'x', 'he', 'utility', 'x')",
       // MSG-02
       "insert into public.message_templates (organization_id, name, channel, message_type, body) values ($1, 'x', 'sms', 'marketing', 'x')",
       // SGN-01
@@ -1753,6 +1755,10 @@ describe("roles and record visibility", () => {
     });
     await asUser(owner.id, (q) => q("select public.create_invitation($1, 'pending@example.test')", [org]));
 
+    // WA-04: a WhatsApp template of the business (members read it; owners/admins write it)
+    await asAdmin((q) =>
+      q("insert into public.whatsapp_cloud_templates (organization_id, name, language, category, body) values ($1, 'roles_template', 'he', 'utility', 'x')", [org]),
+    );
     const noop: Record<string, string> = {
       pipelines: "name = name",
       stages: "name = name",
@@ -1761,6 +1767,7 @@ describe("roles and record visibility", () => {
       disqualify_reasons: "name = name",
       record_type_options: "name = name",
       whatsapp_templates: "name = name",
+      whatsapp_cloud_templates: "name = name",
       message_templates: "name = name",
       document_templates: "name = name",
       prefill_forms: "name = name",

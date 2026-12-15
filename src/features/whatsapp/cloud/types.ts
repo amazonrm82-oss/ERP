@@ -1,7 +1,8 @@
 /**
  * WA-02 (owner (523) א): the WhatsApp Cloud API layer. A provider checks a business's access token against its phone
- * number id when the number is connected. Only the fake exists until Meta approves the app; the real adapter (Meta's Cloud
- * API directly, no middleman) is one file plus one line in select.ts. Sending (WA-04) and media (WA-05) come later.
+ * number id when the number is connected, and (WA-03 outbound, owner (760) א) sends one message the OPS-04 worker's
+ * composer answered. Only the fake exists until Meta approves the app; the real adapter (Meta's Cloud API directly, no
+ * middleman) is one file plus one line in select.ts. Media (WA-05) comes later.
  */
 
 /** Error codes the screen maps to Hebrew (never a provider message). */
@@ -19,4 +20,19 @@ export type CloudNumberResult = { ok: true; displayPhone: string | null } | { ok
 export type WhatsAppCloudProvider = {
   code: string;
   checkNumber(phoneNumberId: string, token: string): Promise<CloudNumberResult>;
+  /**
+   * WA-03 outbound: sends one message from the business's number (`POST /<phone number id>/messages` with the token): free
+   * text, or an approved template by its name and language with its body values in order. ok = Meta took it (its wamid);
+   * notSent = it surely never reached Meta (no connection, refused before sending); any answer that may have reached Meta
+   * and was not read is final and never sent again (code unknown_*).
+   */
+  sendMessage(phoneNumberId: string, token: string, message: CloudOutgoing): Promise<CloudSendResult>;
 };
+
+export type CloudOutgoing =
+  | { to: string; kind: "text"; text: string }
+  | { to: string; kind: "template"; templateName: string; language: string; variables: string[] };
+
+export type CloudSendResult =
+  | { ok: true; messageId: string }
+  | { ok: false; code: string; final: boolean; notSent: boolean };

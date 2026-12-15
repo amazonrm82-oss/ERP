@@ -3651,6 +3651,29 @@ export type WhatsAppMessageRow = {
   updated_at: string;
 };
 
+// WA-04: the business's WhatsApp Cloud templates (migration whatsapp_outbound). status, rejection_code, meta_template_id,
+// submitted_at, decided_at and variables are the server's; meta_template_id has no client select grant.
+export type WhatsAppCloudTemplateRow = {
+  id: string;
+  organization_id: string;
+  name: string;
+  // he | en
+  language: string;
+  // marketing | utility | authentication
+  category: string;
+  body: string;
+  variables: number;
+  // draft | pending | approved | rejected | paused
+  status: string;
+  rejection_code: string | null;
+  meta_template_id: string | null;
+  submitted_at: string | null;
+  decided_at: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 // QUO-02: a line of a quote (migration quotes). kind item | group; unit_name, total_agorot and a product line's
 // vat_exempt and billing are set by trigger quote_lines_check.
 export type QuoteLineRow = {
@@ -4995,6 +5018,12 @@ export type Database = {
       messages: ReadOnlyTable<MessageRow>;
       // WA-03: no client writes
       whatsapp_messages: ReadOnlyTable<WhatsAppMessageRow>;
+      // WA-04: owners and admins write the content of a draft or a rejected template (column grants)
+      whatsapp_cloud_templates: Table<
+        WhatsAppCloudTemplateRow,
+        { organization_id: string; name: string; language: string; category: string; body: string },
+        { name?: string; language?: string; category?: string; body?: string }
+      >;
       // PKG-01, PKG-02: written only by the punch_card_* functions and the meetings trigger
       punch_cards: ReadOnlyTable<PunchCardRow>;
       punch_card_uses: ReadOnlyTable<PunchCardUseRow>;
@@ -5581,6 +5610,14 @@ export type Database = {
       // WA-03: the WhatsApp Cloud webhook (service_role only)
       whatsapp_inbound: { Args: { p_phone_number_id: string; p_messages: Json; p_statuses: Json }; Returns: Json };
       whatsapp_inbound_rate_take: { Args: { p_phone_number_id: string; p_n: number }; Returns: Json };
+      // WA-04 / WA-03 outbound: a template's submission (owners/admins), a person's send, and the worker's composer (service_role)
+      whatsapp_template_submit: { Args: { p_org: string; p_template: string }; Returns: Json };
+      whatsapp_send: {
+        Args: { p_org: string; p_kind: string; p_record: string; p_text: string | null; p_template: string | null; p_variables: string[] | null };
+        Returns: Json;
+      };
+      whatsapp_job_compose: { Args: { p_job: string; p_lease: string }; Returns: Json };
+      whatsapp_send_ready: { Args: { p_org: string }; Returns: Json };
       // SPD-07: the site widget's display settings and its short form (service_role only)
       site_widget_public: { Args: { p_token: string; p_ip_hash?: string | null }; Returns: Json };
       site_widget_submit: {

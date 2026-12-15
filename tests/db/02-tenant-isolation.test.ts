@@ -369,6 +369,10 @@ describe("tenant isolation", () => {
       ).rows[0].id;
       await q("insert into public.whatsapp_messages (organization_id, message_id, contact_id, direction, message_type, body) values ($1, $2, $3, 'inbound', 'text', 'שלום')", [orgA, message, ids.contactA]);
     });
+    // WA-04: a WhatsApp template of A (sent through Meta; owners/admins write, the server sets its status)
+    await asAdmin((q) =>
+      q("insert into public.whatsapp_cloud_templates (organization_id, name, language, category, body) values ($1, 'tenant_template', 'he', 'utility', 'שלום {{1}}')", [orgA]),
+    );
     // PKG-01, PKG-02: a punch card of A's contact and one entry used on it (written only by the punch_card_* functions
     // and the meetings trigger; no client write grant)
     await asAdmin(async (q) => {
@@ -765,6 +769,8 @@ describe("tenant isolation", () => {
     "messages",
     // WA-03
     "whatsapp_messages",
+    // WA-04
+    "whatsapp_cloud_templates",
     // PKG-01, PKG-02
     "punch_cards",
     "punch_card_uses",
@@ -1063,6 +1069,8 @@ describe("tenant isolation", () => {
       messages: "status = status",
       // WA-03: no client write grant at all (public.whatsapp_inbound writes): a permission error is the expected outcome
       whatsapp_messages: "body = body",
+      // WA-04: owners/admins of the business write the content columns only
+      whatsapp_cloud_templates: "body = body",
       // no client write grant at all (the punch_card_* functions and the meetings trigger write): a permission error is expected
       punch_cards: "name = name",
       punch_card_uses: "used_on = used_on",
@@ -1273,6 +1281,7 @@ describe("tenant isolation", () => {
       ["insert into public.privacy_requests (organization_id, request_type, requester_name, contact_kind, contact_value, target_date) values ($1, 'access', 'x', 'email', 'x@example.com', current_date)", [orgA]],
       ["insert into public.messages (organization_id, contact_id, channel, direction, status) values ($1, $2, 'sms', 'outbound', 'sent')", [orgA, ids.contactA]],
       ["insert into public.whatsapp_messages (organization_id, message_id, contact_id, direction, message_type) values ($1, gen_random_uuid(), $2, 'inbound', 'text')", [orgA, ids.contactA]],
+      ["insert into public.whatsapp_cloud_templates (organization_id, name, language, category, body) values ($1, 'x', 'he', 'utility', 'x')", [orgA]],
       ["insert into public.punch_cards (organization_id, contact_id, product_id, name, entries_total) values ($1, $2, (select id from public.products where organization_id = $1 and kind = 'punch_card' limit 1), 'x', 5)", [orgA, ids.contactA]],
       ["insert into public.punch_card_uses (organization_id, card_id, used_on) values ($1, $2, current_date)", [orgA, ids.punchCardA]],
       ["insert into public.consent_blocklist (organization_id, kind, channel, reason) values ($1, 'phone', 'sms', 'other')", [orgA]],
@@ -1379,6 +1388,7 @@ describe("tenant isolation", () => {
       ["plan_waitlist", "created_at = '2001-01-01'", "created_at = '2001-01-01'"],
       ["consents", "state = 'denied'", "state = 'denied'"],
       ["whatsapp_templates", "body = 'HACKED'", "body = 'HACKED'"],
+      ["whatsapp_cloud_templates", "body = 'HACKED'", "body = 'HACKED'"],
       ["message_templates", "body = 'HACKED'", "body = 'HACKED'"],
       ["document_templates", "body = 'HACKED'", "body = 'HACKED'"],
       ["validation_rules", "message = 'HACKED'", "message = 'HACKED'"],

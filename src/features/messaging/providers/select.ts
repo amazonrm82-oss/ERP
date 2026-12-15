@@ -3,6 +3,7 @@ import { createInforuProvider } from "./inforu";
 import { createResendProvider } from "./resend";
 import { createSms4FreeProvider } from "./sms4free";
 import { MESSAGE_CHANNELS, type MessageChannel, type MessagingProvider } from "./types";
+import { createWhatsAppCloudMessagingProvider } from "./whatsapp-cloud";
 
 type Env = Record<string, string | undefined>;
 
@@ -21,6 +22,9 @@ const ADAPTERS: Record<string, Adapter> = {
   sms4free: { channels: ["sms"], built: false, create: (_channel, env) => createSms4FreeProvider(env) },
   // EML-01 (owner (268) א): Resend is built; without its key and sender address it is no provider (null), and email jobs wait
   resend: { channels: ["email"], built: true, create: (_channel, env) => createResendProvider(env) },
+  // WA-03 outbound (owner (760) א): the WhatsApp Cloud API through WHATSAPP_PROVIDER's adapter (only the fake now, never on a
+  // production or preview deployment); without one it is no provider and WhatsApp jobs wait
+  whatsapp_cloud: { channels: ["whatsapp"], built: true, create: (_channel, env) => createWhatsAppCloudMessagingProvider(env) },
 };
 
 /** Adapters that may run only off Vercel or on a Vercel development environment. */
