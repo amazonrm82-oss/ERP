@@ -37,7 +37,7 @@ export function createFakeCloudProvider(): WhatsAppCloudProvider {
       return { ok: true, messageId: `wamid.fake-${sentCount}` };
     },
     // WA-05: a media id ending in 404 is gone, in 503 Meta does not answer, in 413 is larger than any bound; a token of
-    // another number is refused; else a few fixed bytes whose type follows the id's ending (-pdf, -png, -ogg, else jpeg)
+    // another number is refused; else a few fixed bytes whose type follows the id's ending (-pdf, -png, -ogg, -mp4, -svg, else jpeg)
     async downloadMedia(phoneNumberId, token, mediaId, maxBytes, signal) {
       if (signal?.aborted) return { ok: false, code: "unavailable" };
       if (mediaId.endsWith("503")) return { ok: false, code: "unavailable" };
@@ -45,7 +45,17 @@ export function createFakeCloudProvider(): WhatsAppCloudProvider {
       if (mediaId.endsWith("404")) return { ok: false, code: "gone" };
       const bytes = new TextEncoder().encode(`fake media ${mediaId}`);
       if (mediaId.endsWith("413") || bytes.length > maxBytes) return { ok: false, code: "too_large" };
-      const mime = mediaId.endsWith("-pdf") ? "application/pdf" : mediaId.endsWith("-png") ? "image/png" : mediaId.endsWith("-ogg") ? "audio/ogg" : "image/jpeg";
+      const mime = mediaId.endsWith("-pdf")
+        ? "application/pdf"
+        : mediaId.endsWith("-png")
+          ? "image/png"
+          : mediaId.endsWith("-ogg")
+            ? "audio/ogg"
+            : mediaId.endsWith("-mp4")
+              ? "video/mp4"
+              : mediaId.endsWith("-svg")
+                ? "image/svg+xml"
+                : "image/jpeg";
       return { ok: true, bytes, mime };
     },
   };

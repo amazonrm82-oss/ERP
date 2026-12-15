@@ -209,12 +209,21 @@ describe("WhatsApp inbound media (WA-05)", () => {
     }
   });
 
-  it("(769) א only ALLOWED_TYPES: a voice note's type is never downloaded; no worker = not queued; a location keeps its point", async () => {
+  it("(769) א only ALLOWED_TYPES (since (777) א voice notes and videos too); no worker = not queued; a location keeps its point", async () => {
     const voice = msgId();
     await inbound(number, [{ id: voice, from: phone(), type: "audio", media: { id: "voice-1", mime_type: "audio/ogg; codecs=opus" } }]);
     const vrow = await textRow(voice);
-    expect(vrow).toMatchObject({ media_state: "not_stored", media_code: "type" });
-    expect(await mediaRow(vrow.id)).toBeUndefined();
+    expect(vrow).toMatchObject({ media_state: "pending", media_code: null });
+    expect(await mediaRow(vrow.id)).toMatchObject({ declared_mime: "audio/ogg" });
+    const video = msgId();
+    await inbound(number, [{ id: video, from: phone(), type: "video", media: { id: "video-1", mime_type: "video/mp4" } }]);
+    expect(await textRow(video)).toMatchObject({ media_state: "pending" });
+    // a type outside the list is still never downloaded
+    const svg = msgId();
+    await inbound(number, [{ id: svg, from: phone(), type: "document", media: { id: "svg-1", mime_type: "image/svg+xml", filename: "x.svg" } }]);
+    const srow = await textRow(svg);
+    expect(srow).toMatchObject({ media_state: "not_stored", media_code: "type" });
+    expect(await mediaRow(srow.id)).toBeUndefined();
 
     await served(false);
     try {

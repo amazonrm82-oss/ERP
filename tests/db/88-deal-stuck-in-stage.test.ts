@@ -467,6 +467,9 @@ const RERUN = [
   migrationFile("_whatsapp_optout_validate.sql"),
   // the lead's review of WA-05 redefines the WhatsApp extras last
   migrationFile("_whatsapp_media_review.sql"),
+  // owner's answers 774-777 redefine app.file_allowed_types() last; (778) ב redefines public.whatsapp_inbound() last
+  migrationFile("_whatsapp_answers_774_777.sql"),
+  migrationFile("_whatsapp_unknown_optout.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
