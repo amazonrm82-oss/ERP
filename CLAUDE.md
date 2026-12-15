@@ -4469,7 +4469,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   findings on `record_sms_queue`, `sms_sender_verify(_start)`, the two `platform_*sms_sender*` functions and the four new app tables
   (`sms_optout_counts`, `sms_quota_months`, `sms_quota_notices`, `sms_sender_checks`) are expected.
 - WhatsApp wallet (WA-06, owner (750) ב, (751) א; migrations 021492 and 021493 (021493 validates the three billing checks added not
-  valid); an independent review and two delta reviews; owner questions 754-759 built as (א)): WhatsApp messages a business SENDS (part two;
+  valid), applied by the lead (021492 in four statement-boundary parts) and md5 checked 15 December 2026; an independent review and two delta reviews; owner questions 754-759 built as (א)): WhatsApp messages a business SENDS (part two;
   no sender yet) are paid from a prepaid wallet in agorot (numeric, 4 places) at a price per Meta category (`app.whatsapp_categories()` =
   `WHATSAPP_CATEGORIES`: marketing|utility|authentication|service) in `app.whatsapp_prices` (Meta's cost beside the customer's price; staff
   only see the cost; no price seeded, a category without a customer price is never charged, 'no_price'), set by
@@ -4492,7 +4492,10 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   then says a plan with WhatsApp is needed to load); buying needs the key. THE FUTURE SENDER (WhatsApp part two) checks `app.org_writable`
   and the HEB-09 pause (`app.customer_sending_paused`) before it charges; the charge judges only the wallet. Fake billing provider only.
   The advisor's findings on the six app tables and on `whatsapp_balance_summary`, `whatsapp_prices_for`, `billing_whatsapp_pack_quote` /
-  `_begin` are expected. 021493 always follows 021492.
+  `_begin` and the four `platform_*whatsapp*` definers are expected. Weekly review 2026-12-15 (migration 021494, applied and md5 checked
+  15 December 2026; an independent review): `app.merge_messages` / `app.merge_whatsapp_messages` send a duplicate's messages to the kept
+  lead's contact when it is converted (RVW-196), and `public.whatsapp_inbound` keeps the name intake gave a lead on the 753 path (RVW-197);
+  test 473's pins changed; tests 64 and 88 end with `_review_1215.sql`. 021493 always follows 021492.
 - SMS packs (SMS-06, migration 021326, applied by the courier and md5 checked 19 November 2026; owner 18-19 November 2026, answers (437) א, (438) א, (439) א, (445) ב, (446) א, (447) א,
   (448) א, (449) א; an independent review and a delta review): SMS to customers is paid from a prepaid balance of segments, packs
   300/1,000/5,000 (35/99/390 ₪ before VAT, `app.sms_packs()` = `SMS_PACKS`). `app.sms_balances` (one row per business) and
