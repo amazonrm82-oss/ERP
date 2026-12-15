@@ -721,7 +721,7 @@ and build this CRM here instead. The old code is preserved on the branch
    `app.send_punch_card_alerts`, `app.punch_card_notice_targets` and `app.punch_card_customer_notices_english` were last redefined in
    021500. Tests 64 and 88 end with `_punch_card_whatsapp_validate.sql`.
    In use (WA-05 inbound media, owner 15 December 2026, answer (769) א; migrations 021502, 021503 (validates
-   `whatsapp_messages_media_shape`, `_location_shape`, `_media_file_fk`) and 021506 (review fixes); an independent review and two
+   `whatsapp_messages_media_shape`, `_location_shape`, `_media_file_fk`) and 021506 (review fixes), applied by the lead in statement-boundary parts and md5 checked (19 functions) 15 December 2026; an independent review and two
    delta reviews): `public.whatsapp_inbound` (021498's body plus one call; last redefined in 021506; test 473's pin changed) hands each
    item to `app.whatsapp_inbound_extras` (definer, no grants, never fails the entry but re-raises 40P01/40001/55P03): a location keeps
    its point (`whatsapp_messages.latitude|longitude`); a media item (image, audio, video, document, sticker) whose declared type,
@@ -747,7 +747,7 @@ and build this CRM here instead. The old code is preserved on the branch
    than 2 days, as `expired`. `app.job_kinds` and `app.job_payload_ok` were last redefined in 021502 (pins in tests 381, 387, 397).
    Voice notes and videos are not stored while their types are outside ALLOWED_TYPES (owner question 777). Pinned by md5 in test 482.
    The advisor's finding on `app.whatsapp_media` is expected.
-   Owner (772) ב (migrations 021504 and 021505 (021505 validates `consent_blocklist_reason`); same reviews): an inbound WhatsApp text,
+   Owner (772) ב (migrations 021504 and 021505 (021505 validates `consent_blocklist_reason`), applied by the lead and md5 checked 15 December 2026; same reviews): an inbound WhatsApp text,
    or a button or list reply, that is an opt-out reply (`app.sms_optout_reply`, the SMS word list, whole message) is judged by
    `app.whatsapp_inbound_optout` (definer, no grants; called only from `app.whatsapp_inbound_extras`, last redefined in 021506, after
    the message is stored) for the business the message arrived at. `public.sms_inbound_optout`'s rule on channel `whatsapp`: the number
