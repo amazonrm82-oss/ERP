@@ -184,7 +184,7 @@ const WHATSAPP_TYPE: Record<string, string> = {
 
 /** WA-05: why a media item was not kept (the codes of whatsapp_messages.media_code). */
 export const WHATSAPP_MEDIA_NOT_STORED: Record<string, string> = {
-  type: "סוג הקובץ לא נשמר במערכת",
+  type: "סוג הקובץ לא נתמך",
   size: "הקובץ גדול מ-25MB",
   quota: "נגמר נפח האחסון של החבילה",
   gone: "הקובץ כבר לא זמין ב-WhatsApp",

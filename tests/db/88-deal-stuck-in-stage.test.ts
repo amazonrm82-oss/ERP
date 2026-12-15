@@ -461,6 +461,8 @@ const RERUN = [
   // owner (772) ב re-adds the blocklist reasons and redefines the owners' blocklist add and the WhatsApp extras last
   migrationFile("_whatsapp_optout.sql"),
   migrationFile("_whatsapp_optout_validate.sql"),
+  // the lead's review of WA-05 redefines the WhatsApp extras last
+  migrationFile("_whatsapp_media_review.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

@@ -572,6 +572,18 @@ export async function runJobsRoute(request: Request): Promise<Response> {
         // the AI pass claims again later in this run
       }
     }
+    // WA-05 review (3): the same for the inbound WhatsApp media while the Cloud provider is configured, so the kind stays
+    // "asked" (the webhook queues media only while a worker asked for it in the last day) however long the earlier passes run
+    if (mediaRegistry.kinds.length > 0) {
+      try {
+        const early = calls(undefined, undefined);
+        for (const job of parseClaimed(await early.claim(["whatsapp.media"], 1))) {
+          await early.finish(job, { ok: false, error: null, final: false, started: false });
+        }
+      } catch {
+        // the media pass claims again later in this run
+      }
+    }
     const messages = await runJobs(calls(undefined, Object.keys(providers)), registry, { log });
     // review 8: the daily summaries after the messages, in a small batch and their own budget
     const digestLeft = 50_000 - (Date.now() - startedAt);

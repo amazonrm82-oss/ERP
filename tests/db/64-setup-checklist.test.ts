@@ -1240,6 +1240,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // public.consent_blocklist_add_noted() and app.whatsapp_inbound_extras() last, and validates the reasons after it
       "_whatsapp_optout.sql",
       "_whatsapp_optout_validate.sql",
+      // the lead's review of WA-05 redefines app.whatsapp_inbound_extras() and app.whatsapp_media_file_name() last
+      "_whatsapp_media_review.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

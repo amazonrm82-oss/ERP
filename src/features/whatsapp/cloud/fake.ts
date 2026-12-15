@@ -38,7 +38,8 @@ export function createFakeCloudProvider(): WhatsAppCloudProvider {
     },
     // WA-05: a media id ending in 404 is gone, in 503 Meta does not answer, in 413 is larger than any bound; a token of
     // another number is refused; else a few fixed bytes whose type follows the id's ending (-pdf, -png, -ogg, else jpeg)
-    async downloadMedia(phoneNumberId, token, mediaId, maxBytes) {
+    async downloadMedia(phoneNumberId, token, mediaId, maxBytes, signal) {
+      if (signal?.aborted) return { ok: false, code: "unavailable" };
       if (mediaId.endsWith("503")) return { ok: false, code: "unavailable" };
       if (fakeTokenNumber(token) !== phoneNumberId) return { ok: false, code: "token_invalid" };
       if (mediaId.endsWith("404")) return { ok: false, code: "gone" };

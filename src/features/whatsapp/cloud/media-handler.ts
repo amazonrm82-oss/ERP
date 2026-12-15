@@ -71,12 +71,21 @@ export function mediaMime(value: string): string {
   return value.split(";", 1)[0].trim().toLowerCase();
 }
 
-function withTimeout<T>(work: Promise<T>, ms: number): Promise<T | null> {
+/** Runs `work` with an abort signal; past `ms` the signal aborts and the answer is null (review (7)). */
+function withTimeout<T>(work: (signal: AbortSignal) => Promise<T>, ms: number): Promise<T | null> {
+  const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), ms);
+    timer = setTimeout(() => {
+      controller.abort();
+      resolve(null);
+    }, ms);
   });
-  return Promise.race([work, timeout]).finally(() => {
+  const running = work(controller.signal).catch((error: unknown) => {
+    if (controller.signal.aborted) return null;
+    throw error;
+  });
+  return Promise.race([running, timeout]).finally(() => {
     if (timer) clearTimeout(timer);
   });
 }
@@ -112,7 +121,10 @@ export function createWhatsAppMediaHandler(deps: {
 
     let result: CloudMediaResult | null;
     try {
-      result = await withTimeout(deps.provider.downloadMedia(claimed.phoneNumberId, token, claimed.mediaId, claimed.maxBytes), deps.timeoutMs ?? WHATSAPP_MEDIA_TIMEOUT_MS);
+      result = await withTimeout(
+        (signal) => deps.provider.downloadMedia(claimed.phoneNumberId, token, claimed.mediaId, claimed.maxBytes, signal),
+        deps.timeoutMs ?? WHATSAPP_MEDIA_TIMEOUT_MS,
+      );
     } catch {
       result = { ok: false, code: "unavailable" };
     }

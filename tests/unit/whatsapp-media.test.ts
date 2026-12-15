@@ -112,12 +112,41 @@ describe("WA-05: the worker's handler", () => {
   });
 });
 
+describe("WA-05 review (7): a download past the time limit is aborted", () => {
+  it("aborts the provider's call through its signal and tries again later", async () => {
+    let seen: AbortSignal | undefined;
+    const recorded: MediaRecordInput[] = [];
+    const handler = createWhatsAppMediaHandler({
+      provider: {
+        ...createFakeCloudProvider(),
+        downloadMedia: (_n, _t, _m, _max, signal) =>
+          new Promise((_resolve, reject) => {
+            seen = signal;
+            signal?.addEventListener("abort", () => reject(new Error("aborted")));
+          }),
+      },
+      openToken: () => "fake-token",
+      claim: async () => claimAnswer("M1"),
+      record: async (_job, input) => {
+        recorded.push(input);
+        return { status: "retry" };
+      },
+      upload: async () => ({ ok: true }),
+      timeoutMs: 20,
+    });
+    const result = await handler(job);
+    expect(seen?.aborted).toBe(true);
+    expect(recorded).toEqual([{ outcome: "retry" }]);
+    expect(result).toEqual({ status: "failed", error: "media not downloaded yet" });
+  });
+});
+
 describe("WA-05: the message's line", () => {
   const inbound = { channel: "whatsapp", direction: "inbound", status: "received" };
   it("says where the file is, or why it was not kept; a location shows its point", () => {
     expect(whatsappEntryText(inbound, { type: "image", body: "הנה", mediaState: "stored", mediaFileId: "f" })).toBe("הנה\n(תמונה; נשמר בקבצי הרשומה)");
     expect(whatsappEntryText(inbound, { type: "image", body: null, mediaState: "pending" })).toBe("(תמונה; הקובץ נשמר בקרוב)");
-    expect(whatsappEntryText(inbound, { type: "audio", body: null, mediaState: "not_stored", mediaCode: "type" })).toBe("(הודעה קולית; לא נשמר: סוג הקובץ לא נשמר במערכת)");
+    expect(whatsappEntryText(inbound, { type: "audio", body: null, mediaState: "not_stored", mediaCode: "type" })).toBe("(הודעה קולית; לא נשמר: סוג הקובץ לא נתמך)");
     expect(whatsappEntryText(inbound, { type: "location", body: "המשרד", latitude: 32.08, longitude: 34.78 })).toBe("המשרד\n(מיקום: 32.08, 34.78)");
     expect(whatsappLocationUrl({ latitude: 32.08, longitude: 34.78 })).toBe("https://www.google.com/maps?q=32.08,34.78");
     expect(whatsappLocationUrl({ latitude: null, longitude: 1 })).toBeNull();

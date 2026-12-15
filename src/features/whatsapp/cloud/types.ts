@@ -33,7 +33,8 @@ export type WhatsAppCloudProvider = {
    * without reading it all). ok = the bytes and the type Meta names; `gone` (Meta no longer holds it) and `too_large` are
    * final; `token_invalid` is final; `unavailable` may be tried again.
    */
-  downloadMedia(phoneNumberId: string, token: string, mediaId: string, maxBytes: number): Promise<CloudMediaResult>;
+  /** `signal` aborts the download (the handler's time limit); an aborted call may reject. */
+  downloadMedia(phoneNumberId: string, token: string, mediaId: string, maxBytes: number, signal?: AbortSignal): Promise<CloudMediaResult>;
 };
 
 export type CloudMediaResult =

@@ -113,12 +113,38 @@ describe("WhatsApp opt-out by reply (772 ב)", () => {
     }
   });
 
-  it("is rate limited per business a minute", async () => {
+  it("is rate limited per business a minute, and a limited reply is never lost: the entry is tried again (review (2))", async () => {
     await asAdmin((q) => q("insert into app.whatsapp_optout_counts (organization_id, minute, n) values ($1, date_trunc('minute', now()), 600) on conflict (organization_id) do update set minute = excluded.minute, n = 600", [org]));
     const lead = await insertLead(owner.id, org, { phone: "052-3330003" });
-    await inbound(number, [{ id: msgId(), from: "972523330003", type: "text", body: "הסר" }]);
+    const id = msgId();
+    // the entry fails as a retry, so the webhook answers non-2xx and Meta posts it again; nothing of it is kept
+    expect(await inbound(number, [{ id, from: "972523330003", type: "text", body: "הסר" }])).toMatchObject({ received: 0, retry: 1 });
+    expect(await stored(id)).toBe("0");
     expect(await consents(lead)).toEqual([]);
+    // an ordinary message is never held back by the limit
+    const plain = msgId();
+    expect(await inbound(number, [{ id: plain, from: "972523330003", type: "text", body: "שלום" }])).toMatchObject({ received: 1 });
+    // the next minute (here: the count reset) Meta's repeat is judged and kept
     await asAdmin((q) => q("update app.whatsapp_optout_counts set n = 0 where organization_id = $1", [org]));
+    expect(await inbound(number, [{ id, from: "972523330003", type: "text", body: "הסר" }])).toMatchObject({ received: 1 });
+    expect(await stored(id)).toBe("1");
+    expect(await consents(lead)).toHaveLength(1);
+  });
+
+  it("a button's or a list's reply is judged too, and Meta's 'Stop promotions' button (review (6))", async () => {
+    const a = await insertLead(owner.id, org, { phone: "052-3330004" });
+    const b = await insertLead(owner.id, org, { phone: "052-3330005" });
+    const c = await insertLead(owner.id, org, { phone: "052-3330006" });
+    await inbound(number, [{ id: msgId(), from: "972523330004", type: "button", body: "Stop promotions" }]);
+    await inbound(number, [{ id: msgId(), from: "972523330005", type: "interactive", body: "להסרה" }]);
+    await inbound(number, [{ id: msgId(), from: "972523330006", type: "button", body: "כן, מעוניין" }]);
+    expect(await consents(a)).toHaveLength(1);
+    expect(await consents(b)).toHaveLength(1);
+    expect(await consents(c)).toEqual([]);
+    // "Stop promotions" counts only on a button: typed as a text it is an ordinary message
+    const d = await insertLead(owner.id, org, { phone: "052-3330007" });
+    await inbound(number, [{ id: msgId(), from: "972523330007", type: "text", body: "Stop promotions" }]);
+    expect(await consents(d)).toEqual([]);
   });
 
   it("the opt-out and the owners' cap are the reviewed bodies", async () => {

@@ -324,6 +324,69 @@ describe("WhatsApp inbound media (WA-05)", () => {
     expect((await pgError(asUser(member.id, (q) => q("select * from app.whatsapp_media")))).code).toBe("42501");
   });
 
+  it("review (1): a pending row whose record is purged sends its minted path to the orphan cleanup", async () => {
+    const id = msgId();
+    await inbound(number, [image(phone(), id)]);
+    const row = await textRow(id);
+    const media = await mediaRow(row.id);
+    const l = await lease(media.job_id);
+    const answer = await claim(media.job_id, l);
+    await upload(answer.path, 900, "image/jpeg");
+    expect(await orphanQueued(answer.path)).toBe(0);
+    // the lead purged (as the recycle bin's purge does): the text row and its media row go by cascade
+    await asAdmin((q) => q("delete from public.leads where id = $1", [row.lead_id]));
+    expect(await mediaRow(row.id)).toBeUndefined();
+    expect(await orphanQueued(answer.path)).toBe(1);
+    // the worker's late calls find nothing to keep
+    expect(await record(media.job_id, l, "uploaded", 900, "image/jpeg")).toEqual({ status: "finished" });
+    // a row never claimed has no path: nothing is queued for it
+    const id2 = msgId();
+    await inbound(number, [image(phone(), id2)]);
+    const row2 = await textRow(id2);
+    const before = await asAdmin((q) => count(q, "select 1 from app.orphan_files"));
+    await asAdmin((q) => q("delete from public.leads where id = $1", [row2.lead_id]));
+    expect(await asAdmin((q) => count(q, "select 1 from app.orphan_files"))).toBe(before);
+  });
+
+  it("review (4): a stored file follows its message when the lead is converted; purging the lead keeps it", async () => {
+    const id = msgId();
+    await inbound(number, [image(phone(), id, "image/png")]);
+    const row = await textRow(id);
+    const media = await mediaRow(row.id);
+    const l = await lease(media.job_id);
+    const answer = await claim(media.job_id, l);
+    await upload(answer.path, 333, "image/png");
+    expect(await record(media.job_id, l, "uploaded", 333, "image/png")).toEqual({ status: "stored" });
+    const fileId = (await textRow(id)).media_file_id;
+    const converted = await asUser(
+      owner.id,
+      async (q) => (await q<{ r: { contact_id: string } }>("select public.convert_lead($1, false, null, null) as r", [row.lead_id])).rows[0].r,
+    );
+    expect(await textRow(id)).toMatchObject({ lead_id: null, contact_id: converted.contact_id, media_file_id: fileId });
+    const file = () => asAdmin(async (q) => (await q<Answer>("select lead_id, contact_id from public.files where id = $1", [fileId])).rows[0]);
+    expect(await file()).toEqual({ lead_id: null, contact_id: converted.contact_id });
+    await asAdmin((q) => q("delete from public.leads where id = $1", [row.lead_id]));
+    expect(await file()).toEqual({ lead_id: null, contact_id: converted.contact_id });
+    expect(await textRow(id)).toMatchObject({ media_file_id: fileId });
+    expect(await orphanQueued(answer.path)).toBe(0);
+    // the contact's reader reads it
+    expect(await asUser(owner.id, (q) => count(q, "select 1 from public.files where id = $1", [fileId]))).toBe(1);
+  });
+
+  it("review (9): a document's own name loses bidi and invisible characters", async () => {
+    const names = await asAdmin(
+      async (q) =>
+        (
+          await q<{ a: string; b: string }>(
+            `select app.whatsapp_media_file_name('document', 'חוזה' || chr(8238) || 'fdp.exe' || chr(8203) || '.pdf', 'application/pdf', now(), 'Asia/Jerusalem') as a,
+                    app.whatsapp_media_file_name('document', chr(8206) || chr(65279), 'application/pdf', '2026-12-15 10:00Z', 'Asia/Jerusalem') as b`,
+          )
+        ).rows[0],
+    );
+    expect(names.a).toBe("חוזהfdp.exe.pdf");
+    expect(names.b).toBe("WhatsApp מסמך 2026-12-15 12-00.pdf");
+  });
+
   it("only the server role calls the worker's functions; their bodies are the reviewed ones", async () => {
     const rows = await asAdmin(
       async (q) =>
@@ -338,7 +401,8 @@ describe("WhatsApp inbound media (WA-05)", () => {
               where (n.nspname = 'public' and p.proname in ('whatsapp_media_claim', 'whatsapp_media_record'))
                  or (n.nspname = 'app' and p.proname in ('whatsapp_inbound_extras', 'whatsapp_media_end', 'whatsapp_media_job', 'whatsapp_media_refusal',
                                                           'whatsapp_media_mime', 'whatsapp_media_file_name', 'whatsapp_media_types', 'whatsapp_media_daily_limit',
-                                                          'whatsapp_media_max_bytes', 'sweep_whatsapp_media'))
+                                                          'whatsapp_media_max_bytes', 'sweep_whatsapp_media',
+                                                          'whatsapp_media_row_gone', 'whatsapp_media_file_follow'))
               order by 1`,
           )
         ).rows,
@@ -354,16 +418,23 @@ describe("WhatsApp inbound media (WA-05)", () => {
 
 const REVIEWED_MD5: Record<string, string> = {
   "app.sweep_whatsapp_media": "0eca4d4b3cd27e484d67b10856351dbb",
-  // owner (772) ב (_whatsapp_optout.sql, was b6b45d54…): 021500's body plus the text branch that calls
-  // app.whatsapp_inbound_optout (pinned in test 483); the warning names the opt-out too; nothing else changed
-  "app.whatsapp_inbound_extras": "fd83412eeb6cbc19e86998bc9fa8cf79",
+  // owner (772) ב (_whatsapp_optout.sql, was b6b45d54…), then the lead's review (_whatsapp_media_review.sql, was fd83412e…):
+  // 021500's body with the opt-out of a text, button or list reply judged BEFORE the media step's catch-all; a rate-limited
+  // answer or a failure raises hint rate_limited (the entry is retried), 'invalid' writes one platform_log line, and Meta's
+  // "Stop promotions" button counts; the media and location steps are unchanged
+  "app.whatsapp_inbound_extras": "3adfbfa00eaa59006005cd3a943bc039",
   "app.whatsapp_media_daily_limit": "bf1759cad371a5c31b3997911b31b23f",
+  // review (4) (_whatsapp_media_review.sql): a stored file follows its message to another lead or contact
+  "app.whatsapp_media_file_follow": "429fafaeb8a16b9d73f3ac294d2039d8",
   "app.whatsapp_media_end": "ffa723445e6faba1ca443867e3271be8",
-  "app.whatsapp_media_file_name": "1421fb78ce4bc983bc5416256495f192",
+  // review (9) (_whatsapp_media_review.sql, was 1421fb78…): bidi and invisible characters removed from a declared name
+  "app.whatsapp_media_file_name": "03706e886c45214d28e38f43aa0be219",
   "app.whatsapp_media_job": "7e5049a0aeb1ba94edd8fc66cec01648",
   "app.whatsapp_media_max_bytes": "aab3203f3fc33b770038cd355a1bc814",
   "app.whatsapp_media_mime": "09584da061d3c900452f1aaf79ee3d6f",
   "app.whatsapp_media_refusal": "fc743d444a310cea5f7fb2dab6eb8a9c",
+  // review (1) (_whatsapp_media_review.sql): a pending row's minted path goes to the orphan cleanup when the row goes
+  "app.whatsapp_media_row_gone": "0536e8a99fff566b779de09b82f07be8",
   "app.whatsapp_media_types": "3060faadeb511de2d011a72018a9194c",
   "public.whatsapp_media_claim": "92211ebbffc040ef77b3fe586dbd636b",
   "public.whatsapp_media_record": "bc588a8a1656fd800858044cdab2b276",
