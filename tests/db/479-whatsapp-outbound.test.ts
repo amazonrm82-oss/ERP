@@ -17,7 +17,7 @@ const envelope = (body: string) => `ps1.1.AAAAAAAAAAAAAAAA.${body}.BBBBBBBBBBBBB
 // md5 of the worker's composer and the helpers it calls, as reviewed (body, security definer, settings and arguments: test
 // 352's shape). A change fails here until it gets a fresh independent review; then update the md5.
 const REVIEWED_MD5: Record<string, string> = {
-  "whatsapp_job_compose(uuid,uuid)": "d863669e9d11c4462eab6af34e400b35",
+  "whatsapp_job_compose(uuid,uuid)": "d9b5579a10244357b6aecc548fad4738",
   "app.whatsapp_usage_give_back(uuid)": "230024e48008728d3aae95e014d77574",
   "app.whatsapp_send_connection(uuid)": "31d746cd53722788d992696779992437",
   "app.whatsapp_window_until(uuid,uuid,uuid)": "e5ae0e1e92ff83720cf3fb79c9351a4a",
@@ -33,6 +33,11 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.messages_whatsapp_failed_refund_batch()": "e961b67643e255588a9dd0351f0cd8dd",
   "app.whatsapp_cloud_templates_guard()": "e7ff1236686e243f56db015ad9d64d72",
   "app.whatsapp_marketing_envelope_problem(text)": "5416824be75e2823e60b5a3d10adcb07",
+  // owner (768) ב, (770) ב
+  "app.whatsapp_reply_exempt(uuid)": "1385fa234401f6a2f9e768deb733dc1b",
+  "app.whatsapp_record_connection(uuid,uuid,uuid)": "01922c320eab8ca5daefd3487e891da5",
+  "app.whatsapp_last_inbound_connection(uuid,uuid,uuid)": "be8d15b6d642446844e44e9502664b9d",
+  "app.message_move_waiting(uuid,uuid,timestamp with time zone,text,text,text)": "8a572f837528fd869a51665619132744",
 };
 
 /**
@@ -432,6 +437,86 @@ describe("WhatsApp outbound (WA-03, WA-04)", () => {
     expect(await compose(await claim(c.job_id as string))).toEqual({ refused: "template_not_approved" });
   });
 
+  it("owner (771) א: a template's category change is in the audit log", async () => {
+    const id = await template(owner, org, { name: `audit_${next()}`, category: "utility", body: "שלום" });
+    await asUser(owner.id, (q) => q("update public.whatsapp_cloud_templates set category = 'authentication' where id = $1", [id]));
+    const entry = await asAdmin(
+      async (q) =>
+        (
+          await q<{ c: Answer }>(
+            "select changes as c from public.audit_log where entity_type = 'whatsapp_cloud_templates' and entity_id = $1 and action = 'update' order by created_at desc limit 1",
+            [id],
+          )
+        ).rows[0]?.c,
+    );
+    expect(entry).toMatchObject({ category: { old: "utility", new: "authentication" } });
+  });
+
+  it("owner (768) ב: free text inside the window goes outside the sending hours; a template still waits for them", async () => {
+    const from = phone();
+    const lead = await insertLead(member.id, org, { phone: `+${from}`, owner_id: member.id });
+    await inbound(number, [{ id: `wamid.H${next()}=`, from, type: "text", body: "שאלה" }]);
+    const tpl = await template(owner, org, { name: `hours_${next()}`, body: "עדכון" });
+    await submit(owner, org, tpl);
+    // a window that is closed now, whatever the hour (business zone)
+    const hour = await asAdmin(async (q) => (await q<{ h: number }>("select extract(hour from now() at time zone 'Asia/Jerusalem')::int as h")).rows[0].h);
+    const [fromH, untilH] = hour <= 20 ? [hour + 2, hour + 3] : [1, 2];
+    const at = (h: number) => `${String(h).padStart(2, "0")}:00`;
+    await asUser(owner.id, (q) =>
+      q(
+        `insert into public.org_message_settings (organization_id, window_from, window_until, skip_rest_days) values ($1, $2, $3, false)
+         on conflict (organization_id) do update set window_from = excluded.window_from, window_until = excluded.window_until, skip_rest_days = false`,
+        [org, at(fromH), at(untilH)],
+      ),
+    );
+    try {
+      const mayFor = async (jobId: string) => {
+        const rows = await asService(async (q) => (await q<{ r: Claimed[] }>("select public.claim_jobs(array['message.send'], 100, 120, array['whatsapp']) as r")).rows[0].r);
+        const job = rows.find((r) => r.id === jobId) as Claimed;
+        expect(job, "claimed").toBeDefined();
+        return asService(async (q) => (await q<{ r: Answer }>("select public.job_message_may_send($1, $2) as r", [job.id, job.lease])).rows[0].r);
+      };
+      const text = await send(member, org, "lead", lead, "תשובה בלילה");
+      expect(await mayFor(text.job_id as string)).toMatchObject({ may_send: true });
+      const templated = await send(member, org, "lead", lead, null, tpl, []);
+      expect(await mayFor(templated.job_id as string)).toMatchObject({ may_send: false });
+      expect(await asAdmin(async (q) => (await q<{ e: string }>("select last_error as e from app.jobs where id = $1", [templated.job_id])).rows[0].e)).toBe(
+        "waiting:sending_hours",
+      );
+      expect(await asAdmin(async (q) => (await q<{ x: boolean }>("select app.whatsapp_reply_exempt($1) as x", [text.job_id])).rows[0].x)).toBe(true);
+      expect(await asAdmin(async (q) => (await q<{ x: boolean }>("select app.whatsapp_reply_exempt($1) as x", [templated.job_id])).rows[0].x)).toBe(false);
+    } finally {
+      await asUser(owner.id, (q) => q("update public.org_message_settings set window_from = '00:00', window_until = '23:59', skip_rest_days = false where organization_id = $1", [org]));
+    }
+  });
+
+  it("owner (770) ב: a reply goes from the number the customer last wrote to; without inbound history, from the first number", async () => {
+    const second = String(200000000000 + next());
+    const secondId = await connect(owner, org, second);
+    const from = phone();
+    const lead = await insertLead(member.id, org, { phone: `+${from}`, owner_id: member.id });
+    await inbound(second, [{ id: `wamid.N${next()}=`, from, type: "text", body: "היי מהמספר השני" }]);
+    expect(await asAdmin(async (q) => (await q<{ i: string }>("select integration_id as i from public.whatsapp_messages where lead_id = $1 and direction = 'inbound'", [lead])).rows[0].i)).toBe(secondId);
+    const a = await send(member, org, "lead", lead, "תשובה");
+    expect(await compose(await claim(a.job_id as string))).toMatchObject({ phone_number_id: second, integration_id: secondId });
+    // no inbound history: the first number
+    const contact = await asUser(member.id, async (q) =>
+      (await q<{ id: string }>("insert into public.contacts (organization_id, first_name, phone) values ($1, 'נועה', $2) returning id", [org, `+${phone()}`])).rows[0].id,
+    );
+    const tpl = await template(owner, org, { name: `first_${next()}`, body: "שלום" });
+    await submit(owner, org, tpl);
+    const b = await send(member, org, "contact", contact, null, tpl, []);
+    expect(await compose(await claim(b.job_id as string))).toMatchObject({ phone_number_id: number });
+    // the number the customer wrote to is disconnected: free text never goes from another number
+    const c = await send(member, org, "lead", lead, "עוד תשובה");
+    await asAdmin((q) => q("update public.integrations set status = 'disconnected' where id = $1", [secondId]));
+    try {
+      expect(await compose(await claim(c.job_id as string))).toEqual({ refused: "window_other_connection" });
+    } finally {
+      await asAdmin((q) => q("update public.integrations set status = 'connected' where id = $1", [secondId]));
+    }
+  });
+
   it("the nightly sweep gives back the charge of a job the queue refused after a charged try, and empties texts", async () => {
     const from = phone();
     const lead = await insertLead(member.id, org, { phone: `+${from}`, owner_id: member.id });
@@ -479,7 +564,11 @@ describe("WhatsApp outbound (WA-03, WA-04)", () => {
                               'app.messages_whatsapp_failed_refund()'::regprocedure,
                               'app.messages_whatsapp_failed_refund_batch()'::regprocedure,
                               'app.whatsapp_cloud_templates_guard()'::regprocedure,
-                              'app.whatsapp_marketing_envelope_problem(text)'::regprocedure)`,
+                              'app.whatsapp_marketing_envelope_problem(text)'::regprocedure,
+                              'app.whatsapp_reply_exempt(uuid)'::regprocedure,
+                              'app.whatsapp_record_connection(uuid, uuid, uuid)'::regprocedure,
+                              'app.whatsapp_last_inbound_connection(uuid, uuid, uuid)'::regprocedure,
+                              'app.message_move_waiting(uuid, uuid, timestamptz, text, text, text)'::regprocedure)`,
           )
         ).rows,
     );

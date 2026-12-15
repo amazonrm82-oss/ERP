@@ -75,6 +75,13 @@
 --   record's phone changed to another number since the customer's last message ('window_other_number'), and a send
 --   waiting for the wallet is a cap waiter ('whatsapp_balance', jobs_cap_wait_known added not valid here and validated in
 --   _whatsapp_outbound_validate.sql), so public.message_cancel_waiting reaches it.
+-- * Owner's answers of 15 December 2026: (767) ב the simulated approval stays; (768) ב free text inside the window goes at
+--   once even outside the sending hours, a template still waits for them (app.whatsapp_reply_exempt, read by the window line
+--   of public.job_message_may_send and the hours move of app.message_move_waiting: one line each, both redefined from their
+--   latest bodies, 021365 and 021225); (770) ב a reply goes from the number the customer last wrote to
+--   (public.whatsapp_messages.integration_id, written by public.whatsapp_inbound, 021494's body plus that id;
+--   app.whatsapp_record_connection), else from the first; free text never from another number ('window_other_connection');
+--   (771) א a template's category change is audited by app.audit_row (tested).
 -- No statement starts with drop; nothing is deleted; no escaped code points. Every statement is safe to run twice.
 
 -- ----------------------------------------------------------------------------
@@ -1202,8 +1209,9 @@ begin
         exit judge;
       end if;
     end if;
-    -- the business's live verified connection and its token's ciphertext
-    select * into v_conn from public.integrations i where i.id = app.whatsapp_send_connection(v_org.id);
+    -- owner (770) ב: the live verified connection the customer last wrote to, else the business's first; its token's ciphertext
+    select * into v_conn from public.integrations i
+     where i.organization_id = v_org.id and i.id = app.whatsapp_record_connection(v_org.id, v_lead, v_contact);
     select s.ciphertext into v_secret from app.integration_secrets s
      where s.organization_id = v_org.id and s.integration_id = v_conn.id;
     if v_conn.id is null or v_secret is null then
@@ -1217,6 +1225,12 @@ begin
       end if;
       if coalesce(app.whatsapp_window_until(v_org.id, v_lead, v_contact) > now(), false) is not true then
         v_refusal := 'window_closed';
+        exit judge;
+      end if;
+      -- (770) ב: the window is the number's the customer wrote to; free text never goes from another one
+      if app.whatsapp_last_inbound_connection(v_org.id, v_lead, v_contact) is distinct from v_conn.id
+         and app.whatsapp_last_inbound_connection(v_org.id, v_lead, v_contact) is not null then
+        v_refusal := 'window_other_connection';
         exit judge;
       end if;
       -- review (8): the window was opened by the customer's message on the number the record held then; a phone changed to
@@ -1451,6 +1465,762 @@ begin
 end;
 $$;
 revoke all on function app.whatsapp_sends_sweep(integer) from public, anon, authenticated, service_role;
+
+-- ============================================================================
+-- Owner's answers of 15 December 2026
+-- ============================================================================
+-- (770) ב: a reply goes from the number (connection) the customer last wrote to. public.whatsapp_messages.integration_id
+-- (composite FK, set null of the column when the connection is deleted; full index) is written by public.whatsapp_inbound
+-- (redefined below: 021494's body plus the connection's id, three lines; test 473's pin) for every inbound message.
+alter table public.whatsapp_messages add column if not exists integration_id uuid;
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'whatsapp_messages_integration_fk') then
+    alter table public.whatsapp_messages add constraint whatsapp_messages_integration_fk foreign key (organization_id, integration_id)
+      references public.integrations (organization_id, id) on delete set null (integration_id) not valid;
+  end if;
+end;
+$$;
+create index if not exists whatsapp_messages_integration_idx on public.whatsapp_messages (organization_id, integration_id);
+
+create or replace function public.whatsapp_inbound(p_phone_number_id text, p_messages jsonb, p_statuses jsonb)
+returns jsonb
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_messages jsonb := case when jsonb_typeof(p_messages) = 'array' then p_messages else '[]'::jsonb end;
+  v_statuses jsonb := case when jsonb_typeof(p_statuses) = 'array' then p_statuses else '[]'::jsonb end;
+  v_n integer;
+  v_org uuid;
+  v_integration uuid;
+  v_leads_on boolean;
+  v_item jsonb;
+  v_id text;
+  v_from text;
+  v_e164 text;
+  v_type text;
+  v_body text;
+  v_name text;
+  v_at timestamptz;
+  v_ref jsonb;
+  v_utm jsonb;
+  v_attr jsonb;
+  v_headline text;
+  v_contact uuid;
+  v_lead uuid;
+  v_previous uuid;
+  v_previous_contact uuid;
+  v_running text;
+  v_message uuid;
+  v_token text;
+  v_result jsonb;
+  v_state text;
+  v_hint text;
+  v_received integer := 0;
+  v_duplicates integer := 0;
+  v_ignored integer := 0;
+  v_retry integer := 0;
+  v_failed integer := 0;
+  v_refused integer := 0;
+  v_settled integer := 0;
+begin
+  if p_phone_number_id is null or p_phone_number_id !~ '^[0-9]{1,40}$' then
+    return jsonb_build_object('refused', 'number');
+  end if;
+  v_n := jsonb_array_length(v_messages) + jsonb_array_length(v_statuses);
+  if v_n > 500 then
+    return jsonb_build_object('refused', 'items');
+  end if;
+  if v_n = 0 then
+    return jsonb_build_object('status', 'ok', 'received', 0);
+  end if;
+  -- the limits are taken before this call by public.whatsapp_inbound_rate_take, in its own short transaction (H1)
+
+  -- only a live AND verified connection takes a number's messages (fail closed, question 752)
+  select i.organization_id, i.id into v_org, v_integration from public.integrations i
+   where i.provider = 'whatsapp_cloud' and i.external_id = p_phone_number_id and i.status in ('connected', 'error')
+     and i.verified_at is not null;
+  if v_org is null then
+    if exists (select 1 from public.integrations i
+                where i.provider = 'whatsapp_cloud' and i.external_id = p_phone_number_id and i.status in ('connected', 'error')) then
+      return jsonb_build_object('status', 'not_taken');
+    end if;
+    return jsonb_build_object('status', 'unknown_number');
+  end if;
+  -- (750) א the plan key; a cancelled or deleted business (or one waiting for deletion) takes nothing
+  if not app.org_has_feature(v_org, 'whatsapp_inbox') or not app.org_takes_leads(v_org) then
+    perform app.whatsapp_drop_note(v_org, jsonb_array_length(v_messages), 0, 0, 0);
+    return jsonb_build_object('status', 'not_taken');
+  end if;
+  v_leads_on := app.org_leads_enabled(v_org);
+
+  -- statuses of messages the business sent: forward only (sent -> delivered -> read; failed only from sent)
+  with items as (
+    select distinct on (x ->> 'id') x ->> 'id' as id, x ->> 'status' as status,
+           case when (x ->> 'code') ~ '^[A-Za-z0-9_.:-]{1,64}$' then x ->> 'code' end as code
+      from jsonb_array_elements(v_statuses) x
+     where jsonb_typeof(x) = 'object' and (x ->> 'id') ~ '^[!-~]{1,200}$'
+       and (x ->> 'status') in ('sent', 'delivered', 'read', 'failed')
+     order by x ->> 'id', case x ->> 'status' when 'read' then 0 when 'delivered' then 1 when 'sent' then 2 else 3 end
+  ),
+  done as (
+    update public.messages m
+       set status = i.status,
+           delivered_at = case when i.status in ('delivered', 'read') then coalesce(m.delivered_at, now()) else m.delivered_at end,
+           provider_error_code = case when i.status = 'failed' then coalesce(i.code, 'undelivered') else m.provider_error_code end,
+           updated_at = now()
+      from items i
+     where m.organization_id = v_org and m.provider = 'whatsapp_cloud' and m.channel = 'whatsapp'
+       and m.direction = 'outbound' and m.provider_message_id = i.id
+       and ((i.status = 'failed' and m.status = 'sent')
+            or (i.status <> 'failed' and m.status in ('sent', 'delivered', 'read')
+                and (case i.status when 'read' then 3 when 'delivered' then 2 else 1 end)
+                    > (case m.status when 'read' then 3 when 'delivered' then 2 else 1 end)))
+    returning 1
+  )
+  select count(*) into v_settled from done;
+
+  for v_item in select x from jsonb_array_elements(v_messages) x loop
+    begin
+      v_contact := null;
+      v_lead := null;
+      v_previous := null;
+      v_previous_contact := null;
+      if jsonb_typeof(v_item) <> 'object' then
+        v_failed := v_failed + 1;
+        continue;
+      end if;
+      v_id := btrim(coalesce(v_item ->> 'id', ''));
+      v_from := btrim(coalesce(v_item ->> 'from', ''));
+      if v_id !~ '^[!-~]{1,200}$' or v_from !~ '^[1-9][0-9]{7,14}$' then
+        v_failed := v_failed + 1;
+        continue;
+      end if;
+      v_e164 := '+' || v_from;
+      v_type := case when v_item ->> 'type' in ('text', 'image', 'audio', 'video', 'document', 'sticker', 'location',
+                                                'contacts', 'interactive', 'button', 'reaction', 'order', 'system',
+                                                'unsupported')
+                     then v_item ->> 'type' else 'other' end;
+      v_body := app.whatsapp_body(v_item -> 'body');
+      v_name := app.whatsapp_text(v_item -> 'name', 200);
+      v_at := case when (v_item ->> 'timestamp') ~ '^[0-9]{1,12}$'
+                   then least(now(), greatest(now() - interval '7 days', to_timestamp((v_item ->> 'timestamp')::bigint)))
+                   else now() end;
+      v_ref := case when jsonb_typeof(v_item -> 'referral') = 'object' then v_item -> 'referral' end;
+
+      -- one sender at a time per business: two posts never make two leads for one new number
+      perform pg_advisory_xact_lock(hashtextextended('whatsapp_sender:' || v_org::text || ':' || v_e164, 0));
+      if exists (select 1 from public.messages m
+                  where m.organization_id = v_org and m.provider = 'whatsapp_cloud' and m.provider_message_id = v_id) then
+        v_duplicates := v_duplicates + 1;
+        continue;
+      end if;
+
+      -- WAB-04: the ad the conversation started from
+      v_headline := app.whatsapp_text(v_ref -> 'headline', 200);
+      v_utm := case when v_ref is not null then jsonb_strip_nulls(jsonb_build_object(
+                 'utm_source', 'whatsapp', 'utm_medium', 'ctwa',
+                 'utm_campaign', v_headline,
+                 'utm_content', app.whatsapp_text(v_ref -> 'source_id', 200))) end;
+
+      -- (749) ב an open lead first (leads module on), then a contact (its primary phone or a further one)
+      if v_leads_on then
+        select l.id into v_lead from public.leads l
+          join public.lead_statuses s on s.organization_id = l.organization_id and s.id = l.status_id
+         where l.organization_id = v_org and l.deleted_at is null and l.converted_at is null
+           and s.kind = 'open' and l.phone_e164 = v_e164
+         order by l.created_at desc, l.id
+         limit 1;
+      end if;
+      if v_lead is null then
+        select c.id into v_contact from public.contacts c
+         where c.organization_id = v_org and c.deleted_at is null
+           and (c.phone_e164 = v_e164
+                or c.id in (select ch.contact_id from public.contact_channels ch
+                             where ch.organization_id = v_org and ch.value_e164 = v_e164))
+         order by c.created_at desc, c.id
+         limit 1;
+      end if;
+      -- (753) ב a lead with the number that is not open (a closed status, or converted): the most recent one. Converted
+      -- into a live contact: the message goes to that contact (as intake's repeat inquiry would). Otherwise it stays
+      -- closed and untouched, and the message makes a NEW lead below that points back to it.
+      -- review L3: among the number's live leads, one converted into a LIVE contact comes first (its contact takes the
+      -- message), before the newest lead is treated as closed
+      if v_leads_on and v_lead is null and v_contact is null then
+        select l.converted_contact_id into v_previous_contact from public.leads l
+          join public.contacts c on c.organization_id = l.organization_id and c.id = l.converted_contact_id
+         where l.organization_id = v_org and l.deleted_at is null and l.phone_e164 = v_e164 and c.deleted_at is null
+         order by l.created_at desc, l.id
+         limit 1;
+        if v_previous_contact is not null then
+          v_contact := v_previous_contact;
+        else
+          select l.id into v_previous from public.leads l
+           where l.organization_id = v_org and l.deleted_at is null and l.phone_e164 = v_e164
+           order by l.created_at desc, l.id
+           limit 1;
+        end if;
+      end if;
+
+      if v_contact is null and v_lead is null then
+        -- a reaction or a system notice from an unknown number makes no lead
+        if v_type in ('reaction', 'system') then
+          v_ignored := v_ignored + 1;
+          continue;
+        end if;
+        -- (748) א through the intake: distribution, notices, source and the leads-off path are intake_submit's own
+        v_attr := case when v_ref is not null then jsonb_strip_nulls(v_utm || jsonb_build_object(
+                    'ctwa_clid', app.whatsapp_text(v_ref -> 'ctwa_clid', 500),
+                    'referrer_url', app.whatsapp_text(v_ref -> 'source_url', 2000))) end;
+        v_token := app.whatsapp_intake_form(v_org);
+        -- (753) ב: with a closed lead on the number, intake is given the sender WITHOUT the number, so its repeat-inquiry
+        -- match (by phone) cannot attach the message to the closed lead; every other rule of intake holds (distribution,
+        -- notices, source, limits). The number is written on the new lead right after (below). Intake needs a name, a
+        -- phone or an email: a neutral 'WhatsApp' stands in for a missing name and stays the lead's name (RVW-197: the
+        -- notice, the inquiry and the intake's events already carry it; review M-a: never the number, so the inquiry's
+        -- history holds no stand-in phone).
+        v_result := public.intake_submit(v_token, 'whatsapp',
+                      jsonb_strip_nulls(jsonb_build_object(
+                        'full_name', case when v_previous is null then v_name else coalesce(v_name, 'WhatsApp') end,
+                        'phone', case when v_previous is null then v_e164 end,
+                        'message', v_body, 'attribution', v_attr)),
+                      null, 'whatsapp-cloud', false);
+        if v_result ->> 'contact_id' ~ '^[0-9a-f-]{36}$' then
+          v_contact := (v_result ->> 'contact_id')::uuid;
+        elsif v_result ->> 'lead_id' ~ '^[0-9a-f-]{36}$' then
+          v_lead := (v_result ->> 'lead_id')::uuid;
+        end if;
+        -- review M-b: every "store nothing" answer below raises, so this entry's subtransaction rolls back what intake
+        -- wrote; the handler counts it
+        if v_contact is null and v_lead is null then
+          raise exception 'whatsapp entry not stored' using errcode = 'P0001', hint = 'whatsapp:failed';
+        end if;
+        -- review M2 (a): intake may answer a record in the bin; nothing is stored on it
+        if (v_contact is not null and exists (select 1 from public.contacts c where c.organization_id = v_org
+                                                 and c.id = v_contact and c.deleted_at is not null))
+           or (v_contact is null and exists (select 1 from public.leads l where l.organization_id = v_org
+                                                and l.id = v_lead and l.deleted_at is not null)) then
+          raise exception 'whatsapp entry refused' using errcode = 'P0001', hint = 'whatsapp:refused';
+        end if;
+        if v_previous is not null then
+          if v_lead is null or v_contact is not null then
+            -- not a new lead of this business (never expected with leads on): nothing is stored
+            raise exception 'whatsapp entry not stored' using errcode = 'P0001', hint = 'whatsapp:failed';
+          end if;
+          -- review M-a: the number is the intake's own data, not a change: the write is marked as an
+          -- automation's for its one statement (as transfer_records does), so it starts no automation, then the
+          -- previous value comes back
+          v_running := current_setting('app.automation_running', true);
+          perform set_config('app.automation_running', 'on', true);
+          -- RVW-197: only the number; the name stays the one intake made (the sender's, else 'WhatsApp')
+          update public.leads l set phone = v_e164
+           where l.organization_id = v_org and l.id = v_lead;
+          perform set_config('app.automation_running', coalesce(v_running, ''), true);
+          -- one server entry with no author on the new lead: the closed lead it follows (its id only, never its name, so
+          -- an erasure of the old lead leaves nothing of it here); neither contact nor activity
+          insert into public.activities (organization_id, type, lead_id, body, metadata, created_by)
+          values (v_org, 'system', v_lead, 'פנייה חדשה ממספר של ליד קודם שנסגר.',
+                  jsonb_build_object('kind', 'whatsapp_previous_lead', 'previous_lead_id', v_previous), null);
+        end if;
+      elsif v_ref is not null then
+        -- WAB-04 / SEG-02: a known record moves its last source only (the first source is filled only while empty, DQL-04)
+        perform app.attribution_touch(case when v_contact is not null then 'contact' else 'lead' end, v_org,
+                                      coalesce(v_contact, v_lead), app.whatsapp_lead_source(v_org), v_headline, v_utm);
+      end if;
+
+      insert into public.messages (organization_id, lead_id, contact_id, channel, direction, status, provider,
+                                   provider_message_id, occurred_at)
+      values (v_org, v_lead, v_contact, 'whatsapp', 'inbound', 'received', 'whatsapp_cloud', v_id, v_at)
+      returning id into v_message;
+      -- owner (770) ב: the number (connection) the customer wrote to, so a reply goes from it
+      insert into public.whatsapp_messages (organization_id, message_id, lead_id, contact_id, direction, message_type, body, occurred_at,
+                                            integration_id)
+      values (v_org, v_message, v_lead, v_contact, 'inbound', v_type, v_body, v_at, v_integration);
+      v_received := v_received + 1;
+    exception when others then
+      get stacked diagnostics v_state = returned_sqlstate, v_hint = pg_exception_hint;
+      if v_hint = 'rate_limited' or v_state in ('40P01', '40001', '55P03', '23505') then
+        -- Meta sends the post again; what was stored is not stored twice
+        v_retry := v_retry + 1;
+      elsif v_hint = 'whatsapp:refused' then
+        v_refused := v_refused + 1;
+      elsif v_hint = 'whatsapp:failed' then
+        v_failed := v_failed + 1;
+      else
+        v_failed := v_failed + 1;
+        raise warning 'whatsapp message not stored (%): %', v_org, v_state;
+      end if;
+    end;
+  end loop;
+
+  -- review L2: what the business never got, counted for the day (a short row lock taken last, right before commit)
+  perform app.whatsapp_drop_note(v_org, 0, v_ignored, v_refused, v_failed);
+  return jsonb_build_object('status', 'ok', 'received', v_received, 'duplicates', v_duplicates, 'ignored', v_ignored,
+                            'retry', v_retry, 'failed', v_failed, 'refused', v_refused, 'statuses', v_settled);
+end;
+$$;
+revoke all on function public.whatsapp_inbound(text, jsonb, jsonb) from public, anon, authenticated;
+grant execute on function public.whatsapp_inbound(text, jsonb, jsonb) to service_role;
+-- lead intake's exception to the server role's 8 seconds (owner (660) א; a post can make up to 500 records through intake)
+alter function public.whatsapp_inbound(text, jsonb, jsonb) set statement_timeout = '60s';
+
+-- The connection a send to this record goes from: the live verified connection (with a stored token) the customer last wrote
+-- to; else, for a record with no inbound message on a usable connection, the business's first (app.whatsapp_send_connection)
+create or replace function app.whatsapp_record_connection(p_org uuid, p_lead uuid, p_contact uuid) returns uuid
+language sql stable security definer
+set search_path = ''
+as $$
+  select coalesce(
+    (select i.id
+       from public.whatsapp_messages w
+       join public.integrations i on i.organization_id = w.organization_id and i.id = w.integration_id
+       join app.integration_secrets s on s.organization_id = i.organization_id and s.integration_id = i.id
+      where w.organization_id = p_org and w.direction = 'inbound'
+        and ((p_lead is not null and w.lead_id = p_lead) or (p_contact is not null and w.contact_id = p_contact))
+        and i.provider = 'whatsapp_cloud' and i.status in ('connected', 'error') and i.verified_at is not null
+      order by w.occurred_at desc, w.id desc
+      limit 1),
+    app.whatsapp_send_connection(p_org))
+$$;
+revoke all on function app.whatsapp_record_connection(uuid, uuid, uuid) from public, anon, authenticated, service_role;
+
+-- The connection the customer's newest inbound message came in on (null = no inbound message, or one recorded before 770)
+create or replace function app.whatsapp_last_inbound_connection(p_org uuid, p_lead uuid, p_contact uuid) returns uuid
+language sql stable security definer
+set search_path = ''
+as $$
+  select w.integration_id
+    from public.whatsapp_messages w
+   where w.organization_id = p_org and w.direction = 'inbound'
+     and ((p_lead is not null and w.lead_id = p_lead) or (p_contact is not null and w.contact_id = p_contact))
+   order by w.occurred_at desc, w.id desc
+   limit 1
+$$;
+revoke all on function app.whatsapp_last_inbound_connection(uuid, uuid, uuid) from public, anon, authenticated, service_role;
+
+-- (768) ב: free text a person sends inside the customer's 24-hour window is a reply in a conversation the customer opened, so
+-- it goes at once even outside the business's sending hours; a template still waits for them. The one rule both readers ask:
+-- a WhatsApp message.send job whose send row is free text (the composer judges the window again before it goes)
+create or replace function app.whatsapp_reply_exempt(p_job uuid) returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from app.whatsapp_sends s
+      join app.jobs j on j.id = s.job_id
+     where s.job_id = p_job and s.kind = 'text' and j.kind = 'message.send' and (j.payload ->> 'channel') = 'whatsapp')
+$$;
+revoke all on function app.whatsapp_reply_exempt(uuid) from public, anon, authenticated, service_role;
+
+-- The send check: 021365's body, one line changed (the window line also asks app.whatsapp_reply_exempt); test 284's pin
+CREATE OR REPLACE FUNCTION public.job_message_may_send(p_job uuid, p_lease uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  v_job app.jobs%rowtype;
+  v_channel text;
+  v_type text;
+  v_record uuid;
+  v_found boolean := false;
+  v_email text;
+  v_phone text;
+  v_address text;
+  v_suppressed boolean;
+  v_blocked boolean;
+  v_reason text;
+  v_event_at timestamptz;
+  v_paused_at timestamptz;
+  v_pause public.org_sending_pauses%rowtype;
+  v_open timestamptz;
+  v_minute timestamptz;
+  v_rate app.message_send_rate%rowtype;
+  v_zone text;
+  v_today date;
+  v_marketing boolean;
+  v_used_month integer;
+  v_used_day integer;
+  v_cap integer;
+  v_cap_business integer;
+  v_cap_plan integer;
+  v_cap_day integer;
+  v_wait timestamptz;
+  v_hold app.message_cap_holds%rowtype;
+  v_held boolean := false;
+  -- SMS (owner (210) ב, scope (א2)): the plan's flag and month quota over every SMS to a customer
+  v_sms_cap integer;
+  v_sms_used integer;
+  v_sms_counted boolean := false;
+  -- SMS-06: the prepaid balance
+  v_balance app.sms_balances;
+  v_need integer;
+  v_room boolean;
+begin
+  select * into v_job from app.jobs j where j.id = p_job for update;
+  if not found or v_job.kind <> 'message.send' or v_job.status <> 'running'
+     or p_lease is null or v_job.lease_id is distinct from p_lease or not (v_job.locked_until > now()) then
+    return jsonb_build_object('may_send', false, 'reason', 'stale');
+  end if;
+
+  v_channel := v_job.payload ->> 'channel';
+  v_type := v_job.payload ->> 'message_type';
+  if v_job.payload ? 'sender_check_id' then
+    -- SMS-01b (owner (211) א): a sender-number check's code goes to the business's own phone the check holds, while the
+    -- check is open (not verified, not expired, not dead)
+    select true, null, k.phone into v_found, v_email, v_phone
+      from app.sms_sender_checks k
+     where k.organization_id = v_job.organization_id and k.id = (v_job.payload ->> 'sender_check_id')::uuid
+       and k.verified_at is null and k.attempts < app.sms_sender_max_attempts() and k.created_at > now() - interval '1 hour';
+  elsif v_job.payload ? 'lead_id' then
+    v_record := (v_job.payload ->> 'lead_id')::uuid;
+    select true, l.email, l.phone into v_found, v_email, v_phone
+      from public.leads l
+     where l.organization_id = v_job.organization_id and l.id = v_record and l.deleted_at is null;
+  else
+    v_record := (v_job.payload ->> 'contact_id')::uuid;
+    select true, c.email, c.phone into v_found, v_email, v_phone
+      from public.contacts c
+     where c.organization_id = v_job.organization_id and c.id = v_record and c.deleted_at is null;
+  end if;
+
+  if v_job.payload ? 'event_at' then
+    begin
+      v_event_at := (v_job.payload ->> 'event_at')::timestamptz;
+    exception when others then
+      v_event_at := '-infinity';
+    end;
+  end if;
+
+  -- RVW-105, owner (399) א: during ADM-03's 30-day deletion wait (and only then: deleted, suspended, cancelled and read-only
+  -- are refused as before) the business is not writable, yet the message waits like HEB-09's pause instead of being refused
+  if not app.org_writable(v_job.organization_id) and not app.org_deletion_waiting(v_job.organization_id) then
+    v_reason := 'business_closed';
+  elsif v_event_at is not null and v_event_at < now() then
+    v_reason := 'event_passed';
+  elsif app.org_deletion_waiting(v_job.organization_id) then
+    -- uncounted, checked again in 15 minutes (sooner when the deletion is cancelled: trigger org_deletions_release_jobs);
+    -- if the business is purged at the end of the 30 days the job goes with it (app.jobs cascades with the business)
+    update app.jobs j set status = 'queued', attempts = greatest(j.attempts - 1, 0), lease_id = null, locked_until = null,
+                          next_run_at = now() + interval '15 minutes', last_error = 'waiting:org_deletion'
+     where j.id = p_job;
+    return jsonb_build_object('may_send', false, 'reason', 'org_deletion', 'retry', true);
+  -- SMS-01b review (6): a sender check's code goes to the business's own phone, not a customer: HEB-09's pause does not hold it
+  elsif not (v_job.payload ? 'sender_check_id') and app.customer_sending_paused(v_job.organization_id) then
+    select p.paused_at into v_paused_at from public.org_sending_pauses p where p.organization_id = v_job.organization_id;
+    if coalesce(v_paused_at, now()) < now() - interval '24 hours' then
+      v_reason := 'pause_expired';
+    else
+      -- (52) ג: wait for the business to resume; not refused, the attempt not counted
+      update app.jobs j set status = 'queued', attempts = greatest(j.attempts - 1, 0), lease_id = null, locked_until = null,
+                            next_run_at = now() + interval '5 minutes', last_error = 'waiting:sending_paused'
+       where j.id = p_job;
+      -- the business's other message jobs already due wait with it, in one update (no attempt is counted: they were
+      -- not claimed), so a paused business does not churn the queue one job at a time. Only jobs already due: a job
+      -- due later is marked when its own time comes, so one due after the resume never carries the mark (review)
+      -- (review 5) in id order, through the one batch move
+      perform app.message_move_waiting(v_job.organization_id, p_job, now() + interval '5 minutes', 'sending_paused', null, 'pause');
+      return jsonb_build_object('may_send', false, 'reason', 'sending_paused', 'retry', true);
+    end if;
+  end if;
+
+  -- (52) ג after the resume: the business's latest pause lasted more than 24 hours and this job waited through it
+  -- (it was told to wait, or it was made before the resume and due by its end) = cancelled, even when no check
+  -- happened during the pause (worker down, hourly wake). A job made during the pause for a time after the resume
+  -- never waited and is sent (review M-1). Only the latest pause is known: a re-pause before an older long pause's
+  -- backlog drained forgets it (review L-a, accepted)
+  if v_reason is null and not (v_job.payload ? 'sender_check_id') then
+    select * into v_pause from public.org_sending_pauses p where p.organization_id = v_job.organization_id;
+    if found and not v_pause.paused and v_pause.paused_at is not null and v_pause.resumed_at is not null
+       and v_pause.resumed_at - v_pause.paused_at > interval '24 hours'
+       and (v_job.last_error = 'waiting:sending_paused'
+            or (v_job.created_at <= v_pause.resumed_at and v_job.next_run_at <= v_pause.resumed_at)) then
+      v_reason := 'pause_expired';
+    end if;
+  end if;
+
+  if v_reason is not null then
+    null;
+  elsif not coalesce(v_found, false) then
+    v_reason := 'record_gone';
+  else
+    v_address := nullif(btrim(case when v_channel = 'email' then v_email else v_phone end), '');
+    if v_address is null then
+      v_reason := 'no_address';
+    else
+      if v_type = any (app.service_message_types()) then
+        -- CNS-07, owner (73) א: a service message goes after an ordinary opt-out from marketing, never to an address on
+        -- the blocklist or blocked by a privacy erasure (the address, business-wide; cannot check = refused)
+        v_blocked := app.consent_service_blocked(v_job.organization_id, v_channel, v_address);
+        if v_blocked is null then
+          v_reason := 'consent_unknown';
+        elsif v_blocked then
+          v_reason := 'consent_blocked';
+        end if;
+      else
+        -- marketing (every type not in the service list, or none): no opt-out, and a recorded grant for the channel
+        v_suppressed := app.consent_suppressed(v_job.organization_id, v_channel, v_address);
+        if v_suppressed is null then
+          v_reason := 'consent_unknown';
+        elsif v_suppressed then
+          v_reason := 'consent_suppressed';
+        elsif app.consent_granted(v_job.organization_id, v_channel, v_address) is not true then
+          v_reason := 'consent_missing';
+        end if;
+      end if;
+    end if;
+  end if;
+
+  if v_reason is null then
+    -- MSG-06 (119)-(120): outside the business's sending hours the message waits for the window, uncounted; a verification
+    -- code always goes, and a meeting reminder goes when its meeting starts before the window opens
+    -- SPD-04 (120) ג: the window exemption is app.message_window_exempt (verification_code, instant_reply); the rates below
+    -- keep app.message_always_sends (verification_code only, (136) ב)
+    -- owner (768) ב: a WhatsApp free-text reply inside the customer's 24-hour window goes at once too
+    if not app.message_window_exempt(v_type) and not app.whatsapp_reply_exempt(p_job) then
+      v_open := app.message_window_open_at(v_job.organization_id, now());
+      if v_open > now() and not (v_type = 'meeting_reminder' and v_event_at is not null and v_event_at < v_open) then
+        update app.jobs j set status = 'queued', attempts = greatest(j.attempts - 1, 0), lease_id = null, locked_until = null,
+                              next_run_at = v_open, last_error = 'waiting:sending_hours'
+         where j.id = p_job;
+        -- the business's other due message jobs that would wait too (app.message_move_waiting 'hours': never a pause-marked
+        -- one or one still covered by the latest long pause, never one that always goes, a meeting reminder or a cap waiter)
+        perform app.message_move_waiting(v_job.organization_id, p_job, v_open, 'sending_hours', null, 'hours');
+        return jsonb_build_object('may_send', false, 'reason', 'sending_hours', 'retry', true);
+      end if;
+    end if;
+
+    -- MSG-06 (121) א: at most app.message_rate_per_minute(channel) a minute per business and channel; the row is the
+    -- business's lock for the channel, so two workers never pass the limit together
+    v_minute := date_trunc('minute', now());
+    insert into app.message_send_rate (organization_id, channel, minute_start, sent)
+    values (v_job.organization_id, v_channel, v_minute, 0)
+    on conflict (organization_id, channel) do nothing;
+    select * into v_rate from app.message_send_rate r
+     where r.organization_id = v_job.organization_id and r.channel = v_channel for update;
+
+    -- MSG-05 (122) ג, (123) ב, (125) ב: a marketing message over the month's cap (the business's, or the plan's email quota)
+    -- or over the plan's daily email quota waits, uncounted; a service message is never held by them. A job counted on an
+    -- earlier attempt (the provider failed, it is tried again) already holds its place
+    v_marketing := not coalesce(v_type = any (app.service_message_types()), false);
+    select app.intake_zone(o.timezone) into v_zone from public.organizations o where o.id = v_job.organization_id;
+    v_zone := coalesce(v_zone, 'Asia/Jerusalem');
+    v_today := (now() at time zone v_zone)::date;
+    if v_marketing then
+      v_cap_business := app.message_business_cap(v_job.organization_id, v_channel);
+      v_cap_plan := app.message_plan_cap(v_job.organization_id, v_channel, 'month');
+      v_cap_day := app.message_plan_cap(v_job.organization_id, v_channel, 'day');
+      v_cap := least(v_cap_business, v_cap_plan);
+      select coalesce(sum(u.marketing), 0)::integer,
+             coalesce(sum(u.marketing) filter (where u.day = v_today), 0)::integer
+        into v_used_month, v_used_day
+        from app.message_usage_days u
+       where u.organization_id = v_job.organization_id and u.channel = v_channel
+         and u.day >= date_trunc('month', v_today)::date and u.day <= v_today;
+    end if;
+    -- (135) ב: a full month's cap holds the business's channel until the cap is raised, also across a new month; the hold
+    -- keeps the cap it filled at and is lifted only by a higher cap (or none)
+    if v_marketing and not v_job.usage_counted then
+      select * into v_hold from app.message_cap_holds h
+       where h.organization_id = v_job.organization_id and h.channel = v_channel;
+      v_held := found and v_hold.cleared_at is null;
+      if v_held and (v_cap is null or v_cap > v_hold.held_cap) then
+        update app.message_cap_holds h set cleared_at = now()
+         where h.organization_id = v_job.organization_id and h.channel = v_channel;
+        v_held := false;
+      end if;
+      if not v_held and v_cap is not null and v_used_month >= v_cap then
+        insert into app.message_cap_holds (organization_id, channel, held_cap, held_at, cleared_at)
+        values (v_job.organization_id, v_channel, v_cap, now(), null)
+        on conflict (organization_id, channel) do update
+          set held_cap = excluded.held_cap, held_at = excluded.held_at, cleared_at = null;
+        v_held := true;
+      end if;
+    end if;
+    if v_marketing and not v_job.usage_counted and (v_held or (v_cap_day is not null and v_used_day >= v_cap_day)) then
+      if v_held then
+        -- the cap is full: checked again every 15 minutes, so a raised cap lets it go (a new month does not)
+        v_wait := now() + interval '15 minutes';
+        v_reason := 'over_cap';
+        perform app.message_cap_notify(v_job.organization_id, v_channel, 'full', v_used_month, v_cap,
+                                       v_cap_plan is not null and v_cap_plan = v_cap, v_today);
+      else
+        -- the plan's daily email quota: the next day in the business's zone
+        v_wait := greatest((v_today + 1)::timestamp at time zone v_zone, now() + interval '1 minute');
+        v_reason := 'day_quota';
+        perform app.message_cap_notify(v_job.organization_id, v_channel, 'day', v_used_day, v_cap_day, true, v_today);
+      end if;
+      update app.jobs j set status = 'queued', attempts = greatest(j.attempts - 1, 0), lease_id = null, locked_until = null,
+                            next_run_at = v_wait, last_error = 'waiting:' || v_reason, cap_wait = v_reason
+       where j.id = p_job;
+      -- the channel's other due marketing messages wait with it (app.message_move_waiting 'cap': never a pause-marked one,
+      -- one still covered by the latest long pause, a service type or one already counted)
+      perform app.message_move_waiting(v_job.organization_id, p_job, v_wait, v_reason, v_channel, 'cap');
+      return jsonb_build_object('may_send', false, 'reason', v_reason, 'retry', true);
+    end if;
+    -- SMS-06 (owner 18 November 2026, answers (437) א, (438) א): an SMS is paid from the business's prepaid balance of segments
+    -- (app.sms_balances), never from a monthly plan quota any more. Every SMS to a customer (never the sender-number code)
+    -- needs the plan's `sms` flag (the channel offered at all) and a balance loaded once and not cleared (else the channel is
+    -- off). A marketing SMS goes only while the balance holds its segments; a service SMS (app.service_message_types) down to
+    -- minus app.sms_service_overdraft() (50), which the next pack covers. The segments are the ones the composer counted on an
+    -- earlier try (app.jobs.sms_segments), else 1: the composer charges the real count of the final text. Without room the job
+    -- waits uncounted (15 minutes, cap_wait 'sms_balance', so the owners' cancel takes it too), and a job that has waited for
+    -- the balance more than 24 hours is cancelled ('sms_balance_expired'). Read under the channel's rate row lock taken above.
+    if v_channel = 'sms' and v_type is distinct from 'verification_code' and not v_job.usage_counted then
+      if not coalesce(app.org_has_feature(v_job.organization_id, 'sms'), false) then
+        update app.jobs j set status = 'queued', attempts = greatest(j.attempts - 1, 0), lease_id = null, locked_until = null,
+                              next_run_at = now() + interval '1 hour', last_error = 'waiting:sms_off', cap_wait = 'sms_off'
+         where j.id = p_job;
+        return jsonb_build_object('may_send', false, 'reason', 'sms_off', 'retry', true);
+      end if;
+      v_need := greatest(coalesce(v_job.sms_segments, 1), 1);
+      select * into v_balance from app.sms_balances b where b.organization_id = v_job.organization_id;
+      v_room := v_balance.organization_id is not null and v_balance.loaded_at is not null
+                and v_balance.balance - v_need >= case when v_marketing then 0 else -app.sms_service_overdraft() end;
+      if not v_room then
+        if v_job.sms_balance_wait_since is not null and v_job.sms_balance_wait_since < now() - interval '24 hours' then
+          update app.jobs j set status = 'refused', lease_id = null, locked_until = null, finished_at = now(),
+                                last_error = 'refused:sms_balance_expired'
+           where j.id = p_job;
+          insert into app.job_cancel_counts (organization_id, reason, pending)
+          values (v_job.organization_id, 'sms_balance_expired', 1)
+          on conflict (organization_id, reason) do update set pending = app.job_cancel_counts.pending + 1;
+          return jsonb_build_object('may_send', false, 'reason', 'sms_balance_expired');
+        end if;
+        update app.jobs j set status = 'queued', attempts = greatest(j.attempts - 1, 0), lease_id = null, locked_until = null,
+                              next_run_at = now() + interval '15 minutes', last_error = 'waiting:sms_balance',
+                              cap_wait = 'sms_balance', sms_balance_wait_since = coalesce(j.sms_balance_wait_since, now())
+         where j.id = p_job;
+        return jsonb_build_object('may_send', false, 'reason', 'sms_balance', 'retry', true);
+      end if;
+      v_sms_counted := true;
+    end if;
+    -- (review 6) the cap no longer holds this job: it is not a cap waiter any more
+    if v_job.cap_wait is not null then
+      update app.jobs j set cap_wait = null where j.id = p_job;
+    end if;
+    -- (136) ב: a verification code never waits for a rate and uses none; every other message passes the business's rate,
+    -- then (133) ג the system-wide rate of the channel
+    if not app.message_always_sends(v_type) then
+    if v_rate.minute_start = v_minute and v_rate.sent >= app.message_rate_per_minute(v_channel) then
+      update app.jobs j set status = 'queued', attempts = greatest(j.attempts - 1, 0), lease_id = null, locked_until = null,
+                            next_run_at = v_minute + interval '1 minute', last_error = 'waiting:rate'
+       where j.id = p_job;
+      -- the channel's other due marketing messages (app.message_move_waiting 'rate': never a service type, a pause-marked
+      -- one, one still covered by the latest long pause or a cap waiter)
+      perform app.message_move_waiting(v_job.organization_id, p_job, v_minute + interval '1 minute', 'rate', v_channel, 'rate');
+      return jsonb_build_object('may_send', false, 'reason', 'rate', 'retry', true);
+    end if;
+    if not app.message_take_system_rate(v_channel, v_minute) then
+      -- the whole system's minute is full for the channel: this job waits for the next minute, uncounted (other businesses'
+      -- jobs are never moved from here)
+      update app.jobs j set status = 'queued', attempts = greatest(j.attempts - 1, 0), lease_id = null, locked_until = null,
+                            next_run_at = v_minute + interval '1 minute', last_error = 'waiting:system_rate'
+       where j.id = p_job;
+      return jsonb_build_object('may_send', false, 'reason', 'system_rate', 'retry', true);
+    end if;
+    update app.message_send_rate r
+       set minute_start = v_minute, sent = case when r.minute_start = v_minute then r.sent + 1 else 1 end
+     where r.organization_id = v_job.organization_id and r.channel = v_channel;
+    end if;
+
+    -- MSG-05: the message is counted once, marketing or service, on the business's day; then the notices of the month's cap
+    if not v_job.usage_counted then
+      insert into app.message_usage_days (organization_id, channel, day, marketing, service)
+      values (v_job.organization_id, v_channel, v_today, case when v_marketing then 1 else 0 end, case when v_marketing then 0 else 1 end)
+      on conflict (organization_id, channel, day) do update
+        set marketing = app.message_usage_days.marketing + excluded.marketing,
+            service = app.message_usage_days.service + excluded.service;
+      update app.jobs j set usage_counted = true where j.id = p_job;
+      -- SMS-06: no monthly quota counter any more (app.sms_quota_months keeps its history); the composer charges the job's
+      -- segments from the balance, only for a job this check passed (sms_metered). SMS-06 follow-up (item 4): the wait for
+      -- the balance is NOT ended here: the composer may still find no room for the final text, and its wait then goes on
+      -- from when it began; app.sms_balance_charge ends it when the charge is taken
+      if v_sms_counted then
+        update app.jobs j set sms_metered = true where j.id = p_job;
+      end if;
+      if v_marketing and v_cap is not null and v_cap > 0 then
+        v_used_month := v_used_month + 1;
+        if v_used_month >= v_cap then
+          perform app.message_cap_notify(v_job.organization_id, v_channel, 'full', v_used_month, v_cap,
+                                         v_cap_plan is not null and v_cap_plan = v_cap, v_today);
+        elsif v_used_month::bigint * 5 >= v_cap::bigint * 4 then
+          perform app.message_cap_notify(v_job.organization_id, v_channel, 'warn', v_used_month, v_cap, false, v_today);
+        end if;
+      end if;
+    end if;
+
+    -- MSG-03: this lease passed the check; finish_job records the message only for such an attempt
+    update app.jobs j set send_checked_lease = p_lease where j.id = p_job;
+    return jsonb_build_object('may_send', true);
+  end if;
+  update app.jobs j set status = 'refused', lease_id = null, locked_until = null, finished_at = now(),
+                        last_error = 'refused:' || v_reason
+   where j.id = p_job;
+  insert into app.job_cancel_counts (organization_id, reason, pending)
+  values (v_job.organization_id, v_reason, 1)
+  on conflict (organization_id, reason) do update set pending = app.job_cancel_counts.pending + 1;
+  return jsonb_build_object('may_send', false, 'reason', v_reason);
+end;
+$function$;
+revoke all on function public.job_message_may_send(uuid, uuid) from public, anon, authenticated;
+grant execute on function public.job_message_may_send(uuid, uuid) to service_role;
+
+-- The batch move: 021225's body, one line added (the hours move never takes a WhatsApp free-text reply)
+CREATE OR REPLACE FUNCTION app.message_move_waiting(p_org uuid, p_except uuid, p_wait timestamp with time zone, p_mark text, p_channel text, p_kind text)
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  v_resumed timestamptz;
+  v_count integer;
+begin
+  if p_kind <> 'pause' then
+    select p.resumed_at into v_resumed
+      from public.org_sending_pauses p
+     where p.organization_id = p_org and not p.paused and p.paused_at is not null and p.resumed_at is not null
+       and p.resumed_at - p.paused_at > interval '24 hours';
+  end if;
+  with picked as (
+    select j.id
+      from app.jobs j
+     where j.organization_id = p_org and j.kind = 'message.send' and j.id <> p_except
+       and j.status in ('queued', 'failed') and j.next_run_at <= now()
+       and (p_kind = 'pause' or j.last_error is distinct from 'waiting:sending_paused')
+       and (v_resumed is null or not (j.created_at <= v_resumed and j.next_run_at <= v_resumed))
+       and case p_kind
+             when 'pause' then true
+             when 'hours' then not app.message_window_exempt(j.payload ->> 'message_type')
+                               and not app.whatsapp_reply_exempt(j.id)
+                               and (j.payload ->> 'message_type') is distinct from 'meeting_reminder'
+                               and j.cap_wait is null
+             when 'rate' then (j.payload ->> 'channel') = p_channel
+                              and not coalesce((j.payload ->> 'message_type') = any (app.service_message_types()), false)
+                              and j.cap_wait is null
+             when 'cap' then (j.payload ->> 'channel') = p_channel
+                             and not coalesce((j.payload ->> 'message_type') = any (app.service_message_types()), false)
+                             and not j.usage_counted
+             else false
+           end
+     order by j.id
+       for update of j
+  ), moved as (
+    update app.jobs j
+       set next_run_at = p_wait, last_error = 'waiting:' || p_mark,
+           cap_wait = case when p_kind = 'cap' then p_mark else j.cap_wait end
+      from picked x
+     where j.id = x.id
+    returning 1
+  )
+  select count(*)::integer into v_count from moved;
+  return v_count;
+end;
+$function$;
+revoke all on function app.message_move_waiting(uuid, uuid, timestamptz, text, text, text) from public, anon, authenticated, service_role;
 
 do $$
 begin

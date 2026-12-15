@@ -62,7 +62,11 @@ const REVIEWED_MD5 = {
   // marks the job sms_metered but no longer clears sms_balance_wait_since (app.sms_balance_charge clears it when the charge is
   // taken), so the 24 hours of waiting are not started again by a pass the composer then refuses. NEEDS A FRESH INDEPENDENT
   // REVIEW before merge.
-  job_message_may_send: "92cab7255861190753151af1a82a7c44",
+  // WA-03 outbound, owner (768) ב (_whatsapp_outbound.sql): one line, rechecked by its writer against 021365's body: the
+  // sending-hours window is also skipped for a WhatsApp free-text reply (app.whatsapp_reply_exempt: a message.send job on
+  // channel whatsapp whose send row is free text; the composer judges the 24-hour window again). Rates, consent, the pause and
+  // every other line unchanged. NEEDS A FRESH INDEPENDENT REVIEW before merge.
+  job_message_may_send: "5668b591369bcf9894a6b982ae677abf",
 };
 
 // MSG-03: the trigger function that writes public.messages from the worker's path (see its test below)

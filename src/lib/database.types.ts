@@ -3649,6 +3649,8 @@ export type WhatsAppMessageRow = {
   occurred_at: string;
   created_at: string;
   updated_at: string;
+  // owner (770) ב: the connection an inbound message came in on (null for an outbound one or a deleted connection)
+  integration_id: string | null;
 };
 
 // WA-04: the business's WhatsApp Cloud templates (migration whatsapp_outbound). status, rejection_code, meta_template_id,
