@@ -15,6 +15,7 @@ import { isUuid, paths } from "@/lib/paths";
 import { createClient } from "@/lib/supabase/server";
 
 import { isUnitKey, parseShekelPrice } from "./costs";
+import { isWhatsAppCategory, parsePackAmounts } from "@/features/whatsapp-wallet/platform";
 import { IDENTITY_CHECKS } from "./labels";
 import { parsePlanJson } from "./plan-json";
 import { collapseSpaces, firstNoticeDay, normalizeWebsite, SUBPROCESSORS_CACHE_TAG } from "./subprocessors";
@@ -126,6 +127,47 @@ export async function smsGrantAction(orgId: string, _prev: FormState, formData: 
   revalidatePath(paths.adminOrg(orgId));
   const balance = data && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, unknown>).balance : null;
   return { ok: true, message: typeof balance === "number" ? `החבילה נטענה. היתרה עכשיו: ${balance} מקטעים.` : "החבילה נטענה." };
+}
+
+/** WA-06 (owner (751) א): the platform owner loads a business's WhatsApp wallet by hand, a whole amount in shekels (logged). */
+export async function whatsappGrantAction(orgId: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  const supabase = await client();
+  if (!supabase || !isUuid(orgId)) return fail(SESSION_EXPIRED);
+  const raw = text(formData, "amount").replace(/[₪\s,]/g, "");
+  const note = text(formData, "note");
+  const shekels = /^\d{1,6}$/.test(raw) ? Number(raw) : NaN;
+  if (!(shekels >= 1 && shekels <= 100_000)) return fail("כתבו סכום שלם בשקלים, בין 1 ל-100,000.", { values: formValues(formData) });
+  if (note.length > 200) return fail("ההערה עד 200 תווים.", { values: formValues(formData) });
+  const { data, error } = await supabase.rpc("platform_whatsapp_grant", { p_org: orgId, p_amount: shekels * 100, p_note: note === "" ? null : note });
+  if (error) return fail(platformError(error), { values: formValues(formData) });
+  revalidatePath(paths.adminOrg(orgId));
+  const balance = data && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, unknown>).balance_agorot : null;
+  return { ok: true, message: typeof balance === "number" ? `הארנק נטען. היתרה עכשיו: ₪${(balance / 100).toFixed(2)}.` : "הארנק נטען." };
+}
+
+/** WA-06: the platform owner sets one category's Meta cost and customer price, typed in shekels (empty = not set; logged). */
+export async function setWhatsAppPriceAction(category: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  const supabase = await client();
+  if (!supabase || !isWhatsAppCategory(category)) return fail(SESSION_EXPIRED);
+  const cost = parseShekelPrice(text(formData, "meta_cost"));
+  const price = parseShekelPrice(text(formData, "price"));
+  if (!cost.ok || !price.ok) return fail("המחיר אינו תקין. כתבו מספר בשקלים, למשל 0.06, או השאירו ריק.", { values: formValues(formData) });
+  const { error } = await supabase.rpc("platform_set_whatsapp_price", { p_category: category, p_meta_cost: cost.agorot, p_price: price.agorot });
+  if (error) return fail(platformError(error), { values: formValues(formData) });
+  revalidatePath(paths.adminCosts);
+  return { ok: true, message: price.agorot === null ? "נשמר. לסוג הזה אין מחיר ללקוח, ולכן הודעות ממנו לא יישלחו." : "נשמר." };
+}
+
+/** WA-06: the platform owner sets the load amounts businesses may buy (up to 5 whole shekel amounts; empty = none; logged). */
+export async function setWhatsAppPacksAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  const supabase = await client();
+  if (!supabase) return fail(SESSION_EXPIRED);
+  const amounts = parsePackAmounts(text(formData, "packs"));
+  if (amounts === null) return fail("כתבו עד 5 סכומים שלמים בשקלים, מופרדים בפסיק, כל אחד בין 1 ל-100,000.", { values: formValues(formData) });
+  const { error } = await supabase.rpc("platform_set_whatsapp_packs", { p_packs: amounts });
+  if (error) return fail(platformError(error), { values: formValues(formData) });
+  revalidatePath(paths.adminCosts);
+  return { ok: true, message: amounts.length === 0 ? "נשמר. אין עכשיו סכומי טעינה למכירה." : "נשמר." };
 }
 
 /**

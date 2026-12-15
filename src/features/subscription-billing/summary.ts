@@ -100,6 +100,7 @@ export const PURPOSE_LABELS: Record<string, string> = {
   renewal: "חידוש",
   // SMS-04 / BIL-13 (owner (510) א)
   sms_pack: "חבילת SMS",
+  whatsapp_pack: "טעינת ארנק WhatsApp",
 };
 
 export const STATUS_LABELS: Record<string, string> = {

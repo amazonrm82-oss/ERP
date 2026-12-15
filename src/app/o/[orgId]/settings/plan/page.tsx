@@ -10,6 +10,8 @@ import { isAdminRole } from "@/features/settings/permissions";
 import { getPlanUsage } from "@/features/settings/plan-usage";
 import { SmsBalanceCard } from "@/features/sms-balance/components/sms-balance-card";
 import { getSmsBalance, getSmsPackOffers } from "@/features/sms-balance/queries";
+import { WhatsAppWalletCard } from "@/features/whatsapp-wallet/components/whatsapp-wallet-card";
+import { getWhatsAppPackOffers, getWhatsAppWallet } from "@/features/whatsapp-wallet/queries";
 import { getOrgContextForOwner } from "@/features/shell/queries";
 import { trialEndBannerText } from "@/features/trial-end/notice";
 import { getTrialEndNotice } from "@/features/trial-end/queries";
@@ -48,13 +50,16 @@ export default async function PlanUsagePage({ params }: Props) {
     return null;
   }
   const trialDays = plan.status === "trialing" ? daysUntil(plan.trialEndsAt) : null;
-  const [cards, trialEnd, smsBalance, billing, smsOffers] = await Promise.all([
+  const [cards, trialEnd, smsBalance, billing, smsOffers, waWallet] = await Promise.all([
     listPlanCards(orgId, plan.planKey),
     getTrialEndNotice(orgId),
     getSmsBalance(orgId),
     getBillingSummary(orgId),
     getSmsPackOffers(orgId),
+    getWhatsAppWallet(orgId),
   ]);
+  // WA-06 (owner (751) א): the loads on sale are set by the platform owner; their prices are quoted by the database
+  const waOffers = waWallet && waWallet.inPlan ? await getWhatsAppPackOffers(orgId, waWallet.packs) : [];
   // BIL-02: only available plans are offered (the current one too, to change its seats or cycle)
   const billingPlans = cards
     .filter((card) => card.availability === "available" || card.current)
@@ -145,6 +150,18 @@ export default async function PlanUsagePage({ params }: Props) {
           purchase={
             billing
               ? { orgId, providerReady: billing.providerReady, owner: billing.summary.owner, hasMethod: billing.summary.method !== null, offers: smsOffers }
+              : null
+          }
+        />
+      ) : null}
+
+      {/* WA-06 (owner (750) ב, (751) א): WhatsApp messages the business sends are paid from a prepaid wallet; the inbox is in the plan */}
+      {waWallet && waWallet.inPlan ? (
+        <WhatsAppWalletCard
+          wallet={waWallet}
+          purchase={
+            billing
+              ? { orgId, providerReady: billing.providerReady, owner: billing.summary.owner, hasMethod: billing.summary.method !== null, offers: waOffers }
               : null
           }
         />

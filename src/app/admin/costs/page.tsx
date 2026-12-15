@@ -5,7 +5,7 @@ import { buttonClasses } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Select, TextField } from "@/components/ui/field";
 import { PageHeader } from "@/components/ui/page-header";
-import { setUnitPriceAction } from "@/features/platform/actions";
+import { setUnitPriceAction, setWhatsAppPacksAction, setWhatsAppPriceAction } from "@/features/platform/actions";
 import { PlatformForm } from "@/features/platform/components/platform-form";
 import { agorotToShekelText, costText, monthLabel, monthParam, previousMonth, quantityText, rowCostText, UNIT_LABELS } from "@/features/platform/costs";
 import { canDo } from "@/features/platform/labels";
@@ -13,6 +13,9 @@ import { COSTS_PAGE_SIZE, getOrgCosts, getUnitPrices, platformReady } from "@/fe
 import { formatDateTime, formatMoney, formatNumber, zoneDate } from "@/lib/format";
 import { paths } from "@/lib/paths";
 import { firstParam } from "@/lib/search";
+import { marginText } from "@/features/whatsapp-wallet/platform";
+import { getPlatformWhatsAppPrices } from "@/features/whatsapp-wallet/queries";
+import { WHATSAPP_CATEGORY_LABELS } from "@/features/whatsapp-wallet/wallet";
 
 export const metadata: Metadata = { title: "עלויות" };
 
@@ -35,7 +38,11 @@ export default async function AdminCostsPage({ searchParams }: Props) {
   const params = await searchParams;
   const month = monthParam(firstParam(params.month), current);
   const page = Math.max(1, Math.min(10_000, Number(firstParam(params.page)) || 1));
-  const [prices, costs] = await Promise.all([getUnitPrices(), getOrgCosts(month, { offset: (page - 1) * COSTS_PAGE_SIZE })]);
+  const [prices, costs, waPrices] = await Promise.all([
+    getUnitPrices(),
+    getOrgCosts(month, { offset: (page - 1) * COSTS_PAGE_SIZE }),
+    getPlatformWhatsAppPrices(),
+  ]);
   const pages = costs ? Math.max(1, Math.ceil(costs.total / COSTS_PAGE_SIZE)) : 1;
   const pageHref = (p: number) => `${paths.adminCosts}?month=${month}&page=${p}`;
   const months: string[] = [];
@@ -134,34 +141,96 @@ export default async function AdminCostsPage({ searchParams }: Props) {
           </p>
         </div>
 
-        <Card aria-labelledby="unit-prices">
-          <CardHeader id="unit-prices" title="מחירי יחידה" />
-          <CardBody className="space-y-5">
-            {prices.map((price) => (
-              <div key={price.key} className="space-y-2">
-                <p className="font-medium">
-                  {UNIT_LABELS[price.key].title} <span className="font-normal text-ink-soft">{UNIT_LABELS[price.key].unit}</span>
-                </p>
-                {canEdit ? (
-                  <PlatformForm action={setUnitPriceAction.bind(null, price.key)} submitLabel="שמירה">
-                    <TextField
-                      label="מחיר בשקלים, לפני מע״מ"
-                      name="price"
-                      inputMode="decimal"
-                      dir="ltr"
-                      defaultValue={agorotToShekelText(price.priceAgorot)}
-                      hint="ריק: אין מחיר, והעלות לא מוצגת"
-                    />
-                  </PlatformForm>
-                ) : (
-                  <p className="text-md">{price.priceAgorot === null ? "לא נקבע" : `${agorotToShekelText(price.priceAgorot)} ₪`}</p>
-                )}
-                {price.updatedAt ? <p className="text-sm text-ink-soft">עודכן {formatDateTime(price.updatedAt)}</p> : null}
-              </div>
-            ))}
-            {!canEdit ? <p className="text-sm text-ink-soft">רק בעל הפלטפורמה קובע מחירים.</p> : null}
-          </CardBody>
-        </Card>
+        <div className="min-w-0 space-y-5">
+          <Card aria-labelledby="unit-prices">
+            <CardHeader id="unit-prices" title="מחירי יחידה" />
+            <CardBody className="space-y-5">
+              {prices.map((price) => (
+                <div key={price.key} className="space-y-2">
+                  <p className="font-medium">
+                    {UNIT_LABELS[price.key].title} <span className="font-normal text-ink-soft">{UNIT_LABELS[price.key].unit}</span>
+                  </p>
+                  {canEdit ? (
+                    <PlatformForm action={setUnitPriceAction.bind(null, price.key)} submitLabel="שמירה">
+                      <TextField
+                        label="מחיר בשקלים, לפני מע״מ"
+                        name="price"
+                        inputMode="decimal"
+                        dir="ltr"
+                        defaultValue={agorotToShekelText(price.priceAgorot)}
+                        hint="ריק: אין מחיר, והעלות לא מוצגת"
+                      />
+                    </PlatformForm>
+                  ) : (
+                    <p className="text-md">{price.priceAgorot === null ? "לא נקבע" : `${agorotToShekelText(price.priceAgorot)} ₪`}</p>
+                  )}
+                  {price.updatedAt ? <p className="text-sm text-ink-soft">עודכן {formatDateTime(price.updatedAt)}</p> : null}
+                </div>
+              ))}
+              {!canEdit ? <p className="text-sm text-ink-soft">רק בעל הפלטפורמה קובע מחירים.</p> : null}
+            </CardBody>
+          </Card>
+
+          {/* WA-06 (owner (751) א): the WhatsApp wallet's prices per Meta category (Meta's cost and the customer's price) and the
+              load amounts businesses may buy; set by the platform owner only, logged */}
+          <Card aria-labelledby="whatsapp-prices">
+            <CardHeader id="whatsapp-prices" title="ארנק WhatsApp: מחירים וסכומי טעינה" />
+            <CardBody className="space-y-5">
+              {waPrices === null ? (
+                <p className="text-md">לא הצלחנו לקרוא את המחירים.</p>
+              ) : (
+                <>
+                  <p className="text-sm text-ink-soft">
+                    מחיר להודעה לפי סוג ההודעה של WhatsApp. עלות Meta נראית רק לצוות; ללקוח מוצג רק המחיר שלו. סוג בלי מחיר ללקוח לא נשלח.
+                  </p>
+                  {waPrices.prices.map((price) => {
+                    const margin = marginText(price);
+                    return (
+                      <div key={price.category} className="space-y-2">
+                        <p className="font-medium">{WHATSAPP_CATEGORY_LABELS[price.category]}</p>
+                        {canEdit ? (
+                          <PlatformForm action={setWhatsAppPriceAction.bind(null, price.category)} submitLabel="שמירה">
+                            <TextField label="עלות Meta בשקלים" name="meta_cost" inputMode="decimal" dir="ltr" defaultValue={agorotToShekelText(price.metaCostAgorot)} />
+                            <TextField
+                              label="מחיר ללקוח בשקלים, לפני מע״מ"
+                              name="price"
+                              inputMode="decimal"
+                              dir="ltr"
+                              defaultValue={agorotToShekelText(price.priceAgorot)}
+                              hint="ריק: אין מחיר, והודעות מהסוג הזה לא יישלחו"
+                            />
+                          </PlatformForm>
+                        ) : (
+                          <p className="text-md">
+                            {`עלות Meta: ${price.metaCostAgorot === null ? "לא נקבעה" : `${agorotToShekelText(price.metaCostAgorot)} ₪`} · ללקוח: ${price.priceAgorot === null ? "לא נקבע" : `${agorotToShekelText(price.priceAgorot)} ₪`}`}
+                          </p>
+                        )}
+                        {margin ? <p className="text-sm text-ink-soft">{margin}</p> : null}
+                        {price.updatedAt ? <p className="text-sm text-ink-soft">עודכן {formatDateTime(price.updatedAt)}</p> : null}
+                      </div>
+                    );
+                  })}
+                  <div className="space-y-2">
+                    <p className="font-medium">סכומי טעינה</p>
+                    {canEdit ? (
+                      <PlatformForm action={setWhatsAppPacksAction} submitLabel="שמירה">
+                        <TextField
+                          label="סכומים בשקלים, לפני מע״מ"
+                          name="packs"
+                          dir="ltr"
+                          defaultValue={waPrices.packs.map((a) => String(a / 100)).join(", ")}
+                          hint="עד 5 סכומים שלמים, מופרדים בפסיק. ריק: אין טעינה בתשלום."
+                        />
+                      </PlatformForm>
+                    ) : (
+                      <p className="text-md">{waPrices.packs.length === 0 ? "לא נקבעו" : waPrices.packs.map((a) => formatMoney(a)).join(", ")}</p>
+                    )}
+                  </div>
+                </>
+              )}
+            </CardBody>
+          </Card>
+        </div>
       </div>
     </>
   );

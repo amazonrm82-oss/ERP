@@ -263,6 +263,9 @@ const LIMIT_MESSAGES: Record<string, string> = {
   // SMS-04 / BIL-13 (owner (510) א): buying an SMS pack
   "billing:sms_pack": "חבילת ה-SMS הזו לא נמכרת. בחרו אחת מהחבילות שבמסך.",
   "billing:sms_pack_closed": "אפשר לרכוש חבילת SMS רק כשהעסק פעיל. שלמו קודם על המנוי במסך החבילה, ואז נסו שוב.",
+  // WA-06 (owner (751) א): loading the WhatsApp wallet
+  "billing:whatsapp_pack": "הסכום הזה לא נמכר לטעינת ארנק ה-WhatsApp. בחרו אחד מהסכומים שבמסך.",
+  "billing:whatsapp_pack_closed": "אפשר לטעון את ארנק ה-WhatsApp רק כשהעסק פעיל. שלמו קודם על המנוי במסך החבילה, ואז נסו שוב.",
   "billing:cancel_unpaid": "אפשר לבטל רק מנוי שתקופה ששולמה עדיין רצה בו.",
   "billing:cancel_ended": "התקופה ששולמה כבר הסתיימה, ולכן אי אפשר לחזור מהביטול. כדי להמשיך לעבוד, בחרו חבילה ושלמו עליה במסך החבילה.",
   "billing:closed_request": "החיוב הזה כבר נסגר, או שאינו ממתין לבדיקה. רעננו את הדף.",
@@ -891,6 +894,12 @@ const LIMIT_MESSAGES: Record<string, string> = {
   "sms_balance:none": "לעסק אין עדיין יתרת SMS, ולכן שליחת SMS כבויה. אפשר לרכוש חבילת SMS ב\"הגדרות > חבילה ושימוש\" (בעלים ומנהלי מערכת).",
   "sms_grant:pack": "אפשר לטעון רק חבילה של 300, 1,000 או 5,000 מקטעים.",
   "sms_grant:cancelled": "המנוי של העסק בוטל, ולכן אי אפשר לטעון לו יתרת SMS.",
+  // WA-06: the platform owner's wallet settings and hand loads
+  "whatsapp_grant:amount": "אפשר לטעון סכום שלם של 1 עד 100,000 ש\"ח.",
+  "whatsapp_grant:cancelled": "המנוי של העסק בוטל, ולכן אי אפשר לטעון לו את ארנק ה-WhatsApp.",
+  "whatsapp_price:category": "סוג ההודעה אינו מוכר. רעננו את הדף ונסו שוב.",
+  "whatsapp_price:value": "המחיר אינו תקין. כתבו מספר בשקלים, עד ארבע ספרות אחרי הנקודה באגורות, או השאירו ריק.",
+  "whatsapp_packs:value": "אפשר לקבוע עד 5 סכומים, כל אחד בין 1 ל-100,000 ש\"ח.",
   "record_sms:rate": "שלחתם הרבה הודעות SMS בשעה האחרונה. אפשר לשלוח עד 30 בשעה. נסו שוב מאוחר יותר.",
   // SGN-02 (migration signature_documents)
   "signature_document:template": "התבנית כבר לא פעילה, או שהיא לסוג רשומה אחר. רעננו את הדף ובחרו תבנית.",

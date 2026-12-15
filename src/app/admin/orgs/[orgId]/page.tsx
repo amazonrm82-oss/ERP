@@ -16,6 +16,7 @@ import {
   setQrExternalBlockAction,
   smsGrantAction,
   updateSubscriptionAction,
+  whatsappGrantAction,
 } from "@/features/platform/actions";
 import { billingHref } from "@/features/platform/billing-screen";
 import { PlatformForm } from "@/features/platform/components/platform-form";
@@ -28,6 +29,8 @@ import { OrgHealthCard } from "@/features/platform/components/org-health-card";
 import { ROLE_LABELS } from "@/features/shell/labels";
 import { SMS_PACKS, smsBalanceLine } from "@/features/sms-balance/packs";
 import { getPlatformSmsBalance } from "@/features/sms-balance/queries";
+import { whatsappWalletLine } from "@/features/whatsapp-wallet/wallet";
+import { getPlatformWhatsAppWallet } from "@/features/whatsapp-wallet/queries";
 import type { MembershipRole } from "@/lib/database.types";
 import { formatDate, formatDateTime, formatMoney, formatNumber, zoneDate } from "@/lib/format";
 import { PURPOSE_LABELS, STATUS_LABELS as BILLING_STATUS_LABELS } from "@/features/subscription-billing/summary";
@@ -50,7 +53,7 @@ export default async function AdminOrgPage({ params }: { params: Promise<{ orgId
   // ADM-07: this month and the one before, in the platform's zone (finance and the platform owner only)
   const thisMonth = zoneDate(new Date()).slice(0, 7);
   const seesCosts = canDo(me.role, ["finance"]);
-  const [data, plans, log, qrBlock, smsBalance, invoiceCap, billing, health, costs] = await Promise.all([
+  const [data, plans, log, qrBlock, smsBalance, invoiceCap, billing, health, costs, waWallet] = await Promise.all([
     getPlatformOrg(orgId),
     listPlans(),
     listPlatformLog(orgId, 50),
@@ -60,6 +63,7 @@ export default async function AdminOrgPage({ params }: { params: Promise<{ orgId
     getPlatformBilling(orgId),
     getOrgHealth([orgId]),
     seesCosts ? getOrgCosts(thisMonth, { orgId, months: 2 }) : Promise.resolve(null),
+    getPlatformWhatsAppWallet(orgId),
   ]);
   const billingRequests = (Array.isArray(billing?.requests) ? billing.requests : []) as Obj[];
   const billingMethod = (billing?.method ?? null) as Obj | null;
@@ -235,6 +239,23 @@ export default async function AdminOrgPage({ params }: { params: Promise<{ orgId
               </PlatformForm>
             ) : (
               <p className="text-sm text-ink-soft">טעינת חבילה מותרת לבעל הפלטפורמה.</p>
+            )}
+          </CardBody>
+        </Card>
+
+        {/* WA-06 (owner (751) א): the prepaid WhatsApp wallet; the platform owner loads it by hand (logged). Prices and load
+            amounts are set on the costs page */}
+        <Card aria-labelledby="whatsapp-wallet">
+          <CardHeader id="whatsapp-wallet" title="ארנק WhatsApp" />
+          <CardBody className="space-y-3">
+            <p className="text-md">{waWallet ? whatsappWalletLine(waWallet) : "לא הצלחנו לקרוא את הארנק."}</p>
+            {me.role === "owner" ? (
+              <PlatformForm action={whatsappGrantAction.bind(null, orgId)} submitLabel="טעינת הארנק">
+                <TextField label="סכום בשקלים, לפני מע״מ" name="amount" inputMode="numeric" dir="ltr" required hint="סכום שלם, 1 עד 100,000" />
+                <TextField label="הערה (לא חובה)" name="note" maxLength={200} hint="למשל מספר הקבלה. נרשמת בארנק של העסק." />
+              </PlatformForm>
+            ) : (
+              <p className="text-sm text-ink-soft">טעינת הארנק מותרת לבעל הפלטפורמה.</p>
             )}
           </CardBody>
         </Card>
