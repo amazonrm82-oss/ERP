@@ -53,7 +53,7 @@ describe("WA-03: the WhatsApp Cloud webhook payload", () => {
             referral: { source_id: "120200", source_type: "ad", source_url: "https://fb.me/x", headline: "מבצע", ctwa_clid: "ARAk-1", body: "ignored", image_url: "https://x" },
           },
           { from: "972501234567", id: "wamid.A2", type: "interactive", interactive: { type: "button_reply", button_reply: { id: "x", title: "כן" } } },
-          { from: "972501234567", id: "wamid.A3", type: "image", image: { id: "media", caption: "not kept" } },
+          { from: "972501234567", id: "wamid.A3", type: "image", image: { id: "media", caption: "כיתוב", url: "https://never.kept" } },
           { from: "not-a-number", id: "wamid.bad", type: "text", text: { body: "x" } },
         ],
         statuses: [
@@ -77,7 +77,8 @@ describe("WA-03: the WhatsApp Cloud webhook payload", () => {
             referral: { source_id: "120200", source_type: "ad", source_url: "https://fb.me/x", headline: "מבצע", ctwa_clid: "ARAk-1" },
           },
           { id: "wamid.A2", from: "972501234567", type: "interactive", body: "כן", name: "דנה" },
-          { id: "wamid.A3", from: "972501234567", type: "image", name: "דנה" },
+          // WA-05: a media item's id and its caption; never Meta's address
+          { id: "wamid.A3", from: "972501234567", type: "image", body: "כיתוב", name: "דנה", media: { id: "media" } },
         ],
         statuses: [
           { id: "wamid.S1", status: "delivered" },

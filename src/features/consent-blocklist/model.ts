@@ -22,7 +22,8 @@ export type BlocklistPersonReason = (typeof BLOCKLIST_PERSON_REASONS)[number];
  * when a customer answers an SMS with an opt-out word (SMS-03, owner's answer (208) ב).
  */
 // CNS-09 adds 'unsubscribe_link': a customer unsubscribed through the link of a message or the preferences page
-export const BLOCKLIST_REASONS = [...BLOCKLIST_PERSON_REASONS, "sms_reply", "unsubscribe_link"] as const;
+// owner (772) ב adds 'whatsapp_reply': a customer answered a WhatsApp message with an opt-out word (the SMS word list)
+export const BLOCKLIST_REASONS = [...BLOCKLIST_PERSON_REASONS, "sms_reply", "unsubscribe_link", "whatsapp_reply"] as const;
 export type BlocklistReason = (typeof BLOCKLIST_REASONS)[number];
 
 export const BLOCKLIST_REASON_LABELS: Record<BlocklistReason, string> = {
@@ -33,6 +34,7 @@ export const BLOCKLIST_REASON_LABELS: Record<BlocklistReason, string> = {
   other: "אחר",
   sms_reply: "בקשת הסרה ב-SMS",
   unsubscribe_link: "בקשת הסרה בקישור",
+  whatsapp_reply: "בקשת הסרה ב-WhatsApp",
 };
 
 /** The reasons a person picks when removing an entry (public.consent_blocklist_remove accepts only these). */

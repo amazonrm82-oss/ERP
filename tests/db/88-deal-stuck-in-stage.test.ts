@@ -459,6 +459,14 @@ const RERUN = [
   // its two checks after it
   migrationFile("_punch_card_whatsapp.sql"),
   migrationFile("_punch_card_whatsapp_validate.sql"),
+  // WA-05 (769) א redefines the job kinds, the payload check and public.whatsapp_inbound() last (inbound media)
+  migrationFile("_whatsapp_media.sql"),
+  migrationFile("_whatsapp_media_validate.sql"),
+  // owner (772) ב re-adds the blocklist reasons and redefines the owners' blocklist add and the WhatsApp extras last
+  migrationFile("_whatsapp_optout.sql"),
+  migrationFile("_whatsapp_optout_validate.sql"),
+  // the lead's review of WA-05 redefines the WhatsApp extras last
+  migrationFile("_whatsapp_media_review.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

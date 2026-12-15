@@ -5,7 +5,7 @@ import type { TimelineFilterKey, TimelineSubject } from "@/features/activities/s
 import { must } from "@/lib/db-read";
 import { createClient } from "@/lib/supabase/server";
 
-import { MESSAGE_TIMELINE_TYPE, messageEntryLabel, messageEntryText, whatsappEntryText } from "./timeline-entry";
+import { MESSAGE_TIMELINE_TYPE, messageEntryLabel, messageEntryText, whatsappEntryText, type WhatsAppEntryContent } from "./timeline-entry";
 
 export { mergeTimeline } from "./timeline-entry";
 
@@ -32,13 +32,21 @@ export async function messageTimelineItems(orgId: string, subject: TimelineSubje
   );
   // WA-03 (747 א): the text of the WhatsApp messages among them, read with the same session (whatsapp_messages_select)
   const whatsappIds = rows.filter((row) => row.channel === "whatsapp").map((row) => row.id);
-  const contents = new Map<string, { type: string; body: string | null }>();
+  const contents = new Map<string, WhatsAppEntryContent>();
   if (whatsappIds.length > 0) {
     const texts = must(
-      await supabase.from("whatsapp_messages").select("message_id, message_type, body").eq("organization_id", orgId).in("message_id", whatsappIds),
+      await supabase.from("whatsapp_messages").select("message_id, message_type, body, media_state, media_code, media_file_id, latitude, longitude").eq("organization_id", orgId).in("message_id", whatsappIds),
       "timeline whatsapp texts",
     );
-    for (const t of texts) contents.set(t.message_id, { type: t.message_type, body: t.body });
+    for (const t of texts) contents.set(t.message_id, {
+        type: t.message_type,
+        body: t.body,
+        mediaState: t.media_state,
+        mediaCode: t.media_code,
+        mediaFileId: t.media_file_id,
+        latitude: t.latitude,
+        longitude: t.longitude,
+      });
   }
   // SMS-05b: the "no delivery report" line is judged against the time the page is drawn
   const now = Date.now();

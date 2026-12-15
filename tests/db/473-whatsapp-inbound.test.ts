@@ -657,6 +657,12 @@ const REVIEWED_MD5: Record<string, string> = {
   // owner (770) ב and the delta review (_whatsapp_outbound.sql): 021494's body plus the connection's id read with the business
   // and, on the inbound text's row, that id and the number it came from (whatsapp_messages.integration_id, from_e164); no
   // other line changed. NEEDS A FRESH INDEPENDENT REVIEW before merge.
-  "public.whatsapp_inbound": "6223308fd7378aefd6ec21350010cc7d",
+  // WA-05 (_whatsapp_media.sql, owner (769) א, was 6223308f…): 021498's body; the text row's id is kept (returning) and
+  // app.whatsapp_inbound_extras (pinned in test 482) is called right after it, inside the entry's block; no other line
+  // changed. NEEDS A FRESH INDEPENDENT REVIEW before merge.
+  // owner (772) ב, the lead's delta review (_whatsapp_media_review.sql, was 60aa34af…): one more branch in the entry's
+  // handler, hint whatsapp:optout_failed = a retry plus one app.platform_log line 'whatsapp.optout_failed' {sqlstate}; the
+  // comment over the extras call; no other line changed. NEEDS A FRESH INDEPENDENT REVIEW before merge.
+  "public.whatsapp_inbound": "3939581e40c15025240d0e4ee5992155",
   "public.whatsapp_inbound_rate_take": "8fa0e98bcfb1e5f736eaa548cb5d17fc",
 };

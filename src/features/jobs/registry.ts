@@ -31,7 +31,9 @@
 // (src/features/webhooks/deliver-handler.ts), always registered, in its own pass.
 // AUT-14 (owner (707) א): ai.step, one AI step of an automation (summarize or classify the job's record, saved as a note or a
 // field; src/features/ai/automation-step-handler.ts), registered while a model provider is configured, in its own pass.
-export const JOB_KINDS = ["message.send", "import.run", "export.run", "digest.send", "report.send", "invite.send", "invoice.issue", "payment_link.create", "payment_link.refund", "signup.send", "billing.charge", "documents.pull", "documents.import", "waitlist.send", "billing.notice", "computed.refresh", "computed.number", "webhook.deliver", "ai.step"] as const;
+// WA-05 (owner (769) א): whatsapp.media, one inbound WhatsApp media item kept as a file of the message's record
+// (src/features/whatsapp/cloud/media-handler.ts), registered while a WhatsApp Cloud provider is configured, in its own pass.
+export const JOB_KINDS = ["message.send", "import.run", "export.run", "digest.send", "report.send", "invite.send", "invoice.issue", "payment_link.create", "payment_link.refund", "signup.send", "billing.charge", "documents.pull", "documents.import", "waitlist.send", "billing.notice", "computed.refresh", "computed.number", "webhook.deliver", "ai.step", "whatsapp.media"] as const;
 export type JobKind = (typeof JOB_KINDS)[number];
 
 export function isJobKind(value: unknown): value is JobKind {
