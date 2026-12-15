@@ -1236,6 +1236,10 @@ describe("setup checklist and sample data (USR-04)", () => {
       // and validates the text row's media shapes after it
       "_whatsapp_media.sql",
       "_whatsapp_media_validate.sql",
+      // owner (772) ב re-adds the blocklist reasons of _consent_preference_links.sql (whatsapp_reply) and redefines
+      // public.consent_blocklist_add_noted() and app.whatsapp_inbound_extras() last, and validates the reasons after it
+      "_whatsapp_optout.sql",
+      "_whatsapp_optout_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

@@ -354,7 +354,9 @@ describe("WhatsApp inbound media (WA-05)", () => {
 
 const REVIEWED_MD5: Record<string, string> = {
   "app.sweep_whatsapp_media": "0eca4d4b3cd27e484d67b10856351dbb",
-  "app.whatsapp_inbound_extras": "b6b45d548c5e2ef4e0650c81aed4dac8",
+  // owner (772) ב (_whatsapp_optout.sql, was b6b45d54…): 021500's body plus the text branch that calls
+  // app.whatsapp_inbound_optout (pinned in test 483); the warning names the opt-out too; nothing else changed
+  "app.whatsapp_inbound_extras": "fd83412eeb6cbc19e86998bc9fa8cf79",
   "app.whatsapp_media_daily_limit": "bf1759cad371a5c31b3997911b31b23f",
   "app.whatsapp_media_end": "ffa723445e6faba1ca443867e3271be8",
   "app.whatsapp_media_file_name": "1421fb78ce4bc983bc5416256495f192",
