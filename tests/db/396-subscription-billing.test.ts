@@ -16,10 +16,12 @@ type Answer = Record<string, unknown>;
 // fake clearing provider. The worker's and the webhook's service_role functions and the rules they lean on are pinned by
 // md5(pg_get_functiondef) without carriage returns; a change needs a fresh independent review (ids only in the queue; the
 // request id is the provider's idempotency key; a charge that may have reached the provider ends 'unrecorded' and is closed
-// only by Mexuz staff; the webhook charges nothing). Values filled by the writer of 021345-021348; needs the lead's review.
+// only by Mexuz staff; the webhook charges nothing). Values filled by the writer of 021345-021348; reviewed before merge (an
+// independent review and four delta reviews; md5 checked on hosted 23 November 2026).
 const REVIEWED_MD5: Record<string, string> = {
   // SMS-04 / BIL-13 (021385, owner (510) א): one line, a pack's charge refused 'billing:closed' when
-  // app.billing_sms_pack_refusal no longer holds; needs a fresh review
+  // app.billing_sms_pack_refusal no longer holds; reviewed before merge (an independent review and two delta reviews;
+  // md5 checked on hosted 25 November 2026)
   "public.billing_claim": "1f16d91e79b87aab480ba0cb4095ae5d",
   "public.billing_record": "9f25f1d7f01d0f336f7737092e4ebbe2",
   // RVW-141 (021395): token.saved for a setup request is refused (the request ends failed) when the request is more than
@@ -28,14 +30,17 @@ const REVIEWED_MD5: Record<string, string> = {
   "public.billing_webhook": "3e329513eecf7786e6a361b2dc1f4d59",
   "app.billing_job_request": "31a45c29623fc4252bd87e2792095073",
   // SMS-04 / BIL-13 (021385, owner (510) א): a paid pack grants its segments once (app.billing_sms_grants,
-  // app.sms_balance_move 'purchase') and never reopens the business; needs a fresh review
+  // app.sms_balance_move 'purchase') and never reopens the business; reviewed before merge (an independent review and
+  // two delta reviews; md5 checked on hosted 25 November 2026)
   "app.billing_apply_paid": "59fbce5d0576c4980736b160c2121669",
   // SMS-04 / BIL-13 (021385, the lead's review): a failed, ours-failed or unclear SMS pack charge tells the owners in a
-  // pack's own words (three new branches before the subscription ones, which are unchanged); needs a delta review
+  // pack's own words (three new branches before the subscription ones, which are unchanged); reviewed before merge (an
+  // independent review and two delta reviews; md5 checked on hosted 25 November 2026)
   "app.billing_charge_end": "12ec2af86021aa63df5bacf20cfc2a6c",
   "app.billing_close_for_payment": "ec659c363b054b4c0e1283ca01ec4e91",
   // BIL-10 (021371, owner (505) ב): also reopens a business the cancel run closed, ends its cancel row and clears the flag
-  // (its BIL-11 row is left to BIL-11's own run); needs a fresh review
+  // (its BIL-11 row is left to BIL-11's own run); reviewed before merge (an independent review and two delta reviews;
+  // md5 checked on hosted 24 November 2026)
   "app.billing_reopen": "7697f3216e14a1f6b69cd8369a865ead",
   "app.billing_save_method": "62728d1ca638dd8a19a75616c87b6bfe",
   // owner (461) ב: the payment-method page under the owner's own session (authenticated definers, no service key)
@@ -44,7 +49,8 @@ const REVIEWED_MD5: Record<string, string> = {
   // review of 40ad5ce7: the try rule, the reopen rule and the counted-failure step
   "app.billing_try_counts": "e070c6b3bfa16adaecd6d2899f492451",
   "app.billing_our_code": "3e7a896bf537d99443ec224ce54889e0",
-  // BIL-10 (021371, owner (505) ב): a business the cancel run closed (app.billing_cancel_reopenable); needs a fresh review
+  // BIL-10 (021371, owner (505) ב): a business the cancel run closed (app.billing_cancel_reopenable);
+  // reviewed before merge (an independent review and two delta reviews; md5 checked on hosted 24 November 2026)
   "app.billing_reopenable": "4904edb0c96fed97b50f2200aec85b6a",
   "app.billing_status_ok": "0ad26708a686f98d6c8fe091781a09f3",
   "app.billing_renewal_failed": "29b7f2c254961aff7128493fb052e8a0",
@@ -58,7 +64,8 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.billing_token_bound": "55fc1aa07b3281797c9ae347d4c81dae",
   "app.billing_page_hosts": "f3854ed9bae528beda1248ca3fcf8856",
   "app.billing_our_failure_days": "ee33e2ebc70a71229c579b7586e69f2e",
-  // BIL-10 (021371, owner (504) ב): raises billing:cancel_scheduled; needs a fresh review
+  // BIL-10 (021371, owner (504) ב): raises billing:cancel_scheduled; reviewed before merge (an independent review and
+  // two delta reviews; md5 checked on hosted 24 November 2026)
   "public.billing_change_begin": "656b73279aa7da49be80797fa5d2ec92",
   // delta review M1: staff's resume of a stopped cycle
   "public.platform_billing_resume": "7ea36cbfe461db57ef9a16f1477101d5",

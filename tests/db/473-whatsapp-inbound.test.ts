@@ -469,6 +469,24 @@ describe("WhatsApp inbound (WA-02, WA-03, WAB-04)", () => {
     for (const r of [onPhone, onCreate]) await asAdmin((q) => q("update public.automations set is_active = false where id = $1", [r]));
   });
 
+  it("RVW-201 (a): the 753 path gives app.automation_running back in the same transaction", async () => {
+    const closedStatus = await asAdmin(async (q) => (await q<{ id: string }>("select id from public.lead_statuses where organization_id = $1 and kind = 'disqualified' order by position limit 1", [org])).rows[0].id);
+    for (const before of ["", "on", "x"]) {
+      const from = phone();
+      const closed = await insertLead(owner.id, org, { full_name: "סגור", phone: `+${from}` });
+      await asAdmin((q) => q("update public.leads set status_id = $2 where id = $1", [closed, closedStatus]));
+      const after = await asService(async (q) => {
+        if (before) await q("select set_config('app.automation_running', $1, true)", [before]);
+        const r = (await q<{ r: Answer }>("select public.whatsapp_inbound($1, $2, '[]') as r", [number, JSON.stringify([{ id: msgId(), from, type: "text", body: "שוב" }])])).rows[0].r;
+        expect(r).toMatchObject({ received: 1 });
+        // the path ran: a new lead with the closed lead's number
+        expect(await count(q, "select 1 from public.leads where organization_id = $1 and phone_e164 = $2 and id <> $3", [org, `+${from}`, closed])).toBe(1);
+        return (await q<{ v: string | null }>("select current_setting('app.automation_running', true) as v")).rows[0].v ?? "";
+      });
+      expect(after, before).toBe(before);
+    }
+  });
+
   it("RVW-196: a lead merge sends the duplicate's messages and texts to the kept lead's contact when it is converted", async () => {
     // a message stored straight on a lead (as the queue's record of a message does for a lead converted later)
     const onLead = async (lead: string) => {
