@@ -2,6 +2,7 @@ import "server-only";
 
 import { contactDisplayName } from "@/features/contacts/display";
 import { leadDisplayName } from "@/features/leads/display";
+import type { WhatsAppEntryContent } from "@/features/messaging/timeline-entry";
 import { getUserNames } from "@/features/shell/queries";
 import { must } from "@/lib/db-read";
 import { createClient } from "@/lib/supabase/server";
@@ -178,7 +179,7 @@ export type ConversationMessage = {
   sentAt: string | null;
   occurredAt: string;
   // WA-03: the kept text of a WhatsApp message
-  whatsapp: { type: string; body: string | null } | null;
+  whatsapp: WhatsAppEntryContent | null;
 };
 
 /**
@@ -200,13 +201,21 @@ export async function conversationMessages(orgId: string, kind: ConversationKind
   );
   const shown = rows.slice(0, CONVERSATION_MESSAGES);
   const whatsappIds = shown.filter((r) => r.channel === "whatsapp").map((r) => r.id);
-  const texts = new Map<string, { type: string; body: string | null }>();
+  const texts = new Map<string, WhatsAppEntryContent>();
   if (whatsappIds.length > 0) {
     for (const t of must(
-      await supabase.from("whatsapp_messages").select("message_id, message_type, body").eq("organization_id", orgId).in("message_id", whatsappIds),
+      await supabase.from("whatsapp_messages").select("message_id, message_type, body, media_state, media_code, media_file_id, latitude, longitude").eq("organization_id", orgId).in("message_id", whatsappIds),
       "inbox whatsapp texts",
     )) {
-      texts.set(t.message_id, { type: t.message_type, body: t.body });
+      texts.set(t.message_id, {
+        type: t.message_type,
+        body: t.body,
+        mediaState: t.media_state,
+        mediaCode: t.media_code,
+        mediaFileId: t.media_file_id,
+        latitude: t.latitude,
+        longitude: t.longitude,
+      });
     }
   }
   const messages = shown

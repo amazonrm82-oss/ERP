@@ -3653,6 +3653,15 @@ export type WhatsAppMessageRow = {
   integration_id: string | null;
   // the number an inbound message came from (E.164); null on outbound rows
   from_e164: string | null;
+  // WA-05: an inbound media item: pending | stored | not_stored (null = no media); server only
+  media_state: string | null;
+  // WA-05: why it was not stored (type | size | quota | gone | provider | connection | record_gone | feature_off | daily_limit | unavailable | expired)
+  media_code: string | null;
+  // WA-05: the record file it was kept as (emptied when a person removes the file)
+  media_file_id: string | null;
+  // WA-05: a location's point
+  latitude: number | null;
+  longitude: number | null;
 };
 
 // WA-04: the business's WhatsApp Cloud templates (migration whatsapp_outbound). status, rejection_code, meta_template_id,
@@ -5647,6 +5656,12 @@ export type Database = {
         Returns: Json;
       };
       whatsapp_job_compose: { Args: { p_job: string; p_lease: string }; Returns: Json };
+      // WA-05 (owner (769) א): the worker's two calls for an inbound media item (service_role, the live lease)
+      whatsapp_media_claim: { Args: { p_job: string; p_lease: string }; Returns: Json };
+      whatsapp_media_record: {
+        Args: { p_job: string; p_lease: string; p_outcome: string; p_size?: number; p_mime?: string; p_code?: string };
+        Returns: Json;
+      };
       whatsapp_send_ready: { Args: { p_org: string }; Returns: Json };
       // SPD-07: the site widget's display settings and its short form (service_role only)
       site_widget_public: { Args: { p_token: string; p_ip_hash?: string | null }; Returns: Json };

@@ -2,7 +2,7 @@
  * WA-02 (owner (523) א): the WhatsApp Cloud API layer. A provider checks a business's access token against its phone
  * number id when the number is connected, and (WA-03 outbound, owner (760) א) sends one message the OPS-04 worker's
  * composer answered. Only the fake exists until Meta approves the app; the real adapter (Meta's Cloud API directly, no
- * middleman) is one file plus one line in select.ts. Media (WA-05) comes later.
+ * middleman) is one file plus one line in select.ts. WA-05 (owner (769) א): an inbound media item is downloaded by its id.
  */
 
 /** Error codes the screen maps to Hebrew (never a provider message). */
@@ -27,7 +27,18 @@ export type WhatsAppCloudProvider = {
    * and was not read is final and never sent again (code unknown_*).
    */
   sendMessage(phoneNumberId: string, token: string, message: CloudOutgoing): Promise<CloudSendResult>;
+  /**
+   * WA-05 (owner (769) א): downloads an inbound media item the business's number received (`GET /<media id>` with the token
+   * for its short-lived address, then that address with the token), never more than maxBytes (a larger file is refused
+   * without reading it all). ok = the bytes and the type Meta names; `gone` (Meta no longer holds it) and `too_large` are
+   * final; `token_invalid` is final; `unavailable` may be tried again.
+   */
+  downloadMedia(phoneNumberId: string, token: string, mediaId: string, maxBytes: number): Promise<CloudMediaResult>;
 };
+
+export type CloudMediaResult =
+  | { ok: true; bytes: Uint8Array; mime: string }
+  | { ok: false; code: "gone" | "too_large" | "token_invalid" | "unavailable" };
 
 export type CloudOutgoing =
   | { to: string; kind: "text"; text: string }

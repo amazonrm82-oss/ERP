@@ -117,11 +117,15 @@ describe("OPS-04: the worker route", () => {
     // API-04 (owner (636) א): the outgoing webhook's claim and record, webhook_delivery_claim and webhook_delivery_record
     // AUT-14 (owner (707) א): the automation AI step's composer and record, ai_step_compose and ai_step_record
     // WA-03 outbound (owner (760) א): the WhatsApp Cloud sender's composer, whatsapp_job_compose
-    expect(rpcs).toEqual(["ai_step_compose", "ai_step_record", "background_job_begin", "background_job_end", "background_job_progress", "billing_claim", "billing_notice_compose", "billing_record", "claim_jobs", "computed_number_run", "computed_refresh_run", "digest_job_compose", "email_job_compose", "email_quota_return", "finish_job", "invitation_job_compose", "invoice_documents_claim", "invoice_documents_record", "invoice_issue_claim", "invoice_issue_record", "job_message_may_send", "payment_link_page_claim", "payment_link_page_record", "payment_link_refund_claim", "payment_link_refund_record", "scheduled_report_compose", "signup_job_compose", "sms_job_compose", "sms_quota_return", "waitlist_claim_jobs", "waitlist_job_compose", "waitlist_job_sent", "webhook_delivery_claim", "webhook_delivery_record", "whatsapp_job_compose"]);
+    // WA-05 (owner (769) א): the inbound media's claim and record, whatsapp_media_claim and whatsapp_media_record
+    expect(rpcs).toEqual(["ai_step_compose", "ai_step_record", "background_job_begin", "background_job_end", "background_job_progress", "billing_claim", "billing_notice_compose", "billing_record", "claim_jobs", "computed_number_run", "computed_refresh_run", "digest_job_compose", "email_job_compose", "email_quota_return", "finish_job", "invitation_job_compose", "invoice_documents_claim", "invoice_documents_record", "invoice_issue_claim", "invoice_issue_record", "job_message_may_send", "payment_link_page_claim", "payment_link_page_record", "payment_link_refund_claim", "payment_link_refund_record", "scheduled_report_compose", "signup_job_compose", "sms_job_compose", "sms_quota_return", "waitlist_claim_jobs", "waitlist_job_compose", "waitlist_job_sent", "webhook_delivery_claim", "webhook_delivery_record", "whatsapp_job_compose", "whatsapp_media_claim", "whatsapp_media_record"]);
     // RVW-104: Storage only in the one line that binds the attachment reader to record-files (EML-01, owner (195) א)
     const storageLine = "supabase.storage.from(EMAIL_ATTACHMENT_BUCKET).download(path)";
     expect(code.split(storageLine)).toHaveLength(2);
-    expect(code.replace(storageLine, "")).not.toMatch(/\.from\(|\.storage\b|\.schema\(/);
+    // WA-05 (owner (769) א): the one line that binds the media uploader to record-files, upsert off, at the claimed path only
+    const mediaLine = "supabase.storage.from(FILES_BUCKET).upload(path, bytes, { upsert: false, contentType: mime })";
+    expect(code.split(mediaLine)).toHaveLength(2);
+    expect(code.replace(storageLine, "").replace(mediaLine, "")).not.toMatch(/\.from\(|\.storage\b|\.schema\(/);
     expect(read("src/app/api/jobs/run/route.ts")).toContain("runJobsRoute");
   });
 

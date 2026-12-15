@@ -1232,6 +1232,10 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_whatsapp_outbound.sql",
       // and validates the cap-wait list it added not valid
       "_whatsapp_outbound_validate.sql",
+      // WA-05 (769) א redefines app.job_kinds(), app.job_payload_ok() and public.whatsapp_inbound() last (inbound media),
+      // and validates the text row's media shapes after it
+      "_whatsapp_media.sql",
+      "_whatsapp_media_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

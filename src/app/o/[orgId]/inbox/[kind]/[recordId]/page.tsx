@@ -14,7 +14,7 @@ import { ConversationStateForm } from "@/features/inbox/components/conversation-
 import { isConversationKind } from "@/features/inbox/model";
 import { inboxPath } from "@/features/inbox/paths";
 import { assignableMembers, conversationMessages, getConversation } from "@/features/inbox/queries";
-import { messageEntryLabel, messageEntryText, whatsappEntryText } from "@/features/messaging/timeline-entry";
+import { messageEntryLabel, messageEntryText, whatsappEntryText, whatsappLocationUrl } from "@/features/messaging/timeline-entry";
 import { SendEmailButton } from "@/features/record-email/components/send-email-button";
 import { SendSmsButton } from "@/features/record-sms/components/send-sms-button";
 import { logRecordView } from "@/features/record-views/log-server";
@@ -139,6 +139,22 @@ export default async function ConversationPage({ params }: Props) {
                       <p dir="auto" className="mt-1 text-md break-words whitespace-pre-wrap text-ink">
                         {text}
                       </p>
+                      {/* WA-05: the kept file opens through the record files' route (its own read rule); a location by its point */}
+                      {m.whatsapp?.mediaState === "stored" && m.whatsapp.mediaFileId ? (
+                        <p className="mt-1 text-sm">
+                          <a href={paths.file(orgId, m.whatsapp.mediaFileId)} className={linkClass}>
+                            פתיחת הקובץ
+                          </a>
+                        </p>
+                      ) : null}
+                      {m.whatsapp?.type === "location" && whatsappLocationUrl(m.whatsapp) ? (
+                        <p className="mt-1 text-sm">
+                          <a href={whatsappLocationUrl(m.whatsapp) ?? undefined} target="_blank" rel="noopener noreferrer" className={linkClass}>
+                            פתיחה במפה
+                            <span className="sr-only"> (נפתח בחלון חדש)</span>
+                          </a>
+                        </p>
+                      ) : null}
                     </div>
                   </li>
                 );

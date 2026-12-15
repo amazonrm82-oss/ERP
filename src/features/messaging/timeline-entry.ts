@@ -166,8 +166,8 @@ export function mergeTimeline<T extends { pinned: boolean; occurredAt: string }>
   return [...pinned, ...rest];
 }
 
-// WA-03 (747 א): a WhatsApp message keeps its text; a message without text (media, a location, a contact card) shows its
-// kind only until media is kept (WA-05).
+// WA-03 (747 א): a WhatsApp message keeps its text; WA-05 (owner (769) א): a media item is kept as a file of the record
+// (or the reason it was not), a location keeps its point. A contact card shows its kind only.
 const WHATSAPP_TYPE: Record<string, string> = {
   image: "תמונה",
   audio: "הודעה קולית",
@@ -182,11 +182,58 @@ const WHATSAPP_TYPE: Record<string, string> = {
   button: "לחיצה על כפתור",
 };
 
+/** WA-05: why a media item was not kept (the codes of whatsapp_messages.media_code). */
+export const WHATSAPP_MEDIA_NOT_STORED: Record<string, string> = {
+  type: "סוג הקובץ לא נשמר במערכת",
+  size: "הקובץ גדול מ-25MB",
+  quota: "נגמר נפח האחסון של החבילה",
+  gone: "הקובץ כבר לא זמין ב-WhatsApp",
+  provider: "ההורדה מ-WhatsApp נכשלה",
+  connection: "החיבור ל-WhatsApp לא פעיל",
+  record_gone: "הרשומה בסל המחזור",
+  feature_off: "WhatsApp לא כלול בחבילה",
+  daily_limit: "הגעתם למכסת הקבצים היומית",
+  unavailable: "הורדת קבצים מ-WhatsApp לא פעילה כרגע",
+  expired: "הקובץ לא הורד בזמן",
+};
+
+const WHATSAPP_MEDIA_TYPES = new Set(["image", "audio", "video", "document", "sticker"]);
+
+export type WhatsAppEntryContent = {
+  type: string;
+  body: string | null;
+  mediaState?: string | null;
+  mediaCode?: string | null;
+  mediaFileId?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+};
+
+/** WA-05: the line under a media item: kept, on its way, removed, or why it was not kept; null when there is no media. */
+export function whatsappMediaLine(content: WhatsAppEntryContent): string | null {
+  if (!WHATSAPP_MEDIA_TYPES.has(content.type)) return null;
+  const kind = WHATSAPP_TYPE[content.type];
+  if (content.mediaState === "stored") return content.mediaFileId ? `(${kind}; נשמר בקבצי הרשומה)` : `(${kind}; הקובץ הוסר מהרשומה)`;
+  if (content.mediaState === "pending") return `(${kind}; הקובץ נשמר בקרוב)`;
+  if (content.mediaState === "not_stored") return `(${kind}; לא נשמר: ${WHATSAPP_MEDIA_NOT_STORED[content.mediaCode ?? ""] ?? "סיבה לא ידועה"})`;
+  return `(${kind}; התוכן לא נשמר במערכת)`;
+}
+
+/** WA-05: a location's map link (Google Maps by its point), or null. */
+export function whatsappLocationUrl(content: Pick<WhatsAppEntryContent, "latitude" | "longitude">): string | null {
+  const { latitude, longitude } = content;
+  if (typeof latitude !== "number" || typeof longitude !== "number" || !Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+  return `https://www.google.com/maps?q=${latitude},${longitude}`;
+}
+
 /** The entry's line for a WhatsApp message: its text, else its kind, then the delivery status of an outbound one. */
-export function whatsappEntryText(message: MessageEntryInput, content: { type: string; body: string | null } | undefined, now: number = Date.now()): string {
+export function whatsappEntryText(message: MessageEntryInput, content: WhatsAppEntryContent | undefined, now: number = Date.now()): string {
   const status = message.direction === "inbound" ? "" : messageEntryText(message, now);
   const kind = content ? (WHATSAPP_TYPE[content.type] ?? "הודעה בלי טקסט") : null;
-  const text = content?.body ? content.body : kind ? `(${kind}; התוכן לא נשמר במערכת)` : "";
+  const media = content ? whatsappMediaLine(content) : null;
+  const point = content?.type === "location" && whatsappLocationUrl(content) ? `(${kind}: ${content.latitude}, ${content.longitude})` : null;
+  const extra = media ?? point;
+  const text = content?.body ? (extra ? `${content.body}\n${extra}` : content.body) : (extra ?? (kind ? `(${kind}; התוכן לא נשמר במערכת)` : ""));
   if (!text) return status || STATUS[message.status] || "";
   return status ? `${text}\n${status}` : text;
 }

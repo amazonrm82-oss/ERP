@@ -455,6 +455,9 @@ const RERUN = [
   migrationFile("_whatsapp_outbound.sql"),
   // and validates the cap-wait list it added not valid
   migrationFile("_whatsapp_outbound_validate.sql"),
+  // WA-05 (769) א redefines the job kinds, the payload check and public.whatsapp_inbound() last (inbound media)
+  migrationFile("_whatsapp_media.sql"),
+  migrationFile("_whatsapp_media_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
