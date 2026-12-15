@@ -6,7 +6,7 @@
 
 import type { ClaimedJob, JobHandler } from "@/features/jobs/registry";
 
-import { aiStepAnswer, aiStepInput, aiStepSystem, aiStepTier, parseAiStepComposed, parseAiStepRecorded } from "./automation-step";
+import { aiStepAnswer, aiStepInput, aiStepSystem, aiStepTier, parseAiStepComposed, parseAiStepRecorded, type AiStepReady } from "./automation-step";
 import type { AiProvider } from "./providers/types";
 
 export type AiStepRecordInput = {
@@ -20,6 +20,19 @@ export type AiStepRecordInput = {
   // delta N5: with outcome not_sent only, the record and the rule's text did not fit the model's input (final)
   code?: "input_too_large";
 };
+
+// RVW-200 (c): what goes to public.ai_step_record is the checked answer only, never the model's raw text. An answer the
+// check drops goes as null (the database refuses it, code empty), except a classification that named no option: its
+// first line alone, at most 100 characters, goes, so the database (which judges only that line) answers not_an_option and
+// the run log says the model picked none of the options.
+export const AI_STEP_UNMATCHED_MAX = 100;
+
+export function recordedText(ready: AiStepReady, text: string): string | null {
+  const answer = aiStepAnswer(ready, text);
+  if (answer !== null || ready.mode !== "classify") return answer;
+  const first = Array.from(text.split(/\r\n?|\n/, 1)[0].trim()).slice(0, AI_STEP_UNMATCHED_MAX).join("").trim();
+  return first === "" ? null : first;
+}
 
 export function createAiStepHandler(deps: {
   compose: (job: ClaimedJob) => Promise<unknown>;
@@ -60,7 +73,7 @@ export function createAiStepHandler(deps: {
       input,
       maxTokens: composed.mode === "classify" ? 200 : undefined,
     });
-    const answer = result.ok ? (aiStepAnswer(composed, result.text) ?? result.text) : null;
+    const answer = result.ok ? recordedText(composed, result.text) : null;
     const recorded = parseAiStepRecorded(
       await deps.record(job, {
         outcome: result.ok ? "ok" : result.code,

@@ -105,12 +105,15 @@ export async function applySetupProposal(supabase: Supabase, orgId: string, prop
     if (has(taken.pipelines, p.name)) {
       skip(p.name, EXISTS_REASON);
     } else {
-      const { count } = await supabase.from("pipelines").select("id", { count: "exact", head: true }).eq("organization_id", orgId).is("deleted_at", null);
-      const created = await supabase
-        .from("pipelines")
-        .insert({ organization_id: orgId, name: p.name, position: count ?? 0, is_default: count === 0 })
-        .select("id")
-        .single();
+      // RVW-200 (a): a failed count never makes the process first or the default by mistake: the item is skipped
+      const counted = await supabase.from("pipelines").select("id", { count: "exact", head: true }).eq("organization_id", orgId).is("deleted_at", null);
+      const created = counted.error
+        ? counted
+        : await supabase
+            .from("pipelines")
+            .insert({ organization_id: orgId, name: p.name, position: counted.count ?? 0, is_default: counted.count === 0 })
+            .select("id")
+            .single();
       if (created.error) {
         skip(p.name, skipReason(created.error));
       } else {
@@ -130,11 +133,16 @@ export async function applySetupProposal(supabase: Supabase, orgId: string, prop
   }
 
   if (proposal.statuses.length > 0) {
-    const { count } = await supabase.from("lead_statuses").select("id", { count: "exact", head: true }).eq("organization_id", orgId);
-    let position = count ?? 0;
+    const counted = await supabase.from("lead_statuses").select("id", { count: "exact", head: true }).eq("organization_id", orgId);
+    let position = counted.count ?? 0;
     for (const name of proposal.statuses) {
       if (has(taken.statuses, name)) {
         skip(name, EXISTS_REASON);
+        continue;
+      }
+      // RVW-200 (a): without the count the place is unknown: nothing is added
+      if (counted.error) {
+        skip(name, skipReason(counted.error));
         continue;
       }
       const { error } = await supabase.from("lead_statuses").insert({ organization_id: orgId, name, kind: "open", position });
@@ -173,7 +181,12 @@ export async function applySetupProposal(supabase: Supabase, orgId: string, prop
       skip(field.label, EXISTS_REASON);
       continue;
     }
-    const { count } = await supabase.from("field_definitions").select("id", { count: "exact", head: true }).eq("organization_id", orgId).eq("object_type", field.object_type);
+    const counted = await supabase.from("field_definitions").select("id", { count: "exact", head: true }).eq("organization_id", orgId).eq("object_type", field.object_type);
+    // RVW-200 (a): without the count the place is unknown: the field is skipped
+    if (counted.error) {
+      skip(field.label, skipReason(counted.error));
+      continue;
+    }
     // the plan's limit per object type is the table's trigger (hint limit:max_custom_fields_per_object)
     const { error } = await supabase.from("field_definitions").insert({
       organization_id: orgId,
@@ -183,7 +196,7 @@ export async function applySetupProposal(supabase: Supabase, orgId: string, prop
       field_type: field.field_type,
       options: field.options,
       is_required: false,
-      position: count ?? 0,
+      position: counted.count ?? 0,
     });
     if (error) skip(field.label, skipReason(error));
     else result.counts.fields += 1;

@@ -1221,6 +1221,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_ai_tag_answered_answers.sql",
       // WA-03 redefines app.guard_form() of _public_api.sql and app.plan_key_defaults() last
       "_whatsapp_inbound.sql",
+      // RVW-196, RVW-197 redefine app.merge_messages() of _messages.sql, app.merge_whatsapp_messages() and
+      // public.whatsapp_inbound() of _whatsapp_inbound.sql last
+      "_review_1215.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

@@ -37,15 +37,20 @@ type Answer = Record<string, unknown>;
 // Then the review's finding on RVW-110: a send with files also needs the sender to read the record the files are on now
 // (app.user_can_read_record for the sender on the deal, else the lead, else the contact, or app.user_deputy_reads, the
 // record's select rule); two variables and one block added. Rechecked: an email without files and the automation path
-// unchanged, the same refusal code. Needs the lead's independent review of this delta before merge.
+// unchanged, the same refusal code. Reviewed before merge (independent review of the RVW-110 fix, 021299); the weekly
+// review of 19 November 2026 checked it closed.
 const REVIEWED_MD5: Record<string, string> = {
   // ANS-660 (20261006021461_service_role_answer_timeouts.sql): only the statement_timeout = 60s setting was added (ALTER FUNCTION
   // ... SET); the body is unchanged, rechecked
   "email_job_compose(uuid,uuid,text)": "4d72b3089e0059ea249eb497fdecfcb9",
   // RVW-105, owner (399) א (_org_deletion_messages_wait.sql): one block before the writable check, a business in ADM-03's
   // deletion wait answers 'paused' (tried again, count given back) instead of 'not_writable'; every other line 021299's body.
-  // Needs the lead's independent review of this delta before merge.
-  // DOC-15 part 3 (_document_message_compose.sql, was b6f9edd1…): 021300's body plus the document branch (app.document_message_refusal, {מסמך}, {קישור למסמך} minted last), the card's notice_kind line skipping a document job, and the automatic email signed like a quote no person sent; rechecked by its writer with a mechanical diff. Needs the lead's review.
+  // Reviewed before merge (independent review of the RVW-105 fix, 021300); the weekly review of 19 November 2026
+  // checked it closed.
+  // DOC-15 part 3 (_document_message_compose.sql, was b6f9edd1…): 021300's body plus the document branch
+  // (app.document_message_refusal, {מסמך}, {קישור למסמך} minted last), the card's notice_kind line skipping a document
+  // job, and the automatic email signed like a quote no person sent; rechecked by its writer with a mechanical diff.
+  // Reviewed before merge (an independent review and delta reviews; applied and md5 checked 23 November 2026).
   // 23 November 2026: the same body, only the migration numbers in its comments moved by +3 at merge (DOC-15 part 3 renumbered 021335-021341 -> 021338-021344, checked by a diff of the files)
   // HEB-07 part two (_customer_locale_templates.sql, was f9bf4ca5…): the same body plus two places reached only when the
   // template's locale is 'en' (app.message_values_english on the fill values, app.email_marketing_subject_en / _body_en
