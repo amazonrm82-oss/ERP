@@ -4468,7 +4468,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   lease-bound) has its first caller in the SMS composer (021247, In use (SMS-05 sender)). The advisor's
   findings on `record_sms_queue`, `sms_sender_verify(_start)`, the two `platform_*sms_sender*` functions and the four new app tables
   (`sms_optout_counts`, `sms_quota_months`, `sms_quota_notices`, `sms_sender_checks`) are expected.
-- Conversation inbox (MSG-07, migration 021495; lead's choices, owner questions 764-766 built as (א), (ג), (א); core, no plan key; an
+- Conversation inbox (MSG-07, migration 021495, applied by the lead in two parts and md5 checked 15 December 2026; lead's choices, owner questions 764-766 built as (א), (ג), (א); core, no plan key; an
   independent review and a delta review): `public.conversation_states` (one row per lead or contact that has messages; composite FKs
   cascade with the record; `assigned_to` composite FK to memberships, on delete set null of the column; status open|waiting|closed,
   `last_message_at`, `last_direction`, `last_inbound_at`, `channels`) is made and kept by the server from every new `public.messages`
