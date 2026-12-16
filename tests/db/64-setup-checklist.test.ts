@@ -1251,6 +1251,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_whatsapp_unknown_optout.sql",
       // AUT-15 redefines the answered condition's functions of _ai_tag_answered_answers.sql last (custom field conditions)
       "_automation_custom_field_conditions.sql",
+      // ADS-02..ADS-04 redefine app.plan_key_defaults(), app.job_kinds(), app.job_payload_ok() and public.log_export() last
+      "_ad_platforms.sql",
+      "_ad_platforms_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

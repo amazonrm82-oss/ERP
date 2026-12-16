@@ -60,6 +60,8 @@ export const PLAN_CAPABILITIES: readonly PlanCapability[] = [
   { feature: "instant_reply", label: "מענה מיידי ללקוח", built: true },
   { feature: "email_sync", label: "סנכרון אימייל ויומן", built: false },
   { feature: "whatsapp_inbox", label: "תיבת WhatsApp (ההודעות מהארנק)", built: false },
+  // ADS-02 .. ADS-06 (owner (527) ב: pro and up): built against a fake provider; true once Meta and Google approve
+  { feature: "ad_platforms", label: "דיווח המרות ל-Meta ול-Google והוצאות פרסום", built: false },
   { feature: "goals", label: "יעד לעסק", built: true },
   // SEG-03 (owner, 2 November 2026, answer (61) ב): the plans that hold lead_distribution
   { feature: "campaign_costs", label: "עלויות קמפיינים, עלות לליד והחזר על ההשקעה", built: true },

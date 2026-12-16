@@ -88,6 +88,10 @@ export const EXPORT_TABLES: ReadonlyArray<ExportTable> = [
   { table: "integrations", file: "integrations.csv" },
   // INT-03: the connections' sync log (kinds and codes only; nothing of a lead or a token)
   { table: "integration_events", file: "integration_events.csv" },
+  // ADS-02 .. ADS-04: the ad platform switches, the event mappings and the pulled spend (the events are in schema app, not exported)
+  { table: "ad_platform_settings", file: "ad_platform_settings.csv" },
+  { table: "ad_event_mappings", file: "ad_event_mappings.csv" },
+  { table: "ad_spend_days", file: "ad_spend_days.csv" },
   // CAP-11: which Meta lead form goes to whom (the arrivals are in schema app, ids only, not exported)
   { table: "meta_lead_forms", file: "meta_lead_forms.csv" },
   // TASK-06

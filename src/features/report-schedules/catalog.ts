@@ -27,7 +27,8 @@ export function reportFeatures(report: ReportDefinition): string[] {
   return [];
 }
 
-export const SCHEDULE_CATALOG: ScheduledReportEntry[] = REPORTS.map((report) => ({
+// ADS-06: an owners-and-admins report (`admins`) is not offered for schedules (follow-up: its own scheduled rule)
+export const SCHEDULE_CATALOG: ScheduledReportEntry[] = REPORTS.filter((report) => !report.admins).map((report) => ({
   key: report.key,
   hasPeriod: report.filters.includes("period"),
   features: reportFeatures(report),

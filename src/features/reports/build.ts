@@ -931,6 +931,111 @@ export async function buildReport(orgId: string, key: string, filters: ReportFil
       };
     }
 
+    // ADS-04 / ADS-06: lead quality and pulled ad spend per campaign and ad (owners and admins, the ad_platforms key)
+    case "ad_performance": {
+      const data = parseReportData("report_ad_performance", await rpc("report_ad_performance", range));
+      if (!data.allowed) {
+        return { kpis: [], sections: [], note: "דוח הפרסום ואיכות הלידים זמין לבעלים ולמנהלי מערכת, בחבילה שכוללת דיווח לפלטפורמות הפרסום." };
+      }
+      const { totals } = data;
+      const costs = data.costs_shown && data.has_account;
+      const pct = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 1000) / 10 : null);
+      const platformName = (p: string) => (p === "meta" ? "Meta" : p === "google" ? "Google" : "אחר");
+      const quality: ReportColumn[] = [
+        { key: "leads", label: L.plural, kind: "number" },
+        { key: "relevant", label: "רלוונטיים", kind: "number" },
+        { key: "relevant_rate", label: "אחוז רלוונטיים", kind: "percent" },
+        { key: "deals", label: `${D.plural} שנסגרו`, kind: "number" },
+        { key: "revenue", label: "הכנסה", kind: "money" },
+      ];
+      const costColumns: ReportColumn[] = costs
+        ? [
+            { key: "cost", label: "עלות", kind: "money" },
+            { key: "cost_per_lead", label: `עלות ל${L.singular}`, kind: "money" },
+            { key: "cost_per_relevant", label: "עלות לרלוונטי", kind: "money" },
+            { key: "cost_per_deal", label: `עלות ל${D.singular}`, kind: "money" },
+            { key: "roi", label: "החזר על ההשקעה", kind: "percent" },
+          ]
+        : [];
+      const totalRoi = roiPercent(totals.roi);
+      const kpis = [
+        { label: L.plural, value: formatNumber(totals.leads), hint: "חדשים בתקופה" },
+        { label: "רלוונטיים", value: formatNumber(totals.relevant), hint: totals.leads > 0 ? `${formatNumber(pct(totals.relevant, totals.leads) ?? 0)}%` : undefined },
+        { label: "הכנסה", value: formatMoney(totals.revenue), hint: `${formatNumber(totals.deals)} ${D.plural} שנסגרו` },
+        ...(costs
+          ? [
+              { label: "עלות", value: formatMoney(totals.cost ?? 0), hint: `${formatNumber(totals.cost_entries ?? 0)} ימי קמפיין` },
+              { label: `עלות ל${L.singular}`, value: totals.cost_per_lead === null ? "—" : formatMoney(totals.cost_per_lead) },
+              { label: "החזר על ההשקעה", value: totalRoi === null ? "—" : `${formatNumber(totalRoi)}%` },
+            ]
+          : []),
+      ];
+      const sections: ReportSection[] = [
+        {
+          title: "לפי קמפיין",
+          columns: [{ key: "campaign", label: "קמפיין", kind: "text" }, ...quality, ...costColumns],
+          rows: data.by_campaign.map(
+            (r): ReportRow => ({
+              campaign: r.campaign ?? "ללא קמפיין",
+              leads: r.leads,
+              relevant: r.relevant,
+              relevant_rate: pct(r.relevant, r.leads),
+              deals: r.deals,
+              revenue: r.revenue,
+              ...(costs ? { cost: r.cost, cost_per_lead: r.cost_per_lead, cost_per_relevant: r.cost_per_relevant, cost_per_deal: r.cost_per_deal, roi: roiPercent(r.roi) } : {}),
+            }),
+          ),
+          bar: costs ? "cost" : "leads",
+          empty: `אין בתקופה הזו ${L.plural} חדשים או הוצאות פרסום.`,
+          note: [
+            `${L.plural} נספרים לפי תאריך היצירה. ${L.singular} רלוונטי: לא סומן כלא רלוונטי, והיה איתו מגע או שהומר. ${D.singular} ${byGender(D, "נספר", "נספרת")} כשה${L.singular} הומר ל${D.singular} ${byGender(D, "שנסגר", "שנסגרה")} בהצלחה.`,
+            costs
+              ? "העלות היא הוצאות הפרסום שנמשכו מהחשבונות המחוברים לימי התקופה, לפני מע\"מ. קמפיין מותאם לפי שמו, או לפי המזהה שלו כשהוא שמור בליד. החזר על ההשקעה = (הכנסה פחות עלות) חלקי עלות."
+              : data.costs_shown
+                ? "אין חשבון מודעות מחובר, ולכן אין עלויות. עלויות שהוזנו ביד מופיעות בדוח \"עלות קמפיינים והחזר השקעה\"."
+                : null,
+          ]
+            .filter(Boolean)
+            .join(" "),
+        },
+        {
+          title: "לפי קמפיין ומודעה",
+          columns: [{ key: "campaign", label: "קמפיין", kind: "text" }, { key: "ad", label: "מודעה", kind: "text" }, ...quality],
+          rows: data.by_ad.map(
+            (r): ReportRow => ({
+              campaign: r.campaign ?? "ללא קמפיין",
+              ad: r.ad ?? "ללא מודעה",
+              leads: r.leads,
+              relevant: r.relevant,
+              relevant_rate: pct(r.relevant, r.leads),
+              deals: r.deals,
+              revenue: r.revenue,
+            }),
+          ),
+          bar: "leads",
+          empty: `אין בתקופה הזו ${L.plural} חדשים.`,
+          note: "המודעה היא ערך utm_content של הליד.",
+        },
+        {
+          title: "לפי פלטפורמה",
+          columns: [{ key: "platform", label: "פלטפורמה", kind: "text" }, ...quality],
+          rows: data.by_platform.map(
+            (r): ReportRow => ({
+              platform: platformName(r.platform),
+              leads: r.leads,
+              relevant: r.relevant,
+              relevant_rate: pct(r.relevant, r.leads),
+              deals: r.deals,
+              revenue: r.revenue,
+            }),
+          ),
+          empty: `אין בתקופה הזו ${L.plural} חדשים.`,
+          note: `Meta: ${L.singular} מטופס לידים או עם מזהה הקלקה של פייסבוק. Google: ${L.singular} עם מזהה הקלקה של Google.`,
+        },
+      ];
+      return { kpis, sections };
+    }
+
     // SEG-03: leads, won revenue (SEG-02's first source) and the costs entered by hand, per source and per campaign
     case "campaign_roi": {
       const data = parseReportData("report_campaign_roi", await rpc("report_campaign_roi", range));

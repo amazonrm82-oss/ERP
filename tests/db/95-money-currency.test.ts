@@ -117,6 +117,10 @@ describe("currency next to every amount", () => {
       leads: async (q) => {
         await q("insert into public.leads (organization_id, status_id, full_name) values ($1, $2, 'ליד לבדיקת מטבע')", [org, status]);
       },
+      // ADS-04: the pulled spend (server-written)
+      ad_spend_days: async (q) => {
+        await q("insert into public.ad_spend_days (organization_id, platform, day, campaign_ref, campaign_name, cost_agorot) values ($1, 'meta', '2026-10-01', 'c-cur', 'קמפיין', 1000)", [org]);
+      },
       // SEG-03
       campaign_costs: async (q) => {
         await q("insert into public.campaign_costs (organization_id, campaign, month, amount_agorot) values ($1, 'קמפיין', '2026-10-01', 1000)", [org]);

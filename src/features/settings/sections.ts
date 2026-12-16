@@ -45,6 +45,7 @@ import { productListsSettingsPath } from "@/features/products/paths";
 import { siteWidgetSettingsPath } from "@/features/site-widgets/paths";
 import { metaLeadsSettingsPath } from "@/features/meta-leads/paths";
 import { whatsappSettingsPath } from "@/features/whatsapp/cloud/paths";
+import { adPlatformsSettingsPath } from "@/features/ad-platforms/paths";
 import { integrationsSettingsPath } from "@/features/integrations/paths";
 import { apiKeysPath } from "@/features/api-keys/paths";
 import { aiSettingsPath } from "@/features/ai/paths";
@@ -309,6 +310,10 @@ export function settingsGroups(orgId: string, access: SettingsAccess): SettingsG
         // WA-02 / WA-03: owners and admins only
         ...(access.admin
           ? [{ href: whatsappSettingsPath(orgId), label: "WhatsApp Business", description: "חיבור רשמי של מספר עסקי: הודעות נשמרות ברשומה, ומספר חדש נכנס כליד", icon: ChatIcon }]
+          : []),
+        // ADS-02 .. ADS-06: owners and admins only
+        ...(access.admin
+          ? [{ href: adPlatformsSettingsPath(orgId), label: "פלטפורמות פרסום", description: "דיווח המרות ל-Meta ול-Google, והוצאות הפרסום לדוח", icon: ChartIcon }]
           : []),
         // BIZ-03: owners and admins only
         ...(access.admin

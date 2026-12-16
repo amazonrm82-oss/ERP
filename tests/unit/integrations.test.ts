@@ -13,7 +13,8 @@ const migration = readFileSync(join(migrations, readdirSync(migrations).find((f)
 describe("integrations catalog (INT-01)", () => {
   it("Meta Lead Ads and WhatsApp Business (WA-02) are a business's own connections; SMS is the platform's; email and payments are coming", () => {
     const items = INTEGRATIONS_CATALOG.flatMap((c) => c.items);
-    expect(items.filter((i) => i.availability === "available").map((i) => i.provider)).toEqual(["meta_lead_ads", "whatsapp_cloud"]);
+    // ADS-02 .. ADS-04: the ad accounts are connected on their own settings page (no provider code here: two of them)
+    expect(items.filter((i) => i.availability === "available").map((i) => i.provider)).toEqual(["meta_lead_ads", "whatsapp_cloud", undefined]);
     expect(INTEGRATIONS_CATALOG.find((c) => c.key === "sms")!.items.every((i) => i.availability === "platform")).toBe(true);
     for (const key of ["email", "payments"]) {
       expect(INTEGRATIONS_CATALOG.find((c) => c.key === key)!.items.every((i) => i.availability === "coming_soon"), key).toBe(true);

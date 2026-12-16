@@ -291,6 +291,26 @@ describe("report result shapes (FXC-12)", () => {
       await q("insert into public.recurring_billing_lines (organization_id, billing_id, description, unit_price_agorot) values ($1, $2, 'ריטיינר', 50000)", [org, b]);
     });
 
+    // ADS-04 / ADS-06: a lead of a campaign and ad, an ad account and that campaign's pulled spend of today
+    await asAdmin((q) =>
+      q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"ad_platforms\": true}' where organization_id = $1", [org]),
+    );
+    await asUser(owner.id, async (q) => {
+      await q(
+        "insert into public.leads (organization_id, status_id, full_name, campaign, utm) select $1, s.id, 'ליד ממודעה', 'קמפיין מודעות', '{\"utm_content\": \"מודעה 1\"}' from public.lead_statuses s where s.organization_id = $1 order by s.position limit 1",
+        [org],
+      );
+    });
+    await asAdmin(async (q) => {
+      const account = (
+        await q<{ id: string }>("insert into public.integrations (organization_id, provider, external_id, name, status) values ($1, 'google_ads', '1234567890', 'Google', 'connected') returning id", [org])
+      ).rows[0].id;
+      await q(
+        "insert into public.ad_spend_days (organization_id, platform, integration_id, day, campaign_ref, campaign_name, cost_agorot) values ($1, 'google', $2, (now() at time zone 'Asia/Jerusalem')::date, 'gac-1', 'קמפיין מודעות', 12000)",
+        [org, account],
+      );
+    });
+
     const range = [org, from(), to()];
     const calls: Record<ReportFunction, [string, unknown[]]> = {
       report_leads_by_source: ["public.report_leads_by_source($1, $2, $3)", range],
@@ -335,6 +355,7 @@ describe("report result shapes (FXC-12)", () => {
         [org],
       ],
       report_monthly_summary: ["public.report_monthly_summary($1)", [org]],
+      report_ad_performance: ["public.report_ad_performance($1, $2, $3)", range],
     };
     for (const name of REPORT_FUNCTIONS) {
       const [sql, params] = calls[name];

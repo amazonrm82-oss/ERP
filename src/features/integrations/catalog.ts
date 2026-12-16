@@ -47,6 +47,18 @@ export const INTEGRATIONS_CATALOG: readonly CatalogCategory[] = [
     ],
   },
   {
+    key: "ads",
+    label: "פרסום",
+    items: [
+      {
+        key: "ad_platforms",
+        name: "Meta ו-Google Ads (דיווח המרות והוצאות)",
+        description: "דיווח על לידים שהתקדמו וסגירות לפלטפורמות הפרסום, ומשיכת הוצאות יומית לדוח. מחברים בהגדרות > פלטפורמות פרסום.",
+        availability: "available",
+      },
+    ],
+  },
+  {
     key: "sms",
     label: "הודעות SMS",
     items: [

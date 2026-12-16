@@ -24,7 +24,8 @@ describe("the catalog", () => {
       costs: m[6] === "true",
     }));
     expect(rows).toEqual(SCHEDULE_CATALOG);
-    expect(SCHEDULE_CATALOG.map((e) => e.key)).toEqual(REPORTS.map((r) => r.key));
+    // ADS-06: an owners-and-admins report is not offered for schedules
+    expect(SCHEDULE_CATALOG.map((e) => e.key)).toEqual(REPORTS.filter((r) => !r.admins).map((r) => r.key));
   });
 
   it("the cost reports are restricted and need cost rights (review fix 6)", () => {
