@@ -285,7 +285,7 @@ begin
       'חיוב אוטומטי של חיוב חוזר בסך ' || to_char(p_charge.amount_agorot / 100.0, 'FM999,999,990.00') || ' ש"ח אולי בוצע אצל ספק'
       || ' הסליקה ולא נרשם. הוא לא ינוסה שוב. בדקו אצל ספק הסליקה וסגרו אותו בדף החיוב החוזר: "חויב" או "לא חויב".');
   elsif p_status = 'cancelled' and (p_code in ('method_off', 'provider', 'no_payer', 'feature_off', 'no_token', 'job_refused',
-                                               'job_stalled') or app.recurring_charge_our_code(p_code)) then
+                                               'job_stalled', 'job_missing') or app.recurring_charge_our_code(p_code)) then
     select b.name into v_name from public.recurring_billings b
      where b.organization_id = p_charge.organization_id and b.id = p_charge.billing_id;
     perform app.recurring_charge_task(p_charge.organization_id, p_charge.billing_id,
@@ -297,6 +297,7 @@ begin
         when 'feature_off' then 'החבילה לא כוללת חיוב אוטומטי'
         when 'job_refused' then 'החיוב נעצר בתור'
         when 'job_stalled' then 'החיוב לא נשלח לספק הסליקה בזמן'
+        when 'job_missing' then 'החיוב לא נשלח לספק הסליקה'
         when 'provider_changed' then 'ספק הסליקה הוחלף'
         else 'אין כרטיס שמור' end
       || '). לגבות מהלקוח ידנית, לרשום את התשלום ולהפיק את המסמך.');
@@ -439,7 +440,10 @@ as $$
   select coalesce((
     select c.status <> 'due'
            or exists (select 1 from public.recurring_charges r
-                       where r.organization_id = c.organization_id and r.cycle_id = c.id and r.status = 'paid')
+                       where r.organization_id = c.organization_id and r.cycle_id = c.id
+                         -- third review 3: the provider said a charge of the cycle went through (a hand close as not
+                         -- charged notwithstanding): never charged again
+                         and (r.status = 'paid' or r.provider_reported = 'charged'))
            or exists (select 1 from app.recurring_cycle_stops x where x.organization_id = c.organization_id and x.cycle_id = c.id)
            or (c.order_id is not null
                and exists (select 1 from public.payments p
@@ -460,18 +464,24 @@ language sql stable security definer
 set search_path = ''
 as $$
   select case
-    when not app.recurring_cycle_settled(p_org, p_cycle) then null
-    when exists (select 1 from public.recurring_charges r
-                  where r.organization_id = c.organization_id and r.cycle_id = c.id and r.status = 'paid'
-                    and r.id is distinct from p_charge)
-         or (c.order_id is not null
-             and exists (select 1 from public.payments p
-                          where p.organization_id = c.organization_id and p.order_id = c.order_id
-                            and p.status in ('recorded', 'confirmed'))) then 'paid'
-    when exists (select 1 from app.recurring_cycle_stops x where x.organization_id = c.organization_id and x.cycle_id = c.id) then 'stopped'
-    when c.status = 'documented' then 'documented'
-    when c.status = 'skipped' then 'skipped'
-    else 'billing_ended' end
+    when app.recurring_cycle_settled(p_org, p_cycle) then
+      case
+        when exists (select 1 from public.recurring_charges r
+                      where r.organization_id = c.organization_id and r.cycle_id = c.id
+                        and (r.status = 'paid' or r.provider_reported = 'charged')
+                        and r.id is distinct from p_charge)
+             or (c.order_id is not null
+                 and exists (select 1 from public.payments p
+                              where p.organization_id = c.organization_id and p.order_id = c.order_id
+                                and p.status in ('recorded', 'confirmed'))) then 'paid'
+        when exists (select 1 from app.recurring_cycle_stops x where x.organization_id = c.organization_id and x.cycle_id = c.id) then 'stopped'
+        when c.status = 'documented' then 'documented'
+        when c.status = 'skipped' then 'skipped'
+        else 'billing_ended' end
+    -- third review 2: a billing no longer active (paused, failed, cancelled, ended) is told too
+    when (select b.status from public.recurring_billings b
+           where b.organization_id = c.organization_id and b.id = c.billing_id) is distinct from 'active' then 'billing_ended'
+  end
     from public.recurring_billing_cycles c where c.organization_id = p_org and c.id = p_cycle
 $$;
 revoke all on function app.recurring_cycle_settled_reason(uuid, uuid, uuid) from public, anon, authenticated, service_role;
@@ -765,6 +775,10 @@ declare
   v_job app.jobs;
   v_setup_id uuid;
   v_settled text;
+  v_other record;
+  v_other_status text;
+  v_other_attempts integer;
+  v_oc public.recurring_charges;
 begin
   v_job := app.recurring_charge_live_job(p_job, p_lease);
   if v_job.id is null then
@@ -826,6 +840,25 @@ begin
            set provider_reported = 'charged', provider_payment_id = coalesce(r.provider_payment_id, v_ref)
          where r.id = v_c.id and r.provider_reported is distinct from 'charged';
         if found then
+          -- third review 3: the cycle's other tries that wait (their jobs not running) are cancelled; one a worker holds
+          -- now is left to its own claim, which finds the cycle settled
+          for v_other in
+            select r.id, r.job_id from public.recurring_charges r
+             where r.organization_id = v_c.organization_id and r.cycle_id = v_c.cycle_id and r.status = 'pending'
+               and r.id <> v_c.id
+             order by r.attempt
+          loop
+            select j.status, j.attempts into v_other_status, v_other_attempts from app.jobs j
+             where j.id = v_other.job_id for update skip locked;
+            if v_other.job_id is not null and not found then
+              continue;
+            end if;
+            if v_other_status is distinct from 'running' then
+              select * into v_oc from public.recurring_charges r where r.id = v_other.id for update;
+              perform app.recurring_charge_end(v_oc, case when coalesce(v_other_attempts, 0) > 0 then 'unrecorded' else 'cancelled' end,
+                                               'charged_after_close');
+            end if;
+          end loop;
           perform app.recurring_charge_notice(v_c.organization_id, 'ייתכן שהלקוח חויב פעמיים',
             'ספק הסליקה דיווח שחיוב אוטומטי של ' || to_char(v_c.amount_agorot / 100.0, 'FM999,999,990.00') || ' ש"ח, שנסגר'
             || ' כ"לא חויב", עבר בפועל. ייתכן שהלקוח חויב פעמיים. בדקו אצל ספק הסליקה ושקלו החזר.');

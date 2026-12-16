@@ -448,18 +448,18 @@ begin
               'description', v_desc, 'quantity', 1, 'unit_price_agorot', v_cycle.net_agorot, 'discount_agorot', 0, 'vat_exempt', false))),
             jsonb_build_object('gross', true, 'lines', jsonb_build_array(jsonb_build_object(
               'description', v_desc, 'quantity', 1, 'unit_price_agorot', v_cycle.total_agorot, 'discount_agorot', 0, 'vat_exempt', false))))
-            -- delta review (second) 4: a cycle that mixes exempt and taxable lines: a taxable net line whose VAT is the
-            -- cycle's VAT (its base derived from the VAT and the rate, nearest first) plus the exempt rest of the net
+            -- delta review (second) 4, third 1: ONLY a cycle the billing proves mixed (its own lines on the cycle's day hold
+            -- both a taxable and an exempt part): a taxable net line plus the exempt part, which must be exactly the net
+            -- of the billing's exempt lines (app.recurring_billing_totals' exempt_agorot); never a fully taxable cycle
             || coalesce((
-              select jsonb_agg(jsonb_build_object('gross', false, 'lines', jsonb_build_array(
-                       jsonb_build_object('description', v_desc, 'quantity', 1, 'unit_price_agorot', t.base,
-                                          'discount_agorot', 0, 'vat_exempt', false),
+              select jsonb_build_array(jsonb_build_object('gross', false, 'lines', jsonb_build_array(
+                       jsonb_build_object('description', v_desc, 'quantity', 1,
+                                          'unit_price_agorot', v_cycle.net_agorot - m.exempt, 'discount_agorot', 0, 'vat_exempt', false),
                        jsonb_build_object('description', left(v_desc, 480) || ' (פטור ממע"מ)', 'quantity', 1,
-                                          'unit_price_agorot', v_cycle.net_agorot - t.base, 'discount_agorot', 0, 'vat_exempt', true)))
-                       order by abs(t.off), t.off)
-                from (select round(v_cycle.vat_agorot * 10000.0 / v_rate)::bigint + o as base, o as off
-                        from generate_series(-2, 2) o) t
-               where t.base >= 1 and t.base < v_cycle.net_agorot), '[]'::jsonb)
+                                          'unit_price_agorot', m.exempt, 'discount_agorot', 0, 'vat_exempt', true))))
+                from (select (bt ->> 'exempt_agorot')::bigint as exempt, (bt ->> 'taxable_agorot')::bigint as taxable
+                        from app.recurring_billing_totals(p_org, v_b.id, v_cycle.cycle_on) bt) m
+               where m.exempt > 0 and m.taxable > 0 and m.exempt < v_cycle.net_agorot), '[]'::jsonb)
           end) x
       loop
         v_calc := app.document_totals(v_try -> 'lines', v_rate, (v_try ->> 'gross')::boolean);
@@ -582,7 +582,8 @@ begin
     select * into v_c from public.recurring_charges r where r.id = v_row.id;
     -- delta review (second) 3: a charge whose job row is gone: nothing tells whether it reached the provider; never busy
     if v_row.job_id is null or not exists (select 1 from app.jobs j where j.id = v_row.job_id) then
-      perform app.recurring_charge_end(v_c, 'unrecorded', 'job_missing');
+      -- third review 4: no job was ever named, so no try was made: cancelled; a named job that is gone may have tried
+      perform app.recurring_charge_end(v_c, case when v_row.job_id is null then 'cancelled' else 'unrecorded' end, 'job_missing');
       v_stopped := v_stopped + 1;
       continue;
     end if;
@@ -724,7 +725,8 @@ begin
        for update of r skip locked
   loop
     select * into v_c from public.recurring_charges r where r.id = v_row.id;
-    perform app.recurring_charge_end(v_c, 'unrecorded', 'job_missing');
+    -- third review 4: never a job named = never tried: cancelled
+    perform app.recurring_charge_end(v_c, case when v_c.job_id is null then 'cancelled' else 'unrecorded' end, 'job_missing');
     v_count := v_count + 1;
   end loop;
   return v_count;
