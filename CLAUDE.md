@@ -1438,7 +1438,7 @@ and build this CRM here instead. The old code is preserved on the branch
   `skipped`), waiting while the business cannot write or the field is off; `app.custom_fields_computed` honours the write only with no
   session (`app.computed_number = '<field>:<record>'`, a record with no number yet). Cap 2,000 records a minute per business, counting the
   rows written and at least a tenth of the ids walked (`app.computed_work_minutes`); sweep `app.queue_computed_jobs` (pg_cron
-  `crm-computed-fields`, every minute, 500 a run; a dead job queued again after an hour). Reads: the inlined wrappers `stored_formulas` /
+  `crm-minute-sweeps` since 021514, every minute, 500 a run; a dead job queued again after an hour). Reads: the inlined wrappers `stored_formulas` /
   `stored_rollups` over definer readers `app.stored_formula_of` / `app.stored_rollup_of`, which re-read the record's owner and team by
   primary key and apply its read rule (`app.stored_record_readable`: `app.can_read_record`, else the HEB-08 deputy rule); a roll-up only
   when `app.can_read_record(org, null, null)` (= reads_all); table reads through `stored_rollup_values_select`. `app.job_kinds` and
@@ -2642,7 +2642,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   current/future, advisory lock). `app.member_in_hours` = `memberInHours()` in `src/features/work-hours/in-hours.ts` (test 100).
   `app.next_lead_owner(org, team, at)` skips anyone outside hours or on leave. `intake_submit` (last redefined here): rotation
   members exist but none in hours → no owner, SPD-01 recipients, row in `app.rotation_waiting_leads`; pg_cron
-  `crm-rotation-waiting` (every minute, `app.assign_waiting_rotation_leads()`, fair per org: 50 per org, 500 per run, per-row
+  `crm-minute-sweeps` since 021514 (every minute, `app.assign_waiting_rotation_leads()`, fair per org: 50 per org, 500 per run, per-row
   exception block) gives it to the first member back in hours; a lead taken meanwhile is left alone; 14 days then given up.
   `take_lead` never moves the rotation pointer. A new redefinition of `intake_submit` must keep the `v_rotation_closed` lines.
 - Absence deputy (HEB-08, migrations 0187 in four files 018700-018730; owner 14 October 2026): `member_leaves.kind`
@@ -2650,7 +2650,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `app.member_on_leave`, `app.deputy_for` (no chain, hours not asked), `app.next_lead_turn` (the rotation gives an absent
   member's turn to their deputy in hours). Every automatic assignment of a fixed person goes through `app.auto_lead_owner` /
   `app.assign_lead_owner_auto`: absent with no usable deputy = no owner, SPD-01 notices, `app.absence_waiting_leads` and pg_cron
-  `crm-absence-return` hand it back on return (`lead_new`). Reading: the select policies of leads, contacts, companies, deals and
+  `crm-minute-sweeps` (since 021514) hand it back on return (`lead_new`). Reading: the select policies of leads, contacts, companies, deals and
   tasks add `(organization_id, id) in (select … from app.deputy_readable(type))` (records linked by the absent person's open
   tasks that the absent person reads, and their unanswered open leads, during the absence in the org zone); `app.can_read_record`
   is unchanged, `app.user_deputy_reads` is the per-user rule beside `app.user_can_read_record`. A deputy updates open tasks but
@@ -2709,7 +2709,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   notify|pass_on|none, `max_passes` 1..5 (default 2). 'pass_on' needs the flag `auto_reassign` when chosen (definer trigger with the
   quota guard); without it at run time the job only notifies. `app.response_target_minutes(org)` reads the setting (SPD-06 uses it);
   `app.response_deadline(org, from, minutes)` counts working time (CAP-09 hours, never rest days/holidays). Only intake leads are
-  watched (`app.lead_response_checks`, trigger `leads_response_watch`; a new owner restarts the clock). pg_cron `crm-response-target`
+  watched (`app.lead_response_checks`, trigger `leads_response_watch`; a new owner restarts the clock). pg_cron `crm-minute-sweeps` (since 021514)
   (every minute, `app.check_lead_responses()`, fair 50 per org / 500 per run, nowait lock, per-row exception block, 14-day cap):
   overdue + not answered (the report's contact rule) -> pass to `app.next_lead_owner` (never a previous owner; skipped people keep
   their rotation turn; the SPD-05 call task follows silently; one `system` entry `response_pass`) or `response_overdue` to the team's
@@ -4249,6 +4249,14 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   (619 ב): QUO-19's automatic deposit link needs flag `quote_deposit_link` (created off, percent 0; `app.quote_accept_deposit` last
   redefined in 021438); the owner turns it on for chosen businesses. The advisor's findings on the platform/template definers and the
   seven app tables are expected.
+- Minute sweeps (cron headroom, migration 021514; an independent review): pg_cron `crm-minute-sweeps` (every minute) runs
+  `app.run_minute_sweeps()` (definer, no grants), which calls in this order, each in its own exception block that logs a warning with the
+  SQL state: `app.return_absence_leads()` (under `lock_timeout` 5 s, restored after), `app.assign_waiting_rotation_leads()`,
+  `app.check_lead_responses()` (nowait), `app.queue_computed_jobs()` (try-lock). It replaced the jobs `crm-absence-return`,
+  `crm-rotation-waiting`, `crm-response-target` and `crm-computed-fields`, so every minute keeps 3 free starts under test 438's bounds.
+  The four share one transaction: a step that would need its own commit (pg_net, a fresh `now()`) never joins; `crm-notifications`,
+  `crm-meeting-reminders`, `crm-jobs-wake`, `crm-process-outbox` and `crm-lead-scores` stay their own jobs. The hosted `postgres` role
+  has no statement_timeout (checked 16 December 2026). Test 438 proves each step runs.
 - Platform admin (migration 0013): `app.platform_staff` (owner | support | finance | readonly) and the
   append-only `app.platform_log`, neither exposed by the API. Every `public.platform_*` function starts
   with `app.require_platform(roles)`, which demands the JWT claim `aal = 'aal2'` (Supabase MFA).
