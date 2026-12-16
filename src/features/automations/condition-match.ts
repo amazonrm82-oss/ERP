@@ -5,10 +5,15 @@
 // an "or" group {any: [item, ...]} (2..10 items, no group inside), {kind: "hours", value: "in" | "out"} or
 // {kind: "weekday", days: [0..6]} or, owner (727) ג, {kind: "answered", value: true | false} (ctx.answered: whether a
 // person answered the lead, computed by the engine only for a lead); owner (734) ב, with on: "lead" on a task rule
-// (ctx.answered_lead: the task's live linked lead). Anything else does not hold.
+// (ctx.answered_lead: the task's live linked lead). AUT-15 (owner 721): a leaf on a custom field {field: "cf:<key>", op,
+// value?, on?}, judged with ctx.cf[on ?? "self"][key] = {type} (the field as it is now, worked out by the engine; none =
+// the field is inactive or gone, and the leaf does not hold). Anything else does not hold.
+
+import { CF_CONDITION_KINDS, CF_CONDITION_OPS, type CfOp } from "./cf-conditions";
 
 export type ConditionRecords = Partial<Record<"self" | "contact" | "company" | "deal" | "lead", Record<string, unknown> | null>>;
-export type ConditionContext = { in_hours?: boolean; weekday?: number; answered?: boolean; answered_lead?: boolean };
+export type CfDefinitions = Partial<Record<"self" | "contact" | "company" | "deal" | "lead", Record<string, { type: string }>>>;
+export type ConditionContext = { in_hours?: boolean; weekday?: number; answered?: boolean; answered_lead?: boolean; cf?: CfDefinitions };
 
 export const LINKS = ["contact", "company", "deal", "lead"] as const;
 export type ConditionLink = (typeof LINKS)[number];
@@ -68,6 +73,78 @@ export function conditionLeafMatch(record: Record<string, unknown> | null | unde
   }
 }
 
+/** ASCII capitals folded only (= app.automation_cf_fold), so "contains" agrees with the database exactly. */
+const fold = (text: string) => text.replace(/[A-Z]/g, (c) => c.toLowerCase());
+const DAY = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
+const CF_NUMBER = /^-?[0-9]+(\.[0-9]+)?$/;
+
+/** One custom field leaf on one record, given the field's definition as it is now (app.automation_cf_leaf). */
+export function cfLeafMatch(record: Record<string, unknown> | null | undefined, cond: Record<string, unknown>, def: unknown): boolean {
+  if (!isObject(record) || !isObject(def) || typeof cond.field !== "string" || !/^cf:[a-z][a-z0-9_]{0,39}$/.test(cond.field)) return false;
+  const kind = typeof def.type === "string" ? CF_CONDITION_KINDS[def.type] : undefined;
+  const op = cond.op;
+  if (!kind || typeof op !== "string" || !(CF_CONDITION_OPS[kind] as readonly string[]).includes(op)) return false;
+  if ("value" in cond && cond.value !== null && cond.value !== undefined && typeof cond.value !== "string") return false;
+  const value = typeof cond.value === "string" ? cond.value : null;
+  const fields = record.custom_fields;
+  const raw = isObject(fields) ? fields[cond.field.slice(3)] : undefined;
+  const actual = raw === undefined || raw === null ? null : raw;
+  const empty = actual === null || actual === "" || (Array.isArray(actual) && actual.length === 0);
+  switch (op as CfOp) {
+    case "empty":
+      return empty;
+    case "not_empty":
+      return !empty;
+    case "is_true":
+      return actual === true;
+    case "is_false":
+      return actual === null || actual === false;
+  }
+  if (kind === "choice" || kind === "text") {
+    if (op === "neq" && empty) return value !== null && value !== "";
+    if (value === null || typeof actual !== "string") return false;
+    if (op === "eq") return actual === value;
+    if (op === "neq") return actual !== value;
+    if (op === "contains") return value !== "" && fold(actual).includes(fold(value));
+    return false;
+  }
+  if (kind === "multi") {
+    if (value === null || value === "" || (actual !== null && !Array.isArray(actual))) return false;
+    const has = Array.isArray(actual) && actual.some((v) => v === value);
+    if (op === "contains") return has;
+    if (op === "not_contains") return !has;
+    return false;
+  }
+  if (kind === "number") {
+    if (value === null || !CF_NUMBER.test(value)) return false;
+    if (op === "neq" && empty) return true;
+    if (typeof actual !== "number") return false;
+    const want = Number(value);
+    switch (op) {
+      case "eq":
+        return actual === want;
+      case "neq":
+        return actual !== want;
+      case "gt":
+        return actual > want;
+      case "gte":
+        return actual >= want;
+      case "lt":
+        return actual < want;
+      case "lte":
+        return actual <= want;
+    }
+    return false;
+  }
+  if (kind === "date") {
+    if (value === null || !DAY.test(value) || typeof actual !== "string" || !DAY.test(actual)) return false;
+    if (op === "eq") return actual === value;
+    if (op === "lt") return actual < value;
+    if (op === "gt") return actual > value;
+  }
+  return false;
+}
+
 /** One item (app.automation_condition_item). */
 export function conditionItemMatch(item: unknown, records: ConditionRecords, ctx: ConditionContext, group = true): boolean {
   if (!isObject(item)) return false;
@@ -92,6 +169,10 @@ export function conditionItemMatch(item: unknown, records: ConditionRecords, ctx
   }
   const on = item.on === undefined || item.on === null ? "self" : item.on;
   if (on !== "self" && !LINKS.includes(on as ConditionLink)) return false;
+  if (typeof item.field === "string" && item.field.startsWith("cf:")) {
+    const defs = ctx.cf?.[on as keyof CfDefinitions];
+    return cfLeafMatch(records[on as keyof ConditionRecords], item, isObject(defs) ? defs[item.field.slice(3)] : undefined);
+  }
   return conditionLeafMatch(records[on as keyof ConditionRecords], item);
 }
 

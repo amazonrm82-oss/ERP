@@ -3,11 +3,13 @@
 import { Button } from "@/components/ui/button";
 import { Checkbox, Select, SelectField, TextField } from "@/components/ui/field";
 
+import { cfFieldKey, cfOpLabel, CF_NO_VALUE_OPS, CF_PREFIX, isCfKey, type CfOp } from "../cf-conditions";
 import type { ConditionLink } from "../condition-match";
 import {
   ANSWERED_CHOICES,
   ANSWERED_CONDITION,
   answeredOffered,
+  cfFieldsFor,
   countLeaves,
   fieldConditionsFor,
   HOURS_CHOICES,
@@ -49,6 +51,9 @@ export function ConditionsEditor({
 
   const leafEditor = (leaf: ConditionLeaf, label: string, change: (leaf: ConditionLeaf) => void, remove: () => void) => {
     const options = fieldConditionsFor(entity, leaf.on);
+    // AUT-15: the custom fields of the record (or the linked record) a condition may test
+    const cfFields = cfFieldsFor(entity, leaf.on, lookups.fields);
+    const cfField = isCfKey(leaf.key) ? cfFields.find((f) => f.field.key === cfFieldKey(leaf.key)) : undefined;
     const timeAllowed = !leaf.on;
     return (
       <div className="flex flex-wrap items-start gap-2">
@@ -80,7 +85,13 @@ export function ConditionsEditor({
             value={leaf.key}
             onChange={(e) => {
               const key = e.target.value;
-              change({ key, value: key === "hours" ? "in" : key === ANSWERED_CONDITION.key ? "no" : "", ...(leaf.on ? { on: leaf.on } : {}) });
+              const cf = isCfKey(key) ? cfFields.find((f) => f.field.key === cfFieldKey(key)) : undefined;
+              change({
+                key,
+                value: key === "hours" ? "in" : key === ANSWERED_CONDITION.key ? "no" : "",
+                ...(leaf.on ? { on: leaf.on } : {}),
+                ...(cf ? { op: cf.ops[0] } : {}),
+              });
             }}
           >
             {options.map((option) => (
@@ -88,6 +99,16 @@ export function ConditionsEditor({
                 {option.label}
               </option>
             ))}
+            {cfFields.length > 0 ? (
+              <optgroup label="שדות מותאמים">
+                {cfFields.map(({ field }) => (
+                  <option key={field.key} value={`${CF_PREFIX}${field.key}`}>
+                    {field.label}
+                  </option>
+                ))}
+              </optgroup>
+            ) : null}
+            {isCfKey(leaf.key) && !cfField ? <option value={leaf.key}>(שדה שהוסר)</option> : null}
             {answeredOffered(entity, leaf.on) ? <option value={ANSWERED_CONDITION.key}>{ANSWERED_CONDITION.label}</option> : null}
             {timeAllowed
               ? TIME_CONDITIONS.map((option) => (
@@ -98,6 +119,25 @@ export function ConditionsEditor({
               : null}
           </Select>
         </div>
+        {cfField ? (
+          <div className="w-full sm:w-36">
+            <Select
+              aria-label={`${label}: איך לבדוק`}
+              controlSize="sm"
+              value={leaf.op ?? cfField.ops[0]}
+              onChange={(e) => {
+                const op = e.target.value as CfOp;
+                change({ ...leaf, op, value: CF_NO_VALUE_OPS.includes(op) ? "" : leaf.value });
+              }}
+            >
+              {cfField.ops.map((op) => (
+                <option key={op} value={op}>
+                  {cfOpLabel(cfField.kind, op)}
+                </option>
+              ))}
+            </Select>
+          </div>
+        ) : null}
         <div className="min-w-40 flex-1">{valueEditor(leaf, label, (value) => change({ ...leaf, value }))}</div>
         <Button variant="ghost" size="sm" onClick={remove}>
           הסרה<span className="sr-only"> של {label}</span>
@@ -146,6 +186,31 @@ export function ConditionsEditor({
           ))}
         </fieldset>
       );
+    }
+    if (isCfKey(leaf.key)) {
+      const cf = cfFieldsFor(entity, leaf.on, lookups.fields).find((f) => f.field.key === cfFieldKey(leaf.key));
+      const op = (leaf.op ?? cf?.ops[0]) as CfOp | undefined;
+      if (!cf || !op || CF_NO_VALUE_OPS.includes(op)) return null;
+      if (cf.kind === "choice" || cf.kind === "multi") {
+        return (
+          <SelectField label={valueLabel} hideLabel value={leaf.value} onChange={(e) => set(e.target.value)} controlSize="sm">
+            <option value="">בחירה</option>
+            {cf.field.options.map((option) => (
+              <option key={option} value={option}>
+                {option}
+              </option>
+            ))}
+          </SelectField>
+        );
+      }
+      if (cf.kind === "date") {
+        return <TextField label={valueLabel} hideLabel type="date" value={leaf.value} onChange={(e) => set(e.target.value)} dir="ltr" controlSize="sm" />;
+      }
+      if (cf.kind === "number") {
+        const placeholder = cf.field.type === "currency" ? "סכום בשקלים" : cf.field.type === "duration" ? "בדקות" : "מספר";
+        return <TextField label={valueLabel} hideLabel value={leaf.value} onChange={(e) => set(e.target.value)} dir="ltr" inputMode="decimal" controlSize="sm" placeholder={placeholder} />;
+      }
+      return <TextField label={valueLabel} hideLabel value={leaf.value} onChange={(e) => set(e.target.value)} controlSize="sm" maxLength={100} />;
     }
     const option = CONDITIONS.find((c) => c.key === leaf.key);
     if (!option || option.input === "none") return null;

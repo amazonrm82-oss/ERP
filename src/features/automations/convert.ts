@@ -276,7 +276,7 @@ export function fromDbRule(
 ): BuilderInitial | null {
   const trigger = triggerOf(rule.entity, rule.triggerType, rule.triggerConfig);
   if (!trigger) return null;
-  const conditions = conditionsFromDb(rule.conditions, trigger.entity);
+  const conditions = conditionsFromDb(rule.conditions, trigger.entity, set.fields);
   const actions = rule.actions.flatMap((a): Array<Record<string, string>> => {
     switch (a.type) {
       case "create_task": {
@@ -342,12 +342,12 @@ export function fromDbRule(
       case "wait":
         return [
           Array.isArray(a.conditions)
-            ? { type: "wait_until", amount: str(a.amount), unit: str(a.unit), conditions: JSON.stringify(conditionsFromDb(a.conditions as DbConditions, trigger.entity)) }
+            ? { type: "wait_until", amount: str(a.amount), unit: str(a.unit), conditions: JSON.stringify(conditionsFromDb(a.conditions as DbConditions, trigger.entity, set.fields)) }
             : { type: "wait", amount: str(a.amount), unit: str(a.unit) },
         ];
       case "branch_if":
       case "branch_elif":
-        return [{ type: a.type, conditions: JSON.stringify(conditionsFromDb(Array.isArray(a.conditions) ? (a.conditions as DbConditions) : [], trigger.entity)) }];
+        return [{ type: a.type, conditions: JSON.stringify(conditionsFromDb(Array.isArray(a.conditions) ? (a.conditions as DbConditions) : [], trigger.entity, set.fields)) }];
       case "wait_else":
       case "wait_end":
       case "branch_else":

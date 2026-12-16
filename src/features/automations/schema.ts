@@ -5,6 +5,7 @@ import { BUSINESS_DAYS_FREE_MAX } from "@/features/calendar-days/business-days";
 import { AI_STEP_INSTRUCTIONS_MAX, AI_STEP_MODES } from "./ai-step";
 import { DEAL_NAME_MAX, NOTE_BODY_MAX } from "./create-records";
 import { DATE_DIRECTIONS, DATE_TRIGGER_MAX_DAYS } from "./date-trigger";
+import { CF_ALL_OPS } from "./cf-conditions";
 import { LINKS } from "./condition-match";
 import { countLeaves, knownConditionKey, MAX_CONDITION_ITEMS, MAX_CONDITION_LEAVES, MAX_GROUP_ITEMS, type ConditionItem } from "./conditions";
 import { CONDITIONS, PREPARE_DOCUMENT_TYPES, TASK_TYPES, TRIGGERS } from "./definitions";
@@ -21,6 +22,8 @@ const conditionLeaf = z.object({
   key: z.string().refine(knownConditionKey),
   value: z.string().max(100).optional(),
   on: z.enum(LINKS).optional(),
+  // AUT-15: a custom field condition's operator
+  op: z.enum(CF_ALL_OPS).optional(),
 });
 
 // AUT-05: a list of conditions (the rule's own "if", and AUT-10's branch and until-wait conditions)
