@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { addMember, asAdmin, asService, asUser, closePool, count, createOrg, createUser, pgError, type Query } from "./helpers";
+import { addMember, asAdmin, asService, assertSafeTestUrl, asUser, closePool, count, createOrg, createUser, pgError, TEST_DB_URL, type Query } from "./helpers";
 
 afterAll(closePool);
 
@@ -19,7 +19,7 @@ type U = { id: string; email: string };
 // needs a fresh independent review.
 const PINS: Record<string, string> = {
   "app.recurring_charge_end": "a1158533e364163bf156533f55e0ee1f",
-  "app.recurring_charge_failure": "da1dd2641603ea94f3dc989c044f070b",
+  "app.recurring_charge_failure": "8bae747381bf652e79cb66bbba6a5ab6",
   "app.recurring_charge_job_row": "98095ee5b6b36633dc6639c984734e6c",
   "app.recurring_charge_job_setup": "4c83885eb70b2b04a03814c717d63961",
   "app.recurring_charge_live_job": "6c2c09a19f69715bcb262f79c546d135",
@@ -28,16 +28,24 @@ const PINS: Record<string, string> = {
   "app.recurring_charge_page_keep": "8a00556dfef9ed33ab8c9bebf8bca39f",
   "app.recurring_charge_page_ok": "204fae86d5dd48a6855a114bd7eeda38",
   "app.recurring_charge_page_open": "d637728a150098eb5638d9bb5ea21822",
-  "app.recurring_charge_paid": "1fa8592476210497d46801ddf7aa7cf3",
+  "app.recurring_charge_paid": "5d23c2c4af7f81ed4c9d42a992d79d63",
   "app.recurring_charge_provider_usable": "6993880a0d776232285db340008f834c",
   "app.recurring_token_bound": "5cc57a692da08ba43f76a3cba11361d8",
   "public.recurring_charge_claim": "3cb90aa82d293cb6d6f630c100ae028c",
-  "public.recurring_charge_record": "be1690ace1542dd828e464e05e6bf69b",
-  "public.recurring_charge_webhook": "1c8a17489b9530621a7dc6f6c448283f",
+  "public.recurring_charge_record": "80d01a78704814960db9479fdd4797fd",
+  "public.recurring_charge_webhook": "790b26a45261f886a2482d809ff87085",
   "app.recurring_charge_worker_asked": "b376f86f61188d7d6e4b3cb906f47a41",
   "app.recurring_charge_auto_on": "e378041fe3340cff607b7b18d838be01",
   "app.recurring_cycle_settled": "0eadf776a88e4f712eeedea786ea319f",
-  "app.recurring_cycle_issue_document": "875292fe7a799c361cfe4c89f3488603",
+  "app.recurring_cycle_issue_document": "be189a4d8e8333ad0f5d168b73f5125c",
+};
+
+// Delta review 1, 4, 5: the people's stop and close and the upkeep's stale sweep, on the money path too (a change needs a fresh
+// review); granted as their own comments say (stop's definer and close to authenticated, the sweep to no role)
+const PEOPLE_PINS: Record<string, string> = {
+  "app.recurring_charge_stop_cycle": "7b5950521536b5d00a20d3bba1737edc",
+  "public.recurring_charge_close": "dbad70877ff3b186aaccac644194b67f",
+  "app.recurring_charges_mark_stale": "a48fddd158baff022ba4f4c3243d5504",
 };
 
 const SECRET = "recurring-test-binding-secret-0123456789";
@@ -121,8 +129,11 @@ describe("automatic charge of recurring billings (SUB-06..SUB-09)", () => {
     asAdmin((q) => count(q, "select 1 from public.notifications where organization_id = $1 and title = $2", [org, title]));
 
   /** a person asks for the hosted card page; the worker makes it; the customer saves a card (a signed, bound webhook) */
+  let saves = 0;
   const saveCard = async (id: string, opts: { last4?: string; month?: number; year?: number } = {}) => {
-    const setup = await asUser(owner.id, async (q) =>
+    // spread over the payment recorders (each person asks for at most 30 pages an hour)
+    const by = [owner, admin, manager][saves++ % 3];
+    const setup = await asUser(by.id, async (q) =>
       (await one<{ r: { setup_id: string } }>(q, "select public.recurring_charge_setup_begin($1, $2, gen_random_uuid(), 'fake') as r", [org, id])).r.setup_id,
     );
     const job = await asAdmin(async (q) => (await one<{ job_id: string }>(q, "select job_id from app.recurring_charge_setups where id = $1", [setup])).job_id);
@@ -198,6 +209,23 @@ describe("automatic charge of recurring billings (SUB-06..SUB-09)", () => {
     for (const r of rows) {
       expect(r.authenticated, r.name).toBe(false);
       expect(r.service, r.name).toBe(r.name.startsWith("public."));
+    }
+    const people = await asAdmin(async (q) =>
+      (
+        await q<{ name: string; md5: string; service: boolean; authenticated: boolean }>(
+          `select n.nspname || '.' || p.proname as name, md5(replace(pg_get_functiondef(p.oid), chr(13), '')) as md5,
+                  has_function_privilege('service_role', p.oid, 'execute') as service,
+                  has_function_privilege('authenticated', p.oid, 'execute') as authenticated
+             from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+            where n.nspname || '.' || p.proname = any($1)`,
+          [Object.keys(PEOPLE_PINS)],
+        )
+      ).rows,
+    );
+    expect(Object.fromEntries(people.map((r) => [r.name, r.md5]))).toEqual(PEOPLE_PINS);
+    for (const r of people) {
+      if (r.name.startsWith("app.")) expect(r.service, r.name).toBe(false);
+      expect(r.authenticated, r.name).toBe(r.name !== "app.recurring_charges_mark_stale");
     }
     expect(await asAdmin(async (q) => (await one<{ k: string[] }>(q, "select app.job_kinds() as k")).k)).toContain("recurring.charge");
     const ok = (payload: unknown) => asAdmin(async (q) => (await one<{ ok: boolean }>(q, "select app.job_payload_ok('recurring.charge', $1) as ok", [JSON.stringify(payload)])).ok);
@@ -346,7 +374,10 @@ describe("automatic charge of recurring billings (SUB-06..SUB-09)", () => {
     const task = await asAdmin(async (q) => one<{ owner_id: string; description: string; contact_id: string }>(q, "select owner_id, description, contact_id from public.tasks where id = $1", [rows[0].task_id]));
     expect(task.owner_id).toBe(member.id);
     expect(task.contact_id).toBe(contact);
-    expect(task.description).toContain(`https://pay.fake-payments.invalid/card/${page.setup_id}`);
+    // delta review 7: the customer's page is never written into the task (nor so into the audit log); it is on the billing page
+    expect(task.description).not.toContain("https://");
+    expect(task.description).toContain("בדף החיוב החוזר");
+    expect(await asAdmin((q) => count(q, "select 1 from public.audit_log where organization_id = $1 and changes::text like $2", [org, `%${page.setup_id}%`]))).toBe(0);
     // handled once: the same record again changes nothing
     expect(await record(c.job_id, l, { mode: "page", setup_id: page.setup_id, ok: true, hosted_url: "https://pay.fake-payments.invalid/x" })).toEqual({ status: "failed" });
     expect(await charges(id)).toHaveLength(2);
@@ -673,5 +704,255 @@ describe("automatic charge of recurring billings (SUB-06..SUB-09)", () => {
     await record(oc.job_id, ol, { mode: "page", setup_id: (answer.page as { setup_id: string }).setup_id, ok: false, code: "timeout" });
     expect(await charges(other)).toHaveLength(1);
     expect(await notices("החיוב האוטומטי לא ינוסה שוב")).toBe(before + 2);
+  });
+  // ---------------------------------------------------------------------------------------------------------------------
+  // Delta review fixes (1-9)
+  // ---------------------------------------------------------------------------------------------------------------------
+  const cycleOf = (chargeId: string) => asAdmin(async (q) => (await one<{ c: string }>(q, "select cycle_id as c from public.recurring_charges where id = $1", [chargeId])).c);
+
+  it("delta 1: stop judges the job from a locked row: running = busy, tried = unrecorded, untried = cancelled", async () => {
+    const id = await billing({ amount: 90_000 });
+    await saveCard(id);
+    await due(id);
+    await runJob();
+    const [c] = await charges(id);
+    const cycle = await cycleOf(c.id);
+    // the worker's claim_jobs committed: running (attempt 1) -> refused, nothing changed
+    await lease(c.job_id, 1);
+    expect((await pgError(asUser(manager.id, (q) => q("select public.recurring_charge_stop($1, $2)", [org, cycle])))).hint).toBe("recurring_charge:busy");
+    expect((await charges(id))[0].status).toBe("pending");
+    // the try was made and the lease ran out (queued again with attempts 1): it may have reached the provider -> unrecorded
+    await asAdmin((q) => q("update app.jobs set status = 'queued', lease_id = null, locked_until = null where id = $1", [c.job_id]));
+    expect(await asUser(manager.id, async (q) => (await one<{ r: { stopped: number } }>(q, "select public.recurring_charge_stop($1, $2) as r", [org, cycle])).r.stopped)).toBe(1);
+    expect((await charges(id))[0]).toMatchObject({ status: "unrecorded", error_code: "collected_by_hand" });
+  });
+
+  it("delta 1: a stop waits for a claim that holds the job row, then sees it running and refuses", async () => {
+    const id = await billing({ amount: 90_100 });
+    await saveCard(id);
+    await due(id);
+    await runJob();
+    const [c] = await charges(id);
+    const cycle = await cycleOf(c.id);
+    // an open transaction holds the job row (as claim_jobs does while it leases it) and commits it running afterwards
+    const { Client } = await import("pg");
+    assertSafeTestUrl(TEST_DB_URL);
+    const holder = new Client({ connectionString: TEST_DB_URL });
+    await holder.connect();
+    try {
+      await holder.query("begin");
+      await holder.query("select 1 from app.jobs where id = $1 for update", [c.job_id]);
+      const stopping = pgError(asUser(manager.id, (q) => q("select public.recurring_charge_stop($1, $2)", [org, cycle])));
+      await new Promise((r) => setTimeout(r, 300));
+      await holder.query("update app.jobs set status = 'running', lease_id = gen_random_uuid(), locked_until = now() + interval '5 minutes', attempts = 1 where id = $1", [c.job_id]);
+      await holder.query("commit");
+      expect((await stopping).hint).toBe("recurring_charge:busy");
+    } finally {
+      await holder.end();
+    }
+    expect((await charges(id))[0].status).toBe("pending");
+  });
+
+  it("delta 1: the provider's money for a stopped charge is never dropped: unrecorded, its id kept, the owners told once", async () => {
+    const id = await billing({ amount: 90_200 });
+    await saveCard(id);
+    await due(id);
+    await runJob();
+    const [c] = await charges(id);
+    const l = await lease(c.job_id);
+    expect(await claim(c.job_id, l)).toMatchObject({ mode: "charge" });
+    // the charge ends meanwhile (as a stop that raced the claim would leave it)
+    await asAdmin((q) => q("update public.recurring_charges set status = 'cancelled', error_code = 'collected_by_hand', finished_at = now() where id = $1", [c.id]));
+    const before = await notices("חיוב אוטומטי עבר אחרי שנעצר");
+    expect(await record(c.job_id, l, { mode: "charge", ok: true, provider_payment_id: "fake_after_stop" })).toEqual({ status: "unrecorded", code: "charged_after_stop" });
+    expect(await record(c.job_id, l, { mode: "charge", ok: true, provider_payment_id: "fake_after_stop" })).toEqual({ status: "unrecorded", code: "charged_after_stop" });
+    const row = await asAdmin(async (q) => one<{ status: string; error_code: string; provider_payment_id: string; provider_reported: string }>(q, "select status, error_code, provider_payment_id, provider_reported from public.recurring_charges where id = $1", [c.id]));
+    expect(row).toEqual({ status: "unrecorded", error_code: "charged_after_stop", provider_payment_id: "fake_after_stop", provider_reported: "charged" });
+    expect(await notices("חיוב אוטומטי עבר אחרי שנעצר")).toBe(before + 2);
+    // delta 4: closed as charged on a cycle already settled: recorded, and the double charge is told with a task
+    const cycle = await cycleOf(c.id);
+    await asAdmin((q) => q("insert into app.recurring_cycle_stops (organization_id, cycle_id, billing_id) values ($1, $2, $3)", [org, cycle, id]));
+    const doubles = await notices("ייתכן שהלקוח חויב פעמיים");
+    expect(await asUser(owner.id, async (q) => (await one<{ r: { status: string } }>(q, "select public.recurring_charge_close($1, $2, 'charged') as r", [org, c.id])).r.status)).toBe("paid");
+    expect(await notices("ייתכן שהלקוח חויב פעמיים")).toBe(doubles + 2);
+    expect(await asAdmin((q) => count(q, "select 1 from public.tasks where organization_id = $1 and title like 'בדיקת חיוב כפול:%' and description like '%יש לשקול החזר%'", [org]))).toBe(1);
+  });
+
+  it("delta 4: closing as charged a cycle that was not settled tells no double charge", async () => {
+    const id = await billing({ amount: 90_300 });
+    await saveCard(id);
+    await due(id);
+    await runJob();
+    const [c] = await charges(id);
+    const l = await lease(c.job_id, 2);
+    await claim(c.job_id, l);
+    await record(c.job_id, l, { mode: "charge", ok: false, code: "x", final: true });
+    const doubles = await notices("ייתכן שהלקוח חויב פעמיים");
+    await asUser(owner.id, (q) => q("select public.recurring_charge_close($1, $2, 'charged')", [org, c.id]));
+    expect(await notices("ייתכן שהלקוח חויב פעמיים")).toBe(doubles);
+  });
+
+  it("delta 2: a paid charge with no document setting makes the rep's task to issue the receipt, and tells the owners", async () => {
+    const id = await billing({ amount: 90_400 });
+    await saveCard(id);
+    await due(id);
+    await runJob();
+    const [c] = await charges(id);
+    const before = await notices("לא הופק מסמך לתשלום של חיוב אוטומטי");
+    const l = await lease(c.job_id);
+    await claim(c.job_id, l);
+    expect(await record(c.job_id, l, { mode: "charge", ok: true, provider_payment_id: "fake_nodoc" })).toEqual({ status: "paid" });
+    expect(await notices("לא הופק מסמך לתשלום של חיוב אוטומטי")).toBe(before + 2);
+    const task = await asAdmin(async (q) => one<{ owner_id: string; n: string }>(q, "select owner_id, count(*) over () as n from public.tasks where organization_id = $1 and title = $2", [org, "להפיק קבלה / חשבונית מס קבלה לתשלום של 904.00 ש\"ח"]));
+    expect(task).toMatchObject({ owner_id: member.id, n: "1" });
+  });
+
+  it("delta 2: a document that cannot be asked for now waits for the sweep with the cycle's task; a refused one makes the rep's task", async () => {
+    await asAdmin((q) => q("insert into app.settings (key, value) values ('invoice_provider_fake', 'on') on conflict (key) do update set value = excluded.value"));
+    await asUser(owner.id, (q) => q("select public.invoice_provider_connect($1, 'fake')", [org]));
+    await asUser(owner.id, (q) => q("update public.org_document_settings set recurring_cycle_document = 'tax_invoice' where organization_id = $1", [org]));
+    try {
+      // the provider not usable now: unavailable -> a retry row and the cycle's task
+      const id = await billing({ amount: 90_500 });
+      await saveCard(id);
+      await due(id);
+      await runJob();
+      const [c] = await charges(id);
+      const cycle = await cycleOf(c.id);
+      await asAdmin((q) => q("update app.settings set value = 'off' where key = 'invoice_provider_fake'"));
+      const l = await lease(c.job_id);
+      await claim(c.job_id, l);
+      expect(await record(c.job_id, l, { mode: "charge", ok: true, provider_payment_id: "fake_wait" })).toEqual({ status: "paid" });
+      expect(await asAdmin((q) => count(q, "select 1 from app.recurring_cycle_document_retries where cycle_id = $1 and done_at is null", [cycle]))).toBe(1);
+      expect(await asAdmin((q) => count(q, "select 1 from public.recurring_billing_cycles c join public.tasks t on t.id = c.task_id where c.id = $1 and t.status = 'open'", [cycle]))).toBe(1);
+      await asAdmin((q) => q("update app.settings set value = 'on' where key = 'invoice_provider_fake'"));
+      // the sweep asks with the cycle's frozen figures and the payment
+      await asAdmin((q) => q("update app.recurring_cycle_document_retries set next_at = now() where cycle_id = $1", [cycle]));
+      await asAdmin((q) => q("select app.retry_server_documents()"));
+      expect(await asAdmin((q) => count(q, "select 1 from app.invoice_issue_requests where source ->> 'kind' = 'recurring_cycle' and source ->> 'id' = $1", [cycle]))).toBe(1);
+
+      // refused by the provider path (the contact has nothing the invoice needs? use a cycle whose figures cannot match)
+      const other = await billing({ amount: 90_600 });
+      await saveCard(other);
+      await due(other);
+      await runJob();
+      const [oc] = await charges(other);
+      // the charge was made for another amount than the cycle's (the cycle's figures changed): refused, the rep's task
+      await asAdmin((q) => q("update public.recurring_charges set amount_agorot = 90700 where id = $1", [oc.id]));
+      const before = await notices("לא הופק מסמך לתשלום של חיוב אוטומטי");
+      const ol = await lease(oc.job_id);
+      await claim(oc.job_id, ol);
+      expect(await record(oc.job_id, ol, { mode: "charge", ok: true, provider_payment_id: "fake_mismatch" })).toEqual({ status: "paid" });
+      const ocycle = await cycleOf(oc.id);
+      expect(await asAdmin((q) => count(q, "select 1 from app.invoice_issue_requests where source ->> 'kind' = 'recurring_cycle' and source ->> 'id' = $1", [ocycle]))).toBe(0);
+      expect(await notices("לא הופק מסמך לתשלום של חיוב אוטומטי")).toBe(before + 2);
+      expect(await asAdmin((q) => count(q, "select 1 from public.tasks where organization_id = $1 and title like 'להפיק קבלה / חשבונית מס קבלה לתשלום של 907.00%' and description like '%לא תאם%'", [org]))).toBe(1);
+    } finally {
+      await asAdmin((q) => q("update app.settings set value = 'on' where key = 'invoice_provider_fake'"));
+      await asUser(owner.id, (q) => q("update public.org_document_settings set recurring_cycle_document = 'none' where organization_id = $1", [org]));
+    }
+  });
+
+  it("delta 3: the receipt is the cycle's frozen money, not the billing's lines as they are now", async () => {
+    await asAdmin((q) => q("insert into app.settings (key, value) values ('invoice_provider_fake', 'on') on conflict (key) do update set value = excluded.value"));
+    await asUser(owner.id, (q) => q("select public.invoice_provider_connect($1, 'fake')", [org]));
+    await asUser(owner.id, (q) => q("update public.org_document_settings set recurring_cycle_document = 'tax_invoice' where organization_id = $1", [org]));
+    try {
+      const id = await billing({ amount: 12_345 });
+      await saveCard(id);
+      await due(id);
+      await runJob();
+      const [c] = await charges(id);
+      const cycle = await cycleOf(c.id);
+      // the billing's lines change after the cycle was made
+      await asUser(owner.id, (q) => q("update public.recurring_billing_lines set unit_price_agorot = 99_999, description = 'מחיר חדש' where billing_id = $1", [id]));
+      const l = await lease(c.job_id);
+      await claim(c.job_id, l);
+      expect(await record(c.job_id, l, { mode: "charge", ok: true, provider_payment_id: "fake_frozen" })).toEqual({ status: "paid" });
+      const req = await asAdmin(async (q) =>
+        one<{ total: string; lines: { description: string; unit_price_agorot: number; quantity: number }[] }>(q, "select payload -> 'totals' ->> 'total_agorot' as total, payload -> 'lines' as lines from app.invoice_issue_requests where source ->> 'kind' = 'recurring_cycle' and source ->> 'id' = $1", [cycle]),
+      );
+      expect(req.total).toBe("12345");
+      expect(req.lines).toHaveLength(1);
+      expect(req.lines[0].unit_price_agorot).toBe(12_345);
+      expect(req.lines[0].description).toContain("חיוב חוזר: מנוי חודשי");
+      expect(req.lines[0].description).not.toContain("מחיר חדש");
+
+      // a taxable cycle, prices with VAT and before VAT: one line whose totals equal the cycle's net, VAT and total
+      for (const gross of [true, false]) {
+        const t = await billing({ amount: 11_800 });
+        await asUser(owner.id, (q) => q("update public.recurring_billing_lines set vat_exempt = false where billing_id = $1", [t]));
+        await asAdmin(async (q) => {
+          await q("select set_config('app.recurring_billing_server', $1, true)", [org]);
+          await q("update public.recurring_billings set prices_include_vat = $2 where id = $1", [t, gross]);
+        });
+        await saveCard(t);
+        await due(t);
+        await runJob();
+        const [tc] = await charges(t);
+        const tcycle = await cycleOf(tc.id);
+        const figures = await asAdmin(async (q) => one<{ net: string; vat: string; total: string }>(q, "select net_agorot as net, vat_agorot as vat, total_agorot as total from public.recurring_billing_cycles where id = $1", [tcycle]));
+        expect(Number(figures.vat)).toBeGreaterThan(0);
+        const tl = await lease(tc.job_id);
+        await claim(tc.job_id, tl);
+        expect(await record(tc.job_id, tl, { mode: "charge", ok: true, provider_payment_id: `fake_tax_${gross}` })).toEqual({ status: "paid" });
+        const treq = await asAdmin(async (q) =>
+          one<{ totals: { net_agorot: number; vat_agorot: number; total_agorot: number }; n: number }>(q, "select payload -> 'totals' as totals, jsonb_array_length(payload -> 'lines') as n from app.invoice_issue_requests where source ->> 'kind' = 'recurring_cycle' and source ->> 'id' = $1", [tcycle]),
+        );
+        expect(treq.n, String(gross)).toBe(1);
+        expect(treq.totals, String(gross)).toMatchObject({ net_agorot: Number(figures.net), vat_agorot: Number(figures.vat), total_agorot: Number(figures.total) });
+      }
+    } finally {
+      await asUser(owner.id, (q) => q("update public.org_document_settings set recurring_cycle_document = 'none' where organization_id = $1", [org]));
+    }
+  });
+
+  it("delta 5: a job tried once and then stranded in the queue ends unrecorded (job_stalled) and is refused", async () => {
+    const id = await billing({ amount: 90_800 });
+    await saveCard(id);
+    await due(id);
+    await runJob();
+    const [c] = await charges(id);
+    await asAdmin((q) => q("update app.jobs set status = 'failed', attempts = 1, next_run_at = now() - interval '7 hours' where id = $1", [c.job_id]));
+    await asAdmin((q) => q("select app.recurring_charges_mark_stale()"));
+    expect((await charges(id))[0]).toMatchObject({ status: "unrecorded", error_code: "job_stalled" });
+    expect(await asAdmin(async (q) => (await one<{ s: string }>(q, "select status as s from app.jobs where id = $1", [c.job_id])).s)).toBe("refused");
+  });
+
+  it("delta 6: a first failure with no next try never says it will try again", async () => {
+    const id = await billing({ amount: 90_951 });
+    await saveCard(id);
+    await due(id);
+    await runJob();
+    const failedBefore = await notices("חיוב אוטומטי נכשל");
+    const stoppedBefore = await notices("החיוב האוטומטי לא ינוסה שוב");
+    const [c] = await charges(id);
+    const l = await lease(c.job_id);
+    await claim(c.job_id, l);
+    await asUser(manager.id, (q) => q("select public.recurring_charge_set_enabled($1, $2, false)", [org, id]));
+    const answer = await record(c.job_id, l, { mode: "charge", ok: false, code: "card_declined", final: true });
+    await record(c.job_id, l, { mode: "page", setup_id: (answer.page as { setup_id: string }).setup_id, ok: false, code: "timeout" });
+    expect(await notices("חיוב אוטומטי נכשל")).toBe(failedBefore);
+    expect(await notices("החיוב האוטומטי לא ינוסה שוב")).toBe(stoppedBefore + 2);
+    const task = await asAdmin(async (q) => (await one<{ d: string }>(q, "select t.description as d from public.recurring_charges r join public.tasks t on t.id = r.task_id where r.id = $1", [c.id])).d);
+    expect(task).toContain("לא ינוסה שוב");
+    expect(task).not.toContain("ננסה");
+  });
+
+  it("delta 8: a card saved on a server page never switches the charge back on against a person's switch-off", async () => {
+    const id = await billing({ amount: 91_051 });
+    await saveCard(id);
+    await due(id);
+    await runJob();
+    const [c] = await charges(id);
+    const l = await lease(c.job_id);
+    await claim(c.job_id, l);
+    // switched off before the decline (so before the server's page was made)
+    await asUser(manager.id, (q) => q("select public.recurring_charge_set_enabled($1, $2, false)", [org, id]));
+    const answer = await record(c.job_id, l, { mode: "charge", ok: false, code: "card_declined", final: true });
+    const setup = (answer.page as { setup_id: string }).setup_id;
+    await record(c.job_id, l, { mode: "page", setup_id: setup, ok: true, hosted_url: `https://pay.fake-payments.invalid/card/${setup}` });
+    expect((await webhook({ event_id: `ev8_${setup}`, type: "token.saved", reference: setup, organization_id: org, token: { ciphertext: CIPHER, last4: "5555", exp_month: 10, exp_year: 2037, binding: await bind(setup, "5555", 10, 2037) } })).status).toBe("recorded");
+    expect(await asAdmin(async (q) => one<{ enabled: boolean; card_last4: string }>(q, "select enabled, card_last4 from public.recurring_charge_methods where billing_id = $1", [id]))).toEqual({ enabled: false, card_last4: "5555" });
   });
 });

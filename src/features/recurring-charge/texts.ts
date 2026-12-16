@@ -17,17 +17,21 @@ export const CHARGE_STATUS_TONE: Record<string, "neutral" | "success" | "warning
 };
 
 /**
- * SUB-08 (review 1): the cycles whose automatic tries a payment recorder may still stop after collecting by hand: a charge
- * waits, or the latest try failed with tries left; never a cycle already paid or stopped.
+ * SUB-08 (review 1, delta review 9): the cycles whose automatic tries a payment recorder may still stop after collecting by
+ * hand: only while there is something to stop, a charge that waits, or a declined try whose failure is not handled yet (its
+ * next try may still be opened); never a cycle already paid or stopped, nor one whose tries already ended.
  */
-export function stoppableCycles(charges: readonly { cycleId: string; attempt: number; status: string; errorCode: string | null; runOn: string }[]): { cycleId: string; runOn: string }[] {
+export function stoppableCycles(
+  charges: readonly { cycleId: string; attempt: number; status: string; errorCode: string | null; runOn: string; failureHandled?: boolean }[],
+): { cycleId: string; runOn: string }[] {
   const byCycle = new Map<string, typeof charges[number][]>();
   for (const c of charges) byCycle.set(c.cycleId, [...(byCycle.get(c.cycleId) ?? []), c]);
   const out: { cycleId: string; runOn: string }[] = [];
   for (const [cycleId, list] of byCycle) {
     if (list.some((c) => c.status === "paid" || c.errorCode === "collected_by_hand" || c.errorCode === "cycle_settled")) continue;
     const latest = list.reduce((a, b) => (b.attempt > a.attempt ? b : a));
-    if (list.some((c) => c.status === "pending") || (latest.status === "failed" && latest.attempt < 4)) {
+    const retryOpen = latest.status === "failed" && latest.attempt < 4 && latest.failureHandled === false;
+    if (list.some((c) => c.status === "pending") || retryOpen) {
       const first = list.reduce((a, b) => (b.attempt < a.attempt ? b : a));
       out.push({ cycleId, runOn: first.runOn });
     }

@@ -157,8 +157,8 @@ describe("SUB-07/08: texts", () => {
     expect([1, 2, 3, 4].map(attemptText)).toEqual(["חיוב המחזור", "ניסיון חוזר (יום 1)", "ניסיון חוזר (יום 3)", "ניסיון חוזר (יום 7)"]);
   });
 
-  it("offers to stop the tries of a cycle still waiting or failed with tries left, never a paid or stopped one", () => {
-    const c = (cycleId: string, attempt: number, status: string, errorCode: string | null = null) => ({ cycleId, attempt, status, errorCode, runOn: "2026-12-01" });
+  it("offers to stop the tries only while a charge waits or a decline's next try may still open, never a paid or stopped one", () => {
+    const c = (cycleId: string, attempt: number, status: string, errorCode: string | null = null, failureHandled = true) => ({ cycleId, attempt, status, errorCode, runOn: "2026-12-01", failureHandled });
     expect(
       stoppableCycles([
         c("a", 1, "pending"),
@@ -167,9 +167,13 @@ describe("SUB-07/08: texts", () => {
         c("c", 1, "failed"),
         c("c", 2, "paid"),
         c("d", 1, "cancelled", "collected_by_hand"),
-        c("e", 4, "failed"),
+        c("e", 4, "failed", null, false),
+        // a decline handled with no next try opened (switched off, card expired): nothing to stop
         c("f", 1, "failed"),
+        // a decline not handled yet: its next try may still be opened
+        c("g", 1, "failed", "card_declined", false),
+        c("h", 2, "cancelled", "job_stalled"),
       ]).map((s) => s.cycleId),
-    ).toEqual(["a", "b", "f"]);
+    ).toEqual(["a", "b", "g"]);
   });
 });

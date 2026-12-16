@@ -15,7 +15,10 @@
 --   - A charge whose job died or was refused before it recorded anything: refused on the first try = cancelled (nothing
 --     reached the provider; the rep gets a task to collect by hand), else unrecorded (it may have reached the provider; told
 --     to the owners and admins, closed by hand). As BIL-04's app.billing_mark_stale. Review 4: a charge whose job is still
---     queued and untried 6 hours after it was due (no worker takes the kind) is cancelled with the rep's task, its job ended.
+--     queued and untried 6 hours after it was due (no worker takes the kind) is cancelled with the rep's task, its job ended;
+--     delta review 5: one tried and then stranded in the queue 6 hours ends unrecorded (job_stalled), its job ended.
+-- * Delta review: the stop locks the cycle's job rows before its charges and judges them from the locked rows; closing an
+--   unknown charge as charged on a cycle already settled tells the owners and admins of a double charge, with a rep's task.
 --   - SUB-09 (lead's choice, owner question pending): from 08:00 in the business's zone, for active billings of writable
 --     businesses with `recurring_billing`, ONE `system` notice to the active owners and admins and ONE task for the billing's
 --     rep, once per billing, kind and date (app.recurring_billing_notices):
@@ -277,6 +280,8 @@ set search_path = ''
 as $$
 declare
   v_c public.recurring_charges;
+  v_settled boolean;
+  v_amount text;
 begin
   if auth.uid() is null or not app.is_admin(p_org) then
     raise exception 'not permitted' using errcode = '42501';
@@ -294,9 +299,23 @@ begin
   if not app.org_writable(p_org) then
     raise exception 'the business is read only' using errcode = 'P0001', hint = 'recurring_charge:closed';
   end if;
+  -- delta review 4: judged BEFORE the payment is recorded (the charge itself is not paid yet, so it does not count)
+  v_settled := app.recurring_cycle_settled(p_org, v_c.cycle_id);
   update public.recurring_charges r set closed_by = auth.uid(), closed_at = now(), close_outcome = p_outcome where r.id = v_c.id;
   if p_outcome = 'charged' then
     perform app.recurring_charge_paid(v_c.id, v_c.provider_payment_id);
+    -- the cycle was already paid, collected by hand or ended: the money is recorded, and a double charge is told
+    if v_settled then
+      v_amount := to_char(v_c.amount_agorot / 100.0, 'FM999,999,990.00') || ' ש"ח';
+      perform app.recurring_charge_notice(p_org, 'ייתכן שהלקוח חויב פעמיים',
+        'חיוב אוטומטי של ' || v_amount || ' נסגר כ"חויב" במחזור שכבר שולם, נגבה ידנית או טופל. הלקוח חויב פעמיים, יש לשקול'
+        || ' החזר. לנציג נוצרה משימה לבדוק.');
+      perform app.recurring_charge_task(p_org, v_c.billing_id,
+        'בדיקת חיוב כפול: ' || coalesce((select b.name from public.recurring_billings b
+                                         where b.organization_id = p_org and b.id = v_c.billing_id), 'חיוב חוזר'),
+        'חיוב אוטומטי של ' || v_amount || ' נרשם כתשלום במחזור שכבר שולם, נגבה ידנית או טופל. הלקוח חויב פעמיים, יש לשקול'
+        || ' החזר: לבדוק מול הלקוח ומול ספק הסליקה, ואם צריך לבצע החזר מדף התשלום.');
+    end if;
   else
     update public.recurring_charges r set status = 'failed', finished_at = coalesce(r.finished_at, now()) where r.id = v_c.id;
     -- review 8: the next tries count from the day of the close
@@ -330,6 +349,13 @@ declare
   v_status text;
   v_code text;
   v_paid uuid;
+  v_paid_amount bigint;
+  v_rate integer;
+  v_desc text;
+  v_gross boolean;
+  v_try jsonb;
+  v_calc jsonb;
+  v_mismatch boolean := false;
 begin
   -- final: the business is cancelled or deleted, the setting is off, or the cycle no longer waits (handled, or its billing
   -- not active)
@@ -386,6 +412,8 @@ begin
       join public.companies co on co.organization_id = c.organization_id and co.id = c.company_id and co.deleted_at is null
      where c.organization_id = p_org and c.id = v_contact;
   end if;
+  v_gross := v_b.prices_include_vat;
+  if v_paid is null then
   -- the billing's lines; a percentage discount in agorot by app.document_totals' own half-up rounding
   select coalesce(jsonb_agg(jsonb_build_object(
            'description', left(btrim(l.description), 500), 'quantity', l.quantity, 'unit_price_agorot', l.unit_price_agorot,
@@ -399,15 +427,64 @@ begin
            order by l.position, l.id), '[]'::jsonb)
     into v_lines
     from public.recurring_billing_lines l where l.organization_id = p_org and l.billing_id = v_b.id;
+  else
+    -- delta review 3: after an automatic charge the document is the money charged, built from the cycle's own frozen figures
+    -- (net, VAT, rate, total), never from the billing's lines as they are now: ONE line naming the billing and the period,
+    -- in the form whose totals (app.document_totals, the issue request's own rule, at the rate of the document's day) equal
+    -- the cycle's exactly, and the payment's amount. Otherwise refused (code amount_mismatch): the payer's task says so.
+    select p.amount_agorot into v_paid_amount from public.payments p where p.organization_id = p_org and p.id = v_paid;
+    v_desc := left(btrim(regexp_replace('חיוב חוזר: ' || coalesce(v_b.name, '') || ' · ' || to_char(v_cycle.cycle_on, 'DD/MM/YYYY')
+                                        || ' - ' || to_char(v_cycle.period_end, 'DD/MM/YYYY'), '[[:cntrl:]]+', ' ', 'g')), 500);
+    v_rate := case when v_type = 'receipt' then 0
+                   else app.org_document_vat_rate(p_org, (now() at time zone app.intake_zone(
+                          (select o.timezone from public.organizations o where o.id = p_org)))::date) end;
+    v_mismatch := true;
+    if v_rate is not null then
+      for v_try in
+        select x from jsonb_array_elements(case
+          -- a receipt is the money received; a cycle with no VAT is one exempt line of its total
+          when v_rate = 0 or v_cycle.vat_agorot = 0 then
+            jsonb_build_array(jsonb_build_object('gross', false, 'line', jsonb_build_object(
+              'description', v_desc, 'quantity', 1, 'unit_price_agorot', v_cycle.total_agorot, 'discount_agorot', 0,
+              'vat_exempt', v_rate > 0)))
+          -- a taxable cycle: its net before VAT, else its total with VAT included
+          else jsonb_build_array(
+            jsonb_build_object('gross', false, 'line', jsonb_build_object(
+              'description', v_desc, 'quantity', 1, 'unit_price_agorot', v_cycle.net_agorot, 'discount_agorot', 0, 'vat_exempt', false)),
+            jsonb_build_object('gross', true, 'line', jsonb_build_object(
+              'description', v_desc, 'quantity', 1, 'unit_price_agorot', v_cycle.total_agorot, 'discount_agorot', 0, 'vat_exempt', false)))
+          end) x
+      loop
+        v_calc := app.document_totals(jsonb_build_array(v_try -> 'line'), v_rate, (v_try ->> 'gross')::boolean);
+        if (v_calc ->> 'total_agorot')::bigint = v_cycle.total_agorot
+           and (v_calc ->> 'total_agorot')::bigint = v_paid_amount
+           and (v_type = 'receipt'
+                or ((v_calc ->> 'vat_agorot')::bigint = v_cycle.vat_agorot
+                    and (v_calc ->> 'net_total_agorot')::bigint = v_cycle.net_agorot
+                    and (v_cycle.vat_agorot = 0 or v_cycle.vat_rate_bp = v_rate))) then
+          v_lines := jsonb_build_array(v_try -> 'line');
+          v_gross := (v_try ->> 'gross')::boolean;
+          v_mismatch := false;
+          exit;
+        end if;
+      end loop;
+    end if;
+  end if;
 
+  if v_mismatch then
+    perform set_config('app.recurring_document_refusal', 'amount_mismatch', true);
+    raise warning 'crm-recurring-billings: cycle % document not made (amount_mismatch)', p_cycle;
+    v_res := jsonb_build_object('status', 'refused', 'code', 'recurring_charge:amount_mismatch');
+  else
   v_res := app.auto_invoice_issue(
     p_org, md5(case when v_paid is not null then 'recurring_charge_document:' || v_paid::text
                     else 'recurring_cycle_document:' || p_cycle::text end)::uuid,
     jsonb_build_object('kind', 'recurring_cycle', 'id', p_cycle, 'deal_id', v_deal, 'contact_id', v_contact,
                        'company_id', v_company, 'order_id', null, 'quote_id', null),
-    jsonb_build_object('doc_type', v_type, 'prices_include_vat', v_b.prices_include_vat, 'lines', v_lines)
+    jsonb_build_object('doc_type', v_type, 'prices_include_vat', v_gross, 'lines', v_lines)
       || case when v_paid is not null then jsonb_build_object('payment_ids', jsonb_build_array(v_paid)) else '{}'::jsonb end,
     'recurring_cycle', p_rep);
+  end if;
   v_status := v_res ->> 'status';
   if v_status in ('pending', 'issued') then
     insert into public.recurring_billing_events (organization_id, billing_id, kind, effective_on)
@@ -462,6 +539,9 @@ declare
   v_row record;
   v_c public.recurring_charges;
   v_stopped integer := 0;
+  v_jobs uuid[];
+  v_job_status text;
+  v_job_attempts integer;
 begin
   if auth.uid() is null or not (app.can_record_payments(p_org) and app.org_writable(p_org)) then
     raise exception 'not permitted' using errcode = '42501';
@@ -470,20 +550,34 @@ begin
   if v_cycle.id is null then
     raise exception 'not found' using errcode = 'P0001', hint = 'recurring_billing:not_found';
   end if;
-  -- the job rows first, then the charges (the worker's order)
+  -- delta review 1: the job rows first, locked FOR UPDATE, then the charges (the worker's order: job, then charge). Under READ
+  -- COMMITTED a locked read returns the job row as last committed, and waits for a claim that holds it, so a try that started
+  -- is seen running (refused) and a try that was made is seen in attempts (the charge then ends unrecorded, for an owner to
+  -- check at the provider). Never judged from an unlocked read of the job.
+  select coalesce(array_agg(x.id), '{}') into v_jobs
+    from (select j.id from app.jobs j
+           where j.id in (select r.job_id from public.recurring_charges r
+                           where r.organization_id = p_org and r.cycle_id = p_cycle and r.status = 'pending' and r.job_id is not null)
+           order by j.id
+             for update of j) x;
   for v_row in
-    select r.id, j.status as job_status, coalesce(j.attempts, 0) as attempts
+    select r.id, r.job_id
       from public.recurring_charges r
-      left join app.jobs j on j.id = r.job_id
      where r.organization_id = p_org and r.cycle_id = p_cycle and r.status = 'pending'
      order by r.attempt
        for update of r
   loop
-    if v_row.job_status = 'running' then
+    if v_row.job_id is not null and not (v_row.job_id = any (v_jobs)) then
+      -- a try opened after the jobs were locked: ask again
+      raise exception 'a charge of this cycle is running now' using errcode = 'P0001', hint = 'recurring_charge:busy';
+    end if;
+    select j.status, j.attempts into v_job_status, v_job_attempts from app.jobs j where j.id = v_row.job_id;
+    if v_job_status = 'running' then
       raise exception 'a charge of this cycle is running now' using errcode = 'P0001', hint = 'recurring_charge:busy';
     end if;
     select * into v_c from public.recurring_charges r where r.id = v_row.id;
-    perform app.recurring_charge_end(v_c, case when v_row.attempts > 0 then 'unrecorded' else 'cancelled' end, 'collected_by_hand');
+    perform app.recurring_charge_end(v_c, case when coalesce(v_job_attempts, 0) > 0 then 'unrecorded' else 'cancelled' end,
+                                     'collected_by_hand');
     v_stopped := v_stopped + 1;
   end loop;
   insert into app.recurring_cycle_stops (organization_id, cycle_id, billing_id, stopped_by)
@@ -566,25 +660,28 @@ begin
   -- the job rows first, then the charges (the worker's order); a row the worker holds is skipped
   for v_row in
     select r.id,
-           case when j.status = 'queued' then 'stalled'
+           case when j.status in ('queued', 'failed') and coalesce(j.attempts, 0) = 0 then 'stalled'
+                -- delta review 5: tried, then stranded in the queue: the try may have reached the provider
+                when j.status in ('queued', 'failed') then 'stalled_tried'
                 when j.status = 'dead' or j.attempts > 1 then 'alarm' else 'refused' end as kind
       from public.recurring_charges r
       join app.jobs j on j.id = r.job_id
      where r.status = 'pending'
        and (j.status in ('dead', 'refused')
-            -- review 4: still queued and never tried 6 hours after it was due: no worker takes it
-            or (j.status = 'queued' and coalesce(j.attempts, 0) = 0 and j.next_run_at < now() - interval '6 hours'))
+            -- review 4: still waiting in the queue 6 hours after it was due: no worker takes it (delta review 5: also one
+            -- tried once and then stranded)
+            or (j.status in ('queued', 'failed') and j.next_run_at < now() - interval '6 hours'))
      order by r.created_at
      limit greatest(coalesce(p_limit, 500), 1)
        for update of j, r skip locked
   loop
     select * into v_c from public.recurring_charges r where r.id = v_row.id;
-    perform app.recurring_charge_end(v_c, case v_row.kind when 'alarm' then 'unrecorded' else 'cancelled' end,
-                                     case v_row.kind when 'alarm' then 'job_dead' when 'stalled' then 'job_stalled' else 'job_refused' end);
+    perform app.recurring_charge_end(v_c, case when v_row.kind in ('alarm', 'stalled_tried') then 'unrecorded' else 'cancelled' end,
+                                     case v_row.kind when 'alarm' then 'job_dead' when 'refused' then 'job_refused' else 'job_stalled' end);
     -- a stalled job is ended too, so no worker takes it later
-    if v_row.kind = 'stalled' then
+    if v_row.kind in ('stalled', 'stalled_tried') then
       update app.jobs j set status = 'refused', finished_at = now(), last_error = 'refused:job_stalled'
-       where j.id = v_c.job_id and j.status = 'queued';
+       where j.id = v_c.job_id and j.status in ('queued', 'failed');
     end if;
     v_count := v_count + 1;
   end loop;

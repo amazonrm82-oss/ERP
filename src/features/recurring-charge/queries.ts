@@ -32,6 +32,8 @@ export type ChargeRow = {
   errorCode: string | null;
   providerReported: string | null;
   closeOutcome: string | null;
+  // SUB-08: the decline's handling (its next try, the notices, the task) is done
+  failureHandled: boolean;
   createdAt: string;
 };
 
@@ -69,7 +71,7 @@ export async function getAutoCharge(
       .maybeSingle(),
     supabase
       .from("recurring_charges")
-      .select("id, cycle_id, attempt, status, amount_agorot, run_on, error_code, provider_reported, close_outcome, created_at")
+      .select("id, cycle_id, attempt, status, amount_agorot, run_on, error_code, provider_reported, close_outcome, failure_handled_at, created_at")
       .eq("organization_id", orgId)
       .eq("billing_id", billingId)
       .order("created_at", { ascending: false })
@@ -102,6 +104,7 @@ export async function getAutoCharge(
     errorCode: c.error_code,
     providerReported: c.provider_reported,
     closeOutcome: c.close_outcome,
+    failureHandled: c.failure_handled_at !== null,
     createdAt: c.created_at,
   }));
   return { method, charges };

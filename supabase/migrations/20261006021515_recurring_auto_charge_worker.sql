@@ -17,13 +17,18 @@
 --              tried again, told to the owners and admins, closed by hand only (public.recurring_charge_close).
 --     page   - after a DECLINED charge (the provider's final refusal on the first try): the provider's hosted page where the
 --              customer updates the card (SUB-08), made by the worker; then the failure is handled (app.recurring_charge_failure):
---              the next try on day 1, 3 or 7 after the first failure, the owners' notice and the rep's collection task with the
---              page's link (first failure), and the billing marked failed after the last try.
+--              the next try on day 1, 3 or 7 after the first failure, the owners' notice and the rep's collection task (first
+--              failure; the page's link stays on the billing's page for payment recorders, never in the task), and the
+--              billing marked failed after the last try.
+--   Delta review: a provider's "charged" for a charge no longer waiting (stopped, cancelled) ends it unrecorded
+--   (charged_after_stop) with the provider's id kept and the owners told once; a paid charge's document is built from the
+--   cycle's frozen figures, and when no document is asked for now a task (and, if none will be made, a notice) says so.
 -- * public.recurring_charge_webhook(provider, event) (service_role): the route checks the provider's signature over the exact
 --   body before it calls this, never logs the body, and encrypts and binds a token before it reaches the database. Each event
 --   once, 3,000 a minute in total. token.saved keeps the card of a setup request still waiting (SUB-07: the token's ciphertext
 --   and, for display, the last 4 digits and the expiry only; the token's business must be the setup's, review 6) and
---   switches the billing's automatic charge on, unless a person switched it off after that page was made (review 5);
+--   switches the billing's automatic charge on, unless a person switched it off after that page was made (review 5), and a
+--   server page (after a declined charge) never switches it on while a person's switch-off stands (delta review 8);
 --   charge.succeeded / charge.failed only NOTE what the provider says about an unrecorded charge.
 --     page   - (also) a person's hosted card page (payload {setup_id}; SUB-07): made by the worker, kept on the billing's method
 --              row only on one of the provider's declared hosts.
@@ -315,11 +320,18 @@ set search_path = ''
 as $$
 declare
   v_c public.recurring_charges;
+  v_cycle public.recurring_billing_cycles;
   v_payer jsonb;
   v_payment uuid;
   v_today date;
   v_rep uuid;
   v_doc text;
+  v_out text;
+  v_name text;
+  v_amount text;
+  v_task uuid;
+  v_claims text;
+  v_claim_sub text;
 begin
   select * into v_c from public.recurring_charges r where r.id = p_charge for update;
   v_payer := app.recurring_charge_payer(v_c.organization_id, v_c.billing_id);
@@ -340,19 +352,64 @@ begin
    where t.organization_id = v_c.organization_id and t.status = 'open' and t.deleted_at is null
      and t.id in (select r.task_id from public.recurring_charges r
                    where r.organization_id = v_c.organization_id and r.cycle_id = v_c.cycle_id and r.task_id is not null);
-  -- SUB-06: the cycle's document after the payment (SUB-02's server request; never raises but for a deadlock or the like)
+  -- SUB-06: the cycle's document after the payment (SUB-02's server request; never raises but for a deadlock or the like).
+  -- Delta review 2: money was received, so its outcome is never dropped: a request opened, a wait the sweep keeps (with the
+  -- cycle's task, which the sweep rewrites if it ends without a document), or, when no document will be made (the setting
+  -- is none, refused, off), a task for the rep to issue the receipt and a notice to the owners and admins.
+  v_rep := app.recurring_billing_rep(v_c.organization_id, v_c.billing_id);
   select s.recurring_cycle_document into v_doc from public.org_document_settings s where s.organization_id = v_c.organization_id;
-  if coalesce(v_doc, 'none') <> 'none' then
-    v_rep := app.recurring_billing_rep(v_c.organization_id, v_c.billing_id);
-    if auth.uid() is null then
-      perform app.recurring_cycle_issue_document(v_c.organization_id, v_c.cycle_id, v_rep);
-    else
-      insert into app.recurring_cycle_document_retries (organization_id, cycle_id, billing_id, rep_id, next_at)
-      values (v_c.organization_id, v_c.cycle_id, v_c.billing_id, v_rep, now())
-      on conflict (organization_id, cycle_id) do update
-         set next_at = now(), done_at = null, outcome = null, tries = 0, rep_id = excluded.rep_id;
-    end if;
+  perform set_config('app.recurring_document_refusal', '', true);
+  if coalesce(v_doc, 'none') = 'none' then
+    v_out := 'none';
+  elsif auth.uid() is null then
+    v_out := app.recurring_cycle_issue_document(v_c.organization_id, v_c.cycle_id, v_rep);
+  else
+    -- a person's close (a session, which app.invoice_issue_open_server refuses): the server-documents sweep asks for it
+    v_out := 'queued';
   end if;
+  select * into v_cycle from public.recurring_billing_cycles c where c.organization_id = v_c.organization_id and c.id = v_c.cycle_id;
+  select b.name into v_name from public.recurring_billings b where b.organization_id = v_c.organization_id and b.id = v_c.billing_id;
+  v_amount := to_char(v_c.amount_agorot / 100.0, 'FM999,999,990.00') || ' ש"ח';
+  if v_out in ('queued', 'waiting', 'unavailable') then
+    insert into app.recurring_cycle_document_retries (organization_id, cycle_id, billing_id, rep_id, next_at)
+    values (v_c.organization_id, v_c.cycle_id, v_c.billing_id, v_rep,
+            case when v_out = 'queued' then now() else now() + interval '15 minutes' end)
+    on conflict (organization_id, cycle_id) do update
+       set next_at = least(app.recurring_cycle_document_retries.next_at, excluded.next_at), done_at = null, outcome = null,
+           tries = case when app.recurring_cycle_document_retries.done_at is null then app.recurring_cycle_document_retries.tries else 0 end,
+           rep_id = excluded.rep_id;
+    -- the cycle's task (021391's "requested" wording); the sweep rewrites it when it ends without a document
+    if v_cycle.task_id is null then
+      v_task := app.recurring_charge_task(v_c.organization_id, v_c.billing_id,
+        'חיוב חוזר: ' || coalesce(v_name, 'חיוב חוזר') || ' · מחזור ' || to_char(v_cycle.cycle_on, 'DD/MM/YYYY'),
+        'החיוב האוטומטי עבר (' || v_amount || '). המסמך למחזור יופק דרך ספק החשבוניות. כשהמסמך יופק הוא יירשם במסמכים'
+        || ' וישויך למחזור מעצמו.');
+      -- a server write of the cycle (app.recurring_billing_cycles_check): a person's close sets the session's claims aside
+      -- around this one update, and puts them back
+      v_claims := current_setting('request.jwt.claims', true);
+      v_claim_sub := current_setting('request.jwt.claim.sub', true);
+      perform set_config('request.jwt.claims', '', true);
+      perform set_config('request.jwt.claim.sub', '', true);
+      update public.recurring_billing_cycles c set task_id = v_task
+       where c.organization_id = v_c.organization_id and c.id = v_c.cycle_id and c.task_id is null;
+      perform set_config('request.jwt.claims', coalesce(v_claims, ''), true);
+      perform set_config('request.jwt.claim.sub', coalesce(v_claim_sub, ''), true);
+    end if;
+  elsif v_out in ('none', 'not_made', 'off')
+        and v_cycle.status is distinct from 'documented' and v_cycle.accounting_document_id is null then
+    perform app.recurring_charge_task(v_c.organization_id, v_c.billing_id,
+      'להפיק קבלה / חשבונית מס קבלה לתשלום של ' || v_amount,
+      'החיוב האוטומטי של ' || coalesce(v_name, 'חיוב חוזר') || ' עבר ונרשם תשלום של ' || v_amount || ', ולא הופק עבורו מסמך'
+      || case when v_out = 'none' then ' (העסק לא הגדיר הפקת מסמכים למחזורים)'
+              when current_setting('app.recurring_document_refusal', true) = 'amount_mismatch'
+                then ' (סכום החיוב לא תאם את סכומי המחזור)'
+              else ' דרך ספק החשבוניות' end
+      || '. להפיק קבלה או חשבונית מס קבלה, לרשום אותה במסמכים ולשייך אותה למחזור בדף החיוב החוזר.');
+    perform app.recurring_charge_notice(v_c.organization_id, 'לא הופק מסמך לתשלום של חיוב אוטומטי',
+      'התקבל תשלום של ' || v_amount || ' בחיוב אוטומטי של חיוב חוזר, ולא הופק עבורו מסמך. לנציג נוצרה משימה להפיק קבלה או'
+      || ' חשבונית מס קבלה.');
+  end if;
+  perform set_config('app.recurring_document_refusal', '', true);
   return v_payment;
 end;
 $$;
@@ -408,6 +465,8 @@ declare
   v_on date;
   v_task uuid;
   v_amount text;
+  -- review 6 (delta): whether the next try was really opened; the notices and the task are worded by it
+  v_retry boolean := false;
 begin
   select * into v_c from public.recurring_charges r where r.id = p_charge for update;
   if v_c.id is null or v_c.status <> 'failed' or v_c.failure_handled_at is not null then
@@ -432,12 +491,18 @@ begin
   if v_c.attempt < 4 then
     if v_b.status = 'active' and app.recurring_charge_auto_on(v_c.organization_id, v_c.billing_id) then
       v_on := v_first + (app.recurring_retry_days())[v_c.attempt];
-      perform app.recurring_charge_open(v_c.organization_id, v_c.billing_id, v_c.cycle_id, v_c.attempt + 1, v_on,
-                                        greatest(now(), (v_on + time '09:00') at time zone v_zone));
-    else
+      v_retry := app.recurring_charge_open(v_c.organization_id, v_c.billing_id, v_c.cycle_id, v_c.attempt + 1, v_on,
+                                           greatest(now(), (v_on + time '09:00') at time zone v_zone)) is not null;
+    end if;
+    if v_retry and v_c.attempt = 1 then
+      perform app.recurring_charge_notice(v_c.organization_id, 'חיוב אוטומטי נכשל',
+        'חיוב של ' || v_amount || ' בכרטיס השמור של חיוב חוזר לא עבר. ננסה שוב אחרי יום, 3 ימים ו-7 ימים.'
+        || ' לנציג נוצרה משימת גבייה.');
+    elsif not v_retry then
       perform app.recurring_charge_notice(v_c.organization_id, 'החיוב האוטומטי לא ינוסה שוב',
         'חיוב של ' || v_amount || ' בכרטיס השמור של חיוב חוזר לא עבר, והחיוב לא ינוסה שוב (החיוב האוטומטי כבוי, הכרטיס פג'
-        || ' או שאין כרגע שירות שמחייב). יש לגבות את המחזור ידנית.');
+        || ' או שאין כרגע שירות שמחייב). יש לגבות את המחזור ידנית.'
+        || case when v_c.attempt = 1 then ' לנציג נוצרה משימת גבייה.' else '' end);
     end if;
   else
     -- the last try failed: the billing is failed (its history says so through SUB-04's own trigger)
@@ -451,17 +516,17 @@ begin
   end if;
 
   if v_c.attempt = 1 then
-    perform app.recurring_charge_notice(v_c.organization_id, 'חיוב אוטומטי נכשל',
-      'חיוב של ' || v_amount || ' בכרטיס השמור של חיוב חוזר לא עבר. ננסה שוב אחרי יום, 3 ימים ו-7 ימים.'
-      || ' לנציג נוצרה משימת גבייה עם קישור לעדכון אמצעי התשלום.');
+    -- review 7 (delta): the customer's page is never written into the task (tasks are audited and read by every reader of
+    -- the record); it stays on the billing's page, for payment recorders only (public.recurring_charge_page_link)
     v_task := app.recurring_charge_task(v_c.organization_id, v_c.billing_id,
       'גבייה: החיוב האוטומטי נכשל · ' || coalesce(v_b.name, 'חיוב חוזר'),
-      'החיוב של ' || v_amount || ' בכרטיס השמור לא עבר. ננסה לחייב שוב אחרי יום, 3 ימים ו-7 ימים; אם גם הניסיון האחרון ייכשל,'
-      || ' החיוב החוזר יסומן "נכשל".'
-      || E'\n\nגובים מהלקוח בדרך אחרת? לפני הגבייה לחצו בדף החיוב החוזר על "נגבה ידנית, לעצור ניסיונות", כדי שהכרטיס לא יחויב שוב.'
+      'החיוב של ' || v_amount || ' בכרטיס השמור לא עבר. '
+      || case when v_retry
+           then 'ננסה לחייב שוב אחרי יום, 3 ימים ו-7 ימים; אם גם הניסיון האחרון ייכשל, החיוב החוזר יסומן "נכשל".'
+                || E'\n\nגובים מהלקוח בדרך אחרת? לפני הגבייה לחצו בדף החיוב החוזר על "נגבה ידנית, לעצור ניסיונות", כדי שהכרטיס לא יחויב שוב.'
+           else 'החיוב לא ינוסה שוב אוטומטית. יש לגבות מהלקוח ידנית, לרשום את התשלום ולהפיק את המסמך.' end
       || case when p_url is not null
-           then E'\n\nקישור לעדכון אמצעי התשלום (דף מאובטח של ספק הסליקה): ' || p_url
-                || E'\n\nהודעה ללקוח ב-WhatsApp: שלום, החיוב החודשי בכרטיס האשראי לא עבר. אפשר לעדכן את אמצעי התשלום כאן: ' || p_url
+           then E'\n\nקישור לעדכון אמצעי התשלום (דף מאובטח של ספק הסליקה) נמצא בדף החיוב החוזר, עם כפתור לשליחה ללקוח.'
            else E'\n\nלעדכון אמצעי התשלום: בדף החיוב החוזר, "שליחת דף תשלום ללקוח".' end);
     update public.recurring_charges r set task_id = v_task where r.id = v_c.id;
   end if;
@@ -674,6 +739,23 @@ begin
 
   -- charge
   if v_c.status <> 'pending' then
+    -- delta review 1: the provider charged a charge that is no longer waiting (its cycle was stopped, cancelled or ended
+    -- meanwhile): the money is never dropped. The provider's id is kept, the charge ends unrecorded (charged_after_stop) and
+    -- the owners and admins are told once; they check and close it by hand (public.recurring_charge_close).
+    if v_ok and v_c.status <> 'paid' then
+      v_ref := substring(coalesce(p_result ->> 'provider_payment_id', '') from '^[A-Za-z0-9_.:-]{1,128}$');
+      update public.recurring_charges r
+         set status = 'unrecorded', error_code = 'charged_after_stop', provider_reported = 'charged',
+             provider_payment_id = coalesce(r.provider_payment_id, v_ref), finished_at = coalesce(r.finished_at, now())
+       where r.id = v_c.id and r.error_code is distinct from 'charged_after_stop';
+      if found then
+        perform app.recurring_charge_notice(v_c.organization_id, 'חיוב אוטומטי עבר אחרי שנעצר',
+          'חיוב של ' || to_char(v_c.amount_agorot / 100.0, 'FM999,999,990.00') || ' ש"ח בכרטיס השמור של חיוב חוזר עבר אצל ספק'
+          || ' הסליקה אחרי שהחיוב נעצר, ולא נרשם. ייתכן שהלקוח חויב פעמיים. בדקו אצל ספק הסליקה וסגרו אותו בדף החיוב החוזר:'
+          || ' "חויב" או "לא חויב".');
+      end if;
+      return jsonb_build_object('status', 'unrecorded', 'code', 'charged_after_stop');
+    end if;
     return jsonb_build_object('status', v_c.status);
   end if;
   if not v_ok then
@@ -774,6 +856,8 @@ declare
   v_b public.recurring_billings;
   v_c public.recurring_charges;
   v_token jsonb;
+  v_m public.recurring_charge_methods;
+  v_on boolean;
   v_status text := 'ignored';
 begin
   if p_event is null or jsonb_typeof(p_event) <> 'object' then
@@ -831,26 +915,27 @@ begin
         on conflict (billing_id) do update
            set provider = excluded.provider, token_ciphertext = excluded.token_ciphertext, token_ref = excluded.token_ref,
                saved_at = excluded.saved_at;
+        -- review 5 / delta review 8: whether the card switches the automatic charge on. A person's own page (charge_id null)
+        -- switches it on unless a person switched it off after that page was made; a server page (after a declined charge)
+        -- never switches it on while a person's switch-off stands
+        select * into v_m from public.recurring_charge_methods m
+         where m.organization_id = v_setup.organization_id and m.billing_id = v_setup.billing_id for update;
+        v_on := v_m.id is null or v_m.enabled or v_m.disabled_at is null
+                or (v_setup.charge_id is null and v_m.disabled_at < v_setup.created_at);
         insert into public.recurring_charge_methods (organization_id, billing_id, provider, enabled, card_last4, card_exp_month,
                                                      card_exp_year, card_saved_at, page_status, page_at, enabled_at, enabled_by)
-        values (v_setup.organization_id, v_setup.billing_id, p_provider, true, v_token ->> 'last4',
-                (v_token ->> 'exp_month')::smallint, (v_token ->> 'exp_year')::smallint, now(), 'saved', now(), now(),
-                v_setup.requested_by)
+        values (v_setup.organization_id, v_setup.billing_id, p_provider, v_on, v_token ->> 'last4',
+                (v_token ->> 'exp_month')::smallint, (v_token ->> 'exp_year')::smallint, now(), 'saved', now(),
+                case when v_on then now() end, case when v_on then v_setup.requested_by end)
         on conflict (organization_id, billing_id) do update
-           -- review 5: a person who switched it off after this page was made keeps it off; the card is still kept
            set provider = excluded.provider,
-               enabled = recurring_charge_methods.enabled or recurring_charge_methods.disabled_at is null
-                         or recurring_charge_methods.disabled_at < v_setup.created_at,
+               enabled = v_on,
                card_last4 = excluded.card_last4,
                card_exp_month = excluded.card_exp_month, card_exp_year = excluded.card_exp_year,
                card_saved_at = excluded.card_saved_at, page_status = 'saved', page_at = excluded.page_at,
-               enabled_at = case when recurring_charge_methods.enabled
-                                   or (recurring_charge_methods.disabled_at is not null
-                                       and recurring_charge_methods.disabled_at >= v_setup.created_at)
+               enabled_at = case when recurring_charge_methods.enabled or not v_on
                                  then recurring_charge_methods.enabled_at else excluded.enabled_at end,
-               enabled_by = case when recurring_charge_methods.enabled
-                                   or (recurring_charge_methods.disabled_at is not null
-                                       and recurring_charge_methods.disabled_at >= v_setup.created_at)
+               enabled_by = case when recurring_charge_methods.enabled or not v_on
                                  then recurring_charge_methods.enabled_by else excluded.enabled_by end;
         update app.recurring_charge_setups s set status = 'saved', finished_at = now() where s.id = v_setup.id;
         v_status := 'recorded';
