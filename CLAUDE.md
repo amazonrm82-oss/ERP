@@ -3867,6 +3867,23 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `public.ai_step_record`, `app.automation_condition_item`, `app.automation_conditions_match`, `app.automation_condition_item_ok` and
   `app.automations_conditions_check` were last redefined in 021488. Tests 64 and 88 end with `_ai_tag_answered_answers.sql`.
   Accepted (review): platform automation templates are not judged by the placement rule.
+- Custom field conditions (AUT-15, owner (721); migration 021513; an independent review): an automation condition leaf may name a
+  custom field `{field: "cf:<key>", op, value?, on?}` of the rule's record or a linked one (top level, "or" groups, branches,
+  until-waits). Operators per type are one closed list, `app.automation_cf_kind` / `app.automation_cf_ops` = `CF_CONDITION_KINDS` /
+  `CF_CONDITION_OPS` (`src/features/automations/cf-conditions.ts`; test 487 compares them): choice (select, status) eq/neq/empty/
+  not_empty; multi (multi_select) contains/not_contains/empty/not_empty; text (text, long_text, email, phone, url, il_id,
+  il_company_id, address) eq/neq/contains (ASCII capitals folded)/empty/not_empty; number (number, currency in agorot, percent,
+  rating, duration) eq/neq/gt/gte/lt/lte/empty/not_empty; date eq/lt/gt (whole days)/empty/not_empty; datetime empty/not_empty;
+  checkbox is_true/is_false (never set = false); never user, rich_text, record_link, file or computed types. The pure leaf rule
+  `app.automation_cf_leaf` = `cfLeafMatch()` (shared fixture `automation-conditions.json`). `app.automation_conditions_match` reads
+  field definitions only when a cf leaf is present (the record's own business, the leaf's record type, active only, as `ctx.cf`);
+  inactive, deleted, another type or a value of the wrong shape = false, never raises. `app.automation_conditions_untimed` keeps cf
+  leaves. Trigger `automations_conditions_check` refuses (hint `automation:conditions`), through the invoker
+  `app.automation_cf_conditions_problem` (field_definitions under the person's RLS), a cf leaf the rule did not already hold (exact
+  JSON equality, conditions and every flow step) whose field, record, operator or value does not fit; a stored leaf stays saveable,
+  and the builder passes such a leaf through unchanged (`storedConditions`). `app.automation_condition_item`,
+  `app.automation_conditions_match`, `app.automation_condition_item_ok` and `app.automations_conditions_check` were last redefined in
+  021513; tests 64 and 88 end with `_automation_custom_field_conditions.sql`. AIX-04's sentence draft does not produce cf conditions.
 - AI subprocessor gate and reservation expiry (RVW-186/RVW-187, owner (714) ב and (715) ב, 11 December 2026; migrations 021481 and
   021482, applied and md5 checked 11 December 2026; an independent review): a new subprocessor entry 'Anthropic (יכולות AI)' (DRAFT wording, 14 days' notice, announced once, as
   021286), found by id through `app.ai_processor_entry` (one row, RLS on, no grants). Until it is in force (`app.ai_processor_in_force` /
