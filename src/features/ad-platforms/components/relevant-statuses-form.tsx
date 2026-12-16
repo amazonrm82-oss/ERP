@@ -18,6 +18,7 @@ export function RelevantStatusesForm({ orgId, statuses, chosen }: { orgId: strin
       <FormNotice message={state?.ok ? (state.message ?? null) : null} />
       <fieldset className="space-y-1">
         <legend className="mb-1.5 text-sm font-medium">סטטוסים שנחשבים ליד רלוונטי</legend>
+        <p className="text-sm text-ink-soft">לידים שהומרו נספרים רק אם מסמנים גם את סטטוס ההמרה.</p>
         {statuses.length === 0 ? <p className="text-sm text-ink-soft">אין סטטוסים לבחירה.</p> : null}
         {statuses.map((status) => (
           <label key={status.id} className="flex min-h-9 items-center gap-2 text-md">

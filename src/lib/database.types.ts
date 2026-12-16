@@ -604,6 +604,7 @@ export type AdSpendDayRow = {
   organization_id: string;
   platform: string;
   integration_id: string | null;
+  account_ref: string | null;
   day: string;
   campaign_ref: string;
   campaign_name: string;

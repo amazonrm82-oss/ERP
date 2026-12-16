@@ -31,10 +31,12 @@
 --   December 2026: never an email or a phone, not even hashed; a lead without one of the two identifiers is never queued.
 --   Consent, owner (792) ב: an event goes out only with a RECORDED MARKETING GRANT of the person (app.consent_granted true
 --   for the email on 'email', or the phone on 'sms', 'whatsapp' or 'phone', of the lead or of the contact it was converted
---   into or the deal's contact; any one recorded grant counts; cannot check = refused `no_consent`). An address the
+--   into, the same person whose identifier is sent; the deal's contact counts only when it is that contact; any one
+--   recorded grant counts; cannot check = refused `no_consent`). An address the
 --   business blocked or that opted out (app.consent_suppressed on email, sms, whatsapp and phone, the blocklist's 'all'
---   entries included; null = cannot check), or a withdrawn or erasure-blocked consent on the lead's or those contacts'
---   own records on any channel, still refuses the whole event (`consent`), first.
+--   entries included; null = cannot check), or a withdrawn or erasure-blocked consent on the records of the lead and of its
+--   converted contact (every event) and of the deal's contact (deal events), on any channel, still refuses the whole
+--   event (`consent`), first.
 -- * Sensitive mode (PRV-05, review of 16 December 2026): while org_privacy_settings.sensitive_mode is on nothing is queued
 --   (app.ad_conversions_on), a queued event is refused `sensitive_mode` by the claim, and switching conversions_on on or
 --   adding / switching on a mapping is refused (hint ads:sensitive_mode). The spend pull carries no personal data and goes on.
@@ -53,8 +55,9 @@
 --   rule of SEG-03's costs). Kept apart from SEG-03's person-entered public.campaign_costs, which stays as it is.
 -- * Pulls (pg_cron 'crm-ad-spend-pull', hourly, from 06:00 in the business zone): each of the last 7 days that has no done
 --   pull is pulled; D-1..D-3 are pulled again once a business day for late changes, and a pull of a day replaces its stored
---   figures of that account (a campaign of the account no longer in the answer goes to 0; another account's rows are never
---   touched); a failed or refused pull is tried again after 1, 2, 4 ..
+--   figures of that ad account (a campaign of the account no longer in the answer goes to 0, also on rows an earlier
+--   connection of the same account pulled: ad_spend_days.account_ref, server-set, keeps the account; another account's
+--   rows are never touched); a failed or refused pull is tried again after 1, 2, 4 ..
 --   up to 24 hours; at most 200 pulls queued a run. Each run first ends events and pulls whose job ended (job_ended).
 -- * public.report_ad_performance (ADS-04 + ADS-06): owners and admins, the plan key; per campaign: leads, relevant leads,
 --   won deals, revenue, pulled cost, cost per lead / relevant lead / deal, ROI; per campaign and ad: the quality counts.
@@ -382,6 +385,8 @@ create table if not exists public.ad_platform_settings (
   unique (organization_id, id),
   unique (organization_id)
 );
+-- added after the first version of this file (a database where it ran keeps its table)
+alter table public.ad_platform_settings add column if not exists relevant_status_ids uuid[] not null default '{}';
 comment on table public.ad_platform_settings is
   'ADS-02..ADS-04: the business sends conversion events / pulls daily spend only while its switch is on; no row = both off.';
 
@@ -592,14 +597,22 @@ create table if not exists app.ad_events (
   constraint ad_events_state check (state in ('queued', 'sent', 'refused', 'failed')),
   constraint ad_events_code check (code is null or code ~ '^[a-z_]{1,40}$'),
   foreign key (organization_id, lead_id) references public.leads (organization_id, id) on delete cascade,
-  foreign key (organization_id, deal_id) references public.deals (organization_id, id) on delete cascade,
-  foreign key (organization_id, integration_id) references public.integrations (organization_id, id) on delete set null (integration_id)
+  foreign key (organization_id, deal_id) references public.deals (organization_id, id) on delete cascade
 );
 -- once per platform, kind, target and record (a deal's events by the deal, a lead's by the lead)
 create unique index if not exists ad_events_once on app.ad_events
   (organization_id, platform, trigger_kind, coalesce(target_id, '00000000-0000-0000-0000-000000000000'::uuid), coalesce(deal_id, lead_id));
 create index if not exists ad_events_lead_idx on app.ad_events (organization_id, lead_id);
 create index if not exists ad_events_deal_idx on app.ad_events (organization_id, deal_id);
+alter table app.ad_events add column if not exists integration_id uuid;
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conrelid = 'app.ad_events'::regclass and conname = 'ad_events_integration_fk') then
+    alter table app.ad_events add constraint ad_events_integration_fk foreign key (organization_id, integration_id)
+      references public.integrations (organization_id, id) on delete set null (integration_id);
+  end if;
+end;
+$$;
 create index if not exists ad_events_integration_idx on app.ad_events (organization_id, integration_id);
 create index if not exists ad_events_queued_idx on app.ad_events (created_at) where state = 'queued';
 create index if not exists ad_events_done_idx on app.ad_events (done_at) where done_at is not null;
@@ -614,6 +627,8 @@ create table if not exists public.ad_spend_days (
   organization_id  uuid not null references public.organizations (id) on delete cascade,
   platform         text not null,
   integration_id   uuid,
+  -- the ad account (the connection's external_id) the row was pulled from, server-set: kept when the connection is gone
+  account_ref      text,
   day              date not null,
   campaign_ref     text not null,
   campaign_name    text not null,
@@ -629,6 +644,8 @@ create table if not exists public.ad_spend_days (
   constraint ad_spend_days_currency check (currency = 'ILS'),
   foreign key (organization_id, integration_id) references public.integrations (organization_id, id) on delete set null (integration_id)
 );
+-- added after the first version of this file (a database where it ran keeps its table)
+alter table public.ad_spend_days add column if not exists account_ref text;
 comment on table public.ad_spend_days is
   'ADS-04: an ad account''s spend per campaign and day, before VAT, pulled by the ads.spend job; a pull of the same day replaces it.';
 create unique index if not exists ad_spend_days_uniq on public.ad_spend_days (organization_id, platform, campaign_ref, day);
@@ -1364,14 +1381,17 @@ begin
               where app.consent_state_of(p_event.organization_id, c.channel, null, v_lead.id, null) in ('out', 'blocked')) then
     return 'consent';
   end if;
-  -- a deal's event is about the customer the lead became: the converted contact's record and its current addresses too
-  -- (and the deal's own contact), so an opt-out written on the contact after the conversion holds
-  if p_event.deal_id is not null then
+  -- the customer the lead became: the converted contact's record and its current addresses, on every event (an opt-out
+  -- written on the contact after the conversion holds); for a deal's event also the deal's own contact (opt-outs only:
+  -- the safe side)
+  if v_lead.converted_contact_id is not null or p_event.deal_id is not null then
     for v_contact in
       select c.* from public.contacts c
        where c.organization_id = p_event.organization_id
          and c.id in (v_lead.converted_contact_id,
-                      (select d.contact_id from public.deals d where d.organization_id = p_event.organization_id and d.id = p_event.deal_id))
+                      (select d.contact_id from public.deals d
+                        where p_event.deal_id is not null
+                          and d.organization_id = p_event.organization_id and d.id = p_event.deal_id))
     loop
       if exists (select 1 from unnest(array['email', 'sms', 'whatsapp', 'phone']) c(channel)
                   where app.consent_state_of(p_event.organization_id, c.channel, null, null, v_contact.id) in ('out', 'blocked')) then
@@ -1390,17 +1410,16 @@ begin
       end if;
     end loop;
   end if;
-  -- owner (792) ב: only with a recorded marketing grant of the person, on any channel, on the lead or the contact it
-  -- became (or the deal's contact); a null (cannot check) is not a grant
+  -- owner (792) ב: only with a recorded marketing grant of the SAME person whose identifier is sent: the lead itself or
+  -- the contact it was converted into (the deal's contact counts only when it is that contact); any channel; a null
+  -- (cannot check) is not a grant
   if not exists (
     select 1
       from (select v_lead.email as email, v_lead.phone_e164 as phone
             union all
             select c.email, c.phone_e164 from public.contacts c
-             where c.organization_id = p_event.organization_id
-               and c.id in (v_lead.converted_contact_id,
-                            (select d.contact_id from public.deals d
-                              where d.organization_id = p_event.organization_id and d.id = p_event.deal_id))) a
+             where c.organization_id = p_event.organization_id and c.id = v_lead.converted_contact_id) a
+
      cross join lateral (values ('email', a.email), ('sms', a.phone), ('whatsapp', a.phone), ('phone', a.phone)) ch(channel, address)
      where nullif(btrim(ch.address), '') is not null
        and app.consent_granted(p_event.organization_id, ch.channel, ch.address) is true) then
@@ -1631,6 +1650,7 @@ declare
   v_pull app.ad_spend_pulls;
   v_code text;
   v_n integer;
+  v_account_ref text;
 begin
   v_job := app.ad_job(p_job, p_lease, 'ads.spend');
   if v_job.id is null then
@@ -1652,21 +1672,24 @@ begin
       update app.ad_spend_pulls p set state = 'failed', code = 'invalid_rows', done_at = now() where p.id = v_pull.id;
       return jsonb_build_object('status', 'failed', 'code', 'invalid_rows');
     end if;
-    insert into public.ad_spend_days (organization_id, platform, integration_id, day, campaign_ref, campaign_name, cost_agorot)
-    select v_pull.organization_id, v_pull.platform, v_pull.integration_id, v_pull.day,
+    select i.external_id into v_account_ref from public.integrations i
+     where i.organization_id = v_pull.organization_id and i.id = v_pull.integration_id;
+    insert into public.ad_spend_days (organization_id, platform, integration_id, account_ref, day, campaign_ref, campaign_name, cost_agorot)
+    select v_pull.organization_id, v_pull.platform, v_pull.integration_id, v_account_ref, v_pull.day,
            r ->> 'campaign_ref', btrim(r ->> 'campaign_name'), (r ->> 'cost_agorot')::bigint
       from jsonb_array_elements(p_rows) r
     on conflict (organization_id, platform, campaign_ref, day) do update
       set campaign_name = excluded.campaign_name, cost_agorot = excluded.cost_agorot,
-          integration_id = excluded.integration_id, updated_at = now();
+          integration_id = excluded.integration_id, account_ref = excluded.account_ref, updated_at = now();
     get diagnostics v_n = row_count;
-    -- a pull of a day replaces its figures: a campaign of THIS account no longer in the answer goes to 0 (never a row
-    -- removal); another account's rows, or an earlier connection's, are never touched. The key stays (business, platform,
-    -- campaign id, day): a campaign id belongs to one ad account on its platform, so the same account connected again
-    -- updates its own rows instead of counting a day twice.
+    -- a pull of a day replaces its figures: a campaign of THIS AD ACCOUNT no longer in the answer goes to 0 (never a row
+    -- removal), also rows an earlier connection of the same account pulled (account_ref is kept when the connection
+    -- goes); another account's rows are never touched. The key stays (business, platform, campaign id, day): a campaign
+    -- id belongs to one ad account on its platform, so the same account connected again updates its own rows instead
+    -- of counting a day twice.
     update public.ad_spend_days a set cost_agorot = 0, updated_at = now()
      where a.organization_id = v_pull.organization_id and a.platform = v_pull.platform and a.day = v_pull.day
-       and a.integration_id = v_pull.integration_id
+       and (a.integration_id = v_pull.integration_id or a.account_ref = v_account_ref)
        and a.cost_agorot <> 0
        and not exists (select 1 from jsonb_array_elements(p_rows) r where r ->> 'campaign_ref' = a.campaign_ref);
     update app.ad_spend_pulls p set state = 'done', code = null, rows_kept = v_n, done_at = now() where p.id = v_pull.id;
@@ -1834,6 +1857,8 @@ begin
     select array_agg(i.id order by i.id)
       from public.integrations i
      where i.organization_id = p_org and i.provider in ('meta_ads', 'google_ads') and i.verified_at is null
+       -- integrations.status is pending | connected | disconnected | error: a disconnected one shows nothing
+       and i.status in ('pending', 'connected', 'error')
        and exists (select 1 from public.integrations o
                     where o.provider = i.provider and o.external_id = i.external_id and o.id <> i.id
                       and o.status in ('connected', 'error') and o.verified_at is not null)), '{}'::uuid[]);
