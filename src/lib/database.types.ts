@@ -574,12 +574,13 @@ export type AdPlatformSettingsRow = {
   organization_id: string;
   conversions_on: boolean;
   spend_on: boolean;
+  relevant_status_ids: string[];
   updated_by: string | null;
   created_at: string;
   updated_at: string;
 };
 
-export type AdPlatformSettingsWrite = { conversions_on?: boolean; spend_on?: boolean };
+export type AdPlatformSettingsWrite = { conversions_on?: boolean; spend_on?: boolean; relevant_status_ids?: string[] };
 
 // ADS-02/03/05: which move sends which event to which platform (owners/admins write; platform, kind and target insert-only)
 export type AdEventMappingRow = {

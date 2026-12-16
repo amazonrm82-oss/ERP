@@ -14,7 +14,7 @@ const MD5_SQL = `md5(p.prosrc || '|' || p.prosecdef::text || '|' || coalesce(p.p
 // A change to any of them needs a fresh independent review against answer (55)'s conditions: ids and codes only in the
 // queue, only hashed identifiers, the lead id or click id, the event name, time and value go to a platform, never a name.
 const REVIEWED_MD5: Record<string, string> = {
-  "public.ad_event_claim": "127022fdb564d122ce75ce1b0e74eeeb",
+  "public.ad_event_claim": "6af8022755a9271bddfface7a80c2168",
   "public.ad_event_record": "f1423c0b9fb54b36edee8dea8728b7a9",
   "public.ad_spend_claim": "6996f5485f0ea5da423ea4bd69a5d57a",
   "public.ad_spend_record": "484d850ab53a296140dff11ac7d1ca6c",
@@ -27,10 +27,9 @@ const REVIEWED_HELPER_MD5: Record<string, string> = {
   "app.ad_events_lead_converted": "749910186732ae5e09b66f9d8c83b7b9",
   "app.sweep_ad_jobs": "4da24eef6ccd2b8029f374ee215d2fe0",
   "app.ad_event_queue": "7bd63e5c8b1997d30cf03e2f8e56c187",
-  "app.ad_event_refusal": "abf6e8b1eb2634f510136e4c3683c1d0",
+  "app.ad_event_refusal": "36e2c97a1968e73251fd5bc6c5dcfc9c",
   "app.ad_events_deal": "ead372fb12a95a2f08d0a6c042faab10",
   "app.ad_events_lead": "bee89bd9a77655a0ddcd67c9cd369025",
-  "app.ad_hash": "07f2dd92c3aabf8da4a1e8571d0d16c1",
   "app.ad_job": "52ba2ea9fa77323663d0b7432bcfc0e6",
   "app.ad_provider_usable": "0f831a362f6257dbbe4329c5dbd697d3",
   "app.ad_spend_refusal": "a5086b210f10d121200a0f08ad0ae0b4",
@@ -102,6 +101,11 @@ describe("ad platforms: conversion events and the spend pull (ADS-02..ADS-05)", 
     await asAdmin((q) => q("update public.leads set meta_lead_id = $2, gclid = $3 where id = $1", [id, ids.meta ?? null, ids.gclid ?? null]));
     return id;
   };
+  // owner (792) ב: an event goes out only with a recorded marketing grant of the person
+  const grant = (lead: string, channel = "email") =>
+    asUser(owner.id, (q) =>
+      q("insert into public.consents (organization_id, lead_id, channel, state, source, method) values ($1, $2, $3, 'granted', 'manual', 'בשיחה')", [org, lead, channel]),
+    );
   const statusOf = (kind: string) =>
     asAdmin(
       async (q) =>
@@ -240,18 +244,22 @@ describe("ad platforms: conversion events and the spend pull (ADS-02..ADS-05)", 
     expect(await call("ad_event_claim", ev.job_id, "00000000-0000-4000-8000-000000000000")).toEqual({ refused: "stale" });
     expect((await pgError(asUser(owner.id, (q) => q("select public.ad_event_claim($1, $2)", [ev.job_id, l])))).code).toBe("42501");
     expect((await pgError(asAnon((q) => q("select public.ad_event_record($1, $2, 'sent')", [ev.job_id, l])))).code).toBe("42501");
+    // owner (792) ב: no recorded marketing grant = refused
+    const noGrant = await leadWith({ email: `nogrant${next()}@example.test` }, { meta: `ml${next()}` });
+    await asUser(owner.id, (q) => q("update public.leads set status_id = $2 where id = $1", [noGrant, other]));
+    const [ng] = await events(noGrant);
+    expect(await call("ad_event_claim", ng.job_id, await lease(ng.job_id))).toEqual({ refused: "no_consent" });
+    await grant(lead, "sms");
     const answer = await call("ad_event_claim", ev.job_id, l);
     expect(Object.keys(answer).sort()).toEqual(
       [
         "currency",
-        "email_sha256",
         "event_id",
         "event_name",
         "event_time",
         "external_id",
         "identifier",
         "integration_id",
-        "phone_sha256",
         "platform",
         "secret",
         "stage",
@@ -267,11 +275,12 @@ describe("ad platforms: conversion events and the spend pull (ADS-02..ADS-05)", 
           )
         ).rows[0],
     );
+    // owner (791) ב: never an email or a phone, not even hashed
+    expect(JSON.stringify(answer)).not.toContain(hashes.e);
+    expect(JSON.stringify(answer)).not.toContain(hashes.p);
     expect(answer).toMatchObject({
       platform: "meta",
       event_name: "Qualified",
-      email_sha256: hashes.e,
-      phone_sha256: hashes.p,
       value_agorot: null,
       stage: null,
       external_id: "1234567890123",
@@ -292,14 +301,16 @@ describe("ad platforms: conversion events and the spend pull (ADS-02..ADS-05)", 
     const reason = await asAdmin(
       async (q) => (await q<{ name: string }>("select name from public.disqualify_reasons where organization_id = $1 and is_active order by position limit 1", [org])).rows[0].name,
     );
-    const lead = await leadWith({}, { meta: `ml${next()}` });
+    const lead = await leadWith({ email: `dq${next()}@example.test` }, { meta: `ml${next()}` });
+    await grant(lead);
     await asUser(owner.id, (q) => q("update public.leads set status_id = $2, disqualify_reason = $3 where id = $1", [lead, dq, reason]));
     const [ev] = await events(lead);
     expect(ev).toMatchObject({ trigger_kind: "lead_disqualified", event_name: "Disqualified", state: "queued" });
     const l = await lease(ev.job_id);
     // the fixed code, never the business's reason text
     const disqualifiedAnswer = await call("ad_event_claim", ev.job_id, l);
-    expect(disqualifiedAnswer).toMatchObject({ stage: "disqualified", email_sha256: null, phone_sha256: null });
+    expect(disqualifiedAnswer).toMatchObject({ stage: "disqualified" });
+    expect(disqualifiedAnswer).not.toHaveProperty("email_sha256");
     expect(JSON.stringify(disqualifiedAnswer)).not.toContain(reason);
     // a retry that is not the last keeps it queued; the last ends it failed
     expect(await call("ad_event_record", ev.job_id, l, "retry")).toEqual({ status: "retry" });
@@ -315,7 +326,8 @@ describe("ad platforms: conversion events and the spend pull (ADS-02..ADS-05)", 
 
   it("ADS-03: a converted deal won is reported to Google with the deal's amount; an outside refusal code is kept as provider", async () => {
     await mapping("google", "deal_won", "Purchase");
-    const lead = await leadWith({}, { gclid: `Cj0K${next()}` });
+    const lead = await leadWith({ email: `won${next()}@example.test` }, { gclid: `Cj0K${next()}` });
+    await grant(lead);
     const converted = await asUser(
       owner.id,
       async (q) => (await q<{ r: { deal_id: string } }>("select public.convert_lead($1, true, 'עסקה', 125000) as r", [lead])).rows[0].r,
@@ -525,6 +537,30 @@ describe("ad platforms: conversion events and the spend pull (ADS-02..ADS-05)", 
     expect(winter).toBeTruthy();
     expect(Number(winter!.leads)).toBeGreaterThanOrEqual(1);
     expect(Number(winter!.cost)).toBe(12000);
+    // owner (793) ג: the business picks the statuses that count as relevant; another business's status is refused
+    const foreign = await asAdmin(
+      async (q) => (await q<{ id: string }>("select id from public.lead_statuses where organization_id = $1 limit 1", [otherOrg])).rows[0].id,
+    );
+    expect(
+      (await pgError(asUser(owner.id, (q) => q("update public.ad_platform_settings set relevant_status_ids = $2 where organization_id = $1", [org, [foreign]])))).hint,
+    ).toBe("ads:relevant_status");
+    // a member changes nothing (the update policy is owners' and admins')
+    expect(await asUser(member.id, async (q) => (await q("update public.ad_platform_settings set relevant_status_ids = '{}' where organization_id = $1 returning id", [org])).rowCount)).toBe(0);
+    const relevantStatus = await statusOf("open");
+    await leadWith({ campaign: "חורף", status_id: relevantStatus }, {});
+    const winterRelevant = async () => Number(((await report(owner)).by_campaign as Answer[]).find((c) => c.campaign === "חורף")!.relevant);
+    const before = await winterRelevant();
+    await asUser(owner.id, (q) => q("update public.ad_platform_settings set relevant_status_ids = $2 where organization_id = $1", [org, [relevantStatus]]));
+    try {
+      const winterLeads = await asAdmin((q) =>
+        count(q, "select 1 from public.leads where organization_id = $1 and campaign = 'חורף' and status_id = $2 and deleted_at is null", [org, relevantStatus]),
+      );
+      expect(await winterRelevant()).toBe(winterLeads);
+      expect(winterLeads).toBeGreaterThan(before);
+    } finally {
+      await asUser(owner.id, (q) => q("update public.ad_platform_settings set relevant_status_ids = '{}' where organization_id = $1", [org]));
+    }
+    expect(await winterRelevant()).toBe(before);
     // the export is logged for owners and admins only
     expect((await pgError(asUser(member.id, (q) => q("select public.log_export($1, 'report', 'ad_performance', 1, 'csv')", [org])))).code).toBe("42501");
   });
@@ -590,6 +626,23 @@ describe("ad platforms: conversion events and the spend pull (ADS-02..ADS-05)", 
     );
     const l4 = await lease(ev4.job_id);
     expect(await call("ad_event_claim", ev4.job_id, l4)).toEqual({ refused: "consent" });
+
+    // owner (792) ב: a grant recorded on the contact the lead became counts for the deal's event
+    const lead5 = await leadWith({ email: `c5${next()}@example.test` }, { gclid: `Cj0K${next()}` });
+    const c5 = await asUser(
+      owner.id,
+      async (q) => (await q<{ r: { deal_id: string; contact_id: string } }>("select public.convert_lead($1, true, 'עסקה', 1000) as r", [lead5])).rows[0].r,
+    );
+    const [ev5] = await events(lead5);
+    expect(await call("ad_event_claim", ev5.job_id, await lease(ev5.job_id))).toEqual({ refused: "no_consent" });
+    await asAdmin((q) => q("update app.ad_events set state = 'queued', code = null, done_at = null where id = $1", [ev5.id]));
+    // the contact's own (different) address, so only the contact's grant can make it count
+    await asUser(owner.id, (q) => q("update public.contacts set email = $2 where id = $1", [c5.contact_id, `c5-contact${next()}@example.test`]));
+    await asUser(owner.id, (q) =>
+      q("insert into public.consents (organization_id, contact_id, channel, state, source, method) values ($1, $2, 'email', 'granted', 'manual', 'בשיחה')", [org, c5.contact_id]),
+    );
+    expect(await call("ad_event_claim", ev5.job_id, await lease(ev5.job_id))).toMatchObject({ platform: "google" });
+
   });
 
   it("consent: a phone blocklisted on 'phone' or a withdrawn consent on the record (also without any address) refuses", async () => {
@@ -607,9 +660,20 @@ describe("ad platforms: conversion events and the spend pull (ADS-02..ADS-05)", 
     await asUser(owner.id, (q) => q("select public.consent_blocklist_add($1, 'phone', $2, 'complaint')", [org, [phone]]));
     expect(await call("ad_event_claim", t.ev.job_id, t.l)).toEqual({ refused: "consent" });
 
-    // no address at all: the platform identifier only, unless the record holds an opt-out on some channel
+    // owner (792) ב: no address, so no recorded grant: never sent
     t = await fresh();
-    expect(await call("ad_event_claim", t.ev.job_id, t.l)).toMatchObject({ email_sha256: null, phone_sha256: null });
+    expect(await call("ad_event_claim", t.ev.job_id, t.l)).toEqual({ refused: "no_consent" });
+    // a recorded grant on any channel of the person counts
+    t = await fresh({ phone: `050-76${String(next()).slice(-5)}` });
+    await grant(t.lead, "whatsapp");
+    expect(await call("ad_event_claim", t.ev.job_id, t.l)).toMatchObject({ platform: "meta" });
+    // an opt-out still blocks, even beside a grant on another channel
+    t = await fresh({ phone: `050-75${String(next()).slice(-5)}`, email: `both${next()}@example.test` });
+    await grant(t.lead, "email");
+    await asUser(owner.id, (q) =>
+      q("insert into public.consents (organization_id, lead_id, channel, state, source, method) values ($1, $2, 'sms', 'withdrawn', 'manual', 'ביקש')", [org, t.lead]),
+    );
+    expect(await call("ad_event_claim", t.ev.job_id, t.l)).toEqual({ refused: "consent" });
     // an opt-out written while the lead had a phone stays on the record after the phone is cleared
     t = await fresh({ phone: `050-78${String(next()).slice(-5)}` });
     await asUser(owner.id, (q) =>

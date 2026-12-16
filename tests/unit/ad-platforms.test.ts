@@ -28,8 +28,6 @@ const claim = (over: Record<string, unknown> = {}) => ({
   event_name: "Qualified",
   event_time: 1_765_000_000,
   identifier: "ml123",
-  email_sha256: HASH,
-  phone_sha256: null,
   value_agorot: null,
   stage: null,
   integration_id: CONN,
@@ -62,10 +60,12 @@ describe("ad platforms: the provider layer (ADS-02..ADS-04)", () => {
 
 describe("ad platforms: the claim and record answers", () => {
   it("parses a good claim and refuses anything else", () => {
-    expect(parseAdEventClaim(claim())).toMatchObject({ eventId: EVENT, accountId: "123456", emailSha256: HASH });
+    expect(parseAdEventClaim(claim())).toMatchObject({ eventId: EVENT, accountId: "123456", identifier: "ml123" });
     expect(parseAdEventClaim({ refused: "consent" })).toEqual({ refused: "consent" });
     expect(parseAdEventClaim({ refused: "Not A Code" })).toBeNull();
-    expect(parseAdEventClaim(claim({ email_sha256: "plain@example.test" }))).toBeNull();
+    // owner (791) ב: an answer that carries an email or a phone, even hashed, is refused
+    expect(parseAdEventClaim(claim({ email_sha256: HASH }))).toBeNull();
+    expect(parseAdEventClaim(claim({ phone_sha256: null }))).toBeNull();
     expect(parseAdEventClaim(claim({ external_id: "act_123" }))).toBeNull();
     expect(parseAdEventClaim(claim({ value_agorot: -1 }))).toBeNull();
     expect(parseAdEventClaim(claim({ event_name: "שם" }))).toBeNull();
@@ -117,7 +117,7 @@ describe("ad platforms: the two handlers", () => {
     expect(last).toMatchObject({ eventId: EVENT, identifier: "ml123", currency: "ILS" });
     // nothing of the person but hashes and the platform's own identifier
     expect(Object.keys(last).sort()).toEqual(
-      ["accountId", "currency", "emailSha256", "eventId", "eventName", "eventTime", "identifier", "phoneSha256", "platform", "stage", "valueAgorot"].sort(),
+      ["accountId", "currency", "eventId", "eventName", "eventTime", "identifier", "platform", "stage", "valueAgorot"].sort(),
     );
   });
 

@@ -1,7 +1,7 @@
 // ADS-02 .. ADS-05 (owner (781) א; CLAUDE.md hard rule 5): the OPS-04 handler of ads.event, one conversion event to Meta or
 // Google. Pure of the database: it gets the two service_role calls (public.ad_event_claim and public.ad_event_record, on the
 // job's live lease), the token opener (INT-02, in memory) and the provider. Every rule lives in the database (the business,
-// the plan key, the switch, the mapping, the record, its identifier, consent, the connection). The token, the hashes and the
+// the plan key, the switch, the mapping, the record, its identifier, consent, the connection). The token and the
 // identifier are never logged, kept or returned.
 
 import type { ClaimedJob, JobHandler } from "@/features/jobs/registry";
@@ -16,18 +16,18 @@ export type AdRecordAnswer = { status: "sent" | "retry" | "finished" | "done" } 
 
 const CODE = /^[a-z_]{1,40}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const HEX64 = /^[0-9a-f]{64}$/;
 const ACCOUNT = /^[0-9]{1,40}$/;
 const EVENT_NAME = /^[A-Za-z][A-Za-z0-9 _-]{0,39}$/;
 
 const isPlatform = (value: unknown): value is AdPlatform => value === "meta" || value === "google";
-const nullableHash = (value: unknown) => value === null || (typeof value === "string" && HEX64.test(value));
 
 export function parseAdEventClaim(data: unknown): AdEventClaimAnswer | null {
   if (!data || typeof data !== "object" || Array.isArray(data)) return null;
   const r = data as Record<string, unknown>;
   if (typeof r.refused === "string") return CODE.test(r.refused) ? { refused: r.refused } : null;
-  const { event_id, platform, event_name, event_time, identifier, email_sha256, phone_sha256, value_agorot, stage, integration_id, external_id, secret } = r;
+  const { event_id, platform, event_name, event_time, identifier, value_agorot, stage, integration_id, external_id, secret } = r;
+  // owner (791) ב: never an email or a phone, not even hashed; an answer carrying one is refused
+  if ("email_sha256" in r || "phone_sha256" in r) return null;
   if (
     typeof event_id !== "string" ||
     !UUID.test(event_id) ||
@@ -39,8 +39,6 @@ export function parseAdEventClaim(data: unknown): AdEventClaimAnswer | null {
     typeof identifier !== "string" ||
     identifier.length < 1 ||
     identifier.length > 500 ||
-    !nullableHash(email_sha256) ||
-    !nullableHash(phone_sha256) ||
     !(value_agorot === null || (typeof value_agorot === "number" && Number.isSafeInteger(value_agorot) && value_agorot >= 0)) ||
     !(stage === null || stage === "disqualified") ||
     typeof integration_id !== "string" ||
@@ -57,8 +55,6 @@ export function parseAdEventClaim(data: unknown): AdEventClaimAnswer | null {
     eventName: event_name,
     eventTime: event_time,
     identifier,
-    emailSha256: email_sha256 as string | null,
-    phoneSha256: phone_sha256 as string | null,
     valueAgorot: value_agorot as number | null,
     stage: stage as "disqualified" | null,
     integrationId: integration_id,
@@ -117,8 +113,6 @@ export function createAdEventHandler(deps: {
       eventName: claimed.eventName,
       eventTime: claimed.eventTime,
       identifier: claimed.identifier,
-      emailSha256: claimed.emailSha256,
-      phoneSha256: claimed.phoneSha256,
       valueAgorot: claimed.valueAgorot,
       currency: "ILS",
       stage: claimed.stage,

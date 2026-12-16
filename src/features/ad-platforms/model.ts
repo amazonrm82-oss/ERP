@@ -31,6 +31,7 @@ export const AD_CODE_LABELS: Record<string, string> = {
   connection: "אין חשבון מחובר",
   consent: "הלקוח ביקש לא לקבל פניות",
   sensitive_mode: "העסק במצב מידע רגיש",
+  no_consent: "אין הסכמה רשומה לדיוור",
   account_taken: "החשבון מחובר לעסק אחר",
   token_invalid: "הפלטפורמה לא קיבלה את הטוקן",
   rejected: "הפלטפורמה דחתה את האירוע",

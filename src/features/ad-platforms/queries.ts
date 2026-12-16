@@ -6,7 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { AD_TRIGGER_KINDS, type AdTriggerKind } from "./model";
 import type { AdPlatform } from "./providers/types";
 
-export type AdPlatformSettings = { conversionsOn: boolean; spendOn: boolean };
+export type AdPlatformSettings = { conversionsOn: boolean; spendOn: boolean; relevantStatusIds: string[] };
 export type AdAccount = {
   id: string;
   platform: AdPlatform;
@@ -40,9 +40,12 @@ const isPlatform = (v: string): v is AdPlatform => v === "meta" || v === "google
 /** ADS-02 .. ADS-04: the business's two switches (no row = both off). */
 export async function getAdPlatformSettings(orgId: string): Promise<AdPlatformSettings> {
   const supabase = await createClient();
-  const rows = must(await supabase.from("ad_platform_settings").select("conversions_on, spend_on").eq("organization_id", orgId), "ad platform settings");
+  const rows = must(
+    await supabase.from("ad_platform_settings").select("conversions_on, spend_on, relevant_status_ids").eq("organization_id", orgId),
+    "ad platform settings",
+  );
   const row = rows[0];
-  return { conversionsOn: row?.conversions_on ?? false, spendOn: row?.spend_on ?? false };
+  return { conversionsOn: row?.conversions_on ?? false, spendOn: row?.spend_on ?? false, relevantStatusIds: row?.relevant_status_ids ?? [] };
 }
 
 /** The business's ad accounts (owners and admins; RLS decides). The token is never readable here. */

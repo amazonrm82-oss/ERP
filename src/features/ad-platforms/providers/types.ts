@@ -2,9 +2,9 @@
 // approves the app and Google grants API access; a real adapter (Meta Conversions API for CRM, Google's Data Manager API)
 // is added beside it in select.ts without touching the handlers or the database.
 //
-// What leaves the system: the platform's own identifier of the person (Meta's lead id, Google's click id), SHA-256 of the
-// normalized email and phone (made in the database; never the address itself, never a name), the event name, its time,
-// the deal's amount and, for a lead marked not relevant (ADS-05), the fixed stage code "disqualified" (never the reason's
+// What leaves the system: the platform's own identifier of the person (Meta's lead id, Google's click id) and nothing else
+// about them (owner (791) ב, 16 December 2026: never an email or a phone, not even hashed; never a name), the event name,
+// its time, the deal's amount and, for a lead marked not relevant (ADS-05), the fixed stage code "disqualified" (never the reason's
 // text, never anything a business or a person typed into a record).
 //
 // Conditions every REAL adapter must meet before it is added to select.ts (review of 16 December 2026):
@@ -31,8 +31,6 @@ export type AdEvent = {
   eventTime: number;
   /** Meta's lead id or Google's gclid */
   identifier: string;
-  emailSha256: string | null;
-  phoneSha256: string | null;
   valueAgorot: number | null;
   currency: "ILS";
   /** "disqualified" for a lead marked not relevant (ADS-05), else null; never free text */

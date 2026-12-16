@@ -10,9 +10,12 @@
 --   one of each per business (app.integrations_ads_check; app.integrations_check, pinned by test 305, is unchanged). The
 --   access token is stored only through public.integration_secret_set (INT-02, unchanged).
 -- * public.ad_platform_settings: one row per business, both switches OFF by default (conversions_on: send events; spend_on:
---   pull daily spend). Owners/admins of a writable business write; switching on needs the plan key; audited.
+--   pull daily spend). Owners/admins of a writable business write; switching on needs the plan key; audited. Owner (793) ג:
+--   `relevant_status_ids` (0..50 lead statuses of the same business, checked by the settings trigger, hint
+--   `ads:relevant_status`) are the statuses the report counts as a relevant lead; empty = the default rule (not marked not
+--   relevant, and contacted or converted). A status deleted later simply matches no lead.
 -- * public.ad_event_mappings: the business maps a lead status, a deal stage, "a lead marked not relevant" (ADS-05, the
---   disqualify reason travels as the event's stage) or "a deal won" to an event name, per platform. Owners/admins of a
+--   fixed stage code 'disqualified' travels as the event's stage, never the reason's text) or "a deal won" to an event name, per platform. Owners/admins of a
 --   writable business write, members read, audited; composite FKs to the status / stage set null of the column on delete
 --   (the mapping then matches nothing and the screen says so).
 -- * app.ad_events (no grants): one row per business, platform, mapping target and record, so each event goes ONCE. Made by
@@ -23,14 +26,15 @@
 --   queues the deal's current stage and, when it is won, its won event; the once-row dedupes them against the deal's own.
 --   Only for a deal made in the same transaction: a merge that links an older deal queues nothing.
 -- * The worker calls only public.ad_event_claim / ad_event_record and public.ad_spend_claim / ad_spend_record (service_role,
---   the job's live lease). The claim judges everything again and answers the platform's identifier, SHA-256 of the
---   normalized email and phone (never the address itself, never a name), the event name, its time, the deal's amount and
---   the account's sealed token. Consent: an address the business blocked or that opted out (app.consent_suppressed on email,
---   sms, whatsapp and phone, the blocklist's 'all' entries included; null = cannot check), or a withdrawn or erasure-blocked
---   consent on the lead's own record on any channel, refuses the whole event (lead's choice: an opted-out person is never
---   reported). A lead with no email and no phone goes with its platform identifier only, under the same record check.
---   A deal's event also judges the contact the lead was converted into and the deal's contact (their records and their
---   current email and phone), so an opt-out written after the conversion holds.
+--   the job's live lease). The claim judges everything again and answers only the platform's own identifier (Meta's lead
+--   id, Google's gclid), the event name, its time, the deal's amount and the account's sealed token. Owner (791) ב, 16
+--   December 2026: never an email or a phone, not even hashed; a lead without one of the two identifiers is never queued.
+--   Consent, owner (792) ב: an event goes out only with a RECORDED MARKETING GRANT of the person (app.consent_granted true
+--   for the email on 'email', or the phone on 'sms', 'whatsapp' or 'phone', of the lead or of the contact it was converted
+--   into or the deal's contact; any one recorded grant counts; cannot check = refused `no_consent`). An address the
+--   business blocked or that opted out (app.consent_suppressed on email, sms, whatsapp and phone, the blocklist's 'all'
+--   entries included; null = cannot check), or a withdrawn or erasure-blocked consent on the lead's or those contacts'
+--   own records on any channel, still refuses the whole event (`consent`), first.
 -- * Sensitive mode (PRV-05, review of 16 December 2026): while org_privacy_settings.sensitive_mode is on nothing is queued
 --   (app.ad_conversions_on), a queued event is refused `sensitive_mode` by the claim, and switching conversions_on on or
 --   adding / switching on a mapping is refused (hint ads:sensitive_mode). The spend pull carries no personal data and goes on.
@@ -371,6 +375,7 @@ create table if not exists public.ad_platform_settings (
   organization_id  uuid not null references public.organizations (id) on delete cascade,
   conversions_on   boolean not null default false,
   spend_on         boolean not null default false,
+  relevant_status_ids uuid[] not null default '{}',
   updated_by       uuid references auth.users (id) on delete set null,
   created_at       timestamptz not null default now(),
   updated_at       timestamptz not null default now(),
@@ -388,8 +393,8 @@ create or replace trigger ad_platform_settings_audit after insert or update or d
 alter table public.ad_platform_settings enable row level security;
 revoke all on public.ad_platform_settings from anon, authenticated;
 grant select on public.ad_platform_settings to authenticated;
-grant insert (organization_id, conversions_on, spend_on) on public.ad_platform_settings to authenticated;
-grant update (conversions_on, spend_on) on public.ad_platform_settings to authenticated;
+grant insert (organization_id, conversions_on, spend_on, relevant_status_ids) on public.ad_platform_settings to authenticated;
+grant update (conversions_on, spend_on, relevant_status_ids) on public.ad_platform_settings to authenticated;
 
 do $$
 begin
@@ -420,6 +425,17 @@ as $$
 begin
   if auth.uid() is not null and not (app.is_admin(new.organization_id) and app.org_writable(new.organization_id)) then
     return new;
+  end if;
+  -- owner (793) ג: the report's relevant statuses, each a lead status of this business, at most 50, no repeats
+  if tg_op = 'INSERT' or new.relevant_status_ids is distinct from old.relevant_status_ids then
+    if new.relevant_status_ids is null or cardinality(new.relevant_status_ids) > 50
+       or array_position(new.relevant_status_ids, null) is not null
+       or (select count(distinct x) from unnest(new.relevant_status_ids) x) <> cardinality(new.relevant_status_ids)
+       or exists (select 1 from unnest(new.relevant_status_ids) x
+                   where not exists (select 1 from public.lead_statuses s
+                                      where s.organization_id = new.organization_id and s.id = x)) then
+      raise exception 'the relevant statuses are lead statuses of this business' using errcode = 'P0001', hint = 'ads:relevant_status';
+    end if;
   end if;
   if ((new.conversions_on and (tg_op = 'INSERT' or not old.conversions_on))
       or (new.spend_on and (tg_op = 'INSERT' or not old.spend_on)))
@@ -1276,13 +1292,6 @@ end;
 $$;
 revoke all on function app.ad_job(uuid, uuid, text) from public, anon, authenticated, service_role;
 
--- SHA-256 of a normalized identifier, lower-case hex (what the platforms match on); null for none
-create or replace function app.ad_hash(p_value text) returns text
-language sql immutable
-set search_path = ''
-as $$ select case when nullif(p_value, '') is null then null else encode(sha256(convert_to(p_value, 'UTF8')), 'hex') end $$;
-revoke all on function app.ad_hash(text) from public, anon, authenticated, service_role;
-
 -- why the event cannot be sent now (null = it can)
 create or replace function app.ad_event_refusal(p_event app.ad_events) returns text
 language plpgsql stable security definer
@@ -1381,6 +1390,22 @@ begin
       end if;
     end loop;
   end if;
+  -- owner (792) ב: only with a recorded marketing grant of the person, on any channel, on the lead or the contact it
+  -- became (or the deal's contact); a null (cannot check) is not a grant
+  if not exists (
+    select 1
+      from (select v_lead.email as email, v_lead.phone_e164 as phone
+            union all
+            select c.email, c.phone_e164 from public.contacts c
+             where c.organization_id = p_event.organization_id
+               and c.id in (v_lead.converted_contact_id,
+                            (select d.contact_id from public.deals d
+                              where d.organization_id = p_event.organization_id and d.id = p_event.deal_id))) a
+     cross join lateral (values ('email', a.email), ('sms', a.phone), ('whatsapp', a.phone), ('phone', a.phone)) ch(channel, address)
+     where nullif(btrim(ch.address), '') is not null
+       and app.consent_granted(p_event.organization_id, ch.channel, ch.address) is true) then
+    return 'no_consent';
+  end if;
   return null;
 end;
 $$;
@@ -1439,8 +1464,6 @@ begin
     'event_name', v_event.event_name,
     'event_time', floor(extract(epoch from v_event.occurred_at))::bigint,
     'identifier', case v_event.platform when 'meta' then v_lead.meta_lead_id else v_lead.gclid end,
-    'email_sha256', app.ad_hash(nullif(lower(btrim(v_lead.email)), '')),
-    'phone_sha256', app.ad_hash(nullif(ltrim(coalesce(v_lead.phone_e164, ''), '+'), '')),
     'value_agorot', v_value,
     'currency', 'ILS',
     -- ADS-05: a lead marked not relevant goes with the fixed stage code 'disqualified', never the reason's text (the
@@ -1856,7 +1879,8 @@ grant execute on function public.ad_platform_summary(uuid) to authenticated;
 -- The report (ADS-04 + ADS-06): owners and admins, the plan key
 -- ----------------------------------------------------------------------------
 -- The leads made in the period (a cohort), by their campaign (leads.campaign, else utm_campaign) and ad (utm_content):
--- how many, how many relevant (not marked not relevant, and contacted or converted), how many converted into a deal that
+-- how many, how many relevant (the business's chosen statuses, owner (793) ג; none chosen = not marked not relevant, and
+-- contacted or converted), how many converted into a deal that
 -- is won now, and that money; per campaign also the pulled spend of the period's days (a campaign's spend meets its leads
 -- by its name, or by its id when the lead's campaign holds the id), cost per lead / relevant lead / deal and ROI.
 create or replace function public.report_ad_performance(p_org uuid, p_from timestamptz, p_to timestamptz)
@@ -1889,9 +1913,15 @@ begin
            nullif(btrim(l.utm ->> 'utm_content'), '') as ad,
            case when l.meta_lead_id is not null or l.fbclid is not null then 'meta'
                 when l.gclid is not null then 'google' else 'other' end as platform,
-           (coalesce(s.kind::text, 'open') <> 'disqualified' and (l.converted_at is not null or l.last_contacted_at is not null)) as relevant
+           -- owner (793) ג: the business's chosen statuses; none chosen = the default rule
+           case when cardinality(rs.ids) > 0 then l.status_id = any (rs.ids)
+                else (coalesce(s.kind::text, 'open') <> 'disqualified' and (l.converted_at is not null or l.last_contacted_at is not null))
+           end as relevant
       from public.leads l
+      cross join (select coalesce((select a.relevant_status_ids from public.ad_platform_settings a where a.organization_id = p_org),
+                                  '{}'::uuid[]) as ids) rs
       left join public.lead_statuses s on s.organization_id = l.organization_id and s.id = l.status_id
+
      where l.organization_id = p_org and l.deleted_at is null and l.created_at >= p_from and l.created_at < p_to
   ),
   spend_rows as materialized (

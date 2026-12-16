@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
 
 import { encryptSecret } from "@/features/integrations/crypto";
 import { currentSecretKey } from "@/features/integrations/keys-server";
@@ -56,6 +57,30 @@ export async function setAdSwitchAction(orgId: string, which: "conversions" | "s
   if ((result.data?.length ?? 0) === 0) return fail(ADMINS_ONLY);
   revalidateAds(orgId);
   return { ok: true, message: on ? "הופעל." : "כובה." };
+}
+
+const STATUS_IDS = z.array(z.string().uuid()).max(50);
+
+/** Owner (793) ג: the lead statuses the report counts as relevant (none = the default rule). The database checks each
+ * is a status of this business (hint ads:relevant_status). */
+export async function setAdRelevantStatusesAction(orgId: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  const parsed = STATUS_IDS.safeParse([...new Set(formData.getAll("status_id").map(String))]);
+  if (!parsed.success) return fail(INVALID_ARGS);
+  const context = await actionContext(orgId);
+  if (!context.ok) return context;
+  const { supabase } = context;
+  const change = { relevant_status_ids: parsed.data };
+  const update = async () => supabase.from("ad_platform_settings").update(change).eq("organization_id", orgId).select("id");
+  let result = await update();
+  if (!result.error && (result.data?.length ?? 0) === 0) {
+    const inserted = await supabase.from("ad_platform_settings").insert({ organization_id: orgId, ...change }).select("id");
+    if (inserted.error?.code === "23505") result = await update();
+    else result = inserted;
+  }
+  if (result.error) return fail(result.error.code === "42501" ? ADMINS_ONLY : dbErrorMessage(result.error));
+  if ((result.data?.length ?? 0) === 0) return fail(ADMINS_ONLY);
+  revalidateAds(orgId);
+  return { ok: true, message: parsed.data.length === 0 ? "נשמר. הדוח סופר לפי ברירת המחדל." : "נשמר." };
 }
 
 /** Connects an ad account: checks the token with the provider, makes the connection and stores the token encrypted. */

@@ -7,6 +7,7 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { deleteAdAccountAction, deleteAdMappingAction, setAdMappingActiveAction } from "@/features/ad-platforms/actions";
 import { AdMappingForm } from "@/features/ad-platforms/components/mapping-form";
 import { AdSwitchForm } from "@/features/ad-platforms/components/ad-switch-form";
+import { RelevantStatusesForm } from "@/features/ad-platforms/components/relevant-statuses-form";
 import { ConnectAdAccountForm } from "@/features/ad-platforms/components/connect-account-form";
 import { AD_PLATFORM_LABELS, AD_STATE_LABELS, AD_TRIGGER_LABELS, adCodeLabel } from "@/features/ad-platforms/model";
 import { adsProvider } from "@/features/ad-platforms/providers/select";
@@ -97,7 +98,9 @@ export default async function AdPlatformsSettingsPage({ params }: Props) {
             <p className="text-md text-ink">
               דיווח המרות: <Badge tone={settings.conversionsOn ? "success" : "neutral"}>{settings.conversionsOn ? "פועל" : "כבוי"}</Badge>
             </p>
-            <p className="text-sm text-ink-soft">כל מעבר שממופה למטה נשלח פעם אחת לכל ליד או עסקה. ל-Meta רק לידים מטופסי לידים, ל-Google רק לידים עם מזהה הקלקה.</p>
+            <p className="text-sm text-ink-soft">
+              כל מעבר שממופה למטה נשלח פעם אחת לכל ליד או עסקה, רק עם מזהה הליד של Meta או מזהה ההקלקה של Google, בלי אימייל או טלפון. נשלח רק על מי שיש לו הסכמה רשומה לדיוור.
+            </p>
             {canWrite && (inPlan || settings.conversionsOn) ? (
               <AdSwitchForm orgId={orgId} which="conversions" on={settings.conversionsOn} onText="הפעלת דיווח המרות" offText="כיבוי דיווח המרות" />
             ) : null}
@@ -106,7 +109,7 @@ export default async function AdPlatformsSettingsPage({ params }: Props) {
             <p className="text-md text-ink">
               משיכת הוצאות פרסום: <Badge tone={settings.spendOn ? "success" : "neutral"}>{settings.spendOn ? "פועל" : "כבוי"}</Badge>
             </p>
-            <p className="text-sm text-ink-soft">כל בוקר נמשכות הוצאות האתמול לפי קמפיין, לפני מע&quot;מ, מכל חשבון מחובר.</p>
+            <p className="text-sm text-ink-soft">כל יום נמשכות הוצאות שלושת הימים האחרונים לפי קמפיין, לפני מע&quot;מ, מכל חשבון מחובר. יום שלא נמשך נמשך שוב עד 7 ימים אחורה.</p>
             {canWrite && (inPlan || settings.spendOn) ? (
               <AdSwitchForm orgId={orgId} which="spend" on={settings.spendOn} onText="הפעלת משיכת הוצאות" offText="כיבוי משיכת הוצאות" />
             ) : null}
@@ -193,6 +196,24 @@ export default async function AdPlatformsSettingsPage({ params }: Props) {
             })}
           </ul>
           {editable ? <AdMappingForm orgId={orgId} platforms={[...AD_PLATFORMS]} statuses={targets.statuses} stages={targets.stages} /> : null}
+        </CardBody>
+      </Card>
+
+      <Card aria-labelledby="ads-relevant">
+        <CardHeader id="ads-relevant" title="מה נחשב ליד רלוונטי בדוח" />
+        <CardBody className="space-y-3">
+          <p className="text-sm text-ink-soft">
+            כשלא נבחר סטטוס, ליד רלוונטי הוא ליד שלא סומן כלא רלוונטי ושכבר דיברו איתו או שהומר. אפשר לבחור במקום זה את הסטטוסים שנחשבים רלוונטיים בעסק.
+          </p>
+          {canWrite ? (
+            <RelevantStatusesForm orgId={orgId} statuses={targets.statuses} chosen={settings.relevantStatusIds} />
+          ) : (
+            <p className="text-md text-ink">
+              {settings.relevantStatusIds.length === 0
+                ? "לפי ברירת המחדל"
+                : targets.statuses.filter((s) => settings.relevantStatusIds.includes(s.id)).map((s) => s.name).join(", ")}
+            </p>
+          )}
         </CardBody>
       </Card>
 
