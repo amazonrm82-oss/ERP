@@ -21,8 +21,9 @@
 --                    program with BCC to it is logged, only when its From equals the person's own sign-in address, as an
 --                    `email` timeline entry by the person (it counts as contact like a logged email) on each live lead
 --                    (not converted) or contact one of the To/Cc addresses belongs to (leads.email, contacts.email or a
---                    CON-01 further email), only on records the person may read (app.conversation_assignee_ok: the read
---                    rule, a live REC-12 share, and the PRM-03 view scope), at most 20. Unmatched recipients make nothing.
+--                    CON-01 further email), only on records the person may EDIT (app.email_bcc_edit_ok: the edit rule, a
+--                    live REC-12 edit share, and the PRM-03 edit scope), at most 20, and only when the provider proved
+--                    the From address (DMARC-aligned). Unmatched recipients make nothing.
 -- * reply+<32 hex>   EML-04: a reply to one email the system sent. The token names an OPS-04 `message.send` job of channel
 --                    email (only its SHA-256 is kept, app.email_reply_tokens), minted by public.email_reply_token_issue on
 --                    the job's live lease (service_role; for the composer to put in Reply-To LATER: what outgoing emails
@@ -49,6 +50,24 @@
 -- writes; not audited. A conversion moves it to the contact (trigger leads_email_messages_convert) and a merge moves it with
 -- the messages (app.merge_email_messages on the `merged` entry, 021494's shape). Attachments are NOT stored: only counted
 -- (`attachment_count`).
+--
+-- Independent review of this file (16 December 2026):
+-- * CAP-14 has no owner approval yet: the intake path is DORMANT behind app.email_lead_intake_on(), which answers false;
+--   only a migration changes it. While it is false an email to a leads- address is dropped and counted ('intake_closed'),
+--   no intake address can be switched on or renewed (hint email_intake:closed), and the screen shows "בקרוב".
+-- * The provider's authentication verdict (SPF / DKIM / DMARC) reaches this function as p_sender_aligned (true only for a
+--   DMARC-aligned pass). BCC refuses an email that is not aligned ('unverified_sender', counted); a reply keeps it
+--   (token-based) and stores public.email_messages.sender_verified; intake stores it too, and attaches the email to an
+--   EXISTING lead or contact only when aligned (otherwise intake's own repeat path adds only its inquiry entry).
+-- * Reply tokens expire 180 days after created_at (judged in the routing). Seen message ids older than 30 days, expired
+--   tokens and drop/unknown day counters older than 13 months are removed by the hand-pasted 021522
+--   (app.email_inbound_purge_rows) through app.run_email_inbound_purge (pg_cron crm-email-inbound-purge, 01:04 UTC; a no-op until
+--   pasted).
+-- * Routing reads the envelope recipients only (the app), never the To/Cc headers.
+-- * An email whose message row already exists (the same provider message id) answers duplicate and keeps nothing.
+-- * BCC logs only on records the person may EDIT (app.email_bcc_edit_ok).
+-- * Mail to an address nobody holds (unknown, switched off, renewed, an expired token) is counted once per UTC day for the
+--   whole platform (app.email_inbound_unknown_days) and logged in app.platform_log ('email_inbound.unknown', counts only).
 --
 -- New check constraints are added NOT VALID here and validated in 021512 (RVW-136). No destructive statements, no row
 -- removal, no escaped code points; every statement is safe to run twice.
@@ -168,6 +187,17 @@ as $$
 $json$::jsonb
 $$;
 revoke all on function app.plan_key_defaults() from public, anon, authenticated;
+
+-- ----------------------------------------------------------------------------
+-- CAP-14's switch: the lead intake address waits for the owner's approval. Only a migration changes this answer.
+-- ----------------------------------------------------------------------------
+create or replace function app.email_lead_intake_on() returns boolean
+language sql stable
+set search_path = ''
+as $$
+  select false
+$$;
+revoke all on function app.email_lead_intake_on() from public, anon, authenticated, service_role;
 
 -- ----------------------------------------------------------------------------
 -- The source "אימייל", found by kind, made again once when missing
@@ -447,11 +477,22 @@ create table if not exists app.email_inbound_drop_days (
   ignored         integer not null default 0,
   refused         integer not null default 0,
   failed          integer not null default 0,
+  intake_closed   integer not null default 0,
+  unverified      integer not null default 0,
   logged_at       timestamptz,
   primary key (organization_id, day)
 );
 alter table app.email_inbound_drop_days enable row level security;
 revoke all on app.email_inbound_drop_days from public, anon, authenticated, service_role;
+
+-- mail to an address nobody holds, one counter per UTC day for the whole platform (no business, no address)
+create table if not exists app.email_inbound_unknown_days (
+  day       date primary key,
+  n         integer not null default 0,
+  logged_at timestamptz
+);
+alter table app.email_inbound_unknown_days enable row level security;
+revoke all on app.email_inbound_unknown_days from public, anon, authenticated, service_role;
 
 -- ----------------------------------------------------------------------------
 -- The text of an inbound email
@@ -466,6 +507,8 @@ create table if not exists public.email_messages (
   subject          text,
   body             text,
   attachment_count integer not null default 0,
+  -- the provider's verdict: the From address passed DMARC alignment (server-only; the inbox shows "שולח לא מאומת")
+  sender_verified  boolean not null default false,
   occurred_at      timestamptz not null default now(),
   created_at       timestamptz not null default now(),
   updated_at       timestamptz not null default now(),
@@ -621,6 +664,15 @@ end;
 $$;
 revoke all on function app.email_inbound_time(text) from public, anon, authenticated, service_role;
 
+-- how long a reply token is honoured (also the purge's bound in 021522)
+create or replace function app.email_reply_token_lifetime() returns interval
+language sql immutable
+set search_path = ''
+as $$
+  select interval '180 days'
+$$;
+revoke all on function app.email_reply_token_lifetime() from public, anon, authenticated, service_role;
+
 -- the record a local part names: kind intake | bcc | reply, the business, the member (bcc) or the job (reply); no row = none
 create or replace function app.email_inbound_route(p_local_part text)
 returns table (kind text, organization_id uuid, user_id uuid, job_id uuid, active boolean)
@@ -638,7 +690,9 @@ begin
     return query
       select 'reply'::text, t.organization_id, null::uuid, t.job_id, true
         from app.email_reply_tokens t
-       where t.token_sha256 = encode(sha256(convert_to(substr(v_local, 7), 'UTF8')), 'hex');
+       where t.token_sha256 = encode(sha256(convert_to(substr(v_local, 7), 'UTF8')), 'hex')
+         -- a reply token lives 180 days from when it was made
+         and t.created_at > now() - app.email_reply_token_lifetime();
   end if;
 end;
 $$;
@@ -694,26 +748,41 @@ language plpgsql volatile security definer
 set search_path = ''
 as $$
 begin
-  if p_org is null or p_kind not in ('not_taken', 'ignored', 'refused', 'failed') then
+  if p_org is null or p_kind not in ('not_taken', 'ignored', 'refused', 'failed', 'intake_closed', 'unverified') then
     return;
   end if;
-  insert into app.email_inbound_drop_days as d (organization_id, day, not_taken, ignored, refused, failed)
+  insert into app.email_inbound_drop_days as d (organization_id, day, not_taken, ignored, refused, failed, intake_closed, unverified)
   values (p_org, (now() at time zone 'UTC')::date, (p_kind = 'not_taken')::int, (p_kind = 'ignored')::int,
-          (p_kind = 'refused')::int, (p_kind = 'failed')::int)
+          (p_kind = 'refused')::int, (p_kind = 'failed')::int, (p_kind = 'intake_closed')::int, (p_kind = 'unverified')::int)
   on conflict (organization_id, day) do update
     set not_taken = d.not_taken + excluded.not_taken, ignored = d.ignored + excluded.ignored,
-        refused = d.refused + excluded.refused, failed = d.failed + excluded.failed;
+        refused = d.refused + excluded.refused, failed = d.failed + excluded.failed,
+        intake_closed = d.intake_closed + excluded.intake_closed, unverified = d.unverified + excluded.unverified;
 end;
 $$;
 revoke all on function app.email_inbound_drop_note(uuid, text) from public, anon, authenticated, service_role;
 
--- one line per business and ended day, ids and counts only; safe to run twice (logged_at)
+-- an address nobody holds: one counter per UTC day for the whole platform
+create or replace function app.email_inbound_unknown_note() returns void
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+begin
+  insert into app.email_inbound_unknown_days as d (day, n) values ((now() at time zone 'UTC')::date, 1)
+  on conflict (day) do update set n = d.n + 1;
+end;
+$$;
+revoke all on function app.email_inbound_unknown_note() from public, anon, authenticated, service_role;
+
+-- one line per business and ended day, and one line per ended day for unknown addresses; ids and counts only; safe to run
+-- twice (logged_at)
 create or replace function app.flush_email_inbound_drops() returns integer
 language plpgsql volatile security definer
 set search_path = ''
 as $$
 declare
   v_n integer;
+  v_u integer;
 begin
   with taken as (
     select d.organization_id, d.day from app.email_inbound_drop_days d
@@ -725,17 +794,37 @@ begin
     update app.email_inbound_drop_days d set logged_at = now()
       from taken t
      where d.organization_id = t.organization_id and d.day = t.day
-    returning d.organization_id, d.day, d.not_taken, d.ignored, d.refused, d.failed
+    returning d.organization_id, d.day, d.not_taken, d.ignored, d.refused, d.failed, d.intake_closed, d.unverified
   ), logged as (
     insert into app.platform_log (actor_id, action, organization_id, details)
     select null, 'email_inbound.dropped', m.organization_id,
            jsonb_build_object('day', m.day, 'not_taken', m.not_taken, 'ignored', m.ignored, 'refused', m.refused,
-                              'failed', m.failed, 'total', m.not_taken + m.ignored + m.refused + m.failed)
+                              'failed', m.failed, 'intake_closed', m.intake_closed, 'unverified', m.unverified,
+                              'total', m.not_taken + m.ignored + m.refused + m.failed + m.intake_closed + m.unverified)
       from marked m
     returning 1
   )
   select count(*) into v_n from logged;
-  return v_n;
+
+  with taken as (
+    select d.day from app.email_inbound_unknown_days d
+     where d.logged_at is null and d.day < (now() at time zone 'UTC')::date
+     order by d.day
+     limit 400
+     for update skip locked
+  ), marked as (
+    update app.email_inbound_unknown_days d set logged_at = now()
+      from taken t
+     where d.day = t.day
+    returning d.day, d.n
+  ), logged as (
+    insert into app.platform_log (actor_id, action, organization_id, details)
+    select null, 'email_inbound.unknown', null, jsonb_build_object('day', m.day, 'count', m.n)
+      from marked m
+    returning 1
+  )
+  select count(*) into v_u from logged;
+  return v_n + v_u;
 end;
 $$;
 revoke all on function app.flush_email_inbound_drops() from public, anon, authenticated, service_role;
@@ -748,20 +837,114 @@ begin
 end;
 $$;
 
+-- Retention: seen message ids after 30 days, expired reply tokens (180 days), day counters after 13 months. The delete lives
+-- in the hand-pasted 021522 (app.email_inbound_purge_rows); this runner is a no-op until it exists.
+create or replace function app.run_email_inbound_purge() returns integer
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_n integer := 0;
+begin
+  if to_regprocedure('app.email_inbound_purge_rows(integer)') is null then
+    return 0;
+  end if;
+  execute 'select app.email_inbound_purge_rows($1)' into v_n using 20000;
+  return coalesce(v_n, 0);
+end;
+$$;
+revoke all on function app.run_email_inbound_purge() from public, anon, authenticated, service_role;
+
+do $$
+begin
+  if exists (select 1 from pg_extension where extname = 'pg_cron') then
+    perform cron.schedule('crm-email-inbound-purge', '4 1 * * *', 'select app.run_email_inbound_purge();');
+  end if;
+end;
+$$;
+
+-- ----------------------------------------------------------------------------
+-- EML-03: may the person EDIT the lead or contact (a BCC entry is a person's write on the record)? The rule of
+-- app.can_edit_record for a named person (owners and admins; the record's owner; a manager of its team or a team above it),
+-- or a live REC-12 edit share; then the PRM-03 custom role's edit scope. Active non-viewer members of a writable business
+-- only. Definer, no grants.
+-- ----------------------------------------------------------------------------
+create or replace function app.email_bcc_edit_ok(p_org uuid, p_lead uuid, p_contact uuid, p_user uuid) returns boolean
+language plpgsql stable security definer
+set search_path = ''
+as $$
+declare
+  v_role public.membership_role;
+  v_owner uuid;
+  v_team uuid;
+  v_creator uuid;
+  v_kind text;
+  v_may boolean;
+begin
+  if p_user is null or not app.org_writable(p_org) then
+    return false;
+  end if;
+  select m.role into v_role from public.memberships m
+   where m.organization_id = p_org and m.user_id = p_user and m.status = 'active';
+  if v_role is null or v_role = 'viewer' then
+    return false;
+  end if;
+  if p_lead is not null then
+    v_kind := 'lead';
+    select l.owner_id, l.team_id, l.created_by into v_owner, v_team, v_creator
+      from public.leads l where l.organization_id = p_org and l.id = p_lead and l.deleted_at is null;
+  elsif p_contact is not null then
+    v_kind := 'contact';
+    select c.owner_id, c.team_id, c.created_by into v_owner, v_team, v_creator
+      from public.contacts c where c.organization_id = p_org and c.id = p_contact and c.deleted_at is null;
+  else
+    return false;
+  end if;
+  if not found then
+    return false;
+  end if;
+  v_may := v_role in ('owner', 'admin')
+        or (v_owner is not null and v_owner = p_user)
+        or exists (
+             select 1 from public.record_shares s
+              where s.organization_id = p_org and s.user_id = p_user and s.level = 'edit'
+                and ((p_lead is not null and s.lead_id = p_lead) or (p_contact is not null and s.contact_id = p_contact))
+                and (s.ends_on is null or s.ends_on >= app.org_zone_today(p_org)))
+        or (v_role = 'manager' and v_team is not null and exists (
+             with recursive chain as (
+               select t.id, t.parent_team_id, 1 as depth
+                 from public.teams t where t.organization_id = p_org and t.id = v_team
+               union all
+               select t.id, t.parent_team_id, c.depth + 1
+                 from public.teams t join chain c on t.organization_id = p_org and t.id = c.parent_team_id
+                where c.depth < 10
+             )
+             select 1 from chain c join public.team_members tm on tm.team_id = c.id
+              where tm.organization_id = p_org and tm.user_id = p_user and tm.is_manager));
+  if not v_may then
+    return false;
+  end if;
+  return coalesce(app.user_role_scope_covers(p_org, p_user, v_kind, 'edit', v_owner, v_team, v_creator), false);
+end;
+$$;
+revoke all on function app.email_bcc_edit_ok(uuid, uuid, uuid, uuid) from public, anon, authenticated, service_role;
+
 -- ----------------------------------------------------------------------------
 -- The webhook's one function
 -- ----------------------------------------------------------------------------
 -- p_email: {id, from: {address, name}, reply_to: {address, name} | null, to: [address], cc: [address], subject, text,
--- date (ISO), attachments (a count)}; the app has already stripped HTML. Answers {status} with one of stored | duplicate |
--- unknown_address | not_taken | ignored | refused | failed | retry, and for BCC the number of entries; never a record id,
--- a name or an address.
-create or replace function public.email_inbound(p_provider text, p_local_part text, p_email jsonb)
+-- date (ISO), attachments (a count)}; the app has already stripped HTML and routed by the envelope recipients.
+-- p_sender_aligned: the provider's authentication verdict, true only for a DMARC-aligned pass of the From address (null =
+-- false). Answers {status} with one of stored | duplicate | unknown_address | intake_closed | not_taken | unverified_sender |
+-- ignored | refused | failed | retry, and for BCC the number of entries; never a record id, a name or an address.
+create or replace function public.email_inbound(p_provider text, p_local_part text, p_email jsonb, p_sender_aligned boolean)
 returns jsonb
 language plpgsql volatile security definer
 set search_path = ''
 as $$
 declare
   v_local text := lower(btrim(coalesce(p_local_part, '')));
+  v_aligned boolean := coalesce(p_sender_aligned, false);
   v_provider text;
   v_route record;
   v_id text;
@@ -804,7 +987,15 @@ begin
 
   select * into v_route from app.email_inbound_route(v_local) limit 1;
   if v_route.organization_id is null or not v_route.active then
+    -- one counter for the whole platform (counts only)
+    perform app.email_inbound_unknown_note();
     return jsonb_build_object('status', 'unknown_address');
+  end if;
+
+  -- CAP-14 waits for the owner's approval: a leads- address takes nothing (counted)
+  if v_route.kind = 'intake' and not app.email_lead_intake_on() then
+    perform app.email_inbound_drop_note(v_route.organization_id, 'intake_closed');
+    return jsonb_build_object('status', 'intake_closed');
   end if;
 
   -- the plan key and the business's state
@@ -813,6 +1004,12 @@ begin
      or (v_route.kind <> 'intake' and not app.org_writable(v_route.organization_id)) then
     perform app.email_inbound_drop_note(v_route.organization_id, 'not_taken');
     return jsonb_build_object('status', 'not_taken');
+  end if;
+
+  -- EML-03: a BCC entry is written as the person, so its From must be proven (a From header alone is forgeable)
+  if v_route.kind = 'bcc' and not v_aligned then
+    perform app.email_inbound_drop_note(v_route.organization_id, 'unverified');
+    return jsonb_build_object('status', 'unverified_sender');
   end if;
 
   v_from := app.email_inbound_address(p_email #> '{from,address}');
@@ -850,6 +1047,11 @@ begin
                       'email', v_sender,
                       'message', nullif(btrim(concat_ws(chr(10) || chr(10), v_subject, v_text)), ''))),
                     null, 'email-inbound', false);
+      -- an unproven sender never attaches a customer message to an EXISTING lead or contact: intake's own repeat path
+      -- (status 'duplicate') added only its inquiry entry, like a web form
+      if v_result ->> 'status' = 'duplicate' and not v_aligned then
+        return jsonb_build_object('status', 'stored');
+      end if;
       if v_result ->> 'contact_id' ~ '^[0-9a-f-]{36}$' then
         v_contact := (v_result ->> 'contact_id')::uuid;
       elsif v_result ->> 'lead_id' ~ '^[0-9a-f-]{36}$' then
@@ -879,7 +1081,8 @@ begin
         raise exception 'email entry refused' using errcode = 'P0001', hint = 'email:refused';
       end if;
     else
-      -- EML-03: only the person's own sent mail (From = their sign-in address), only while an active non-viewer member
+      -- EML-03: only the person's own sent mail (From = their sign-in address, proven above), only while an active
+      -- non-viewer member
       if not exists (select 1 from public.memberships m
                       where m.organization_id = v_route.organization_id and m.user_id = v_route.user_id
                         and m.status = 'active' and m.role <> 'viewer') then
@@ -916,8 +1119,9 @@ begin
         limit 50
       loop
         exit when v_entries >= 20;
-        -- the person's read rule, a live share, and the PRM-03 view scope (MSG-07's assignee rule)
-        continue when not app.conversation_assignee_ok(v_route.organization_id, v_rec.lead_id, v_rec.contact_id, v_route.user_id);
+        -- a person's write on the record: only where the person may EDIT it (the edit rule, an edit share, the PRM-03
+        -- edit scope)
+        continue when not app.email_bcc_edit_ok(v_route.organization_id, v_rec.lead_id, v_rec.contact_id, v_route.user_id);
         insert into public.activities (organization_id, type, lead_id, contact_id, body, metadata, occurred_at, created_by)
         values (v_route.organization_id, 'email', v_rec.lead_id, v_rec.contact_id,
                 left(app.ai_step_mention_plain(coalesce(
@@ -932,23 +1136,27 @@ begin
       return jsonb_build_object('status', 'stored', 'entries', v_entries);
     end if;
 
-    -- intake and reply: the email as an inbound message of the record, with its text
+    -- intake and reply: the email as an inbound message of the record, with its text and the sender's verdict
     insert into public.messages (organization_id, lead_id, contact_id, channel, direction, status, provider,
                                  provider_message_id, occurred_at)
     values (v_route.organization_id, case when v_contact is null then v_lead end, v_contact, 'email', 'inbound', 'received',
             v_provider, v_id, v_at)
     on conflict on constraint messages_provider_unique do nothing
     returning id into v_message;
-    if v_message is not null and (v_subject is not null or v_text is not null or v_attachments > 0) then
-      insert into public.email_messages (organization_id, message_id, lead_id, contact_id, direction, subject, body,
-                                         attachment_count, occurred_at)
-      values (v_route.organization_id, v_message, case when v_contact is null then v_lead end, v_contact, 'inbound',
-              v_subject, v_text, v_attachments, v_at);
+    if v_message is null then
+      -- the same provider message is already kept (another of our addresses took it): undo this attempt, keep nothing
+      raise exception 'email already kept' using errcode = 'P0001', hint = 'email:duplicate';
     end if;
+    insert into public.email_messages (organization_id, message_id, lead_id, contact_id, direction, subject, body,
+                                       attachment_count, sender_verified, occurred_at)
+    values (v_route.organization_id, v_message, case when v_contact is null then v_lead end, v_contact, 'inbound',
+            v_subject, v_text, v_attachments, v_aligned, v_at);
     return jsonb_build_object('status', 'stored');
   exception when others then
     get stacked diagnostics v_state = returned_sqlstate, v_hint = pg_exception_hint;
-    if v_hint = 'rate_limited' or v_state in ('40P01', '40001', '55P03') then
+    if v_hint = 'email:duplicate' then
+      return jsonb_build_object('status', 'duplicate');
+    elsif v_hint = 'rate_limited' or v_state in ('40P01', '40001', '55P03') then
       v_status := 'retry';
     elsif v_hint = 'email:refused' then
       v_status := 'refused';
@@ -965,10 +1173,10 @@ begin
   return jsonb_build_object('status', v_status);
 end;
 $$;
-revoke all on function public.email_inbound(text, text, jsonb) from public, anon, authenticated;
-grant execute on function public.email_inbound(text, text, jsonb) to service_role;
+revoke all on function public.email_inbound(text, text, jsonb, boolean) from public, anon, authenticated;
+grant execute on function public.email_inbound(text, text, jsonb, boolean) to service_role;
 -- lead intake's exception to the server role's 8 seconds (owner (660) א)
-alter function public.email_inbound(text, text, jsonb) set statement_timeout = '60s';
+alter function public.email_inbound(text, text, jsonb, boolean) set statement_timeout = '60s';
 
 -- ----------------------------------------------------------------------------
 -- EML-04: a reply token for one email job, on its live lease (for the composer to use later; nothing calls it yet)
@@ -1003,7 +1211,8 @@ grant execute on function public.email_reply_token_issue(uuid, uuid) to service_
 -- ----------------------------------------------------------------------------
 -- The addresses for the screens (authenticated definers)
 -- ----------------------------------------------------------------------------
--- CAP-14: the intake address of the business, for owners and admins: {in_plan, active, local_part | null}
+-- CAP-14: the intake address of the business, for owners and admins: {open, in_plan, active, local_part | null}; while the
+-- intake waits for the owner's approval (app.email_lead_intake_on() false) the address is never shown
 create or replace function public.email_intake_address(p_org uuid) returns jsonb
 language plpgsql stable security definer
 set search_path = ''
@@ -1016,16 +1225,19 @@ begin
   end if;
   select a.local_part, a.active into v_row from app.email_inbound_addresses a
    where a.organization_id = p_org and a.kind = 'intake';
-  return jsonb_build_object('in_plan', app.org_has_feature(p_org, 'email_inbound'),
-                            'active', coalesce(v_row.active, false),
-                            'local_part', case when coalesce(v_row.active, false) then v_row.local_part end);
+  return jsonb_build_object('open', app.email_lead_intake_on(),
+                            'in_plan', app.org_has_feature(p_org, 'email_inbound'),
+                            'active', coalesce(v_row.active, false) and app.email_lead_intake_on(),
+                            'local_part', case when coalesce(v_row.active, false) and app.email_lead_intake_on()
+                                               then v_row.local_part end);
 end;
 $$;
 revoke all on function public.email_intake_address(uuid) from public, anon;
 grant execute on function public.email_intake_address(uuid) to authenticated;
 
 -- CAP-14: switch the address on (made when missing), off, or make a new one that replaces the old at once ('renew').
--- Owners and admins of a writable business; on and renew need the plan key, switching off never does. Audited.
+-- Owners and admins of a writable business; on and renew need the plan key and the open intake (app.email_lead_intake_on),
+-- switching off never does. Audited.
 create or replace function public.email_intake_address_set(p_org uuid, p_action text) returns jsonb
 language plpgsql volatile security definer
 set search_path = ''
@@ -1041,6 +1253,10 @@ begin
   end if;
   if not app.org_writable(p_org) then
     raise exception 'the organization is read-only' using errcode = 'P0001', hint = 'org:read_only';
+  end if;
+  -- CAP-14 waits for the owner's approval: nothing is switched on or renewed meanwhile (switching off always works)
+  if p_action <> 'off' and not app.email_lead_intake_on() then
+    raise exception 'the lead intake address is not open yet' using errcode = 'P0001', hint = 'email_intake:closed';
   end if;
   if p_action <> 'off' and not app.org_has_feature(p_org, 'email_inbound') then
     raise exception 'inbound email is not included in this plan' using errcode = 'P0001', hint = 'feature:email_inbound';

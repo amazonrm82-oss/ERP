@@ -20,8 +20,13 @@ function database(): InboundEmailDb | null {
       if (error) throw new Error("rate failed");
       return (data ?? {}) as InboundRateAnswer;
     },
-    async inbound(provider, localPart, email) {
-      const { data, error } = await supabase.rpc("email_inbound", { p_provider: provider, p_local_part: localPart, p_email: email as Json });
+    async inbound(provider, localPart, email, senderAligned) {
+      const { data, error } = await supabase.rpc("email_inbound", {
+        p_provider: provider,
+        p_local_part: localPart,
+        p_email: email as Json,
+        p_sender_aligned: senderAligned,
+      });
       if (error) throw new Error("inbound failed");
       return (data ?? {}) as InboundEmailAnswer;
     },

@@ -8,8 +8,8 @@ type Props = { orgId: string; bcc: BccAddress; domain: string | null; ready: boo
 
 /**
  * EML-03: the person's own BCC address. A message they send from any mail program with this address in BCC is logged on the
- * timeline of the matching lead or contact they may read, as an email they sent. Only mail sent from their own sign-in address
- * is logged.
+ * timeline of the matching lead or contact they may edit, as an email they sent. Only mail sent from their own sign-in address,
+ * and proven by the provider's DMARC verdict, is logged.
  */
 export function BccAddressCard({ orgId, bcc, domain, ready, canWrite }: Props) {
   const address = "localPart" in bcc && domain ? `${bcc.localPart}@${domain}` : null;
@@ -19,7 +19,7 @@ export function BccAddressCard({ orgId, bcc, domain, ready, canWrite }: Props) {
       <CardBody className="space-y-3">
         <p className="text-md text-ink-soft">
           כששולחים אימייל ללקוח מכל תוכנת דואר, מוסיפים את הכתובת הזו בהעתק סמוי (BCC), והאימייל נרשם בציר הזמן של הליד או איש הקשר שהכתובת
-          שלו מופיעה בנמענים. נרשם רק אימייל שנשלח מכתובת הכניסה שלכם למערכת, ורק ברשומות שאתם רואים. קבצים מצורפים לא נשמרים.
+          שלו מופיעה בנמענים. נרשם רק אימייל שנשלח מכתובת הכניסה שלכם למערכת ושספק הדואר שלכם אימת (SPF ו-DKIM), ורק ברשומות שאתם יכולים לערוך. קבצים מצורפים לא נשמרים.
         </p>
         {"refused" in bcc ? (
           <p role="status" className="rounded-md bg-warning-soft px-3 py-2.5 text-sm text-warning">

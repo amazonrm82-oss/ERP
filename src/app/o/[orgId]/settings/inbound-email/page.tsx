@@ -19,6 +19,7 @@ type Props = { params: Promise<{ orgId: string }> };
  * CAP-14: the business's lead intake address. An email to it (also one forwarded from another mailbox) makes or matches a
  * lead through the same intake as the web forms, with the source "אימייל". Owners and admins switch it on, off, or make a new
  * address that replaces the old one at once. The personal BCC address (EML-03) is on the account page.
+ * Until the owner approves CAP-14 (app.email_lead_intake_on() is false) the page says "בקרוב" and shows no address.
  */
 export default async function InboundEmailPage({ params }: Props) {
   const { orgId } = await params;
@@ -34,6 +35,28 @@ export default async function InboundEmailPage({ params }: Props) {
     );
   }
   const intake = await getIntakeAddress(orgId);
+  if (!intake?.open) {
+    return (
+      <Card aria-labelledby="ie-title">
+        <CardHeader id="ie-title" title="כתובת אימייל לקליטת לידים" />
+        <CardBody className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge tone="neutral">בקרוב</Badge>
+          </div>
+          <p className="text-md text-ink-soft">
+            בקרוב תוכלו לקבל כתובת אימייל של העסק, שכל אימייל שנשלח אליה ייכנס למערכת כליד חדש. נעדכן כשהיא תיפתח.
+          </p>
+          <p className="text-sm text-ink-soft">
+            כתובת אישית להעתק סמוי, שרושמת בציר הזמן אימיילים שאתם שולחים ללקוחות, נמצאת ב
+            <Link href={paths.settingsAccount(orgId)} className="font-medium text-accent-strong underline-offset-4 hover:underline">
+              &quot;החשבון שלי&quot;
+            </Link>
+            .
+          </p>
+        </CardBody>
+      </Card>
+    );
+  }
   const domain = inboundEmailDomain();
   const ready = inboundEmailReady();
   const inPlan = intake?.inPlan ?? false;

@@ -10,8 +10,9 @@ import type { InboundEmail, InboundEmailProvider } from "./providers/types";
  *
  * 404 unless <provider> is the deployment's configured inbound provider (INBOUND_EMAIL_PROVIDER; unset = nothing runs);
  * 413 over 1 MB; 401 BEFORE anything is parsed, logged or the database reached, unless the adapter's signature over the exact
- * raw body is valid. Then, for each of our addresses among the recipients (at most 5): public.email_inbound_rate_take (its own
- * short call) and public.email_inbound. Nothing here logs an address, a subject or a body.
+ * raw body is valid. Then, for each of our addresses among the ENVELOPE recipients only (at most 5; the To and Cc headers are
+ * the sender's words and never route): public.email_inbound_rate_take (its own short call) and public.email_inbound, with the
+ * provider's authentication verdict (DMARC-aligned or not). Nothing here logs an address, a subject or a body.
  */
 export const MAX_BODY_BYTES = 1024 * 1024;
 
@@ -20,7 +21,7 @@ export type InboundRateAnswer = { ok?: boolean; rate_limited?: boolean; refused?
 
 export type InboundEmailDb = {
   rateTake(localPart: string): Promise<InboundRateAnswer>;
-  inbound(provider: string, localPart: string, email: Record<string, unknown>): Promise<InboundEmailAnswer>;
+  inbound(provider: string, localPart: string, email: Record<string, unknown>, senderAligned: boolean): Promise<InboundEmailAnswer>;
 };
 
 export type InboundEmailDeps = {
@@ -91,7 +92,8 @@ export async function inboundEmailRoute(request: Request, providerParam: string,
   }
   const email = provider.parse(parsed);
   if (!email) return json(400, { error: "invalid" });
-  const locals = ourLocalParts([...email.recipients, ...email.to, ...email.cc], deps.domain);
+  // routing reads only where the provider delivered it (the envelope), never the To/Cc headers
+  const locals = ourLocalParts(email.recipients, deps.domain);
   if (locals.length === 0) return json(200, { ok: true });
 
   const db = deps.db();
@@ -106,7 +108,7 @@ export async function inboundEmailRoute(request: Request, providerParam: string,
         continue;
       }
       if (rate.ok !== true) continue;
-      const answer = await db.inbound(provider.code, local, payload);
+      const answer = await db.inbound(provider.code, local, payload, email.auth.aligned === true);
       if (answer.status === "retry") again = true;
     }
   } catch {

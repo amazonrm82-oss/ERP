@@ -2,9 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 
 import { createFakeInboundEmailProvider, FAKE_SIGNATURE_HEADER, fakeInboundSignature } from "@/features/inbound-email/providers/fake";
 import { inboundEmailDomain, inboundEmailProvider } from "@/features/inbound-email/providers/select";
-import { htmlToText, MAX_TEXT, ourLocalParts, plainBody } from "@/features/inbound-email/text";
+import { asciiLower, htmlToText, MAX_TEXT, ourLocalParts, plainBody } from "@/features/inbound-email/text";
 import { databaseEmail, inboundEmailRoute, MAX_BODY_BYTES, type InboundEmailDb } from "@/features/inbound-email/webhook";
-import { emailEntryText } from "@/features/messaging/timeline-entry";
+import { emailEntryText, UNVERIFIED_SENDER_TEXT } from "@/features/messaging/timeline-entry";
 
 // CAP-14 / EML-03 / EML-04: the inbound email webhook's adapter, text and route. The route is refused before the database
 // unless the signature over the exact raw body is valid; HTML never reaches the database.
@@ -21,6 +21,7 @@ const email = (over: Record<string, unknown> = {}) => ({
   subject: "שלום",
   text: "גוף ההודעה",
   attachments: 1,
+  auth: { spf: "pass", dkim: "pass", dmarc: "pass", aligned: true },
   ...over,
 });
 
@@ -38,8 +39,8 @@ function db(answer: Record<string, unknown> = { status: "stored" }, rate: Record
       calls.push(`rate:${local}`);
       return rate;
     }),
-    inbound: vi.fn(async (_provider: string, local: string) => {
-      calls.push(`inbound:${local}`);
+    inbound: vi.fn(async (_provider: string, local: string, _email: Record<string, unknown>, aligned: boolean) => {
+      calls.push(`inbound:${local}:${aligned ? "aligned" : "unverified"}`);
       return answer;
     }),
   };
@@ -64,6 +65,13 @@ describe("the fake adapter", () => {
     const parsed = provider.parse(email({ reply_to: { address: " Cust@Example.COM ", name: "לקוח" } }));
     expect(parsed).toMatchObject({ id: "<m1@mail.example>", from: { address: "rep@biz.example", name: "הנציג" }, replyTo: { address: "cust@example.com" }, attachments: 1 });
     expect(provider.parse({ ...email(), id: "has space" })).toBeNull();
+    // the verdict: none and not aligned by default; "aligned" holds only together with a DMARC pass
+    const bare: Record<string, unknown> = { ...email() };
+    delete bare.auth;
+    expect(provider.parse(bare)?.auth).toEqual({ spf: "none", dkim: "none", dmarc: "none", aligned: false });
+    expect(provider.parse(email({ auth: { spf: "pass", dkim: "fail", dmarc: "fail", aligned: true } }))?.auth.aligned).toBe(false);
+    expect(provider.parse(email())?.auth).toEqual({ spf: "pass", dkim: "pass", dmarc: "pass", aligned: true });
+    expect(provider.parse(email({ auth: { spf: "maybe" } }))).toBeNull();
     expect(provider.parse("x")).toBeNull();
   });
 
@@ -82,6 +90,14 @@ describe("plain text only", () => {
   it("turns HTML into text: scripts and styles gone, breaks kept, tags dropped, entities decoded", () => {
     const html = '<html><head><title>x</title><style>p{color:red}</style></head><body><p>שלום&nbsp;רב</p><script>alert(1)</script><div>שורה<br>שנייה</div><ul><li>א</li><li>ב</li></ul><p>&lt;b&gt; &amp; &#1488; &#x5D1; &bogus;</p><!-- note --><img src="x" onerror="y"></body></html>';
     expect(htmlToText(html)).toBe("שלום רב\nשורה\nשנייה\n- א\n- ב\n\n<b> & א ב &bogus;");
+  });
+
+  it("lower-cases ASCII only, so a capital İ before a script block cannot shift the indexes", () => {
+    expect(asciiLower("İ<SCRIPT>")).toBe("İ<script>");
+    expect(asciiLower("İ").length).toBe(1);
+    expect(htmlToText("İ<script>alert(1)</script>שלום")).toBe("İ שלום");
+    expect(htmlToText("İİİİ<SCRIPT>x</SCRIPT>b")).toBe("İİİİ b");
+    expect(htmlToText("İ<p>א</p><style>p{}</style>ב")).toBe("İא\nב");
   });
 
   it("prefers the text part, folds CRLF, cuts to the limit, and stays linear on hostile input", () => {
@@ -136,6 +152,9 @@ describe("the route", () => {
     expect((await inboundEmailRoute(signed("not json"), "fake", deps(value))).status).toBe(400);
     expect((await inboundEmailRoute(signed(JSON.stringify({ id: "x y" })), "fake", deps(value))).status).toBe(400);
     expect((await inboundEmailRoute(signed(JSON.stringify(email({ recipients: ["a@b.test"] }))), "fake", deps(value))).status).toBe(200);
+    // routing reads the envelope only: one of our addresses in the To or Cc headers routes nothing
+    const headersOnly = email({ recipients: ["someone@else.test"], to: [`${LOCAL}@${DOMAIN}`], cc: [`reply+${"c".repeat(32)}@${DOMAIN}`] });
+    expect((await inboundEmailRoute(signed(JSON.stringify(headersOnly)), "fake", deps(value))).status).toBe(200);
     expect(calls).toEqual([]);
   });
 
@@ -143,7 +162,11 @@ describe("the route", () => {
     const ok = db();
     const res = await inboundEmailRoute(signed(JSON.stringify(email())), "fake", deps(ok.value));
     expect(res.status).toBe(200);
-    expect(ok.calls).toEqual([`rate:${LOCAL}`, `inbound:${LOCAL}`]);
+    expect(ok.calls).toEqual([`rate:${LOCAL}`, `inbound:${LOCAL}:aligned`]);
+    // the provider's verdict travels as a separate argument
+    const weak = db();
+    await inboundEmailRoute(signed(JSON.stringify(email({ auth: { spf: "pass", dkim: "none", dmarc: "fail", aligned: false } }))), "fake", deps(weak.value));
+    expect(weak.calls).toEqual([`rate:${LOCAL}`, `inbound:${LOCAL}:unverified`]);
     const limited = db({ status: "stored" }, { rate_limited: true });
     expect((await inboundEmailRoute(signed(JSON.stringify(email())), "fake", deps(limited.value))).status).toBe(429);
     expect(limited.calls).toEqual([`rate:${LOCAL}`]);
@@ -161,6 +184,9 @@ describe("the timeline line of an inbound email", () => {
     expect(emailEntryText(inbound, { subject: "שאלה", body: "מתי?", attachmentCount: 2 })).toBe("נושא: שאלה\nמתי?\n(2 קבצים מצורפים; הקבצים לא נשמרים במערכת)");
     expect(emailEntryText(inbound, { subject: null, body: "מתי?", attachmentCount: 1 })).toBe("מתי?\n(קובץ מצורף אחד; הקבצים לא נשמרים במערכת)");
     expect(emailEntryText(inbound, undefined)).toBe("התקבלה.");
+    // a sender the provider did not prove is marked
+    expect(emailEntryText(inbound, { subject: "שאלה", body: "מתי?", attachmentCount: 0, senderVerified: false })).toBe(`(${UNVERIFIED_SENDER_TEXT})\nנושא: שאלה\nמתי?`);
+    expect(emailEntryText(inbound, { subject: "שאלה", body: null, attachmentCount: 0, senderVerified: true })).toBe("נושא: שאלה");
     expect(emailEntryText({ channel: "email", direction: "outbound", status: "sent" }, { subject: "x", body: null, attachmentCount: 0 })).toBe("נושא: x\nנשלחה.");
   });
 });

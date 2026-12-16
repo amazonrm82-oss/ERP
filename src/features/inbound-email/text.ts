@@ -32,7 +32,8 @@ const BREAK_AFTER = new Set(["p", "div", "li", "tr", "h1", "h2", "h3", "h4", "h5
  */
 export function htmlToText(html: string): string {
   const source = html.slice(0, MAX_HTML);
-  const lower = source.toLowerCase();
+  // ASCII only, so every index of `lower` is the same index of `source` ("İ".toLowerCase() is two code units)
+  const lower = asciiLower(source);
   const out: string[] = [];
   let at = 0;
   while (at < source.length) {
@@ -71,6 +72,11 @@ export function htmlToText(html: string): string {
   return foldBlank(decodeEntities(out.join("")));
 }
 
+/** A–Z to a–z and nothing else: the length never changes. */
+export function asciiLower(text: string): string {
+  return text.replace(/[A-Z]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 32));
+}
+
 function foldBlank(text: string): string {
   return text
     .replace(/\r\n?/g, "\n")
@@ -92,8 +98,8 @@ export function plainBody(email: { text: string | null; html: string | null }): 
 export const LOCAL_PART = /^(?:leads-|bcc-|reply\+)[0-9a-f]{32}$/;
 
 /**
- * The local parts on our inbound domain among the recipients (envelope first, then To and Cc), lower case, each once, at
- * most `max`. An address on another domain, or a local part of another shape, is not ours.
+ * The local parts on our inbound domain among the ENVELOPE recipients, lower case, each once, at most `max`. An address on
+ * another domain, or a local part of another shape, is not ours. The To and Cc headers are never passed here.
  */
 export function ourLocalParts(addresses: readonly string[], domain: string, max = 5): string[] {
   const out: string[] = [];

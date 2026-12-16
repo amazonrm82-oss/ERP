@@ -239,7 +239,10 @@ export function whatsappEntryText(message: MessageEntryInput, content: WhatsAppE
 }
 
 /** CAP-14 / EML-04: the kept subject and plain text of an inbound email (public.email_messages). */
-export type EmailEntryContent = { subject: string | null; body: string | null; attachmentCount: number };
+export type EmailEntryContent = { subject: string | null; body: string | null; attachmentCount: number; senderVerified?: boolean };
+
+/** EML-04 / CAP-14: shown under an inbound email whose From address the provider did not prove (DMARC) */
+export const UNVERIFIED_SENDER_TEXT = "שולח לא מאומת";
 
 /**
  * The entry's line for an email: the subject, the plain text and how many attachments came (they are not kept), then the
@@ -254,7 +257,8 @@ export function emailEntryText(message: MessageEntryInput, content: EmailEntryCo
         ? "(קובץ מצורף אחד; הקבצים לא נשמרים במערכת)"
         : `(${content.attachmentCount} קבצים מצורפים; הקבצים לא נשמרים במערכת)`
       : null;
-  const parts = [content.subject ? `נושא: ${content.subject}` : null, content.body, attachments, status || null].filter(
+  const unverified = message.direction === "inbound" && content.senderVerified === false ? `(${UNVERIFIED_SENDER_TEXT})` : null;
+  const parts = [unverified, content.subject ? `נושא: ${content.subject}` : null, content.body, attachments, status || null].filter(
     (part): part is string => !!part,
   );
   return parts.length > 0 ? parts.join("\n") : STATUS[message.status] || "";

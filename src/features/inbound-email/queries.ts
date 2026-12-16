@@ -2,7 +2,8 @@ import "server-only";
 
 import { createClient } from "@/lib/supabase/server";
 
-export type IntakeAddress = { inPlan: boolean; active: boolean; localPart: string | null };
+/** `open` is false while CAP-14 waits for the owner's approval (app.email_lead_intake_on); then no address is shown */
+export type IntakeAddress = { open: boolean; inPlan: boolean; active: boolean; localPart: string | null };
 
 /**
  * CAP-14: the business's intake address, for owners and admins (public.email_intake_address, a definer that answers only
@@ -12,8 +13,14 @@ export async function getIntakeAddress(orgId: string): Promise<IntakeAddress | n
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("email_intake_address", { p_org: orgId });
   if (error || !data || typeof data !== "object") return null;
-  const row = data as { in_plan?: boolean; active?: boolean; local_part?: string | null };
-  return { inPlan: row.in_plan === true, active: row.active === true, localPart: typeof row.local_part === "string" ? row.local_part : null };
+  const row = data as { open?: boolean; in_plan?: boolean; active?: boolean; local_part?: string | null };
+  const open = row.open === true;
+  return {
+    open,
+    inPlan: row.in_plan === true,
+    active: open && row.active === true,
+    localPart: open && typeof row.local_part === "string" ? row.local_part : null,
+  };
 }
 
 export type BccAddress = { localPart: string } | { refused: "member" | "feature" | "error" };

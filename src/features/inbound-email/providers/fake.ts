@@ -17,6 +17,10 @@ export function fakeInboundSignature(rawBody: Uint8Array | string, secret: strin
 }
 
 const address = z.object({ address: z.string().max(320), name: z.string().max(500).nullish() });
+const authResult = z.enum(["pass", "fail", "softfail", "neutral", "none", "temperror", "permerror"]).default("none");
+const auth = z
+  .object({ spf: authResult, dkim: authResult, dmarc: authResult, aligned: z.boolean().default(false) })
+  .default({ spf: "none", dkim: "none", dmarc: "none", aligned: false });
 const list = z.array(z.string().max(320)).max(100).default([]);
 const payload = z.object({
   id: z.string().regex(/^[!-~]{1,200}$/),
@@ -30,6 +34,7 @@ const payload = z.object({
   html: z.string().max(1_000_000).nullish(),
   date: z.string().max(64).nullish(),
   attachments: z.number().int().min(0).max(10_000).default(0),
+  auth,
 });
 
 const lower = (value: string) => value.trim().toLowerCase();
@@ -61,6 +66,8 @@ export function createFakeInboundEmailProvider(options: { secret?: string }): In
         html: p.html ?? null,
         date: p.date ?? null,
         attachments: p.attachments,
+        // aligned only together with a DMARC pass, whatever else the payload claims
+        auth: { spf: p.auth.spf, dkim: p.auth.dkim, dmarc: p.auth.dmarc, aligned: p.auth.aligned && p.auth.dmarc === "pass" },
       };
       return email;
     },

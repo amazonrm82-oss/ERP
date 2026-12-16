@@ -53,10 +53,10 @@ export async function messageTimelineItems(orgId: string, subject: TimelineSubje
   const emails = new Map<string, EmailEntryContent>();
   if (emailIds.length > 0) {
     const texts = must(
-      await supabase.from("email_messages").select("message_id, subject, body, attachment_count").eq("organization_id", orgId).in("message_id", emailIds),
+      await supabase.from("email_messages").select("message_id, subject, body, attachment_count, sender_verified").eq("organization_id", orgId).in("message_id", emailIds),
       "timeline email texts",
     );
-    for (const t of texts) emails.set(t.message_id, { subject: t.subject, body: t.body, attachmentCount: t.attachment_count });
+    for (const t of texts) emails.set(t.message_id, { subject: t.subject, body: t.body, attachmentCount: t.attachment_count, senderVerified: t.sender_verified });
   }
   // SMS-05b: the "no delivery report" line is judged against the time the page is drawn
   const now = Date.now();

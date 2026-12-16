@@ -7,6 +7,15 @@ export type InboundEmailProviderCode = "fake";
 
 export type InboundEmailAddress = { address: string; name: string | null };
 
+/** one check's result as the provider reports it */
+export type InboundAuthResult = "pass" | "fail" | "softfail" | "neutral" | "none" | "temperror" | "permerror";
+
+/**
+ * The provider's authentication verdict on the From address. `aligned` is true only when DMARC passed, that is SPF or DKIM
+ * passed for a domain aligned with the From address's domain; a From header alone proves nothing (it is forgeable).
+ */
+export type InboundEmailAuth = { spf: InboundAuthResult; dkim: InboundAuthResult; dmarc: InboundAuthResult; aligned: boolean };
+
 export type InboundEmail = {
   /** the provider's message id (printable ASCII, at most 200) */
   id: string;
@@ -24,6 +33,8 @@ export type InboundEmail = {
   date: string | null;
   /** attachments are never stored: only counted */
   attachments: number;
+  /** the provider's SPF / DKIM / DMARC verdict; the fake carries what it is given (none and not aligned by default) */
+  auth: InboundEmailAuth;
 };
 
 export type InboundEmailProvider = {

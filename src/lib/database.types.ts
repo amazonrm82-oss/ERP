@@ -3679,6 +3679,8 @@ export type EmailMessageRow = {
   body: string | null;
   // attachments are not stored, only counted
   attachment_count: number;
+  // the provider proved the From address (DMARC-aligned); server only
+  sender_verified: boolean;
   occurred_at: string;
   created_at: string;
   updated_at: string;
@@ -5672,7 +5674,7 @@ export type Database = {
       // WA-03: the WhatsApp Cloud webhook (service_role only)
       whatsapp_inbound: { Args: { p_phone_number_id: string; p_messages: Json; p_statuses: Json }; Returns: Json };
       whatsapp_inbound_rate_take: { Args: { p_phone_number_id: string; p_n: number }; Returns: Json };
-      email_inbound: { Args: { p_provider: string; p_local_part: string; p_email: Json }; Returns: Json };
+      email_inbound: { Args: { p_provider: string; p_local_part: string; p_email: Json; p_sender_aligned: boolean }; Returns: Json };
       email_inbound_rate_take: { Args: { p_local_part: string }; Returns: Json };
       email_reply_token_issue: { Args: { p_job: string; p_lease: string }; Returns: Json };
       email_intake_address: { Args: { p_org: string }; Returns: Json };

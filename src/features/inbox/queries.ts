@@ -224,10 +224,10 @@ export async function conversationMessages(orgId: string, kind: ConversationKind
   const emails = new Map<string, EmailEntryContent>();
   if (emailIds.length > 0) {
     for (const t of must(
-      await supabase.from("email_messages").select("message_id, subject, body, attachment_count").eq("organization_id", orgId).in("message_id", emailIds),
+      await supabase.from("email_messages").select("message_id, subject, body, attachment_count, sender_verified").eq("organization_id", orgId).in("message_id", emailIds),
       "inbox email texts",
     )) {
-      emails.set(t.message_id, { subject: t.subject, body: t.body, attachmentCount: t.attachment_count });
+      emails.set(t.message_id, { subject: t.subject, body: t.body, attachmentCount: t.attachment_count, senderVerified: t.sender_verified });
     }
   }
   const messages = shown
