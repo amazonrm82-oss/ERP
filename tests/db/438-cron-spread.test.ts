@@ -107,6 +107,31 @@ describe("pg_cron jobs are spread over the minutes (RVW-152)", () => {
     expect(jobs.get("crm-purge-trash")?.schedule.split(/\s+/)[1]).toBe("1-4");
   });
 
+  it("four every-minute sweeps run as one job (cron_consolidate)", async () => {
+    expect(jobs.get("crm-minute-sweeps")?.schedule).toBe("* * * * *");
+    for (const name of ["crm-computed-fields", "crm-response-target", "crm-rotation-waiting", "crm-absence-return"]) {
+      expect(jobs.has(name), name).toBe(false);
+    }
+    // the jobs that call pg_net (sent at commit) and the heavy ones stay apart
+    for (const name of ["crm-notifications", "crm-meeting-reminders", "crm-jobs-wake", "crm-process-outbox", "crm-lead-scores"]) {
+      expect(jobs.get(name)?.schedule, name).toBe("* * * * *");
+    }
+    await asAdmin(async (q) => {
+      // runs every step and leaves nothing behind for the other tests
+      await q("savepoint sweeps");
+      await q("select app.run_minute_sweeps()");
+      await q("rollback to savepoint sweeps");
+      const fn = await q<{ definer: boolean; anyone: boolean }>(
+        `select p.prosecdef as definer,
+                has_function_privilege('authenticated', p.oid, 'execute')
+                  or has_function_privilege('anon', p.oid, 'execute')
+                  or has_function_privilege('service_role', p.oid, 'execute') as anyone
+           from pg_proc p where p.oid = 'app.run_minute_sweeps()'::regprocedure`,
+      );
+      expect(fn.rows[0]).toEqual({ definer: true, anyone: false });
+    });
+  });
+
   it("where pg_cron is installed, cron.job holds the migrations' schedules", async () => {
     const live = await asAdmin(async (q) => {
       const has = (await q<{ n: number }>("select count(*)::int as n from pg_extension where extname = 'pg_cron'")).rows[0].n > 0;
