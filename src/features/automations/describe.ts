@@ -62,7 +62,7 @@ export function describeRule(
   }
 
   // AUT-05: "or" groups, linked records and time conditions
-  const conditions = describeConditions(rule.conditions, lookups);
+  const conditions = describeConditions(rule.conditions, lookups, rule.entity as Entity);
 
   const actions = rule.actions.map((a) => {
     const label = ACTION_LABELS[a.type as ActionType] ?? "פעולה";
@@ -121,12 +121,12 @@ export function describeRule(
       // AUT-10: waits and branches
       case "wait": {
         if (!Array.isArray(a.conditions)) return `${FLOW_STEP_LABELS.wait}: ${waitText(a.amount, a.unit)}`;
-        const conditions = describeConditions(a.conditions as Json[], lookups).join(" וגם ");
+        const conditions = describeConditions(a.conditions as Json[], lookups, rule.entity as Entity).join(" וגם ");
         return `${FLOW_STEP_LABELS.wait_until}: ${conditions} (עד ${waitText(a.amount, a.unit)})`;
       }
       case "branch_if":
       case "branch_elif":
-        return `${FLOW_STEP_LABELS[a.type]}: ${describeConditions(Array.isArray(a.conditions) ? (a.conditions as Json[]) : [], lookups).join(" וגם ")}`;
+        return `${FLOW_STEP_LABELS[a.type]}: ${describeConditions(Array.isArray(a.conditions) ? (a.conditions as Json[]) : [], lookups, rule.entity as Entity).join(" וגם ")}`;
       case "wait_else":
       case "wait_end":
       case "branch_else":

@@ -290,3 +290,12 @@ FIELD_TYPE_SWITCHES["src/features/ai/setup-ai.ts"] = {
   decisions: { rich_text: "excluded", duration: "excluded", status: "excluded", ...B_EXCLUDED, ...C_EXCLUDED },
   note: "the industry templates' plain types only (text, number, currency, percent, select, multi_select, checkbox, date, url)",
 };
+// AUT-15's own file: which custom field types an automation condition tests (CF_CONDITION_KINDS = app.automation_cf_kind)
+FIELD_TYPE_SWITCHES["src/features/automations/cf-conditions.ts"] = {
+  what: "the types an automation condition tests, and their operators (AUT-15)",
+  decisions: {
+    rich_text: "excluded", duration: "handled", status: "handled", address: "handled", record_link: "excluded", file: "excluded",
+    ...C_EXCLUDED,
+  },
+  note: "a status as a select, a duration as a number (minutes), an address as text; rich text, a record link and a file are never tested (their values are markup or ids); computed fields never (a formula and a roll-up are not stored, a running number is not a condition the owner asked for)",
+};
