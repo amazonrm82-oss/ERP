@@ -37,6 +37,18 @@ describe("OPS-11 product usage keys", () => {
   });
 });
 
+describe("OPS-11 count rules (review of dd40ccc9)", () => {
+  const count = latestMigrationWith("create or replace function app.product_usage_count_day(");
+  it("counts real use only", () => {
+    expect(count).toContain("m.series_index = 1");
+    expect(count).toContain("not (a.metadata ? 'kind')");
+    expect(count).toContain("d.imported_at is null");
+    expect(count).toContain("r.status <> 'skipped'");
+    expect(count).toContain("g.outcome = 'ok'");
+    expect(count.match(/m\.status <> 'failed'/g)?.length).toBe(3);
+  });
+});
+
 describe("OPS-11 parse", () => {
   it("reads the answer, drops unknown keys and malformed rows", () => {
     const u = parseProductUsage({
@@ -46,28 +58,43 @@ describe("OPS-11 parse", () => {
       org: null,
       counted_through: "2026-12-15",
       waiting: 2,
+      first_day: "2026-11-01",
+      by_business: true,
       series: [
-        { period: "2026-11-29", key: "leads_created", count: 4, businesses: 2 },
-        { period: "2026-11-29", key: "made_up", count: 9, businesses: 9 },
-        { period: "bad", key: "leads_created", count: 1, businesses: 1 },
+        { period: "2026-11-29", key: "leads_created", count: 4, peak_businesses: 2 },
+        { period: "2026-11-29", key: "made_up", count: 9, peak_businesses: 9 },
+        { period: "bad", key: "leads_created", count: 1, peak_businesses: 1 },
       ],
-      totals: { leads_created: { count: 4, businesses: 2 }, nope: { count: 1, businesses: 1 } },
+      totals: {
+        leads_created: { count: 4, peak_businesses: 2, businesses: 3 },
+        exports: { count: 1, peak_businesses: 1 },
+        nope: { count: 1, peak_businesses: 1, businesses: 1 },
+      },
       businesses: [{ id: "a", total: 4, counts: { leads_created: 4, nope: 3 } }, { total: 1 }],
       business_total: 1,
       next_offset: null,
     });
     expect(u?.grain).toBe("week");
     expect(u?.periods).toEqual(["2026-11-29"]);
-    expect(u?.series["2026-11-29"]).toEqual({ leads_created: { count: 4, businesses: 2 } });
-    expect(u?.totals).toEqual({ leads_created: { count: 4, businesses: 2 } });
+    expect(u?.series["2026-11-29"]).toEqual({ leads_created: { count: 4, peak: 2, businesses: null } });
+    // distinct businesses only where the answer carried them
+    expect(u?.totals).toEqual({ leads_created: { count: 4, peak: 2, businesses: 3 }, exports: { count: 1, peak: 1, businesses: null } });
+    expect(u?.firstDay).toBe("2026-11-01");
+    expect(u?.byBusiness).toBe(true);
+    expect(parseProductUsage({ from: "2026-12-01", to: "2026-12-01" })?.byBusiness).toBe(false);
     expect(u?.businesses).toEqual([{ id: "a", total: 4, counts: { leads_created: 4 } }]);
     expect(parseProductUsage(null)).toBeNull();
     expect(parseProductUsage({ from: "x", to: "2026-12-01" })).toBeNull();
   });
 
-  it("orders keys by businesses, then count, then list order", () => {
-    const order = keysByUse({ quotes_created: { count: 1, businesses: 3 }, leads_created: { count: 50, businesses: 3 }, exports: { count: 9, businesses: 1 } });
-    expect(order.slice(0, 3)).toEqual(["leads_created", "quotes_created", "exports"]);
+  it("orders keys by businesses (else the daily peak), then count, then list order", () => {
+    const order = keysByUse({
+      quotes_created: { count: 1, peak: 1, businesses: 3 },
+      leads_created: { count: 50, peak: 2, businesses: 3 },
+      exports: { count: 9, peak: 1, businesses: 1 },
+      deals_created: { count: 2, peak: 2, businesses: null },
+    });
+    expect(order.slice(0, 4)).toEqual(["leads_created", "quotes_created", "deals_created", "exports"]);
     expect(order.length).toBe(PRODUCT_USAGE_KEYS.length);
   });
 

@@ -24,8 +24,10 @@ const TODAY = "(now() at time zone 'Asia/Jerusalem')::date";
 
 type Usage = {
   keys: string[];
-  series: { period: string; key: string; count: number; businesses: number }[];
-  totals: Record<string, { count: number; businesses: number }>;
+  series: { period: string; key: string; count: number; peak_businesses: number }[];
+  totals: Record<string, { count: number; peak_businesses: number; businesses?: number }>;
+  by_business: boolean;
+  first_day: string | null;
   businesses: { id: string; total: number; counts: Record<string, number> }[];
   business_total: number;
   grain: string;
@@ -83,6 +85,21 @@ describe("OPS-11: product usage", () => {
       q("insert into public.activities (organization_id, type, body, lead_id) values ($1, 'call', 'שיחה סודית', $2), ($1, 'note', 'הערה', $2)", [orgA, lead]),
     );
     await asUser(alice.id, (q) => q("insert into public.tasks (organization_id, title, lead_id) values ($1, 'משימה', $2)", [orgA, lead]));
+    // an entry the server marks (metadata.kind) is not a logged note
+    await asAdmin((q) =>
+      q("insert into public.activities (organization_id, type, body, lead_id, created_by, metadata) values ($1, 'note', 'סימון', $2, $3, '{\"kind\": \"import_note\"}')", [orgA, lead, alice.id]),
+    );
+    // a weekly series of three is one booking; a single meeting is another
+    const times = [0, 1, 2].map((n) => {
+      const day = new Date(Date.UTC(2027, 0, 3 + 7 * n)).toISOString().slice(0, 10);
+      return { starts_at: `${day}T08:00:00Z`, ends_at: `${day}T09:00:00Z` };
+    });
+    await asUser(alice.id, (q) =>
+      q("select public.create_meeting_series($1, $2, $3, $4::uuid[])", [orgA, JSON.stringify({ title: "טיפול", meeting_type: "in_person" }), JSON.stringify(times), []]),
+    );
+    await asUser(alice.id, (q) =>
+      q("insert into public.meetings (organization_id, title, starts_at, ends_at) values ($1, 'פגישה', '2027-02-01T08:00:00Z', '2027-02-01T09:00:00Z')", [orgA]),
+    );
     await insertLead(bob.id, orgB, { full_name: "ליד של עסק אחר" });
 
     for (const org of [orgA, orgB]) await asAdmin((q) => q(`select app.product_usage_count_day($1, ${TODAY})`, [org]));
@@ -90,6 +107,7 @@ describe("OPS-11: product usage", () => {
     expect(a.leads_created).toBe(2);
     expect(a.notes_logged).toBe(2);
     expect(a.tasks_created).toBe(1);
+    expect(a.meetings_created).toBe(2);
     expect(a.imports).toBe(1);
     expect(a.contacts_created).toBeUndefined(); // sample contacts are left out and nothing else made one
     expect(await rows(orgB)).toEqual({ leads_created: 1 });
@@ -109,8 +127,12 @@ describe("OPS-11: product usage", () => {
       const turnCols = (await q<{ c: string }>(
         "select column_name as c from information_schema.columns where table_schema = 'app' and table_name = 'product_usage_turns' order by ordinal_position",
       )).rows.map((r) => r.c);
-      expect(turnCols).toEqual(["organization_id", "counted_through", "failures", "counted_at"]);
-      for (const t of ["app.product_usage_days", "app.product_usage_turns"]) {
+      expect(turnCols).toEqual(["organization_id", "counted_through", "backfilled", "failures", "counted_at"]);
+      const sumCols = (await q<{ c: string }>(
+        "select column_name as c from information_schema.columns where table_schema = 'app' and table_name = 'product_usage_key_days' order by ordinal_position",
+      )).rows.map((r) => r.c);
+      expect(sumCols).toEqual(["day", "key", "count", "businesses", "refreshed_at"]); // no business id
+      for (const t of ["app.product_usage_days", "app.product_usage_turns", "app.product_usage_key_days"]) {
         const r = (await q<{ rls: boolean }>("select relrowsecurity as rls from pg_class where oid = $1::regclass", [t])).rows[0];
         expect(r.rls, t).toBe(true);
         for (const role of ["anon", "authenticated", "service_role"]) {
@@ -118,7 +140,13 @@ describe("OPS-11: product usage", () => {
           expect(g.g, `${role} ${t}`).toBe(false);
         }
       }
-      for (const fn of ["app.product_usage_keys()", "app.product_usage_count_day(uuid, date)", "app.run_product_usage(integer, integer)", "app.run_product_usage_purge()"]) {
+      for (const fn of [
+        "app.product_usage_keys()",
+        "app.product_usage_count_day(uuid, date)",
+        "app.product_usage_key_days_refresh(date, date)",
+        "app.run_product_usage(integer, integer)",
+        "app.run_product_usage_purge()",
+      ]) {
         for (const role of ["anon", "authenticated", "service_role"]) {
           const g = (await q<{ g: boolean }>("select has_function_privilege($1, $2, 'execute') as g", [role, fn])).rows[0];
           expect(g.g, `${role} ${fn}`).toBe(false);
@@ -136,11 +164,19 @@ describe("OPS-11: product usage", () => {
   it("the platform owner, support and readonly read at aal2; finance, members, a session without aal2 and anon do not", async () => {
     const from = await daysAgo(6);
     const to = await daysAgo(0);
+    await asAdmin((q) => q(`select app.product_usage_key_days_refresh(${TODAY} - 6, ${TODAY})`));
     for (const who of [owner.id, support.id, readonly.id]) {
       const u = await read(who, [from, to, "day", null, 50, 0]);
-      expect(u.totals.leads_created).toEqual({ count: 3, businesses: 2 });
+      expect(u.totals.leads_created).toEqual({ count: 3, peak_businesses: 2, businesses: 2 });
       expect(u.keys.length).toBe(21);
+      expect(u.by_business).toBe(true);
+      expect(u.first_day).toBe(to);
     }
+    // a range over 92 days reads the kept sums only: no distinct businesses and no business page
+    const long = await read(owner.id, [await daysAgo(200), to, "month", null, 50, 0]);
+    expect(long.by_business).toBe(false);
+    expect(long.totals.leads_created).toEqual({ count: 3, peak_businesses: 2 });
+    expect(long.businesses).toEqual([]);
     const sql = "select public.platform_product_usage(current_date - 1, current_date)";
     expect((await pgError(asMfaUser(finance.id, (q) => q(sql)))).code).toBe("42501");
     expect((await pgError(asMfaUser(alice.id, (q) => q(sql)))).code).toBe("42501");
@@ -175,7 +211,7 @@ describe("OPS-11: product usage", () => {
 
     const one = await read(readonly.id, [from, to, "month", orgB, 50, 0]);
     expect(one.org).toBe(orgB);
-    expect(one.totals).toEqual({ leads_created: { count: 1, businesses: 1 } });
+    expect(one.totals).toEqual({ leads_created: { count: 1, peak_businesses: 1, businesses: 1 } });
     expect(one.businesses).toEqual([]);
 
     await asAdmin(async (q) => {
@@ -189,45 +225,69 @@ describe("OPS-11: product usage", () => {
     });
   });
 
-  it("the nightly job counts yesterday once, longest-waiting business first, within its limit and budget", async () => {
+  it("the nightly job: new businesses back 30 days, known ones up to 7 missed days with a gap line, then the sums", async () => {
     const yesterday = await daysAgo(1);
-    // a lead made yesterday noon (Jerusalem) in orgB
+    const nineAgo = await daysAgo(9);
+    // leads made yesterday noon and 9 days ago (Jerusalem) in orgB
     const lead = await insertLead(bob.id, orgB, { full_name: "אתמול" });
+    const older = await insertLead(bob.id, orgB, { full_name: "לפני תשעה ימים" });
     // created_at is frozen by touch_row: arrange old rows with triggers off
     await asAdmin(async (q) => {
       await q("set local session_replication_role = replica");
       await q("update public.leads set created_at = (($1::date)::timestamp + interval '12 hours') at time zone 'Asia/Jerusalem' where id = $2", [yesterday, lead]);
-      await q("update public.organizations set created_at = now() - interval '10 days' where id = any($1::uuid[])", [[orgA, orgB]]);
+      await q("update public.leads set created_at = (($1::date)::timestamp + interval '12 hours') at time zone 'Asia/Jerusalem' where id = $2", [nineAgo, older]);
+      await q("update public.organizations set created_at = now() - interval '40 days' where id = any($1::uuid[])", [[orgA, orgB]]);
     });
     await asAdmin(async (q) => {
-      // every other business is already counted; A waits since 3 days ago, B was never counted
-      await q("insert into app.product_usage_turns (organization_id, counted_through) select id, $1::date from public.organizations where id <> all($2::uuid[]) on conflict (organization_id) do update set counted_through = excluded.counted_through", [yesterday, [orgA, orgB]]);
-      await q("insert into app.product_usage_turns (organization_id, counted_through) values ($1, $2::date - 3) on conflict (organization_id) do update set counted_through = excluded.counted_through", [orgA, yesterday]);
+      // every other business is already counted; A (counted before) waits since 12 days ago, B was never counted
+      await q("insert into app.product_usage_turns (organization_id, counted_through, backfilled) select id, $1::date, true from public.organizations where id <> all($2::uuid[]) on conflict (organization_id) do update set counted_through = excluded.counted_through", [yesterday, [orgA, orgB]]);
+      await q("insert into app.product_usage_turns (organization_id, counted_through, backfilled) values ($1, $2::date - 12, true) on conflict (organization_id) do update set counted_through = excluded.counted_through, backfilled = true", [orgA, yesterday]);
       await q("delete from app.product_usage_turns where organization_id = $1", [orgB]);
     });
     const run = (limit: number, budget = 45000) =>
       asAdmin(async (q) => (await q<{ n: number }>("select app.run_product_usage($1, $2) as n", [limit, budget])).rows[0].n);
     const through = (org: string) =>
       asAdmin(async (q) => (await q<{ d: string | null }>("select to_char(counted_through, 'YYYY-MM-DD') as d from app.product_usage_turns where organization_id = $1", [org])).rows[0]?.d ?? null);
+    const leadsOf = (org: string, day: string) =>
+      asAdmin(async (q) =>
+        (await q<{ count: number }>("select count from app.product_usage_days where organization_id = $1 and day = $2::date and key = 'leads_created'", [org, day])).rows[0]?.count,
+      );
+    const gaps = () =>
+      asAdmin(async (q) =>
+        (await q<{ details: Record<string, string> }>("select details from app.platform_log where action = 'product_usage.gap' and organization_id = $1", [orgA])).rows.map((r) => r.details),
+      );
 
     expect(await run(1, 0)).toBe(0); // no budget: nothing counted
     expect(await through(orgB)).toBeNull();
-    expect(await run(1)).toBe(1); // B first (never counted)
+    expect(await run(1)).toBe(1); // B first (never counted), back 30 days
     expect(await through(orgB)).toBe(yesterday);
+    expect(await leadsOf(orgB, yesterday)).toBe(1);
+    expect(await leadsOf(orgB, nineAgo)).toBe(1);
     expect(await through(orgA)).not.toBe(yesterday);
-    expect(await run(1)).toBe(1); // then A
+    expect(await gaps()).toEqual([]);
+    expect(await run(1)).toBe(1); // then A: only the last 7 days, the 5 days before them are a gap
     expect(await through(orgA)).toBe(yesterday);
+    expect(await gaps()).toEqual([{ from: await daysAgo(12), to: await daysAgo(8) }]);
     expect(await run(10)).toBe(0); // nothing left
-    const counted = await asAdmin(async (q) =>
-      (await q<{ count: number }>("select count from app.product_usage_days where organization_id = $1 and day = $2::date and key = 'leads_created'", [orgB, yesterday])).rows[0]?.count,
-    );
-    expect(counted).toBe(1);
+    // the sums of the counted days: yesterday's lead of B and the 9-day-old one
+    const sum = (day: string) =>
+      asAdmin(async (q) =>
+        (await q<{ count: string; businesses: number }>("select count, businesses from app.product_usage_key_days where day = $1::date and key = 'leads_created'", [day])).rows[0],
+      );
+    expect(await sum(yesterday)).toMatchObject({ count: "1", businesses: 1 });
+    expect(await sum(nineAgo)).toMatchObject({ count: "1", businesses: 1 });
+    // a sum that fell to nothing stays at 0 and is not read
+    await asAdmin((q) => q("insert into app.product_usage_key_days (day, key, count, businesses) values ($1::date, 'exports', 7, 1) on conflict (day, key) do update set count = 7", [yesterday]));
+    await asAdmin((q) => q("select app.product_usage_key_days_refresh($1::date, $1::date)", [yesterday]));
+    expect((await asAdmin((q) => q("select count from app.product_usage_key_days where day = $1::date and key = 'exports'", [yesterday]))).rows[0]).toEqual({ count: "0" });
   });
 
   it("removes counts older than 25 months through the pasted purge", async () => {
     await asAdmin(async (q) => {
       await q(`insert into app.product_usage_days values ($1, (${TODAY} - interval '26 months')::date, 'leads_created', 4), ($1, (${TODAY} - interval '24 months')::date, 'leads_created', 5)`, [orgA]);
-      expect((await q<{ n: number }>("select app.run_product_usage_purge() as n")).rows[0].n).toBe(1);
+      await q(`insert into app.product_usage_key_days (day, key, count, businesses) values ((${TODAY} - interval '26 months')::date, 'leads_created', 4, 1)`);
+      expect((await q<{ n: number }>("select app.run_product_usage_purge() as n")).rows[0].n).toBe(2);
+      expect((await q(`select 1 from app.product_usage_key_days where day < ${TODAY} - 700`)).rowCount).toBe(0);
       const left = (await q<{ count: number }>(`select count from app.product_usage_days where organization_id = $1 and day < ${TODAY} - 300`, [orgA])).rows;
       expect(left).toEqual([{ count: 5 }]);
     });

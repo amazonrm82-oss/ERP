@@ -3,6 +3,7 @@ import "server-only";
 import { cache } from "react";
 
 import type { Json, PlatformRole, PlanRow } from "@/lib/database.types";
+import { serverLog } from "@/lib/log-server";
 import { createClient } from "@/lib/supabase/server";
 import { must, errorCode } from "@/lib/db-read";
 
@@ -407,13 +408,16 @@ export async function getOrgCosts(month: string, opts: { orgId?: string; offset?
  * OPS-11: product usage counts (platform owner, support, readonly; logged). Null when the read failed; a role the
  * function refuses (finance) also reads as null, and the page says who may open it.
  */
+/** A failed read: `range` when the database refused the dates or the grain, else `error`. */
+export type ProductUsageRead = { ok: true; usage: ProductUsage } | { ok: false; reason: "range" | "error" };
+
 export async function getProductUsage(opts: {
   from: string;
   to: string;
   grain: ProductUsageGrain;
   orgId?: string | null;
   offset?: number;
-}): Promise<ProductUsage | null> {
+}): Promise<ProductUsageRead> {
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("platform_product_usage", {
     p_from: opts.from,
@@ -423,6 +427,18 @@ export async function getProductUsage(opts: {
     p_limit: PRODUCT_USAGE_PAGE_SIZE,
     p_offset: opts.offset ?? 0,
   });
-  if (error) return null;
-  return parseProductUsage(data);
+  if (error) {
+    const refused = error.hint === "product_usage:range" || error.hint === "product_usage:grain";
+    await serverLog(refused ? "warn" : "error", "product_usage.read_failed", {
+      code: errorCode(error),
+      reason: refused ? error.hint : null,
+    });
+    return { ok: false, reason: refused ? "range" : "error" };
+  }
+  const usage = parseProductUsage(data);
+  if (!usage) {
+    await serverLog("error", "product_usage.read_failed", { code: "malformed" });
+    return { ok: false, reason: "error" };
+  }
+  return { ok: true, usage };
 }

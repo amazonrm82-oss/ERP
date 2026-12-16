@@ -10,12 +10,14 @@ import { canDo } from "@/features/platform/labels";
 import {
   daysBefore,
   keysByUse,
+  PRODUCT_USAGE_BY_BUSINESS_MAX_DAYS,
   PRODUCT_USAGE_GRAIN_LABELS,
   PRODUCT_USAGE_GRAINS,
   PRODUCT_USAGE_KEYS,
   PRODUCT_USAGE_LABELS,
   PRODUCT_USAGE_PAGE_SIZE,
   PRODUCT_USAGE_RANGES,
+  type ProductUsage,
   type ProductUsageGrain,
   type ProductUsageKey,
 } from "@/features/platform/product-usage";
@@ -57,7 +59,7 @@ export default async function AdminUsagePage({ searchParams }: Props) {
 
   const yesterday = daysBefore(zoneDate(new Date()), 1);
   const from = daysBefore(yesterday, days - 1);
-  const usage = await getProductUsage({ from, to: yesterday, grain, orgId, offset: (page - 1) * PRODUCT_USAGE_PAGE_SIZE });
+  const read = await getProductUsage({ from, to: yesterday, grain, orgId, offset: (page - 1) * PRODUCT_USAGE_PAGE_SIZE });
 
   const query = (extra: Record<string, string | number>) => {
     const q = new URLSearchParams({ days: String(days), grain, ...(orgId ? { org: orgId } : {}) });
@@ -101,10 +103,12 @@ export default async function AdminUsagePage({ searchParams }: Props) {
         </button>
       </form>
 
-      {usage === null ? (
-        <p className="text-ink-soft">לא הצלחנו לקרוא את נתוני השימוש.</p>
+      {read.ok ? (
+        <UsageBody usage={read.usage} keyParam={keyParam} page={page} query={query} />
+      ) : read.reason === "range" ? (
+        <p className="text-ink-soft">אי אפשר להציג את הטווח או החלוקה האלה. אפשר לבחור טווח של עד 365 ימים, מ-1 בינואר 2026 ועד אתמול.</p>
       ) : (
-        <UsageBody usage={usage} keyParam={keyParam} page={page} query={query} />
+        <p className="text-ink-soft">לא הצלחנו לקרוא את נתוני השימוש. נסו שוב בעוד רגע.</p>
       )}
     </>
   );
@@ -116,7 +120,7 @@ function UsageBody({
   page,
   query,
 }: {
-  usage: NonNullable<Awaited<ReturnType<typeof getProductUsage>>>;
+  usage: ProductUsage;
   keyParam: string | undefined;
   page: number;
   query: (extra: Record<string, string | number>) => string;
@@ -135,11 +139,15 @@ function UsageBody({
         {usage.org ? " · ארגון אחד" : ""}
         {usage.countedThrough ? ` · כל הארגונים נספרו לפחות עד ${formatDate(usage.countedThrough)}` : ""}
         {usage.waiting > 0 ? ` · ${formatNumber(usage.waiting)} ארגונים עוד מחכים לספירה של אתמול` : ""}
+        {usage.firstDay ? ` · הספירה הראשונה מ-${formatDate(usage.firstDay)}` : " · עוד לא נספר אף יום"}
       </p>
 
       <div className="grid items-start gap-5 lg:grid-cols-2">
         <Card aria-labelledby="usage-businesses">
-          <CardHeader id="usage-businesses" title={usage.org ? "שימוש לפי יכולת" : "כמה עסקים השתמשו בכל יכולת"} />
+          <CardHeader
+            id="usage-businesses"
+            title={usage.org ? "שימוש לפי יכולת" : usage.byBusiness ? "כמה עסקים השתמשו בכל יכולת" : "שיא העסקים ביום אחד, לכל יכולת"}
+          />
           <CardBody>
             {used.length === 0 ? (
               <p className="text-ink-soft">אין שימוש בטווח הזה.</p>
@@ -147,10 +155,11 @@ function UsageBody({
               <BarList
                 label={usage.org ? "שימוש לפי יכולת" : "עסקים לפי יכולת"}
                 items={used.map((k) => {
-                  const t = usage.totals[k] ?? { count: 0, businesses: 0 };
+                  const t = usage.totals[k] ?? { count: 0, peak: 0, businesses: null };
+                  const b = t.businesses ?? t.peak;
                   return usage.org
                     ? { key: k, label: PRODUCT_USAGE_LABELS[k], value: t.count, valueText: formatNumber(t.count) }
-                    : { key: k, label: PRODUCT_USAGE_LABELS[k], value: t.businesses, valueText: `${formatNumber(t.businesses)} עסקים · ${formatNumber(t.count)}` };
+                    : { key: k, label: PRODUCT_USAGE_LABELS[k], value: b, valueText: `${formatNumber(b)} עסקים · ${formatNumber(t.count)}` };
                 })}
               />
             )}
@@ -184,7 +193,11 @@ function UsageBody({
                 <table className="w-full text-md">
                   <thead>
                     <tr className="border-b border-line text-sm text-ink-soft">
-                      {[usage.grain === "day" ? "יום" : usage.grain === "week" ? "שבוע מיום" : "חודש", "כמות", ...(usage.org ? [] : ["עסקים"])].map((h) => (
+                      {[
+                        usage.grain === "day" ? "יום" : usage.grain === "week" ? "שבוע מיום" : "חודש",
+                        "כמות",
+                        ...(usage.org ? [] : [usage.grain === "day" ? "עסקים" : "שיא עסקים ביום"]),
+                      ].map((h) => (
                         <th key={h} scope="col" className="px-3 py-2 text-start font-medium">
                           {h}
                         </th>
@@ -200,7 +213,7 @@ function UsageBody({
                             {formatDate(p)}
                           </th>
                           <td className="px-3 py-2 tabular-nums">{formatNumber(c?.count ?? 0)}</td>
-                          {usage.org ? null : <td className="px-3 py-2 tabular-nums">{formatNumber(c?.businesses ?? 0)}</td>}
+                          {usage.org ? null : <td className="px-3 py-2 tabular-nums">{formatNumber(c?.peak ?? 0)}</td>}
                         </tr>
                       );
                     })}
@@ -212,7 +225,9 @@ function UsageBody({
         </Card>
       </div>
 
-      {usage.org ? null : (
+      {usage.org ? null : !usage.byBusiness ? (
+        <p className="text-sm text-ink-soft">{`רשימת הארגונים ומספר העסקים לכל יכולת מוצגים לטווח של עד ${formatNumber(PRODUCT_USAGE_BY_BUSINESS_MAX_DAYS)} ימים.`}</p>
+      ) : (
         <Card aria-labelledby="usage-orgs">
           <CardHeader id="usage-orgs" title={`ארגונים לפי כמות שימוש (${formatNumber(usage.businessTotal)})`} />
           {usage.businesses.length === 0 ? (

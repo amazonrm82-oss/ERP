@@ -41,7 +41,7 @@ export const PRODUCT_USAGE_LABELS: Record<ProductUsageKey, string> = {
   documents_recorded: "מסמכים חשבונאיים",
   payments_recorded: "תשלומים שנרשמו",
   automation_runs: "הרצות אוטומציה",
-  messages_email: "אימיילים ללקוחות",
+  messages_email: "אימיילים ששלחו ללקוחות",
   messages_sms: "הודעות SMS ללקוחות",
   messages_whatsapp: "הודעות WhatsApp ללקוחות",
   ai_actions: "פעולות AI של אנשים",
@@ -60,7 +60,11 @@ export const PRODUCT_USAGE_GRAIN_LABELS: Record<ProductUsageGrain, string> = { d
 export const PRODUCT_USAGE_RANGES = [7, 30, 90, 365] as const;
 export const PRODUCT_USAGE_PAGE_SIZE = 50;
 
-export type UsageCount = { count: number; businesses: number };
+/** Ranges longer than this read the kept platform-wide sums only (no per-business list). */
+export const PRODUCT_USAGE_BY_BUSINESS_MAX_DAYS = 92;
+
+/** count = uses; peak = the most businesses on one day; businesses = distinct businesses (null when not read). */
+export type UsageCount = { count: number; peak: number; businesses: number | null };
 export type ProductUsage = {
   from: string;
   to: string;
@@ -68,6 +72,10 @@ export type ProductUsage = {
   org: string | null;
   countedThrough: string | null;
   waiting: number;
+  /** the earliest day any count exists for */
+  firstDay: string | null;
+  /** the per-business part (distinct businesses and the business page) was read */
+  byBusiness: boolean;
   periods: string[];
   /** period -> key -> count */
   series: Record<string, Partial<Record<ProductUsageKey, UsageCount>>>;
@@ -90,12 +98,14 @@ export function parseProductUsage(value: unknown): ProductUsage | null {
   const series: ProductUsage["series"] = {};
   for (const row of Array.isArray(value.series) ? value.series : []) {
     if (!isObj(row) || !isDay(row.period) || !isKey(row.key)) continue;
-    (series[row.period] ??= {})[row.key] = { count: num(row.count), businesses: num(row.businesses) };
+    (series[row.period] ??= {})[row.key] = { count: num(row.count), peak: num(row.peak_businesses), businesses: null };
   }
   const totals: ProductUsage["totals"] = {};
   if (isObj(value.totals)) {
     for (const [k, t] of Object.entries(value.totals)) {
-      if (isKey(k) && isObj(t)) totals[k] = { count: num(t.count), businesses: num(t.businesses) };
+      if (isKey(k) && isObj(t)) {
+        totals[k] = { count: num(t.count), peak: num(t.peak_businesses), businesses: typeof t.businesses === "number" ? num(t.businesses) : null };
+      }
     }
   }
   const businesses = (Array.isArray(value.businesses) ? value.businesses : []).flatMap((b) => {
@@ -111,6 +121,8 @@ export function parseProductUsage(value: unknown): ProductUsage | null {
     org: typeof value.org === "string" ? value.org : null,
     countedThrough: isDay(value.counted_through) ? value.counted_through : null,
     waiting: num(value.waiting),
+    firstDay: isDay(value.first_day) ? value.first_day : null,
+    byBusiness: value.by_business === true,
     periods: Object.keys(series).sort(),
     series,
     totals,
@@ -120,12 +132,14 @@ export function parseProductUsage(value: unknown): ProductUsage | null {
   };
 }
 
-/** Keys with any count first (most businesses, then most uses), then the unused ones in list order. */
+/** Keys with any count first (most businesses, else the daily peak, then most uses), then the unused ones in list order. */
 export function keysByUse(totals: ProductUsage["totals"]): ProductUsageKey[] {
   return [...PRODUCT_USAGE_KEYS].sort((a, b) => {
     const ta = totals[a];
     const tb = totals[b];
-    return (tb?.businesses ?? 0) - (ta?.businesses ?? 0) || (tb?.count ?? 0) - (ta?.count ?? 0) || PRODUCT_USAGE_KEYS.indexOf(a) - PRODUCT_USAGE_KEYS.indexOf(b);
+    const ba = ta?.businesses ?? ta?.peak ?? 0;
+    const bb = tb?.businesses ?? tb?.peak ?? 0;
+    return bb - ba || (tb?.count ?? 0) - (ta?.count ?? 0) || PRODUCT_USAGE_KEYS.indexOf(a) - PRODUCT_USAGE_KEYS.indexOf(b);
   });
 }
 
