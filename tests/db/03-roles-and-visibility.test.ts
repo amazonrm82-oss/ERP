@@ -1108,6 +1108,44 @@ describe("roles and record visibility", () => {
     }
   });
 
+  it("the text of an inbound email follows its record: whoever reads it reads the text, nobody writes it (EML-04, CAP-14)", async () => {
+    await setVisibility("own");
+    const lead = await insertLead(m1.id, org, { full_name: "ליד עם אימייל" });
+    const ids = await asAdmin(async (q) => {
+      const message = (
+        await q<{ id: string }>(
+          "insert into public.messages (organization_id, lead_id, channel, direction, status, provider, provider_message_id) values ($1, $2, 'email', 'inbound', 'received', 'fake_inbound', $3) returning id",
+          [org, lead, `email.ROLES${lead.slice(0, 8)}`],
+        )
+      ).rows[0].id;
+      return (
+        await q<{ id: string }>(
+          "insert into public.email_messages (organization_id, message_id, lead_id, direction, body) values ($1, $2, $3, 'inbound', 'היי') returning id",
+          [org, message, lead],
+        )
+      ).rows.map((r) => r.id);
+    });
+    const seen = (u: U) => asUser(u.id, (q) => count(q, "select 1 from public.email_messages where id = any($1)", [ids]));
+    for (const u of [owner, admin, m1]) expect(await seen(u), u.email).toBe(1);
+    for (const u of [m2, viewer]) expect(await seen(u), u.email).toBe(0);
+    await setVisibility("org");
+    for (const u of [m2, viewer]) expect(await seen(u), u.email).toBe(1);
+    for (const u of [owner, admin, m1, viewer]) {
+      expect((await pgError(asUser(u.id, (q) => q("update public.email_messages set body = 'x' where id = $1", [ids[0]])))).code, u.email).toBe("42501");
+      expect((await pgError(asUser(u.id, (q) => q("delete from public.email_messages where id = $1", [ids[0]])))).code, u.email).toBe("42501");
+      expect(
+        (
+          await pgError(
+            asUser(u.id, (q) =>
+              q("insert into public.email_messages (organization_id, message_id, lead_id, direction) values ($1, gen_random_uuid(), $2, 'inbound')", [org, lead]),
+            ),
+          )
+        ).code,
+        u.email,
+      ).toBe("42501");
+    }
+  });
+
   it("a conversation's state follows its record: readers see it, writers who read it change status and assignee (MSG-07)", async () => {
     await setVisibility("own");
     const lead = await insertLead(m1.id, org, { full_name: "ליד עם שיחה" });

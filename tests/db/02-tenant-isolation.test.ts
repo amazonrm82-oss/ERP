@@ -369,6 +369,16 @@ describe("tenant isolation", () => {
       ).rows[0].id;
       await q("insert into public.whatsapp_messages (organization_id, message_id, contact_id, direction, message_type, body) values ($1, $2, $3, 'inbound', 'text', 'שלום')", [orgA, message, ids.contactA]);
     });
+    // EML-04 / CAP-14: the text of an inbound email of A's contact (written by the server only)
+    await asAdmin(async (q) => {
+      const message = (
+        await q<{ id: string }>(
+          "insert into public.messages (organization_id, contact_id, channel, direction, status, provider, provider_message_id) values ($1, $2, 'email', 'inbound', 'received', 'fake_inbound', 'email.TENANT') returning id",
+          [orgA, ids.contactA],
+        )
+      ).rows[0].id;
+      await q("insert into public.email_messages (organization_id, message_id, contact_id, direction, subject, body) values ($1, $2, $3, 'inbound', 'נושא', 'שלום')", [orgA, message, ids.contactA]);
+    });
     // WA-04: a WhatsApp template of A (sent through Meta; owners/admins write, the server sets its status)
     await asAdmin((q) =>
       q("insert into public.whatsapp_cloud_templates (organization_id, name, language, category, body) values ($1, 'tenant_template', 'he', 'utility', 'שלום {{1}}')", [orgA]),
@@ -769,6 +779,8 @@ describe("tenant isolation", () => {
     "messages",
     // WA-03
     "whatsapp_messages",
+    // EML-04 / CAP-14
+    "email_messages",
     // MSG-07 (the server makes the state of A's contact's conversation from its messages)
     "conversation_states",
     // WA-04
@@ -1071,6 +1083,8 @@ describe("tenant isolation", () => {
       messages: "status = status",
       // WA-03: no client write grant at all (public.whatsapp_inbound writes): a permission error is the expected outcome
       whatsapp_messages: "body = body",
+      // EML-04 / CAP-14: no client write grant at all (public.email_inbound writes): a permission error is the expected outcome
+      email_messages: "body = body",
       // MSG-07: update of assignee and status only, no delete grant: a permission error is the expected outcome for the delete
       conversation_states: "status = status",
       // WA-04: owners/admins of the business write the content columns only
@@ -1285,6 +1299,7 @@ describe("tenant isolation", () => {
       ["insert into public.privacy_requests (organization_id, request_type, requester_name, contact_kind, contact_value, target_date) values ($1, 'access', 'x', 'email', 'x@example.com', current_date)", [orgA]],
       ["insert into public.messages (organization_id, contact_id, channel, direction, status) values ($1, $2, 'sms', 'outbound', 'sent')", [orgA, ids.contactA]],
       ["insert into public.whatsapp_messages (organization_id, message_id, contact_id, direction, message_type) values ($1, gen_random_uuid(), $2, 'inbound', 'text')", [orgA, ids.contactA]],
+      ["insert into public.email_messages (organization_id, message_id, contact_id, direction) values ($1, gen_random_uuid(), $2, 'inbound')", [orgA, ids.contactA]],
       ["insert into public.conversation_states (organization_id, lead_id) values ($1, $2)", [orgA, ids.leadA]],
       ["insert into public.whatsapp_cloud_templates (organization_id, name, language, category, body) values ($1, 'x', 'he', 'utility', 'x')", [orgA]],
       ["insert into public.punch_cards (organization_id, contact_id, product_id, name, entries_total) values ($1, $2, (select id from public.products where organization_id = $1 and kind = 'punch_card' limit 1), 'x', 5)", [orgA, ids.contactA]],
@@ -1476,6 +1491,7 @@ describe("tenant isolation", () => {
       ["privacy_requests", "status = 'refused'", "status = 'refused'"],
       ["messages", "status = 'failed'", "status = 'failed'"],
       ["whatsapp_messages", "body = 'HACKED'", "body = 'HACKED'"],
+      ["email_messages", "body = 'HACKED'", "body = 'HACKED'"],
       ["conversation_states", "status = 'closed'", "status = 'closed'"],
       ["punch_cards", "entries_total = 777", "entries_total = 777"],
       ["punch_card_uses", "returned_at = now(), return_kind = 'manual', return_reason = 'HACKED'", "return_reason = 'HACKED'"],

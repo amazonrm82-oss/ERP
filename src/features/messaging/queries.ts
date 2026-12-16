@@ -5,7 +5,7 @@ import type { TimelineFilterKey, TimelineSubject } from "@/features/activities/s
 import { must } from "@/lib/db-read";
 import { createClient } from "@/lib/supabase/server";
 
-import { MESSAGE_TIMELINE_TYPE, messageEntryLabel, messageEntryText, whatsappEntryText, type WhatsAppEntryContent } from "./timeline-entry";
+import { emailEntryText, MESSAGE_TIMELINE_TYPE, messageEntryLabel, messageEntryText, whatsappEntryText, type EmailEntryContent, type WhatsAppEntryContent } from "./timeline-entry";
 
 export { mergeTimeline } from "./timeline-entry";
 
@@ -48,6 +48,16 @@ export async function messageTimelineItems(orgId: string, subject: TimelineSubje
         longitude: t.longitude,
       });
   }
+  // CAP-14 / EML-04: the subject and plain text of the inbound emails among them (email_messages_select)
+  const emailIds = rows.filter((row) => row.channel === "email" && row.direction === "inbound").map((row) => row.id);
+  const emails = new Map<string, EmailEntryContent>();
+  if (emailIds.length > 0) {
+    const texts = must(
+      await supabase.from("email_messages").select("message_id, subject, body, attachment_count, sender_verified").eq("organization_id", orgId).in("message_id", emailIds),
+      "timeline email texts",
+    );
+    for (const t of texts) emails.set(t.message_id, { subject: t.subject, body: t.body, attachmentCount: t.attachment_count, senderVerified: t.sender_verified });
+  }
   // SMS-05b: the "no delivery report" line is judged against the time the page is drawn
   const now = Date.now();
   return rows.map((row) => ({
@@ -55,9 +65,14 @@ export async function messageTimelineItems(orgId: string, subject: TimelineSubje
     type: MESSAGE_TIMELINE_TYPE,
     label: messageEntryLabel(row),
     icon: null,
-    text: row.channel === "whatsapp" ? whatsappEntryText(row, contents.get(row.id), now) : messageEntryText(row, now),
+    text:
+      row.channel === "whatsapp"
+        ? whatsappEntryText(row, contents.get(row.id), now)
+        : row.channel === "email" && emails.has(row.id)
+          ? emailEntryText(row, emails.get(row.id), now)
+          : messageEntryText(row, now),
     // the customer's own words are drawn like user content (plain text, never Markdown)
-    isUserContent: row.channel === "whatsapp" && !!contents.get(row.id)?.body,
+    isUserContent: (row.channel === "whatsapp" && !!contents.get(row.id)?.body) || (row.channel === "email" && emails.has(row.id)),
     body: "",
     occurredAt: row.occurred_at,
     authorName: null,

@@ -14,6 +14,9 @@ import { getCalendarFeedStatus } from "@/features/calendar-feed/queries";
 import { DigestSettingsForm } from "@/features/digest/components/digest-settings-form";
 import { getDigestSettings } from "@/features/digest/queries";
 import { digestKindFor } from "@/features/digest/settings";
+import { BccAddressCard } from "@/features/inbound-email/components/bcc-address-card";
+import { inboundEmailDomain, inboundEmailReady } from "@/features/inbound-email/providers/select";
+import { getMyBccAddress } from "@/features/inbound-email/queries";
 import { getSignedVersion } from "@/features/legal/queries";
 import { DeviceOffLine } from "@/features/notifications/components/device-warning";
 import { NotificationSettingsForm } from "@/features/notifications/components/notification-settings-form";
@@ -40,7 +43,7 @@ export default async function AccountPage({ params }: { params: Promise<{ orgId:
   const supabase = await createClient();
   // CAP-09: a support session is not a member, and a viewer gets no leads
   const showHours = !supportUntil && role !== "viewer";
-  const [profile, sessionsResult, { data: org }, codesLeft, signedVersion, notificationSettings, calendarFeed, hours, digest] = await Promise.all([
+  const [profile, sessionsResult, { data: org }, codesLeft, signedVersion, notificationSettings, calendarFeed, hours, digest, bcc] = await Promise.all([
     getMyProfile(user.id),
     listMySessions(),
     supabase.from("organizations").select("require_mfa").eq("id", orgId).maybeSingle(),
@@ -54,6 +57,8 @@ export default async function AccountPage({ params }: { params: Promise<{ orgId:
       : null,
     // USR-11 / WAB-03: a support session is not a member: no summary of its own
     supportUntil ? null : Promise.all([getDigestSettings(orgId), orgHasFeature(orgId, "daily_digest")]),
+    // EML-03: a support session and a viewer get no BCC address
+    supportUntil || role === "viewer" ? null : getMyBccAddress(orgId),
   ]);
   const sessions = sessionsResult.ok ? sessionsResult.sessions : [];
 
@@ -157,6 +162,8 @@ export default async function AccountPage({ params }: { params: Promise<{ orgId:
           ) : null}
         </CardBody>
       </Card>
+
+      {bcc ? <BccAddressCard orgId={orgId} bcc={bcc} domain={inboundEmailDomain()} ready={inboundEmailReady()} canWrite={canWrite} /> : null}
 
       {calendarFeed ? (
         <Card aria-labelledby="account-calendar-feed" className="lg:col-span-2">

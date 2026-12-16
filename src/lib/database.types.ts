@@ -3664,6 +3664,28 @@ export type WhatsAppMessageRow = {
   longitude: number | null;
 };
 
+// EML-04 / CAP-14 (migration inbound_email): the subject and plain text of an inbound email, one row per public.messages row of
+// channel email, on the same lead or contact. Written by the server only; read by whoever reads the record.
+export type EmailMessageRow = {
+  id: string;
+  organization_id: string;
+  message_id: string;
+  lead_id: string | null;
+  contact_id: string | null;
+  // inbound | outbound
+  direction: string;
+  subject: string | null;
+  // plain text (HTML stripped), never drawn as HTML
+  body: string | null;
+  // attachments are not stored, only counted
+  attachment_count: number;
+  // the provider proved the From address (DMARC-aligned); server only
+  sender_verified: boolean;
+  occurred_at: string;
+  created_at: string;
+  updated_at: string;
+};
+
 // WA-04: the business's WhatsApp Cloud templates (migration whatsapp_outbound). status, rejection_code, meta_template_id,
 // submitted_at, decided_at and variables are the server's; meta_template_id has no client select grant.
 export type WhatsAppCloudTemplateRow = {
@@ -5055,6 +5077,7 @@ export type Database = {
       messages: ReadOnlyTable<MessageRow>;
       // WA-03: no client writes
       whatsapp_messages: ReadOnlyTable<WhatsAppMessageRow>;
+      email_messages: ReadOnlyTable<EmailMessageRow>;
       conversation_states: Table<ConversationStateRow, Record<string, never>, { assigned_to?: string | null; status?: string }>;
       // WA-04: owners and admins write the content of a draft or a rejected template (column grants)
       whatsapp_cloud_templates: Table<
@@ -5651,6 +5674,12 @@ export type Database = {
       // WA-03: the WhatsApp Cloud webhook (service_role only)
       whatsapp_inbound: { Args: { p_phone_number_id: string; p_messages: Json; p_statuses: Json }; Returns: Json };
       whatsapp_inbound_rate_take: { Args: { p_phone_number_id: string; p_n: number }; Returns: Json };
+      email_inbound: { Args: { p_provider: string; p_local_part: string; p_email: Json; p_sender_aligned: boolean }; Returns: Json };
+      email_inbound_rate_take: { Args: { p_local_part: string }; Returns: Json };
+      email_reply_token_issue: { Args: { p_job: string; p_lease: string }; Returns: Json };
+      email_intake_address: { Args: { p_org: string }; Returns: Json };
+      email_intake_address_set: { Args: { p_org: string; p_action: "on" | "off" | "renew" }; Returns: Json };
+      email_bcc_address: { Args: { p_org: string; p_renew?: boolean }; Returns: Json };
       // WA-04 / WA-03 outbound: a template's submission (owners/admins), a person's send, and the worker's composer (service_role)
       whatsapp_template_submit: { Args: { p_org: string; p_template: string }; Returns: Json };
       whatsapp_send: {

@@ -45,6 +45,7 @@ import { productListsSettingsPath } from "@/features/products/paths";
 import { siteWidgetSettingsPath } from "@/features/site-widgets/paths";
 import { metaLeadsSettingsPath } from "@/features/meta-leads/paths";
 import { whatsappSettingsPath } from "@/features/whatsapp/cloud/paths";
+import { inboundEmailSettingsPath } from "@/features/inbound-email/paths";
 import { integrationsSettingsPath } from "@/features/integrations/paths";
 import { apiKeysPath } from "@/features/api-keys/paths";
 import { aiSettingsPath } from "@/features/ai/paths";
@@ -309,6 +310,10 @@ export function settingsGroups(orgId: string, access: SettingsAccess): SettingsG
         // WA-02 / WA-03: owners and admins only
         ...(access.admin
           ? [{ href: whatsappSettingsPath(orgId), label: "WhatsApp Business", description: "חיבור רשמי של מספר עסקי: הודעות נשמרות ברשומה, ומספר חדש נכנס כליד", icon: ChatIcon }]
+          : []),
+        // CAP-14: owners and admins only (the personal BCC address of EML-03 is on the account page)
+        ...(access.admin
+          ? [{ href: inboundEmailSettingsPath(orgId), label: "אימייל נכנס", description: "כתובת אימייל שכל מה שנשלח אליה נכנס כליד", icon: InboxIcon }]
           : []),
         // BIZ-03: owners and admins only
         ...(access.admin

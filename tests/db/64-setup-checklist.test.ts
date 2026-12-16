@@ -1251,6 +1251,10 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_whatsapp_unknown_optout.sql",
       // AUT-15 redefines the answered condition's functions of _ai_tag_answered_answers.sql last (custom field conditions)
       "_automation_custom_field_conditions.sql",
+      // CAP-14 / EML-03 / EML-04 redefine app.guard_form(), app.plan_key_defaults() and public.plans_public() last, and
+      // validate the forms kind check after it
+      "_inbound_email.sql",
+      "_inbound_email_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

@@ -103,6 +103,8 @@ const FEATURES: Record<string, Record<SoldPlan, boolean>> = {
   email_sync: ALL, // email and calendar sync
   // WA-02 / WA-03 (owner (750) ב, 14 December 2026, migration whatsapp_inbound): from Basic up, as webhook_intake
   whatsapp_inbox: BASIC_UP,
+  // CAP-14 / EML-03 / EML-04 (owner (524) ב, migration inbound_email): inbound email, from Basic up (as whatsapp_inbox)
+  email_inbound: BASIC_UP,
   goals: ALL, // one goal for the business
   // basic and up
   auto_reassign: BASIC_UP, // SPD-03
@@ -249,6 +251,8 @@ const WAVE2_FEATURE_LIST = [
   "webhook_intake",
   // WA-02 / WA-03 (owner (750) א, migration whatsapp_inbound): an older key of the 13 October pricing given the fallback
   "whatsapp_inbox",
+  // CAP-14 / EML-03 / EML-04 (migration inbound_email)
+  "email_inbound",
 ] as const;
 const WAVE2_LIMIT_LIST = [
   "max_products", "max_price_lists", "max_quote_templates", "max_booking_pages", "max_booking_pages_per_user",

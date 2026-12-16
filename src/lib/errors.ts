@@ -993,6 +993,10 @@ const LIMIT_MESSAGES: Record<string, string> = {
   // WA-02 / WA-03: the WhatsApp connection and the business's WhatsApp intake form
   "form:whatsapp": "הטופס של WhatsApp נשמר על ידי המערכת ואי אפשר לשנות או למחוק אותו. את החיבור עצמו שנו ב\"הגדרות > WhatsApp Business\".",
   "integration:phone_number_id": "מזהה מספר הטלפון ב-WhatsApp הוא מספר בלבד. העתיקו אותו מ-WhatsApp Manager.",
+  // CAP-14 / EML-03 / EML-04: inbound email
+  "form:email": "הטופס של האימייל הנכנס נשמר על ידי המערכת ואי אפשר לשנות או למחוק אותו. שנו את הכתובת עצמה ב\"הגדרות > אימייל נכנס\".",
+  "email_intake:closed": "קליטת לידים מאימייל תיפתח בקרוב. עד אז אי אפשר להפעיל את הכתובת.",
+  "feature:email_inbound": "אימייל נכנס אינו כלול בחבילה הנוכחית. בעלי העסק רואים את השימוש ב\"הגדרות > חבילה ושימוש\", ושם גם איך מגדילים את החבילה.",
   "feature:whatsapp_inbox": "חיבור WhatsApp אינו כלול בחבילה הנוכחית. בעלי העסק רואים את השימוש ב\"הגדרות > חבילה ושימוש\", ושם גם איך מגדילים את החבילה.",
   "integration:secret_format": "לא הצלחנו לשמור את הסוד בצורה מוצפנת. נסו שוב, ואם זה חוזר, פנו לתמיכה.",
   "form:widget": "הטופס של הכפתור באתר משתנה רק דרך הגדרות הכפתור. שנו אותו ב\"הגדרות > כפתור באתר\".",

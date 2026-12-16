@@ -74,6 +74,8 @@ export const PLAN_CAPABILITIES: readonly PlanCapability[] = [
   { feature: "lead_distribution", label: "חלוקת לידים לפי משקל, עומס וכללים", built: true },
   // CAP-11 (owner, 8 November 2026, answer (143) ב): the plans that hold lead_distribution
   { feature: "meta_leads", label: "לידים מפייסבוק ואינסטגרם", built: true },
+  // CAP-14 / EML-03 / EML-04 (owner (524) ב): basic and up; the real inbound provider waits (only the fake)
+  { feature: "email_inbound", label: "אימייל נכנס: כתובת ללידים, העתק סמוי ותשובות לקוחות", built: true },
   // CAL-12 (owner, 9 November 2026, answer (178) ב): the plans that hold lead_distribution
   { feature: "meeting_reminders", label: "אישור ותזכורות פגישה ללקוח ב-SMS ובאימייל", built: true },
   // SGN-01 (owner, 3 November 2026, answer (67) ג): basic and up; templates (SGN-01), sending and signing (SGN-02) are built

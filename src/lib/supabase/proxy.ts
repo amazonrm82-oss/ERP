@@ -74,6 +74,8 @@ export const PUBLIC_PATTERNS: readonly RegExp[] = [
   /^\/api\/billing\/[a-z0-9_-]+\/webhook$/,
   // API-02: the public REST API (a server's key in the Authorization header, checked in the database), its seven objects only
   /^\/api\/v1\/(?:leads|contacts|companies|deals|tasks|notes|products)(?:\/[A-Za-z0-9_-]+)?$/,
+  // CAP-14 / EML-03 / EML-04: the inbound email provider's webhook (its own signature check, before the database)
+  /^\/api\/email\/inbound\/[a-z0-9_-]+$/,
 ];
 
 /**

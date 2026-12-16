@@ -65,7 +65,11 @@ afterAll(closePool);
 // Owner (641) ב (same migration, f91f1ec3580a88c47e14356b90ab4ccd before): 'webhook_intake' added before 'api_access' (the
 // incoming lead webhook's own key, built; the old `api` key removed from the plans); rechecked: nothing else changed (no new
 // field, table, argument or grant; the grants re-asserted: anon and authenticated only).
-const REVIEWED_BODY_MD5 = "2af57ba2b1ce086120b176557598c334";
+// CAP-14 / EML-03 / EML-04 (migration 20261006021515_inbound_email.sql; 2af57ba2b1ce086120b176557598c334 before): 021450's
+// body with 'email_inbound' added to the closed landing list after 'meta_leads' (a new key, basic and up; a built capability of
+// PLAN_CAPABILITIES); rechecked: nothing else changed (no new field, table, argument or grant; the grants re-asserted: anon and
+// authenticated only).
+const REVIEWED_BODY_MD5 = "eb55b27ee499839a921614b81993f6de";
 
 type PublicPlan = Record<string, unknown> & { key: string; availability: string; limits: Record<string, unknown>; features: string[] };
 

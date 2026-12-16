@@ -2,7 +2,7 @@ import "server-only";
 
 import { contactDisplayName } from "@/features/contacts/display";
 import { leadDisplayName } from "@/features/leads/display";
-import type { WhatsAppEntryContent } from "@/features/messaging/timeline-entry";
+import type { EmailEntryContent, WhatsAppEntryContent } from "@/features/messaging/timeline-entry";
 import { getUserNames } from "@/features/shell/queries";
 import { must } from "@/lib/db-read";
 import { createClient } from "@/lib/supabase/server";
@@ -180,6 +180,8 @@ export type ConversationMessage = {
   occurredAt: string;
   // WA-03: the kept text of a WhatsApp message
   whatsapp: WhatsAppEntryContent | null;
+  // CAP-14 / EML-04: the kept subject and plain text of an inbound email
+  email: EmailEntryContent | null;
 };
 
 /**
@@ -218,6 +220,16 @@ export async function conversationMessages(orgId: string, kind: ConversationKind
       });
     }
   }
+  const emailIds = shown.filter((r) => r.channel === "email" && r.direction === "inbound").map((r) => r.id);
+  const emails = new Map<string, EmailEntryContent>();
+  if (emailIds.length > 0) {
+    for (const t of must(
+      await supabase.from("email_messages").select("message_id, subject, body, attachment_count, sender_verified").eq("organization_id", orgId).in("message_id", emailIds),
+      "inbox email texts",
+    )) {
+      emails.set(t.message_id, { subject: t.subject, body: t.body, attachmentCount: t.attachment_count, senderVerified: t.sender_verified });
+    }
+  }
   const messages = shown
     .map((r) => ({
       id: r.id,
@@ -229,6 +241,7 @@ export async function conversationMessages(orgId: string, kind: ConversationKind
       sentAt: r.sent_at,
       occurredAt: r.occurred_at,
       whatsapp: texts.get(r.id) ?? null,
+      email: emails.get(r.id) ?? null,
     }))
     .reverse();
   return { messages, more: rows.length > CONVERSATION_MESSAGES };

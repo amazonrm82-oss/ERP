@@ -77,6 +77,10 @@ import { getSupabaseEnv } from "@/lib/env";
  *   public.whatsapp_inbound_rate_take() (first, the limits in their own short transaction) and
  *   public.whatsapp_inbound() (messages and delivery statuses of a connected number; a new number's lead through
  *   intake_submit);
+ * - the inbound email webhook (src/features/inbound-email/webhook-server.ts, route /api/email/inbound/<provider>;
+ *   CAP-14 / EML-03 / EML-04, owner (524) ב, wave 3 use (2)): the client is made only after the provider adapter's
+ *   signature check passed, and calls only public.email_inbound_rate_take() (first, the limits in their own short
+ *   transaction) and public.email_inbound() (the intake address's lead through intake_submit, a BCC entry, a reply);
  * - "test connection" of a Meta page with its stored token (src/features/integrations/test-server.ts;
  *   INT-01, owner 10 November 2026, answer (227) ב), inside an owner's or admin's request AFTER their own session
  *   was checked: it calls only public.integration_test_claim() (the person checked again, 5 tests per connection

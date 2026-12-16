@@ -472,6 +472,9 @@ const RERUN = [
   migrationFile("_whatsapp_unknown_optout.sql"),
   // AUT-15 redefines the condition functions and the conditions check of _ai_tag_answered_answers.sql last
   migrationFile("_automation_custom_field_conditions.sql"),
+  // CAP-14 / EML-03 / EML-04 redefine the form guard, the plan key defaults and the price list last
+  migrationFile("_inbound_email.sql"),
+  migrationFile("_inbound_email_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
