@@ -70,6 +70,8 @@ export const PUBLIC_PREFIXES = [
 // LNK-04: the payment provider's webhook (its own signature check, before the database), /api/payments/<provider>/webhook only.
 export const PUBLIC_PATTERNS: readonly RegExp[] = [
   /^\/api\/payments\/[a-z0-9_-]+\/webhook$/,
+  // SUB-06/07: the clearing provider's recurring-charge webhook (signature checked before the database)
+  /^\/api\/payments\/[a-z0-9_-]+\/recurring-webhook$/,
   // BIL-03: Mexuz's billing provider's webhook (signature checked before the database)
   /^\/api\/billing\/[a-z0-9_-]+\/webhook$/,
   // API-02: the public REST API (a server's key in the Authorization header, checked in the database), its seven objects only

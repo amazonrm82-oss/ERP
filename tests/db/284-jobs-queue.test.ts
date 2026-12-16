@@ -808,9 +808,9 @@ describe("background job queue (OPS-04)", () => {
   // for a live destination; its two service_role functions are pinned there).
   // WA-05: whatsapp.media, owner's answer (769) א, 15 December 2026 (test 482-whatsapp-media; queued by the WhatsApp webhook, ids only)
   // AUT-14: ai.step, owner's answer (707) א, 11 December 2026 (test 470-ai-automation-step; queued by an automation's AI step, ids only)
-  it("(55) א: the job kinds are exactly {message.send, import.run, export.run, digest.send, report.send, invite.send, invoice.issue, payment_link.create, payment_link.refund, signup.send, billing.charge, documents.pull, documents.import, waitlist.send, billing.notice, computed.refresh, computed.number, webhook.deliver, ai.step, whatsapp.media}", async () => {
+  it("(55) א: the job kinds are exactly {message.send, import.run, export.run, digest.send, report.send, invite.send, invoice.issue, payment_link.create, payment_link.refund, signup.send, billing.charge, documents.pull, documents.import, waitlist.send, billing.notice, computed.refresh, computed.number, webhook.deliver, ai.step, whatsapp.media, recurring.charge}", async () => {
     const kinds = await asAdmin(async (q) => (await q<{ k: string[] }>("select app.job_kinds() as k")).rows[0].k);
-    expect(kinds).toEqual(["message.send", "import.run", "export.run", "digest.send", "report.send", "invite.send", "invoice.issue", "payment_link.create", "payment_link.refund", "signup.send", "billing.charge", "documents.pull", "documents.import", "waitlist.send", "billing.notice", "computed.refresh", "computed.number", "webhook.deliver", "ai.step", "whatsapp.media"]);
+    expect(kinds).toEqual(["message.send", "import.run", "export.run", "digest.send", "report.send", "invite.send", "invoice.issue", "payment_link.create", "payment_link.refund", "signup.send", "billing.charge", "documents.pull", "documents.import", "waitlist.send", "billing.notice", "computed.refresh", "computed.number", "webhook.deliver", "ai.step", "whatsapp.media", "recurring.charge"]);
   });
 
   // USR-11 / WAB-03 (owner (267) א, (375) ב): the daily summary's worker path, pinned like the queue's own functions (body,

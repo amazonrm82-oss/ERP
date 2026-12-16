@@ -126,7 +126,8 @@ const REVIEWED_MD5: Record<string, string> = {
   // API-04 (_outgoing_webhooks.sql, owner (636) א, was 3a73051f…): webhook.deliver added, every other kind unchanged
   // AUT-14 (_ai_automation_step.sql, owner (707) א, was d31b0e3d…): ai.step added, every other kind unchanged
   // WA-05 (_whatsapp_media.sql, owner (769) א, was f5a335f2…): whatsapp.media added, every other kind unchanged
-  "app.job_kinds": "054a672dcf42fe851f10fbc2180eab55",
+  // SUB-06..08 (_recurring_auto_charge.sql, owner (780) א, was 054a672d…): recurring.charge added, every other kind unchanged
+  "app.job_kinds": "1aaf533938e046b7cb0874193fc3c3a0",
   // DOC-15 part 3 (_document_message_payload.sql, was 1ef8d4ac…): document_id added (a requested_document to a contact by email only, nothing else)
   // DOC-15 (owner (453) ב, was d3707195…): document_id also on an automatic SMS (channel sms without reply_to_user_id)
   // BIL-04 (_billing_job_kind.sql, was 68cb0bad…, settled at merge 23 November 2026): DOC-15's body plus the billing.charge branch only
@@ -138,7 +139,9 @@ const REVIEWED_MD5: Record<string, string> = {
   // AUT-14 (_ai_automation_step.sql, owner (707) א, was 6360726c…): 021456's body plus one branch, exactly {automation_id, run_id, step_key, entity_type, record_id}
   // WA-03 outbound / WA-04 (_whatsapp_outbound.sql): deal_id and sent_by_user_id also on a WhatsApp message.send; rechecked
   // WA-05 (_whatsapp_media.sql, owner (769) א, was a773802e…): 021498's body plus one branch, exactly {media_row_id}
-  "app.job_payload_ok": "b30b26f95c3cdc7520b3fc94886e3259",
+  // SUB-06..08 (_recurring_auto_charge.sql, owner (780) א, was b30b26f9…): 021502's body plus one branch, exactly {charge_id} or
+  // exactly {setup_id} for recurring.charge
+  "app.job_payload_ok": "516364de3df4e0cbd6584ea1c5fccab9",
   "app.merge_invoice_issue_requests": "1cd6caad6241cf0e7e225ae508862f6e",
   "public.invoice_credit_begin": "b078292f9cd4aac6ec416ee597fe0d7e",
   // delta review (was 89d27137…): refuses a request the provider issued; stamps credit_released_at / _by only

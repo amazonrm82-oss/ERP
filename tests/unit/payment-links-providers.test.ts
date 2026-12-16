@@ -3,7 +3,15 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { createFakePaymentProvider, FAKE_SIGNATURE_HEADER, fakePaymentLinkId, signFakeWebhook } from "@/features/payment-links/providers/fake";
+import {
+  createFakePaymentProvider,
+  FAKE_PAGE_HOST,
+  FAKE_SIGNATURE_HEADER,
+  fakePaymentLinkId,
+  fakeRecurringWebhookRequest,
+  fakeTokenFor,
+  signFakeWebhook,
+} from "@/features/payment-links/providers/fake";
 import { paymentProvider, paymentProviderCode } from "@/features/payment-links/providers/select";
 import { isPaymentProviderCode } from "@/features/payment-links/providers/types";
 
@@ -60,12 +68,33 @@ describe("LNK-01: the fake adapter", () => {
     expect((await fake.getStatus(page.providerLinkId)).status).toBe("paid");
   });
 
-  it("charges only a token it made", async () => {
+  it("SUB-06/07: makes a hosted card page on its declared host, and charges a token once per idempotency key", async () => {
     const fake = createFakePaymentProvider();
-    const token = await fake.createTokenPage({ organizationId: LINK, contactId: LINK, title: "שמירת כרטיס" });
-    expect(token.hostedUrl).toBeNull();
-    expect((await fake.chargeToken({ providerTokenId: token.providerLinkId, amountAgorot: 100, installments: 1, reference: "x" })).ok).toBe(true);
-    expect(await fake.chargeToken({ providerTokenId: "fake_token_x", amountAgorot: 100, installments: 1, reference: "x" })).toEqual({ ok: false, code: "token_unknown" });
+    const page = await fake.createTokenPage({ setupId: LINK, organizationId: LINK, title: "שמירת כרטיס" });
+    expect(page.hostedUrl).toBe(`https://${FAKE_PAGE_HOST}/card/${LINK}`);
+    expect(fake.pageHosts).toEqual([FAKE_PAGE_HOST]);
+    const charge = { idempotencyKey: "c1", token: fakeTokenFor(LINK), amountAgorot: 10_000, currency: "ILS" as const, reference: "r" };
+    const first = await fake.chargeToken(charge);
+    expect(first.ok).toBe(true);
+    // the same key answers the same charge: a retry never charges twice
+    expect(await fake.chargeToken(charge)).toEqual(first);
+    expect(await fake.chargeToken({ ...charge, idempotencyKey: "c2", token: "other" })).toEqual({ ok: false, code: "token_unknown", final: true });
+    expect(await fake.chargeToken({ ...charge, idempotencyKey: "c3", amountAgorot: 10_051 })).toEqual({ ok: false, code: "card_declined", final: true });
+    await expect(fake.chargeToken({ ...charge, idempotencyKey: "c4", amountAgorot: 10_052 })).rejects.toThrow();
+  });
+
+  it("SUB-06/07: accepts a recurring-charge webhook only with a valid signature, and reads a saved card's display fields only", async () => {
+    const fake = createFakePaymentProvider({ webhookSecret: "s3cret" });
+    const signed = fakeRecurringWebhookRequest({ eventId: "ev_9", type: "token.saved", reference: LINK, last4: "1234", expMonth: 4, expYear: 2031 }, "s3cret");
+    expect(await fake.verifyRecurringWebhook(signed)).toEqual({
+      ok: true,
+      event: { eventId: "ev_9", type: "token.saved", reference: LINK, saved: { token: fakeTokenFor(LINK), last4: "1234", expMonth: 4, expYear: 2031 }, providerPaymentId: null, amountAgorot: null, currency: null },
+    });
+    expect(await fake.verifyRecurringWebhook({ headers: signed.headers, body: signed.body.replace("1234", "9999") })).toEqual({ ok: false });
+    const other = fakeRecurringWebhookRequest({ eventId: "ev_9", type: "token.saved", reference: LINK }, "other");
+    expect(await fake.verifyRecurringWebhook(other)).toEqual({ ok: false });
+    const charge = fakeRecurringWebhookRequest({ eventId: "ev_10", type: "charge.succeeded", reference: LINK, paymentId: "p_1", amountAgorot: 500 }, "s3cret");
+    expect(await fake.verifyRecurringWebhook(charge)).toMatchObject({ ok: true, event: { type: "charge.succeeded", saved: null, providerPaymentId: "p_1", amountAgorot: 500, currency: "ILS" } });
   });
 
   it("accepts a webhook only with a valid signature over the exact body", async () => {
@@ -93,9 +122,9 @@ describe("LNK-03: card details never pass through our code", () => {
       const path = join(dir, name);
       return statSync(path).isDirectory() ? files(path) : [path];
     });
-  it("has no card-number or security-code field in src/features/payment-links", () => {
+  it("has no card-number or security-code field in src/features/payment-links or src/features/recurring-charge (SUB-07)", () => {
     const banned = /\b(card_?number|cardNumber|pan|cvv|cvc|cvv2|security_?code|securityCode)\b/i;
-    for (const file of files(join(root, "src", "features", "payment-links"))) {
+    for (const file of [...files(join(root, "src", "features", "payment-links")), ...files(join(root, "src", "features", "recurring-charge"))]) {
       const text = readFileSync(file, "utf8")
         .split("\n")
         .filter((line) => !line.trim().startsWith("//") && !line.trim().startsWith("*"))
@@ -104,5 +133,17 @@ describe("LNK-03: card details never pass through our code", () => {
     }
   });
 
-});
 
+  it("SUB-07: the automatic charge's screens hold no card input, and its tables no card number (only the last 4 and the expiry)", () => {
+    const inputs = /<input|<Field|name="card|type="tel"/i;
+    for (const file of files(join(root, "src", "features", "recurring-charge", "components"))) {
+      expect(inputs.test(readFileSync(file, "utf8")), file).toBe(false);
+    }
+    const sql = readdirSync(join(root, "supabase", "migrations"))
+      .filter((name) => /_recurring_(auto_charge|charge)/.test(name))
+      .map((name) => readFileSync(join(root, "supabase", "migrations", name), "utf8"))
+      .join("\n");
+    expect(sql).toContain("card_last4");
+    expect(/\b(card_?number|pan|cvv|cvc|security_?code)\s+(text|bigint|varchar)/i.test(sql)).toBe(false);
+  });
+});

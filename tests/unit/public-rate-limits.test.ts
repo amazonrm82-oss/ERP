@@ -532,6 +532,14 @@ export const PUBLIC_ENTRY_POINTS: Record<string, Entry> = {
     refusal: "503 + Retry-After (the provider sends it again; an event already taken is answered duplicate); 400 / 401 / 404 / 413",
     sender: { leftOut: "(43) א: server-to-server from the payment provider's servers; the signature is the secret" },
   },
+  "/api/payments/[provider]/recurring-webhook": {
+    guard: "database",
+    functions: ["recurring_charge_webhook"],
+    limit:
+      "SUB-06/07 (owner (780) א): refused (401) BEFORE the database unless the provider adapter's verifyRecurringWebhook accepts the signature over the exact body (the fake: HMAC-SHA256 hex in x-fake-signature), bodies over 64 KB refused (413), a provider other than the deployment's answers 404, a card without our server's binding never reaches the database (503); then 3,000 events a minute in total (app.recurring_charge_webhook_minutes), each provider event taken once (app.recurring_charge_webhook_events)",
+    refusal: "503 + Retry-After (the provider sends it again; an event already taken is answered duplicate); 400 / 401 / 404 / 413",
+    sender: { leftOut: "(43) א: server-to-server from the payment provider's servers; the signature is the secret" },
+  },
   "/api/billing/[provider]/webhook": {
     guard: "database",
     functions: ["billing_webhook"],
@@ -776,6 +784,8 @@ describe("OPS-02: every public path has a named limit", () => {
     }
     // the payment webhook is one exact shape: a staff route beside it keeps the session check
     expect(isPublicPath("/api/payments/fake/webhook")).toBe(true);
+    expect(isPublicPath("/api/payments/fake/recurring-webhook")).toBe(true);
+    expect(isPublicPath("/api/payments/fake/recurring-webhook/x")).toBe(false);
     expect(isPublicPath("/api/billing/fake/webhook")).toBe(true);
     expect(isPublicPath("/api/billing/fake/webhook/x")).toBe(false);
     for (const path of ["/api/payments/", "/api/payments/summary", "/api/payments/fake/refunds", "/api/payments/fake/webhook/x", "/api/payments/a/b/webhook"]) {

@@ -240,6 +240,9 @@ const serviceKeyAllowList = {
     // BIL-03 (owner (419) א, wave 3 use (2)): Mexuz's billing provider's webhook (public.billing_webhook), after its signature
     // is checked
     "src/features/subscription-billing/webhook-server.ts",
+    // SUB-06/07 (owner (780) א): the clearing provider's recurring-charge webhook (public.recurring_charge_webhook), after its
+    // signature is checked
+    "src/features/recurring-charge/webhook-server.ts",
     // INT-01 (owner, 10 November 2026, answer (227) ב): "test connection" with the stored token
     // (public.integration_test_claim, public.integration_test_finish), after the owner's or admin's session was checked
     "src/features/integrations/test-server.ts",

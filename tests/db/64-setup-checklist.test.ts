@@ -1249,6 +1249,10 @@ describe("setup checklist and sample data (USR-04)", () => {
       // owner's answers 774-777 redefine app.file_allowed_types() last; (778) ב redefines public.whatsapp_inbound() last
       "_whatsapp_answers_774_777.sql",
       "_whatsapp_unknown_optout.sql",
+      // SUB-06..09 redefine app.plan_key_defaults(), public.plans_public(), app.job_kinds(), app.job_payload_ok() and
+      // app.recurring_billing_make_cycle() last
+      "_recurring_auto_charge.sql",
+      "_recurring_auto_charge_worker.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

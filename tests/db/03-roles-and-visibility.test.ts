@@ -527,9 +527,22 @@ describe("roles and record visibility", () => {
         await count(q, "select 1 from public.recurring_billings where id = $1", [billing]),
         await count(q, "select 1 from public.recurring_billing_lines where billing_id = $1", [billing]),
         await count(q, "select 1 from public.recurring_billing_events where billing_id = $1", [billing]),
+        // SUB-06..08: the automatic charge follows the billing
+        await count(q, "select 1 from public.recurring_charge_methods where billing_id = $1", [billing]),
+        await count(q, "select 1 from public.recurring_charges where billing_id = $1", [billing]),
       ]);
-    for (const u of [owner, admin, manager, m1]) expect(await seen(u), u.email).toEqual([1, 1, 1]);
-    for (const u of [m2, viewer]) expect(await seen(u), u.email).toEqual([0, 0, 0]);
+    await asAdmin(async (q) => {
+      await q("insert into public.recurring_billing_cycles (organization_id, billing_id, cycle_on, period_end, net_agorot, vat_agorot, total_agorot) values ($1, $2, current_date - 31, current_date - 1, 1000, 0, 1000)", [org, billing]);
+      await q("insert into public.recurring_charge_methods (organization_id, billing_id, provider) values ($1, $2, 'fake')", [org, billing]);
+      await q("insert into public.recurring_charges (organization_id, billing_id, cycle_id, attempt, amount_agorot, provider, run_on) select $1, $2, c.id, 1, 1000, 'fake', current_date from public.recurring_billing_cycles c where c.billing_id = $2", [org, billing]);
+    });
+    for (const u of [owner, admin, manager, m1]) expect(await seen(u), u.email).toEqual([1, 1, 1, 1, 1]);
+    for (const u of [m2, viewer]) expect(await seen(u), u.email).toEqual([0, 0, 0, 0, 0]);
+    // nobody writes them but the server
+    for (const u of [owner, admin]) {
+      expect((await pgError(asUser(u.id, (q) => q("update public.recurring_charges set status = 'paid' where billing_id = $1", [billing])))).code, u.email).toBe("42501");
+      expect((await pgError(asUser(u.id, (q) => q("update public.recurring_charge_methods set enabled = true where billing_id = $1", [billing])))).code, u.email).toBe("42501");
+    }
     for (const u of [owner, admin]) expect(await make(u), u.email).toBeTruthy();
     for (const u of [m1, viewer]) expect((await pgError(make(u))).code, u.email).toBe("42501");
     // m1 reads it (the contact is theirs) but holds no key: changes and removes nothing

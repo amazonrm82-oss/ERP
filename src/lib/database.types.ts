@@ -272,6 +272,9 @@ export type OrgDocumentSettingsRow = {
   // LNK-04 (migration payment_link_documents): text with a check: none | receipt | invoice_receipt (the document a payment
   // made through a payment link asks the invoice provider for); default none
   payment_link_document: string;
+  // SUB-09 (migration recurring_auto_charge): days before a recurring billing's commitment end or yearly renewal that the
+  // owners and the rep are told, 0..90 (0 = off); default 30
+  recurring_notice_days: number;
   updated_by: string | null;
   created_at: string;
   updated_at: string;
@@ -427,6 +430,7 @@ type OrgDocumentSettingsWrite = {
   document_delivery?: "system" | "provider";
   recurring_cycle_document?: "none" | "tax_invoice" | "proforma";
   payment_link_document?: "none" | "receipt" | "invoice_receipt";
+  recurring_notice_days?: number;
   legal_name?: string | null;
   tax_id?: string | null;
   address_line?: string | null;
@@ -3028,6 +3032,59 @@ export type RecurringBillingEventRow = {
   created_at: string;
 };
 
+// SUB-06/07 (migration recurring_auto_charge): one per billing, server-written: the automatic charge's switch, the saved card
+// for display only (never the card number) and the provider's hosted page last made for the customer
+export type RecurringChargeMethodRow = {
+  id: string;
+  organization_id: string;
+  billing_id: string;
+  provider: string;
+  enabled: boolean;
+  card_last4: string | null;
+  card_exp_month: number | null;
+  card_exp_year: number | null;
+  card_saved_at: string | null;
+  // pending | ready | failed | saved
+  page_status: string | null;
+  page_url: string | null;
+  page_at: string | null;
+  enabled_at: string | null;
+  enabled_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+// SUB-06/08 (migration recurring_auto_charge): one row per charge attempt of a cycle, server-written
+export type RecurringChargeRow = {
+  id: string;
+  organization_id: string;
+  billing_id: string;
+  cycle_id: string;
+  // 1 = the cycle's charge; 2..4 = the retries on days 1, 3 and 7 after the first failure
+  attempt: number;
+  // pending | paid | failed | unrecorded | cancelled
+  status: string;
+  amount_agorot: number;
+  currency: string;
+  provider: string;
+  run_on: string;
+  job_id: string | null;
+  provider_payment_id: string | null;
+  error_code: string | null;
+  // charged | declined | amount_mismatch
+  provider_reported: string | null;
+  payment_id: string | null;
+  task_id: string | null;
+  failure_handled_at: string | null;
+  closed_by: string | null;
+  closed_at: string | null;
+  // charged | not_charged
+  close_outcome: string | null;
+  finished_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 export type PaymentPromiseRow = {
   id: string;
   organization_id: string;
@@ -4855,6 +4912,9 @@ export type Database = {
       recurring_billing_cycles: Table<RecurringBillingCycleRow, Record<string, never>, { accounting_document_id?: string | null; status?: "due" | "documented" | "skipped" }>;
       // server written
       recurring_billing_events: ReadOnlyTable<RecurringBillingEventRow>;
+      // SUB-06..08: server written
+      recurring_charge_methods: ReadOnlyTable<RecurringChargeMethodRow>;
+      recurring_charges: ReadOnlyTable<RecurringChargeRow>;
       payment_promises: Table<
         PaymentPromiseRow,
         {
@@ -5438,6 +5498,13 @@ export type Database = {
       // SUB-03, SUB-05
       recurring_billing_from_deal: { Args: { p_org: string; p_deal: string }; Returns: Json };
       recurring_billing_resume: { Args: { p_org: string; p_billing: string; p_make_up: boolean }; Returns: boolean };
+      // SUB-06..08 (migration recurring_auto_charge_worker): the people's calls, and the worker's and webhook's (service_role)
+      recurring_charge_setup_begin: { Args: { p_org: string; p_billing: string; p_key: string; p_provider: string }; Returns: Json };
+      recurring_charge_set_enabled: { Args: { p_org: string; p_billing: string; p_enabled: boolean }; Returns: Json };
+      recurring_charge_close: { Args: { p_org: string; p_charge: string; p_outcome: string }; Returns: Json };
+      recurring_charge_claim: { Args: { p_job: string; p_lease: string }; Returns: Json };
+      recurring_charge_record: { Args: { p_job: string; p_lease: string; p_result: Json }; Returns: Json };
+      recurring_charge_webhook: { Args: { p_provider: string; p_event: Json }; Returns: Json };
       report_recurring_billing: { Args: { p_org: string; p_from: string; p_to: string }; Returns: Json };
       // GOL-03: progress against the goals the caller reads (migration goal_progress)
       report_goal_progress: {

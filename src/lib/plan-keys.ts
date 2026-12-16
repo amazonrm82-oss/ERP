@@ -1,7 +1,7 @@
 // Plan keys, prices and states (owner's pricing of 13 October 2026; it replaces the
 // temporary "everything open, high values" defaults). Mirrors migrations plan_pricing
 // (the seed), plan_trial_built_with (the changes of the owner's later decisions) and
-// plan_review_fixes, lead_distribution_plan, campaign_costs_plan, punch_cards_plan, meta_leads_plan, meeting_customer_reminders, document_templates, sms_b_send, review_requests, business_page, free_plan_quotes, recurring_billing, prefill_forms, sms_packs, validation_rules, computed_fields, branches, automation_chaining, approvals, record_shares and api_keys (the latest app.plan_key_defaults(): api_keys): PLAN_VALUES = the seed with
+// plan_review_fixes, lead_distribution_plan, campaign_costs_plan, punch_cards_plan, meta_leads_plan, meeting_customer_reminders, document_templates, sms_b_send, review_requests, business_page, free_plan_quotes, recurring_billing, prefill_forms, sms_packs, validation_rules, computed_fields, branches, automation_chaining, approvals, record_shares, api_keys, public_api, whatsapp_inbound and recurring_auto_charge (the latest app.plan_key_defaults(): recurring_auto_charge): PLAN_VALUES = the seed with
 // those changes, PLAN_KEY_FALLBACK = the latest app.plan_key_defaults().
 // tests/unit/plan-keys.test.ts reads the migrations and compares; keep them in step.
 //
@@ -150,6 +150,8 @@ const FEATURES: Record<string, Record<SoldPlan, boolean>> = {
   approvals: PRO_UP,
   // SUB-01..05 (owner, 11 November 2026, answer (269) ג): a new key, pro and up
   recurring_billing: PRO_UP,
+  // SUB-06..09 (owner (780) א; lead's choice by owner (527) ב: new capabilities from Pro up): automatic charge, pro and up
+  recurring_auto_charge: PRO_UP,
   // USR-11 / WAB-03 (owner, 15 November 2026, answer (376) ב): the daily summary email, every plan but the free plan
   daily_digest: ALL,
   // business only
@@ -249,6 +251,8 @@ const WAVE2_FEATURE_LIST = [
   "webhook_intake",
   // WA-02 / WA-03 (owner (750) א, migration whatsapp_inbound): an older key of the 13 October pricing given the fallback
   "whatsapp_inbox",
+  // SUB-06 (migration recurring_auto_charge)
+  "recurring_auto_charge",
 ] as const;
 const WAVE2_LIMIT_LIST = [
   "max_products", "max_price_lists", "max_quote_templates", "max_booking_pages", "max_booking_pages_per_user",

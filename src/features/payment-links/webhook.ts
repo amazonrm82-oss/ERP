@@ -19,7 +19,7 @@ const noStore = { "Cache-Control": "no-store" };
 const json = (status: number, body: Record<string, unknown>, extra: Record<string, string> = {}) =>
   Response.json(body, { status, headers: { ...noStore, ...extra } });
 
-async function readText(request: Request): Promise<string | null> {
+export async function readText(request: Request): Promise<string | null> {
   const declared = Number(request.headers.get("content-length") ?? "0");
   if (Number.isFinite(declared) && declared > PAYMENT_WEBHOOK_MAX_BYTES) return null;
   if (!request.body) return "";

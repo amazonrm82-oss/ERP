@@ -65,7 +65,10 @@ afterAll(closePool);
 // Owner (641) ב (same migration, f91f1ec3580a88c47e14356b90ab4ccd before): 'webhook_intake' added before 'api_access' (the
 // incoming lead webhook's own key, built; the old `api` key removed from the plans); rechecked: nothing else changed (no new
 // field, table, argument or grant; the grants re-asserted: anon and authenticated only).
-const REVIEWED_BODY_MD5 = "2af57ba2b1ce086120b176557598c334";
+// SUB-06 (migration recurring_auto_charge, owner (780) א; 2af57ba2b1ce086120b176557598c334 before): 'recurring_auto_charge'
+// added after 'recurring_billing' (a built capability of PLAN_CAPABILITIES, pro and up); rechecked: nothing else changed (no
+// new field, table, argument or grant; the grants re-asserted: anon and authenticated only).
+const REVIEWED_BODY_MD5 = "c8833c1100db5daace7a05dd9b3a2d88";
 
 type PublicPlan = Record<string, unknown> & { key: string; availability: string; limits: Record<string, unknown>; features: string[] };
 

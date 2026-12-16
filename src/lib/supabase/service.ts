@@ -52,6 +52,10 @@ import { getSupabaseEnv } from "@/lib/env";
  *   OPS-04 worker also calls public.payment_link_page_claim() / payment_link_page_record() (LNK-02,
  *   owner (394) א);
  *   and, for LNK-07, public.payment_link_refund_claim() / payment_link_refund_record();
+ * - the clearing provider's recurring-charge webhook (src/features/recurring-charge/webhook-server.ts, route
+ *   /api/payments/<provider>/recurring-webhook; SUB-06/07, owner (780) א): the client is made only after the
+ *   provider adapter's signature check passed, and calls only public.recurring_charge_webhook(); the OPS-04
+ *   worker also calls public.recurring_charge_claim() / recurring_charge_record() (recurring.charge);
  * - Mexuz's billing provider's webhook (src/features/subscription-billing/webhook-server.ts, route
  *   /api/billing/<provider>/webhook; BIL-03, owner (419) א, wave 3 use (2)): the client is made only
  *   after the provider adapter's signature check passed, and calls only public.billing_webhook();

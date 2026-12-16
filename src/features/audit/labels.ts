@@ -150,6 +150,8 @@ export const ENTITY_LABELS: Record<string, string> = {
   recurring_billings: "חיוב חוזר",
   recurring_billing_lines: "שורת חיוב חוזר",
   recurring_billing_cycles: "מחזור חיוב",
+  recurring_charge_methods: "חיוב אוטומטי של חיוב חוזר",
+  recurring_charges: "חיוב אוטומטי",
   // QUO-04
   quote_templates: "תבנית הצעת מחיר",
   quote_template_lines: "שורה בתבנית הצעת מחיר",

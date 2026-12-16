@@ -19,6 +19,8 @@ import { BILLING_STATUS_LABELS, BILLING_STATUS_TONE, CYCLE_STATUS_LABELS } from 
 import { commitmentEnd, CYCLE_LABELS } from "@/features/recurring-billing/schedule";
 import { billingAmountText, billingDayText, billingDealRow, billingEventLabel, nextCycleText } from "@/features/recurring-billing/texts";
 import { orderPath } from "@/features/orders/paths";
+import { AutoChargeCard } from "@/features/recurring-charge/components/auto-charge-card";
+import { getAutoCharge, getAutoChargeAccess, getCustomerPhone } from "@/features/recurring-charge/queries";
 import { getOrgContext, getUserNames } from "@/features/shell/queries";
 import { getOrgTerms } from "@/features/terminology/queries";
 import { formatDate, formatDateTime, formatMoney, zoneDate } from "@/lib/format";
@@ -46,6 +48,12 @@ export default async function RecurringBillingPage({ params }: Props) {
   const names = await getUserNames(events.map((e) => e.actorId));
   const customerHref = billing.contactId ? paths.contact(orgId, billing.contactId) : paths.company(orgId, billing.companyId ?? "");
   const documentLabel = new Map(documents.map((d) => [d.id, d.label]));
+  // SUB-06..09: the automatic charge
+  const [autoAccess, autoCharge, customerPhone] = await Promise.all([
+    getAutoChargeAccess(orgId),
+    getAutoCharge(orgId, billing.id),
+    getCustomerPhone(orgId, billing.contactId),
+  ]);
 
   return (
     <>
@@ -147,6 +155,17 @@ export default async function RecurringBillingPage({ params }: Props) {
           </CardBody>
         </Card>
       </div>
+
+      <AutoChargeCard
+        orgId={orgId}
+        billingId={billing.id}
+        billingActive={billing.status === "active"}
+        canManage={access.canStop && billing.status !== "cancelled"}
+        access={autoAccess}
+        method={autoCharge.method}
+        charges={autoCharge.charges}
+        customerPhone={customerPhone}
+      />
 
       <Card className="mt-4">
         <CardHeader title={`מחזורים (${cycles.length})`} />

@@ -21,6 +21,8 @@ import { invoiceProviderSourceFor } from "@/features/invoicing/providers/source-
 import { AGREEMENT_VERSION } from "@/features/legal/agreement";
 import { createPaymentLinkPageHandler } from "@/features/payment-links/page-handler";
 import { createPaymentLinkRefundHandler } from "@/features/payment-links/refund-handler";
+import { createRecurringChargeHandler } from "@/features/recurring-charge/handler";
+import { decryptRecurringToken } from "@/features/recurring-charge/token-crypto";
 import { paymentProvider } from "@/features/payment-links/providers/select";
 import { createBillingHandler } from "@/features/subscription-billing/handler";
 import { billingProviders } from "@/features/subscription-billing/providers/select";
@@ -96,7 +98,7 @@ export function jobTimeLeftMs(now: number, claimedAt: number, routeStartedAt: nu
  * The background job worker (OPS-04), route POST /api/jobs/run. Called by the database (app.wake_job_worker, through
  * pg_net, every minute while work is due), never by a user: it carries the push dispatcher's shared secret, checked
  * timing-safe before anything else. With the service role it calls only public.claim_jobs(), public.finish_job() and,
- * for message.send, public.job_message_may_send() and, for the WhatsApp Cloud adapter (WA-03 outbound, owner (760) א), public.whatsapp_job_compose(), and, for a composing SMS provider (InforU, SMS-05), public.sms_job_compose() and public.sms_quota_return() (owner (326) ב), and for the composing email provider (Resend, EML-01, owner (195) א) public.email_job_compose() and public.email_quota_return(), for digest.send (USR-11 / WAB-03) only public.digest_job_compose(), for report.send (RPT-03) only public.scheduled_report_compose(), for invite.send (USR-09) only public.invitation_job_compose(), for signup.send (WEB-05, owner (418) ב) only public.signup_job_compose(), for billing.notice (BIL-09, owner (511) א) only public.billing_notice_compose(), for waitlist.send (LND-13's sender, owner (491) א; the only kind without a business, claimed in its own pass) only public.waitlist_claim_jobs(), public.waitlist_job_compose() and public.waitlist_job_sent(), for invoice.issue (DOC-07, owner (398) א) only public.invoice_issue_claim() and public.invoice_issue_record(), for documents.pull and documents.import (DOC-11 / DOC-12, owner (270) (2) א) only public.invoice_documents_claim() and public.invoice_documents_record(), for payment_link.create (LNK-02, owner (394) א) only public.payment_link_page_claim() and public.payment_link_page_record(), for payment_link.refund (LNK-07) only public.payment_link_refund_claim() and public.payment_link_refund_record(), for billing.charge (BIL-03/04/07, owner (419) א) only public.billing_claim() and public.billing_record(), for computed.refresh and computed.number (FLD-12, owner (540) ב, (542) ב) only public.computed_refresh_run() and public.computed_number_run(), for webhook.deliver (API-04, owner (636) א) only public.webhook_delivery_claim() and public.webhook_delivery_record(), for ai.step (AUT-14, owner (707) א) only public.ai_step_compose() and public.ai_step_record(), for whatsapp.media (WA-05, owner (769) א) only public.whatsapp_media_claim() and public.whatsapp_media_record(), writing Storage only at the path the claim answered (record-files, upsert off), reading Storage only at the paths the composer answered (email-attachments-server.ts); for import.run and export.run (IMP-04, owner (155) א, (160) א) only
+ * for message.send, public.job_message_may_send() and, for the WhatsApp Cloud adapter (WA-03 outbound, owner (760) א), public.whatsapp_job_compose(), and, for a composing SMS provider (InforU, SMS-05), public.sms_job_compose() and public.sms_quota_return() (owner (326) ב), and for the composing email provider (Resend, EML-01, owner (195) א) public.email_job_compose() and public.email_quota_return(), for digest.send (USR-11 / WAB-03) only public.digest_job_compose(), for report.send (RPT-03) only public.scheduled_report_compose(), for invite.send (USR-09) only public.invitation_job_compose(), for signup.send (WEB-05, owner (418) ב) only public.signup_job_compose(), for billing.notice (BIL-09, owner (511) א) only public.billing_notice_compose(), for waitlist.send (LND-13's sender, owner (491) א; the only kind without a business, claimed in its own pass) only public.waitlist_claim_jobs(), public.waitlist_job_compose() and public.waitlist_job_sent(), for invoice.issue (DOC-07, owner (398) א) only public.invoice_issue_claim() and public.invoice_issue_record(), for documents.pull and documents.import (DOC-11 / DOC-12, owner (270) (2) א) only public.invoice_documents_claim() and public.invoice_documents_record(), for payment_link.create (LNK-02, owner (394) א) only public.payment_link_page_claim() and public.payment_link_page_record(), for payment_link.refund (LNK-07) only public.payment_link_refund_claim() and public.payment_link_refund_record(), for recurring.charge (SUB-06..08, owner (780) א) only public.recurring_charge_claim() and public.recurring_charge_record(), for billing.charge (BIL-03/04/07, owner (419) א) only public.billing_claim() and public.billing_record(), for computed.refresh and computed.number (FLD-12, owner (540) ב, (542) ב) only public.computed_refresh_run() and public.computed_number_run(), for webhook.deliver (API-04, owner (636) א) only public.webhook_delivery_claim() and public.webhook_delivery_record(), for ai.step (AUT-14, owner (707) א) only public.ai_step_compose() and public.ai_step_record(), for whatsapp.media (WA-05, owner (769) א) only public.whatsapp_media_claim() and public.whatsapp_media_record(), writing Storage only at the path the claim answered (record-files, upsert off), reading Storage only at the paths the composer answered (email-attachments-server.ts); for import.run and export.run (IMP-04, owner (155) א, (160) א) only
  * public.background_job_begin(), background_job_progress() and background_job_end(), and, through the token source it hands
  * this client to (src/features/background/user-token.ts), background_job_token() before every signing of the person's token. No table is read or written with
  * the service role, and Storage is read only in the one line that hands the attachment downloader a reader of record-files (CLAUDE.md hard rule 5, wave 3 use (1)): a background job's own work is done with a short-lived token
@@ -317,6 +319,28 @@ export async function runJobsRoute(request: Request): Promise<Response> {
             },
             record: async (job, result) => {
               const { data, error } = await supabase.rpc("payment_link_refund_record", { p_job: job.id, p_lease: job.lease, p_result: result as Json });
+              if (error) throw new Error("record failed");
+              return data;
+            },
+          },
+        })
+      : null,
+    // SUB-06..08 (owner (780) א): a recurring billing cycle's automatic charge through the business's clearing provider (the
+    // payment provider this deployment offers; only the fake, refused on Vercel production and preview), or its hosted card
+    // page; the claim re-checks the billing, the business, the keys and the method, the record keeps the provider's answer
+    // as the server, and the token is INT-02 ciphertext in the database, opened in memory for one call
+    "recurring.charge": payments
+      ? createRecurringChargeHandler({
+          provider: payments,
+          decrypt: decryptRecurringToken,
+          calls: {
+            claim: async (job) => {
+              const { data, error } = await supabase.rpc("recurring_charge_claim", { p_job: job.id, p_lease: job.lease });
+              if (error) throw new Error("claim failed");
+              return data;
+            },
+            record: async (job, result) => {
+              const { data, error } = await supabase.rpc("recurring_charge_record", { p_job: job.id, p_lease: job.lease, p_result: result as Json });
               if (error) throw new Error("record failed");
               return data;
             },

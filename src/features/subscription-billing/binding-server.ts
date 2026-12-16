@@ -2,6 +2,8 @@ import "server-only";
 
 import { createHmac } from "node:crypto";
 
+import { recurringTokenBindingText, type StoredRecurringToken } from "@/features/recurring-charge/binding";
+
 import { tokenBindingText, type StoredToken } from "./method";
 
 /**
@@ -14,9 +16,24 @@ import { tokenBindingText, type StoredToken } from "./method";
  */
 export const BINDING_MIN_SECRET_LENGTH = 32;
 
-export function bindBillingToken(requestId: string, token: StoredToken): string | null {
+function signingSecret(): string | null {
   // trimmed exactly as the database does (btrim of space, tab, LF and CR), so both sides agree on any value
   const secret = process.env.BILLING_METHOD_SIGNING_SECRET?.replace(/^[ \t\n\r]+|[ \t\n\r]+$/g, "");
-  if (!secret || secret.length < BINDING_MIN_SECRET_LENGTH) return null;
+  return secret && secret.length >= BINDING_MIN_SECRET_LENGTH ? secret : null;
+}
+
+export function bindBillingToken(requestId: string, token: StoredToken): string | null {
+  const secret = signingSecret();
+  if (!secret) return null;
   return createHmac("sha256", secret).update(tokenBindingText(requestId, token), "utf8").digest("hex");
+}
+
+/**
+ * SUB-07: the binding of a customer's saved card for a recurring billing (app.recurring_token_bound), under the same secret
+ * with its own text, so a binding of one kind never passes for the other. No secret = null (no card is kept).
+ */
+export function bindRecurringToken(setupId: string, token: StoredRecurringToken): string | null {
+  const secret = signingSecret();
+  if (!secret) return null;
+  return createHmac("sha256", secret).update(recurringTokenBindingText(setupId, token), "utf8").digest("hex");
 }

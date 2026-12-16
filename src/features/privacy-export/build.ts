@@ -162,6 +162,7 @@ export const PERSON_EXPORT_TABLES = [
 
 /** Tables of the full export that reach a person but stay out of the person's export, and why. */
 export const PERSON_EXPORT_LEFT_OUT: Readonly<Record<string, string>> = {
+  recurring_charges: "SUB-06: ids, amounts and codes of the automatic charges of the person's recurring billings; the payments they recorded and the billings are in",
   meeting_participants: "the staff members invited to a meeting (user ids), not the person",
   payment_promise_documents: "ids only: which open documents a customer promise covered; the promises and documents are in",
   payment_allocations: "ids and amounts between payments and documents; the payments and documents are in",

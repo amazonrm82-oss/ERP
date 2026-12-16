@@ -1,13 +1,15 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 import type {
-  CardToken,
   PaymentPage,
   PaymentProvider,
   PaymentStatusAnswer,
   PaymentWebhookEvent,
   PaymentWebhookStatus,
   ProviderLinkStatus,
+  RecurringWebhookEvent,
+  RecurringWebhookVerdict,
+  SavedCard,
   WebhookVerdict,
 } from "./types";
 
@@ -68,6 +70,76 @@ function readEvent(body: string): PaymentWebhookEvent | null {
   };
 }
 
+/** SUB-07: the host of the fake's hosted card page (an address that resolves nowhere: the fake has no real page). */
+export const FAKE_PAGE_HOST = "pay.fake-payments.invalid";
+/** SUB-07: the fake's token of a setup request: `fake_tok_<setup id>`, the same in every process. */
+export function fakeTokenFor(setupId: string): string {
+  return `fake_tok_${setupId}`;
+}
+/**
+ * SUB-08: the fake declines a charge whose amount in agorot ends in 51 (code card_declined, final), and gives no answer
+ * (a throw) for one ending in 52, so tests reach the decline and the "no answer" paths without a real card.
+ */
+export const FAKE_DECLINE_SUFFIX = 51;
+export const FAKE_NO_ANSWER_SUFFIX = 52;
+
+const RECURRING_TYPES: readonly RecurringWebhookEvent["type"][] = ["token.saved", "charge.succeeded", "charge.failed"];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+function readRecurringEvent(body: string): RecurringWebhookEvent | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(body);
+  } catch {
+    return null;
+  }
+  if (typeof value !== "object" || value === null) return null;
+  const v = value as Record<string, unknown>;
+  const ref = /^[A-Za-z0-9_.:-]{1,128}$/;
+  if (typeof v.event_id !== "string" || !ref.test(v.event_id)) return null;
+  if (typeof v.type !== "string" || !(RECURRING_TYPES as readonly string[]).includes(v.type)) return null;
+  if (typeof v.reference !== "string" || !UUID.test(v.reference)) return null;
+  const whole = (x: unknown) => (typeof x === "number" && Number.isSafeInteger(x) && x >= 0 ? x : null);
+  let saved: SavedCard | null = null;
+  if (v.type === "token.saved") {
+    const card = v.card as Record<string, unknown> | undefined;
+    if (!card || typeof card !== "object") return null;
+    const month = whole(card.exp_month);
+    const year = whole(card.exp_year);
+    if (typeof card.token !== "string" || !ref.test(card.token)) return null;
+    if (typeof card.last4 !== "string" || !/^[0-9]{4}$/.test(card.last4)) return null;
+    if (month === null || month < 1 || month > 12 || year === null || year < 2000 || year > 2100) return null;
+    saved = { token: card.token, last4: card.last4, expMonth: month, expYear: year };
+  }
+  return {
+    eventId: v.event_id,
+    type: v.type as RecurringWebhookEvent["type"],
+    reference: v.reference,
+    saved,
+    providerPaymentId: typeof v.payment_id === "string" && ref.test(v.payment_id) ? v.payment_id : null,
+    amountAgorot: whole(v.amount_agorot),
+    currency: typeof v.currency === "string" && /^[A-Z]{3}$/.test(v.currency) ? v.currency : null,
+  };
+}
+
+/** TEST ONLY: a validly signed recurring-charge webhook of the fake (the exact body and its signature header). */
+export function fakeRecurringWebhookRequest(
+  event: { eventId: string; type: RecurringWebhookEvent["type"]; reference: string; last4?: string; expMonth?: number; expYear?: number; paymentId?: string; amountAgorot?: number },
+  secret: string = FAKE_WEBHOOK_DEFAULT_SECRET,
+): { body: string; headers: Headers } {
+  const body = JSON.stringify({
+    event_id: event.eventId,
+    type: event.type,
+    reference: event.reference,
+    ...(event.type === "token.saved"
+      ? { card: { token: fakeTokenFor(event.reference), last4: event.last4 ?? "4242", exp_month: event.expMonth ?? 12, exp_year: event.expYear ?? 2030 } }
+      : {}),
+    ...(event.paymentId === undefined ? {} : { payment_id: event.paymentId }),
+    ...(event.amountAgorot === undefined ? {} : { amount_agorot: event.amountAgorot, currency: "ILS" }),
+  });
+  return { body, headers: new Headers({ [FAKE_SIGNATURE_HEADER]: signFakeWebhook(body, secret), "content-type": "application/json" }) };
+}
+
 /**
  * The secret the fake's tests sign with. Review 7: it is no public default: outside the test runner (NODE_ENV=test) a fake
  * without FAKE_PAYMENTS_WEBHOOK_SECRET accepts no webhook at all.
@@ -102,7 +174,7 @@ export type FakePaymentProvider = PaymentProvider & {
 export function createFakePaymentProvider(options: { webhookSecret?: string } = {}): FakePaymentProvider {
   const secret: string | null = options.webhookSecret ?? (process.env.NODE_ENV === "test" ? FAKE_WEBHOOK_DEFAULT_SECRET : null);
   const links = new Map<string, Link>();
-  const tokens = new Map<string, CardToken>();
+  const charges = new Map<string, string>();
   const refunds = new Map<string, string>();
   let counter = 0;
 
@@ -138,18 +210,28 @@ export function createFakePaymentProvider(options: { webhookSecret?: string } = 
       refunds.set(request.idempotencyKey, id);
       return { ok: true, providerRefundId: id };
     },
+    pageHosts: [FAKE_PAGE_HOST],
     async createTokenPage(request): Promise<PaymentPage> {
-      counter += 1;
-      const id = `fake_token_${counter}`;
-      tokens.set(id, { providerTokenId: id, last4: "0000", expiryMonth: 12, expiryYear: 2030 });
-      void request;
-      return { providerLinkId: id, hostedUrl: null };
+      // SUB-07: the page of a setup request; the customer's card comes back by the signed webhook (token.saved)
+      return { providerLinkId: `fake_tokpage_${request.setupId}`, hostedUrl: `https://${FAKE_PAGE_HOST}/card/${request.setupId}` };
     },
     async chargeToken(request) {
-      if (!tokens.has(request.providerTokenId)) return { ok: false, code: "token_unknown" };
-      if (!Number.isSafeInteger(request.amountAgorot) || request.amountAgorot < 1) return { ok: false, code: "amount" };
+      // SUB-06: the same key answers the same charge (a retry never charges twice)
+      const known = charges.get(request.idempotencyKey);
+      if (known) return { ok: true, providerPaymentId: known };
+      if (!/^fake_tok_/.test(request.token)) return { ok: false, code: "token_unknown", final: true };
+      if (!Number.isSafeInteger(request.amountAgorot) || request.amountAgorot < 1) return { ok: false, code: "amount", final: true };
+      if (request.amountAgorot % 100 === FAKE_NO_ANSWER_SUFFIX) throw new Error("no answer");
+      if (request.amountAgorot % 100 === FAKE_DECLINE_SUFFIX) return { ok: false, code: "card_declined", final: true };
       counter += 1;
-      return { ok: true, providerPaymentId: `fake_payment_${counter}` };
+      const id = `fake_charge_${counter}`;
+      charges.set(request.idempotencyKey, id);
+      return { ok: true, providerPaymentId: id };
+    },
+    async verifyRecurringWebhook(input): Promise<RecurringWebhookVerdict> {
+      if (secret === null || !signatureMatches(input.headers.get(FAKE_SIGNATURE_HEADER), input.body, secret)) return { ok: false };
+      const event = readRecurringEvent(input.body);
+      return event ? { ok: true, event } : { ok: false };
     },
     async verifyWebhook(input): Promise<WebhookVerdict> {
       if (secret === null || !signatureMatches(input.headers.get(FAKE_SIGNATURE_HEADER), input.body, secret)) return { ok: false };

@@ -475,6 +475,14 @@ describe("tenant isolation", () => {
     await asAdmin((q) =>
       q("insert into public.recurring_billing_cycles (organization_id, billing_id, cycle_on, period_end, net_agorot, vat_agorot, total_agorot) values ($1, $2, current_date - 31, current_date - 1, 1000, 0, 1000)", [orgA, ids.billingA]),
     );
+    // SUB-06..08: A's billing's automatic charge (server-written): its method and one charge of the cycle
+    await asAdmin(async (q) => {
+      await q("insert into public.recurring_charge_methods (organization_id, billing_id, provider) values ($1, $2, 'fake') on conflict do nothing", [orgA, ids.billingA]);
+      await q(
+        "insert into public.recurring_charges (organization_id, billing_id, cycle_id, attempt, amount_agorot, provider, run_on) select $1, $2, c.id, 1, 1000, 'fake', current_date from public.recurring_billing_cycles c where c.billing_id = $2 limit 1 on conflict do nothing",
+        [orgA, ids.billingA],
+      );
+    });
     // PAY-03: the server's row of A's payment on A's company (kept by triggers; no client grant)
     await asAdmin((q) =>
       q(
@@ -730,6 +738,9 @@ describe("tenant isolation", () => {
     "recurring_billing_lines",
     "recurring_billing_cycles",
     "recurring_billing_events",
+    // SUB-06..08
+    "recurring_charge_methods",
+    "recurring_charges",
     // ORD-05
     "order_decisions",
     // SGN-02
@@ -1036,6 +1047,9 @@ describe("tenant isolation", () => {
       recurring_billing_lines: "description = description",
       recurring_billing_cycles: "status = status",
       recurring_billing_events: "kind = kind",
+      // SUB-06..08: server written, no client write grant at all
+      recurring_charge_methods: "enabled = enabled",
+      recurring_charges: "status = status",
       // no client write grant at all (the server writes the covered set)
       payment_promise_documents: "created_at = created_at",
       // no write grant at all (order_public_decide() writes): a permission error is the expected outcome
@@ -1269,6 +1283,8 @@ describe("tenant isolation", () => {
       ["insert into public.recurring_billing_lines (organization_id, billing_id, description, unit_price_agorot) values ($1, $2, 'x', 1)", [orgA, ids.billingA]],
       ["insert into public.recurring_billing_cycles (organization_id, billing_id, cycle_on, period_end, net_agorot, vat_agorot, total_agorot) values ($1, $2, current_date, current_date, 1, 0, 1)", [orgA, ids.billingA]],
       ["insert into public.recurring_billing_events (organization_id, billing_id, kind) values ($1, $2, 'created')", [orgA, ids.billingA]],
+      ["insert into public.recurring_charge_methods (organization_id, billing_id, provider) values ($1, $2, 'fake')", [orgA, ids.billingA]],
+      ["insert into public.recurring_charges (organization_id, billing_id, cycle_id, attempt, amount_agorot, provider, run_on) select $1, $2, c.id, 2, 1, 'fake', current_date from public.recurring_billing_cycles c where c.billing_id = $2 limit 1", [orgA, ids.billingA]],
       ["insert into public.payment_promise_documents (organization_id, promise_id, document_id) values ($1, (select id from public.payment_promises where organization_id = $1 and company_id is not null limit 1), $2)", [orgA, ids.contactInvoiceA]],
       ["insert into public.order_decisions (organization_id, order_id, decision, content_sha256) values ($1, $2, 'rejected', repeat('1', 64))", [orgA, ids.orderA]],
       ["insert into public.signature_documents (organization_id, contact_id, title, body, content_sha256) values ($1, $2, 'x', 'x', repeat('1', 64))", [orgA, ids.contactA]],
@@ -1453,6 +1469,8 @@ describe("tenant isolation", () => {
       ["recurring_billing_lines", "description = 'HACKED'", "description = 'HACKED'"],
       ["recurring_billing_cycles", "status = 'skipped'", "status = 'skipped'"],
       ["recurring_billing_events", "kind = 'failed'", "kind = 'failed'"],
+      ["recurring_charge_methods", "enabled = true", "enabled"],
+      ["recurring_charges", "status = 'paid'", "status = 'paid'"],
       ["payment_promise_documents", "created_at = now() - interval '1 year'", "created_at < now() - interval '300 days'"],
       ["order_decisions", "ip = 'HACKED'", "ip = 'HACKED'"],
       ["signature_documents", "title = 'HACKED'", "title = 'HACKED'"],

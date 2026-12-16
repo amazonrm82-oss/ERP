@@ -54,11 +54,29 @@ export type PaymentStatusAnswer = {
 export type RefundRequest = { idempotencyKey: string; providerPaymentId: string; amountAgorot: number };
 export type RefundAnswer = { ok: true; providerRefundId: string } | { ok: false; code: string };
 
-/** A saved card at the provider: its token id and display details only (never the card number). */
-export type CardToken = { providerTokenId: string; last4: string; expiryMonth: number; expiryYear: number };
-export type TokenPageRequest = { organizationId: string; contactId: string; title: string };
-export type ChargeRequest = { providerTokenId: string; amountAgorot: number; installments: number; reference: string };
-export type ChargeAnswer = { ok: true; providerPaymentId: string } | { ok: false; code: string };
+/**
+ * SUB-07: a saved card at the provider: its token (kept only as INT-02 ciphertext) and the last four digits and the expiry for
+ * display only (never the card number).
+ */
+export type SavedCard = { token: string; last4: string; expMonth: number; expYear: number };
+/** SUB-07: the provider's hosted page where the customer saves a card; the setup request's id is the provider's reference. */
+export type TokenPageRequest = { setupId: string; organizationId: string; title: string };
+/** SUB-06: charge a saved card. The charge row's id is the idempotency key, so asking again never charges twice. */
+export type ChargeRequest = { idempotencyKey: string; token: string; amountAgorot: number; currency: "ILS"; reference: string };
+export type ChargeAnswer = { ok: true; providerPaymentId: string } | { ok: false; code: string; final: boolean };
+
+/** SUB-06/07: the recurring-charge webhook, after its signature was checked: ids and codes, and a saved card. */
+export type RecurringWebhookEvent = {
+  eventId: string;
+  type: "token.saved" | "charge.succeeded" | "charge.failed";
+  // the setup request's id (token.saved) or the charge's id (charge.*)
+  reference: string;
+  saved: SavedCard | null;
+  providerPaymentId: string | null;
+  amountAgorot: number | null;
+  currency: string | null;
+};
+export type RecurringWebhookVerdict = { ok: true; event: RecurringWebhookEvent } | { ok: false };
 
 /** A webhook event after its signature was checked: ids and codes only. */
 export type PaymentWebhookEvent = {
@@ -87,10 +105,14 @@ export interface PaymentProvider {
   getStatus(providerLinkId: string): Promise<PaymentStatusAnswer>;
   /** LNK-07: refund all or part of a payment. */
   refund(request: RefundRequest): Promise<RefundAnswer>;
-  /** A hosted page where the payer saves a card; the answer is the token page's address. */
+  /** SUB-07: the hosts this provider's hosted pages are on; a page anywhere else is never kept or shown. */
+  readonly pageHosts: readonly string[];
+  /** SUB-07: a hosted page where the customer saves a card; the answer is the page's address. */
   createTokenPage(request: TokenPageRequest): Promise<PaymentPage>;
-  /** Charge a saved card (recurring billing, SUB). */
+  /** SUB-06: charge a saved card (recurring billing). */
   chargeToken(request: ChargeRequest): Promise<ChargeAnswer>;
+  /** SUB-06/07: check the recurring-charge webhook's signature over the exact body; invalid = refused before the database. */
+  verifyRecurringWebhook(input: WebhookInput): Promise<RecurringWebhookVerdict>;
   /** LNK-04: check a webhook's signature; an invalid one is refused before the database and its body is never logged. */
   verifyWebhook(input: WebhookInput): Promise<WebhookVerdict>;
 }
