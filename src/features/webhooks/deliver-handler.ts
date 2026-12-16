@@ -6,11 +6,12 @@
 import type { ClaimedJob, JobHandler } from "@/features/jobs/registry";
 
 import { DELIVERY_HEADER, EVENT_HEADER, SIGNATURE_HEADER, signatureHeader } from "./signature";
-import { AUTOMATION_STEP_EVENT, WEBHOOK_SOURCES, type WebhookSource } from "./model";
+import { AUTOMATION_STEP_EVENT, WEBHOOK_EVENTS, WEBHOOK_SOURCES, type WebhookSource } from "./model";
 import type { SendInput, SendResult } from "./send";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const EVENT = /^(lead|contact|company|deal|task|webhook|automation)\.[a-z]{1,20}$/;
+// the closed list of what a delivery line may carry (= the constraint webhook_deliveries_event_known), never a pattern
+const EVENTS: readonly string[] = [...WEBHOOK_EVENTS, AUTOMATION_STEP_EVENT, "webhook.test"];
 const RECORD_TYPES: readonly string[] = ["lead", "contact", "company", "deal", "task"];
 const SOURCES: readonly string[] = WEBHOOK_SOURCES;
 
@@ -51,7 +52,7 @@ export function parseDeliveryClaim(data: unknown): DeliveryClaim | null {
   const webhookId = id(r.webhook_id);
   const organizationId = id(r.organization_id);
   if (!deliveryId || !webhookId || !organizationId) return null;
-  if (typeof r.url !== "string" || typeof r.secret !== "string" || typeof r.event_type !== "string" || !EVENT.test(r.event_type)) return null;
+  if (typeof r.url !== "string" || typeof r.secret !== "string" || typeof r.event_type !== "string" || !EVENTS.includes(r.event_type)) return null;
   if (typeof r.occurred_at !== "string" || typeof r.attempt !== "number") return null;
   const recordType = r.record_type === null || r.record_type === undefined ? null : typeof r.record_type === "string" ? r.record_type : undefined;
   const recordId = r.record_id === null || r.record_id === undefined ? null : id(r.record_id) ?? undefined;

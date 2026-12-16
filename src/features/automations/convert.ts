@@ -205,10 +205,12 @@ export function toDbRule(rule: Rule, lookups: Lookups): DbRule | string {
     } else if (action.type === "call_webhook") {
       // AUT-09 (owner (779) א): a live destination of the business, by an owner or an admin with api_access (the database
       // judges a new step again); a step the rule already holds is kept as it is
-      const held = (lookups.storedActions ?? []).some(
+      // a copy beyond the number the rule held is a new step too (= the database's count rule)
+      const heldCount = (lookups.storedActions ?? []).filter(
         (stored) => !!stored && typeof stored === "object" && (stored as Record<string, unknown>).type === "call_webhook" && (stored as Record<string, unknown>).webhook_id === action.webhook_id,
-      );
-      if (!held) {
+      ).length;
+      const usedCount = actions.filter((a) => a.type === "call_webhook" && a.webhook_id === action.webhook_id).length;
+      if (usedCount >= heldCount) {
         if (!lookups.callWebhook) return CALL_WEBHOOK_NOT_ALLOWED;
         if (!(lookups.webhooks ?? []).some((w) => w.id === action.webhook_id && w.isActive)) return CALL_WEBHOOK_GONE;
       }

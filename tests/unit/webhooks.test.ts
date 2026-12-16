@@ -251,6 +251,10 @@ describe("API-04 handler", () => {
     expect(body({ source: "robot" })).toBeNull();
     expect(body({ source: null })).toBeNull();
     expect(body({ api_key_id: "not-a-uuid", source: "api" })).toBeNull();
+    // the event is judged against the closed list, never a pattern (AUT-09 review)
+    expect(body({ event_type: "lead.renamed" })).toBeNull();
+    expect(body({ event_type: "automation.other" })).toBeNull();
+    expect(body({ event_type: "webhook.other", record_type: null, record_id: null, source: null })).toBeNull();
   });
 });
 

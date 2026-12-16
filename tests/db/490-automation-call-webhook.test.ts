@@ -277,4 +277,132 @@ describe("AUT-09: the call_webhook step", () => {
     expect(await seen(a.member.id)).toBe(0);
     expect(await seen(b.owner.id)).toBe(0);
   });
+
+  it("a step inserted by a server write naming another business's destination fails at run time", async () => {
+    // a server write (no session) skips the save check; the run still finds destinations of the rule's own business only
+    const rule = await asAdmin(async (q) =>
+      (
+        await one<{ id: string }>(
+          q,
+          `insert into public.automations (organization_id, name, entity_type, trigger_type, trigger_config, conditions, actions, is_active)
+           values ($1, 'כלל שרת', 'lead', 'created', '{}', '[]', $2, true) returning id`,
+          [a.org, JSON.stringify([{ type: "call_webhook", webhook_id: hookB }])],
+        )
+      ).id,
+    );
+    const lead = await insertLead(a.owner.id, a.org, { full_name: "ליד לכלל שרת" });
+    expect((await run(rule, lead)).steps).toEqual([{ action: "call_webhook", status: "error", error: "the webhook destination was deleted" }]);
+    expect((await stepLines(a.org)).filter((l) => l.record_id === lead)).toEqual([]);
+    expect(await stepLines(b.org)).toEqual([]);
+  });
+
+  it("an AUT-06 retry after api_access comes back queues the delivery once", async () => {
+    const rule = await insertRule(a.owner.id, a.org, [{ type: "call_webhook", webhook_id: hook }]);
+    const lead = await insertLead(a.owner.id, a.org, { full_name: "ליד לניסיון חוזר" });
+    await setFeature(a.org, "api_access", false);
+    let ran: Awaited<ReturnType<typeof run>>;
+    try {
+      ran = await run(rule, lead);
+      expect(ran.status).toBe("failed");
+    } finally {
+      await setFeature(a.org, "api_access", true);
+    }
+    await asAdmin((q) => q("update public.automation_runs set next_retry_at = now() - interval '1 second' where id = $1", [ran.id]));
+    expect(await asAdmin(async (q) => (await one<{ r: string }>(q, "select app.retry_automation_run($1) as r", [ran.id])).r)).toBe("success");
+    // a second retry (none is due, the run succeeded) adds nothing
+    await asAdmin((q) => q("update public.automation_runs set next_retry_at = now() - interval '1 second' where id = $1", [ran.id]));
+    await asAdmin((q) => q("select app.retry_automation_run($1)", [ran.id]));
+    const lines = (await stepLines(a.org)).filter((l) => l.record_id === lead);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({ webhook_id: hook, automation_id: rule, run_id: ran.id });
+  });
+
+  it("the loop guard: an untried call of the same rule, record and destination makes the step ok with a warning", async () => {
+    const hook4 = await createHook(a.owner.id, a.org, "יעד לולאה");
+    const rule = await insertRule(a.owner.id, a.org, [{ type: "call_webhook", webhook_id: hook4 }]);
+    const lead = await insertLead(a.owner.id, a.org, { full_name: "ליד לולאה" });
+    expect((await run(rule, lead)).steps).toEqual([{ action: "call_webhook", status: "ok" }]);
+    expect((await run(rule, lead)).steps).toEqual([{ action: "call_webhook", status: "ok", warning: "a call to this destination is already waiting" }]);
+    expect((await stepLines(a.org)).filter((l) => l.record_id === lead)).toHaveLength(1);
+    // once it was tried, the next event calls again
+    await asAdmin((q) => q("update public.webhook_deliveries set attempts = 1 where record_id = $1 and event_type = 'automation.step'", [lead]));
+    expect((await run(rule, lead)).steps).toEqual([{ action: "call_webhook", status: "ok" }]);
+    expect((await stepLines(a.org)).filter((l) => l.record_id === lead)).toHaveLength(2);
+  });
+
+  it("the cap: at most 10 calls an hour per rule and record, then the step fails", async () => {
+    const hook5 = await createHook(a.owner.id, a.org, "יעד מכסה");
+    const rule = await insertRule(a.owner.id, a.org, [{ type: "call_webhook", webhook_id: hook5 }]);
+    const lead = await insertLead(a.owner.id, a.org, { full_name: "ליד מכסה" });
+    for (let i = 0; i < 10; i += 1) {
+      expect((await run(rule, lead)).steps).toEqual([{ action: "call_webhook", status: "ok" }]);
+      await asAdmin((q) => q("update public.webhook_deliveries set status = 'delivered', finished_at = now() where record_id = $1 and event_type = 'automation.step'", [lead]));
+    }
+    const over = await run(rule, lead);
+    expect(over.steps).toEqual([{ action: "call_webhook", status: "error", error: "too many calls for this record" }]);
+    expect(over.next_retry_at).not.toBeNull();
+    // another record of the same rule is not held back
+    const other2 = await insertLead(a.owner.id, a.org, { full_name: "ליד מכסה אחר" });
+    expect((await run(rule, other2)).steps).toEqual([{ action: "call_webhook", status: "ok" }]);
+    // an hour later the record is called again
+    await asAdmin((q) => q("update public.webhook_deliveries set created_at = created_at - interval '61 minutes' where record_id = $1 and event_type = 'automation.step'", [lead]));
+    expect((await run(rule, lead)).steps).toEqual([{ action: "call_webhook", status: "ok" }]);
+  });
+
+  it("a manage_automations grantee neither copies a held step nor changes the trigger of a rule holding it", async () => {
+    await setFeature(a.org, "granular_permissions", true);
+    await asUser(a.owner.id, (q) => q("select public.set_member_permissions($1, $2, $3)", [a.org, a.member.id, ["manage_automations"]]));
+    try {
+      const step = { type: "call_webhook", webhook_id: hook };
+      const rule = await insertRule(a.owner.id, a.org, [step]);
+      const update = (sql: string, params: unknown[]) => asUser(a.member.id, (q) => q(sql, params));
+      expect((await pgError(update("update public.automations set actions = $2 where id = $1", [rule, JSON.stringify([step, step])]))).hint).toBe("automation:webhook_admin");
+      expect(
+        (await pgError(update("update public.automations set trigger_config = '{\"field\": \"owner_id\"}' where id = $1", [rule]))).hint,
+      ).toBe("automation:webhook_admin");
+      expect((await pgError(update("update public.automations set trigger_type = 'created', trigger_config = '{}' where id = $1", [rule]))).hint).toBe(
+        "automation:webhook_admin",
+      );
+      // a rename and keeping the held step stay open to the grantee
+      await update("update public.automations set name = 'שם של מורשה' where id = $1", [rule]);
+      // an owner may copy it
+      await asUser(a.owner.id, (q) => q("update public.automations set actions = $2 where id = $1", [rule, JSON.stringify([step, step])]));
+      // and the grantee may then remove a copy
+      await update("update public.automations set actions = $2 where id = $1", [rule, JSON.stringify([step])]);
+    } finally {
+      await asUser(a.owner.id, (q) => q("select public.set_member_permissions($1, $2, $3)", [a.org, a.member.id, []]));
+    }
+  });
+
+  it("a version restore brings the step back for whoever may restore, but only to a live destination", async () => {
+    await setFeature(a.org, "granular_permissions", true);
+    await asUser(a.owner.id, (q) => q("select public.set_member_permissions($1, $2, $3)", [a.org, a.member.id, ["manage_automations"]]));
+    try {
+      const hook6 = await createHook(a.owner.id, a.org, "יעד לשחזור");
+      const step = { type: "call_webhook", webhook_id: hook6 };
+      const note = { type: "notify", to: "owner", title: "בלי webhook" };
+      const rule = await insertRule(a.owner.id, a.org, [step]);
+      const restore = (user: string, version: number) =>
+        asUser(user, async (q) => (await one<{ r: Record<string, unknown> }>(q, "select public.automation_version_restore($1, $2, $3) as r", [a.org, rule, version])).r);
+      const versionNo = () =>
+        asAdmin(async (q) => (await one<{ v: number }>(q, "select max(version_no)::int as v from app.automation_versions where automation_id = $1", [rule])).v);
+      const first = await versionNo();
+      // the grantee removes the step (allowed), then brings it back by restoring the first version
+      await asUser(a.member.id, (q) => q("update public.automations set actions = $2 where id = $1", [rule, JSON.stringify([note])]));
+      expect(await restore(a.member.id, first)).toMatchObject({ ok: true, unchanged: false });
+      expect(await asAdmin(async (q) => (await one<{ actions: unknown }>(q, "select actions from public.automations where id = $1", [rule])).actions)).toEqual([step]);
+      // without restoring, the same write by the grantee is still refused
+      await asUser(a.member.id, (q) => q("update public.automations set actions = $2 where id = $1", [rule, JSON.stringify([note])]));
+      expect((await pgError(asUser(a.member.id, (q) => q("update public.automations set actions = $2 where id = $1", [rule, JSON.stringify([step])]))))).toMatchObject({
+        hint: "automation:webhook_admin",
+      });
+      // a destination switched off since: the whole restore is refused with a clear hint (for an owner too)
+      await asUser(a.owner.id, (q) => q("select public.webhook_set_active($1, $2, false)", [a.org, hook6]));
+      expect((await pgError(restore(a.member.id, first))).hint).toBe("automation:webhook_restore");
+      expect((await pgError(restore(a.owner.id, first))).hint).toBe("automation:webhook_restore");
+      expect(await asAdmin(async (q) => (await one<{ actions: unknown }>(q, "select actions from public.automations where id = $1", [rule])).actions)).toEqual([note]);
+    } finally {
+      await asUser(a.owner.id, (q) => q("select public.set_member_permissions($1, $2, $3)", [a.org, a.member.id, []]));
+    }
+  });
 });

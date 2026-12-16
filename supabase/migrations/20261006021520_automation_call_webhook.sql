@@ -9,25 +9,38 @@
 -- The step: {type: 'call_webhook', webhook_id: <uuid>} on any rule (lead, contact, company, deal, task).
 --   Shape: app.automation_call_webhook_shape_ok, judged for every writer by app.automation_actions_ok (021483's body plus
 --   one line).
---   Meaning (trigger automations_call_webhook_check, definer, a person's write; outsider guard first: a session that may
---   not manage the business's automations is left to RLS): a NEW or CHANGED step (one the rule did not already hold) is
---   saved only by an owner or an admin (app.is_admin; a PRM-01 manage_automations grantee may keep, move or remove a step
---   the rule holds, never add one, hint automation:webhook_admin: the step sends data out, as managing destinations is the
---   owners' and admins'), only with plan key api_access (hint feature:api_access), and only naming a LIVE destination of the
---   rule's own business (hint automation:webhook). A step the rule already held is not judged again, so a rule stays
---   saveable after its destination was switched off or deleted (the run then fails the step).
+--   Meaning (trigger automations_call_webhook_check, definer, a person's write of the steps or the trigger; outsider guard
+--   first: a session that may not manage the business's automations is left to RLS): a NEW step, or one more copy of a step
+--   than the rule already held, is saved only by an owner or an admin (app.is_admin; a PRM-01 manage_automations grantee may
+--   keep, move or remove a held step, never add one or a copy of one, hint automation:webhook_admin: the step sends data
+--   out, as managing destinations is the owners' and admins'), only with plan key api_access (hint feature:api_access), and
+--   only naming a LIVE destination of the rule's own business (hint automation:webhook). On a rule holding the step only an
+--   owner or an admin changes trigger_type or trigger_config (hint automation:webhook_admin), so a grantee cannot make a
+--   held step fire more often. A step the rule already held is not judged again, so a rule stays saveable after its
+--   destination was switched off or deleted (the run then fails the step). A version restore
+--   (public.automation_version_restore sets app.automation_version_restored; honoured only when the write puts back exactly
+--   that stored version's steps and trigger, so it can only bring back what a version of this rule held) brings back the
+--   version's steps for whoever may restore the rule, but only to a live destination of the business with api_access;
+--   otherwise the whole restore is refused (hint automation:webhook_restore), never a quiet copy without the step.
 -- When a run reaches it (app.run_automation_actions, 021362's body plus one branch, so every runner, waits, branches, a
 --   button, AUT-06's retry and a wait's resume reach it): app.automation_call_webhook (definer, no grants) refuses, by
 --   raising so the step is logged as failed and AUT-06 retries it, a destination that is gone or switched off, a business
---   that cannot write (app.org_writable) or a plan without api_access; else it queues ONE delivery to that destination
---   only, through API-04's own app.webhook_enqueue (one public.webhook_deliveries line and one OPS-04 webhook.deliver job,
---   payload {delivery_id} only), with event type 'automation.step', the rule's record type and id, source 'automation',
---   and the rule's and the run's ids (the run named by app.automation_run_id, the engine's own setting; a run of another
---   rule or business = refused). It does not pass through app.webhook_events and the fan-out, so no other subscriber gets
---   it and the destination's event list is not read (the step names the destination itself). The 10,000 cap
---   (owner (654) ב) is kept: when the destination now holds more waiting deliveries than app.webhook_pending_max(), the
---   pass's own app.webhook_backlog_trim runs for the business. The delivery is sent by the existing worker: the claim
---   re-checks the destination (live), the business (writable, api_access) and the stored secret, as for every event.
+--   that cannot write (app.org_writable) or a plan without api_access. A rule can loop with its receiver (the receiver
+--   writes back through the API, a new event runs the rule again), so under one transaction advisory lock per rule and
+--   record: an untried queued automation.step delivery of the same rule, record and destination makes the step ok with the
+--   warning 'a call to this destination is already waiting' (nothing queued); 10 deliveries of the rule for the record in
+--   the last hour (every destination) fail the step with 'too many calls for this record' (index
+--   webhook_deliveries_automation_idx). Else it queues ONE delivery to that destination only, through API-04's own
+--   app.webhook_enqueue (one public.webhook_deliveries line and one OPS-04 webhook.deliver job, payload {delivery_id}
+--   only), with event type 'automation.step', the rule's record type and id, source 'automation', and the rule's and the
+--   run's ids (the run named by app.automation_run_id, the engine's own setting; a run of another rule or business =
+--   refused). It does not pass through app.webhook_events and the fan-out, so no other subscriber gets it and the
+--   destination's event list is not read (the step names the destination itself). The 10,000 cap (owner (654) ב) is kept:
+--   the drain trims only after a fan-out turn queued deliveries, so the step itself probes the destination on its first
+--   call in a transaction and then every 500th (a transaction-local count per destination) and runs the pass's own
+--   app.webhook_backlog_trim for the business when the probe finds the cap passed. The delivery is sent by the existing
+--   worker: the claim re-checks the destination (live), the business (writable, api_access) and the stored secret, as for
+--   every event.
 -- The body: {id, type: 'automation.step', created_at, organization_id, data: {object, id, source: 'automation',
 --   automation_id, run_id}}: ids and codes only (data.source rules of owner (650) א / (657) ב: an automation's change).
 -- public.webhook_deliveries gains automation_id and run_id (composite FKs to the rule and the run, on delete set null of the
@@ -63,7 +76,9 @@ begin
   end if;
 end;
 $$;
-create index if not exists webhook_deliveries_automation_idx on public.webhook_deliveries (organization_id, automation_id);
+-- the rule's foreign key (test 130), and the step's hourly cap per rule and record (newest first)
+create index if not exists webhook_deliveries_automation_idx
+  on public.webhook_deliveries (organization_id, automation_id, record_id, created_at);
 create index if not exists webhook_deliveries_run_idx on public.webhook_deliveries (organization_id, run_id);
 
 grant select (automation_id, run_id) on public.webhook_deliveries to authenticated;
@@ -146,6 +161,12 @@ set search_path = ''
 as $$
 declare
   v_step jsonb;
+  v_admin boolean;
+  v_new integer;
+  v_old integer;
+  v_restored text := current_setting('app.automation_version_restored', true);
+  v_version app.automation_versions%rowtype;
+  v_restoring boolean := false;
 begin
   -- server writes pass; outsider guard: a session that may not write the rule is left to RLS (42501), learning nothing
   if auth.uid() is null or not coalesce(app.can_manage_automations(new.organization_id), false) then
@@ -155,14 +176,52 @@ begin
      or not exists (select 1 from jsonb_array_elements(new.actions) a where a ->> 'type' = 'call_webhook') then
     return new;
   end if;
-  for v_step in select a from jsonb_array_elements(new.actions) a where a ->> 'type' = 'call_webhook' loop
+  v_admin := coalesce(app.is_admin(new.organization_id), false);
+  -- a version restore (public.automation_version_restore, the caller's own rights): the setting names a version of THIS
+  -- rule, and the write puts back exactly that version's steps and trigger; so a forged setting can only bring back what
+  -- a stored version of the rule held (saved before by someone who might), never a new step
+  if tg_op = 'UPDATE' and v_restored ~ '^[0-9]{1,9}$' then
+    select * into v_version from app.automation_versions v
+     where v.organization_id = new.organization_id and v.automation_id = new.id and v.version_no = v_restored::integer;
+    v_restoring := v_version.id is not null
+                   and new.actions = v_version.actions
+                   and new.trigger_type is not distinct from v_version.trigger_type
+                   and coalesce(new.trigger_config, '{}'::jsonb) = coalesce(v_version.trigger_config, '{}'::jsonb);
+  end if;
+  -- the step sends data out on the rule's trigger: on a rule holding it, only an owner or an admin changes the trigger
+  -- (a PRM-01 grantee would otherwise make a held step fire far more often)
+  if tg_op = 'UPDATE' and not v_admin and not v_restoring
+     and (new.trigger_type is distinct from old.trigger_type
+          or coalesce(new.trigger_config, '{}'::jsonb) is distinct from coalesce(old.trigger_config, '{}'::jsonb)) then
+    raise exception 'only owners and admins change the trigger of a rule with a webhook step' using errcode = 'P0001',
+      hint = 'automation:webhook_admin';
+  end if;
+  for v_step in select distinct a from jsonb_array_elements(new.actions) a where a ->> 'type' = 'call_webhook' loop
     -- a step of another shape is refused by the table's check (app.automation_actions_ok)
     continue when not app.automation_call_webhook_shape_ok(v_step);
-    -- a step the rule already held is not judged again (a destination switched off or deleted since keeps the rule
-    -- editable; the run fails the step)
-    continue when tg_op = 'UPDATE' and jsonb_typeof(old.actions) = 'array' and old.actions @> jsonb_build_array(v_step);
-    -- the step sends data out: added only by an owner or an admin (managing destinations is theirs)
-    if not coalesce(app.is_admin(new.organization_id), false) then
+    -- copies of this step: a step the rule already held, as many times as it held it, is not judged again (a destination
+    -- switched off or deleted since keeps the rule editable; the run fails the step)
+    select count(*) into v_new from jsonb_array_elements(new.actions) a where a = v_step;
+    v_old := 0;
+    if tg_op = 'UPDATE' and jsonb_typeof(old.actions) = 'array' then
+      select count(*) into v_old from jsonb_array_elements(old.actions) a where a = v_step;
+    end if;
+    continue when v_new <= v_old;
+    if v_restoring and v_new <= (select count(*) from jsonb_array_elements(v_version.actions) a where a = v_step) then
+      -- a restored step: whoever may restore the rule brings it back, but only to a live destination of the business
+      if not exists (select 1 from public.webhooks w
+                      where w.organization_id = new.organization_id and w.id = (v_step ->> 'webhook_id')::uuid
+                        and w.is_active) then
+        raise exception 'the restored version sends to a webhook destination that is gone or switched off' using
+          errcode = 'P0001', hint = 'automation:webhook_restore';
+      end if;
+      if not coalesce(app.org_has_feature(new.organization_id, 'api_access'), false) then
+        raise exception 'outgoing webhooks are not in the plan' using errcode = 'P0001', hint = 'feature:api_access';
+      end if;
+      continue;
+    end if;
+    -- the step sends data out: added (or a copy added) only by an owner or an admin (managing destinations is theirs)
+    if not v_admin then
       raise exception 'only owners and admins add a webhook step' using errcode = 'P0001', hint = 'automation:webhook_admin';
     end if;
     if not coalesce(app.org_has_feature(new.organization_id, 'api_access'), false) then
@@ -180,7 +239,8 @@ end;
 $$;
 revoke all on function app.automations_call_webhook_check() from public, anon, authenticated, service_role;
 
-create or replace trigger automations_call_webhook_check before insert or update of actions on public.automations
+create or replace trigger automations_call_webhook_check
+  before insert or update of actions, trigger_type, trigger_config on public.automations
   for each row execute function app.automations_call_webhook_check();
 
 -- ----------------------------------------------------------------------------
@@ -197,6 +257,9 @@ declare
   v_run uuid;
   v_hook public.webhooks;
   v_delivery uuid;
+  v_probe_name text;
+  v_probe_text text;
+  v_calls integer;
 begin
   if p_entity is null or p_entity not in ('lead', 'contact', 'company', 'deal', 'task') or p_id is null then
     raise exception 'the record no longer exists';
@@ -212,8 +275,8 @@ begin
   if p_webhook is null then
     raise exception 'the webhook destination was deleted';
   end if;
-  -- the destination row is taken FOR KEY SHARE (as the delivery's own foreign key would), so a person's delete waits
-  select * into v_hook from public.webhooks w where w.organization_id = v_org and w.id = p_webhook for key share;
+  -- no lock of our own: the delivery's foreign key takes the destination's row KEY SHARE when it is inserted
+  select * into v_hook from public.webhooks w where w.organization_id = v_org and w.id = p_webhook;
   if v_hook.id is null then
     raise exception 'the webhook destination was deleted';
   end if;
@@ -226,14 +289,38 @@ begin
   if not coalesce(app.org_has_feature(v_org, 'api_access'), false) then
     raise exception 'outgoing webhooks are not in the plan';
   end if;
+  -- a rule and its receiver can feed each other (the receiver writes back through the API, a new event runs the rule
+  -- again): the guard and the cap below are judged under one lock per rule and record, so two runs side by side agree
+  perform pg_advisory_xact_lock(hashtextextended('aut09:' || p_auto.id::text || ':' || p_id::text, 0));
+  -- a call of this rule for this record to this destination still waits untried: it carries the latest state already
+  if exists (select 1 from public.webhook_deliveries d
+              where d.organization_id = v_org and d.webhook_id = v_hook.id and d.record_id = p_id
+                and d.event_type = 'automation.step' and d.status = 'queued' and d.attempts = 0
+                and d.automation_id = p_auto.id) then
+    return 'a call to this destination is already waiting';
+  end if;
+  -- at most 10 calls an hour per rule and record (every destination); over it the step fails (AUT-06 tries it later)
+  if (select count(*) from (select 1 from public.webhook_deliveries d
+                             where d.organization_id = v_org and d.automation_id = p_auto.id and d.record_id = p_id
+                               and d.created_at > now() - interval '1 hour'
+                             limit 10) x) >= 10 then
+    raise exception 'too many calls for this record';
+  end if;
   -- one delivery to this destination only, through API-04's own queueing (the line and its webhook.deliver job)
   v_delivery := app.webhook_enqueue(v_org, v_hook.id, 'automation.step', p_entity, p_id, now(), 'automation', null);
   update public.webhook_deliveries d set automation_id = p_auto.id, run_id = v_run
    where d.organization_id = v_org and d.id = v_delivery;
-  -- owner (654) ב: the cap of waiting deliveries a destination, judged by the pass's own trim when this one passed it
-  if exists (select 1 from public.webhook_deliveries d
-              where d.webhook_id = v_hook.id and d.status = 'queued'
-              order by d.created_at desc, d.id desc offset app.webhook_pending_max() limit 1) then
+  -- owner (654) ב: the cap of waiting deliveries a destination. The drain trims only after a fan-out turn queued some, so a
+  -- step's deliveries are judged here, cheaply: one bounded probe on the first call to a destination in a transaction and
+  -- then every 500th (a transaction-local count per destination), and the pass's own trim when the probe finds it passed
+  v_probe_name := 'app.aut09_probe_' || replace(v_hook.id::text, '-', '');
+  v_probe_text := current_setting(v_probe_name, true);
+  v_calls := case when v_probe_text ~ '^[0-9]{1,9}$' then v_probe_text::integer else 0 end;
+  perform set_config(v_probe_name, (v_calls + 1)::text, true);
+  if v_calls % 500 = 0
+     and exists (select 1 from public.webhook_deliveries d
+                  where d.webhook_id = v_hook.id and d.status = 'queued'
+                  order by d.created_at desc, d.id desc offset app.webhook_pending_max() limit 1) then
     perform app.webhook_backlog_trim(v_org);
   end if;
   return null;
@@ -1129,7 +1216,8 @@ begin
         -- AUT-09 (owner (779) א): one delivery of the step to ONE existing outgoing webhook destination of the business
         -- (API-04's pipeline: signed, retried, switched off after 24 hours of failures, logged); ids only
         -- (app.automation_call_webhook); a destination that is gone or off, a business that cannot write or a plan without
-        -- api_access raises, so the step fails and AUT-06 retries it
+        -- api_access raises, so the step fails and AUT-06 retries it; so do 10 calls of the rule for the record in an hour;
+        -- null, or the warning 'a call to this destination is already waiting' (the loop guard: nothing queued)
         v_warning := app.automation_call_webhook(p_auto, p_entity, p_id,
              case when (v_action ->> 'webhook_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
                   then (v_action ->> 'webhook_id')::uuid end);
@@ -1147,7 +1235,7 @@ begin
       v_steps := v_steps || jsonb_build_array(
         jsonb_build_object('action', v_type, 'status', 'ok')
         || case when v_type in ('set_lead_status', 'create_task', 'assign_owner', 'create_deal', 'set_field', 'create_quote', 'send_sms', 'send_email',
-                           'prepare_document') and v_warning is not null
+                           'prepare_document', 'call_webhook') and v_warning is not null
                 then jsonb_build_object('warning', v_warning) else '{}'::jsonb end
         || case when v_type = 'create_quote' and v_skipped > 0
                 then jsonb_build_object('warning_count', v_skipped) else '{}'::jsonb end
