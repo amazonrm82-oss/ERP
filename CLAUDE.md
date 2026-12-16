@@ -4269,7 +4269,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   issued invoices as paid (pending apart); unit prices in `app.platform_unit_prices`, set only by the platform owner
   (`public.platform_set_unit_price`, logged), a missing price is named and sorted last. Index `messages_whatsapp_sent_idx`. Perf test 442.
   The advisor's findings on the six definers and the three app tables are expected.
-- Product usage (OPS-11, owner (530) א, (786) ב, (787) ב; migrations 021518 and 021519 (to paste by hand); an independent review and two
+- Product usage (OPS-11, owner (530) א, (786) ב, (787) ב; migrations 021518 (applied by the lead in three statement-boundary parts, md5 checked (7 functions) 16 December 2026) and 021519 (to paste by hand); an independent review and two
   delta reviews): daily counts per business and capability, kept in our own database only (no analytics vendor, no client writes, no
   public route, no service key, never locked by plan). The closed list `app.product_usage_keys()` = `PRODUCT_USAGE_KEYS`
   (`src/features/platform/product-usage.ts`; the unit test reads the migration): a new key goes there, into one branch of
