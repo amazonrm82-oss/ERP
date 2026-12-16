@@ -32,3 +32,10 @@ describe("platform admin menu per role (ADM-07)", () => {
     expect(adminNavFor("support").some((item) => item.href === "/admin/health")).toBe(true);
   });
 });
+
+describe("platform admin menu per role (OPS-11)", () => {
+  it("shows product usage to the platform owner, support and readonly, not to finance", () => {
+    const has = (role: Parameters<typeof adminNavFor>[0]) => adminNavFor(role).some((item) => item.href === "/admin/usage");
+    expect([has("owner"), has("support"), has("readonly"), has("finance")]).toEqual([true, true, true, false]);
+  });
+});

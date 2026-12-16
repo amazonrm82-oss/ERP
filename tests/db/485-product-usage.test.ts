@@ -1,0 +1,235 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { addMember, asAdmin, asAnon, asMfaUser, asService, asUser, closePool, createOrg, createUser, insertLead, pgError } from "./helpers";
+
+// OPS-11 (021509): product usage, daily counts per business and capability kept in schema app, derived by a nightly
+// job, read only through public.platform_product_usage at aal2 by the platform owner, support and readonly.
+
+const staffIds: string[] = [];
+const makeStaff = (userId: string, role: string) => {
+  staffIds.push(userId);
+  return asAdmin((q) => q("insert into app.platform_staff (user_id, role) values ($1, $2) on conflict (user_id) do update set role = excluded.role", [userId, role]));
+};
+
+let owner: { id: string };
+let support: { id: string };
+let finance: { id: string };
+let readonly: { id: string };
+let alice: { id: string };
+let bob: { id: string };
+let orgA: string;
+let orgB: string;
+
+const TODAY = "(now() at time zone 'Asia/Jerusalem')::date";
+
+type Usage = {
+  keys: string[];
+  series: { period: string; key: string; count: number; businesses: number }[];
+  totals: Record<string, { count: number; businesses: number }>;
+  businesses: { id: string; total: number; counts: Record<string, number> }[];
+  business_total: number;
+  grain: string;
+  org: string | null;
+};
+
+const read = (userId: string, args: unknown[]) =>
+  asMfaUser(userId, async (q) =>
+    (await q<{ u: Usage }>("select public.platform_product_usage($1::date, $2::date, $3, $4::uuid, $5, $6) as u", args)).rows[0].u,
+  );
+
+const daysAgo = async (n: number) =>
+  asAdmin(async (q) => (await q<{ d: string }>(`select to_char(${TODAY} - $1::integer, 'YYYY-MM-DD') as d`, [n])).rows[0].d);
+
+const rows = (org: string) =>
+  asAdmin(async (q) =>
+    Object.fromEntries(
+      (await q<{ key: string; count: number }>("select key, count from app.product_usage_days where organization_id = $1 and day = " + TODAY, [org])).rows.map((r) => [r.key, r.count]),
+    ),
+  );
+
+beforeAll(async () => {
+  owner = await createUser("ops11-owner");
+  support = await createUser("ops11-support");
+  finance = await createUser("ops11-finance");
+  readonly = await createUser("ops11-readonly");
+  await makeStaff(owner.id, "owner");
+  await makeStaff(support.id, "support");
+  await makeStaff(finance.id, "finance");
+  await makeStaff(readonly.id, "readonly");
+  alice = await createUser("ops11-alice");
+  bob = await createUser("ops11-bob");
+  orgA = await createOrg(alice.id, "עסק שימוש");
+  orgB = await createOrg(bob.id, "עסק אחר");
+});
+
+afterAll(async () => {
+  await asAdmin((q) => q("delete from app.platform_staff where user_id = any($1)", [staffIds]));
+  await closePool();
+});
+
+describe("OPS-11: product usage", () => {
+  it("counts a business's day by capability, leaving out imports, sample data, the bin and other businesses", async () => {
+    const carol = await addMember(orgA, alice.id, "member", "ops11-carol");
+    const lead = await insertLead(alice.id, orgA, { full_name: "לקוח סודי", email: "secret@example.test" });
+    await insertLead(carol.id, orgA, { full_name: "לקוח שני" });
+    const binned = await insertLead(alice.id, orgA, { full_name: "בסל" });
+    await asAdmin((q) => q("update public.leads set deleted_at = now() where id = $1", [binned]));
+    const job = await asUser(alice.id, async (q) =>
+      (await q<{ id: string }>("insert into public.import_jobs (organization_id, entity_type, file_name, duplicate_mode) values ($1, 'lead', 'x.csv', 'skip') returning id", [orgA])).rows[0].id,
+    );
+    await insertLead(alice.id, orgA, { full_name: "מיובא", import_job_id: job });
+    await asUser(alice.id, (q) => q("select public.sample_data_add($1)", [orgA]));
+    await asUser(alice.id, (q) =>
+      q("insert into public.activities (organization_id, type, body, lead_id) values ($1, 'call', 'שיחה סודית', $2), ($1, 'note', 'הערה', $2)", [orgA, lead]),
+    );
+    await asUser(alice.id, (q) => q("insert into public.tasks (organization_id, title, lead_id) values ($1, 'משימה', $2)", [orgA, lead]));
+    await insertLead(bob.id, orgB, { full_name: "ליד של עסק אחר" });
+
+    for (const org of [orgA, orgB]) await asAdmin((q) => q(`select app.product_usage_count_day($1, ${TODAY})`, [org]));
+    const a = await rows(orgA);
+    expect(a.leads_created).toBe(2);
+    expect(a.notes_logged).toBe(2);
+    expect(a.tasks_created).toBe(1);
+    expect(a.imports).toBe(1);
+    expect(a.contacts_created).toBeUndefined(); // sample contacts are left out and nothing else made one
+    expect(await rows(orgB)).toEqual({ leads_created: 1 });
+
+    // counting again gives the same rows; no zero rows
+    await asAdmin((q) => q(`select app.product_usage_count_day($1, ${TODAY})`, [orgA]));
+    expect(await rows(orgA)).toEqual(a);
+    expect(await asAdmin(async (q) => (await q("select 1 from app.product_usage_days where count <= 0")).rowCount)).toBe(0);
+  });
+
+  it("stores nothing personal and nothing a client can reach", async () => {
+    await asAdmin(async (q) => {
+      const cols = (await q<{ c: string }>(
+        "select column_name as c from information_schema.columns where table_schema = 'app' and table_name = 'product_usage_days' order by ordinal_position",
+      )).rows.map((r) => r.c);
+      expect(cols).toEqual(["organization_id", "day", "key", "count"]);
+      const turnCols = (await q<{ c: string }>(
+        "select column_name as c from information_schema.columns where table_schema = 'app' and table_name = 'product_usage_turns' order by ordinal_position",
+      )).rows.map((r) => r.c);
+      expect(turnCols).toEqual(["organization_id", "counted_through", "failures", "counted_at"]);
+      for (const t of ["app.product_usage_days", "app.product_usage_turns"]) {
+        const r = (await q<{ rls: boolean }>("select relrowsecurity as rls from pg_class where oid = $1::regclass", [t])).rows[0];
+        expect(r.rls, t).toBe(true);
+        for (const role of ["anon", "authenticated", "service_role"]) {
+          const g = (await q<{ g: boolean }>("select has_table_privilege($1, $2, 'select') or has_table_privilege($1, $2, 'insert') as g", [role, t])).rows[0];
+          expect(g.g, `${role} ${t}`).toBe(false);
+        }
+      }
+      for (const fn of ["app.product_usage_keys()", "app.product_usage_count_day(uuid, date)", "app.run_product_usage(integer, integer)", "app.run_product_usage_purge()"]) {
+        for (const role of ["anon", "authenticated", "service_role"]) {
+          const g = (await q<{ g: boolean }>("select has_function_privilege($1, $2, 'execute') as g", [role, fn])).rows[0];
+          expect(g.g, `${role} ${fn}`).toBe(false);
+        }
+      }
+      const pub = "public.platform_product_usage(date, date, text, uuid, integer, integer)";
+      expect((await q<{ g: boolean }>("select has_function_privilege('anon', $1, 'execute') as g", [pub])).rows[0].g).toBe(false);
+      // a key outside the closed list is refused by the table
+      const bad = await pgError(q(`insert into app.product_usage_days values ($1, ${TODAY}, 'customer_names', 1)`, [orgA]));
+      expect(bad.code).toBe("23514");
+    });
+    await expect(asService((q) => q(`select app.product_usage_count_day($1, ${TODAY})`, [orgA]))).rejects.toMatchObject({ code: "42501" });
+  });
+
+  it("the platform owner, support and readonly read at aal2; finance, members, a session without aal2 and anon do not", async () => {
+    const from = await daysAgo(6);
+    const to = await daysAgo(0);
+    for (const who of [owner.id, support.id, readonly.id]) {
+      const u = await read(who, [from, to, "day", null, 50, 0]);
+      expect(u.totals.leads_created).toEqual({ count: 3, businesses: 2 });
+      expect(u.keys.length).toBe(21);
+    }
+    const sql = "select public.platform_product_usage(current_date - 1, current_date)";
+    expect((await pgError(asMfaUser(finance.id, (q) => q(sql)))).code).toBe("42501");
+    expect((await pgError(asMfaUser(alice.id, (q) => q(sql)))).code).toBe("42501");
+    expect((await pgError(asUser(owner.id, (q) => q(sql)))).code).toBe("42501");
+    expect((await pgError(asAnon((q) => q(sql)))).code).toBe("42501");
+    // ranges and grains
+    for (const [f, t, g, hint] of [
+      [to, from, "day", "product_usage:range"],
+      ["2025-12-31", to, "day", "product_usage:range"],
+      [await daysAgo(400), to, "day", "product_usage:range"],
+      [from, await daysAgo(-1), "day", "product_usage:range"],
+      [from, to, "year", "product_usage:grain"],
+    ] as const) {
+      expect(await pgError(read(owner.id, [f, t, g, null, 50, 0]))).toMatchObject({ code: "22023", hint });
+    }
+  });
+
+  it("answers per period and business by id only, one business alone, and logs the filters only", async () => {
+    const from = await daysAgo(6);
+    const to = await daysAgo(0);
+    const before = await asAdmin(async (q) => Number((await q<{ n: string }>("select count(*) as n from app.platform_log where action = 'product_usage.read'")).rows[0].n));
+    const all = await read(support.id, [from, to, "week", null, 1, 0]);
+    expect(all.grain).toBe("week");
+    expect(all.business_total).toBe(2);
+    expect(all.businesses).toHaveLength(1);
+    expect(all.businesses[0].id).toBe(orgA); // the larger total first
+    expect(Object.keys(all.businesses[0]).sort()).toEqual(["counts", "id", "total"]);
+    expect(JSON.stringify(all)).not.toContain("עסק שימוש");
+    expect(JSON.stringify(all)).not.toContain("secret@example.test");
+    const leadsRows = all.series.filter((s) => s.key === "leads_created");
+    expect(leadsRows.reduce((n, s) => n + s.count, 0)).toBe(3);
+
+    const one = await read(readonly.id, [from, to, "month", orgB, 50, 0]);
+    expect(one.org).toBe(orgB);
+    expect(one.totals).toEqual({ leads_created: { count: 1, businesses: 1 } });
+    expect(one.businesses).toEqual([]);
+
+    await asAdmin(async (q) => {
+      const log = (await q<{ details: Record<string, unknown>; organization_id: string | null }>(
+        "select details, organization_id from app.platform_log where action = 'product_usage.read' order by id desc limit 2",
+      )).rows;
+      expect(Number((await q<{ n: string }>("select count(*) as n from app.platform_log where action = 'product_usage.read'")).rows[0].n)).toBe(before + 2);
+      expect(Object.keys(log[0].details).sort()).toEqual(["from", "grain", "one_business", "to"]);
+      expect(log[0].organization_id).toBe(orgB);
+      expect(log[1].organization_id).toBeNull();
+    });
+  });
+
+  it("the nightly job counts yesterday once, longest-waiting business first, within its limit and budget", async () => {
+    const yesterday = await daysAgo(1);
+    // a lead made yesterday noon (Jerusalem) in orgB
+    const lead = await insertLead(bob.id, orgB, { full_name: "אתמול" });
+    // created_at is frozen by touch_row: arrange old rows with triggers off
+    await asAdmin(async (q) => {
+      await q("set local session_replication_role = replica");
+      await q("update public.leads set created_at = (($1::date)::timestamp + interval '12 hours') at time zone 'Asia/Jerusalem' where id = $2", [yesterday, lead]);
+      await q("update public.organizations set created_at = now() - interval '10 days' where id = any($1::uuid[])", [[orgA, orgB]]);
+    });
+    await asAdmin(async (q) => {
+      // every other business is already counted; A waits since 3 days ago, B was never counted
+      await q("insert into app.product_usage_turns (organization_id, counted_through) select id, $1::date from public.organizations where id <> all($2::uuid[]) on conflict (organization_id) do update set counted_through = excluded.counted_through", [yesterday, [orgA, orgB]]);
+      await q("insert into app.product_usage_turns (organization_id, counted_through) values ($1, $2::date - 3) on conflict (organization_id) do update set counted_through = excluded.counted_through", [orgA, yesterday]);
+      await q("delete from app.product_usage_turns where organization_id = $1", [orgB]);
+    });
+    const run = (limit: number, budget = 45000) =>
+      asAdmin(async (q) => (await q<{ n: number }>("select app.run_product_usage($1, $2) as n", [limit, budget])).rows[0].n);
+    const through = (org: string) =>
+      asAdmin(async (q) => (await q<{ d: string | null }>("select to_char(counted_through, 'YYYY-MM-DD') as d from app.product_usage_turns where organization_id = $1", [org])).rows[0]?.d ?? null);
+
+    expect(await run(1, 0)).toBe(0); // no budget: nothing counted
+    expect(await through(orgB)).toBeNull();
+    expect(await run(1)).toBe(1); // B first (never counted)
+    expect(await through(orgB)).toBe(yesterday);
+    expect(await through(orgA)).not.toBe(yesterday);
+    expect(await run(1)).toBe(1); // then A
+    expect(await through(orgA)).toBe(yesterday);
+    expect(await run(10)).toBe(0); // nothing left
+    const counted = await asAdmin(async (q) =>
+      (await q<{ count: number }>("select count from app.product_usage_days where organization_id = $1 and day = $2::date and key = 'leads_created'", [orgB, yesterday])).rows[0]?.count,
+    );
+    expect(counted).toBe(1);
+  });
+
+  it("removes counts older than 25 months through the pasted purge", async () => {
+    await asAdmin(async (q) => {
+      await q(`insert into app.product_usage_days values ($1, (${TODAY} - interval '26 months')::date, 'leads_created', 4), ($1, (${TODAY} - interval '24 months')::date, 'leads_created', 5)`, [orgA]);
+      expect((await q<{ n: number }>("select app.run_product_usage_purge() as n")).rows[0].n).toBe(1);
+      const left = (await q<{ count: number }>(`select count from app.product_usage_days where organization_id = $1 and day < ${TODAY} - 300`, [orgA])).rows;
+      expect(left).toEqual([{ count: 5 }]);
+    });
+  });
+});

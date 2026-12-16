@@ -6434,6 +6434,11 @@ export type Database = {
       billing_whatsapp_pack_quote: { Args: { p_org: string; p_amount: number }; Returns: Json };
       billing_whatsapp_pack_begin: { Args: { p_org: string; p_key: string; p_amount: number; p_shown_total: number }; Returns: Json };
       platform_unit_prices: { Args: Record<string, never>; Returns: Json };
+      // OPS-11: product usage counts per period and capability, totals and a page of businesses (ids only); logged
+      platform_product_usage: {
+        Args: { p_from: string; p_to: string; p_grain?: string; p_org?: string | null; p_limit?: number; p_offset?: number };
+        Returns: Json;
+      };
       platform_org_costs: { Args: { p_month: string; p_org?: string | null; p_limit?: number; p_offset?: number; p_months?: number }; Returns: Json };
       // DOC-06's removed sandbox probe (owner (500)): the function stays, executable by no client role since 021378
       platform_log_morning_probe: {

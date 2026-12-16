@@ -129,6 +129,7 @@ export const paths = {
   // TRU-05: weak and weakening businesses; ADM-07: cost per business against what it paid
   adminHealth: "/admin/health",
   adminCosts: "/admin/costs",
+  adminUsage: "/admin/usage",
   // USR-12: what's new, and the support request form
   whatsNew: (orgId: string) => `/o/${orgId}/whats-new`,
   // UX-05: the help center inside the business (the same articles as the public /help)

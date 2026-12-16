@@ -8,6 +8,7 @@ import { must, errorCode } from "@/lib/db-read";
 
 import { parseOrgCosts, parseUnitPrices, type OrgCosts, type UnitPrice } from "./costs";
 import { parseOrgHealth, type OrgHealth } from "./health";
+import { parseProductUsage, PRODUCT_USAGE_PAGE_SIZE, type ProductUsage, type ProductUsageGrain } from "./product-usage";
 import type { AdminSubprocessor } from "./subprocessors";
 import type { AdminVatRate } from "./vat-rates";
 
@@ -400,4 +401,28 @@ export async function getOrgCosts(month: string, opts: { orgId?: string; offset?
   });
   if (error) return null;
   return parseOrgCosts(data);
+}
+
+/**
+ * OPS-11: product usage counts (platform owner, support, readonly; logged). Null when the read failed; a role the
+ * function refuses (finance) also reads as null, and the page says who may open it.
+ */
+export async function getProductUsage(opts: {
+  from: string;
+  to: string;
+  grain: ProductUsageGrain;
+  orgId?: string | null;
+  offset?: number;
+}): Promise<ProductUsage | null> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("platform_product_usage", {
+    p_from: opts.from,
+    p_to: opts.to,
+    p_grain: opts.grain,
+    p_org: opts.orgId ?? null,
+    p_limit: PRODUCT_USAGE_PAGE_SIZE,
+    p_offset: opts.offset ?? 0,
+  });
+  if (error) return null;
+  return parseProductUsage(data);
 }
