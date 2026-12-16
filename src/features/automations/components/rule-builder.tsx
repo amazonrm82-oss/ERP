@@ -24,13 +24,13 @@ import { watchChoices, watchValues } from "../field-trigger";
 import { SCHEDULE_MINUTES, WEEKDAYS } from "../schedule-trigger";
 import { offeredEmailTemplates } from "../send-email";
 import { offeredSmsTemplates } from "../send-sms";
-import { conditionsPayload, fitConditions, type ConditionItem } from "../conditions";
+import { fitConditions, type ConditionItem } from "../conditions";
 import { actionOffered, actionsFor, DOC_TYPE_TRIGGERS, PREPARE_DOCUMENT_TYPES, TASK_TYPES, TRIGGERS, triggerOffered, type ActionType, type Entity } from "../definitions";
 import type { Lookups } from "../queries";
 import { CHANNEL_CHOICES, isDateSetField, LOCALE_CHOICES, RELATIVE_DATE_MAX_DAYS, setFieldChoices, type SetFieldChoice } from "../set-field";
 
 import { WAIT_MAX, WAIT_UNIT_LABELS, WAIT_UNITS, isBuilderFlowType } from "../flow";
-import { blankAction, draftConditions, draftOf, stepPayload, type Draft } from "../builder-drafts";
+import { blankAction, draftConditions, draftOf, rulePayload, type Draft } from "../builder-drafts";
 import {
   AI_STEP_BUTTON_NOTE,
   AI_STEP_INSTRUCTIONS_MAX,
@@ -137,27 +137,28 @@ export function RuleBuilder({ orgId, lookups, edit, aiDraft }: Props) {
   const updateAction = (index: number, patch: Draft) =>
     setActions((list) => list.map((action, i) => (i === index ? { ...action, ...patch } : action)));
 
-  const payload = JSON.stringify({
-    name,
-    trigger: triggerKey,
-    ...(triggerTo ? { trigger_to: triggerTo } : {}),
-    ...(trigger.number && triggerNumber ? { trigger_number: triggerNumber } : {}),
-    ...(trigger.date
-      ? { trigger_field: dateField, trigger_direction: dateDirection, ...(dateDirection === "on" ? {} : { trigger_days: dateDays }) }
-      : {}),
-    ...(trigger.minAmount && triggerMin.trim() ? { trigger_min: triggerMin } : {}),
-    ...(trigger.overdue ? { trigger_days: overdueDays.trim() || "0" } : {}),
-    ...(trigger.docTypes && docTypes.some((type) => (DOC_TYPE_TRIGGERS[trigger.type] ?? []).includes(type))
-      ? { trigger_doc_types: docTypes.filter((type) => (DOC_TYPE_TRIGGERS[trigger.type] ?? []).includes(type)) }
-      : {}),
-    ...(trigger.anyField ? { trigger_field: dateField, ...(watchValue ? { trigger_value: watchValue } : {}) } : {}),
-    ...(trigger.form && formId ? { trigger_form_id: formId } : {}),
-    ...(trigger.schedule
-      ? { trigger_frequency: frequency, trigger_time: `${hour}:${minute}`, ...(frequency === "weekly" ? { trigger_weekdays: weekdays } : {}) }
-      : {}),
-    conditions: conditionsPayload(conditions),
-    actions: actions.map(stepPayload),
-  });
+  const payload = JSON.stringify(
+    rulePayload({
+      name,
+      triggerKey,
+      triggerTo,
+      triggerNumber,
+      dateField,
+      dateDirection,
+      dateDays,
+      overdueDays,
+      triggerMin,
+      docTypes,
+      watchValue,
+      formId,
+      frequency,
+      hour,
+      minute,
+      weekdays,
+      conditions,
+      actions,
+    }),
+  );
 
   return (
     <form action={formAction} className="space-y-5" noValidate>

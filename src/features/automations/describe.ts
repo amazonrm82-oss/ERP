@@ -216,6 +216,8 @@ export const STEP_ERRORS: Record<string, string> = {
   "the webhook step runs only inside an automation run": "לא נשלח: הצעד רץ רק בתוך הרצה של אוטומציה",
   // another run of the same rule on the same record holds the step's lock; AUT-06 tries the step again later
   "another call of this rule for this record is in progress": "לא נשלח עכשיו: הרצה אחרת של הכלל הזה שולחת כרגע ל-webhook על אותה רשומה. ננסה שוב",
+  // the same for a run AUT-06 never retries (a button press, a test run): no promise of a retry
+  "another call of this rule for this record is in progress, try again": "לא נשלח: הרצה אחרת של הכלל הזה שולחת כרגע ל-webhook על אותה רשומה. נסו שוב בעוד רגע",
   // AUT-12: chaining (owner (581) א, (582) ב, (583) ב)
   "advanced automations are not in the plan": "לא רץ: שרשור, המתנה ופיצול לענפים אינם כלולים בחבילה של העסק",
   // a run past the chain's depth (owner (582) ב); a rule already in the chain is skipped silently (591 ב)

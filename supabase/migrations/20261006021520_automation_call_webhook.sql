@@ -20,18 +20,18 @@
 --   manage_automations grantee may still rename the rule, switch it off, or remove webhook steps, so a grantee can never make
 --   a held step fire more often. A step the rule already held is not judged again, so a rule stays saveable after its
 --   destination was switched off or deleted (the run then fails the step). A version restore
---   (public.automation_version_restore sets app.automation_version_restored; honoured only when the write puts back exactly
---   that stored version's steps, conditions and trigger, so it can only bring back what a version of this rule held) brings
---   back the version's steps for whoever may restore the rule, but only to a live destination of the business with
---   api_access; otherwise the whole restore is refused (hint automation:webhook_restore), never a quiet copy without it.
+--   (public.automation_version_restore sets app.automation_version_restored) whose result holds a webhook step is an owner's
+--   or an admin's (else hint automation:webhook_admin: a restore could switch the step back to an older, wider trigger or
+--   conditions); an admin's restore brings the version's steps back only to a live destination of the business with
+--   api_access, otherwise the whole restore is refused (hint automation:webhook_restore), never a quiet copy without it.
 -- When a run reaches it (app.run_automation_actions, 021362's body plus one branch, so every runner, waits, branches, a
 --   button, AUT-06's retry and a wait's resume reach it): app.automation_call_webhook (definer, no grants) refuses, by
 --   raising so the step is logged as failed and AUT-06 retries it, a destination that is gone or switched off, a business
 --   that cannot write (app.org_writable) or a plan without api_access. A rule can loop with its receiver (the receiver
 --   writes back through the API, a new event runs the rule again), so under one transaction advisory lock per rule and
 --   record, taken with pg_try_advisory_xact_lock (busy = the step fails, 'another call of this rule for this record is in
---   progress', and AUT-06 retries it): an untried queued automation.step delivery of the same rule, record and destination
---   that no worker holds (the fan-out's own coalescing condition: no sending lease, its job queued or failed) makes the
+--   progress', and AUT-06 retries it; a button's or a test run, never retried, ends with ', try again'): an untried queued
+--   automation.step delivery of the same rule, record and destination that no worker holds (the fan-out's own coalescing condition: no sending lease, its job queued or failed) makes the
 --   step ok with the warning 'a call to this destination is already waiting' (nothing queued); 10 deliveries of the rule for
 --   the record in the last hour (every destination; index webhook_deliveries_automation_record_idx) make the step ok with
 --   the warning 'too many calls for this record' (nothing queued, no failed run and no retry: the cap breaks the loop), and
@@ -228,22 +228,22 @@ begin
     return new;
   end if;
   v_admin := coalesce(app.is_admin(new.organization_id), false);
-  -- a version restore (public.automation_version_restore, the caller's own rights): the setting names a version of THIS
-  -- rule, and the write puts back exactly that version's steps, conditions and trigger; so a forged setting can only bring
-  -- back what a stored version of the rule held (saved before by someone who might), never a new step
+  -- a version restore (public.automation_version_restore sets the setting; the caller's own rights) whose result holds a
+  -- webhook step is an owner's or an admin's: a restore could otherwise switch the step's trigger or conditions back to an
+  -- older, wider version. A forged setting can therefore only make a write fail, never let one through.
   if tg_op = 'UPDATE' and v_restored ~ '^[0-9]{1,9}$' then
+    if not v_admin then
+      raise exception 'only owners and admins restore a version of a rule with a webhook step' using errcode = 'P0001',
+        hint = 'automation:webhook_admin';
+    end if;
     select * into v_version from app.automation_versions v
      where v.organization_id = new.organization_id and v.automation_id = new.id and v.version_no = v_restored::integer;
-    v_restoring := v_version.id is not null
-                   and new.actions = v_version.actions
-                   and coalesce(new.conditions, '[]'::jsonb) = coalesce(v_version.conditions, '[]'::jsonb)
-                   and new.trigger_type is not distinct from v_version.trigger_type
-                   and coalesce(new.trigger_config, '{}'::jsonb) = coalesce(v_version.trigger_config, '{}'::jsonb);
+    v_restoring := v_version.id is not null and new.actions = v_version.actions;
   end if;
   -- the step sends data out each time the rule runs: on a rule holding it only an owner or an admin changes when and how
   -- often it runs or what runs around it (a PRM-01 grantee would otherwise make a held step fire far more often, or put
   -- other steps before it); a grantee may still rename the rule, switch it off, or take webhook steps out
-  if tg_op = 'UPDATE' and not v_admin and not v_restoring then
+  if tg_op = 'UPDATE' and not v_admin then
     if new.trigger_type is distinct from old.trigger_type
        or coalesce(new.trigger_config, '{}'::jsonb) is distinct from coalesce(old.trigger_config, '{}'::jsonb) then
       raise exception 'only owners and admins change the trigger of a rule with a webhook step' using errcode = 'P0001',
@@ -275,7 +275,7 @@ begin
     end if;
     continue when v_new <= v_old;
     if v_restoring and v_new <= (select count(*) from jsonb_array_elements(v_version.actions) a where a = v_step) then
-      -- a restored step: whoever may restore the rule brings it back, but only to a live destination of the business
+      -- a step an admin's restore brings back: only to a live destination of the business (the restore's own hint)
       if not exists (select 1 from public.webhooks w
                       where w.organization_id = new.organization_id and w.id = (v_step ->> 'webhook_id')::uuid
                         and w.is_active) then
@@ -361,6 +361,12 @@ begin
   -- again): the guard and the cap below are judged under one lock per rule and record, so two runs side by side agree.
   -- Never waited for: a busy lock fails the step and AUT-06 tries it again later
   if not pg_try_advisory_xact_lock(hashtextextended('aut09:' || p_auto.id::text || ':' || p_id::text, 0)) then
+    -- a button's run (and an admin's test run) is never retried by AUT-06: its text promises no retry
+    if exists (select 1 from public.automation_runs r
+                where r.organization_id = v_org and r.id = v_run
+                  and (r.run_key like 'button:%' or r.run_key like 'manual:%')) then
+      raise exception 'another call of this rule for this record is in progress, try again';
+    end if;
     raise exception 'another call of this rule for this record is in progress';
   end if;
   -- a call of this rule for this record to this destination still waits, untried and held by no worker (the fan-out's own
@@ -379,9 +385,14 @@ begin
                              where d.organization_id = v_org and d.automation_id = p_auto.id and d.record_id = p_id
                                and d.created_at > now() - interval '1 hour'
                              limit 10) x) >= 10 then
-    v_day := (now() at time zone coalesce(
-               (select nullif(o.timezone, '') from public.organizations o where o.id = v_org), 'Asia/Jerusalem'))::date;
     begin
+      -- the business day in its zone (a zone that cannot be read: Israel's); inside the block, so a notice never fails the step
+      begin
+        v_day := (now() at time zone coalesce(
+                   (select nullif(o.timezone, '') from public.organizations o where o.id = v_org), 'Asia/Jerusalem'))::date;
+      exception when invalid_parameter_value then
+        v_day := (now() at time zone 'Asia/Jerusalem')::date;
+      end;
       insert into app.automation_webhook_cap_notices (organization_id, automation_id, day)
       values (v_org, p_auto.id, v_day)
       on conflict do nothing;

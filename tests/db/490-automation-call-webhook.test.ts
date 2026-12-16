@@ -436,7 +436,7 @@ describe("AUT-09: the call_webhook step", () => {
     }
   });
 
-  it("a version restore brings the step back for whoever may restore, but only to a live destination", async () => {
+  it("a version restore holding the step is an owner's or an admin's, and only to a live destination", async () => {
     await setFeature(a.org, "granular_permissions", true);
     await asUser(a.owner.id, (q) => q("select public.set_member_permissions($1, $2, $3)", [a.org, a.member.id, ["manage_automations"]]));
     try {
@@ -448,35 +448,63 @@ describe("AUT-09: the call_webhook step", () => {
         asUser(user, async (q) => (await one<{ r: Record<string, unknown> }>(q, "select public.automation_version_restore($1, $2, $3) as r", [a.org, rule, version])).r);
       const versionNo = () =>
         asAdmin(async (q) => (await one<{ v: number }>(q, "select max(version_no)::int as v from app.automation_versions where automation_id = $1", [rule])).v);
+      const actionsNow = () => asAdmin(async (q) => (await one<{ actions: unknown }>(q, "select actions from public.automations where id = $1", [rule])).actions);
       const first = await versionNo();
-      // the grantee removes the step (allowed), then brings it back by restoring the first version
+      // the grantee takes the step out (allowed)
       await asUser(a.member.id, (q) => q("update public.automations set actions = $2 where id = $1", [rule, JSON.stringify([note])]));
-      expect(await restore(a.member.id, first)).toMatchObject({ ok: true, unchanged: false });
-      expect(await asAdmin(async (q) => (await one<{ actions: unknown }>(q, "select actions from public.automations where id = $1", [rule])).actions)).toEqual([step]);
-      // without restoring, the same write by the grantee is still refused
-      await asUser(a.member.id, (q) => q("update public.automations set actions = $2 where id = $1", [rule, JSON.stringify([note])]));
-      expect((await pgError(asUser(a.member.id, (q) => q("update public.automations set actions = $2 where id = $1", [rule, JSON.stringify([step])]))))).toMatchObject({
-        hint: "automation:webhook_admin",
-      });
-      // a destination switched off since: the whole restore is refused with a clear hint (for an owner too)
-      await asUser(a.owner.id, (q) => q("select public.webhook_set_active($1, $2, false)", [a.org, hook6]));
-      expect((await pgError(restore(a.member.id, first))).hint).toBe("automation:webhook_restore");
-      expect((await pgError(restore(a.owner.id, first))).hint).toBe("automation:webhook_restore");
-      expect(await asAdmin(async (q) => (await one<{ actions: unknown }>(q, "select actions from public.automations where id = $1", [rule])).actions)).toEqual([note]);
-      // a forged restore setting with steps other than the stored version's is judged like any write
-      await asUser(a.owner.id, (q) => q("select public.webhook_set_active($1, $2, true)", [a.org, hook6]));
+      const withoutStep = await versionNo();
+      // restoring a version that holds the step: owners and admins only (it could bring back an older, wider trigger)
+      expect((await pgError(restore(a.member.id, first))).hint).toBe("automation:webhook_admin");
+      expect(await actionsNow()).toEqual([note]);
+      expect(await restore(a.admin.id, first)).toMatchObject({ ok: true, unchanged: false });
+      expect(await actionsNow()).toEqual([step]);
+      // a version without the step: the grantee may restore it
+      expect(await restore(a.member.id, withoutStep)).toMatchObject({ ok: true, unchanged: false });
+      expect(await actionsNow()).toEqual([note]);
+      // a forged restore setting only makes a grantee's write fail, whatever the steps (the version's own or others)
       const forged = (actions: unknown[]) =>
         asUser(a.member.id, async (q) => {
           await q("select set_config('app.automation_version_restored', $1, true)", [String(first)]);
           await q("update public.automations set actions = $2 where id = $1", [rule, JSON.stringify(actions)]);
         });
+      expect((await pgError(forged([step]))).hint).toBe("automation:webhook_admin");
       expect((await pgError(forged([step, note]))).hint).toBe("automation:webhook_admin");
-      expect((await pgError(forged([step, step]))).hint).toBe("automation:webhook_admin");
-      // the version's exact steps (and its conditions and trigger, unchanged here) are a restore
-      await forged([step]);
+      expect(await actionsNow()).toEqual([note]);
+      // a destination switched off since: an admin's restore is refused as a whole, with the restore's own hint
+      await asUser(a.owner.id, (q) => q("select public.webhook_set_active($1, $2, false)", [a.org, hook6]));
+      expect((await pgError(restore(a.owner.id, first))).hint).toBe("automation:webhook_restore");
+      expect(await actionsNow()).toEqual([note]);
     } finally {
       await asUser(a.owner.id, (q) => q("select public.set_member_permissions($1, $2, $3)", [a.org, a.member.id, []]));
     }
+  });
+
+  it("a busy lock on a run AUT-06 never retries (a button press) says so without promising a retry", async () => {
+    const hook9 = await createHook(a.owner.id, a.org, "יעד נעילה בכפתור");
+    const rule = await insertRule(a.owner.id, a.org, [{ type: "call_webhook", webhook_id: hook9 }]);
+    const lead = await insertLead(a.owner.id, a.org, { full_name: "ליד נעילה בכפתור" });
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let taken!: () => void;
+    const lockTaken = new Promise<void>((resolve) => (taken = resolve));
+    const holder = asAdmin(async (q) => {
+      await q("select pg_advisory_xact_lock(hashtextextended('aut09:' || $1 || ':' || $2, 0))", [rule, lead]);
+      taken();
+      await held;
+    });
+    await lockTaken;
+    const key = `button:${randomUUID()}`;
+    let steps: Step[];
+    try {
+      steps = await asAdmin(async (q) => {
+        await q("select app.execute_automation(a, $2, $3) from public.automations a where a.id = $1", [rule, lead, key]);
+        return (await one<{ steps: Step[] }>(q, "select steps from public.automation_runs where automation_id = $1 and run_key = $2", [rule, key])).steps;
+      });
+    } finally {
+      release();
+      await holder;
+    }
+    expect(steps).toEqual([{ action: "call_webhook", status: "error", error: "another call of this rule for this record is in progress, try again" }]);
   });
 
   it("the step probes its destination's cap on the first call in a transaction and trims when passed", async () => {
