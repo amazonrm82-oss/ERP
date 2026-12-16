@@ -4249,7 +4249,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   (619 ב): QUO-19's automatic deposit link needs flag `quote_deposit_link` (created off, percent 0; `app.quote_accept_deposit` last
   redefined in 021438); the owner turns it on for chosen businesses. The advisor's findings on the platform/template definers and the
   seven app tables are expected.
-- Minute sweeps (cron headroom, migration 021514; an independent review): pg_cron `crm-minute-sweeps` (every minute) runs
+- Minute sweeps (cron headroom, migration 021514, applied and md5 checked 16 December 2026; an independent review): pg_cron `crm-minute-sweeps` (every minute) runs
   `app.run_minute_sweeps()` (definer, no grants), which calls in this order, each in its own exception block that logs a warning with the
   SQL state: `app.return_absence_leads()` (under `lock_timeout` 5 s, restored after), `app.assign_waiting_rotation_leads()`,
   `app.check_lead_responses()` (nowait), `app.queue_computed_jobs()` (try-lock). It replaced the jobs `crm-absence-return`,
