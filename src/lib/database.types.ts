@@ -3009,6 +3009,8 @@ export type RecurringBillingCycleRow = {
   // owner (352) ב: the draft order the job made for the cycle (server only)
   order_id: string | null;
   documented_at: string | null;
+  // SUB-06 (fourth review 4): the cycle's exempt net, frozen when it is made (server only; null before)
+  exempt_agorot: number | null;
   created_at: string;
   updated_at: string;
 };

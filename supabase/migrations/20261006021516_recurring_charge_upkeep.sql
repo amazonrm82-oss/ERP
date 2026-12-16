@@ -37,6 +37,21 @@
 -- Every statement is safe to run twice. No drop statement, no row removal, no escaped code points.
 
 -- ----------------------------------------------------------------------------
+-- Fourth review 4: a cycle's exempt net, frozen when it is made (the proof of a mixed receipt after an automatic charge);
+-- server only (no client grant beyond the table's select); null on a cycle made before this column
+-- ----------------------------------------------------------------------------
+alter table public.recurring_billing_cycles add column if not exists exempt_agorot bigint;
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'recurring_billing_cycles_exempt_agorot_check'
+                   and conrelid = 'public.recurring_billing_cycles'::regclass) then
+    alter table public.recurring_billing_cycles add constraint recurring_billing_cycles_exempt_agorot_check
+      check (exempt_agorot is null or exempt_agorot >= 0);
+  end if;
+end;
+$$;
+
+-- ----------------------------------------------------------------------------
 -- One cycle of a billing on a day: 021391's body plus the lines marked SUB-06
 -- ----------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION app.recurring_billing_make_cycle(p_org uuid, p_billing uuid, p_on date)
@@ -76,10 +91,12 @@ begin
   else
     v_totals := app.recurring_billing_totals(p_org, p_billing, p_on);
     insert into public.recurring_billing_cycles (organization_id, billing_id, cycle_on, period_end, net_agorot, vat_agorot,
-                                                 total_agorot, vat_rate_bp)
+                                                 total_agorot, vat_rate_bp, exempt_agorot)
     values (p_org, p_billing, p_on, v_end,
             (v_totals ->> 'net_total_agorot')::bigint, (v_totals ->> 'vat_agorot')::bigint, (v_totals ->> 'total_agorot')::bigint,
-            case when (v_totals ->> 'rate_known')::boolean then (v_totals ->> 'rate_bp')::integer end)
+            case when (v_totals ->> 'rate_known')::boolean then (v_totals ->> 'rate_bp')::integer end,
+            -- fourth review 4 (SUB-06): the exempt net, frozen
+            (v_totals ->> 'exempt_agorot')::bigint)
     on conflict (billing_id, cycle_on) do nothing
     returning id into v_cycle;
   end if;
@@ -448,18 +465,23 @@ begin
               'description', v_desc, 'quantity', 1, 'unit_price_agorot', v_cycle.net_agorot, 'discount_agorot', 0, 'vat_exempt', false))),
             jsonb_build_object('gross', true, 'lines', jsonb_build_array(jsonb_build_object(
               'description', v_desc, 'quantity', 1, 'unit_price_agorot', v_cycle.total_agorot, 'discount_agorot', 0, 'vat_exempt', false))))
-            -- delta review (second) 4, third 1: ONLY a cycle the billing proves mixed (its own lines on the cycle's day hold
-            -- both a taxable and an exempt part): a taxable net line plus the exempt part, which must be exactly the net
-            -- of the billing's exempt lines (app.recurring_billing_totals' exempt_agorot); never a fully taxable cycle
+            -- delta review (second) 4, third and fourth review: ONLY a cycle proved mixed, by its own exempt net frozen
+            -- when it was made (recurring_billing_cycles.exempt_agorot), else, for a cycle made before that column, by the
+            -- billing's lines on the cycle's day (app.recurring_billing_totals): a taxable line of the rest of the net plus
+            -- an exempt line of exactly that exempt net; a fully taxable cycle is never split
             || coalesce((
               select jsonb_build_array(jsonb_build_object('gross', false, 'lines', jsonb_build_array(
                        jsonb_build_object('description', v_desc, 'quantity', 1,
                                           'unit_price_agorot', v_cycle.net_agorot - m.exempt, 'discount_agorot', 0, 'vat_exempt', false),
                        jsonb_build_object('description', left(v_desc, 480) || ' (פטור ממע"מ)', 'quantity', 1,
                                           'unit_price_agorot', m.exempt, 'discount_agorot', 0, 'vat_exempt', true))))
-                from (select (bt ->> 'exempt_agorot')::bigint as exempt, (bt ->> 'taxable_agorot')::bigint as taxable
-                        from app.recurring_billing_totals(p_org, v_b.id, v_cycle.cycle_on) bt) m
-               where m.exempt > 0 and m.taxable > 0 and m.exempt < v_cycle.net_agorot), '[]'::jsonb)
+                from (select v_cycle.exempt_agorot as exempt
+                       where v_cycle.exempt_agorot is not null
+                      union all
+                      select (bt ->> 'exempt_agorot')::bigint
+                        from app.recurring_billing_totals(p_org, v_b.id, v_cycle.cycle_on) bt
+                       where v_cycle.exempt_agorot is null) m
+               where m.exempt > 0 and m.exempt < v_cycle.net_agorot), '[]'::jsonb)
           end) x
       loop
         v_calc := app.document_totals(v_try -> 'lines', v_rate, (v_try ->> 'gross')::boolean);
@@ -572,6 +594,10 @@ begin
                            where r.organization_id = p_org and r.cycle_id = p_cycle and r.status = 'pending' and r.job_id is not null)
            order by j.id
              for update of j) x;
+  -- the cycle is marked stopped first, so no try ended below asks the rep to collect by hand (fourth review 6)
+  insert into app.recurring_cycle_stops (organization_id, cycle_id, billing_id, stopped_by)
+  values (p_org, p_cycle, v_cycle.billing_id, auth.uid())
+  on conflict (organization_id, cycle_id) do nothing;
   for v_row in
     select r.id, r.job_id
       from public.recurring_charges r
@@ -599,9 +625,6 @@ begin
                                      'collected_by_hand');
     v_stopped := v_stopped + 1;
   end loop;
-  insert into app.recurring_cycle_stops (organization_id, cycle_id, billing_id, stopped_by)
-  values (p_org, p_cycle, v_cycle.billing_id, auth.uid())
-  on conflict (organization_id, cycle_id) do nothing;
   -- delta review (second) 6: the task rows locked in id order first
   perform 1 from public.tasks t
    where t.organization_id = p_org and t.status = 'open' and t.deleted_at is null

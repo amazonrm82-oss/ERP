@@ -31,7 +31,9 @@
 --   server page (after a declined charge) never switches it on while a person's switch-off stands (delta review 8);
 --   owner (788) ב: the card saved on a person's FIRST card page, or on a SUB-08 page made for a declined charge, also
 --   charges the open cycle at once through app.recurring_charge_open (never a settled cycle, never one with a try pending
---   or unknown, only while the charge is automatic now);
+--   or unknown, only while the charge is automatic now); a cycle the business asked a SUB-02 document for keeps its
+--   hand-made path (collecting against an issued invoice by token is a later follow-up); a try that waits untried is moved
+--   to now instead;
 --   charge.succeeded / charge.failed only NOTE what the provider says about an unrecorded charge.
 --     page   - (also) a person's hosted card page (payload {setup_id}; SUB-07): made by the worker, kept on the billing's method
 --              row only on one of the provider's declared hosts.
@@ -287,7 +289,9 @@ begin
     perform app.recurring_charge_notice(p_charge.organization_id, 'חיוב אוטומטי במצב לא ידוע',
       'חיוב אוטומטי של חיוב חוזר בסך ' || to_char(p_charge.amount_agorot / 100.0, 'FM999,999,990.00') || ' ש"ח אולי בוצע אצל ספק'
       || ' הסליקה ולא נרשם. הוא לא ינוסה שוב. בדקו אצל ספק הסליקה וסגרו אותו בדף החיוב החוזר: "חויב" או "לא חויב".');
-  elsif p_status = 'cancelled' and (p_code in ('method_off', 'provider', 'no_payer', 'feature_off', 'no_token', 'job_refused',
+  -- second review (fourth) 6: a cycle settled (paid, collected by hand, documented, skipped) needs no collecting by hand
+  elsif p_status = 'cancelled' and not app.recurring_cycle_settled(p_charge.organization_id, p_charge.cycle_id)
+        and (p_code in ('method_off', 'provider', 'no_payer', 'feature_off', 'no_token', 'job_refused',
                                                'job_stalled', 'job_missing') or app.recurring_charge_our_code(p_code)) then
     select b.name into v_name from public.recurring_billings b
      where b.organization_id = p_charge.organization_id and b.id = p_charge.billing_id;
@@ -355,13 +359,25 @@ begin
   perform 1 from public.tasks t
    where t.organization_id = v_c.organization_id and t.status = 'open' and t.deleted_at is null
      and t.id in (select r.task_id from public.recurring_charges r
-                   where r.organization_id = v_c.organization_id and r.cycle_id = v_c.cycle_id and r.task_id is not null)
+                   where r.organization_id = v_c.organization_id and r.cycle_id = v_c.cycle_id and r.task_id is not null
+                  union
+                  select c.task_id from public.recurring_billing_cycles c
+                   where c.organization_id = v_c.organization_id and c.id = v_c.cycle_id and c.task_id is not null)
    order by t.id
      for update of t;
   update public.tasks t set status = 'done', outcome = 'נסגרה: החיוב האוטומטי עבר'
    where t.organization_id = v_c.organization_id and t.status = 'open' and t.deleted_at is null
      and t.id in (select r.task_id from public.recurring_charges r
                    where r.organization_id = v_c.organization_id and r.cycle_id = v_c.cycle_id and r.task_id is not null);
+  -- review of 788: a cycle opened by hand (its task, maybe a draft order) is closed with its task; the draft order stays a draft
+  select * into v_cycle from public.recurring_billing_cycles c where c.organization_id = v_c.organization_id and c.id = v_c.cycle_id;
+  if v_cycle.task_id is not null then
+    update public.tasks t
+       set status = 'done',
+           outcome = 'נגבה בחיוב האוטומטי' || case when v_cycle.order_id is not null
+                                                  then ' · ההזמנה בטיוטה נשארה; אין צורך לגבות' else '' end
+     where t.organization_id = v_c.organization_id and t.id = v_cycle.task_id and t.status = 'open' and t.deleted_at is null;
+  end if;
   -- SUB-06: the cycle's document after the payment (SUB-02's server request; never raises but for a deadlock or the like).
   -- Delta review 2: money was received, so its outcome is never dropped: a request opened, a wait the sweep keeps (with the
   -- cycle's task, which the sweep rewrites if it ends without a document), or, when no document will be made (the setting
@@ -393,7 +409,9 @@ begin
     -- delta review 2 (second): the cycle's task whenever a request is opened or waits, its description EXACTLY 021391's
     -- "requested" text, so 021424's trigger (a failed server request) and 021392's sweep rewrite it to the manual text; the
     -- automatic charge is named in the title only
-    if v_cycle.task_id is null then
+    if v_cycle.task_id is null
+       or not exists (select 1 from public.tasks t where t.organization_id = v_c.organization_id and t.id = v_cycle.task_id
+                        and t.status = 'open' and t.deleted_at is null) then
       v_task := app.recurring_charge_task(v_c.organization_id, v_c.billing_id,
         'חיוב חוזר: ' || coalesce(v_name, 'חיוב חוזר') || ' · מחזור ' || to_char(v_cycle.cycle_on, 'DD/MM/YYYY')
         || ' · החיוב האוטומטי עבר (' || v_amount || ')',
@@ -405,7 +423,7 @@ begin
       perform set_config('request.jwt.claims', '', true);
       perform set_config('request.jwt.claim.sub', '', true);
       update public.recurring_billing_cycles c set task_id = v_task
-       where c.organization_id = v_c.organization_id and c.id = v_c.cycle_id and c.task_id is null;
+       where c.organization_id = v_c.organization_id and c.id = v_c.cycle_id;
       perform set_config('request.jwt.claims', coalesce(v_claims, ''), true);
       perform set_config('request.jwt.claim.sub', coalesce(v_claim_sub, ''), true);
     end if;
@@ -853,8 +871,13 @@ begin
           loop
             select j.status, j.attempts into v_other_status, v_other_attempts from app.jobs j
              where j.id = v_other.job_id for update skip locked;
-            if v_other.job_id is not null and not found then
-              continue;
+            if not found then
+              -- a job a worker holds now is left to its own claim; a job that is gone (or never named): never tried
+              if v_other.job_id is not null and exists (select 1 from app.jobs j where j.id = v_other.job_id) then
+                continue;
+              end if;
+              v_other_status := null;
+              v_other_attempts := 0;
             end if;
             if v_other_status is distinct from 'running' then
               select * into v_oc from public.recurring_charges r where r.id = v_other.id for update;
@@ -988,6 +1011,10 @@ declare
   v_on boolean;
   v_open_cycle uuid;
   v_open_attempt integer;
+  v_wait_charge uuid;
+  v_wait_job uuid;
+  v_wait_status text;
+  v_wait_attempts integer;
   v_status text := 'ignored';
 begin
   if p_event is null or jsonb_typeof(p_event) <> 'object' then
@@ -1068,12 +1095,17 @@ begin
                enabled_by = case when recurring_charge_methods.enabled or not v_on
                                  then recurring_charge_methods.enabled_by else excluded.enabled_by end;
         update app.recurring_charge_setups s set status = 'saved', finished_at = now() where s.id = v_setup.id;
-        -- owner (788) ב: the card saved on the FIRST card page of a person (no card was kept before), or on a SUB-08 page made
-        -- for a declined charge, also charges the open cycle at once: the declined charge's own cycle, else the billing's
-        -- newest cycle that waits. Only through app.recurring_charge_open, and only while the charge is automatic now
-        -- (app.recurring_charge_auto_on: switch, keys, provider, card, payer, a worker), the billing active, the cycle not
-        -- settled, no try of it pending or unknown, and a try left (at most 4)
-        if v_on and (v_setup.charge_id is not null or v_m.id is null or v_m.card_saved_at is null) then
+        -- owner (788) ב: the card saved on a person's FIRST card page (no card was kept before, or the kept card had expired,
+        -- or the charge was off: lead's choice), or on a SUB-08 page made for a declined charge, also charges the open
+        -- cycle at once: the declined charge's own cycle, else the billing's newest cycle that waits. A cycle the
+        -- business asked a document for (SUB-02: a request of its key that did not fail, or a retry row) keeps its hand-made
+        -- path. A try of the cycle that waits untried in the queue is moved to now (never a second try); else a new one
+        -- only through app.recurring_charge_open, and only while the charge is automatic now (app.recurring_charge_auto_on:
+        -- switch, keys, provider, card, payer, a worker), the business writable, the billing active, the cycle not settled,
+        -- no try of it pending or unknown, and a try left (at most 4)
+        if v_on and app.org_writable(v_setup.organization_id)
+           and (v_setup.charge_id is not null or v_m.id is null or v_m.card_saved_at is null or not v_m.enabled
+                or app.recurring_card_last_day(v_m.card_exp_year, v_m.card_exp_month) < app.recurring_today(v_setup.organization_id)) then
           select c.id, coalesce((select max(r.attempt) from public.recurring_charges r
                                   where r.organization_id = c.organization_id and r.cycle_id = c.id), 0) + 1
             into v_open_cycle, v_open_attempt
@@ -1083,13 +1115,31 @@ begin
                   or c.id = (select r.cycle_id from public.recurring_charges r where r.id = v_setup.charge_id))
            order by c.cycle_on desc
            limit 1
-             for update of c;
-          if v_open_cycle is not null and v_open_attempt <= 4
+             for no key update of c;
+          -- a try that waits untried: charged now (its job skipped when a worker holds it)
+          select r.id, r.job_id into v_wait_charge, v_wait_job from public.recurring_charges r
+           where r.organization_id = v_setup.organization_id and r.cycle_id = v_open_cycle and r.status = 'pending'
+           order by r.attempt desc limit 1;
+          if v_wait_charge is not null then
+            select j.status, j.attempts into v_wait_status, v_wait_attempts from app.jobs j
+             where j.id = v_wait_job for update skip locked;
+            if found and v_wait_status = 'queued' and coalesce(v_wait_attempts, 0) = 0 then
+              update app.jobs j set next_run_at = now() where j.id = v_wait_job;
+              update public.recurring_charges r set run_on = app.recurring_today(v_setup.organization_id)
+               where r.id = v_wait_charge and r.status = 'pending';
+            end if;
+          elsif v_open_cycle is not null and v_open_attempt <= 4
              and v_b.status = 'active'
              and not app.recurring_cycle_settled(v_setup.organization_id, v_open_cycle)
              and not exists (select 1 from public.recurring_charges r
                               where r.organization_id = v_setup.organization_id and r.cycle_id = v_open_cycle
                                 and r.status in ('pending', 'unrecorded'))
+             and not exists (select 1 from app.invoice_issue_requests q
+                              where q.organization_id = v_setup.organization_id
+                                and q.idempotency_key = md5('recurring_cycle_document:' || v_open_cycle::text)::uuid
+                                and q.status <> 'failed')
+             and not exists (select 1 from app.recurring_cycle_document_retries d
+                              where d.organization_id = v_setup.organization_id and d.cycle_id = v_open_cycle)
              and app.recurring_charge_auto_on(v_setup.organization_id, v_setup.billing_id) then
             perform app.recurring_charge_open(v_setup.organization_id, v_setup.billing_id, v_open_cycle, v_open_attempt,
                                               app.recurring_today(v_setup.organization_id), now());
