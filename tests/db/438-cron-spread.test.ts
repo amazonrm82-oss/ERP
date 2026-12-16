@@ -1,9 +1,10 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { Client } from "pg";
 import { afterAll, describe, expect, it } from "vitest";
 
-import { asAdmin, closePool } from "./helpers";
+import { asAdmin, closePool, createOrg, createUser, insertLead, TEST_DB_URL } from "./helpers";
 
 afterAll(closePool);
 
@@ -105,6 +106,102 @@ describe("pg_cron jobs are spread over the minutes (RVW-152)", () => {
     // the automation builder offers schedule times on quarter hours only (SCHEDULE_MINUTES 00/15/30/45)
     expect(jobs.get("crm-schedule-automations")?.schedule).toBe("*/15 * * * *");
     expect(jobs.get("crm-purge-trash")?.schedule.split(/\s+/)[1]).toBe("1-4");
+  });
+
+  it("four every-minute sweeps run as one job (cron_consolidate)", async () => {
+    expect(jobs.get("crm-minute-sweeps")?.schedule).toBe("* * * * *");
+    for (const name of ["crm-computed-fields", "crm-response-target", "crm-rotation-waiting", "crm-absence-return"]) {
+      expect(jobs.has(name), name).toBe(false);
+    }
+    // the jobs that call pg_net (sent at commit) and the heavy ones stay apart
+    for (const name of ["crm-notifications", "crm-meeting-reminders", "crm-jobs-wake", "crm-process-outbox", "crm-lead-scores"]) {
+      expect(jobs.get(name)?.schedule, name).toBe("* * * * *");
+    }
+    const fn = await asAdmin(async (q) =>
+      (
+        await q<{ definer: boolean; anyone: boolean }>(
+          `select p.prosecdef as definer,
+                  has_function_privilege('authenticated', p.oid, 'execute')
+                    or has_function_privilege('anon', p.oid, 'execute')
+                    or has_function_privilege('service_role', p.oid, 'execute') as anyone
+             from pg_proc p where p.oid = 'app.run_minute_sweeps()'::regprocedure`,
+        )
+      ).rows[0],
+    );
+    expect(fn).toEqual({ definer: true, anyone: false });
+  });
+
+  it("the combined job runs every step, keeps a failing step apart and restores lock_timeout", async () => {
+    const owner = await createUser("sweeps");
+    const org = await createOrg(owner.id, "עסק סריקות");
+    // owned leads: the absence and rotation rows resolve ('taken' / resolved), the old response check expires
+    const absent = await insertLead(owner.id, org);
+    const rotation = await insertLead(owner.id, org);
+    const response = await insertLead(owner.id, org);
+    const client = new Client({ connectionString: TEST_DB_URL });
+    const warnings: string[] = [];
+    client.on("notice", (n) => warnings.push(`${n.severity}: ${n.message ?? ""}`));
+    await client.connect();
+    const seed = async () => {
+      await client.query(
+        `insert into app.absence_waiting_leads (lead_id, organization_id, absent_user_id, next_check_at)
+         values ($1, $2, $3, now() - interval '1 minute')`,
+        [absent, org, owner.id],
+      );
+      await client.query(
+        `insert into app.rotation_waiting_leads (lead_id, organization_id, next_check_at) values ($1, $2, now() - interval '1 minute')`,
+        [rotation, org],
+      );
+      await client.query(
+        `insert into app.lead_response_checks (lead_id, organization_id, owner_id, created_at, next_check_at)
+         values ($1, $2, $3, now() - interval '15 days', now() - interval '1 minute')
+         on conflict (lead_id) do update set resolved_at = null, outcome = null, created_at = excluded.created_at,
+                                             next_check_at = excluded.next_check_at`,
+        [response, org, owner.id],
+      );
+      // a stale computed state, first in the queue's order
+      await client.query(
+        `insert into public.computed_field_states (organization_id, object_type, generation, rows_generation, updated_at)
+         values ($1, 'lead', 1, 0, '2000-01-01') on conflict (organization_id, object_type)
+         do update set generation = 1, rows_generation = 0, job_id = null, updated_at = '2000-01-01'`,
+        [org],
+      );
+    };
+    const moved = async () =>
+      (
+        await client.query<{ absence: string | null; rotation: boolean; response: string | null; computed: boolean }>(
+          `select (select outcome from app.absence_waiting_leads where lead_id = $1) as absence,
+                  (select resolved_at is not null from app.rotation_waiting_leads where lead_id = $2) as rotation,
+                  (select outcome from app.lead_response_checks where lead_id = $3) as response,
+                  (select job_id is not null from public.computed_field_states where organization_id = $4 and object_type = 'lead') as computed`,
+          [absent, rotation, response, org],
+        )
+      ).rows[0];
+    try {
+      // everything below is rolled back
+      await client.query("begin");
+      await client.query("set local lock_timeout = '7s'");
+      await seed();
+      await client.query("select app.run_minute_sweeps()");
+      expect(await moved()).toEqual({ absence: "taken", rotation: true, response: "expired", computed: true });
+      expect(warnings.filter((w) => w.startsWith("WARNING"))).toEqual([]);
+      expect((await client.query<{ v: string }>("select current_setting('lock_timeout') as v")).rows[0].v).toBe("7s");
+      await client.query("rollback");
+
+      // one step that raises: a warning, and the other three still move their rows
+      await client.query("begin");
+      await seed();
+      await client.query(`create or replace function app.assign_waiting_rotation_leads() returns integer
+                          language plpgsql security definer set search_path = '' as $f$
+                          begin raise exception 'refused by the test' using errcode = 'P0001'; end $f$`);
+      await client.query("select app.run_minute_sweeps()");
+      expect(await moved()).toEqual({ absence: "taken", rotation: false, response: "expired", computed: true });
+      expect(warnings.filter((w) => w.startsWith("WARNING"))).toEqual(["WARNING: minute sweep assign_waiting_rotation_leads failed: P0001"]);
+      await client.query("rollback");
+    } finally {
+      await client.query("rollback").catch(() => undefined);
+      await client.end();
+    }
   });
 
   it("where pg_cron is installed, cron.job holds the migrations' schedules", async () => {
