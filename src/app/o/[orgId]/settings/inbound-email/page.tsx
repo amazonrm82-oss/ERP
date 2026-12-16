@@ -19,7 +19,8 @@ type Props = { params: Promise<{ orgId: string }> };
  * CAP-14: the business's lead intake address. An email to it (also one forwarded from another mailbox) makes or matches a
  * lead through the same intake as the web forms, with the source "אימייל". Owners and admins switch it on, off, or make a new
  * address that replaces the old one at once. The personal BCC address (EML-03) is on the account page.
- * Until the owner approves CAP-14 (app.email_lead_intake_on() is false) the page says "בקרוב" and shows no address.
+ * CAP-14 is on since the owner's approval (784) א; should its one switch (app.email_lead_intake_on()) ever be turned off by a
+ * migration, the page says "בקרוב" and shows no address.
  */
 export default async function InboundEmailPage({ params }: Props) {
   const { orgId } = await params;
@@ -70,6 +71,7 @@ export default async function InboundEmailPage({ params }: Props) {
           <p className="text-md text-ink-soft">
             אימייל שנשלח לכתובת הזו, או שמעבירים אליה מתיבה אחרת, נכנס למערכת כליד עם המקור &quot;אימייל&quot;, ומתחלק לנציגים כמו לידים מהטפסים.
             הנושא והטקסט נשמרים בליד, וקבצים מצורפים לא נשמרים. כשמעבירים אימייל של לקוח, הליד נפתח על הכתובת שב&quot;השב אל&quot; אם יש כזו.
+            אימייל של לקוח שכבר קיים במערכת מצורף אליו רק כשספק הדואר אימת את השולח; אחרת נרשמת אצלו פנייה חוזרת בלי תוכן האימייל.
           </p>
           {!inPlan ? (
             <p role="status" className="rounded-md bg-warning-soft px-3 py-2.5 text-sm text-warning">

@@ -52,9 +52,11 @@
 -- (`attachment_count`).
 --
 -- Independent review of this file (16 December 2026):
--- * CAP-14 has no owner approval yet: the intake path is DORMANT behind app.email_lead_intake_on(), which answers false;
---   only a migration changes it. While it is false an email to a leads- address is dropped and counted ('intake_closed'),
---   no intake address can be switched on or renewed (hint email_intake:closed), and the screen shows "בקרוב".
+-- * CAP-14 is approved (owner, 16 December 2026, answer (784) א: a new service-key use under hard rule 5's conditions; (785)
+--   א: plan key email_inbound from basic up). The intake path stays behind ONE switch, app.email_lead_intake_on(), which
+--   answers true; only a migration changes it. Were it false, an email to a leads- address would be dropped and counted
+--   ('intake_closed'), no intake address could be switched on or renewed (hint email_intake:closed), and the screen would
+--   show "בקרוב". Attachments are counted, never stored (storing them per ALLOWED_TYPES and the quota is a follow-up).
 -- * The provider's authentication verdict (SPF / DKIM / DMARC) reaches this function as p_sender_aligned (true only for a
 --   DMARC-aligned pass). BCC refuses an email that is not aligned ('unverified_sender', counted); a reply keeps it
 --   (token-based) and stores public.email_messages.sender_verified; intake stores it too, and attaches the email to an
@@ -196,13 +198,13 @@ $$;
 revoke all on function app.plan_key_defaults() from public, anon, authenticated;
 
 -- ----------------------------------------------------------------------------
--- CAP-14's switch: the lead intake address waits for the owner's approval. Only a migration changes this answer.
+-- CAP-14's switch: on since the owner's approval (784) א. Only a migration changes this answer.
 -- ----------------------------------------------------------------------------
 create or replace function app.email_lead_intake_on() returns boolean
 language sql stable
 set search_path = ''
 as $$
-  select false
+  select true
 $$;
 revoke all on function app.email_lead_intake_on() from public, anon, authenticated, service_role;
 
@@ -1038,7 +1040,7 @@ begin
     return jsonb_build_object('status', 'unknown_address');
   end if;
 
-  -- CAP-14 waits for the owner's approval: a leads- address takes nothing (counted)
+  -- CAP-14's switch: while it is off a leads- address takes nothing (counted)
   if v_route.kind = 'intake' and not app.email_lead_intake_on() then
     perform app.email_inbound_drop_note(v_route.organization_id, 'intake_closed');
     return jsonb_build_object('status', 'intake_closed');
@@ -1282,7 +1284,7 @@ grant execute on function public.email_reply_token_issue(uuid, uuid) to service_
 -- The addresses for the screens (authenticated definers)
 -- ----------------------------------------------------------------------------
 -- CAP-14: the intake address of the business, for owners and admins: {open, in_plan, active, local_part | null}; while the
--- intake waits for the owner's approval (app.email_lead_intake_on() false) the address is never shown
+-- intake switch is off (app.email_lead_intake_on() false) the address is never shown
 create or replace function public.email_intake_address(p_org uuid) returns jsonb
 language plpgsql stable security definer
 set search_path = ''
@@ -1324,7 +1326,7 @@ begin
   if not app.org_writable(p_org) then
     raise exception 'the organization is read-only' using errcode = 'P0001', hint = 'org:read_only';
   end if;
-  -- CAP-14 waits for the owner's approval: nothing is switched on or renewed meanwhile (switching off always works)
+  -- CAP-14's switch: while it is off nothing is switched on or renewed (switching off always works)
   if p_action <> 'off' and not app.email_lead_intake_on() then
     raise exception 'the lead intake address is not open yet' using errcode = 'P0001', hint = 'email_intake:closed';
   end if;

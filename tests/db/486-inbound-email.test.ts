@@ -13,8 +13,9 @@ type Answer = Record<string, unknown>;
  * CAP-14, EML-03, EML-04 (owner (524) ב; hard rule 5, wave 3 use (2)): inbound email through one service_role function,
  * public.email_inbound, after public.email_inbound_rate_take. The personal BCC address logs the person's own sent mail, proven
  * by the provider (DMARC-aligned), only on records the person may edit; a reply token stores the reply on the record of the
- * sent email's message. The intake address (CAP-14) waits for the owner's approval: app.email_lead_intake_on() answers false,
- * and its tests turn it on inside their own transaction only. Nothing crosses businesses; the plan key gates all three.
+ * sent email's message. The intake address (CAP-14, approved (784) א) makes or matches a lead through intake_submit; its one
+ * switch, app.email_lead_intake_on(), answers true, and one test turns it off inside its own transaction only to prove the
+ * closed path. Nothing crosses businesses; the plan key gates all three.
  */
 describe("inbound email (CAP-14, EML-03, EML-04)", () => {
   let owner: U, admin: U, member: U, viewer: U, outsider: U;
@@ -44,13 +45,16 @@ describe("inbound email (CAP-14, EML-03, EML-04)", () => {
     );
 
   /**
-   * Runs `fn` in ONE transaction (as the superuser) with CAP-14's switch turned on; `as` switches the role inside it. The
-   * switch's own body is put back before the commit, so nothing outside this transaction ever sees it on.
+   * Runs `fn` in ONE transaction (as the superuser); `as` switches the role inside it. With `intakeSwitch` set, CAP-14's switch
+   * answers that value inside this transaction only: its own body is put back before the commit, so nothing outside ever sees
+   * the change.
    */
-  const intakeOpen = <T>(fn: (q: Query, as: (who: "service" | "admin" | U) => Promise<void>) => Promise<T>) =>
+  const inOneTransaction = <T>(fn: (q: Query, as: (who: "service" | "admin" | U) => Promise<void>) => Promise<T>, intakeSwitch?: boolean) =>
     asAdmin(async (q) => {
       const def = (await q<{ d: string }>("select pg_get_functiondef('app.email_lead_intake_on()'::regprocedure) as d")).rows[0].d;
-      await q("create or replace function app.email_lead_intake_on() returns boolean language sql stable set search_path = '' as $$ select true $$");
+      if (intakeSwitch !== undefined) {
+        await q(`create or replace function app.email_lead_intake_on() returns boolean language sql stable set search_path = '' as $$ select ${intakeSwitch ? "true" : "false"} $$`);
+      }
       const as = async (who: "service" | "admin" | U) => {
         await q("reset role");
         if (who === "admin") return;
@@ -108,27 +112,57 @@ describe("inbound email (CAP-14, EML-03, EML-04)", () => {
     expect(lines).toEqual([{ organization_id: null, details: { day: "2001-02-03", count: 7 } }]);
   });
 
-  it("CAP-14 is dormant: no intake address is made or shown, and mail to a leads- address is dropped and counted", async () => {
-    expect(await asAdmin(async (q) => (await q<{ on: boolean }>("select app.email_lead_intake_on() as on")).rows[0].on)).toBe(false);
-    expect(await pgError(asUser(owner.id, (q) => q("select public.email_intake_address_set($1, 'on')", [org])))).toMatchObject({ hint: "email_intake:closed" });
-    expect(await pgError(asUser(owner.id, (q) => q("select public.email_intake_address_set($1, 'renew')", [org])))).toMatchObject({ hint: "email_intake:closed" });
-    // switching off always works
+  it("CAP-14 is live (784) א: the switch answers true, and owners and admins make, show, renew and switch off the address", async () => {
+    expect(await asAdmin(async (q) => (await q<{ on: boolean }>("select app.email_lead_intake_on() as on")).rows[0].on)).toBe(true);
+    const made = await asUser(owner.id, async (q) => (await q<{ r: Answer }>("select public.email_intake_address_set($1, 'on') as r", [org])).rows[0].r);
+    expect(made).toMatchObject({ open: true, in_plan: true, active: true });
+    expect(made.local_part).toMatch(/^leads-[0-9a-f]{32}$/);
+    const shown = await asUser(admin.id, async (q) => (await q<{ r: Answer }>("select public.email_intake_address($1) as r", [org])).rows[0].r);
+    expect(shown).toEqual(made);
+    const local = made.local_part as string;
+    expect(await inbound(local, { id: mid(), from: { address: "live@cust.example", name: "ליד חי" }, subject: "שלום" })).toEqual({ status: "stored" });
+    expect(await asAdmin((q) => count(q, "select 1 from public.leads where organization_id = $1 and email = 'live@cust.example'", [org]))).toBe(1);
     await asUser(owner.id, (q) => q("select public.email_intake_address_set($1, 'off')", [org]));
-    // an address that exists (made while it was open) is never shown, and takes nothing
-    const local = `leads-${createHash("md5").update(`dormant-${next()}`).digest("hex")}`;
-    await asAdmin((q) => q("insert into app.email_inbound_addresses (local_part, organization_id, kind) values ($1, $2, 'intake') on conflict (organization_id) where kind = 'intake' do update set local_part = excluded.local_part, active = true", [local, org]));
-    const shown = await asUser(owner.id, async (q) => (await q<{ r: Answer }>("select public.email_intake_address($1) as r", [org])).rows[0].r);
-    expect(shown).toMatchObject({ open: false, active: false, local_part: null });
-    const before = await drops(org, "intake_closed");
-    expect(await inbound(local, { id: mid(), from: { address: "lead@cust.example" }, subject: "שלום" })).toEqual({ status: "intake_closed" });
-    expect(await drops(org, "intake_closed")).toBe(before + 1);
-    expect(await asAdmin((q) => count(q, "select 1 from public.leads where organization_id = $1 and email = 'lead@cust.example'", [org]))).toBe(0);
-    expect(await asAdmin((q) => count(q, "select 1 from public.forms where organization_id = $1 and kind = 'email'", [org]))).toBe(0);
-    await asAdmin((q) => q("update app.email_inbound_addresses set active = false where organization_id = $1 and kind = 'intake'", [org]));
+    const off = await asUser(owner.id, async (q) => (await q<{ r: Answer }>("select public.email_intake_address($1) as r", [org])).rows[0].r);
+    expect(off).toMatchObject({ open: true, active: false, local_part: null });
+    expect(await inbound(local, { id: mid(), from: { address: "live@cust.example" } })).toEqual({ status: "unknown_address" });
   });
 
-  it("CAP-14 (switch on in its transaction): a new lead (Reply-To first); an unproven sender never attaches to an existing record", async () => {
-    const result = await intakeOpen(async (q, as) => {
+  it("the switch: turned off (inside one transaction only), no address is made or shown and a leads- address takes nothing (counted)", async () => {
+    const leads = await inOneTransaction(async (q, as) => {
+      const one = async <R extends Answer>(sql: string, params: unknown[] = []) => (await q<R>(sql, params)).rows[0];
+      await as("admin");
+      expect((await one<{ on: boolean }>("select app.email_lead_intake_on() as on")).on).toBe(false);
+      // an address that exists is never shown while the switch is off
+      const local = `leads-${createHash("md5").update(`closed-${next()}`).digest("hex")}`;
+      await q("insert into app.email_inbound_addresses (local_part, organization_id, kind) values ($1, $2, 'intake') on conflict (organization_id) where kind = 'intake' do update set local_part = excluded.local_part, active = true", [local, org]);
+      await as(owner);
+      expect((await one<{ r: Answer }>("select public.email_intake_address($1) as r", [org])).r).toMatchObject({ open: false, active: false, local_part: null });
+      for (const action of ["on", "renew"]) {
+        await q("savepoint s");
+        const hint = await q("select public.email_intake_address_set($1, $2)", [org, action]).then(() => null, (e: { hint?: string }) => e.hint);
+        await q("rollback to savepoint s");
+        expect(hint).toBe("email_intake:closed");
+      }
+      // switching off always works
+      await q("select public.email_intake_address_set($1, 'off')", [org]);
+      await as("admin");
+      await q("update app.email_inbound_addresses set active = true where organization_id = $1 and kind = 'intake'", [org]);
+      const before = (await one<{ n: number }>("select coalesce(sum(intake_closed), 0)::int as n from app.email_inbound_drop_days where organization_id = $1", [org])).n;
+      await as("service");
+      expect((await one<{ r: Answer }>("select public.email_inbound('fake', $1, $2, true) as r", [local, JSON.stringify({ id: mid(), from: { address: "closed@cust.example" } })])).r).toEqual({ status: "intake_closed" });
+      await as("admin");
+      expect((await one<{ n: number }>("select coalesce(sum(intake_closed), 0)::int as n from app.email_inbound_drop_days where organization_id = $1", [org])).n).toBe(before + 1);
+      await q("update app.email_inbound_addresses set active = false where organization_id = $1 and kind = 'intake'", [org]);
+      return count(q, "select 1 from public.leads where organization_id = $1 and email = 'closed@cust.example'", [org]);
+    }, false);
+    expect(leads).toBe(0);
+    // outside that transaction the switch is on again
+    expect(await asAdmin(async (q) => (await q<{ on: boolean }>("select app.email_lead_intake_on() as on")).rows[0].on)).toBe(true);
+  });
+
+  it("CAP-14: a new lead (Reply-To first); an unproven sender never attaches to an existing record", async () => {
+    const result = await inOneTransaction(async (q, as) => {
       const one = async <R extends Answer>(sql: string, params: unknown[] = []) => (await q<R>(sql, params)).rows[0];
       const send = async (local: string, email: Answer, aligned: boolean) => {
         await as("service");
@@ -233,8 +267,7 @@ describe("inbound email (CAP-14, EML-03, EML-04)", () => {
       await q("update app.email_inbound_addresses set active = false where organization_id = $1 and kind = 'intake'", [org]);
       return lead.id;
     });
-    // the switch is back to its own body: closed for everyone else
-    expect(await asAdmin(async (q) => (await q<{ on: boolean }>("select app.email_lead_intake_on() as on")).rows[0].on)).toBe(false);
+    // the switch keeps its own body
     // a reader of the record reads the text; another business's people do not; no client writes it
     expect(await asUser(owner.id, (q) => count(q, "select 1 from public.email_messages where lead_id = $1", [result]))).toBe(3);
     expect(await asUser(outsider.id, (q) => count(q, "select 1 from public.email_messages where lead_id = $1", [result]))).toBe(0);
