@@ -18,17 +18,38 @@
 -- * app.ad_events (no grants): one row per business, platform, mapping target and record, so each event goes ONCE. Made by
 --   AFTER triggers on leads (status) and deals (stage, won) only while the business holds the key, has conversions_on, a
 --   live connected account of that platform and an active mapping; Meta only for a lead with `meta_lead_id` (CAP-11),
---   Google only for a lead with `gclid` (CAP-02 / ADS-01); a deal's event uses the lead it was converted from.
+--   Google only for a lead with `gclid` (CAP-02 / ADS-01); a deal's event uses the lead it was converted from. convert_lead
+--   makes the deal before it sets leads.converted_deal_id, so the conversion itself (trigger leads_ad_events_convert) also
+--   queues the deal's current stage and, when it is won, its won event; the once-row dedupes them against the deal's own.
 -- * The worker calls only public.ad_event_claim / ad_event_record and public.ad_spend_claim / ad_spend_record (service_role,
 --   the job's live lease). The claim judges everything again and answers the platform's identifier, SHA-256 of the
 --   normalized email and phone (never the address itself, never a name), the event name, its time, the deal's amount and
 --   the account's sealed token. Consent: an address the business blocked or that opted out (app.consent_suppressed on email,
---   sms or whatsapp; null = cannot check) refuses the whole event (lead's choice: an opted-out person is never reported).
+--   sms, whatsapp and phone, the blocklist's 'all' entries included; null = cannot check), or a withdrawn or erasure-blocked
+--   consent on the lead's own record on any channel, refuses the whole event (lead's choice: an opted-out person is never
+--   reported). A lead with no email and no phone goes with its platform identifier only, under the same record check.
+-- * Sensitive mode (PRV-05, review of 16 December 2026): while org_privacy_settings.sensitive_mode is on nothing is queued
+--   (app.ad_conversions_on), a queued event is refused `sensitive_mode` by the claim, and switching conversions_on on or
+--   adding / switching on a mapping is refused (hint ads:sensitive_mode). The spend pull carries no personal data and goes on.
+-- * Never business-typed free text: a lead marked not relevant goes with the fixed stage code 'disqualified', never the
+--   reason's text. The event name is the business's own mapping (closed ASCII shape), never a record's value.
+-- * Account binding (CAP-11's page-ownership rule): integrations.verified_at (server only) is set only by the worker after a
+--   successful provider call with the connection's own token (ad_event_record 'sent', ad_spend_record 'pulled'). One VERIFIED
+--   live connection per provider and account across businesses (unique index integrations_ads_account_verified); a
+--   connection to an account another business holds verified is refused (hint ads:account_taken) and, if it already exists,
+--   is skipped by app.ad_account (it neither sends nor pulls); a connection that loses the race is marked
+--   last_error_code 'account_taken'. The connect screen counts 5 tries per person in 10 minutes
+--   (public.ad_account_connect_try) before it asks the provider.
 -- * public.ad_spend_days: the pulled spend per platform, campaign and day (server-written; read by app.can_view_costs, the
 --   rule of SEG-03's costs). Kept apart from SEG-03's person-entered public.campaign_costs, which stays as it is.
+-- * Pulls (pg_cron 'crm-ad-spend-pull', hourly, from 06:00 in the business zone): each of the last 7 days that has no done
+--   pull is pulled; D-1..D-3 are pulled again once a business day for late changes, and a pull of a day replaces its stored
+--   figures (a campaign that is no longer in the answer goes to 0); a failed or refused pull is tried again after 1, 2, 4 ..
+--   up to 24 hours; at most 200 pulls queued a run. Each run first ends events and pulls whose job ended (job_ended).
 -- * public.report_ad_performance (ADS-04 + ADS-06): owners and admins, the plan key; per campaign: leads, relevant leads,
 --   won deals, revenue, pulled cost, cost per lead / relevant lead / deal, ROI; per campaign and ad: the quality counts.
---   Report key `ad_performance` in public.log_export.
+--   Report key `ad_performance` in public.log_export. At most 3,660 days (22023 hint report:range); the spend meets the
+--   leads through one hash join on the campaign key (test 489's bulk measure).
 -- * app.settings `ads_fake` = 'on' is the database's side of the fake provider (never set by a migration).
 --
 -- New check constraints are added NOT VALID here and validated in 021518 (RVW-136). No destructive statements, no row
@@ -165,8 +186,28 @@ begin
 end;
 $$;
 
--- A new ad account connection: its account id's shape, the plan key, and one per provider and business. Definer (it counts
--- the business's connections under a lock); every writer, the outsider guard first (RVW-23).
+-- Whether another connection (any business) holds the ad account VERIFIED and live. Definer: it reads other businesses'
+-- rows and answers only true or false. Locks the account for the rest of the transaction, so two never both pass.
+create or replace function app.ad_account_taken(p_provider text, p_external text, p_self uuid) returns boolean
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+begin
+  if p_external is null then
+    return false;
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('ad_account:' || p_provider || ':' || p_external, 0));
+  return exists (select 1 from public.integrations i
+                  where i.provider = p_provider and i.external_id = p_external
+                    and i.status in ('connected', 'error') and i.verified_at is not null
+                    and i.id is distinct from p_self);
+end;
+$$;
+revoke all on function app.ad_account_taken(text, text, uuid) from public, anon, authenticated, service_role;
+
+-- A new ad account connection: its account id's shape, the plan key, and one per provider and business; and, for every
+-- writer, never an account another connection holds verified (CAP-11's rule): on insert, on going live and on being
+-- verified. Definer (it counts the business's connections under a lock); the outsider guard first (RVW-23).
 create or replace function app.integrations_ads_check() returns trigger
 language plpgsql volatile security definer
 set search_path = ''
@@ -179,27 +220,40 @@ begin
   if auth.uid() is not null and not (app.is_admin(new.organization_id) and app.org_writable(new.organization_id)) then
     return new;
   end if;
-  if new.provider = 'meta_ads' and (new.external_id is null or new.external_id !~ '^[0-9]{1,40}$') then
-    raise exception 'a Meta ad account id is digits' using errcode = 'P0001', hint = 'integration:ad_account';
+  if tg_op = 'INSERT' then
+    if new.provider = 'meta_ads' and (new.external_id is null or new.external_id !~ '^[0-9]{1,40}$') then
+      raise exception 'a Meta ad account id is digits' using errcode = 'P0001', hint = 'integration:ad_account';
+    end if;
+    if new.provider = 'google_ads' and (new.external_id is null or new.external_id !~ '^[0-9]{10}$') then
+      raise exception 'a Google Ads customer id is 10 digits' using errcode = 'P0001', hint = 'integration:ad_account';
+    end if;
+    if not app.org_has_feature(new.organization_id, 'ad_platforms') then
+      raise exception 'ad platforms are not included in this plan' using errcode = 'P0001', hint = 'feature:ad_platforms';
+    end if;
+    perform pg_advisory_xact_lock(hashtextextended('ad_accounts:' || new.organization_id::text, 0));
+    if exists (select 1 from public.integrations i
+                where i.organization_id = new.organization_id and i.provider = new.provider and i.id <> new.id) then
+      raise exception 'one ad account of each platform' using errcode = 'P0001', hint = 'integration:ads_one';
+    end if;
   end if;
-  if new.provider = 'google_ads' and (new.external_id is null or new.external_id !~ '^[0-9]{10}$') then
-    raise exception 'a Google Ads customer id is 10 digits' using errcode = 'P0001', hint = 'integration:ad_account';
-  end if;
-  if not app.org_has_feature(new.organization_id, 'ad_platforms') then
-    raise exception 'ad platforms are not included in this plan' using errcode = 'P0001', hint = 'feature:ad_platforms';
-  end if;
-  perform pg_advisory_xact_lock(hashtextextended('ad_accounts:' || new.organization_id::text, 0));
-  if exists (select 1 from public.integrations i
-              where i.organization_id = new.organization_id and i.provider = new.provider and i.id <> new.id) then
-    raise exception 'one ad account of each platform' using errcode = 'P0001', hint = 'integration:ads_one';
+  if (tg_op = 'INSERT'
+      or (new.status in ('connected', 'error') and new.status is distinct from old.status)
+      or (new.verified_at is not null and old.verified_at is null))
+     and app.ad_account_taken(new.provider, new.external_id, new.id) then
+    raise exception 'this ad account is connected to another business' using errcode = 'P0001', hint = 'ads:account_taken';
   end if;
   return new;
 end;
 $$;
 revoke all on function app.integrations_ads_check() from public, anon, authenticated, service_role;
 
-create or replace trigger integrations_ads_check before insert on public.integrations
+create or replace trigger integrations_ads_check before insert or update of status, verified_at on public.integrations
   for each row execute function app.integrations_ads_check();
+
+-- CAP-11's rule for ad accounts: one VERIFIED live connection per provider and account across businesses
+create unique index if not exists integrations_ads_account_verified
+  on public.integrations (provider, external_id)
+  where provider in ('meta_ads', 'google_ads') and status in ('connected', 'error') and verified_at is not null;
 
 -- the platform of an ads provider code
 create or replace function app.ad_platform_of(p_provider text) returns text
@@ -208,7 +262,8 @@ set search_path = ''
 as $$ select case p_provider when 'meta_ads' then 'meta' when 'google_ads' then 'google' end $$;
 revoke all on function app.ad_platform_of(text) from public, anon, authenticated, service_role;
 
--- the business's live connected account of a platform with a stored token (null = none)
+-- the business's live connected account of a platform with a stored token (null = none); never one whose account another
+-- connection holds verified (CAP-11's rule: an unverified claim neither sends nor pulls)
 create or replace function app.ad_account(p_org uuid, p_platform text) returns uuid
 language sql stable security definer
 set search_path = ''
@@ -219,10 +274,78 @@ as $$
      and i.provider = case p_platform when 'meta' then 'meta_ads' when 'google' then 'google_ads' end
      and i.status in ('connected', 'error') and i.secret_set_at is not null
      and exists (select 1 from app.integration_secrets s where s.organization_id = i.organization_id and s.integration_id = i.id)
+     and not exists (select 1 from public.integrations o
+                      where o.provider = i.provider and o.external_id = i.external_id and o.id <> i.id
+                        and o.status in ('connected', 'error') and o.verified_at is not null)
    order by i.created_at, i.id
    limit 1
 $$;
 revoke all on function app.ad_account(uuid, text) from public, anon, authenticated, service_role;
+
+-- Marks a connection verified after a successful provider call with its own token (the worker's record functions only).
+-- Lost the race to another business: marked last_error_code 'account_taken', never verified. Never raises but a lock
+-- conflict (40P01, 40001, 55P03 are raised again so the job tries again).
+create or replace function app.ad_account_verify(p_org uuid, p_integration uuid) returns void
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_int public.integrations;
+begin
+  select * into v_int from public.integrations i where i.organization_id = p_org and i.id = p_integration for update;
+  if v_int.id is null or v_int.verified_at is not null or v_int.status not in ('connected', 'error') then
+    return;
+  end if;
+  if app.ad_account_taken(v_int.provider, v_int.external_id, v_int.id) then
+    update public.integrations i set last_error_code = 'account_taken', last_error_at = now() where i.id = v_int.id;
+    return;
+  end if;
+  update public.integrations i
+     set verified_at = now(),
+         last_error_code = case when i.last_error_code = 'account_taken' then null else i.last_error_code end
+   where i.id = v_int.id;
+exception when others then
+  if sqlstate in ('40P01', '40001', '55P03') then
+    raise;
+  end if;
+  raise warning 'ad account not verified (%)', sqlstate;
+end;
+$$;
+revoke all on function app.ad_account_verify(uuid, uuid) from public, anon, authenticated, service_role;
+
+-- 5 connection tries per person in 10 minutes, counted before the provider is asked (owners and admins of a writable
+-- business). The table holds one row per person, so it never grows past the people. Over = hint ads:connect_rate.
+create table if not exists app.ad_connect_tries (
+  user_id      uuid primary key references auth.users (id) on delete cascade,
+  window_start timestamptz not null,
+  tries        integer not null check (tries >= 0)
+);
+alter table app.ad_connect_tries enable row level security;
+revoke all on app.ad_connect_tries from public, anon, authenticated, service_role;
+
+create or replace function public.ad_account_connect_try(p_org uuid) returns void
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_tries integer;
+begin
+  if p_org is null or auth.uid() is null or not (app.is_admin(p_org) and app.org_writable(p_org)) then
+    raise exception 'only owners and admins of a writable business connect an ad account' using errcode = '42501';
+  end if;
+  insert into app.ad_connect_tries as t (user_id, window_start, tries)
+  values (auth.uid(), now(), 1)
+  on conflict (user_id) do update
+    set window_start = case when t.window_start < now() - interval '10 minutes' then now() else t.window_start end,
+        tries = case when t.window_start < now() - interval '10 minutes' then 1 else t.tries + 1 end
+  returning tries into v_tries;
+  if v_tries > 5 then
+    raise exception 'too many connection tries' using errcode = 'P0001', hint = 'ads:connect_rate';
+  end if;
+end;
+$$;
+revoke all on function public.ad_account_connect_try(uuid) from public, anon;
+grant execute on function public.ad_account_connect_try(uuid) to authenticated;
 
 -- the database's side of the provider: only the fake exists, and only while app.settings `ads_fake` is 'on' (set by hand
 -- in tests and on local stacks; never by a migration). A real adapter redefines this with its own switch.
@@ -294,6 +417,10 @@ begin
       or (new.spend_on and (tg_op = 'INSERT' or not old.spend_on)))
      and not app.org_has_feature(new.organization_id, 'ad_platforms') then
     raise exception 'ad platforms are not included in this plan' using errcode = 'P0001', hint = 'feature:ad_platforms';
+  end if;
+  -- PRV-05: no conversion events leave a business in sensitive mode (the spend pull carries no personal data)
+  if new.conversions_on and (tg_op = 'INSERT' or not old.conversions_on) and app.org_sensitive_mode(new.organization_id) then
+    raise exception 'the business is in sensitive mode' using errcode = 'P0001', hint = 'ads:sensitive_mode';
   end if;
   return new;
 end;
@@ -393,6 +520,10 @@ begin
      and not app.org_has_feature(new.organization_id, 'ad_platforms') then
     raise exception 'ad platforms are not included in this plan' using errcode = 'P0001', hint = 'feature:ad_platforms';
   end if;
+  -- PRV-05: no new or switched-on mapping while the business is in sensitive mode
+  if new.is_active and (tg_op = 'INSERT' or not old.is_active) and app.org_sensitive_mode(new.organization_id) then
+    raise exception 'the business is in sensitive mode' using errcode = 'P0001', hint = 'ads:sensitive_mode';
+  end if;
   if tg_op = 'INSERT' then
     if (new.trigger_kind = 'lead_status' and new.status_id is null) or (new.trigger_kind = 'deal_stage' and new.stage_id is null) then
       raise exception 'a mapping names its status or stage' using errcode = 'P0001', hint = 'ad_mapping:target';
@@ -422,6 +553,8 @@ create table if not exists app.ad_events (
   target_id        uuid,
   lead_id          uuid not null,
   deal_id          uuid,
+  -- the connection the claim answered (the record marks it verified after a send)
+  integration_id   uuid,
   event_name       text not null,
   occurred_at      timestamptz not null,
   state            text not null default 'queued',
@@ -435,13 +568,15 @@ create table if not exists app.ad_events (
   constraint ad_events_state check (state in ('queued', 'sent', 'refused', 'failed')),
   constraint ad_events_code check (code is null or code ~ '^[a-z_]{1,40}$'),
   foreign key (organization_id, lead_id) references public.leads (organization_id, id) on delete cascade,
-  foreign key (organization_id, deal_id) references public.deals (organization_id, id) on delete cascade
+  foreign key (organization_id, deal_id) references public.deals (organization_id, id) on delete cascade,
+  foreign key (organization_id, integration_id) references public.integrations (organization_id, id) on delete set null (integration_id)
 );
 -- once per platform, kind, target and record (a deal's events by the deal, a lead's by the lead)
 create unique index if not exists ad_events_once on app.ad_events
   (organization_id, platform, trigger_kind, coalesce(target_id, '00000000-0000-0000-0000-000000000000'::uuid), coalesce(deal_id, lead_id));
 create index if not exists ad_events_lead_idx on app.ad_events (organization_id, lead_id);
 create index if not exists ad_events_deal_idx on app.ad_events (organization_id, deal_id);
+create index if not exists ad_events_integration_idx on app.ad_events (organization_id, integration_id);
 create index if not exists ad_events_queued_idx on app.ad_events (created_at) where state = 'queued';
 create index if not exists ad_events_done_idx on app.ad_events (done_at) where done_at is not null;
 alter table app.ad_events enable row level security;
@@ -484,13 +619,17 @@ do $$
 begin
   if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'ad_spend_days'
                    and policyname = 'ad_spend_days_select') then
+    -- the caller's businesses where they may see costs, computed once per statement (OPS-09's set), never per row: a
+    -- report reads tens of thousands of spend rows (test 489's bulk measure)
     create policy ad_spend_days_select on public.ad_spend_days for select to authenticated
-      using (app.is_member(organization_id) and app.can_view_costs(organization_id));
+      using (organization_id in (select r.organization_id from app.my_record_orgs() r
+                                  where r.is_member and app.can_view_costs(r.organization_id)));
   end if;
 end;
 $$;
 
--- one pull per connection and day (no grants)
+-- the pulls of a connection's days: several per day (a failure is tried again, D-1..D-3 again for late changes), at most
+-- one queued at a time (no grants)
 create table if not exists app.ad_spend_pulls (
   id               uuid primary key default gen_random_uuid(),
   organization_id  uuid not null references public.organizations (id) on delete cascade,
@@ -506,10 +645,13 @@ create table if not exists app.ad_spend_pulls (
   constraint ad_spend_pulls_platform check (platform in ('meta', 'google')),
   constraint ad_spend_pulls_state check (state in ('queued', 'done', 'refused', 'failed')),
   constraint ad_spend_pulls_code check (code is null or code ~ '^[a-z_]{1,40}$'),
-  unique (organization_id, integration_id, day),
   foreign key (organization_id, integration_id) references public.integrations (organization_id, id) on delete cascade
 );
 create index if not exists ad_spend_pulls_queued_idx on app.ad_spend_pulls (created_at) where state = 'queued';
+create unique index if not exists ad_spend_pulls_one_queued on app.ad_spend_pulls (organization_id, integration_id, day)
+  where state = 'queued';
+create index if not exists ad_spend_pulls_day_idx on app.ad_spend_pulls (organization_id, integration_id, day, created_at);
+
 create index if not exists ad_spend_pulls_done_idx on app.ad_spend_pulls (done_at) where done_at is not null;
 alter table app.ad_spend_pulls enable row level security;
 revoke all on app.ad_spend_pulls from public, anon, authenticated, service_role;
@@ -920,13 +1062,14 @@ end;
 $$;
 revoke all on function app.ad_event_queue(uuid, public.ad_event_mappings, uuid, uuid) from public, anon, authenticated, service_role;
 
--- is the business sending conversion events now (the key and its switch)
+-- is the business sending conversion events now (the key and its switch, and never in sensitive mode: PRV-05)
 create or replace function app.ad_conversions_on(p_org uuid) returns boolean
 language sql stable security definer
 set search_path = ''
 as $$
   select app.org_has_feature(p_org, 'ad_platforms')
      and coalesce((select s.conversions_on from public.ad_platform_settings s where s.organization_id = p_org), false)
+     and not app.org_sensitive_mode(p_org)
 $$;
 revoke all on function app.ad_conversions_on(uuid) from public, anon, authenticated, service_role;
 
@@ -1031,6 +1174,66 @@ end;
 $$;
 revoke all on function app.ad_events_deal() from public, anon, authenticated, service_role;
 
+-- AFTER a lead's converted_deal_id is set: convert_lead makes the deal BEFORE it sets the link, so the deal's own triggers
+-- found no lead. Queues the deal's current stage and, when it is won now, its won event, for the deal's first lead (the
+-- rule of app.ad_events_deal); the once-row dedupes against anything already queued. Never fails the conversion.
+create or replace function app.ad_events_lead_converted() returns trigger
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_deal public.deals;
+  v_first uuid;
+  v_mapping public.ad_event_mappings;
+begin
+  if new.converted_deal_id is null or new.deleted_at is not null or (new.meta_lead_id is null and new.gclid is null) then
+    return null;
+  end if;
+  if not exists (select 1 from public.ad_event_mappings m
+                  where m.organization_id = new.organization_id and m.is_active
+                    and m.trigger_kind in ('deal_stage', 'deal_won')) then
+    return null;
+  end if;
+  begin
+    if not app.ad_conversions_on(new.organization_id) then
+      return null;
+    end if;
+    select * into v_deal from public.deals d where d.organization_id = new.organization_id and d.id = new.converted_deal_id;
+    if v_deal.id is null or v_deal.deleted_at is not null then
+      return null;
+    end if;
+    select l.id into v_first from public.leads l
+     where l.organization_id = new.organization_id and l.converted_deal_id = v_deal.id
+       and (l.meta_lead_id is not null or l.gclid is not null)
+     order by l.converted_at nulls last, l.id
+     limit 1;
+    if v_first is distinct from new.id then
+      return null;
+    end if;
+    for v_mapping in
+      select * from public.ad_event_mappings m
+       where m.organization_id = new.organization_id and m.is_active
+         and ((m.trigger_kind = 'deal_stage' and m.stage_id = v_deal.stage_id)
+              or (m.trigger_kind = 'deal_won' and v_deal.status = 'won'))
+       order by m.platform, m.id
+    loop
+      perform app.ad_event_queue(new.organization_id, v_mapping, new.id, v_deal.id);
+    end loop;
+  exception when others then
+    if sqlstate in ('40P01', '40001', '55P03') then
+      raise;
+    end if;
+    raise warning 'ad event not queued for converted lead % (%)', new.id, sqlstate;
+  end;
+  return null;
+end;
+$$;
+revoke all on function app.ad_events_lead_converted() from public, anon, authenticated, service_role;
+
+create or replace trigger leads_ad_events_convert after update of converted_deal_id on public.leads
+  for each row when (new.converted_deal_id is not null and old.converted_deal_id is distinct from new.converted_deal_id)
+  execute function app.ad_events_lead_converted();
+
 create or replace trigger deals_ad_events_insert after insert on public.deals
   for each row execute function app.ad_events_deal();
 create or replace trigger deals_ad_events_update after update of stage_id, status on public.deals
@@ -1082,6 +1285,10 @@ begin
   if not app.org_has_feature(p_event.organization_id, 'ad_platforms') then
     return 'feature_off';
   end if;
+  -- PRV-05: sending pauses while the business is in sensitive mode
+  if app.org_sensitive_mode(p_event.organization_id) then
+    return 'sensitive_mode';
+  end if;
   if not app.ad_conversions_on(p_event.organization_id) then
     return 'off';
   end if;
@@ -1114,7 +1321,8 @@ begin
   if app.ad_account(p_event.organization_id, p_event.platform) is null then
     return 'connection';
   end if;
-  -- an address the business blocked, or that opted out, on any channel: the person is never reported (null = cannot check)
+  -- an address the business blocked, or that opted out, on any channel: the person is never reported (null = cannot check).
+  -- app.consent_suppressed reads the blocklist's 'all' entries beside the channel's own.
   v_email := nullif(lower(btrim(v_lead.email)), '');
   v_phone := nullif(v_lead.phone_e164, '');
   if v_email is not null and coalesce(app.consent_suppressed(p_event.organization_id, 'email', v_email), true) then
@@ -1122,7 +1330,13 @@ begin
   end if;
   if v_phone is not null
      and (coalesce(app.consent_suppressed(p_event.organization_id, 'sms', v_phone), true)
-          or coalesce(app.consent_suppressed(p_event.organization_id, 'whatsapp', v_phone), true)) then
+          or coalesce(app.consent_suppressed(p_event.organization_id, 'whatsapp', v_phone), true)
+          or coalesce(app.consent_suppressed(p_event.organization_id, 'phone', v_phone), true)) then
+    return 'consent';
+  end if;
+  -- the lead's own record, on any channel (also a lead with no address, which goes with its platform identifier only)
+  if exists (select 1 from unnest(array['email', 'sms', 'whatsapp', 'phone']) c(channel)
+              where app.consent_state_of(p_event.organization_id, c.channel, null, v_lead.id, null) in ('out', 'blocked')) then
     return 'consent';
   end if;
   return null;
@@ -1176,7 +1390,7 @@ begin
     select d.amount_agorot into v_value from public.deals d
      where d.organization_id = v_event.organization_id and d.id = v_event.deal_id;
   end if;
-  update app.ad_events e set lease_id = p_lease where e.id = v_event.id;
+  update app.ad_events e set lease_id = p_lease, integration_id = v_account where e.id = v_event.id;
   return jsonb_build_object(
     'event_id', v_event.id,
     'platform', v_event.platform,
@@ -1187,9 +1401,9 @@ begin
     'phone_sha256', app.ad_hash(nullif(ltrim(coalesce(v_lead.phone_e164, ''), '+'), '')),
     'value_agorot', v_value,
     'currency', 'ILS',
-    -- ADS-05: the reason a lead was marked not relevant travels as the event's stage (the managed list's name)
-    'stage', case when v_event.trigger_kind = 'lead_disqualified'
-                  then nullif(left(btrim(coalesce(v_lead.disqualify_reason, '')), 100), '') end,
+    -- ADS-05: a lead marked not relevant goes with the fixed stage code 'disqualified', never the reason's text (the
+    -- managed list's names are typed by the business)
+    'stage', case when v_event.trigger_kind = 'lead_disqualified' then 'disqualified' end,
     'integration_id', v_account,
     'external_id', v_external,
     'secret', v_secret);
@@ -1223,6 +1437,10 @@ begin
   end if;
   if p_outcome = 'sent' then
     update app.ad_events e set state = 'sent', code = null, done_at = now() where e.id = v_event.id;
+    -- the platform took the event with this connection's token: the account is proven
+    if v_event.integration_id is not null then
+      perform app.ad_account_verify(v_event.organization_id, v_event.integration_id);
+    end if;
     return jsonb_build_object('status', 'sent');
   elsif p_outcome = 'failed' then
     v_code := case when p_code ~ '^[a-z_]{1,40}$' then p_code else 'provider' end;
@@ -1372,7 +1590,15 @@ begin
       set campaign_name = excluded.campaign_name, cost_agorot = excluded.cost_agorot,
           integration_id = excluded.integration_id, updated_at = now();
     get diagnostics v_n = row_count;
+    -- a pull of a day replaces its figures: a campaign no longer in the answer goes to 0 (never a row removal)
+    update public.ad_spend_days a set cost_agorot = 0, updated_at = now()
+     where a.organization_id = v_pull.organization_id and a.platform = v_pull.platform and a.day = v_pull.day
+       and a.cost_agorot <> 0
+       and not exists (select 1 from jsonb_array_elements(p_rows) r where r ->> 'campaign_ref' = a.campaign_ref);
     update app.ad_spend_pulls p set state = 'done', code = null, rows_kept = v_n, done_at = now() where p.id = v_pull.id;
+    -- the platform answered with this connection's token: the account is proven
+    perform app.ad_account_verify(v_pull.organization_id, v_pull.integration_id);
+
     return jsonb_build_object('status', 'done', 'rows', v_n);
   elsif p_outcome = 'failed' then
     v_code := case when p_code ~ '^[a-z_]{1,40}$' then p_code else 'provider' end;
@@ -1391,54 +1617,104 @@ $$;
 revoke all on function public.ad_spend_record(uuid, uuid, text, jsonb, text) from public, anon, authenticated;
 grant execute on function public.ad_spend_record(uuid, uuid, text, jsonb, text) to service_role;
 
--- pg_cron 'crm-ad-spend-pull': yesterday's spend (the business's day) of every live connected account of a writable
--- business with the key and spend_on, only while a worker asked for the kind in the last day; 500 a run. It also ends
--- events and pulls whose job ended without them (job_ended).
-create or replace function app.queue_ad_spend_pulls(p_limit integer default 500) returns integer
+-- Ends events and pulls whose job ended without them (job_ended), so a pull's day can be pulled again and the settings
+-- screen's counts settle. Run first by every pg_cron 'crm-ad-spend-pull' (hourly), whether or not a worker asked.
+create or replace function app.sweep_ad_jobs() returns integer
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_events integer;
+  v_pulls integer;
+begin
+  update app.ad_events e set state = 'failed', code = 'job_ended', done_at = now()
+   where e.state = 'queued' and e.created_at < now() - interval '1 hour'
+     and not exists (select 1 from app.jobs j where j.id = e.job_id and j.status in ('queued', 'running', 'failed'));
+  get diagnostics v_events = row_count;
+  update app.ad_spend_pulls p set state = 'failed', code = 'job_ended', done_at = now()
+   where p.state = 'queued' and p.created_at < now() - interval '1 hour'
+     and not exists (select 1 from app.jobs j where j.id = p.job_id and j.status in ('queued', 'running', 'failed'));
+  get diagnostics v_pulls = row_count;
+  return v_events + v_pulls;
+end;
+$$;
+revoke all on function app.sweep_ad_jobs() from public, anon, authenticated, service_role;
+
+-- pg_cron 'crm-ad-spend-pull' (hourly but 00 and 02 UTC): first app.sweep_ad_jobs(); then, for every live connected account of a writable business with the key and spend_on,
+-- from 06:00 in the business zone, only while a worker asked for the kind in the last day, each of the last 7 days
+-- (D-1..D-7 in the business zone) that needs a pull and has none queued:
+--   * D-1..D-3: no pull of it ended done today (the business's day), so each is pulled once a day for 3 days (late changes);
+--   * D-4..D-7: no pull of it ever ended done (a missed day);
+--   * after failed or refused pulls since its last done one, it waits 1, 2, 4, 8, 16, then 24 hours from the last.
+-- At most p_limit pulls queued a run (connections in turn by business and id). p_from_hour: the cron's 06:00 (tests pass 0).
+create or replace function app.queue_ad_spend_pulls(p_limit integer default 200, p_from_hour integer default 6) returns integer
 language plpgsql volatile security definer
 set search_path = ''
 as $$
 declare
   r record;
+  v_back integer;
+  v_day date;
+  v_last_done timestamptz;
+  v_fails integer;
+  v_last_fail timestamptz;
   v_pull uuid;
   v_job uuid;
   v_n integer := 0;
+  v_limit integer := greatest(coalesce(p_limit, 0), 0);
 begin
-  update app.ad_events e set state = 'failed', code = 'job_ended', done_at = now()
-   where e.state = 'queued' and e.created_at < now() - interval '1 hour'
-     and not exists (select 1 from app.jobs j where j.id = e.job_id and j.status in ('queued', 'running', 'failed'));
-  update app.ad_spend_pulls p set state = 'failed', code = 'job_ended', done_at = now()
-   where p.state = 'queued' and p.created_at < now() - interval '1 hour'
-     and not exists (select 1 from app.jobs j where j.id = p.job_id and j.status in ('queued', 'running', 'failed'));
+  perform app.sweep_ad_jobs();
+  if v_limit = 0 then
+    return 0;
+  end if;
   if not exists (select 1 from app.job_kind_seen s where s.kind = 'ads.spend' and s.last_claimed_at > now() - interval '1 day') then
     return 0;
   end if;
   for r in
-    select i.organization_id, i.id, app.ad_platform_of(i.provider) as platform,
-           ((now() at time zone app.intake_zone(o.timezone))::date - 1) as day
+    select i.organization_id, i.id, app.ad_platform_of(i.provider) as platform, z.tz,
+           (now() at time zone z.tz)::date as today
       from public.integrations i
       join public.organizations o on o.id = i.organization_id
+      cross join lateral (select app.intake_zone(o.timezone) as tz) z
       join public.ad_platform_settings s on s.organization_id = i.organization_id and s.spend_on
      where i.provider in ('meta_ads', 'google_ads') and i.status in ('connected', 'error') and i.secret_set_at is not null
+       and extract(hour from now() at time zone z.tz) >= coalesce(p_from_hour, 6)
        and app.org_writable(i.organization_id) and app.org_has_feature(i.organization_id, 'ad_platforms')
      order by i.organization_id, i.id
   loop
-    exit when v_n >= greatest(coalesce(p_limit, 0), 0);
-    v_pull := null;
-    insert into app.ad_spend_pulls (organization_id, integration_id, platform, day)
-    values (r.organization_id, r.id, r.platform, r.day)
-    on conflict (organization_id, integration_id, day) do nothing
-    returning id into v_pull;
-    if v_pull is not null then
-      v_job := app.enqueue_job(r.organization_id, 'ads.spend', jsonb_build_object('pull_id', v_pull));
-      update app.ad_spend_pulls p set job_id = v_job where p.id = v_pull;
-      v_n := v_n + 1;
-    end if;
+    exit when v_n >= v_limit;
+    for v_back in 1 .. 7 loop
+      exit when v_n >= v_limit;
+      v_day := r.today - v_back;
+      continue when exists (select 1 from app.ad_spend_pulls p
+                             where p.organization_id = r.organization_id and p.integration_id = r.id and p.day = v_day
+                               and p.state = 'queued');
+      select max(p.created_at) into v_last_done from app.ad_spend_pulls p
+       where p.organization_id = r.organization_id and p.integration_id = r.id and p.day = v_day and p.state = 'done';
+      -- done already: D-4..D-7 once is enough; D-1..D-3 once per business day
+      continue when v_last_done is not null
+                and (v_back > 3 or (v_last_done at time zone r.tz)::date >= r.today);
+      select count(*), max(p.done_at) into v_fails, v_last_fail from app.ad_spend_pulls p
+       where p.organization_id = r.organization_id and p.integration_id = r.id and p.day = v_day
+         and p.state in ('failed', 'refused') and (v_last_done is null or p.created_at > v_last_done);
+      continue when v_fails > 0
+                and v_last_fail > now() - least(interval '1 hour' * power(2, least(v_fails - 1, 5)), interval '24 hours');
+      v_pull := null;
+      insert into app.ad_spend_pulls (organization_id, integration_id, platform, day)
+      values (r.organization_id, r.id, r.platform, v_day)
+      on conflict do nothing
+      returning id into v_pull;
+      if v_pull is not null then
+        v_job := app.enqueue_job(r.organization_id, 'ads.spend', jsonb_build_object('pull_id', v_pull));
+        update app.ad_spend_pulls p set job_id = v_job where p.id = v_pull;
+        v_n := v_n + 1;
+      end if;
+    end loop;
   end loop;
   return v_n;
 end;
 $$;
-revoke all on function app.queue_ad_spend_pulls(integer) from public, anon, authenticated, service_role;
+revoke all on function app.queue_ad_spend_pulls(integer, integer) from public, anon, authenticated, service_role;
 
 -- the purge of old event and pull rows lives in the hand-pasted 021519 (it deletes); a no-op until it is there
 create or replace function app.run_ad_events_purge() returns integer
@@ -1460,7 +1736,8 @@ revoke all on function app.run_ad_events_purge() from public, anon, authenticate
 do $$
 begin
   if exists (select 1 from pg_extension where extname = 'pg_cron') then
-    perform cron.schedule('crm-ad-spend-pull', '53 5 * * *', 'select app.queue_ad_spend_pulls();');
+    -- every hour but 00 and 02 UTC (test 438's bound: :53 is the one minute with room in the other hours)
+    perform cron.schedule('crm-ad-spend-pull', '53 1,3-23 * * *', 'select app.queue_ad_spend_pulls();');
     perform cron.schedule('crm-ad-events-purge', '58 2 * * *', 'select app.run_ad_events_purge();');
   end if;
 end;
@@ -1519,6 +1796,9 @@ begin
   if not app.is_admin(p_org) or not app.org_has_feature(p_org, 'ad_platforms') then
     return jsonb_build_object('allowed', false);
   end if;
+  if p_from is null or p_to is null or p_from > p_to or p_to - p_from > interval '3660 days' then
+    raise exception 'invalid period' using errcode = '22023', hint = 'report:range';
+  end if;
   v_costs := app.can_view_costs(p_org);
 
   with zone as (
@@ -1543,15 +1823,18 @@ begin
       from public.ad_spend_days a, bounds b
      where a.organization_id = p_org and a.day >= b.d_from and a.day < b.d_to and v_costs
   ),
-  spend_keys as (
+  -- one row per campaign id (lower case), its name as the key leads of that id are grouped by; met by one hash join
+  spend_keys as materialized (
     select distinct on (lower(r.campaign_ref)) lower(r.campaign_ref) as rkey, lower(r.campaign_name) as ckey
       from spend_rows r order by lower(r.campaign_ref), r.campaign_name
   ),
   lead_rows as materialized (
     select li.campaign, li.ad, li.platform, li.relevant,
-           coalesce((select k.ckey from spend_keys k where k.rkey = lower(li.campaign)), lower(li.campaign)) as gkey,
+           coalesce(k.ckey, lower(li.campaign)) as gkey,
            (d.id is not null) as won, coalesce(d.amount_agorot, 0)::bigint as revenue
       from leads_in li
+      left join spend_keys k on k.rkey = lower(li.campaign)
+
       left join public.deals d on d.organization_id = p_org and d.id = li.converted_deal_id
                               and d.deleted_at is null and d.status = 'won'
   ),

@@ -42,7 +42,7 @@ export function parseAdEventClaim(data: unknown): AdEventClaimAnswer | null {
     !nullableHash(email_sha256) ||
     !nullableHash(phone_sha256) ||
     !(value_agorot === null || (typeof value_agorot === "number" && Number.isSafeInteger(value_agorot) && value_agorot >= 0)) ||
-    !(stage === null || (typeof stage === "string" && stage.length <= 100)) ||
+    !(stage === null || stage === "disqualified") ||
     typeof integration_id !== "string" ||
     !UUID.test(integration_id) ||
     typeof external_id !== "string" ||
@@ -60,7 +60,7 @@ export function parseAdEventClaim(data: unknown): AdEventClaimAnswer | null {
     emailSha256: email_sha256 as string | null,
     phoneSha256: phone_sha256 as string | null,
     valueAgorot: value_agorot as number | null,
-    stage: stage as string | null,
+    stage: stage as "disqualified" | null,
     integrationId: integration_id,
     accountId: external_id,
     secret,

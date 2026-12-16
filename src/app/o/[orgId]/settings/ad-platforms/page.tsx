@@ -127,6 +127,7 @@ export default async function AdPlatformsSettingsPage({ params }: Props) {
                   {account.accountId}
                 </span>
                 <Badge tone={STATUS[account.status].tone}>{STATUS[account.status].label}</Badge>
+                {account.takenElsewhere ? <Badge tone="warning">החשבון מחובר לעסק אחר במקסוז, ולכן לא נשלח ממנו דבר</Badge> : null}
                 {canWrite ? (
                   <ActionButton
                     action={deleteAdAccountAction.bind(null, orgId, account.id)}

@@ -14,6 +14,10 @@ export type AdAccount = {
   name: string;
   status: "pending" | "connected" | "disconnected" | "error";
   secretSetAt: string | null;
+  /** the account was proven by a successful call with its token (server only) */
+  verified: boolean;
+  /** another business holds this account verified: this connection neither sends nor pulls */
+  takenElsewhere: boolean;
 };
 export type AdMapping = {
   id: string;
@@ -47,7 +51,7 @@ export async function listAdAccounts(orgId: string): Promise<AdAccount[]> {
   const rows = must(
     await supabase
       .from("integrations")
-      .select("id, provider, external_id, name, status, secret_set_at")
+      .select("id, provider, external_id, name, status, secret_set_at, verified_at, last_error_code")
       .eq("organization_id", orgId)
       .in("provider", ["meta_ads", "google_ads"])
       .order("created_at")
@@ -61,6 +65,8 @@ export async function listAdAccounts(orgId: string): Promise<AdAccount[]> {
     name: row.name,
     status: (STATUSES.has(row.status) ? row.status : "pending") as AdAccount["status"],
     secretSetAt: row.secret_set_at,
+    verified: row.verified_at !== null,
+    takenElsewhere: row.verified_at === null && row.last_error_code === "account_taken",
   }));
 }
 

@@ -69,6 +69,9 @@ describe("ad platforms: the claim and record answers", () => {
     expect(parseAdEventClaim(claim({ external_id: "act_123" }))).toBeNull();
     expect(parseAdEventClaim(claim({ value_agorot: -1 }))).toBeNull();
     expect(parseAdEventClaim(claim({ event_name: "שם" }))).toBeNull();
+    // ADS-05: a not-relevant lead goes with the fixed code only, never the business's reason text
+    expect(parseAdEventClaim(claim({ stage: "disqualified" }))).toMatchObject({ stage: "disqualified" });
+    expect(parseAdEventClaim(claim({ stage: "הלקוח לא ענה" }))).toBeNull();
     expect(parseAdRecorded({ status: "sent" })).toEqual({ status: "sent" });
     expect(parseAdRecorded({ status: "failed", code: "provider" })).toEqual({ status: "failed", code: "provider" });
     expect(parseAdRecorded({ status: "failed" })).toBeNull();

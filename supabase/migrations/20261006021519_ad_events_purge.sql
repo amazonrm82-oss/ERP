@@ -6,6 +6,11 @@
 -- once it exists. An event row holds ids, a platform, an event name and its outcome code; a pull row holds ids, a day and its
 -- outcome. Finished rows are removed 12 months after they ended. The pulled spend itself (public.ad_spend_days) is business
 -- data and stays until the business is deleted. At most p_limit rows of each a run, oldest first. Safe to run twice.
+--
+-- Known and accepted: an event row is also what makes an event go ONCE (app.ad_events_once), so once a finished row is
+-- removed, a record moving into the same mapped status or stage again more than 12 months after the first event ended
+-- sends that event again. A pull row only steers the next pulls of its day (the last 7 days), so removing old ones changes
+-- nothing.
 
 create or replace function app.purge_ad_events(p_limit integer) returns integer
 language plpgsql volatile security definer

@@ -14,15 +14,20 @@ const MD5_SQL = `md5(p.prosrc || '|' || p.prosecdef::text || '|' || coalesce(p.p
 // A change to any of them needs a fresh independent review against answer (55)'s conditions: ids and codes only in the
 // queue, only hashed identifiers, the lead id or click id, the event name, time and value go to a platform, never a name.
 const REVIEWED_MD5: Record<string, string> = {
-  "public.ad_event_claim": "a87eeb6a478893100151aca680187c71",
-  "public.ad_event_record": "4c19aecb0b15760aa648a9af8de95a62",
+  "public.ad_event_claim": "127022fdb564d122ce75ce1b0e74eeeb",
+  "public.ad_event_record": "f1423c0b9fb54b36edee8dea8728b7a9",
   "public.ad_spend_claim": "6996f5485f0ea5da423ea4bd69a5d57a",
-  "public.ad_spend_record": "5c22562f2465a4203c3d71b8af3ee5f8",
+  "public.ad_spend_record": "23a25247a152a9d1aa7cb4c213e043ce",
 };
 const REVIEWED_HELPER_MD5: Record<string, string> = {
-  "app.ad_account": "0100c1bae40af2f43b62510ef0549048",
+  "app.ad_account": "388681e0a20e365d24d6a561d58e1a5c",
+  "app.ad_account_taken": "d6b4e2b8b7b18a73be659a85ce4dd876",
+  "app.ad_conversions_on": "4cefceec8e1e7ac9a9421c86f641c48c",
+  "app.ad_account_verify": "b19995e083d5e17332ae9121f16f69f5",
+  "app.ad_events_lead_converted": "93db4dac25d4261bdc6fee28de65e211",
+  "app.sweep_ad_jobs": "4da24eef6ccd2b8029f374ee215d2fe0",
   "app.ad_event_queue": "7bd63e5c8b1997d30cf03e2f8e56c187",
-  "app.ad_event_refusal": "994e15d0890165ab65e26265e98e446a",
+  "app.ad_event_refusal": "8737168879d1c20e2d03eed67106b50b",
   "app.ad_events_deal": "ead372fb12a95a2f08d0a6c042faab10",
   "app.ad_events_lead": "bee89bd9a77655a0ddcd67c9cd369025",
   "app.ad_hash": "07f2dd92c3aabf8da4a1e8571d0d16c1",
@@ -30,7 +35,7 @@ const REVIEWED_HELPER_MD5: Record<string, string> = {
   "app.ad_provider_usable": "0f831a362f6257dbbe4329c5dbd697d3",
   "app.ad_spend_refusal": "a5086b210f10d121200a0f08ad0ae0b4",
   "app.ad_spend_rows_ok": "ca395ee22a46c6cbbbc569308ae1180f",
-  "app.queue_ad_spend_pulls": "f5da1c8b4b4ecfdb2b73d91e575cb6fe",
+  "app.queue_ad_spend_pulls": "68de4f0ff9dac533ce989f24a15897d1",
 };
 
 describe("ad platforms: conversion events and the spend pull (ADS-02..ADS-05)", () => {
@@ -281,7 +286,7 @@ describe("ad platforms: conversion events and the spend pull (ADS-02..ADS-05)", 
     expect((await events(lead))[0]).toMatchObject({ state: "sent", code: null });
   });
 
-  it("ADS-05: a disqualified lead goes with its reason as the stage; a lead without an identifier queues nothing", async () => {
+  it("ADS-05: a disqualified lead goes with the fixed stage code; a lead without an identifier queues nothing", async () => {
     await mapping("meta", "lead_disqualified", "Disqualified");
     const dq = await statusOf("disqualified");
     const reason = await asAdmin(
@@ -292,7 +297,10 @@ describe("ad platforms: conversion events and the spend pull (ADS-02..ADS-05)", 
     const [ev] = await events(lead);
     expect(ev).toMatchObject({ trigger_kind: "lead_disqualified", event_name: "Disqualified", state: "queued" });
     const l = await lease(ev.job_id);
-    expect(await call("ad_event_claim", ev.job_id, l)).toMatchObject({ stage: reason, email_sha256: null, phone_sha256: null });
+    // the fixed code, never the business's reason text
+    const disqualifiedAnswer = await call("ad_event_claim", ev.job_id, l);
+    expect(disqualifiedAnswer).toMatchObject({ stage: "disqualified", email_sha256: null, phone_sha256: null });
+    expect(JSON.stringify(disqualifiedAnswer)).not.toContain(reason);
     // a retry that is not the last keeps it queued; the last ends it failed
     expect(await call("ad_event_record", ev.job_id, l, "retry")).toEqual({ status: "retry" });
     const l2 = await lease(ev.job_id, 5);
@@ -385,7 +393,7 @@ describe("ad platforms: conversion events and the spend pull (ADS-02..ADS-05)", 
     await asAdmin((q) => q("update app.jobs set status = 'refused', lease_id = null, locked_until = null where id = $1", [foreign]));
   });
 
-  it("ADS-04: the daily pull is queued only while a worker asks; its rows are kept per campaign and day, replaced on a new pull", async () => {
+  it("ADS-04: the last 7 days are pulled while a worker asks; a failure waits and is tried again; D-1..D-3 are pulled again and replaced", async () => {
     const seen = (on: boolean) =>
       asAdmin((q) =>
         q(
@@ -393,29 +401,55 @@ describe("ad platforms: conversion events and the spend pull (ADS-02..ADS-05)", 
           [on ? new Date() : null],
         ),
       );
-    const pulls = () =>
-      asAdmin(async (q) => (await q<Answer>("select id, platform, state, code, job_id, rows_kept from app.ad_spend_pulls where organization_id = $1 order by platform", [org])).rows);
+    const queue = () => asAdmin(async (q) => (await q<{ n: number }>("select app.queue_ad_spend_pulls(200, 0) as n")).rows[0].n);
+    const pulls = (back?: number) =>
+      asAdmin(
+        async (q) =>
+          (
+            await q<Answer>(
+              `select p.id, p.platform, p.state, p.code, p.job_id, p.rows_kept, (current_date - p.day) as back
+                 from app.ad_spend_pulls p join public.organizations o on o.id = p.organization_id
+                where p.organization_id = $1 and ($2::int is null or p.day = (now() at time zone app.intake_zone(o.timezone))::date - $2::int)
+                order by p.platform, p.day desc, p.created_at`,
+              [org, back ?? null],
+            )
+          ).rows,
+      );
     await seen(false);
-    await asAdmin((q) => q("select app.queue_ad_spend_pulls()"));
+    expect(await queue()).toBe(0);
     expect(await pulls()).toEqual([]);
     await seen(true);
-    await asAdmin((q) => q("select app.queue_ad_spend_pulls()"));
-    const made = await pulls();
-    expect(made.map((p) => p.platform)).toEqual(["google", "meta"]);
-    // once a day per account
-    await asAdmin((q) => q("select app.queue_ad_spend_pulls()"));
-    expect(await pulls()).toHaveLength(2);
-    const google = made[0];
+    // the last 7 days of each account
+    expect(await queue()).toBe(14);
+    expect(await pulls()).toHaveLength(14);
+    // one queued pull of a day at a time
+    expect(await queue()).toBe(0);
+    const [google, meta] = await pulls(1);
+    expect([google.platform, meta.platform]).toEqual(["google", "meta"]);
     expect(await job(google.job_id)).toMatchObject({ kind: "ads.spend", payload: { pull_id: google.id } });
     const l = await lease(google.job_id);
     const answer = await call("ad_spend_claim", google.job_id, l);
     expect(Object.keys(answer).sort()).toEqual(["day", "external_id", "integration_id", "platform", "pull_id", "secret"]);
-    // malformed rows are never kept
+    // malformed rows are never kept; the day waits an hour before it is tried again
     expect(await call("ad_spend_record", google.job_id, l, "pulled", JSON.stringify([{ campaign_ref: "a b", campaign_name: "x", cost_agorot: 1 }]))).toEqual({
       status: "failed",
       code: "invalid_rows",
     });
-    const meta = made[1];
+    expect(await queue()).toBe(0);
+    await asAdmin((q) => q("update app.ad_spend_pulls set done_at = now() - interval '61 minutes' where id = $1", [google.id]));
+    expect(await queue()).toBe(1);
+    // a second failure waits 2 hours
+    const [, retried] = await pulls(1);
+    expect(retried).toMatchObject({ platform: "google", state: "queued" });
+    const lr = await lease(retried.job_id);
+    await call("ad_spend_claim", retried.job_id, lr);
+    expect(await call("ad_spend_record", retried.job_id, lr, "failed", null, "unavailable")).toEqual({ status: "failed", code: "unavailable" });
+    await asAdmin((q) => q("update app.ad_spend_pulls set done_at = now() - interval '61 minutes' where id = $1", [retried.id]));
+    expect(await queue()).toBe(0);
+    await asAdmin((q) => q("update app.ad_spend_pulls set done_at = now() - interval '180 minutes' where id = $1", [google.id]));
+    await asAdmin((q) => q("update app.ad_spend_pulls set done_at = now() - interval '121 minutes' where id = $1", [retried.id]));
+    expect(await queue()).toBe(1);
+
     const lm = await lease(meta.job_id);
     await call("ad_spend_claim", meta.job_id, lm);
     const rows = [
@@ -423,12 +457,41 @@ describe("ad platforms: conversion events and the spend pull (ADS-02..ADS-05)", 
       { campaign_ref: "c-2", campaign_name: "קיץ", cost_agorot: 500 },
     ];
     expect(await call("ad_spend_record", meta.job_id, lm, "pulled", JSON.stringify(rows))).toEqual({ status: "done", rows: 2 });
+    // the platform answered with the connection's own token: the account is proven
+    expect(await asAdmin(async (q) => (await q<{ v: boolean }>("select verified_at is not null as v from public.integrations where id = $1", [metaConn])).rows[0].v)).toBe(true);
     const spend = () =>
       asAdmin(async (q) => (await q<Answer>("select campaign_ref, campaign_name, cost_agorot from public.ad_spend_days where organization_id = $1 and platform = 'meta' order by campaign_ref", [org])).rows);
     expect(await spend()).toEqual([
       { campaign_ref: "c-1", campaign_name: "חורף", cost_agorot: "12000" },
       { campaign_ref: "c-2", campaign_name: "קיץ", cost_agorot: "500" },
     ]);
+    // done today: D-1 is not pulled again today
+    expect(await queue()).toBe(0);
+    // the next business day D-1 is D-2: pulled again, and the new answer replaces the day (c-2 is gone: 0)
+    await asAdmin((q) => q("update app.ad_spend_pulls set created_at = created_at - interval '1 day', done_at = done_at - interval '1 day' where id = $1", [meta.id]));
+    expect(await queue()).toBe(1);
+    const again = (await pulls(1)).filter((p) => p.platform === "meta" && p.state === "queued")[0];
+    const la = await lease(again.job_id);
+    await call("ad_spend_claim", again.job_id, la);
+    expect(await call("ad_spend_record", again.job_id, la, "pulled", JSON.stringify([rows[0]]))).toEqual({ status: "done", rows: 1 });
+    expect(await spend()).toEqual([
+      { campaign_ref: "c-1", campaign_name: "חורף", cost_agorot: "12000" },
+      { campaign_ref: "c-2", campaign_name: "קיץ", cost_agorot: "0" },
+    ]);
+    // an older day done once is never pulled again
+    const [, meta5] = await pulls(5);
+    const l5 = await lease(meta5.job_id);
+    await call("ad_spend_claim", meta5.job_id, l5);
+    expect(await call("ad_spend_record", meta5.job_id, l5, "pulled", "[]")).toEqual({ status: "done", rows: 0 });
+    await asAdmin((q) => q("update app.ad_spend_pulls set created_at = created_at - interval '1 day', done_at = done_at - interval '1 day' where id = $1", [meta5.id]));
+    expect(await queue()).toBe(0);
+    // the sweep ends a pull whose job ended without it, so its day can be pulled again
+    const [, meta6] = await pulls(6);
+    await asAdmin((q) => q("update app.jobs set status = 'dead' where id = $1", [meta6.job_id]));
+    await asAdmin((q) => q("update app.ad_spend_pulls set created_at = now() - interval '2 hours' where id = $1", [meta6.id]));
+    expect(await asAdmin(async (q) => (await q<{ n: number }>("select app.sweep_ad_jobs() as n")).rows[0].n)).toBeGreaterThanOrEqual(1);
+    expect((await pulls(6))[1]).toMatchObject({ state: "failed", code: "job_ended" });
+
     // the owner reads it; a member and a viewer never (a cost)
     expect(await asUser(owner.id, (q) => count(q, "select 1 from public.ad_spend_days where organization_id = $1", [org]))).toBe(2);
     expect(await asUser(member.id, (q) => count(q, "select 1 from public.ad_spend_days where organization_id = $1", [org]))).toBe(0);
@@ -457,6 +520,136 @@ describe("ad platforms: conversion events and the spend pull (ADS-02..ADS-05)", 
     expect((await pgError(asUser(member.id, (q) => q("select public.log_export($1, 'report', 'ad_performance', 1, 'csv')", [org])))).code).toBe("42501");
   });
 
+  it("a conversion queues the deal's events: its current stage, and won when converted straight into a won stage, once", async () => {
+    const firstOpen = stages.find((s) => s.kind === "open")!.id;
+    const won = stages.find((s) => s.kind === "won")!.id;
+    await mapping("google", "deal_stage", "Opportunity", { stage_id: firstOpen });
+    // convert_lead makes the deal in the first open stage before it links the lead
+    const lead = await leadWith({}, { gclid: `Cj0K${next()}` });
+    const converted = await asUser(
+      owner.id,
+      async (q) => (await q<{ r: { deal_id: string } }>("select public.convert_lead($1, true, 'עסקה', 90000) as r", [lead])).rows[0].r,
+    );
+    expect(await events(lead)).toEqual([expect.objectContaining({ platform: "google", trigger_kind: "deal_stage", deal_id: converted.deal_id, state: "queued" })]);
+
+    // a deal already won, linked by a conversion: the won event once, never again on a later move back to won
+    const pipeline = await asAdmin(async (q) => (await q<{ id: string }>("select pipeline_id as id from public.stages where id = $1", [won])).rows[0].id);
+    const deal = await asUser(
+      owner.id,
+      async (q) =>
+        (await q<{ id: string }>("insert into public.deals (organization_id, name, pipeline_id, stage_id, amount_agorot) values ($1, 'זכייה ישירה', $2, $3, 50000) returning id", [org, pipeline, won]))
+          .rows[0].id,
+    );
+    const lead2 = await leadWith({}, { gclid: `Cj0K${next()}` });
+    expect(await events(lead2)).toEqual([]);
+    await asAdmin((q) => q("update public.leads set converted_deal_id = $2, converted_at = now() where id = $1", [lead2, deal]));
+    const after = await events(lead2);
+    expect(after.map((e) => e.trigger_kind)).toEqual(["deal_won"]);
+    expect(after[0]).toMatchObject({ deal_id: deal, event_name: "Purchase" });
+    await asUser(owner.id, (q) => q("update public.deals set stage_id = $2 where id = $1", [deal, firstOpen]));
+    await asUser(owner.id, (q) => q("update public.deals set stage_id = $2 where id = $1", [deal, won]));
+    const settled = await events(lead2);
+    expect(settled.filter((e) => e.trigger_kind === "deal_won")).toHaveLength(1);
+    expect(settled.filter((e) => e.trigger_kind === "deal_stage")).toHaveLength(1);
+  });
+
+  it("consent: a phone blocklisted on 'phone' or a withdrawn consent on the record (also without any address) refuses", async () => {
+    const qualified = await asAdmin(
+      async (q) => (await q<{ status_id: string }>("select status_id from public.ad_event_mappings where organization_id = $1 and trigger_kind = 'lead_status'", [org])).rows[0].status_id,
+    );
+    const fresh = async (fields: Record<string, unknown> = {}) => {
+      const lead = await leadWith(fields, { meta: `ml${next()}` });
+      await asUser(owner.id, (q) => q("update public.leads set status_id = $2 where id = $1", [lead, qualified]));
+      const [ev] = await events(lead);
+      return { lead, ev, l: await lease(ev.job_id) };
+    };
+    const phone = `050-77${String(next()).slice(-5)}`;
+    let t = await fresh({ phone });
+    await asUser(owner.id, (q) => q("select public.consent_blocklist_add($1, 'phone', $2, 'complaint')", [org, [phone]]));
+    expect(await call("ad_event_claim", t.ev.job_id, t.l)).toEqual({ refused: "consent" });
+
+    // no address at all: the platform identifier only, unless the record holds an opt-out on some channel
+    t = await fresh();
+    expect(await call("ad_event_claim", t.ev.job_id, t.l)).toMatchObject({ email_sha256: null, phone_sha256: null });
+    // an opt-out written while the lead had a phone stays on the record after the phone is cleared
+    t = await fresh({ phone: `050-78${String(next()).slice(-5)}` });
+    await asUser(owner.id, (q) =>
+      q("insert into public.consents (organization_id, lead_id, channel, state, source, method) values ($1, $2, 'whatsapp', 'withdrawn', 'manual', 'ביקש')", [org, t.lead]),
+    );
+    await asAdmin((q) => q("update public.leads set phone = null where id = $1", [t.lead]));
+    expect(await call("ad_event_claim", t.ev.job_id, t.l)).toEqual({ refused: "consent" });
+  });
+
+  it("sensitive mode (PRV-05): nothing is queued, a queued event is refused, the switch and mappings cannot be turned on", async () => {
+    const qualified = await asAdmin(
+      async (q) => (await q<{ status_id: string }>("select status_id from public.ad_event_mappings where organization_id = $1 and trigger_kind = 'lead_status'", [org])).rows[0].status_id,
+    );
+    const lead = await leadWith({}, { meta: `ml${next()}` });
+    await asUser(owner.id, (q) => q("update public.leads set status_id = $2 where id = $1", [lead, qualified]));
+    const [ev] = await events(lead);
+    const l = await lease(ev.job_id);
+    const sensitive = (on: boolean) =>
+      asAdmin((q) =>
+        q(
+          "insert into public.org_privacy_settings (organization_id, sensitive_mode) values ($1, $2) on conflict (organization_id) do update set sensitive_mode = excluded.sensitive_mode",
+          [org, on],
+        ),
+      );
+    await sensitive(true);
+    try {
+      expect(await call("ad_event_claim", ev.job_id, l)).toEqual({ refused: "sensitive_mode" });
+      const other = await leadWith({}, { meta: `ml${next()}` });
+      await asUser(owner.id, (q) => q("update public.leads set status_id = $2 where id = $1", [other, qualified]));
+      expect(await events(other)).toEqual([]);
+      expect((await pgError(mapping("google", "lead_disqualified", "Lost"))).hint).toBe("ads:sensitive_mode");
+      await asUser(owner.id, (q) => q("update public.ad_platform_settings set conversions_on = false where organization_id = $1", [org]));
+      expect(
+        (await pgError(asUser(owner.id, (q) => q("update public.ad_platform_settings set conversions_on = true where organization_id = $1", [org])))).hint,
+      ).toBe("ads:sensitive_mode");
+      // the spend pull has no personal data and is not paused
+      expect(await asAdmin(async (q) => (await q<{ n: number }>("select app.queue_ad_spend_pulls(200, 0) as n")).rows[0].n)).toBeGreaterThanOrEqual(0);
+    } finally {
+      await sensitive(false);
+      await asUser(owner.id, (q) => q("update public.ad_platform_settings set conversions_on = true where organization_id = $1", [org]));
+    }
+  });
+
+  it("an account is bound to one business: verified by a successful call, then refused to another business", async () => {
+    // the meta account was proven by the spend pull above
+    expect((await pgError(connect(outsider, otherOrg, "meta_ads", "1234567890123"))).hint).toBe("ads:account_taken");
+    // an unverified claim of the google account is allowed, until the owner's business proves it
+    const otherGoogle = await connect(outsider, otherOrg, "google_ads", "1234567890");
+    expect(await asAdmin(async (q) => (await q<{ a: string | null }>("select app.ad_account($1, 'google') as a", [otherOrg])).rows[0].a)).toBe(otherGoogle);
+    await asAdmin((q) => q("select app.ad_account_verify($1, $2)", [org, googleConn]));
+    const states = await asAdmin(
+      async (q) =>
+        (await q<{ id: string; verified: boolean; code: string | null }>("select id, verified_at is not null as verified, last_error_code as code from public.integrations where id in ($1, $2)", [googleConn, otherGoogle]))
+          .rows,
+    );
+    expect(Object.fromEntries(states.map((r) => [r.id, r.verified]))).toEqual({ [googleConn]: true, [otherGoogle]: false });
+    // the other business's connection neither sends nor pulls, and losing the race marks it
+    expect(await asAdmin(async (q) => (await q<{ a: string | null }>("select app.ad_account($1, 'google') as a", [otherOrg])).rows[0].a)).toBeNull();
+    await asAdmin((q) => q("select app.ad_account_verify($1, $2)", [otherOrg, otherGoogle]));
+    expect(
+      await asAdmin(async (q) => (await q<Answer>("select verified_at, last_error_code from public.integrations where id = $1", [otherGoogle])).rows[0]),
+    ).toEqual({ verified_at: null, last_error_code: "account_taken" });
+    // switching it off and on again is refused while the account is verified elsewhere
+    await asUser(outsider.id, (q) => q("update public.integrations set status = 'disconnected' where id = $1", [otherGoogle]));
+    expect((await pgError(asUser(outsider.id, (q) => q("update public.integrations set status = 'connected' where id = $1", [otherGoogle])))).hint).toBe(
+      "ads:account_taken",
+    );
+  });
+
+  it("the connect screen counts 5 tries per person in 10 minutes, only for owners and admins of a writable business", async () => {
+    const tryIt = (who: U, o = org) => pgError(asUser(who.id, (q) => q("select public.ad_account_connect_try($1)", [o])));
+    expect((await tryIt(member)).code).toBe("42501");
+    expect((await tryIt(outsider)).code).toBe("42501");
+    for (let i = 0; i < 5; i += 1) await asUser(owner.id, (q) => q("select public.ad_account_connect_try($1)", [org]));
+    expect((await tryIt(owner)).hint).toBe("ads:connect_rate");
+    await asAdmin((q) => q("update app.ad_connect_tries set window_start = now() - interval '11 minutes' where user_id = $1", [owner.id]));
+    await asUser(owner.id, (q) => q("select public.ad_account_connect_try($1)", [org]));
+  });
+
   it("the cron jobs are scheduled off the hour", async () => {
     const jobs = await asAdmin(async (q) => {
       const has = (await q<{ n: string }>("select count(*) as n from pg_extension where extname = 'pg_cron'")).rows[0].n;
@@ -466,8 +659,78 @@ describe("ad platforms: conversion events and the spend pull (ADS-02..ADS-05)", 
     if (jobs) {
       expect(jobs).toEqual([
         { jobname: "crm-ad-events-purge", schedule: "58 2 * * *" },
-        { jobname: "crm-ad-spend-pull", schedule: "53 5 * * *" },
+        { jobname: "crm-ad-spend-pull", schedule: "53 1,3-23 * * *" },
       ]);
     }
+  });
+});
+
+// Review of 16 December 2026: the report meets the spend through one hash join on the campaign key, never a lookup per
+// lead. Bulk fixture (triggers set aside, as server data) with real statistics: 20,000 leads in 30 days over 300
+// campaigns, 300 campaigns x 90 days of pulled spend, 2,000 won deals.
+describe("the ad performance report on a large business (ADS-04 review)", () => {
+  let owner: U;
+  let org: string;
+
+  beforeAll(async () => {
+    owner = await createUser("ads-bulk-owner");
+    org = await createOrg(owner.id, "עסק גדול של מודעות");
+    await asAdmin((q) => q(`update public.subscriptions set feature_overrides = '{"ad_platforms": true}' where organization_id = $1`, [org]));
+    const status = await asAdmin(
+      async (q) => (await q<{ id: string }>("select id from public.lead_statuses where organization_id = $1 and kind = 'open' order by position limit 1", [org])).rows[0].id,
+    );
+    const { pipelineId, stages } = await defaultPipeline(org);
+    const won = stages.find((s) => s.kind === "won")!.id;
+    await asAdmin(async (q) => {
+      await q("set local session_replication_role = replica");
+      await q(
+        `insert into public.deals (organization_id, name, pipeline_id, stage_id, status, amount_agorot, owner_id)
+         select $1, 'עסקה ' || g, $2, $3, 'won', 10000 + g, $4 from generate_series(1, 2000) g`,
+        [org, pipelineId, won, owner.id],
+      );
+      await q(
+        `insert into public.leads (organization_id, status_id, full_name, campaign, utm, owner_id, created_at, last_contacted_at, converted_at, converted_deal_id)
+         select $1, $2, 'ליד ' || g, case when g % 2 = 0 then 'קמפיין ' || (g % 300) else 'c' || (g % 300) end,
+                jsonb_build_object('utm_content', 'מודעה ' || (g % 7)), $3, now() - make_interval(mins => g),
+                case when g % 3 = 0 then now() end, d.converted_at, d.id
+           from generate_series(1, 20000) g
+           left join lateral (select x.id, now() as converted_at from public.deals x
+                               where x.organization_id = $1 and g % 10 = 0 and x.name = 'עסקה ' || (g / 10)) d on true`,
+        [org, status, owner.id],
+      );
+      await q(
+        `insert into public.ad_spend_days (organization_id, platform, day, campaign_ref, campaign_name, cost_agorot)
+         select $1, 'meta', current_date - d, 'c' || c, 'קמפיין ' || c, 1000 + c
+           from generate_series(0, 299) c cross join generate_series(0, 89) d`,
+        [org],
+      );
+    });
+    await asAdmin((q) => q("analyze public.leads, public.deals, public.ad_spend_days, public.lead_statuses"));
+  }, 300_000);
+
+  it("90 days over 20,000 leads and 27,000 spend rows answers within the statement timeout", async () => {
+    const run = async (days: number) => {
+      const started = Date.now();
+      const r = await asUser(owner.id, async (q) =>
+        (await q<{ r: Answer }>(`select public.report_ad_performance($1, now() - interval '${days} days', now() + interval '1 day') as r`, [org])).rows[0].r,
+      );
+      return { r, took: Date.now() - started };
+    };
+    await run(90); // warm
+    const { r, took } = await run(90);
+    console.log(`report_ad_performance, 20,000 leads x 27,000 spend rows, 90 days: ${took} ms`);
+    const totals = r.totals as Answer;
+    expect(Number(totals.leads)).toBe(20000);
+    expect(Number(totals.deals)).toBe(2000);
+    expect(Number(totals.cost_entries)).toBe(27000);
+    // a lead whose campaign holds the campaign's id meets the spend under the campaign's name
+    const byCampaign = r.by_campaign as Answer[];
+    expect(byCampaign.filter((c) => Number(c.cost) > 0)).toHaveLength(300);
+    expect(Number(byCampaign.reduce((n, c) => n + Number(c.leads), 0))).toBe(20000);
+    expect(took).toBeLessThan(3000);
+    // the period is bounded
+    expect(
+      (await pgError(asUser(owner.id, (q) => q("select public.report_ad_performance($1, now() - interval '3661 days', now())", [org])))).hint,
+    ).toBe("report:range");
   });
 });

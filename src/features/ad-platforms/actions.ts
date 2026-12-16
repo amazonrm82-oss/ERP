@@ -68,6 +68,12 @@ export async function connectAdAccountAction(orgId: string, _prev: FormState, fo
   if (!key) return fail(NO_KEY, { values: values(formData) });
   const provider = adsProvider();
   if (!provider) return fail(NO_PROVIDER, { values: values(formData) });
+  const { supabase } = context;
+  // owners and admins of a writable business only, 5 tries per person in 10 minutes, judged BEFORE the provider is asked
+  const counted = await supabase.rpc("ad_account_connect_try", { p_org: orgId });
+  if (counted.error) {
+    return fail(counted.error.code === "42501" ? ADMINS_ONLY : dbErrorMessage(counted.error), { values: values(formData) });
+  }
   const { platform, account_id: accountId, name, token } = parsed.data;
   const check = await withTimeout(provider.checkAccount(platform, accountId, token), { ok: false as const, code: "unavailable" as const });
   if (!check.ok) {
@@ -79,7 +85,6 @@ export async function connectAdAccountAction(orgId: string, _prev: FormState, fo
           : "הפלטפורמה לא ענתה כרגע. נסו שוב בעוד כמה דקות.";
     return fail(message, { values: values(formData) });
   }
-  const { supabase } = context;
   const { data, error } = await supabase
     .from("integrations")
     .insert({ organization_id: orgId, provider: AD_PROVIDER_OF[platform], external_id: accountId, name })
