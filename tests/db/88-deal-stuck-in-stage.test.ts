@@ -470,6 +470,9 @@ const RERUN = [
   // owner's answers 774-777 redefine app.file_allowed_types() last; (778) ב redefines public.whatsapp_inbound() last
   migrationFile("_whatsapp_answers_774_777.sql"),
   migrationFile("_whatsapp_unknown_optout.sql"),
+  // CAP-14 / EML-03 / EML-04 redefine the form guard, the plan key defaults and the price list last
+  migrationFile("_inbound_email.sql"),
+  migrationFile("_inbound_email_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

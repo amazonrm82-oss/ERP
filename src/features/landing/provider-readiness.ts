@@ -7,6 +7,7 @@
  * answers a boolean.
  */
 import { inforuAccountReady } from "@/features/messaging/providers/inforu";
+import { REAL_INBOUND_EMAIL_PROVIDERS } from "@/features/inbound-email/providers/real";
 import { resendAccountReady } from "@/features/messaging/providers/resend";
 
 type Env = Record<string, string | undefined>;
@@ -29,7 +30,7 @@ function realReady(table: Readonly<Record<string, Ready>>, name: string, env: En
   return name !== "" && Object.hasOwn(table, name) && table[name](env);
 }
 
-export type ProviderReadiness = { sms: boolean; email: boolean; meta: boolean };
+export type ProviderReadiness = { sms: boolean; email: boolean; meta: boolean; inboundEmail?: boolean };
 
 export function providerReadiness(env: Env = process.env): ProviderReadiness {
   const meta = (env.META_LEADS_PROVIDER?.trim() ?? "").toLowerCase();
@@ -37,6 +38,9 @@ export function providerReadiness(env: Env = process.env): ProviderReadiness {
     sms: realReady(REAL_SMS_PROVIDERS, providerName(env, "sms"), env),
     email: realReady(REAL_EMAIL_PROVIDERS, providerName(env, "email"), env),
     meta: realReady(REAL_META_PROVIDERS, meta, env) && META_WEBHOOK_KEYS.every((key) => filled(env, key)),
+    // CAP-14 / EML-03 / EML-04: a real inbound adapter (none is built yet; only the fake) and the inbound domain
+    inboundEmail:
+      REAL_INBOUND_EMAIL_PROVIDERS.includes((env.INBOUND_EMAIL_PROVIDER?.trim() ?? "").toLowerCase()) && filled(env, "INBOUND_EMAIL_DOMAIN"),
   };
 }
 
@@ -45,6 +49,8 @@ export function waitingForProvider(ready: ProviderReadiness): string[] {
   const out: string[] = [];
   if (!ready.meta) out.push("meta_leads");
   if (!ready.sms) out.push("sms");
+  // an absent value (a caller that does not ask) counts as ready, so older readiness objects keep their meaning
+  if (ready.inboundEmail === false) out.push("email_inbound");
   // meeting messages and review requests go out by SMS or by email: waiting while neither has a real provider
   if (!ready.sms && !ready.email) out.push("meeting_reminders", "review_requests");
   return out;

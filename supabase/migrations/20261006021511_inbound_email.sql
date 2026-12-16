@@ -1,0 +1,1111 @@
+-- =============================================================================
+-- CAP-14, EML-03, EML-04: inbound email, one path behind a provider layer (FAKE provider only)
+-- =============================================================================
+-- Owner, 26 November 2026, answer (524) ב: only the personal BCC address and reply capture (EML-03, EML-04), no mailbox
+-- connection. CLAUDE.md hard rule 5, wave 3 use (2) (owner, 26 October 2026, approved): "one inbound webhook per provider,
+-- refused before the database and without logging the body when the signature is not valid". The route
+-- (src/features/inbound-email/webhook-server.ts, POST /api/email/inbound/<provider>) calls with the service role ONLY
+-- public.email_inbound_rate_take() (first, its own short transaction) and public.email_inbound(); no table is read or
+-- written directly. The real provider's inbound adapter (Resend) waits; only the fake exists (INBOUND_EMAIL_PROVIDER).
+--
+-- Three addresses on the deployment's inbound domain (INBOUND_EMAIL_DOMAIN, the app's; the database sees local parts only):
+-- * leads-<32 hex>   CAP-14: one per business (owners/admins switch it on; a new address replaces the old one at once).
+--                    An email to it makes or matches a lead through public.intake_submit with the business's own form of
+--                    kind 'email' (made and locked by the server like 'whatsapp'; source "אימייל" of kind 'email', made
+--                    once when missing; the usual distribution, notices and the leads-off contact path are intake's own).
+--                    The sender is the Reply-To address when present, else From (lead's choice: a forwarded inquiry keeps
+--                    its customer in Reply-To); the name is that address's display name; the message is subject + text.
+--                    The email is also kept as an inbound message of the record (public.messages + public.email_messages),
+--                    so the conversation inbox shows it.
+-- * bcc-<32 hex>     EML-03: one per active non-viewer member per business. A message the person sent from any mail
+--                    program with BCC to it is logged, only when its From equals the person's own sign-in address, as an
+--                    `email` timeline entry by the person (it counts as contact like a logged email) on each live lead
+--                    (not converted) or contact one of the To/Cc addresses belongs to (leads.email, contacts.email or a
+--                    CON-01 further email), only on records the person may read (app.conversation_assignee_ok: the read
+--                    rule, a live REC-12 share, and the PRM-03 view scope), at most 20. Unmatched recipients make nothing.
+-- * reply+<32 hex>   EML-04: a reply to one email the system sent. The token names an OPS-04 `message.send` job of channel
+--                    email (only its SHA-256 is kept, app.email_reply_tokens), minted by public.email_reply_token_issue on
+--                    the job's live lease (service_role; for the composer to put in Reply-To LATER: what outgoing emails
+--                    carry today is unchanged, owner (8) ב). The reply is stored on the record of that job's message row
+--                    (public.messages, channel email, outbound) as an inbound message with its text in
+--                    public.email_messages; the conversation inbox's trigger on public.messages updates its state.
+-- The plain local parts of the leads- and bcc- addresses are kept server-only (schema app, no grants; lead's choice: an
+-- address must be shown again on its settings page, so a hash alone cannot serve; the protection is the rate limits, the plan
+-- key and "a new address" which replaces the old one at once). Read only through definers for whoever may see each one.
+--
+-- Plan key `email_inbound` (new): off in the hidden free plan and in personal, on from basic up (as whatsapp_inbox); it gates
+-- all three uses (lead's choice for CAP-14: one key for every inbound email). Without it nothing is taken in (`not_taken`).
+-- Business: intake needs app.org_takes_leads; BCC and replies need app.org_writable.
+--
+-- Limits: public.email_inbound_rate_take takes 3,000 emails a minute in total and 120 per business, in its own short call
+-- (app.email_inbound_counts); intake_submit keeps its 500 per form an hour. A provider message id is taken once per business,
+-- provider and address (app.email_inbound_seen, inside the work, so a failed attempt can be tried again). Drops of a known
+-- business are counted per business and UTC day (app.email_inbound_drop_days) and logged once a day in app.platform_log
+-- ('email_inbound.dropped', counts only; pg_cron crm-email-inbound-drops).
+--
+-- public.email_messages: the subject (<= 255) and the plain text (<= 20,000 characters, HTML stripped by the app, never drawn
+-- as HTML) of an inbound email, one row per public.messages row (composite FK cascade), on the same lead or contact
+-- (composite FKs cascade: purge, erasure, retention); read by whoever reads the record (the rule of messages_select); NO client
+-- writes; not audited. A conversion moves it to the contact (trigger leads_email_messages_convert) and a merge moves it with
+-- the messages (app.merge_email_messages on the `merged` entry, 021494's shape). Attachments are NOT stored: only counted
+-- (`attachment_count`).
+--
+-- New check constraints are added NOT VALID here and validated in 021512 (RVW-136). No destructive statements, no row
+-- removal, no escaped code points; every statement is safe to run twice.
+
+-- ----------------------------------------------------------------------------
+-- The plan key: off in free and personal, on from basic up
+-- ----------------------------------------------------------------------------
+-- read by tests/unit/plan-keys.test.ts
+with delta as (
+  select e.key, e.value as v
+    from jsonb_each($delta$
+{
+  "personal": { "limits": {}, "features": { "email_inbound": false } },
+  "basic": { "limits": {}, "features": { "email_inbound": true } },
+  "pro": { "limits": {}, "features": { "email_inbound": true } },
+  "business": { "limits": {}, "features": { "email_inbound": true } }
+}
+$delta$::jsonb) e
+)
+update public.plans p
+   set limits = p.limits || (d.v -> 'limits'),
+       features = p.features || (d.v -> 'features')
+  from delta d
+ where p.key = d.key
+   and (p.limits, p.features) is distinct from (p.limits || (d.v -> 'limits'), p.features || (d.v -> 'features'));
+
+update public.plans p set features = p.features || '{"email_inbound": false}'::jsonb
+ where p.key = 'free' and p.features -> 'email_inbound' is distinct from 'false'::jsonb;
+
+-- the value of a wave 2 key that a plan does not hold: the most restrictive (021490's body plus email_inbound)
+create or replace function app.plan_key_defaults() returns jsonb
+language sql immutable
+set search_path = ''
+as $$
+  select $json$
+{
+  "features": {
+    "products": false,
+    "price_lists": false,
+    "discounts": false,
+    "quotes": false,
+    "orders": false,
+    "documents": false,
+    "payments": false,
+    "balances": false,
+    "collection": false,
+    "money_waiting": false,
+    "consents": false,
+    "segments": false,
+    "goals": false,
+    "granular_permissions": false,
+    "booking_page": false,
+    "business_card": false,
+    "qr_codes": false,
+    "site_widget": false,
+    "retention": false,
+    "remove_built_with": false,
+    "payment_links": false,
+    "instant_reply": false,
+    "auto_reassign": false,
+    "dashboards": false,
+    "goals_per_rep": false,
+    "booking_team_pages": false,
+    "lead_distribution": false,
+    "campaign_costs": false,
+    "punch_cards": false,
+    "meta_leads": false,
+    "meeting_reminders": false,
+    "signatures": false,
+    "sms": false,
+    "review_requests": false,
+    "public_page": false,
+    "money_waiting_actions": false,
+    "recurring_billing": false,
+    "prefill_links": false,
+    "daily_digest": false,
+    "quote_reminders": false,
+    "validation_rules": false,
+    "computed_fields": false,
+    "branches": false,
+    "automation_flows": false,
+    "approvals": false,
+    "record_sharing": false,
+    "api_access": false,
+    "webhook_intake": false,
+    "whatsapp_inbox": false,
+    "email_inbound": false
+  },
+  "limits": {
+    "max_products": 0,
+    "max_price_lists": 0,
+    "max_quote_templates": 0,
+    "max_booking_pages": 0,
+    "max_booking_pages_per_user": 0,
+    "max_segments": 0,
+    "max_qr_codes": 0,
+    "max_pdf_per_month": 0,
+    "max_customer_emails_per_month": 0,
+    "max_customer_emails_per_day": 0,
+    "max_custom_reports": 0,
+    "max_custom_objects": 0,
+    "max_teams": 0,
+    "max_whatsapp_numbers": 0,
+    "view_seats_per_paid_seat": 0,
+    "max_site_widgets": 0,
+    "max_business_cards_per_user": 0,
+    "max_booking_team_pages": 0,
+    "ai_credits_per_month": 0,
+    "ai_credits_per_user_per_month": 0,
+    "max_signatures_per_month": 0,
+    "max_sms_per_month": 0,
+    "max_quotes_per_month": 0,
+    "max_api_requests_per_minute": 0,
+    "max_api_requests_per_day": 0
+  }
+}
+$json$::jsonb
+$$;
+revoke all on function app.plan_key_defaults() from public, anon, authenticated;
+
+-- ----------------------------------------------------------------------------
+-- The source "אימייל", found by kind, made again once when missing
+-- ----------------------------------------------------------------------------
+create or replace function app.email_lead_source(p_org uuid) returns uuid
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_source uuid;
+begin
+  if p_org is null then
+    return null;
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('email_source:' || p_org::text, 0));
+  select s.id into v_source from public.lead_sources s
+   where s.organization_id = p_org
+     and (s.kind = 'email' or btrim(s.name) = 'אימייל')
+   order by s.is_active desc, (s.kind = 'email') desc, s.created_at
+   limit 1;
+  if v_source is null then
+    insert into public.lead_sources (organization_id, name, kind)
+    values (p_org, 'אימייל', 'email')
+    returning id into v_source;
+  end if;
+  return v_source;
+end;
+$$;
+revoke all on function app.email_lead_source(uuid) from public, anon, authenticated, service_role;
+
+-- ----------------------------------------------------------------------------
+-- The business's intake form of kind 'email' (made by the server only)
+-- ----------------------------------------------------------------------------
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conrelid = 'public.forms'::regclass and conname = 'forms_kind_check'
+                  and pg_get_constraintdef(oid) like '%''email''%') then
+    alter table public.forms drop constraint if exists forms_kind_check;
+    alter table public.forms add constraint forms_kind_check
+      check (kind in ('form', 'webhook', 'card', 'widget', 'meta', 'page', 'whatsapp', 'email')) not valid;
+  end if;
+end;
+$$;
+create unique index if not exists forms_email_one on public.forms (organization_id) where kind = 'email';
+
+-- app.guard_form: 021490's body plus the email branch (an email intake form is made only by app.email_intake_form)
+create or replace function app.guard_form() returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+declare
+  v_limit numeric;
+  v_count bigint;
+begin
+  if new.kind = 'card' then
+    if coalesce(current_setting('app.card_form', true), '') <> 'on' then
+      raise exception 'a card form is made with its card' using errcode = 'P0001', hint = 'form:card';
+    end if;
+    return new;
+  end if;
+  if new.kind = 'widget' then
+    if coalesce(current_setting('app.widget_form', true), '') <> 'on' then
+      raise exception 'a widget form is made with its widget' using errcode = 'P0001', hint = 'form:widget';
+    end if;
+    return new;
+  end if;
+  -- CAP-11 (021180): a Meta Lead Ads form is made and changed with its meta_lead_forms row
+  if new.kind = 'meta' then
+    if coalesce(current_setting('app.meta_form', true), '') <> 'on' then
+      raise exception 'a Meta form is made with its page settings' using errcode = 'P0001', hint = 'form:meta';
+    end if;
+    return new;
+  end if;
+  -- BIZ-01 (021237): the business page's contact form is made with the page
+  if new.kind = 'page' then
+    if coalesce(current_setting('app.page_form', true), '') <> 'on' then
+      raise exception 'a business page form is made with its page' using errcode = 'P0001', hint = 'form:page';
+    end if;
+    return new;
+  end if;
+  -- WA-03 (021490): the WhatsApp intake form is made by the server when a new number writes
+  if new.kind = 'whatsapp' then
+    if coalesce(current_setting('app.whatsapp_form', true), '') <> 'on' then
+      raise exception 'a WhatsApp form is made by the system' using errcode = 'P0001', hint = 'form:whatsapp';
+    end if;
+    return new;
+  end if;
+  -- CAP-14 (021511): the email intake form is made by the server (app.email_intake_form)
+  if new.kind = 'email' then
+    if coalesce(current_setting('app.email_form', true), '') <> 'on' then
+      raise exception 'an email intake form is made by the system' using errcode = 'P0001', hint = 'form:email';
+    end if;
+    return new;
+  end if;
+  -- RVW-23: a caller the write policy refuses gets RLS's plain 42501, never this business's quota
+  if auth.uid() is not null and not app.is_admin(new.organization_id) then
+    return new;
+  end if;
+  if new.kind = 'webhook' then
+    if not app.org_has_feature(new.organization_id, 'webhook_intake') then
+      raise exception 'webhooks are not included in this plan' using errcode = 'P0001', hint = 'feature:webhook_intake';
+    end if;
+    return new;
+  end if;
+  v_limit := app.org_limit(new.organization_id, 'max_forms');
+  if v_limit is not null then
+    select count(*) into v_count from public.forms f
+      where f.organization_id = new.organization_id and f.kind = 'form' and f.id <> new.id;
+    if v_count + 1 > v_limit then
+      raise exception 'plan limit reached (max_forms = %)', v_limit using errcode = 'P0001', hint = 'limit:max_forms';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+-- the landing page's price list: 021450's body with 'email_inbound' added to the closed list after 'meta_leads'
+create or replace function public.plans_public()
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce(
+    jsonb_agg(
+      jsonb_build_object(
+        'key', p.key,
+        'name', p.name_he,
+        'price_monthly_agorot', p.price_monthly_agorot,
+        'price_annual_agorot', p.price_annual_agorot,
+        'price_unit', p.price_unit,
+        'availability', p.availability,
+        'position', p.position,
+        'limits', (
+          select coalesce(jsonb_object_agg(l.key, l.value), '{}'::jsonb)
+            from jsonb_each(case when jsonb_typeof(p.limits) = 'object' then p.limits else '{}'::jsonb end) l
+           where l.key in ('max_users', 'max_records', 'storage_gb')
+             and jsonb_typeof(l.value) in ('number', 'null')
+        ),
+        'features', (
+          select coalesce(jsonb_agg(c.key order by c.n), '[]'::jsonb)
+            from unnest(array[
+              -- landing-capabilities: built, non-core keys of PLAN_CAPABILITIES (unit test compares)
+              'products', 'discounts', 'quotes', 'quote_reminders', 'documents', 'payments', 'collection', 'balances',
+              'booking_page', 'booking_team_pages', 'business_card', 'public_page', 'prefill_links', 'qr_codes', 'site_widget', 'money_waiting',
+              'daily_digest',
+              'instant_reply', 'goals', 'campaign_costs', 'punch_cards', 'recurring_billing', 'segments', 'auto_reassign',
+              'lead_distribution', 'meta_leads', 'email_inbound', 'meeting_reminders', 'signatures', 'sms', 'review_requests', 'orders', 'webhook_intake', 'api_access',
+              'custom_reports', 'dashboards',
+              'goals_per_rep', 'custom_roles', 'record_sharing', 'granular_permissions', 'validation_rules', 'computed_fields', 'approvals', 'branches', 'automation_flows', 'view_seats', 'remove_built_with'
+              -- end landing-capabilities
+            ]::text[]) with ordinality c(key, n)
+           where jsonb_typeof(p.features) = 'object'
+             and p.features -> c.key = 'true'::jsonb
+        )
+      )
+      order by p.position, p.key
+    ),
+    '[]'::jsonb
+  )
+  from public.plans p
+  where p.availability in ('available', 'coming_soon')
+$$;
+revoke all on function public.plans_public() from public, anon, authenticated, service_role;
+grant execute on function public.plans_public() to anon, authenticated;
+
+-- A person never changes or removes the email intake form (the business's own deletion cascades past it)
+create or replace function app.forms_email_lock() returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if current_user = 'authenticated' and old.kind = 'email' then
+    raise exception 'the email intake form is kept by the system' using errcode = 'P0001', hint = 'form:email';
+  end if;
+  return case when tg_op = 'DELETE' then old else new end;
+end;
+$$;
+revoke all on function app.forms_email_lock() from public, anon, authenticated;
+
+create or replace trigger forms_email_lock before update or delete on public.forms
+  for each row execute function app.forms_email_lock();
+
+-- The token of the business's email intake form, made once (round robin: the business's normal distribution, CAP-08); its
+-- source follows the business's "אימייל" entry. Definer, no grants.
+create or replace function app.email_intake_form(p_org uuid) returns text
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_form uuid;
+  v_token text;
+  v_source uuid;
+begin
+  perform pg_advisory_xact_lock(hashtextextended('email_form:' || p_org::text, 0));
+  v_source := app.email_lead_source(p_org);
+  select f.id, f.token into v_form, v_token from public.forms f
+   where f.organization_id = p_org and f.kind = 'email';
+  perform set_config('app.email_form', 'on', true);
+  if v_form is null then
+    insert into public.forms (organization_id, kind, name, title, assign_mode, source_id, is_active)
+    values (p_org, 'email', 'אימייל', 'אימייל', 'round_robin', v_source, true)
+    returning id, token into v_form, v_token;
+  else
+    update public.forms f set source_id = v_source, is_active = true
+     where f.organization_id = p_org and f.id = v_form
+       and (f.source_id is distinct from v_source or not f.is_active);
+  end if;
+  perform set_config('app.email_form', '', true);
+  return v_token;
+end;
+$$;
+revoke all on function app.email_intake_form(uuid) from public, anon, authenticated, service_role;
+
+-- ----------------------------------------------------------------------------
+-- The addresses: one intake address per business, one BCC address per member and business (schema app, no grants)
+-- ----------------------------------------------------------------------------
+create table if not exists app.email_inbound_addresses (
+  local_part      text primary key,
+  organization_id uuid not null references public.organizations (id) on delete cascade,
+  kind            text not null,
+  user_id         uuid,
+  active          boolean not null default true,
+  created_at      timestamptz not null default now(),
+  updated_at      timestamptz not null default now(),
+  constraint email_inbound_addresses_kind check (kind in ('intake', 'bcc')),
+  constraint email_inbound_addresses_shape check (
+    (kind = 'intake' and user_id is null and local_part ~ '^leads-[0-9a-f]{32}$')
+    or (kind = 'bcc' and user_id is not null and local_part ~ '^bcc-[0-9a-f]{32}$')),
+  constraint email_inbound_addresses_member_fk foreign key (organization_id, user_id)
+    references public.memberships (organization_id, user_id) on delete cascade
+);
+create unique index if not exists email_inbound_addresses_intake_one on app.email_inbound_addresses (organization_id) where kind = 'intake';
+create unique index if not exists email_inbound_addresses_bcc_one on app.email_inbound_addresses (organization_id, user_id) where kind = 'bcc';
+create index if not exists email_inbound_addresses_member_idx on app.email_inbound_addresses (organization_id, user_id);
+alter table app.email_inbound_addresses enable row level security;
+revoke all on app.email_inbound_addresses from public, anon, authenticated, service_role;
+
+-- EML-04: one reply token per sent email job, its SHA-256 only
+create table if not exists app.email_reply_tokens (
+  token_sha256    text primary key check (token_sha256 ~ '^[0-9a-f]{64}$'),
+  organization_id uuid not null references public.organizations (id) on delete cascade,
+  job_id          uuid not null unique,
+  created_at      timestamptz not null default now()
+);
+create index if not exists email_reply_tokens_org_idx on app.email_reply_tokens (organization_id);
+alter table app.email_reply_tokens enable row level security;
+revoke all on app.email_reply_tokens from public, anon, authenticated, service_role;
+
+-- a provider message id is taken once per business, provider and address
+create table if not exists app.email_inbound_seen (
+  organization_id     uuid not null references public.organizations (id) on delete cascade,
+  provider            text not null,
+  provider_message_id text not null,
+  local_part          text not null,
+  created_at          timestamptz not null default now(),
+  primary key (organization_id, provider, provider_message_id, local_part)
+);
+alter table app.email_inbound_seen enable row level security;
+revoke all on app.email_inbound_seen from public, anon, authenticated, service_role;
+
+-- the webhook's limits
+create table if not exists app.email_inbound_counts (
+  scope   text primary key check (scope = 'all' or scope ~ '^org:[0-9a-f-]{36}$'),
+  minute  timestamptz not null,
+  n       integer not null
+);
+alter table app.email_inbound_counts enable row level security;
+revoke all on app.email_inbound_counts from public, anon, authenticated, service_role;
+
+-- drops of a known business, per UTC day (counts only)
+create table if not exists app.email_inbound_drop_days (
+  organization_id uuid not null references public.organizations (id) on delete cascade,
+  day             date not null,
+  not_taken       integer not null default 0,
+  ignored         integer not null default 0,
+  refused         integer not null default 0,
+  failed          integer not null default 0,
+  logged_at       timestamptz,
+  primary key (organization_id, day)
+);
+alter table app.email_inbound_drop_days enable row level security;
+revoke all on app.email_inbound_drop_days from public, anon, authenticated, service_role;
+
+-- ----------------------------------------------------------------------------
+-- The text of an inbound email
+-- ----------------------------------------------------------------------------
+create table if not exists public.email_messages (
+  id               uuid primary key default gen_random_uuid(),
+  organization_id  uuid not null references public.organizations (id) on delete cascade,
+  message_id       uuid not null,
+  lead_id          uuid,
+  contact_id       uuid,
+  direction        text not null,
+  subject          text,
+  body             text,
+  attachment_count integer not null default 0,
+  occurred_at      timestamptz not null default now(),
+  created_at       timestamptz not null default now(),
+  updated_at       timestamptz not null default now(),
+  unique (organization_id, id),
+  constraint email_messages_message_unique unique (organization_id, message_id),
+  constraint email_messages_one_record check (num_nonnulls(lead_id, contact_id) = 1),
+  constraint email_messages_direction check (direction in ('inbound', 'outbound')),
+  constraint email_messages_subject check (subject is null or char_length(subject) between 1 and 255),
+  constraint email_messages_body check (body is null or char_length(body) between 1 and 20000),
+  constraint email_messages_attachments check (attachment_count between 0 and 1000),
+  constraint email_messages_message_fk foreign key (organization_id, message_id)
+    references public.messages (organization_id, id) on delete cascade,
+  constraint email_messages_lead_fk foreign key (organization_id, lead_id)
+    references public.leads (organization_id, id) on delete cascade,
+  constraint email_messages_contact_fk foreign key (organization_id, contact_id)
+    references public.contacts (organization_id, id) on delete cascade
+);
+
+comment on table public.email_messages is
+  'EML-04 / CAP-14: the subject and plain text of an inbound email kept with its public.messages row; read by whoever reads the record; server writes only; not audited';
+
+-- full indexes, so they also cover the foreign keys (test 130)
+create index if not exists email_messages_lead_idx on public.email_messages (organization_id, lead_id, occurred_at desc);
+create index if not exists email_messages_contact_idx on public.email_messages (organization_id, contact_id, occurred_at desc);
+
+alter table public.email_messages enable row level security;
+revoke all on public.email_messages from anon, authenticated;
+grant select on public.email_messages to authenticated;
+
+do $$
+begin
+  if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'email_messages' and policyname = 'email_messages_select') then
+    -- the rule of messages_select (and activities_select): whoever reads the lead or contact
+    create policy email_messages_select on public.email_messages for select to authenticated
+      using (app.is_member(organization_id)
+             and app.can_read_activity_subject(lead_id, contact_id, null, null));
+  end if;
+end;
+$$;
+
+create or replace trigger email_messages_touch before update on public.email_messages
+  for each row execute function app.touch_row();
+
+-- A conversion moves the texts to the contact (the messages themselves move by leads_messages_convert)
+create or replace function app.convert_lead_email_messages() returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+begin
+  if new.converted_at is null or new.converted_contact_id is null then
+    return null;
+  end if;
+  update public.email_messages e set contact_id = new.converted_contact_id, lead_id = null
+   where e.organization_id = new.organization_id and e.lead_id = new.id;
+  return null;
+end;
+$$;
+revoke all on function app.convert_lead_email_messages() from public, anon, authenticated, service_role;
+
+create or replace trigger leads_email_messages_convert
+  after update of converted_at, converted_contact_id on public.leads
+  for each row
+  when (new.converted_at is not null and new.converted_contact_id is not null)
+  execute function app.convert_lead_email_messages();
+
+-- A merge: the duplicate's texts go where its messages go (021494's app.merge_messages rule)
+create or replace function app.merge_email_messages() returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+declare
+  v_merged uuid;
+  v_contact uuid;
+begin
+  if (new.metadata ->> 'merged_id') !~ '^[0-9a-fA-F-]{36}$' then
+    return null;
+  end if;
+  v_merged := (new.metadata ->> 'merged_id')::uuid;
+  if new.lead_id is not null and v_merged <> new.lead_id then
+    select l.converted_contact_id into v_contact
+      from public.leads l
+     where l.organization_id = new.organization_id and l.id = new.lead_id and l.converted_at is not null;
+    if v_contact is not null then
+      update public.email_messages e set contact_id = v_contact, lead_id = null
+       where e.organization_id = new.organization_id and e.lead_id = v_merged;
+    else
+      update public.email_messages e set lead_id = new.lead_id
+       where e.organization_id = new.organization_id and e.lead_id = v_merged;
+    end if;
+  elsif new.contact_id is not null and v_merged <> new.contact_id then
+    update public.email_messages e set contact_id = new.contact_id
+     where e.organization_id = new.organization_id and e.contact_id = v_merged;
+  end if;
+  return null;
+end;
+$$;
+revoke all on function app.merge_email_messages() from public, anon, authenticated, service_role;
+
+create or replace trigger activities_merge_email_messages after insert on public.activities
+  for each row
+  when (new.type = 'system' and (new.lead_id is not null or new.contact_id is not null) and new.metadata ? 'merged_id')
+  execute function app.merge_email_messages();
+
+-- ----------------------------------------------------------------------------
+-- Small helpers (immutable, no grants)
+-- ----------------------------------------------------------------------------
+-- a plain email address, lower case; null when it is not one
+create or replace function app.email_inbound_address(p_value jsonb) returns text
+language sql immutable
+set search_path = ''
+as $$
+  select v from (select lower(btrim(p_value #>> '{}')) as v where jsonb_typeof(p_value) = 'string') x
+   where char_length(v) between 3 and 254
+     and v ~ '^[^@[:space:][:cntrl:]<>",;]+@[^@[:space:][:cntrl:]<>",;]+[.][^@[:space:][:cntrl:]<>",;.]+$'
+$$;
+revoke all on function app.email_inbound_address(jsonb) from public, anon, authenticated, service_role;
+
+-- a short line (a display name, a subject): control characters become spaces, cut, empty = null
+create or replace function app.email_inbound_line(p_value jsonb, p_max integer) returns text
+language sql immutable
+set search_path = ''
+as $$
+  select nullif(btrim(left(regexp_replace(p_value #>> '{}', '[[:cntrl:]]+', ' ', 'g'), p_max)), '')
+   where jsonb_typeof(p_value) = 'string'
+$$;
+revoke all on function app.email_inbound_line(jsonb, integer) from public, anon, authenticated, service_role;
+
+-- the plain text: line breaks and tabs kept (CR LF folded), other control characters removed, at most p_max characters
+create or replace function app.email_inbound_text(p_value jsonb, p_max integer) returns text
+language sql immutable
+set search_path = ''
+as $$
+  select nullif(btrim(left(regexp_replace(replace(replace(p_value #>> '{}', chr(13) || chr(10), chr(10)), chr(13), chr(10)),
+                                          '[' || chr(1) || '-' || chr(8) || chr(11) || chr(12) || chr(14) || '-' || chr(31)
+                                              || chr(127) || ']', '', 'g'), p_max)), '')
+   where jsonb_typeof(p_value) = 'string'
+$$;
+revoke all on function app.email_inbound_text(jsonb, integer) from public, anon, authenticated, service_role;
+
+-- the time an email says it was sent: an ISO time within the last 7 days, else now
+create or replace function app.email_inbound_time(p_value text) returns timestamptz
+language plpgsql stable
+set search_path = ''
+as $$
+begin
+  if p_value is null or p_value !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2}([.][0-9]{1,6})?)?(Z|[+-][0-9]{2}:?[0-9]{2})$' then
+    return now();
+  end if;
+  return least(now(), greatest(now() - interval '7 days', p_value::timestamptz));
+exception when others then
+  return now();
+end;
+$$;
+revoke all on function app.email_inbound_time(text) from public, anon, authenticated, service_role;
+
+-- the record a local part names: kind intake | bcc | reply, the business, the member (bcc) or the job (reply); no row = none
+create or replace function app.email_inbound_route(p_local_part text)
+returns table (kind text, organization_id uuid, user_id uuid, job_id uuid, active boolean)
+language plpgsql stable security definer
+set search_path = ''
+as $$
+declare
+  v_local text := lower(btrim(coalesce(p_local_part, '')));
+begin
+  if v_local ~ '^(leads|bcc)-[0-9a-f]{32}$' then
+    return query
+      select a.kind, a.organization_id, a.user_id, null::uuid, a.active
+        from app.email_inbound_addresses a where a.local_part = v_local;
+  elsif v_local ~ '^reply[+][0-9a-f]{32}$' then
+    return query
+      select 'reply'::text, t.organization_id, null::uuid, t.job_id, true
+        from app.email_reply_tokens t
+       where t.token_sha256 = encode(sha256(convert_to(substr(v_local, 7), 'UTF8')), 'hex');
+  end if;
+end;
+$$;
+revoke all on function app.email_inbound_route(text) from public, anon, authenticated, service_role;
+
+-- counts p_n in this minute for the scope; false once over the cap
+create or replace function app.email_inbound_take(p_scope text, p_n integer, p_cap integer) returns boolean
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_minute timestamptz := date_trunc('minute', now());
+  v_n integer;
+begin
+  insert into app.email_inbound_counts as c (scope, minute, n) values (p_scope, v_minute, p_n)
+  on conflict (scope) do update
+    set minute = excluded.minute, n = case when c.minute = excluded.minute then c.n + excluded.n else excluded.n end
+  returning n into v_n;
+  return v_n <= p_cap;
+end;
+$$;
+revoke all on function app.email_inbound_take(text, integer, integer) from public, anon, authenticated, service_role;
+
+-- The route's FIRST call, its own short transaction (the pattern of whatsapp_inbound_rate_take): 3,000 emails a minute in
+-- total, then 120 a minute for the business the address names. Answers {ok: true}, {rate_limited: true} or
+-- {refused: 'input'}; an address nobody holds is {ok: true} (public.email_inbound then answers unknown_address and stores
+-- nothing). Definer, service_role only.
+create or replace function public.email_inbound_rate_take(p_local_part text) returns jsonb
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_org uuid;
+begin
+  if p_local_part is null or lower(btrim(p_local_part)) !~ '^(leads-|bcc-|reply[+])[0-9a-f]{32}$' then
+    return jsonb_build_object('refused', 'input');
+  end if;
+  if not app.email_inbound_take('all', 1, 3000) then
+    return jsonb_build_object('rate_limited', true);
+  end if;
+  select r.organization_id into v_org from app.email_inbound_route(p_local_part) r limit 1;
+  if v_org is not null and not app.email_inbound_take('org:' || v_org::text, 1, 120) then
+    return jsonb_build_object('rate_limited', true);
+  end if;
+  return jsonb_build_object('ok', true);
+end;
+$$;
+revoke all on function public.email_inbound_rate_take(text) from public, anon, authenticated;
+grant execute on function public.email_inbound_rate_take(text) to service_role;
+
+create or replace function app.email_inbound_drop_note(p_org uuid, p_kind text) returns void
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+begin
+  if p_org is null or p_kind not in ('not_taken', 'ignored', 'refused', 'failed') then
+    return;
+  end if;
+  insert into app.email_inbound_drop_days as d (organization_id, day, not_taken, ignored, refused, failed)
+  values (p_org, (now() at time zone 'UTC')::date, (p_kind = 'not_taken')::int, (p_kind = 'ignored')::int,
+          (p_kind = 'refused')::int, (p_kind = 'failed')::int)
+  on conflict (organization_id, day) do update
+    set not_taken = d.not_taken + excluded.not_taken, ignored = d.ignored + excluded.ignored,
+        refused = d.refused + excluded.refused, failed = d.failed + excluded.failed;
+end;
+$$;
+revoke all on function app.email_inbound_drop_note(uuid, text) from public, anon, authenticated, service_role;
+
+-- one line per business and ended day, ids and counts only; safe to run twice (logged_at)
+create or replace function app.flush_email_inbound_drops() returns integer
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_n integer;
+begin
+  with taken as (
+    select d.organization_id, d.day from app.email_inbound_drop_days d
+     where d.logged_at is null and d.day < (now() at time zone 'UTC')::date
+     order by d.day, d.organization_id
+     limit 5000
+     for update skip locked
+  ), marked as (
+    update app.email_inbound_drop_days d set logged_at = now()
+      from taken t
+     where d.organization_id = t.organization_id and d.day = t.day
+    returning d.organization_id, d.day, d.not_taken, d.ignored, d.refused, d.failed
+  ), logged as (
+    insert into app.platform_log (actor_id, action, organization_id, details)
+    select null, 'email_inbound.dropped', m.organization_id,
+           jsonb_build_object('day', m.day, 'not_taken', m.not_taken, 'ignored', m.ignored, 'refused', m.refused,
+                              'failed', m.failed, 'total', m.not_taken + m.ignored + m.refused + m.failed)
+      from marked m
+    returning 1
+  )
+  select count(*) into v_n from logged;
+  return v_n;
+end;
+$$;
+revoke all on function app.flush_email_inbound_drops() from public, anon, authenticated, service_role;
+
+do $$
+begin
+  if exists (select 1 from pg_extension where extname = 'pg_cron') then
+    perform cron.schedule('crm-email-inbound-drops', '2 1 * * *', 'select app.flush_email_inbound_drops();');
+  end if;
+end;
+$$;
+
+-- ----------------------------------------------------------------------------
+-- The webhook's one function
+-- ----------------------------------------------------------------------------
+-- p_email: {id, from: {address, name}, reply_to: {address, name} | null, to: [address], cc: [address], subject, text,
+-- date (ISO), attachments (a count)}; the app has already stripped HTML. Answers {status} with one of stored | duplicate |
+-- unknown_address | not_taken | ignored | refused | failed | retry, and for BCC the number of entries; never a record id,
+-- a name or an address.
+create or replace function public.email_inbound(p_provider text, p_local_part text, p_email jsonb)
+returns jsonb
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_local text := lower(btrim(coalesce(p_local_part, '')));
+  v_provider text;
+  v_route record;
+  v_id text;
+  v_from text;
+  v_from_name text;
+  v_reply text;
+  v_reply_name text;
+  v_sender text;
+  v_name text;
+  v_subject text;
+  v_text text;
+  v_at timestamptz;
+  v_attachments integer;
+  v_addresses text[];
+  v_token text;
+  v_result jsonb;
+  v_lead uuid;
+  v_contact uuid;
+  v_message uuid;
+  v_user_email text;
+  v_rec record;
+  v_entries integer := 0;
+  v_n integer;
+  v_state text;
+  v_hint text;
+  v_status text;
+begin
+  if p_provider is null or p_provider !~ '^[a-z0-9_-]{1,30}$' then
+    return jsonb_build_object('status', 'refused', 'reason', 'provider');
+  end if;
+  v_provider := p_provider || '_inbound';
+  if jsonb_typeof(p_email) is distinct from 'object' then
+    return jsonb_build_object('status', 'refused', 'reason', 'input');
+  end if;
+  v_id := btrim(coalesce(p_email ->> 'id', ''));
+  if v_id !~ '^[!-~]{1,200}$' then
+    return jsonb_build_object('status', 'refused', 'reason', 'input');
+  end if;
+  -- the limits are taken before this call by public.email_inbound_rate_take, in its own short transaction
+
+  select * into v_route from app.email_inbound_route(v_local) limit 1;
+  if v_route.organization_id is null or not v_route.active then
+    return jsonb_build_object('status', 'unknown_address');
+  end if;
+
+  -- the plan key and the business's state
+  if not app.org_has_feature(v_route.organization_id, 'email_inbound')
+     or (v_route.kind = 'intake' and not app.org_takes_leads(v_route.organization_id))
+     or (v_route.kind <> 'intake' and not app.org_writable(v_route.organization_id)) then
+    perform app.email_inbound_drop_note(v_route.organization_id, 'not_taken');
+    return jsonb_build_object('status', 'not_taken');
+  end if;
+
+  v_from := app.email_inbound_address(p_email #> '{from,address}');
+  v_from_name := app.email_inbound_line(p_email #> '{from,name}', 200);
+  v_reply := app.email_inbound_address(p_email #> '{reply_to,address}');
+  v_reply_name := app.email_inbound_line(p_email #> '{reply_to,name}', 200);
+  v_subject := app.email_inbound_line(p_email -> 'subject', 255);
+  v_text := app.email_inbound_text(p_email -> 'text', 20000);
+  v_attachments := case when jsonb_typeof(p_email -> 'attachments') = 'number'
+                        then least(1000::numeric, greatest(0::numeric, floor((p_email ->> 'attachments')::numeric)))::integer
+                        else 0 end;
+  v_at := app.email_inbound_time(p_email ->> 'date');
+
+  begin
+    -- once per business, provider, message and address (inside the block: a failed attempt can be tried again)
+    insert into app.email_inbound_seen (organization_id, provider, provider_message_id, local_part)
+    values (v_route.organization_id, v_provider, v_id, v_local)
+    on conflict do nothing;
+    get diagnostics v_n = row_count;
+    if v_n = 0 then
+      return jsonb_build_object('status', 'duplicate');
+    end if;
+
+    if v_route.kind = 'intake' then
+      -- CAP-14: the sender is the Reply-To address when present (a forwarded inquiry), else From
+      v_sender := coalesce(v_reply, v_from);
+      v_name := case when v_reply is not null then v_reply_name else v_from_name end;
+      if v_sender is null then
+        raise exception 'email entry refused' using errcode = 'P0001', hint = 'email:refused';
+      end if;
+      v_token := app.email_intake_form(v_route.organization_id);
+      v_result := public.intake_submit(v_token, 'email',
+                    jsonb_strip_nulls(jsonb_build_object(
+                      'full_name', v_name,
+                      'email', v_sender,
+                      'message', nullif(btrim(concat_ws(chr(10) || chr(10), v_subject, v_text)), ''))),
+                    null, 'email-inbound', false);
+      if v_result ->> 'contact_id' ~ '^[0-9a-f-]{36}$' then
+        v_contact := (v_result ->> 'contact_id')::uuid;
+      elsif v_result ->> 'lead_id' ~ '^[0-9a-f-]{36}$' then
+        v_lead := (v_result ->> 'lead_id')::uuid;
+      else
+        raise exception 'email entry not stored' using errcode = 'P0001', hint = 'email:failed';
+      end if;
+      -- a record in the bin that intake answered gets nothing
+      if (v_contact is not null and exists (select 1 from public.contacts c where c.organization_id = v_route.organization_id
+                                               and c.id = v_contact and c.deleted_at is not null))
+         or (v_contact is null and exists (select 1 from public.leads l where l.organization_id = v_route.organization_id
+                                              and l.id = v_lead and l.deleted_at is not null)) then
+        raise exception 'email entry refused' using errcode = 'P0001', hint = 'email:refused';
+      end if;
+    elsif v_route.kind = 'reply' then
+      -- EML-04: the record of the sent email's message row (it moves with conversions and merges)
+      select m.lead_id, m.contact_id into v_lead, v_contact from public.messages m
+       where m.organization_id = v_route.organization_id and m.job_id = v_route.job_id
+         and m.channel = 'email' and m.direction = 'outbound';
+      if v_lead is null and v_contact is null then
+        raise exception 'email entry ignored' using errcode = 'P0001', hint = 'email:ignored';
+      end if;
+      if (v_contact is not null and not exists (select 1 from public.contacts c where c.organization_id = v_route.organization_id
+                                                  and c.id = v_contact and c.deleted_at is null))
+         or (v_lead is not null and not exists (select 1 from public.leads l where l.organization_id = v_route.organization_id
+                                                  and l.id = v_lead and l.deleted_at is null)) then
+        raise exception 'email entry refused' using errcode = 'P0001', hint = 'email:refused';
+      end if;
+    else
+      -- EML-03: only the person's own sent mail (From = their sign-in address), only while an active non-viewer member
+      if not exists (select 1 from public.memberships m
+                      where m.organization_id = v_route.organization_id and m.user_id = v_route.user_id
+                        and m.status = 'active' and m.role <> 'viewer') then
+        raise exception 'email entry refused' using errcode = 'P0001', hint = 'email:refused';
+      end if;
+      select lower(btrim(u.email)) into v_user_email from auth.users u where u.id = v_route.user_id;
+      if v_from is null or v_user_email is null or v_from <> v_user_email then
+        raise exception 'email entry refused' using errcode = 'P0001', hint = 'email:refused';
+      end if;
+      select coalesce(array_agg(distinct a), '{}') into v_addresses
+        from (select app.email_inbound_address(x) as a
+                from jsonb_array_elements(
+                       case when jsonb_typeof(p_email -> 'to') = 'array' then p_email -> 'to' else '[]'::jsonb end
+                       || case when jsonb_typeof(p_email -> 'cc') = 'array' then p_email -> 'cc' else '[]'::jsonb end) x
+               limit 100) y
+       where a is not null and a <> v_user_email;
+      if cardinality(v_addresses) = 0 then
+        raise exception 'email entry ignored' using errcode = 'P0001', hint = 'email:ignored';
+      end if;
+      for v_rec in
+        select r.lead_id, r.contact_id from (
+          select l.id as lead_id, null::uuid as contact_id, l.created_at from public.leads l
+           where l.organization_id = v_route.organization_id and l.deleted_at is null and l.converted_at is null
+             and lower(btrim(l.email)) = any (v_addresses)
+          union
+          select null::uuid, c.id, c.created_at from public.contacts c
+           where c.organization_id = v_route.organization_id and c.deleted_at is null
+             and (lower(btrim(c.email)) = any (v_addresses)
+                  or c.id in (select ch.contact_id from public.contact_channels ch
+                               where ch.organization_id = v_route.organization_id and ch.kind = 'email'
+                                 and lower(btrim(ch.value)) = any (v_addresses)))
+        ) r
+        order by r.created_at desc, coalesce(r.lead_id, r.contact_id)
+        limit 50
+      loop
+        exit when v_entries >= 20;
+        -- the person's read rule, a live share, and the PRM-03 view scope (MSG-07's assignee rule)
+        continue when not app.conversation_assignee_ok(v_route.organization_id, v_rec.lead_id, v_rec.contact_id, v_route.user_id);
+        insert into public.activities (organization_id, type, lead_id, contact_id, body, metadata, occurred_at, created_by)
+        values (v_route.organization_id, 'email', v_rec.lead_id, v_rec.contact_id,
+                left(app.ai_step_mention_plain(coalesce(
+                  nullif(btrim(concat_ws(chr(10) || chr(10), v_subject, v_text)), ''), '(אימייל בלי תוכן)')), 10000),
+                jsonb_build_object('kind', 'email_bcc', 'attachments', v_attachments),
+                v_at, v_route.user_id);
+        v_entries := v_entries + 1;
+      end loop;
+      if v_entries = 0 then
+        raise exception 'email entry ignored' using errcode = 'P0001', hint = 'email:ignored';
+      end if;
+      return jsonb_build_object('status', 'stored', 'entries', v_entries);
+    end if;
+
+    -- intake and reply: the email as an inbound message of the record, with its text
+    insert into public.messages (organization_id, lead_id, contact_id, channel, direction, status, provider,
+                                 provider_message_id, occurred_at)
+    values (v_route.organization_id, case when v_contact is null then v_lead end, v_contact, 'email', 'inbound', 'received',
+            v_provider, v_id, v_at)
+    on conflict on constraint messages_provider_unique do nothing
+    returning id into v_message;
+    if v_message is not null and (v_subject is not null or v_text is not null or v_attachments > 0) then
+      insert into public.email_messages (organization_id, message_id, lead_id, contact_id, direction, subject, body,
+                                         attachment_count, occurred_at)
+      values (v_route.organization_id, v_message, case when v_contact is null then v_lead end, v_contact, 'inbound',
+              v_subject, v_text, v_attachments, v_at);
+    end if;
+    return jsonb_build_object('status', 'stored');
+  exception when others then
+    get stacked diagnostics v_state = returned_sqlstate, v_hint = pg_exception_hint;
+    if v_hint = 'rate_limited' or v_state in ('40P01', '40001', '55P03') then
+      v_status := 'retry';
+    elsif v_hint = 'email:refused' then
+      v_status := 'refused';
+    elsif v_hint = 'email:ignored' then
+      v_status := 'ignored';
+    else
+      v_status := 'failed';
+      raise warning 'inbound email not stored (%): %', v_route.organization_id, v_state;
+    end if;
+  end;
+  if v_status <> 'retry' then
+    perform app.email_inbound_drop_note(v_route.organization_id, v_status);
+  end if;
+  return jsonb_build_object('status', v_status);
+end;
+$$;
+revoke all on function public.email_inbound(text, text, jsonb) from public, anon, authenticated;
+grant execute on function public.email_inbound(text, text, jsonb) to service_role;
+-- lead intake's exception to the server role's 8 seconds (owner (660) א)
+alter function public.email_inbound(text, text, jsonb) set statement_timeout = '60s';
+
+-- ----------------------------------------------------------------------------
+-- EML-04: a reply token for one email job, on its live lease (for the composer to use later; nothing calls it yet)
+-- ----------------------------------------------------------------------------
+-- Answers {local_part: 'reply+<32 hex>'} once (only the SHA-256 is kept; a second call for the same job replaces the token)
+-- or {refused}. Definer, service_role only.
+create or replace function public.email_reply_token_issue(p_job uuid, p_lease uuid) returns jsonb
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_job record;
+  v_token text;
+begin
+  select j.id, j.organization_id, j.kind, j.status, j.lease_id, j.locked_until, j.payload into v_job
+    from app.jobs j where j.id = p_job;
+  if v_job.id is null or v_job.kind <> 'message.send' or v_job.status <> 'running' or p_lease is null
+     or v_job.lease_id is distinct from p_lease or v_job.locked_until <= now()
+     or v_job.organization_id is null or coalesce(v_job.payload ->> 'channel', '') <> 'email' then
+    return jsonb_build_object('refused', 'lease');
+  end if;
+  v_token := encode(extensions.gen_random_bytes(16), 'hex');
+  insert into app.email_reply_tokens as t (token_sha256, organization_id, job_id)
+  values (encode(sha256(convert_to(v_token, 'UTF8')), 'hex'), v_job.organization_id, v_job.id)
+  on conflict (job_id) do update set token_sha256 = excluded.token_sha256, created_at = now();
+  return jsonb_build_object('local_part', 'reply+' || v_token);
+end;
+$$;
+revoke all on function public.email_reply_token_issue(uuid, uuid) from public, anon, authenticated;
+grant execute on function public.email_reply_token_issue(uuid, uuid) to service_role;
+
+-- ----------------------------------------------------------------------------
+-- The addresses for the screens (authenticated definers)
+-- ----------------------------------------------------------------------------
+-- CAP-14: the intake address of the business, for owners and admins: {in_plan, active, local_part | null}
+create or replace function public.email_intake_address(p_org uuid) returns jsonb
+language plpgsql stable security definer
+set search_path = ''
+as $$
+declare
+  v_row record;
+begin
+  if not app.is_admin(p_org) then
+    raise exception 'not permitted' using errcode = '42501';
+  end if;
+  select a.local_part, a.active into v_row from app.email_inbound_addresses a
+   where a.organization_id = p_org and a.kind = 'intake';
+  return jsonb_build_object('in_plan', app.org_has_feature(p_org, 'email_inbound'),
+                            'active', coalesce(v_row.active, false),
+                            'local_part', case when coalesce(v_row.active, false) then v_row.local_part end);
+end;
+$$;
+revoke all on function public.email_intake_address(uuid) from public, anon;
+grant execute on function public.email_intake_address(uuid) to authenticated;
+
+-- CAP-14: switch the address on (made when missing), off, or make a new one that replaces the old at once ('renew').
+-- Owners and admins of a writable business; on and renew need the plan key, switching off never does. Audited.
+create or replace function public.email_intake_address_set(p_org uuid, p_action text) returns jsonb
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_local text;
+begin
+  if not app.is_admin(p_org) then
+    raise exception 'not permitted' using errcode = '42501';
+  end if;
+  if p_action is null or p_action not in ('on', 'off', 'renew') then
+    raise exception 'unknown action' using errcode = '22023';
+  end if;
+  if not app.org_writable(p_org) then
+    raise exception 'the organization is read-only' using errcode = 'P0001', hint = 'org:read_only';
+  end if;
+  if p_action <> 'off' and not app.org_has_feature(p_org, 'email_inbound') then
+    raise exception 'inbound email is not included in this plan' using errcode = 'P0001', hint = 'feature:email_inbound';
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('email_intake_address:' || p_org::text, 0));
+  if p_action = 'off' then
+    update app.email_inbound_addresses a set active = false, updated_at = now()
+     where a.organization_id = p_org and a.kind = 'intake';
+  elsif p_action = 'on' then
+    update app.email_inbound_addresses a set active = true, updated_at = now()
+     where a.organization_id = p_org and a.kind = 'intake'
+    returning a.local_part into v_local;
+    if v_local is null then
+      insert into app.email_inbound_addresses (local_part, organization_id, kind)
+      values ('leads-' || encode(extensions.gen_random_bytes(16), 'hex'), p_org, 'intake');
+    end if;
+  else
+    v_local := 'leads-' || encode(extensions.gen_random_bytes(16), 'hex');
+    update app.email_inbound_addresses a set local_part = v_local, active = true, updated_at = now()
+     where a.organization_id = p_org and a.kind = 'intake';
+    if not found then
+      insert into app.email_inbound_addresses (local_part, organization_id, kind) values (v_local, p_org, 'intake');
+    end if;
+  end if;
+  -- never the address in the audit log
+  insert into public.audit_log (organization_id, actor_id, action, entity_type, entity_id, changes)
+  values (p_org, auth.uid(), 'email_intake_address', 'organizations', p_org, jsonb_build_object('action', p_action));
+  return public.email_intake_address(p_org);
+end;
+$$;
+revoke all on function public.email_intake_address_set(uuid, text) from public, anon;
+grant execute on function public.email_intake_address_set(uuid, text) to authenticated;
+
+-- EML-03: the caller's own BCC address in the business, made when missing ('renew' makes a new one that replaces the old).
+-- An active non-viewer member with the plan key; answers {local_part} or {refused: 'member' | 'feature'}.
+create or replace function public.email_bcc_address(p_org uuid, p_renew boolean default false) returns jsonb
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_user uuid := auth.uid();
+  v_local text;
+begin
+  if v_user is null or app.membership_role(p_org) is null
+     or app.membership_role(p_org) = 'viewer' or app.support_session(p_org) then
+    return jsonb_build_object('refused', 'member');
+  end if;
+  if not app.org_has_feature(p_org, 'email_inbound') then
+    return jsonb_build_object('refused', 'feature');
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('email_bcc_address:' || p_org::text || ':' || v_user::text, 0));
+  select a.local_part into v_local from app.email_inbound_addresses a
+   where a.organization_id = p_org and a.kind = 'bcc' and a.user_id = v_user;
+  if v_local is null then
+    v_local := 'bcc-' || encode(extensions.gen_random_bytes(16), 'hex');
+    insert into app.email_inbound_addresses (local_part, organization_id, kind, user_id) values (v_local, p_org, 'bcc', v_user);
+  elsif coalesce(p_renew, false) then
+    v_local := 'bcc-' || encode(extensions.gen_random_bytes(16), 'hex');
+    update app.email_inbound_addresses a set local_part = v_local, updated_at = now()
+     where a.organization_id = p_org and a.kind = 'bcc' and a.user_id = v_user;
+  end if;
+  return jsonb_build_object('local_part', v_local);
+end;
+$$;
+revoke all on function public.email_bcc_address(uuid, boolean) from public, anon;
+grant execute on function public.email_bcc_address(uuid, boolean) to authenticated;
+
+notify pgrst, 'reload schema';

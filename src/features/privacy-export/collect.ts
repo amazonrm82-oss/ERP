@@ -225,7 +225,7 @@ export async function collectPerson(orgId: string, kind: PersonKind, id: string,
   const promiseFilter = [contactIds.length ? `contact_id.in.(${contactIds.join(",")})` : null, ownDocumentIds.length ? `document_id.in.(${ownDocumentIds.join(",")})` : null]
     .filter(Boolean)
     .join(",");
-  const [accountingDocumentLines, paymentPromises, privacyRequests, dealLines, taskChecklistItems, messages, whatsappMessages, libraryLinks] = await Promise.all([
+  const [accountingDocumentLines, paymentPromises, privacyRequests, dealLines, taskChecklistItems, messages, whatsappMessages, emailMessages, libraryLinks] = await Promise.all([
     readByIds(supabase, orgId, "accounting_document_lines", "*", "document_id", ownDocumentIds),
     readLinked(supabase, orgId, "payment_promises", "*", promiseFilter || null),
     readLinked(supabase, orgId, "privacy_requests", PRIVACY_REQUEST_COLUMNS, personOnly),
@@ -235,6 +235,8 @@ export async function collectPerson(orgId: string, kind: PersonKind, id: string,
     readLinked(supabase, orgId, "messages", "*", personOnly),
     // WA-03 (747 א): the text of the person's WhatsApp messages
     readLinked(supabase, orgId, "whatsapp_messages", "*", personOnly),
+    // CAP-14 / EML-04: the subject and text of the emails the person sent us
+    readLinked(supabase, orgId, "email_messages", "*", personOnly),
     // LIB-02: the library items sent to the person by a tracked link, and when they opened them (never the token)
     readLinked(supabase, orgId, "library_links", "*", linked),
   ]);
@@ -323,6 +325,7 @@ export async function collectPerson(orgId: string, kind: PersonKind, id: string,
     task_checklist_items: taskChecklistItems,
     messages,
     whatsapp_messages: whatsappMessages,
+    email_messages: emailMessages,
     library_links: libraryLinks,
     signature_documents: signatureDocuments,
     signature_signatures: signatureSignatures,

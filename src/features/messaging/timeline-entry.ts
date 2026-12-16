@@ -237,3 +237,25 @@ export function whatsappEntryText(message: MessageEntryInput, content: WhatsAppE
   if (!text) return status || STATUS[message.status] || "";
   return status ? `${text}\n${status}` : text;
 }
+
+/** CAP-14 / EML-04: the kept subject and plain text of an inbound email (public.email_messages). */
+export type EmailEntryContent = { subject: string | null; body: string | null; attachmentCount: number };
+
+/**
+ * The entry's line for an email: the subject, the plain text and how many attachments came (they are not kept), then the
+ * delivery status of an outbound one; without kept content, the status line as before.
+ */
+export function emailEntryText(message: MessageEntryInput, content: EmailEntryContent | undefined, now: number = Date.now()): string {
+  const status = message.direction === "inbound" ? "" : messageEntryText(message, now);
+  if (!content) return status || messageEntryText(message, now);
+  const attachments =
+    content.attachmentCount > 0
+      ? content.attachmentCount === 1
+        ? "(קובץ מצורף אחד; הקבצים לא נשמרים במערכת)"
+        : `(${content.attachmentCount} קבצים מצורפים; הקבצים לא נשמרים במערכת)`
+      : null;
+  const parts = [content.subject ? `נושא: ${content.subject}` : null, content.body, attachments, status || null].filter(
+    (part): part is string => !!part,
+  );
+  return parts.length > 0 ? parts.join("\n") : STATUS[message.status] || "";
+}

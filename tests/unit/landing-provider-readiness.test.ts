@@ -52,7 +52,7 @@ describe("landing: capabilities waiting for a provider (owner (339) ב)", () => 
 
   it("marks the four capabilities while nothing is configured, and only booleans leave the server", () => {
     const waiting = waitingForProvider(providerReadiness({}));
-    expect(waiting.sort()).toEqual(["meeting_reminders", "meta_leads", "review_requests", "sms"]);
+    expect(waiting.sort()).toEqual(["email_inbound", "meeting_reminders", "meta_leads", "review_requests", "sms"]);
     for (const feature of waiting) expect(PLAN_CAPABILITIES.some((c) => c.feature === feature && c.built)).toBe(true);
     expect(waitingForProvider({ sms: true, email: false, meta: true })).toEqual([]);
     expect(waitingForProvider({ sms: false, email: true, meta: true })).toEqual(["sms"]);

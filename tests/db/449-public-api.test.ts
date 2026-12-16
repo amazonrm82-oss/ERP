@@ -733,7 +733,9 @@ const API_BODY_MD5: Record<string, string> = {
   "app.carry_api_feature": "c1cba4a167dab206f6edb06bf06ac671",
   // WA-03 (20261006021490_whatsapp_inbound.sql): only the whatsapp branch (made under app.whatsapp_form, hint form:whatsapp)
   // was added before the webhook branch; rechecked against 021450's body, the webhook_intake line is unchanged
-  "app.guard_form": "7153765d379ab01b15bfeb7c61fd263e",
+  // CAP-14 (20261006021511_inbound_email.sql): only the email branch (made under app.email_form, hint form:email) was added
+  // after the whatsapp branch; rechecked against 021490's body, the webhook_intake line is unchanged
+  "app.guard_form": "748ab4006b4a733bb1402c19d542885d",
   "app.platform_role": "aeec6e2e15d0e1e7adb2bb983ac8f096",
   "app.purge_api_idempotency": "df7d062c1d21874b9601f32b5ab5f7b6",
   "app.run_api_idempotency_purge": "bc98c000f4f96e955d3a7d37afe8b0a8",
