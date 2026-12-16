@@ -734,8 +734,8 @@ const API_BODY_MD5: Record<string, string> = {
   // WA-03 (20261006021490_whatsapp_inbound.sql): only the whatsapp branch (made under app.whatsapp_form, hint form:whatsapp)
   // was added before the webhook branch; rechecked against 021450's body, the webhook_intake line is unchanged
   // CAP-14 (20261006021515_inbound_email.sql): only the email branch (made under app.email_form, hint form:email) was added
-  // after the whatsapp branch; rechecked against 021490's body, the webhook_intake line is unchanged
-  "app.guard_form": "748ab4006b4a733bb1402c19d542885d",
+  // after the whatsapp branch; rechecked against 021490's body, the webhook_intake line is unchanged; the md5 changed again at merge only because a comment inside it was renumbered 021511 -> 021515
+  "app.guard_form": "868680c2568b27abf2a557a5a01f7eb9",
   "app.platform_role": "aeec6e2e15d0e1e7adb2bb983ac8f096",
   "app.purge_api_idempotency": "df7d062c1d21874b9601f32b5ab5f7b6",
   "app.run_api_idempotency_purge": "bc98c000f4f96e955d3a7d37afe8b0a8",
