@@ -775,6 +775,43 @@ and build this CRM here instead. The old code is preserved on the branch
    bucket, under the same 25 MB cap. (778) an opt-out from a number with no record only blocks the number; `public.whatsapp_inbound`
    (021508; test 473's pin changed) answers `optouts`. Test 484. The advisor's findings on the four new app tables are expected.
    Tests 64 and 88 end with `_whatsapp_answers_774_777.sql`, `_whatsapp_unknown_optout.sql`.
+   In use (CAP-14 / EML-03 / EML-04 inbound email, owner (524) ב, wave 3 use (2); CAP-14 approved 16 December 2026, answers (783) א,
+   (784) א and (785) א; migrations 021515, 021516 (validates forms_kind_check) and 021517 (to paste by hand); an independent review and
+   three delta reviews): one webhook per provider (`src/features/inbound-email/webhook-server.ts`, route `POST /api/email/inbound/<provider>`,
+   exact public pattern in proxy.ts, OPS-02 list): 404 unless <provider> is `INBOUND_EMAIL_PROVIDER` (fake only; refused on a Vercel
+   production or preview deployment), 413 over 1 MB, and 401 before the body is parsed, logged or the database reached unless the
+   adapter's signature over the exact raw body is valid. It routes ONLY by the envelope recipients on `INBOUND_EMAIL_DOMAIN` (never
+   the To/Cc headers; at most 5), and for each calls only `public.email_inbound_rate_take()` (its own short call: 3,000 a minute in
+   total, 120 per business) and then `public.email_inbound(provider, local_part, email, sender_aligned)` (service_role, 60 s; a
+   3-argument version is retired to schema app). `sender_aligned` is the provider's DMARC result for the same header From the payload
+   carries (`InboundEmail.auth`; never assumed true); it proves the From DOMAIN, not the mailbox. The payload's `id` is the
+   provider-assigned delivery id, never the Message-ID header. HTML is turned into text in the app (`htmlToText`, ASCII-only
+   lower-casing, linear); attachments are counted, never stored (storing them per ALLOWED_TYPES and within `storage_gb`, as (784) א
+   allows, is a follow-up). `leads-<hex>` (CAP-14; one per business, owners/admins switch it on, off or replace it,
+   `public.email_intake_address(_set)`, audited without the address): behind one switch `app.email_lead_intake_on()` (true; only a
+   migration changes it; off = dropped and counted `intake_closed`, hint `email_intake:closed`, the screen says "בקרוב"); a new lead
+   from any sender through `intake_submit`'s path with the server's form of kind 'email' (source "אימייל"; sender = Reply-To, else
+   From); the email is attached to an EXISTING lead or contact only when the sender is proven (aligned AND it is the From: no Reply-To,
+   or a Reply-To equal to From), else intake runs again with no message and that record gets only a bare inquiry entry;
+   `email_messages.sender_verified` keeps the verdict. `bcc-<hex>` (EML-03, one per active non-viewer member,
+   `public.email_bcc_address`): only an aligned email whose From is the person's sign-in address (else `unverified_sender` /
+   `refused`, counted), logged as an `email` entry by the person on each matching live lead or contact (To/Cc against leads.email,
+   contacts.email, CON-01 further emails) the person may READ and EDIT (`app.email_bcc_edit_ok`: `app.user_can_read_record` or a
+   live share, the edit rule for a named person or a live edit share, shares only while the plan holds `record_sharing`, and the
+   PRM-03 view and edit scopes), at most 20. `reply+<hex>` (EML-04): a token of one sent email job (SHA-256 only in
+   `app.email_reply_tokens`, minted by `public.email_reply_token_issue` on the job's live lease; nothing puts it in Reply-To yet,
+   owner (8) ב; (783) א's Reply-To change is a follow-up), honoured 180 days (`app.email_reply_token_lifetime`); the reply is stored on
+   the record of the job's message row as an inbound `public.messages` row with its subject and text in `public.email_messages` (read
+   like messages, no client writes, not audited, `sender_verified` server-only and shown as "שולח לא מאומת"; conversion and merge move
+   it). A provider message id is taken once per business, provider and address (`app.email_inbound_seen`), and a message already kept
+   under another of our addresses answers `duplicate` and keeps nothing. Plan key `email_inbound` (basic and up, (785) א). Drops are
+   counted per business and UTC day (`app.email_inbound_drop_days`); mail to an address nobody holds once per UTC day for the platform
+   (`app.email_inbound_unknown_days`); both logged in `app.platform_log` (`email_inbound.dropped` / `email_inbound.unknown`, counts
+   only) by pg_cron `crm-email-inbound-drops` (01:02 UTC, `app.run_email_inbound_nightly`), which then removes seen ids after 30
+   days, expired tokens and day counters after 13 months through the pasted `app.email_inbound_purge_rows`
+   (`app.run_email_inbound_purge`, a no-op until pasted). `app.guard_form`, `app.plan_key_defaults` and `public.plans_public` (test
+   344's pin) were last redefined in 021515. Test 491. In the eslint allow-list. The advisor's findings on the app tables and on
+   `email_bcc_address`, `email_intake_address` and `email_intake_address_set` are expected.
    In use (CAP-11, owner 4 and 8 November 2026, answers (126) א, (143)-(148); migrations 021179-021182; four independent reviews):
    the Meta Lead Ads webhook (`src/features/meta-leads/webhook-server.ts`, route `/api/meta/leads`: GET answers only Meta's
    challenge against `META_VERIFY_TOKEN`; POST is refused before the database, without logging the body, unless its
