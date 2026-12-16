@@ -3,8 +3,9 @@
 -- platform-wide sums app.product_usage_key_days)
 -- =============================================================================
 -- Its own small file because it holds a statement the connector refuses: the owner pastes it in the SQL Editor after
--- _product_usage.sql, whose wrapper app.run_product_usage_purge() (pg_cron 'crm-product-usage-purge', daily 02:04 UTC)
--- calls this function once it exists. A row holds a business (or none, for a sum), a day, a capability key and counts. At
+-- _product_usage.sql, whose wrapper app.run_product_usage_purge() (called at the end of each run of the nightly job
+-- app.run_product_usage) calls this function once it exists. The range snapshot (app.product_usage_org_ranges, one row
+-- per business and range) is overwritten, not purged. A row holds a business (or none, for a sum), a day, a capability key and counts. At
 -- most p_limit rows of each table a run, oldest first; rows another call holds are skipped. Answers the rows removed
 -- from both. Safe to run twice.
 

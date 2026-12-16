@@ -60,8 +60,14 @@ export const PRODUCT_USAGE_GRAIN_LABELS: Record<ProductUsageGrain, string> = { d
 export const PRODUCT_USAGE_RANGES = [7, 30, 90, 365] as const;
 export const PRODUCT_USAGE_PAGE_SIZE = 50;
 
-/** Ranges longer than this read the kept platform-wide sums only (no per-business list). */
-export const PRODUCT_USAGE_BY_BUSINESS_MAX_DAYS = 92;
+/**
+ * The ranges the job keeps a per-business snapshot of (ending yesterday; app.product_usage_org_ranges). Any other range
+ * reads the kept platform-wide sums only (no per-business list).
+ */
+export const PRODUCT_USAGE_BY_BUSINESS_RANGES = [7, 30, 90] as const;
+
+/** The first day the database answers for (platform_product_usage refuses an earlier one). */
+export const PRODUCT_USAGE_FIRST_DAY = "2026-01-01";
 
 /** count = uses; peak = the most businesses on one day; businesses = distinct businesses (null when not read). */
 export type UsageCount = { count: number; peak: number; businesses: number | null };

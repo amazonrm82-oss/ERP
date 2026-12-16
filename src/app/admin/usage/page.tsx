@@ -10,7 +10,8 @@ import { canDo } from "@/features/platform/labels";
 import {
   daysBefore,
   keysByUse,
-  PRODUCT_USAGE_BY_BUSINESS_MAX_DAYS,
+  PRODUCT_USAGE_BY_BUSINESS_RANGES,
+  PRODUCT_USAGE_FIRST_DAY,
   PRODUCT_USAGE_GRAIN_LABELS,
   PRODUCT_USAGE_GRAINS,
   PRODUCT_USAGE_KEYS,
@@ -58,7 +59,9 @@ export default async function AdminUsagePage({ searchParams }: Props) {
   const page = Math.max(1, Math.min(2_000, Number(firstParam(params.page)) || 1));
 
   const yesterday = daysBefore(zoneDate(new Date()), 1);
-  const from = daysBefore(yesterday, days - 1);
+  // the database counts from 1 January 2026 on: a longer range starts there instead of being refused
+  const wanted = daysBefore(yesterday, days - 1);
+  const from = wanted < PRODUCT_USAGE_FIRST_DAY ? PRODUCT_USAGE_FIRST_DAY : wanted;
   const read = await getProductUsage({ from, to: yesterday, grain, orgId, offset: (page - 1) * PRODUCT_USAGE_PAGE_SIZE });
 
   const query = (extra: Record<string, string | number>) => {
@@ -226,7 +229,7 @@ function UsageBody({
       </div>
 
       {usage.org ? null : !usage.byBusiness ? (
-        <p className="text-sm text-ink-soft">{`רשימת הארגונים ומספר העסקים לכל יכולת מוצגים לטווח של עד ${formatNumber(PRODUCT_USAGE_BY_BUSINESS_MAX_DAYS)} ימים.`}</p>
+        <p className="text-sm text-ink-soft">{`רשימת הארגונים ומספר העסקים לכל יכולת מוצגים לטווחים של ${PRODUCT_USAGE_BY_BUSINESS_RANGES.join(", ")} ימים, אחרי הספירה של הלילה.`}</p>
       ) : (
         <Card aria-labelledby="usage-orgs">
           <CardHeader id="usage-orgs" title={`ארגונים לפי כמות שימוש (${formatNumber(usage.businessTotal)})`} />

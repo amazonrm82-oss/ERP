@@ -3,7 +3,15 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { daysBefore, keysByUse, parseProductUsage, PRODUCT_USAGE_KEYS, PRODUCT_USAGE_LABELS } from "@/features/platform/product-usage";
+import {
+  daysBefore,
+  keysByUse,
+  parseProductUsage,
+  PRODUCT_USAGE_BY_BUSINESS_RANGES,
+  PRODUCT_USAGE_FIRST_DAY,
+  PRODUCT_USAGE_KEYS,
+  PRODUCT_USAGE_LABELS,
+} from "@/features/platform/product-usage";
 
 // OPS-11: the closed list of capabilities in TS equals app.product_usage_keys() of the latest migration that defines it,
 // and every key has a branch in app.product_usage_count_day.
@@ -34,6 +42,17 @@ describe("OPS-11 product usage keys", () => {
       expect(count, key).toContain(`('${key}', (select count(*)`);
       expect(PRODUCT_USAGE_LABELS[key].length, key).toBeGreaterThan(0);
     }
+  });
+});
+
+describe("OPS-11 ranges and floor (delta review)", () => {
+  const read = latestMigrationWith("create or replace function public.platform_product_usage(");
+  const snap = latestMigrationWith("create table if not exists app.product_usage_org_ranges");
+  it("the screen's per-business ranges equal the snapshot's, and the first day equals the read's floor", () => {
+    const list = `(${PRODUCT_USAGE_BY_BUSINESS_RANGES.join(", ")})`;
+    expect(snap).toContain(`check (range_days in ${list})`);
+    expect(read).toContain(`v_range in ${list}`);
+    expect(read).toContain(`p_from < date '${PRODUCT_USAGE_FIRST_DAY}'`);
   });
 });
 

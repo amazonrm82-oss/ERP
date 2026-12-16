@@ -50,6 +50,9 @@ const rows = (org: string) =>
   );
 
 beforeAll(async () => {
+  await asAdmin(async (q) => {
+    for (const t of KEPT) kept[t] = (await q<{ r: unknown }>(`select coalesce(jsonb_agg(t), '[]'::jsonb) as r from ${t} t`)).rows[0].r;
+  });
   owner = await createUser("ops11-owner");
   support = await createUser("ops11-support");
   finance = await createUser("ops11-finance");
@@ -64,8 +67,25 @@ beforeAll(async () => {
   orgB = await createOrg(bob.id, "עסק אחר");
 });
 
+// The kept tables this file writes, put back as they were at the start (test 486 counts what is already there).
+const KEPT = ["app.product_usage_turns", "app.product_usage_key_days", "app.product_usage_org_ranges", "app.product_usage_range_keys", "app.product_usage_state"];
+const kept: Record<string, unknown> = {};
+
 afterAll(async () => {
-  await asAdmin((q) => q("delete from app.platform_staff where user_id = any($1)", [staffIds]));
+  await asAdmin(async (q) => {
+    await q("delete from app.platform_staff where user_id = any($1)", [staffIds]);
+    await q("delete from app.product_usage_days where organization_id = any($1::uuid[])", [[orgA, orgB]]);
+    for (const t of KEPT) {
+      await q(`delete from ${t}`);
+      // a row of a business that no longer exists is left out
+      const org = t === "app.product_usage_turns" || t === "app.product_usage_org_ranges";
+      await q(
+        `insert into ${t} select * from jsonb_populate_recordset(null::${t}, $1::jsonb) r` +
+          (org ? " where exists (select 1 from public.organizations o where o.id = r.organization_id)" : ""),
+        [JSON.stringify(kept[t])],
+      );
+    }
+  });
   await closePool();
 });
 
@@ -100,7 +120,7 @@ describe("OPS-11: product usage", () => {
     await asUser(alice.id, (q) =>
       q("insert into public.meetings (organization_id, title, starts_at, ends_at) values ($1, 'פגישה', '2027-02-01T08:00:00Z', '2027-02-01T09:00:00Z')", [orgA]),
     );
-    await insertLead(bob.id, orgB, { full_name: "ליד של עסק אחר" });
+    const bLead = await insertLead(bob.id, orgB, { full_name: "ליד של עסק אחר" });
 
     for (const org of [orgA, orgB]) await asAdmin((q) => q(`select app.product_usage_count_day($1, ${TODAY})`, [org]));
     const a = await rows(orgA);
@@ -116,6 +136,14 @@ describe("OPS-11: product usage", () => {
     await asAdmin((q) => q(`select app.product_usage_count_day($1, ${TODAY})`, [orgA]));
     expect(await rows(orgA)).toEqual(a);
     expect(await asAdmin(async (q) => (await q("select 1 from app.product_usage_days where count <= 0")).rowCount)).toBe(0);
+
+    // a recount that no longer finds a key keeps its row at 0; back to 1 once the lead is out of the bin
+    await asAdmin((q) => q("update public.leads set deleted_at = now() where id = $1", [bLead]));
+    await asAdmin((q) => q(`select app.product_usage_count_day($1, ${TODAY})`, [orgB]));
+    expect(await rows(orgB)).toEqual({ leads_created: 0 });
+    await asAdmin((q) => q("update public.leads set deleted_at = null where id = $1", [bLead]));
+    await asAdmin((q) => q(`select app.product_usage_count_day($1, ${TODAY})`, [orgB]));
+    expect(await rows(orgB)).toEqual({ leads_created: 1 });
   });
 
   it("stores nothing personal and nothing a client can reach", async () => {
@@ -132,7 +160,11 @@ describe("OPS-11: product usage", () => {
         "select column_name as c from information_schema.columns where table_schema = 'app' and table_name = 'product_usage_key_days' order by ordinal_position",
       )).rows.map((r) => r.c);
       expect(sumCols).toEqual(["day", "key", "count", "businesses", "refreshed_at"]); // no business id
-      for (const t of ["app.product_usage_days", "app.product_usage_turns", "app.product_usage_key_days"]) {
+      const rangeCols = (await q<{ c: string }>(
+        "select column_name as c from information_schema.columns where table_schema = 'app' and table_name = 'product_usage_org_ranges' order by ordinal_position",
+      )).rows.map((r) => r.c);
+      expect(rangeCols).toEqual(["range_days", "organization_id", "as_of", "total", "counts"]);
+      for (const t of ["app.product_usage_days", "app.product_usage_turns", "app.product_usage_key_days", "app.product_usage_org_ranges", "app.product_usage_range_keys", "app.product_usage_state"]) {
         const r = (await q<{ rls: boolean }>("select relrowsecurity as rls from pg_class where oid = $1::regclass", [t])).rows[0];
         expect(r.rls, t).toBe(true);
         for (const role of ["anon", "authenticated", "service_role"]) {
@@ -144,6 +176,7 @@ describe("OPS-11: product usage", () => {
         "app.product_usage_keys()",
         "app.product_usage_count_day(uuid, date)",
         "app.product_usage_key_days_refresh(date, date)",
+        "app.product_usage_ranges_refresh(date)",
         "app.run_product_usage(integer, integer)",
         "app.run_product_usage_purge()",
       ]) {
@@ -165,6 +198,7 @@ describe("OPS-11: product usage", () => {
     const from = await daysAgo(6);
     const to = await daysAgo(0);
     await asAdmin((q) => q(`select app.product_usage_key_days_refresh(${TODAY} - 6, ${TODAY})`));
+    await asAdmin((q) => q(`select app.product_usage_ranges_refresh(${TODAY})`));
     for (const who of [owner.id, support.id, readonly.id]) {
       const u = await read(who, [from, to, "day", null, 50, 0]);
       expect(u.totals.leads_created).toEqual({ count: 3, peak_businesses: 2, businesses: 2 });
@@ -172,11 +206,15 @@ describe("OPS-11: product usage", () => {
       expect(u.by_business).toBe(true);
       expect(u.first_day).toBe(to);
     }
-    // a range over 92 days reads the kept sums only: no distinct businesses and no business page
-    const long = await read(owner.id, [await daysAgo(200), to, "month", null, 50, 0]);
-    expect(long.by_business).toBe(false);
-    expect(long.totals.leads_created).toEqual({ count: 3, peak_businesses: 2 });
-    expect(long.businesses).toEqual([]);
+    // any other range reads the kept sums only: no distinct businesses and no business page
+    for (const back of [200, 8]) {
+      const other = await read(owner.id, [await daysAgo(back), to, "month", null, 50, 0]);
+      expect(other.by_business, String(back)).toBe(false);
+      expect(other.totals.leads_created).toEqual({ count: 3, peak_businesses: 2 });
+      expect(other.businesses).toEqual([]);
+    }
+    // a range of the snapshot's length that does not end on its day neither
+    expect((await read(owner.id, [await daysAgo(7), await daysAgo(1), "day", null, 50, 0])).by_business).toBe(false);
     const sql = "select public.platform_product_usage(current_date - 1, current_date)";
     expect((await pgError(asMfaUser(finance.id, (q) => q(sql)))).code).toBe("42501");
     expect((await pgError(asMfaUser(alice.id, (q) => q(sql)))).code).toBe("42501");
@@ -269,6 +307,14 @@ describe("OPS-11: product usage", () => {
     expect(await through(orgA)).toBe(yesterday);
     expect(await gaps()).toEqual([{ from: await daysAgo(12), to: await daysAgo(8) }]);
     expect(await run(10)).toBe(0); // nothing left
+    // the sums waited for nothing more, and the snapshot of yesterday was made: the 30-day page lists B by id
+    expect((await asAdmin((q) => q<{ sums_from: string | null; ranges_pending: boolean; d: string }>(
+      "select sums_from, ranges_pending, to_char(ranges_as_of, 'YYYY-MM-DD') as d from app.product_usage_state",
+    ))).rows).toEqual([{ sums_from: null, ranges_pending: false, d: yesterday }]);
+    const month = await read(owner.id, [await daysAgo(30), yesterday, "week", null, 50, 0]);
+    expect(month.by_business).toBe(true);
+    expect(month.businesses.map((b) => b.id)).toContain(orgB);
+    expect(month.totals.leads_created.businesses).toBeGreaterThanOrEqual(1);
     // the sums of the counted days: yesterday's lead of B and the 9-day-old one
     const sum = (day: string) =>
       asAdmin(async (q) =>
@@ -280,6 +326,48 @@ describe("OPS-11: product usage", () => {
     await asAdmin((q) => q("insert into app.product_usage_key_days (day, key, count, businesses) values ($1::date, 'exports', 7, 1) on conflict (day, key) do update set count = 7", [yesterday]));
     await asAdmin((q) => q("select app.product_usage_key_days_refresh($1::date, $1::date)", [yesterday]));
     expect((await asAdmin((q) => q("select count from app.product_usage_key_days where day = $1::date and key = 'exports'", [yesterday]))).rows[0]).toEqual({ count: "0" });
+  });
+
+  it("a third failure skips the business and logs the lost days; a cancel is no failure and stops the run", async () => {
+    const yesterday = await daysAgo(1);
+    const logs = (action: string) =>
+      asAdmin(async (q) =>
+        (await q<{ details: Record<string, string> }>("select details from app.platform_log where action = $1 and organization_id = $2 order by id", [action, orgA])).rows.map(
+          (r) => r.details,
+        ),
+      );
+    // one transaction: a trigger makes A's count fail with the given state, and is removed before the commit
+    const withFailure = (code: string, failures: number) =>
+      asAdmin(async (q) => {
+        // a stale count of yesterday that the recount sets to 0, so the trigger below always fires
+        await q("insert into app.product_usage_days values ($1, $2::date, 'exports', 5) on conflict (organization_id, day, key) do update set count = 5", [orgA, yesterday]);
+        await q(
+          `create function app.ops11_fail() returns trigger language plpgsql as $f$ begin if new.organization_id = '${orgA}' then raise exception 'boom' using errcode = '${code}'; end if; return new; end $f$`,
+        );
+        await q("create trigger ops11_fail before insert or update on app.product_usage_days for each row execute function app.ops11_fail()");
+        await q("update app.product_usage_turns set counted_through = $2::date - 2, failures = $3, backfilled = true where organization_id = $1", [orgA, yesterday, failures]);
+        await q("update app.product_usage_state set sums_from = null, ranges_pending = false");
+        const n = (await q<{ n: number }>("select app.run_product_usage(10, 45000) as n")).rows[0].n;
+        const turn = (await q<{ d: string; failures: number }>(
+          "select to_char(counted_through, 'YYYY-MM-DD') as d, failures from app.product_usage_turns where organization_id = $1",
+          [orgA],
+        )).rows[0];
+        await q("drop trigger ops11_fail on app.product_usage_days");
+        await q("drop function app.ops11_fail()");
+        return { n, turn };
+      });
+
+    // a cancel: not counted as a failure, the run ends, nothing is skipped
+    const cancelled = await withFailure("57014", 2);
+    expect(cancelled.n).toBe(0);
+    expect(cancelled.turn).toEqual({ d: await daysAgo(3), failures: 2 });
+    expect(await logs("product_usage.skipped")).toEqual([]);
+
+    // a third ordinary failure: skipped to yesterday, the lost days logged (first and last only)
+    const failed = await withFailure("XX000", 2);
+    expect(failed.n).toBe(0);
+    expect(failed.turn).toEqual({ d: yesterday, failures: 0 });
+    expect(await logs("product_usage.skipped")).toEqual([{ from: await daysAgo(2), to: yesterday, sqlstate: "XX000" }]);
   });
 
   it("removes counts older than 25 months through the pasted purge", async () => {
