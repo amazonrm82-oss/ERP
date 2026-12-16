@@ -98,7 +98,7 @@ export async function updateAutomationAction(orgId: string, id: string, _prev: F
   }
   const { data: current, error: currentError } = await context.supabase
     .from("automations")
-    .select("entity_type, trigger_type, is_active, actions")
+    .select("entity_type, trigger_type, is_active, actions, conditions")
     .eq("organization_id", orgId)
     .eq("id", id)
     .maybeSingle();
@@ -109,7 +109,9 @@ export async function updateAutomationAction(orgId: string, id: string, _prev: F
   // AUT-14 (724) ג: a stored classification keeps its field (the database judges only a new or changed step; a change of
   // the record type is refused below)
   const stored = Array.isArray(current.actions) ? current.actions : [];
-  const rule = toDbRule(parsed.data, { ...lookups.data, storedActions: stored });
+  // AUT-15: a custom field condition the rule already holds is saved again unchanged (as the database judges it)
+  const storedConditions = Array.isArray(current.conditions) ? current.conditions : [];
+  const rule = toDbRule(parsed.data, { ...lookups.data, storedActions: stored, storedConditions });
   if (typeof rule === "string") {
     return fail(rule);
   }

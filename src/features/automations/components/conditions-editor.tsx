@@ -210,7 +210,7 @@ export function ConditionsEditor({
         const placeholder = cf.field.type === "currency" ? "סכום בשקלים" : cf.field.type === "duration" ? "בדקות" : "מספר";
         return <TextField label={valueLabel} hideLabel value={leaf.value} onChange={(e) => set(e.target.value)} dir="ltr" inputMode="decimal" controlSize="sm" placeholder={placeholder} />;
       }
-      return <TextField label={valueLabel} hideLabel value={leaf.value} onChange={(e) => set(e.target.value)} controlSize="sm" maxLength={100} />;
+      return <TextField label={valueLabel} hideLabel value={leaf.value} onChange={(e) => set(e.target.value)} controlSize="sm" maxLength={200} />;
     }
     const option = CONDITIONS.find((c) => c.key === leaf.key);
     if (!option || option.input === "none") return null;

@@ -119,14 +119,16 @@ export function RuleBuilder({ orgId, lookups, edit, aiDraft }: Props) {
     // a date field (or a watched field) of another trigger or record type is picked again
     if (next.entity !== entity || next.date !== trigger.date || next.anyField !== trigger.anyField) setDateField("");
     // drop what does not fit the new record type
-    setConditions((list) => fitConditions(list, next.entity));
+    // AUT-15: a custom field condition stays only when the new record type has that field
+    const cfFields = next.entity !== entity ? lookups.fields : undefined;
+    setConditions((list) => fitConditions(list, next.entity, cfFields));
     setActions((list) => {
       const kept = list
         .filter((a) => isBuilderFlowType(a.type) || actionsFor(next.entity).includes(a.type as ActionType))
         // AUT-01: a field of another record type is picked again
         .map((a) => (a.type === "set_field" && next.entity !== entity ? blankAction("set_field") : a))
         // AUT-10: a branch's or a wait's conditions keep what fits the new record type
-        .map((a) => (a.conditions !== undefined ? { ...a, conditions: JSON.stringify(fitConditions(draftConditions(a), next.entity)) } : a));
+        .map((a) => (a.conditions !== undefined ? { ...a, conditions: JSON.stringify(fitConditions(draftConditions(a), next.entity, cfFields)) } : a));
       return kept.length > 0 ? kept : [blankAction("create_task")];
     });
   }
