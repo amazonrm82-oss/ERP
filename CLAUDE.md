@@ -776,7 +776,7 @@ and build this CRM here instead. The old code is preserved on the branch
    (021508; test 473's pin changed) answers `optouts`. Test 484. The advisor's findings on the four new app tables are expected.
    Tests 64 and 88 end with `_whatsapp_answers_774_777.sql`, `_whatsapp_unknown_optout.sql`.
    In use (CAP-14 / EML-03 / EML-04 inbound email, owner (524) ב, wave 3 use (2); CAP-14 approved 16 December 2026, answers (783) א,
-   (784) א and (785) א; migrations 021515, 021516 (validates forms_kind_check) and 021517 (to paste by hand); an independent review and
+   (784) א and (785) א; migrations 021515 (applied by the lead in five statement-boundary parts), 021516 (validates forms_kind_check), md5 checked (28 functions) 16 December 2026, and 021517 (to paste by hand); an independent review and
    three delta reviews): one webhook per provider (`src/features/inbound-email/webhook-server.ts`, route `POST /api/email/inbound/<provider>`,
    exact public pattern in proxy.ts, OPS-02 list): 404 unless <provider> is `INBOUND_EMAIL_PROVIDER` (fake only; refused on a Vercel
    production or preview deployment), 413 over 1 MB, and 401 before the body is parsed, logged or the database reached unless the
