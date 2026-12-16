@@ -9,7 +9,7 @@ export const ADMIN_NAV = [
   // TRU-05
   { href: paths.adminHealth, label: "בריאות ארגונים" },
   // OPS-11
-  { href: paths.adminUsage, label: "שימוש במוצר", roles: ["support", "readonly"] },
+  { href: paths.adminUsage, label: "שימוש במוצר", roles: ["support", "readonly", "finance"] },
   { href: paths.adminUsers, label: "משתמשים" },
   { href: paths.adminPlans, label: "חבילות" },
   // ADM-02

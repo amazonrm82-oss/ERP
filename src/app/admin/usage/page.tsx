@@ -38,11 +38,11 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export default async function AdminUsagePage({ searchParams }: Props) {
   const me = await platformReady();
   if (!me) return null;
-  if (!canDo(me.role, ["support", "readonly"])) {
+  if (!canDo(me.role, ["support", "readonly", "finance"])) {
     return (
       <>
         <PageHeader title="שימוש במוצר" />
-        <p className="text-ink-soft">הדף הזה פתוח לבעל הפלטפורמה, לתמיכה ולצפייה בלבד.</p>
+        <p className="text-ink-soft">הדף הזה פתוח לבעל הפלטפורמה, לתמיכה, לכספים ולצפייה בלבד.</p>
       </>
     );
   }
@@ -227,6 +227,8 @@ function UsageBody({
           </CardBody>
         </Card>
       </div>
+
+      {usage.org || usage.snapshotComplete ? null : <p className="text-sm text-ink-soft">רשימת העסקים חלקית או ישנה</p>}
 
       {usage.org ? null : !usage.byBusiness ? (
         <p className="text-sm text-ink-soft">{`רשימת הארגונים ומספר העסקים לכל יכולת מוצגים לטווחים של ${PRODUCT_USAGE_BY_BUSINESS_RANGES.join(", ")} ימים, אחרי הספירה של הלילה.`}</p>

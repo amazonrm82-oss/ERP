@@ -100,6 +100,8 @@ describe("OPS-11 parse", () => {
     expect(u?.totals).toEqual({ leads_created: { count: 4, peak: 2, businesses: 3 }, exports: { count: 1, peak: 1, businesses: null } });
     expect(u?.firstDay).toBe("2026-11-01");
     expect(u?.byBusiness).toBe(true);
+    expect(u?.snapshotComplete).toBe(false);
+    expect(parseProductUsage({ from: "2026-12-01", to: "2026-12-01", snapshot_complete: true })?.snapshotComplete).toBe(true);
     expect(parseProductUsage({ from: "2026-12-01", to: "2026-12-01" })?.byBusiness).toBe(false);
     expect(u?.businesses).toEqual([{ id: "a", total: 4, counts: { leads_created: 4 } }]);
     expect(parseProductUsage(null)).toBeNull();

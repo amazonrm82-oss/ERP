@@ -405,9 +405,9 @@ export async function getOrgCosts(month: string, opts: { orgId?: string; offset?
 }
 
 /**
- * OPS-11: product usage counts (platform owner, support, readonly; logged). A failed read answers `{ ok: false }` with
+ * OPS-11: product usage counts (platform owner, support, readonly, finance; logged). A failed read answers `{ ok: false }` with
  * `range` when the database refused the dates or the grain, else `error` (one redacted log line either way); a role the
- * function refuses (finance) reads as `error`, and the page checks the role first and says who may open it.
+ * function refuses reads as `error`, and the page checks the role first and says who may open it.
  */
 export type ProductUsageRead = { ok: true; usage: ProductUsage } | { ok: false; reason: "range" | "error" };
 

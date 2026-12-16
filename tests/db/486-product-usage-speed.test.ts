@@ -59,6 +59,7 @@ afterAll(async () => {
     await q("set local session_replication_role = replica");
     await q("delete from app.product_usage_days where organization_id::text like $1", [`${PREFIX}%`]);
     for (const t of KEPT) {
+      if (kept[t] === undefined) continue; // the copy was never saved: never empty the table
       await q(`delete from ${t}`);
       const org = t === "app.product_usage_org_ranges";
       await q(

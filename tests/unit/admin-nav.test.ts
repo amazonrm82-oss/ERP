@@ -34,8 +34,8 @@ describe("platform admin menu per role (ADM-07)", () => {
 });
 
 describe("platform admin menu per role (OPS-11)", () => {
-  it("shows product usage to the platform owner, support and readonly, not to finance", () => {
+  it("shows product usage to the platform owner, support, readonly and finance (787 ב)", () => {
     const has = (role: Parameters<typeof adminNavFor>[0]) => adminNavFor(role).some((item) => item.href === "/admin/usage");
-    expect([has("owner"), has("support"), has("readonly"), has("finance")]).toEqual([true, true, true, false]);
+    expect([has("owner"), has("support"), has("readonly"), has("finance")]).toEqual([true, true, true, true]);
   });
 });

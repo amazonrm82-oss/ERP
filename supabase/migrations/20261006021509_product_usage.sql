@@ -36,13 +36,15 @@
 --   already done stays, and the sums, the snapshot and the purge wait for the next run. The failure bookkeeping has its
 --   own exception block (a business purged mid-run never rolls the run back). After the businesses: the platform-wide
 --   sums from the earliest day still waiting (at least the last week), then the range snapshot of yesterday when anything
---   was counted, then the purge; each in its own block (a cancel there also ends the run).
--- * Read only through public.platform_product_usage(from, to, grain, org, limit, offset): the platform owner, support and
---   readonly at aal2 (app.require_platform); each read logged in app.platform_log as 'product_usage.read' with its filter
+--   was counted and no business waits for yesterday any more (or from the 04:30 UTC slot on), then the purge; each in its
+--   own block (a cancel there also ends the run).
+-- * Read only through public.platform_product_usage(from, to, grain, org, limit, offset): the platform owner, support,
+--   readonly and finance (owner (787) ב) at aal2 (app.require_platform); each read logged in app.platform_log as 'product_usage.read' with its filter
 --   codes only. Answers per period and capability the count and the most businesses using it on one day, the totals, the
 --   earliest day counted and, for a range of exactly 7, 30 or 90 days ending on the day of the kept snapshot (the screen's
 --   ranges end yesterday), the number of businesses per capability and one page of businesses by business id only (never
---   a name).
+--   a name), with snapshot_complete (false while a business waits to be counted, the snapshot waits, or it is not of
+--   yesterday: the screen then says the list is partial or old).
 -- No statement starts with drop; nothing is deleted here. Every statement is safe to run twice.
 
 -- ----------------------------------------------------------------------------
@@ -102,14 +104,15 @@ revoke all on app.product_usage_turns from public, anon, authenticated, service_
 create index if not exists product_usage_turns_order_idx on app.product_usage_turns (counted_through, organization_id);
 
 -- The per-business snapshot of the ranges the screen offers (7, 30, 90 days ending on as_of), kept by the job. A business
--- that no longer used anything in a range keeps its older row, which the read ignores (as_of differs); rows cascade with
--- the business. One row per business and range, so a read is bounded by the number of businesses.
+-- that no longer used anything in a range keeps its row at total 0 (or an older as_of), which the read ignores; rows
+-- cascade with the business. One row per business and range, so a read is bounded by the number of businesses.
 create table if not exists app.product_usage_org_ranges (
   range_days      integer not null check (range_days in (7, 30, 90)),
   organization_id uuid not null references public.organizations (id) on delete cascade,
   as_of           date not null,
   total           bigint not null check (total >= 0),
   counts          jsonb not null,
+  refreshed_at    timestamptz not null default now(),
   primary key (organization_id, range_days)
 );
 alter table app.product_usage_org_ranges enable row level security;
@@ -266,7 +269,11 @@ begin
     return 0;
   end if;
   insert into app.product_usage_key_days as k (day, key, count, businesses, refreshed_at)
-  select u.day, u.key, sum(u.count)::bigint, (count(*) filter (where u.count > 0))::integer, now()
+  select u.day, u.key, sum(u.count)::bigint,
+         (count(*) filter (where u.count > 0
+                             and not exists (select 1 from public.organizations o
+                                              where o.id = u.organization_id and o.deleted_at is not null)))::integer,
+         now()
     from app.product_usage_days u
    where u.day >= p_from and u.day <= p_to
    group by u.day, u.key
@@ -293,6 +300,8 @@ set search_path = ''
 as $$
 declare
   v_n integer;
+  v_z integer;
+  v_stamp timestamptz := clock_timestamp();
 begin
   if p_day is null then
     return 0;
@@ -304,6 +313,8 @@ begin
            sum(u.count)::bigint as n90
       from app.product_usage_days u
      where u.day >= p_day - 89 and u.day <= p_day and u.count > 0
+       -- a business in deletion is not listed (its rows go with it)
+       and not exists (select 1 from public.organizations o where o.id = u.organization_id and o.deleted_at is not null)
      group by u.organization_id, u.key
   ), flat as (
     select r.days, p.organization_id, p.key,
@@ -312,11 +323,11 @@ begin
   ), used as (
     select f.days, f.organization_id, f.key, f.n from flat f where f.n > 0
   ), orgs as (
-    insert into app.product_usage_org_ranges as o (range_days, organization_id, as_of, total, counts)
-    select u.days, u.organization_id, p_day, sum(u.n)::bigint, jsonb_object_agg(u.key, u.n)
+    insert into app.product_usage_org_ranges as o (range_days, organization_id, as_of, total, counts, refreshed_at)
+    select u.days, u.organization_id, p_day, sum(u.n)::bigint, jsonb_object_agg(u.key, u.n), v_stamp
       from used u group by u.days, u.organization_id
     on conflict (organization_id, range_days) do update
-       set as_of = excluded.as_of, total = excluded.total, counts = excluded.counts
+       set as_of = excluded.as_of, total = excluded.total, counts = excluded.counts, refreshed_at = excluded.refreshed_at
     returning 1
   ), keys as (
     insert into app.product_usage_range_keys as k (range_days, key, as_of, businesses)
@@ -329,7 +340,12 @@ begin
     returning 1
   )
   select (select count(*) from orgs) + (select count(*) from keys) into v_n;
-  return v_n;
+  -- a business listed for this day by an earlier refresh that this one no longer finds (a recount to 0, a deletion)
+  update app.product_usage_org_ranges o
+     set total = 0, counts = '{}'::jsonb, refreshed_at = v_stamp
+   where o.as_of = p_day and o.refreshed_at < v_stamp and o.total > 0;
+  get diagnostics v_z = row_count;
+  return v_n + v_z;
 end;
 $$;
 revoke all on function app.product_usage_ranges_refresh(date) from public, anon, authenticated, service_role;
@@ -342,7 +358,8 @@ revoke all on function app.product_usage_ranges_refresh(date) from public, anon,
 -- already counted in this run, while the business is simply counted again in 30 minutes; it is not a failure either. A
 -- cancel (query_canceled, 57014: the statement timeout) is not a failure of the business: it ends the run without a raise,
 -- so what was counted stays; the sums, the snapshot and the purge wait for the next run (the pending day is kept).
-create or replace function app.run_product_usage(p_limit integer default 500, p_budget_ms integer default 45000) returns integer
+create or replace function app.run_product_usage(p_limit integer default 500, p_budget_ms integer default 45000,
+                                                 p_snapshot_from time default time '04:30') returns integer
 language plpgsql volatile security definer
 set search_path = ''
 as $$
@@ -449,8 +466,15 @@ begin
       perform app.log_platform('product_usage.sums_failed', null, jsonb_build_object('sqlstate', v_state));
   end;
 
-  -- the per-business snapshot of yesterday's ranges, when anything was counted since it was made
-  if coalesce(v_pending, false) or v_as_of is distinct from v_target then
+  -- the per-business snapshot of yesterday's ranges, when anything was counted since it was made, and only once no
+  -- business waits to be counted for yesterday (a partial snapshot is never made), or from the night's last slot
+  -- (p_snapshot_from, 04:30 UTC; tests pass a later time), so a platform too large for one night still gets one (the read
+  -- then says it is not complete)
+  if (coalesce(v_pending, false) or v_as_of is distinct from v_target)
+     and (not exists (select 1 from public.organizations o
+                        left join app.product_usage_turns t on t.organization_id = o.id
+                       where o.deleted_at is null and (t.counted_through is null or t.counted_through < v_target))
+          or (now() at time zone 'UTC')::time >= coalesce(p_snapshot_from, time '04:30')) then
     begin
       perform app.product_usage_ranges_refresh(v_target);
       update app.product_usage_state set ranges_pending = false, ranges_as_of = v_target where id;
@@ -477,7 +501,7 @@ begin
   return v_done;
 end;
 $$;
-revoke all on function app.run_product_usage(integer, integer) from public, anon, authenticated, service_role;
+revoke all on function app.run_product_usage(integer, integer, time) from public, anon, authenticated, service_role;
 
 -- Removal of counts older than 25 months: the delete lives in _product_usage_purge.sql, pasted by the owner. Called by
 -- app.run_product_usage at the end of each run (no cron job of its own).
@@ -508,7 +532,7 @@ $$;
 -- ----------------------------------------------------------------------------
 -- Platform read
 -- ----------------------------------------------------------------------------
--- {keys, from, to, grain, org, counted_through, waiting, first_day, by_business,
+-- {keys, from, to, grain, org, counted_through, waiting, first_day, by_business, snapshot_complete,
 --  series: [{period, key, count, peak_businesses}], totals: {key: {count, peak_businesses, businesses}},
 --  businesses: [{id, total, counts: {key: n}}], business_total, offset, limit, next_offset}.
 -- grain day | week (from Sunday) | month; at most 366 days. Without a business the series and totals come from the kept
@@ -538,8 +562,9 @@ declare
   v_through date;
   v_waiting bigint;
   v_first date;
+  v_complete boolean;
 begin
-  perform app.require_platform(array['support', 'readonly']);
+  perform app.require_platform(array['support', 'readonly', 'finance']);
   if p_from is null or p_to is null or p_from > p_to or p_from < date '2026-01-01' or p_to > v_today
      or p_to - p_from > 365 then
     raise exception 'dates out of range' using errcode = '22023', hint = 'product_usage:range';
@@ -596,22 +621,22 @@ begin
   end if;
 
   if v_by_business then
-    -- one row per business from the kept snapshot (product_usage_org_ranges_page_idx), whatever the number of keys or days
-    select count(*) into v_business_total
-      from app.product_usage_org_ranges o
-     where o.range_days = v_range and o.as_of = p_to;
-    select coalesce(jsonb_agg(jsonb_build_object('id', p.organization_id, 'total', p.total, 'counts', p.counts)
-                              order by p.total desc, p.organization_id), '[]'::jsonb)
-      into v_page
-      from (select o.organization_id, o.total, o.counts
-              from app.product_usage_org_ranges o
-             where o.range_days = v_range and o.as_of = p_to
-             order by o.total desc, o.organization_id
-             limit v_limit offset v_offset) p;
-    select coalesce(jsonb_object_agg(k.key, k.businesses), '{}'::jsonb)
-      into v_distinct
-      from app.product_usage_range_keys k
-     where k.range_days = v_range and k.as_of = p_to and k.businesses > 0;
+    -- one row per business from the kept snapshot (product_usage_org_ranges_page_idx), whatever the number of keys or
+    -- days; the count, the page and the distinct counts in one statement, so they come from one snapshot of the tables
+    with snap as (
+      select o.organization_id, o.total, o.counts
+        from app.product_usage_org_ranges o
+       where o.range_days = v_range and o.as_of = p_to and o.total > 0
+    )
+    select (select count(*) from snap),
+           coalesce((select jsonb_agg(jsonb_build_object('id', p.organization_id, 'total', p.total, 'counts', p.counts)
+                                      order by p.total desc, p.organization_id)
+                       from (select * from snap order by total desc, organization_id limit v_limit offset v_offset) p),
+                    '[]'::jsonb),
+           coalesce((select jsonb_object_agg(k.key, k.businesses)
+                       from app.product_usage_range_keys k
+                      where k.range_days = v_range and k.as_of = p_to and k.businesses > 0), '{}'::jsonb)
+      into v_business_total, v_page, v_distinct;
     select coalesce(jsonb_object_agg(t.key, t.value || jsonb_build_object('businesses', coalesce(v_distinct -> t.key, '0'::jsonb))), '{}'::jsonb)
       into v_totals
       from jsonb_each(v_totals) t;
@@ -626,6 +651,10 @@ begin
     left join app.product_usage_turns t on t.organization_id = o.id
    where o.deleted_at is null and (t.counted_through is null or t.counted_through < v_today - 1);
   select min(k.day) into v_first from app.product_usage_key_days k where k.count > 0;
+  -- the snapshot holds every business's counts of yesterday: nothing waits to be counted or summed into it
+  select coalesce(not s.ranges_pending and s.ranges_as_of = v_today - 1, false) and v_waiting = 0
+    into v_complete
+    from app.product_usage_state s where s.id;
 
   perform app.log_platform('product_usage.read', p_org,
                            jsonb_build_object('from', p_from, 'to', p_to, 'grain', v_grain, 'one_business', p_org is not null));
@@ -633,6 +662,7 @@ begin
            'keys', to_jsonb(app.product_usage_keys()),
            'from', p_from, 'to', p_to, 'grain', v_grain, 'org', p_org,
            'counted_through', v_through, 'waiting', v_waiting, 'first_day', v_first,
+           'snapshot_complete', coalesce(v_complete, false),
            'by_business', v_by_business,
            'series', v_series, 'totals', v_totals,
            'businesses', v_page, 'business_total', v_business_total,

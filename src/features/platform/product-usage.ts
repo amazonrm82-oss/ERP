@@ -82,6 +82,8 @@ export type ProductUsage = {
   firstDay: string | null;
   /** the per-business part (distinct businesses and the business page) was read */
   byBusiness: boolean;
+  /** the snapshot holds every business's counts of yesterday (else the business list is partial or old) */
+  snapshotComplete: boolean;
   periods: string[];
   /** period -> key -> count */
   series: Record<string, Partial<Record<ProductUsageKey, UsageCount>>>;
@@ -129,6 +131,7 @@ export function parseProductUsage(value: unknown): ProductUsage | null {
     waiting: num(value.waiting),
     firstDay: isDay(value.first_day) ? value.first_day : null,
     byBusiness: value.by_business === true,
+    snapshotComplete: value.snapshot_complete === true,
     periods: Object.keys(series).sort(),
     series,
     totals,
