@@ -5,7 +5,9 @@
 --   punch_card_expiry) to channel whatsapp is told ONCE (per business and template): a `system` notice to the active owners
 --   and admins that the template is no longer used, and that a punch card notice goes on WhatsApp only through a Cloud
 --   template Meta approved and the business marked (link to the WhatsApp settings page, entity_type
---   'whatsapp_cloud_templates', the id is the business). The template is never changed back. AFTER UPDATE OF channel trigger
+--   'whatsapp_cloud_templates', the id is the business). Review: when no other active SMS or email template of the same kind
+--   (not English-only) is left, the notice says that this kind of notice reaches no customer until there is one, or an
+--   approved WhatsApp template. The template is never changed back. AFTER UPDATE OF channel trigger
 --   message_templates_zz_punch_card_whatsapp (app.punch_card_template_whatsapp_notice, definer, no grants); kept in
 --   app.punch_card_template_whatsapp_notices (RLS on, no grants, cascades with the business); never fails the person's
 --   write (its own exception block; 40P01/40001/55P03 re-raised).
@@ -19,7 +21,9 @@
 --   the event passed, a cancel by the owners), never falls back: a block of the number is never bypassed, and the
 --   fallback's own job judges consent on its channel as today. A job that may have reached the provider (status dead with a
 --   provider, a lease that ran out) never falls back. The card, the key, the switch, the business and the event are judged
---   again before the new job is queued; the new job carries the first one's event_at. Once per original job:
+--   again before the new job is queued; the new job carries the first one's event_at. Review: a send charged on any lease
+--   (charged_at, even if given back) may have reached Meta = 'maybe_sent', no fallback; a WhatsApp block of the contact's
+--   number now (app.consent_service_blocked, null = blocked) = 'blocked'; a lock conflict is tried on a later run. Once per original job:
 --   app.punch_card_whatsapp_fallbacks (job id primary key, outcome; RLS on, no grants). Run by
 --   app.run_punch_card_whatsapp_fallbacks (jobs ended in the last 3 days, oldest first, 200 a run, each in its own block).
 -- (776) ב: a business with the plan keys punch_cards and whatsapp_inbox gets two DRAFT WhatsApp Cloud templates
@@ -106,6 +110,7 @@ as $$
 declare
   v_state text;
   v_new boolean;
+  v_left boolean;
 begin
   if new.channel is distinct from 'whatsapp' or old.channel is not distinct from 'whatsapp'
      or new.notice_kind is null or new.notice_kind not in ('punch_card_low', 'punch_card_expiry') then
@@ -117,11 +122,22 @@ begin
     on conflict (template_id) do nothing
     returning true into v_new;
     if coalesce(v_new, false) then
+      -- review (2): the wording says what is true: another active SMS or email template of the same kind (not an
+      -- English-only one) still carries the notice, or nothing does until one is made or a Cloud template is approved
+      v_left := exists (select 1 from public.message_templates t
+                         where t.organization_id = new.organization_id and t.id <> new.id and t.is_active
+                           and t.message_type = 'punch_card_notice' and t.notice_kind = new.notice_kind
+                           and t.channel in ('sms', 'email') and t.locale is distinct from 'en');
       insert into public.notifications (organization_id, user_id, type, title, body, entity_type, entity_id)
       select new.organization_id, m.user_id, 'system',
              'תבנית הודעת הכרטיסייה לא פעילה',
-             'התבנית "' || left(new.name, 80) || '" עברה ל-WhatsApp ולכן לא תישלח. ב-WhatsApp הודעת כרטיסייה יוצאת רק '
-               || 'בתבנית ש-Meta אישרה וסומנה להודעות כרטיסייה. עד אז הלקוחות יקבלו SMS או אימייל.',
+             'התבנית "' || left(new.name, 80) || '" עברה ל-WhatsApp ולכן לא תישלח. '
+               || case when v_left
+                       then 'ב-WhatsApp הודעת כרטיסייה יוצאת רק בתבנית ש-Meta אישרה וסומנה להודעות כרטיסייה. '
+                            || 'עד אז הלקוחות יקבלו SMS או אימייל.'
+                       else 'הודעות כרטיסייה מהסוג הזה לא יישלחו ללקוחות עד שתהיה תבנית SMS או אימייל פעילה, '
+                            || 'או תבנית WhatsApp שאושרה ב-Meta.'
+                  end,
              'whatsapp_cloud_templates', new.organization_id
         from public.memberships m
        where m.organization_id = new.organization_id and m.status = 'active' and m.role in ('owner', 'admin');
@@ -190,6 +206,7 @@ declare
   v_text record;
   v_id uuid;
   v_made integer := 0;
+  v_hint text;
 begin
   for v_text in select * from app.punch_card_whatsapp_draft_texts() loop
     if exists (select 1 from app.punch_card_whatsapp_draft_seeds s where s.organization_id = p_org and s.kind = v_text.kind) then
@@ -218,7 +235,11 @@ begin
       on conflict (organization_id, kind) do nothing;
       continue;
     when sqlstate 'P0001' then
-      -- the cap reached in the meantime (whatsapp_cloud_templates:max): later
+      get stacked diagnostics v_hint = pg_exception_hint;
+      -- review (8): the cap reached in the meantime is "later"; any other refusal is told in one line (ids and codes)
+      if v_hint is distinct from 'whatsapp_cloud_templates:max' then
+        raise warning 'punch card WhatsApp draft % not seeded for business %: %', v_text.kind, p_org, coalesce(v_hint, 'P0001');
+      end if;
       continue;
     end;
     insert into app.punch_card_whatsapp_draft_seeds (organization_id, kind, outcome, template_id, wording_version)
@@ -247,19 +268,19 @@ begin
      where (p_orgs is null or o.id = any (p_orgs))
        and o.deleted_at is null
        and (d.organization_id is null or (not d.done and d.tried_on is distinct from current_date))
+       -- review (7): only an eligible business is looked at (and stamped), so one that gains the keys is reached at once
+       and coalesce(app.org_has_feature(o.id, 'punch_cards'), false)
+       and coalesce(app.org_has_feature(o.id, 'whatsapp_inbox'), false)
+       and coalesce(app.org_writable(o.id), false)
      order by d.tried_on nulls first, o.id
      limit 200
   loop
     begin
       insert into app.punch_card_whatsapp_draft_orgs (organization_id, tried_on) values (v_org, current_date)
       on conflict (organization_id) do update set tried_on = excluded.tried_on;
-      if coalesce(app.org_has_feature(v_org, 'punch_cards'), false)
-         and coalesce(app.org_has_feature(v_org, 'whatsapp_inbox'), false)
-         and coalesce(app.org_writable(v_org), false) then
-        v_made := v_made + app.seed_punch_card_whatsapp_drafts(v_org);
-        if (select count(*) from app.punch_card_whatsapp_draft_seeds s where s.organization_id = v_org) >= 2 then
-          update app.punch_card_whatsapp_draft_orgs d set done = true where d.organization_id = v_org;
-        end if;
+      v_made := v_made + app.seed_punch_card_whatsapp_drafts(v_org);
+      if (select count(*) from app.punch_card_whatsapp_draft_seeds s where s.organization_id = v_org) >= 2 then
+        update app.punch_card_whatsapp_draft_orgs d set done = true where d.organization_id = v_org;
       end if;
     exception when others then
       get stacked diagnostics v_state = returned_sqlstate;
@@ -279,8 +300,8 @@ create table if not exists app.punch_card_whatsapp_fallbacks (
   organization_id uuid not null references public.organizations (id) on delete cascade,
   refusal         text,
   outcome         text not null default 'pending'
-                  check (outcome in ('pending', 'fell_back', 'blocked', 'not_whatsapp', 'not_needed', 'expired', 'no_channel',
-                                     'template_problem', 'failed')),
+                  check (outcome in ('pending', 'fell_back', 'blocked', 'not_whatsapp', 'maybe_sent', 'not_needed', 'expired',
+                                     'no_channel', 'template_problem', 'failed')),
   fallback_job_id uuid,
   judged_at       timestamptz not null default now()
 );
@@ -334,6 +355,8 @@ declare
   v_problem text;
   v_new uuid;
   v_outcome text;
+  v_phone text;
+  v_blocked boolean;
 begin
   select * into v_job from app.jobs j where j.id = p_job;
   select * into v_send from app.whatsapp_sends s where s.job_id = p_job;
@@ -359,6 +382,12 @@ begin
     if not (v_refusal = any (app.punch_card_whatsapp_fallback_codes())) then
       -- a consent or block refusal, or one that says the notice should not go: no fallback
       v_outcome := 'blocked';
+      exit judge;
+    end if;
+    -- review (1): a charge was taken on some lease (even one given back later): that lease's message may have reached
+    -- Meta, so the customer may have it; never a second message
+    if v_send.charged_at is not null then
+      v_outcome := 'maybe_sent';
       exit judge;
     end if;
     v_event_at := case when (v_job.payload ->> 'event_at') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$'
@@ -387,6 +416,16 @@ begin
                          and c.id = v_send.contact_id and c.deleted_at is null) then
       v_outcome := 'not_needed';
       exit judge;
+    end if;
+    -- review (3): a block of the contact's number on WhatsApp now is never bypassed (cannot check = blocked, fail closed)
+    select nullif(btrim(coalesce(c.phone_e164, '')), '') into v_phone from public.contacts c
+     where c.organization_id = v_job.organization_id and c.id = v_send.contact_id;
+    if v_phone is not null then
+      v_blocked := app.consent_service_blocked(v_job.organization_id, 'whatsapp', v_phone);
+      if v_blocked is distinct from false then
+        v_outcome := 'blocked';
+        exit judge;
+      end if;
     end if;
     -- the first choice's rule without WhatsApp: the preferred channel, then SMS, then email (HEB-07's language rule)
     select nt.template_id, nt.channel into v_template, v_channel
@@ -445,6 +484,10 @@ begin
       v_n := v_n + 1;
     exception when others then
       get stacked diagnostics v_state = returned_sqlstate;
+      -- review (4): a lock conflict rolls back the block (the job's row included) and is tried on a later run
+      if v_state in ('40P01', '40001', '55P03') then
+        continue;
+      end if;
       raise warning 'punch card WhatsApp fallback failed for job %: %', v_job, v_state;
       begin
         insert into app.punch_card_whatsapp_fallbacks (job_id, organization_id, outcome) values (v_job, v_org, 'failed')

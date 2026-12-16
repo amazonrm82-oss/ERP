@@ -296,6 +296,32 @@ describe("punch card notices on WhatsApp: (774) ב, (775) ב", () => {
     }
   });
 
+  it("review (1): a send charged on an earlier lease may have reached Meta: no fallback", async () => {
+    const m = await queuedWa("מירב");
+    await asAdmin(async (q) => {
+      await q("update app.whatsapp_sends set charged_at = now() - interval '1 hour', refunded_at = now() where job_id = $1", [m.job]);
+      await q(
+        "update app.jobs set status = 'dead', finished_at = now(), lease_id = null, locked_until = null, provider = null, last_error = 'refused template_changed', provider_error_code = 'template_changed' where id = $1",
+        [m.job],
+      );
+    });
+    await fallbacks();
+    expect(await outcome(m.job)).toMatchObject({ outcome: "maybe_sent", refusal: "template_changed", fallback_job_id: null });
+    expect(await jobs(m.contact)).toHaveLength(1);
+  });
+
+  it("review (3): the contact's number blocked on WhatsApp now: no fallback, whatever the refusal", async () => {
+    const n = await queuedWa("נגה");
+    const number = await asAdmin(async (q) => (await one<{ p: string }>(q, "select phone_e164 as p from public.contacts where id = $1", [n.contact])).p);
+    await asAdmin(async (q) => {
+      await q("select app.whatsapp_inbound_optout($1, $2, 'הסר')", [org, number]);
+      await q("update app.jobs set status = 'refused', finished_at = now(), lease_id = null, locked_until = null, last_error = 'refused:no_address' where id = $1", [n.job]);
+    });
+    await fallbacks();
+    expect(await outcome(n.job)).toMatchObject({ outcome: "blocked", refusal: "no_address" });
+    expect(await jobs(n.contact)).toHaveLength(1);
+  });
+
   it("(774) ב moving a punch card notice template to WhatsApp tells the owners and admins once; the template stays", async () => {
     const tpl = await asAdmin(async (q) =>
       (await one<{ id: string; channel: string }>(q, "select id, channel from public.message_templates where organization_id = $1 and notice_kind = 'punch_card_expiry'", [org])),
@@ -316,8 +342,9 @@ describe("punch card notices on WhatsApp: (774) ב, (775) ב", () => {
     );
     expect(note).toMatchObject({ type: "system", entity_id: org });
     expect(note.title).toBe("תבנית הודעת הכרטיסייה לא פעילה");
+    // review (2): it was the only SMS or email template of its kind: nothing carries the notice now
+    expect(note.body).toContain("לא יישלחו ללקוחות עד שתהיה תבנית SMS או אימייל פעילה");
     expect(note.body).toContain("Meta");
-    expect(note.body).toContain("SMS או אימייל");
     // never changed back
     expect(await asAdmin(async (q) => (await one<{ c: string }>(q, "select channel as c from public.message_templates where id = $1", [tpl.id])).c)).toBe("whatsapp");
     // back to SMS and again to WhatsApp: no second notice
@@ -337,6 +364,29 @@ describe("punch card notices on WhatsApp: (774) ב, (775) ב", () => {
     await asUser(owner.id, (q) => q("update public.message_templates set channel = 'whatsapp' where id = $1", [plain]));
     expect(await notices(admin.id)).toBe(1);
     await asUser(owner.id, (q) => q("update public.message_templates set channel = 'sms' where id = $1", [tpl.id]));
+
+    // review (2), the other branch: another active SMS template of the same kind remains, so customers still get SMS
+    const lowTpl = await asAdmin(async (q) =>
+      (await one<{ id: string }>(q, "select id from public.message_templates where organization_id = $1 and notice_kind = 'punch_card_low' and channel = 'sms'", [org])).id,
+    );
+    await asAdmin((q) =>
+      q(
+        "insert into public.message_templates (organization_id, name, channel, message_type, body, notice_kind) values ($1, 'כרטיסייה נוספת 774', 'sms', 'punch_card_notice', 'שלום {שם פרטי}, בכרטיסייה {שם הכרטיסייה} {כניסות}.', 'punch_card_low')",
+        [org],
+      ),
+    );
+    await asUser(owner.id, (q) => q("update public.message_templates set channel = 'whatsapp' where id = $1", [lowTpl]));
+    expect(await notices(admin.id)).toBe(2);
+    const second = await asAdmin(async (q) =>
+      one<{ body: string }>(
+        q,
+        "select body from public.notifications where organization_id = $1 and user_id = $2 and entity_type = 'whatsapp_cloud_templates' order by created_at desc, id desc limit 1",
+        [org, admin.id],
+      ),
+    );
+    expect(second.body).toContain("עד אז הלקוחות יקבלו SMS או אימייל");
+    expect(second.body).not.toContain("לא יישלחו ללקוחות");
+    await asUser(owner.id, (q) => q("update public.message_templates set channel = 'sms' where id = $1", [lowTpl]));
   });
 });
 
@@ -385,6 +435,10 @@ describe("(776) ב two DRAFT WhatsApp templates for punch card notices", () => {
     await features(noWa, { punch_cards: true, whatsapp_inbox: false });
     expect(await seed(noWa)).toBe(0);
     expect(await drafts(noWa)).toEqual([]);
+    // review (7): not stamped while not eligible, so the keys gained later are served on the next run, the same day
+    expect(await asAdmin((q) => count(q, "select 1 from app.punch_card_whatsapp_draft_orgs where organization_id = $1", [noWa]))).toBe(0);
+    await features(noWa, { punch_cards: true, whatsapp_inbox: true });
+    expect(await seed(noWa)).toBe(2);
 
     const named = await createOrg(owner.id, "שם קיים");
     await features(named, { punch_cards: true, whatsapp_inbox: true });
