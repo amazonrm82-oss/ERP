@@ -762,6 +762,18 @@ and build this CRM here instead. The old code is preserved on the branch
    Accepted (review): an upload cut at 30 s keeps running, and an object landing after the nightly cleanup handled its path stays
    unreferenced (as quote PDFs); an opt-out that keeps failing makes Meta retry the entry until it gives up, so the message is lost with it
    ((772) ב: never lose an opt-out quietly).
+   Owner answers (774) ב, (775) ב, (776) ב, (777) א, (778) ב (15 December 2026; migrations 021507 and 021508; an independent review):
+   (774) a person who moves a punch-card notice template to WhatsApp gets the template left as is and the active owners and admins one
+   `system` notice per template (`app.punch_card_template_whatsapp_notices`, trigger `message_templates_zz_punch_card_whatsapp`; the
+   wording says whether an active SMS or email template of that kind still carries the notice). (775) a punch-card WhatsApp job refused
+   after it was queued falls to the next channel once (`app.run_punch_card_whatsapp_fallbacks` from pg_cron
+   `crm-punch-card-whatsapp-upkeep`, `app.punch_card_whatsapp_fallbacks`), never when the refusal was consent or a block, the number is
+   blocked on WhatsApp now, or a charge was taken on any lease (`maybe_sent`); a lock conflict is tried on a later run. (776) a business
+   with `punch_cards` and `whatsapp_inbox` gets two DRAFT utility Cloud templates once (`app.seed_punch_card_whatsapp_drafts`,
+   `app.punch_card_whatsapp_draft_seeds|_orgs`). (777) audio and video types joined `app.file_allowed_types()` and the `record-files`
+   bucket, under the same 25 MB cap. (778) an opt-out from a number with no record only blocks the number; `public.whatsapp_inbound`
+   (021508; test 473's pin changed) answers `optouts`. Test 484. The advisor's findings on the four new app tables are expected.
+   Tests 64 and 88 end with `_whatsapp_answers_774_777.sql`, `_whatsapp_unknown_optout.sql`.
    In use (CAP-11, owner 4 and 8 November 2026, answers (126) א, (143)-(148); migrations 021179-021182; four independent reviews):
    the Meta Lead Ads webhook (`src/features/meta-leads/webhook-server.ts`, route `/api/meta/leads`: GET answers only Meta's
    challenge against `META_VERIFY_TOKEN`; POST is refused before the database, without logging the body, unless its
