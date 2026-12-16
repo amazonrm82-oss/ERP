@@ -7,20 +7,28 @@
 -- of the day (day maximum 14 -> 11, night maximum 15 -> 12).
 --
 -- Combined (each command copied from its latest definition, called with the same arguments):
---   crm-computed-fields    select app.queue_computed_jobs();            (021410)
---   crm-response-target    select app.check_lead_responses();           (016700; function last redefined in 019600)
---   crm-rotation-waiting   select app.assign_waiting_rotation_leads();  (016100)
 --   crm-absence-return     select app.return_absence_leads();           (018700)
+--   crm-rotation-waiting   select app.assign_waiting_rotation_leads();  (016100)
+--   crm-response-target    select app.check_lead_responses();           (016700; function last redefined in 019600)
+--   crm-computed-fields    select app.queue_computed_jobs();            (021410)
 -- Why these four are safe in one transaction: none calls pg_net or anything that must commit before the next one runs;
 -- none relies on now() being fresh beyond a few seconds (each judges due rows by now() and moves them by minutes);
 -- each already handles its rows one by one in its own exception block and never raises over a row; each reads a small
 -- queue (due rows only, capped per business and per run). The only locks held longer are the few lead rows a step
 -- locked and the computed-jobs advisory lock (a try-lock, so a parallel run only skips).
--- Order: the non-blocking steps first (the computed queue try-lock, the response check's `for update nowait`), then the
--- two steps that may wait on a lead row lock, so a wait delays only what comes after it inside this job.
+-- Order: return_absence_leads, assign_waiting_rotation_leads (both may wait on a lead row lock: `for update`), then
+-- check_lead_responses (`for update nowait`) and queue_computed_jobs (a try-lock), which never wait. So a lock wait never
+-- prolongs a lock that the response check or the computed queue took (they run after every possible wait).
+-- lock_timeout: the absence step runs with lock_timeout 5s (restored after it, also on the exception path). Its
+-- per-row block catches 55P03 (a `when others`), rolls back that row and moves it 10 minutes on; its fallback update
+-- has its own block, so a timeout never loses more than that row. The rotation step runs without one: its per-row
+-- handler's own fallback update (`app.rotation_waiting_leads` set next_check_at) is not in a nested block, so a 55P03
+-- there (the waiting row locked by a lead purge's cascade or a business reset longer than 5 s) would end the whole
+-- step's run for that minute; it keeps today's behaviour (it waits, as the single job did).
+-- The hosted `postgres` role, which pg_cron runs jobs as, has no statement_timeout (checked by the lead).
 -- Each step runs in its own block: a failure logs one warning with its SQL state and never stops the others. A query
--- cancel (statement timeout) is not caught by `when others`, so it ends the whole job's transaction, as it ended the
--- single job before; none of these steps has ever needed one.
+-- cancel is not caught by `when others`, so it would end the whole job's transaction, as it ended the single job
+-- before.
 --
 -- Kept as their own jobs on purpose:
 --   crm-notifications, crm-meeting-reminders, crm-jobs-wake   call pg_net (app.dispatch_push, app.wake_job_worker),
@@ -37,11 +45,20 @@ create or replace function app.run_minute_sweeps() returns void
 language plpgsql volatile security definer
 set search_path = ''
 as $$
+declare
+  v_lock_timeout text := current_setting('lock_timeout');
 begin
   begin
-    perform app.queue_computed_jobs();
+    perform set_config('lock_timeout', '5s', true);
+    perform app.return_absence_leads();
   exception when others then
-    raise warning 'minute sweep queue_computed_jobs failed: %', sqlstate;
+    raise warning 'minute sweep return_absence_leads failed: %', sqlstate;
+  end;
+  perform set_config('lock_timeout', v_lock_timeout, true);
+  begin
+    perform app.assign_waiting_rotation_leads();
+  exception when others then
+    raise warning 'minute sweep assign_waiting_rotation_leads failed: %', sqlstate;
   end;
   begin
     perform app.check_lead_responses();
@@ -49,14 +66,9 @@ begin
     raise warning 'minute sweep check_lead_responses failed: %', sqlstate;
   end;
   begin
-    perform app.assign_waiting_rotation_leads();
+    perform app.queue_computed_jobs();
   exception when others then
-    raise warning 'minute sweep assign_waiting_rotation_leads failed: %', sqlstate;
-  end;
-  begin
-    perform app.return_absence_leads();
-  exception when others then
-    raise warning 'minute sweep return_absence_leads failed: %', sqlstate;
+    raise warning 'minute sweep queue_computed_jobs failed: %', sqlstate;
   end;
 end;
 $$;
