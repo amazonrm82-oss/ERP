@@ -257,7 +257,9 @@ export type ActionType =
   // AUT-12: run another rule of the same business and record type (plan key automation_flows)
   | "run_automation"
   // AUT-14: summarize or classify the record through AI, saved as a note or a field (never sent to a customer)
-  | "ai_step";
+  | "ai_step"
+  // AUT-09 (owner (779) א): one signed delivery (ids only) to ONE of the business's outgoing webhook destinations
+  | "call_webhook";
 
 export const ACTION_LABELS: Record<ActionType, string> = {
   create_task: "יצירת משימה",
@@ -275,6 +277,7 @@ export const ACTION_LABELS: Record<ActionType, string> = {
   prepare_document: "הכנת מסמך להפקה",
   run_automation: "הפעלת אוטומציה אחרת",
   ai_step: "צעד AI",
+  call_webhook: "שליחה ל-webhook",
 };
 
 export function actionsFor(entity: Entity): ActionType[] {
@@ -293,6 +296,7 @@ export function actionsFor(entity: Entity): ActionType[] {
     "move_deal_stage",
     "set_field",
     "ai_step",
+    "call_webhook",
     "run_automation",
   ];
   return all.filter(
@@ -328,7 +332,7 @@ export type BuiltinSetField = "source_id" | "task_type" | "preferred_channel" | 
  */
 export function actionOffered(
   type: ActionType,
-  lookups: { quotes?: boolean; sms?: boolean; documents?: boolean; automationFlows?: boolean; aiAutomation?: boolean },
+  lookups: { quotes?: boolean; sms?: boolean; documents?: boolean; automationFlows?: boolean; aiAutomation?: boolean; callWebhook?: boolean },
   current?: string,
 ): boolean {
   if (type === current) return true;
@@ -340,6 +344,8 @@ export function actionOffered(
   if (type === "send_sms") return !!lookups.sms;
   // AUT-14 (owner (701) ב): an AI step only while the plan leaves the automations AI credits
   if (type === "ai_step") return !!lookups.aiAutomation;
+  // AUT-09: a webhook step only with api_access and for owners and admins (the database refuses anyone else's new step)
+  if (type === "call_webhook") return !!lookups.callWebhook;
   return true;
 }
 

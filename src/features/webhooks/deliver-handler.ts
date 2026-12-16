@@ -6,11 +6,12 @@
 import type { ClaimedJob, JobHandler } from "@/features/jobs/registry";
 
 import { DELIVERY_HEADER, EVENT_HEADER, SIGNATURE_HEADER, signatureHeader } from "./signature";
-import { WEBHOOK_SOURCES, type WebhookSource } from "./model";
+import { AUTOMATION_STEP_EVENT, WEBHOOK_SOURCES, type WebhookSource } from "./model";
 import type { SendInput, SendResult } from "./send";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const EVENT = /^(lead|contact|company|deal|task|webhook)\.[a-z]{1,20}$/;
+const EVENT = /^(lead|contact|company|deal|task|webhook|automation)\.[a-z]{1,20}$/;
+const RECORD_TYPES: readonly string[] = ["lead", "contact", "company", "deal", "task"];
 const SOURCES: readonly string[] = WEBHOOK_SOURCES;
 
 export type DeliveryClaim =
@@ -27,6 +28,9 @@ export type DeliveryClaim =
       // owner (650) א: who made the change (null on a test), and the API key's id when it came through the API
       source: WebhookSource | null;
       apiKeyId: string | null;
+      // AUT-09: the rule and the run of an automation step (null for every other event)
+      automationId: string | null;
+      runId: string | null;
       occurredAt: string;
       attempt: number;
     }
@@ -58,6 +62,16 @@ export function parseDeliveryClaim(data: unknown): DeliveryClaim | null {
   // a record event always names its source; a key only on an API change (cleared if the key's row is ever removed); a test
   // names neither
   if ((recordId === null) !== (source === null) || (apiKeyId !== null && source !== "api")) return null;
+  const automationId = r.automation_id === null || r.automation_id === undefined ? null : id(r.automation_id) ?? undefined;
+  const runId = r.run_id === null || r.run_id === undefined ? null : id(r.run_id) ?? undefined;
+  if (automationId === undefined || runId === undefined) return null;
+  // AUT-09: an automation step names its rule and run, from an automation, on a record of the closed list; no other event
+  // names them
+  if (r.event_type === AUTOMATION_STEP_EVENT) {
+    if (!automationId || !runId || source !== "automation" || !recordType || !RECORD_TYPES.includes(recordType)) return null;
+  } else if (automationId !== null || runId !== null) {
+    return null;
+  }
   return {
     status: "send",
     deliveryId,
@@ -70,6 +84,8 @@ export function parseDeliveryClaim(data: unknown): DeliveryClaim | null {
     recordId,
     source,
     apiKeyId,
+    automationId,
+    runId,
     occurredAt: r.occurred_at,
     attempt: r.attempt,
   };
@@ -78,7 +94,7 @@ export function parseDeliveryClaim(data: unknown): DeliveryClaim | null {
 /**
  * The body sent: ids and codes only ("thin"); the receiver reads the record through the API with its own key.
  * data.source = user | automation | api | system, and data.api_key_id (the key's id, never the token) only for api
- * (owner (650) א, (657) ב).
+ * (owner (650) א, (657) ב); an automation step (AUT-09) adds data.automation_id and data.run_id.
  */
 export function deliveryBody(claim: Extract<DeliveryClaim, { status: "send" }>): string {
   return JSON.stringify({
@@ -93,6 +109,10 @@ export function deliveryBody(claim: Extract<DeliveryClaim, { status: "send" }>):
             id: claim.recordId,
             source: claim.source ?? "user",
             ...(claim.source === "api" && claim.apiKeyId ? { api_key_id: claim.apiKeyId } : {}),
+            // AUT-09: the rule and the run of an automation step (ids only)
+            ...(claim.eventType === AUTOMATION_STEP_EVENT && claim.automationId && claim.runId
+              ? { automation_id: claim.automationId, run_id: claim.runId }
+              : {}),
           }
         : null,
   });

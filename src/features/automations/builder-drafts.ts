@@ -91,6 +91,8 @@ function blankFields(type: ActionType | BuilderFlowType): Draft {
       return { type, automation_id: "" };
     case "ai_step":
       return { type, mode: "summarize", target: "note", instructions: "" };
+    case "call_webhook":
+      return { type, webhook_id: "" };
   }
 }
 

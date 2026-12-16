@@ -115,6 +115,9 @@ export function describeRule(
       case "ai_step":
         // AUT-14: summarize or classify through AI, saved on the record (never sent to a customer)
         return `${label}: ${describeAiStep(a, rule.entity as Entity, lookups.fields)}`;
+      case "call_webhook":
+        // AUT-09: one of the business's outgoing webhook destinations (owners and admins see the names)
+        return `${label}: ${(lookups.webhooks ?? []).find((w) => w.id === a.webhook_id)?.name ?? "כתובת שמורה"}`;
       case "run_automation":
         // AUT-12: another rule of the same record type
         return `${label}: "${nameIn(lookups.automations ?? [], a.automation_id)}"`;
@@ -205,6 +208,12 @@ export const STEP_ERRORS: Record<string, string> = {
   "a document is prepared on a deal or a contact": "מסמך מוכן להפקה רק מעסקה או מאיש קשר",
   "the document type is invalid": "סוג המסמך שנבחר לא מוכר",
   "documents are not in the plan": "מסמכים אינם כלולים בחבילה של העסק",
+  // AUT-09: a call_webhook step (app.automation_call_webhook)
+  "the webhook destination was deleted": "לא נשלח: כתובת ה-webhook נמחקה",
+  "the webhook destination is switched off": "לא נשלח: כתובת ה-webhook כבויה",
+  "the business cannot send webhooks now": "לא נשלח: העסק לא פעיל כרגע",
+  "outgoing webhooks are not in the plan": "לא נשלח: API ו-webhooks יוצאים אינם כלולים בחבילה של העסק",
+  "the webhook step runs only inside an automation run": "לא נשלח: הצעד רץ רק בתוך הרצה של אוטומציה",
   // AUT-12: chaining (owner (581) א, (582) ב, (583) ב)
   "advanced automations are not in the plan": "לא רץ: שרשור, המתנה ופיצול לענפים אינם כלולים בחבילה של העסק",
   // a run past the chain's depth (owner (582) ב); a rule already in the chain is skipped silently (591 ב)

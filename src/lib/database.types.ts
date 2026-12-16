@@ -1537,6 +1537,9 @@ export type WebhookDeliveryRow = {
   source: string | null;
   api_key_id: string | null;
   created_at: string;
+  // AUT-09: the rule and the run of an automation step's delivery (event automation.step only)
+  automation_id: string | null;
+  run_id: string | null;
 };
 
 export type TeamRow = {

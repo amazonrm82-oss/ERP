@@ -23,6 +23,10 @@ export const RUN_MANUAL_TEXT = "אוטומציה של כפתור רצה רק כ�
 
 /** AUT-12 (owner (583) ב): a chaining, wait or branch step on a plan without automation_flows. */
 export const FEATURE_MISSING_FLOWS = "שרשור אוטומציות, המתנה ופיצול לענפים אינם כלולים בחבילה הנוכחית.";
+/** AUT-09: a new webhook step needs api_access and an owner or an admin (= the database's automation:webhook_admin). */
+export const CALL_WEBHOOK_NOT_ALLOWED = "שליחה ל-webhook מוסיפים רק בעלים ומנהלי מערכת, בחבילה שכוללת API ו-webhooks יוצאים.";
+/** AUT-09: the chosen destination is gone or switched off (= the database's automation:webhook). */
+export const CALL_WEBHOOK_GONE = "כתובת ה-webhook שנבחרה נמחקה או כבויה. יש לבחור כתובת פעילה.";
 
 /** A shekel amount as typed ("1,500", "₪ 99.90") in whole agorot, or null when it is not a non-negative amount. */
 export function shekelsToAgorot(value: string): number | null {
@@ -198,6 +202,17 @@ export function toDbRule(rule: Rule, lookups: Lookups): DbRule | string {
       const built = aiStepAction(entity, action, lookups);
       if (typeof built === "string") return built;
       actions.push(built);
+    } else if (action.type === "call_webhook") {
+      // AUT-09 (owner (779) א): a live destination of the business, by an owner or an admin with api_access (the database
+      // judges a new step again); a step the rule already holds is kept as it is
+      const held = (lookups.storedActions ?? []).some(
+        (stored) => !!stored && typeof stored === "object" && (stored as Record<string, unknown>).type === "call_webhook" && (stored as Record<string, unknown>).webhook_id === action.webhook_id,
+      );
+      if (!held) {
+        if (!lookups.callWebhook) return CALL_WEBHOOK_NOT_ALLOWED;
+        if (!(lookups.webhooks ?? []).some((w) => w.id === action.webhook_id && w.isActive)) return CALL_WEBHOOK_GONE;
+      }
+      actions.push({ type: "call_webhook", webhook_id: action.webhook_id });
     } else if (action.type === "run_automation") {
       // AUT-12: an existing rule of the same record type (the database also refuses the rule itself)
       if (!lookups.automationFlows) return FEATURE_MISSING_FLOWS;
@@ -336,6 +351,8 @@ export function fromDbRule(
         return [{ type: "prepare_document", document_type: isPrepareDocumentType(a.document_type) ? a.document_type : "" }];
       case "run_automation":
         return [{ type: "run_automation", automation_id: str(a.automation_id) }];
+      case "call_webhook":
+        return [{ type: "call_webhook", webhook_id: str(a.webhook_id) }];
       case "ai_step":
         return [aiStepDraft(a)];
       // AUT-10: a wait with conditions is the builder's "wait until"; conditions travel as JSON in the draft

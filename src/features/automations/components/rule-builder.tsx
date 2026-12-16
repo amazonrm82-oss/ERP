@@ -12,6 +12,7 @@ import { DOCUMENT_TYPE_LABELS } from "@/features/documents/schema";
 import { automationMissingText } from "@/features/message-templates/card-fields";
 import { messageTemplatesPath } from "@/features/message-templates/paths";
 import { quoteTemplatesPath } from "@/features/quotes/paths";
+import { webhooksPath } from "@/features/webhooks/paths";
 import type { FormState } from "@/lib/action-result";
 import { paths } from "@/lib/paths";
 
@@ -781,6 +782,41 @@ function ActionFields({ manual, orgId, entity, action, index, lookups, selfId, o
           {lookups.aiSensitive ? (
             <p className="text-sm text-ink-soft">מצב רגיש פעיל בעסק, ולכן צעד AI לא שולח שום מידע ל-AI כל עוד המצב פעיל. הריצה תירשם עם הסבר.</p>
           ) : null}
+        </div>
+      );
+    }
+    case "call_webhook": {
+      // AUT-09 (owner (779) א): one of the business's outgoing webhook destinations; API-04 signs, retries and logs it
+      const offered = (lookups.webhooks ?? []).filter((w) => w.isActive || w.id === action.webhook_id);
+      const unknownHeld = action.webhook_id !== "" && !offered.some((w) => w.id === action.webhook_id);
+      return (
+        <div className="space-y-2">
+          {offered.length > 0 || unknownHeld ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <SelectField label={`כתובת webhook (פעולה ${n})`} value={action.webhook_id} onChange={(e) => onChange({ webhook_id: e.target.value })} controlSize="sm">
+                <option value="">בחירה</option>
+                {offered.map((hook) => (
+                  <option key={hook.id} value={hook.id}>
+                    {hook.isActive ? hook.name : `${hook.name} (כבויה)`}
+                  </option>
+                ))}
+                {unknownHeld ? <option value={action.webhook_id}>הכתובת השמורה בכלל</option> : null}
+              </SelectField>
+            </div>
+          ) : (
+            <p className="text-sm text-ink-soft">
+              אין עדיין כתובת webhook פעילה בעסק.{" "}
+              <TextLink href={webhooksPath(orgId)} target="_blank" className="font-medium">
+                להגדרות ה-Webhooks
+                <span className="sr-only"> (נפתח בחלון חדש)</span>
+              </TextLink>{" "}
+              אחרי שמוסיפים, מרעננים את הדף ובוחרים כתובת.
+            </p>
+          )}
+          <p className="text-sm text-ink-soft">
+            נשלחת בקשה חתומה לכתובת שנבחרה, עם מזהים בלבד: הרשומה, האוטומציה וההרצה. אם הכתובת לא עונה, מנסים שוב לפי כללי ה-Webhooks, והמשלוח
+            מופיע ביומן המשלוחים. כתובת כבויה או שנמחקה לא מקבלת כלום.
+          </p>
         </div>
       );
     }

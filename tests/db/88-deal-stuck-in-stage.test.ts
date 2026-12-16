@@ -472,6 +472,10 @@ const RERUN = [
   migrationFile("_whatsapp_unknown_optout.sql"),
   // AUT-15 redefines the condition functions and the conditions check of _ai_tag_answered_answers.sql last
   migrationFile("_automation_custom_field_conditions.sql"),
+  // AUT-09 redefines the engine, the steps' shape check and the webhook worker's claim last (the call_webhook step), and
+  // validates the delivery constraints it re-added after it
+  migrationFile("_automation_call_webhook.sql"),
+  migrationFile("_automation_call_webhook_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

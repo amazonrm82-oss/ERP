@@ -64,6 +64,11 @@ export type Lookups = {
   storedActions?: readonly unknown[];
   // AUT-15: the rule's own conditions as saved (an edit), so a held custom field condition is saved again unchanged
   storedConditions?: readonly unknown[];
+  // AUT-09: a new "call webhook" step is offered and saved only with api_access, to owners and admins
+  callWebhook?: boolean;
+  // AUT-09: the business's outgoing webhook destinations (RLS: owners and admins read them; others get none), inactive ones
+  // too, so a saved rule still names its destination (the builder offers active ones)
+  webhooks?: Array<{ id: string; name: string; isActive: boolean }>;
   // AUT-12: the business's rules, for a "run another automation" step (same record type, never the rule itself)
   automations?: Array<{ id: string; name: string; entity: string; isActive: boolean; triggerType?: string }>;
 };
@@ -87,6 +92,7 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
   let automationFlows: boolean;
   let aiAutomation: boolean;
   let aiSensitive: boolean;
+  let callWebhook: boolean;
   try {
     const [[lead, contact, company, deal], hasPayments, hasQuotes, hasDocuments, hasSms, context, granted, hasPaymentLinks, hasFlows, aiStatus] = await Promise.all([
       Promise.all((["lead", "contact", "company", "deal"] as const).map((type) => listFieldDefinitions(orgId, type))),
@@ -100,6 +106,8 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
       orgHasFeature(orgId, "automation_flows"),
       getAiAutomationStatus(orgId),
     ]);
+    // AUT-09: the step sends data out, so it is the owners' and admins' (as the destinations are), with api_access
+    callWebhook = (context.role === "owner" || context.role === "admin") && (await orgHasFeature(orgId, "api_access"));
     fields = { lead, contact, company, deal };
     paymentLinks = hasPaymentLinks;
     payments = hasPayments;
@@ -113,7 +121,7 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
   } catch (error) {
     return { data: null, error: { message: error instanceof Error ? error.message : "field definitions query failed" } };
   }
-  const [statuses, sources, pipelines, stages, tags, members, teams, reasons, terms, templates, forms, smsTemplates, emailTemplates, rules] = await Promise.all([
+  const [statuses, sources, pipelines, stages, tags, members, teams, reasons, terms, templates, forms, smsTemplates, emailTemplates, rules, webhooks] = await Promise.all([
     supabase.from("lead_statuses").select("id, name, kind").eq("organization_id", orgId).order("position"),
     supabase.from("lead_sources").select("id, name").eq("organization_id", orgId).eq("is_active", true).order("name"),
     supabase.from("pipelines").select("id, name").eq("organization_id", orgId).is("deleted_at", null).order("position"),
@@ -156,6 +164,8 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
       .order("id"),
     // AUT-12: the rules a "run another automation" step may name
     supabase.from("automations").select("id, name, entity_type, is_active, trigger_type").eq("organization_id", orgId).order("name").order("id").limit(1000),
+    // AUT-09: the destinations a "call webhook" step may name (at most 20 a business)
+    supabase.from("webhooks").select("id, name, is_active").eq("organization_id", orgId).order("name").order("id").limit(100),
   ]);
   if (reasons.error) {
     return { data: null, error: reasons.error };
@@ -174,6 +184,9 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
   }
   if (rules.error) {
     return { data: null, error: rules.error };
+  }
+  if (webhooks.error) {
+    return { data: null, error: webhooks.error };
   }
   return {
     data: {
@@ -216,6 +229,8 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
       aiAutomation,
       aiSensitive,
       automations: (rules.data ?? []).map((r) => ({ id: r.id, name: r.name, entity: r.entity_type, isActive: r.is_active, triggerType: r.trigger_type })),
+      callWebhook,
+      webhooks: (webhooks.data ?? []).map((w) => ({ id: w.id, name: w.name, isActive: w.is_active })),
     },
     error: null,
   };

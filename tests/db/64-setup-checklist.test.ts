@@ -1251,6 +1251,10 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_whatsapp_unknown_optout.sql",
       // AUT-15 redefines the answered condition's functions of _ai_tag_answered_answers.sql last (custom field conditions)
       "_automation_custom_field_conditions.sql",
+      // AUT-09 redefines app.run_automation_actions(), app.automation_actions_ok() and public.webhook_delivery_claim() last
+      // (the call_webhook step), and validates the delivery constraints it re-added after it
+      "_automation_call_webhook.sql",
+      "_automation_call_webhook_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
