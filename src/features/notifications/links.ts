@@ -11,6 +11,7 @@ import { privacyReportPath } from "@/features/privacy-center/paths";
 import { privacyRequestPath, privacyRequestsPath } from "@/features/privacy-requests/paths";
 import { quotePath } from "@/features/quotes/paths";
 import { webhooksPath } from "@/features/webhooks/paths";
+import { whatsappSettingsPath } from "@/features/whatsapp/cloud/paths";
 import { documentSettingsPath } from "@/features/tax/paths";
 import { orgDeletionPath } from "@/features/org-deletion/paths";
 import { paths } from "@/lib/paths";
@@ -113,6 +114,10 @@ export function notificationHref(orgId: string, entityType: string | null, entit
       return conversationPath(orgId, "lead", entityId);
     case "conversation_contact":
       return conversationPath(orgId, "contact", entityId);
+    // owner (774) ב: a punch card notice template moved to WhatsApp is not used (the id is the business); the WhatsApp page
+    // holds the Cloud templates the business marks for punch card notices
+    case "whatsapp_cloud_templates":
+      return whatsappSettingsPath(orgId);
     default:
       return null;
   }

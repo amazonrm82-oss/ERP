@@ -146,7 +146,7 @@ describe("WhatsApp inbound (WA-02, WA-03, WAB-04)", () => {
     const from = phone();
     const id = msgId();
     const answer = await inbound(number, [{ id, from, timestamp: String(Math.floor(Date.now() / 1000)), type: "text", body: "שלום, אפשר פרטים?", name: "דנה כהן" }]);
-    expect(answer).toEqual({ status: "ok", received: 1, duplicates: 0, ignored: 0, retry: 0, failed: 0, refused: 0, statuses: 0 });
+    expect(answer).toEqual({ status: "ok", received: 1, duplicates: 0, ignored: 0, retry: 0, failed: 0, refused: 0, statuses: 0, optouts: 0 });
     const message = await messageOf(id);
     expect(message).toMatchObject({ contact_id: null, channel: "whatsapp", direction: "inbound", status: "received", provider: "whatsapp_cloud", message_type: "text", body: "שלום, אפשר פרטים?" });
     expect(message.w_lead).toBe(message.lead_id);
@@ -663,6 +663,10 @@ const REVIEWED_MD5: Record<string, string> = {
   // owner (772) ב, the lead's delta review (_whatsapp_media_review.sql, was 60aa34af…): one more branch in the entry's
   // handler, hint whatsapp:optout_failed = a retry plus one app.platform_log line 'whatsapp.optout_failed' {sqlstate}; the
   // comment over the extras call; no other line changed. NEEDS A FRESH INDEPENDENT REVIEW before merge.
-  "public.whatsapp_inbound": "3939581e40c15025240d0e4ee5992155",
+  // owner (778) ב (_whatsapp_unknown_optout.sql, was 3939581e…): where a new lead would be made, an opt-out reply (text,
+  // button or list; "Stop promotions" folded) is judged by app.whatsapp_inbound_optout and nothing else is stored (no lead,
+  // no message row, no intake); its failures as the extras'; counted in the new answer key 'optouts'. No other line
+  // changed. NEEDS A FRESH INDEPENDENT REVIEW before merge.
+  "public.whatsapp_inbound": "27dc196302bc136d186d23cff8b43bd7",
   "public.whatsapp_inbound_rate_take": "8fa0e98bcfb1e5f736eaa548cb5d17fc",
 };

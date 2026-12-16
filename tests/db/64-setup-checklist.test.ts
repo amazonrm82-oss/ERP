@@ -1246,6 +1246,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_whatsapp_optout_validate.sql",
       // the lead's review of WA-05 redefines app.whatsapp_inbound_extras() and app.whatsapp_media_file_name() last
       "_whatsapp_media_review.sql",
+      // owner's answers 774-777 redefine app.file_allowed_types() last; (778) ב redefines public.whatsapp_inbound() last
+      "_whatsapp_answers_774_777.sql",
+      "_whatsapp_unknown_optout.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

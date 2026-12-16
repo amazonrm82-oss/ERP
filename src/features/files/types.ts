@@ -3,7 +3,7 @@ import type { SubjectKind } from "@/features/activities/schema";
 export const FILE_MAX_BYTES = 25 * 1024 * 1024;
 export const FILES_BUCKET = "record-files";
 
-// What may be uploaded: documents, images and archives. No HTML, SVG or scripts,
+// What may be uploaded: documents, images, archives, sound and video. No HTML, SVG or scripts,
 // which a browser could run when the file is opened.
 export const ALLOWED_TYPES: Record<string, string> = {
   "application/pdf": "PDF",
@@ -21,6 +21,20 @@ export const ALLOWED_TYPES: Record<string, string> = {
   "application/vnd.ms-powerpoint": "PowerPoint",
   "application/vnd.openxmlformats-officedocument.presentationml.presentation": "PowerPoint",
   "application/zip": "ZIP",
+  // owner (777) א: voice notes and videos (WhatsApp's own types among them), 25 MB at most like every file
+  "audio/ogg": "שמע",
+  "audio/opus": "שמע",
+  "audio/mpeg": "שמע",
+  "audio/mp4": "שמע",
+  "audio/x-m4a": "שמע",
+  "audio/aac": "שמע",
+  "audio/amr": "שמע",
+  "audio/wav": "שמע",
+  "audio/webm": "שמע",
+  "video/mp4": "וידאו",
+  "video/3gpp": "וידאו",
+  "video/quicktime": "וידאו",
+  "video/webm": "וידאו",
 };
 export const ACCEPT = Object.keys(ALLOWED_TYPES).join(",");
 
@@ -44,7 +58,7 @@ const UPLOAD_PROBLEMS: Record<string, string> = {
   missing: "הקובץ לא הגיע במלואו. נסו להעלות אותו שוב.",
   empty: "הקובץ ריק.",
   size: "הקובץ גדול מ-25 MB.",
-  type: "סוג הקובץ שהתקבל אינו מותר. אפשר: PDF, תמונות, Word, Excel, PowerPoint, טקסט, CSV ו-ZIP.",
+  type: "סוג הקובץ שהתקבל אינו מותר. אפשר: PDF, תמונות, Word, Excel, PowerPoint, טקסט, CSV, ZIP, שמע ווידאו.",
   quota: "נגמר נפח האחסון בחבילה. אפשר למחוק קבצים ישנים.",
 };
 export function uploadProblemMessage(reason: unknown): string {

@@ -84,10 +84,23 @@ describe("WA-05: the worker's handler", () => {
     expect(recorded).toEqual([{ outcome: "uploaded", size: uploads[0].size, mime: "image/png" }]);
   });
 
+  it("owner (777) א: a voice note and a video are stored like any allowed file", async () => {
+    for (const [id, mime] of [
+      ["M-ogg", "audio/ogg"],
+      ["M-mp4", "video/mp4"],
+    ] as const) {
+      expect(Object.hasOwn(ALLOWED_TYPES, mime)).toBe(true);
+      const { handler, recorded, uploads } = harness(claimAnswer(id));
+      expect(await handler(job)).toEqual({ status: "done" });
+      expect(uploads).toEqual([{ path: `${ORG}/33333333-3333-4333-8333-333333333333`, size: uploads[0].size, mime }]);
+      expect(recorded).toEqual([{ outcome: "uploaded", size: uploads[0].size, mime }]);
+    }
+  });
+
   it("never uploads a type outside ALLOWED_TYPES, a gone or too large file; tries again when Meta does not answer", async () => {
-    expect(Object.hasOwn(ALLOWED_TYPES, "audio/ogg")).toBe(false);
+    expect(Object.hasOwn(ALLOWED_TYPES, "image/svg+xml")).toBe(false);
     for (const [id, input] of [
-      ["M-ogg", { outcome: "not_stored", code: "type" }],
+      ["M-svg", { outcome: "not_stored", code: "type" }],
       ["M404", { outcome: "not_stored", code: "gone" }],
       ["M413", { outcome: "not_stored", code: "size" }],
     ] as const) {
