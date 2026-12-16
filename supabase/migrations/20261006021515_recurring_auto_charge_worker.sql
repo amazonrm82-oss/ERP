@@ -347,7 +347,13 @@ begin
      set status = 'paid', payment_id = v_payment, provider_payment_id = coalesce(p_provider_payment_id, r.provider_payment_id),
          error_code = null, finished_at = coalesce(r.finished_at, now())
    where r.id = v_c.id;
-  -- SUB-08: the cycle's collection task closes itself
+  -- SUB-08: the cycle's collection task closes itself (delta review 6: the task rows locked in id order first)
+  perform 1 from public.tasks t
+   where t.organization_id = v_c.organization_id and t.status = 'open' and t.deleted_at is null
+     and t.id in (select r.task_id from public.recurring_charges r
+                   where r.organization_id = v_c.organization_id and r.cycle_id = v_c.cycle_id and r.task_id is not null)
+   order by t.id
+     for update of t;
   update public.tasks t set status = 'done', outcome = 'נסגרה: החיוב האוטומטי עבר'
    where t.organization_id = v_c.organization_id and t.status = 'open' and t.deleted_at is null
      and t.id in (select r.task_id from public.recurring_charges r
@@ -378,12 +384,16 @@ begin
        set next_at = least(app.recurring_cycle_document_retries.next_at, excluded.next_at), done_at = null, outcome = null,
            tries = case when app.recurring_cycle_document_retries.done_at is null then app.recurring_cycle_document_retries.tries else 0 end,
            rep_id = excluded.rep_id;
-    -- the cycle's task (021391's "requested" wording); the sweep rewrites it when it ends without a document
+  end if;
+  if v_out in ('requested', 'queued', 'waiting', 'unavailable') then
+    -- delta review 2 (second): the cycle's task whenever a request is opened or waits, its description EXACTLY 021391's
+    -- "requested" text, so 021424's trigger (a failed server request) and 021392's sweep rewrite it to the manual text; the
+    -- automatic charge is named in the title only
     if v_cycle.task_id is null then
       v_task := app.recurring_charge_task(v_c.organization_id, v_c.billing_id,
-        'חיוב חוזר: ' || coalesce(v_name, 'חיוב חוזר') || ' · מחזור ' || to_char(v_cycle.cycle_on, 'DD/MM/YYYY'),
-        'החיוב האוטומטי עבר (' || v_amount || '). המסמך למחזור יופק דרך ספק החשבוניות. כשהמסמך יופק הוא יירשם במסמכים'
-        || ' וישויך למחזור מעצמו.');
+        'חיוב חוזר: ' || coalesce(v_name, 'חיוב חוזר') || ' · מחזור ' || to_char(v_cycle.cycle_on, 'DD/MM/YYYY')
+        || ' · החיוב האוטומטי עבר (' || v_amount || ')',
+        'המסמך למחזור יופק דרך ספק החשבוניות. כשהמסמך יופק הוא יירשם במסמכים וישויך למחזור מעצמו. אם נוצרה טיוטת הזמנה, לבדוק ולאשר אותה.');
       -- a server write of the cycle (app.recurring_billing_cycles_check): a person's close sets the session's claims aside
       -- around this one update, and puts them back
       v_claims := current_setting('request.jwt.claims', true);
@@ -403,6 +413,8 @@ begin
       || case when v_out = 'none' then ' (העסק לא הגדיר הפקת מסמכים למחזורים)'
               when current_setting('app.recurring_document_refusal', true) = 'amount_mismatch'
                 then ' (סכום החיוב לא תאם את סכומי המחזור)'
+              when current_setting('app.recurring_document_refusal', true) = 'vat_unknown'
+                then ' (מצב המע"מ של העסק לא מוגדר בהגדרות המסמכים)'
               else ' דרך ספק החשבוניות' end
       || '. להפיק קבלה או חשבונית מס קבלה, לרשום אותה במסמכים ולשייך אותה למחזור בדף החיוב החוזר.');
     perform app.recurring_charge_notice(v_c.organization_id, 'לא הופק מסמך לתשלום של חיוב אוטומטי',
@@ -436,6 +448,68 @@ as $$
       from public.recurring_billing_cycles c where c.organization_id = p_org and c.id = p_cycle), true)
 $$;
 revoke all on function app.recurring_cycle_settled(uuid, uuid) from public, anon, authenticated, service_role;
+
+-- ----------------------------------------------------------------------------
+-- Delta review (second) 1 and 8: why a cycle is settled, for a charge about to be recorded on it (the charge itself not
+-- counted): 'paid' (another charge of the cycle paid, or a recorded or confirmed payment on its draft order: money already
+-- came), 'stopped' (collected by hand, app.recurring_cycle_stops), 'documented', 'skipped', 'billing_ended' (else); null =
+-- not settled
+-- ----------------------------------------------------------------------------
+create or replace function app.recurring_cycle_settled_reason(p_org uuid, p_cycle uuid, p_charge uuid) returns text
+language sql stable security definer
+set search_path = ''
+as $$
+  select case
+    when not app.recurring_cycle_settled(p_org, p_cycle) then null
+    when exists (select 1 from public.recurring_charges r
+                  where r.organization_id = c.organization_id and r.cycle_id = c.id and r.status = 'paid'
+                    and r.id is distinct from p_charge)
+         or (c.order_id is not null
+             and exists (select 1 from public.payments p
+                          where p.organization_id = c.organization_id and p.order_id = c.order_id
+                            and p.status in ('recorded', 'confirmed'))) then 'paid'
+    when exists (select 1 from app.recurring_cycle_stops x where x.organization_id = c.organization_id and x.cycle_id = c.id) then 'stopped'
+    when c.status = 'documented' then 'documented'
+    when c.status = 'skipped' then 'skipped'
+    else 'billing_ended' end
+    from public.recurring_billing_cycles c where c.organization_id = p_org and c.id = p_cycle
+$$;
+revoke all on function app.recurring_cycle_settled_reason(uuid, uuid, uuid) from public, anon, authenticated, service_role;
+
+-- a charge recorded as paid on a cycle that was already settled: one notice to the owners and admins and one task for the rep,
+-- worded by the reason; "charged twice" only when money for the cycle really came already
+create or replace function app.recurring_charge_settled_notice(p_charge uuid, p_reason text) returns void
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_c public.recurring_charges;
+  v_amount text;
+  v_name text;
+  v_why text;
+begin
+  select * into v_c from public.recurring_charges r where r.id = p_charge;
+  if v_c.id is null or p_reason is null then
+    return;
+  end if;
+  v_amount := to_char(v_c.amount_agorot / 100.0, 'FM999,999,990.00') || ' ש"ח';
+  select b.name into v_name from public.recurring_billings b where b.organization_id = v_c.organization_id and b.id = v_c.billing_id;
+  v_why := case p_reason
+    when 'paid' then 'המחזור כבר שולם. הלקוח חויב פעמיים, יש לשקול החזר.'
+    when 'stopped' then 'המחזור סומן "נגבה ידנית". אם הלקוח כבר שילם בדרך אחרת, הוא שילם פעמיים ויש לשקול החזר.'
+    when 'documented' then 'למחזור כבר נרשם מסמך. אם הלקוח כבר שילם עליו בנפרד, הוא שילם פעמיים ויש לשקול החזר.'
+    when 'skipped' then 'המחזור סומן כמחזור שמדלגים עליו, והלקוח חויב בכל זאת. יש לשקול החזר או לשייך את התשלום.'
+    else 'החיוב החוזר כבר לא פעיל, והלקוח חויב בכל זאת. יש לשקול החזר או לשייך את התשלום.' end;
+  perform app.recurring_charge_notice(v_c.organization_id,
+    case when p_reason = 'paid' then 'הלקוח חויב פעמיים' else 'חיוב אוטומטי במחזור שכבר טופל' end,
+    'חיוב אוטומטי של ' || v_amount || ' נרשם כתשלום. ' || v_why || ' לנציג נוצרה משימה לבדוק.');
+  perform app.recurring_charge_task(v_c.organization_id, v_c.billing_id,
+    'בדיקת חיוב כפול: ' || coalesce(v_name, 'חיוב חוזר'),
+    'חיוב אוטומטי של ' || v_amount || ' נרשם כתשלום. ' || v_why
+    || ' לבדוק מול הלקוח ומול ספק הסליקה, ואם צריך לבצע החזר מדף התשלום.');
+end;
+$$;
+revoke all on function app.recurring_charge_settled_notice(uuid, text) from public, anon, authenticated, service_role;
 
 -- ----------------------------------------------------------------------------
 -- SUB-08: a failed charge (the provider declined it, or an owner closed an unrecorded one as not charged). Once per charge.
@@ -690,6 +764,7 @@ declare
   v_url text;
   v_job app.jobs;
   v_setup_id uuid;
+  v_settled text;
 begin
   v_job := app.recurring_charge_live_job(p_job, p_lease);
   if v_job.id is null then
@@ -744,6 +819,19 @@ begin
     -- the owners and admins are told once; they check and close it by hand (public.recurring_charge_close).
     if v_ok and v_c.status <> 'paid' then
       v_ref := substring(coalesce(p_result ->> 'provider_payment_id', '') from '^[A-Za-z0-9_.:-]{1,128}$');
+      -- delta review (second) 5: a charge a person already closed (as not charged) keeps its status; the provider's word is
+      -- noted and the owners and admins are told once that the customer may have been charged twice
+      if v_c.closed_at is not null then
+        update public.recurring_charges r
+           set provider_reported = 'charged', provider_payment_id = coalesce(r.provider_payment_id, v_ref)
+         where r.id = v_c.id and r.provider_reported is distinct from 'charged';
+        if found then
+          perform app.recurring_charge_notice(v_c.organization_id, 'ייתכן שהלקוח חויב פעמיים',
+            'ספק הסליקה דיווח שחיוב אוטומטי של ' || to_char(v_c.amount_agorot / 100.0, 'FM999,999,990.00') || ' ש"ח, שנסגר'
+            || ' כ"לא חויב", עבר בפועל. ייתכן שהלקוח חויב פעמיים. בדקו אצל ספק הסליקה ושקלו החזר.');
+        end if;
+        return jsonb_build_object('status', v_c.status, 'code', 'charged_after_close');
+      end if;
       update public.recurring_charges r
          set status = 'unrecorded', error_code = 'charged_after_stop', provider_reported = 'charged',
              provider_payment_id = coalesce(r.provider_payment_id, v_ref), finished_at = coalesce(r.finished_at, now())
@@ -790,8 +878,12 @@ begin
   if v_ref is null or v_ref !~ '^[A-Za-z0-9_.:-]{1,128}$' then
     raise exception 'the provider''s answer names its payment' using errcode = '22023';
   end if;
+  -- delta review (second) 1: judged BEFORE the payment (this charge not counted): a cycle already settled is still recorded
+  -- (the money came), and the owners and admins are told with the rep's task, whatever the cycle's document
+  v_settled := app.recurring_cycle_settled_reason(v_c.organization_id, v_c.cycle_id, v_c.id);
   begin
     perform app.recurring_charge_paid(v_c.id, v_ref);
+    perform app.recurring_charge_settled_notice(v_c.id, v_settled);
   exception when others then
     get stacked diagnostics v_state = returned_sqlstate;
     if v_state in ('40P01', '40001', '55P03') then
