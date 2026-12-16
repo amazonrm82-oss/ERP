@@ -66,6 +66,11 @@ export type Lookups = {
   storedConditions?: readonly unknown[];
   // AUT-09: a new "call webhook" step is offered and saved only with api_access, to owners and admins
   callWebhook?: boolean;
+  // AUT-09 review: owners and admins (by role) change a rule that holds a webhook step; others may only rename it, switch it
+  // off or remove the step
+  ruleAdmin?: boolean;
+  // the rule's trigger as saved (an edit), for that rule
+  storedTrigger?: { type: string; config: unknown };
   // AUT-09: the business's outgoing webhook destinations (RLS: owners and admins read them; others get none), inactive ones
   // too, so a saved rule still names its destination (the builder offers active ones)
   webhooks?: Array<{ id: string; name: string; isActive: boolean }>;
@@ -93,6 +98,7 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
   let aiAutomation: boolean;
   let aiSensitive: boolean;
   let callWebhook: boolean;
+  let callWebhookAdmin: boolean;
   try {
     const [[lead, contact, company, deal], hasPayments, hasQuotes, hasDocuments, hasSms, context, granted, hasPaymentLinks, hasFlows, aiStatus] = await Promise.all([
       Promise.all((["lead", "contact", "company", "deal"] as const).map((type) => listFieldDefinitions(orgId, type))),
@@ -107,7 +113,8 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
       getAiAutomationStatus(orgId),
     ]);
     // AUT-09: the step sends data out, so it is the owners' and admins' (as the destinations are), with api_access
-    callWebhook = (context.role === "owner" || context.role === "admin") && (await orgHasFeature(orgId, "api_access"));
+    callWebhookAdmin = context.role === "owner" || context.role === "admin";
+    callWebhook = callWebhookAdmin && (await orgHasFeature(orgId, "api_access"));
     fields = { lead, contact, company, deal };
     paymentLinks = hasPaymentLinks;
     payments = hasPayments;
@@ -230,6 +237,7 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
       aiSensitive,
       automations: (rules.data ?? []).map((r) => ({ id: r.id, name: r.name, entity: r.entity_type, isActive: r.is_active, triggerType: r.trigger_type })),
       callWebhook,
+      ruleAdmin: callWebhookAdmin,
       webhooks: (webhooks.data ?? []).map((w) => ({ id: w.id, name: w.name, isActive: w.is_active })),
     },
     error: null,

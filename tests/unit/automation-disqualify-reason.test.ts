@@ -206,6 +206,8 @@ describe("run log warnings", () => {
       "the requested owner is away, the lead stays with its owner",
       // SMS-02 review (7): a button press counts in the presser's 30 SMS an hour
       "too many SMS this hour by the person who pressed",
+      // AUT-09: the call_webhook step's hourly cap per rule and record
+      "too many calls for this record",
       // AUT-08: a button press counts in the presser's 30 emails an hour
       "too many emails this hour by the person who pressed",
     ]);

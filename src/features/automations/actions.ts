@@ -98,7 +98,7 @@ export async function updateAutomationAction(orgId: string, id: string, _prev: F
   }
   const { data: current, error: currentError } = await context.supabase
     .from("automations")
-    .select("entity_type, trigger_type, is_active, actions, conditions")
+    .select("entity_type, trigger_type, trigger_config, is_active, actions, conditions")
     .eq("organization_id", orgId)
     .eq("id", id)
     .maybeSingle();
@@ -111,7 +111,12 @@ export async function updateAutomationAction(orgId: string, id: string, _prev: F
   const stored = Array.isArray(current.actions) ? current.actions : [];
   // AUT-15: a custom field condition the rule already holds is saved again unchanged (as the database judges it)
   const storedConditions = Array.isArray(current.conditions) ? current.conditions : [];
-  const rule = toDbRule(parsed.data, { ...lookups.data, storedActions: stored, storedConditions });
+  const rule = toDbRule(parsed.data, {
+    ...lookups.data,
+    storedActions: stored,
+    storedConditions,
+    storedTrigger: { type: current.trigger_type, config: current.trigger_config },
+  });
   if (typeof rule === "string") {
     return fail(rule);
   }

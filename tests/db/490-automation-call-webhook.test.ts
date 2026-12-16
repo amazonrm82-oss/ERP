@@ -121,11 +121,9 @@ describe("AUT-09: the call_webhook step", () => {
     await setFeature(a.org, "granular_permissions", true);
     await asUser(a.owner.id, (q) => q("select public.set_member_permissions($1, $2, $3)", [a.org, a.member.id, ["manage_automations"]]));
     expect((await pgError(insertRule(a.member.id, a.org, [{ type: "call_webhook", webhook_id: hook }]))).hint).toBe("automation:webhook_admin");
-    const rule = await insertRule(a.owner.id, a.org, [{ type: "call_webhook", webhook_id: hook }]);
-    // the held step stays: a grantee adds another step beside it
-    await asUser(a.member.id, (q) =>
-      q("update public.automations set actions = $2 where id = $1", [rule, JSON.stringify([{ type: "call_webhook", webhook_id: hook }, { type: "notify", to: "owner", title: "נשלח" }])]),
-    );
+    const rule = await insertRule(a.owner.id, a.org, [{ type: "call_webhook", webhook_id: hook }, { type: "notify", to: "owner", title: "נשלח" }]);
+    // the held step stays: a grantee renames the rule
+    await asUser(a.member.id, (q) => q("update public.automations set name = 'שם אחר', actions = actions where id = $1", [rule]));
     // pointing the step at another destination is a new step
     expect(
       (await pgError(asUser(a.member.id, (q) => q("update public.automations set actions = $2 where id = $1", [rule, JSON.stringify([{ type: "call_webhook", webhook_id: other }])])))).hint,
@@ -328,6 +326,41 @@ describe("AUT-09: the call_webhook step", () => {
     await asAdmin((q) => q("update public.webhook_deliveries set attempts = 1 where record_id = $1 and event_type = 'automation.step'", [lead]));
     expect((await run(rule, lead)).steps).toEqual([{ action: "call_webhook", status: "ok" }]);
     expect((await stepLines(a.org)).filter((l) => l.record_id === lead)).toHaveLength(2);
+    // a waiting call a worker already holds (its try in flight) does not count either: the guard is the fan-out's own
+    // coalescing condition (no sending lease, the job queued or failed)
+    const lead2 = await insertLead(a.owner.id, a.org, { full_name: "ליד לולאה בשליחה" });
+    expect((await run(rule, lead2)).steps).toEqual([{ action: "call_webhook", status: "ok" }]);
+    const [held] = (await stepLines(a.org)).filter((l) => l.record_id === lead2);
+    const job = await claimJob(held.job_id);
+    expect(await claimAnswer(job)).toMatchObject({ status: "send", delivery_id: held.id });
+    expect((await run(rule, lead2)).steps).toEqual([{ action: "call_webhook", status: "ok" }]);
+    expect((await stepLines(a.org)).filter((l) => l.record_id === lead2)).toHaveLength(2);
+  });
+
+  it("a busy lock of the rule and record fails the step (AUT-06 retries it), never waits", async () => {
+    const hook7 = await createHook(a.owner.id, a.org, "יעד נעילה");
+    const rule = await insertRule(a.owner.id, a.org, [{ type: "call_webhook", webhook_id: hook7 }]);
+    const lead = await insertLead(a.owner.id, a.org, { full_name: "ליד נעילה" });
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let taken!: () => void;
+    const lockTaken = new Promise<void>((resolve) => (taken = resolve));
+    const holder = asAdmin(async (q) => {
+      await q("select pg_advisory_xact_lock(hashtextextended('aut09:' || $1 || ':' || $2, 0))", [rule, lead]);
+      taken();
+      await held;
+    });
+    await lockTaken;
+    let ran: Awaited<ReturnType<typeof run>>;
+    try {
+      ran = await run(rule, lead);
+    } finally {
+      release();
+      await holder;
+    }
+    expect(ran.steps).toEqual([{ action: "call_webhook", status: "error", error: "another call of this rule for this record is in progress" }]);
+    expect(ran.next_retry_at).not.toBeNull();
+    expect((await stepLines(a.org)).filter((l) => l.record_id === lead)).toEqual([]);
   });
 
   it("the cap: at most 10 calls an hour per rule and record, then the step fails", async () => {
@@ -338,9 +371,28 @@ describe("AUT-09: the call_webhook step", () => {
       expect((await run(rule, lead)).steps).toEqual([{ action: "call_webhook", status: "ok" }]);
       await asAdmin((q) => q("update public.webhook_deliveries set status = 'delivered', finished_at = now() where record_id = $1 and event_type = 'automation.step'", [lead]));
     }
+    const notices = () =>
+      asAdmin(async (q) =>
+        (
+          await one<{ n: number }>(
+            q,
+            "select count(*)::int as n from public.notifications where organization_id = $1 and user_id = $2 and type = 'system' and entity_id = $3 and title = 'אוטומציה נעצרה זמנית: יותר מדי קריאות ל-webhook לאותה רשומה'",
+            [a.org, a.owner.id, rule],
+          )
+        ).n,
+      );
+    // over the cap: nothing queued, the step ends ok with a warning (no failed run, no retry: the cap breaks the loop)
     const over = await run(rule, lead);
-    expect(over.steps).toEqual([{ action: "call_webhook", status: "error", error: "too many calls for this record" }]);
-    expect(over.next_retry_at).not.toBeNull();
+    expect(over.steps).toEqual([{ action: "call_webhook", status: "ok", warning: "too many calls for this record" }]);
+    expect(over.status).toBe("success");
+    expect(over.next_retry_at).toBeNull();
+    expect((await stepLines(a.org)).filter((l) => l.record_id === lead)).toHaveLength(10);
+    // the owners and admins hear once per rule and business day, the rule named in the body
+    expect(await notices()).toBe(1);
+    const body = await asAdmin(async (q) => (await one<{ body: string }>(q, "select body from public.notifications where entity_id = $1 and user_id = $2 and type = 'system' limit 1", [rule, a.owner.id])).body);
+    expect(body).toContain("שליחה ל-webhook");
+    expect((await run(rule, lead)).steps).toEqual([{ action: "call_webhook", status: "ok", warning: "too many calls for this record" }]);
+    expect(await notices()).toBe(1);
     // another record of the same rule is not held back
     const other2 = await insertLead(a.owner.id, a.org, { full_name: "ליד מכסה אחר" });
     expect((await run(rule, other2)).steps).toEqual([{ action: "call_webhook", status: "ok" }]);
@@ -363,6 +415,16 @@ describe("AUT-09: the call_webhook step", () => {
       expect((await pgError(update("update public.automations set trigger_type = 'created', trigger_config = '{}' where id = $1", [rule]))).hint).toBe(
         "automation:webhook_admin",
       );
+      // the conditions, another step beside it, or switching it back on
+      expect(
+        (await pgError(update("update public.automations set conditions = '[{\"field\": \"email\", \"op\": \"not_empty\"}]' where id = $1", [rule]))).hint,
+      ).toBe("automation:webhook_admin");
+      expect(
+        (await pgError(update("update public.automations set actions = $2 where id = $1", [rule, JSON.stringify([{ type: "notify", to: "owner", title: "קודם" }, step])]))).hint,
+      ).toBe("automation:webhook_admin");
+      await update("update public.automations set is_active = false where id = $1", [rule]);
+      expect((await pgError(update("update public.automations set is_active = true where id = $1", [rule]))).hint).toBe("automation:webhook_admin");
+      await asUser(a.owner.id, (q) => q("update public.automations set is_active = true where id = $1", [rule]));
       // a rename and keeping the held step stay open to the grantee
       await update("update public.automations set name = 'שם של מורשה' where id = $1", [rule]);
       // an owner may copy it
@@ -401,8 +463,59 @@ describe("AUT-09: the call_webhook step", () => {
       expect((await pgError(restore(a.member.id, first))).hint).toBe("automation:webhook_restore");
       expect((await pgError(restore(a.owner.id, first))).hint).toBe("automation:webhook_restore");
       expect(await asAdmin(async (q) => (await one<{ actions: unknown }>(q, "select actions from public.automations where id = $1", [rule])).actions)).toEqual([note]);
+      // a forged restore setting with steps other than the stored version's is judged like any write
+      await asUser(a.owner.id, (q) => q("select public.webhook_set_active($1, $2, true)", [a.org, hook6]));
+      const forged = (actions: unknown[]) =>
+        asUser(a.member.id, async (q) => {
+          await q("select set_config('app.automation_version_restored', $1, true)", [String(first)]);
+          await q("update public.automations set actions = $2 where id = $1", [rule, JSON.stringify(actions)]);
+        });
+      expect((await pgError(forged([step, note]))).hint).toBe("automation:webhook_admin");
+      expect((await pgError(forged([step, step]))).hint).toBe("automation:webhook_admin");
+      // the version's exact steps (and its conditions and trigger, unchanged here) are a restore
+      await forged([step]);
     } finally {
       await asUser(a.owner.id, (q) => q("select public.set_member_permissions($1, $2, $3)", [a.org, a.member.id, []]));
+    }
+  });
+
+  it("the step probes its destination's cap on the first call in a transaction and trims when passed", async () => {
+    const hook8 = await createHook(a.owner.id, a.org, "יעד מכסת המתנה");
+    const rule = await insertRule(a.owner.id, a.org, [{ type: "call_webhook", webhook_id: hook8 }]);
+    const leads: string[] = [];
+    for (let i = 0; i < 4; i += 1) leads.push(await insertLead(a.owner.id, a.org, { full_name: `ליד המתנה ${i}` }));
+    const runIn = (q: Query, lead: string) => q("select app.execute_automation(a, $2, $3) from public.automations a where a.id = $1", [rule, lead, `event:aut09-probe-${++n}`]);
+    const queued = () =>
+      asAdmin(async (q) =>
+        (await q<{ record_id: string; status: string; last_error_code: string | null }>(
+          "select record_id, status, last_error_code from public.webhook_deliveries where webhook_id = $1 order by created_at, id",
+          [hook8],
+        )).rows,
+      );
+    // one transaction: three calls with the cap lowered to 2; only the first call probes (1 waiting, not past the cap), so
+    // the transaction ends with 3 waiting and the count kept in one setting's JSON map
+    const probe = await asAdmin(async (q) => {
+      await q("select set_config('app.webhook_pending_max', '2', true)");
+      for (const lead of leads.slice(0, 3)) await runIn(q, lead);
+      return (await one<{ p: string }>(q, "select current_setting('app.webhook_step_probe', true) as p")).p;
+    });
+    expect(JSON.parse(probe)).toEqual({ [hook8]: 3 });
+    expect((await queued()).filter((d) => d.status === "queued")).toHaveLength(3);
+    // the next transaction's first call probes, finds the cap passed and runs the pass's own trim: the oldest are dropped
+    await asAdmin(async (q) => {
+      await q("select set_config('app.webhook_pending_max', '2', true)");
+      await runIn(q, leads[3]);
+    });
+    const after = await queued();
+    // the first three share one transaction's now(), so which two of them are the oldest is decided by id; the newest stays
+    const waiting = after.filter((d) => d.status === "queued").map((d) => d.record_id);
+    expect(waiting).toHaveLength(2);
+    expect(waiting).toContain(leads[3]);
+    const dropped = after.filter((d) => d.status === "cancelled");
+    expect(dropped).toHaveLength(2);
+    for (const d of dropped) {
+      expect(d.last_error_code).toBe("dropped");
+      expect(leads.slice(0, 3)).toContain(d.record_id);
     }
   });
 });

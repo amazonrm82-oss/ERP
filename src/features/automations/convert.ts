@@ -28,6 +28,39 @@ export const CALL_WEBHOOK_NOT_ALLOWED = "שליחה ל-webhook מוסיפים ר
 /** AUT-09: the chosen destination is gone or switched off (= the database's automation:webhook). */
 export const CALL_WEBHOOK_GONE = "כתובת ה-webhook שנבחרה נמחקה או כבויה. יש לבחור כתובת פעילה.";
 
+/**
+ * AUT-09 review: on a rule that holds a webhook step, only owners and admins change the trigger, the conditions or the
+ * steps (taking webhook steps out stays open) (= the database's automation:webhook_admin).
+ */
+export const CALL_WEBHOOK_RULE_LOCKED =
+  "בכלל שיש בו שליחה ל-webhook, רק בעלי העסק ומנהלי מערכת משנים את הטריגר, התנאים או הפעולות. אפשר לשנות את השם או להסיר את השליחה ל-webhook.";
+
+/** jsonb equality: key order does not matter. */
+export function sameJson(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => sameJson(x, b[i]));
+  }
+  if (a && b && typeof a === "object" && typeof b === "object") {
+    const ka = Object.keys(a as object).sort();
+    const kb = Object.keys(b as object).sort();
+    return sameJson(ka, kb) && ka.every((k) => sameJson((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+  }
+  return false;
+}
+
+const isCallWebhook = (step: unknown) => !!step && typeof step === "object" && (step as Record<string, unknown>).type === "call_webhook";
+
+/** = app.automation_actions_only_webhook_removed: the new steps are the old ones with only webhook steps taken out. */
+export function onlyWebhookStepsRemoved(before: readonly unknown[], after: readonly unknown[]): boolean {
+  let j = 0;
+  for (const step of before) {
+    if (j < after.length && sameJson(step, after[j])) j += 1;
+    else if (!isCallWebhook(step)) return false;
+  }
+  return j === after.length;
+}
+
 /** A shekel amount as typed ("1,500", "₪ 99.90") in whole agorot, or null when it is not a non-negative amount. */
 export function shekelsToAgorot(value: string): number | null {
   const shekels = Number(value.replace(/[,\s₪]/g, ""));
@@ -246,6 +279,19 @@ export function toDbRule(rule: Rule, lookups: Lookups): DbRule | string {
   if (hasFlowBlocks(actions)) {
     const problem = flowProblem(actions);
     if (problem) return FLOW_PROBLEM_TEXT[problem];
+  }
+
+  // AUT-09 review: a rule that keeps a webhook step is changed (trigger, conditions, steps other than removing webhook
+  // steps) only by an owner or an admin (= the database's rule; the switch is judged there)
+  if (lookups.storedActions && !lookups.ruleAdmin && actions.some(isCallWebhook)) {
+    const trigger0 = lookups.storedTrigger;
+    if (
+      (trigger0 && (trigger0.type !== trigger.type || !sameJson(trigger0.config ?? {}, trigger_config ?? {}))) ||
+      !sameJson(lookups.storedConditions ?? [], conditions ?? []) ||
+      (!sameJson(lookups.storedActions, actions) && !onlyWebhookStepsRemoved(lookups.storedActions, actions))
+    ) {
+      return CALL_WEBHOOK_RULE_LOCKED;
+    }
   }
 
   return { name: rule.name, entity_type: entity, trigger_type: trigger.type, trigger_config, conditions, actions };

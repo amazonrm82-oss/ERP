@@ -214,8 +214,8 @@ export const STEP_ERRORS: Record<string, string> = {
   "the business cannot send webhooks now": "לא נשלח: העסק לא פעיל כרגע",
   "outgoing webhooks are not in the plan": "לא נשלח: API ו-webhooks יוצאים אינם כלולים בחבילה של העסק",
   "the webhook step runs only inside an automation run": "לא נשלח: הצעד רץ רק בתוך הרצה של אוטומציה",
-  // the hourly cap per rule and record (a rule and its receiver feeding each other); AUT-06 tries the step again later
-  "too many calls for this record": "לא נשלח: הכלל הזה כבר שלח 10 פעמים בשעה האחרונה ל-webhook על הרשומה הזו",
+  // another run of the same rule on the same record holds the step's lock; AUT-06 tries the step again later
+  "another call of this rule for this record is in progress": "לא נשלח עכשיו: הרצה אחרת של הכלל הזה שולחת כרגע ל-webhook על אותה רשומה. ננסה שוב",
   // AUT-12: chaining (owner (581) א, (582) ב, (583) ב)
   "advanced automations are not in the plan": "לא רץ: שרשור, המתנה ופיצול לענפים אינם כלולים בחבילה של העסק",
   // a run past the chain's depth (owner (582) ב); a rule already in the chain is skipped silently (591 ב)
@@ -307,9 +307,10 @@ export const STEP_WARNINGS: Record<string, string> = {
   "runs only in an automatic run, after the AI result": "רץ רק בהפעלה אוטומטית, אחרי תוצאת ה-AI",
   "the AI credits of automations are used up": "לא נשלח ל-AI: קרדיטי ה-AI של האוטומציות לחודש נוצלו",
   "the AI step was already queued in this run": "צעד ה-AI כבר נשלח בהרצה הזו",
-  // AUT-09: the loop guard (an untried call of the same rule, record and destination still waits); the hourly cap fails the
-  // step, so its text is in STEP_ERRORS
+  // AUT-09: the loop guard (an untried call of the same rule, record and destination still waits) and the hourly cap per
+  // rule and record (a rule and its receiver feeding each other); neither queues anything
   "a call to this destination is already waiting": "לא נשלח שוב: שליחה קודמת של הכלל הזה ל-webhook על הרשומה הזו עדיין ממתינה",
+  "too many calls for this record": "לא נשלח: הכלל הזה כבר שלח 10 פעמים בשעה האחרונה ל-webhook על הרשומה הזו",
 };
 
 /** "שורה אחת" / "3 שורות" / "חלק מהשורות" (no count). */

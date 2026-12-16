@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { CALL_WEBHOOK_GONE, CALL_WEBHOOK_NOT_ALLOWED, fromDbRule, toDbRule } from "@/features/automations/convert";
+import { CALL_WEBHOOK_GONE, CALL_WEBHOOK_NOT_ALLOWED, CALL_WEBHOOK_RULE_LOCKED, fromDbRule, onlyWebhookStepsRemoved, sameJson, toDbRule } from "@/features/automations/convert";
 import { actionOffered, actionsFor, ACTION_LABELS } from "@/features/automations/definitions";
 import { describeRule, STEP_ERRORS } from "@/features/automations/describe";
 import { flattenFlow, parseFlow, storedFlowKind } from "@/features/automations/flow-tree";
@@ -47,13 +47,32 @@ describe("AUT-09: the call_webhook step", () => {
     expect(ruleSchema.safeParse({ name: "כלל", trigger: "lead:created", conditions: [], actions: [{ type: "call_webhook", webhook_id: "x" }] }).success).toBe(false);
   });
 
-  it("keeps a step the rule already holds, even for a manage_automations grantee or a destination switched off", () => {
-    const held = { ...base, webhooks: [], storedActions: [{ type: "call_webhook", webhook_id: id(2) }] };
+  it("keeps a step the rule already holds, also when its destination was switched off", () => {
+    // an admin whose plan lost api_access may still edit around a held step
+    const held = { ...base, webhooks: [], ruleAdmin: true, storedActions: [{ type: "call_webhook", webhook_id: id(2) }] };
     const rule = toDbRule(parse([{ type: "create_note", body: "x" }, { type: "call_webhook", webhook_id: id(2) }]), held);
     if (typeof rule === "string") throw new Error(rule);
     expect(rule.actions).toContainEqual({ type: "call_webhook", webhook_id: id(2) });
     // another destination is a new step
     expect(toDbRule(parse([{ type: "call_webhook", webhook_id: id(1) }]), held)).toBe(CALL_WEBHOOK_NOT_ALLOWED);
+    // a copy of a held step is a new step
+    expect(toDbRule(parse([{ type: "call_webhook", webhook_id: id(2) }, { type: "call_webhook", webhook_id: id(2) }]), held)).toBe(CALL_WEBHOOK_NOT_ALLOWED);
+  });
+
+  it("a manage_automations grantee may only rename a rule holding the step or take the step out (review)", () => {
+    const step = { type: "call_webhook", webhook_id: id(2) };
+    const note = { type: "create_note", body: "x" };
+    const grantee = { ...base, webhooks: [], storedActions: [note, step], storedConditions: [], storedTrigger: { type: "created", config: {} } };
+    const renamed = toDbRule(parse([note, step]), grantee);
+    if (typeof renamed === "string") throw new Error(renamed);
+    expect(toDbRule(parse([note, step, { type: "create_note", body: "y" }]), grantee)).toBe(CALL_WEBHOOK_RULE_LOCKED);
+    expect(toDbRule(parse([{ type: "create_note", body: "z" }, step]), grantee)).toBe(CALL_WEBHOOK_RULE_LOCKED);
+    expect(toDbRule(parse([note, step]), { ...grantee, storedTrigger: { type: "updated", config: {} } })).toBe(CALL_WEBHOOK_RULE_LOCKED);
+    // taking the step out leaves a rule without one: not judged
+    expect(typeof toDbRule(parse([note]), grantee)).toBe("object");
+    expect(onlyWebhookStepsRemoved([note, step, note], [note, note])).toBe(true);
+    expect(onlyWebhookStepsRemoved([note, step], [step])).toBe(false);
+    expect(sameJson({ a: 1, b: [1, { c: 2 }] }, { b: [1, { c: 2 }], a: 1 })).toBe(true);
   });
 
   it("reads back into the builder and describes the destination by name", () => {
