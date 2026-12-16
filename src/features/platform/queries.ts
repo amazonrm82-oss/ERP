@@ -3,11 +3,13 @@ import "server-only";
 import { cache } from "react";
 
 import type { Json, PlatformRole, PlanRow } from "@/lib/database.types";
+import { serverLog } from "@/lib/log-server";
 import { createClient } from "@/lib/supabase/server";
 import { must, errorCode } from "@/lib/db-read";
 
 import { parseOrgCosts, parseUnitPrices, type OrgCosts, type UnitPrice } from "./costs";
 import { parseOrgHealth, type OrgHealth } from "./health";
+import { parseProductUsage, PRODUCT_USAGE_PAGE_SIZE, type ProductUsage, type ProductUsageGrain } from "./product-usage";
 import type { AdminSubprocessor } from "./subprocessors";
 import type { AdminVatRate } from "./vat-rates";
 
@@ -400,4 +402,43 @@ export async function getOrgCosts(month: string, opts: { orgId?: string; offset?
   });
   if (error) return null;
   return parseOrgCosts(data);
+}
+
+/**
+ * OPS-11: product usage counts (platform owner, support, readonly, finance; logged). A failed read answers `{ ok: false }` with
+ * `range` when the database refused the dates or the grain, else `error` (one redacted log line either way); a role the
+ * function refuses reads as `error`, and the page checks the role first and says who may open it.
+ */
+export type ProductUsageRead = { ok: true; usage: ProductUsage } | { ok: false; reason: "range" | "error" };
+
+export async function getProductUsage(opts: {
+  from: string;
+  to: string;
+  grain: ProductUsageGrain;
+  orgId?: string | null;
+  offset?: number;
+}): Promise<ProductUsageRead> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("platform_product_usage", {
+    p_from: opts.from,
+    p_to: opts.to,
+    p_grain: opts.grain,
+    p_org: opts.orgId ?? null,
+    p_limit: PRODUCT_USAGE_PAGE_SIZE,
+    p_offset: opts.offset ?? 0,
+  });
+  if (error) {
+    const refused = error.hint === "product_usage:range" || error.hint === "product_usage:grain";
+    await serverLog(refused ? "warn" : "error", "product_usage.read_failed", {
+      code: errorCode(error),
+      reason: refused ? error.hint : null,
+    });
+    return { ok: false, reason: refused ? "range" : "error" };
+  }
+  const usage = parseProductUsage(data);
+  if (!usage) {
+    await serverLog("error", "product_usage.read_failed", { code: "malformed" });
+    return { ok: false, reason: "error" };
+  }
+  return { ok: true, usage };
 }

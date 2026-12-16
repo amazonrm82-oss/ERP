@@ -4269,6 +4269,21 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   issued invoices as paid (pending apart); unit prices in `app.platform_unit_prices`, set only by the platform owner
   (`public.platform_set_unit_price`, logged), a missing price is named and sorted last. Index `messages_whatsapp_sent_idx`. Perf test 442.
   The advisor's findings on the six definers and the three app tables are expected.
+- Product usage (OPS-11, owner (530) א, (786) ב, (787) ב; migrations 021518 and 021519 (to paste by hand); an independent review and two
+  delta reviews): daily counts per business and capability, kept in our own database only (no analytics vendor, no client writes, no
+  public route, no service key, never locked by plan). The closed list `app.product_usage_keys()` = `PRODUCT_USAGE_KEYS`
+  (`src/features/platform/product-usage.ts`; the unit test reads the migration): a new key goes there, into one branch of
+  `app.product_usage_count_day` and into the screen's labels. Counts are DERIVED nightly from existing tables for whole Asia/Jerusalem
+  days, real use only (imports, sample data, failed messages, skipped runs, server marks and provider-pulled documents left out; no
+  screen-open counting, (786) ב). Storage `app.product_usage_days` (business, day, key, count; RLS on, no grants, cascades) plus kept
+  sums and snapshots `app.product_usage_key_days`, `_org_ranges`, `_range_keys`, `_state`, `_turns`. pg_cron `crm-product-usage`
+  (`2,32 1-4 * * *`, `app.run_product_usage(500, 45000, ...)`: try-lock, businesses in turns, each in its own block, a new business
+  from up to 30 days back, at most 7 missed days caught up, gaps and skips logged in `app.platform_log` as `product_usage.gap|skipped`;
+  a cancel or lock conflict ends the run quietly). Read only through `public.platform_product_usage(from, to, grain, org, limit,
+  offset)` (owner, support, readonly and finance (787) ב, aal2, logged `product_usage.read` with filter codes), page `/admin/usage`;
+  the per-business part reads the 7/30/90-day snapshot of yesterday, by business id only, with `snapshot_complete`. Kept 25 months
+  by the pasted `app.product_usage_purge_rows` (021519), called at the end of each run (a no-op until pasted). Test 486 is the
+  speed bound. The advisor's findings on the app tables and the platform definer are expected.
 - Platform templates and rollout flags (ADM-06, migrations 021437-021439, applied and md5 checked 1-2 December 2026; owner (615)-(622);
   an independent review and two delta reviews): industry templates/kits and automation templates are stored in
   `app.industry_template_keys|_versions` and `app.automation_template_keys|_versions` (RLS on, no grants; versions frozen against update,
