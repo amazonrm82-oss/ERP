@@ -6,8 +6,8 @@
 -- * Plan key `recurring_auto_charge` (lead's choice: pro and business, as every new capability from Pro up, owner (527) ב);
 --   app.plan_key_defaults off. It needs `recurring_billing` and `payments` too. public.plans_public lists it (test 344's pin).
 -- * public.recurring_charge_methods (one per billing, server-written): whether the billing is charged automatically, the
---   saved card for display ONLY (last 4 digits and expiry month/year; never a card number) and the provider's hosted page
---   last made for the customer to save a card (SUB-07). The token itself is INT-02 ciphertext in app.recurring_charge_tokens
+--   saved card for display ONLY (last 4 digits and expiry month/year; never a card number) and the state of the provider's
+--   hosted page last made for the customer to save a card (SUB-07; its address only for payment recorders, part 3). The token itself is INT-02 ciphertext in app.recurring_charge_tokens
 --   (no grants), kept only with our server's binding (HMAC under app.settings billing_method_signing_secret, the same
 --   secret as BIL-03, with its own text 'mexuz-recurring-token|...'), as app.billing_token_bound does.
 -- * public.recurring_charges (server-written): one row per charge attempt of a cycle (attempt 1 when the cycle is made, then
@@ -257,12 +257,15 @@ create table if not exists public.recurring_charge_methods (
   card_exp_month   smallint check (card_exp_month between 1 and 12),
   card_exp_year    smallint check (card_exp_year between 2000 and 2100),
   card_saved_at    timestamptz,
-  -- the provider's hosted page last made for the customer (a person's click, or the server after a failed charge)
+  -- the state of the provider's hosted page last made for the customer (a person's click, or the server after a failed
+  -- charge); its address is never here (review 7: only payment recorders read it, through public.recurring_charge_page_link,
+  -- from app.recurring_charge_setups, so it never reaches every member nor the audit log)
   page_status      text check (page_status in ('pending', 'ready', 'failed', 'saved')),
-  page_url         text check (page_url is null or (char_length(page_url) <= 2000 and page_url ~ '^https://')),
   page_at          timestamptz,
   enabled_at       timestamptz,
   enabled_by       uuid references auth.users (id) on delete set null,
+  -- review 5: when a person last switched it off; a card saved from a page made before that never switches it back on
+  disabled_at      timestamptz,
   created_at       timestamptz not null default now(),
   updated_at       timestamptz not null default now(),
   unique (organization_id, id),
@@ -454,6 +457,26 @@ create table if not exists app.recurring_billing_notices (
 create index if not exists recurring_billing_notices_billing_idx on app.recurring_billing_notices (organization_id, billing_id);
 alter table app.recurring_billing_notices enable row level security;
 revoke all on app.recurring_billing_notices from public, anon, authenticated, service_role;
+
+-- ----------------------------------------------------------------------------
+-- Review 1: a cycle a payment recorder collected by hand ("נגבה ידנית, לעצור ניסיונות"): no further automatic try of it is
+-- opened or charged (no grants; ids only; cascades with the cycle)
+-- ----------------------------------------------------------------------------
+create table if not exists app.recurring_cycle_stops (
+  organization_id  uuid not null,
+  cycle_id         uuid not null,
+  billing_id       uuid not null,
+  stopped_by       uuid references auth.users (id) on delete set null,
+  stopped_at       timestamptz not null default now(),
+  primary key (organization_id, cycle_id),
+  constraint recurring_cycle_stops_cycle_fk foreign key (organization_id, cycle_id)
+    references public.recurring_billing_cycles (organization_id, id) on delete cascade,
+  constraint recurring_cycle_stops_billing_fk foreign key (organization_id, billing_id)
+    references public.recurring_billings (organization_id, id) on delete cascade
+);
+create index if not exists recurring_cycle_stops_billing_idx on app.recurring_cycle_stops (organization_id, billing_id);
+alter table app.recurring_cycle_stops enable row level security;
+revoke all on app.recurring_cycle_stops from public, anon, authenticated, service_role;
 
 -- ----------------------------------------------------------------------------
 -- The job kind: recurring.charge with {charge_id} only

@@ -85,13 +85,28 @@ describe("LNK-01: the fake adapter", () => {
 
   it("SUB-06/07: accepts a recurring-charge webhook only with a valid signature, and reads a saved card's display fields only", async () => {
     const fake = createFakePaymentProvider({ webhookSecret: "s3cret" });
-    const signed = fakeRecurringWebhookRequest({ eventId: "ev_9", type: "token.saved", reference: LINK, last4: "1234", expMonth: 4, expYear: 2031 }, "s3cret");
+    const ORG = "33333333-3333-4333-8333-333333333333";
+    const signed = fakeRecurringWebhookRequest({ eventId: "ev_9", type: "token.saved", reference: LINK, organizationId: ORG, last4: "1234", expMonth: 4, expYear: 2031 }, "s3cret");
     expect(await fake.verifyRecurringWebhook(signed)).toEqual({
       ok: true,
-      event: { eventId: "ev_9", type: "token.saved", reference: LINK, saved: { token: fakeTokenFor(LINK), last4: "1234", expMonth: 4, expYear: 2031 }, providerPaymentId: null, amountAgorot: null, currency: null },
+      event: {
+        eventId: "ev_9",
+        type: "token.saved",
+        reference: LINK,
+        organizationId: ORG,
+        saved: { token: fakeTokenFor(LINK), last4: "1234", expMonth: 4, expYear: 2031 },
+        providerPaymentId: null,
+        amountAgorot: null,
+        currency: null,
+      },
     });
+    // a saved card names the business the page was made for (review 6)
+    expect(await fake.verifyRecurringWebhook(fakeRecurringWebhookRequest({ eventId: "ev_8", type: "token.saved", reference: LINK }, "s3cret"))).toEqual({ ok: false });
+    // review 9: each webhook signs its own domain text, so a payment-link signature never passes as a recurring one
+    expect(await fake.verifyRecurringWebhook({ headers: new Headers({ [FAKE_SIGNATURE_HEADER]: signFakeWebhook(signed.body, "s3cret") }), body: signed.body })).toEqual({ ok: false });
+    expect(await fake.verifyWebhook(signed)).toEqual({ ok: false });
     expect(await fake.verifyRecurringWebhook({ headers: signed.headers, body: signed.body.replace("1234", "9999") })).toEqual({ ok: false });
-    const other = fakeRecurringWebhookRequest({ eventId: "ev_9", type: "token.saved", reference: LINK }, "other");
+    const other = fakeRecurringWebhookRequest({ eventId: "ev_9", type: "token.saved", reference: LINK, organizationId: ORG }, "other");
     expect(await fake.verifyRecurringWebhook(other)).toEqual({ ok: false });
     const charge = fakeRecurringWebhookRequest({ eventId: "ev_10", type: "charge.succeeded", reference: LINK, paymentId: "p_1", amountAgorot: 500 }, "s3cret");
     expect(await fake.verifyRecurringWebhook(charge)).toMatchObject({ ok: true, event: { type: "charge.succeeded", saved: null, providerPaymentId: "p_1", amountAgorot: 500, currency: "ILS" } });

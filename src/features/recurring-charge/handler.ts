@@ -43,7 +43,7 @@ export type RecurringChargeCalls = {
 export type RecurringChargeDeps = {
   calls: RecurringChargeCalls;
   provider: PaymentProvider;
-  decrypt: (envelope: string, tokenRef: string) => string;
+  decrypt: (envelope: string, organizationId: string, tokenRef: string) => string;
   timeoutMs?: number;
 };
 
@@ -100,7 +100,7 @@ export function createRecurringChargeHandler(deps: RecurringChargeDeps): JobHand
     }
     let token: string;
     try {
-      token = deps.decrypt(answer.token_ciphertext, answer.token_ref);
+      token = deps.decrypt(answer.token_ciphertext, job.organization_id, answer.token_ref);
     } catch (error) {
       // nothing reached the provider on this try; the code is ours (the database never counts it as a decline)
       return finishFrom(await deps.calls.record(job, { mode: "charge", ok: false, code: tokenFailureCode(error), final: true }));

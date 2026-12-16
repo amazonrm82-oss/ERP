@@ -3,6 +3,6 @@
 
 export type StoredRecurringToken = { ciphertext: string; last4: string; exp_month: number; exp_year: number };
 
-export function recurringTokenBindingText(setupId: string, token: StoredRecurringToken): string {
-  return `mexuz-recurring-token|${setupId}|${token.ciphertext}|${token.last4}|${token.exp_month}|${token.exp_year}`;
+export function recurringTokenBindingText(organizationId: string, setupId: string, token: StoredRecurringToken): string {
+  return `mexuz-recurring-token|${organizationId}|${setupId}|${token.ciphertext}|${token.last4}|${token.exp_month}|${token.exp_year}`;
 }

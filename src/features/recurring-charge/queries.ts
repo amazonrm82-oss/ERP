@@ -17,6 +17,7 @@ export type ChargeMethod = {
   expYear: number | null;
   savedAt: string | null;
   pageStatus: "pending" | "ready" | "failed" | "saved" | null;
+  // the customer's page: read only for a payment recorder (review 7), null for anyone else
   pageUrl: string | null;
   pageAt: string | null;
 };
@@ -53,12 +54,16 @@ export const getAutoChargeAccess = cache(async (orgId: string): Promise<AutoChar
 
 const PAGE_STATUSES = new Set(["pending", "ready", "failed", "saved"]);
 
-export async function getAutoCharge(orgId: string, billingId: string): Promise<{ method: ChargeMethod | null; charges: ChargeRow[] }> {
+export async function getAutoCharge(
+  orgId: string,
+  billingId: string,
+  paymentRecorder: boolean,
+): Promise<{ method: ChargeMethod | null; charges: ChargeRow[] }> {
   const supabase = await createClient();
-  const [methodRead, chargesRead] = await Promise.all([
+  const [methodRead, chargesRead, linkRead] = await Promise.all([
     supabase
       .from("recurring_charge_methods")
-      .select("enabled, card_last4, card_exp_month, card_exp_year, card_saved_at, page_status, page_url, page_at")
+      .select("enabled, card_last4, card_exp_month, card_exp_year, card_saved_at, page_status, page_at")
       .eq("organization_id", orgId)
       .eq("billing_id", billingId)
       .maybeSingle(),
@@ -70,7 +75,10 @@ export async function getAutoCharge(orgId: string, billingId: string): Promise<{
       .order("created_at", { ascending: false })
       .order("id")
       .limit(50),
+    // review 7: the page's address goes only to payment recorders (the database judges again)
+    paymentRecorder ? supabase.rpc("recurring_charge_page_link", { p_org: orgId, p_billing: billingId }) : Promise.resolve({ data: null, error: null }),
   ]);
+  const pageUrl = must(linkRead, "recurring charge page link");
   const row = must(methodRead, "recurring charge method");
   const method: ChargeMethod | null = row
     ? {
@@ -80,7 +88,7 @@ export async function getAutoCharge(orgId: string, billingId: string): Promise<{
         expYear: row.card_exp_year,
         savedAt: row.card_saved_at,
         pageStatus: row.page_status && PAGE_STATUSES.has(row.page_status) ? (row.page_status as ChargeMethod["pageStatus"]) : null,
-        pageUrl: row.page_url,
+        pageUrl: typeof pageUrl === "string" ? pageUrl : null,
         pageAt: row.page_at,
       }
     : null;

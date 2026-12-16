@@ -640,6 +640,8 @@ const LIMIT_MESSAGES: Record<string, string> = {
   "recurring_charge:not_found": "החיוב לא נמצא. רעננו את הדף ונסו שוב.",
   "recurring_charge:not_unrecorded": "רק חיוב במצב \"לא ידוע\" נסגר ידנית. רעננו את הדף.",
   "recurring_charge:closed": "העסק במצב קריאה בלבד, ולכן אי אפשר לסגור את החיוב עכשיו.",
+  "recurring_charge:unavailable": "דפי תשלום לא זמינים כרגע. נסו שוב מאוחר יותר, או גבו את המחזור ידנית.",
+  "recurring_charge:busy": "חיוב של המחזור מתבצע ממש עכשיו. נסו שוב בעוד דקה.",
   "recurring_billing_lines:max": "אפשר עד 200 שורות בחיוב חוזר אחד. מחקו שורה כדי להוסיף חדשה.",
   "recurring_billing_lines:product": "המוצר שנבחר לא פעיל או בארכיון. בחרו מוצר פעיל מהקטלוג.",
   "recurring_billing_lines:price_list": "מחיר ממחירון צריך לציין את המחירון. בחרו את המוצר שוב כדי שהמחיר יחושב מחדש.",

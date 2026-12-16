@@ -4,10 +4,11 @@ import type { ClaimedJob } from "@/features/jobs/registry";
 import { createFakePaymentProvider, FAKE_PAGE_HOST, fakeRecurringWebhookRequest, fakeTokenFor } from "@/features/payment-links/providers/fake";
 import { recurringTokenBindingText } from "@/features/recurring-charge/binding";
 import { createRecurringChargeHandler, tokenFailureCode } from "@/features/recurring-charge/handler";
-import { attemptText, cardText } from "@/features/recurring-charge/texts";
+import { attemptText, cardText, stoppableCycles } from "@/features/recurring-charge/texts";
 import { recurringEventRow, recurringWebhookRoute } from "@/features/recurring-charge/webhook";
 
 const ID = "22222222-2222-4222-8222-222222222222";
+const ORG = "44444444-4444-4444-8444-444444444444";
 const job: ClaimedJob = { id: ID, lease: ID, kind: "recurring.charge", organization_id: ID, payload: { charge_id: ID }, attempt: 1 };
 
 function calls(claim: unknown, records: unknown[]) {
@@ -40,8 +41,18 @@ describe("SUB-06..08: the recurring.charge handler", () => {
   it("charges the token with the charge's id as the idempotency key and records the payment's id", async () => {
     const provider = createFakePaymentProvider();
     const { seen, calls: c } = calls(charge(10_000), [{ status: "paid" }]);
-    const handler = createRecurringChargeHandler({ calls: c, provider, decrypt: () => fakeTokenFor(ID) });
+    let opened: string[] = [];
+    const handler = createRecurringChargeHandler({
+      calls: c,
+      provider,
+      decrypt: (_e, org, ref) => {
+        opened = [org, ref];
+        return fakeTokenFor(ID);
+      },
+    });
     expect(await handler(job)).toEqual({ status: "done" });
+    // review 6: the token opens only with the job's own business
+    expect(opened).toEqual([job.organization_id, ID]);
     expect(seen).toHaveLength(1);
     expect(seen[0]).toMatchObject({ mode: "charge", ok: true });
     // a second run of the same charge (a retried job) gets the same payment: never a second charge
@@ -111,7 +122,7 @@ describe("SUB-06/07: the recurring-charge webhook route", () => {
 
   it("encrypts and binds a saved card before the database, and keeps only its display fields beside it", async () => {
     let row: Record<string, unknown> | null = null;
-    const signed = fakeRecurringWebhookRequest({ eventId: "e1", type: "token.saved", reference: ID, last4: "4242" });
+    const signed = fakeRecurringWebhookRequest({ eventId: "e1", type: "token.saved", reference: ID, organizationId: ORG, last4: "4242" });
     const response = await recurringWebhookRoute(
       new Request("https://x/api/payments/fake/recurring-webhook", { method: "POST", body: signed.body, headers: signed.headers }),
       "fake",
@@ -121,14 +132,16 @@ describe("SUB-06/07: the recurring-charge webhook route", () => {
       }),
     );
     expect(response.status).toBe(200);
-    expect(row).toMatchObject({ type: "token.saved", reference: ID, token: { ciphertext: `enc(${fakeTokenFor(ID)})`, last4: "4242", binding: "b".repeat(64) } });
+    expect(row).toMatchObject({ type: "token.saved", reference: ID, organization_id: ORG, token: { ciphertext: `enc(${fakeTokenFor(ID)})`, last4: "4242", binding: "b".repeat(64) } });
     expect(JSON.stringify(row)).not.toContain(`"${fakeTokenFor(ID)}"`);
   });
 
   it("keeps no card without our server's binding (503, the provider sends it again)", async () => {
-    const event = { eventId: "e", type: "token.saved" as const, reference: ID, saved: { token: "t", last4: "1111", expMonth: 1, expYear: 2030 }, providerPaymentId: null, amountAgorot: null, currency: null };
+    const event = { eventId: "e", type: "token.saved" as const, reference: ID, organizationId: ORG, saved: { token: "t", last4: "1111", expMonth: 1, expYear: 2030 }, providerPaymentId: null, amountAgorot: null, currency: null };
     expect(recurringEventRow(event, { encrypt: () => "c", bind: () => null })).toBeNull();
-    expect(recurringTokenBindingText(ID, { ciphertext: "c", last4: "1111", exp_month: 1, exp_year: 2030 })).toBe(`mexuz-recurring-token|${ID}|c|1111|1|2030`);
+    expect(recurringTokenBindingText(ORG, ID, { ciphertext: "c", last4: "1111", exp_month: 1, exp_year: 2030 })).toBe(`mexuz-recurring-token|${ORG}|${ID}|c|1111|1|2030`);
+    // no business named: nothing is kept
+    expect(recurringEventRow({ ...event, organizationId: null }, { encrypt: () => "c", bind: () => "b".repeat(64) })).toBeNull();
   });
 
   it("answers 404 for another provider", async () => {
@@ -142,5 +155,21 @@ describe("SUB-07/08: texts", () => {
     expect(cardText("4242", 3, 2030)).toBe("כרטיס שמסתיים ב-4242, בתוקף עד 03/2030");
     expect(cardText(null, null, null)).toBeNull();
     expect([1, 2, 3, 4].map(attemptText)).toEqual(["חיוב המחזור", "ניסיון חוזר (יום 1)", "ניסיון חוזר (יום 3)", "ניסיון חוזר (יום 7)"]);
+  });
+
+  it("offers to stop the tries of a cycle still waiting or failed with tries left, never a paid or stopped one", () => {
+    const c = (cycleId: string, attempt: number, status: string, errorCode: string | null = null) => ({ cycleId, attempt, status, errorCode, runOn: "2026-12-01" });
+    expect(
+      stoppableCycles([
+        c("a", 1, "pending"),
+        c("b", 1, "failed"),
+        c("b", 2, "pending"),
+        c("c", 1, "failed"),
+        c("c", 2, "paid"),
+        c("d", 1, "cancelled", "collected_by_hand"),
+        c("e", 4, "failed"),
+        c("f", 1, "failed"),
+      ]).map((s) => s.cycleId),
+    ).toEqual(["a", "b", "f"]);
   });
 });

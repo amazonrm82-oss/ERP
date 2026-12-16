@@ -3046,10 +3046,10 @@ export type RecurringChargeMethodRow = {
   card_saved_at: string | null;
   // pending | ready | failed | saved
   page_status: string | null;
-  page_url: string | null;
   page_at: string | null;
   enabled_at: string | null;
   enabled_by: string | null;
+  disabled_at: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -5502,6 +5502,8 @@ export type Database = {
       recurring_charge_setup_begin: { Args: { p_org: string; p_billing: string; p_key: string; p_provider: string }; Returns: Json };
       recurring_charge_set_enabled: { Args: { p_org: string; p_billing: string; p_enabled: boolean }; Returns: Json };
       recurring_charge_close: { Args: { p_org: string; p_charge: string; p_outcome: string }; Returns: Json };
+      recurring_charge_stop: { Args: { p_org: string; p_cycle: string }; Returns: Json };
+      recurring_charge_page_link: { Args: { p_org: string; p_billing: string }; Returns: string | null };
       recurring_charge_claim: { Args: { p_job: string; p_lease: string }; Returns: Json };
       recurring_charge_record: { Args: { p_job: string; p_lease: string; p_result: Json }; Returns: Json };
       recurring_charge_webhook: { Args: { p_provider: string; p_event: Json }; Returns: Json };

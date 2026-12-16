@@ -32,8 +32,8 @@ export function bindBillingToken(requestId: string, token: StoredToken): string 
  * SUB-07: the binding of a customer's saved card for a recurring billing (app.recurring_token_bound), under the same secret
  * with its own text, so a binding of one kind never passes for the other. No secret = null (no card is kept).
  */
-export function bindRecurringToken(setupId: string, token: StoredRecurringToken): string | null {
+export function bindRecurringToken(organizationId: string, setupId: string, token: StoredRecurringToken): string | null {
   const secret = signingSecret();
   if (!secret) return null;
-  return createHmac("sha256", secret).update(recurringTokenBindingText(setupId, token), "utf8").digest("hex");
+  return createHmac("sha256", secret).update(recurringTokenBindingText(organizationId, setupId, token), "utf8").digest("hex");
 }

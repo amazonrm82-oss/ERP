@@ -473,6 +473,7 @@ const RERUN = [
   // SUB-06..09 redefine the plan keys, the job kinds and payloads and app.recurring_billing_make_cycle() last
   migrationFile("_recurring_auto_charge.sql"),
   migrationFile("_recurring_auto_charge_worker.sql"),
+  migrationFile("_recurring_charge_upkeep.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

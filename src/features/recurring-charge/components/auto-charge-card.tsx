@@ -3,9 +3,9 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { ConfirmButton } from "@/components/ui/confirm-button";
 import { formatDate, formatMoney } from "@/lib/format";
 
-import { closeChargeAction, requestCardPageAction, setAutoChargeAction } from "../actions";
+import { closeChargeAction, requestCardPageAction, setAutoChargeAction, stopCycleChargesAction } from "../actions";
 import type { AutoChargeAccess, ChargeMethod, ChargeRow } from "../queries";
-import { attemptText, cardText, CHARGE_STATUS_LABELS, CHARGE_STATUS_TONE } from "../texts";
+import { attemptText, cardText, CHARGE_STATUS_LABELS, CHARGE_STATUS_TONE, stoppableCycles } from "../texts";
 import { CardPageShare } from "./auto-charge-share";
 
 type Props = {
@@ -30,6 +30,7 @@ export function AutoChargeCard({ orgId, billingId, billingActive, canManage, acc
   if (!access.inPlan && !method && charges.length === 0) return null;
   const card = method ? cardText(method.last4, method.expMonth, method.expYear) : null;
   const unrecorded = charges.filter((c) => c.status === "unrecorded");
+  const stoppable = canManage ? stoppableCycles(charges) : [];
   const mayAsk = canManage && access.inPlan && access.providerReady && billingActive;
 
   return (
@@ -89,6 +90,29 @@ export function AutoChargeCard({ orgId, billingId, billingActive, canManage, acc
                 הפעלת החיוב האוטומטי
               </ConfirmButton>
             ) : null}
+          </div>
+        ) : null}
+
+        {stoppable.length > 0 ? (
+          <div className="rounded-md border border-line p-3">
+            <p className="text-sm font-medium">מחזורים שעוד ינוסה לחייב</p>
+            <p className="text-sm text-ink-soft">גובים מהלקוח בדרך אחרת? לפני הגבייה עצרו את הניסיונות, כדי שהכרטיס לא יחויב שוב.</p>
+            <ul className="mt-2 space-y-2">
+              {stoppable.map((s) => (
+                <li key={s.cycleId} className="flex flex-wrap items-center gap-2 text-sm">
+                  <span>מחזור מ-{formatDate(s.runOn)}</span>
+                  <ConfirmButton
+                    variant="secondary"
+                    title="לעצור את ניסיונות החיוב של המחזור?"
+                    description="הכרטיס לא יחויב שוב על המחזור הזה. רשמו את התשלום שגביתם ידנית."
+                    confirmLabel="עצירה"
+                    action={() => stopCycleChargesAction(orgId, billingId, s.cycleId)}
+                  >
+                    נגבה ידנית, לעצור ניסיונות
+                  </ConfirmButton>
+                </li>
+              ))}
+            </ul>
           </div>
         ) : null}
 

@@ -16,6 +16,25 @@ export const CHARGE_STATUS_TONE: Record<string, "neutral" | "success" | "warning
   cancelled: "neutral",
 };
 
+/**
+ * SUB-08 (review 1): the cycles whose automatic tries a payment recorder may still stop after collecting by hand: a charge
+ * waits, or the latest try failed with tries left; never a cycle already paid or stopped.
+ */
+export function stoppableCycles(charges: readonly { cycleId: string; attempt: number; status: string; errorCode: string | null; runOn: string }[]): { cycleId: string; runOn: string }[] {
+  const byCycle = new Map<string, typeof charges[number][]>();
+  for (const c of charges) byCycle.set(c.cycleId, [...(byCycle.get(c.cycleId) ?? []), c]);
+  const out: { cycleId: string; runOn: string }[] = [];
+  for (const [cycleId, list] of byCycle) {
+    if (list.some((c) => c.status === "paid" || c.errorCode === "collected_by_hand" || c.errorCode === "cycle_settled")) continue;
+    const latest = list.reduce((a, b) => (b.attempt > a.attempt ? b : a));
+    if (list.some((c) => c.status === "pending") || (latest.status === "failed" && latest.attempt < 4)) {
+      const first = list.reduce((a, b) => (b.attempt < a.attempt ? b : a));
+      out.push({ cycleId, runOn: first.runOn });
+    }
+  }
+  return out;
+}
+
 /** SUB-08: the try of a cycle's charge (1 = the cycle's charge; then the retries on days 1, 3 and 7). */
 export function attemptText(attempt: number): string {
   if (attempt <= 1) return "חיוב המחזור";

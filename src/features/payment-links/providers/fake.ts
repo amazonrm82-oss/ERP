@@ -37,9 +37,17 @@ export function signFakeWebhook(body: string, secret: string): string {
   return createHmac("sha256", secret).update(body, "utf8").digest("hex");
 }
 
-function signatureMatches(given: string | null, body: string, secret: string): boolean {
+/**
+ * SUB-06/07 (review 9): the fake's recurring-charge webhook signs its own domain text, so a payment-link event's signature
+ * (LNK-04) never passes as a recurring one, nor the other way round.
+ */
+export function signFakeRecurringWebhook(body: string, secret: string): string {
+  return createHmac("sha256", secret).update(`mexuz-fake-recurring|${body}`, "utf8").digest("hex");
+}
+
+function signatureMatches(given: string | null, body: string, secret: string, sign: (body: string, secret: string) => string = signFakeWebhook): boolean {
   if (!given || !/^[0-9a-f]{64}$/.test(given)) return false;
-  const wanted = Buffer.from(signFakeWebhook(body, secret), "hex");
+  const wanted = Buffer.from(sign(body, secret), "hex");
   return timingSafeEqual(Buffer.from(given, "hex"), wanted);
 }
 
@@ -99,6 +107,7 @@ function readRecurringEvent(body: string): RecurringWebhookEvent | null {
   if (typeof v.event_id !== "string" || !ref.test(v.event_id)) return null;
   if (typeof v.type !== "string" || !(RECURRING_TYPES as readonly string[]).includes(v.type)) return null;
   if (typeof v.reference !== "string" || !UUID.test(v.reference)) return null;
+  const organizationId = typeof v.organization_id === "string" && UUID.test(v.organization_id) ? v.organization_id : null;
   const whole = (x: unknown) => (typeof x === "number" && Number.isSafeInteger(x) && x >= 0 ? x : null);
   let saved: SavedCard | null = null;
   if (v.type === "token.saved") {
@@ -110,11 +119,14 @@ function readRecurringEvent(body: string): RecurringWebhookEvent | null {
     if (typeof card.last4 !== "string" || !/^[0-9]{4}$/.test(card.last4)) return null;
     if (month === null || month < 1 || month > 12 || year === null || year < 2000 || year > 2100) return null;
     saved = { token: card.token, last4: card.last4, expMonth: month, expYear: year };
+    // the business the page was made for (the provider echoes it); the token is bound to it (review 6)
+    if (!organizationId) return null;
   }
   return {
     eventId: v.event_id,
     type: v.type as RecurringWebhookEvent["type"],
     reference: v.reference,
+    organizationId,
     saved,
     providerPaymentId: typeof v.payment_id === "string" && ref.test(v.payment_id) ? v.payment_id : null,
     amountAgorot: whole(v.amount_agorot),
@@ -124,20 +136,31 @@ function readRecurringEvent(body: string): RecurringWebhookEvent | null {
 
 /** TEST ONLY: a validly signed recurring-charge webhook of the fake (the exact body and its signature header). */
 export function fakeRecurringWebhookRequest(
-  event: { eventId: string; type: RecurringWebhookEvent["type"]; reference: string; last4?: string; expMonth?: number; expYear?: number; paymentId?: string; amountAgorot?: number },
+  event: {
+    eventId: string;
+    type: RecurringWebhookEvent["type"];
+    reference: string;
+    organizationId?: string;
+    last4?: string;
+    expMonth?: number;
+    expYear?: number;
+    paymentId?: string;
+    amountAgorot?: number;
+  },
   secret: string = FAKE_WEBHOOK_DEFAULT_SECRET,
 ): { body: string; headers: Headers } {
   const body = JSON.stringify({
     event_id: event.eventId,
     type: event.type,
     reference: event.reference,
+    ...(event.organizationId === undefined ? {} : { organization_id: event.organizationId }),
     ...(event.type === "token.saved"
       ? { card: { token: fakeTokenFor(event.reference), last4: event.last4 ?? "4242", exp_month: event.expMonth ?? 12, exp_year: event.expYear ?? 2030 } }
       : {}),
     ...(event.paymentId === undefined ? {} : { payment_id: event.paymentId }),
     ...(event.amountAgorot === undefined ? {} : { amount_agorot: event.amountAgorot, currency: "ILS" }),
   });
-  return { body, headers: new Headers({ [FAKE_SIGNATURE_HEADER]: signFakeWebhook(body, secret), "content-type": "application/json" }) };
+  return { body, headers: new Headers({ [FAKE_SIGNATURE_HEADER]: signFakeRecurringWebhook(body, secret), "content-type": "application/json" }) };
 }
 
 /**
@@ -229,7 +252,9 @@ export function createFakePaymentProvider(options: { webhookSecret?: string } = 
       return { ok: true, providerPaymentId: id };
     },
     async verifyRecurringWebhook(input): Promise<RecurringWebhookVerdict> {
-      if (secret === null || !signatureMatches(input.headers.get(FAKE_SIGNATURE_HEADER), input.body, secret)) return { ok: false };
+      if (secret === null || !signatureMatches(input.headers.get(FAKE_SIGNATURE_HEADER), input.body, secret, signFakeRecurringWebhook)) {
+        return { ok: false };
+      }
       const event = readRecurringEvent(input.body);
       return event ? { ok: true, event } : { ok: false };
     },

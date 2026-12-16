@@ -10,8 +10,9 @@
 --              token's ciphertext. A refusal of the claim on the job's first try cancels the charge (nothing reached the
 --              provider; the rep gets a task to collect by hand); on a later try it ends `unrecorded`. A paid charge records
 --              ONE confirmed credit payment on the billing's contact (and its live deal), and, when the business set
---              org_document_settings.recurring_cycle_document, the cycle's document through SUB-02's server path
---              (app.recurring_cycle_issue_document). Anything that may have reached the provider without an answer (a later
+--              org_document_settings.recurring_cycle_document, a tax invoice-receipt naming that payment through SUB-02's
+--              server path (app.recurring_cycle_issue_document, part 3; review 2). A cycle paid or collected by hand
+--              meanwhile (app.recurring_cycle_settled; review 1) is never charged: the claim ends the charge without a task. Anything that may have reached the provider without an answer (a later
 --              try's refusal, the last try's failure, a paid charge the database could not apply) ends `unrecorded`: never
 --              tried again, told to the owners and admins, closed by hand only (public.recurring_charge_close).
 --     page   - after a DECLINED charge (the provider's final refusal on the first try): the provider's hosted page where the
@@ -21,16 +22,15 @@
 -- * public.recurring_charge_webhook(provider, event) (service_role): the route checks the provider's signature over the exact
 --   body before it calls this, never logs the body, and encrypts and binds a token before it reaches the database. Each event
 --   once, 3,000 a minute in total. token.saved keeps the card of a setup request still waiting (SUB-07: the token's ciphertext
---   and, for display, the last 4 digits and the expiry only) and switches the billing's automatic charge on;
+--   and, for display, the last 4 digits and the expiry only; the token's business must be the setup's, review 6) and
+--   switches the billing's automatic charge on, unless a person switched it off after that page was made (review 5);
 --   charge.succeeded / charge.failed only NOTE what the provider says about an unrecorded charge.
 --     page   - (also) a person's hosted card page (payload {setup_id}; SUB-07): made by the worker, kept on the billing's method
 --              row only on one of the provider's declared hosts.
--- * People (their own session, no service key, no provider call): public.recurring_charge_setup_begin (a payment recorder asks
---   for the provider's hosted card page; the worker makes it), public.recurring_charge_set_enabled (switch on
+-- * People (their own session, no service key, no provider call; in part 3): public.recurring_charge_setup_begin (a payment recorder asks
+--   for the provider's hosted card page; the worker makes it; refused while no worker asked for the kind, review 4), public.recurring_charge_set_enabled (switch on
 --   needs a saved card that has not expired; switching off needs no plan key), public.recurring_charge_close (owners and
 --   admins close an unrecorded charge as charged or not charged; audited by the table's audit trigger).
--- * app.recurring_billing_make_cycle (021391's body plus the lines marked SUB-06): a billing charged automatically makes its
---   cycle and the cycle's charge; no task, no draft order and no document request then (the document comes after payment).
 -- Every statement is safe to run twice. No drop statement, no row removal, no escaped code points.
 
 -- ----------------------------------------------------------------------------
@@ -67,7 +67,19 @@ as $$
 $$;
 revoke all on function app.recurring_card_last_day(integer, integer) from public, anon, authenticated, service_role;
 
--- a billing is charged automatically now: the keys, the switch, a saved token that has not expired, a usable provider, a payer
+-- review 4: a worker asked for recurring.charge in the last day (the queue's own mark, app.job_kind_seen, stamped by
+-- public.claim_jobs); else a charge or a page would only wait in the queue, so nothing is queued and the manual path runs
+create or replace function app.recurring_charge_worker_asked() returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select exists (select 1 from app.job_kind_seen s
+                  where s.kind = 'recurring.charge' and s.last_claimed_at > now() - interval '1 day')
+$$;
+revoke all on function app.recurring_charge_worker_asked() from public, anon, authenticated, service_role;
+
+-- a billing is charged automatically now: the keys, the switch, a saved token that has not expired, a usable provider, a payer,
+-- and a worker that takes the job (review 4)
 create or replace function app.recurring_charge_auto_on(p_org uuid, p_billing uuid) returns boolean
 language sql stable security definer
 set search_path = ''
@@ -79,6 +91,7 @@ as $$
            and t.provider = m.provider
            and app.recurring_card_last_day(m.card_exp_year, m.card_exp_month) >= app.recurring_today(p_org)
            and app.recurring_charge_payer(p_org, p_billing) is not null
+           and app.recurring_charge_worker_asked()
       from public.recurring_charge_methods m
       join app.recurring_charge_tokens t on t.organization_id = m.organization_id and t.billing_id = m.billing_id
      where m.organization_id = p_org and m.billing_id = p_billing), false)
@@ -208,7 +221,7 @@ begin
        set status = 'page_ready', hosted_url = v_url, finished_at = now(),
            provider_page_id = substring(coalesce(p_result ->> 'provider_page_id', '') from '^[A-Za-z0-9_.:-]{1,128}$')
      where s.id = v_setup.id;
-    update public.recurring_charge_methods m set page_status = 'ready', page_url = v_url, page_at = now()
+    update public.recurring_charge_methods m set page_status = 'ready', page_at = now()
      where m.organization_id = v_setup.organization_id and m.billing_id = v_setup.billing_id
        and m.page_status is distinct from 'saved';
     return v_url;
@@ -218,7 +231,7 @@ begin
          error_code = case when v_ok then 'page_host'
                            else coalesce(substring(coalesce(p_result ->> 'code', '') from '^[A-Za-z0-9_.:-]{1,64}$'), 'provider_error') end
    where s.id = v_setup.id;
-  update public.recurring_charge_methods m set page_status = 'failed', page_url = null, page_at = now()
+  update public.recurring_charge_methods m set page_status = 'failed', page_at = now()
    where m.organization_id = v_setup.organization_id and m.billing_id = v_setup.billing_id and m.page_status = 'pending';
   return null;
 end;
@@ -266,7 +279,8 @@ begin
     perform app.recurring_charge_notice(p_charge.organization_id, 'חיוב אוטומטי במצב לא ידוע',
       'חיוב אוטומטי של חיוב חוזר בסך ' || to_char(p_charge.amount_agorot / 100.0, 'FM999,999,990.00') || ' ש"ח אולי בוצע אצל ספק'
       || ' הסליקה ולא נרשם. הוא לא ינוסה שוב. בדקו אצל ספק הסליקה וסגרו אותו בדף החיוב החוזר: "חויב" או "לא חויב".');
-  elsif p_status = 'cancelled' and (p_code in ('method_off', 'provider', 'no_payer', 'feature_off', 'no_token', 'job_refused') or app.recurring_charge_our_code(p_code)) then
+  elsif p_status = 'cancelled' and (p_code in ('method_off', 'provider', 'no_payer', 'feature_off', 'no_token', 'job_refused',
+                                               'job_stalled') or app.recurring_charge_our_code(p_code)) then
     select b.name into v_name from public.recurring_billings b
      where b.organization_id = p_charge.organization_id and b.id = p_charge.billing_id;
     perform app.recurring_charge_task(p_charge.organization_id, p_charge.billing_id,
@@ -277,6 +291,7 @@ begin
         when 'no_payer' then 'אין איש קשר או עסקה לרשום עליהם את התשלום'
         when 'feature_off' then 'החבילה לא כוללת חיוב אוטומטי'
         when 'job_refused' then 'החיוב נעצר בתור'
+        when 'job_stalled' then 'החיוב לא נשלח לספק הסליקה בזמן'
         when 'provider_changed' then 'ספק הסליקה הוחלף'
         else 'אין כרטיס שמור' end
       || '). לגבות מהלקוח ידנית, לרשום את התשלום ולהפיק את המסמך.');
@@ -287,9 +302,12 @@ revoke all on function app.recurring_charge_end(public.recurring_charges, text, 
 
 -- ----------------------------------------------------------------------------
 -- SUB-06: a paid charge. ONE confirmed credit payment on the billing's payer, the charge linked to it, the cycle's open
--- collection tasks closed, and the cycle's document through SUB-02's server path when the business set one. A session (an
--- owner's or admin's close) records the payment as that person; the worker's has no person. Raises when the payment cannot be
--- recorded (the caller decides what that means).
+-- collection tasks closed, and, when the business set recurring_cycle_document, the cycle's document: a tax invoice-receipt
+-- (a receipt for a business that charges no VAT) naming THIS payment (payment_ids, as LNK-04's payment_link_document), never a
+-- proforma or a plain tax invoice after the payment (review 2; app.recurring_cycle_issue_document, part 3). The worker (no
+-- session) asks for it at once; an owner's or admin's close (a session, which app.invoice_issue_open_server refuses) queues
+-- it for the server-documents sweep (app.recurring_cycle_document_retries, run without a session; review 3). A session records
+-- the payment as that person. Raises when the payment cannot be recorded (the caller decides what that means).
 -- ----------------------------------------------------------------------------
 create or replace function app.recurring_charge_paid(p_charge uuid, p_provider_payment_id text) returns uuid
 language plpgsql volatile security definer
@@ -326,7 +344,14 @@ begin
   select s.recurring_cycle_document into v_doc from public.org_document_settings s where s.organization_id = v_c.organization_id;
   if coalesce(v_doc, 'none') <> 'none' then
     v_rep := app.recurring_billing_rep(v_c.organization_id, v_c.billing_id);
-    perform app.recurring_cycle_issue_document(v_c.organization_id, v_c.cycle_id, v_rep);
+    if auth.uid() is null then
+      perform app.recurring_cycle_issue_document(v_c.organization_id, v_c.cycle_id, v_rep);
+    else
+      insert into app.recurring_cycle_document_retries (organization_id, cycle_id, billing_id, rep_id, next_at)
+      values (v_c.organization_id, v_c.cycle_id, v_c.billing_id, v_rep, now())
+      on conflict (organization_id, cycle_id) do update
+         set next_at = now(), done_at = null, outcome = null, tries = 0, rep_id = excluded.rep_id;
+    end if;
   end if;
   return v_payment;
 end;
@@ -334,11 +359,36 @@ $$;
 revoke all on function app.recurring_charge_paid(uuid, text) from public, anon, authenticated, service_role;
 
 -- ----------------------------------------------------------------------------
+-- Review 1: a cycle is settled when it no longer waits ('due'), when one of its charges was paid, when a payment recorder
+-- stopped its tries after collecting by hand (app.recurring_cycle_stops), or when a recorded or confirmed payment is on the
+-- cycle's draft order. A settled cycle is never charged or tried again.
+-- ----------------------------------------------------------------------------
+create or replace function app.recurring_cycle_settled(p_org uuid, p_cycle uuid) returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select coalesce((
+    select c.status <> 'due'
+           or exists (select 1 from public.recurring_charges r
+                       where r.organization_id = c.organization_id and r.cycle_id = c.id and r.status = 'paid')
+           or exists (select 1 from app.recurring_cycle_stops x where x.organization_id = c.organization_id and x.cycle_id = c.id)
+           or (c.order_id is not null
+               and exists (select 1 from public.payments p
+                            where p.organization_id = c.organization_id and p.order_id = c.order_id
+                              and p.status in ('recorded', 'confirmed')))
+      from public.recurring_billing_cycles c where c.organization_id = p_org and c.id = p_cycle), true)
+$$;
+revoke all on function app.recurring_cycle_settled(uuid, uuid) from public, anon, authenticated, service_role;
+
+-- ----------------------------------------------------------------------------
 -- SUB-08: a failed charge (the provider declined it, or an owner closed an unrecorded one as not charged). Once per charge.
--- The tries: the cycle's charge, then days 1, 3 and 7 after the FIRST failure (the business's days), each at 09:00 and only
--- while the billing is active and charged automatically. The first failure tells the owners and admins and makes the rep's
--- collection task (with the provider's page to update the card, when one was made); the failure of the day-7 try marks the
--- billing failed (SUB-04's status) and tells the owners and admins.
+-- The tries: the cycle's charge, then days 1, 3 and 7 after the FIRST failure (the business's days; review 8: after an owner's
+-- "not charged" close, from the day of the close), each at 09:00 and only while the billing is active, charged automatically
+-- and the cycle not settled (review 1). The first failure tells the owners and admins and makes the rep's collection task
+-- (with the provider's page to update the card, when one was made, and the line to stop the tries before collecting by
+-- hand); a try that is not opened although tries were left (automatic charge off, the card expired, no worker) tells the
+-- owners and admins that the tries stopped (review 8); the failure of the day-7 try marks the billing failed (SUB-04's status)
+-- and tells the owners and admins. A settled cycle ends here, without a notice or a task.
 -- ----------------------------------------------------------------------------
 create or replace function app.recurring_retry_days() returns integer[]
 language sql immutable
@@ -346,7 +396,7 @@ set search_path = ''
 as $$ select array[1, 3, 7] $$;
 revoke all on function app.recurring_retry_days() from public, anon, authenticated, service_role;
 
-create or replace function app.recurring_charge_failure(p_charge uuid, p_url text) returns void
+create or replace function app.recurring_charge_failure(p_charge uuid, p_url text, p_from date default null) returns void
 language plpgsql volatile security definer
 set search_path = ''
 as $$
@@ -364,10 +414,18 @@ begin
     return;
   end if;
   update public.recurring_charges r set failure_handled_at = now() where r.id = v_c.id;
+  -- review 1: collected by hand or paid otherwise: no further try, no notice, no task
+  if app.recurring_cycle_settled(v_c.organization_id, v_c.cycle_id) then
+    return;
+  end if;
   select * into v_b from public.recurring_billings b where b.organization_id = v_c.organization_id and b.id = v_c.billing_id;
   v_zone := app.intake_zone((select o.timezone from public.organizations o where o.id = v_c.organization_id));
-  select (r.finished_at at time zone v_zone)::date into v_first from public.recurring_charges r
-   where r.organization_id = v_c.organization_id and r.cycle_id = v_c.cycle_id and r.attempt = 1;
+  if p_from is not null then
+    v_first := p_from;
+  else
+    select (r.finished_at at time zone v_zone)::date into v_first from public.recurring_charges r
+     where r.organization_id = v_c.organization_id and r.cycle_id = v_c.cycle_id and r.attempt = 1;
+  end if;
   v_first := coalesce(v_first, app.recurring_today(v_c.organization_id));
   v_amount := to_char(v_c.amount_agorot / 100.0, 'FM999,999,990.00') || ' ש"ח';
 
@@ -376,6 +434,10 @@ begin
       v_on := v_first + (app.recurring_retry_days())[v_c.attempt];
       perform app.recurring_charge_open(v_c.organization_id, v_c.billing_id, v_c.cycle_id, v_c.attempt + 1, v_on,
                                         greatest(now(), (v_on + time '09:00') at time zone v_zone));
+    else
+      perform app.recurring_charge_notice(v_c.organization_id, 'החיוב האוטומטי לא ינוסה שוב',
+        'חיוב של ' || v_amount || ' בכרטיס השמור של חיוב חוזר לא עבר, והחיוב לא ינוסה שוב (החיוב האוטומטי כבוי, הכרטיס פג'
+        || ' או שאין כרגע שירות שמחייב). יש לגבות את המחזור ידנית.');
     end if;
   else
     -- the last try failed: the billing is failed (its history says so through SUB-04's own trigger)
@@ -396,6 +458,7 @@ begin
       'גבייה: החיוב האוטומטי נכשל · ' || coalesce(v_b.name, 'חיוב חוזר'),
       'החיוב של ' || v_amount || ' בכרטיס השמור לא עבר. ננסה לחייב שוב אחרי יום, 3 ימים ו-7 ימים; אם גם הניסיון האחרון ייכשל,'
       || ' החיוב החוזר יסומן "נכשל".'
+      || E'\n\nגובים מהלקוח בדרך אחרת? לפני הגבייה לחצו בדף החיוב החוזר על "נגבה ידנית, לעצור ניסיונות", כדי שהכרטיס לא יחויב שוב.'
       || case when p_url is not null
            then E'\n\nקישור לעדכון אמצעי התשלום (דף מאובטח של ספק הסליקה): ' || p_url
                 || E'\n\nהודעה ללקוח ב-WhatsApp: שלום, החיוב החודשי בכרטיס האשראי לא עבר. אפשר לעדכן את אמצעי התשלום כאן: ' || p_url
@@ -404,7 +467,7 @@ begin
   end if;
 end;
 $$;
-revoke all on function app.recurring_charge_failure(uuid, text) from public, anon, authenticated, service_role;
+revoke all on function app.recurring_charge_failure(uuid, text, date) from public, anon, authenticated, service_role;
 
 -- SUB-08: the provider's page for the customer after a declined charge: a server setup request (one per charge); answers the
 -- worker's page work, or null when no page can be made now (the failure is then handled without one)
@@ -504,6 +567,12 @@ begin
   end if;
   if v_c.status <> 'pending' then
     return jsonb_build_object('refused', 'finished');
+  end if;
+  -- review 1: a cycle paid or collected by hand meanwhile is never charged; nothing reached the provider on this try (an earlier
+  -- try of the SAME charge may have: then it stays for an owner to check)
+  if app.recurring_cycle_settled(v_c.organization_id, v_c.cycle_id) then
+    perform app.recurring_charge_end(v_c, case when v_attempts > 1 then 'unrecorded' else 'cancelled' end, 'cycle_settled');
+    return jsonb_build_object('refused', 'cycle_settled');
   end if;
 
   select * into v_b from public.recurring_billings b where b.organization_id = v_c.organization_id and b.id = v_c.billing_id;
@@ -659,10 +728,10 @@ grant execute on function public.recurring_charge_record(uuid, uuid, jsonb) to s
 
 -- ----------------------------------------------------------------------------
 -- The token's binding: HMAC-SHA256 under app.settings billing_method_signing_secret (BIL-03's secret; the server's
--- BILLING_METHOD_SIGNING_SECRET) of 'mexuz-recurring-token|' setup id | ciphertext | last4 | exp_month | exp_year. Missing or
+-- BILLING_METHOD_SIGNING_SECRET) of 'mexuz-recurring-token|' business id | setup id | ciphertext | last4 | exp_month | exp_year. Missing or
 -- shorter than 32 characters binds nothing (fail closed: no card is kept).
 -- ----------------------------------------------------------------------------
-create or replace function app.recurring_token_bound(p_setup uuid, p_token jsonb) returns boolean
+create or replace function app.recurring_token_bound(p_org uuid, p_setup uuid, p_token jsonb) returns boolean
 language plpgsql stable security definer
 set search_path = ''
 as $$
@@ -671,24 +740,24 @@ declare
                      where s.key = 'billing_method_signing_secret');
   v_expected text;
 begin
-  if p_setup is null or coalesce(length(v_secret), 0) < 32 or not app.billing_token_ok(p_token)
+  if p_org is null or p_setup is null or coalesce(length(v_secret), 0) < 32 or not app.billing_token_ok(p_token)
      or coalesce(p_token ->> 'binding', '') !~ '^[0-9a-f]{64}$' then
     return false;
   end if;
   v_expected := encode(extensions.hmac(
-    convert_to('mexuz-recurring-token|' || p_setup::text || '|' || (p_token ->> 'ciphertext') || '|' || (p_token ->> 'last4')
+    convert_to('mexuz-recurring-token|' || p_org::text || '|' || p_setup::text || '|' || (p_token ->> 'ciphertext') || '|' || (p_token ->> 'last4')
                || '|' || (p_token ->> 'exp_month') || '|' || (p_token ->> 'exp_year'), 'UTF8'),
     convert_to(v_secret, 'UTF8'), 'sha256'), 'hex');
   return v_expected = (p_token ->> 'binding');
 end;
 $$;
-revoke all on function app.recurring_token_bound(uuid, jsonb) from public, anon, authenticated, service_role;
+revoke all on function app.recurring_token_bound(uuid, uuid, jsonb) from public, anon, authenticated, service_role;
 
 -- ----------------------------------------------------------------------------
 -- The provider's webhook (service_role; the route checked the signature first)
 -- ----------------------------------------------------------------------------
 -- p_event: {event_id, type: token.saved | charge.succeeded | charge.failed, reference (the setup request's id for a token,
--- the charge's id for a charge), token?: {ciphertext, last4, exp_month, exp_year, binding}, provider_payment_id?,
+-- the charge's id for a charge), organization_id (token.saved: the business the provider was given), token?: {ciphertext, last4, exp_month, exp_year, binding}, provider_payment_id?,
 -- amount_agorot?, currency?}. Answers {status: recorded | ignored | duplicate | invalid | busy}.
 create or replace function public.recurring_charge_webhook(p_provider text, p_event jsonb) returns jsonb
 language plpgsql volatile security definer
@@ -723,7 +792,8 @@ begin
   v_ref := (p_event ->> 'reference')::uuid;
   v_token := p_event -> 'token';
   -- an invalid body never uses up its event id (a valid retry is taken)
-  if v_type = 'token.saved' and not app.recurring_token_bound(v_ref, v_token) then
+  if v_type = 'token.saved' and (coalesce(p_event ->> 'organization_id', '') !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                                 or not app.recurring_token_bound((p_event ->> 'organization_id')::uuid, v_ref, v_token)) then
     return jsonb_build_object('status', 'invalid');
   end if;
 
@@ -746,7 +816,8 @@ begin
 
   if v_type = 'token.saved' then
     select * into v_setup from app.recurring_charge_setups s where s.id = v_ref and s.provider = p_provider for update;
-    if v_setup.id is null then
+    if v_setup.id is null or v_setup.organization_id::text <> (p_event ->> 'organization_id') then
+      -- review 6: a token's ciphertext is bound to its business (INT-02's additional data); another business's never lands
       perform app.log_platform('recurring_charge.webhook_unknown', null, jsonb_build_object('type', v_type));
     else
       select * into v_b from public.recurring_billings b where b.organization_id = v_setup.organization_id and b.id = v_setup.billing_id;
@@ -766,11 +837,21 @@ begin
                 (v_token ->> 'exp_month')::smallint, (v_token ->> 'exp_year')::smallint, now(), 'saved', now(), now(),
                 v_setup.requested_by)
         on conflict (organization_id, billing_id) do update
-           set provider = excluded.provider, enabled = true, card_last4 = excluded.card_last4,
+           -- review 5: a person who switched it off after this page was made keeps it off; the card is still kept
+           set provider = excluded.provider,
+               enabled = recurring_charge_methods.enabled or recurring_charge_methods.disabled_at is null
+                         or recurring_charge_methods.disabled_at < v_setup.created_at,
+               card_last4 = excluded.card_last4,
                card_exp_month = excluded.card_exp_month, card_exp_year = excluded.card_exp_year,
                card_saved_at = excluded.card_saved_at, page_status = 'saved', page_at = excluded.page_at,
-               enabled_at = case when recurring_charge_methods.enabled then recurring_charge_methods.enabled_at else excluded.enabled_at end,
-               enabled_by = case when recurring_charge_methods.enabled then recurring_charge_methods.enabled_by else excluded.enabled_by end;
+               enabled_at = case when recurring_charge_methods.enabled
+                                   or (recurring_charge_methods.disabled_at is not null
+                                       and recurring_charge_methods.disabled_at >= v_setup.created_at)
+                                 then recurring_charge_methods.enabled_at else excluded.enabled_at end,
+               enabled_by = case when recurring_charge_methods.enabled
+                                   or (recurring_charge_methods.disabled_at is not null
+                                       and recurring_charge_methods.disabled_at >= v_setup.created_at)
+                                 then recurring_charge_methods.enabled_by else excluded.enabled_by end;
         update app.recurring_charge_setups s set status = 'saved', finished_at = now() where s.id = v_setup.id;
         v_status := 'recorded';
       end if;
@@ -799,278 +880,4 @@ $$;
 revoke all on function public.recurring_charge_webhook(text, jsonb) from public, anon, authenticated;
 grant execute on function public.recurring_charge_webhook(text, jsonb) to service_role;
 
--- ----------------------------------------------------------------------------
--- SUB-07: a payment recorder asks for the provider's hosted card page (their own session). The page is made by the worker
--- (a recurring.charge job with {setup_id}); the billing's method row shows it when it is ready. The invoker wrapper reads the
--- billing under the caller's RLS first.
--- ----------------------------------------------------------------------------
-create or replace function app.recurring_charge_setup_open(p_org uuid, p_billing uuid, p_key uuid, p_provider text) returns jsonb
-language plpgsql volatile security definer
-set search_path = ''
-as $$
-declare
-  v_user uuid := auth.uid();
-  v_b public.recurring_billings;
-  v_old app.recurring_charge_setups;
-  v_id uuid;
-begin
-  if v_user is null or not app.recurring_billing_writer(p_org) then
-    raise exception 'not permitted' using errcode = '42501';
-  end if;
-  if not app.org_has_feature(p_org, 'recurring_auto_charge') then
-    raise exception 'automatic charge is not in this plan' using errcode = 'P0001', hint = 'feature:recurring_auto_charge';
-  end if;
-  if not app.org_has_feature(p_org, 'payments') then
-    raise exception 'payments are not in this plan' using errcode = 'P0001', hint = 'feature:payments';
-  end if;
-  if p_key is null then
-    raise exception 'a request has a key' using errcode = '22023';
-  end if;
-  select * into v_b from public.recurring_billings b where b.organization_id = p_org and b.id = p_billing for update;
-  if v_b.id is null then
-    raise exception 'not found' using errcode = 'P0001', hint = 'recurring_billing:not_found';
-  end if;
-  select * into v_old from app.recurring_charge_setups s
-   where s.organization_id = p_org and s.requested_by = v_user and s.idempotency_key = p_key;
-  if v_old.id is not null then
-    return jsonb_build_object('status', v_old.status, 'setup_id', v_old.id);
-  end if;
-  if v_b.status = 'cancelled' then
-    raise exception 'the billing is cancelled' using errcode = 'P0001', hint = 'recurring_charge:billing_cancelled';
-  end if;
-  if app.recurring_charge_payer(p_org, p_billing) is null then
-    raise exception 'no contact or deal to record payments on' using errcode = 'P0001', hint = 'recurring_charge:no_payer';
-  end if;
-  if not app.recurring_charge_provider_usable(p_provider) then
-    raise exception 'no clearing provider' using errcode = 'P0001', hint = 'recurring_charge:provider';
-  end if;
-  if (select count(*) from app.recurring_charge_setups s
-       where s.organization_id = p_org and s.billing_id = p_billing and s.created_at > now() - interval '1 hour') >= 10
-     or (select count(*) from app.recurring_charge_setups s
-          where s.requested_by = v_user and s.created_at > now() - interval '1 hour') >= 30 then
-    raise exception 'too many payment pages' using errcode = 'P0001', hint = 'recurring_charge:rate';
-  end if;
-  insert into app.recurring_charge_setups (organization_id, billing_id, requested_by, idempotency_key, provider)
-  values (p_org, p_billing, v_user, p_key, p_provider)
-  returning id into v_id;
-  -- the provider is called by the worker, never from a person's request
-  update app.recurring_charge_setups s
-     set job_id = app.enqueue_job(p_org, 'recurring.charge', jsonb_build_object('setup_id', v_id))
-   where s.id = v_id;
-  insert into public.recurring_charge_methods (organization_id, billing_id, provider, page_status, page_at)
-  values (p_org, p_billing, p_provider, 'pending', now())
-  on conflict (organization_id, billing_id) do update set page_status = 'pending', page_url = null, page_at = excluded.page_at;
-  return jsonb_build_object('status', 'pending', 'setup_id', v_id);
-end;
-$$;
-revoke all on function app.recurring_charge_setup_open(uuid, uuid, uuid, text) from public, anon, service_role;
--- granted to authenticated for its invoker wrapper only (schema app is not in the API)
-grant execute on function app.recurring_charge_setup_open(uuid, uuid, uuid, text) to authenticated;
 
-create or replace function public.recurring_charge_setup_begin(p_org uuid, p_billing uuid, p_key uuid, p_provider text) returns jsonb
-language plpgsql volatile security invoker
-set search_path = ''
-as $$
-begin
-  -- the billing the caller reads (its own RLS: the customer the caller reads)
-  if not exists (select 1 from public.recurring_billings b where b.organization_id = p_org and b.id = p_billing) then
-    raise exception 'not found' using errcode = 'P0001', hint = 'recurring_billing:not_found';
-  end if;
-  return app.recurring_charge_setup_open(p_org, p_billing, p_key, p_provider);
-end;
-$$;
-revoke all on function public.recurring_charge_setup_begin(uuid, uuid, uuid, text) from public, anon;
-grant execute on function public.recurring_charge_setup_begin(uuid, uuid, uuid, text) to authenticated;
-
--- ----------------------------------------------------------------------------
--- SUB-06: the switch. On: a payment recorder of a writable business with the keys, a saved card that has not expired, a
--- billing that is not cancelled. Off: any payment recorder of a writable business (no plan key needed).
--- ----------------------------------------------------------------------------
-create or replace function app.recurring_charge_enabled_set(p_org uuid, p_billing uuid, p_enabled boolean) returns jsonb
-language plpgsql volatile security definer
-set search_path = ''
-as $$
-declare
-  v_m public.recurring_charge_methods;
-  v_status text;
-begin
-  if auth.uid() is null or not (app.can_record_payments(p_org) and app.org_writable(p_org)) then
-    raise exception 'not permitted' using errcode = '42501';
-  end if;
-  select b.status into v_status from public.recurring_billings b where b.organization_id = p_org and b.id = p_billing for update;
-  select * into v_m from public.recurring_charge_methods m where m.organization_id = p_org and m.billing_id = p_billing for update;
-  if not coalesce(p_enabled, false) then
-    if v_m.id is not null and v_m.enabled then
-      update public.recurring_charge_methods m set enabled = false where m.id = v_m.id;
-    end if;
-    return jsonb_build_object('enabled', false);
-  end if;
-  if not app.recurring_charge_keys_ok(p_org) then
-    raise exception 'automatic charge is not in this plan' using errcode = 'P0001', hint = 'feature:recurring_auto_charge';
-  end if;
-  if v_status is null or v_status = 'cancelled' then
-    raise exception 'the billing is cancelled' using errcode = 'P0001', hint = 'recurring_charge:billing_cancelled';
-  end if;
-  if v_m.id is null or v_m.card_saved_at is null
-     or not exists (select 1 from app.recurring_charge_tokens t where t.organization_id = p_org and t.billing_id = p_billing) then
-    raise exception 'no saved card' using errcode = 'P0001', hint = 'recurring_charge:no_card';
-  end if;
-  if app.recurring_card_last_day(v_m.card_exp_year, v_m.card_exp_month) < app.recurring_today(p_org) then
-    raise exception 'the saved card has expired' using errcode = 'P0001', hint = 'recurring_charge:card_expired';
-  end if;
-  if not v_m.enabled then
-    update public.recurring_charge_methods m set enabled = true, enabled_at = now(), enabled_by = auth.uid() where m.id = v_m.id;
-  end if;
-  return jsonb_build_object('enabled', true);
-end;
-$$;
-revoke all on function app.recurring_charge_enabled_set(uuid, uuid, boolean) from public, anon, service_role;
--- granted to authenticated for its invoker wrapper only (schema app is not in the API)
-grant execute on function app.recurring_charge_enabled_set(uuid, uuid, boolean) to authenticated;
-
-create or replace function public.recurring_charge_set_enabled(p_org uuid, p_billing uuid, p_enabled boolean) returns jsonb
-language plpgsql volatile security invoker
-set search_path = ''
-as $$
-begin
-  if not exists (select 1 from public.recurring_billings b where b.organization_id = p_org and b.id = p_billing) then
-    raise exception 'not found' using errcode = 'P0001', hint = 'recurring_billing:not_found';
-  end if;
-  return app.recurring_charge_enabled_set(p_org, p_billing, p_enabled);
-end;
-$$;
-revoke all on function public.recurring_charge_set_enabled(uuid, uuid, boolean) from public, anon;
-grant execute on function public.recurring_charge_set_enabled(uuid, uuid, boolean) to authenticated;
-
--- ----------------------------------------------------------------------------
--- An unrecorded charge, closed by hand by an owner or admin after checking at the provider (audited by the table's audit
--- trigger with the person as actor). charged = the payment is recorded now as that person (and the cycle's document);
--- not_charged = a failed try (SUB-08: the next try, the notices and the task as for a decline).
--- ----------------------------------------------------------------------------
-create or replace function public.recurring_charge_close(p_org uuid, p_charge uuid, p_outcome text) returns jsonb
-language plpgsql volatile security definer
-set search_path = ''
-as $$
-declare
-  v_c public.recurring_charges;
-begin
-  if auth.uid() is null or not app.is_admin(p_org) then
-    raise exception 'not permitted' using errcode = '42501';
-  end if;
-  if p_outcome is null or p_outcome not in ('charged', 'not_charged') then
-    raise exception 'charged or not charged' using errcode = '22023';
-  end if;
-  select * into v_c from public.recurring_charges r where r.organization_id = p_org and r.id = p_charge for update;
-  if v_c.id is null then
-    raise exception 'not found' using errcode = 'P0001', hint = 'recurring_charge:not_found';
-  end if;
-  if v_c.status <> 'unrecorded' then
-    raise exception 'only a charge in an unknown state is closed by hand' using errcode = 'P0001', hint = 'recurring_charge:not_unrecorded';
-  end if;
-  if not app.org_writable(p_org) then
-    raise exception 'the business is read only' using errcode = 'P0001', hint = 'recurring_charge:closed';
-  end if;
-  update public.recurring_charges r set closed_by = auth.uid(), closed_at = now(), close_outcome = p_outcome where r.id = v_c.id;
-  if p_outcome = 'charged' then
-    perform app.recurring_charge_paid(v_c.id, v_c.provider_payment_id);
-  else
-    update public.recurring_charges r set status = 'failed', finished_at = coalesce(r.finished_at, now()) where r.id = v_c.id;
-    perform app.recurring_charge_failure(v_c.id, null);
-  end if;
-  return jsonb_build_object('status', case when p_outcome = 'charged' then 'paid' else 'failed' end);
-end;
-$$;
-revoke all on function public.recurring_charge_close(uuid, uuid, text) from public, anon;
-grant execute on function public.recurring_charge_close(uuid, uuid, text) to authenticated;
-
--- ----------------------------------------------------------------------------
--- One cycle of a billing on a day: 021391's body plus the lines marked SUB-06
--- ----------------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION app.recurring_billing_make_cycle(p_org uuid, p_billing uuid, p_on date)
- RETURNS date
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $function$
-declare
-  v_b public.recurring_billings;
-  v_zone text;
-  v_next date;
-  v_end date;
-  v_totals jsonb;
-  v_cycle uuid;
-  v_task uuid;
-  v_order uuid;
-  v_rep uuid;
-  v_requested text := 'off';
-begin
-  select * into v_b from public.recurring_billings b where b.organization_id = p_org and b.id = p_billing;
-  v_zone := app.intake_zone((select o.timezone from public.organizations o where o.id = p_org));
-  v_next := app.recurring_next_cycle(v_b.start_date, v_b.cycle, v_b.billing_day, p_on + 1);
-  v_end := v_next - 1;
-  if v_b.end_date is not null and v_end > v_b.end_date then
-    v_end := v_b.end_date;
-  end if;
-  if not exists (select 1 from public.recurring_billing_lines l where l.organization_id = p_org and l.billing_id = p_billing) then
-    -- review L3: a billing with no lines makes no cycle and no task; it says so once (until a cycle is made again)
-    if not exists (select 1 from public.recurring_billing_events e
-                    where e.organization_id = p_org and e.billing_id = p_billing and e.kind = 'no_lines'
-                      and e.created_at > coalesce((select max(c.created_at) from public.recurring_billing_cycles c
-                                                    where c.organization_id = p_org and c.billing_id = p_billing), '-infinity')) then
-      insert into public.recurring_billing_events (organization_id, billing_id, kind, effective_on)
-      values (p_org, p_billing, 'no_lines', p_on);
-    end if;
-  else
-    v_totals := app.recurring_billing_totals(p_org, p_billing, p_on);
-    insert into public.recurring_billing_cycles (organization_id, billing_id, cycle_on, period_end, net_agorot, vat_agorot,
-                                                 total_agorot, vat_rate_bp)
-    values (p_org, p_billing, p_on, v_end,
-            (v_totals ->> 'net_total_agorot')::bigint, (v_totals ->> 'vat_agorot')::bigint, (v_totals ->> 'total_agorot')::bigint,
-            case when (v_totals ->> 'rate_known')::boolean then (v_totals ->> 'rate_bp')::integer end)
-    on conflict (billing_id, cycle_on) do nothing
-    returning id into v_cycle;
-  end if;
-
-  -- SUB-06: a billing charged automatically: the cycle's charge (the document comes after the payment); no task, no draft
-  -- order and no document request now
-  if v_cycle is not null and app.recurring_charge_auto_on(p_org, p_billing) then
-    perform app.recurring_charge_open(p_org, p_billing, v_cycle, 1, p_on, now());
-    insert into public.recurring_billing_events (organization_id, billing_id, kind, new_amount_agorot, effective_on)
-    values (p_org, p_billing, 'cycle_due', (v_totals ->> 'net_total_agorot')::bigint, p_on);
-    v_cycle := null;
-  end if;
-
-  if v_cycle is not null then
-    v_rep := app.recurring_billing_rep(p_org, p_billing);
-    -- SUB-02: the cycle's document through the invoice provider, when the business turned it on (never raises)
-    v_requested := app.recurring_cycle_issue_document(p_org, v_cycle, v_rep);
-    insert into public.tasks (organization_id, title, description, task_type, due_at, priority, owner_id, deal_id, contact_id, company_id)
-    values (p_org,
-            left('חיוב חוזר: ' || v_b.name || ' · מחזור ' || to_char(p_on, 'DD/MM/YYYY'), 300),
-            case when v_requested in ('requested', 'waiting')
-              -- SUB-02
-              then 'המסמך למחזור יופק דרך ספק החשבוניות. כשהמסמך יופק הוא יירשם במסמכים וישויך למחזור מעצמו. אם נוצרה טיוטת הזמנה, לבדוק ולאשר אותה.'
-              else 'להפיק מסמך ללקוח במערכת החשבונות, לרשום אותו במסמכים ולשייך אותו למחזור בדף החיוב החוזר. אם נוצרה טיוטת הזמנה, לבדוק ולאשר אותה.' end,
-            'todo', greatest(now(), (p_on + time '12:00') at time zone v_zone), 2, v_rep,
-            (select dl.id from public.deals dl where dl.organization_id = p_org and dl.id = v_b.deal_id and dl.deleted_at is null),
-            v_b.contact_id, v_b.company_id)
-    returning id into v_task;
-    -- owner (352) ב: the cycle's draft order, in its own block (a refused order leaves the cycle and the task)
-    begin
-      v_order := app.recurring_cycle_order(p_org, p_billing, v_rep);
-    exception when others then
-      v_order := null;
-      perform set_config('app.order_server', '', true);
-      insert into public.recurring_billing_events (organization_id, billing_id, kind, effective_on)
-      values (p_org, p_billing, 'order_not_made', p_on);
-      raise warning 'crm-recurring-billings: billing % cycle % order not made (SQLSTATE %)', p_billing, p_on, sqlstate;
-    end;
-    update public.recurring_billing_cycles c set task_id = v_task, order_id = v_order
-     where c.organization_id = p_org and c.id = v_cycle;
-    insert into public.recurring_billing_events (organization_id, billing_id, kind, new_amount_agorot, effective_on)
-    values (p_org, p_billing, 'cycle_due', (v_totals ->> 'net_total_agorot')::bigint, p_on);
-  end if;
-  return case when v_b.end_date is not null and v_next > v_b.end_date then null else v_next end;
-end;
-$function$;
-revoke all on function app.recurring_billing_make_cycle(uuid, uuid, date) from public, anon, authenticated, service_role;

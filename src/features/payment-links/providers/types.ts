@@ -71,6 +71,9 @@ export type RecurringWebhookEvent = {
   type: "token.saved" | "charge.succeeded" | "charge.failed";
   // the setup request's id (token.saved) or the charge's id (charge.*)
   reference: string;
+  // token.saved: the business the page was made for, as the provider echoes it; the token's encryption and binding name it,
+  // and the database keeps the token only when it is the setup request's own business (review 6)
+  organizationId: string | null;
   saved: SavedCard | null;
   providerPaymentId: string | null;
   amountAgorot: number | null;
@@ -111,7 +114,12 @@ export interface PaymentProvider {
   createTokenPage(request: TokenPageRequest): Promise<PaymentPage>;
   /** SUB-06: charge a saved card (recurring billing). */
   chargeToken(request: ChargeRequest): Promise<ChargeAnswer>;
-  /** SUB-06/07: check the recurring-charge webhook's signature over the exact body; invalid = refused before the database. */
+  /**
+   * SUB-06/07: check the recurring-charge webhook's signature over the exact body; invalid = refused before the database.
+   * TODO (review 6, before any real adapter): the fake signs with one platform secret. A real adapter with per-business
+   * (per-merchant) credentials must bind each event to the business whose credentials signed it, and answer that business's
+   * id here, before the event reaches the database.
+   */
   verifyRecurringWebhook(input: WebhookInput): Promise<RecurringWebhookVerdict>;
   /** LNK-04: check a webhook's signature; an invalid one is refused before the database and its body is never logged. */
   verifyWebhook(input: WebhookInput): Promise<WebhookVerdict>;

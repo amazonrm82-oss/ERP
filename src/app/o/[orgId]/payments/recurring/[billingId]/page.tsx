@@ -51,7 +51,7 @@ export default async function RecurringBillingPage({ params }: Props) {
   // SUB-06..09: the automatic charge
   const [autoAccess, autoCharge, customerPhone] = await Promise.all([
     getAutoChargeAccess(orgId),
-    getAutoCharge(orgId, billing.id),
+    getAutoCharge(orgId, billing.id, access.canStop),
     getCustomerPhone(orgId, billing.contactId),
   ]);
 

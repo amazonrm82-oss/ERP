@@ -13,8 +13,8 @@ export type RecurringWebhookDb = { record(provider: string, event: Record<string
 export type RecurringWebhookDeps = {
   provider: () => PaymentProvider | null;
   db: () => RecurringWebhookDb | null;
-  encrypt: (plain: string, setupId: string) => string;
-  bind: (setupId: string, token: StoredRecurringToken) => string | null;
+  encrypt: (plain: string, organizationId: string, setupId: string) => string;
+  bind: (organizationId: string, setupId: string, token: StoredRecurringToken) => string | null;
   log: (event: string, fields: { status?: string; reason?: string }) => void;
 };
 
@@ -32,13 +32,16 @@ export function recurringEventRow(event: RecurringWebhookEvent, deps: Pick<Recur
     currency: event.currency,
   };
   if (event.saved) {
+    // the business the provider was given (review 6); the database keeps the token only for the setup's own business
+    if (!event.organizationId) return null;
+    row.organization_id = event.organizationId;
     const stored: StoredRecurringToken = {
-      ciphertext: deps.encrypt(event.saved.token, event.reference),
+      ciphertext: deps.encrypt(event.saved.token, event.organizationId, event.reference),
       last4: event.saved.last4,
       exp_month: event.saved.expMonth,
       exp_year: event.saved.expYear,
     };
-    const binding = deps.bind(event.reference, stored);
+    const binding = deps.bind(event.organizationId, event.reference, stored);
     if (!binding) return null;
     row.token = { ...stored, binding };
   }

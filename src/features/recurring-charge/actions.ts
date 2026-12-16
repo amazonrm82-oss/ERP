@@ -52,6 +52,19 @@ export async function setAutoChargeAction(orgId: string, billingId: string, enab
   return ok();
 }
 
+/**
+ * SUB-08 (review 1): "נגבה ידנית, לעצור ניסיונות". A payment recorder stops the automatic tries of a cycle collected by
+ * hand, so the card is never charged again for it.
+ */
+export async function stopCycleChargesAction(orgId: string, billingId: string, cycleId: string): Promise<ActionResult> {
+  const context = await actionContext(orgId, billingId, cycleId);
+  if (!context.ok) return context;
+  const { error } = await context.supabase.rpc("recurring_charge_stop", { p_org: orgId, p_cycle: cycleId });
+  if (error) return fail(message(error));
+  revalidatePath(recurringBillingPath(orgId, billingId));
+  return ok();
+}
+
 const outcomeArg = z.enum(["charged", "not_charged"]);
 
 /** An unknown charge, closed by an owner or admin after checking at the provider (audited). */
