@@ -272,6 +272,14 @@ describe("currency next to every amount", () => {
         const billing = await sampleBilling(q);
         await q("insert into public.recurring_billing_events (organization_id, billing_id, kind, new_amount_agorot) values ($1, $2, 'price_changed', 1000)", [org, billing]);
       },
+      // SUB-06: an automatic charge of a cycle
+      recurring_charges: async (q) => {
+        const billing = await sampleBilling(q);
+        const cycle = (
+          await q<{ id: string }>("insert into public.recurring_billing_cycles (organization_id, billing_id, cycle_on, period_end, net_agorot, vat_agorot, total_agorot) values ($1, $2, current_date + 40, current_date + 40, 1000, 0, 1000) returning id", [org, billing])
+        ).rows[0].id;
+        await q("insert into public.recurring_charges (organization_id, billing_id, cycle_id, attempt, amount_agorot, provider, run_on) values ($1, $2, $3, 1, 1000, 'fake', current_date)", [org, billing, cycle]);
+      },
       // QUO-08: an acceptance keeps the totals as sent and as accepted
       quote_decisions: async (q) => {
         const deal = (await q<{ id: string }>("insert into public.deals (organization_id, name, pipeline_id, stage_id) values ($1, 'עסקה עם החלטה', $2, $3) returning id", [org, pipe.pipelineId, pipe.stages[0].id])).rows[0].id;
