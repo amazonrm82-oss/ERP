@@ -51,13 +51,16 @@ export async function listAdAccounts(orgId: string): Promise<AdAccount[]> {
   const rows = must(
     await supabase
       .from("integrations")
-      .select("id, provider, external_id, name, status, secret_set_at, verified_at, last_error_code")
+      .select("id, provider, external_id, name, status, secret_set_at, verified_at")
       .eq("organization_id", orgId)
       .in("provider", ["meta_ads", "google_ads"])
       .order("created_at")
       .order("id"),
     "ad accounts",
   );
+  // the business's own connections whose account another business holds verified (a definer answering ids only)
+  const taken = rows.length === 0 ? [] : (must(await supabase.rpc("ad_accounts_taken", { p_org: orgId }), "ad accounts taken") ?? []);
+  const takenIds = new Set<string>(Array.isArray(taken) ? taken : []);
   return rows.map((row) => ({
     id: row.id,
     platform: row.provider === "google_ads" ? "google" : "meta",
@@ -66,7 +69,7 @@ export async function listAdAccounts(orgId: string): Promise<AdAccount[]> {
     status: (STATUSES.has(row.status) ? row.status : "pending") as AdAccount["status"],
     secretSetAt: row.secret_set_at,
     verified: row.verified_at !== null,
-    takenElsewhere: row.verified_at === null && row.last_error_code === "account_taken",
+    takenElsewhere: takenIds.has(row.id),
   }));
 }
 

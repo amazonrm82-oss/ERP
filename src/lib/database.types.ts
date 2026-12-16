@@ -5723,6 +5723,7 @@ export type Database = {
       ad_spend_record: { Args: { p_job: string; p_lease: string; p_outcome: string; p_rows?: Json; p_code?: string }; Returns: Json };
       ad_platform_summary: { Args: { p_org: string }; Returns: Json };
       ad_account_connect_try: { Args: { p_org: string }; Returns: undefined };
+      ad_accounts_taken: { Args: { p_org: string }; Returns: string[] };
       report_ad_performance: { Args: { p_org: string; p_from: string; p_to: string }; Returns: Json };
       whatsapp_send_ready: { Args: { p_org: string }; Returns: Json };
       // SPD-07: the site widget's display settings and its short form (service_role only)

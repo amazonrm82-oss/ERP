@@ -17,17 +17,17 @@ const REVIEWED_MD5: Record<string, string> = {
   "public.ad_event_claim": "127022fdb564d122ce75ce1b0e74eeeb",
   "public.ad_event_record": "f1423c0b9fb54b36edee8dea8728b7a9",
   "public.ad_spend_claim": "6996f5485f0ea5da423ea4bd69a5d57a",
-  "public.ad_spend_record": "23a25247a152a9d1aa7cb4c213e043ce",
+  "public.ad_spend_record": "484d850ab53a296140dff11ac7d1ca6c",
 };
 const REVIEWED_HELPER_MD5: Record<string, string> = {
   "app.ad_account": "388681e0a20e365d24d6a561d58e1a5c",
   "app.ad_account_taken": "d6b4e2b8b7b18a73be659a85ce4dd876",
   "app.ad_conversions_on": "4cefceec8e1e7ac9a9421c86f641c48c",
   "app.ad_account_verify": "b19995e083d5e17332ae9121f16f69f5",
-  "app.ad_events_lead_converted": "93db4dac25d4261bdc6fee28de65e211",
+  "app.ad_events_lead_converted": "749910186732ae5e09b66f9d8c83b7b9",
   "app.sweep_ad_jobs": "4da24eef6ccd2b8029f374ee215d2fe0",
   "app.ad_event_queue": "7bd63e5c8b1997d30cf03e2f8e56c187",
-  "app.ad_event_refusal": "8737168879d1c20e2d03eed67106b50b",
+  "app.ad_event_refusal": "abf6e8b1eb2634f510136e4c3683c1d0",
   "app.ad_events_deal": "ead372fb12a95a2f08d0a6c042faab10",
   "app.ad_events_lead": "bee89bd9a77655a0ddcd67c9cd369025",
   "app.ad_hash": "07f2dd92c3aabf8da4a1e8571d0d16c1",
@@ -35,7 +35,7 @@ const REVIEWED_HELPER_MD5: Record<string, string> = {
   "app.ad_provider_usable": "0f831a362f6257dbbe4329c5dbd697d3",
   "app.ad_spend_refusal": "a5086b210f10d121200a0f08ad0ae0b4",
   "app.ad_spend_rows_ok": "ca395ee22a46c6cbbbc569308ae1180f",
-  "app.queue_ad_spend_pulls": "68de4f0ff9dac533ce989f24a15897d1",
+  "app.queue_ad_spend_pulls": "601171da4a6b5addcf4ed873d8fb94f9",
 };
 
 describe("ad platforms: conversion events and the spend pull (ADS-02..ADS-05)", () => {
@@ -470,6 +470,14 @@ describe("ad platforms: conversion events and the spend pull (ADS-02..ADS-05)", 
     // the next business day D-1 is D-2: pulled again, and the new answer replaces the day (c-2 is gone: 0)
     await asAdmin((q) => q("update app.ad_spend_pulls set created_at = created_at - interval '1 day', done_at = done_at - interval '1 day' where id = $1", [meta.id]));
     expect(await queue()).toBe(1);
+    // a row of an earlier connection of the platform (its connection deleted) on the same day is never zeroed
+    await asAdmin((q) =>
+      q(
+        `insert into public.ad_spend_days (organization_id, platform, integration_id, day, campaign_ref, campaign_name, cost_agorot)
+         select organization_id, platform, null, day, 'old-1', 'ישן', 700 from app.ad_spend_pulls where id = $1`,
+        [meta.id],
+      ),
+    );
     const again = (await pulls(1)).filter((p) => p.platform === "meta" && p.state === "queued")[0];
     const la = await lease(again.job_id);
     await call("ad_spend_claim", again.job_id, la);
@@ -477,6 +485,7 @@ describe("ad platforms: conversion events and the spend pull (ADS-02..ADS-05)", 
     expect(await spend()).toEqual([
       { campaign_ref: "c-1", campaign_name: "חורף", cost_agorot: "12000" },
       { campaign_ref: "c-2", campaign_name: "קיץ", cost_agorot: "0" },
+      { campaign_ref: "old-1", campaign_name: "ישן", cost_agorot: "700" },
     ]);
     // an older day done once is never pulled again
     const [, meta5] = await pulls(5);
@@ -493,7 +502,7 @@ describe("ad platforms: conversion events and the spend pull (ADS-02..ADS-05)", 
     expect((await pulls(6))[1]).toMatchObject({ state: "failed", code: "job_ended" });
 
     // the owner reads it; a member and a viewer never (a cost)
-    expect(await asUser(owner.id, (q) => count(q, "select 1 from public.ad_spend_days where organization_id = $1", [org]))).toBe(2);
+    expect(await asUser(owner.id, (q) => count(q, "select 1 from public.ad_spend_days where organization_id = $1", [org]))).toBe(3);
     expect(await asUser(member.id, (q) => count(q, "select 1 from public.ad_spend_days where organization_id = $1", [org]))).toBe(0);
     expect(await asUser(viewer.id, (q) => count(q, "select 1 from public.ad_spend_days where organization_id = $1", [org]))).toBe(0);
 
@@ -534,15 +543,18 @@ describe("ad platforms: conversion events and the spend pull (ADS-02..ADS-05)", 
 
     // a deal already won, linked by a conversion: the won event once, never again on a later move back to won
     const pipeline = await asAdmin(async (q) => (await q<{ id: string }>("select pipeline_id as id from public.stages where id = $1", [won])).rows[0].id);
-    const deal = await asUser(
-      owner.id,
-      async (q) =>
-        (await q<{ id: string }>("insert into public.deals (organization_id, name, pipeline_id, stage_id, amount_agorot) values ($1, 'זכייה ישירה', $2, $3, 50000) returning id", [org, pipeline, won]))
-          .rows[0].id,
-    );
     const lead2 = await leadWith({}, { gclid: `Cj0K${next()}` });
-    expect(await events(lead2)).toEqual([]);
-    await asAdmin((q) => q("update public.leads set converted_deal_id = $2, converted_at = now() where id = $1", [lead2, deal]));
+    // the deal made and linked in one transaction, as a conversion does
+    const deal = await asAdmin(async (q) => {
+      const id = (
+        await q<{ id: string }>(
+          "insert into public.deals (organization_id, name, pipeline_id, stage_id, amount_agorot, owner_id) values ($1, 'זכייה ישירה', $2, $3, 50000, $4) returning id",
+          [org, pipeline, won, owner.id],
+        )
+      ).rows[0].id;
+      await q("update public.leads set converted_deal_id = $2, converted_at = now() where id = $1", [lead2, id]);
+      return id;
+    });
     const after = await events(lead2);
     expect(after.map((e) => e.trigger_kind)).toEqual(["deal_won"]);
     expect(after[0]).toMatchObject({ deal_id: deal, event_name: "Purchase" });
@@ -551,6 +563,33 @@ describe("ad platforms: conversion events and the spend pull (ADS-02..ADS-05)", 
     const settled = await events(lead2);
     expect(settled.filter((e) => e.trigger_kind === "deal_won")).toHaveLength(1);
     expect(settled.filter((e) => e.trigger_kind === "deal_stage")).toHaveLength(1);
+
+    // a link to an OLDER deal (a merge, a hand fix) queues nothing: its moves were the deal's own, long ago
+    const oldDeal = await asUser(
+      owner.id,
+      async (q) =>
+        (await q<{ id: string }>("insert into public.deals (organization_id, name, pipeline_id, stage_id) values ($1, 'עסקה ישנה', $2, $3) returning id", [org, pipeline, won]))
+          .rows[0].id,
+    );
+    const lead3 = await leadWith({}, { gclid: `Cj0K${next()}` });
+    await asAdmin((q) => q("update public.leads set converted_deal_id = $2, converted_at = now() where id = $1", [lead3, oldDeal]));
+    expect(await events(lead3)).toEqual([]);
+
+    // the deal's event judges the contact the lead became: an opt-out on the contact refuses, the lead's own addresses clean
+    const lead4 = await leadWith({ phone: `050-79${String(next()).slice(-5)}` }, { gclid: `Cj0K${next()}` });
+    const c4 = await asUser(
+      owner.id,
+      async (q) => (await q<{ r: { deal_id: string; contact_id: string } }>("select public.convert_lead($1, true, 'עסקה', 1000) as r", [lead4])).rows[0].r,
+    );
+    const [ev4] = await events(lead4);
+    expect(ev4).toMatchObject({ trigger_kind: "deal_stage", deal_id: c4.deal_id });
+    const other4 = `050-71${String(next()).slice(-5)}`;
+    await asUser(owner.id, (q) => q("update public.contacts set phone = $2 where id = $1", [c4.contact_id, other4]));
+    await asUser(owner.id, (q) =>
+      q("insert into public.consents (organization_id, contact_id, channel, state, source, method) values ($1, $2, 'sms', 'withdrawn', 'manual', 'ביקש')", [org, c4.contact_id]),
+    );
+    const l4 = await lease(ev4.job_id);
+    expect(await call("ad_event_claim", ev4.job_id, l4)).toEqual({ refused: "consent" });
   });
 
   it("consent: a phone blocklisted on 'phone' or a withdrawn consent on the record (also without any address) refuses", async () => {
@@ -638,6 +677,39 @@ describe("ad platforms: conversion events and the spend pull (ADS-02..ADS-05)", 
     expect((await pgError(asUser(outsider.id, (q) => q("update public.integrations set status = 'connected' where id = $1", [otherGoogle])))).hint).toBe(
       "ads:account_taken",
     );
+    // the screen's badge: the business's own connection ids whose account another business holds verified
+    const taken = (who: U, o: string) => asUser(who.id, async (q) => (await q<{ r: string[] }>("select public.ad_accounts_taken($1) as r", [o])).rows[0].r);
+    expect(await taken(outsider, otherOrg)).toEqual([otherGoogle]);
+    expect(await taken(owner, org)).toEqual([]);
+    expect((await pgError(taken(member, org))).code).toBe("42501");
+    expect((await pgError(taken(outsider, org))).code).toBe("42501");
+    // live again by the server (as if never switched off): the pull skips it, and its record refuses `connection`
+    await asAdmin(async (q) => {
+      await q("set local session_replication_role = replica");
+      await q("update public.integrations set status = 'connected' where id = $1", [otherGoogle]);
+    });
+    await asUser(outsider.id, (q) => q("update public.ad_platform_settings set spend_on = true where organization_id = $1", [otherOrg]));
+    await asAdmin((q) => q("select app.queue_ad_spend_pulls(200, 0)"));
+    expect(await asAdmin((q) => count(q, "select 1 from app.ad_spend_pulls where organization_id = $1", [otherOrg]))).toBe(0);
+    const pull = await asAdmin(async (q) => {
+      const p = (
+        await q<{ id: string }>("insert into app.ad_spend_pulls (organization_id, integration_id, platform, day) values ($1, $2, 'google', current_date - 1) returning id", [
+          otherOrg,
+          otherGoogle,
+        ])
+      ).rows[0].id;
+      const j = (await q<{ id: string }>("insert into app.jobs (organization_id, kind, payload) values ($1, 'ads.spend', $2) returning id", [otherOrg, JSON.stringify({ pull_id: p })]))
+        .rows[0].id;
+      await q("update app.ad_spend_pulls set job_id = $2 where id = $1", [p, j]);
+      return { p, j };
+    });
+    const lp = await lease(pull.j);
+    expect(await call("ad_spend_record", pull.j, lp, "pulled", JSON.stringify([{ campaign_ref: "x-1", campaign_name: "x", cost_agorot: 5 }]))).toEqual({
+      status: "failed",
+      code: "connection",
+    });
+    expect(await asAdmin((q) => count(q, "select 1 from public.ad_spend_days where organization_id = $1", [otherOrg]))).toBe(0);
+    await asAdmin((q) => q("update app.jobs set status = 'refused', lease_id = null, locked_until = null where id = $1", [pull.j]));
   });
 
   it("the connect screen counts 5 tries per person in 10 minutes, only for owners and admins of a writable business", async () => {
