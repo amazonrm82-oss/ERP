@@ -33,7 +33,7 @@ const PINS: Record<string, string> = {
   "app.recurring_token_bound": "5cc57a692da08ba43f76a3cba11361d8",
   "public.recurring_charge_claim": "3cb90aa82d293cb6d6f630c100ae028c",
   "public.recurring_charge_record": "2edd0696f23378aa34f95735435dafa8",
-  "public.recurring_charge_webhook": "790b26a45261f886a2482d809ff87085",
+  "public.recurring_charge_webhook": "c4834452ad85a3997457e35d2438795b",
   "app.recurring_charge_worker_asked": "b376f86f61188d7d6e4b3cb906f47a41",
   "app.recurring_charge_auto_on": "e378041fe3340cff607b7b18d838be01",
   "app.recurring_cycle_settled": "360c7128276155e2133f524265f39ed2",
@@ -1188,5 +1188,71 @@ describe("automatic charge of recurring billings (SUB-06..SUB-09)", () => {
     });
     await asAdmin((q) => q("select app.recurring_charges_mark_stale()"));
     expect((await charges(id))[0]).toMatchObject({ status: "cancelled", error_code: "job_missing" });
+  });
+  it("788 ב: the first card a customer saves charges the billing's open cycle at once; a later card does not", async () => {
+    const id = await billing({ amount: 94_000 });
+    // a cycle made while nothing was charged automatically: it waits, with the rep's task
+    await due(id);
+    await runJob();
+    expect(await charges(id)).toHaveLength(0);
+    const cycle = await asAdmin(async (q) => (await one<{ id: string }>(q, "select id from public.recurring_billing_cycles where billing_id = $1 and status = 'due'", [id])).id);
+    await saveCard(id);
+    const rows = await charges(id);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ attempt: 1, status: "pending", run_on: today(), amount_agorot: "94000" });
+    expect(await cycleOf(rows[0].id)).toBe(cycle);
+    // the same cycle is never charged twice: a second card (not the first) opens nothing
+    await saveCard(id, { last4: "1111" });
+    expect(await charges(id)).toHaveLength(1);
+  });
+
+  it("788 ב: nothing is charged for a settled cycle, and the guards of recurring_charge_open hold", async () => {
+    const id = await billing({ amount: 94_100 });
+    await due(id);
+    await runJob();
+    await asUser(owner.id, (q) => q("update public.recurring_billing_cycles set status = 'skipped' where organization_id = $1 and billing_id = $2", [org, id]));
+    await saveCard(id);
+    expect(await charges(id)).toHaveLength(0);
+    // no worker takes the kind: nothing is queued either
+    const other = await billing({ amount: 94_200 });
+    await due(other);
+    await runJob();
+    const setup = await asUser(owner.id, async (q) =>
+      (await one<{ r: { setup_id: string } }>(q, "select public.recurring_charge_setup_begin($1, $2, gen_random_uuid(), 'fake') as r", [org, other])).r.setup_id,
+    );
+    await asAdmin((q) => q("update app.job_kind_seen set last_claimed_at = now() - interval '2 days' where kind = 'recurring.charge'"));
+    try {
+      expect((await webhook({ event_id: `ev788_${setup}`, type: "token.saved", reference: setup, organization_id: org, token: { ciphertext: CIPHER, last4: "4242", exp_month: 12, exp_year: 2035, binding: await bind(setup) } })).status).toBe("recorded");
+      expect(await charges(other)).toHaveLength(0);
+    } finally {
+      await asAdmin((q) => q("update app.job_kind_seen set last_claimed_at = now() where kind = 'recurring.charge'"));
+    }
+  });
+
+  it("788 ב: a card saved on a decline's page charges that cycle at once, only when no try of it waits", async () => {
+    // the next try already waits: the page's card opens nothing more
+    const a = await claimed(94_300);
+    const answer = await record(a.c.job_id, a.l, { mode: "charge", ok: false, code: "card_declined", final: true });
+    const setup = (answer.page as { setup_id: string }).setup_id;
+    await record(a.c.job_id, a.l, { mode: "page", setup_id: setup, ok: true, hosted_url: `https://pay.fake-payments.invalid/card/${setup}` });
+    expect((await charges(a.id)).map((r) => [r.attempt, r.status])).toEqual([[1, "failed"], [2, "pending"]]);
+    expect((await webhook({ event_id: `ev788b_${setup}`, type: "token.saved", reference: setup, organization_id: org, token: { ciphertext: CIPHER, last4: "7777", exp_month: 12, exp_year: 2036, binding: await bind(setup, "7777", 12, 2036) } })).status).toBe("recorded");
+    expect(await charges(a.id)).toHaveLength(2);
+
+    // no try was opened after the decline (no worker then): the page's card charges the cycle at once
+    const b = await claimed(94_400);
+    const declined = await record(b.c.job_id, b.l, { mode: "charge", ok: false, code: "card_declined", final: true });
+    const page = (declined.page as { setup_id: string }).setup_id;
+    await asAdmin((q) => q("update app.job_kind_seen set last_claimed_at = now() - interval '2 days' where kind = 'recurring.charge'"));
+    try {
+      await record(b.c.job_id, b.l, { mode: "page", setup_id: page, ok: true, hosted_url: `https://pay.fake-payments.invalid/card/${page}` });
+    } finally {
+      await asAdmin((q) => q("update app.job_kind_seen set last_claimed_at = now() where kind = 'recurring.charge'"));
+    }
+    expect(await charges(b.id)).toHaveLength(1);
+    expect((await webhook({ event_id: `ev788c_${page}`, type: "token.saved", reference: page, organization_id: org, token: { ciphertext: CIPHER, last4: "8888", exp_month: 12, exp_year: 2036, binding: await bind(page, "8888", 12, 2036) } })).status).toBe("recorded");
+    const rows = await charges(b.id);
+    expect(rows.map((r) => [r.attempt, r.status])).toEqual([[1, "failed"], [2, "pending"]]);
+    expect(rows[1].run_on).toBe(today());
   });
 });

@@ -29,6 +29,9 @@
 --   and, for display, the last 4 digits and the expiry only; the token's business must be the setup's, review 6) and
 --   switches the billing's automatic charge on, unless a person switched it off after that page was made (review 5), and a
 --   server page (after a declined charge) never switches it on while a person's switch-off stands (delta review 8);
+--   owner (788) ב: the card saved on a person's FIRST card page, or on a SUB-08 page made for a declined charge, also
+--   charges the open cycle at once through app.recurring_charge_open (never a settled cycle, never one with a try pending
+--   or unknown, only while the charge is automatic now);
 --   charge.succeeded / charge.failed only NOTE what the provider says about an unrecorded charge.
 --     page   - (also) a person's hosted card page (payload {setup_id}; SUB-07): made by the worker, kept on the billing's method
 --              row only on one of the provider's declared hosts.
@@ -983,6 +986,8 @@ declare
   v_token jsonb;
   v_m public.recurring_charge_methods;
   v_on boolean;
+  v_open_cycle uuid;
+  v_open_attempt integer;
   v_status text := 'ignored';
 begin
   if p_event is null or jsonb_typeof(p_event) <> 'object' then
@@ -1063,6 +1068,33 @@ begin
                enabled_by = case when recurring_charge_methods.enabled or not v_on
                                  then recurring_charge_methods.enabled_by else excluded.enabled_by end;
         update app.recurring_charge_setups s set status = 'saved', finished_at = now() where s.id = v_setup.id;
+        -- owner (788) ב: the card saved on the FIRST card page of a person (no card was kept before), or on a SUB-08 page made
+        -- for a declined charge, also charges the open cycle at once: the declined charge's own cycle, else the billing's
+        -- newest cycle that waits. Only through app.recurring_charge_open, and only while the charge is automatic now
+        -- (app.recurring_charge_auto_on: switch, keys, provider, card, payer, a worker), the billing active, the cycle not
+        -- settled, no try of it pending or unknown, and a try left (at most 4)
+        if v_on and (v_setup.charge_id is not null or v_m.id is null or v_m.card_saved_at is null) then
+          select c.id, coalesce((select max(r.attempt) from public.recurring_charges r
+                                  where r.organization_id = c.organization_id and r.cycle_id = c.id), 0) + 1
+            into v_open_cycle, v_open_attempt
+            from public.recurring_billing_cycles c
+           where c.organization_id = v_setup.organization_id and c.billing_id = v_setup.billing_id and c.status = 'due'
+             and (v_setup.charge_id is null
+                  or c.id = (select r.cycle_id from public.recurring_charges r where r.id = v_setup.charge_id))
+           order by c.cycle_on desc
+           limit 1
+             for update of c;
+          if v_open_cycle is not null and v_open_attempt <= 4
+             and v_b.status = 'active'
+             and not app.recurring_cycle_settled(v_setup.organization_id, v_open_cycle)
+             and not exists (select 1 from public.recurring_charges r
+                              where r.organization_id = v_setup.organization_id and r.cycle_id = v_open_cycle
+                                and r.status in ('pending', 'unrecorded'))
+             and app.recurring_charge_auto_on(v_setup.organization_id, v_setup.billing_id) then
+            perform app.recurring_charge_open(v_setup.organization_id, v_setup.billing_id, v_open_cycle, v_open_attempt,
+                                              app.recurring_today(v_setup.organization_id), now());
+          end if;
+        end if;
         v_status := 'recorded';
       end if;
     end if;
