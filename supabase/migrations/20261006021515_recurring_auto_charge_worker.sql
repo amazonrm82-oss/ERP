@@ -31,7 +31,7 @@
 --   server page (after a declined charge) never switches it on while a person's switch-off stands (delta review 8);
 --   owner (788) ב: the card saved on a person's FIRST card page, or on a SUB-08 page made for a declined charge, also
 --   charges the open cycle at once through app.recurring_charge_open (never a settled cycle, never one with a try pending
---   or unknown, only while the charge is automatic now); a cycle the business asked a SUB-02 document for keeps its
+--   or unknown, only while the charge is automatic now; "first" = no card was ever kept); a cycle the business asked a SUB-02 document for keeps its
 --   hand-made path (collecting against an issued invoice by token is a later follow-up); a try that waits untried is moved
 --   to now instead;
 --   charge.succeeded / charge.failed only NOTE what the provider says about an unrecorded charge.
@@ -594,7 +594,15 @@ begin
   v_amount := to_char(v_c.amount_agorot / 100.0, 'FM999,999,990.00') || ' ש"ח';
 
   if v_c.attempt < 4 then
-    if v_b.status = 'active' and app.recurring_charge_auto_on(v_c.organization_id, v_c.billing_id) then
+    -- fifth review 3: the cycle locked (as a saved card's path does) before its next try is judged; a next try that already
+    -- waits (a card saved on the customer's page opened it) is the retry
+    perform 1 from public.recurring_billing_cycles c where c.organization_id = v_c.organization_id and c.id = v_c.cycle_id
+      for no key update;
+    if exists (select 1 from public.recurring_charges r
+                where r.organization_id = v_c.organization_id and r.cycle_id = v_c.cycle_id
+                  and r.attempt = v_c.attempt + 1 and r.status = 'pending') then
+      v_retry := true;
+    elsif v_b.status = 'active' and app.recurring_charge_auto_on(v_c.organization_id, v_c.billing_id) then
       v_on := v_first + (app.recurring_retry_days())[v_c.attempt];
       v_retry := app.recurring_charge_open(v_c.organization_id, v_c.billing_id, v_c.cycle_id, v_c.attempt + 1, v_on,
                                            greatest(now(), (v_on + time '09:00') at time zone v_zone)) is not null;
@@ -876,8 +884,9 @@ begin
               if v_other.job_id is not null and exists (select 1 from app.jobs j where j.id = v_other.job_id) then
                 continue;
               end if;
+              -- a named job that is gone may have tried (unrecorded); never a job named: never tried (cancelled)
               v_other_status := null;
-              v_other_attempts := 0;
+              v_other_attempts := case when v_other.job_id is null then 0 else 1 end;
             end if;
             if v_other_status is distinct from 'running' then
               select * into v_oc from public.recurring_charges r where r.id = v_other.id for update;
@@ -1015,6 +1024,7 @@ declare
   v_wait_job uuid;
   v_wait_status text;
   v_wait_attempts integer;
+  v_first boolean;
   v_status text := 'ignored';
 begin
   if p_event is null or jsonb_typeof(p_event) <> 'object' then
@@ -1095,17 +1105,16 @@ begin
                enabled_by = case when recurring_charge_methods.enabled or not v_on
                                  then recurring_charge_methods.enabled_by else excluded.enabled_by end;
         update app.recurring_charge_setups s set status = 'saved', finished_at = now() where s.id = v_setup.id;
-        -- owner (788) ב: the card saved on a person's FIRST card page (no card was kept before, or the kept card had expired,
-        -- or the charge was off: lead's choice), or on a SUB-08 page made for a declined charge, also charges the open
-        -- cycle at once: the declined charge's own cycle, else the billing's newest cycle that waits. A cycle the
-        -- business asked a document for (SUB-02: a request of its key that did not fail, or a retry row) keeps its hand-made
-        -- path. A try of the cycle that waits untried in the queue is moved to now (never a second try); else a new one
-        -- only through app.recurring_charge_open, and only while the charge is automatic now (app.recurring_charge_auto_on:
-        -- switch, keys, provider, card, payer, a worker), the business writable, the billing active, the cycle not settled,
-        -- no try of it pending or unknown, and a try left (at most 4)
-        if v_on and app.org_writable(v_setup.organization_id)
-           and (v_setup.charge_id is not null or v_m.id is null or v_m.card_saved_at is null or not v_m.enabled
-                or app.recurring_card_last_day(v_m.card_exp_year, v_m.card_exp_month) < app.recurring_today(v_setup.organization_id)) then
+        -- owner (788) ב: the card saved on a person's FIRST card page (no card was ever kept), or on a SUB-08 page made for
+        -- a declined charge (its own cycle), also charges the open cycle at once: the declined charge's own cycle, else the
+        -- billing's newest cycle that waits. A cycle the business asked a document for (SUB-02: a request of its key that
+        -- did not fail, or a retry row) keeps its hand-made path. Only through app.recurring_charge_open, and only while the
+        -- charge is automatic now (app.recurring_charge_auto_on: switch, keys, provider, card, payer, a worker), the
+        -- business writable, the billing active, the cycle not settled, no try of it pending or unknown, and a try left (at
+        -- most 4). Any page whose card switches the charge on also moves a try of that cycle that waits untried to now
+        -- (never a second try).
+        v_first := v_setup.charge_id is not null or v_m.id is null or v_m.card_saved_at is null;
+        if v_on and app.org_writable(v_setup.organization_id) then
           select c.id, coalesce((select max(r.attempt) from public.recurring_charges r
                                   where r.organization_id = c.organization_id and r.cycle_id = c.id), 0) + 1
             into v_open_cycle, v_open_attempt
@@ -1128,7 +1137,7 @@ begin
               update public.recurring_charges r set run_on = app.recurring_today(v_setup.organization_id)
                where r.id = v_wait_charge and r.status = 'pending';
             end if;
-          elsif v_open_cycle is not null and v_open_attempt <= 4
+          elsif v_first and v_open_cycle is not null and v_open_attempt <= 4
              and v_b.status = 'active'
              and not app.recurring_cycle_settled(v_setup.organization_id, v_open_cycle)
              and not exists (select 1 from public.recurring_charges r
