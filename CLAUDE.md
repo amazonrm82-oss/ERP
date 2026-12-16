@@ -762,7 +762,8 @@ and build this CRM here instead. The old code is preserved on the branch
    Accepted (review): an upload cut at 30 s keeps running, and an object landing after the nightly cleanup handled its path stays
    unreferenced (as quote PDFs); an opt-out that keeps failing makes Meta retry the entry until it gives up, so the message is lost with it
    ((772) ב: never lose an opt-out quietly).
-   Owner answers (774) ב, (775) ב, (776) ב, (777) א, (778) ב (15 December 2026; migrations 021507 and 021508; an independent review):
+   Owner answers (774) ב, (775) ב, (776) ב, (777) א, (778) ב (15 December 2026; migrations 021507 and 021508, applied by the lead in statement-boundary parts and md5 checked (12 functions)
+   16 December 2026; an independent review):
    (774) a person who moves a punch-card notice template to WhatsApp gets the template left as is and the active owners and admins one
    `system` notice per template (`app.punch_card_template_whatsapp_notices`, trigger `message_templates_zz_punch_card_whatsapp`; the
    wording says whether an active SMS or email template of that kind still carries the notice). (775) a punch-card WhatsApp job refused
