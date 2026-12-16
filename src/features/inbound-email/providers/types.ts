@@ -13,11 +13,17 @@ export type InboundAuthResult = "pass" | "fail" | "softfail" | "neutral" | "none
 /**
  * The provider's authentication verdict on the From address. `aligned` is true only when DMARC passed, that is SPF or DKIM
  * passed for a domain aligned with the From address's domain; a From header alone proves nothing (it is forgeable).
+ * Alignment proves the From DOMAIN, not the mailbox: anyone able to send from that domain passes. `aligned` must be the
+ * provider's DMARC result for the SAME header From that the adapter returns as `from`, and an adapter never defaults it to
+ * true (unknown or missing = false).
  */
 export type InboundEmailAuth = { spf: InboundAuthResult; dkim: InboundAuthResult; dmarc: InboundAuthResult; aligned: boolean };
 
 export type InboundEmail = {
-  /** the provider's message id (printable ASCII, at most 200) */
+  /**
+   * the PROVIDER-assigned id of this delivery (printable ASCII, at most 200); never the Message-ID header, which the sender
+   * chooses (it keys "taken once", so a sender-chosen value could suppress or replay deliveries)
+   */
   id: string;
   from: InboundEmailAddress | null;
   replyTo: InboundEmailAddress | null;

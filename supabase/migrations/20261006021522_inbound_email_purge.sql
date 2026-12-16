@@ -1,7 +1,8 @@
 -- =============================================================================
 -- CAP-14 / EML-03 / EML-04 (021511): the inbound email retention delete, in its own file because it holds a `delete`
--- (the connector stops on destructive SQL; the owner pastes this file in the SQL Editor). pg_cron crm-email-inbound-purge
--- runs app.run_email_inbound_purge() (021511), a no-op until this function exists.
+-- (the connector stops on destructive SQL; the owner pastes this file in the SQL Editor). pg_cron crm-email-inbound-drops
+-- (01:02 UTC) runs app.run_email_inbound_nightly(), which calls app.run_email_inbound_purge() (021511), a no-op until this
+-- function exists.
 -- =============================================================================
 -- Removes, at most p_limit rows of each kind a run, oldest first:
 -- * app.email_inbound_seen rows older than 30 days (a provider retries for days, never a month);

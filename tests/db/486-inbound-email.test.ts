@@ -179,10 +179,28 @@ describe("inbound email (CAP-14, EML-03, EML-04)", () => {
       await as("admin");
       expect(await count(q, "select 1 from public.messages where lead_id = $1 and direction = 'inbound'", [lead.id])).toBe(1);
       expect(await count(q, "select 1 from public.activities where lead_id = $1 and type = 'inquiry'", [lead.id])).toBe(inquiriesBefore + 1);
+      // a bare entry: none of the sender's text reaches the existing record
+      expect(await count(q, "select 1 from public.activities where lead_id = $1 and body like '%עוד שאלה%'", [lead.id])).toBe(0);
       // PROVEN: the email is attached to the existing lead
-      expect(await send(local, { ...email, id: mid(), subject: "שאלה מאומתת" }, true)).toEqual({ status: "stored" });
+      expect(await send(local, { ...email, id: mid(), from: { address: "customer@example.com", name: "דנה" }, reply_to: null, subject: "שאלה מאומתת" }, true)).toEqual({ status: "stored" });
       await as("admin");
       expect(await count(q, "select 1 from public.email_messages where lead_id = $1 and subject = 'שאלה מאומתת' and sender_verified", [lead.id])).toBe(1);
+      // aligned From with a DIFFERENT Reply-To: the Reply-To is not proven, so nothing attaches and no text reaches the record
+      const quoted = await count(q, "select 1 from public.activities where lead_id = $1 and type = 'inquiry' and body is not null", [lead.id]);
+      const bare = await count(q, "select 1 from public.activities where lead_id = $1 and type = 'inquiry' and body is null", [lead.id]);
+      expect(await send(local, { ...email, id: mid(), from: { address: "boss@agency.example" }, subject: "לא מאומת דרך השב אל" }, true)).toEqual({ status: "stored" });
+      await as("admin");
+      expect(await count(q, "select 1 from public.email_messages where lead_id = $1 and subject = 'לא מאומת דרך השב אל'", [lead.id])).toBe(0);
+      expect(await count(q, "select 1 from public.activities where lead_id = $1 and type = 'inquiry' and body is not null", [lead.id])).toBe(quoted);
+      expect(await count(q, "select 1 from public.activities where lead_id = $1 and type = 'inquiry' and body is null", [lead.id])).toBe(bare + 1);
+      // aligned with a Reply-To equal to From: proven, attached and marked verified
+      expect(await send(local, { ...email, id: mid(), from: { address: "customer@example.com" }, reply_to: { address: "Customer@Example.com", name: "דנה" }, subject: "אותה כתובת" }, true)).toEqual({ status: "stored" });
+      await as("admin");
+      expect(await count(q, "select 1 from public.email_messages where lead_id = $1 and subject = 'אותה כתובת' and sender_verified", [lead.id])).toBe(1);
+      // a NEW lead through an aligned From with another Reply-To is made, but its text is marked unverified
+      expect(await send(local, { ...email, id: mid(), from: { address: "boss@agency.example" }, reply_to: { address: "fresh@example.com", name: "חדש" }, subject: "ליד חדש" }, true)).toEqual({ status: "stored" });
+      await as("admin");
+      expect(await count(q, "select 1 from public.email_messages e join public.leads l on l.id = e.lead_id where l.email = 'fresh@example.com' and not e.sender_verified", [])).toBe(1);
       // the conversation inbox saw it
       expect(await count(q, "select 1 from public.conversation_states where lead_id = $1 and 'email' = any (channels)", [lead.id])).toBe(1);
 
@@ -218,7 +236,7 @@ describe("inbound email (CAP-14, EML-03, EML-04)", () => {
     // the switch is back to its own body: closed for everyone else
     expect(await asAdmin(async (q) => (await q<{ on: boolean }>("select app.email_lead_intake_on() as on")).rows[0].on)).toBe(false);
     // a reader of the record reads the text; another business's people do not; no client writes it
-    expect(await asUser(owner.id, (q) => count(q, "select 1 from public.email_messages where lead_id = $1", [result]))).toBe(2);
+    expect(await asUser(owner.id, (q) => count(q, "select 1 from public.email_messages where lead_id = $1", [result]))).toBe(3);
     expect(await asUser(outsider.id, (q) => count(q, "select 1 from public.email_messages where lead_id = $1", [result]))).toBe(0);
     expect((await pgError(asUser(owner.id, (q) => q("update public.email_messages set body = 'x' where lead_id = $1", [result])))).code).toBe("42501");
     expect((await pgError(asUser(owner.id, (q) => q("update public.email_messages set sender_verified = true where lead_id = $1", [result])))).code).toBe("42501");
@@ -300,6 +318,57 @@ describe("inbound email (CAP-14, EML-03, EML-04)", () => {
     await asUser(owner.id, (q) => q("update public.memberships set status = 'suspended' where organization_id = $1 and user_id = $2", [org, member.id]));
     expect(await inbound(renewed.local_part as string, { ...email, id: mid() })).toEqual({ status: "refused" });
     await asUser(owner.id, (q) => q("update public.memberships set status = 'active' where organization_id = $1 and user_id = $2", [org, member.id]));
+  });
+
+  it("EML-03: edit never counts without read: custom roles narrow by view and edit; shares count only under record_sharing", async () => {
+    const boss = await createUser("eml-cr-owner");
+    const o = await createOrg(boss.id, "עסק תפקידי אימייל");
+    const ownOnly = await addMember(o, boss.id, "member", "eml-cr-own");
+    const blind = await addMember(o, boss.id, "member", "eml-cr-blind");
+    const plain = await addMember(o, boss.id, "member", "eml-cr-plain");
+    const mate = await addMember(o, boss.id, "member", "eml-cr-mate");
+    await asAdmin(async (q) => {
+      await q(`update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{"custom_roles": true, "record_sharing": true, "email_inbound": true}' where organization_id = $1`, [o]);
+      const team = (await q<{ id: string }>("insert into public.teams (organization_id, name) values ($1, 'צוות') returning id", [o])).rows[0].id;
+      await q("insert into public.team_members (organization_id, team_id, user_id) values ($1, $2, $3), ($1, $2, $4), ($1, $2, $5)", [o, team, ownOnly.id, mate.id, plain.id]);
+    });
+    const role = async (name: string, scopes: unknown) =>
+      asUser(boss.id, async (q) => (await q<{ id: string }>("insert into public.custom_roles (organization_id, name, base_role, scopes) values ($1, $2, 'member', $3) returning id", [o, name, JSON.stringify(scopes)])).rows[0].id);
+    const assign = (user: U, r: string) => asUser(boss.id, (q) => q("select public.set_member_custom_role($1, $2, $3)", [o, user.id, r]));
+    await assign(ownOnly, await role("רואה רק את שלו", { lead: { view: "own", edit: "team" } }));
+    await assign(blind, await role("לא רואה לידים", { lead: { view: "none", edit: "all" } }));
+    const teamOf = async (user: U) => asAdmin(async (q) => (await q<{ t: string }>("select team_id as t from public.team_members where organization_id = $1 and user_id = $2", [o, user.id])).rows[0].t);
+    const team = await teamOf(mate);
+    const lead = async (who: U, email: string) => {
+      const id = await insertLead(who.id, o, { full_name: email, email });
+      await asAdmin((q) => q("update public.leads set team_id = $2 where id = $1", [id, team]));
+      return id;
+    };
+    const mateLead = await lead(mate, "mate@cr.example");
+    const ownLead = await lead(ownOnly, "self@cr.example");
+    const blindLead = await asAdmin(async (q) => (await q<{ id: string }>("insert into public.leads (organization_id, status_id, full_name, email, owner_id) select $1, s.id, 'עיוור', 'blind@cr.example', $2 from public.lead_statuses s where s.organization_id = $1 and s.kind = 'open' order by s.is_default desc limit 1 returning id", [o, blind.id])).rows[0].id);
+    // an edit share on the teammate's lead: the role's edit scope (team) covers it, its view scope (own) does not
+    await asAdmin((q) => q("insert into public.record_shares (organization_id, lead_id, user_id, level) values ($1, $2, $3, 'edit')", [o, mateLead, ownOnly.id]));
+    const send = async (user: U, to: string[]) => {
+      const local = (await bcc(user, o)).local_part as string;
+      return inbound(local, { id: mid(), from: { address: user.email }, to, subject: "שלום", text: "x" });
+    };
+    const logged = (id: string) => asAdmin((q) => count(q, "select 1 from public.activities where lead_id = $1 and type = 'email' and metadata ->> 'kind' = 'email_bcc'", [id]));
+    // view own, edit team: its own lead yes, the teammate's (edit share, team edit scope, but no view) never
+    expect(await send(ownOnly, ["self@cr.example", "mate@cr.example"])).toEqual({ status: "stored", entries: 1 });
+    expect(await logged(ownLead)).toBe(1);
+    expect(await logged(mateLead)).toBe(0);
+    // view none: not even a lead the person owns
+    expect(await send(blind, ["blind@cr.example"])).toEqual({ status: "ignored" });
+    expect(await logged(blindLead)).toBe(0);
+    // a plain member with an edit share logs on the shared lead while the plan holds record_sharing ...
+    await asAdmin((q) => q("insert into public.record_shares (organization_id, lead_id, user_id, level) values ($1, $2, $3, 'edit')", [o, mateLead, plain.id]));
+    expect(await send(plain, ["mate@cr.example"])).toEqual({ status: "stored", entries: 1 });
+    expect(await logged(mateLead)).toBe(1);
+    // ... and not once the business dropped to a plan without sharing (the share is kept, but no longer honoured)
+    await asAdmin((q) => q(`update public.subscriptions set feature_overrides = feature_overrides || '{"record_sharing": false}' where organization_id = $1`, [o]));
+    expect(await send(plain, ["mate@cr.example"])).toEqual({ status: "ignored" });
+    expect(await logged(mateLead)).toBe(1);
   });
 
   const sentJob = async (lead: string) => {
