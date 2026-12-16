@@ -3867,7 +3867,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `public.ai_step_record`, `app.automation_condition_item`, `app.automation_conditions_match`, `app.automation_condition_item_ok` and
   `app.automations_conditions_check` were last redefined in 021488. Tests 64 and 88 end with `_ai_tag_answered_answers.sql`.
   Accepted (review): platform automation templates are not judged by the placement rule.
-- Custom field conditions (AUT-15, owner (721); migration 021513; an independent review): an automation condition leaf may name a
+- Custom field conditions (AUT-15, owner (721); migration 021513, applied by the lead in two statement-boundary parts and md5 checked (11 functions) 16 December 2026; an independent review): an automation condition leaf may name a
   custom field `{field: "cf:<key>", op, value?, on?}` of the rule's record or a linked one (top level, "or" groups, branches,
   until-waits). Operators per type are one closed list, `app.automation_cf_kind` / `app.automation_cf_ops` = `CF_CONDITION_KINDS` /
   `CF_CONDITION_OPS` (`src/features/automations/cf-conditions.ts`; test 487 compares them): choice (select, status) eq/neq/empty/
