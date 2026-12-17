@@ -359,6 +359,16 @@ describe("conversation inbox (MSG-07)", () => {
     );
     expect(moved.conversations).toBe(1);
     expect(await assignee(c)).toBe(admin.id);
+    // the new owner is told even when only conversations moved, and the body names them
+    const notice = await asAdmin(async (q) =>
+      (
+        await q<{ body: string }>(
+          "select body from public.notifications where organization_id = $1 and user_id = $2 and type = 'assigned' and title like 'הועברו אליכם רשומות של %' order by created_at desc limit 1",
+          [org, admin.id],
+        )
+      ).rows[0],
+    );
+    expect(notice?.body).toBe("0 לידים, 0 אנשי קשר, 0 חברות, 0 עסקאות, 0 משימות, 0 פגישות, 0 הצעות מחיר ו-0 הזמנות. שיחות בתיבה: 1.");
   });
 
   it("RVW-205: a merge into a converted lead folds the duplicate's state into the contact, not the hidden lead", async () => {

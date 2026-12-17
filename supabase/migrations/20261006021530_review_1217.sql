@@ -4,7 +4,16 @@
 -- RVW-204: a conversation assigned to a member who is suspended or becomes a viewer is no longer assigned to them
 --   (trigger memberships_conversation_assignee_off, as memberships_business_page_owner_off), and public.transfer_records
 --   (020875's body) also moves conversation_states.assigned_to from the person to the new owner, only where the new owner
---   may take that conversation (app.conversation_assignee_ok); others stay as they were. It answers 'conversations'.
+--   may take that conversation (app.conversation_assignee_ok); others stay as they were. It answers 'conversations', and
+--   the new owner's notice names them (" שיחות בתיבה: N." after the counts, only when N > 0) and is sent for them alone too.
+--   Accepted (review):
+--   * suspending a person BEFORE the handover clears their conversations to "unassigned" (the trigger runs first), so a
+--     handover after it has none to move; hand over first, then suspend, to keep them assigned;
+--   * transfer_records and the trigger update state rows without app.conversation_lock, so a rare 40P01 with a message
+--     insert or a merge fold on the same row is possible (the message side swallows it with a warning; the transfer
+--     answers an error and can be retried);
+--   * the two clearings and the handover's move write no audit entry and send no "assigned to you" notice (the triggers
+--     judge only a person's write), and a conversation on a record the new owner cannot read stays with the old owner.
 -- RVW-205: app.merge_conversation_state (021495's body): when the kept lead is converted, the duplicate's state is folded
 --   into the converted contact's row (as 021494 did for the messages), never into the hidden lead row.
 -- RVW-212: (a) app.whatsapp_balances' floor `balance_agorot >= -500` must equal -app.whatsapp_service_overdraft(); a comment
@@ -99,12 +108,15 @@ begin
   perform set_config('app.automation_running', 'off', true);
 
   select coalesce(nullif(p.full_name, ''), p.email) into v_from_name from public.profiles p where p.id = p_from;
-  if v_leads + v_contacts + v_companies + v_deals + v_tasks + v_meetings + v_quotes + v_orders > 0
+  -- RVW-204: the conversations count too, and are named in the body only when there are any (notification-text.ts
+  -- reads the optional ending)
+  if v_leads + v_contacts + v_companies + v_deals + v_tasks + v_meetings + v_quotes + v_orders + v_conversations > 0
      and p_to is distinct from auth.uid() then
     insert into public.notifications (organization_id, user_id, type, title, body)
     values (p_org, p_to, 'assigned', 'הועברו אליכם רשומות של ' || coalesce(v_from_name, 'משתמש'),
             format('%s לידים, %s אנשי קשר, %s חברות, %s עסקאות, %s משימות, %s פגישות, %s הצעות מחיר ו-%s הזמנות.',
-                   v_leads, v_contacts, v_companies, v_deals, v_tasks, v_meetings, v_quotes, v_orders));
+                   v_leads, v_contacts, v_companies, v_deals, v_tasks, v_meetings, v_quotes, v_orders)
+            || case when v_conversations > 0 then format(' שיחות בתיבה: %s.', v_conversations) else '' end);
   end if;
 
   return jsonb_build_object('leads', v_leads, 'contacts', v_contacts, 'companies', v_companies, 'deals', v_deals,
