@@ -276,7 +276,7 @@ and build this CRM here instead. The old code is preserved on the branch
   pasted). The two worker functions and 17 helpers are pinned by md5 in test 456; a change needs a fresh review. Tests 64 and 88 end
   with `_outgoing_webhooks.sql`. The advisor's findings on the five staff definers and the app tables `webhook_secrets`,
   `webhook_events`, `webhook_drain_turns`, `webhook_backlog_notices` are expected.
-  AUT-09 (owner (779) א; migrations 021520 and 021521 (validates the four delivery constraints); an independent review and two delta
+  AUT-09 (owner (779) א; migrations 021520 (applied by the lead in four statement-boundary parts) and 021521 (validates the four delivery constraints), md5 checked (7 functions) 17 December 2026; an independent review and two delta
   reviews): automation step `call_webhook` {webhook_id} on every rule type sends to ONE existing live destination of the business under
   API-04's rules, through `app.webhook_enqueue` (event `automation.step`, source `automation`, `public.webhook_deliveries.automation_id`
   / `run_id`, composite FKs set null; never through the fan-out, so no other subscriber gets it); no new job kind and no new
