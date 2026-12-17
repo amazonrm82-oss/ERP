@@ -776,7 +776,7 @@ and build this CRM here instead. The old code is preserved on the branch
    (021508; test 473's pin changed) answers `optouts`. Test 484. The advisor's findings on the four new app tables are expected.
    Tests 64 and 88 end with `_whatsapp_answers_774_777.sql`, `_whatsapp_unknown_optout.sql`.
    In use (CAP-14 / EML-03 / EML-04 inbound email, owner (524) ב, wave 3 use (2); CAP-14 approved 16 December 2026, answers (783) א,
-   (784) א and (785) א; migrations 021515 (applied by the lead in five statement-boundary parts), 021516 (validates forms_kind_check), md5 checked (28 functions) 16 December 2026, and 021517 (to paste by hand); an independent review and
+   (784) א and (785) א; migrations 021515 (applied by the lead in five statement-boundary parts), 021516 (validates forms_kind_check), md5 checked (28 functions) 16 December 2026, and 021517 (pasted by hand by the owner, md5 checked 17 December 2026); an independent review and
    three delta reviews): one webhook per provider (`src/features/inbound-email/webhook-server.ts`, route `POST /api/email/inbound/<provider>`,
    exact public pattern in proxy.ts, OPS-02 list): 404 unless <provider> is `INBOUND_EMAIL_PROVIDER` (fake only; refused on a Vercel
    production or preview deployment), 413 over 1 MB, and 401 before the body is parsed, logged or the database reached unless the
@@ -4269,7 +4269,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   issued invoices as paid (pending apart); unit prices in `app.platform_unit_prices`, set only by the platform owner
   (`public.platform_set_unit_price`, logged), a missing price is named and sorted last. Index `messages_whatsapp_sent_idx`. Perf test 442.
   The advisor's findings on the six definers and the three app tables are expected.
-- Product usage (OPS-11, owner (530) א, (786) ב, (787) ב; migrations 021518 (applied by the lead in three statement-boundary parts, md5 checked (7 functions) 16 December 2026) and 021519 (to paste by hand); an independent review and two
+- Product usage (OPS-11, owner (530) א, (786) ב, (787) ב; migrations 021518 (applied by the lead in three statement-boundary parts, md5 checked (7 functions) 16 December 2026) and 021519 (pasted by hand by the owner, md5 checked 17 December 2026); an independent review and two
   delta reviews): daily counts per business and capability, kept in our own database only (no analytics vendor, no client writes, no
   public route, no service key, never locked by plan). The closed list `app.product_usage_keys()` = `PRODUCT_USAGE_KEYS`
   (`src/features/platform/product-usage.ts`; the unit test reads the migration): a new key goes there, into one branch of
