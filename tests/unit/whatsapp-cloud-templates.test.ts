@@ -31,6 +31,10 @@ describe("WA-04 template rules (= app.whatsapp_template_variables, shared fixtur
   it("fills from the last number down, like the database", () => {
     expect(fillCloudTemplate("שלום {{1}}, {{2}} ו-{{1}}", ["דנה", "מחר"])).toBe("שלום דנה, מחר ו-דנה");
     expect(fillCloudTemplate("{{1}} {{11}}", Array.from({ length: 11 }, (_, i) => `v${i + 1}`))).toBe("v1 v11");
+    // RVW-212: one pass, a value is never expanded again
+    expect(fillCloudTemplate("{{1}} {{2}}", ["{{2}}", "x"])).toBe("{{2}} x");
+    expect(fillCloudTemplate("{{2}} {{1}}", ["a{{1}}", "{{1}}b"])).toBe("{{1}}b a{{1}}");
+    expect(fillCloudTemplate("{{3}} {{01}}", ["a"])).toBe("{{3}} {{01}}");
   });
 
   it("free text and the 24-hour window", () => {

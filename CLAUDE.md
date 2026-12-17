@@ -704,7 +704,7 @@ and build this CRM here instead. The old code is preserved on the branch
    an independent review and two delta reviews): the OPS-04 worker (same route and secret) sends WhatsApp through the Cloud adapter
    (`src/features/messaging/providers/whatsapp-cloud.ts`, `MESSAGING_PROVIDER_WHATSAPP=whatsapp_cloud`, fake only through
    `WHATSAPP_PROVIDER`) and calls with the service key only `public.whatsapp_job_compose()` (service_role, the live lease, stamped once
-   per lease) beside `claim_jobs`, `job_message_may_send` and `finish_job`. A person who may write to the record (761 א) sends through
+   per lease) beside `claim_jobs`, `job_message_may_send` and `finish_job`. A person who reads the record and writes in the business (EML-02's card rule, how (761) א is read; RVW-203) sends through
    `public.whatsapp_send` (invoker) over `app.whatsapp_send_enqueue` (definer: the record's rule, its own number, a live verified
    connection with a stored secret, free text only inside the customer's 24-hour window, else an approved template; 60 a person an hour;
    a loaded, priced wallet); the job is `message.send` with ids only, the text and variables kept in `app.whatsapp_sends` (no grants;
@@ -779,7 +779,7 @@ and build this CRM here instead. The old code is preserved on the branch
    `whatsapp_messages_media_file_follow`, `app.whatsapp_media_file_follow`, also from a lead merged into a converted lead). pg_cron
    `crm-whatsapp-media-sweep` (`23 0,1,3-23 * * *`, `app.sweep_whatsapp_media`) ends pending rows whose job ended or died, or older
    than 2 days, as `expired`. `app.job_kinds` and `app.job_payload_ok` were last redefined in 021502 (pins in tests 381, 387, 397).
-   Voice notes and videos are not stored while their types are outside ALLOWED_TYPES (owner question 777). Pinned by md5 in test 482.
+   Audio and video joined the allowed types in 021507 (owner (777) א). Pinned by md5 in test 482.
    The advisor's finding on `app.whatsapp_media` is expected.
    Owner (772) ב (migrations 021504 and 021505 (021505 validates `consent_blocklist_reason`), applied by the lead and md5 checked 15 December 2026; same reviews): an inbound WhatsApp text,
    or a button or list reply, that is an opt-out reply (`app.sms_optout_reply`, the SMS word list, whole message) is judged by
@@ -826,7 +826,9 @@ and build this CRM here instead. The old code is preserved on the branch
    migration changes it; off = dropped and counted `intake_closed`, hint `email_intake:closed`, the screen says "בקרוב"); a new lead
    from any sender through `intake_submit`'s path with the server's form of kind 'email' (source "אימייל"; sender = Reply-To, else
    From); the email is attached to an EXISTING lead or contact only when the sender is proven (aligned AND it is the From: no Reply-To,
-   or a Reply-To equal to From), else intake runs again with no message and that record gets only a bare inquiry entry;
+   or a Reply-To equal to From), else intake runs again with no message and that record gets intake's repeat-inquiry path without the sender's text (the
+   owner's "פנייה חוזרת" notice, a `form_submitted` `repeat` event, the last source moves, a follow-up task while leads are off;
+   what the public form already allows anyone; RVW-206);
    `email_messages.sender_verified` keeps the verdict. `bcc-<hex>` (EML-03, one per active non-viewer member,
    `public.email_bcc_address`): only an aligned email whose From is the person's sign-in address (else `unverified_sender` /
    `refused`, counted), logged as an `email` entry by the person on each matching live lead or contact (To/Cc against leads.email,
@@ -4342,7 +4344,8 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `crm-rotation-waiting`, `crm-response-target` and `crm-computed-fields`, so every minute keeps 3 free starts under test 438's bounds.
   The four share one transaction: a step that would need its own commit (pg_net, a fresh `now()`) never joins; `crm-notifications`,
   `crm-meeting-reminders`, `crm-jobs-wake`, `crm-process-outbox` and `crm-lead-scores` stay their own jobs. The hosted `postgres` role
-  has no statement_timeout (checked 16 December 2026). Test 438 proves each step runs.
+  has no statement_timeout (checked 16 December 2026). Test 438 proves each step runs. Accepted (021514's header): the rotation step
+  runs without `lock_timeout`, and a 55P03 in its fallback updater ends that step for the minute.
 - Platform admin (migration 0013): `app.platform_staff` (owner | support | finance | readonly) and the
   append-only `app.platform_log`, neither exposed by the API. Every `public.platform_*` function starts
   with `app.require_platform(roles)`, which demands the JWT claim `aal = 'aal2'` (Supabase MFA).
@@ -4492,10 +4495,10 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   CI runs `node scripts/audit-check.mjs` (`.github/workflows/ci.yml`): any production npm-audit finding of severity high or critical fails (moderate and low are notes, as `--audit-level=high` was), except the entries of
   `scripts/audit-allowlist.json` (root packages glob and minimatch only, by GHSA id and severity, each bound to exact versioned chains
   through `@sentry/bundler-plugins`, which only `@sentry/nextjs/config` in next.config.ts loads); a new route, version, id, a higher
-  severity, a stale entry, an unreadable range, or a fix that `npm update` can bring fails; the allowlist expires 2026-12-15 (CI fails
-  from 16 December Israel time) until it is checked again.
+  severity, a stale entry, an unreadable range, or a fix that `npm update` can bring fails; the allowlist's expiry is checked only
+  while it holds entries (it is empty since 15 December 2026, so nothing expires).
   Owner (435) א, (436) א (18 November 2026): the audit check fails only when a plain `npm update` brings the fix; a fix only a newer
-  Sentry release brings is a highlighted note in the run summary (`GITHUB_STEP_SUMMARY`), and the 2026-12-15 expiry still fails. Every
+  Sentry release brings is a highlighted note in the run summary (`GITHUB_STEP_SUMMARY`), and a set expiry still fails. Every
   text field sent to Sentry is cut to 200 characters; a Postgres error goes as `SQLSTATE x [hint y]` only (no detail, where or query;
   `databaseErrorSummary`), the stack trace stays. Code rule: an error message our code throws holds no record value or user input, only a
   code, a uuid or a field name (`errorCode()` in `src/lib/db-read.ts`); `tests/unit/error-message-values.test.ts` scans them and lists 11
@@ -4693,7 +4696,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   independent review and a delta review): `public.conversation_states` (one row per lead or contact that has messages; composite FKs
   cascade with the record; `assigned_to` composite FK to memberships, on delete set null of the column; status open|waiting|closed,
   `last_message_at`, `last_direction`, `last_inbound_at`, `channels`) is made and kept by the server from every new `public.messages`
-  row (trigger `messages_conversation_state` → `app.conversation_touch`; it catches EVERY error with one warning, so it never fails a
+  row (trigger `messages_conversation_state` → `app.conversation_touch`; it catches every error but a cancel (57014, accepted, RVW-210) with one warning, so it never fails a
   message write, `app.jobs_record_message` or WA-03 inbound; an inbound message reopens a closed or waiting conversation). Clients read
   it by the record's rule (`app.can_read_activity_subject`, as `messages_select`) and update only `assigned_to` and `status` (column
   grants; `app.can_write`, the read rule and the PRM-03 edit scope through `app.conversation_edit_scope_ok`); no client insert or delete.
@@ -4715,6 +4718,13 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   record type and name (pattern `conversation_assigned` in notification-text.ts) with entity_type `conversation_lead|conversation_contact`
   linking to `/o/[org]/inbox/[kind]/[recordId]`. The kinds constraints were re-added not valid in 021496 and validated in 021497; tests 64
   and 88 end with those two files. Follow-up: an outbound message does not reopen a closed conversation.
+  Since 021525 (weekly review 2026-12-17, RVW-204, RVW-205, RVW-212; an independent review): a member suspended or made a viewer is
+  taken off every conversation assigned to them (trigger `memberships_conversation_assignee_off`); `public.transfer_records` also moves
+  `conversation_states.assigned_to` where the new owner may take it (`app.conversation_assignee_ok`) and answers `conversations`; a
+  lead merge into a converted lead folds the conversation into the contact (`app.merge_conversation_state`);
+  `app.whatsapp_template_fill` fills in one pass (= `fillCloudTemplate()`); `public.whatsapp_job_compose` (test 479's pin changed,
+  reviewed) stamps `charged_at` again after a give-back. All five were last redefined in 021525; tests 64 and 88 end with
+  `_review_1217.sql`. Accepted: suspending before a handover leaves the conversations unassigned; a rare 40P01 with a message insert.
 - WhatsApp wallet (WA-06, owner (750) ב, (751) א; migrations 021492 and 021493 (021493 validates the three billing checks added not
   valid), applied by the lead (021492 in four statement-boundary parts) and md5 checked 15 December 2026; an independent review and two delta reviews; owner questions 754-759 built as (א)): WhatsApp messages a business SENDS (part two;
   no sender yet) are paid from a prepaid wallet in agorot (numeric, 4 places) at a price per Meta category (`app.whatsapp_categories()` =

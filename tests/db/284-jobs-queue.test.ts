@@ -18,7 +18,8 @@ const setKey = (value: string | null) =>
 const REVIEWED_MD5 = {
   // MSG-01 (021151): p_channels, a channel without a provider is not claimed (rechecked: three independent reviews, 3 November 2026)
   // PKG-03 on WhatsApp (owner (773) ג, _punch_card_whatsapp.sql): a message.send claim stamps the channels it was asked for in
-  // app.message_channels_asked (at most once a minute, skip locked); changed, needs a fresh review
+  // app.message_channels_asked (at most once a minute, skip locked); reviewed 15 December 2026
+  // (independent review and delta review of 021500)
   claim_jobs: "93825fd39ab7825324577dc91105f26c",
   // MSG-03 (021152): three optional arguments, the provider's receipt and the message outcome kept on the job
   // (rechecked: three independent reviews, 3 November 2026)
@@ -62,12 +63,12 @@ const REVIEWED_MD5 = {
   // (SMS-06 independent and delta reviews).
   // SMS-06 follow-up item 4 (_sms_packs_followups.sql): one line, rechecked by its writer against 021326's body: the check
   // marks the job sms_metered but no longer clears sms_balance_wait_since (app.sms_balance_charge clears it when the charge is
-  // taken), so the 24 hours of waiting are not started again by a pass the composer then refuses. NEEDS A FRESH INDEPENDENT
-  // REVIEW before merge.
+  // taken), so the 24 hours of waiting are not started again by a pass the composer then refuses. Reviewed 24 November
+  // 2026 (independent review of 021365).
   // WA-03 outbound, owner (768) ב (_whatsapp_outbound.sql): one line, rechecked by its writer against 021365's body: the
   // sending-hours window is also skipped for a WhatsApp free-text reply (app.whatsapp_reply_exempt: a message.send job on
   // channel whatsapp whose send row is free text; the composer judges the 24-hour window again). Rates, consent, the pause and
-  // every other line unchanged. NEEDS A FRESH INDEPENDENT REVIEW before merge.
+  // every other line unchanged. Reviewed 15 December 2026 (independent review and delta reviews of 021498).
   job_message_may_send: "5668b591369bcf9894a6b982ae677abf",
 };
 

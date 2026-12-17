@@ -1262,6 +1262,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       // ADS-02..ADS-04 redefine app.plan_key_defaults(), app.job_kinds(), app.job_payload_ok() and public.log_export() last
       "_ad_platforms.sql",
       "_ad_platforms_validate.sql",
+      // the weekly review of 17 December 2026 redefines public.transfer_records(), app.merge_conversation_state(),
+      // app.whatsapp_template_fill() and public.whatsapp_job_compose() last
+      "_review_1217.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

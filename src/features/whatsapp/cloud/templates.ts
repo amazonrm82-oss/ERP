@@ -69,11 +69,15 @@ export function variableProblem(value: string): "empty" | "too_long" | "line_bre
   return null;
 }
 
-/** A body with its values in place ({{n}} replaced from the last number down, as the database does). */
+/**
+ * A body with its values in place, in one pass (= app.whatsapp_template_fill, RVW-212): a value holding "{{1}}" is never
+ * read as a placeholder again; a number without a value stays as written.
+ */
 export function fillCloudTemplate(body: string, values: readonly string[]): string {
-  let out = body;
-  for (let i = values.length; i >= 1; i -= 1) out = out.split(`{{${i}}}`).join(values[i - 1]);
-  return out;
+  return body.replace(/\{\{([1-9][0-9]{0,5})\}\}/g, (token, n: string) => {
+    const i = Number(n);
+    return i <= values.length ? values[i - 1] : token;
+  });
 }
 
 /** Free text a person sends inside the window: 1..4096 characters after trimming, line breaks kept. */

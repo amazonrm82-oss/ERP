@@ -482,6 +482,9 @@ const RERUN = [
   // ADS-02..ADS-04 redefine app.plan_key_defaults(), app.job_kinds(), app.job_payload_ok() and public.log_export() last
   migrationFile("_ad_platforms.sql"),
   migrationFile("_ad_platforms_validate.sql"),
+  // the weekly review of 17 December 2026 redefines the handover, the inbox's merge fold, the WhatsApp template fill and the
+  // WhatsApp composer last
+  migrationFile("_review_1217.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
