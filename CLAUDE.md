@@ -290,8 +290,9 @@ and build this CRM here instead. The old code is preserved on the branch
   the receiver; the 10,000 cap is probed on the first call and every 500th. `app.run_automation_actions`, `app.automation_actions_ok`
   and `public.webhook_delivery_claim` were last redefined in 021520. The advisor's finding on `app.automation_webhook_cap_notices` is
   expected; its rows are never removed (a hand-pasted delete, follow-up).
-  In use (ADS-02..ADS-06, owner (526) א, (527) ב, (528) ב, (781) א, (791) ב, (792) ב, (793) ג, (794) א; migrations 021522, 021523
-  (validates the provider check) and 021524 (pasted by hand: the purge); an independent review and two delta reviews): the OPS-04
+  In use (ADS-02..ADS-06, owner (526) א, (527) ב, (528) ב, (781) א, (791) ב, (792) ב, (793) ג, (794) א; migrations 021522 (applied by the
+  lead in seven statement-boundary parts), 021523 (validates the provider check), md5 checked (32 functions) 17 December 2026, and
+  021524 (pasted by hand: the purge; waiting for the owner); an independent review and two delta reviews): the OPS-04
   worker (same route and secret) claims `ads.event` (payload `{event_id}`) and `ads.spend` (payload `{pull_id}`) and with the service
   key calls only `public.ad_event_claim()`, `public.ad_event_record()`, `public.ad_spend_claim()` and `public.ad_spend_record()`
   (service_role, the live lease; pinned by md5 in test 489). Plan key `ad_platforms` (pro and up), not in `plans_public` until a real
