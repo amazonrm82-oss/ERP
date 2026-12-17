@@ -1447,6 +1447,35 @@ and build this CRM here instead. The old code is preserved on the branch
   להפיק אותו ידנית" to `notify_user_id` and active owners/admins (`recurring_cycle:closed` tells nobody); a payment link's maker (else
   owners/admins) is told through `app.payment_link_notice`, never for an erased customer, `invoice:payment_changed` or
   `invoice:order_cancelled`. Errors are caught with one warning except 40P01/40001/55P03.
+  In use (SUB-06..SUB-09, owner (780) א and (788) ב, 16 December 2026, wave 3 uses (1) and (2) under (394) א's and (419) א's
+  conditions; migrations 021526-021528, NOT yet applied to the hosted project; independent reviews and delta reviews on the branch):
+  automatic charge of a recurring billing (plan key `recurring_auto_charge`, pro and business; also needs `recurring_billing` and
+  `payments`) against a FAKE clearing provider only (`src/features/payment-links/providers/`, usable in the database only while
+  `app.settings` `recurring_charge_fake` is 'on', never set by a migration; refused on a Vercel production or preview deployment).
+  The OPS-04 worker (same route and secret) claims `recurring.charge` (payload exactly `{charge_id}` or `{setup_id}`, ids only) and
+  calls with the service key only `public.recurring_charge_claim()` and `public.recurring_charge_record()` (service_role, the job's
+  live lease; job row, then charge row, every path; pinned by md5 in test 488, a change needs a fresh review): the charge row's id
+  is the provider's idempotency key; the claim judges everything again and answers the token's INT-02 ciphertext (decrypted in
+  memory, `src/features/recurring-charge/token-crypto.ts`, bound to the business and setup request); a paid charge records ONE
+  confirmed credit payment on the billing's live contact (and its deal) and, when the business asked for one, a tax
+  invoice-receipt naming that payment through SUB-02's server path (`app.recurring_cycle_issue_document`); anything that may have
+  reached the provider without an answer ends `unrecorded`, is never tried again, tells owners and admins once and is closed by
+  hand only (`public.recurring_charge_close`); a declined charge gets a provider's hosted card page (SUB-08) and tries on days 1,
+  3 and 7. The provider's signed webhook (`src/features/recurring-charge/webhook-server.ts`, route
+  `POST /api/payments/<provider>/recurring-webhook`, exact public pattern in proxy.ts, OPS-02 list, in the eslint allow-list) is
+  refused (401) before the database unless the adapter verifies the signature over the exact body, never logs the body, 413 over
+  64 KB, 404 for another provider; a card token is encrypted (INT-02, `PROVIDER_SECRETS_KEY`) and bound with our server's HMAC
+  (`BILLING_METHOD_SIGNING_SECRET`, `app.recurring_token_bound`, text `mexuz-recurring-token|…`) before it reaches the database
+  (no binding = 503); it calls only `public.recurring_charge_webhook()` (service_role; each event once
+  (`app.recurring_charge_webhook_events`), 3,000 a minute (`app.recurring_charge_webhook_minutes`)); `token.saved` keeps a waiting
+  setup's card (last 4 digits and expiry for display only, never a card number) and, (788) ב, charges the open cycle at once after
+  a person's first card page or a SUB-08 page; charge events only note what the provider says about an unrecorded charge. People's
+  calls use their own session (`recurring_charge_setup_begin|set_enabled|close|stop|page_link`). pg_cron
+  `crm-recurring-charge-upkeep` (`app.run_recurring_charge_upkeep`) ends charges whose job died or stalled and, SUB-09, sends the
+  commitment-end, yearly-renewal and card-expiry notices (`org_document_settings.recurring_notice_days`, default 30).
+  `app.plan_key_defaults` and `app.job_kinds` / `app.job_payload_ok` (021522's bodies), `public.plans_public` (021515's body; test
+  344's pin), `app.recurring_billing_make_cycle` and `app.recurring_cycle_issue_document` (021391's bodies) were last redefined in
+  021526-021528. The advisor's findings on the new app tables and the people's definers are expected.
   In use (AUT-14, owner 11 December 2026, answers (700) א, (701) ב, (707) א, (716)-(720); migrations 021483 and 021484, applied by the lead and md5 checked 12 December 2026 (021484
   validates the wait's FK); an independent review and four delta reviews): the OPS-04 worker (same route and secret) claims `ai.step`
   (payload `{automation_id, run_id, step_key, entity_type, record_id}` only; `step_key` = md5 of which of the rule's identical steps it is
