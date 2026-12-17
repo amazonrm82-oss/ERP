@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { GET as openApiRoute } from "@/app/developers/openapi.json/route";
 import { API_CLOSED_LISTS } from "@/features/developers/closed-lists";
 import { API_ERROR_CODES, apiOperations, buildOpenApiDocument, fieldType, sampleRecord, webhookFacts, type HttpMethod } from "@/features/developers/openapi";
-import { WEBHOOK_EVENTS, WEBHOOK_SOURCES } from "@/features/webhooks/model";
+import { AUTOMATION_STEP_EVENT, WEBHOOK_EVENTS, WEBHOOK_SOURCES } from "@/features/webhooks/model";
 import {
   API_CREATE_ONLY_FIELDS,
   API_FILTER_FIELDS,
@@ -228,11 +228,11 @@ describe("API-06: the OpenAPI document equals the API", () => {
   });
 
   it("documents the webhooks: every event, the body with data.source and api_key_id, the rules (owner (650) א)", () => {
-    expect(Object.keys(doc.webhooks)).toEqual([...WEBHOOK_EVENTS]);
+    expect(Object.keys(doc.webhooks)).toEqual([...WEBHOOK_EVENTS, AUTOMATION_STEP_EVENT]);
     const event = doc.components.schemas.WebhookEvent as { properties: Record<string, { enum?: string[]; properties?: Record<string, { enum?: string[] }> }> };
-    expect(event.properties.type.enum).toEqual([...WEBHOOK_EVENTS, "webhook.test"]);
+    expect(event.properties.type.enum).toEqual([...WEBHOOK_EVENTS, AUTOMATION_STEP_EVENT, "webhook.test"]);
     expect(event.properties.data.properties?.source.enum).toEqual([...WEBHOOK_SOURCES]);
-    expect(Object.keys(event.properties.data.properties ?? {})).toEqual(["object", "id", "source", "api_key_id"]);
+    expect(Object.keys(event.properties.data.properties ?? {})).toEqual(["object", "id", "source", "api_key_id", "automation_id", "run_id"]);
     expect(webhookFacts()).toMatchObject({ pendingMax: 10_000, logDays: 90, ports: [443, 8443] });
   });
 

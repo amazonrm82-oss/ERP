@@ -475,6 +475,10 @@ const RERUN = [
   // CAP-14 / EML-03 / EML-04 redefine the form guard, the plan key defaults and the price list last
   migrationFile("_inbound_email.sql"),
   migrationFile("_inbound_email_validate.sql"),
+  // AUT-09 redefines the engine, the steps' shape check and the webhook worker's claim last (the call_webhook step), and
+  // validates the delivery constraints it re-added after it
+  migrationFile("_automation_call_webhook.sql"),
+  migrationFile("_automation_call_webhook_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

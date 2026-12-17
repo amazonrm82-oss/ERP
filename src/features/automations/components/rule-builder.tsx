@@ -12,6 +12,7 @@ import { DOCUMENT_TYPE_LABELS } from "@/features/documents/schema";
 import { automationMissingText } from "@/features/message-templates/card-fields";
 import { messageTemplatesPath } from "@/features/message-templates/paths";
 import { quoteTemplatesPath } from "@/features/quotes/paths";
+import { webhooksPath } from "@/features/webhooks/paths";
 import type { FormState } from "@/lib/action-result";
 import { paths } from "@/lib/paths";
 
@@ -23,13 +24,13 @@ import { watchChoices, watchValues } from "../field-trigger";
 import { SCHEDULE_MINUTES, WEEKDAYS } from "../schedule-trigger";
 import { offeredEmailTemplates } from "../send-email";
 import { offeredSmsTemplates } from "../send-sms";
-import { conditionsPayload, fitConditions, type ConditionItem } from "../conditions";
+import { fitConditions, type ConditionItem } from "../conditions";
 import { actionOffered, actionsFor, DOC_TYPE_TRIGGERS, PREPARE_DOCUMENT_TYPES, TASK_TYPES, TRIGGERS, triggerOffered, type ActionType, type Entity } from "../definitions";
 import type { Lookups } from "../queries";
 import { CHANNEL_CHOICES, isDateSetField, LOCALE_CHOICES, RELATIVE_DATE_MAX_DAYS, setFieldChoices, type SetFieldChoice } from "../set-field";
 
 import { WAIT_MAX, WAIT_UNIT_LABELS, WAIT_UNITS, isBuilderFlowType } from "../flow";
-import { blankAction, draftConditions, draftOf, stepPayload, type Draft } from "../builder-drafts";
+import { blankAction, draftConditions, draftOf, rulePayload, type Draft } from "../builder-drafts";
 import {
   AI_STEP_BUTTON_NOTE,
   AI_STEP_INSTRUCTIONS_MAX,
@@ -136,27 +137,28 @@ export function RuleBuilder({ orgId, lookups, edit, aiDraft }: Props) {
   const updateAction = (index: number, patch: Draft) =>
     setActions((list) => list.map((action, i) => (i === index ? { ...action, ...patch } : action)));
 
-  const payload = JSON.stringify({
-    name,
-    trigger: triggerKey,
-    ...(triggerTo ? { trigger_to: triggerTo } : {}),
-    ...(trigger.number && triggerNumber ? { trigger_number: triggerNumber } : {}),
-    ...(trigger.date
-      ? { trigger_field: dateField, trigger_direction: dateDirection, ...(dateDirection === "on" ? {} : { trigger_days: dateDays }) }
-      : {}),
-    ...(trigger.minAmount && triggerMin.trim() ? { trigger_min: triggerMin } : {}),
-    ...(trigger.overdue ? { trigger_days: overdueDays.trim() || "0" } : {}),
-    ...(trigger.docTypes && docTypes.some((type) => (DOC_TYPE_TRIGGERS[trigger.type] ?? []).includes(type))
-      ? { trigger_doc_types: docTypes.filter((type) => (DOC_TYPE_TRIGGERS[trigger.type] ?? []).includes(type)) }
-      : {}),
-    ...(trigger.anyField ? { trigger_field: dateField, ...(watchValue ? { trigger_value: watchValue } : {}) } : {}),
-    ...(trigger.form && formId ? { trigger_form_id: formId } : {}),
-    ...(trigger.schedule
-      ? { trigger_frequency: frequency, trigger_time: `${hour}:${minute}`, ...(frequency === "weekly" ? { trigger_weekdays: weekdays } : {}) }
-      : {}),
-    conditions: conditionsPayload(conditions),
-    actions: actions.map(stepPayload),
-  });
+  const payload = JSON.stringify(
+    rulePayload({
+      name,
+      triggerKey,
+      triggerTo,
+      triggerNumber,
+      dateField,
+      dateDirection,
+      dateDays,
+      overdueDays,
+      triggerMin,
+      docTypes,
+      watchValue,
+      formId,
+      frequency,
+      hour,
+      minute,
+      weekdays,
+      conditions,
+      actions,
+    }),
+  );
 
   return (
     <form action={formAction} className="space-y-5" noValidate>
@@ -781,6 +783,41 @@ function ActionFields({ manual, orgId, entity, action, index, lookups, selfId, o
           {lookups.aiSensitive ? (
             <p className="text-sm text-ink-soft">מצב רגיש פעיל בעסק, ולכן צעד AI לא שולח שום מידע ל-AI כל עוד המצב פעיל. הריצה תירשם עם הסבר.</p>
           ) : null}
+        </div>
+      );
+    }
+    case "call_webhook": {
+      // AUT-09 (owner (779) א): one of the business's outgoing webhook destinations; API-04 signs, retries and logs it
+      const offered = (lookups.webhooks ?? []).filter((w) => w.isActive || w.id === action.webhook_id);
+      const unknownHeld = action.webhook_id !== "" && !offered.some((w) => w.id === action.webhook_id);
+      return (
+        <div className="space-y-2">
+          {offered.length > 0 || unknownHeld ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <SelectField label={`כתובת webhook (פעולה ${n})`} value={action.webhook_id} onChange={(e) => onChange({ webhook_id: e.target.value })} controlSize="sm">
+                <option value="">בחירה</option>
+                {offered.map((hook) => (
+                  <option key={hook.id} value={hook.id}>
+                    {hook.isActive ? hook.name : `${hook.name} (כבויה)`}
+                  </option>
+                ))}
+                {unknownHeld ? <option value={action.webhook_id}>הכתובת השמורה בכלל</option> : null}
+              </SelectField>
+            </div>
+          ) : (
+            <p className="text-sm text-ink-soft">
+              אין עדיין כתובת webhook פעילה בעסק.{" "}
+              <TextLink href={webhooksPath(orgId)} target="_blank" className="font-medium">
+                להגדרות ה-Webhooks
+                <span className="sr-only"> (נפתח בחלון חדש)</span>
+              </TextLink>{" "}
+              אחרי שמוסיפים, מרעננים את הדף ובוחרים כתובת.
+            </p>
+          )}
+          <p className="text-sm text-ink-soft">
+            נשלחת בקשה חתומה לכתובת שנבחרה, עם מזהים בלבד: הרשומה, האוטומציה וההרצה. אם הכתובת לא עונה, מנסים שוב לפי כללי ה-Webhooks, והמשלוח
+            מופיע ביומן המשלוחים. כתובת כבויה או שנמחקה לא מקבלת כלום.
+          </p>
         </div>
       );
     }

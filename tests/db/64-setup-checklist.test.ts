@@ -1255,6 +1255,10 @@ describe("setup checklist and sample data (USR-04)", () => {
       // validate the forms kind check after it
       "_inbound_email.sql",
       "_inbound_email_validate.sql",
+      // AUT-09 redefines app.run_automation_actions(), app.automation_actions_ok() and public.webhook_delivery_claim() last
+      // (the call_webhook step), and validates the delivery constraints it re-added after it
+      "_automation_call_webhook.sql",
+      "_automation_call_webhook_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

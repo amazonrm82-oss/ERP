@@ -560,6 +560,12 @@ export function DeveloperDocs({
                 <Td className="min-w-48">{entry.text}</Td>
               </Tr>
             ))}
+            <Tr>
+              <Td>
+                <Ltr>{webhooks.automationStep.event}</Ltr>
+              </Td>
+              <Td className="min-w-48">{webhooks.automationStep.text}</Td>
+            </Tr>
           </tbody>
         </Table>
         <p>

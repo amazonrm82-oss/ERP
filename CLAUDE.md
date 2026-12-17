@@ -276,6 +276,20 @@ and build this CRM here instead. The old code is preserved on the branch
   pasted). The two worker functions and 17 helpers are pinned by md5 in test 456; a change needs a fresh review. Tests 64 and 88 end
   with `_outgoing_webhooks.sql`. The advisor's findings on the five staff definers and the app tables `webhook_secrets`,
   `webhook_events`, `webhook_drain_turns`, `webhook_backlog_notices` are expected.
+  AUT-09 (owner (779) א; migrations 021520 and 021521 (validates the four delivery constraints); an independent review and two delta
+  reviews): automation step `call_webhook` {webhook_id} on every rule type sends to ONE existing live destination of the business under
+  API-04's rules, through `app.webhook_enqueue` (event `automation.step`, source `automation`, `public.webhook_deliveries.automation_id`
+  / `run_id`, composite FKs set null; never through the fan-out, so no other subscriber gets it); no new job kind and no new
+  service-key function (the worker's `public.webhook_delivery_claim`, test 456's pin changed, cancels a delivery whose rule or run is
+  gone, `automation_gone`). Only owners/admins add the step, and on a rule holding it change its trigger, conditions, switch-on or
+  steps (a PRM-01 grantee may rename, switch off or remove webhook steps; `automations_call_webhook_check`, hints
+  `automation:webhook_admin|webhook|webhook_restore`, `feature:api_access`). At run time `app.automation_call_webhook` refuses a gone or
+  switched-off destination, an unwritable business or a missing key (the step fails, AUT-06 retries); a per rule and record try-lock,
+  an untried queued delivery of the same rule, record and destination (ok with a warning, nothing queued) and 10 deliveries of the rule
+  for the record an hour (ok with a warning, one notice a rule and business day, `app.automation_webhook_cap_notices`) break loops with
+  the receiver; the 10,000 cap is probed on the first call and every 500th. `app.run_automation_actions`, `app.automation_actions_ok`
+  and `public.webhook_delivery_claim` were last redefined in 021520. The advisor's finding on `app.automation_webhook_cap_notices` is
+  expected; its rows are never removed (a hand-pasted delete, follow-up).
   API-06 (owner (637) א, (646) א, (647) ב, (648) א; no migration): the public page `/developers` and `/developers/openapi.json` (exact
   public paths in proxy.ts; indexed and in the sitemap; follows the reader's theme like the help center), generated from the API's own
   field lists (`src/features/developers/openapi.ts`); `tests/unit/developers-openapi.test.ts` fails when the spec and the routes,

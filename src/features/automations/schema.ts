@@ -113,6 +113,8 @@ const actionSchema = z.discriminatedUnion("type", [
     target: z.string().min(1, { error: "יש לבחור איפה לשמור את התוצאה." }).max(60),
     instructions: z.string().max(AI_STEP_INSTRUCTIONS_MAX * 2, { error: "ההנחיה ארוכה מדי." }).optional(),
   }),
+  // AUT-09: one of the business's outgoing webhook destinations (checked against the business's live ones in toDbRule)
+  z.object({ type: z.literal("call_webhook"), webhook_id: z.guid({ error: "יש לבחור כתובת webhook." }) }),
   // AUT-12: another rule of the business, of the same record type (checked against the business's rules in toDbRule)
   z.object({ type: z.literal("run_automation"), automation_id: z.guid({ error: "יש לבחור אוטומציה להפעלה." }) }),
   // AUT-10: waits and branches (the shape of the whole list is checked in toDbRule, flowProblem())
