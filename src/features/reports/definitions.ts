@@ -16,7 +16,7 @@ export type ReportDefinition = {
   costs?: true;
   // QUO-17: a report of a plan capability, shown, opened and exported only while the business has it (SEG-03: campaign_costs;
   // PKG-07: punch_cards)
-  feature?: "quotes" | "campaign_costs" | "punch_cards" | "recurring_billing";
+  feature?: "quotes" | "campaign_costs" | "punch_cards" | "recurring_billing" | "ad_platforms";
   // BAL-03: shown, opened and exported only by those who open a customer's ledger (BAL-01: owners, admins, managers and
   // holders of record_payments) with the balances, documents and payments keys; the SQL answers {allowed: false} to others
   balances?: true;
@@ -26,6 +26,9 @@ export type ReportDefinition = {
   // PKG-07 (owner (118) ב): shown, opened and exported only by owners, admins and managers by role (reportForManagers);
   // the SQL answers {allowed: false} and log_export refuses it for anyone else
   managers?: true;
+  // ADS-06: shown, opened and exported only by owners and admins (app.is_admin); the SQL answers {allowed: false} and
+  // log_export refuses it for anyone else
+  admins?: true;
   // LEAD-08: a report about one module only, left out of the index while the business has that module switched off
   module?: "leads";
 };
@@ -56,6 +59,16 @@ export const REPORTS: ReportDefinition[] = [
     filters: ["period"],
     // owner (61) ב: the plans that hold lead_distribution
     feature: "campaign_costs",
+  },
+  // ADS-04 / ADS-06 (owner (527) ב: the plans that hold ad_platforms): lead quality by campaign and ad, with the pulled spend
+  {
+    key: "ad_performance",
+    title: "פרסום ואיכות לידים",
+    description: "לכל קמפיין ומודעה: כמה לידים, כמה רלוונטיים, כמה נסגרו ובכמה כסף, ועם חשבון מחובר גם עלות לליד, לליד רלוונטי ולעסקה.",
+    filters: ["period"],
+    feature: "ad_platforms",
+    admins: true,
+    module: "leads",
   },
   // RPT-01
   { key: "products", title: "הכנסה לפי מוצר", description: "מה נמכר בעסקאות שנסגרו: כמות, מספר עסקאות וסכום לכל מוצר.", filters: ["period", "owner", "pipeline"] },
@@ -184,6 +197,8 @@ export function reportTexts(report: ReportDefinition, terms: OrgTerms = DEFAULT_
 
 /** PKG-07: a report marked `managers` is for owners, admins and managers by role only (app.membership_role in the SQL). */
 export function reportRoleAllows(report: ReportDefinition, role: string | null | undefined): boolean {
+  // ADS-06: owners and admins only
+  if (report.admins) return role === "owner" || role === "admin";
   return !report.managers || role === "owner" || role === "admin" || role === "manager";
 }
 

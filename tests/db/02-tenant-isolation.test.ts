@@ -219,6 +219,9 @@ describe("tenant isolation", () => {
       ]);
       // SEG-03: a campaign cost of A
       await q("insert into public.campaign_costs (organization_id, campaign, month, amount_agorot) values ($1, 'קמפיין של א', '2026-10-01', 50000)", [orgA]);
+      // ADS-02 .. ADS-04: A's switches (off) and a mapping
+      await q("insert into public.ad_platform_settings (organization_id) values ($1)", [orgA]);
+      await q("insert into public.ad_event_mappings (organization_id, platform, trigger_kind, event_name) values ($1, 'meta', 'deal_won', 'Converted')", [orgA]);
       // BIZ-02: a's business card (its form is made by the card's trigger)
       await q("insert into public.business_cards (organization_id, user_id, job_title) values ($1, $2, 'יועץ')", [orgA, a.id]);
       // BIZ-01: A's business page (its form is made by the page's trigger)
@@ -287,6 +290,10 @@ describe("tenant isolation", () => {
         [orgA, ids.productA],
       );
     });
+    // ADS-04: a pulled spend row of A (server-written)
+    await asAdmin((q) =>
+      q("insert into public.ad_spend_days (organization_id, platform, day, campaign_ref, campaign_name, cost_agorot) values ($1, 'meta', current_date, 'fbc-1', 'קמפיין של א', 5000)", [orgA]),
+    );
     // PRM-01: a member of org A with an extra permission
     const helper = await createUser("alice-helper");
     await asAdmin(async (q) => {
@@ -693,6 +700,10 @@ describe("tenant isolation", () => {
     "integrations",
     // INT-03: the connection's sync log (its "created" line is written by the trigger when A's connection is made)
     "integration_events",
+    // ADS-02 .. ADS-04
+    "ad_platform_settings",
+    "ad_event_mappings",
+    "ad_spend_days",
     // PRV-05: the record view log
     "record_views",
     // CAP-11
@@ -1014,6 +1025,9 @@ describe("tenant isolation", () => {
       integrations: "name = name",
       // no client write grant at all (definer triggers write): a permission error is the expected outcome
       integration_events: "hits = hits",
+      ad_platform_settings: "spend_on = spend_on",
+      ad_event_mappings: "event_name = event_name",
+      ad_spend_days: "cost_agorot = cost_agorot",
       record_views: "views = views",
       meta_lead_forms: "name = name",
       goals: "target = target",
@@ -1256,6 +1270,9 @@ describe("tenant isolation", () => {
       ["insert into public.site_widgets (organization_id, name) values ($1, 'x')", [orgA]],
       ["insert into public.integrations (organization_id, provider, external_id, name) values ($1, 'meta_lead_ads', '777000999', 'x')", [orgA]],
       ["insert into public.integration_events (organization_id, integration_id, connection_id, provider, kind, day) values ($1, $2, $2, 'meta_lead_ads', 'created', current_date)", [orgA, ids.integrationA]],
+      ["insert into public.ad_platform_settings (organization_id) values ($1)", [orgA]],
+      ["insert into public.ad_event_mappings (organization_id, platform, trigger_kind, event_name) values ($1, 'google', 'deal_won', 'Purchase')", [orgA]],
+      ["insert into public.ad_spend_days (organization_id, platform, day, campaign_ref, campaign_name, cost_agorot) values ($1, 'meta', current_date, 'x1', 'x', 1)", [orgA]],
       ["insert into public.record_views (organization_id, user_id, entity_type, entity_id, kind, hour) values ($1, $2, 'lead', $3, 'card', now())", [orgA, a.id, ids.leadA]],
       ["insert into public.meta_lead_forms (organization_id, integration_id, meta_form_id, name) values ($1, $2, '555000999', 'x')", [orgA, ids.integrationA]],
       ["insert into public.goals (organization_id, scope, period, period_start, metric, target) values ($1, 'org', 'month', '2026-11-01', 'won_deals', 1)", [orgA]],
@@ -1441,6 +1458,9 @@ describe("tenant isolation", () => {
       ["site_widgets", "name = 'HACKED'", "name = 'HACKED'"],
       ["integrations", "name = 'HACKED'", "name = 'HACKED'"],
       ["integration_events", "hits = 777", "hits = 777"],
+      ["ad_platform_settings", "spend_on = true", "spend_on"],
+      ["ad_event_mappings", "event_name = 'HACKED'", "event_name = 'HACKED'"],
+      ["ad_spend_days", "cost_agorot = 777", "cost_agorot = 777"],
       ["record_views", "views = 777", "views = 777"],
       ["meta_lead_forms", "name = 'HACKED'", "name = 'HACKED'"],
       ["task_checklist_items", "done = true", "done"],

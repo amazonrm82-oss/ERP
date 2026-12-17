@@ -64,7 +64,7 @@ describe("module switches (LEAD-08)", () => {
   });
 
   it("the leads-only reports are marked, so the index can leave them out", () => {
-    expect(REPORTS.filter((r) => r.module === "leads").map((r) => r.key)).toEqual(["sources", "response"]);
+    expect(REPORTS.filter((r) => r.module === "leads").map((r) => r.key)).toEqual(["sources", "response", "ad_performance"]);
   });
 
   it("a leads import refused while leads are off is explained in Hebrew (part b)", () => {

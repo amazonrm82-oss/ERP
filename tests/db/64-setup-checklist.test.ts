@@ -1259,6 +1259,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       // (the call_webhook step), and validates the delivery constraints it re-added after it
       "_automation_call_webhook.sql",
       "_automation_call_webhook_validate.sql",
+      // ADS-02..ADS-04 redefine app.plan_key_defaults(), app.job_kinds(), app.job_payload_ok() and public.log_export() last
+      "_ad_platforms.sql",
+      "_ad_platforms_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

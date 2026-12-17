@@ -568,6 +568,52 @@ export type SegmentInsert = {
 };
 
 // SEG-03: a campaign cost entered by hand (a source and/or a campaign name, a month's first day, agorot in ILS)
+// ADS-02 .. ADS-04 (migration ad_platforms): the business's two switches (off by default; owners/admins write)
+export type AdPlatformSettingsRow = {
+  id: string;
+  organization_id: string;
+  conversions_on: boolean;
+  spend_on: boolean;
+  relevant_status_ids: string[];
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type AdPlatformSettingsWrite = { conversions_on?: boolean; spend_on?: boolean; relevant_status_ids?: string[] };
+
+// ADS-02/03/05: which move sends which event to which platform (owners/admins write; platform, kind and target insert-only)
+export type AdEventMappingRow = {
+  id: string;
+  organization_id: string;
+  platform: string;
+  trigger_kind: string;
+  status_id: string | null;
+  stage_id: string | null;
+  event_name: string;
+  is_active: boolean;
+  created_by: string | null;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+// ADS-04: the pulled spend per platform, campaign and day (server-written; read by those who may view costs)
+export type AdSpendDayRow = {
+  id: string;
+  organization_id: string;
+  platform: string;
+  integration_id: string | null;
+  account_ref: string | null;
+  day: string;
+  campaign_ref: string;
+  campaign_name: string;
+  cost_agorot: number;
+  currency: string;
+  created_at: string;
+  updated_at: string;
+};
+
 export type CampaignCostRow = {
   id: string;
   organization_id: string;
@@ -5162,6 +5208,13 @@ export type Database = {
       // LIB-01: the content library (kind is set on insert only)
       library_categories: Table<LibraryCategoryRow, LibraryCategoryWrite & { organization_id: string; name: string }, LibraryCategoryWrite>;
       library_items: Table<LibraryItemRow, LibraryItemWrite & { organization_id: string; kind: LibraryItemKind; title: string }, LibraryItemWrite>;
+      ad_platform_settings: Table<AdPlatformSettingsRow, AdPlatformSettingsWrite & { organization_id: string }, AdPlatformSettingsWrite>;
+      ad_event_mappings: Table<
+        AdEventMappingRow,
+        { organization_id: string; platform: string; trigger_kind: string; status_id?: string | null; stage_id?: string | null; event_name: string; is_active?: boolean },
+        { event_name?: string; is_active?: boolean }
+      >;
+      ad_spend_days: ReadOnlyTable<AdSpendDayRow>;
       campaign_costs: Table<CampaignCostRow, CampaignCostWrite & { organization_id: string; month: string; amount_agorot: number; currency?: string }, CampaignCostWrite>;
       // BIZ-02: column grants (token is made by the database; the form by the card's trigger)
       business_cards: Table<BusinessCardRow, BusinessCardWrite & { organization_id: string; user_id: string }, BusinessCardWrite>;
@@ -5696,6 +5749,16 @@ export type Database = {
         Args: { p_job: string; p_lease: string; p_outcome: string; p_size?: number; p_mime?: string; p_code?: string };
         Returns: Json;
       };
+      // ADS-02 .. ADS-04 (owner (781) א): the worker's calls (service_role, the live lease), the settings screen's counts and
+      // the report
+      ad_event_claim: { Args: { p_job: string; p_lease: string }; Returns: Json };
+      ad_event_record: { Args: { p_job: string; p_lease: string; p_outcome: string; p_code?: string }; Returns: Json };
+      ad_spend_claim: { Args: { p_job: string; p_lease: string }; Returns: Json };
+      ad_spend_record: { Args: { p_job: string; p_lease: string; p_outcome: string; p_rows?: Json; p_code?: string }; Returns: Json };
+      ad_platform_summary: { Args: { p_org: string }; Returns: Json };
+      ad_account_connect_try: { Args: { p_org: string }; Returns: undefined };
+      ad_accounts_taken: { Args: { p_org: string }; Returns: string[] };
+      report_ad_performance: { Args: { p_org: string; p_from: string; p_to: string }; Returns: Json };
       whatsapp_send_ready: { Args: { p_org: string }; Returns: Json };
       // SPD-07: the site widget's display settings and its short form (service_role only)
       site_widget_public: { Args: { p_token: string; p_ip_hash?: string | null }; Returns: Json };

@@ -479,6 +479,9 @@ const RERUN = [
   // validates the delivery constraints it re-added after it
   migrationFile("_automation_call_webhook.sql"),
   migrationFile("_automation_call_webhook_validate.sql"),
+  // ADS-02..ADS-04 redefine app.plan_key_defaults(), app.job_kinds(), app.job_payload_ok() and public.log_export() last
+  migrationFile("_ad_platforms.sql"),
+  migrationFile("_ad_platforms_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

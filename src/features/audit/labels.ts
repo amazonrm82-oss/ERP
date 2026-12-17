@@ -45,6 +45,8 @@ export const ENTITY_LABELS: Record<string, string> = {
   segments: "סגמנט",
   // SEG-03
   campaign_costs: "עלות קמפיין",
+  ad_platform_settings: "הגדרות פלטפורמות פרסום",
+  ad_event_mappings: "מיפוי אירוע פרסום",
   // LIB-01
   library_categories: "קטגוריה בספריית התוכן",
   library_items: "פריט בספריית התוכן",
@@ -317,6 +319,12 @@ export const HIDDEN_FIELDS = new Set(["id", "organization_id", "created_at", "cr
   "person_scheduled_at"]);
 
 export const FIELD_LABELS: Record<string, string> = {
+  // ADS-02..ADS-05
+  conversions_on: "שליחת אירועי המרה",
+  spend_on: "משיכת הוצאות פרסום",
+  trigger_kind: "מתי נשלח",
+  event_name: "שם האירוע",
+  platform: "פלטפורמה",
   // MSG-02 (owner (90) ג: a template's type change is recorded and shown)
   message_type: "סוג ההודעה",
   channel: "ערוץ",

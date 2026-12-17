@@ -290,6 +290,25 @@ and build this CRM here instead. The old code is preserved on the branch
   the receiver; the 10,000 cap is probed on the first call and every 500th. `app.run_automation_actions`, `app.automation_actions_ok`
   and `public.webhook_delivery_claim` were last redefined in 021520. The advisor's finding on `app.automation_webhook_cap_notices` is
   expected; its rows are never removed (a hand-pasted delete, follow-up).
+  In use (ADS-02..ADS-06, owner (526) א, (527) ב, (528) ב, (781) א, (791) ב, (792) ב, (793) ג, (794) א; migrations 021522, 021523
+  (validates the provider check) and 021524 (pasted by hand: the purge); an independent review and two delta reviews): the OPS-04
+  worker (same route and secret) claims `ads.event` (payload `{event_id}`) and `ads.spend` (payload `{pull_id}`) and with the service
+  key calls only `public.ad_event_claim()`, `public.ad_event_record()`, `public.ad_spend_claim()` and `public.ad_spend_record()`
+  (service_role, the live lease; pinned by md5 in test 489). Plan key `ad_platforms` (pro and up), not in `plans_public` until a real
+  provider. Connections `meta_ads` / `google_ads` in `public.integrations` (token sealed through INT-02, opened in memory by
+  `src/features/ad-platforms/token-server.ts`); one VERIFIED live connection per account across businesses (`verified_at` set only by a
+  successful worker call; hint `ads:account_taken`). `public.ad_platform_settings` (switches off by default; `relevant_status_ids`,
+  owner (793) ג) and `public.ad_event_mappings` (status, stage, disqualified or won to an event name). `app.ad_events` (no grants; one
+  event per business, platform, target and record) is queued by AFTER triggers on leads and deals only while the key, the switch, a
+  usable account and an active mapping hold; Meta only with `meta_lead_id`, Google only with `gclid`; (791) ב only that identifier,
+  never an email or phone, not even hashed; (792) ב only with a recorded marketing grant of the same person, refused when any address
+  is suppressed or blocked; nothing while PRV-05 sensitive mode is on (hint `ads:sensitive_mode`). Spend: `public.ad_spend_days`
+  (read by `app.can_view_costs`), pg_cron `crm-ad-spend-pull` (`53 1,3-23 * * *`, from 06:00 in the business zone, the last 7 days, D-1..D-3
+  again once a business day, (794) א; a pull replaces that account's figures). `public.report_ad_performance` (owners/admins, report key
+  `ad_performance`). Old event and pull rows are removed after 12 months by the pasted `app.purge_ad_events` through
+  `app.run_ad_events_purge` (pg_cron `crm-ad-events-purge` 02:58 UTC, a no-op until pasted). Fake provider only (`ads_fake`).
+  `app.plan_key_defaults`, `app.job_kinds`, `app.job_payload_ok` and `public.log_export` were last redefined in 021522. The advisor's
+  findings on the new app tables and owner/admin definers are expected.
   API-06 (owner (637) א, (646) א, (647) ב, (648) א; no migration): the public page `/developers` and `/developers/openapi.json` (exact
   public paths in proxy.ts; indexed and in the sitemap; follows the reader's theme like the help center), generated from the API's own
   field lists (`src/features/developers/openapi.ts`); `tests/unit/developers-openapi.test.ts` fails when the spec and the routes,
