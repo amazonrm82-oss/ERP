@@ -656,17 +656,17 @@ const REVIEWED_MD5: Record<string, string> = {
   // statement is still marked as an automation's and the setting given back; no other line changed
   // owner (770) ב and the delta review (_whatsapp_outbound.sql): 021494's body plus the connection's id read with the business
   // and, on the inbound text's row, that id and the number it came from (whatsapp_messages.integration_id, from_e164); no
-  // other line changed. NEEDS A FRESH INDEPENDENT REVIEW before merge.
+  // other line changed. Reviewed 15 December 2026 (021498's reviews).
   // WA-05 (_whatsapp_media.sql, owner (769) א, was 6223308f…): 021498's body; the text row's id is kept (returning) and
   // app.whatsapp_inbound_extras (pinned in test 482) is called right after it, inside the entry's block; no other line
-  // changed. NEEDS A FRESH INDEPENDENT REVIEW before merge.
+  // changed. Reviewed 15 December 2026 (021502's reviews).
   // owner (772) ב, the lead's delta review (_whatsapp_media_review.sql, was 60aa34af…): one more branch in the entry's
   // handler, hint whatsapp:optout_failed = a retry plus one app.platform_log line 'whatsapp.optout_failed' {sqlstate}; the
-  // comment over the extras call; no other line changed. NEEDS A FRESH INDEPENDENT REVIEW before merge.
+  // comment over the extras call; no other line changed. Reviewed 15 December 2026 (021506's reviews).
   // owner (778) ב (_whatsapp_unknown_optout.sql, was 3939581e…): where a new lead would be made, an opt-out reply (text,
   // button or list; "Stop promotions" folded) is judged by app.whatsapp_inbound_optout and nothing else is stored (no lead,
   // no message row, no intake); its failures as the extras'; counted in the new answer key 'optouts'. No other line
-  // changed. NEEDS A FRESH INDEPENDENT REVIEW before merge.
+  // changed. Reviewed 16 December 2026 (021508's independent review).
   "public.whatsapp_inbound": "27dc196302bc136d186d23cff8b43bd7",
   "public.whatsapp_inbound_rate_take": "8fa0e98bcfb1e5f736eaa548cb5d17fc",
 };

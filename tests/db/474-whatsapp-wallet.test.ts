@@ -299,6 +299,27 @@ describe("WA-06: the WhatsApp wallet (021492)", () => {
     expect(await asAdmin((q) => count(q, "select 1 from pg_proc where proname = 't474_notice_raise'"))).toBe(0);
   });
 
+  it("RVW-212 (a): the balance's floor equals minus app.whatsapp_service_overdraft() (the two change together)", async () => {
+    const row = await asAdmin(
+      async (q) =>
+        (
+          await q<{ def: string; overdraft: number; note: string | null }>(
+            `select pg_get_constraintdef(c.oid) as def, app.whatsapp_service_overdraft() as overdraft,
+                    obj_description(c.oid, 'pg_constraint') as note
+               from pg_constraint c
+              where c.conrelid = 'app.whatsapp_balances'::regclass and c.contype = 'c'
+                and pg_get_constraintdef(c.oid) like '%balance_agorot >=%'`,
+          )
+        ).rows,
+    );
+    expect(row).toHaveLength(1);
+    // e.g. CHECK ((balance_agorot >= ('-500'::integer)::numeric))
+    const floor = /balance_agorot >= \(*'?(-?[0-9]+)/.exec(row[0].def);
+    expect(floor, row[0].def).not.toBeNull();
+    expect(Number(floor?.[1])).toBe(-Number(row[0].overdraft));
+    expect(row[0].note).toMatch(/whatsapp_service_overdraft/);
+  });
+
   it("isolation: a business's reads show its own wallet only; members other than owners/admins learn nothing", async () => {
     const a = await paidOrg("wa06-iso-a");
     const b = await paidOrg("wa06-iso-b");

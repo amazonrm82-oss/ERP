@@ -328,4 +328,55 @@ describe("conversation inbox (MSG-07)", () => {
       await asUser(admin.id, (q) => q("select public.set_notification_settings('{}'::text[], '{}'::text[], false, null, null)"));
     }
   });
+
+  it("RVW-204: a member suspended or made a viewer holds no conversation; a handover moves the assignee", async () => {
+    await asUser(owner.id, (q) => q("update public.organizations set record_visibility = 'org' where id = $1", [org]));
+    const assignee = async (lead: string) => (await stateOf("lead_id", lead))[0].assigned_to;
+    const held = async (who: U) => {
+      const lead = await insertLead(owner.id, org);
+      await message(lead, null, "sms", "inbound");
+      await asUser(owner.id, (q) => q("update public.conversation_states set assigned_to = $2 where lead_id = $1", [lead, who.id]));
+      expect(await assignee(lead)).toBe(who.id);
+      return lead;
+    };
+    // suspended
+    const rep = await addMember(org, owner.id, "member", "inbox-rvw204-rep");
+    const a = await held(rep);
+    const keepOther = await held(admin);
+    await asUser(owner.id, (q) => q("update public.memberships set status = 'suspended' where organization_id = $1 and user_id = $2", [org, rep.id]));
+    expect(await assignee(a)).toBeNull();
+    expect(await assignee(keepOther)).toBe(admin.id);
+    // made a viewer
+    const rep2 = await addMember(org, owner.id, "member", "inbox-rvw204-rep2");
+    const b = await held(rep2);
+    await asAdmin((q) => q("update public.memberships set role = 'viewer', seat_type = 'view' where organization_id = $1 and user_id = $2", [org, rep2.id]));
+    expect(await assignee(b)).toBeNull();
+    // a handover (transfer_records) moves the assignee to the new owner
+    const rep3 = await addMember(org, owner.id, "member", "inbox-rvw204-rep3");
+    const c = await held(rep3);
+    const moved = await asUser(owner.id, async (q) =>
+      (await q<{ r: Record<string, number> }>("select public.transfer_records($1, $2, $3) as r", [org, rep3.id, admin.id])).rows[0].r,
+    );
+    expect(moved.conversations).toBe(1);
+    expect(await assignee(c)).toBe(admin.id);
+  });
+
+  it("RVW-205: a merge into a converted lead folds the duplicate's state into the contact, not the hidden lead", async () => {
+    await asUser(owner.id, (q) => q("update public.organizations set record_visibility = 'org' where id = $1", [org]));
+    const keep = await insertLead(owner.id, org, { full_name: "נשמר מומר" });
+    const contact = await asUser(owner.id, async (q) =>
+      (await q<{ id: string }>("insert into public.contacts (organization_id, first_name) values ($1, 'מומר') returning id", [org])).rows[0].id,
+    );
+    await asAdmin((q) => q("update public.leads set converted_at = now(), converted_contact_id = $2 where id = $1", [keep, contact]));
+    await message(null, contact, "sms", "outbound", "now() - interval '1 day'");
+    const dup = await insertLead(owner.id, org, { full_name: "כפיל פתוח" });
+    await message(dup, null, "whatsapp", "inbound");
+    await asUser(owner.id, (q) => q("update public.conversation_states set assigned_to = $2 where lead_id = $1", [dup, admin.id]));
+    await asUser(owner.id, (q) => q("select public.merge_records($1, 'lead', $2, $3, '{}')", [org, keep, dup]));
+    const rows = await stateOf("contact_id", contact);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ assigned_to: admin.id, last_direction: "inbound" });
+    expect([...(rows[0].channels as string[])].sort()).toEqual(["sms", "whatsapp"]);
+    expect(await stateOf("lead_id", keep)).toHaveLength(0);
+  });
 });

@@ -479,6 +479,9 @@ const RERUN = [
   // validates the delivery constraints it re-added after it
   migrationFile("_automation_call_webhook.sql"),
   migrationFile("_automation_call_webhook_validate.sql"),
+  // the weekly review of 17 December 2026 redefines the handover, the inbox's merge fold, the WhatsApp template fill and the
+  // WhatsApp composer last
+  migrationFile("_review_1217.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

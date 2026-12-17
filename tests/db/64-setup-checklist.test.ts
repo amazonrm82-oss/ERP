@@ -1259,6 +1259,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       // (the call_webhook step), and validates the delivery constraints it re-added after it
       "_automation_call_webhook.sql",
       "_automation_call_webhook_validate.sql",
+      // the weekly review of 17 December 2026 redefines public.transfer_records(), app.merge_conversation_state(),
+      // app.whatsapp_template_fill() and public.whatsapp_job_compose() last
+      "_review_1217.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
