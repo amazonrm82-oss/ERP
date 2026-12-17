@@ -38,8 +38,11 @@ type Job = { id: string; lease: string; kind: string; organization_id: string; p
 // (401 and 403 final too; only 408 and 429 of the 4xx retry), webhook_fanout (source system when no person, run or key;
 // automation only when app.automation_run_id names a run of the business), webhook_backlog_trim (jobs locked first,
 // skip locked, then only those jobs' deliveries).
+// 16 December 2026, AUT-09 (owner (779) א; lane worker, independent review pending): claim (also answers the delivery's
+// automation_id and run_id, and cancels an automation.step delivery whose rule or run was removed, code automation_gone;
+// every other line unchanged) changed; the 17 helpers unchanged (the step queues through webhook_enqueue as it is).
 const REVIEWED_MD5: Record<string, string> = {
-  "public.webhook_delivery_claim": "d63eb46ea761900dfa9c89c7da385c06",
+  "public.webhook_delivery_claim": "fe0ed7009e1b48611dfd6d2a079a4ae9",
   "public.webhook_delivery_record": "8e6a8d785cec96d3d442e81647ea4614",
 };
 const REVIEWED_HELPER_MD5: Record<string, string> = {
@@ -308,8 +311,9 @@ describe("API-04: events, deliveries and retries", () => {
     expect(job.payload).toEqual({ delivery_id: line.id });
     const answer = await claimAnswer(job);
     expect(answer).toMatchObject({ status: "send", delivery_id: line.id, webhook_id: hook, organization_id: a.org, url: "https://hooks.example.co.il/c?x=1", secret: ENVELOPE, event_type: "contact.created", record_type: "contact", record_id: contact, attempt: 1 });
-    expect(Object.keys(answer).sort()).toEqual(["api_key_id", "attempt", "delivery_id", "event_type", "occurred_at", "organization_id", "record_id", "record_type", "secret", "source", "status", "url", "webhook_id"]);
-    expect(answer).toMatchObject({ source: "user", api_key_id: null });
+    expect(Object.keys(answer).sort()).toEqual(["api_key_id", "attempt", "automation_id", "delivery_id", "event_type", "occurred_at", "organization_id", "record_id", "record_type", "run_id", "secret", "source", "status", "url", "webhook_id"]);
+    // AUT-09: the rule and run ids are an automation step's only (test 490)
+    expect(answer).toMatchObject({ source: "user", api_key_id: null, automation_id: null, run_id: null });
     // a wrong lease is stale
     expect(await asService(async (q) => (await one<{ r: Answer }>(q, "select public.webhook_delivery_claim($1, $2) as r", [job.id, randomUUID()])).r)).toEqual({ refused: "stale" });
     expect(await asService(async (q) => (await one<{ r: Answer }>(q, "select public.webhook_delivery_record($1, $2, true, 200, null) as r", [job.id, randomUUID()])).r)).toEqual({ refused: "stale" });

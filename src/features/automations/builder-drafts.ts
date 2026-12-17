@@ -3,7 +3,8 @@
 // (DRAFT_KEY) so the visual builder's cards keep their state when steps move; it is never sent.
 
 import { conditionsPayload, type ConditionItem } from "./conditions";
-import type { ActionType } from "./definitions";
+import type { BuilderInitial } from "./convert";
+import { DOC_TYPE_TRIGGERS, TRIGGERS, type ActionType } from "./definitions";
 import type { BuilderFlowType } from "./flow";
 
 export type Draft = Record<string, string>;
@@ -91,6 +92,8 @@ function blankFields(type: ActionType | BuilderFlowType): Draft {
       return { type, automation_id: "" };
     case "ai_step":
       return { type, mode: "summarize", target: "note", instructions: "" };
+    case "call_webhook":
+      return { type, webhook_id: "" };
   }
 }
 
@@ -99,3 +102,74 @@ function clean(draft: Draft): Record<string, string> {
   return Object.fromEntries(Object.entries(draft).filter(([key, value]) => value !== "" && key !== DRAFT_KEY));
 }
 
+
+/** The builder's whole form state (what the page holds while a rule is edited). */
+export type BuilderState = {
+  name: string;
+  triggerKey: string;
+  triggerTo: string;
+  triggerNumber: string;
+  dateField: string;
+  dateDirection: string;
+  dateDays: string;
+  overdueDays: string;
+  triggerMin: string;
+  docTypes: string[];
+  watchValue: string;
+  formId: string;
+  frequency: string;
+  hour: string;
+  minute: string;
+  weekdays: number[];
+  conditions: ConditionItem[];
+  actions: Draft[];
+};
+
+/** The state the builder starts from for a saved rule (the same defaults as the builder's own). */
+export function stateFromInitial(initial: BuilderInitial | null | undefined): BuilderState {
+  return {
+    name: initial?.name ?? "",
+    triggerKey: initial?.trigger ?? TRIGGERS[0].key,
+    triggerTo: initial?.triggerTo ?? "",
+    triggerNumber: initial?.triggerNumber ?? "",
+    dateField: initial?.triggerField ?? "",
+    dateDirection: initial?.triggerDirection ?? "before",
+    dateDays: initial?.triggerDays ?? "1",
+    overdueDays: initial?.triggerDays ?? "0",
+    triggerMin: initial?.triggerMin ?? "",
+    docTypes: initial?.triggerDocTypes ?? [],
+    watchValue: initial?.triggerValue ?? "",
+    formId: initial?.triggerFormId ?? "",
+    frequency: initial?.triggerFrequency ?? "daily",
+    hour: initial?.triggerHour ?? "09",
+    minute: initial?.triggerMinute ?? "00",
+    weekdays: initial?.triggerWeekdays ?? [0, 1, 2, 3, 4],
+    conditions: initial?.conditions ?? [],
+    actions: initial?.actions.length ? initial.actions.map(draftOf) : [blankAction("create_task")],
+  };
+}
+
+/** What the builder sends (the "rule" field, before JSON): one place, so the server can rebuild a saved rule's form. */
+export function rulePayload(s: BuilderState): Record<string, unknown> {
+  const trigger = TRIGGERS.find((t) => t.key === s.triggerKey)!;
+  const docTypes = s.docTypes.filter((type) => (DOC_TYPE_TRIGGERS[trigger.type] ?? []).includes(type));
+  return {
+    name: s.name,
+    trigger: s.triggerKey,
+    ...(s.triggerTo ? { trigger_to: s.triggerTo } : {}),
+    ...(trigger.number && s.triggerNumber ? { trigger_number: s.triggerNumber } : {}),
+    ...(trigger.date
+      ? { trigger_field: s.dateField, trigger_direction: s.dateDirection, ...(s.dateDirection === "on" ? {} : { trigger_days: s.dateDays }) }
+      : {}),
+    ...(trigger.minAmount && s.triggerMin.trim() ? { trigger_min: s.triggerMin } : {}),
+    ...(trigger.overdue ? { trigger_days: s.overdueDays.trim() || "0" } : {}),
+    ...(trigger.docTypes && docTypes.length > 0 ? { trigger_doc_types: docTypes } : {}),
+    ...(trigger.anyField ? { trigger_field: s.dateField, ...(s.watchValue ? { trigger_value: s.watchValue } : {}) } : {}),
+    ...(trigger.form && s.formId ? { trigger_form_id: s.formId } : {}),
+    ...(trigger.schedule
+      ? { trigger_frequency: s.frequency, trigger_time: `${s.hour}:${s.minute}`, ...(s.frequency === "weekly" ? { trigger_weekdays: s.weekdays } : {}) }
+      : {}),
+    conditions: conditionsPayload(s.conditions),
+    actions: s.actions.map(stepPayload),
+  };
+}

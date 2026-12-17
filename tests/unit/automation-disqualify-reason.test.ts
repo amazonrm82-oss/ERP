@@ -123,6 +123,13 @@ function aiStepSql(): string {
   return sql.slice(start, sql.indexOf("$$;", sql.indexOf("as $$", start)));
 }
 
+// AUT-09: app.automation_call_webhook answers its step warning (the loop guard; null = none)
+function callWebhookStepSql(): string {
+  const sql = latestMigrationText("create or replace function app.automation_call_webhook(")!;
+  const start = sql.indexOf("create or replace function app.automation_call_webhook(");
+  return sql.slice(start, sql.indexOf("$$;", sql.indexOf("as $$", start)));
+}
+
 function aiStepSkipsSql(): string {
   const sql = latestMigrationText("create or replace function app.ai_step_session_skips(")!;
   const start = sql.indexOf("create or replace function app.ai_step_session_skips(");
@@ -148,6 +155,8 @@ describe("run log warnings", () => {
       // AUT-14: app.automation_ai_step's warnings (nothing queued) and its "already queued" entry
       ...[...aiStepSql().matchAll(/v_warning := '([^']+)'/g)].map((m) => m[1]),
       ...[...aiStepSql().matchAll(/'warning', '((?:[^']|'')+)'/g)].map((m) => m[1].replaceAll("''", "'")),
+      // AUT-09: app.automation_call_webhook answers its step warning the same way
+      ...[...callWebhookStepSql().matchAll(/return '((?:[^']|'')+)'/g)].map((m) => m[1].replaceAll("''", "'")),
       // AUT-14 (719) ב: a later step of a run with a session after a queued AI step is logged as not run
       ...[...aiStepSkipsSql().matchAll(/'warning', '((?:[^']|'')+)'/g)].map((m) => m[1].replaceAll("''", "'")),
     ];
@@ -156,6 +165,8 @@ describe("run log warnings", () => {
       // was already queued in this run
       "AI is not open yet",
       "AI is switched off in this business",
+      // AUT-09: the call_webhook step's loop guard
+      "a call to this destination is already waiting",
       // LNK-05 (owner (416) א): a payment link rule's template is judged again at send time
       "a payment link rule sends a service template only",
       // SMS-02 (review F4): one SMS per rule and record a business day
@@ -195,6 +206,8 @@ describe("run log warnings", () => {
       "the requested owner is away, the lead stays with its owner",
       // SMS-02 review (7): a button press counts in the presser's 30 SMS an hour
       "too many SMS this hour by the person who pressed",
+      // AUT-09: the call_webhook step's hourly cap per rule and record
+      "too many calls for this record",
       // AUT-08: a button press counts in the presser's 30 emails an hour
       "too many emails this hour by the person who pressed",
     ]);

@@ -1121,6 +1121,44 @@ describe("roles and record visibility", () => {
     }
   });
 
+  it("the text of an inbound email follows its record: whoever reads it reads the text, nobody writes it (EML-04, CAP-14)", async () => {
+    await setVisibility("own");
+    const lead = await insertLead(m1.id, org, { full_name: "ליד עם אימייל" });
+    const ids = await asAdmin(async (q) => {
+      const message = (
+        await q<{ id: string }>(
+          "insert into public.messages (organization_id, lead_id, channel, direction, status, provider, provider_message_id) values ($1, $2, 'email', 'inbound', 'received', 'fake_inbound', $3) returning id",
+          [org, lead, `email.ROLES${lead.slice(0, 8)}`],
+        )
+      ).rows[0].id;
+      return (
+        await q<{ id: string }>(
+          "insert into public.email_messages (organization_id, message_id, lead_id, direction, body) values ($1, $2, $3, 'inbound', 'היי') returning id",
+          [org, message, lead],
+        )
+      ).rows.map((r) => r.id);
+    });
+    const seen = (u: U) => asUser(u.id, (q) => count(q, "select 1 from public.email_messages where id = any($1)", [ids]));
+    for (const u of [owner, admin, m1]) expect(await seen(u), u.email).toBe(1);
+    for (const u of [m2, viewer]) expect(await seen(u), u.email).toBe(0);
+    await setVisibility("org");
+    for (const u of [m2, viewer]) expect(await seen(u), u.email).toBe(1);
+    for (const u of [owner, admin, m1, viewer]) {
+      expect((await pgError(asUser(u.id, (q) => q("update public.email_messages set body = 'x' where id = $1", [ids[0]])))).code, u.email).toBe("42501");
+      expect((await pgError(asUser(u.id, (q) => q("delete from public.email_messages where id = $1", [ids[0]])))).code, u.email).toBe("42501");
+      expect(
+        (
+          await pgError(
+            asUser(u.id, (q) =>
+              q("insert into public.email_messages (organization_id, message_id, lead_id, direction) values ($1, gen_random_uuid(), $2, 'inbound')", [org, lead]),
+            ),
+          )
+        ).code,
+        u.email,
+      ).toBe("42501");
+    }
+  });
+
   it("a conversation's state follows its record: readers see it, writers who read it change status and assignee (MSG-07)", async () => {
     await setVisibility("own");
     const lead = await insertLead(m1.id, org, { full_name: "ליד עם שיחה" });
@@ -1377,6 +1415,41 @@ describe("roles and record visibility", () => {
       await asAdmin((q) => q("update public.organizations set status = $1 where id = $2", [status, org]));
     }
     await asUser(owner.id, (q) => q("update public.punch_card_alert_settings set low_entries = 2, expiry_days = 14 where organization_id = $1", [org]));
+  });
+
+  it("the ad platform settings and mappings: everyone reads them, owners and admins write them; the pulled spend is read by who sees costs, written by nobody (ADS-02 .. ADS-04)", async () => {
+    for (const u of [manager, m1, viewer]) {
+      expect((await pgError(asUser(u.id, (q) => q("insert into public.ad_platform_settings (organization_id) values ($1)", [org])))).code, u.email).toBe("42501");
+      expect(
+        (await pgError(asUser(u.id, (q) => q("insert into public.ad_event_mappings (organization_id, platform, trigger_kind, event_name) values ($1, 'meta', 'deal_won', 'X')", [org])))).code,
+        u.email,
+      ).toBe("42501");
+    }
+    await asUser(admin.id, (q) => q("insert into public.ad_platform_settings (organization_id) values ($1)", [org]));
+    await asUser(admin.id, (q) => q("insert into public.ad_event_mappings (organization_id, platform, trigger_kind, event_name) values ($1, 'meta', 'deal_won', 'Converted')", [org]));
+    await asAdmin((q) =>
+      q("insert into public.ad_spend_days (organization_id, platform, day, campaign_ref, campaign_name, cost_agorot) values ($1, 'google', current_date, 'gac-9', 'חורף', 100)", [org]),
+    );
+    for (const u of [owner, admin, manager, m1, viewer]) {
+      expect(await asUser(u.id, (q) => count(q, "select 1 from public.ad_platform_settings where organization_id = $1", [org])), u.email).toBe(1);
+      expect(await asUser(u.id, (q) => count(q, "select 1 from public.ad_event_mappings where organization_id = $1", [org])), u.email).toBe(1);
+    }
+    // the spend is a cost: owners, admins and managers by role (app.can_view_costs), never members or viewers
+    for (const u of [owner, admin, manager]) expect(await asUser(u.id, (q) => count(q, "select 1 from public.ad_spend_days where organization_id = $1", [org])), u.email).toBe(1);
+    for (const u of [m1, viewer]) expect(await asUser(u.id, (q) => count(q, "select 1 from public.ad_spend_days where organization_id = $1", [org])), u.email).toBe(0);
+    for (const u of [manager, m1, viewer]) {
+      expect(await asUser(u.id, async (q) => (await q("update public.ad_event_mappings set is_active = false where organization_id = $1", [org])).rowCount), u.email).toBe(0);
+      expect(await asUser(u.id, async (q) => (await q("delete from public.ad_event_mappings where organization_id = $1", [org])).rowCount), u.email).toBe(0);
+      expect(await asUser(u.id, async (q) => (await q("update public.ad_platform_settings set spend_on = false where organization_id = $1", [org])).rowCount), u.email).toBe(0);
+    }
+    for (const u of [owner, admin]) {
+      expect((await pgError(asUser(u.id, (q) => q("update public.ad_spend_days set cost_agorot = 1 where organization_id = $1", [org])))).code, u.email).toBe("42501");
+      expect((await pgError(asUser(u.id, (q) => q("delete from public.ad_platform_settings where organization_id = $1", [org])))).code, u.email).toBe("42501");
+      // the platform, the kind and the target are fixed after insert
+      expect((await pgError(asUser(u.id, (q) => q("update public.ad_event_mappings set platform = 'google' where organization_id = $1", [org])))).code, u.email).toBe("42501");
+    }
+    expect(await asUser(owner.id, async (q) => (await q("update public.ad_event_mappings set event_name = 'Purchase' where organization_id = $1", [org])).rowCount)).toBe(1);
+    expect(await asUser(admin.id, async (q) => (await q("delete from public.ad_event_mappings where organization_id = $1", [org])).rowCount)).toBe(1);
   });
 
   it("the anomaly alert settings: everyone reads them, only owners and admins of a writable business set them, nobody deletes them (MNY-04)", async () => {

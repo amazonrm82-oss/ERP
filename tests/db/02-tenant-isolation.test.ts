@@ -219,6 +219,9 @@ describe("tenant isolation", () => {
       ]);
       // SEG-03: a campaign cost of A
       await q("insert into public.campaign_costs (organization_id, campaign, month, amount_agorot) values ($1, 'קמפיין של א', '2026-10-01', 50000)", [orgA]);
+      // ADS-02 .. ADS-04: A's switches (off) and a mapping
+      await q("insert into public.ad_platform_settings (organization_id) values ($1)", [orgA]);
+      await q("insert into public.ad_event_mappings (organization_id, platform, trigger_kind, event_name) values ($1, 'meta', 'deal_won', 'Converted')", [orgA]);
       // BIZ-02: a's business card (its form is made by the card's trigger)
       await q("insert into public.business_cards (organization_id, user_id, job_title) values ($1, $2, 'יועץ')", [orgA, a.id]);
       // BIZ-01: A's business page (its form is made by the page's trigger)
@@ -287,6 +290,10 @@ describe("tenant isolation", () => {
         [orgA, ids.productA],
       );
     });
+    // ADS-04: a pulled spend row of A (server-written)
+    await asAdmin((q) =>
+      q("insert into public.ad_spend_days (organization_id, platform, day, campaign_ref, campaign_name, cost_agorot) values ($1, 'meta', current_date, 'fbc-1', 'קמפיין של א', 5000)", [orgA]),
+    );
     // PRM-01: a member of org A with an extra permission
     const helper = await createUser("alice-helper");
     await asAdmin(async (q) => {
@@ -368,6 +375,16 @@ describe("tenant isolation", () => {
         )
       ).rows[0].id;
       await q("insert into public.whatsapp_messages (organization_id, message_id, contact_id, direction, message_type, body) values ($1, $2, $3, 'inbound', 'text', 'שלום')", [orgA, message, ids.contactA]);
+    });
+    // EML-04 / CAP-14: the text of an inbound email of A's contact (written by the server only)
+    await asAdmin(async (q) => {
+      const message = (
+        await q<{ id: string }>(
+          "insert into public.messages (organization_id, contact_id, channel, direction, status, provider, provider_message_id) values ($1, $2, 'email', 'inbound', 'received', 'fake_inbound', 'email.TENANT') returning id",
+          [orgA, ids.contactA],
+        )
+      ).rows[0].id;
+      await q("insert into public.email_messages (organization_id, message_id, contact_id, direction, subject, body) values ($1, $2, $3, 'inbound', 'נושא', 'שלום')", [orgA, message, ids.contactA]);
     });
     // WA-04: a WhatsApp template of A (sent through Meta; owners/admins write, the server sets its status)
     await asAdmin((q) =>
@@ -691,6 +708,10 @@ describe("tenant isolation", () => {
     "integrations",
     // INT-03: the connection's sync log (its "created" line is written by the trigger when A's connection is made)
     "integration_events",
+    // ADS-02 .. ADS-04
+    "ad_platform_settings",
+    "ad_event_mappings",
+    "ad_spend_days",
     // PRV-05: the record view log
     "record_views",
     // CAP-11
@@ -780,6 +801,8 @@ describe("tenant isolation", () => {
     "messages",
     // WA-03
     "whatsapp_messages",
+    // EML-04 / CAP-14
+    "email_messages",
     // MSG-07 (the server makes the state of A's contact's conversation from its messages)
     "conversation_states",
     // WA-04
@@ -1013,6 +1036,9 @@ describe("tenant isolation", () => {
       integrations: "name = name",
       // no client write grant at all (definer triggers write): a permission error is the expected outcome
       integration_events: "hits = hits",
+      ad_platform_settings: "spend_on = spend_on",
+      ad_event_mappings: "event_name = event_name",
+      ad_spend_days: "cost_agorot = cost_agorot",
       record_views: "views = views",
       meta_lead_forms: "name = name",
       goals: "target = target",
@@ -1085,6 +1111,8 @@ describe("tenant isolation", () => {
       messages: "status = status",
       // WA-03: no client write grant at all (public.whatsapp_inbound writes): a permission error is the expected outcome
       whatsapp_messages: "body = body",
+      // EML-04 / CAP-14: no client write grant at all (public.email_inbound writes): a permission error is the expected outcome
+      email_messages: "body = body",
       // MSG-07: update of assignee and status only, no delete grant: a permission error is the expected outcome for the delete
       conversation_states: "status = status",
       // WA-04: owners/admins of the business write the content columns only
@@ -1256,6 +1284,9 @@ describe("tenant isolation", () => {
       ["insert into public.site_widgets (organization_id, name) values ($1, 'x')", [orgA]],
       ["insert into public.integrations (organization_id, provider, external_id, name) values ($1, 'meta_lead_ads', '777000999', 'x')", [orgA]],
       ["insert into public.integration_events (organization_id, integration_id, connection_id, provider, kind, day) values ($1, $2, $2, 'meta_lead_ads', 'created', current_date)", [orgA, ids.integrationA]],
+      ["insert into public.ad_platform_settings (organization_id) values ($1)", [orgA]],
+      ["insert into public.ad_event_mappings (organization_id, platform, trigger_kind, event_name) values ($1, 'google', 'deal_won', 'Purchase')", [orgA]],
+      ["insert into public.ad_spend_days (organization_id, platform, day, campaign_ref, campaign_name, cost_agorot) values ($1, 'meta', current_date, 'x1', 'x', 1)", [orgA]],
       ["insert into public.record_views (organization_id, user_id, entity_type, entity_id, kind, hour) values ($1, $2, 'lead', $3, 'card', now())", [orgA, a.id, ids.leadA]],
       ["insert into public.meta_lead_forms (organization_id, integration_id, meta_form_id, name) values ($1, $2, '555000999', 'x')", [orgA, ids.integrationA]],
       ["insert into public.goals (organization_id, scope, period, period_start, metric, target) values ($1, 'org', 'month', '2026-11-01', 'won_deals', 1)", [orgA]],
@@ -1301,6 +1332,7 @@ describe("tenant isolation", () => {
       ["insert into public.privacy_requests (organization_id, request_type, requester_name, contact_kind, contact_value, target_date) values ($1, 'access', 'x', 'email', 'x@example.com', current_date)", [orgA]],
       ["insert into public.messages (organization_id, contact_id, channel, direction, status) values ($1, $2, 'sms', 'outbound', 'sent')", [orgA, ids.contactA]],
       ["insert into public.whatsapp_messages (organization_id, message_id, contact_id, direction, message_type) values ($1, gen_random_uuid(), $2, 'inbound', 'text')", [orgA, ids.contactA]],
+      ["insert into public.email_messages (organization_id, message_id, contact_id, direction) values ($1, gen_random_uuid(), $2, 'inbound')", [orgA, ids.contactA]],
       ["insert into public.conversation_states (organization_id, lead_id) values ($1, $2)", [orgA, ids.leadA]],
       ["insert into public.whatsapp_cloud_templates (organization_id, name, language, category, body) values ($1, 'x', 'he', 'utility', 'x')", [orgA]],
       ["insert into public.punch_cards (organization_id, contact_id, product_id, name, entries_total) values ($1, $2, (select id from public.products where organization_id = $1 and kind = 'punch_card' limit 1), 'x', 5)", [orgA, ids.contactA]],
@@ -1442,6 +1474,9 @@ describe("tenant isolation", () => {
       ["site_widgets", "name = 'HACKED'", "name = 'HACKED'"],
       ["integrations", "name = 'HACKED'", "name = 'HACKED'"],
       ["integration_events", "hits = 777", "hits = 777"],
+      ["ad_platform_settings", "spend_on = true", "spend_on"],
+      ["ad_event_mappings", "event_name = 'HACKED'", "event_name = 'HACKED'"],
+      ["ad_spend_days", "cost_agorot = 777", "cost_agorot = 777"],
       ["record_views", "views = 777", "views = 777"],
       ["meta_lead_forms", "name = 'HACKED'", "name = 'HACKED'"],
       ["task_checklist_items", "done = true", "done"],
@@ -1494,6 +1529,7 @@ describe("tenant isolation", () => {
       ["privacy_requests", "status = 'refused'", "status = 'refused'"],
       ["messages", "status = 'failed'", "status = 'failed'"],
       ["whatsapp_messages", "body = 'HACKED'", "body = 'HACKED'"],
+      ["email_messages", "body = 'HACKED'", "body = 'HACKED'"],
       ["conversation_states", "status = 'closed'", "status = 'closed'"],
       ["punch_cards", "entries_total = 777", "entries_total = 777"],
       ["punch_card_uses", "returned_at = now(), return_kind = 'manual', return_reason = 'HACKED'", "return_reason = 'HACKED'"],

@@ -47,13 +47,22 @@ export default async function TransferRecordsPage({ params }: Props) {
   if (!person) notFound();
 
   const supabase = await createClient();
-  const counts = await Promise.all(
+  const counts: Array<{ table: string; label: string; optional?: boolean; count: number }> = await Promise.all(
     KINDS.map(async (k) => {
       const result = await supabase.from(k.table).select("id", { count: "exact", head: true }).eq("organization_id", orgId).eq("owner_id", userId);
       must(result, `transfer count ${k.table}`);
       return { ...k, count: result.count ?? 0 };
     }),
   );
+  // RVW-204: and the inbox conversations assigned to the person (assigned_to, read with the user's session); the handover
+  // moves those the new person may take, so someone who holds only conversations can still be handed over
+  const conversationsRead = await supabase
+    .from("conversation_states")
+    .select("id", { count: "exact", head: true })
+    .eq("organization_id", orgId)
+    .eq("assigned_to", userId);
+  must(conversationsRead, "transfer count conversation_states");
+  counts.push({ table: "conversation_states", label: "שיחות בתיבה", optional: true, count: conversationsRead.count ?? 0 });
   const total = counts.reduce((sum, c) => sum + c.count, 0);
   const candidates = members
     .filter((m) => m.userId !== userId && m.status === "active" && m.role !== "viewer")
@@ -63,14 +72,14 @@ export default async function TransferRecordsPage({ params }: Props) {
     <>
       <PageHeader
         title={`העברת הרשומות של ${person.name}`}
-        description={`כל מה שבבעלות ${person.name} עובר למשתמש אחר: לידים, אנשי קשר, חברות ועסקאות (גם בסל המחזור), משימות, פגישות, הצעות מחיר והזמנות.`}
+        description={`כל מה שבבעלות ${person.name} עובר למשתמש אחר: לידים, אנשי קשר, חברות ועסקאות (גם בסל המחזור), משימות, פגישות, הצעות מחיר והזמנות, ושיחות בתיבה שהוקצו ל${person.name}.`}
         back={back}
       />
       <Card className="max-w-xl">
         <CardHeader title={total === 0 ? "אין רשומות להעביר" : `${formatNumber(total)} רשומות`} />
         <CardBody className="space-y-4">
           <ul className="grid grid-cols-2 gap-x-4 gap-y-1 text-md sm:grid-cols-3">
-            {counts.filter((c) => !("optional" in c) || c.count > 0).map((c) => (
+            {counts.filter((c) => !c.optional || c.count > 0).map((c) => (
               <li key={c.table}>
                 {c.label}: <span className="font-semibold">{formatNumber(c.count)}</span>
               </li>

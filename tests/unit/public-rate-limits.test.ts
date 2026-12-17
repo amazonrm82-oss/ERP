@@ -540,6 +540,14 @@ export const PUBLIC_ENTRY_POINTS: Record<string, Entry> = {
     refusal: "503 + Retry-After (the provider sends it again; an event already taken is answered duplicate); 400 / 401 / 404 / 413",
     sender: { leftOut: "(43) א: server-to-server from the payment provider's servers; the signature is the secret" },
   },
+  "/api/email/inbound/[provider]": {
+    guard: "database",
+    functions: ["email_inbound_rate_take", "email_inbound"],
+    limit:
+      "CAP-14 / EML-03 / EML-04: a provider other than the deployment's INBOUND_EMAIL_PROVIDER answers 404 (unset = nothing runs), bodies over 1 MB refused (413), refused (401) BEFORE the body is parsed, logged or the database reached unless the adapter's signature over the exact body is valid (the fake: HMAC-SHA256 hex in x-fake-inbound-signature); at most 5 of our addresses an email; then 3,000 emails a minute in total and 120 per business (app.email_inbound_counts, taken by email_inbound_rate_take in its own short call first); a provider message id taken once per business and address; intake_submit's 500 per form an hour for the intake address",
+    refusal: JSON_429 + " (the provider sends it again; what was stored is not stored twice); 400 / 401 / 404 / 413 / 503",
+    sender: { leftOut: "(43) א: server-to-server from the email provider's servers, which post for many businesses from shared addresses; the signature is the secret" },
+  },
   "/api/billing/[provider]/webhook": {
     guard: "database",
     functions: ["billing_webhook"],
@@ -788,6 +796,9 @@ describe("OPS-02: every public path has a named limit", () => {
     expect(isPublicPath("/api/payments/fake/recurring-webhook/x")).toBe(false);
     expect(isPublicPath("/api/billing/fake/webhook")).toBe(true);
     expect(isPublicPath("/api/billing/fake/webhook/x")).toBe(false);
+    expect(isPublicPath("/api/email/inbound/fake")).toBe(true);
+    expect(isPublicPath("/api/email/inbound/fake/x")).toBe(false);
+    expect(isPublicPath("/api/email/inbound")).toBe(false);
     for (const path of ["/api/payments/", "/api/payments/summary", "/api/payments/fake/refunds", "/api/payments/fake/webhook/x", "/api/payments/a/b/webhook"]) {
       expect(isPublicPath(path), path).toBe(false);
     }

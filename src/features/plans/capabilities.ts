@@ -60,6 +60,8 @@ export const PLAN_CAPABILITIES: readonly PlanCapability[] = [
   { feature: "instant_reply", label: "מענה מיידי ללקוח", built: true },
   { feature: "email_sync", label: "סנכרון אימייל ויומן", built: false },
   { feature: "whatsapp_inbox", label: "תיבת WhatsApp (ההודעות מהארנק)", built: false },
+  // ADS-02 .. ADS-06 (owner (527) ב: pro and up): built against a fake provider; true once Meta and Google approve
+  { feature: "ad_platforms", label: "דיווח המרות ל-Meta ול-Google והוצאות פרסום", built: false },
   { feature: "goals", label: "יעד לעסק", built: true },
   // SEG-03 (owner, 2 November 2026, answer (61) ב): the plans that hold lead_distribution
   { feature: "campaign_costs", label: "עלויות קמפיינים, עלות לליד והחזר על ההשקעה", built: true },
@@ -75,6 +77,8 @@ export const PLAN_CAPABILITIES: readonly PlanCapability[] = [
   { feature: "lead_distribution", label: "חלוקת לידים לפי משקל, עומס וכללים", built: true },
   // CAP-11 (owner, 8 November 2026, answer (143) ב): the plans that hold lead_distribution
   { feature: "meta_leads", label: "לידים מפייסבוק ואינסטגרם", built: true },
+  // CAP-14 / EML-03 / EML-04 (owner (524) ב): basic and up; the real inbound provider waits (only the fake)
+  { feature: "email_inbound", label: "אימייל נכנס: כתובת ללידים, העתק סמוי ותשובות לקוחות", built: true },
   // CAL-12 (owner, 9 November 2026, answer (178) ב): the plans that hold lead_distribution
   { feature: "meeting_reminders", label: "אישור ותזכורות פגישה ללקוח ב-SMS ובאימייל", built: true },
   // SGN-01 (owner, 3 November 2026, answer (67) ג): basic and up; templates (SGN-01), sending and signing (SGN-02) are built

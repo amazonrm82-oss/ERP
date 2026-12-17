@@ -572,6 +572,52 @@ export type SegmentInsert = {
 };
 
 // SEG-03: a campaign cost entered by hand (a source and/or a campaign name, a month's first day, agorot in ILS)
+// ADS-02 .. ADS-04 (migration ad_platforms): the business's two switches (off by default; owners/admins write)
+export type AdPlatformSettingsRow = {
+  id: string;
+  organization_id: string;
+  conversions_on: boolean;
+  spend_on: boolean;
+  relevant_status_ids: string[];
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type AdPlatformSettingsWrite = { conversions_on?: boolean; spend_on?: boolean; relevant_status_ids?: string[] };
+
+// ADS-02/03/05: which move sends which event to which platform (owners/admins write; platform, kind and target insert-only)
+export type AdEventMappingRow = {
+  id: string;
+  organization_id: string;
+  platform: string;
+  trigger_kind: string;
+  status_id: string | null;
+  stage_id: string | null;
+  event_name: string;
+  is_active: boolean;
+  created_by: string | null;
+  updated_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+// ADS-04: the pulled spend per platform, campaign and day (server-written; read by those who may view costs)
+export type AdSpendDayRow = {
+  id: string;
+  organization_id: string;
+  platform: string;
+  integration_id: string | null;
+  account_ref: string | null;
+  day: string;
+  campaign_ref: string;
+  campaign_name: string;
+  cost_agorot: number;
+  currency: string;
+  created_at: string;
+  updated_at: string;
+};
+
 export type CampaignCostRow = {
   id: string;
   organization_id: string;
@@ -1541,6 +1587,9 @@ export type WebhookDeliveryRow = {
   source: string | null;
   api_key_id: string | null;
   created_at: string;
+  // AUT-09: the rule and the run of an automation step's delivery (event automation.step only)
+  automation_id: string | null;
+  run_id: string | null;
 };
 
 export type TeamRow = {
@@ -3723,6 +3772,28 @@ export type WhatsAppMessageRow = {
   longitude: number | null;
 };
 
+// EML-04 / CAP-14 (migration inbound_email): the subject and plain text of an inbound email, one row per public.messages row of
+// channel email, on the same lead or contact. Written by the server only; read by whoever reads the record.
+export type EmailMessageRow = {
+  id: string;
+  organization_id: string;
+  message_id: string;
+  lead_id: string | null;
+  contact_id: string | null;
+  // inbound | outbound
+  direction: string;
+  subject: string | null;
+  // plain text (HTML stripped), never drawn as HTML
+  body: string | null;
+  // attachments are not stored, only counted
+  attachment_count: number;
+  // the provider proved the From address (DMARC-aligned); server only
+  sender_verified: boolean;
+  occurred_at: string;
+  created_at: string;
+  updated_at: string;
+};
+
 // WA-04: the business's WhatsApp Cloud templates (migration whatsapp_outbound). status, rejection_code, meta_template_id,
 // submitted_at, decided_at and variables are the server's; meta_template_id has no client select grant.
 export type WhatsAppCloudTemplateRow = {
@@ -5117,6 +5188,7 @@ export type Database = {
       messages: ReadOnlyTable<MessageRow>;
       // WA-03: no client writes
       whatsapp_messages: ReadOnlyTable<WhatsAppMessageRow>;
+      email_messages: ReadOnlyTable<EmailMessageRow>;
       conversation_states: Table<ConversationStateRow, Record<string, never>, { assigned_to?: string | null; status?: string }>;
       // WA-04: owners and admins write the content of a draft or a rejected template (column grants)
       whatsapp_cloud_templates: Table<
@@ -5198,6 +5270,13 @@ export type Database = {
       // LIB-01: the content library (kind is set on insert only)
       library_categories: Table<LibraryCategoryRow, LibraryCategoryWrite & { organization_id: string; name: string }, LibraryCategoryWrite>;
       library_items: Table<LibraryItemRow, LibraryItemWrite & { organization_id: string; kind: LibraryItemKind; title: string }, LibraryItemWrite>;
+      ad_platform_settings: Table<AdPlatformSettingsRow, AdPlatformSettingsWrite & { organization_id: string }, AdPlatformSettingsWrite>;
+      ad_event_mappings: Table<
+        AdEventMappingRow,
+        { organization_id: string; platform: string; trigger_kind: string; status_id?: string | null; stage_id?: string | null; event_name: string; is_active?: boolean },
+        { event_name?: string; is_active?: boolean }
+      >;
+      ad_spend_days: ReadOnlyTable<AdSpendDayRow>;
       campaign_costs: Table<CampaignCostRow, CampaignCostWrite & { organization_id: string; month: string; amount_agorot: number; currency?: string }, CampaignCostWrite>;
       // BIZ-02: column grants (token is made by the database; the form by the card's trigger)
       business_cards: Table<BusinessCardRow, BusinessCardWrite & { organization_id: string; user_id: string }, BusinessCardWrite>;
@@ -5722,6 +5801,12 @@ export type Database = {
       // WA-03: the WhatsApp Cloud webhook (service_role only)
       whatsapp_inbound: { Args: { p_phone_number_id: string; p_messages: Json; p_statuses: Json }; Returns: Json };
       whatsapp_inbound_rate_take: { Args: { p_phone_number_id: string; p_n: number }; Returns: Json };
+      email_inbound: { Args: { p_provider: string; p_local_part: string; p_email: Json; p_sender_aligned: boolean }; Returns: Json };
+      email_inbound_rate_take: { Args: { p_local_part: string }; Returns: Json };
+      email_reply_token_issue: { Args: { p_job: string; p_lease: string }; Returns: Json };
+      email_intake_address: { Args: { p_org: string }; Returns: Json };
+      email_intake_address_set: { Args: { p_org: string; p_action: "on" | "off" | "renew" }; Returns: Json };
+      email_bcc_address: { Args: { p_org: string; p_renew?: boolean }; Returns: Json };
       // WA-04 / WA-03 outbound: a template's submission (owners/admins), a person's send, and the worker's composer (service_role)
       whatsapp_template_submit: { Args: { p_org: string; p_template: string }; Returns: Json };
       whatsapp_send: {
@@ -5735,6 +5820,16 @@ export type Database = {
         Args: { p_job: string; p_lease: string; p_outcome: string; p_size?: number; p_mime?: string; p_code?: string };
         Returns: Json;
       };
+      // ADS-02 .. ADS-04 (owner (781) א): the worker's calls (service_role, the live lease), the settings screen's counts and
+      // the report
+      ad_event_claim: { Args: { p_job: string; p_lease: string }; Returns: Json };
+      ad_event_record: { Args: { p_job: string; p_lease: string; p_outcome: string; p_code?: string }; Returns: Json };
+      ad_spend_claim: { Args: { p_job: string; p_lease: string }; Returns: Json };
+      ad_spend_record: { Args: { p_job: string; p_lease: string; p_outcome: string; p_rows?: Json; p_code?: string }; Returns: Json };
+      ad_platform_summary: { Args: { p_org: string }; Returns: Json };
+      ad_account_connect_try: { Args: { p_org: string }; Returns: undefined };
+      ad_accounts_taken: { Args: { p_org: string }; Returns: string[] };
+      report_ad_performance: { Args: { p_org: string; p_from: string; p_to: string }; Returns: Json };
       whatsapp_send_ready: { Args: { p_org: string }; Returns: Json };
       // SPD-07: the site widget's display settings and its short form (service_role only)
       site_widget_public: { Args: { p_token: string; p_ip_hash?: string | null }; Returns: Json };
@@ -6505,6 +6600,11 @@ export type Database = {
       billing_whatsapp_pack_quote: { Args: { p_org: string; p_amount: number }; Returns: Json };
       billing_whatsapp_pack_begin: { Args: { p_org: string; p_key: string; p_amount: number; p_shown_total: number }; Returns: Json };
       platform_unit_prices: { Args: Record<string, never>; Returns: Json };
+      // OPS-11: product usage counts per period and capability, totals and a page of businesses (ids only); logged
+      platform_product_usage: {
+        Args: { p_from: string; p_to: string; p_grain?: string; p_org?: string | null; p_limit?: number; p_offset?: number };
+        Returns: Json;
+      };
       platform_org_costs: { Args: { p_month: string; p_org?: string | null; p_limit?: number; p_offset?: number; p_months?: number }; Returns: Json };
       // DOC-06's removed sandbox probe (owner (500)): the function stays, executable by no client role since 021378
       platform_log_morning_probe: {

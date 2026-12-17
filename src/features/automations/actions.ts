@@ -7,14 +7,18 @@ import { actionContext } from "@/lib/action-context";
 import { INVALID_ARGS, booleanArg, validArg } from "@/lib/action-args";
 import { fail, ok, type ActionResult, type FormState } from "@/lib/action-result";
 import { dbErrorMessage, NOT_FOUND, NOT_FOUND_OR_FORBIDDEN } from "@/lib/errors";
+import type { Json } from "@/lib/database.types";
 import { isUuid, paths } from "@/lib/paths";
 
-import { toDbRule } from "./convert";
+import { getOrgContext } from "@/features/shell/queries";
+
+import { CALL_WEBHOOK_RULE_LOCKED, fromDbRule, toDbRule } from "./convert";
 import { backfillMessage, DORMANT_ASK_PARAM, DORMANT_TRIGGER, parseBackfillAnswer, sumBackfill } from "./dormant-activation";
-import { listStoredAutomationTemplates, readLookups } from "./queries";
+import { getAutomation, listStoredAutomationTemplates, readLookups } from "./queries";
 import { ruleSchema } from "./schema";
 import { DEFAULT_MISSING_TEXT, resolveTemplateRule } from "./stored-templates";
 import { restoreMessage } from "./versions";
+import { granteeWebhookSave, isCallWebhookStep, storedRuleForm } from "./webhook-rule";
 
 const RUN_MESSAGES: Record<string, string> = {
   success: "הבדיקה הסתיימה: כל הפעולות בוצעו.",
@@ -98,7 +102,7 @@ export async function updateAutomationAction(orgId: string, id: string, _prev: F
   }
   const { data: current, error: currentError } = await context.supabase
     .from("automations")
-    .select("entity_type, trigger_type, is_active, actions")
+    .select("entity_type, trigger_type, trigger_config, is_active, actions, conditions")
     .eq("organization_id", orgId)
     .eq("id", id)
     .maybeSingle();
@@ -109,7 +113,39 @@ export async function updateAutomationAction(orgId: string, id: string, _prev: F
   // AUT-14 (724) ג: a stored classification keeps its field (the database judges only a new or changed step; a change of
   // the record type is refused below)
   const stored = Array.isArray(current.actions) ? current.actions : [];
-  const rule = toDbRule(parsed.data, { ...lookups.data, storedActions: stored });
+  // AUT-15: a custom field condition the rule already holds is saved again unchanged (as the database judges it)
+  const storedConditions = Array.isArray(current.conditions) ? current.conditions : [];
+  // AUT-09 review: on a rule that holds a webhook step, someone who is not an owner or an admin may only rename it or take
+  // webhook steps out; only that is written (the stored steps themselves, never the form's rebuilt JSON)
+  if (!lookups.data.ruleAdmin && stored.some(isCallWebhookStep)) {
+    const [summary, orgContext] = await Promise.all([getAutomation(orgId, id), getOrgContext(orgId)]);
+    const initial = summary ? fromDbRule(summary, { fields: lookups.data.fields, timeZone: orgContext.org.timeZone }) : null;
+    const save = granteeWebhookSave(storedRuleForm(initial), parsed.data, stored);
+    if (save.kind === "refused") {
+      return fail(CALL_WEBHOOK_RULE_LOCKED);
+    }
+    const { data: renamed, error: renameError } = await context.supabase
+      .from("automations")
+      .update(save.kind === "name" ? { name: save.name } : { name: save.name, actions: save.actions as Json })
+      .eq("organization_id", orgId)
+      .eq("id", id)
+      .select("id");
+    if (renameError) {
+      return fail(dbErrorMessage(renameError, "לא הצלחנו לשמור את האוטומציה. נסו שוב."));
+    }
+    if (renamed.length === 0) {
+      return fail(NOT_FOUND_OR_FORBIDDEN);
+    }
+    revalidatePath(paths.settingsAutomations(orgId));
+    revalidatePath(paths.settingsAutomation(orgId, id));
+    redirect(rulePage(orgId, id, false));
+  }
+  const rule = toDbRule(parsed.data, {
+    ...lookups.data,
+    storedActions: stored,
+    storedConditions,
+    storedTrigger: { type: current.trigger_type, config: current.trigger_config },
+  });
   if (typeof rule === "string") {
     return fail(rule);
   }

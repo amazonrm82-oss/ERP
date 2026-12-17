@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { webhookFacts } from "@/features/developers/openapi";
 import { isPublicAddress, parseIpv4, parseIpv6 } from "@/features/webhooks/address";
 import { createWebhookDeliverHandler, deliveryBody, parseDeliveryClaim } from "@/features/webhooks/deliver-handler";
-import { WEBHOOK_EVENTS, WEBHOOK_LOG_DAYS, WEBHOOK_MAX_TRIES, WEBHOOK_PENDING_MAX, WEBHOOK_RETRY_MINUTES, WEBHOOK_SOURCES } from "@/features/webhooks/model";
+import { AUTOMATION_STEP_EVENT, WEBHOOK_EVENTS, WEBHOOK_LOG_DAYS, WEBHOOK_MAX_TRIES, WEBHOOK_PENDING_MAX, WEBHOOK_RETRY_MINUTES, WEBHOOK_SOURCES } from "@/features/webhooks/model";
 import { sendWebhookWith, type PostTarget } from "@/features/webhooks/send";
 import { newWebhookSecret, signatureHeader, signatureValue, verifySignature } from "@/features/webhooks/signature";
 import { normalizeWebhookUrl, webhookUrlOk } from "@/features/webhooks/url";
@@ -251,6 +251,61 @@ describe("API-04 handler", () => {
     expect(body({ source: "robot" })).toBeNull();
     expect(body({ source: null })).toBeNull();
     expect(body({ api_key_id: "not-a-uuid", source: "api" })).toBeNull();
+    // the event is judged against the closed list, never a pattern (AUT-09 review)
+    expect(body({ event_type: "lead.renamed" })).toBeNull();
+    expect(body({ event_type: "automation.other" })).toBeNull();
+    expect(body({ event_type: "webhook.other", record_type: null, record_id: null, source: null })).toBeNull();
+  });
+});
+
+describe("AUT-09 the automation step's event (owner (779) א)", () => {
+  const send = {
+    status: "send",
+    delivery_id: "44444444-4444-4444-8444-444444444444",
+    webhook_id: "55555555-5555-4555-8555-555555555555",
+    organization_id: "33333333-3333-4333-8333-333333333333",
+    url: "https://hooks.example.co.il/in",
+    secret: "v1:cipher",
+    event_type: "lead.created",
+    record_type: "lead",
+    record_id: "66666666-6666-4666-8666-666666666666",
+    source: "user",
+    api_key_id: null,
+    occurred_at: "2026-12-07T10:00:00Z",
+    attempt: 1,
+  };
+  const rule = "88888888-8888-4888-8888-888888888888";
+  const run = "99999999-9999-4999-8999-999999999999";
+  const step = { ...send, event_type: AUTOMATION_STEP_EVENT, record_type: "deal", source: "automation", automation_id: rule, run_id: run };
+  const parsed = (over: Record<string, unknown>) => {
+    const claim = parseDeliveryClaim({ ...step, ...over });
+    return claim && "status" in claim && claim.status === "send" ? claim : null;
+  };
+  it("sends ids only: the record, source automation, the rule and the run", () => {
+    const claim = parsed({});
+    expect(claim).not.toBeNull();
+    expect(JSON.parse(deliveryBody(claim!))).toEqual({
+      id: send.delivery_id,
+      type: "automation.step",
+      created_at: send.occurred_at,
+      organization_id: send.organization_id,
+      data: { object: "deal", id: send.record_id, source: "automation", automation_id: rule, run_id: run },
+    });
+  });
+  it("refuses shapes the database never answers", () => {
+    expect(parsed({ automation_id: null })).toBeNull();
+    expect(parsed({ run_id: "nope" })).toBeNull();
+    expect(parsed({ source: "user" })).toBeNull();
+    expect(parsed({ record_type: "automation" })).toBeNull();
+    // the rule and run ids belong to the step's event only
+    expect(parseDeliveryClaim({ ...send, automation_id: rule, run_id: run })).toBeNull();
+    expect(parsed({ event_type: "lead.created", record_type: "lead" })).toBeNull();
+  });
+  it("is the event the migration's delivery constraint adds, and never one a destination subscribes to", () => {
+    const name = readdirSync(path.join(root, "supabase/migrations")).find((f) => f.endsWith("_automation_call_webhook.sql"));
+    const sql = readFileSync(path.join(root, "supabase/migrations", name ?? "missing"), "utf8");
+    expect(sql).toContain(`'webhook.test', '${AUTOMATION_STEP_EVENT}')) not valid`);
+    expect(WEBHOOK_EVENTS as readonly string[]).not.toContain(AUTOMATION_STEP_EVENT);
   });
 });
 

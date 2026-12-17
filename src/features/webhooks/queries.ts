@@ -3,7 +3,7 @@ import "server-only";
 import { must } from "@/lib/db-read";
 import { createClient } from "@/lib/supabase/server";
 
-import { isWebhookEvent, WEBHOOK_SOURCES, type DeliveryEvent, type DeliveryStatus, type Webhook, type WebhookDelivery, type WebhookSource } from "./model";
+import { AUTOMATION_STEP_EVENT, isWebhookEvent, WEBHOOK_SOURCES, type DeliveryEvent, type DeliveryStatus, type Webhook, type WebhookDelivery, type WebhookSource } from "./model";
 
 /** API-04: the business's webhooks (owners and admins read them; anyone else gets none, RLS), oldest first. */
 export async function listWebhooks(orgId: string): Promise<Webhook[]> {
@@ -50,7 +50,7 @@ export async function listWebhookDeliveries(orgId: string, webhookId?: string): 
   return rows.map((row) => ({
     id: row.id,
     webhookId: row.webhook_id,
-    eventType: (row.event_type === "webhook.test" || isWebhookEvent(row.event_type) ? row.event_type : "webhook.test") as DeliveryEvent,
+    eventType: (row.event_type === "webhook.test" || row.event_type === AUTOMATION_STEP_EVENT || isWebhookEvent(row.event_type) ? row.event_type : "webhook.test") as DeliveryEvent,
     recordType: row.record_type,
     recordId: row.record_id,
     occurredAt: row.occurred_at,

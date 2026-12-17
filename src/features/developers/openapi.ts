@@ -19,6 +19,7 @@ import {
 } from "@/features/public-api/fields";
 import { API_MAX_BODY_BYTES } from "@/features/public-api/request";
 import {
+  AUTOMATION_STEP_EVENT,
   WEBHOOK_EVENT_LABELS,
   WEBHOOK_EVENTS,
   WEBHOOK_LOG_DAYS,
@@ -536,6 +537,11 @@ export const WEBHOOK_HEADERS: { name: string; text: string }[] = [
 export function webhookFacts() {
   return {
     events: WEBHOOK_EVENTS.map((event) => ({ event, text: WEBHOOK_EVENT_LABELS[event] })),
+    // AUT-09 (owner (779) א): sent only by an automation's "call webhook" step, to the one destination it names
+    automationStep: {
+      event: AUTOMATION_STEP_EVENT,
+      text: "נשלח רק מצעד \"שליחה ל-webhook\" באוטומציה, ליעד שהצעד בוחר (לא צריך לסמן אותו ברשימת האירועים של היעד). data.object ו-data.id הם הרשומה שהאוטומציה רצה עליה, data.source הוא automation, ו-data.automation_id ו-data.run_id הם מזהי האוטומציה וההרצה.",
+    },
     sources: WEBHOOK_SOURCES.map((source) => ({ source, text: WEBHOOK_SOURCE_LABELS[source] })),
     retryMinutes: [...WEBHOOK_RETRY_MINUTES],
     maxTries: WEBHOOK_MAX_TRIES,
@@ -563,7 +569,7 @@ function webhookSchemas(): Record<string, Schema> {
       required: ["id", "type", "created_at", "organization_id", "data"],
       properties: {
         id: { type: "string", format: "uuid", description: "מזהה המשלוח (גם בכותרת X-Mexuz-Delivery)" },
-        type: { type: "string", enum: [...WEBHOOK_EVENTS, "webhook.test"] },
+        type: { type: "string", enum: [...WEBHOOK_EVENTS, AUTOMATION_STEP_EVENT, "webhook.test"] },
         created_at: { type: "string", format: "date-time", description: "מתי קרה השינוי" },
         organization_id: { type: "string", format: "uuid" },
         data: {
@@ -583,6 +589,16 @@ function webhookSchemas(): Record<string, Schema> {
               format: "uuid",
               description: "רק כש-source הוא api: מזהה המפתח (לא המפתח עצמו; מופיע בהגדרות, ברשימת מפתחות ה-API), כדי שתוכלו להתעלם משינויים שעשיתם בעצמכם",
             },
+            automation_id: {
+              type: "string",
+              format: "uuid",
+              description: `רק באירוע ${AUTOMATION_STEP_EVENT}: מזהה האוטומציה שהצעד שלה שלח את הבקשה`,
+            },
+            run_id: {
+              type: "string",
+              format: "uuid",
+              description: `רק באירוע ${AUTOMATION_STEP_EVENT}: מזהה ההרצה של האוטומציה`,
+            },
           },
         },
       },
@@ -591,8 +607,8 @@ function webhookSchemas(): Record<string, Schema> {
 }
 
 function webhookOperations(): Record<string, Schema> {
-  return Object.fromEntries(
-    WEBHOOK_EVENTS.map((event) => [
+  return Object.fromEntries([
+    ...WEBHOOK_EVENTS.map((event) => [
       event,
       {
         post: {
@@ -606,7 +622,37 @@ function webhookOperations(): Record<string, Schema> {
         },
       },
     ]),
-  );
+    // AUT-09 (owner (779) א): an automation's "call webhook" step
+    [
+      AUTOMATION_STEP_EVENT,
+      {
+        post: {
+          summary: WEBHOOK_EVENT_LABELS[AUTOMATION_STEP_EVENT],
+          description: `נשלח רק מצעד "שליחה ל-webhook" באוטומציה, ליעד שהצעד בוחר, עם הכותרות ${SIGNATURE_HEADER}, ${EVENT_HEADER} ו-${DELIVERY_HEADER}. אותם ניסיונות חוזרים ואותה חתימה כמו בכל אירוע.`,
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: ref("WebhookEvent"),
+                example: {
+                  ...SAMPLE_WEBHOOK_BODY,
+                  type: AUTOMATION_STEP_EVENT,
+                  data: {
+                    object: "deal",
+                    id: "3f6c2a1e-8b4d-4c2a-9e1f-1a2b3c4d5e01",
+                    source: "automation",
+                    automation_id: "3f6c2a1e-8b4d-4c2a-9e1f-1a2b3c4d5e07",
+                    run_id: "3f6c2a1e-8b4d-4c2a-9e1f-1a2b3c4d5e08",
+                  },
+                },
+              },
+            },
+          },
+          responses: { "2XX": { description: "התקבל. כל תשובה אחרת נחשבת כישלון." } },
+        },
+      },
+    ],
+  ]);
 }
 
 export type OpenApiDocument = {

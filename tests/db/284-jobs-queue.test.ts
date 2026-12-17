@@ -18,7 +18,8 @@ const setKey = (value: string | null) =>
 const REVIEWED_MD5 = {
   // MSG-01 (021151): p_channels, a channel without a provider is not claimed (rechecked: three independent reviews, 3 November 2026)
   // PKG-03 on WhatsApp (owner (773) ג, _punch_card_whatsapp.sql): a message.send claim stamps the channels it was asked for in
-  // app.message_channels_asked (at most once a minute, skip locked); changed, needs a fresh review
+  // app.message_channels_asked (at most once a minute, skip locked); reviewed 15 December 2026
+  // (independent review and delta review of 021500)
   claim_jobs: "93825fd39ab7825324577dc91105f26c",
   // MSG-03 (021152): three optional arguments, the provider's receipt and the message outcome kept on the job
   // (rechecked: three independent reviews, 3 November 2026)
@@ -62,12 +63,12 @@ const REVIEWED_MD5 = {
   // (SMS-06 independent and delta reviews).
   // SMS-06 follow-up item 4 (_sms_packs_followups.sql): one line, rechecked by its writer against 021326's body: the check
   // marks the job sms_metered but no longer clears sms_balance_wait_since (app.sms_balance_charge clears it when the charge is
-  // taken), so the 24 hours of waiting are not started again by a pass the composer then refuses. NEEDS A FRESH INDEPENDENT
-  // REVIEW before merge.
+  // taken), so the 24 hours of waiting are not started again by a pass the composer then refuses. Reviewed 24 November
+  // 2026 (independent review of 021365).
   // WA-03 outbound, owner (768) ב (_whatsapp_outbound.sql): one line, rechecked by its writer against 021365's body: the
   // sending-hours window is also skipped for a WhatsApp free-text reply (app.whatsapp_reply_exempt: a message.send job on
   // channel whatsapp whose send row is free text; the composer judges the 24-hour window again). Rates, consent, the pause and
-  // every other line unchanged. NEEDS A FRESH INDEPENDENT REVIEW before merge.
+  // every other line unchanged. Reviewed 15 December 2026 (independent review and delta reviews of 021498).
   job_message_may_send: "5668b591369bcf9894a6b982ae677abf",
 };
 
@@ -806,11 +807,13 @@ describe("background job queue (OPS-04)", () => {
   // 424-computed-stored-values; done wholly in the database by one service_role function each; its functions are pinned there).
   // API-04: webhook.deliver, owner's answer (636) א, 2 December 2026 (test 456-outgoing-webhooks; queued by the outbox fan-out
   // for a live destination; its two service_role functions are pinned there).
+  // SUB-06..08: recurring.charge, owner's answer (780) א, 16 December 2026 (test 488-recurring-auto-charge; ids only)
+  // ADS-02 .. ADS-04: ads.event and ads.spend, owner's answer (781) א, 16 December 2026 (test 489-ad-platforms; ids only)
   // WA-05: whatsapp.media, owner's answer (769) א, 15 December 2026 (test 482-whatsapp-media; queued by the WhatsApp webhook, ids only)
   // AUT-14: ai.step, owner's answer (707) א, 11 December 2026 (test 470-ai-automation-step; queued by an automation's AI step, ids only)
-  it("(55) א: the job kinds are exactly {message.send, import.run, export.run, digest.send, report.send, invite.send, invoice.issue, payment_link.create, payment_link.refund, signup.send, billing.charge, documents.pull, documents.import, waitlist.send, billing.notice, computed.refresh, computed.number, webhook.deliver, ai.step, whatsapp.media, recurring.charge}", async () => {
+  it("(55) א: the job kinds are exactly {message.send, import.run, export.run, digest.send, report.send, invite.send, invoice.issue, payment_link.create, payment_link.refund, signup.send, billing.charge, documents.pull, documents.import, waitlist.send, billing.notice, computed.refresh, computed.number, webhook.deliver, ai.step, whatsapp.media, ads.event, ads.spend, recurring.charge}", async () => {
     const kinds = await asAdmin(async (q) => (await q<{ k: string[] }>("select app.job_kinds() as k")).rows[0].k);
-    expect(kinds).toEqual(["message.send", "import.run", "export.run", "digest.send", "report.send", "invite.send", "invoice.issue", "payment_link.create", "payment_link.refund", "signup.send", "billing.charge", "documents.pull", "documents.import", "waitlist.send", "billing.notice", "computed.refresh", "computed.number", "webhook.deliver", "ai.step", "whatsapp.media", "recurring.charge"]);
+    expect(kinds).toEqual(["message.send", "import.run", "export.run", "digest.send", "report.send", "invite.send", "invoice.issue", "payment_link.create", "payment_link.refund", "signup.send", "billing.charge", "documents.pull", "documents.import", "waitlist.send", "billing.notice", "computed.refresh", "computed.number", "webhook.deliver", "ai.step", "whatsapp.media", "ads.event", "ads.spend", "recurring.charge"]);
   });
 
   // USR-11 / WAB-03 (owner (267) א, (375) ב): the daily summary's worker path, pinned like the queue's own functions (body,

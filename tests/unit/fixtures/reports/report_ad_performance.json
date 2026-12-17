@@ -1,0 +1,50 @@
+{
+  "by_ad": [
+    {
+      "ad": "מודעה 1",
+      "leads": 1,
+      "deals": 0,
+      "revenue": 0,
+      "campaign": "קמפיין מודעות",
+      "relevant": 0
+    }
+  ],
+  "totals": {
+    "roi": -1,
+    "cost": 12000,
+    "deals": 0,
+    "leads": 1,
+    "revenue": 0,
+    "relevant": 0,
+    "cost_entries": 1,
+    "cost_per_deal": null,
+    "cost_per_lead": 12000,
+    "cost_per_relevant": null
+  },
+  "allowed": true,
+  "by_campaign": [
+    {
+      "roi": -1,
+      "cost": 12000,
+      "deals": 0,
+      "leads": 1,
+      "revenue": 0,
+      "campaign": "קמפיין מודעות",
+      "relevant": 0,
+      "cost_per_deal": null,
+      "cost_per_lead": 12000,
+      "cost_per_relevant": null
+    }
+  ],
+  "by_platform": [
+    {
+      "deals": 0,
+      "leads": 1,
+      "revenue": 0,
+      "platform": "other",
+      "relevant": 0
+    }
+  ],
+  "costs_shown": true,
+  "has_account": true
+}

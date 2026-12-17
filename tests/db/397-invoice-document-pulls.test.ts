@@ -63,8 +63,9 @@ const REVIEWED_MD5: Record<string, string> = {
   // API-04 (_outgoing_webhooks.sql, owner (636) א, was 3a73051f…): webhook.deliver added, every other kind unchanged
   // AUT-14 (_ai_automation_step.sql, owner (707) א, was d31b0e3d…): ai.step added, every other kind unchanged
   // WA-05 (_whatsapp_media.sql, owner (769) א, was f5a335f2…): whatsapp.media added, every other kind unchanged
-  // SUB-06..08 (_recurring_auto_charge.sql, owner (780) א, was 054a672d…): recurring.charge added, every other kind unchanged
-  "app.job_kinds": "1aaf533938e046b7cb0874193fc3c3a0",
+  // SUB-06..08 (_recurring_auto_charge.sql, owner (780) א, was be94a639… of _ad_platforms.sql): 021522's body plus recurring.charge;
+  // rechecked after the merge with main: every other kind unchanged
+  "app.job_kinds": "acbbbf2331e20fbf041489198c367637",
   // 021345's body plus one branch: exactly {pull_id} for the two kinds
   // LND-13 sender (_landing_waitlist_sender.sql, owner (491) א, was 014c6e2d…): 021354's body plus one branch, exactly {waitlist_id}
   // BIL-09 (_billing_notice_emails.sql, owner (511) א, was 42245913…): 021367's body plus one branch, exactly {request_id, user_id, kind}
@@ -73,9 +74,9 @@ const REVIEWED_MD5: Record<string, string> = {
   // AUT-14 (_ai_automation_step.sql, owner (707) א, was 6360726c…): 021456's body plus one branch, exactly {automation_id, run_id, step_key, entity_type, record_id}
   // WA-03 outbound / WA-04 (_whatsapp_outbound.sql): deal_id and sent_by_user_id also on a WhatsApp message.send; rechecked
   // WA-05 (_whatsapp_media.sql, owner (769) א, was a773802e…): 021498's body plus one branch, exactly {media_row_id}
-  // SUB-06..08 (_recurring_auto_charge.sql, owner (780) א, was b30b26f9…): 021502's body plus one branch, exactly {charge_id} or
-  // exactly {setup_id} for recurring.charge
-  "app.job_payload_ok": "516364de3df4e0cbd6584ea1c5fccab9",
+  // SUB-06..08 (_recurring_auto_charge.sql, owner (780) א, was e88c1dc8… of _ad_platforms.sql): 021522's body plus one branch,
+  // exactly {charge_id} or exactly {setup_id} for recurring.charge; rechecked after the merge with main: the ads branches kept
+  "app.job_payload_ok": "658bb660b23ef135f0a8dd9acac3ea8f",
   // 021377 (_invoice_lookup_by_match.sql, was 0bf68f6e39618b6a1f84822734ca960b): 021355's body; the periodic pull starts 2 days
   // before the last done pull's last day (was 1), so a document held back while its issue request was live is read again.
   "app.queue_invoice_document_pulls": "357ae20979cadad3bc4db3f6bccf1c52",

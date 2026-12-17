@@ -23,8 +23,9 @@ const REVIEWED_MD5: Record<string, string> = {
   // API-04 (_outgoing_webhooks.sql, owner (636) א, was 3a73051f…): webhook.deliver added, every other kind unchanged
   // AUT-14 (_ai_automation_step.sql, owner (707) א, was d31b0e3d…): ai.step added, every other kind unchanged
   // WA-05 (_whatsapp_media.sql, owner (769) א, was f5a335f2…): whatsapp.media added, every other kind unchanged
-  // SUB-06..08 (_recurring_auto_charge.sql, owner (780) א, was 054a672d…): recurring.charge added, every other kind unchanged
-  "app.job_kinds": "1aaf533938e046b7cb0874193fc3c3a0",
+  // SUB-06..08 (_recurring_auto_charge.sql, owner (780) א, was be94a639… of _ad_platforms.sql): 021522's body plus recurring.charge;
+  // rechecked after the merge with main: every other kind unchanged
+  "app.job_kinds": "acbbbf2331e20fbf041489198c367637",
   // DOC-15 part 3 (_document_message_payload.sql, was 1ef8d4ac…): document_id added (a requested_document to a contact by email only, nothing else)
   // DOC-15 (owner (453) ב, was d3707195…): document_id also on an automatic SMS (channel sms without reply_to_user_id)
   // BIL-04 (_billing_job_kind.sql, was 68cb0bad…, settled at merge 23 November 2026): DOC-15's body plus the billing.charge branch only
@@ -36,9 +37,9 @@ const REVIEWED_MD5: Record<string, string> = {
   // AUT-14 (_ai_automation_step.sql, owner (707) א, was 6360726c…): 021456's body plus one branch, exactly {automation_id, run_id, step_key, entity_type, record_id}
   // WA-03 outbound / WA-04 (_whatsapp_outbound.sql): deal_id and sent_by_user_id also on a WhatsApp message.send; rechecked
   // WA-05 (_whatsapp_media.sql, owner (769) א, was a773802e…): 021498's body plus one branch, exactly {media_row_id}
-  // SUB-06..08 (_recurring_auto_charge.sql, owner (780) א, was b30b26f9…): 021502's body plus one branch, exactly {charge_id} or
-  // exactly {setup_id} for recurring.charge
-  "app.job_payload_ok": "516364de3df4e0cbd6584ea1c5fccab9",
+  // SUB-06..08 (_recurring_auto_charge.sql, owner (780) א, was e88c1dc8… of _ad_platforms.sql): 021522's body plus one branch,
+  // exactly {charge_id} or exactly {setup_id} for recurring.charge; rechecked after the merge with main: the ads branches kept
+  "app.job_payload_ok": "658bb660b23ef135f0a8dd9acac3ea8f",
   "app.payment_link_refund_notice": "cb4670d41f7dedfcdcb4228beb353a4c",
   "app.payment_link_refund_room": "017e752938c8f68846a8d376e2977175",
   // review of the LNK branch (2, 3): PAY-08's check, 021154's body plus the open provider requests and refund:provider_made

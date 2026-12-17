@@ -1249,6 +1249,22 @@ describe("setup checklist and sample data (USR-04)", () => {
       // owner's answers 774-777 redefine app.file_allowed_types() last; (778) ב redefines public.whatsapp_inbound() last
       "_whatsapp_answers_774_777.sql",
       "_whatsapp_unknown_optout.sql",
+      // AUT-15 redefines the answered condition's functions of _ai_tag_answered_answers.sql last (custom field conditions)
+      "_automation_custom_field_conditions.sql",
+      // CAP-14 / EML-03 / EML-04 redefine app.guard_form(), app.plan_key_defaults() and public.plans_public() last, and
+      // validate the forms kind check after it
+      "_inbound_email.sql",
+      "_inbound_email_validate.sql",
+      // AUT-09 redefines app.run_automation_actions(), app.automation_actions_ok() and public.webhook_delivery_claim() last
+      // (the call_webhook step), and validates the delivery constraints it re-added after it
+      "_automation_call_webhook.sql",
+      "_automation_call_webhook_validate.sql",
+      // ADS-02..ADS-04 redefine app.plan_key_defaults(), app.job_kinds(), app.job_payload_ok() and public.log_export() last
+      "_ad_platforms.sql",
+      "_ad_platforms_validate.sql",
+      // the weekly review of 17 December 2026 redefines public.transfer_records(), app.merge_conversation_state(),
+      // app.whatsapp_template_fill() and public.whatsapp_job_compose() last
+      "_review_1217.sql",
       // SUB-06..09 redefine app.plan_key_defaults(), public.plans_public(), app.job_kinds(), app.job_payload_ok() and
       // app.recurring_billing_make_cycle() and app.recurring_cycle_issue_document() (the last two in _recurring_charge_upkeep.sql) last
       "_recurring_auto_charge.sql",

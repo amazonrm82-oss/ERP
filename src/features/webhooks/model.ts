@@ -21,8 +21,15 @@ export const WEBHOOK_EVENTS = [
   "task.deleted",
 ] as const;
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
-/** What a delivery line may carry: the events, and the settings page's test. */
-export type DeliveryEvent = WebhookEvent | "webhook.test";
+/**
+ * AUT-09 (owner (779) א): the event an automation's "call webhook" step sends to the ONE destination it names. A destination
+ * never subscribes to it (it is not in WEBHOOK_EVENTS / app.webhook_event_types()); = the constraint
+ * webhook_deliveries_event_known of the migration _automation_call_webhook.sql (tests/unit/webhooks.test.ts reads it).
+ * Its body's data carries the rule's and the run's ids too (data.automation_id, data.run_id) and source "automation".
+ */
+export const AUTOMATION_STEP_EVENT = "automation.step";
+/** What a delivery line may carry: the events, an automation step, and the settings page's test. */
+export type DeliveryEvent = WebhookEvent | typeof AUTOMATION_STEP_EVENT | "webhook.test";
 
 export function isWebhookEvent(value: unknown): value is WebhookEvent {
   return typeof value === "string" && (WEBHOOK_EVENTS as readonly string[]).includes(value);
@@ -45,6 +52,7 @@ export const WEBHOOK_EVENT_LABELS: Record<DeliveryEvent, string> = {
   "task.created": "משימה חדשה",
   "task.updated": "משימה עודכנה",
   "task.deleted": "משימה נמחקה (לסל המחזור)",
+  "automation.step": "צעד באוטומציה",
   "webhook.test": "שליחת בדיקה",
 };
 
@@ -100,6 +108,7 @@ export const DELIVERY_ERROR_LABELS: Record<string, string> = {
   no_secret: "אין סוד שמור",
   gone: "האירוע כבר טופל",
   job_ended: "המשלוח נעצר בגלל תקלה אצלנו",
+  automation_gone: "האוטומציה שהפעילה את המשלוח נמחקה",
   error: "שגיאה",
 };
 

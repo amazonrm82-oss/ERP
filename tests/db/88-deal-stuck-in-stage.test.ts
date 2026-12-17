@@ -470,6 +470,21 @@ const RERUN = [
   // owner's answers 774-777 redefine app.file_allowed_types() last; (778) ב redefines public.whatsapp_inbound() last
   migrationFile("_whatsapp_answers_774_777.sql"),
   migrationFile("_whatsapp_unknown_optout.sql"),
+  // AUT-15 redefines the condition functions and the conditions check of _ai_tag_answered_answers.sql last
+  migrationFile("_automation_custom_field_conditions.sql"),
+  // CAP-14 / EML-03 / EML-04 redefine the form guard, the plan key defaults and the price list last
+  migrationFile("_inbound_email.sql"),
+  migrationFile("_inbound_email_validate.sql"),
+  // AUT-09 redefines the engine, the steps' shape check and the webhook worker's claim last (the call_webhook step), and
+  // validates the delivery constraints it re-added after it
+  migrationFile("_automation_call_webhook.sql"),
+  migrationFile("_automation_call_webhook_validate.sql"),
+  // ADS-02..ADS-04 redefine app.plan_key_defaults(), app.job_kinds(), app.job_payload_ok() and public.log_export() last
+  migrationFile("_ad_platforms.sql"),
+  migrationFile("_ad_platforms_validate.sql"),
+  // the weekly review of 17 December 2026 redefines the handover, the inbox's merge fold, the WhatsApp template fill and the
+  // WhatsApp composer last
+  migrationFile("_review_1217.sql"),
   // SUB-06..09 redefine the plan keys, the job kinds and payloads and app.recurring_billing_make_cycle() last
   migrationFile("_recurring_auto_charge.sql"),
   migrationFile("_recurring_auto_charge_worker.sql"),

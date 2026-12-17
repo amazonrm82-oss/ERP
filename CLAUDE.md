@@ -276,6 +276,40 @@ and build this CRM here instead. The old code is preserved on the branch
   pasted). The two worker functions and 17 helpers are pinned by md5 in test 456; a change needs a fresh review. Tests 64 and 88 end
   with `_outgoing_webhooks.sql`. The advisor's findings on the five staff definers and the app tables `webhook_secrets`,
   `webhook_events`, `webhook_drain_turns`, `webhook_backlog_notices` are expected.
+  AUT-09 (owner (779) א; migrations 021520 (applied by the lead in four statement-boundary parts) and 021521 (validates the four delivery constraints), md5 checked (7 functions) 17 December 2026; an independent review and two delta
+  reviews): automation step `call_webhook` {webhook_id} on every rule type sends to ONE existing live destination of the business under
+  API-04's rules, through `app.webhook_enqueue` (event `automation.step`, source `automation`, `public.webhook_deliveries.automation_id`
+  / `run_id`, composite FKs set null; never through the fan-out, so no other subscriber gets it); no new job kind and no new
+  service-key function (the worker's `public.webhook_delivery_claim`, test 456's pin changed, cancels a delivery whose rule or run is
+  gone, `automation_gone`). Only owners/admins add the step, and on a rule holding it change its trigger, conditions, switch-on or
+  steps (a PRM-01 grantee may rename, switch off or remove webhook steps; `automations_call_webhook_check`, hints
+  `automation:webhook_admin|webhook|webhook_restore`, `feature:api_access`). At run time `app.automation_call_webhook` refuses a gone or
+  switched-off destination, an unwritable business or a missing key (the step fails, AUT-06 retries); a per rule and record try-lock,
+  an untried queued delivery of the same rule, record and destination (ok with a warning, nothing queued) and 10 deliveries of the rule
+  for the record an hour (ok with a warning, one notice a rule and business day, `app.automation_webhook_cap_notices`) break loops with
+  the receiver; the 10,000 cap is probed on the first call and every 500th. `app.run_automation_actions`, `app.automation_actions_ok`
+  and `public.webhook_delivery_claim` were last redefined in 021520. The advisor's finding on `app.automation_webhook_cap_notices` is
+  expected; its rows are never removed (a hand-pasted delete, follow-up).
+  In use (ADS-02..ADS-06, owner (526) א, (527) ב, (528) ב, (781) א, (791) ב, (792) ב, (793) ג, (794) א; migrations 021522 (applied by the
+  lead in seven statement-boundary parts), 021523 (validates the provider check), md5 checked (32 functions) 17 December 2026, and
+  021524 (pasted by hand: the purge; waiting for the owner); an independent review and two delta reviews): the OPS-04
+  worker (same route and secret) claims `ads.event` (payload `{event_id}`) and `ads.spend` (payload `{pull_id}`) and with the service
+  key calls only `public.ad_event_claim()`, `public.ad_event_record()`, `public.ad_spend_claim()` and `public.ad_spend_record()`
+  (service_role, the live lease; pinned by md5 in test 489). Plan key `ad_platforms` (pro and up), not in `plans_public` until a real
+  provider. Connections `meta_ads` / `google_ads` in `public.integrations` (token sealed through INT-02, opened in memory by
+  `src/features/ad-platforms/token-server.ts`); one VERIFIED live connection per account across businesses (`verified_at` set only by a
+  successful worker call; hint `ads:account_taken`). `public.ad_platform_settings` (switches off by default; `relevant_status_ids`,
+  owner (793) ג) and `public.ad_event_mappings` (status, stage, disqualified or won to an event name). `app.ad_events` (no grants; one
+  event per business, platform, target and record) is queued by AFTER triggers on leads and deals only while the key, the switch, a
+  usable account and an active mapping hold; Meta only with `meta_lead_id`, Google only with `gclid`; (791) ב only that identifier,
+  never an email or phone, not even hashed; (792) ב only with a recorded marketing grant of the same person, refused when any address
+  is suppressed or blocked; nothing while PRV-05 sensitive mode is on (hint `ads:sensitive_mode`). Spend: `public.ad_spend_days`
+  (read by `app.can_view_costs`), pg_cron `crm-ad-spend-pull` (`53 1,3-23 * * *`, from 06:00 in the business zone, the last 7 days, D-1..D-3
+  again once a business day, (794) א; a pull replaces that account's figures). `public.report_ad_performance` (owners/admins, report key
+  `ad_performance`). Old event and pull rows are removed after 12 months by the pasted `app.purge_ad_events` through
+  `app.run_ad_events_purge` (pg_cron `crm-ad-events-purge` 02:58 UTC, a no-op until pasted). Fake provider only (`ads_fake`).
+  `app.plan_key_defaults`, `app.job_kinds`, `app.job_payload_ok` and `public.log_export` were last redefined in 021522. The advisor's
+  findings on the new app tables and owner/admin definers are expected.
   API-06 (owner (637) א, (646) א, (647) ב, (648) א; no migration): the public page `/developers` and `/developers/openapi.json` (exact
   public paths in proxy.ts; indexed and in the sitemap; follows the reader's theme like the help center), generated from the API's own
   field lists (`src/features/developers/openapi.ts`); `tests/unit/developers-openapi.test.ts` fails when the spec and the routes,
@@ -670,7 +704,7 @@ and build this CRM here instead. The old code is preserved on the branch
    an independent review and two delta reviews): the OPS-04 worker (same route and secret) sends WhatsApp through the Cloud adapter
    (`src/features/messaging/providers/whatsapp-cloud.ts`, `MESSAGING_PROVIDER_WHATSAPP=whatsapp_cloud`, fake only through
    `WHATSAPP_PROVIDER`) and calls with the service key only `public.whatsapp_job_compose()` (service_role, the live lease, stamped once
-   per lease) beside `claim_jobs`, `job_message_may_send` and `finish_job`. A person who may write to the record (761 א) sends through
+   per lease) beside `claim_jobs`, `job_message_may_send` and `finish_job`. A person who reads the record and writes in the business (EML-02's card rule, how (761) א is read; RVW-203) sends through
    `public.whatsapp_send` (invoker) over `app.whatsapp_send_enqueue` (definer: the record's rule, its own number, a live verified
    connection with a stored secret, free text only inside the customer's 24-hour window, else an approved template; 60 a person an hour;
    a loaded, priced wallet); the job is `message.send` with ids only, the text and variables kept in `app.whatsapp_sends` (no grants;
@@ -745,7 +779,7 @@ and build this CRM here instead. The old code is preserved on the branch
    `whatsapp_messages_media_file_follow`, `app.whatsapp_media_file_follow`, also from a lead merged into a converted lead). pg_cron
    `crm-whatsapp-media-sweep` (`23 0,1,3-23 * * *`, `app.sweep_whatsapp_media`) ends pending rows whose job ended or died, or older
    than 2 days, as `expired`. `app.job_kinds` and `app.job_payload_ok` were last redefined in 021502 (pins in tests 381, 387, 397).
-   Voice notes and videos are not stored while their types are outside ALLOWED_TYPES (owner question 777). Pinned by md5 in test 482.
+   Audio and video joined the allowed types in 021507 (owner (777) א). Pinned by md5 in test 482.
    The advisor's finding on `app.whatsapp_media` is expected.
    Owner (772) ב (migrations 021504 and 021505 (021505 validates `consent_blocklist_reason`), applied by the lead and md5 checked 15 December 2026; same reviews): an inbound WhatsApp text,
    or a button or list reply, that is an opt-out reply (`app.sms_optout_reply`, the SMS word list, whole message) is judged by
@@ -775,6 +809,45 @@ and build this CRM here instead. The old code is preserved on the branch
    bucket, under the same 25 MB cap. (778) an opt-out from a number with no record only blocks the number; `public.whatsapp_inbound`
    (021508; test 473's pin changed) answers `optouts`. Test 484. The advisor's findings on the four new app tables are expected.
    Tests 64 and 88 end with `_whatsapp_answers_774_777.sql`, `_whatsapp_unknown_optout.sql`.
+   In use (CAP-14 / EML-03 / EML-04 inbound email, owner (524) ב, wave 3 use (2); CAP-14 approved 16 December 2026, answers (783) א,
+   (784) א and (785) א; migrations 021515 (applied by the lead in five statement-boundary parts), 021516 (validates forms_kind_check), md5 checked (28 functions) 16 December 2026, and 021517 (pasted by hand by the owner, md5 checked 17 December 2026); an independent review and
+   three delta reviews): one webhook per provider (`src/features/inbound-email/webhook-server.ts`, route `POST /api/email/inbound/<provider>`,
+   exact public pattern in proxy.ts, OPS-02 list): 404 unless <provider> is `INBOUND_EMAIL_PROVIDER` (fake only; refused on a Vercel
+   production or preview deployment), 413 over 1 MB, and 401 before the body is parsed, logged or the database reached unless the
+   adapter's signature over the exact raw body is valid. It routes ONLY by the envelope recipients on `INBOUND_EMAIL_DOMAIN` (never
+   the To/Cc headers; at most 5), and for each calls only `public.email_inbound_rate_take()` (its own short call: 3,000 a minute in
+   total, 120 per business) and then `public.email_inbound(provider, local_part, email, sender_aligned)` (service_role, 60 s; a
+   3-argument version is retired to schema app). `sender_aligned` is the provider's DMARC result for the same header From the payload
+   carries (`InboundEmail.auth`; never assumed true); it proves the From DOMAIN, not the mailbox. The payload's `id` is the
+   provider-assigned delivery id, never the Message-ID header. HTML is turned into text in the app (`htmlToText`, ASCII-only
+   lower-casing, linear); attachments are counted, never stored (storing them per ALLOWED_TYPES and within `storage_gb`, as (784) א
+   allows, is a follow-up). `leads-<hex>` (CAP-14; one per business, owners/admins switch it on, off or replace it,
+   `public.email_intake_address(_set)`, audited without the address): behind one switch `app.email_lead_intake_on()` (true; only a
+   migration changes it; off = dropped and counted `intake_closed`, hint `email_intake:closed`, the screen says "בקרוב"); a new lead
+   from any sender through `intake_submit`'s path with the server's form of kind 'email' (source "אימייל"; sender = Reply-To, else
+   From); the email is attached to an EXISTING lead or contact only when the sender is proven (aligned AND it is the From: no Reply-To,
+   or a Reply-To equal to From), else intake runs again with no message and that record gets intake's repeat-inquiry path without the sender's text (the
+   owner's "פנייה חוזרת" notice, a `form_submitted` `repeat` event, the last source moves, a follow-up task while leads are off;
+   what the public form already allows anyone; RVW-206);
+   `email_messages.sender_verified` keeps the verdict. `bcc-<hex>` (EML-03, one per active non-viewer member,
+   `public.email_bcc_address`): only an aligned email whose From is the person's sign-in address (else `unverified_sender` /
+   `refused`, counted), logged as an `email` entry by the person on each matching live lead or contact (To/Cc against leads.email,
+   contacts.email, CON-01 further emails) the person may READ and EDIT (`app.email_bcc_edit_ok`: `app.user_can_read_record` or a
+   live share, the edit rule for a named person or a live edit share, shares only while the plan holds `record_sharing`, and the
+   PRM-03 view and edit scopes), at most 20. `reply+<hex>` (EML-04): a token of one sent email job (SHA-256 only in
+   `app.email_reply_tokens`, minted by `public.email_reply_token_issue` on the job's live lease; nothing puts it in Reply-To yet,
+   owner (8) ב; (783) א's Reply-To change is a follow-up), honoured 180 days (`app.email_reply_token_lifetime`); the reply is stored on
+   the record of the job's message row as an inbound `public.messages` row with its subject and text in `public.email_messages` (read
+   like messages, no client writes, not audited, `sender_verified` server-only and shown as "שולח לא מאומת"; conversion and merge move
+   it). A provider message id is taken once per business, provider and address (`app.email_inbound_seen`), and a message already kept
+   under another of our addresses answers `duplicate` and keeps nothing. Plan key `email_inbound` (basic and up, (785) א). Drops are
+   counted per business and UTC day (`app.email_inbound_drop_days`); mail to an address nobody holds once per UTC day for the platform
+   (`app.email_inbound_unknown_days`); both logged in `app.platform_log` (`email_inbound.dropped` / `email_inbound.unknown`, counts
+   only) by pg_cron `crm-email-inbound-drops` (01:02 UTC, `app.run_email_inbound_nightly`), which then removes seen ids after 30
+   days, expired tokens and day counters after 13 months through the pasted `app.email_inbound_purge_rows`
+   (`app.run_email_inbound_purge`, a no-op until pasted). `app.guard_form`, `app.plan_key_defaults` and `public.plans_public` (test
+   344's pin) were last redefined in 021515. Test 491. In the eslint allow-list. The advisor's findings on the app tables and on
+   `email_bcc_address`, `email_intake_address` and `email_intake_address_set` are expected.
    In use (CAP-11, owner 4 and 8 November 2026, answers (126) א, (143)-(148); migrations 021179-021182; four independent reviews):
    the Meta Lead Ads webhook (`src/features/meta-leads/webhook-server.ts`, route `/api/meta/leads`: GET answers only Meta's
    challenge against `META_VERIFY_TOKEN`; POST is refused before the database, without logging the body, unless its
@@ -1438,7 +1511,7 @@ and build this CRM here instead. The old code is preserved on the branch
   `skipped`), waiting while the business cannot write or the field is off; `app.custom_fields_computed` honours the write only with no
   session (`app.computed_number = '<field>:<record>'`, a record with no number yet). Cap 2,000 records a minute per business, counting the
   rows written and at least a tenth of the ids walked (`app.computed_work_minutes`); sweep `app.queue_computed_jobs` (pg_cron
-  `crm-computed-fields`, every minute, 500 a run; a dead job queued again after an hour). Reads: the inlined wrappers `stored_formulas` /
+  `crm-minute-sweeps` since 021514, every minute, 500 a run; a dead job queued again after an hour). Reads: the inlined wrappers `stored_formulas` /
   `stored_rollups` over definer readers `app.stored_formula_of` / `app.stored_rollup_of`, which re-read the record's owner and team by
   primary key and apply its read rule (`app.stored_record_readable`: `app.can_read_record`, else the HEB-08 deputy rule); a roll-up only
   when `app.can_read_record(org, null, null)` (= reads_all); table reads through `stored_rollup_values_select`. `app.job_kinds` and
@@ -2642,7 +2715,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   current/future, advisory lock). `app.member_in_hours` = `memberInHours()` in `src/features/work-hours/in-hours.ts` (test 100).
   `app.next_lead_owner(org, team, at)` skips anyone outside hours or on leave. `intake_submit` (last redefined here): rotation
   members exist but none in hours → no owner, SPD-01 recipients, row in `app.rotation_waiting_leads`; pg_cron
-  `crm-rotation-waiting` (every minute, `app.assign_waiting_rotation_leads()`, fair per org: 50 per org, 500 per run, per-row
+  `crm-minute-sweeps` since 021514 (every minute, `app.assign_waiting_rotation_leads()`, fair per org: 50 per org, 500 per run, per-row
   exception block) gives it to the first member back in hours; a lead taken meanwhile is left alone; 14 days then given up.
   `take_lead` never moves the rotation pointer. A new redefinition of `intake_submit` must keep the `v_rotation_closed` lines.
 - Absence deputy (HEB-08, migrations 0187 in four files 018700-018730; owner 14 October 2026): `member_leaves.kind`
@@ -2650,7 +2723,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `app.member_on_leave`, `app.deputy_for` (no chain, hours not asked), `app.next_lead_turn` (the rotation gives an absent
   member's turn to their deputy in hours). Every automatic assignment of a fixed person goes through `app.auto_lead_owner` /
   `app.assign_lead_owner_auto`: absent with no usable deputy = no owner, SPD-01 notices, `app.absence_waiting_leads` and pg_cron
-  `crm-absence-return` hand it back on return (`lead_new`). Reading: the select policies of leads, contacts, companies, deals and
+  `crm-minute-sweeps` (since 021514) hand it back on return (`lead_new`). Reading: the select policies of leads, contacts, companies, deals and
   tasks add `(organization_id, id) in (select … from app.deputy_readable(type))` (records linked by the absent person's open
   tasks that the absent person reads, and their unanswered open leads, during the absence in the org zone); `app.can_read_record`
   is unchanged, `app.user_deputy_reads` is the per-user rule beside `app.user_can_read_record`. A deputy updates open tasks but
@@ -2709,7 +2782,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   notify|pass_on|none, `max_passes` 1..5 (default 2). 'pass_on' needs the flag `auto_reassign` when chosen (definer trigger with the
   quota guard); without it at run time the job only notifies. `app.response_target_minutes(org)` reads the setting (SPD-06 uses it);
   `app.response_deadline(org, from, minutes)` counts working time (CAP-09 hours, never rest days/holidays). Only intake leads are
-  watched (`app.lead_response_checks`, trigger `leads_response_watch`; a new owner restarts the clock). pg_cron `crm-response-target`
+  watched (`app.lead_response_checks`, trigger `leads_response_watch`; a new owner restarts the clock). pg_cron `crm-minute-sweeps` (since 021514)
   (every minute, `app.check_lead_responses()`, fair 50 per org / 500 per run, nowait lock, per-row exception block, 14-day cap):
   overdue + not answered (the report's contact rule) -> pass to `app.next_lead_owner` (never a previous owner; skipped people keep
   their rotation turn; the SPD-05 call task follows silently; one `system` entry `response_pass`) or `response_overdue` to the team's
@@ -3867,6 +3940,23 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `public.ai_step_record`, `app.automation_condition_item`, `app.automation_conditions_match`, `app.automation_condition_item_ok` and
   `app.automations_conditions_check` were last redefined in 021488. Tests 64 and 88 end with `_ai_tag_answered_answers.sql`.
   Accepted (review): platform automation templates are not judged by the placement rule.
+- Custom field conditions (AUT-15, owner (721); migration 021513, applied by the lead in two statement-boundary parts and md5 checked (11 functions) 16 December 2026; an independent review): an automation condition leaf may name a
+  custom field `{field: "cf:<key>", op, value?, on?}` of the rule's record or a linked one (top level, "or" groups, branches,
+  until-waits). Operators per type are one closed list, `app.automation_cf_kind` / `app.automation_cf_ops` = `CF_CONDITION_KINDS` /
+  `CF_CONDITION_OPS` (`src/features/automations/cf-conditions.ts`; test 487 compares them): choice (select, status) eq/neq/empty/
+  not_empty; multi (multi_select) contains/not_contains/empty/not_empty; text (text, long_text, email, phone, url, il_id,
+  il_company_id, address) eq/neq/contains (ASCII capitals folded)/empty/not_empty; number (number, currency in agorot, percent,
+  rating, duration) eq/neq/gt/gte/lt/lte/empty/not_empty; date eq/lt/gt (whole days)/empty/not_empty; datetime empty/not_empty;
+  checkbox is_true/is_false (never set = false); never user, rich_text, record_link, file or computed types. The pure leaf rule
+  `app.automation_cf_leaf` = `cfLeafMatch()` (shared fixture `automation-conditions.json`). `app.automation_conditions_match` reads
+  field definitions only when a cf leaf is present (the record's own business, the leaf's record type, active only, as `ctx.cf`);
+  inactive, deleted, another type or a value of the wrong shape = false, never raises. `app.automation_conditions_untimed` keeps cf
+  leaves. Trigger `automations_conditions_check` refuses (hint `automation:conditions`), through the invoker
+  `app.automation_cf_conditions_problem` (field_definitions under the person's RLS), a cf leaf the rule did not already hold (exact
+  JSON equality, conditions and every flow step) whose field, record, operator or value does not fit; a stored leaf stays saveable,
+  and the builder passes such a leaf through unchanged (`storedConditions`). `app.automation_condition_item`,
+  `app.automation_conditions_match`, `app.automation_condition_item_ok` and `app.automations_conditions_check` were last redefined in
+  021513; tests 64 and 88 end with `_automation_custom_field_conditions.sql`. AIX-04's sentence draft does not produce cf conditions.
 - AI subprocessor gate and reservation expiry (RVW-186/RVW-187, owner (714) ב and (715) ב, 11 December 2026; migrations 021481 and
   021482, applied and md5 checked 11 December 2026; an independent review): a new subprocessor entry 'Anthropic (יכולות AI)' (DRAFT wording, 14 days' notice, announced once, as
   021286), found by id through `app.ai_processor_entry` (one row, RLS on, no grants). Until it is in force (`app.ai_processor_in_force` /
@@ -4215,6 +4305,21 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   issued invoices as paid (pending apart); unit prices in `app.platform_unit_prices`, set only by the platform owner
   (`public.platform_set_unit_price`, logged), a missing price is named and sorted last. Index `messages_whatsapp_sent_idx`. Perf test 442.
   The advisor's findings on the six definers and the three app tables are expected.
+- Product usage (OPS-11, owner (530) א, (786) ב, (787) ב; migrations 021518 (applied by the lead in three statement-boundary parts, md5 checked (7 functions) 16 December 2026) and 021519 (pasted by hand by the owner, md5 checked 17 December 2026); an independent review and two
+  delta reviews): daily counts per business and capability, kept in our own database only (no analytics vendor, no client writes, no
+  public route, no service key, never locked by plan). The closed list `app.product_usage_keys()` = `PRODUCT_USAGE_KEYS`
+  (`src/features/platform/product-usage.ts`; the unit test reads the migration): a new key goes there, into one branch of
+  `app.product_usage_count_day` and into the screen's labels. Counts are DERIVED nightly from existing tables for whole Asia/Jerusalem
+  days, real use only (imports, sample data, failed messages, skipped runs, server marks and provider-pulled documents left out; no
+  screen-open counting, (786) ב). Storage `app.product_usage_days` (business, day, key, count; RLS on, no grants, cascades) plus kept
+  sums and snapshots `app.product_usage_key_days`, `_org_ranges`, `_range_keys`, `_state`, `_turns`. pg_cron `crm-product-usage`
+  (`2,32 1-4 * * *`, `app.run_product_usage(500, 45000, ...)`: try-lock, businesses in turns, each in its own block, a new business
+  from up to 30 days back, at most 7 missed days caught up, gaps and skips logged in `app.platform_log` as `product_usage.gap|skipped`;
+  a cancel or lock conflict ends the run quietly). Read only through `public.platform_product_usage(from, to, grain, org, limit,
+  offset)` (owner, support, readonly and finance (787) ב, aal2, logged `product_usage.read` with filter codes), page `/admin/usage`;
+  the per-business part reads the 7/30/90-day snapshot of yesterday, by business id only, with `snapshot_complete`. Kept 25 months
+  by the pasted `app.product_usage_purge_rows` (021519), called at the end of each run (a no-op until pasted). Test 486 is the
+  speed bound. The advisor's findings on the app tables and the platform definer are expected.
 - Platform templates and rollout flags (ADM-06, migrations 021437-021439, applied and md5 checked 1-2 December 2026; owner (615)-(622);
   an independent review and two delta reviews): industry templates/kits and automation templates are stored in
   `app.industry_template_keys|_versions` and `app.automation_template_keys|_versions` (RLS on, no grants; versions frozen against update,
@@ -4232,6 +4337,15 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   (619 ב): QUO-19's automatic deposit link needs flag `quote_deposit_link` (created off, percent 0; `app.quote_accept_deposit` last
   redefined in 021438); the owner turns it on for chosen businesses. The advisor's findings on the platform/template definers and the
   seven app tables are expected.
+- Minute sweeps (cron headroom, migration 021514, applied and md5 checked 16 December 2026; an independent review): pg_cron `crm-minute-sweeps` (every minute) runs
+  `app.run_minute_sweeps()` (definer, no grants), which calls in this order, each in its own exception block that logs a warning with the
+  SQL state: `app.return_absence_leads()` (under `lock_timeout` 5 s, restored after), `app.assign_waiting_rotation_leads()`,
+  `app.check_lead_responses()` (nowait), `app.queue_computed_jobs()` (try-lock). It replaced the jobs `crm-absence-return`,
+  `crm-rotation-waiting`, `crm-response-target` and `crm-computed-fields`, so every minute keeps 3 free starts under test 438's bounds.
+  The four share one transaction: a step that would need its own commit (pg_net, a fresh `now()`) never joins; `crm-notifications`,
+  `crm-meeting-reminders`, `crm-jobs-wake`, `crm-process-outbox` and `crm-lead-scores` stay their own jobs. The hosted `postgres` role
+  has no statement_timeout (checked 16 December 2026). Test 438 proves each step runs. Accepted (021514's header): the rotation step
+  runs without `lock_timeout`, and a 55P03 in its fallback updater ends that step for the minute.
 - Platform admin (migration 0013): `app.platform_staff` (owner | support | finance | readonly) and the
   append-only `app.platform_log`, neither exposed by the API. Every `public.platform_*` function starts
   with `app.require_platform(roles)`, which demands the JWT claim `aal = 'aal2'` (Supabase MFA).
@@ -4381,10 +4495,10 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   CI runs `node scripts/audit-check.mjs` (`.github/workflows/ci.yml`): any production npm-audit finding of severity high or critical fails (moderate and low are notes, as `--audit-level=high` was), except the entries of
   `scripts/audit-allowlist.json` (root packages glob and minimatch only, by GHSA id and severity, each bound to exact versioned chains
   through `@sentry/bundler-plugins`, which only `@sentry/nextjs/config` in next.config.ts loads); a new route, version, id, a higher
-  severity, a stale entry, an unreadable range, or a fix that `npm update` can bring fails; the allowlist expires 2026-12-15 (CI fails
-  from 16 December Israel time) until it is checked again.
+  severity, a stale entry, an unreadable range, or a fix that `npm update` can bring fails; the allowlist's expiry is checked only
+  while it holds entries (it is empty since 15 December 2026, so nothing expires).
   Owner (435) א, (436) א (18 November 2026): the audit check fails only when a plain `npm update` brings the fix; a fix only a newer
-  Sentry release brings is a highlighted note in the run summary (`GITHUB_STEP_SUMMARY`), and the 2026-12-15 expiry still fails. Every
+  Sentry release brings is a highlighted note in the run summary (`GITHUB_STEP_SUMMARY`), and a set expiry still fails. Every
   text field sent to Sentry is cut to 200 characters; a Postgres error goes as `SQLSTATE x [hint y]` only (no detail, where or query;
   `databaseErrorSummary`), the stack trace stays. Code rule: an error message our code throws holds no record value or user input, only a
   code, a uuid or a field name (`errorCode()` in `src/lib/db-read.ts`); `tests/unit/error-message-values.test.ts` scans them and lists 11
@@ -4582,7 +4696,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   independent review and a delta review): `public.conversation_states` (one row per lead or contact that has messages; composite FKs
   cascade with the record; `assigned_to` composite FK to memberships, on delete set null of the column; status open|waiting|closed,
   `last_message_at`, `last_direction`, `last_inbound_at`, `channels`) is made and kept by the server from every new `public.messages`
-  row (trigger `messages_conversation_state` → `app.conversation_touch`; it catches EVERY error with one warning, so it never fails a
+  row (trigger `messages_conversation_state` → `app.conversation_touch`; it catches every error but a cancel (57014, accepted, RVW-210) with one warning, so it never fails a
   message write, `app.jobs_record_message` or WA-03 inbound; an inbound message reopens a closed or waiting conversation). Clients read
   it by the record's rule (`app.can_read_activity_subject`, as `messages_select`) and update only `assigned_to` and `status` (column
   grants; `app.can_write`, the read rule and the PRM-03 edit scope through `app.conversation_edit_scope_ok`); no client insert or delete.
@@ -4604,6 +4718,13 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   record type and name (pattern `conversation_assigned` in notification-text.ts) with entity_type `conversation_lead|conversation_contact`
   linking to `/o/[org]/inbox/[kind]/[recordId]`. The kinds constraints were re-added not valid in 021496 and validated in 021497; tests 64
   and 88 end with those two files. Follow-up: an outbound message does not reopen a closed conversation.
+  Since 021525 (weekly review 2026-12-17, RVW-204, RVW-205, RVW-212; an independent review; applied by the lead in three statement-boundary parts and md5 checked (5 functions) 17 December 2026): a member suspended or made a viewer is
+  taken off every conversation assigned to them (trigger `memberships_conversation_assignee_off`); `public.transfer_records` also moves
+  `conversation_states.assigned_to` where the new owner may take it (`app.conversation_assignee_ok`) and answers `conversations`; a
+  lead merge into a converted lead folds the conversation into the contact (`app.merge_conversation_state`);
+  `app.whatsapp_template_fill` fills in one pass (= `fillCloudTemplate()`); `public.whatsapp_job_compose` (test 479's pin changed,
+  reviewed) stamps `charged_at` again after a give-back. All five were last redefined in 021525; tests 64 and 88 end with
+  `_review_1217.sql`. Accepted: suspending before a handover leaves the conversations unassigned; a rare 40P01 with a message insert.
 - WhatsApp wallet (WA-06, owner (750) ב, (751) א; migrations 021492 and 021493 (021493 validates the three billing checks added not
   valid), applied by the lead (021492 in four statement-boundary parts) and md5 checked 15 December 2026; an independent review and two delta reviews; owner questions 754-759 built as (א)): WhatsApp messages a business SENDS (part two;
   no sender yet) are paid from a prepaid wallet in agorot (numeric, 4 places) at a price per Meta category (`app.whatsapp_categories()` =

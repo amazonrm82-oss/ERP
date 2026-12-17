@@ -108,8 +108,36 @@ const anthropicKeySelectors = [
   selector,
   message: "The Anthropic key is read only by the adapter (src/features/ai/providers/anthropic.ts), owner (520) א.",
 }));
-// every block below keeps these; the adapter's own block drops only the Anthropic rule
-const baseSelectors = [...readAndDesignSelectors, ...anthropicKeySelectors];
+// RVW-208: the WhatsApp Cloud webhook's secrets (WHATSAPP_APP_SECRET, WHATSAPP_VERIFY_TOKEN) are read in ONE file only, the
+// webhook's pure handler; the fake inbound-email webhook's secret (FAKE_INBOUND_EMAIL_SECRET) only by the provider choice.
+const WHATSAPP_WEBHOOK = "src/features/whatsapp/cloud/webhook.ts";
+const whatsappSecretSelectors = [
+  "MemberExpression[property.name=/^WHATSAPP_(APP_SECRET|VERIFY_TOKEN)$/]",
+  "MemberExpression[property.value=/^WHATSAPP_(APP_SECRET|VERIFY_TOKEN)$/]",
+  "Property[key.name=/^WHATSAPP_(APP_SECRET|VERIFY_TOKEN)$/]",
+  "Property[key.value=/^WHATSAPP_(APP_SECRET|VERIFY_TOKEN)$/]",
+  "Literal[value=/WHATSAPP_(APP_SECRET|VERIFY_TOKEN)/]",
+  "TemplateElement[value.raw=/WHATSAPP_(APP_SECRET|VERIFY_TOKEN)/]",
+].map((selector) => ({
+  selector,
+  message: "The WhatsApp webhook's secrets are read only by src/features/whatsapp/cloud/webhook.ts (RVW-208).",
+}));
+const INBOUND_EMAIL_SELECT = "src/features/inbound-email/providers/select.ts";
+const inboundEmailSecretSelectors = [
+  "MemberExpression[property.name='FAKE_INBOUND_EMAIL_SECRET']",
+  "MemberExpression[property.value='FAKE_INBOUND_EMAIL_SECRET']",
+  "Property[key.name='FAKE_INBOUND_EMAIL_SECRET']",
+  "Property[key.value='FAKE_INBOUND_EMAIL_SECRET']",
+  "Literal[value=/FAKE_INBOUND_EMAIL_SECRET/]",
+  "TemplateElement[value.raw=/FAKE_INBOUND_EMAIL_SECRET/]",
+].map((selector) => ({
+  selector,
+  message: "FAKE_INBOUND_EMAIL_SECRET is read only by src/features/inbound-email/providers/select.ts (RVW-208).",
+}));
+// every block below keeps these; the adapter's own block drops only the Anthropic rule, and each secret's one reader drops
+// only its own rule
+const secretReaderSelectors = [...whatsappSecretSelectors, ...inboundEmailSecretSelectors];
+const baseSelectors = [...readAndDesignSelectors, ...anthropicKeySelectors].concat(secretReaderSelectors);
 // BIL-03 (owner (419) א, (461) ב): the billing provider's settings and secrets (BILLING_PROVIDER, FAKE_BILLING_*, and a real
 // provider's keys under BILLING_PROVIDER_*) are read in ONE file only, the provider choice.
 const BILLING_PROVIDER_READER = "src/features/subscription-billing/providers/select.ts";
@@ -232,6 +260,8 @@ const serviceKeyAllowList = {
     "src/features/meta-leads/webhook-server.ts",
     // WA-03 (owner (523) א, wave 3 use (2)): the WhatsApp Cloud webhook (public.whatsapp_inbound), after its signature is checked
     "src/features/whatsapp/cloud/webhook-server.ts",
+    // CAP-14 / EML-03 / EML-04 (owner (524) ב, wave 3 use (2)): the inbound email webhook (public.email_inbound), after its signature is checked
+    "src/features/inbound-email/webhook-server.ts",
     // SMS-05 (owner (318) א, wave 3 use (2)): InforU's delivery reports and replies (public.sms_delivery_status,
     // public.sms_inbound_reply), after the secret in the path is checked
     "src/features/inforu-callbacks/webhook-server.ts",
@@ -303,7 +333,7 @@ const eslintConfig = defineConfig([
   ...nextTs,
   {
     files: ["src/**/*.ts", "src/**/*.tsx"],
-    ignores: [JWT_SECRET_SIGNER, AUTH_FORWARDER, TURNSTILE_VERIFIER, INFORU_ADAPTER, RESEND_ADAPTER, BILLING_PROVIDER_READER, ANTHROPIC_ADAPTER],
+    ignores: [JWT_SECRET_SIGNER, AUTH_FORWARDER, TURNSTILE_VERIFIER, INFORU_ADAPTER, RESEND_ADAPTER, BILLING_PROVIDER_READER, ANTHROPIC_ADAPTER, WHATSAPP_WEBHOOK, INBOUND_EMAIL_SELECT],
     rules: {
       "no-restricted-syntax": ["error", ...baseSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...resendKeySelectors, ...billingKeySelectors, ...pushSecretSelectors, ...signingSecretSelectors],
     },
@@ -318,7 +348,16 @@ const eslintConfig = defineConfig([
   },
   {
     files: [ANTHROPIC_ADAPTER],
-    rules: { "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...resendKeySelectors, ...billingKeySelectors, ...pushSecretSelectors, ...signingSecretSelectors] },
+    rules: { "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...secretReaderSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...resendKeySelectors, ...billingKeySelectors, ...pushSecretSelectors, ...signingSecretSelectors] },
+  },
+  // RVW-208: each secret's one reader keeps every other rule
+  {
+    files: [WHATSAPP_WEBHOOK],
+    rules: { "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...anthropicKeySelectors, ...inboundEmailSecretSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...resendKeySelectors, ...billingKeySelectors, ...pushSecretSelectors, ...signingSecretSelectors] },
+  },
+  {
+    files: [INBOUND_EMAIL_SELECT],
+    rules: { "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...anthropicKeySelectors, ...whatsappSecretSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...resendKeySelectors, ...billingKeySelectors, ...pushSecretSelectors, ...signingSecretSelectors] },
   },
   {
     files: [BILLING_PROVIDER_READER],

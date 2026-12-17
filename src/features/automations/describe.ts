@@ -62,7 +62,7 @@ export function describeRule(
   }
 
   // AUT-05: "or" groups, linked records and time conditions
-  const conditions = describeConditions(rule.conditions, lookups);
+  const conditions = describeConditions(rule.conditions, lookups, rule.entity as Entity);
 
   const actions = rule.actions.map((a) => {
     const label = ACTION_LABELS[a.type as ActionType] ?? "פעולה";
@@ -115,18 +115,21 @@ export function describeRule(
       case "ai_step":
         // AUT-14: summarize or classify through AI, saved on the record (never sent to a customer)
         return `${label}: ${describeAiStep(a, rule.entity as Entity, lookups.fields)}`;
+      case "call_webhook":
+        // AUT-09: one of the business's outgoing webhook destinations (owners and admins see the names)
+        return `${label}: ${(lookups.webhooks ?? []).find((w) => w.id === a.webhook_id)?.name ?? "כתובת שמורה"}`;
       case "run_automation":
         // AUT-12: another rule of the same record type
         return `${label}: "${nameIn(lookups.automations ?? [], a.automation_id)}"`;
       // AUT-10: waits and branches
       case "wait": {
         if (!Array.isArray(a.conditions)) return `${FLOW_STEP_LABELS.wait}: ${waitText(a.amount, a.unit)}`;
-        const conditions = describeConditions(a.conditions as Json[], lookups).join(" וגם ");
+        const conditions = describeConditions(a.conditions as Json[], lookups, rule.entity as Entity).join(" וגם ");
         return `${FLOW_STEP_LABELS.wait_until}: ${conditions} (עד ${waitText(a.amount, a.unit)})`;
       }
       case "branch_if":
       case "branch_elif":
-        return `${FLOW_STEP_LABELS[a.type]}: ${describeConditions(Array.isArray(a.conditions) ? (a.conditions as Json[]) : [], lookups).join(" וגם ")}`;
+        return `${FLOW_STEP_LABELS[a.type]}: ${describeConditions(Array.isArray(a.conditions) ? (a.conditions as Json[]) : [], lookups, rule.entity as Entity).join(" וגם ")}`;
       case "wait_else":
       case "wait_end":
       case "branch_else":
@@ -205,6 +208,16 @@ export const STEP_ERRORS: Record<string, string> = {
   "a document is prepared on a deal or a contact": "מסמך מוכן להפקה רק מעסקה או מאיש קשר",
   "the document type is invalid": "סוג המסמך שנבחר לא מוכר",
   "documents are not in the plan": "מסמכים אינם כלולים בחבילה של העסק",
+  // AUT-09: a call_webhook step (app.automation_call_webhook)
+  "the webhook destination was deleted": "לא נשלח: כתובת ה-webhook נמחקה",
+  "the webhook destination is switched off": "לא נשלח: כתובת ה-webhook כבויה",
+  "the business cannot send webhooks now": "לא נשלח: העסק לא פעיל כרגע",
+  "outgoing webhooks are not in the plan": "לא נשלח: API ו-webhooks יוצאים אינם כלולים בחבילה של העסק",
+  "the webhook step runs only inside an automation run": "לא נשלח: הצעד רץ רק בתוך הרצה של אוטומציה",
+  // another run of the same rule on the same record holds the step's lock; AUT-06 tries the step again later
+  "another call of this rule for this record is in progress": "לא נשלח עכשיו: הרצה אחרת של הכלל הזה שולחת כרגע ל-webhook על אותה רשומה. ננסה שוב",
+  // the same for a run AUT-06 never retries (a button press, a test run): no promise of a retry
+  "another call of this rule for this record is in progress, try again": "לא נשלח: הרצה אחרת של הכלל הזה שולחת כרגע ל-webhook על אותה רשומה. נסו שוב בעוד רגע",
   // AUT-12: chaining (owner (581) א, (582) ב, (583) ב)
   "advanced automations are not in the plan": "לא רץ: שרשור, המתנה ופיצול לענפים אינם כלולים בחבילה של העסק",
   // a run past the chain's depth (owner (582) ב); a rule already in the chain is skipped silently (591 ב)
@@ -296,6 +309,10 @@ export const STEP_WARNINGS: Record<string, string> = {
   "runs only in an automatic run, after the AI result": "רץ רק בהפעלה אוטומטית, אחרי תוצאת ה-AI",
   "the AI credits of automations are used up": "לא נשלח ל-AI: קרדיטי ה-AI של האוטומציות לחודש נוצלו",
   "the AI step was already queued in this run": "צעד ה-AI כבר נשלח בהרצה הזו",
+  // AUT-09: the loop guard (an untried call of the same rule, record and destination still waits) and the hourly cap per
+  // rule and record (a rule and its receiver feeding each other); neither queues anything
+  "a call to this destination is already waiting": "לא נשלח שוב: שליחה קודמת של הכלל הזה ל-webhook על הרשומה הזו עדיין ממתינה",
+  "too many calls for this record": "לא נשלח: הכלל הזה כבר שלח 10 פעמים בשעה האחרונה ל-webhook על הרשומה הזו",
 };
 
 /** "שורה אחת" / "3 שורות" / "חלק מהשורות" (no count). */

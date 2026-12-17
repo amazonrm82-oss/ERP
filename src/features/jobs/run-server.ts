@@ -30,6 +30,10 @@ import { decryptBillingToken, encryptBillingToken } from "@/features/subscriptio
 import { downloadEmailAttachment, EMAIL_ATTACHMENT_BUCKET } from "@/features/messaging/email-attachments-server";
 import { createSendHandler, marketingSmsEnabled } from "@/features/messaging/send-handler";
 import { messagingProviders } from "@/features/messaging/providers/select";
+import { createAdEventHandler } from "@/features/ad-platforms/event-handler";
+import { adsProvider } from "@/features/ad-platforms/providers/select";
+import { createAdSpendHandler, spendRowsPayload } from "@/features/ad-platforms/spend-handler";
+import { openAdsToken } from "@/features/ad-platforms/token-server";
 import { createWhatsAppMediaHandler } from "@/features/whatsapp/cloud/media-handler";
 import { whatsappCloudProvider } from "@/features/whatsapp/cloud/select";
 import { openWhatsAppToken } from "@/features/whatsapp/cloud/token-server";
@@ -82,6 +86,10 @@ const AI_STEP_START_BEFORE_MS = 60_000;
 const MEDIA_BATCH = 3;
 const MEDIA_BUDGET_MS = 8_000;
 const MEDIA_START_BEFORE_MS = 60_000;
+// ADS-02 .. ADS-04: the ad platform events and daily spend pulls, a few side by side, in their own small share
+const ADS_BATCH = 5;
+const ADS_BUDGET_MS = 8_000;
+const ADS_START_BEFORE_MS = 62_000;
 // API-04: outgoing webhook deliveries (each at most 10 seconds on the network), claimed 20 at a time and sent side by side
 // (at most 4 to one destination: the claim hands a busy destination's job back). The LAST pass, with its own fixed budget:
 // batches start for up to WEBHOOK_BUDGET_MS after every other pass ended, whatever is left of their 50 s, so even a long
@@ -98,7 +106,7 @@ export function jobTimeLeftMs(now: number, claimedAt: number, routeStartedAt: nu
  * The background job worker (OPS-04), route POST /api/jobs/run. Called by the database (app.wake_job_worker, through
  * pg_net, every minute while work is due), never by a user: it carries the push dispatcher's shared secret, checked
  * timing-safe before anything else. With the service role it calls only public.claim_jobs(), public.finish_job() and,
- * for message.send, public.job_message_may_send() and, for the WhatsApp Cloud adapter (WA-03 outbound, owner (760) א), public.whatsapp_job_compose(), and, for a composing SMS provider (InforU, SMS-05), public.sms_job_compose() and public.sms_quota_return() (owner (326) ב), and for the composing email provider (Resend, EML-01, owner (195) א) public.email_job_compose() and public.email_quota_return(), for digest.send (USR-11 / WAB-03) only public.digest_job_compose(), for report.send (RPT-03) only public.scheduled_report_compose(), for invite.send (USR-09) only public.invitation_job_compose(), for signup.send (WEB-05, owner (418) ב) only public.signup_job_compose(), for billing.notice (BIL-09, owner (511) א) only public.billing_notice_compose(), for waitlist.send (LND-13's sender, owner (491) א; the only kind without a business, claimed in its own pass) only public.waitlist_claim_jobs(), public.waitlist_job_compose() and public.waitlist_job_sent(), for invoice.issue (DOC-07, owner (398) א) only public.invoice_issue_claim() and public.invoice_issue_record(), for documents.pull and documents.import (DOC-11 / DOC-12, owner (270) (2) א) only public.invoice_documents_claim() and public.invoice_documents_record(), for payment_link.create (LNK-02, owner (394) א) only public.payment_link_page_claim() and public.payment_link_page_record(), for payment_link.refund (LNK-07) only public.payment_link_refund_claim() and public.payment_link_refund_record(), for recurring.charge (SUB-06..08, owner (780) א) only public.recurring_charge_claim() and public.recurring_charge_record(), for billing.charge (BIL-03/04/07, owner (419) א) only public.billing_claim() and public.billing_record(), for computed.refresh and computed.number (FLD-12, owner (540) ב, (542) ב) only public.computed_refresh_run() and public.computed_number_run(), for webhook.deliver (API-04, owner (636) א) only public.webhook_delivery_claim() and public.webhook_delivery_record(), for ai.step (AUT-14, owner (707) א) only public.ai_step_compose() and public.ai_step_record(), for whatsapp.media (WA-05, owner (769) א) only public.whatsapp_media_claim() and public.whatsapp_media_record(), writing Storage only at the path the claim answered (record-files, upsert off), reading Storage only at the paths the composer answered (email-attachments-server.ts); for import.run and export.run (IMP-04, owner (155) א, (160) א) only
+ * for message.send, public.job_message_may_send() and, for the WhatsApp Cloud adapter (WA-03 outbound, owner (760) א), public.whatsapp_job_compose(), and, for a composing SMS provider (InforU, SMS-05), public.sms_job_compose() and public.sms_quota_return() (owner (326) ב), and for the composing email provider (Resend, EML-01, owner (195) א) public.email_job_compose() and public.email_quota_return(), for digest.send (USR-11 / WAB-03) only public.digest_job_compose(), for report.send (RPT-03) only public.scheduled_report_compose(), for invite.send (USR-09) only public.invitation_job_compose(), for signup.send (WEB-05, owner (418) ב) only public.signup_job_compose(), for billing.notice (BIL-09, owner (511) א) only public.billing_notice_compose(), for waitlist.send (LND-13's sender, owner (491) א; the only kind without a business, claimed in its own pass) only public.waitlist_claim_jobs(), public.waitlist_job_compose() and public.waitlist_job_sent(), for invoice.issue (DOC-07, owner (398) א) only public.invoice_issue_claim() and public.invoice_issue_record(), for documents.pull and documents.import (DOC-11 / DOC-12, owner (270) (2) א) only public.invoice_documents_claim() and public.invoice_documents_record(), for payment_link.create (LNK-02, owner (394) א) only public.payment_link_page_claim() and public.payment_link_page_record(), for payment_link.refund (LNK-07) only public.payment_link_refund_claim() and public.payment_link_refund_record(), for recurring.charge (SUB-06..08, owner (780) א) only public.recurring_charge_claim() and public.recurring_charge_record(), for billing.charge (BIL-03/04/07, owner (419) א) only public.billing_claim() and public.billing_record(), for computed.refresh and computed.number (FLD-12, owner (540) ב, (542) ב) only public.computed_refresh_run() and public.computed_number_run(), for webhook.deliver (API-04, owner (636) א) only public.webhook_delivery_claim() and public.webhook_delivery_record(), for ai.step (AUT-14, owner (707) א) only public.ai_step_compose() and public.ai_step_record(), for whatsapp.media (WA-05, owner (769) א) only public.whatsapp_media_claim() and public.whatsapp_media_record(), for ads.event and ads.spend (ADS-02 .. ADS-04, owner (781) א) only public.ad_event_claim(), public.ad_event_record(), public.ad_spend_claim() and public.ad_spend_record(), writing Storage only at the path the claim answered (record-files, upsert off), reading Storage only at the paths the composer answered (email-attachments-server.ts); for import.run and export.run (IMP-04, owner (155) א, (160) א) only
  * public.background_job_begin(), background_job_progress() and background_job_end(), and, through the token source it hands
  * this client to (src/features/background/user-token.ts), background_job_token() before every signing of the person's token. No table is read or written with
  * the service role, and Storage is read only in the one line that hands the attachment downloader a reader of record-files (CLAUDE.md hard rule 5, wave 3 use (1)): a background job's own work is done with a short-lived token
@@ -478,6 +486,55 @@ export async function runJobsRoute(request: Request): Promise<Response> {
       : null,
   });
 
+  // ADS-02 .. ADS-05 (owner (781) א): one conversion event to Meta or Google, and ADS-04 one day's spend pull, while an ads
+  // provider is configured (ADS_PROVIDER, the fake only); the claims answer the account's sealed token, opened here in memory
+  const ads = adsProvider();
+  const adsRegistry = createRegistry({
+    "ads.event": ads
+      ? createAdEventHandler({
+          provider: ads,
+          openToken: openAdsToken,
+          claim: async (job) => {
+            const { data, error } = await supabase.rpc("ad_event_claim", { p_job: job.id, p_lease: job.lease });
+            if (error) throw new Error("claim failed");
+            return data;
+          },
+          record: async (job, input) => {
+            const { data, error } = await supabase.rpc("ad_event_record", {
+              p_job: job.id,
+              p_lease: job.lease,
+              p_outcome: input.outcome,
+              ...(input.outcome === "failed" ? { p_code: input.code } : {}),
+            });
+            if (error) throw new Error("record failed");
+            return data;
+          },
+        })
+      : null,
+    "ads.spend": ads
+      ? createAdSpendHandler({
+          provider: ads,
+          openToken: openAdsToken,
+          claim: async (job) => {
+            const { data, error } = await supabase.rpc("ad_spend_claim", { p_job: job.id, p_lease: job.lease });
+            if (error) throw new Error("claim failed");
+            return data;
+          },
+          record: async (job, input) => {
+            const { data, error } = await supabase.rpc("ad_spend_record", {
+              p_job: job.id,
+              p_lease: job.lease,
+              p_outcome: input.outcome,
+              ...(input.outcome === "pulled" ? { p_rows: spendRowsPayload(input.rows) } : {}),
+              ...(input.outcome === "failed" ? { p_code: input.code } : {}),
+            });
+            if (error) throw new Error("record failed");
+            return data;
+          },
+        })
+      : null,
+  });
+
   // API-04 (owner (636) א): one delivery of an outgoing webhook; the claim and the record end the job in the database (the
   // live lease only); the secret is opened here only for the one signature, the address judged again at the send
   const webhookRegistry = createRegistry({
@@ -608,6 +665,17 @@ export async function runJobsRoute(request: Request): Promise<Response> {
         // the media pass claims again later in this run
       }
     }
+    // ADS-04: the same for the daily spend pull (app.queue_ad_spend_pulls queues only while a worker asked for the kind)
+    if (adsRegistry.kinds.includes("ads.spend")) {
+      try {
+        const early = calls(undefined, undefined);
+        for (const job of parseClaimed(await early.claim(["ads.spend"], 1))) {
+          await early.finish(job, { ok: false, error: null, final: false, started: false });
+        }
+      } catch {
+        // the ads pass claims again later in this run
+      }
+    }
     const messages = await runJobs(calls(undefined, Object.keys(providers)), registry, { log });
     // review 8: the daily summaries after the messages, in a small batch and their own budget
     const digestLeft = 50_000 - (Date.now() - startedAt);
@@ -663,6 +731,17 @@ export async function runJobsRoute(request: Request): Promise<Response> {
             concurrent: true,
           })
         : { claimed: 0, done: 0, failed: 0, ended: 0, released: 0, unconfirmed: 0 };
+    // ADS-02 .. ADS-04: the ad platform events and spend pulls after the media, a few side by side, in their own small share
+    const adsLeft = ADS_START_BEFORE_MS - (Date.now() - startedAt);
+    const adsPass: RunSummary =
+      adsLeft > 1_000 && adsRegistry.kinds.length > 0
+        ? await runJobs(calls(undefined, undefined), adsRegistry, {
+            batch: ADS_BATCH,
+            budgetMs: Math.min(adsLeft, ADS_BUDGET_MS),
+            log,
+            concurrent: true,
+          })
+        : { claimed: 0, done: 0, failed: 0, ended: 0, released: 0, unconfirmed: 0 };
     // API-04: the outgoing webhooks last, in their own fixed budget (not a share of the 50 s above)
     const webhooks: RunSummary = await runJobs(calls(undefined, undefined), webhookRegistry, {
       batch: WEBHOOK_BATCH,
@@ -670,7 +749,7 @@ export async function runJobsRoute(request: Request): Promise<Response> {
       log,
       concurrent: true,
     });
-    const passes = [messages, digests, waitlist, computed, jobs, aiSteps, media, webhooks];
+    const passes = [messages, digests, waitlist, computed, jobs, aiSteps, media, adsPass, webhooks];
     const total = (key: keyof RunSummary) => passes.reduce((sum, pass) => sum + pass[key], 0);
     const summary: RunSummary = {
       claimed: total("claimed"),

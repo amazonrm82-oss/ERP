@@ -1,7 +1,7 @@
 -- =============================================================================
 -- SUB-06..SUB-09, part 1 of 3: automatic charge of a recurring billing through the business's clearing provider (owner (780) א,
 -- 16 December 2026: a new OPS-04 job kind and a signed webhook of the clearing provider, against a FAKE provider, under the
--- conditions of BIL-02..07). Parts 021514-021516 run in name order.
+-- conditions of BIL-02..07). Parts 021526-021528 run in name order.
 -- =============================================================================
 -- * Plan key `recurring_auto_charge` (lead's choice: pro and business, as every new capability from Pro up, owner (527) ב);
 --   app.plan_key_defaults off. It needs `recurring_billing` and `payments` too. public.plans_public lists it (test 344's pin).
@@ -48,13 +48,11 @@ update public.plans p
    set features = coalesce(p.features, '{}'::jsonb) || '{"recurring_auto_charge": false}'::jsonb
  where not (coalesce(p.features, '{}'::jsonb) ? 'recurring_auto_charge');
 
--- app.plan_key_defaults: 021490's body plus "recurring_auto_charge": false
-CREATE OR REPLACE FUNCTION app.plan_key_defaults()
- RETURNS jsonb
- LANGUAGE sql
- IMMUTABLE
- SET search_path TO ''
-AS $function$
+-- app.plan_key_defaults: 021522's body plus "recurring_auto_charge": false
+create or replace function app.plan_key_defaults() returns jsonb
+language sql immutable
+set search_path = ''
+as $$
   select $json$
 {
   "features": {
@@ -107,6 +105,8 @@ AS $function$
     "api_access": false,
     "webhook_intake": false,
     "whatsapp_inbox": false,
+    "email_inbound": false,
+    "ad_platforms": false,
     "recurring_auto_charge": false
   },
   "limits": {
@@ -138,17 +138,18 @@ AS $function$
   }
 }
 $json$::jsonb
-$function$;
+$$;
 revoke all on function app.plan_key_defaults() from public, anon, authenticated;
 
--- public.plans_public: 021450's body plus 'recurring_auto_charge' in the closed landing list (built, non-core,
--- PLAN_CAPABILITIES; test 344's pin)
-CREATE OR REPLACE FUNCTION public.plans_public()
- RETURNS jsonb
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO ''
-AS $function$
+-- public.plans_public: 021515's body plus 'recurring_auto_charge' in the closed landing list after 'recurring_billing'
+-- (built, non-core, PLAN_CAPABILITIES; test 344's pin)
+create or replace function public.plans_public()
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $$
   select coalesce(
     jsonb_agg(
       jsonb_build_object(
@@ -173,7 +174,7 @@ AS $function$
               'booking_page', 'booking_team_pages', 'business_card', 'public_page', 'prefill_links', 'qr_codes', 'site_widget', 'money_waiting',
               'daily_digest',
               'instant_reply', 'goals', 'campaign_costs', 'punch_cards', 'recurring_billing', 'recurring_auto_charge', 'segments', 'auto_reassign',
-              'lead_distribution', 'meta_leads', 'meeting_reminders', 'signatures', 'sms', 'review_requests', 'orders', 'webhook_intake', 'api_access',
+              'lead_distribution', 'meta_leads', 'email_inbound', 'meeting_reminders', 'signatures', 'sms', 'review_requests', 'orders', 'webhook_intake', 'api_access',
               'custom_reports', 'dashboards',
               'goals_per_rep', 'custom_roles', 'record_sharing', 'granular_permissions', 'validation_rules', 'computed_fields', 'approvals', 'branches', 'automation_flows', 'view_seats', 'remove_built_with'
               -- end landing-capabilities
@@ -188,7 +189,7 @@ AS $function$
   )
   from public.plans p
   where p.availability in ('available', 'coming_soon')
-$function$;
+$$;
 revoke all on function public.plans_public() from public, anon, authenticated, service_role;
 grant execute on function public.plans_public() to anon, authenticated;
 
@@ -488,12 +489,12 @@ as $$ select array['message.send', 'import.run', 'export.run', 'digest.send', 'r
                    'payment_link.create', 'payment_link.refund', 'signup.send', 'billing.charge',
                    'documents.pull', 'documents.import', 'waitlist.send', 'billing.notice',
                    'computed.refresh', 'computed.number', 'webhook.deliver', 'ai.step', 'whatsapp.media',
-                   'recurring.charge']::text[] $$;
+                   'ads.event', 'ads.spend', 'recurring.charge']::text[] $$;
 revoke all on function app.job_kinds() from public, anon, authenticated;
 
 insert into app.job_kind_seen (kind) select k from unnest(app.job_kinds()) k on conflict (kind) do nothing;
 
--- app.job_payload_ok: 021502's body plus one branch, exactly {charge_id} for recurring.charge
+-- app.job_payload_ok: 021522's body plus one branch, exactly {charge_id} or {setup_id} for recurring.charge
 CREATE OR REPLACE FUNCTION app.job_payload_ok(p_kind text, p_payload jsonb)
  RETURNS boolean
  LANGUAGE sql
@@ -824,6 +825,22 @@ AS $function$
         and (select count(*) from jsonb_object_keys(p_payload)) = 1
         and jsonb_typeof(p_payload -> 'media_row_id') = 'string'
         and (p_payload ->> 'media_row_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+        false)
+    -- ADS-02 .. ADS-05 (owner (781) א): one conversion event to an ad platform (its row id), nothing else
+    when p_kind = 'ads.event' then
+      coalesce(
+        coalesce((select bool_and(k = 'event_id') from jsonb_object_keys(p_payload) k), false)
+        and (select count(*) from jsonb_object_keys(p_payload)) = 1
+        and jsonb_typeof(p_payload -> 'event_id') = 'string'
+        and (p_payload ->> 'event_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+        false)
+    -- ADS-04 (owner (781) א): one day's spend pull of an ad account (its pull row id), nothing else
+    when p_kind = 'ads.spend' then
+      coalesce(
+        coalesce((select bool_and(k = 'pull_id') from jsonb_object_keys(p_payload) k), false)
+        and (select count(*) from jsonb_object_keys(p_payload)) = 1
+        and jsonb_typeof(p_payload -> 'pull_id') = 'string'
+        and (p_payload ->> 'pull_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
         false)
     -- SUB-06 / SUB-07 (owner (780) א): one automatic charge of a recurring billing cycle (its charge row's id), or one hosted
     -- card page a person asked for (its setup request's id); exactly one of the two, nothing else

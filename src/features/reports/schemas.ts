@@ -411,6 +411,44 @@ export const REPORT_SCHEMAS = {
     by_source: z.array(z.object({ source_id: id, source_name: text, deals: count, amount })),
     by_campaign: z.array(z.object({ source_id: id, source_name: text, campaign: text, deals: count, amount })),
   }),
+  // ADS-04 / ADS-06: the leads made in the period by campaign and ad, how many relevant and won, and the pulled ad spend
+  // (cost per lead / relevant lead / deal and ROI null without a cost, and every cost null when costs are not shown)
+  report_ad_performance: z.union([
+    z.object({ allowed: z.literal(false) }),
+    z.object({
+      allowed: z.literal(true),
+      costs_shown: z.boolean(),
+      has_account: z.boolean(),
+      totals: z.object({
+        leads: count,
+        relevant: count,
+        deals: count,
+        revenue: amount,
+        cost: amount.nullable(),
+        cost_entries: count.nullable(),
+        cost_per_lead: decimal,
+        cost_per_relevant: decimal,
+        cost_per_deal: decimal,
+        roi: decimal,
+      }),
+      by_campaign: z.array(
+        z.object({
+          campaign: text,
+          leads: count,
+          relevant: count,
+          deals: count,
+          revenue: amount,
+          cost: amount.nullable(),
+          cost_per_lead: decimal,
+          cost_per_relevant: decimal,
+          cost_per_deal: decimal,
+          roi: decimal,
+        }),
+      ),
+      by_ad: z.array(z.object({ campaign: text, ad: text, leads: count, relevant: count, deals: count, revenue: amount })),
+      by_platform: z.array(z.object({ platform: z.enum(["meta", "google", "other"]), leads: count, relevant: count, deals: count, revenue: amount })),
+    }),
+  ]),
   // SEG-03: leads created, deals won (SEG-02's first-source rule) and the costs entered by hand, per first source and per
   // source and campaign; cost per lead and ROI are null without a cost (and cost per lead without leads)
   report_campaign_roi: z.union([
