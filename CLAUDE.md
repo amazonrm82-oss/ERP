@@ -4718,7 +4718,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   record type and name (pattern `conversation_assigned` in notification-text.ts) with entity_type `conversation_lead|conversation_contact`
   linking to `/o/[org]/inbox/[kind]/[recordId]`. The kinds constraints were re-added not valid in 021496 and validated in 021497; tests 64
   and 88 end with those two files. Follow-up: an outbound message does not reopen a closed conversation.
-  Since 021525 (weekly review 2026-12-17, RVW-204, RVW-205, RVW-212; an independent review): a member suspended or made a viewer is
+  Since 021525 (weekly review 2026-12-17, RVW-204, RVW-205, RVW-212; an independent review; applied by the lead in three statement-boundary parts and md5 checked (5 functions) 17 December 2026): a member suspended or made a viewer is
   taken off every conversation assigned to them (trigger `memberships_conversation_assignee_off`); `public.transfer_records` also moves
   `conversation_states.assigned_to` where the new owner may take it (`app.conversation_assignee_ok`) and answers `conversations`; a
   lead merge into a converted lead folds the conversation into the contact (`app.merge_conversation_state`);
