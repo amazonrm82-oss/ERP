@@ -33,10 +33,19 @@ export function aiStepOptionTooLong(field: Pick<FieldDefinition, "options">): bo
 
 export const AI_STEP_OPTION_TOO_LONG = `לשדה הזה יש אפשרות ארוכה מ-${AI_STEP_TAG_NAME_MAX} תווים, ולכן אי אפשר לבחור אותו לסיווג: הסיווג נשמר גם כתגית, ושם של תגית הוא עד ${AI_STEP_TAG_NAME_MAX} תווים. אפשר לקצר את האפשרויות בהגדרות השדות.`;
 
+/** AUT-14 (796) א: a field marked sensitive (PRK-01) is never filled by AI (= app.ai_step_target_sensitive). */
+export const aiStepSensitiveField = (field: Pick<FieldDefinition, "privacyClass">): boolean => field.privacyClass === "sensitive";
+
+/** = errors.ts "automation:ai_step_sensitive", with what to do. */
+export const AI_STEP_SENSITIVE = "צעד AI לא ממלא שדה רגיש. יש לבחור שדה אחר.";
+
+/** The label of a sensitive field the stored step still names. */
+export const AI_STEP_SENSITIVE_MARK = "(שדה רגיש)";
+
 /**
  * The fields a mode may write on a record type: active, of the mode's types, never unique or read-only; for a
- * classification also never a field with an option over 40 characters (724 ג), unless it is `keep`, the step's stored
- * target (a stored step keeps its field, the database does not judge it again).
+ * classification also never a field with an option over 40 characters (724 ג); never a sensitive field (796 א); both unless
+ * it is `keep`, the step's stored target (a stored step keeps its field, the database does not judge it again).
  */
 export function aiStepTargetFields(
   entity: Entity,
@@ -51,7 +60,8 @@ export function aiStepTargetFields(
       AI_STEP_FIELD_TYPES[mode].includes(field.type) &&
       !field.isUnique &&
       !field.isReadOnly &&
-      (mode !== "classify" || !aiStepOptionTooLong(field) || keep === `cf:${field.key}`),
+      (mode !== "classify" || !aiStepOptionTooLong(field) || keep === `cf:${field.key}`) &&
+      (!aiStepSensitiveField(field) || keep === `cf:${field.key}`),
   );
 }
 
@@ -96,6 +106,11 @@ export function aiStepAction(
   const instructions = cleanAiStepInstructions(input.instructions);
   if (instructions === false) return `ההנחיה לצעד ה-AI עד ${AI_STEP_INSTRUCTIONS_MAX} תווים, בלי תווים מיוחדים.`;
   const step: Record<string, Json> = { type: "ai_step", mode: input.mode, target: input.target, ...(instructions ? { instructions } : {}) };
+  // AUT-14 (796) א: a new or changed AI step never fills a sensitive field (a stored one keeps it; its runs are refused)
+  if (input.target !== "note") {
+    const field = (lookups.fields[entity] ?? []).find((f) => `cf:${f.key}` === input.target);
+    if (field && aiStepSensitiveField(field) && !storedStepHeld(lookups.storedActions, step)) return AI_STEP_SENSITIVE;
+  }
   // AUT-14 (724) ג: a new or changed classification never names a field with an option over 40 characters
   if (input.mode === "classify") {
     const field = (lookups.fields[entity] ?? []).find((f) => `cf:${f.key}` === input.target);
@@ -170,6 +185,8 @@ const AI_STEP_REFUSALS: Record<string, string> = {
   write_failed: "השמירה ברשומה נכשלה.",
   stale_event: "עבר יותר מיום מאז שהאוטומציה רצה.",
   sensitive_mode: "מצב רגיש פעיל בעסק, ולכן לא נשלח מידע ל-AI.",
+  // AUT-14 (796) א: the target field was marked sensitive after the rule was saved
+  sensitive_field: "השדה סומן כרגיש, וצעד AI לא ממלא שדה רגיש. יש לבחור בצעד שדה אחר.",
   invalid: "הצעד לא תקין.",
 };
 

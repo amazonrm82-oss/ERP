@@ -557,6 +557,8 @@ const LIMIT_MESSAGES: Record<string, string> = {
   // AUT-14: the automation AI step (trigger automations_ai_step_check)
   "automation:ai_step": "צעד AI מתאים רק לאוטומציה של לידים, אנשי קשר או עסקאות. הסירו את הצעד או בחרו סוג רשומה אחר.",
   "automation:ai_step_field": "השדה שנבחר לצעד ה-AI לא מתאים: סיכום נכתב לשדה טקסט, סיווג לשדה בחירה, ולא לשדה ייחודי או לקריאה בלבד. בשדה לסיווג כל אפשרות היא עד 40 תווים, כי הסיווג נשמר גם כתגית. בחרו שדה אחר.",
+  // AUT-14 (796) א: an AI step never fills a sensitive field (owners and admins too)
+  "automation:ai_step_sensitive": "צעד AI לא ממלא שדה רגיש. יש לבחור שדה אחר.",
   "feature:ai_automation": "צעדי AI באוטומציות אינם כלולים בחבילה הנוכחית. בעלי העסק רואים את השימוש ב\"הגדרות > חבילה ושימוש\", ושם גם איך מגדילים את החבילה.",
   // AUT-09 (owner (779) א): a call_webhook step
   "automation:webhook": "כתובת ה-webhook שנבחרה לא קיימת בעסק או כבויה. בחרו כתובת פעילה בהגדרות > Webhooks.",

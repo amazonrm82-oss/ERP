@@ -11,11 +11,13 @@ import { neutralize } from "@/features/ai/record-ai";
 import type { AiRequest, AiResult } from "@/features/ai/providers/types";
 import {
   AI_STEP_OPTION_TOO_LONG,
+  AI_STEP_SENSITIVE,
   AI_STEP_TAG_NAME_MAX,
   AI_STEP_TAG_NOTE,
   AI_STEP_TAG_REPLACE_NOTE,
   aiStepAction,
   aiStepOptionTooLong,
+  aiStepSensitiveField,
   aiStepTargetFields, aiStepButtonNote, aiStepLogText, cleanAiStepInstructions, describeAiStep, waitingForAi } from "@/features/automations/ai-step";
 import { actionOffered, actionsFor } from "@/features/automations/definitions";
 import { STEP_ERRORS, STEP_WARNINGS } from "@/features/automations/describe";
@@ -404,5 +406,44 @@ describe("AUT-14 (719) ב: the run waits for the AI result", () => {
     expect(waitingForAi({ status: "success", steps: [{ action: "ai_step", ai: "queued" }] })).toBe(false);
     expect(aiStepLogText({ ai: "failed", aiCode: "timeout" })).toContain("תוך יממה");
     expect(STEP_WARNINGS["runs only in an automatic run, after the AI result"]).toBe("רץ רק בהפעלה אוטומטית, אחרי תוצאת ה-AI");
+  });
+});
+
+describe("AUT-14 (796) א: an AI step never fills a sensitive field", () => {
+  const fields = {
+    lead: [
+      field("mood", "select", { options: ["חם"] }),
+      field("hmo", "select", { options: ["מכבי", "כללית"], privacyClass: "sensitive" }),
+      field("diag", "long_text", { privacyClass: "sensitive" }),
+      field("notes", "long_text", { privacyClass: "personal" }),
+    ],
+  };
+
+  it("the builder leaves sensitive fields out, but keeps the stored step's own field", () => {
+    expect(aiStepSensitiveField(fields.lead[1])).toBe(true);
+    expect(aiStepSensitiveField(fields.lead[3])).toBe(false);
+    expect(aiStepTargetFields("lead", "classify", fields).map((f) => f.key)).toEqual(["mood"]);
+    expect(aiStepTargetFields("lead", "summarize", fields).map((f) => f.key)).toEqual(["notes"]);
+    expect(aiStepTargetFields("lead", "classify", fields, "cf:hmo").map((f) => f.key)).toEqual(["mood", "hmo"]);
+    expect(aiStepTargetFields("lead", "summarize", fields, "cf:diag").map((f) => f.key)).toEqual(["diag", "notes"]);
+  });
+
+  it("a new or changed step on a sensitive field is refused; a stored one that is the same still saves", () => {
+    const lookups = { aiAutomation: true, fields };
+    expect(aiStepAction("lead", { mode: "classify", target: "cf:hmo" }, lookups)).toBe(AI_STEP_SENSITIVE);
+    expect(aiStepAction("lead", { mode: "summarize", target: "cf:diag" }, lookups)).toBe(AI_STEP_SENSITIVE);
+    expect(aiStepAction("lead", { mode: "classify", target: "cf:mood" }, lookups)).toEqual({ type: "ai_step", mode: "classify", target: "cf:mood" });
+    const stored = [{ type: "ai_step", mode: "classify", target: "cf:hmo" }];
+    expect(aiStepAction("lead", { mode: "classify", target: "cf:hmo" }, { ...lookups, storedActions: stored })).toEqual(stored[0]);
+    // a changed guidance makes it a new step
+    expect(aiStepAction("lead", { mode: "classify", target: "cf:hmo", instructions: "חדש" }, { ...lookups, storedActions: stored })).toBe(AI_STEP_SENSITIVE);
+    expect(AI_STEP_SENSITIVE).toBe("צעד AI לא ממלא שדה רגיש. יש לבחור שדה אחר.");
+  });
+
+  it("the run log reads the code sensitive_field, and the hint reads in Hebrew", () => {
+    expect(aiStepLogText({ ai: "refused", aiCode: "sensitive_field" })).toContain("רגיש");
+    const migration = readFileSync(join(process.cwd(), "supabase/migrations/20261006021530_ai_step_sensitive_target.sql"), "utf8");
+    expect(migration).toContain("'refused', 'sensitive_field'");
+    expect(migration).toContain("hint = 'automation:ai_step_sensitive'");
   });
 });
