@@ -1270,6 +1270,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_recurring_auto_charge.sql",
       "_recurring_auto_charge_worker.sql",
       "_recurring_charge_upkeep.sql",
+      // owner (795) ג redefines app.automations_conditions_check() last (sensitive field conditions) and makes the
+      // automation_runs select grant column by column (after 0009's table grant)
+      "_automation_sensitive_conditions.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

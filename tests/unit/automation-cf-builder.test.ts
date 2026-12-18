@@ -80,4 +80,20 @@ describe("custom field conditions in the builder (AUT-15)", () => {
     // without fields (the same record type) both stay
     expect(fitConditions(items, "contact")).toEqual(items);
   });
+
+  it("a condition on a sensitive field is an owner's or an admin's; a held one stays (owner (795) ג)", () => {
+    const fund = { ...field("health_fund", "קופת חולים", "select", ["מכבי", "כללית"]), privacyClass: "sensitive" } as FieldDefinition;
+    const fields = { lead: [...leadFields, fund] };
+    const items = [{ key: "cf:health_fund", op: "eq", value: "מכבי" }];
+    expect(conditionsToDb(items, "lead", lookups(fields, { ruleAdmin: true }))).toEqual([{ field: "cf:health_fund", op: "eq", value: "מכבי" }]);
+    expect(conditionsToDb(items, "lead", lookups(fields, { ruleAdmin: false }))).toBe("רק בעלים ומנהלי מערכת יכולים להוסיף או לשנות תנאי על שדה רגיש.");
+    expect(conditionsToDb(items, "lead", lookups(fields))).toEqual(expect.any(String));
+    // held unchanged: saved by anyone who may edit the rule
+    const held = [{ field: "cf:health_fund", op: "eq", value: "מכבי" }];
+    expect(conditionsToDb(items, "lead", lookups(fields, { storedConditions: held }))).toEqual(held);
+    // changed: an owner's or an admin's again
+    expect(typeof conditionsToDb([{ ...items[0], value: "כללית" }], "lead", lookups(fields, { storedConditions: held }))).toBe("string");
+    // a field that is not sensitive is not affected
+    expect(conditionsToDb([{ key: "cf:segment", op: "eq", value: "קטן" }], "lead", lookups(fields))).toEqual([{ field: "cf:segment", op: "eq", value: "קטן" }]);
+  });
 });

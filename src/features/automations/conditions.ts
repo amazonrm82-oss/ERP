@@ -17,6 +17,8 @@ import {
   CF_NO_VALUE_OPS,
   isCfKey,
   isCfOp,
+  isSensitiveField,
+  SENSITIVE_CONDITION_MESSAGE,
   type CfKind,
 } from "./cf-conditions";
 import type { ConditionLink } from "./condition-match";
@@ -159,6 +161,8 @@ function cfLeafToDb(leaf: ConditionLeaf, entity: Entity, lookups: Lookups, held?
   if (!target) return "לרשומה הזאת אין שדות מותאמים לבדיקה.";
   const found = cfFieldsFor(entity, leaf.on, lookups.fields).find((f) => f.field.key === cfFieldKey(leaf.key));
   if (!found) return "השדה שבתנאי כבר לא פעיל או לא מתאים לתנאי. יש להסיר את התנאי.";
+  // owner (795) ג: a new or changed condition on a sensitive field is an owner's or an admin's (a held one returned above)
+  if (isSensitiveField(found.field) && !lookups.ruleAdmin) return SENSITIVE_CONDITION_MESSAGE;
   const op = leaf.op;
   if (!isCfOp(op) || !found.ops.includes(op)) return "יש לבחור איך לבדוק את השדה בתנאי.";
   let value: string | undefined = CF_NO_VALUE_OPS.includes(op) ? undefined : leaf.value.trim();
