@@ -115,8 +115,8 @@ describe("review requests (RET-02)", () => {
     expect(lists.all).toContain("review_request");
     expect(lists.service).not.toContain("review_request");
     expect(lists.fields).toEqual(["שם פרטי", "שם העסק", "טלפון העסק", "קישור לביקורת"]);
-    // DOC-15 part 3 appended {קישור למסמך} after it
-    expect(lists.merge.slice(-2)).toEqual(["קישור לביקורת", "קישור למסמך"]);
+    // DOC-15 part 3 appended {קישור למסמך} after it, and SUB-08 (owner (789) ב) {קישור לעדכון כרטיס}
+    expect(lists.merge.slice(-3)).toEqual(["קישור לביקורת", "קישור למסמך", "קישור לעדכון כרטיס"]);
     const problems = await asAdmin(async (q) =>
       one<Record<string, string | null>>(
         q,

@@ -76,7 +76,9 @@ const REVIEWED_MD5: Record<string, string> = {
   // WA-05 (_whatsapp_media.sql, owner (769) א, was a773802e…): 021498's body plus one branch, exactly {media_row_id}
   // SUB-06..08 (_recurring_auto_charge.sql, owner (780) א, was e88c1dc8… of _ad_platforms.sql): 021522's body plus one branch,
   // exactly {charge_id} or exactly {setup_id} for recurring.charge; rechecked after the merge with main: the ads branches kept
-  "app.job_payload_ok": "658bb660b23ef135f0a8dd9acac3ea8f",
+  // SUB-08, owner (789) ב (_recurring_card_update_notice.sql, was 658bb660…): 021526's body plus the optional
+  // recurring_charge_id key (collection only, to a contact, email or SMS, no other subject); rechecked by a diff of the bodies
+  "app.job_payload_ok": "3fa5e17cb2dca62a7b0f4dc28607404d",
   // 021377 (_invoice_lookup_by_match.sql, was 0bf68f6e39618b6a1f84822734ca960b): 021355's body; the periodic pull starts 2 days
   // before the last done pull's last day (was 1), so a document held back while its issue request was live is read again.
   "app.queue_invoice_document_pulls": "357ae20979cadad3bc4db3f6bccf1c52",

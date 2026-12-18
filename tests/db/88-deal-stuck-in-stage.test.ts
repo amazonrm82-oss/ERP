@@ -493,6 +493,9 @@ const RERUN = [
   migrationFile("_automation_sensitive_conditions.sql"),
   // owner (796) א redefines the AI step's save check and its run-time judge last (no AI step on a sensitive field)
   migrationFile("_ai_step_sensitive_target.sql"),
+  // owner (789) ב redefines the job payloads, the merge and notice fields and both composers last (card-update notice)
+  migrationFile("_recurring_card_update_notice.sql"),
+  migrationFile("_recurring_card_update_notice_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

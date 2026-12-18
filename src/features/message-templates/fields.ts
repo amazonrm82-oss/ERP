@@ -41,6 +41,9 @@ export const MESSAGE_MERGE_FIELDS = {
   reviewLink: { token: "{קישור לביקורת}", label: "הקישור לכתיבת ביקורת ב-Google, בבקשת ביקורת" },
   // DOC-15 part 3 (migration document_message_send): the customer's link to an accounting document, in the system's own email
   documentLink: { token: "{קישור למסמך}", label: "הקישור שבו הלקוח רואה את המסמך (חשבונית או קבלה)" },
+  // SUB-08, owner (789) ב (migration recurring_card_update_notice): the clearing provider's page to update the card, in the
+  // system's own message after a failed automatic charge only
+  cardUpdateLink: { token: "{קישור לעדכון כרטיס}", label: "הדף המאובטח של ספק הסליקה לעדכון אמצעי התשלום, אחרי חיוב אוטומטי שנכשל" },
 } as const;
 
 export type MergeFieldKey = keyof typeof MESSAGE_MERGE_FIELDS;

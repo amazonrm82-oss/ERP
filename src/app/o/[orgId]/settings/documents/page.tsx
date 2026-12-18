@@ -9,6 +9,8 @@ import { getAutoDocumentSettings } from "@/features/auto-documents/queries";
 import { DocumentDeliveryForm } from "@/features/document-links/components/delivery-form";
 import { getDocumentDelivery } from "@/features/document-links/queries";
 import { getOrgBranding } from "@/features/branding/queries";
+import { CardUpdateNoticeForm } from "@/features/recurring-charge/notice/notice-form";
+import { getCardUpdateNotice } from "@/features/recurring-charge/notice/queries";
 import { isAdminRole } from "@/features/settings/permissions";
 import { getOrgContext } from "@/features/shell/queries";
 import { BankDetailsForm } from "@/features/tax/components/bank-details-form";
@@ -40,7 +42,7 @@ function chargesText(value: boolean | null): string {
 export default async function DocumentSettingsPage({ params }: Props) {
   const { orgId } = await params;
   const { role, canWrite, org } = await getOrgContext(orgId);
-  const [tax, details, branding, rates, pricesIncludeVat, delivery, autoDocuments] = await Promise.all([
+  const [tax, details, branding, rates, pricesIncludeVat, delivery, autoDocuments, cardUpdateNotice] = await Promise.all([
     getTaxSettings(orgId),
     getDocumentDetails(orgId),
     getOrgBranding(orgId),
@@ -48,6 +50,7 @@ export default async function DocumentSettingsPage({ params }: Props) {
     getPricesIncludeVat(orgId),
     getDocumentDelivery(orgId),
     getAutoDocumentSettings(orgId),
+    getCardUpdateNotice(orgId),
   ]);
   const charges = chargesVat(tax.vatStatus, tax.otherChargesVat);
   const ratesCard = <VatRatesCard rates={rates} today={zoneDate(new Date(), org.timeZone)} charges={charges} />;
@@ -94,6 +97,13 @@ export default async function DocumentSettingsPage({ params }: Props) {
           <CardHeader id="doc-auto-title" title="הפקת מסמכים אוטומטית" />
           <CardBody>
             <AutoDocumentsForm orgId={orgId} settings={autoDocuments} />
+          </CardBody>
+        </Card>
+        {/* SUB-08, owner (789) ב */}
+        <Card aria-labelledby="doc-card-update-title">
+          <CardHeader id="doc-card-update-title" title="חיוב אוטומטי שנכשל" />
+          <CardBody>
+            <CardUpdateNoticeForm orgId={orgId} on={cardUpdateNotice} />
           </CardBody>
         </Card>
         {logoCard}

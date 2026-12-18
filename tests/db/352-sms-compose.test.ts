@@ -66,7 +66,10 @@ const REVIEWED_MD5: Record<string, string> = {
   // condition changed, `v_template.locale = 'en'` -> `app.customer_locale(v_org.id, v_contact, v_lead) = 'en'` (and the
   // comment above it); the values' line (by the template) unchanged. Rechecked by its writer with a diff of the two files'
   // bodies (2 lines changed, nothing else). Reviewed by the lead and an independent review, 10 December 2026.
-  "app.sms_compose_core(uuid,uuid,text)": "9e01a96cd6d3f8fcceabb3c46265d8a3",
+  // SUB-08 owner (789) ב (_recurring_card_update_notice.sql, was 9e01a96c…): 021469's body plus two declarations and one
+  // branch before COL-07's (collection with recurring_charge_id: app.recurring_card_update_refusal, the template's mark, the
+  // amount and the link only from app.recurring_card_update_url); rechecked by a diff of the bodies, nothing else changed.
+  "app.sms_compose_core(uuid,uuid,text)": "48a5af3ae69f56e6f55c61013f938447",
   // SMS-06: a job charged from the balance (sms_metered) gets its segments back (app.sms_balance_refund) instead of a month
   // decrement; a job counted before SMS-06 is returned to its month as before; sms_metered is cleared with the count.
   "app.sms_usage_give_back(uuid)": "0ef683ea023bc01a7cbd2589ced71336",

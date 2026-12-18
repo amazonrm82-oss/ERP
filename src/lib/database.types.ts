@@ -275,6 +275,9 @@ export type OrgDocumentSettingsRow = {
   // SUB-09 (migration recurring_auto_charge): days before a recurring billing's commitment end or yearly renewal that the
   // owners and the rep are told, 0..90 (0 = off); default 30
   recurring_notice_days: number;
+  // SUB-08, owner (789) ב (migration recurring_card_update_notice): after a failed automatic recurring charge the customer gets
+  // one service message with the provider's page to update the card; default true
+  recurring_charge_customer_notice: boolean;
   updated_by: string | null;
   created_at: string;
   updated_at: string;
@@ -431,6 +434,7 @@ type OrgDocumentSettingsWrite = {
   recurring_cycle_document?: "none" | "tax_invoice" | "proforma";
   payment_link_document?: "none" | "receipt" | "invoice_receipt";
   recurring_notice_days?: number;
+  recurring_charge_customer_notice?: boolean;
   legal_name?: string | null;
   tax_id?: string | null;
   address_line?: string | null;
