@@ -292,7 +292,7 @@ and build this CRM here instead. The old code is preserved on the branch
   expected; its rows are never removed (a hand-pasted delete, follow-up).
   In use (ADS-02..ADS-06, owner (526) א, (527) ב, (528) ב, (781) א, (791) ב, (792) ב, (793) ג, (794) א; migrations 021522 (applied by the
   lead in seven statement-boundary parts), 021523 (validates the provider check), md5 checked (32 functions) 17 December 2026, and
-  021524 (pasted by hand: the purge; waiting for the owner); an independent review and two delta reviews): the OPS-04
+  021524 (pasted by hand by the owner: the purge; md5 checked 18 December 2026); an independent review and two delta reviews): the OPS-04
   worker (same route and secret) claims `ads.event` (payload `{event_id}`) and `ads.spend` (payload `{pull_id}`) and with the service
   key calls only `public.ad_event_claim()`, `public.ad_event_record()`, `public.ad_spend_claim()` and `public.ad_spend_record()`
   (service_role, the live lease; pinned by md5 in test 489). Plan key `ad_platforms` (pro and up), not in `plans_public` until a real
@@ -1448,7 +1448,7 @@ and build this CRM here instead. The old code is preserved on the branch
   owners/admins) is told through `app.payment_link_notice`, never for an erased customer, `invoice:payment_changed` or
   `invoice:order_cancelled`. Errors are caught with one warning except 40P01/40001/55P03.
   In use (SUB-06..SUB-09, owner (780) א and (788) ב, 16 December 2026, wave 3 uses (1) and (2) under (394) א's and (419) א's
-  conditions; migrations 021526-021528, NOT yet applied to the hosted project; independent reviews and delta reviews on the branch):
+  conditions; migrations 021526-021528, applied (021526 by the lead in part and then whole by the courier, 021527-021528 by the courier) and md5 checked (47 functions) 18 December 2026; independent reviews and delta reviews):
   automatic charge of a recurring billing (plan key `recurring_auto_charge`, pro and business; also needs `recurring_billing` and
   `payments`) against a FAKE clearing provider only (`src/features/payment-links/providers/`, usable in the database only while
   `app.settings` `recurring_charge_fake` is 'on', never set by a migration; refused on a Vercel production or preview deployment).
