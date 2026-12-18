@@ -63,7 +63,8 @@ describe("automation conditions on sensitive fields (owner (795) ג)", () => {
            ($1, 'lead', 'health_fund', 'קופת חולים', 'select', '["מכבי","כללית"]', 'sensitive'),
            ($1, 'lead', 'segment', 'פלח', 'select', '["קטן","גדול"]', null),
            ($1, 'lead', 'diet', 'תזונה', 'text', '[]', 'personal'),
-           ($1, 'lead', 'later', 'בהמשך', 'select', '["א","ב"]', null)`,
+           ($1, 'lead', 'later', 'בהמשך', 'select', '["א","ב"]', null),
+           ($1, 'contact', 'insurance', 'ביטוח', 'select', '["א","ב"]', 'sensitive')`,
         [org],
       ),
     );
@@ -108,11 +109,31 @@ describe("automation conditions on sensitive fields (owner (795) ג)", () => {
     expect((await pgError(update(member, id, { conditions: [{ field: "cf:later", op: "eq", value: "ב" }] }))).hint).toBe("automation:sensitive_condition");
   });
 
+  it("a condition on a linked record's sensitive field (\"on\") is an owner's or an admin's too", async () => {
+    const deal = (user: U) =>
+      asUser(user.id, async (q) =>
+        (
+          await one<{ id: string }>(
+            q,
+            "insert into public.automations (organization_id, name, entity_type, trigger_type, trigger_config, conditions, actions, is_active) values ($1, $2, 'deal', 'created', '{}', $3, $4, false) returning id",
+            [org, `רגיש ${++n}`, JSON.stringify([{ field: "cf:insurance", op: "eq", value: "א", on: "contact" }]), JSON.stringify([notify])],
+          )
+        ).id,
+      );
+    expect(await deal(owner)).toBeTruthy();
+    expect(await deal(admin)).toBeTruthy();
+    expect((await pgError(deal(member))).hint).toBe("automation:sensitive_condition");
+    expect((await pgError(deal(manager))).hint).toBe("automation:sensitive_condition");
+  });
+
   it("a version restore that brings back a sensitive condition is an owner's or an admin's", async () => {
     const id = await insertRule(owner, [fund()]);
     expect(await update(owner, id, { conditions: [] })).toBe(1);
     const versions = await asAdmin(async (q) => (await q<{ version_no: number }>("select version_no from app.automation_versions where automation_id = $1 order by version_no", [id])).rows);
     const first = versions[0].version_no;
+    // the first version is the one that holds the sensitive condition, so the member's refusal is about it
+    const held = await asAdmin(async (q) => (await one<{ c: string }>(q, "select conditions::text as c from app.automation_versions where automation_id = $1 and version_no = $2", [id, first])).c);
+    expect(held).toContain("cf:health_fund");
     expect((await pgError(asUser(member.id, (q) => q("select public.automation_version_restore($1, $2, $3)", [org, id, first]))))).toMatchObject({
       hint: "automation:sensitive_condition",
     });
