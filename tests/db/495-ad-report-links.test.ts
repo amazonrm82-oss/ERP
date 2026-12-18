@@ -16,8 +16,12 @@ const MD5_SQL = `md5(p.prosrc || '|' || p.prosecdef::text || '|' || coalesce(p.p
 
 // ADS-06 (owner (790) א, hard rule 5's pattern): the one service_role function of the shared report page. A change to it
 // needs a fresh independent review: numbers and marketing labels only, never a name, an id, an email or a phone.
+// Review of 3ff28793: the snapshot (what the page shows) and the label rule are pinned too; changed there: campaigns and ads
+// ordered by the numbers the snapshot keeps (never by cost), and labels lose invisible / direction / format characters.
 const REVIEWED_MD5: Record<string, string> = {
   "public.ad_report_public": "8b213e5936b5e9d64c71a5923bc98c1b",
+  "app.ad_report_snapshot": "416047e34af6afea78c0beb4fb1acc1f",
+  "app.ad_report_label": "15ba82ecee83a2c8669fbd7845d2886d",
 };
 
 /**
@@ -82,6 +86,8 @@ describe("the shared lead quality report (ADS-06)", () => {
     );
     const by = Object.fromEntries(rows.map((r) => [r.name, r]));
     expect(by["public.ad_report_public"]).toMatchObject({ md5: REVIEWED_MD5["public.ad_report_public"], anon: false, authenticated: false, service: true });
+    expect(by["app.ad_report_snapshot"].md5).toBe(REVIEWED_MD5["app.ad_report_snapshot"]);
+    expect(by["app.ad_report_label"].md5).toBe(REVIEWED_MD5["app.ad_report_label"]);
     for (const name of ["public.ad_report_link_create", "public.ad_report_link_revoke", "public.ad_report_links_list"]) {
       expect(by[name], name).toMatchObject({ anon: false, authenticated: true });
     }
@@ -241,6 +247,46 @@ describe("the shared lead quality report (ADS-06)", () => {
     // no hash is stored
     const stored = await asAdmin(async (q) => (await q<{ t: string }>("select string_agg(row_to_json(c)::text, '') as t from app.ad_report_link_view_counts c")).rows[0].t);
     expect(stored).not.toContain(sender);
+    await revoke(owner, made.id);
+  });
+
+  it("labels lose invisible, direction and format characters, control characters and length beyond 200", async () => {
+    const label = (value: string) => asAdmin(async (q) => (await q<{ l: string | null }>("select app.ad_report_label(to_jsonb($1::text)) as l", [value])).rows[0].l);
+    const hidden = [0x200b, 0x200e, 0x200f, 0x202a, 0x202e, 0x2066, 0x2069, 0x2028, 0x00ad, 0x061c, 0x180e, 0x2060, 0x2064, 0xfeff]
+      .map((c) => String.fromCodePoint(c))
+      .join("");
+    expect(await label(`ח${hidden}ורף`)).toBe("חורף");
+    expect(await label(`\u202eגיפ.exe`)).toBe("גיפ.exe");
+    expect(await label("שורה\tשנייה\n")).toBe("שורה שנייה");
+    expect(await label(hidden)).toBeNull();
+    expect((await label("א".repeat(300)))!.length).toBe(200);
+  });
+
+  it("campaigns and ads are ordered by the numbers the page shows, never by cost", async () => {
+    // "יקר" has the higher cost and fewer leads; the report itself lists it first (cost desc)
+    await lead(org, owner, "יקר", "מודעה יקרה");
+    await lead(org, owner, "זול", "מודעה זולה");
+    await lead(org, owner, "זול", "מודעה זולה");
+    await asAdmin((q) =>
+      q(
+        `insert into public.ad_spend_days (organization_id, platform, integration_id, account_ref, day, campaign_ref, campaign_name, cost_agorot)
+         values ($1, 'meta', null, 'acc-adr', (now() at time zone 'Asia/Jerusalem')::date - 1, 'c-expensive', 'יקר', 900000)`,
+        [org],
+      ),
+    );
+    const report = await run(owner, async (q) => (await q<{ r: { by_campaign: Row[] } }>(`select public.report_ad_performance($1, ${PERIOD}) as r`, [org])).rows[0].r);
+    const reportOrder = report.by_campaign.map((c) => c.campaign).filter((c) => c === "יקר" || c === "זול");
+    expect(reportOrder).toEqual(["יקר", "זול"]);
+    const made = await create(owner);
+    const p = await page(made.token);
+    const campaigns = (p.campaigns as Row[]).map((c) => c.campaign);
+    expect(campaigns.filter((c) => c === "יקר" || c === "זול")).toEqual(["זול", "יקר"]);
+    // the whole list follows leads, then deals, then the label
+    const leads = (p.campaigns as Row[]).map((c) => c.leads);
+    expect(leads).toEqual([...leads].sort((a, b) => b - a));
+    const ads = (p.ads as Row[]).map((a) => a.leads);
+    expect(ads).toEqual([...ads].sort((a, b) => b - a));
+    expect(JSON.stringify(p)).not.toContain("900000");
     await revoke(owner, made.id);
   });
 

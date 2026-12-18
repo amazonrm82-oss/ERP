@@ -88,12 +88,17 @@ as $$
 $$;
 revoke all on function app.ad_report_link_sender(uuid, text) from public, anon, authenticated, service_role;
 
--- A label as the page may show it: one line, no control characters, at most 200 characters; empty = null
+-- A label as the page may show it: one line, without invisible or direction characters (app.document_strip_invisible's class,
+-- and the other format characters a label could hide behind: U+00AD, U+061C, U+180E, U+2060-U+2064, U+FEFF; written with chr(),
+-- the connector rule), no control characters, at most 200 characters; empty = null
 create or replace function app.ad_report_label(p_value jsonb) returns text
 language sql immutable
 set search_path = ''
 as $$
-  select nullif(btrim(left(regexp_replace(p_value #>> '{}', '[[:cntrl:]]+', ' ', 'g'), 200)), '')
+  select nullif(btrim(left(regexp_replace(
+           regexp_replace(app.document_strip_invisible(p_value #>> '{}'),
+                          '[' || chr(173) || chr(1564) || chr(6158) || chr(8288) || '-' || chr(8292) || chr(65279) || ']', '', 'g'),
+           '[[:cntrl:]]+', ' ', 'g'), 200)), '')
    where jsonb_typeof(p_value) = 'string'
 $$;
 revoke all on function app.ad_report_label(jsonb) from public, anon, authenticated, service_role;
@@ -107,11 +112,34 @@ as $$
 $$;
 revoke all on function app.ad_report_number(jsonb) from public, anon, authenticated, service_role;
 
--- The snapshot: rebuilt from the report's answer, numbers and labels only (never a cost, an id or any other key it holds)
+-- The snapshot: rebuilt from the report's answer, numbers and labels only (never a cost, an id or any other key it holds).
+-- Campaigns and ads are ordered by what the snapshot keeps (leads, then won deals, then the label, empty last, then relevant
+-- leads and money), never by the report's own order, which follows the cost: the order on the page tells nothing of spend.
 create or replace function app.ad_report_snapshot(p_report jsonb) returns jsonb
 language sql immutable
 set search_path = ''
 as $$
+  with campaigns as (
+    select app.ad_report_label(r.value -> 'campaign') as campaign,
+           app.ad_report_number(r.value -> 'leads') as leads,
+           app.ad_report_number(r.value -> 'relevant') as relevant,
+           app.ad_report_number(r.value -> 'deals') as deals,
+           app.ad_report_number(r.value -> 'revenue') as revenue
+      from jsonb_array_elements(case when jsonb_typeof(p_report -> 'by_campaign') = 'array' then p_report -> 'by_campaign' else '[]'::jsonb end)
+           with ordinality as r(value, n)
+     where r.n <= 500 and jsonb_typeof(r.value) = 'object'
+  ),
+  ads as (
+    select app.ad_report_label(r.value -> 'campaign') as campaign,
+           app.ad_report_label(r.value -> 'ad') as ad,
+           app.ad_report_number(r.value -> 'leads') as leads,
+           app.ad_report_number(r.value -> 'relevant') as relevant,
+           app.ad_report_number(r.value -> 'deals') as deals,
+           app.ad_report_number(r.value -> 'revenue') as revenue
+      from jsonb_array_elements(case when jsonb_typeof(p_report -> 'by_ad') = 'array' then p_report -> 'by_ad' else '[]'::jsonb end)
+           with ordinality as r(value, n)
+     where r.n <= 500 and jsonb_typeof(r.value) = 'object'
+  )
   select jsonb_build_object(
     'totals', jsonb_build_object(
       'leads', app.ad_report_number(p_report -> 'totals' -> 'leads'),
@@ -119,27 +147,16 @@ as $$
       'deals', app.ad_report_number(p_report -> 'totals' -> 'deals'),
       'revenue', app.ad_report_number(p_report -> 'totals' -> 'revenue')),
     'campaigns', coalesce((
-      select jsonb_agg(jsonb_build_object(
-               'campaign', app.ad_report_label(r.value -> 'campaign'),
-               'leads', app.ad_report_number(r.value -> 'leads'),
-               'relevant', app.ad_report_number(r.value -> 'relevant'),
-               'deals', app.ad_report_number(r.value -> 'deals'),
-               'revenue', app.ad_report_number(r.value -> 'revenue')) order by r.n)
-        from jsonb_array_elements(case when jsonb_typeof(p_report -> 'by_campaign') = 'array' then p_report -> 'by_campaign' else '[]'::jsonb end)
-             with ordinality as r(value, n)
-       where r.n <= 500 and jsonb_typeof(r.value) = 'object'
-         and app.ad_report_number(r.value -> 'leads') > 0), '[]'::jsonb),
+      select jsonb_agg(jsonb_build_object('campaign', c.campaign, 'leads', c.leads, 'relevant', c.relevant, 'deals', c.deals,
+                                          'revenue', c.revenue)
+             order by c.leads desc, c.deals desc, c.campaign collate "C" nulls last, c.relevant desc, c.revenue desc)
+        from campaigns c where c.leads > 0), '[]'::jsonb),
     'ads', coalesce((
-      select jsonb_agg(jsonb_build_object(
-               'campaign', app.ad_report_label(r.value -> 'campaign'),
-               'ad', app.ad_report_label(r.value -> 'ad'),
-               'leads', app.ad_report_number(r.value -> 'leads'),
-               'relevant', app.ad_report_number(r.value -> 'relevant'),
-               'deals', app.ad_report_number(r.value -> 'deals'),
-               'revenue', app.ad_report_number(r.value -> 'revenue')) order by r.n)
-        from jsonb_array_elements(case when jsonb_typeof(p_report -> 'by_ad') = 'array' then p_report -> 'by_ad' else '[]'::jsonb end)
-             with ordinality as r(value, n)
-       where r.n <= 500 and jsonb_typeof(r.value) = 'object'), '[]'::jsonb),
+      select jsonb_agg(jsonb_build_object('campaign', a.campaign, 'ad', a.ad, 'leads', a.leads, 'relevant', a.relevant,
+                                          'deals', a.deals, 'revenue', a.revenue)
+             order by a.leads desc, a.deals desc, a.campaign collate "C" nulls last, a.ad collate "C" nulls last, a.relevant desc,
+                      a.revenue desc)
+        from ads a), '[]'::jsonb),
     'platforms', coalesce((
       select jsonb_agg(jsonb_build_object(
                'platform', r.value ->> 'platform',
