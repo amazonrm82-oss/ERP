@@ -37,10 +37,13 @@ import {
   AI_STEP_MODE_LABELS,
   AI_STEP_MODES,
   AI_STEP_OPTION_TOO_LONG,
+  AI_STEP_SENSITIVE,
+  AI_STEP_SENSITIVE_MARK,
   AI_STEP_TAG_NOTE,
   AI_STEP_TAG_REPLACE_NOTE,
   aiStepButtonNote,
   aiStepOptionTooLong,
+  aiStepSensitiveField,
   aiStepTargetFields,
 } from "../ai-step";
 
@@ -736,6 +739,8 @@ function ActionFields({ manual, orgId, entity, action, index, lookups, selfId, o
       // step's current field (a stored step keeps it; saving it as a new or changed step is refused)
       const fields = aiStepTargetFields(entity, mode, lookups.fields, action.target);
       const longOption = mode === "classify" && fields.some((field) => `cf:${field.key}` === action.target && aiStepOptionTooLong(field));
+      // AUT-14 (796) א: a sensitive field is offered only while it is the stored step's field, marked, with what to do
+      const sensitiveTarget = fields.some((field) => `cf:${field.key}` === action.target && aiStepSensitiveField(field));
       const instructions = action.instructions ?? "";
       return (
         <div className="space-y-3">
@@ -756,11 +761,12 @@ function ActionFields({ manual, orgId, entity, action, index, lookups, selfId, o
               {mode === "summarize" ? <option value="note">הערה ברשומה</option> : <option value="">בחירת שדה בחירה</option>}
               {fields.map((field) => (
                 <option key={field.key} value={`cf:${field.key}`}>
-                  {`שדה: ${field.label}`}
+                  {aiStepSensitiveField(field) ? `שדה: ${field.label} ${AI_STEP_SENSITIVE_MARK}` : `שדה: ${field.label}`}
                 </option>
               ))}
             </SelectField>
           </div>
+          {sensitiveTarget ? <p className="text-sm text-warning">{AI_STEP_SENSITIVE}</p> : null}
           {longOption ? <p className="text-sm text-ink-soft">{AI_STEP_OPTION_TOO_LONG}</p> : null}
           {mode === "classify" && fields.length === 0 ? (
             <p className="text-sm text-ink-soft">אין שדה בחירה פעיל שאפשר לסווג אליו. מוסיפים שדה בחירה בהגדרות השדות, ואז מרעננים את הדף.</p>

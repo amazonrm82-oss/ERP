@@ -1273,6 +1273,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // owner (795) ג redefines app.automations_conditions_check() last (sensitive field conditions) and makes the
       // automation_runs select grant column by column (after 0009's table grant)
       "_automation_sensitive_conditions.sql",
+      // owner (796) א redefines app.automations_ai_step_check() and app.ai_step_judge() last (no AI step on a sensitive field)
+      "_ai_step_sensitive_target.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

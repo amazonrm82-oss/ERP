@@ -38,10 +38,13 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.ai_step_occurrence": "949b664de77b3ce6cf02b4fe74d725d9",
   "app.ai_step_rule_occurrence": "e25954a4e4668811029882ff9f0e6cfc",
   "app.ai_step_mention_plain": "8d62587335f11de399c5b23152f7c6e3",
-  "app.ai_step_judge": "ac2c6dff223ff72421d6bc7efcbbc458",
+  // (796) א, migration 021530: 021483's body plus one refusal, sensitive_field, when the target field is sensitive now
+  "app.ai_step_judge": "d3fb3158a09ca9c3df00ab13ad692d22",
   "app.ai_step_mark": "88c11170ae7b5cb818655378684f7f07",
   "app.ai_step_record_facts": "546fe6f4352911854a216ee2865421f9",
   "app.ai_step_target_problem": "d86ee2d6f7910e2e0ea4d7857b1019a5",
+  // (796) א, migration 021530: whether the step's target custom field is marked sensitive (read by the judge and the save check)
+  "app.ai_step_target_sensitive": "172c4f8cfb8d3c2d437448c538eee4fa",
   "app.audit_log_ai_step": "1531d858f9c0272c47cdfe2d8cf51391",
   "app.automation_ai_step": "59a7aca09449816d646e4b129ef2fce4",
   "app.automation_ai_step_shape_ok": "24d1b7089fba87588d23f9ae54ff5da7",
