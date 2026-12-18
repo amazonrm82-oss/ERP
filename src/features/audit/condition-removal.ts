@@ -38,6 +38,11 @@ export function auditEntryNote(action: string, changes: Json, terms: OrgTerms = 
     if (changes.link === "revoked") return "הקישור ללקוח למסמך בוטל";
     return null;
   }
+  if (action === "ad_report_link") {
+    if (changes.link === "created") return "נוצר קישור לתמונה שמורה של דוח איכות הלידים";
+    if (changes.link === "revoked") return "קישור לדוח איכות הלידים בוטל";
+    return null;
+  }
   if (action === "library_link") {
     if (changes.link === "created") return "נשלח ללקוח קישור אישי לפריט מספריית התוכן";
     if (changes.link === "revoked") return "קישור לפריט מספריית התוכן בוטל";

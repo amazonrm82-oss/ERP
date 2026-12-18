@@ -98,5 +98,7 @@ export const PREVIEW_TEXTS = {
   // CNS-09 / CNS-10: always generic as well: the page is never read for a preview (a read counts a call)
   preferences: { what: "העדפות דיוור", joiner: "של", description: "בחירה באילו ערוצים לקבל הודעות, בקישור אישי." },
   // LIB-02: always generic as well: the page is never read for a preview (a read counts a view and tells the rep)
+  // ADS-06: always generic as well: the page is never read for a preview (a read counts a view)
+  ads: { what: "דוח איכות לידים", joiner: "של", description: "תמונה שמורה של מספרי הפרסום, לקריאה בלבד, בקישור אישי." },
   library: { what: "חומר מהעסק", joiner: "מאת", description: "קטלוג, מחירון או מסמך שנשלח אליכם בקישור אישי." },
 } as const;

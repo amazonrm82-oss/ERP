@@ -5830,6 +5830,11 @@ export type Database = {
       ad_account_connect_try: { Args: { p_org: string }; Returns: undefined };
       ad_accounts_taken: { Args: { p_org: string }; Returns: string[] };
       report_ad_performance: { Args: { p_org: string; p_from: string; p_to: string }; Returns: Json };
+      // ADS-06 (owner (790) א): a shared snapshot of the report behind a secret link (owners and admins; the page: service_role)
+      ad_report_link_create: { Args: { p_org: string; p_from: string; p_to: string }; Returns: Json };
+      ad_report_link_revoke: { Args: { p_org: string; p_link: string }; Returns: boolean };
+      ad_report_links_list: { Args: { p_org: string }; Returns: Json };
+      ad_report_public: { Args: { p_token: string; p_ip_hash?: string | null }; Returns: Json };
       whatsapp_send_ready: { Args: { p_org: string }; Returns: Json };
       // SPD-07: the site widget's display settings and its short form (service_role only)
       site_widget_public: { Args: { p_token: string; p_ip_hash?: string | null }; Returns: Json };

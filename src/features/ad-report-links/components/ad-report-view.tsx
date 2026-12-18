@@ -1,0 +1,83 @@
+import { Table, Td, Th, Tr } from "@/components/ui/table";
+import { formatDate, formatMoney, formatNumber, zonedIso } from "@/lib/format";
+
+import type { AdReportRow, PublicAdReport } from "../public";
+
+const day = (date: string) => formatDate(zonedIso(date, "12:00:00"));
+const rate = (value: number | null) => (value === null ? "—" : `${formatNumber(value)}%`);
+
+/** "1 בנובמבר 2026 עד 30 בנובמבר 2026" */
+export const adReportPeriodText = (report: Pick<PublicAdReport, "periodFrom" | "periodTo">) => `${day(report.periodFrom)} עד ${day(report.periodTo)}`;
+
+function Rows({ caption, first, rows, empty }: { caption: string; first: string; rows: AdReportRow[]; empty: string }) {
+  if (rows.length === 0) {
+    return (
+      <section className="space-y-2">
+        <h2 className="text-base font-semibold">{caption}</h2>
+        <p className="text-sm text-ink-soft">{empty}</p>
+      </section>
+    );
+  }
+  return (
+    <Table caption={caption}>
+      <thead>
+        <tr>
+          <Th>{first}</Th>
+          <Th>לידים</Th>
+          <Th>רלוונטיים</Th>
+          <Th>אחוז רלוונטיים</Th>
+          <Th>נסגרו</Th>
+          <Th>הכנסה</Th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r) => (
+          <Tr key={r.key}>
+            <Td className="max-w-64 break-words">
+              <bdi>{r.label}</bdi>
+            </Td>
+            <Td>{formatNumber(r.leads)}</Td>
+            <Td>{formatNumber(r.relevant)}</Td>
+            <Td>{rate(r.relevantRate)}</Td>
+            <Td>{formatNumber(r.deals)}</Td>
+            <Td className="whitespace-nowrap">{formatMoney(r.revenue)}</Td>
+          </Tr>
+        ))}
+      </tbody>
+    </Table>
+  );
+}
+
+/**
+ * ADS-06: the shared lead quality report as stored when it was made: the totals, then per campaign, per campaign and ad, and
+ * per platform. Numbers and marketing labels only.
+ */
+export function AdReportView({ report }: { report: PublicAdReport }) {
+  const kpis = [
+    { label: "לידים", value: formatNumber(report.totals.leads) },
+    { label: "רלוונטיים", value: `${formatNumber(report.totals.relevant)} (${rate(report.totals.relevantRate)})` },
+    { label: "נסגרו", value: formatNumber(report.totals.deals) },
+    { label: "הכנסה מעסקאות שנסגרו", value: formatMoney(report.totals.revenue) },
+  ];
+  return (
+    <div className="space-y-6">
+      <p className="text-sm text-ink-soft">
+        תמונה שמורה מ-{day(report.takenOn)}, לקריאה בלבד. המספרים לא מתעדכנים. הקישור בתוקף עד {day(report.expiresOn)}.
+      </p>
+      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {kpis.map((k) => (
+          <div key={k.label} className="rounded-lg border border-line bg-surface px-4 py-3">
+            <dt className="text-sm text-ink-soft">{k.label}</dt>
+            <dd className="mt-1 text-lg font-semibold break-words">{k.value}</dd>
+          </div>
+        ))}
+      </dl>
+      <Rows caption="לפי קמפיין" first="קמפיין" rows={report.campaigns} empty="אין לידים בתקופה הזו." />
+      <Rows caption="לפי קמפיין ומודעה" first="קמפיין · מודעה" rows={report.ads} empty="אין לידים בתקופה הזו." />
+      <Rows caption="לפי פלטפורמה" first="פלטפורמה" rows={report.platforms} empty="אין לידים בתקופה הזו." />
+      <p className="text-sm text-ink-soft">
+        ליד רלוונטי: לפי הגדרת העסק. נסגרו: לידים שהפכו לעסקה שנסגרה בהצלחה. ההכנסה היא סכום העסקאות האלה.
+      </p>
+    </div>
+  );
+}

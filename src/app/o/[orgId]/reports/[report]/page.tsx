@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { listBranchOptions } from "@/features/branches/queries";
+import { AdReportLinkCard } from "@/features/ad-report-links/components/ad-report-link-card";
+import { recordTypeNames } from "@/lib/record-types";
 import { notFound } from "next/navigation";
 
 import { buttonClasses } from "@/components/ui/button";
@@ -156,6 +158,17 @@ export default async function ReportPage({ params, searchParams }: Props) {
       ) : (
         <FormError message={view.message} />
       )}
+      {/* ADS-06 (owner (790) א): owners and admins share a stored snapshot of this period's numbers by a secret link */}
+      {definition.key === "ad_performance" && view.ok && (context.role === "owner" || context.role === "admin") ? (
+        <div className="mt-6">
+          <AdReportLinkCard
+            orgId={orgId}
+            range={{ from: period.from, to: period.to }}
+            periodText={periodText}
+            leadsWord={recordTypeNames("lead", await getOrgTerms(orgId)).plural}
+          />
+        </div>
+      ) : null}
     </>
   );
 }

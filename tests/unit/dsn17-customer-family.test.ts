@@ -39,6 +39,8 @@ const CUSTOMER_PAGES = [
   "src/app/f/fill/[token]/page.tsx",
   // DOC-15
   "src/app/f/doc/[token]/page.tsx",
+  // ADS-06
+  "src/app/f/ads/[token]/page.tsx",
 ];
 
 // pages whose own header is the family header (quote, order and statement documents draw their own letterhead)
@@ -55,6 +57,7 @@ const HEADER_PAGES = [
   "src/app/f/biz/[token]/page.tsx",
   "src/app/f/fill/[token]/page.tsx",
   "src/app/f/doc/[token]/page.tsx",
+  "src/app/f/ads/[token]/page.tsx",
   // the status pages of a closed quote or a cancelled order
   "src/app/f/quote/[token]/page.tsx",
   "src/app/f/order/[token]/page.tsx",

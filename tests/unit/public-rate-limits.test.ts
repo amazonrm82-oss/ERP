@@ -328,6 +328,14 @@ export const PUBLIC_ENTRY_POINTS: Record<string, Entry> = {
     refusal: TEXT_429,
     sender: "first",
   },
+  // ADS-06 (owner (790) א)
+  "/f/ads/[token]": {
+    guard: "database",
+    functions: ["public_sender_check", "public_sender_miss", "ad_report_public"],
+    limit: SENDER + "120 views per link and 60 per sender (keyed IP hash, scope ads, re-scoped per link) in 10 min, after the lookup; a preview bot gets a generic page and no read",
+    refusal: PAGE_TEXT,
+    sender: "first",
+  },
   // CNS-09 / CNS-10 (owner's answer (225) א)
   "/f/prefs/[token]": {
     guard: "database",

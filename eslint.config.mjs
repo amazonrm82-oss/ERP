@@ -233,6 +233,8 @@ const serviceKeyAllowList = {
     "src/features/statements/public-server.ts",
     // DOC-15: the customer's document page and its file, approved public secret-link pattern (owner, 18 November 2026)
     "src/features/document-links/public-server.ts",
+    // ADS-06: the shared lead quality report, approved public secret-link pattern (owner's answer (790) א)
+    "src/features/ad-report-links/public-server.ts",
     // LIB-02: a library item sent by a tracked link, approved public secret-link pattern (owner, 11 November 2026)
     "src/features/library-links/public-server.ts",
     // BIZ-01: the public business page, approved public secret-link pattern (owner, 11 November 2026, answer (271) ב)
