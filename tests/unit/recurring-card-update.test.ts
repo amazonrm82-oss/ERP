@@ -14,9 +14,12 @@ const migration = readFileSync(join(dir, readdirSync(dir).find((f) => f.endsWith
 // SUB-08, owner (789) ב: the card-update notice after a failed automatic recurring charge
 describe("the card-update notice's templates and rules (SUB-08, 789 ב)", () => {
   it("the DRAFT templates equal the migration's seed", () => {
-    const body = migration.match(/v_body constant text := '([^']+)';/)![1];
+    const bodies = {
+      sms: migration.match(/v_sms_body constant text := '([^']+)';/)![1],
+      email: migration.match(/v_email_body constant text := '([^']+)';/)![1],
+    };
     for (const t of DEFAULT_RECURRING_CARD_UPDATE_TEMPLATES) {
-      expect(t.body).toBe(body);
+      expect(t.body).toBe(bodies[t.channel as "sms" | "email"]);
       expect(t.messageType).toBe("collection");
       expect(migration).toContain(`'${t.name}'`);
       if (t.subject) expect(migration).toContain(`'${t.subject}'`);

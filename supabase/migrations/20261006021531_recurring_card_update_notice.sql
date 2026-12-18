@@ -14,15 +14,17 @@
 --   the cycle and the charge). Nothing is queued (and nothing recorded) without a page, for a settled cycle
 --   (app.recurring_cycle_settled), a billing that is not active, a business without the three keys
 --   (app.recurring_charge_keys_ok). Recorded without a job: the business's switch off (`off`), not writable, no live contact
---   on the billing (a company's billing: `no_customer`), no address, HEB-09's pause, no worker asked for message.send in the
---   last day (`no_provider`), no template (`no_template`; for an English customer the owners are told through 021467's
---   app.english_template_tell), every reachable address service-blocked (`blocked`), a template that cannot be sent.
+--   on the billing (a company's billing: `no_customer`), no address, no template (`no_template`; for an English customer the
+--   owners are told through 021467's app.english_template_tell), every reachable address service-blocked (`blocked`), a
+--   template that cannot be sent. Review 2: HEB-09's pause and a channel no worker asked for do NOT drop the notice: the job is
+--   queued anyway, the queue itself waits on both (job_message_may_send's pause; claim_jobs takes a channel only with a
+--   provider) and event_at bounds the wait to the end of the day-7 retry.
 -- * The channel: the contact's preferred channel when SMS or email, else SMS (only while app.sms_channel_open), else email; the
 --   first with an address, an active template of the customer's language (HEB-07, 021467's strict rule: an English customer
 --   only on the first channel it can be reached on) and an address that is not service-blocked.
 -- * The business's switch org_document_settings.recurring_charge_customer_notice (default TRUE, owner's answer; no row = on;
---   owners and admins through column grants like the other settings). Switching it off (or the row going) cancels the waiting
---   jobs (refused:notice_off).
+--   owners and admins through column grants like the other settings). Turning it off (an update from on to off) cancels the
+--   waiting jobs (refused:notice_off); a missing row means on, so there is no delete trigger.
 -- * The payload is ids only: {channel, message_type 'collection', template_id, contact_id, recurring_charge_id, event_at}
 --   (app.job_payload_ok, the body of 021526 plus the optional recurring_charge_id). event_at is the end of the day of the last
 --   retry (day 7 after the first failure, the business's zone): a message still waiting then is cancelled by the queue.
@@ -521,7 +523,10 @@ as $$
 declare
   v_channel text;
   v_name text;
-  v_body constant text := 'שלום {שם פרטי}, החיוב של {סכום} ל-{שם העסק} לא עבר בכרטיס השמור. לפרטים: {טלפון העסק}. לעדכון אמצעי התשלום בדף המאובטח של ספק הסליקה: {קישור לעדכון כרטיס}';
+  -- review 1: the SMS stays short (no amount or phone), so the filled text keeps under the 300-character service cap with a
+  -- long business name and the provider's address
+  v_sms_body constant text := 'שלום {שם פרטי}, התשלום ל-{שם העסק} לא עבר בכרטיס השמור. לעדכון הכרטיס: {קישור לעדכון כרטיס}';
+  v_email_body constant text := 'שלום {שם פרטי}, החיוב של {סכום} ל-{שם העסק} לא עבר בכרטיס השמור. לפרטים: {טלפון העסק}. לעדכון אמצעי התשלום בדף המאובטח של ספק הסליקה: {קישור לעדכון כרטיס}';
 begin
   if p_org is null then
     return;
@@ -546,7 +551,7 @@ begin
       insert into public.message_templates (organization_id, name, channel, message_type, subject, body, notice_kind, wording_version)
       values (p_org, v_name, v_channel, 'collection',
               case when v_channel = 'email' then 'עדכון אמצעי התשלום ל-{שם העסק}' end,
-              v_body, 'recurring_card_update', 'card-update-draft-1');
+              case when v_channel = 'email' then v_email_body else v_sms_body end, 'recurring_card_update', 'card-update-draft-1');
       insert into app.recurring_card_update_template_seeds (organization_id, channel) values (p_org, v_channel)
       on conflict do nothing;
     exception when others then
@@ -719,8 +724,6 @@ begin
       when not coalesce(app.org_writable(v_org), false) then 'not_writable'
       when v_contact is null then 'no_customer'
       when not ((v_sms and v_phone is not null) or v_email is not null) then 'no_address'
-      when coalesce(app.customer_sending_paused(v_org), true) then 'paused'
-      when not app.collection_message_worker_seen() then 'no_provider'
     end;
     if v_outcome is null then
       perform app.seed_recurring_card_update_templates(v_org);
@@ -901,7 +904,7 @@ as $$
     (24, 'instant_reply_closed', 'email', 'instant_reply', 'מענה מיידי: מחוץ לשעות הפעילות (אימייל, אנגלית)', 'We received your inquiry to {שם העסק}',
         'Hello {שם פרטי}, we received your inquiry to {שם העסק}. We will get back to you on the next working day by {שעה}. {שם העסק}, {טלפון העסק}'),
     (25, 'recurring_card_update', 'sms', 'collection', 'עדכון כרטיס אחרי חיוב שנכשל (SMS, אנגלית)', null::text,
-        'Hello {שם פרטי}, the charge of {סכום} for {שם העסק} did not go through on your saved card. Details: {טלפון העסק}. To update your payment method on the clearing provider''s secure page: {קישור לעדכון כרטיס}'),
+        'Hello {שם פרטי}, your payment to {שם העסק} did not go through. Update your card: {קישור לעדכון כרטיס}'),
     (26, 'recurring_card_update', 'email', 'collection', 'עדכון כרטיס אחרי חיוב שנכשל (אימייל, אנגלית)', 'Update your payment method for {שם העסק}',
         'Hello {שם פרטי}, the charge of {סכום} for {שם העסק} did not go through on your saved card. Details: {טלפון העסק}. To update your payment method on the clearing provider''s secure page: {קישור לעדכון כרטיס}')
   ) as d(n, notice_kind, channel, message_type, name, subject, body)

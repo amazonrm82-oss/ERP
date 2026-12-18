@@ -262,7 +262,7 @@ describe("the card-update notice after a failed automatic charge (SUB-08, 789 ב
     expect(await notice(c.cycle_id)).toHaveLength(1);
   });
 
-  it("nothing is queued without a page, and a business switch off, no address or a pause are recorded without a job", async () => {
+  it("nothing is queued without a page; a switch off or no address are recorded without a job; a pause or no worker still queue", async () => {
     const noPage = await flow();
     const c1 = await decline(noPage.id, "failed");
     expect(await notice(c1.cycle_id)).toHaveLength(0);
@@ -278,20 +278,30 @@ describe("the card-update notice after a failed automatic charge (SUB-08, 789 ב
     expect(await notice(c3.cycle_id)).toMatchObject([{ outcome: "no_address", job_id: null }]);
 
     await asUser(owner.id, (q) => q("insert into public.org_sending_pauses (organization_id, paused, reason) values ($1, true, 'בדיקה') on conflict (organization_id) do update set paused = true, reason = excluded.reason", [org]));
+    let pausedJob: string;
     try {
+      // review 2: queued anyway; the queue (and the composer) wait while the business is paused
       const paused = await flow();
       const c4 = await decline(paused.id);
-      expect(await notice(c4.cycle_id)).toMatchObject([{ outcome: "paused", job_id: null }]);
+      const [row] = await notice(c4.cycle_id);
+      expect(row).toMatchObject({ outcome: "queued", channel: "email" });
+      pausedJob = row.job_id!;
+      expect(await composeEmail(pausedJob)).toEqual({ refused: "paused" });
     } finally {
       await asUser(owner.id, (q) => q("update public.org_sending_pauses set paused = false, reason = null where organization_id = $1", [org]));
     }
+    // after the resume it goes
+    expect((await composeEmail(pausedJob)).to).toBe("ruth@example.test");
 
     // no worker took message jobs in the last day
     await asAdmin((q) => q("update app.job_kind_seen set last_claimed_at = now() - interval '2 days' where kind = 'message.send'"));
     try {
+      // review 2: queued anyway; it waits in the queue until a worker takes the channel, at most to the day-7 end
       const idle = await flow();
       const c5 = await decline(idle.id);
-      expect(await notice(c5.cycle_id)).toMatchObject([{ outcome: "no_provider", job_id: null }]);
+      const [row] = await notice(c5.cycle_id);
+      expect(row).toMatchObject({ outcome: "queued", channel: "email" });
+      expect((await jobOf(row.job_id!)).status).toBe("queued");
     } finally {
       await asAdmin((q) => q("update app.job_kind_seen set last_claimed_at = now() where kind = 'message.send'"));
     }
@@ -357,6 +367,30 @@ describe("the card-update notice after a failed automatic charge (SUB-08, 789 ב
     const answer = await composeEmail(row.job_id!);
     expect(answer.text as string).toMatch(/^Hello /);
     expect(answer.text as string).toContain(c.url);
+  });
+
+  it("review 1: both languages' SMS stay under the service cap with a 40-character name and a 120-character page", async () => {
+    await asAdmin((q) => q("select app.seed_recurring_card_update_templates($1)", [org]));
+    const hebrew = await asAdmin(async (q) =>
+      (await one<{ body: string }>(q, "select body from public.message_templates where organization_id = $1 and notice_kind = 'recurring_card_update' and channel = 'sms' and locale <> 'en' order by created_at limit 1", [org])).body,
+    );
+    const english = await asAdmin(async (q) =>
+      (await one<{ body: string }>(q, "select body from app.english_notice_texts() where notice_kind = 'recurring_card_update' and channel = 'sms'")).body,
+    );
+    const name = "ש".repeat(40);
+    const prefix = "https://pay.fake-payments.invalid/card/";
+    const url = prefix + "a".repeat(120 - prefix.length);
+    expect(url).toHaveLength(120);
+    expect(await asAdmin(async (q) => (await one<{ ok: boolean }>(q, "select app.recurring_charge_page_ok('fake', $1) as ok", [url])).ok)).toBe(true);
+    for (const body of [hebrew, english]) {
+      const filled = body
+        .replaceAll("{שם פרטי}", "ש".repeat(20))
+        .replaceAll("{שם העסק}", name)
+        .replaceAll("{קישור לעדכון כרטיס}", url);
+      expect(filled).not.toMatch(/\{/);
+      expect(body.replace(/\{[^}]*\}/g, "").length).toBeLessThan(110);
+      expect(await asAdmin(async (q) => (await one<{ p: string | null }>(q, "select app.message_filled_problem('sms', 'collection', null, $1) as p", [filled])).p), body).toBeNull();
+    }
   });
 
   it("the link field is allowed only on the system's own mark", async () => {

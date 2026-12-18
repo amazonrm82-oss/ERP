@@ -317,7 +317,9 @@ export const DEFAULT_COLLECTION_CUSTOMER_TEMPLATES: ReadonlyArray<{
 // provider's stored page.
 export const RECURRING_CARD_UPDATE_WORDING_VERSION = "card-update-draft-1";
 
-const RECURRING_CARD_UPDATE_BODY =
+// review 1: the SMS stays short (no amount or phone), so the filled text keeps under the 300-character service cap
+const RECURRING_CARD_UPDATE_SMS_BODY = "שלום {שם פרטי}, התשלום ל-{שם העסק} לא עבר בכרטיס השמור. לעדכון הכרטיס: {קישור לעדכון כרטיס}";
+const RECURRING_CARD_UPDATE_EMAIL_BODY =
   "שלום {שם פרטי}, החיוב של {סכום} ל-{שם העסק} לא עבר בכרטיס השמור. לפרטים: {טלפון העסק}. לעדכון אמצעי התשלום בדף המאובטח של ספק הסליקה: {קישור לעדכון כרטיס}";
 
 export const DEFAULT_RECURRING_CARD_UPDATE_TEMPLATES: ReadonlyArray<{
@@ -328,13 +330,13 @@ export const DEFAULT_RECURRING_CARD_UPDATE_TEMPLATES: ReadonlyArray<{
   body: string;
   noticeKind: "recurring_card_update";
 }> = [
-  { name: "עדכון כרטיס אחרי חיוב שנכשל (SMS)", channel: "sms", messageType: "collection", subject: null, body: RECURRING_CARD_UPDATE_BODY, noticeKind: "recurring_card_update" },
+  { name: "עדכון כרטיס אחרי חיוב שנכשל (SMS)", channel: "sms", messageType: "collection", subject: null, body: RECURRING_CARD_UPDATE_SMS_BODY, noticeKind: "recurring_card_update" },
   {
     name: "עדכון כרטיס אחרי חיוב שנכשל (אימייל)",
     channel: "email",
     messageType: "collection",
     subject: "עדכון אמצעי התשלום ל-{שם העסק}",
-    body: RECURRING_CARD_UPDATE_BODY,
+    body: RECURRING_CARD_UPDATE_EMAIL_BODY,
     noticeKind: "recurring_card_update",
   },
 ];
