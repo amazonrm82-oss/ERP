@@ -118,6 +118,13 @@ export const REFUSED: Record<string, string> = {
   window_other_number: "לא נשלחה: מספר הטלפון ברשומה השתנה אחרי ההודעה האחרונה של הלקוח, ואפשר לשלוח רק תבנית מאושרת.",
   window_other_connection: "לא נשלחה: הלקוח כתב למספר אחר של העסק, שכבר לא מחובר, ואפשר לשלוח רק תבנית מאושרת.",
   marketing_envelope: "לא נשלחה: בתבנית השיווקית חסרים המילה \"פרסומת\" או שורת ההסרה.",
+  // SUB-08, owner (789) ב: the card-update notice after a failed automatic charge (app.recurring_card_update_refusal)
+  charge_changed: "לא נשלחה: החיוב השתנה.",
+  cycle_settled: "לא נשלחה: המחזור כבר שולם או נגבה.",
+  billing_changed: "לא נשלחה: החיוב החוזר כבר לא פעיל.",
+  notice_off: "לא נשלחה: ההודעה ללקוח על חיוב שנכשל כובתה.",
+  card_saved: "לא נשלחה: הלקוח כבר עדכן את אמצעי התשלום.",
+  page_gone: "לא נשלחה: הדף לעדכון אמצעי התשלום כבר לא זמין.",
 };
 
 /** The entry's label: channel and direction ("SMS יוצא"); an unknown channel reads "הודעה". */

@@ -91,6 +91,8 @@ export const ENGLISH_SYSTEM_TEMPLATES: readonly { noticeKind: string; channel: s
   { noticeKind: "instant_reply_closed", channel: "sms" },
   { noticeKind: "instant_reply_open", channel: "email" },
   { noticeKind: "instant_reply_closed", channel: "email" },
+  { noticeKind: "recurring_card_update", channel: "sms" },
+  { noticeKind: "recurring_card_update", channel: "email" },
 ];
 
 /**

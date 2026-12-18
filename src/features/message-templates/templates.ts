@@ -309,6 +309,36 @@ export const DEFAULT_COLLECTION_CUSTOMER_TEMPLATES: ReadonlyArray<{
   },
 ];
 
+// SUB-08, owner (789) ב "כהודעת שירות": after the first failure of an automatic recurring charge, the customer gets one service
+// message (type collection, server-only mark notice_kind 'recurring_card_update') with the clearing provider's page to update
+// the card; seeded by app.seed_recurring_card_update_templates with the wording version below the first time one is needed
+// (migration _recurring_card_update_notice.sql; tests/unit/recurring-card-update.test.ts and db test 494 keep them equal).
+// DRAFT wording until the lawyer edits it. {קישור לעדכון כרטיס} is allowed only on this mark and is filled only from the
+// provider's stored page.
+export const RECURRING_CARD_UPDATE_WORDING_VERSION = "card-update-draft-1";
+
+const RECURRING_CARD_UPDATE_BODY =
+  "שלום {שם פרטי}, החיוב של {סכום} ל-{שם העסק} לא עבר בכרטיס השמור. לפרטים: {טלפון העסק}. לעדכון אמצעי התשלום בדף המאובטח של ספק הסליקה: {קישור לעדכון כרטיס}";
+
+export const DEFAULT_RECURRING_CARD_UPDATE_TEMPLATES: ReadonlyArray<{
+  name: string;
+  channel: MessageChannel;
+  messageType: MessageType;
+  subject: string | null;
+  body: string;
+  noticeKind: "recurring_card_update";
+}> = [
+  { name: "עדכון כרטיס אחרי חיוב שנכשל (SMS)", channel: "sms", messageType: "collection", subject: null, body: RECURRING_CARD_UPDATE_BODY, noticeKind: "recurring_card_update" },
+  {
+    name: "עדכון כרטיס אחרי חיוב שנכשל (אימייל)",
+    channel: "email",
+    messageType: "collection",
+    subject: "עדכון אמצעי התשלום ל-{שם העסק}",
+    body: RECURRING_CARD_UPDATE_BODY,
+    noticeKind: "recurring_card_update",
+  },
+];
+
 // RET-02 (owner (273); the spec's note on Google's review policy): the request for a Google review after a won deal or a
 // held meeting, SMS and email (server-only mark notice_kind 'review_request'; a template of the type is always the system's),
 // seeded by app.seed_review_request_templates with the wording version below when requests are first switched on;

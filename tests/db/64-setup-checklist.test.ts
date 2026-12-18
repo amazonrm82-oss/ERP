@@ -1275,6 +1275,10 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_automation_sensitive_conditions.sql",
       // owner (796) א redefines app.automations_ai_step_check() and app.ai_step_judge() last (no AI step on a sensitive field)
       "_ai_step_sensitive_target.sql",
+      // owner (789) ב redefines app.job_payload_ok(), the merge fields, the notice fields, the English texts and both
+      // composers last (the card-update notice after a failed automatic charge); its constraint is validated in the next file
+      "_recurring_card_update_notice.sql",
+      "_recurring_card_update_notice_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

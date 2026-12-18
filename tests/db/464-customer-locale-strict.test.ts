@@ -185,6 +185,8 @@ describe("an English customer gets only English templates (HEB-07, (678) ב)", (
       "meeting_customer_messages",
       "punch_card_customer_notices",
       "quote_reminders",
+      // SUB-08, owner (789) ב: the card-update notice after a failed automatic charge
+      "recurring_card_update_messages",
       "review_requests",
       "signature_customer_reminders",
     ]);

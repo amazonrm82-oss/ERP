@@ -60,7 +60,11 @@ const REVIEWED_MD5: Record<string, string> = {
   // condition changed, `v_template.locale = 'en'` -> `app.customer_locale(v_org.id, v_contact, v_lead) = 'en'` (subject and
   // body, and the comment above them); the values' line (by the template) unchanged. Rechecked by its writer with a diff of
   // the two files' bodies (3 lines changed, nothing else). Reviewed by the lead and an independent review, 10 December 2026.
-  "app.email_compose_core(uuid,uuid,text)": "033eefe981026580e7c881caacd93093",
+  // SUB-08 owner (789) ב (_recurring_card_update_notice.sql, was 033eefe9…): 021469's body plus two declarations, one branch
+  // before COL-07's (collection with recurring_charge_id: app.recurring_card_update_refusal, the template's mark, the amount and
+  // the link only from app.recurring_card_update_url) and the stored page among the clickable links when the text holds it;
+  // rechecked by a diff of the bodies, nothing else changed.
+  "app.email_compose_core(uuid,uuid,text)": "984e4cbf1d86958469974713d9e26b42",
   "app.email_usage_give_back(uuid)": "c952eaea4bb85cf196cf49280e8b7816",
   "email_quota_return(uuid,uuid)": "9a75bbbe4baa464daf175f376f2be501",
 };
