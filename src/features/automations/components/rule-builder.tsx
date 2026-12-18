@@ -37,7 +37,7 @@ import {
   AI_STEP_MODE_LABELS,
   AI_STEP_MODES,
   AI_STEP_OPTION_TOO_LONG,
-  AI_STEP_SENSITIVE,
+  AI_STEP_SENSITIVE_STORED,
   AI_STEP_SENSITIVE_MARK,
   AI_STEP_TAG_NOTE,
   AI_STEP_TAG_REPLACE_NOTE,
@@ -766,7 +766,7 @@ function ActionFields({ manual, orgId, entity, action, index, lookups, selfId, o
               ))}
             </SelectField>
           </div>
-          {sensitiveTarget ? <p className="text-sm text-warning">{AI_STEP_SENSITIVE}</p> : null}
+          {sensitiveTarget ? <p className="text-sm text-warning">{AI_STEP_SENSITIVE_STORED}</p> : null}
           {longOption ? <p className="text-sm text-ink-soft">{AI_STEP_OPTION_TOO_LONG}</p> : null}
           {mode === "classify" && fields.length === 0 ? (
             <p className="text-sm text-ink-soft">אין שדה בחירה פעיל שאפשר לסווג אליו. מוסיפים שדה בחירה בהגדרות השדות, ואז מרעננים את הדף.</p>

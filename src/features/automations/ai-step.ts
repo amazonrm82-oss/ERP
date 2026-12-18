@@ -38,6 +38,7 @@ export const aiStepSensitiveField = (field: Pick<FieldDefinition, "privacyClass"
 
 /** = errors.ts "automation:ai_step_sensitive", with what to do. */
 export const AI_STEP_SENSITIVE = "צעד AI לא ממלא שדה רגיש. יש לבחור שדה אחר.";
+export const AI_STEP_SENSITIVE_STORED = "השדה סומן כרגיש, ולכן הצעד הזה לא ירוץ עד שיבחר בו שדה אחר.";
 
 /** The label of a sensitive field the stored step still names. */
 export const AI_STEP_SENSITIVE_MARK = "(שדה רגיש)";
