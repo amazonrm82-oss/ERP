@@ -3,7 +3,7 @@
 import { Button } from "@/components/ui/button";
 import { Checkbox, Select, SelectField, TextField } from "@/components/ui/field";
 
-import { cfFieldKey, cfOpLabel, CF_NO_VALUE_OPS, CF_PREFIX, isCfKey, type CfOp } from "../cf-conditions";
+import { cfFieldKey, cfOpLabel, CF_NO_VALUE_OPS, CF_PREFIX, isCfKey, isSensitiveField, type CfOp } from "../cf-conditions";
 import type { ConditionLink } from "../condition-match";
 import {
   ANSWERED_CHOICES,
@@ -54,6 +54,8 @@ export function ConditionsEditor({
     // AUT-15: the custom fields of the record (or the linked record) a condition may test
     const cfFields = cfFieldsFor(entity, leaf.on, lookups.fields);
     const cfField = isCfKey(leaf.key) ? cfFields.find((f) => f.field.key === cfFieldKey(leaf.key)) : undefined;
+    // owner (795) ג: a sensitive field is offered to owners and admins only (marked); a condition already on one stays shown
+    const offeredCf = cfFields.filter(({ field }) => lookups.ruleAdmin || !isSensitiveField(field) || field.key === cfField?.field.key);
     const timeAllowed = !leaf.on;
     return (
       <div className="flex flex-wrap items-start gap-2">
@@ -99,11 +101,11 @@ export function ConditionsEditor({
                 {option.label}
               </option>
             ))}
-            {cfFields.length > 0 ? (
+            {offeredCf.length > 0 ? (
               <optgroup label="שדות מותאמים">
-                {cfFields.map(({ field }) => (
+                {offeredCf.map(({ field }) => (
                   <option key={field.key} value={`${CF_PREFIX}${field.key}`}>
-                    {field.label}
+                    {isSensitiveField(field) ? `${field.label} (שדה רגיש)` : field.label}
                   </option>
                 ))}
               </optgroup>

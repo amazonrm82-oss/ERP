@@ -88,6 +88,14 @@ export function cfConditionFields(fields: FieldDefinition[] | undefined): Array<
   });
 }
 
+/**
+ * Owner (795) ג: a condition on a field marked sensitive (PRK-01) is added or changed only by an owner or an admin
+ * (app.automation_cf_sensitive_problem, hint automation:sensitive_condition); a condition the rule already holds stays.
+ */
+export const isSensitiveField = (field: Pick<FieldDefinition, "privacyClass">): boolean => field.privacyClass === "sensitive";
+
+export const SENSITIVE_CONDITION_MESSAGE = "רק בעלים ומנהלי מערכת יכולים להוסיף או לשנות תנאי על שדה רגיש.";
+
 const NUMBER = /^-?[0-9]+(\.[0-9]+)?$/;
 
 /**

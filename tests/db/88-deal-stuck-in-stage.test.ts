@@ -489,6 +489,8 @@ const RERUN = [
   migrationFile("_recurring_auto_charge.sql"),
   migrationFile("_recurring_auto_charge_worker.sql"),
   migrationFile("_recurring_charge_upkeep.sql"),
+  // owner (795) ג redefines the conditions check last (sensitive field conditions)
+  migrationFile("_automation_sensitive_conditions.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
