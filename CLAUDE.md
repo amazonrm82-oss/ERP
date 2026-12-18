@@ -3986,6 +3986,14 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   and the builder passes such a leaf through unchanged (`storedConditions`). `app.automation_condition_item`,
   `app.automation_conditions_match`, `app.automation_condition_item_ok` and `app.automations_conditions_check` were last redefined in
   021513; tests 64 and 88 end with `_automation_custom_field_conditions.sql`. AIX-04's sentence draft does not produce cf conditions.
+  Since 021529 (owner (795) ג; an independent review; applied and md5 checked 18 December 2026) a cf leaf on a field with
+  `privacy_class = 'sensitive'` is added or changed only by owners and admins (`app.automation_cf_sensitive_problem`, invoker, granted to
+  authenticated, called from `app.automations_conditions_check` for the top level and every flow step; hint
+  `automation:sensitive_condition`); a stored leaf stays saveable, and the builder offers sensitive fields only to owners and admins,
+  marked "(שדה רגיש)". The run log shows that a condition held, never the value: authenticated reads `public.automation_runs` through
+  column select grants without `event_facts` (a new column needs its own select grant). No automation step fills a sensitive field's
+  value into a message or task text. `app.automations_conditions_check` was last redefined in 021529; test 492. Tests 64 and 88 end with
+  `_automation_sensitive_conditions.sql`.
 - AI subprocessor gate and reservation expiry (RVW-186/RVW-187, owner (714) ב and (715) ב, 11 December 2026; migrations 021481 and
   021482, applied and md5 checked 11 December 2026; an independent review): a new subprocessor entry 'Anthropic (יכולות AI)' (DRAFT wording, 14 days' notice, announced once, as
   021286), found by id through `app.ai_processor_entry` (one row, RLS on, no grants). Until it is in force (`app.ai_processor_in_force` /
