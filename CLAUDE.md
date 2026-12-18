@@ -3969,6 +3969,14 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `public.ai_step_record`, `app.automation_condition_item`, `app.automation_conditions_match`, `app.automation_condition_item_ok` and
   `app.automations_conditions_check` were last redefined in 021488. Tests 64 and 88 end with `_ai_tag_answered_answers.sql`.
   Accepted (review): platform automation templates are not judged by the placement rule.
+  Since 021530 (owner (796) א; an independent review; applied and md5 checked 18 December 2026) an AI step never fills a field with
+  `privacy_class = 'sensitive'`: `app.automations_ai_step_check` (last redefined there) refuses a NEW or changed classify or summary step
+  whose target is sensitive for every writer, owners and admins included (hint `automation:ai_step_sensitive`; a stored step held
+  unchanged stays saveable, a version restore or copy counts as new), and `app.ai_step_judge` (last redefined there) refuses a step whose
+  target is sensitive NOW with code `sensitive_field` (compose takes no credit; record writes no field, note or tag, the credit stays
+  counted), both through `app.ai_step_target_sensitive` (definer, no grants). The builder hides sensitive fields except a stored step's
+  own, marked "(שדה רגיש)" with a warning that the step will not run. Test 493; test 470 pins the judge and the helper. Tests 64 and 88
+  end with `_ai_step_sensitive_target.sql`. Values AI wrote before a field became sensitive stay (follow-up for the owner).
 - Custom field conditions (AUT-15, owner (721); migration 021513, applied by the lead in two statement-boundary parts and md5 checked (11 functions) 16 December 2026; an independent review): an automation condition leaf may name a
   custom field `{field: "cf:<key>", op, value?, on?}` of the rule's record or a linked one (top level, "or" groups, branches,
   until-waits). Operators per type are one closed list, `app.automation_cf_kind` / `app.automation_cf_ops` = `CF_CONDITION_KINDS` /
