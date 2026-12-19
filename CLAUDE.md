@@ -310,6 +310,23 @@ and build this CRM here instead. The old code is preserved on the branch
   `app.run_ad_events_purge` (pg_cron `crm-ad-events-purge` 02:58 UTC, a no-op until pasted). Fake provider only (`ads_fake`).
   `app.plan_key_defaults`, `app.job_kinds`, `app.job_payload_ok` and `public.log_export` were last redefined in 021522. The advisor's
   findings on the new app tables and owner/admin definers are expected.
+  In use (ADS-06, owner (790) א, "דף בקישור סודי, מספרים בלבד", this rule's pattern; migration 021541, applied by the courier and md5
+  checked 19 December 2026; an independent review): the shared lead quality report (`src/features/ad-report-links/public-server.ts`,
+  page `/f/ads/<token>`), which calls only `public.ad_report_public()` (service_role; the business's display name, logo, colour,
+  built-with, the period, the day the snapshot was taken and its expiry day, and the stored numbers: totals, per campaign, per campaign
+  and ad and per platform, leads, relevant leads, won deals and won money in agorot, with the campaign and ad labels as the leads carry
+  them; never an id, a lead, a person, an email, a phone or a cost). Snapshots in `app.ad_report_links` (no grants; SHA-256 of the token
+  only; 90 days; at most 20 live a business, hint `ad_report_link:max`) are made only by an owner or admin of a writable business with
+  `ad_platforms` in their own session: `public.ad_report_link_create` (invoker) reads `public.report_ad_performance` under the caller's
+  rights and hands it to `app.ad_report_link_store` (definer, granted to authenticated for that wrapper only; checks the rights again),
+  which keeps only what `app.ad_report_snapshot` rebuilds: whole numbers and labels of at most 200 characters without control, bidi or
+  invisible characters, campaigns and ads ordered by leads, won deals and label, never by the report's cost order (review). Revoke and
+  list `public.ad_report_link_revoke` / `public.ad_report_links_list` (owners/admins). Audited `ad_report_link` with the period only.
+  One not-found rule `app.ad_report_link_usable` (unknown, revoked or expired token, closed public pages, no key). Limits after the
+  lookup: 120 per link and 60 per sender (keyed IP hash scope `ads`, re-scoped per link, 1,024 buckets) in 10 minutes; OPS-02 guard
+  first. Never framed, no-referrer, generic previews, preview bots read nothing, no cookies. Pinned by md5 in test 495. In the eslint
+  allow-list. Accepted: campaign labels are what visitors' UTM parameters carried (owner question 797); expired snapshots are kept
+  until a hand-pasted delete. The advisor's findings on the two staff definers and the two app tables are expected.
   API-06 (owner (637) א, (646) א, (647) ב, (648) א; no migration): the public page `/developers` and `/developers/openapi.json` (exact
   public paths in proxy.ts; indexed and in the sitemap; follows the reader's theme like the help center), generated from the API's own
   field lists (`src/features/developers/openapi.ts`); `tests/unit/developers-openapi.test.ts` fails when the spec and the routes,
@@ -1476,6 +1493,19 @@ and build this CRM here instead. The old code is preserved on the branch
   `app.plan_key_defaults` and `app.job_kinds` / `app.job_payload_ok` (021522's bodies), `public.plans_public` (021515's body; test
   344's pin), `app.recurring_billing_make_cycle` and `app.recurring_cycle_issue_document` (021391's bodies) were last redefined in
   021526-021528. The advisor's findings on the new app tables and the people's definers are expected.
+  Since 021531/021532 (owner (789) ב, "כהודעת שירות"; applied by the courier and md5 checked (15 functions) 19 December 2026; an
+  independent review): the FIRST failure of a cycle's automatic charge, when the provider's card page was made, also queues ONE
+  `collection` service message to the billing's contact with the link to update the card (trigger `recurring_charges_card_update_notice`
+  on `failure_handled_at`, `app.recurring_card_update_queue` in its own exception block; one row per cycle in
+  `app.recurring_card_update_messages`; COL-07's channel order and HEB-07's strict English rule; payload ids only with
+  `recurring_charge_id`; a pause or a missing worker still queues, the queue waits; switch `org_document_settings.
+  recurring_charge_customer_notice`, default on, off cancels waiting jobs). DRAFT templates `notice_kind` 'recurring_card_update'
+  (`{קישור לעדכון כרטיס}` only on that mark; short SMS without amount or phone). The email and SMS composers (test 352/367 pins changed,
+  reviewed) ask `app.recurring_card_update_refusal` right before sending and fill the link only from the stored page
+  (`app.recurring_card_update_url`); the URL is never in the payload, a task, the audit log or a log. `app.job_payload_ok`,
+  `app.email_compose_core`, `app.sms_compose_core`, `app.english_notice_texts`, `app.english_template_missing`,
+  `app.message_merge_fields` and `app.message_notice_fields` were last redefined in 021531. A company's billing with no contact gets
+  nothing (owner question 801). The advisor's findings on the two new app tables are expected.
   In use (AUT-14, owner 11 December 2026, answers (700) א, (701) ב, (707) א, (716)-(720); migrations 021483 and 021484, applied by the lead and md5 checked 12 December 2026 (021484
   validates the wait's FK); an independent review and four delta reviews): the OPS-04 worker (same route and secret) claims `ai.step`
   (payload `{automation_id, run_id, step_key, entity_type, record_id}` only; `step_key` = md5 of which of the rule's identical steps it is
