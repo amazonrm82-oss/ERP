@@ -18,7 +18,8 @@
 -- (800) ב: snapshots are removed 30 days after they expired or were turned off. The delete is the hand-pasted
 --   20261006021543_ad_report_links_purge.sql (app.ad_report_links_purge_rows); app.run_ad_report_links_purge (pg_cron
 --   'crm-ad-report-links-purge', 02:54 UTC) calls it once it exists and is a no-op until then.
--- public.ad_report_public answers the cost keys only when the snapshot holds them (and `costs_shown`, true or false).
+-- public.ad_report_public answers `costs_shown: true` and the cost keys only when the snapshot holds them; a snapshot without
+-- costs answers exactly 021541's shape (no `costs_shown` key), so the deployed page keeps reading it.
 -- Every statement is safe to run twice. No drops, no row removal, no escaped code points.
 
 -- ----------------------------------------------------------------------------
@@ -260,7 +261,7 @@ revoke all on function public.ad_report_link_create(uuid, timestamptz, timestamp
 grant execute on function public.ad_report_link_create(uuid, timestamptz, timestamptz, integer) to authenticated;
 
 -- ----------------------------------------------------------------------------
--- The page: as 021541, plus the cost keys when the snapshot holds them, and `costs_shown`
+-- The page: as 021541, plus `costs_shown` and the cost keys only when the snapshot holds them
 -- ----------------------------------------------------------------------------
 create or replace function public.ad_report_public(p_token text, p_ip_hash text default null) returns jsonb
 language plpgsql volatile security definer
@@ -321,12 +322,14 @@ begin
     'period', jsonb_build_object('from', v_link.period_from, 'to', v_link.period_to),
     'taken_on', (v_link.created_at at time zone v_tz)::date,
     'expires_on', (v_link.expires_at at time zone v_tz)::date,
-    -- (798) ב: the snapshot holds the cost keys only when its maker could see costs
-    'costs_shown', coalesce((v_link.snapshot -> 'totals') ? 'cost', false),
     'totals', v_link.snapshot -> 'totals',
     'campaigns', coalesce(v_link.snapshot -> 'campaigns', '[]'::jsonb),
     'ads', coalesce(v_link.snapshot -> 'ads', '[]'::jsonb),
-    'platforms', coalesce(v_link.snapshot -> 'platforms', '[]'::jsonb));
+    'platforms', coalesce(v_link.snapshot -> 'platforms', '[]'::jsonb))
+    -- (798) ב: the snapshot holds the cost keys only when its maker could see costs; only then is `costs_shown` answered,
+    -- so a snapshot without costs answers exactly 021541's shape (the deployed page's strict schema)
+    || case when coalesce((v_link.snapshot -> 'totals') ? 'cost', false) then jsonb_build_object('costs_shown', true)
+            else '{}'::jsonb end;
 end;
 $$;
 revoke all on function public.ad_report_public(text, text) from public, anon, authenticated;

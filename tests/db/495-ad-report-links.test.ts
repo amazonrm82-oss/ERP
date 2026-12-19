@@ -21,8 +21,9 @@ const MD5_SQL = `md5(p.prosrc || '|' || p.prosecdef::text || '|' || coalesce(p.p
 // Owner's answers 797-800 (migration 021542): labels cut to 80; the costs kept only when the maker may see costs (judged in the
 // store), on the totals and per campaign; the answer says `costs_shown` and carries the cost keys only then.
 const REVIEWED_MD5: Record<string, string> = {
-  // 021542: rechecked that the answer adds only `costs_shown` and the snapshot's own keys (the cost keys only when stored)
-  "public.ad_report_public": "1af187f39f4a1f99dea8c2abe44c3c1a",
+  // 021542: rechecked that the answer adds only `costs_shown` and the snapshot's own keys (the cost keys only when stored);
+  // `costs_shown` is answered only for a snapshot with costs, so one without answers exactly 021541's shape (deployed page)
+  "public.ad_report_public": "733501bd5857cae5674290f1ec6d3ab7",
   // 021542: rechecked the costs switch (no cost key without it) and that the order never reads a cost
   "app.ad_report_snapshot": "70975c8acea7fbebbdf226afbef2c581",
   // 021542: rechecked the cut at 80 after the characters are removed
@@ -337,7 +338,9 @@ describe("the shared lead quality report (ADS-06)", () => {
       expect(await run(admin, async (q) => (await q<{ c: boolean }>("select app.can_view_costs($1) as c", [org])).rows[0].c)).toBe(false);
       const made = await create(admin);
       const p = await page(made.token);
-      expect(p.costs_shown).toBe(false);
+      // backward compatible: a snapshot without costs answers exactly 021541's keys (no costs_shown), as the deployed page reads
+      expect(Object.keys(p).sort()).toEqual(["ads", "brand", "built_with", "business", "campaigns", "currency", "expires_on", "period", "platforms", "taken_on", "totals"]);
+      expect(p.costs_shown).toBeUndefined();
       expect(Object.keys(p.totals as object).sort()).toEqual(["deals", "leads", "relevant", "revenue"]);
       for (const c of p.campaigns as Row[]) expect(Object.keys(c).sort()).toEqual(["campaign", "deals", "leads", "relevant", "revenue"]);
       expect(JSON.stringify(p)).not.toMatch(/"cost"|"cost_per|"roi"|900000/);

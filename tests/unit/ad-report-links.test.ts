@@ -27,7 +27,6 @@ const answer = () => ({
   period: { from: "2026-11-01", to: "2026-11-30" },
   taken_on: "2026-12-01",
   expires_on: "2027-03-01",
-  costs_shown: false,
   totals: { leads: 4, relevant: 1, deals: 1, revenue: 500000 },
   campaigns: [
     { campaign: "חורף", leads: 3, relevant: 1, deals: 1, revenue: 500000 },
@@ -91,7 +90,10 @@ describe("the shared lead quality report (ADS-06)", () => {
     // without costs: no cost on any row
     expect(publicAdReportFrom(answer())!.totals.costs).toBeUndefined();
     // costs on some rows only, or a flag that does not match, or a broken figure: refused
+    expect(publicAdReportFrom({ ...withCosts, costs_shown: undefined })).toBeNull();
     expect(publicAdReportFrom({ ...withCosts, costs_shown: false })).toBeNull();
+    // 021541's shape (no costs_shown key) reads as no costs
+    expect(publicAdReportFrom(answer())!.costsShown).toBe(false);
     expect(publicAdReportFrom({ ...withCosts, campaigns: a.campaigns })).toBeNull();
     expect(publicAdReportFrom({ ...withCosts, totals: { ...withCosts.totals, cost: -1 } })).toBeNull();
     expect(publicAdReportFrom({ ...withCosts, totals: { ...withCosts.totals, roi: -2 } })).toBeNull();

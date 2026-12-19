@@ -39,7 +39,8 @@ const schema = z
     period: z.object({ from: day, to: day }).strict(),
     taken_on: day,
     expires_on: day,
-    costs_shown: z.boolean(),
+    // answered only when the snapshot holds costs (021542); missing = no costs, 021541's shape
+    costs_shown: z.literal(true).optional(),
     totals: withCosts(numbers),
     campaigns: z.array(withCosts({ campaign: label, ...numbers })),
     ads: z.array(z.object({ campaign: label, ad: label, ...numbers }).strict()),
@@ -47,7 +48,7 @@ const schema = z
   })
   .strict()
   // the cost keys are there on every row or on none, as costs_shown says
-  .refine((d) => [d.totals, ...d.campaigns].every((r) => ("cost" in r) === d.costs_shown));
+  .refine((d) => [d.totals, ...d.campaigns].every((r) => ("cost" in r) === (d.costs_shown === true)));
 
 export type AdReportCosts = { cost: number | null; costPerLead: number | null; costPerDeal: number | null; roiPercent: number | null };
 export type AdReportNumbers = { leads: number; relevant: number; deals: number; revenue: number };
@@ -112,7 +113,7 @@ export function publicAdReportFrom(raw: unknown): PublicAdReport | null {
     periodTo: d.period.to,
     takenOn: d.taken_on,
     expiresOn: d.expires_on,
-    costsShown: d.costs_shown,
+    costsShown: d.costs_shown === true,
     totals: { ...numbersOf(d.totals), relevantRate: relevantRate(d.totals.relevant, d.totals.leads), ...costsOf(d.totals) },
     campaigns: d.campaigns.map((r, i) => ({
       ...numbersOf(r),
