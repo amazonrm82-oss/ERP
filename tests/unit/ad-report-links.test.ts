@@ -1,6 +1,20 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { AD_REPORT_LINK_TOKEN, adReportLinksFrom, NO_AD, NO_CAMPAIGN, publicAdReportFrom, publicAdReportPath, relevantRate } from "@/features/ad-report-links/public";
+import { AdReportView } from "@/features/ad-report-links/components/ad-report-view";
+import {
+  AD_REPORT_LINK_DAYS,
+  AD_REPORT_LINK_DEFAULT_DAYS,
+  AD_REPORT_LINK_TOKEN,
+  adReportLinksFrom,
+  cutLabel,
+  NO_AD,
+  NO_CAMPAIGN,
+  publicAdReportFrom,
+  publicAdReportPath,
+  relevantRate,
+} from "@/features/ad-report-links/public";
 
 // ADS-06 (owner (790) א): the shared lead quality report's page reads the stored snapshot only, and refuses any other shape.
 
@@ -13,6 +27,7 @@ const answer = () => ({
   period: { from: "2026-11-01", to: "2026-11-30" },
   taken_on: "2026-12-01",
   expires_on: "2027-03-01",
+  costs_shown: false,
   totals: { leads: 4, relevant: 1, deals: 1, revenue: 500000 },
   campaigns: [
     { campaign: "חורף", leads: 3, relevant: 1, deals: 1, revenue: 500000 },
@@ -57,6 +72,59 @@ describe("the shared lead quality report (ADS-06)", () => {
       () => null,
     ];
     for (const change of bad) expect(publicAdReportFrom(change(answer()))).toBeNull();
+  });
+
+  it("(798) ב: the cost keys are read when the snapshot holds them, on every row or on none", () => {
+    const costs = { cost: 100000, cost_per_lead: 25000, cost_per_deal: null, roi: 4 };
+    const a = answer();
+    const withCosts = {
+      ...a,
+      costs_shown: true,
+      totals: { ...a.totals, ...costs },
+      campaigns: a.campaigns.map((c) => ({ ...c, cost: null, cost_per_lead: null, cost_per_deal: null, roi: null })),
+    };
+    const r = publicAdReportFrom(withCosts);
+    expect(r).not.toBeNull();
+    expect(r!.costsShown).toBe(true);
+    expect(r!.totals.costs).toEqual({ cost: 100000, costPerLead: 25000, costPerDeal: null, roiPercent: 400 });
+    expect(r!.campaigns[0].costs).toEqual({ cost: null, costPerLead: null, costPerDeal: null, roiPercent: null });
+    // without costs: no cost on any row
+    expect(publicAdReportFrom(answer())!.totals.costs).toBeUndefined();
+    // costs on some rows only, or a flag that does not match, or a broken figure: refused
+    expect(publicAdReportFrom({ ...withCosts, costs_shown: false })).toBeNull();
+    expect(publicAdReportFrom({ ...withCosts, campaigns: a.campaigns })).toBeNull();
+    expect(publicAdReportFrom({ ...withCosts, totals: { ...withCosts.totals, cost: -1 } })).toBeNull();
+    expect(publicAdReportFrom({ ...withCosts, totals: { ...withCosts.totals, roi: -2 } })).toBeNull();
+    expect(publicAdReportFrom({ ...withCosts, totals: { ...withCosts.totals, cost_per_relevant: 1 } })).toBeNull();
+    // costs never on the ad or platform rows
+    expect(publicAdReportFrom({ ...withCosts, ads: [{ ...a.ads[0], cost: 1 }] })).toBeNull();
+    // the page shows the cost columns only when present
+    const html = renderToStaticMarkup(createElement(AdReportView, { report: r! }));
+    expect(html).toContain("החזר על ההשקעה");
+    expect(renderToStaticMarkup(createElement(AdReportView, { report: publicAdReportFrom(answer())! }))).not.toContain("החזר על ההשקעה");
+  });
+
+  it("(797) א: a label is cut to 80 characters and shown as plain text only, never a link", () => {
+    expect(cutLabel("א".repeat(120))).toBe("א".repeat(80));
+    expect(cutLabel("😀".repeat(90))).toBe("😀".repeat(80));
+    const a = answer();
+    const r = publicAdReportFrom({
+      ...a,
+      campaigns: [{ ...a.campaigns[0], campaign: "https://x.y" }, { ...a.campaigns[1], campaign: "<a href=\"https://evil\">x</a>" }],
+      ads: [{ ...a.ads[0], ad: "ב".repeat(150) }],
+    });
+    expect(r).not.toBeNull();
+    expect(r!.ads[0].label).toBe(`חורף · ${"ב".repeat(80)}`);
+    const html = renderToStaticMarkup(createElement(AdReportView, { report: r! }));
+    expect(html).toContain("https://x.y");
+    expect(html).not.toMatch(/<a[\s>]/);
+    expect(html).not.toMatch(/href="/);
+    expect(html).toContain("&lt;a href=");
+  });
+
+  it("(799) ג: a link lives 30, 90 or 365 days, 90 by default", () => {
+    expect([...AD_REPORT_LINK_DAYS]).toEqual([30, 90, 365]);
+    expect(AD_REPORT_LINK_DEFAULT_DAYS).toBe(90);
   });
 
   it("the relevant rate has one decimal and is empty without leads", () => {

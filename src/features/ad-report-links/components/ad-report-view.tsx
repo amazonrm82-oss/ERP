@@ -9,7 +9,15 @@ const rate = (value: number | null) => (value === null ? "—" : `${formatNumber
 /** "1 בנובמבר 2026 עד 30 בנובמבר 2026" */
 export const adReportPeriodText = (report: Pick<PublicAdReport, "periodFrom" | "periodTo">) => `${day(report.periodFrom)} עד ${day(report.periodTo)}`;
 
-function Rows({ caption, first, rows, empty }: { caption: string; first: string; rows: AdReportRow[]; empty: string }) {
+const money = (value: number | null) => (value === null ? "—" : formatMoney(value));
+
+type RowsProps = { caption: string; first: string; rows: AdReportRow[]; empty: string; costs?: boolean };
+
+/**
+ * One table of the snapshot. Labels are plain text only (owner (797) א): React escapes them, and they never become a link.
+ * The cost columns only when the snapshot holds costs (owner (798) ב), and only on the tables whose rows carry them.
+ */
+function Rows({ caption, first, rows, empty, costs = false }: RowsProps) {
   if (rows.length === 0) {
     return (
       <section className="space-y-2">
@@ -28,6 +36,14 @@ function Rows({ caption, first, rows, empty }: { caption: string; first: string;
           <Th>אחוז רלוונטיים</Th>
           <Th>נסגרו</Th>
           <Th>הכנסה</Th>
+          {costs ? (
+            <>
+              <Th>עלות</Th>
+              <Th>עלות לליד</Th>
+              <Th>עלות לעסקה שנסגרה</Th>
+              <Th>החזר על ההשקעה</Th>
+            </>
+          ) : null}
         </tr>
       </thead>
       <tbody>
@@ -41,6 +57,14 @@ function Rows({ caption, first, rows, empty }: { caption: string; first: string;
             <Td>{rate(r.relevantRate)}</Td>
             <Td>{formatNumber(r.deals)}</Td>
             <Td className="whitespace-nowrap">{formatMoney(r.revenue)}</Td>
+            {costs ? (
+              <>
+                <Td className="whitespace-nowrap">{money(r.costs?.cost ?? null)}</Td>
+                <Td className="whitespace-nowrap">{money(r.costs?.costPerLead ?? null)}</Td>
+                <Td className="whitespace-nowrap">{money(r.costs?.costPerDeal ?? null)}</Td>
+                <Td>{rate(r.costs?.roiPercent ?? null)}</Td>
+              </>
+            ) : null}
           </Tr>
         ))}
       </tbody>
@@ -58,6 +82,14 @@ export function AdReportView({ report }: { report: PublicAdReport }) {
     { label: "רלוונטיים", value: `${formatNumber(report.totals.relevant)} (${rate(report.totals.relevantRate)})` },
     { label: "נסגרו", value: formatNumber(report.totals.deals) },
     { label: "הכנסה מעסקאות שנסגרו", value: formatMoney(report.totals.revenue) },
+    ...(report.costsShown && report.totals.costs
+      ? [
+          { label: "עלות", value: money(report.totals.costs.cost) },
+          { label: "עלות לליד", value: money(report.totals.costs.costPerLead) },
+          { label: "עלות לעסקה שנסגרה", value: money(report.totals.costs.costPerDeal) },
+          { label: "החזר על ההשקעה", value: rate(report.totals.costs.roiPercent) },
+        ]
+      : []),
   ];
   return (
     <div className="space-y-6">
@@ -72,11 +104,14 @@ export function AdReportView({ report }: { report: PublicAdReport }) {
           </div>
         ))}
       </dl>
-      <Rows caption="לפי קמפיין" first="קמפיין" rows={report.campaigns} empty="אין לידים בתקופה הזו." />
+      <Rows caption="לפי קמפיין" first="קמפיין" rows={report.campaigns} empty="אין לידים בתקופה הזו." costs={report.costsShown} />
       <Rows caption="לפי קמפיין ומודעה" first="קמפיין · מודעה" rows={report.ads} empty="אין לידים בתקופה הזו." />
       <Rows caption="לפי פלטפורמה" first="פלטפורמה" rows={report.platforms} empty="אין לידים בתקופה הזו." />
       <p className="text-sm text-ink-soft">
         ליד רלוונטי: לפי הגדרת העסק. נסגרו: לידים שהפכו לעסקה שנסגרה בהצלחה. ההכנסה היא סכום העסקאות האלה.
+        {report.costsShown
+          ? " העלות היא הוצאות הפרסום שנמשכו מחשבונות המודעות לימי התקופה, לפני מע\"מ. החזר על ההשקעה = (הכנסה פחות עלות) חלקי עלות."
+          : null}
       </p>
     </div>
   );

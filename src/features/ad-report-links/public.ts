@@ -8,6 +8,11 @@ import { z } from "zod";
 /** The link: 64 base64url characters (only its SHA-256 is kept). */
 export const AD_REPORT_LINK_TOKEN = /^[A-Za-z0-9_-]{64}$/;
 
+/** Owner (799) ג: how long a link lives, chosen when it is made (default 90 days) */
+export const AD_REPORT_LINK_DAYS = [30, 90, 365] as const;
+export type AdReportLinkDays = (typeof AD_REPORT_LINK_DAYS)[number];
+export const AD_REPORT_LINK_DEFAULT_DAYS: AdReportLinkDays = 90;
+
 export const publicAdReportPath = (token: string) => `/f/ads/${token}`;
 
 export const AD_REPORT_PLATFORMS = ["meta", "google", "other"] as const;
@@ -15,8 +20,15 @@ export type AdReportPlatform = (typeof AD_REPORT_PLATFORMS)[number];
 
 const count = z.number().int().min(0);
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+// owner (797) א: at most 80 characters are shown; a snapshot taken before that answer may hold up to 200, cut on the page
 const label = z.string().max(200).nullable();
+/** Owner (797) א: a label is cut to 80 characters (code points) and only ever rendered as plain text. */
+export const AD_REPORT_LABEL_MAX = 80;
+export const cutLabel = (value: string) => Array.from(value).slice(0, AD_REPORT_LABEL_MAX).join("");
 const numbers = { leads: count, relevant: count, deals: count, revenue: count };
+const amount = count.nullable();
+const costKeys = { cost: amount, cost_per_lead: amount, cost_per_deal: amount, roi: z.number().min(-1).nullable() };
+const withCosts = <T extends z.ZodRawShape>(shape: T) => z.union([z.object({ ...shape, ...costKeys }).strict(), z.object(shape).strict()]);
 
 const schema = z
   .object({
@@ -27,13 +39,17 @@ const schema = z
     period: z.object({ from: day, to: day }).strict(),
     taken_on: day,
     expires_on: day,
-    totals: z.object(numbers).strict(),
-    campaigns: z.array(z.object({ campaign: label, ...numbers }).strict()),
+    costs_shown: z.boolean(),
+    totals: withCosts(numbers),
+    campaigns: z.array(withCosts({ campaign: label, ...numbers })),
     ads: z.array(z.object({ campaign: label, ad: label, ...numbers }).strict()),
     platforms: z.array(z.object({ platform: z.enum(AD_REPORT_PLATFORMS), ...numbers }).strict()),
   })
-  .strict();
+  .strict()
+  // the cost keys are there on every row or on none, as costs_shown says
+  .refine((d) => [d.totals, ...d.campaigns].every((r) => ("cost" in r) === d.costs_shown));
 
+export type AdReportCosts = { cost: number | null; costPerLead: number | null; costPerDeal: number | null; roiPercent: number | null };
 export type AdReportNumbers = { leads: number; relevant: number; deals: number; revenue: number };
 export type AdReportRow = AdReportNumbers & {
   /** a key for the page only (the answer holds no ids) */
@@ -41,6 +57,8 @@ export type AdReportRow = AdReportNumbers & {
   label: string;
   /** relevant / leads, one decimal; null without leads */
   relevantRate: number | null;
+  /** owner (798) ב: only on the totals and campaigns, only when the snapshot holds costs */
+  costs?: AdReportCosts;
 };
 
 export type PublicAdReport = {
@@ -52,7 +70,8 @@ export type PublicAdReport = {
   periodTo: string;
   takenOn: string;
   expiresOn: string;
-  totals: AdReportNumbers & { relevantRate: number | null };
+  costsShown: boolean;
+  totals: AdReportNumbers & { relevantRate: number | null; costs?: AdReportCosts };
   campaigns: AdReportRow[];
   ads: AdReportRow[];
   platforms: AdReportRow[];
@@ -69,6 +88,16 @@ export function relevantRate(relevant: number, leads: number): number | null {
 
 const numbersOf = (r: AdReportNumbers): AdReportNumbers => ({ leads: r.leads, relevant: r.relevant, deals: r.deals, revenue: r.revenue });
 
+/** the ROI the database stores as a ratio (0.25), shown as a percent with one decimal (25%) */
+const roiPercent = (roi: number | null) => (roi === null ? null : Math.round(roi * 1000) / 10);
+
+type RawCosts = { cost: number | null; cost_per_lead: number | null; cost_per_deal: number | null; roi: number | null };
+const costsOf = (r: object): { costs?: AdReportCosts } => {
+  if (!("cost" in r)) return {};
+  const c = r as RawCosts;
+  return { costs: { cost: c.cost, costPerLead: c.cost_per_lead, costPerDeal: c.cost_per_deal, roiPercent: roiPercent(c.roi) } };
+};
+
 /** The answer as the page needs it, or null when it does not have the expected shape (an extra key is refused too). */
 export function publicAdReportFrom(raw: unknown): PublicAdReport | null {
   const parsed = schema.safeParse(raw);
@@ -83,17 +112,19 @@ export function publicAdReportFrom(raw: unknown): PublicAdReport | null {
     periodTo: d.period.to,
     takenOn: d.taken_on,
     expiresOn: d.expires_on,
-    totals: { ...numbersOf(d.totals), relevantRate: relevantRate(d.totals.relevant, d.totals.leads) },
+    costsShown: d.costs_shown,
+    totals: { ...numbersOf(d.totals), relevantRate: relevantRate(d.totals.relevant, d.totals.leads), ...costsOf(d.totals) },
     campaigns: d.campaigns.map((r, i) => ({
       ...numbersOf(r),
       key: `c${i}`,
-      label: r.campaign ?? NO_CAMPAIGN,
+      label: r.campaign === null ? NO_CAMPAIGN : cutLabel(r.campaign),
       relevantRate: relevantRate(r.relevant, r.leads),
+      ...costsOf(r),
     })),
     ads: d.ads.map((r, i) => ({
       ...numbersOf(r),
       key: `a${i}`,
-      label: `${r.campaign ?? NO_CAMPAIGN} · ${r.ad ?? NO_AD}`,
+      label: `${r.campaign === null ? NO_CAMPAIGN : cutLabel(r.campaign)} · ${r.ad === null ? NO_AD : cutLabel(r.ad)}`,
       relevantRate: relevantRate(r.relevant, r.leads),
     })),
     platforms: d.platforms.map((r, i) => ({

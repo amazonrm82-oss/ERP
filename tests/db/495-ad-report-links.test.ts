@@ -18,10 +18,20 @@ const MD5_SQL = `md5(p.prosrc || '|' || p.prosecdef::text || '|' || coalesce(p.p
 // needs a fresh independent review: numbers and marketing labels only, never a name, an id, an email or a phone.
 // Review of 3ff28793: the snapshot (what the page shows) and the label rule are pinned too; changed there: campaigns and ads
 // ordered by the numbers the snapshot keeps (never by cost), and labels lose invisible / direction / format characters.
+// Owner's answers 797-800 (migration 021542): labels cut to 80; the costs kept only when the maker may see costs (judged in the
+// store), on the totals and per campaign; the answer says `costs_shown` and carries the cost keys only then.
 const REVIEWED_MD5: Record<string, string> = {
-  "public.ad_report_public": "8b213e5936b5e9d64c71a5923bc98c1b",
-  "app.ad_report_snapshot": "416047e34af6afea78c0beb4fb1acc1f",
-  "app.ad_report_label": "15ba82ecee83a2c8669fbd7845d2886d",
+  // 021542: rechecked that the answer adds only `costs_shown` and the snapshot's own keys (the cost keys only when stored)
+  "public.ad_report_public": "1af187f39f4a1f99dea8c2abe44c3c1a",
+  // 021542: rechecked the costs switch (no cost key without it) and that the order never reads a cost
+  "app.ad_report_snapshot": "70975c8acea7fbebbdf226afbef2c581",
+  // 021542: rechecked the cut at 80 after the characters are removed
+  "app.ad_report_label": "8aea4fb8b749734f67c567d0594f4d4c",
+  // 021542: the costs judged by app.can_view_costs for the maker, never by the report it is handed; the lifetime 30/90/365
+  "app.ad_report_link_store": "839e4882f044fe64efd6516c52eea91b",
+  "app.ad_report_cost_keys": "85a8caa72ee4678b79c3f6e27ada79d0",
+  "app.ad_report_amount": "84c007714d15befa8d0d3d06daf70aaa",
+  "app.ad_report_roi": "6171e78f77e3d84167fb1e4f03a2a6ca",
 };
 
 /**
@@ -35,10 +45,16 @@ describe("the shared lead quality report (ADS-06)", () => {
 
   const run = <T,>(u: U, fn: (q: Query) => Promise<T>) => asUser(u.id, fn);
   const setKey = (orgId: string, on: boolean) =>
-    asAdmin((q) => q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [orgId, JSON.stringify({ ad_platforms: on })]));
+    asAdmin((q) =>
+      q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [orgId, JSON.stringify({ ad_platforms: on, custom_roles: true })]),
+    );
   const PERIOD = "now() - interval '30 days', now() + interval '1 day'";
-  const create = (u: U, orgId = org) =>
-    run(u, async (q) => (await q<{ r: { token: string; id: string; expires_at: string } }>(`select public.ad_report_link_create($1, ${PERIOD}) as r`, [orgId])).rows[0].r);
+  const create = (u: U, orgId = org, days?: number) =>
+    run(u, async (q) =>
+      days === undefined
+        ? (await q<{ r: { token: string; id: string; expires_at: string } }>(`select public.ad_report_link_create($1, ${PERIOD}) as r`, [orgId])).rows[0].r
+        : (await q<{ r: { token: string; id: string; expires_at: string } }>(`select public.ad_report_link_create($1, ${PERIOD}, $2) as r`, [orgId, days])).rows[0].r,
+    );
   const list = (u: U, orgId = org) => run(u, async (q) => (await q<{ r: Answer[] }>("select public.ad_report_links_list($1) as r", [orgId])).rows[0].r);
   const revoke = (u: U, link: string, orgId = org) =>
     run(u, async (q) => (await q<{ r: boolean }>("select public.ad_report_link_revoke($1, $2) as r", [orgId, link])).rows[0].r);
@@ -87,13 +103,18 @@ describe("the shared lead quality report (ADS-06)", () => {
     const by = Object.fromEntries(rows.map((r) => [r.name, r]));
     expect(by["public.ad_report_public"]).toMatchObject({ md5: REVIEWED_MD5["public.ad_report_public"], anon: false, authenticated: false, service: true });
     expect(by["app.ad_report_snapshot"].md5).toBe(REVIEWED_MD5["app.ad_report_snapshot"]);
-    expect(by["app.ad_report_label"].md5).toBe(REVIEWED_MD5["app.ad_report_label"]);
+    for (const name of ["app.ad_report_label", "app.ad_report_link_store", "app.ad_report_cost_keys", "app.ad_report_amount", "app.ad_report_roi"]) {
+      expect(by[name].md5, name).toBe(REVIEWED_MD5[name]);
+    }
     for (const name of ["public.ad_report_link_create", "public.ad_report_link_revoke", "public.ad_report_links_list"]) {
       expect(by[name], name).toMatchObject({ anon: false, authenticated: true });
     }
     // the store is reachable by authenticated only for the invoker wrapper (schema app is not in the API)
     expect(by["app.ad_report_link_store"]).toMatchObject({ anon: false, authenticated: true, service: false });
-    for (const name of ["app.ad_report_snapshot", "app.ad_report_link_usable", "app.ad_report_link_sender", "app.ad_report_label", "app.ad_report_number"]) {
+    for (const name of [
+      "app.ad_report_snapshot", "app.ad_report_link_usable", "app.ad_report_link_sender", "app.ad_report_label", "app.ad_report_number",
+      "app.ad_report_amount", "app.ad_report_roi", "app.ad_report_cost_keys", "app.ad_report_link_days_ok",
+    ]) {
       expect(by[name], name).toMatchObject({ anon: false, authenticated: false, service: false });
     }
     expect((await pgError(asAnon((q) => q("select public.ad_report_public($1, null)", ["x".repeat(64)])))).code).toBe("42501");
@@ -117,12 +138,18 @@ describe("the shared lead quality report (ADS-06)", () => {
     expect(JSON.stringify(audit)).not.toContain(stored.token_hash);
 
     const p = await page(made.token, "a".repeat(64));
-    expect(Object.keys(p).sort()).toEqual(["ads", "brand", "built_with", "business", "campaigns", "currency", "expires_on", "period", "platforms", "taken_on", "totals"]);
+    expect(Object.keys(p).sort()).toEqual([
+      "ads", "brand", "built_with", "business", "campaigns", "costs_shown", "currency", "expires_on", "period", "platforms", "taken_on", "totals",
+    ]);
     expect(p.business).toEqual({ display_name: "עסק הדוח" });
-    expect(p.totals).toEqual({ leads: 3, relevant: 0, deals: 0, revenue: 0 });
+    // (798) ב: the owner may see costs, so the snapshot keeps them (none pulled yet: 0, and no ratio)
+    expect(p.costs_shown).toBe(true);
+    expect(p.totals).toEqual({ leads: 3, relevant: 0, deals: 0, revenue: 0, cost: 0, cost_per_lead: null, cost_per_deal: null, roi: null });
     const campaigns = p.campaigns as Row[];
     expect(campaigns.map((c) => c.campaign).sort()).toEqual(["חורף", "קיץ"]);
-    for (const c of campaigns) expect(Object.keys(c).sort()).toEqual(["campaign", "deals", "leads", "relevant", "revenue"]);
+    for (const c of campaigns) {
+      expect(Object.keys(c).sort()).toEqual(["campaign", "cost", "cost_per_deal", "cost_per_lead", "deals", "leads", "relevant", "revenue", "roi"]);
+    }
     for (const a of p.ads as Row[]) expect(Object.keys(a).sort()).toEqual(["ad", "campaign", "deals", "leads", "relevant", "revenue"]);
     expect((p.ads as Row[]).map((a) => a.ad).sort()).toEqual(["מודעה א", "מודעה ב", "מודעה ג"]);
     const text = JSON.stringify(p);
@@ -131,11 +158,12 @@ describe("the shared lead quality report (ADS-06)", () => {
     expect(text).not.toContain("example.com");
     expect(text).not.toContain("050");
     expect(text).not.toContain("סוד");
-    expect(text).not.toContain("cost");
+    expect(text).not.toContain("cost_per_relevant");
+    expect(text).not.toContain("cost_entries");
 
     // a snapshot: later leads never change it
     await lead(org, owner, "חורף", "מודעה א");
-    expect((await page(made.token)).totals).toEqual({ leads: 3, relevant: 0, deals: 0, revenue: 0 });
+    expect(((await page(made.token)).totals as Row).leads).toBe(3);
     // an admin makes one too, and the new one counts the new lead
     const byAdmin = await create(admin);
     expect(((await page(byAdmin.token)).totals as Row).leads).toBe(4);
@@ -154,11 +182,14 @@ describe("the shared lead quality report (ADS-06)", () => {
       (await q<{ r: { token: string } }>(`select app.ad_report_link_store($1, now() - interval '1 day', now(), $2::jsonb) as r`, [org, JSON.stringify(forged)])).rows[0].r,
     );
     const p = await page(r.token);
-    expect(p.totals).toEqual({ leads: 1, relevant: 0, deals: 0, revenue: 0 });
-    expect(p.campaigns).toEqual([{ campaign: "שורה שנייה", leads: 1, relevant: 0, deals: 0, revenue: 0 }]);
+    // the owner may see costs: the cost keys are rebuilt (a forged string or fraction is null, never passed on)
+    expect(p.totals).toEqual({ leads: 1, relevant: 0, deals: 0, revenue: 0, cost: 999, cost_per_lead: null, cost_per_deal: null, roi: null });
+    expect(p.campaigns).toEqual([
+      { campaign: "שורה שנייה", leads: 1, relevant: 0, deals: 0, revenue: 0, cost: 50, cost_per_lead: null, cost_per_deal: null, roi: null },
+    ]);
     expect(p.ads).toEqual([{ campaign: null, ad: null, leads: 1, relevant: 0, deals: 0, revenue: 0 }]);
     expect(p.platforms).toEqual([{ platform: "meta", leads: 1, relevant: 0, deals: 0, revenue: 0 }]);
-    expect(JSON.stringify(p)).not.toMatch(/secret|cost|lead_id|email|phone/);
+    expect(JSON.stringify(p)).not.toMatch(/secret|lead_id|email|phone/);
     // a member cannot reach the store either
     expect(
       (await pgError(run(member, (q) => q(`select app.ad_report_link_store($1, now() - interval '1 day', now(), $2::jsonb)`, [org, JSON.stringify(forged)])))).code,
@@ -250,7 +281,7 @@ describe("the shared lead quality report (ADS-06)", () => {
     await revoke(owner, made.id);
   });
 
-  it("labels lose invisible, direction and format characters, control characters and length beyond 200", async () => {
+  it("labels lose invisible, direction and format characters, control characters and length beyond 80 (797 א)", async () => {
     const label = (value: string) => asAdmin(async (q) => (await q<{ l: string | null }>("select app.ad_report_label(to_jsonb($1::text)) as l", [value])).rows[0].l);
     const hidden = [0x200b, 0x200e, 0x200f, 0x202a, 0x202e, 0x2066, 0x2069, 0x2028, 0x00ad, 0x061c, 0x180e, 0x2060, 0x2064, 0xfeff]
       .map((c) => String.fromCodePoint(c))
@@ -259,7 +290,10 @@ describe("the shared lead quality report (ADS-06)", () => {
     expect(await label(`\u202eגיפ.exe`)).toBe("גיפ.exe");
     expect(await label("שורה\tשנייה\n")).toBe("שורה שנייה");
     expect(await label(hidden)).toBeNull();
-    expect((await label("א".repeat(300)))!.length).toBe(200);
+    expect((await label("א".repeat(300)))!.length).toBe(80);
+    expect(await label(`${"ב".repeat(79)} https://x.y`)).toBe("ב".repeat(79));
+    // a link is kept as text (the page renders it as text only)
+    expect(await label("https://x.y")).toBe("https://x.y");
   });
 
   it("campaigns and ads are ordered by the numbers the page shows, never by cost", async () => {
@@ -286,8 +320,105 @@ describe("the shared lead quality report (ADS-06)", () => {
     expect(leads).toEqual([...leads].sort((a, b) => b - a));
     const ads = (p.ads as Row[]).map((a) => a.leads);
     expect(ads).toEqual([...ads].sort((a, b) => b - a));
-    expect(JSON.stringify(p)).not.toContain("900000");
+    // (798) ב: the cost goes with the owner's snapshot, as the report computes it; it never steers the order
+    const expensive = (p.campaigns as Array<Row & { cost: number | null; cost_per_lead: number | null; roi: number | null }>).find((c) => c.campaign === "יקר")!;
+    expect(expensive).toMatchObject({ cost: 900000, cost_per_lead: 900000, cost_per_deal: null, roi: -1 });
     await revoke(owner, made.id);
+  });
+
+  it("(798) ב: an admin whose role denies seeing costs shares no cost key at all, whatever the report says", async () => {
+    const role = await run(owner, async (q) =>
+      (await q<{ id: string }>(
+        "insert into public.custom_roles (organization_id, name, base_role, scopes, denied) values ($1, 'בלי עלויות', 'admin', '{}'::jsonb, $2) returning id",
+        [org, ["view_costs"]],
+      )).rows[0].id);
+    await run(owner, (q) => q("select public.set_member_custom_role($1, $2, $3)", [org, admin.id, role]));
+    try {
+      expect(await run(admin, async (q) => (await q<{ c: boolean }>("select app.can_view_costs($1) as c", [org])).rows[0].c)).toBe(false);
+      const made = await create(admin);
+      const p = await page(made.token);
+      expect(p.costs_shown).toBe(false);
+      expect(Object.keys(p.totals as object).sort()).toEqual(["deals", "leads", "relevant", "revenue"]);
+      for (const c of p.campaigns as Row[]) expect(Object.keys(c).sort()).toEqual(["campaign", "deals", "leads", "relevant", "revenue"]);
+      expect(JSON.stringify(p)).not.toMatch(/"cost"|"cost_per|"roi"|900000/);
+      // a forged report with costs handed straight to the store keeps none either
+      const forged = { allowed: true, totals: { leads: 1, cost: 5, roi: 1 }, by_campaign: [{ campaign: "x", leads: 1, cost: 5 }] };
+      const r = await run(admin, async (q) =>
+        (await q<{ r: { token: string; id: string } }>(`select app.ad_report_link_store($1, now() - interval '1 day', now(), $2::jsonb) as r`, [org, JSON.stringify(forged)])).rows[0].r,
+      );
+      expect(JSON.stringify(await page(r.token))).not.toMatch(/"cost"|"cost_per|"roi"/);
+      await revoke(admin, made.id);
+      await revoke(admin, r.id);
+    } finally {
+      await run(owner, (q) => q("select public.set_member_custom_role($1, $2, null)", [org, admin.id]));
+    }
+  });
+
+  it("(799) ג: a link lives 30, 90 or 365 days (90 by default); any other lifetime is refused", async () => {
+    for (const days of [30, 365]) {
+      const made = await create(owner, org, days);
+      const life = (new Date(made.expires_at).getTime() - Date.now()) / 86_400_000;
+      expect(life).toBeGreaterThan(days - 0.1);
+      expect(life).toBeLessThan(days + 0.1);
+      const audit = await asAdmin(async (q) => (await q<{ d: string }>("select changes ->> 'days' as d from public.audit_log where entity_id = $1", [made.id])).rows[0]);
+      expect(audit.d).toBe(String(days));
+      await revoke(owner, made.id);
+    }
+    for (const days of [0, 7, 89, 91, 366, -90]) {
+      const e = await pgError(create(owner, org, days));
+      expect(e.code, String(days)).toBe("22023");
+      expect(e.hint).toBe("ad_report_link:days");
+    }
+    expect((await pgError(run(owner, (q) => q(`select public.ad_report_link_create($1, ${PERIOD}, null)`, [org]))))).toMatchObject({ hint: "ad_report_link:days" });
+    // the store judges it too
+    const e = await pgError(run(owner, (q) => q(`select app.ad_report_link_store($1, now() - interval '1 day', now(), '{"allowed": true}'::jsonb, 14)`, [org])));
+    expect(e.hint).toBe("ad_report_link:days");
+    // the old three-argument signature is retired without grants
+    const retired = await asAdmin(async (q) =>
+      (await q<{ name: string; auth: boolean; service: boolean }>(
+        `select n.nspname || '.' || p.proname as name, has_function_privilege('authenticated', p.oid, 'execute') as auth,
+                has_function_privilege('service_role', p.oid, 'execute') as service
+           from pg_proc p join pg_namespace n on n.oid = p.pronamespace where p.proname like 'ad_report%021542_retired' order by 1`,
+      )).rows);
+    expect(retired.map((r) => r.name)).toEqual([
+      "app.ad_report_link_create_021542_retired", "app.ad_report_link_store_021542_retired", "app.ad_report_snapshot_021542_retired",
+    ]);
+    for (const r of retired) expect(r).toMatchObject({ auth: false, service: false });
+  });
+
+  it("(800) ב: snapshots are removed 30 days after they expired or were turned off, and only those", async () => {
+    const keep = await create(owner);
+    const expiredRecently = await create(owner);
+    const expiredLong = await create(owner);
+    const revokedRecently = await create(owner);
+    const revokedLong = await create(owner);
+    await page(expiredLong.token, "e".repeat(64));
+    await asAdmin((q) => q("update app.ad_report_links set expires_at = now() - interval '29 days' where id = $1", [expiredRecently.id]));
+    await asAdmin((q) => q("update app.ad_report_links set expires_at = now() - interval '31 days' where id = $1", [expiredLong.id]));
+    await revoke(owner, revokedRecently.id);
+    await revoke(owner, revokedLong.id);
+    await asAdmin((q) => q("update app.ad_report_links set revoked_at = now() - interval '31 days' where id = $1", [revokedLong.id]));
+    const ids = [keep.id, expiredRecently.id, expiredLong.id, revokedRecently.id, revokedLong.id];
+    const left = async () =>
+      asAdmin(async (q) => (await q<{ id: string }>("select id from app.ad_report_links where id = any($1::uuid[])", [ids])).rows.map((r) => r.id).sort());
+    // the cron's wrapper runs the pasted purge
+    const n = await asAdmin(async (q) => (await q<{ n: number }>("select app.run_ad_report_links_purge() as n")).rows[0].n);
+    expect(n).toBeGreaterThanOrEqual(2);
+    expect(await left()).toEqual([keep.id, expiredRecently.id, revokedRecently.id].sort());
+    // the removed link's view counters went with it; its audit entries stay
+    const counters = await asAdmin(async (q) => (await q<{ n: string }>("select count(*) as n from app.ad_report_link_view_counts where link_id = $1", [expiredLong.id])).rows[0].n);
+    expect(Number(counters)).toBe(0);
+    const audit = await asAdmin(async (q) => (await q<{ n: string }>("select count(*) as n from public.audit_log where entity_id = $1", [expiredLong.id])).rows[0].n);
+    expect(Number(audit)).toBe(1);
+    // a batch of 0 removes nothing; nobody but the server runs it
+    expect(await asAdmin(async (q) => (await q<{ n: number }>("select app.ad_report_links_purge_rows(0) as n")).rows[0].n)).toBe(0);
+    for (const fn of ["app.ad_report_links_purge_rows(integer)", "app.run_ad_report_links_purge()"]) {
+      const g = await asAdmin(async (q) =>
+        (await q<{ a: boolean; s: boolean }>(`select has_function_privilege('authenticated', $1::regprocedure, 'execute') as a, has_function_privilege('service_role', $1::regprocedure, 'execute') as s`, [fn])).rows[0]);
+      expect(g, fn).toEqual({ a: false, s: false });
+    }
+    await revoke(owner, keep.id);
+    await revoke(owner, expiredRecently.id);
   });
 
   it("at most 20 live links a business", async () => {

@@ -166,6 +166,7 @@ export default async function ReportPage({ params, searchParams }: Props) {
             range={{ from: period.from, to: period.to }}
             periodText={periodText}
             leadsWord={recordTypeNames("lead", await getOrgTerms(orgId)).plural}
+            costsShared={canViewCosts(context.role, granted)}
           />
         </div>
       ) : null}
