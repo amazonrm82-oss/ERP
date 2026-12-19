@@ -403,6 +403,117 @@ describe("the card-update notice after a failed automatic charge (SUB-08, 789 ב
     expect(marked).toBe("42501");
   });
 
+  describe("owner (801) ב: a billing with no contact goes to its deal's contact; with neither nothing is sent", () => {
+    const companyWith = (o: string, u: U) =>
+      asUser(u.id, async (q) => (await one<{ id: string }>(q, "insert into public.companies (organization_id, name, owner_id) values ($1, $2, $3) returning id", [o, `חברה ${++n}`, u.id])).id);
+    const dealOf = async (o: string, u: U, company: string, contact: string | null) => {
+      const stage = await asAdmin(async (q) =>
+        one<{ pipeline_id: string; id: string }>(
+          q,
+          "select s.pipeline_id, s.id from public.stages s join public.pipelines p on p.organization_id = s.organization_id and p.id = s.pipeline_id where s.organization_id = $1 and s.kind = 'open' and p.deleted_at is null order by p.is_default desc, s.position limit 1",
+          [o],
+        ),
+      );
+      return asUser(u.id, async (q) =>
+        (
+          await one<{ id: string }>(
+            q,
+            "insert into public.deals (organization_id, name, pipeline_id, stage_id, company_id, contact_id, owner_id) values ($1, 'מנוי חברה', $2, $3, $4, $5, $6) returning id",
+            [o, stage.pipeline_id, stage.id, company, contact, u.id],
+          )
+        ).id,
+      );
+    };
+    const companyBilling = async (company: string, deal: string | null) => {
+      const id = await asUser(owner.id, async (q) =>
+        (
+          await one<{ id: string }>(
+            q,
+            "insert into public.recurring_billings (organization_id, company_id, deal_id, name, cycle, start_date, billing_day, commitment_months, prices_include_vat) values ($1, $2, $3, 'מנוי חברה', 'monthly', $4, 5, 0, true) returning id",
+            [org, company, deal, today()],
+          )
+        ).id,
+      );
+      await asUser(owner.id, (q) =>
+        q("insert into public.recurring_billing_lines (organization_id, billing_id, description, unit_price_agorot, vat_exempt) values ($1, $2, 'דמי מנוי', 12345, true)", [org, id]),
+      );
+      await saveCard(id);
+      return id;
+    };
+
+    // A company's billing is charged only while its deal names no contact (app.recurring_charge_payer: the deal's contact must
+    // equal the billing's, none), so the deal gets its contact between the charge's claim and its decline, the window in which
+    // the notice is decided.
+    const declineAfter = async (id: string, between: () => Promise<unknown>) => {
+      const c = await firstCharge(id);
+      const l = await lease(c.job_id);
+      await claim(c.job_id, l);
+      await between();
+      const declined = await record(c.job_id, l, { mode: "charge", ok: false, code: "card_declined", final: true });
+      expect(declined.status).toBe("page");
+      const setup = (declined.page as { setup_id: string }).setup_id;
+      const url = `https://pay.fake-payments.invalid/card/${setup}`;
+      await record(c.job_id, l, { mode: "page", setup_id: setup, ok: true, hosted_url: url });
+      return { ...c, setup, url };
+    };
+
+    it("queues to the deal's live contact; the composer refuses once the deal's contact changed or the deal was binned", async () => {
+      const company = await companyWith(org, owner);
+      const payer = await contactWith(org, owner, { email: "payer@example.test" });
+      const deal = await dealOf(org, owner, company, null);
+      const setContact = (contact: string | null) => asUser(owner.id, (q) => q("update public.deals set contact_id = $2 where id = $1", [deal, contact]));
+      const c = await declineAfter(await companyBilling(company, deal), () => setContact(payer));
+      const [row] = await notice(c.cycle_id);
+      expect(row).toMatchObject({ outcome: "queued", channel: "email", contact_id: payer });
+      expect((await jobOf(row.job_id!)).payload).toMatchObject({ contact_id: payer, recurring_charge_id: c.id });
+      const answer = await composeEmail(row.job_id!);
+      expect(answer.to).toBe("payer@example.test");
+      expect(answer.text as string).toContain(c.url);
+      // the deal now names another person: the queued message is no longer theirs
+      const other = await contactWith(org, owner, { email: "other-payer@example.test" });
+      await setContact(other);
+      expect(await composeEmail(row.job_id!)).toEqual({ refused: "customer_changed" });
+      // or no one
+      await setContact(null);
+      expect(await composeEmail(row.job_id!)).toEqual({ refused: "customer_changed" });
+      // back to the payer, then the deal goes to the bin: refused again
+      await setContact(payer);
+      expect((await composeEmail(row.job_id!)).to).toBe("payer@example.test");
+      await asAdmin((q) => q("update public.deals set deleted_at = now() where id = $1", [deal]));
+      expect(await composeEmail(row.job_id!)).toEqual({ refused: "customer_changed" });
+    });
+
+    it("with no contact on the billing or its deal nothing is queued (no_customer); the rep's task stays the only action", async () => {
+      const company = await companyWith(org, owner);
+      const c = await decline(await companyBilling(company, await dealOf(org, owner, company, null)));
+      expect(await notice(c.cycle_id)).toMatchObject([{ outcome: "no_customer", job_id: null, contact_id: null }]);
+      const task = await asAdmin(async (q) => one<{ task_id: string | null }>(q, "select task_id from public.recurring_charges where id = $1", [c.id]));
+      expect(task.task_id).not.toBeNull();
+      expect(await asAdmin((q) => count(q, "select 1 from public.tasks where organization_id = $1 and id = $2 and deleted_at is null", [org, task.task_id]))).toBe(1);
+      // a deal's contact who is in the bin is never used either
+      const gone = await contactWith(org, owner, { email: "gone@example.test" });
+      const deal = await dealOf(org, owner, company, null);
+      const d = await declineAfter(await companyBilling(company, deal), async () => {
+        await asUser(owner.id, (q) => q("update public.deals set contact_id = $2 where id = $1", [deal, gone]));
+        await asAdmin((q) => q("update public.contacts set deleted_at = now() where id = $1", [gone]));
+      });
+      expect(await notice(d.cycle_id)).toMatchObject([{ outcome: "no_customer", job_id: null, contact_id: null }]);
+    });
+
+    it("a deal of another business never gives a contact", async () => {
+      const company = await companyWith(otherOrg, outsider);
+      const theirs = await contactWith(otherOrg, outsider, { email: "theirs@example.test" });
+      const deal = await dealOf(otherOrg, outsider, company, theirs);
+      const pick = (o: string, contact: string | null, d: string | null) =>
+        asAdmin(async (q) => (await one<{ c: string | null }>(q, "select app.recurring_card_update_contact($1, $2, $3) as c", [o, contact, d])).c);
+      expect(await pick(otherOrg, null, deal)).toBe(theirs);
+      expect(await pick(org, null, deal)).toBeNull();
+      // the billing's own contact always wins, even over its deal's
+      expect(await pick(otherOrg, owner.id, deal)).toBe(owner.id);
+      expect(await pick(org, null, null)).toBeNull();
+    });
+  });
+
   it("another business never reaches a charge: its job naming this business's charge is refused", async () => {
     const { id } = await flow();
     const c = await decline(id);
