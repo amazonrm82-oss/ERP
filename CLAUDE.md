@@ -327,6 +327,15 @@ and build this CRM here instead. The old code is preserved on the branch
   first. Never framed, no-referrer, generic previews, preview bots read nothing, no cookies. Pinned by md5 in test 495. In the eslint
   allow-list. Accepted: campaign labels are what visitors' UTM parameters carried (owner question 797); expired snapshots are kept
   until a hand-pasted delete. The advisor's findings on the two staff definers and the two app tables are expected.
+  Since 021542/021543 (owner (797) א, (798) ב, (799) ג, (800) ב; an independent review; 021542 applied by the courier and md5 checked
+  (16 functions) 20 December 2026; 021543 waits to be pasted by hand): labels are cut to 80 characters; a snapshot keeps cost, cost per
+  lead, cost per deal and ROI (totals and per campaign; never per ad or platform) only when its maker holds `app.can_view_costs` at the
+  store (`app.ad_report_cost_keys`), and answers `costs_shown` and the cost keys only then (a snapshot without costs answers 021541's
+  keys exactly); `public.ad_report_link_create(org, from, to, p_days default 90)` takes 30, 90 or 365 days (hint `ad_report_link:days`);
+  the old signatures are retired as `*_021542_retired`. Links more than 30 days past expiry or revoke are removed by the pasted
+  `app.ad_report_links_purge_rows` (021543) through `app.run_ad_report_links_purge` (pg_cron `crm-ad-report-links-purge` 02:54 UTC, a
+  no-op until pasted). Accepted (review): the staff card judges cost rights by role and PRM-01 only, not a PRM-03 deny (the store judges
+  again); `app.ad_report_link_days()` has no caller now.
   API-06 (owner (637) א, (646) א, (647) ב, (648) א; no migration): the public page `/developers` and `/developers/openapi.json` (exact
   public paths in proxy.ts; indexed and in the sitemap; follows the reader's theme like the help center), generated from the API's own
   field lists (`src/features/developers/openapi.ts`); `tests/unit/developers-openapi.test.ts` fails when the spec and the routes,
@@ -1506,6 +1515,11 @@ and build this CRM here instead. The old code is preserved on the branch
   `app.email_compose_core`, `app.sms_compose_core`, `app.english_notice_texts`, `app.english_template_missing`,
   `app.message_merge_fields` and `app.message_notice_fields` were last redefined in 021531. A company's billing with no contact gets
   nothing (owner question 801). The advisor's findings on the two new app tables are expected.
+  Since 021544 (owner (801) ב; an independent review; applied by the courier and md5 checked 20 December 2026) a billing with no
+  contact sends to its deal's live contact (`app.recurring_card_update_contact`); with neither, nothing is sent and only the rep's task
+  stands. `app.recurring_card_update_queue` and `app.recurring_card_update_refusal` were last redefined in 021544. Known gap (review):
+  `app.recurring_charge_payer` (test 488) still refuses a company billing whose deal has a contact (`no_payer`), so that path is rarely
+  reached until the owner decides (question 803). Tests 64 and 88 end with `_recurring_card_update_deal_contact.sql`.
   In use (AUT-14, owner 11 December 2026, answers (700) א, (701) ב, (707) א, (716)-(720); migrations 021483 and 021484, applied by the lead and md5 checked 12 December 2026 (021484
   validates the wait's FK); an independent review and four delta reviews): the OPS-04 worker (same route and secret) claims `ai.step`
   (payload `{automation_id, run_id, step_key, entity_type, record_id}` only; `step_key` = md5 of which of the rule's identical steps it is
