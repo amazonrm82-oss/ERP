@@ -39,7 +39,12 @@ const PINS: Record<string, string> = {
   "app.recurring_cycle_settled": "360c7128276155e2133f524265f39ed2",
   "app.recurring_cycle_settled_reason": "2f62980e255223c267d4edcf3451f12f",
   "app.recurring_charge_settled_notice": "31df2e842afde12832fe07d7b61c7081",
-  "app.recurring_cycle_issue_document": "b1223e6ef952bbee86dfe6f80e449774",
+  // owner (803) ב (021545): after an automatic charge the document's deal is the payment's, and a billing with no contact of
+  // its own is invoiced to its company (contact null, lead's review fix 1); rechecked that every other line is 021528's
+  "app.recurring_cycle_issue_document": "8028899c2652f1e27c7d5193a56e3f81",
+  // owner (803) ב (021545): the payer of a company's billing is its live deal and that deal's contact while live, else the
+  // deal alone (lead's review fix 2); rechecked that a billing with its own contact is 021527's, unchanged
+  "app.recurring_charge_payer": "1bf3079ef81128f5bdf5c4c44b083ccf",
 };
 
 // Delta review 1, 4, 5: the people's stop and close and the upkeep's stale sweep, on the money path too (a change needs a fresh
