@@ -498,6 +498,8 @@ const RERUN = [
   migrationFile("_recurring_card_update_notice_validate.sql"),
   // owner (801) ב redefines the card-update notice's queue and its composers' refusal last (the deal's contact)
   migrationFile("_recurring_card_update_deal_contact.sql"),
+  // owner (803) ב redefines the charge's payer and the cycle's server document last (a company's billing, its deal's contact)
+  migrationFile("_recurring_charge_company_payer.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

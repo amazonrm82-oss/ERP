@@ -441,9 +441,8 @@ describe("the card-update notice after a failed automatic charge (SUB-08, 789 ב
       return id;
     };
 
-    // A company's billing is charged only while its deal names no contact (app.recurring_charge_payer: the deal's contact must
-    // equal the billing's, none), so the deal gets its contact between the charge's claim and its decline, the window in which
-    // the notice is decided.
+    // The deal gets its contact between the charge's claim and its decline, the window in which the notice is decided. (Since
+    // owner (803) ב, 021545, a company's billing whose deal names a live contact is also charged from the start; test 496.)
     const declineAfter = async (id: string, between: () => Promise<unknown>) => {
       const c = await firstCharge(id);
       const l = await lease(c.job_id);
