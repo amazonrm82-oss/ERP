@@ -328,7 +328,7 @@ and build this CRM here instead. The old code is preserved on the branch
   allow-list. Accepted: campaign labels are what visitors' UTM parameters carried (owner question 797); expired snapshots are kept
   until a hand-pasted delete. The advisor's findings on the two staff definers and the two app tables are expected.
   Since 021542/021543 (owner (797) א, (798) ב, (799) ג, (800) ב; an independent review; 021542 applied by the courier and md5 checked
-  (16 functions) 20 December 2026; 021543 waits to be pasted by hand): labels are cut to 80 characters; a snapshot keeps cost, cost per
+  (16 functions) 20 December 2026; 021543 pasted by hand by the owner, md5 checked 20 December 2026): labels are cut to 80 characters; a snapshot keeps cost, cost per
   lead, cost per deal and ROI (totals and per campaign; never per ad or platform) only when its maker holds `app.can_view_costs` at the
   store (`app.ad_report_cost_keys`), and answers `costs_shown` and the cost keys only then (a snapshot without costs answers 021541's
   keys exactly); `public.ad_report_link_create(org, from, to, p_days default 90)` takes 30, 90 or 365 days (hint `ad_report_link:days`);
