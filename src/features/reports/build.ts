@@ -966,6 +966,8 @@ export async function buildReport(orgId: string, key: string, filters: ReportFil
           ? [
               { label: "עלות", value: formatMoney(totals.cost ?? 0), hint: `${formatNumber(totals.cost_entries ?? 0)} ימי קמפיין` },
               { label: `עלות ל${L.singular}`, value: totals.cost_per_lead === null ? "—" : formatMoney(totals.cost_per_lead) },
+              // owner (805) ב: beside the cost per lead
+              { label: `עלות ל${L.singular} רלוונטי`, value: totals.cost_per_relevant === null ? "—" : formatMoney(totals.cost_per_relevant) },
               { label: "החזר על ההשקעה", value: totalRoi === null ? "—" : `${formatNumber(totalRoi)}%` },
             ]
           : []),
@@ -1018,7 +1020,8 @@ export async function buildReport(orgId: string, key: string, filters: ReportFil
         },
         {
           title: "לפי פלטפורמה",
-          columns: [{ key: "platform", label: "פלטפורמה", kind: "text" }, ...quality],
+          // owner (804) ב: the cost per platform (never per ad)
+          columns: [{ key: "platform", label: "פלטפורמה", kind: "text" }, ...quality, ...costColumns],
           rows: data.by_platform.map(
             (r): ReportRow => ({
               platform: platformName(r.platform),
@@ -1027,10 +1030,16 @@ export async function buildReport(orgId: string, key: string, filters: ReportFil
               relevant_rate: pct(r.relevant, r.leads),
               deals: r.deals,
               revenue: r.revenue,
+              ...(costs ? { cost: r.cost, cost_per_lead: r.cost_per_lead, cost_per_relevant: r.cost_per_relevant, cost_per_deal: r.cost_per_deal, roi: roiPercent(r.roi) } : {}),
             }),
           ),
-          empty: `אין בתקופה הזו ${L.plural} חדשים.`,
-          note: `Meta: ${L.singular} מטופס לידים או עם מזהה הקלקה של פייסבוק. Google: ${L.singular} עם מזהה הקלקה של Google.`,
+          empty: costs ? `אין בתקופה הזו ${L.plural} חדשים או הוצאות פרסום.` : `אין בתקופה הזו ${L.plural} חדשים.`,
+          note: [
+            `Meta: ${L.singular} מטופס לידים או עם מזהה הקלקה של פייסבוק. Google: ${L.singular} עם מזהה הקלקה של Google.`,
+            costs ? `העלות של כל פלטפורמה היא ההוצאה שנמשכה מחשבונות המודעות שלה. ל"אחר" אין חשבון מודעות ולכן אין עלות.` : null,
+          ]
+            .filter(Boolean)
+            .join(" "),
         },
       ];
       return { kpis, sections };

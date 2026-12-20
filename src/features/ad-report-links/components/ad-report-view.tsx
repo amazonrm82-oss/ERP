@@ -11,13 +11,14 @@ export const adReportPeriodText = (report: Pick<PublicAdReport, "periodFrom" | "
 
 const money = (value: number | null) => (value === null ? "—" : formatMoney(value));
 
-type RowsProps = { caption: string; first: string; rows: AdReportRow[]; empty: string; costs?: boolean };
+type RowsProps = { caption: string; first: string; rows: AdReportRow[]; empty: string; costs?: boolean; relevantCost?: boolean };
 
 /**
  * One table of the snapshot. Labels are plain text only (owner (797) א): React escapes them, and they never become a link.
- * The cost columns only when the snapshot holds costs (owner (798) ב), and only on the tables whose rows carry them.
+ * The cost columns only when the snapshot holds costs (owner (798) ב), and only on the tables whose rows carry them (the
+ * campaigns and, owner (804) ב, the platforms; never the ads). The cost per relevant lead (805) ב only when it was kept.
  */
-function Rows({ caption, first, rows, empty, costs = false }: RowsProps) {
+function Rows({ caption, first, rows, empty, costs = false, relevantCost = false }: RowsProps) {
   if (rows.length === 0) {
     return (
       <section className="space-y-2">
@@ -40,6 +41,7 @@ function Rows({ caption, first, rows, empty, costs = false }: RowsProps) {
             <>
               <Th>עלות</Th>
               <Th>עלות לליד</Th>
+              {relevantCost ? <Th>עלות לליד רלוונטי</Th> : null}
               <Th>עלות לעסקה שנסגרה</Th>
               <Th>החזר על ההשקעה</Th>
             </>
@@ -61,6 +63,7 @@ function Rows({ caption, first, rows, empty, costs = false }: RowsProps) {
               <>
                 <Td className="whitespace-nowrap">{money(r.costs?.cost ?? null)}</Td>
                 <Td className="whitespace-nowrap">{money(r.costs?.costPerLead ?? null)}</Td>
+                {relevantCost ? <Td className="whitespace-nowrap">{money(r.costs?.costPerRelevant ?? null)}</Td> : null}
                 <Td className="whitespace-nowrap">{money(r.costs?.costPerDeal ?? null)}</Td>
                 <Td>{rate(r.costs?.roiPercent ?? null)}</Td>
               </>
@@ -86,6 +89,7 @@ export function AdReportView({ report }: { report: PublicAdReport }) {
       ? [
           { label: "עלות", value: money(report.totals.costs.cost) },
           { label: "עלות לליד", value: money(report.totals.costs.costPerLead) },
+          ...(report.relevantCostShown ? [{ label: "עלות לליד רלוונטי", value: money(report.totals.costs.costPerRelevant ?? null) }] : []),
           { label: "עלות לעסקה שנסגרה", value: money(report.totals.costs.costPerDeal) },
           { label: "החזר על ההשקעה", value: rate(report.totals.costs.roiPercent) },
         ]
@@ -104,14 +108,29 @@ export function AdReportView({ report }: { report: PublicAdReport }) {
           </div>
         ))}
       </dl>
-      <Rows caption="לפי קמפיין" first="קמפיין" rows={report.campaigns} empty="אין לידים בתקופה הזו." costs={report.costsShown} />
+      <Rows
+        caption="לפי קמפיין"
+        first="קמפיין"
+        rows={report.campaigns}
+        empty="אין לידים בתקופה הזו."
+        costs={report.costsShown}
+        relevantCost={report.relevantCostShown}
+      />
       <Rows caption="לפי קמפיין ומודעה" first="קמפיין · מודעה" rows={report.ads} empty="אין לידים בתקופה הזו." />
-      <Rows caption="לפי פלטפורמה" first="פלטפורמה" rows={report.platforms} empty="אין לידים בתקופה הזו." />
+      <Rows
+        caption="לפי פלטפורמה"
+        first="פלטפורמה"
+        rows={report.platforms}
+        empty="אין לידים בתקופה הזו."
+        costs={report.platformCostsShown}
+        relevantCost={report.relevantCostShown}
+      />
       <p className="text-sm text-ink-soft">
         ליד רלוונטי: לפי הגדרת העסק. נסגרו: לידים שהפכו לעסקה שנסגרה בהצלחה. ההכנסה היא סכום העסקאות האלה.
         {report.costsShown
           ? " העלות היא הוצאות הפרסום שנמשכו מחשבונות המודעות לימי התקופה, לפני מע\"מ. החזר על ההשקעה = (הכנסה פחות עלות) חלקי עלות."
           : null}
+        {report.platformCostsShown ? " עלות לפי פלטפורמה היא ההוצאה שנמשכה מחשבונות Meta ו-Google; ל\"אחר\" אין חשבון מודעות ולכן אין עלות." : null}
       </p>
     </div>
   );
