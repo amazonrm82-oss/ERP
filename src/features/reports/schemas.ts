@@ -446,7 +446,21 @@ export const REPORT_SCHEMAS = {
         }),
       ),
       by_ad: z.array(z.object({ campaign: text, ad: text, leads: count, relevant: count, deals: count, revenue: amount })),
-      by_platform: z.array(z.object({ platform: z.enum(["meta", "google", "other"]), leads: count, relevant: count, deals: count, revenue: amount })),
+      // owner (804) ב: the platform's pulled spend (meta, google; 'other' has none) and its ratios, as on the campaigns
+      by_platform: z.array(
+        z.object({
+          platform: z.enum(["meta", "google", "other"]),
+          leads: count,
+          relevant: count,
+          deals: count,
+          revenue: amount,
+          cost: amount.nullable(),
+          cost_per_lead: decimal,
+          cost_per_relevant: decimal,
+          cost_per_deal: decimal,
+          roi: decimal,
+        }),
+      ),
     }),
   ]),
   // SEG-03: leads created, deals won (SEG-02's first-source rule) and the costs entered by hand, per first source and per

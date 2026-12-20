@@ -98,12 +98,52 @@ describe("the shared lead quality report (ADS-06)", () => {
     expect(publicAdReportFrom({ ...withCosts, totals: { ...withCosts.totals, cost: -1 } })).toBeNull();
     expect(publicAdReportFrom({ ...withCosts, totals: { ...withCosts.totals, roi: -2 } })).toBeNull();
     expect(publicAdReportFrom({ ...withCosts, totals: { ...withCosts.totals, cost_per_relevant: 1 } })).toBeNull();
-    // costs never on the ad or platform rows
+    // costs never on the ad rows
     expect(publicAdReportFrom({ ...withCosts, ads: [{ ...a.ads[0], cost: 1 }] })).toBeNull();
+    // a 021542 snapshot (costs on the totals and campaigns only, no cost per relevant lead) still reads
+    expect(r!.relevantCostShown).toBe(false);
+    expect(r!.platformCostsShown).toBe(false);
+    expect(r!.totals.costs).not.toHaveProperty("costPerRelevant");
     // the page shows the cost columns only when present
     const html = renderToStaticMarkup(createElement(AdReportView, { report: r! }));
     expect(html).toContain("החזר על ההשקעה");
     expect(renderToStaticMarkup(createElement(AdReportView, { report: publicAdReportFrom(answer())! }))).not.toContain("החזר על ההשקעה");
+  });
+
+  it("(804) ב, (805) ב: the cost per platform and per relevant lead, only in a snapshot with costs, never per ad", () => {
+    const costs = { cost: 100000, cost_per_lead: 25000, cost_per_relevant: 100000, cost_per_deal: null, roi: 4 };
+    const none = { cost: null, cost_per_lead: null, cost_per_relevant: null, cost_per_deal: null, roi: null };
+    const a = answer();
+    const withCosts = {
+      ...a,
+      costs_shown: true,
+      totals: { ...a.totals, ...costs },
+      campaigns: a.campaigns.map((c) => ({ ...c, ...none })),
+      platforms: [
+        { platform: "google", leads: 0, relevant: 0, deals: 0, revenue: 0, ...none, cost: 30000, roi: -1 },
+        { ...a.platforms[0], ...costs },
+        { platform: "other", leads: 2, relevant: 0, deals: 0, revenue: 0, ...none },
+      ],
+    };
+    const r = publicAdReportFrom(withCosts);
+    expect(r).not.toBeNull();
+    expect(r!.relevantCostShown).toBe(true);
+    expect(r!.platformCostsShown).toBe(true);
+    expect(r!.totals.costs).toEqual({ cost: 100000, costPerLead: 25000, costPerRelevant: 100000, costPerDeal: null, roiPercent: 400 });
+    expect(r!.platforms.map((p) => p.label)).toEqual(["Google", "Meta", "אחר"]);
+    expect(r!.platforms[1].costs).toEqual({ cost: 100000, costPerLead: 25000, costPerRelevant: 100000, costPerDeal: null, roiPercent: 400 });
+    expect(r!.platforms[0].costs).toMatchObject({ cost: 30000, costPerLead: null, roiPercent: -100 });
+    const html = renderToStaticMarkup(createElement(AdReportView, { report: r! }));
+    expect(html).toContain("עלות לליד רלוונטי");
+    // platform costs without the costs flag, on some platforms only, or the relevant cost on some rows only: refused
+    expect(publicAdReportFrom({ ...a, platforms: [{ ...a.platforms[0], ...costs }] })).toBeNull();
+    expect(publicAdReportFrom({ ...withCosts, platforms: [withCosts.platforms[1], a.platforms[0]] })).toBeNull();
+    expect(publicAdReportFrom({ ...withCosts, campaigns: a.campaigns.map((c) => ({ ...c, cost: null, cost_per_lead: null, cost_per_deal: null, roi: null })) })).toBeNull();
+    // never per ad
+    expect(publicAdReportFrom({ ...withCosts, ads: [{ ...a.ads[0], ...costs }] })).toBeNull();
+    // a snapshot without costs shows neither
+    const plain = renderToStaticMarkup(createElement(AdReportView, { report: publicAdReportFrom(answer())! }));
+    expect(plain).not.toContain("עלות");
   });
 
   it("(797) א: a label is cut to 80 characters and shown as plain text only, never a link", () => {

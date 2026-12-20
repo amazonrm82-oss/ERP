@@ -38,11 +38,28 @@
   ],
   "by_platform": [
     {
+      "roi": -1,
+      "cost": 12000,
+      "deals": 0,
+      "leads": 0,
+      "revenue": 0,
+      "platform": "google",
+      "relevant": 0,
+      "cost_per_deal": null,
+      "cost_per_lead": null,
+      "cost_per_relevant": null
+    },
+    {
+      "roi": null,
+      "cost": null,
       "deals": 0,
       "leads": 1,
       "revenue": 0,
       "platform": "other",
-      "relevant": 0
+      "relevant": 0,
+      "cost_per_deal": null,
+      "cost_per_lead": null,
+      "cost_per_relevant": null
     }
   ],
   "costs_shown": true,

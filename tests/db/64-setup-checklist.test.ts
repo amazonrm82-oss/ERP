@@ -1282,6 +1282,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       // owner (801) ב redefines app.recurring_card_update_refusal() and app.recurring_card_update_queue() last (a billing
       // with no contact goes to its deal's contact)
       "_recurring_card_update_deal_contact.sql",
+      // owner (804) ב, (805) ב redefine public.report_ad_performance() last (cost per platform) and the shared snapshot's
+      // cost keys and snapshot after 021542
+      "_ad_report_platform_costs.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

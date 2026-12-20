@@ -24,13 +24,18 @@ const REVIEWED_MD5: Record<string, string> = {
   // 021542: rechecked that the answer adds only `costs_shown` and the snapshot's own keys (the cost keys only when stored);
   // `costs_shown` is answered only for a snapshot with costs, so one without answers exactly 021541's shape (deployed page)
   "public.ad_report_public": "733501bd5857cae5674290f1ec6d3ab7",
-  // 021542: rechecked the costs switch (no cost key without it) and that the order never reads a cost
-  "app.ad_report_snapshot": "70975c8acea7fbebbdf226afbef2c581",
+  // 021546 (804 ב): rechecked that the platforms carry the cost keys only with the costs switch, that a platform without
+  // leads is kept only with the costs, and that the order still never reads a cost (021542's pin was 70975c8a…)
+  "app.ad_report_snapshot": "8b6aa1e4626f8fdec182bdffce936bb8",
   // 021542: rechecked the cut at 80 after the characters are removed
   "app.ad_report_label": "8aea4fb8b749734f67c567d0594f4d4c",
   // 021542: the costs judged by app.can_view_costs for the maker, never by the report it is handed; the lifetime 30/90/365
   "app.ad_report_link_store": "839e4882f044fe64efd6516c52eea91b",
-  "app.ad_report_cost_keys": "85a8caa72ee4678b79c3f6e27ada79d0",
+  // 021546 (805 ב): adds `cost_per_relevant`, rebuilt like the other amounts; still {} without the costs (021542's pin was 85a8caa7…)
+  "app.ad_report_cost_keys": "e663afd3ffa7ea35cbe41d8869950144",
+  // 021546 (804 ב): the report's platform rows carry the platform's pulled spend; rechecked that spend is read only with
+  // app.can_view_costs (spend_rows is empty otherwise), never per ad, and only of the business
+  "public.report_ad_performance": "512c67bc3bed07acb29337d038359e43",
   "app.ad_report_amount": "84c007714d15befa8d0d3d06daf70aaa",
   "app.ad_report_roi": "6171e78f77e3d84167fb1e4f03a2a6ca",
 };
@@ -107,6 +112,9 @@ describe("the shared lead quality report (ADS-06)", () => {
     for (const name of ["app.ad_report_label", "app.ad_report_link_store", "app.ad_report_cost_keys", "app.ad_report_amount", "app.ad_report_roi"]) {
       expect(by[name].md5, name).toBe(REVIEWED_MD5[name]);
     }
+    const reportMd5 = await asAdmin(async (q) =>
+      (await q<{ md5: string }>(`select ${MD5_SQL} as md5 from pg_proc p where p.oid = 'public.report_ad_performance(uuid, timestamptz, timestamptz)'::regprocedure`)).rows[0].md5);
+    expect(reportMd5).toBe(REVIEWED_MD5["public.report_ad_performance"]);
     for (const name of ["public.ad_report_link_create", "public.ad_report_link_revoke", "public.ad_report_links_list"]) {
       expect(by[name], name).toMatchObject({ anon: false, authenticated: true });
     }
@@ -145,12 +153,16 @@ describe("the shared lead quality report (ADS-06)", () => {
     expect(p.business).toEqual({ display_name: "עסק הדוח" });
     // (798) ב: the owner may see costs, so the snapshot keeps them (none pulled yet: 0, and no ratio)
     expect(p.costs_shown).toBe(true);
-    expect(p.totals).toEqual({ leads: 3, relevant: 0, deals: 0, revenue: 0, cost: 0, cost_per_lead: null, cost_per_deal: null, roi: null });
+    expect(p.totals).toEqual({ leads: 3, relevant: 0, deals: 0, revenue: 0, cost: 0, cost_per_lead: null, cost_per_relevant: null, cost_per_deal: null, roi: null });
     const campaigns = p.campaigns as Row[];
     expect(campaigns.map((c) => c.campaign).sort()).toEqual(["חורף", "קיץ"]);
     for (const c of campaigns) {
-      expect(Object.keys(c).sort()).toEqual(["campaign", "cost", "cost_per_deal", "cost_per_lead", "deals", "leads", "relevant", "revenue", "roi"]);
+      expect(Object.keys(c).sort()).toEqual(["campaign", "cost", "cost_per_deal", "cost_per_lead", "cost_per_relevant", "deals", "leads", "relevant", "revenue", "roi"]);
     }
+    // (804) ב: the platforms carry the cost keys too (these leads have no click id: 'other', which has no cost)
+    expect(p.platforms).toEqual([
+      { platform: "other", leads: 3, relevant: 0, deals: 0, revenue: 0, cost: null, cost_per_lead: null, cost_per_relevant: null, cost_per_deal: null, roi: null },
+    ]);
     for (const a of p.ads as Row[]) expect(Object.keys(a).sort()).toEqual(["ad", "campaign", "deals", "leads", "relevant", "revenue"]);
     expect((p.ads as Row[]).map((a) => a.ad).sort()).toEqual(["מודעה א", "מודעה ב", "מודעה ג"]);
     const text = JSON.stringify(p);
@@ -159,7 +171,6 @@ describe("the shared lead quality report (ADS-06)", () => {
     expect(text).not.toContain("example.com");
     expect(text).not.toContain("050");
     expect(text).not.toContain("סוד");
-    expect(text).not.toContain("cost_per_relevant");
     expect(text).not.toContain("cost_entries");
 
     // a snapshot: later leads never change it
@@ -184,12 +195,11 @@ describe("the shared lead quality report (ADS-06)", () => {
     );
     const p = await page(r.token);
     // the owner may see costs: the cost keys are rebuilt (a forged string or fraction is null, never passed on)
-    expect(p.totals).toEqual({ leads: 1, relevant: 0, deals: 0, revenue: 0, cost: 999, cost_per_lead: null, cost_per_deal: null, roi: null });
-    expect(p.campaigns).toEqual([
-      { campaign: "שורה שנייה", leads: 1, relevant: 0, deals: 0, revenue: 0, cost: 50, cost_per_lead: null, cost_per_deal: null, roi: null },
-    ]);
+    const noCosts = { cost: null, cost_per_lead: null, cost_per_relevant: null, cost_per_deal: null, roi: null };
+    expect(p.totals).toEqual({ leads: 1, relevant: 0, deals: 0, revenue: 0, ...noCosts, cost: 999 });
+    expect(p.campaigns).toEqual([{ campaign: "שורה שנייה", leads: 1, relevant: 0, deals: 0, revenue: 0, ...noCosts, cost: 50 }]);
     expect(p.ads).toEqual([{ campaign: null, ad: null, leads: 1, relevant: 0, deals: 0, revenue: 0 }]);
-    expect(p.platforms).toEqual([{ platform: "meta", leads: 1, relevant: 0, deals: 0, revenue: 0 }]);
+    expect(p.platforms).toEqual([{ platform: "meta", leads: 1, relevant: 0, deals: 0, revenue: 0, ...noCosts }]);
     expect(JSON.stringify(p)).not.toMatch(/secret|lead_id|email|phone/);
     // a member cannot reach the store either
     expect(
@@ -343,6 +353,9 @@ describe("the shared lead quality report (ADS-06)", () => {
       expect(p.costs_shown).toBeUndefined();
       expect(Object.keys(p.totals as object).sort()).toEqual(["deals", "leads", "relevant", "revenue"]);
       for (const c of p.campaigns as Row[]) expect(Object.keys(c).sort()).toEqual(["campaign", "deals", "leads", "relevant", "revenue"]);
+      // (804) ב: no platform cost either, and a platform with spend but no lead (meta, 900000 above) is left out, as in 021541
+      for (const r of p.platforms as Row[]) expect(Object.keys(r).sort()).toEqual(["deals", "leads", "platform", "relevant", "revenue"]);
+      expect((p.platforms as Row[]).every((r) => r.leads > 0)).toBe(true);
       expect(JSON.stringify(p)).not.toMatch(/"cost"|"cost_per|"roi"|900000/);
       // a forged report with costs handed straight to the store keeps none either
       const forged = { allowed: true, totals: { leads: 1, cost: 5, roi: 1 }, by_campaign: [{ campaign: "x", leads: 1, cost: 5 }] };
@@ -387,6 +400,84 @@ describe("the shared lead quality report (ADS-06)", () => {
       "app.ad_report_link_create_021542_retired", "app.ad_report_link_store_021542_retired", "app.ad_report_snapshot_021542_retired",
     ]);
     for (const r of retired) expect(r).toMatchObject({ auth: false, service: false });
+  });
+
+  it("(804) ב, (805) ב: cost per platform and per relevant lead, only with the costs, never per ad, only of the business", async () => {
+    // two Meta leads (a click id), one of them relevant (contacted); spend pulled today for Meta and Google; another business's
+    // Google spend that must never show
+    const m1 = await lead(org, owner, "מטא", "מודעת מטא");
+    const m2 = await lead(org, owner, "מטא", "מודעת מטא");
+    await asAdmin((q) => q("update public.leads set fbclid = 'fb-' || id::text where id = any($1::uuid[])", [[m1, m2]]));
+    await asAdmin((q) => q("update public.leads set last_contacted_at = now() where id = $1", [m1]));
+    const spend = (orgId: string, platform: string, ref: string, name: string, cost: number) =>
+      asAdmin((q) =>
+        q(
+          `insert into public.ad_spend_days (organization_id, platform, integration_id, account_ref, day, campaign_ref, campaign_name, cost_agorot)
+           values ($1, $2, null, 'acc-804', (now() at time zone 'Asia/Jerusalem')::date, $3, $4, $5)`,
+          [orgId, platform, ref, name, cost],
+        ),
+      );
+    await spend(org, "meta", "c-meta", "מטא", 100000);
+    await spend(org, "google", "c-google", "גוגל", 30000);
+    await spend(otherOrg, "google", "c-secret", "סוד של עסק אחר", 777777);
+
+    type Platform = Row & { platform: string; cost: number | null; cost_per_lead: number | null; cost_per_relevant: number | null; cost_per_deal: number | null; roi: number | null };
+    const report = await run(owner, async (q) =>
+      (await q<{ r: { totals: Answer; by_platform: Platform[]; by_ad: Answer[]; by_campaign: Answer[] } }>(`select public.report_ad_performance($1, ${PERIOD}) as r`, [org])).rows[0].r,
+    );
+    const by = Object.fromEntries(report.by_platform.map((r) => [r.platform, r]));
+    // Meta: 900000 (the campaign "יקר" above) + 100000; 2 leads, 1 relevant, no won deal
+    expect(by.meta).toMatchObject({ leads: 2, relevant: 1, deals: 0, cost: 1000000, cost_per_lead: 500000, cost_per_relevant: 1000000, cost_per_deal: null, roi: -1 });
+    // Google: spend and no lead in the period, so listed with 0 leads and no ratio; the other business's spend is not counted
+    expect(by.google).toMatchObject({ leads: 0, relevant: 0, cost: 30000, cost_per_lead: null, cost_per_relevant: null, roi: -1 });
+    // 'other' has no ad account
+    expect(by.other).toMatchObject({ cost: null, cost_per_lead: null, cost_per_relevant: null, cost_per_deal: null, roi: null });
+    expect(JSON.stringify(report)).not.toContain("777777");
+    // never per ad
+    for (const a of report.by_ad) expect(Object.keys(a).sort()).toEqual(["ad", "campaign", "deals", "leads", "relevant", "revenue"]);
+    // (805) ב: the cost per relevant lead beside the cost per lead on the totals and the campaigns too
+    expect(report.totals).toHaveProperty("cost_per_relevant");
+    for (const c of report.by_campaign) expect(c).toHaveProperty("cost_per_relevant");
+
+    // a member reads no report; an admin whose role denies costs gets the platform rows without a cost
+    expect(await run(member, async (q) => (await q<{ r: Answer }>(`select public.report_ad_performance($1, ${PERIOD}) as r`, [org])).rows[0].r)).toEqual({ allowed: false });
+
+    // the owner's snapshot keeps the platform costs as the report computed them, ordered by the platform key
+    const made = await create(owner);
+    const p = await page(made.token);
+    const platforms = p.platforms as Platform[];
+    expect(platforms.map((r) => r.platform)).toEqual(["google", "meta", "other"]);
+    expect(platforms.find((r) => r.platform === "meta")).toEqual({
+      platform: "meta", leads: 2, relevant: 1, deals: 0, revenue: 0, cost: 1000000, cost_per_lead: 500000, cost_per_relevant: 1000000, cost_per_deal: null, roi: -1,
+    });
+    expect(platforms.find((r) => r.platform === "google")).toMatchObject({ leads: 0, cost: 30000, cost_per_relevant: null, roi: -1 });
+    expect(p.totals).toHaveProperty("cost_per_relevant");
+    for (const a of p.ads as Answer[]) expect(Object.keys(a).sort()).toEqual(["ad", "campaign", "deals", "leads", "relevant", "revenue"]);
+    expect(JSON.stringify(p)).not.toContain("777777");
+    expect(JSON.stringify(p)).not.toContain("סוד");
+    await revoke(owner, made.id);
+
+    // the same admin with a role that denies costs: the report's platform rows carry null costs and the snapshot none
+    const role = await run(owner, async (q) =>
+      (await q<{ id: string }>(
+        "insert into public.custom_roles (organization_id, name, base_role, scopes, denied) values ($1, 'בלי עלויות 804', 'admin', '{}'::jsonb, $2) returning id",
+        [org, ["view_costs"]],
+      )).rows[0].id);
+    await run(owner, (q) => q("select public.set_member_custom_role($1, $2, $3)", [org, admin.id, role]));
+    try {
+      const r = await run(admin, async (q) => (await q<{ r: { by_platform: Platform[] } }>(`select public.report_ad_performance($1, ${PERIOD}) as r`, [org])).rows[0].r);
+      // spend is not read without the right, so Google (spend only) is not listed and no platform has a cost
+      expect(r.by_platform.map((x) => x.platform).sort()).toEqual(["meta", "other"]);
+      for (const x of r.by_platform) expect([x.cost, x.cost_per_lead, x.cost_per_relevant, x.cost_per_deal, x.roi]).toEqual([null, null, null, null, null]);
+      const theirs = await create(admin);
+      const q2 = await page(theirs.token);
+      expect(q2.costs_shown).toBeUndefined();
+      for (const x of q2.platforms as Row[]) expect(Object.keys(x).sort()).toEqual(["deals", "leads", "platform", "relevant", "revenue"]);
+      expect(JSON.stringify(q2)).not.toMatch(/"cost"|"cost_per|"roi"|1000000|30000/);
+      await revoke(admin, theirs.id);
+    } finally {
+      await run(owner, (q) => q("select public.set_member_custom_role($1, $2, null)", [org, admin.id]));
+    }
   });
 
   it("(800) ב: snapshots are removed 30 days after they expired or were turned off, and only those", async () => {
