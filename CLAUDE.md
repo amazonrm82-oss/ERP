@@ -336,6 +336,13 @@ and build this CRM here instead. The old code is preserved on the branch
   `app.ad_report_links_purge_rows` (021543) through `app.run_ad_report_links_purge` (pg_cron `crm-ad-report-links-purge` 02:54 UTC, a
   no-op until pasted). Accepted (review): the staff card judges cost rights by role and PRM-01 only, not a PRM-03 deny (the store judges
   again); `app.ad_report_link_days()` has no caller now.
+  Since 021546 (owner (804) ב "per platform only, not per ad", (805) ב; an independent review; applied by the courier and md5 checked 20
+  December 2026) `public.report_ad_performance` (last redefined there, still invoker, `jit = off`; pinned in test 495) also answers
+  cost, cost per lead, cost per relevant lead, cost per won deal and ROI per platform (meta/google, from `ad_spend_days`; `other`
+  never has cost; a platform with spend and no lead in the period is listed with 0 leads, lead's choice), only with
+  `app.can_view_costs`; cost per relevant lead also on totals and campaigns. `app.ad_report_cost_keys` and `app.ad_report_snapshot`
+  (last redefined there) keep these in a snapshot only with costs; never per ad. The page reads 021541, 021542 and 021546 snapshots.
+  Accepted: a snapshot with costs made between the apply and the deploy shows "not found" on the old page until the deploy.
   API-06 (owner (637) א, (646) א, (647) ב, (648) א; no migration): the public page `/developers` and `/developers/openapi.json` (exact
   public paths in proxy.ts; indexed and in the sitemap; follows the reader's theme like the help center), generated from the API's own
   field lists (`src/features/developers/openapi.ts`); `tests/unit/developers-openapi.test.ts` fails when the spec and the routes,
@@ -1518,8 +1525,15 @@ and build this CRM here instead. The old code is preserved on the branch
   Since 021544 (owner (801) ב; an independent review; applied by the courier and md5 checked 20 December 2026) a billing with no
   contact sends to its deal's live contact (`app.recurring_card_update_contact`); with neither, nothing is sent and only the rep's task
   stands. `app.recurring_card_update_queue` and `app.recurring_card_update_refusal` were last redefined in 021544. Known gap (review):
-  `app.recurring_charge_payer` (test 488) still refuses a company billing whose deal has a contact (`no_payer`), so that path is rarely
-  reached until the owner decides (question 803). Tests 64 and 88 end with `_recurring_card_update_deal_contact.sql`.
+  `app.recurring_charge_payer` refused a company billing whose deal has a contact until 021545 (below). Tests 64 and 88 end with
+  `_recurring_card_update_deal_contact.sql` and the later files.
+  Since 021545 (owner (803) ב; an independent review and a delta review; applied by the courier and md5 checked 20 December 2026) a
+  billing with no contact of its own pays through its live deal of the billing's company and that deal's live contact
+  (`app.recurring_charge_payer`, test 488's pin): the one confirmed payment is on the deal and the contact; a binned deal contact leaves
+  the deal alone (as a binned own contact); a binned, moved or missing deal stays `no_payer`. Its invoice-receipt after an automatic
+  charge goes to the COMPANY (contact null, the payment's live deal, the billing's company; lead's choice, as a cycle collected by
+  hand), through `app.recurring_cycle_issue_document` (last redefined in 021545). A company billing whose deal gained a contact after
+  its card was saved is charged automatically from its next cycle. Test 496.
   In use (AUT-14, owner 11 December 2026, answers (700) א, (701) ב, (707) א, (716)-(720); migrations 021483 and 021484, applied by the lead and md5 checked 12 December 2026 (021484
   validates the wait's FK); an independent review and four delta reviews): the OPS-04 worker (same route and secret) claims `ai.step`
   (payload `{automation_id, run_id, step_key, entity_type, record_id}` only; `step_key` = md5 of which of the rule's identical steps it is
