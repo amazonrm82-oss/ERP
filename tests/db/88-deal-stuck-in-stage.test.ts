@@ -510,6 +510,9 @@ const RERUN = [
   // owner (784) א redefines the inbound email webhook last (its attachments kept as record files)
   migrationFile("_inbound_email_attachments.sql"),
   migrationFile("_inbound_email_attachments_validate.sql"),
+  // owners (806)-(808) redefine the job payloads, the reply's forward and the inbound email webhook last
+  migrationFile("_email_forward_answers.sql"),
+  migrationFile("_email_forward_answers_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

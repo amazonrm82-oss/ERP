@@ -233,6 +233,7 @@ export async function runJobsRoute(request: Request): Promise<Response> {
       ? createForwardHandler({
           provider: providers.email,
           siteOrigin,
+          inboundDomain: () => inboundEmailDomain(),
           compose: async (job) => {
             const { data, error } = await supabase.rpc("email_forward_compose", { p_job: job.id, p_lease: job.lease });
             if (error) throw new Error("compose failed");

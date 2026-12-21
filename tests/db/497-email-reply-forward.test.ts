@@ -18,13 +18,28 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.email_forward_reads(p_org uuid, p_user uuid, p_lead uuid, p_contact uuid, p_non_viewer boolean)": "69b7cd640ad4a3a71a8877c5bd794fab",
   "app.email_reply_forward_limits(OUT per_email integer, OUT per_person integer)": "ce3415c9b6be528dc44a47d613eff283",
   "app.email_reply_forward_note(p_org uuid, p_kind text)": "086ca984dec8657c38d860dd89eef00d",
-  "app.email_reply_forward_queue(p_org uuid, p_message uuid, p_job uuid, p_token_sha256 text)": "1c800d31df2c938a4bb5f2dcb4686866",
   "app.email_reply_token_mint(p_job uuid, p_lease uuid, p_forward_user uuid)": "e3101086e0e8607268814d6da64a6d52",
-  "public.email_forward_compose(p_job uuid, p_lease uuid)": "08d1230b930eb6517f0daec6868bfb6e",
-  // _inbound_email_attachments.sql (021550, owner (784) א): 021548's body plus the first BCC entry kept and one call of
-  // app.email_attachments_note after the email is stored (`uploads` answered when not empty); test 501 pins the new functions
-  "public.email_inbound(p_provider text, p_local_part text, p_email jsonb, p_sender_aligned boolean)": "7bbbc372ee480200dbe6c60903169683",
   "public.email_reply_token_issue(p_job uuid, p_lease uuid)": "f6f4c9ecaaf1e55ee614b2ec64012e68",
+  // _email_forward_answers.sql (021552, owners (806) א, (807) ב, (808) ג; was 1c800d31…): 021548's queue is now a thin wrapper
+  // over app.email_reply_forward_send (the same person rule, then the active owners and admins who read the record, oldest
+  // membership first, at most 5, the rest `capped`; the caps per person; one forward row per person with payload
+  // {forward_id, user_id}; for a reply that was not stored the subject, text, verdict and record kept on the row)
+  "app.email_reply_forward_queue(p_org uuid, p_message uuid, p_job uuid, p_token_sha256 text)": "ef4cba52571f574031fa2ba229f570aa",
+  "app.email_reply_forward_send(p_org uuid, p_message uuid, p_job uuid, p_token_sha256 text, p_lead uuid, p_contact uuid, p_subject text, p_body text, p_verified boolean, p_reply_to text)":
+    "6be648b4016e1d895a358c69dba3b0da",
+  "app.email_reply_forward_open(p_org uuid)": "724a127750467442d7d1f69cfbe5813a",
+  "app.email_reply_forward_admins_max()": "0a8978b19b6113bc26d277682bf0cb33",
+  "app.email_reply_forward_empty(p_forward uuid)": "7c996b6c1f509f5b24c24b5a015d1fcd",
+  "app.email_reply_forwards_upkeep()": "bd54c6ec6c770abbb7634f4b656db200",
+  // 021552 (was 08d1230b…): the forward row found by forward_id (or 021548's message_id); a business that cannot write is
+  // served while app.email_reply_forward_open holds; a reply that was not stored read from the row; answers stored, reply_to
+  // (a plain address only) and the person's active bcc- local part; a final refusal empties the row's text
+  "public.email_forward_compose(p_job uuid, p_lease uuid)": "aca180d412fef4494e011762c3f1cd25",
+  // _inbound_email_attachments.sql (021550, owner (784) א): 021548's body plus the first BCC entry kept and one call of
+  // app.email_attachments_note after the email is stored (`uploads` answered when not empty); test 501 pins the new functions.
+  // 021552 (was 7bbbc372…): (807) ב a reply to a business that cannot write but exists and is not cancelled is forwarded,
+  // not stored (`forwarded`); the stored path calls app.email_reply_forward_send with the customer's address
+  "public.email_inbound(p_provider text, p_local_part text, p_email jsonb, p_sender_aligned boolean)": "9f6e8a603e423b59662514ce3fe1c3b4",
 };
 
 /**
@@ -94,6 +109,7 @@ describe("email replies forwarded to the person (owner (783) א)", () => {
   );
 
   it("only service_role composes; the job's payload holds ids only", async () => {
+    expect((await pgError(asUser(owner.id, (q) => q("select app.email_reply_forwards_upkeep()")))).code).toBe("42501");
     expect((await pgError(asUser(owner.id, (q) => q("select public.email_forward_compose(gen_random_uuid(), gen_random_uuid())")))).code).toBe("42501");
     expect((await pgError(asUser(owner.id, (q) => q("select app.email_reply_forward_queue($1, gen_random_uuid(), gen_random_uuid(), repeat('a', 64))", [org])))).code).toBe("42501");
     expect((await pgError(asUser(owner.id, (q) => q("select * from app.email_reply_forwards")))).code).toBe("42501");
@@ -103,6 +119,10 @@ describe("email replies forwarded to the person (owner (783) א)", () => {
     expect(await ok({ message_id: id })).toBe(false);
     expect(await ok({ message_id: id, user_id: id, text: "x" })).toBe(false);
     expect(await ok({ message_id: "x", user_id: id })).toBe(false);
+    // owners (806) א, (807) ב: the forward row's id instead of the message's, never both
+    expect(await ok({ forward_id: id, user_id: id })).toBe(true);
+    expect(await ok({ forward_id: id, message_id: id, user_id: id })).toBe(false);
+    expect(await ok({ forward_id: id, message_id: id })).toBe(false);
     expect(await asAdmin(async (q) => (await q<{ k: string[] }>("select app.job_kinds() as k")).rows[0].k)).toContain("email.forward");
   });
 
@@ -113,8 +133,9 @@ describe("email replies forwarded to the person (owner (783) א)", () => {
     const jobs = await forwardJobs(org);
     expect(jobs).toHaveLength(1);
     const message = await asAdmin(async (q) => (await q<{ id: string }>("select message_id as id from public.email_messages where lead_id = $1", [lead])).rows[0].id);
-    // ids only: the message and the person, never the token, the address or the text
-    expect(jobs[0].payload).toEqual({ message_id: message, user_id: member.id });
+    // ids only: the forward row and the person, never the token, the address or the text (since 021552)
+    const forward = await asAdmin(async (q) => (await q<{ id: string }>("select id from app.email_reply_forwards where message_id = $1", [message])).rows[0].id);
+    expect(jobs[0].payload).toEqual({ forward_id: forward, user_id: member.id });
     expect(JSON.stringify(jobs[0].payload)).not.toContain(local.slice(6));
     const job = await claim(jobs[0].id);
     expect(await compose({ id: job.id, lease: "00000000-0000-4000-8000-000000000000" })).toEqual({ refused: "stale" });
@@ -127,6 +148,10 @@ describe("email replies forwarded to the person (owner (783) א)", () => {
       subject: "Re: הצעה",
       text: "מתאים לי",
       sender_verified: true,
+      // (808) ג: the customer's plain address as the Reply-To; the person has no bcc- address
+      stored: true,
+      reply_to: "dana@cust.example",
+      bcc_local_part: null,
     });
     // a repeat delivery of the same provider message forwards nothing more
     await asAdmin((q) => q("update app.jobs set status = 'done', lease_id = null, locked_until = null where id = $1", [job.id]));
@@ -155,14 +180,12 @@ describe("email replies forwarded to the person (owner (783) א)", () => {
     expect(await inbound(second.local, { id: mid(), from: { address: "ron@cust.example" }, text: "עוד שאלה" })).toEqual({ status: "stored" });
     jobs = await forwardJobs(org);
     expect(jobs.at(-1)?.payload.user_id).toBe(member.id);
-    // a viewer owner never gets it, and with nobody left the reply is still stored and only counted
+    // a viewer owner never gets it; (806) א with nobody responsible left the active owners and admins who read it get it
     const quiet = await insertLead(owner.id, org, { full_name: "שקט", email: "quiet@cust.example", owner_id: viewer.id });
     const third = await sent(org, quiet, null);
     const before = jobs.length;
-    const noTarget = await counted(org, "no_target");
     expect(await inbound(third.local, { id: mid(), from: { address: "quiet@cust.example" }, text: "היי" })).toEqual({ status: "stored" });
-    expect(await forwardJobs(org)).toHaveLength(before);
-    expect(await counted(org, "no_target")).toBe(noTarget + 1);
+    expect((await forwardJobs(org)).slice(before).map((j) => j.payload.user_id)).toEqual([owner.id]);
     expect(await asAdmin((q) => count(q, "select 1 from public.email_messages where lead_id = $1 and body = 'היי'", [quiet]))).toBe(1);
   });
 
@@ -236,13 +259,12 @@ describe("email replies forwarded to the person (owner (783) א)", () => {
     const third = await sent(org, b, null);
     expect(await inbound(third.local, { id: mid(), from: { address: "b783@cust.example" }, text: "3" })).toEqual({ status: "stored" });
     expect((await forwardJobs(org)).at(-1)?.payload.user_id).toBe(mine.id);
+    // one they do not own and the owner (blind) does not read: (806) א the owners and admins (never narrowed by a role)
     const c = await insertLead(owner.id, org, { full_name: "ג", email: "c783@cust.example", owner_id: blind.id });
     const fourth = await sent(org, c, null);
     const before = (await forwardJobs(org)).length;
-    const noTarget = await counted(org, "no_target");
     expect(await inbound(fourth.local, { id: mid(), from: { address: "c783@cust.example" }, text: "4" })).toEqual({ status: "stored" });
-    expect(await forwardJobs(org)).toHaveLength(before);
-    expect(await counted(org, "no_target")).toBe(noTarget + 1);
+    expect((await forwardJobs(org)).slice(before).map((j) => j.payload.user_id)).toEqual([owner.id]);
   });
 
   it("the person is the one of the token the customer answered; a minted token is never replaced", async () => {
@@ -293,6 +315,112 @@ describe("email replies forwarded to the person (owner (783) א)", () => {
     expect(await asAdmin((q) => count(q, "select 1 from app.email_reply_forwards where source_job_id = $1", [fresh.job.id]))).toBe(0);
   });
 
+  it("(806) א: with nobody responsible reading it, the active owners and admins who read it, oldest first, at most 5", async () => {
+    const boss = await createUser("fwd806-owner");
+    const o = await createOrg(boss.id, "עסק המנהלים");
+    const admins: U[] = [];
+    for (let i = 0; i < 6; i += 1) admins.push(await addMember(o, boss.id, "admin", `fwd806-admin${i}`));
+    const watcher = await addMember(o, boss.id, "viewer", "fwd806-viewer");
+    // a suspended admin is passed over
+    await asAdmin((q) => q("update public.memberships set status = 'suspended' where organization_id = $1 and user_id = $2", [o, admins[1].id]));
+    const lead = await insertLead(boss.id, o, { full_name: "בלי אחראי", email: "nobody806@cust.example", owner_id: watcher.id });
+    const { local } = await sent(o, lead, null);
+    const capped = await counted(o, "capped");
+    expect(await inbound(local, { id: mid(), from: { address: "nobody806@cust.example" }, text: "שלום" })).toEqual({ status: "stored" });
+    const order = await asAdmin(async (q) =>
+      (await q<{ user_id: string }>("select user_id from public.memberships where organization_id = $1 and status = 'active' and role in ('owner', 'admin') order by created_at, user_id", [o])).rows.map((r) => r.user_id),
+    );
+    expect(order).toHaveLength(6);
+    // jobs made in one transaction share their time: compared as a set (the sixth, newest admin is the one left out)
+    expect((await forwardJobs(o)).map((j) => j.payload.user_id as string).sort()).toEqual(order.slice(0, 5).sort());
+    expect(await counted(o, "capped")).toBe(capped + 1);
+    expect(await asAdmin((q) => count(q, "select 1 from app.email_reply_forwards where organization_id = $1 and message_id is not null", [o]))).toBe(5);
+  });
+
+  it("(807) ב: a business that cannot write forwards the reply without storing it; the text is emptied once the job ends", async () => {
+    const boss = await createUser("fwd807-owner");
+    const o = await createOrg(boss.id, "עסק לקריאה");
+    const rep = await addMember(o, boss.id, "member", "fwd807-rep");
+    const lead = await insertLead(boss.id, o, { full_name: "לקוחה בהמתנה", email: "ro807@cust.example", owner_id: boss.id });
+    const { local } = await sent(o, lead, rep.id);
+    const bcc = await asUser(rep.id, async (q) => (await q<{ r: { local_part: string } }>("select public.email_bcc_address($1) as r", [o])).rows[0].r.local_part);
+    await asAdmin((q) => q("update public.organizations set status = 'read_only' where id = $1", [o]));
+    expect(await inbound(local, { id: mid(), from: { address: "ro807@cust.example" }, reply_to: { address: "Desk@Cust.example" }, subject: "Re: מצב", text: "עדיין רלוונטי" })).toEqual({
+      status: "forwarded",
+    });
+    // nothing is kept on the record
+    expect(await asAdmin((q) => count(q, "select 1 from public.messages where lead_id = $1 and direction = 'inbound'", [lead]))).toBe(0);
+    expect(await asAdmin((q) => count(q, "select 1 from public.email_messages where lead_id = $1", [lead]))).toBe(0);
+    // the text waits server-only on the forward row; the queue holds ids only
+    const fwd = await asAdmin(async (q) =>
+      (await q<Answer>("select id, message_id, lead_id, subject, body, reply_address, emptied_at from app.email_reply_forwards where organization_id = $1", [o])).rows,
+    );
+    expect(fwd).toEqual([{ id: expect.any(String), message_id: null, lead_id: lead, subject: "Re: מצב", body: "עדיין רלוונטי", reply_address: "desk@cust.example", emptied_at: null }]);
+    const jobs = await forwardJobs(o);
+    expect(jobs.map((j) => j.payload)).toEqual([{ forward_id: fwd[0].id, user_id: rep.id }]);
+    const job = await claim(jobs[0].id);
+    expect(await compose(job)).toEqual({
+      to: rep.email,
+      business_name: "עסק לקריאה",
+      record_kind: "lead",
+      record_id: lead,
+      record_name: "לקוחה בהמתנה",
+      subject: "Re: מצב",
+      text: "עדיין רלוונטי",
+      sender_verified: true,
+      stored: false,
+      reply_to: "desk@cust.example",
+      bcc_local_part: bcc,
+    });
+    // a repeat delivery of the same provider message forwards nothing more
+    expect(await inbound(local, { id: "dup-807", from: { address: "ro807@cust.example" }, text: "x" })).toEqual({ status: "forwarded" });
+    expect(await inbound(local, { id: "dup-807", from: { address: "ro807@cust.example" }, text: "x" })).toEqual({ status: "duplicate" });
+    // the job ended: the upkeep empties the text and the address, never the row
+    await asAdmin((q) => q("update app.jobs set status = 'done', lease_id = null, locked_until = null where id = $1", [job.id]));
+    await asAdmin((q) => q("select app.email_reply_forwards_upkeep()"));
+    const after = await asAdmin(async (q) => (await q<Answer>("select subject, body, reply_address, emptied_at is not null as emptied from app.email_reply_forwards where id = $1", [fwd[0].id])).rows[0]);
+    expect(after).toEqual({ subject: null, body: null, reply_address: null, emptied: true });
+    // a final refusal empties at once: the second forward's person left
+    const second = await asAdmin(async (q) => (await q<{ id: string }>("select id from app.email_reply_forwards where organization_id = $1 and id <> $2", [o, fwd[0].id])).rows[0].id);
+    const secondJob = (await forwardJobs(o)).find((j) => j.payload.forward_id === second)!;
+    const claimed = await claim(secondJob.id);
+    await asAdmin((q) => q("update public.memberships set status = 'suspended' where organization_id = $1 and user_id = $2", [o, rep.id]));
+    expect(await compose(claimed)).toEqual({ refused: "person_gone" });
+    expect(await asAdmin((q) => count(q, "select 1 from app.email_reply_forwards where id = $1 and body is null and emptied_at is not null", [second]))).toBe(1);
+    // BCC mail to a business that cannot write stays refused (not stored)
+    const own = await asUser(boss.id, async (q) => (await q<{ r: { local_part: string } }>("select public.email_bcc_address($1) as r", [o])).rows[0].r.local_part);
+    expect(await inbound(own, { id: mid(), from: { address: boss.email }, to: ["ro807@cust.example"], text: "x" })).toEqual({ status: "not_taken" });
+    // a suspended business forwards too
+    await asAdmin((q) => q("update public.memberships set status = 'active' where organization_id = $1 and user_id = $2", [o, rep.id]));
+    await asAdmin((q) => q("update public.organizations set status = 'suspended' where id = $1", [o]));
+    const again = await sent(o, lead, rep.id);
+    expect(await inbound(again.local, { id: mid(), from: { address: "ro807@cust.example" }, text: "שוב" })).toEqual({ status: "forwarded" });
+  });
+
+  it("(807) ב: a cancelled business still drops the reply and counts it", async () => {
+    const boss = await createUser("fwd807c-owner");
+    const o = await createOrg(boss.id, "עסק שבוטל");
+    const lead = await insertLead(boss.id, o, { full_name: "בוטל", email: "cx807@cust.example", owner_id: boss.id });
+    const { local } = await sent(o, lead, boss.id);
+    await asAdmin((q) => q("update public.organizations set status = 'cancelled' where id = $1", [o]));
+    expect(await inbound(local, { id: mid(), from: { address: "cx807@cust.example" }, text: "x" })).toEqual({ status: "not_taken" });
+    expect(await forwardJobs(o)).toHaveLength(0);
+    expect(await asAdmin((q) => count(q, "select 1 from app.email_reply_forwards where organization_id = $1", [o]))).toBe(0);
+  });
+
+  it("(808) ג: the Reply-To is the customer's address only when it is a plain one", async () => {
+    const lead = await insertLead(owner.id, org, { full_name: "כתובת", email: "plain808@cust.example", owner_id: owner.id });
+    const { local } = await sent(org, lead, owner.id);
+    expect(await inbound(local, { id: mid(), from: { address: "plain808@cust.example" }, text: "א" })).toEqual({ status: "stored" });
+    const job = await claim((await forwardJobs(org)).at(-1)!.id);
+    // a stored value that is not a plain address (written here directly) is never answered
+    await asAdmin((q) => q("update app.email_reply_forwards set reply_address = 'not an address' where job_id = $1", [job.id]));
+    const answer = await compose(job);
+    expect(answer).toMatchObject({ to: owner.email, stored: true, reply_to: null });
+    await asAdmin((q) => q("update app.email_reply_forwards set reply_address = 'a@b' where job_id = $1", [job.id]));
+    expect(await compose(job)).toMatchObject({ reply_to: null });
+  });
+
   it("the reviewed bodies are the ones built", async () => {
     const rows = await asAdmin(async (q) =>
       (
@@ -302,7 +430,10 @@ describe("email replies forwarded to the person (owner (783) א)", () => {
              from pg_proc p join pg_namespace n on n.oid = p.pronamespace
             where (n.nspname, p.proname) in (('public', 'email_forward_compose'), ('app', 'email_reply_forward_queue'), ('app', 'email_forward_reads'),
                                              ('app', 'email_reply_token_mint'), ('public', 'email_reply_token_issue'), ('public', 'email_inbound'),
-                                             ('app', 'email_reply_forward_note'), ('app', 'email_reply_forward_limits'))
+                                             ('app', 'email_reply_forward_note'), ('app', 'email_reply_forward_limits'),
+                                             ('app', 'email_reply_forward_send'), ('app', 'email_reply_forward_open'),
+                                             ('app', 'email_reply_forward_admins_max'), ('app', 'email_reply_forward_empty'),
+                                             ('app', 'email_reply_forwards_upkeep'))
             order by 1`,
         )
       ).rows,

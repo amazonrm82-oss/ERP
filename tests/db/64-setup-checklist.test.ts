@@ -1299,6 +1299,10 @@ describe("setup checklist and sample data (USR-04)", () => {
       // email_messages are validated after it
       "_inbound_email_attachments.sql",
       "_inbound_email_attachments_validate.sql",
+      // owners (806) א, (807) ב, (808) ג redefine app.job_payload_ok(), app.email_reply_forward_queue(),
+      // public.email_forward_compose() and public.email_inbound() last (the forward's fallback, read-only forward, Reply-To)
+      "_email_forward_answers.sql",
+      "_email_forward_answers_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

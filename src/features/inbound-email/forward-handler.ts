@@ -21,6 +21,12 @@ export type ForwardComposed =
       subject: string | null;
       text: string;
       senderVerified: boolean;
+      /** (807) ב: false when the reply was not kept on the record */
+      stored: boolean;
+      /** (808) ג: the customer's plain address, the forward's Reply-To; null = none */
+      replyTo: string | null;
+      /** (808) ג: the person's own bcc- local part, or null */
+      bccLocalPart: string | null;
     }
   | { ok: false; code: string };
 
@@ -38,6 +44,13 @@ export function parseForwardComposed(data: unknown): ForwardComposed | null {
   if (typeof r.record_id !== "string" || !UUID.test(r.record_id)) return null;
   if (r.subject !== null && typeof r.subject !== "string") return null;
   if (typeof r.sender_verified !== "boolean") return null;
+  // 021552's fields; a composer of 021548 (no `stored`) answered only stored replies
+  const stored = r.stored === undefined ? true : r.stored;
+  if (typeof stored !== "boolean") return null;
+  const replyTo = r.reply_to ?? null;
+  if (replyTo !== null && (typeof replyTo !== "string" || replyTo.length > 254 || !ADDRESS.test(replyTo))) return null;
+  const bcc = r.bcc_local_part ?? null;
+  if (bcc !== null && (typeof bcc !== "string" || !/^bcc-[0-9a-f]{32}$/.test(bcc))) return null;
   return {
     ok: true,
     to: r.to,
@@ -48,6 +61,9 @@ export function parseForwardComposed(data: unknown): ForwardComposed | null {
     subject: r.subject,
     text: r.text,
     senderVerified: r.sender_verified,
+    stored,
+    replyTo,
+    bccLocalPart: bcc,
   };
 }
 
@@ -55,6 +71,8 @@ export function createForwardHandler(deps: {
   compose: (job: ClaimedJob) => Promise<unknown>;
   provider: MessagingProvider;
   siteOrigin: () => string;
+  /** (808) ג: INBOUND_EMAIL_DOMAIN, for the person's BCC address in the last line (null = the line without it) */
+  inboundDomain?: () => string | null;
 }): JobHandler {
   return async (job) => {
     const origin = deps.siteOrigin();
@@ -74,6 +92,11 @@ export function createForwardHandler(deps: {
       text: composed.text,
       senderVerified: composed.senderVerified,
       link: `${origin}${page}`,
+      stored: composed.stored,
+      bccAddress: (() => {
+        const domain = deps.inboundDomain?.() ?? null;
+        return composed.bccLocalPart && domain ? `${composed.bccLocalPart}@${domain}` : null;
+      })(),
     });
     if (!email) return { status: "failed", error: "bad forward", final: true, receipt: { provider: null, errorCode: "bad_forward" } };
     const result = await deps.provider.send({
@@ -89,7 +112,8 @@ export function createForwardHandler(deps: {
         fromName: composed.businessName,
         subject: email.subject,
         text: email.text,
-        replyTo: null,
+        // (808) ג: the customer's address, so the person answers straight from their mailbox
+        replyTo: composed.replyTo,
         listUnsubscribe: null,
         links: email.links,
         attachments: [],
