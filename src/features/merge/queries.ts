@@ -4,6 +4,7 @@ import { paymentTermsOf, paymentTermsText } from "@/features/billing/terms";
 import { countryName, ISRAEL } from "@/features/companies/countries";
 import { channelTypeLabel } from "@/features/contacts/channels";
 import { channelDetail, localeLabel } from "@/features/contacts/preferences";
+import { orgHasFeature } from "@/features/settings/queries";
 import { getUserNames } from "@/features/shell/queries";
 import { formatDate, formatMoney } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
@@ -103,7 +104,7 @@ export async function loadMergePair(orgId: string, type: MergeType, keepId: stri
 
   const ids = (key: string) => [keep[key], dup[key]].filter((v): v is string => typeof v === "string");
   const none = Promise.resolve({ data: [] as Array<{ id: string; name: string }>, error: null });
-  const [statuses, sources, companies, owners, recordTypes, priceLists, products] = await Promise.all([
+  const [statuses, sources, companies, owners, recordTypes, priceLists, products, branches, branchesInPlan] = await Promise.all([
     type === "lead" ? supabase.from("lead_statuses").select("id, name, kind").in("id", ids("status_id")) : Promise.resolve({ data: [] }),
     supabase.from("lead_sources").select("id, name").in("id", ids("source_id")),
     type === "contact" ? supabase.from("companies").select("id, name").in("id", ids("company_id")) : Promise.resolve({ data: [] }),
@@ -111,7 +112,17 @@ export async function loadMergePair(orgId: string, type: MergeType, keepId: stri
     type === "lead" ? none : supabase.from("record_type_options").select("id, name").eq("organization_id", orgId).in("id", ids("type_id")),
     type === "lead" ? none : supabase.from("price_lists").select("id, name").eq("organization_id", orgId).in("id", ids("price_list_id")),
     type === "lead" ? supabase.from("products").select("id, name").eq("organization_id", orgId).in("id", ids("requested_product_id")) : none,
+    // RVW-154 (א): a lead's branch (BRN-01), shown by name, an inactive one too
+    type === "lead"
+      ? supabase.from("branches").select("id, name, is_active").eq("organization_id", orgId).in("id", ids("branch_id"))
+      : Promise.resolve({ data: [] as Array<{ id: string; name: string; is_active: boolean }>, error: null }),
+    type === "lead" ? orgHasFeature(orgId, "branches") : Promise.resolve(false),
   ]);
+  // merge_records judges a branch pick by a person's rule (app.merge_pick_check): only an active branch, with the plan key.
+  // A duplicate's branch that could not be picked is not offered, so the kept lead keeps its own.
+  const pickableBranches = new Set(
+    branchesInPlan ? must(branches, "branches").filter((b) => b.is_active).map((b) => b.id) : [],
+  );
   const nameOf = (list: Array<{ id: string; name: string }> | null) => new Map((list ?? []).map((x) => [x.id, x.name]));
   const lookups: Record<string, Map<string, string>> = {
     status_id: nameOf(statuses.data),
@@ -121,6 +132,7 @@ export async function loadMergePair(orgId: string, type: MergeType, keepId: stri
     type_id: nameOf(must(recordTypes, "record types")),
     price_list_id: nameOf(must(priceLists, "price lists")),
     requested_product_id: nameOf(must(products, "products")),
+    branch_id: nameOf(must(branches, "branches")),
   };
 
   // a "not relevant" status is shown with its reason, which is merged with it (RVW-9)
@@ -131,6 +143,7 @@ export async function loadMergePair(orgId: string, type: MergeType, keepId: stri
     for (const { key } of MERGE_FIELDS[type]) {
       const v = r[key];
       if (v === null || v === undefined || v === "") values[key] = null;
+      else if (key === "branch_id" && r === dup && !pickableBranches.has(String(v))) values[key] = null;
       else if (key === "status_id" && disqualified.has(String(v)) && str(r.disqualify_reason))
         values[key] = `${lookups[key].get(String(v)) ?? "—"}: ${str(r.disqualify_reason)}`;
       else if (lookups[key]) values[key] = lookups[key].get(String(v)) ?? "—";

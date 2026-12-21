@@ -235,6 +235,8 @@ export const STEP_ERRORS: Record<string, string> = {
   // owner (596) ב: the lead still exists but was converted or moved to a status of kind converted or disqualified; owner
   // (662) א: also a deal moved to a lost stage (the database keeps this one text for both, end reason record_closed)
   "the lead was converted or marked not relevant": "נעצר: הרשומה נסגרה (הליד הומר או סומן לא רלוונטי, או שהעסקה אבדה)",
+  // RVW-154 (ב): a merge moves a waiting run to the kept record, unless the same rule already waits there
+  "the record was merged into a record already waiting in this automation": "נעצר: הרשומה מוזגה לרשומה שכבר ממתינה באוטומציה הזו",
   // a button's rule never waits (the person's checks could not hold after a wait)
   "a button automation cannot wait": "אוטומציה של כפתור לא יכולה להמתין. כדאי להסיר את ההמתנה מהאוטומציה",
   // a wait is never recorded in a run a person started (a button, a test run): the rest would run without them
