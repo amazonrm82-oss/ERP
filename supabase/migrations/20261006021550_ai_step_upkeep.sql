@@ -10,16 +10,19 @@
 --   instead (the kept record holds the tag because of the duplicate's step). Every other row of the duplicate goes with it
 --   (on delete cascade), as before. Deals are never merged. Lock order: the kept record (locked by merge_records), then the
 --   tag rows of both records.
+--   Accepted (review): a merge can revive the kept record's released row while a person had put that tag back by hand.
 -- (ב) a step row left `queued` whose OPS-04 job ended (done, dead or refused) without recording it, or whose job row is gone,
 --   ends `failed` with code `job_ended`; one still queued past the step's 25-hour backstop (app.ai_step_wait_hours) while its
---   job is not running ends `failed` with code `timeout`, the code the waits job uses for the same case. Both through
+--   job is not running (or runs on a lease that expired) ends `failed` with code `timeout`, the code the waits job uses for the same case. Both through
 --   app.ai_step_mark (the run's log entry too) and app.ai_step_release (a run waiting for the result goes on at the waits
 --   job's next pass). app.sweep_ai_step_jobs: step rows skip locked (the worker locks the job row first, then the step row;
 --   the sweep takes no job row), 500 a run; pg_cron crm-ai-step-jobs-sweep (hourly at :17). A row is never touched while its
---   job is running: compose and record judge such a row under their own locks.
+--   job runs on a live lease: compose and record judge such a row under their own locks; a lease that expired past the
+--   backstop is no longer a running job. A job waiting for its retry (failed) is left alone until the backstop.
 --   Ended step rows are removed 13 months after they ended by app.ai_step_jobs_purge_rows, defined in its own small file
 --   (_ai_step_jobs_purge.sql, pasted by hand by the owner: it holds a delete), through app.run_ai_step_jobs_purge (pg_cron
---   crm-ai-step-jobs-purge, 02:37 UTC), a no-op until the file is pasted. A row a live AUT-11 wait still names is kept.
+--   crm-ai-step-jobs-purge, 02:37 UTC), a no-op until the file is pasted. A row any AUT-11 wait names, ended or not, is
+--   kept (the wait's FK cascades, and ended waits are never removed).
 -- (ג) app.whatsapp_drop_days rows already logged are removed 13 months after their day by app.whatsapp_drop_days_purge_rows,
 --   in its own small file (_whatsapp_drop_days_purge.sql, pasted by hand), through app.run_whatsapp_drop_days_purge, called by
 --   the existing pg_cron job crm-whatsapp-drops (00:53 UTC, unchanged minute) through app.run_whatsapp_drops_nightly: the
@@ -111,7 +114,7 @@ begin
        and ((j.id is null and s.created_at < now() - interval '10 minutes')
             or j.status in ('done', 'dead', 'refused')
             or (s.created_at < now() - make_interval(hours => app.ai_step_wait_hours())
-                and j.status is distinct from 'running'))
+                and (j.status is distinct from 'running' or j.locked_until < now())))
      order by s.created_at
      limit greatest(coalesce(p_limit, 0), 0)
      for update of s skip locked

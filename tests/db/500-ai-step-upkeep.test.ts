@@ -141,7 +141,8 @@ describe("AI step and WhatsApp drop upkeep (RVW-198)", () => {
     });
 
     // a run whose log holds one queued AI step, its step row and (unless null) a job in the given state
-    const step = async (jobStatus: string | null, age = "1 hour") => {
+    // leaseEnd: when a running job's lease ends, from now (a negative interval = expired)
+    const step = async (jobStatus: string | null, age = "1 hour", leaseEnd = "5 minutes") => {
       const key = randomUUID().replace(/-/g, "");
       return asAdmin(async (q) => {
         const run = (
@@ -159,8 +160,8 @@ describe("AI step and WhatsApp drop upkeep (RVW-198)", () => {
               q,
               `insert into app.jobs (organization_id, kind, payload, status, lease_id, locked_until)
                values ($1, 'ai.step', $2, $3, case when $3 = 'running' then gen_random_uuid() end,
-                       case when $3 = 'running' then now() + interval '5 minutes' end) returning id`,
-              [org, JSON.stringify({ automation_id: auto, run_id: run, step_key: key, entity_type: "lead", record_id: lead }), jobStatus],
+                       case when $3 = 'running' then now() + $4::interval end) returning id`,
+              [org, JSON.stringify({ automation_id: auto, run_id: run, step_key: key, entity_type: "lead", record_id: lead }), jobStatus, leaseEnd],
             )
           ).id;
         }
@@ -218,6 +219,23 @@ describe("AI step and WhatsApp drop upkeep (RVW-198)", () => {
       }
     });
 
+    it("a running job whose lease expired is no longer running once the step is past the backstop", async () => {
+      const expiredOld = await step("running", "26 hours", "-10 minutes");
+      const expiredYoung = await step("running", "2 hours", "-10 minutes");
+      const liveOld = await step("running", "26 hours", "5 minutes");
+      await sweep();
+      expect(await stateOf(expiredOld)).toMatchObject({ state: "failed", code: "timeout", ai: "failed", ai_code: "timeout" });
+      for (const s of [expiredYoung, liveOld]) {
+        expect(await stateOf(s)).toEqual({ state: "queued", code: null, finished: false, ai: "queued", ai_code: null });
+      }
+    });
+
+    it("a young step whose job waits for its retry (failed) is left alone", async () => {
+      const retrying = await step("failed", "2 hours");
+      await sweep();
+      expect(await stateOf(retrying)).toEqual({ state: "queued", code: null, finished: false, ai: "queued", ai_code: null });
+    });
+
     it("an ended step is never touched again, and a wait bound to the step becomes due", async () => {
       const s = await step("dead");
       await asAdmin((q) => q("update app.ai_step_jobs set state = 'done', finished_at = now() where run_id = $1", [s.run]));
@@ -232,14 +250,18 @@ describe("AI step and WhatsApp drop upkeep (RVW-198)", () => {
       expect(due.due).toBe(true);
     });
 
-    it("the retention removes ended rows after 13 months, never a queued one nor one a live wait names", async () => {
+    it("the retention removes ended rows after 13 months, never a queued one nor one any wait names, ended or not", async () => {
       const old = await step("dead");
       const queued = await step("queued", "2 hours");
       const recent = await step("dead");
       const held = await step("dead");
       await waitOn(held);
+      // an ENDED wait spares the row too: the wait's FK cascades, and ended waits are kept
+      const heldEnded = await step("dead");
+      await waitOn(heldEnded);
+      await asAdmin((q) => q("update app.automation_waits set ended_at = now() - interval '14 months', end_reason = 'resumed' where run_id = $1", [heldEnded.run]));
       await asAdmin(async (q) => {
-        await q("update app.ai_step_jobs set state = 'failed', finished_at = now() - interval '14 months' where run_id = $1", [held.run]);
+        await q("update app.ai_step_jobs set state = 'failed', finished_at = now() - interval '14 months' where run_id = any ($1::uuid[])", [[held.run, heldEnded.run]]);
         await q("update app.ai_step_jobs set state = 'done', finished_at = now() - interval '14 months' where run_id = $1", [old.run]);
         await q("update app.ai_step_jobs set created_at = now() - interval '14 months' where run_id = $1", [queued.run]);
         await q("update app.ai_step_jobs set state = 'done', finished_at = now() - interval '12 months' where run_id = $1", [recent.run]);
@@ -247,9 +269,10 @@ describe("AI step and WhatsApp drop upkeep (RVW-198)", () => {
       const removed = await asAdmin(async (q) => (await one<{ n: number }>(q, "select app.run_ai_step_jobs_purge() as n")).n);
       expect(removed).toBeGreaterThanOrEqual(1);
       const left = await asAdmin(async (q) =>
-        (await q<{ run_id: string }>("select run_id from app.ai_step_jobs where run_id = any ($1::uuid[])", [[old.run, queued.run, recent.run, held.run]])).rows.map((r) => r.run_id),
+        (await q<{ run_id: string }>("select run_id from app.ai_step_jobs where run_id = any ($1::uuid[])", [[old.run, queued.run, recent.run, held.run, heldEnded.run]])).rows.map((r) => r.run_id),
       );
-      expect(left.sort()).toEqual([queued.run, recent.run, held.run].sort());
+      expect(left.sort()).toEqual([queued.run, recent.run, held.run, heldEnded.run].sort());
+      expect((await asAdmin((q) => one<{ n: number }>(q, "select count(*)::int as n from app.automation_waits where run_id = $1", [heldEnded.run]))).n).toBe(1);
     });
 
     it("the runner is a no-op without the pasted function", async () => {
