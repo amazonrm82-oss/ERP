@@ -16,11 +16,12 @@ import {
   WEBHOOK_LOG_DAYS,
   WEBHOOK_MAX_TRIES,
   WEBHOOK_SOURCE_LABELS,
+  webhookDropLines,
   WEBHOOKS_MAX,
   type Webhook,
   type WebhookDelivery,
 } from "@/features/webhooks/model";
-import { listWebhookDeliveries, listWebhooks } from "@/features/webhooks/queries";
+import { getWebhookDropSummary, listWebhookDeliveries, listWebhooks } from "@/features/webhooks/queries";
 import { formatDateTime } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Webhooks" };
@@ -63,7 +64,8 @@ export default async function WebhooksPage({ params }: Props) {
       </Card>
     );
   }
-  const [webhooks, deliveries] = await Promise.all([listWebhooks(orgId), listWebhookDeliveries(orgId)]);
+  const [webhooks, deliveries, drops] = await Promise.all([listWebhooks(orgId), listWebhookDeliveries(orgId), getWebhookDropSummary(orgId)]);
+  const dropLines = webhookDropLines(drops);
   const canWrite = context.canWrite && inPlan;
   const names = new Map(webhooks.map((webhook) => [webhook.id, webhook.name]));
 
@@ -85,6 +87,20 @@ export default async function WebhooksPage({ params }: Props) {
           <p>{`כתובות: ${webhooks.length} מתוך ${WEBHOOKS_MAX}.`}</p>
         </CardBody>
       </Card>
+
+      {dropLines.length > 0 ? (
+        <Card aria-labelledby="webhook-drops-title">
+          <CardHeader id="webhook-drops-title" title="אירועים שלא נשלחו" />
+          <CardBody className="space-y-2 text-md">
+            {dropLines.map((line) => (
+              <p key={line} className="text-ink">
+                {line}
+              </p>
+            ))}
+            <p className="text-sm text-ink-soft">אירועים כאלה לא נשמרים ולא יישלחו גם אחר כך. הספירה בלבד, בלי פרטי האירועים.</p>
+          </CardBody>
+        </Card>
+      ) : null}
 
       {canWrite && webhooks.length < WEBHOOKS_MAX ? (
         <Card aria-labelledby="new-webhook-title">

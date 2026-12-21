@@ -3,7 +3,7 @@ import "server-only";
 import { must } from "@/lib/db-read";
 import { createClient } from "@/lib/supabase/server";
 
-import { AUTOMATION_STEP_EVENT, isWebhookEvent, WEBHOOK_SOURCES, type DeliveryEvent, type DeliveryStatus, type Webhook, type WebhookDelivery, type WebhookSource } from "./model";
+import { AUTOMATION_STEP_EVENT, isWebhookEvent, WEBHOOK_SOURCES, type DeliveryEvent, type DeliveryStatus, type Webhook, type WebhookDelivery, type WebhookDropSummary, type WebhookSource } from "./model";
 
 /** API-04: the business's webhooks (owners and admins read them; anyone else gets none, RLS), oldest first. */
 export async function listWebhooks(orgId: string): Promise<Webhook[]> {
@@ -63,4 +63,13 @@ export async function listWebhookDeliveries(orgId: string, webhookId?: string): 
     source: (WEBHOOK_SOURCES as readonly string[]).includes(row.source ?? "") ? (row.source as WebhookSource) : null,
     createdAt: row.created_at,
   }));
+}
+
+/** RVW-189 / owner (816) ג: counts of events not sent in the last 7 days, per reason (owners and admins; null otherwise). */
+export async function getWebhookDropSummary(orgId: string): Promise<WebhookDropSummary | null> {
+  const supabase = await createClient();
+  const data = must(await supabase.rpc("webhook_drop_summary", { p_org: orgId }), "webhook drop summary") as Record<string, unknown> | null;
+  if (!data || data.allowed !== true) return null;
+  const num = (value: unknown) => (typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0);
+  return { not_writable: num(data.not_writable), no_api_access: num(data.no_api_access) };
 }

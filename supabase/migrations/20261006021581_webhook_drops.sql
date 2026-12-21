@@ -13,8 +13,26 @@
 -- only writer that updates the table): the rows whose processed_at moved from null to a time with no failed_code are grouped
 -- by business, and a business that cannot send now (the drain's own rule, read in the same transaction: not writable first,
 -- then no api_access) has its events counted. An event the fan-out failed on (failed_code set) is not counted: it already
--- carries its own trace. A failure to count never fails the drain's turn (a warning), except a lock conflict, deadlock or
--- serialization failure, which is raised so the turn waits for the next run as the drain already does.
+-- carries its own trace. The count has NO exception block of its own: it runs in the drain turn's subtransaction, so the run's
+-- subtransactions stay within the 64-entry cache the drain counts on (review). A lock conflict, deadlock or serialization
+-- failure propagates and the turn waits for the next run; any other failure makes the drain redo the turn event by event, each
+-- event in its own block (marked with failed_code if it fails again), so nothing is lost silently.
+-- Accepted (review, low): the reason is read when the UPDATE statement runs (a fresh snapshot), so a status or plan change
+-- committed during a turn can miscount that turn's events; and events the drain would not have sent anyway (a destination
+-- switched off meanwhile, an undo_import delete) are counted as drops while the business cannot send (a slight overcount, the
+-- safe side).
+--
+-- Owner (816) ג (21 December 2026): besides the platform log, the owners and admins see it. The webhooks settings page shows
+-- "N אירועים לא נשלחו ב-7 הימים האחרונים" per reason, counts only, through public.webhook_drop_summary (definer,
+-- authenticated; owners/admins by app.is_admin, a read-only business too; {allowed:false} otherwise). And one `system` bell
+-- notice to the active owners and admins, counts only, when a business first has an event dropped, and again only after the
+-- business could send again and then drops again (never daily): one episode row per business in app.webhook_drop_episodes
+-- (closed_at null = open). The episode opens in the counting trigger (a drop with no open episode: open it and notify). It
+-- closes in two cheap, deterministic places: the same trigger, when a drain statement marks events of a business that can
+-- send now (one primary-key update), and the nightly job, for businesses with an open episode that can send now (also a
+-- business whose destinations write no events any more). The events themselves are never kept for a later send.
+-- The notice insert runs in the turn's subtransaction too (no own block): if it ever failed, the drain would redo the turn
+-- event by event and mark those events with the SQL state instead of counting them (accepted; the notice insert is plain).
 --
 -- Counter rows hold a business id, a UTC day and two counts, nothing of the events. Rows already logged are removed 13 months
 -- after their day by app.webhook_drop_days_purge_rows, in its own small file (_webhook_drop_days_purge.sql, pasted by hand,
@@ -32,6 +50,45 @@ create table if not exists app.webhook_drop_days (
 alter table app.webhook_drop_days enable row level security;
 revoke all on app.webhook_drop_days from public, anon, authenticated, service_role;
 
+-- Owner (816) ג: the open bell episode of a business (one row; closed_at null = open). Server only.
+create table if not exists app.webhook_drop_episodes (
+  organization_id uuid primary key references public.organizations (id) on delete cascade,
+  reason          text not null check (reason in ('not_writable', 'no_api_access')),
+  started_at      timestamptz not null default now(),
+  notified_at     timestamptz,
+  closed_at       timestamptz
+);
+alter table app.webhook_drop_episodes enable row level security;
+revoke all on app.webhook_drop_episodes from public, anon, authenticated, service_role;
+
+-- Owner (816) ג: opens the business's episode when none is open and tells its active owners and admins once (system, counts
+-- only, no event data; the link opens the webhooks settings page). No exception block (the drain's subtransaction budget).
+create or replace function app.webhook_drop_episode_open(p_org uuid, p_reason text) returns void
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+begin
+  insert into app.webhook_drop_episodes as e (organization_id, reason, started_at, notified_at, closed_at)
+  values (p_org, p_reason, now(), now(), null)
+  on conflict (organization_id) do update
+    set reason = excluded.reason, started_at = excluded.started_at, notified_at = excluded.notified_at, closed_at = null
+    where e.closed_at is not null;
+  if not found then
+    return;
+  end if;
+  insert into public.notifications (organization_id, user_id, type, title, body, entity_type, entity_id)
+  select p_org, m.user_id, 'system', 'אירועי webhook לא נשלחים',
+         case when p_reason = 'not_writable'
+              then 'העסק לא יכול לכתוב כרגע, ולכן אירועים לא נשלחים לכתובות ה-webhook ולא יישלחו גם אחר כך. הספירה בהגדרות > Webhooks.'
+              else 'ה-API וה-webhooks היוצאים אינם כלולים בחבילה, ולכן אירועים לא נשלחים לכתובות ה-webhook ולא יישלחו גם אחר כך. הספירה בהגדרות > Webhooks.'
+         end,
+         'webhook', p_org
+    from public.memberships m
+   where m.organization_id = p_org and m.status = 'active' and m.role in ('owner', 'admin');
+end;
+$$;
+revoke all on function app.webhook_drop_episode_open(uuid, text) from public, anon, authenticated, service_role;
+
 -- Why a business cannot send webhooks now: 'not_writable', 'no_api_access', or null when it can (the rule of app.webhook_drain's
 -- v_open, in the same order). No grants.
 create or replace function app.webhook_drop_reason(p_org uuid) returns text
@@ -45,7 +102,8 @@ $$;
 revoke all on function app.webhook_drop_reason(uuid) from public, anon, authenticated, service_role;
 
 -- The trigger (statement level, transition tables): events just marked processed without a failure, of a business that
--- cannot send, are counted on today's UTC row of that business.
+-- cannot send, are counted on today's UTC row of that business, and its bell episode opens (816 ג); a business that can send
+-- now has its episode closed.
 create or replace function app.webhook_events_drop_count() returns trigger
 language plpgsql volatile security definer
 set search_path = ''
@@ -61,22 +119,21 @@ begin
      group by n.organization_id
      order by n.organization_id
   loop
-    begin
-      v_reason := app.webhook_drop_reason(v_row.organization_id);
-      continue when v_reason is null;
-      insert into app.webhook_drop_days as d (organization_id, day, not_writable, no_api_access)
-      values (v_row.organization_id, (now() at time zone 'UTC')::date,
-              case when v_reason = 'not_writable' then v_row.k else 0 end,
-              case when v_reason = 'no_api_access' then v_row.k else 0 end)
-      on conflict (organization_id, day) do update
-        set not_writable = d.not_writable + excluded.not_writable,
-            no_api_access = d.no_api_access + excluded.no_api_access;
-    exception
-      when lock_not_available or deadlock_detected or serialization_failure then
-        raise;
-      when others then
-        raise warning 'webhook drop count of % not kept: %', v_row.organization_id, sqlstate;
-    end;
+    v_reason := app.webhook_drop_reason(v_row.organization_id);
+    if v_reason is null then
+      -- (816) ג: the business can send again, so its episode (if any) ends
+      update app.webhook_drop_episodes e set closed_at = now()
+       where e.organization_id = v_row.organization_id and e.closed_at is null;
+      continue;
+    end if;
+    insert into app.webhook_drop_days as d (organization_id, day, not_writable, no_api_access)
+    values (v_row.organization_id, (now() at time zone 'UTC')::date,
+            case when v_reason = 'not_writable' then v_row.k else 0 end,
+            case when v_reason = 'no_api_access' then v_row.k else 0 end)
+    on conflict (organization_id, day) do update
+      set not_writable = d.not_writable + excluded.not_writable,
+          no_api_access = d.no_api_access + excluded.no_api_access;
+    perform app.webhook_drop_episode_open(v_row.organization_id, v_reason);
   end loop;
   return null;
 end;
@@ -148,6 +205,9 @@ declare
   v_n integer;
 begin
   v_n := app.flush_webhook_drops();
+  -- (816) ג: an open episode of a business that can send now ends (also when its destinations write no events any more)
+  update app.webhook_drop_episodes e set closed_at = now()
+   where e.closed_at is null and app.webhook_drop_reason(e.organization_id) is null;
   begin
     v_n := v_n + app.run_webhook_drop_days_purge();
   exception when others then
@@ -157,6 +217,28 @@ begin
 end;
 $$;
 revoke all on function app.run_webhook_drops_nightly() from public, anon, authenticated, service_role;
+
+-- Owner (816) ג: the webhooks settings page's line. Owners and admins (app.is_admin; a read-only business too), counts only:
+-- the events counted per reason over the last 7 UTC days (today and the 6 before it).
+create or replace function public.webhook_drop_summary(p_org uuid) returns jsonb
+language plpgsql stable security definer
+set search_path = ''
+as $$
+declare
+  v_not_writable bigint;
+  v_no_api bigint;
+begin
+  if p_org is null or not coalesce(app.is_admin(p_org), false) then
+    return jsonb_build_object('allowed', false);
+  end if;
+  select coalesce(sum(d.not_writable), 0), coalesce(sum(d.no_api_access), 0) into v_not_writable, v_no_api
+    from app.webhook_drop_days d
+   where d.organization_id = p_org and d.day >= (now() at time zone 'UTC')::date - 6;
+  return jsonb_build_object('allowed', true, 'days', 7, 'not_writable', v_not_writable, 'no_api_access', v_no_api);
+end;
+$$;
+revoke all on function public.webhook_drop_summary(uuid) from public, anon;
+grant execute on function public.webhook_drop_summary(uuid) to authenticated;
 
 do $$
 begin
