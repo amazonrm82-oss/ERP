@@ -27,12 +27,16 @@
 -- authenticated; owners/admins by app.is_admin, a read-only business too; {allowed:false} otherwise). And one `system` bell
 -- notice to the active owners and admins, counts only, when a business first has an event dropped, and again only after the
 -- business could send again and then drops again (never daily): one episode row per business in app.webhook_drop_episodes
--- (closed_at null = open). The episode opens in the counting trigger (a drop with no open episode: open it and notify). It
--- closes in two cheap, deterministic places: the same trigger, when a drain statement marks events of a business that can
--- send now (one primary-key update), and the nightly job, for businesses with an open episode that can send now (also a
--- business whose destinations write no events any more). The events themselves are never kept for a later send.
--- The notice insert runs in the turn's subtransaction too (no own block): if it ever failed, the drain would redo the turn
--- event by event and mark those events with the SQL state instead of counting them (accepted; the notice insert is plain).
+-- (closed_at null = open). The episode opens in the counting trigger (a drop with no open episode: open it, notified_at
+-- null; an open episode with another reason only takes the new reason). The notice is NOT sent in the trigger:
+-- app.webhook_drop_notices sends it for open, untold episodes and stamps notified_at, called by app.run_webhooks (pg_cron
+-- 'crm-webhooks') right after the drain in its own block, so the first notice goes out in the same run that counted the first
+-- drop, and a failing notice never touches the drain's counts. (A new every-5-minutes job was not possible: every minute of
+-- the day is already at test 438's bound.) The episode closes in two cheap, deterministic places: the same trigger, when a
+-- drain statement marks events of a business that can send now (one primary-key update), and the nightly job, for open
+-- episodes whose business can send now (rows taken in business order, skip locked, its own block; also a business whose
+-- destinations write no events any more). The events themselves are never kept for a later send.
+-- Redefined here: app.run_webhooks (021456's drain call plus the notices step; test 456's pin updated).
 --
 -- Counter rows hold a business id, a UTC day and two counts, nothing of the events. Rows already logged are removed 13 months
 -- after their day by app.webhook_drop_days_purge_rows, in its own small file (_webhook_drop_days_purge.sql, pasted by hand,
@@ -61,30 +65,23 @@ create table if not exists app.webhook_drop_episodes (
 alter table app.webhook_drop_episodes enable row level security;
 revoke all on app.webhook_drop_episodes from public, anon, authenticated, service_role;
 
--- Owner (816) ג: opens the business's episode when none is open and tells its active owners and admins once (system, counts
--- only, no event data; the link opens the webhooks settings page). No exception block (the drain's subtransaction budget).
+-- Owner (816) ג: opens the business's episode when none is open (notified_at null: the notice is sent by
+-- app.webhook_drop_notices from app.run_webhooks right after the drain, never here, so a failing notice can never turn
+-- counted drops into failed events). An open episode whose reason changed takes the new reason, with no new notice.
+-- No exception block (the drain's subtransaction budget).
 create or replace function app.webhook_drop_episode_open(p_org uuid, p_reason text) returns void
 language plpgsql volatile security definer
 set search_path = ''
 as $$
 begin
   insert into app.webhook_drop_episodes as e (organization_id, reason, started_at, notified_at, closed_at)
-  values (p_org, p_reason, now(), now(), null)
+  values (p_org, p_reason, now(), null, null)
   on conflict (organization_id) do update
-    set reason = excluded.reason, started_at = excluded.started_at, notified_at = excluded.notified_at, closed_at = null
-    where e.closed_at is not null;
-  if not found then
-    return;
-  end if;
-  insert into public.notifications (organization_id, user_id, type, title, body, entity_type, entity_id)
-  select p_org, m.user_id, 'system', 'אירועי webhook לא נשלחים',
-         case when p_reason = 'not_writable'
-              then 'העסק לא יכול לכתוב כרגע, ולכן אירועים לא נשלחים לכתובות ה-webhook ולא יישלחו גם אחר כך. הספירה בהגדרות > Webhooks.'
-              else 'ה-API וה-webhooks היוצאים אינם כלולים בחבילה, ולכן אירועים לא נשלחים לכתובות ה-webhook ולא יישלחו גם אחר כך. הספירה בהגדרות > Webhooks.'
-         end,
-         'webhook', p_org
-    from public.memberships m
-   where m.organization_id = p_org and m.status = 'active' and m.role in ('owner', 'admin');
+    set reason = excluded.reason,
+        started_at = case when e.closed_at is null then e.started_at else excluded.started_at end,
+        notified_at = case when e.closed_at is null then e.notified_at else null end,
+        closed_at = null
+    where e.closed_at is not null or e.reason <> excluded.reason;
 end;
 $$;
 revoke all on function app.webhook_drop_episode_open(uuid, text) from public, anon, authenticated, service_role;
@@ -205,9 +202,21 @@ declare
   v_n integer;
 begin
   v_n := app.flush_webhook_drops();
-  -- (816) ג: an open episode of a business that can send now ends (also when its destinations write no events any more)
-  update app.webhook_drop_episodes e set closed_at = now()
-   where e.closed_at is null and app.webhook_drop_reason(e.organization_id) is null;
+  -- (816) ג: an open episode of a business that can send now ends (also when its destinations write no events any more);
+  -- rows locked in business order, skip locked (the drain's order), in its own block so a failure never undoes the flush
+  begin
+    with t as (
+      select e.organization_id from app.webhook_drop_episodes e
+       where e.closed_at is null
+       order by e.organization_id
+       for update skip locked
+    )
+    update app.webhook_drop_episodes e set closed_at = now()
+      from t
+     where e.organization_id = t.organization_id and app.webhook_drop_reason(t.organization_id) is null;
+  exception when others then
+    raise warning 'webhook drop episodes not closed: %', sqlstate;
+  end;
   begin
     v_n := v_n + app.run_webhook_drop_days_purge();
   exception when others then
@@ -217,6 +226,63 @@ begin
 end;
 $$;
 revoke all on function app.run_webhook_drops_nightly() from public, anon, authenticated, service_role;
+
+-- Owner (816) ג: the bell notice of each open episode not told yet: one `system` notice to the business's active owners and
+-- admins, counts only (no event data; the link opens the webhooks settings page), then notified_at is stamped. Episodes are
+-- taken in business order, skip locked, at most p_limit a call. Runs from app.run_webhooks right after the drain, in its own
+-- block, so the first notice goes out in the same run that counted the first drop (pg_cron 'crm-webhooks', 30 minutes an
+-- hour, at most 6 apart; every minute of the day is at test 438's bound, so no new job was added).
+create or replace function app.webhook_drop_notices(p_limit integer default 200) returns integer
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_ep record;
+  v_n integer := 0;
+begin
+  for v_ep in
+    select e.organization_id, e.reason from app.webhook_drop_episodes e
+     where e.closed_at is null and e.notified_at is null
+     order by e.organization_id
+     limit least(greatest(coalesce(p_limit, 200), 1), 1000)
+     for update skip locked
+  loop
+    insert into public.notifications (organization_id, user_id, type, title, body, entity_type, entity_id)
+    select v_ep.organization_id, m.user_id, 'system', 'אירועי webhook לא נשלחים',
+           case when v_ep.reason = 'not_writable'
+                then 'העסק לא יכול לכתוב כרגע, ולכן אירועים לא נשלחים לכתובות ה-webhook ולא יישלחו גם אחר כך. הספירה בהגדרות > Webhooks.'
+                else 'ה-API וה-webhooks היוצאים אינם כלולים בחבילה, ולכן אירועים לא נשלחים לכתובות ה-webhook ולא יישלחו גם אחר כך. הספירה בהגדרות > Webhooks.'
+           end,
+           'webhook', v_ep.organization_id
+      from public.memberships m
+     where m.organization_id = v_ep.organization_id and m.status = 'active' and m.role in ('owner', 'admin');
+    update app.webhook_drop_episodes e set notified_at = now() where e.organization_id = v_ep.organization_id;
+    v_n := v_n + 1;
+  end loop;
+  return v_n;
+end;
+$$;
+revoke all on function app.webhook_drop_notices(integer) from public, anon, authenticated, service_role;
+
+-- The pass of pg_cron 'crm-webhooks' (last redefined here; 021456's body plus the notices step): the fan-out within a 10
+-- second budget, then (816) ג's notices in their own block, so a failing notice never undoes the fan-out.
+create or replace function app.run_webhooks() returns integer
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_n integer;
+begin
+  v_n := app.webhook_drain(10000, 500);
+  begin
+    perform app.webhook_drop_notices(200);
+  exception when others then
+    raise warning 'webhook drop notices not sent: %', sqlstate;
+  end;
+  return v_n;
+end;
+$$;
+revoke all on function app.run_webhooks() from public, anon, authenticated, service_role;
 
 -- Owner (816) ג: the webhooks settings page's line. Owners and admins (app.is_admin; a read-only business too), counts only:
 -- the events counted per reason over the last 7 UTC days (today and the 6 before it).

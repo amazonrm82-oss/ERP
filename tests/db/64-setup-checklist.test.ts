@@ -1320,6 +1320,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_recurring_card_erase.sql",
       "_recurring_page_expiry.sql",
       "_review_1221_schema_edges.sql",
+      // RVW-189 / owner (816) ג redefines app.run_webhooks() (the notices step after the drain) last
+      "_webhook_drops.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

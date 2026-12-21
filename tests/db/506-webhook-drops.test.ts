@@ -132,12 +132,12 @@ describe("RVW-189: webhook events a business cannot send leave a count", () => {
              from pg_proc p join pg_namespace n on n.oid = p.pronamespace
             where n.nspname = 'app' and p.proname in ('webhook_drop_reason', 'webhook_events_drop_count', 'flush_webhook_drops',
                                                       'run_webhook_drop_days_purge', 'run_webhook_drops_nightly', 'webhook_drop_days_purge_rows',
-                                                      'webhook_drop_episode_open')
+                                                      'webhook_drop_episode_open', 'webhook_drop_notices')
             order by 1`,
         )
       ).rows,
     );
-    expect(fns).toHaveLength(7);
+    expect(fns).toHaveLength(8);
     for (const row of fns) expect(row, row.name).toMatchObject({ definer: true, anon: false, authenticated: false, service: false });
   });
 
@@ -192,6 +192,19 @@ describe("owner (816) ג: the settings line and one bell notice per episode", ()
     await asAdmin((q) => q("update app.job_kind_seen set last_claimed_at = now() where kind = 'webhook.deliver'"));
   });
 
+  // the pg_cron pass: the drain, then the notices step
+  const run = () => asAdmin((q) => q("select app.run_webhooks()"));
+  // the pass again until the business's notices are there: another test file's pass running at the same moment may hold the
+  // episode row (the notices step skips locked rows) and send them itself
+  const runUntilNotified = async (org: string, n: number) => {
+    for (let i = 0; i < 40; i += 1) {
+      await run();
+      const rows = await notices(org);
+      if (rows.length >= n) return rows;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    return notices(org);
+  };
   const notices = (org: string) =>
     asAdmin(async (q) =>
       (await q<{ user_id: string; type: string; title: string; body: string; entity_type: string; entity_id: string }>(
@@ -230,8 +243,13 @@ describe("owner (816) ג: the settings line and one bell notice per episode", ()
     await addMember(a.org, a.owner.id, "member", "wdrop-bell-member");
     await asAdmin((q) => q("update public.organizations set status = 'read_only' where id = $1", [a.org]));
     await addEvent(a.org);
+    // the drain alone only opens the episode (notified_at null); the notice is sent by the step after it
     await drain();
-    const first = await notices(a.org);
+    expect(await notices(a.org)).toEqual([]);
+    const opened = await asAdmin((q) => one<{ reason: string; notified: boolean; closed: boolean }>(q,
+      "select reason, notified_at is not null as notified, closed_at is not null as closed from app.webhook_drop_episodes where organization_id = $1", [a.org]));
+    expect(opened).toEqual({ reason: "not_writable", notified: false, closed: false });
+    const first = await runUntilNotified(a.org, 2);
     // the owner and the admin, once each; counts only, no event data; the link opens the webhooks settings
     expect(first.map((n) => n.user_id).sort()).toEqual([a.owner.id, admin.id].sort());
     for (const n of first) {
@@ -241,19 +259,25 @@ describe("owner (816) ג: the settings line and one bell notice per episode", ()
     }
     // more drops, a later run, the nightly job while still closed: no new notice
     await addEvent(a.org);
-    await drain();
+    await run();
     await asAdmin((q) => q("select app.run_webhook_drops_nightly()"));
     expect(await notices(a.org)).toHaveLength(2);
-    // open again: a processed event of the open business closes the episode; a new drop notifies again
+    // still open, but now for the plan: the open episode takes the new reason, no new notice
     await asAdmin((q) => q("update public.organizations set status = 'active' where id = $1", [a.org]));
+    await setPlan(a.org, false);
+    await addEvent(a.org);
+    await run();
+    expect(await notices(a.org)).toHaveLength(2);
+    expect((await asAdmin((q) => one<{ reason: string }>(q, "select reason from app.webhook_drop_episodes where organization_id = $1", [a.org]))).reason).toBe("no_api_access");
+    await setPlan(a.org, true);
+    // open again: a processed event of the open business closes the episode; a new drop notifies again
     await insertLead(a.owner.id, a.org);
-    await drain();
+    await run();
     const ep = await asAdmin((q) => one<{ closed: boolean }>(q, "select closed_at is not null as closed from app.webhook_drop_episodes where organization_id = $1", [a.org]));
     expect(ep.closed).toBe(true);
     await setPlan(a.org, false);
     await addEvent(a.org);
-    await drain();
-    const second = await notices(a.org);
+    const second = await runUntilNotified(a.org, 4);
     expect(second).toHaveLength(4);
     expect(second.filter((n) => n.body.includes("אינם כלולים בחבילה"))).toHaveLength(2);
     // the nightly job also ends an episode of a business that can send now, with no event processed
@@ -261,6 +285,30 @@ describe("owner (816) ג: the settings line and one bell notice per episode", ()
     await asAdmin((q) => q("select app.run_webhook_drops_nightly()"));
     const ep2 = await asAdmin((q) => one<{ closed: boolean }>(q, "select closed_at is not null as closed from app.webhook_drop_episodes where organization_id = $1", [a.org]));
     expect(ep2.closed).toBe(true);
+  });
+
+  it("a failing notices step never undoes the drain's counts", async () => {
+    const a = await business("wdrop-notice-fail");
+    await asAdmin((q) => q("update public.organizations set status = 'read_only' where id = $1", [a.org]));
+    const id = await addEvent(a.org);
+    await asAdmin(async (q) => {
+      await q("alter function app.webhook_drop_notices(integer) rename to webhook_drop_notices_real");
+      await q("create function app.webhook_drop_notices(integer) returns integer language plpgsql as $f$ begin raise exception 'x'; end $f$");
+      try {
+        await q("select app.run_webhooks()");
+      } finally {
+        await q("alter function app.webhook_drop_notices(integer) rename to webhook_drop_notices_failing");
+        await q("alter function app.webhook_drop_notices_real(integer) rename to webhook_drop_notices");
+        await q("alter function app.webhook_drop_notices_failing(integer) set schema public");
+        await q("drop function public.webhook_drop_notices_failing(integer)");
+      }
+    });
+    const row = await asAdmin((q) => one<{ processed: boolean; failed_code: string | null }>(q, "select processed_at is not null as processed, failed_code from app.webhook_events where id = $1", [id]));
+    expect(row).toEqual({ processed: true, failed_code: null });
+    expect((await counters(a.org))[0].not_writable).toBe(1);
+    expect(await notices(a.org)).toEqual([]);
+    // the next pass tells them
+    expect((await runUntilNotified(a.org, 1)).length).toBeGreaterThan(0);
   });
 
   it("the episode table holds ids, a reason code and times only", async () => {

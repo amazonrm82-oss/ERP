@@ -184,3 +184,11 @@ export function webhookDropLines(summary: WebhookDropSummary | null): string[] {
       return `${head} ב-${WEBHOOK_DROP_DAYS} הימים האחרונים: ${WEBHOOK_DROP_REASON_LABELS[reason]}`;
     });
 }
+
+/** The answer of public.webhook_drop_summary: null unless allowed; anything that is not a whole count above 0 reads 0. */
+export function parseWebhookDropSummary(data: unknown): WebhookDropSummary | null {
+  if (!data || typeof data !== "object" || (data as Record<string, unknown>).allowed !== true) return null;
+  const record = data as Record<string, unknown>;
+  const num = (value: unknown) => (typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0);
+  return { not_writable: num(record.not_writable), no_api_access: num(record.no_api_access) };
+}
