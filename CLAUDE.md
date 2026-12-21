@@ -931,7 +931,7 @@ and build this CRM here instead. The old code is preserved on the branch
    `app.flush_email_inbound_drops` were last redefined in 021559 (pins in tests 284, 381, 387, 397 rechecked); tests 497 and 502.
    In use (EML-06 open and click counts, owner 16 December 2026, answer (782) א, this rule's secret-link pattern; migrations
    021553 (signature), 021554 (scheduled send), 021555 (tracking), applied by the courier and md5 checked 21 December 2026, and 021556
-   (pasted by hand: the purge); an independent review and two delta reviews): OFF by default (`org_message_settings.email_tracking`,
+   (pasted by hand by the owner, md5 checked 21 December 2026: the purge); an independent review and two delta reviews): OFF by default (`org_message_settings.email_tracking`,
    owners/admins, every plan until the owner assigns a plan key; the settings card shows a DRAFT privacy warning). Only a person's
    email from a record card is tracked (`app.email_tracking_card_job`: `reply_to_user_id` and exactly the card's payload keys; never a
    quote, document, signature, collection, review-request or automation email). `public.email_job_compose` (test 367's pin) asks

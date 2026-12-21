@@ -1449,6 +1449,17 @@ export function dbErrorMessage(error: unknown, fallback: string = GENERIC_ERROR)
   return fallback;
 }
 
+/** Owner (813) א: Supabase's leaked password protection refused the password (AuthWeakPasswordError reason "pwned"). */
+export const PASSWORD_LEAKED = "הסיסמה הזו הופיעה בדליפת מידע, בחרו סיסמה אחרת.";
+
+function passwordLeaked(error: unknown): boolean {
+  if (!error || typeof error !== "object" || !("reasons" in error)) {
+    return false;
+  }
+  const reasons = (error as { reasons?: unknown }).reasons;
+  return Array.isArray(reasons) && reasons.includes("pwned");
+}
+
 /** Hebrew message for an error returned by supabase.auth.* */
 export function authErrorMessage(error: unknown, fallback: string = GENERIC_ERROR): string {
   const e = asErrorLike(error);
@@ -1456,6 +1467,9 @@ export function authErrorMessage(error: unknown, fallback: string = GENERIC_ERRO
     return fallback;
   }
   const code = e.code ?? "";
+  if (code === "weak_password" && passwordLeaked(error)) {
+    return PASSWORD_LEAKED;
+  }
   if (code in AUTH_MESSAGES) {
     return AUTH_MESSAGES[code];
   }
