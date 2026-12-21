@@ -290,6 +290,14 @@ and build this CRM here instead. The old code is preserved on the branch
   the receiver; the 10,000 cap is probed on the first call and every 500th. `app.run_automation_actions`, `app.automation_actions_ok`
   and `public.webhook_delivery_claim` were last redefined in 021520. The advisor's finding on `app.automation_webhook_cap_notices` is
   expected; its rows are never removed (a hand-pasted delete, follow-up).
+  Since 021570 (RVW-213; an independent review; applied by the courier and md5 checked 21 December 2026) a grantee never makes the step
+  fire more often: `app.automation_call_webhook` (last redefined there) fails the step on a `manual:` run, or a `chain:` run whose chain
+  holds a rule run by `manual:` in the same transaction, unless the session is an owner's or an admin's ('only owners and admins run a
+  webhook step by hand'; never retried); a `run_automation` step whose target reaches a rule holding `call_webhook` (four levels,
+  `app.automation_actions_reach_webhook`) is added, and such a rule's trigger, conditions, switch-on and steps (other than taking those
+  steps out, `app.automation_actions_only_removed`) are changed, only by owners/admins (trigger `automations_call_webhook_reach_check`,
+  hint `automation:webhook_chain_admin`). A button press and its chain are unchanged. Accepted (review): an ordinary `field_changed` rule
+  fired by a person's edit still runs the step (the 10 an hour cap holds).
   In use (ADS-02..ADS-06, owner (526) א, (527) ב, (528) ב, (781) א, (791) ב, (792) ב, (793) ג, (794) א; migrations 021522 (applied by the
   lead in seven statement-boundary parts), 021523 (validates the provider check), md5 checked (32 functions) 17 December 2026, and
   021524 (pasted by hand by the owner: the purge; md5 checked 18 December 2026); an independent review and two delta reviews): the OPS-04
@@ -929,10 +937,24 @@ and build this CRM here instead. The old code is preserved on the branch
    (last redefined in 021559) also answers `stored` and `bcc_local_part`, and DRAFT `forward-draft-2` ends with the fixed line that a
    reply from the personal mailbox is recorded only with the BCC address copied. `public.email_inbound`, `app.job_payload_ok` and
    `app.flush_email_inbound_drops` were last redefined in 021559 (pins in tests 284, 381, 387, 397 rechecked); tests 497 and 502.
+   Owner answers (809) א, (810) ב, (811) א, (812) ב, (814) ב (21 December 2026; migrations 021561-021563, applied by the courier and md5
+   checked 21 December 2026; an independent review and a delta review): (810) plan key `email_tracking` (basic, pro, business; `app.plan_key_defaults`
+   off; `public.plans_public`, test 344's pin): switching `org_message_settings.email_tracking` on needs it (trigger
+   `org_message_settings_email_tracking_key`, hint `feature:email_tracking`, "זמין מחבילה בסיסית"); a business that switched it on before
+   keeps the switch but `app.email_tracking_mint` mints and `public.email_track` counts nothing without the key. (809) opens only; clicks as
+   built. (811) a BCC email's files stay on the FIRST entry; every other entry's metadata carries `attachments_on` {activity_id, lead_id |
+   contact_id} and its timeline says "הקבצים המצורפים נשמרו ברשומה אחרת" (a link only when the viewer reads it). (812) trigger
+   `email_attachments_entry_not_stored` (`app.email_attachment_entry_not_stored`, definer, no grants, own exception block, 40P01/40001/55P03
+   re-raised) counts a BCC entry's not-stored codes in its metadata; the timeline writes "קובץ מצורף לא נשמר: <סיבה>" from the closed list,
+   no file name, no notice. (814) a reply never goes to a viewer: the token's person only while an active non-viewer who reads the record,
+   else 806's order (`app.email_reply_forward_send`, and again at compose, `person_gone`); server-only `email_messages.forwarded_to` and the
+   timeline line "הועבר אל: <names>". `public.email_inbound` (test 497's pin), `app.email_reply_forward_send`, `public.email_forward_compose`,
+   `app.email_tracking_mint` and `public.email_track` were last redefined in 021561-021563; test 503. Accepted (review): the entry's author
+   can edit the BCC metadata keys.
    In use (EML-06 open and click counts, owner 16 December 2026, answer (782) א, this rule's secret-link pattern; migrations
    021553 (signature), 021554 (scheduled send), 021555 (tracking), applied by the courier and md5 checked 21 December 2026, and 021556
    (pasted by hand by the owner, md5 checked 21 December 2026: the purge); an independent review and two delta reviews): OFF by default (`org_message_settings.email_tracking`,
-   owners/admins, every plan until the owner assigns a plan key; the settings card shows a DRAFT privacy warning). Only a person's
+   owners/admins, plan key `email_tracking` since 021561 (below the 806-808 paragraph); the settings card shows a DRAFT privacy warning). Only a person's
    email from a record card is tracked (`app.email_tracking_card_job`: `reply_to_user_id` and exactly the card's payload keys; never a
    quote, document, signature, collection, review-request or automation email). `public.email_job_compose` (test 367's pin) asks
    `app.email_tracking_mint` on the live lease, while the switch is on, for one open token and, from an explicit allow-list only, a
@@ -1586,6 +1608,18 @@ and build this CRM here instead. The old code is preserved on the branch
   calls use their own session (`recurring_charge_setup_begin|set_enabled|close|stop|page_link`). pg_cron
   `crm-recurring-charge-upkeep` (`app.run_recurring_charge_upkeep`) ends charges whose job died or stalled and, SUB-09, sends the
   commitment-end, yearly-renewal and card-expiry notices (`org_document_settings.recurring_notice_days`, default 30).
+  Weekly review 2026-12-21 (migrations 021571-021575, applied by the courier and md5 checked 21 December 2026, and 021576, waiting to be pasted by
+  hand by the owner; an independent review): RVW-214 a person's erasure also erases the audit entries of their billings' saved card
+  and charges (`app.audit_erase_core`, last redefined in 021571; the person export carries `recurring_charge_methods`); RVW-216 the
+  hosted card page is offered only 14 days (`app.recurring_charge_page_link_of`, `app.recurring_charge_page_days`) and older pending or
+  page_ready setups end `expired` (`app.recurring_charge_setups_expire`); RVW-217 `ad_event_mappings_delete` needs a writable business,
+  `app.ad_report_links.created_by|revoked_by` reference auth.users on delete set null (validated in 021574), a card-update message whose
+  job ended unsent ends `failed` (`app.recurring_card_update_messages_settle`), and `public.email_reply_token_issue` has no grant;
+  `app.run_recurring_charge_upkeep` was last redefined in 021573. RVW-218 pg_cron `crm-old-rows-purge` (03:33 UTC,
+  `app.run_old_rows_purge`, each wrapper in its own block) removes old rows of six schema-app tables through the pasted
+  `app.<table>_purge_rows` of 021576 (a no-op until pasted): recurring charge webhook events after 12 months, recurring billing notices,
+  AUT-09 cap notices, emptied forward rows and forward drop counters after 13 months, ended card-page setups after 90 days (never one
+  holding a saved card). Test 504.
   `app.plan_key_defaults` and `app.job_kinds` / `app.job_payload_ok` (021522's bodies), `public.plans_public` (021515's body; test
   344's pin), `app.recurring_billing_make_cycle` and `app.recurring_cycle_issue_document` (021391's bodies) were last redefined in
   021526-021528. The advisor's findings on the new app tables and the people's definers are expected.
@@ -4114,6 +4148,16 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   counted), both through `app.ai_step_target_sensitive` (definer, no grants). The builder hides sensitive fields except a stored step's
   own, marked "(שדה רגיש)" with a warning that the step will not run. Test 493; test 470 pins the judge and the helper. Tests 64 and 88
   end with `_ai_step_sensitive_target.sql`. Values AI wrote before a field became sensitive stay (follow-up for the owner).
+  Owner (815) ב (migration 021580, applied by the courier and md5 checked 21 December 2026; an independent review and a delta review): those values stay,
+  but owners/admins see "AI כתב N ערכים בשדה הזה" ("לפחות N" past 1,000 records walked) in a sensitive field's settings and may clear them
+  with "ניקוי ערכי AI" after a confirmation. A value counts as AI's only while the latest audit entry that changed the key is an AI step's
+  (`changes.ai_step`) and wrote the current value (`app.ai_field_value_from_ai`). `public.ai_field_values_count` (owners/admins, counts only)
+  and `public.ai_field_values_clear(org, field, after)` (owners/admins of a writable business, only a field marked sensitive now, hint
+  `ai_values:not_sensitive`; each record locked and judged again, the key removed as the server under `app.automation_running`; at most
+  500 records a call, `app.ai_field_values_clear_batch`, the count 1,000, `app.ai_field_values_count_batch`; a transaction may only lower
+  them) write one `ai_values_cleared` audit entry per call that cleared something (field id and count only) beside each record's own
+  entry; the action makes up to 40 calls and says when values remain. Accepted (review): the AI value stays in the audit history. Test 505.
+  The advisor's findings on the two definers are expected.
   Since 021550 (RVW-198; an independent review and a fix; applied by the lead and md5 checked (5 functions) 21 December 2026; 021551 and 021552 pasted by hand by the owner, md5 checked
   21 December 2026): an AI
   step's own tag rows follow a lead or contact merge (trigger `activities_merge_ai_step_tags`, `app.merge_ai_step_tags`, on the
