@@ -1324,6 +1324,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_webhook_drops.sql",
       // RVW-190 redefines app.seed_english_notice_templates() of _customer_locale_templates.sql last (seeded as the server)
       "_english_seed_server.sql",
+      // RVW-191 follow-up sets jit = off on five money and report functions last
+      "_report_jit_off.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
