@@ -24,6 +24,13 @@
 -- Locks: merge_records holds both records; the waits are taken `for update skip locked`, so a wait the waits job is
 -- resuming at that moment (it holds the wait's row and may write the record) is left alone, never a deadlock: that resume
 -- runs on the duplicate as before, and a wait it records next on the gone duplicate stops 'record_gone' (accepted, rare).
+-- The wait's run row is taken with it (`for update of w, r skip locked`): a run whose rule is being deleted at that moment
+-- (the delete holds the run and cascades to the wait) is skipped instead of meeting that delete in 40P01; the delete removes
+-- the wait anyway (review).
+-- A moved run keeps its run_key, which may hold the duplicate's id (a scheduled rule's key such as dormant:<id>:… or a date
+-- trigger's key): such a rule may later start a fresh run on the kept record for the same event, beside the moved one.
+-- Accepted (review): the key names the event as it was, and the scheduled rules' once-per-record keys were never shared
+-- between two records.
 -- The end reason constraint gains 'record_merged' (added not valid here, validated in _merge_moves_waits_validate.sql,
 -- RVW-136). app.automation_wait_end: 021425's body plus the marked line. No pinned function is redefined. No statement
 -- starts with drop; no row is removed. Safe to run twice.
@@ -98,11 +105,12 @@ begin
   end if;
 
   for v_wait in
-    select * from app.automation_waits w
+    select w.* from app.automation_waits w
+      join public.automation_runs r on r.organization_id = w.organization_id and r.id = w.run_id
      where w.organization_id = new.organization_id and w.entity_type = v_type and w.entity_id = v_merged
        and w.ended_at is null
      order by w.created_at, w.id
-     for update skip locked
+     for update of w, r skip locked
   loop
     if exists (select 1 from app.automation_waits k
                 where k.organization_id = new.organization_id and k.entity_type = v_type and k.entity_id = v_keep

@@ -140,6 +140,32 @@ describe("a merge moves the duplicate's waiting runs (RVW-154 ב)", () => {
     expect((await waits(auto)).map((w) => [w.entity_id, w.end_reason])).toEqual([[dup, "resumed"]]);
   });
 
+  it("a wait of another business that names the same record id is neither moved nor ended", async () => {
+    const otherOwner = await createUser("mmw-other");
+    const other = await createOrg(otherOwner.id, "עסק אחר של המתנות");
+    const otherRule = await asUser(otherOwner.id, async (q) =>
+      (
+        await one<{ id: string }>(
+          q,
+          "insert into public.automations (organization_id, name, entity_type, trigger_type, trigger_config, conditions, actions) values ($1, 'זר', 'lead', 'created', '{}', '[]', $2) returning id",
+          [other, JSON.stringify([{ type: "wait", amount: 10, unit: "minutes" }, { type: "create_note", body: "x" }])],
+        )
+      ).id,
+    );
+    await insertLead(otherOwner.id, other, { full_name: "ליד זר" });
+    for (let i = 0; i < 20; i += 1) await asAdmin((q) => q("select app.process_outbox(5000)"));
+
+    const keep = await insertLead(owner.id, org, { full_name: "נשאר בגבול" });
+    const dup = await insertLead(owner.id, org, { full_name: "כפול בגבול" });
+    await drain();
+    // the other business's wait is made to name this business's duplicate (a uuid can only clash this way by hand)
+    await asAdmin((q) => q("update app.automation_waits set entity_id = $2 where automation_id = $1", [otherRule, dup]));
+
+    await mergeLeads(keep, dup);
+    expect((await waits(otherRule)).map((w) => [w.entity_id, w.end_reason, w.run_status])).toEqual([[dup, null, "waiting"]]);
+    await asAdmin((q) => q("update public.automations set is_active = false where id = $1", [otherRule]));
+  });
+
   it("the end reason check knows 'record_merged' and is validated", async () => {
     const row = await asAdmin((q) =>
       one<{ validated: boolean; def: string }>(
