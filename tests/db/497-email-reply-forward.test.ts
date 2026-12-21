@@ -12,12 +12,16 @@ type Answer = Record<string, unknown>;
 // _email_reply_to_ours.sql (021548): new; public.email_inbound is 021515's body plus one call in the reply branch,
 // public.email_reply_token_issue mints through app.email_reply_token_mint (one token per lease, the person and the deal kept).
 const REVIEWED_MD5: Record<string, string> = {
-  "app.email_forward_reads(p_org uuid, p_user uuid, p_lead uuid, p_contact uuid, p_non_viewer boolean)": "f31be943ff6a5faee56141537db875bd",
-  "app.email_reply_forward_note(p_org uuid, p_kind text)": "7da4cd1cdc4ff7bb47ed51864c586ab0",
-  "app.email_reply_forward_queue(p_org uuid, p_message uuid, p_job uuid)": "01079b3cdeaa0b24c1a317b388dea92a",
-  "app.email_reply_token_mint(p_job uuid, p_lease uuid, p_forward_user uuid)": "478010684e474f1c21fee4419ccf58f8",
+  // the lane's review (21 December 2026): the reader rule applies the PRM-03 view scope (user_role_scope_covers); the caps
+  // (email_reply_forward_limits: 10 a sent email, 50 a person a business day, counted `capped`); the person of the token the
+  // customer answered (email_inbound passes its SHA-256); a minted token is never replaced (on conflict do nothing)
+  "app.email_forward_reads(p_org uuid, p_user uuid, p_lead uuid, p_contact uuid, p_non_viewer boolean)": "69b7cd640ad4a3a71a8877c5bd794fab",
+  "app.email_reply_forward_limits(OUT per_email integer, OUT per_person integer)": "ce3415c9b6be528dc44a47d613eff283",
+  "app.email_reply_forward_note(p_org uuid, p_kind text)": "086ca984dec8657c38d860dd89eef00d",
+  "app.email_reply_forward_queue(p_org uuid, p_message uuid, p_job uuid, p_token_sha256 text)": "1c800d31df2c938a4bb5f2dcb4686866",
+  "app.email_reply_token_mint(p_job uuid, p_lease uuid, p_forward_user uuid)": "e3101086e0e8607268814d6da64a6d52",
   "public.email_forward_compose(p_job uuid, p_lease uuid)": "08d1230b930eb6517f0daec6868bfb6e",
-  "public.email_inbound(p_provider text, p_local_part text, p_email jsonb, p_sender_aligned boolean)": "96fe418679f4ceae64c2a766e1646ece",
+  "public.email_inbound(p_provider text, p_local_part text, p_email jsonb, p_sender_aligned boolean)": "de7534d1893aeedba28cdf64cf64beef",
   "public.email_reply_token_issue(p_job uuid, p_lease uuid)": "f6f4c9ecaaf1e55ee614b2ec64012e68",
 };
 
@@ -62,7 +66,7 @@ describe("email replies forwarded to the person (owner (783) א)", () => {
     asAdmin(async (q) =>
       (await q<{ id: string; payload: Answer }>("select id, payload from app.jobs where organization_id = $1 and kind = 'email.forward' order by created_at, id", [o])).rows,
     );
-  const counted = (o: string, column: "no_target" | "unavailable" | "failed") =>
+  const counted = (o: string, column: "no_target" | "unavailable" | "failed" | "capped") =>
     asAdmin(async (q) => (await q<{ n: number }>(`select coalesce(sum(${column}), 0)::int as n from app.email_reply_forward_days where organization_id = $1`, [o])).rows[0].n);
   /** Claims the forward job (the worker's claim) and answers its lease. */
   const claim = async (jobId: string) => {
@@ -89,7 +93,7 @@ describe("email replies forwarded to the person (owner (783) א)", () => {
 
   it("only service_role composes; the job's payload holds ids only", async () => {
     expect((await pgError(asUser(owner.id, (q) => q("select public.email_forward_compose(gen_random_uuid(), gen_random_uuid())")))).code).toBe("42501");
-    expect((await pgError(asUser(owner.id, (q) => q("select app.email_reply_forward_queue($1, gen_random_uuid(), gen_random_uuid())", [org])))).code).toBe("42501");
+    expect((await pgError(asUser(owner.id, (q) => q("select app.email_reply_forward_queue($1, gen_random_uuid(), gen_random_uuid(), repeat('a', 64))", [org])))).code).toBe("42501");
     expect((await pgError(asUser(owner.id, (q) => q("select * from app.email_reply_forwards")))).code).toBe("42501");
     const ok = (payload: unknown) => asAdmin(async (q) => (await q<{ ok: boolean }>("select app.job_payload_ok('email.forward', $1) as ok", [JSON.stringify(payload)])).rows[0].ok);
     const id = "11111111-1111-4111-8111-111111111111";
@@ -201,6 +205,92 @@ describe("email replies forwarded to the person (owner (783) א)", () => {
     expect(await compose(await claim(forged))).toEqual({ refused: "gone" });
   });
 
+  it("review (HIGH): a PRM-03 custom role narrows who gets a reply", async () => {
+    await asAdmin((q) =>
+      q(`update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{"custom_roles": true}' where organization_id = $1`, [org]),
+    );
+    const role = (name: string, scopes: unknown) =>
+      asUser(owner.id, async (q) =>
+        (await q<{ id: string }>("insert into public.custom_roles (organization_id, name, base_role, scopes) values ($1, $2, 'member', $3) returning id", [org, name, JSON.stringify(scopes)]))
+          .rows[0].id,
+      );
+    const none = await role("בלי לידים", { lead: { view: "none" } });
+    const own = await role("לידים שלי", { lead: { view: "own" } });
+    const blind = await addMember(org, owner.id, "member", "fwd-blind");
+    const mine = await addMember(org, owner.id, "member", "fwd-mine");
+    await asUser(owner.id, (q) => q("select public.set_member_custom_role($1, $2, $3)", [org, blind.id, none]));
+    await asUser(owner.id, (q) => q("select public.set_member_custom_role($1, $2, $3)", [org, mine.id, own]));
+    // view none: the token's person is passed over, the record's owner gets it
+    const a = await insertLead(owner.id, org, { full_name: "א", email: "a783@cust.example", owner_id: owner.id });
+    const first = await sent(org, a, blind.id);
+    expect(await inbound(first.local, { id: mid(), from: { address: "a783@cust.example" }, text: "1" })).toEqual({ status: "stored" });
+    expect((await forwardJobs(org)).at(-1)?.payload.user_id).toBe(owner.id);
+    // view own, on a record the person does not own: passed over too
+    const second = await sent(org, a, mine.id);
+    expect(await inbound(second.local, { id: mid(), from: { address: "a783@cust.example" }, text: "2" })).toEqual({ status: "stored" });
+    expect((await forwardJobs(org)).at(-1)?.payload.user_id).toBe(owner.id);
+    // and as the record's owner fallback: a lead "mine" owns is forwarded to them, one they do not own and no one else reads is counted
+    const b = await insertLead(owner.id, org, { full_name: "ב", email: "b783@cust.example", owner_id: mine.id });
+    const third = await sent(org, b, null);
+    expect(await inbound(third.local, { id: mid(), from: { address: "b783@cust.example" }, text: "3" })).toEqual({ status: "stored" });
+    expect((await forwardJobs(org)).at(-1)?.payload.user_id).toBe(mine.id);
+    const c = await insertLead(owner.id, org, { full_name: "ג", email: "c783@cust.example", owner_id: blind.id });
+    const fourth = await sent(org, c, null);
+    const before = (await forwardJobs(org)).length;
+    const noTarget = await counted(org, "no_target");
+    expect(await inbound(fourth.local, { id: mid(), from: { address: "c783@cust.example" }, text: "4" })).toEqual({ status: "stored" });
+    expect(await forwardJobs(org)).toHaveLength(before);
+    expect(await counted(org, "no_target")).toBe(noTarget + 1);
+  });
+
+  it("the person is the one of the token the customer answered; a minted token is never replaced", async () => {
+    const lead = await insertLead(owner.id, org, { full_name: "שני ניסיונות", email: "two@cust.example", owner_id: owner.id });
+    const first = await sent(org, lead, member.id);
+    // a later try of the same job, minted for another person (its own lease)
+    const lease2 = await asAdmin(async (q) => (await q<{ l: string }>("update app.jobs set lease_id = gen_random_uuid() where id = $1 returning lease_id as l", [first.job.id])).rows[0].l);
+    const second = await asAdmin(async (q) => (await q<{ l: string }>("select app.email_reply_token_mint($1, $2, $3) as l", [first.job.id, lease2, owner.id])).rows[0].l);
+    // a second mint for the same lease answers nothing and keeps the first token
+    expect(await asAdmin(async (q) => (await q<{ l: string | null }>("select app.email_reply_token_mint($1, $2, $3) as l", [first.job.id, lease2, member.id])).rows[0].l)).toBeNull();
+    expect(await asAdmin((q) => count(q, "select 1 from app.email_reply_tokens where job_id = $1", [first.job.id]))).toBe(2);
+    // the customer answers the FIRST email: its person, not the newest token's
+    expect(await inbound(first.local, { id: mid(), from: { address: "two@cust.example" }, text: "לראשון" })).toEqual({ status: "stored" });
+    expect((await forwardJobs(org)).at(-1)?.payload.user_id).toBe(member.id);
+    expect(await inbound(second, { id: mid(), from: { address: "two@cust.example" }, text: "לשני" })).toEqual({ status: "stored" });
+    expect((await forwardJobs(org)).at(-1)?.payload.user_id).toBe(owner.id);
+  });
+
+  it("review (MEDIUM): at most 10 forwards per sent email and 50 per person a business day; over that, counted only", async () => {
+    const lead = await insertLead(owner.id, org, { full_name: "מציף", email: "flood@cust.example", owner_id: owner.id });
+    const { job, local } = await sent(org, lead, member.id);
+    const forwardsOf = () => asAdmin((q) => count(q, "select 1 from app.email_reply_forwards where source_job_id = $1", [job.id]));
+    for (let i = 0; i < 10; i += 1) {
+      expect(await inbound(local, { id: mid(), from: { address: "flood@cust.example" }, text: `תשובה ${i}` })).toEqual({ status: "stored" });
+    }
+    expect(await forwardsOf()).toBe(10);
+    const capped = await counted(org, "capped");
+    // the 11th is stored on the record and not forwarded
+    expect(await inbound(local, { id: mid(), from: { address: "flood@cust.example" }, text: "עוד" })).toEqual({ status: "stored" });
+    expect(await forwardsOf()).toBe(10);
+    expect(await counted(org, "capped")).toBe(capped + 1);
+    // 50 a person a business day: a fresh email to a person who already got 50 today is counted only
+    const busy = await addMember(org, owner.id, "member", "fwd-busy");
+    const other = await insertLead(owner.id, org, { full_name: "אחר", email: "other783@cust.example", owner_id: owner.id });
+    await asAdmin((q) =>
+      q(
+        `with m as (
+           insert into public.messages (organization_id, lead_id, channel, direction, status, provider, provider_message_id)
+           select $1, $2, 'email', 'inbound', 'received', 'fake_inbound', 'cap-' || $4 || '-' || g from generate_series(1, 50) g
+           returning id)
+         insert into app.email_reply_forwards (message_id, organization_id, user_id, job_id) select m.id, $1, $3, null from m`,
+        [org, other, busy.id, String(next())],
+      ),
+    );
+    const fresh = await sent(org, other, busy.id);
+    expect(await inbound(fresh.local, { id: mid(), from: { address: "other783@cust.example" }, text: "שלום" })).toEqual({ status: "stored" });
+    expect(await counted(org, "capped")).toBe(capped + 2);
+    expect(await asAdmin((q) => count(q, "select 1 from app.email_reply_forwards where source_job_id = $1", [fresh.job.id]))).toBe(0);
+  });
+
   it("the reviewed bodies are the ones built", async () => {
     const rows = await asAdmin(async (q) =>
       (
@@ -210,7 +300,7 @@ describe("email replies forwarded to the person (owner (783) א)", () => {
              from pg_proc p join pg_namespace n on n.oid = p.pronamespace
             where (n.nspname, p.proname) in (('public', 'email_forward_compose'), ('app', 'email_reply_forward_queue'), ('app', 'email_forward_reads'),
                                              ('app', 'email_reply_token_mint'), ('public', 'email_reply_token_issue'), ('public', 'email_inbound'),
-                                             ('app', 'email_reply_forward_note'))
+                                             ('app', 'email_reply_forward_note'), ('app', 'email_reply_forward_limits'))
             order by 1`,
         )
       ).rows,

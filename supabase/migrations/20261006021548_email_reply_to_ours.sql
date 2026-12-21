@@ -16,9 +16,10 @@
 --    One token per lease: only its SHA-256 is kept, so a retry cannot send the same token again; every token of a job stays
 --    valid (the unique key on job_id is taken off), so a reply to the email of any try reaches the record. At most one per
 --    lease (unique (job_id, lease_id)); a job has at most app.job_max_attempts() leases.
---    The token row keeps, server-only, the person the email answered to (forward_user_id: the active member whose sign-in
---    address the composer answered as reply_to; null when it answered none) and the job's deal (deal_id), both composite FKs
---    set null of the column.
+--    The token row keeps, server-only, the person the email answered to (forward_user_id: the job's reply_to_user_id (a card
+--    send), else the ONE active member whose sign-in address the composer answered as reply_to (an automation's or a quote's
+--    owner), else null) and the job's deal (deal_id), both composite FKs set null of the column. A token once minted for a
+--    lease is never replaced (a second mint for the same lease answers null).
 -- 2. Forwarding. public.email_inbound (021515's body plus one call) hands a reply it stored through a reply token to
 --    app.email_reply_forward_queue, which picks the person: the token's person while an active member who reads the record the
 --    reply was stored on (app.user_can_read_record or an HEB-08 deputy's reading), else the job's live deal's owner, else the
@@ -35,8 +36,13 @@
 --    The app writes the fixed Hebrew header (`forward-draft-1`, src/features/inbound-email/forward-email.ts) and the stored text,
 --    plain, no attachments, no reply-to; addresses and text are never logged.
 -- Unattached replies (an unknown or expired token, a record gone) are dropped and counted as before (021515).
--- New service-key function: public.email_forward_compose. md5 pins in tests 367 (email_job_compose), 491 (the new functions,
--- email_inbound), 381/387/397 (app.job_kinds, app.job_payload_ok).
+-- New service-key function: public.email_forward_compose. md5 pins in tests 367 (email_job_compose), 497 (the new functions,
+-- email_inbound, email_reply_token_issue), 381/387/397 (app.job_kinds, app.job_payload_ok).
+-- Review of the lane (21 December 2026): the reader rule also applies the PRM-03 custom role's view scope
+-- (app.user_role_scope_covers); at most 10 forwards per sent email and 50 per person a business day (over = counted
+-- `capped`); the person comes from the job's reply_to_user_id, the address match only as the fallback and only when exactly
+-- one active member holds the address; a minted token is never overwritten; the person is the one of the token the customer
+-- actually answered.
 -- New FK constraints are added NOT VALID here and validated in 021549. No destructive statements, no row removal, no escaped
 -- code points; every statement is safe to run twice.
 
@@ -74,12 +80,16 @@ create table if not exists app.email_reply_forwards (
   organization_id uuid not null references public.organizations (id) on delete cascade,
   user_id         uuid not null,
   job_id          uuid,
+  -- the sent email's job the reply answered (no FK: a count only)
+  source_job_id   uuid,
   composed_at     timestamptz,
   created_at      timestamptz not null default now(),
   constraint email_reply_forwards_message_fk foreign key (organization_id, message_id)
     references public.messages (organization_id, id) on delete cascade
 );
 create index if not exists email_reply_forwards_org_message_idx on app.email_reply_forwards (organization_id, message_id);
+create index if not exists email_reply_forwards_source_idx on app.email_reply_forwards (organization_id, source_job_id, created_at);
+create index if not exists email_reply_forwards_user_idx on app.email_reply_forwards (organization_id, user_id, created_at);
 alter table app.email_reply_forwards enable row level security;
 revoke all on app.email_reply_forwards from public, anon, authenticated, service_role;
 
@@ -90,6 +100,7 @@ create table if not exists app.email_reply_forward_days (
   no_target       integer not null default 0,
   unavailable     integer not null default 0,
   failed          integer not null default 0,
+  capped          integer not null default 0,
   primary key (organization_id, day)
 );
 alter table app.email_reply_forward_days enable row level security;
@@ -100,15 +111,15 @@ language plpgsql volatile security definer
 set search_path = ''
 as $$
 begin
-  if p_org is null or p_kind not in ('no_target', 'unavailable', 'failed') then
+  if p_org is null or p_kind not in ('no_target', 'unavailable', 'failed', 'capped') then
     return;
   end if;
-  insert into app.email_reply_forward_days as d (organization_id, day, no_target, unavailable, failed)
+  insert into app.email_reply_forward_days as d (organization_id, day, no_target, unavailable, failed, capped)
   values (p_org, (now() at time zone 'UTC')::date, (p_kind = 'no_target')::int, (p_kind = 'unavailable')::int,
-          (p_kind = 'failed')::int)
+          (p_kind = 'failed')::int, (p_kind = 'capped')::int)
   on conflict (organization_id, day) do update
     set no_target = d.no_target + excluded.no_target, unavailable = d.unavailable + excluded.unavailable,
-        failed = d.failed + excluded.failed;
+        failed = d.failed + excluded.failed, capped = d.capped + excluded.capped;
 end;
 $$;
 revoke all on function app.email_reply_forward_note(uuid, text) from public, anon, authenticated, service_role;
@@ -116,7 +127,8 @@ revoke all on function app.email_reply_forward_note(uuid, text) from public, ano
 -- ----------------------------------------------------------------------------
 -- Minting a token for one email job's live lease (definer, no grants)
 -- ----------------------------------------------------------------------------
--- Answers 'reply+<32 hex>' or null (not a running email message.send job on that live lease). Only the SHA-256 is kept.
+-- Answers 'reply+<32 hex>' or null (not a running email message.send job on that live lease, or a token was already minted
+-- for this lease: it is never replaced, so the address already put in Reply-To keeps working). Only the SHA-256 is kept.
 create or replace function app.email_reply_token_mint(p_job uuid, p_lease uuid, p_forward_user uuid) returns text
 language plpgsql volatile security definer
 set search_path = ''
@@ -126,6 +138,7 @@ declare
   v_token text;
   v_user uuid;
   v_deal uuid;
+  v_done boolean;
 begin
   select j.id, j.organization_id, j.kind, j.status, j.lease_id, j.locked_until, j.payload into v_job
     from app.jobs j where j.id = p_job;
@@ -144,15 +157,18 @@ begin
   v_token := encode(extensions.gen_random_bytes(16), 'hex');
   insert into app.email_reply_tokens (token_sha256, organization_id, job_id, lease_id, forward_user_id, deal_id)
   values (encode(sha256(convert_to(v_token, 'UTF8')), 'hex'), v_job.organization_id, v_job.id, p_lease, v_user, v_deal)
-  on conflict (job_id, lease_id) where lease_id is not null do update
-    set token_sha256 = excluded.token_sha256, forward_user_id = excluded.forward_user_id, deal_id = excluded.deal_id,
-        created_at = now();
+  on conflict do nothing
+  returning true into v_done;
+  if not coalesce(v_done, false) then
+    return null;
+  end if;
   return 'reply+' || v_token;
 end;
 $$;
 revoke all on function app.email_reply_token_mint(uuid, uuid, uuid) from public, anon, authenticated, service_role;
 
--- 021515's public helper keeps its signature and its answer; it mints through the same rule (no person, no deal kept)
+-- 021515's public helper keeps its signature and its answer; it mints through the same rule (no person kept); a lease that
+-- already has its token answers {refused: 'lease'} and never replaces it
 create or replace function public.email_reply_token_issue(p_job uuid, p_lease uuid) returns jsonb
 language plpgsql volatile security definer
 set search_path = ''
@@ -188,16 +204,18 @@ begin
     perform app.email_usage_give_back(p_job);
   end if;
   if not (v_answer ? 'refused') and v_answer ? 'to' then
-    -- owner (783) א: the person the email answered to (the composer's reply_to: an active member's own sign-in address,
-    -- owner (8) ב's rule), kept with the token so a reply can be forwarded to them
-    select j.organization_id into v_org from app.jobs j where j.id = p_job;
-    if jsonb_typeof(v_answer -> 'reply_to') = 'string' then
-      select m.user_id into v_user
+    -- owner (783) א: the person the email answered to, kept with the token so a reply can be forwarded to them: the card's
+    -- sender (reply_to_user_id), else the ONE active member whose sign-in address the composer answered as reply_to (an
+    -- automation's or a quote's owner, owner (8) ב's rule); two members on one address = nobody (the queue's fallback decides)
+    select j.organization_id, case when (j.payload ->> 'reply_to_user_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                                   then (j.payload ->> 'reply_to_user_id')::uuid end
+      into v_org, v_user
+      from app.jobs j where j.id = p_job;
+    if v_user is null and jsonb_typeof(v_answer -> 'reply_to') = 'string' then
+      select case when count(*) = 1 then min(m.user_id::text)::uuid end into v_user
         from public.memberships m join auth.users u on u.id = m.user_id
        where m.organization_id = v_org and m.status = 'active'
-         and lower(btrim(coalesce(u.email, ''))) = lower(btrim(v_answer ->> 'reply_to'))
-       order by m.user_id
-       limit 1;
+         and lower(btrim(coalesce(u.email, ''))) = lower(btrim(v_answer ->> 'reply_to'));
     end if;
     v_local := app.email_reply_token_mint(p_job, p_lease, v_user);
     if v_local is not null then
@@ -627,7 +645,9 @@ as $$
 declare
   v_owner uuid;
   v_team uuid;
+  v_creator uuid;
   v_found boolean := false;
+  v_kind text := case when p_contact is not null then 'contact' else 'lead' end;
 begin
   if p_org is null or p_user is null or num_nonnulls(p_lead, p_contact) <> 1 then
     return false;
@@ -638,27 +658,37 @@ begin
     return false;
   end if;
   if p_contact is not null then
-    select true, c.owner_id, c.team_id into v_found, v_owner, v_team from public.contacts c
+    select true, c.owner_id, c.team_id, c.created_by into v_found, v_owner, v_team, v_creator from public.contacts c
      where c.organization_id = p_org and c.id = p_contact and c.deleted_at is null;
   else
-    select true, l.owner_id, l.team_id into v_found, v_owner, v_team from public.leads l
+    select true, l.owner_id, l.team_id, l.created_by into v_found, v_owner, v_team, v_creator from public.leads l
      where l.organization_id = p_org and l.id = p_lead and l.deleted_at is null;
   end if;
   if not coalesce(v_found, false) then
     return false;
   end if;
+  -- review (HIGH): a PRM-03 custom role narrows what the person reads (the restrictive *_role_limit policies' rule)
+  if not coalesce(app.user_role_scope_covers(p_org, p_user, v_kind, 'view', v_owner, v_team, v_creator), false) then
+    return false;
+  end if;
   return coalesce(app.user_can_read_record(p_org, p_user, v_owner, v_team), false)
-      or coalesce(app.user_deputy_reads(p_org, p_user, case when p_contact is not null then 'contact' else 'lead' end,
-                                        coalesce(p_contact, p_lead)), false);
+      or coalesce(app.user_deputy_reads(p_org, p_user, v_kind, coalesce(p_contact, p_lead)), false);
 end;
 $$;
 revoke all on function app.email_forward_reads(uuid, uuid, uuid, uuid, boolean) from public, anon, authenticated, service_role;
 
+-- the caps (review, MEDIUM): forwards of one sent email, and forwards to one person, per business day
+create or replace function app.email_reply_forward_limits(out per_email integer, out per_person integer)
+language sql immutable
+set search_path = ''
+as $$ select 10, 50 $$;
+revoke all on function app.email_reply_forward_limits() from public, anon, authenticated, service_role;
+
 -- Called by public.email_inbound right after it stored a reply that came through a reply token (p_message: the new inbound
--- public.messages row; p_job: the sent email's job). Picks the person and queues one email.forward job; never raises but for
--- 40P01, 40001 and 55P03 (the provider then retries the whole email). Answers queued | no_target | unavailable | exists |
--- failed.
-create or replace function app.email_reply_forward_queue(p_org uuid, p_message uuid, p_job uuid) returns text
+-- public.messages row; p_job: the sent email's job; p_token_sha256: the token the customer answered). Picks the person and
+-- queues one email.forward job; never raises but for 40P01, 40001 and 55P03 (the provider then retries the whole email).
+-- Answers queued | no_target | unavailable | capped | exists | failed.
+create or replace function app.email_reply_forward_queue(p_org uuid, p_message uuid, p_job uuid, p_token_sha256 text) returns text
 language plpgsql volatile security definer
 set search_path = ''
 as $$
@@ -669,6 +699,8 @@ declare
   v_user uuid;
   v_owner uuid;
   v_job uuid;
+  v_since timestamptz;
+  v_limits record;
   v_state text;
 begin
   begin
@@ -681,11 +713,9 @@ begin
       perform app.email_reply_forward_note(p_org, 'no_target');
       return 'no_target';
     end if;
-    -- the person the email answered to (the newest token of the job that names one)
+    -- the person of the very token the customer answered (review, LOW)
     select t.forward_user_id, t.deal_id into v_token from app.email_reply_tokens t
-     where t.organization_id = p_org and t.job_id = p_job
-     order by (t.forward_user_id is null), t.created_at desc
-     limit 1;
+     where t.token_sha256 = p_token_sha256 and t.organization_id = p_org and t.job_id = p_job;
     if v_token.forward_user_id is not null
        and app.email_forward_reads(p_org, v_token.forward_user_id, v_lead, v_contact, false) then
       v_user := v_token.forward_user_id;
@@ -715,9 +745,21 @@ begin
       perform app.email_reply_forward_note(p_org, 'unavailable');
       return 'unavailable';
     end if;
+    -- the caps, judged under one lock per business and person (the business day in the business's zone)
+    perform pg_advisory_xact_lock(hashtextextended('email_reply_forward:' || p_org::text || ':' || v_user::text, 0));
+    v_since := (date_trunc('day', now() at time zone app.intake_zone((select o.timezone from public.organizations o where o.id = p_org)))
+                at time zone app.intake_zone((select o.timezone from public.organizations o where o.id = p_org)));
+    select * into v_limits from app.email_reply_forward_limits();
+    if (select count(*) from app.email_reply_forwards f
+         where f.organization_id = p_org and f.source_job_id = p_job and f.created_at >= v_since) >= v_limits.per_email
+       or (select count(*) from app.email_reply_forwards f
+            where f.organization_id = p_org and f.user_id = v_user and f.created_at >= v_since) >= v_limits.per_person then
+      perform app.email_reply_forward_note(p_org, 'capped');
+      return 'capped';
+    end if;
     v_job := app.enqueue_job(p_org, 'email.forward', jsonb_build_object('message_id', p_message, 'user_id', v_user), null);
-    insert into app.email_reply_forwards (message_id, organization_id, user_id, job_id)
-    values (p_message, p_org, v_user, v_job);
+    insert into app.email_reply_forwards (message_id, organization_id, user_id, job_id, source_job_id)
+    values (p_message, p_org, v_user, v_job, p_job);
     return 'queued';
   exception when others then
     get stacked diagnostics v_state = returned_sqlstate;
@@ -730,7 +772,7 @@ begin
   return 'failed';
 end;
 $$;
-revoke all on function app.email_reply_forward_queue(uuid, uuid, uuid) from public, anon, authenticated, service_role;
+revoke all on function app.email_reply_forward_queue(uuid, uuid, uuid, text) from public, anon, authenticated, service_role;
 
 -- The worker's composer for email.forward (service_role, the live lease only). Answers {to, business_name, record_kind,
 -- record_id, record_name, subject, text, sender_verified} or {refused: stale | invalid | business_closed | gone |
@@ -1058,7 +1100,8 @@ begin
             v_subject, v_text, v_attachments, v_aligned, v_at);
     if v_route.kind = 'reply' then
       -- owner (783) א: the reply also goes to the person's own mailbox (its own exception block; counted when nobody)
-      perform app.email_reply_forward_queue(v_route.organization_id, v_message, v_route.job_id);
+      perform app.email_reply_forward_queue(v_route.organization_id, v_message, v_route.job_id,
+                                            encode(sha256(convert_to(substr(v_local, 7), 'UTF8')), 'hex'));
     end if;
     return jsonb_build_object('status', 'stored');
   exception when others then

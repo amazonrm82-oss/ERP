@@ -45,7 +45,9 @@ const REVIEWED_MD5: Record<string, string> = {
   // owner (783) א (_email_reply_to_ours.sql, was 4d72b308…): 021275's body plus one block after an email (never a refusal):
   // the person whose active-member sign-in address the core answered as reply_to, and app.email_reply_token_mint for this job
   // and lease, answered as reply_local_part; the core is unchanged; the 60 s setting kept. Needs a fresh independent review.
-  "email_job_compose(uuid,uuid,text)": "d5570cee01a2ddf306599129e4d95e63",
+  // The lane's review (was d5570cee…): the person is the job's reply_to_user_id first; the address match only as the
+  // fallback and only when exactly one active member holds the address.
+  "email_job_compose(uuid,uuid,text)": "0cc66003e84aa37c486b8c518f85554a",
   // RVW-105, owner (399) א (_org_deletion_messages_wait.sql): one block before the writable check, a business in ADM-03's
   // deletion wait answers 'paused' (tried again, count given back) instead of 'not_writable'; every other line 021299's body.
   // Reviewed before merge (independent review of the RVW-105 fix, 021300); the weekly review of 19 November 2026
@@ -278,12 +280,13 @@ describe("the email composer (EML-01, Resend)", () => {
       ),
     ).toBe(1);
     expect(await asAdmin(async (q) => (await q<{ p: string }>("select payload::text as p from app.jobs where id = $1", [job.id])).rows[0].p)).not.toContain(local.slice(6));
-    // a second compose on the same lease is refused (stale) and mints nothing more
+    // a second compose on the same lease is refused (stale) and mints nothing more; the public helper never replaces the token
     expect(await compose(job)).toEqual({ refused: "stale" });
+    expect(await asService(async (q) => (await q<{ r: Answer }>("select public.email_reply_token_issue($1, $2) as r", [job.id, job.lease])).rows[0].r)).toEqual({ refused: "lease" });
     expect(await asAdmin((q) => q("select 1 from app.email_reply_tokens where job_id = $1", [job.id]).then((r) => r.rowCount))).toBe(1);
   });
 
-  it("owner (783) א: a refusal mints no reply token, and an email with no reply-to keeps its token without a person", async () => {
+  it("owner (783) א: a refusal mints no reply token, and an email with no reply-to still keeps its sender as the token's person", async () => {
     const t = await template(org, { type: "requested_document", body: "שלום {שם פרטי}" });
     const gone = await insertLead(owner.id, org, { full_name: "בלי", email: "gone783@example.test", owner_id: owner.id });
     const refused = await prepared(org, { channel: "email", message_type: "requested_document", template_id: t, lead_id: gone });
@@ -295,7 +298,8 @@ describe("the email composer (EML-01, Resend)", () => {
     const job = await prepared(org, { channel: "email", message_type: "requested_document", template_id: t, lead_id: lead, reply_to_user_id: leaver.id });
     await asAdmin((q) => q("update public.memberships set status = 'suspended' where organization_id = $1 and user_id = $2", [org, leaver.id]));
     expect(await compose(job)).toMatchObject({ reply_to: null, reply_local_part: expect.stringMatching(/^reply\+[0-9a-f]{32}$/) });
-    expect(await asAdmin((q) => q("select 1 from app.email_reply_tokens where job_id = $1 and forward_user_id is null", [job.id]).then((r) => r.rowCount))).toBe(1);
+    // the card's sender is kept as the token's person (the forward judges them again: suspended = the record's owner instead)
+    expect(await asAdmin((q) => q("select 1 from app.email_reply_tokens where job_id = $1 and forward_user_id = $2", [job.id, leaver.id]).then((r) => r.rowCount))).toBe(1);
   });
 
   it("has no reply-to once the sender is no longer an active member", async () => {
@@ -520,6 +524,12 @@ describe("the email composer (EML-01, Resend)", () => {
     );
     job = await prepared(org, { channel: "email", message_type: "requested_document", template_id: t, contact_id: c, deal_id: deal, automation_id: RULE });
     expect(await compose(job)).toMatchObject({ to: "rule-contact@example.test", reply_to: ownerEmail });
+    // owner (783) א: no reply_to_user_id: the token's person is the one active member holding the answered address, and the deal
+    expect(
+      await asAdmin(async (q) =>
+        (await q<{ n: number }>("select count(*)::int as n from app.email_reply_tokens where job_id = $1 and forward_user_id = $2 and deal_id = $3", [job.id, owner.id, deal])).rows[0].n,
+      ),
+    ).toBe(1);
 
     // no owner, or an owner who is no longer an active member: no reply-to
     const unowned = await insertLead(owner.id, org, { full_name: "אין", email: "none@example.test" });
