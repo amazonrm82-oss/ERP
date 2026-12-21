@@ -10,7 +10,7 @@ import { NumberingProgress } from "@/features/computed-fields/components/numberi
 import { getNumberingRuns } from "@/features/computed-fields/numbering-server";
 import type { NumberingRun } from "@/features/computed-fields/numbering";
 import { CreateFieldForm, FieldList } from "@/features/custom-fields/components/field-editor";
-import { getFieldUsage, listFieldDefinitions } from "@/features/custom-fields/queries";
+import { getAiFieldValues, getFieldUsage, listFieldDefinitions } from "@/features/custom-fields/queries";
 import { FIELD_OBJECT_LABELS, FIELD_OBJECTS, type FieldObject } from "@/features/custom-fields/types";
 import { isAdminRole } from "@/features/settings/permissions";
 import { getOrgContext } from "@/features/shell/queries";
@@ -42,6 +42,8 @@ export default async function FieldsSettingsPage({ params, searchParams }: Props
   ]);
   // FLD-12 (540) ב: the background numbering of existing records, for owners and admins
   const numbering = isAdminRole(role) && fields.some((field) => field.type === "autonumber") ? await getNumberingRuns(orgId) : new Map<string, NumberingRun>();
+  // owner (815) ב: the values an AI step wrote into a sensitive field, counted for owners and admins (also read-only)
+  const aiValues = isAdminRole(role) ? await getAiFieldValues(orgId, objectType, fields) : {};
   const runs = fields.flatMap((field) => {
     const run = numbering.get(field.id);
     return run ? [{ label: field.label, run }] : [];
@@ -73,7 +75,7 @@ export default async function FieldsSettingsPage({ params, searchParams }: Props
         {fields.length === 0 ? (
           <EmptyState icon={<PencilIcon />} title="עוד אין שדות" description="שדה חדש מוסיפים בטופס שלמטה." />
         ) : (
-          <FieldList orgId={orgId} objectType={objectType} fields={fields} builtins={builtins} editable={editable} hideWarnings={hideWarnings} usage={usage} />
+          <FieldList orgId={orgId} objectType={objectType} fields={fields} builtins={builtins} editable={editable} hideWarnings={hideWarnings} usage={usage} aiValues={aiValues} />
         )}
       </Card>
 

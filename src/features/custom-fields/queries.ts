@@ -11,6 +11,7 @@ import { isComputedType, parseComputedConfig, withRollupFormat } from "@/feature
 
 import { parseCondition } from "./conditions";
 import { parseOptionColors } from "./status-colors";
+import { parseAiValuesCount, type AiFieldValues } from "./ai-values";
 import { parseFieldUsage } from "./usage";
 import { isFieldType, isLinkTarget, type FieldDefinition, type FieldObject } from "./types";
 import { serverLog } from "@/lib/log-server";
@@ -95,4 +96,28 @@ export async function getFieldUsage(orgId: string, objectType: FieldObject): Pro
     return null;
   }
   return parseFieldUsage(data);
+}
+
+/**
+ * Owner (815) ב: how many values an AI step wrote into each sensitive field of the list (lead, contact and deal fields
+ * only; AI steps write nothing else), for owners and admins. Counts only; a field that fails to read is left out (one
+ * redacted line), so the page never breaks.
+ */
+export async function getAiFieldValues(orgId: string, objectType: FieldObject, fields: FieldDefinition[]): Promise<Record<string, AiFieldValues>> {
+  if (objectType === "company") return {};
+  const sensitive = fields.filter((field) => field.privacyClass === "sensitive");
+  if (sensitive.length === 0) return {};
+  const supabase = await createClient();
+  const answers = await Promise.all(
+    sensitive.map(async (field) => {
+      const { data, error } = await supabase.rpc("ai_field_values_count", { p_org: orgId, p_field: field.id });
+      if (error) {
+        await serverLog("error", "custom_fields.ai_values_read_failed", { org_id: orgId, code: error.code });
+        return null;
+      }
+      const values = parseAiValuesCount(data);
+      return values ? ([field.id, values] as const) : null;
+    }),
+  );
+  return Object.fromEntries(answers.filter((answer) => answer !== null));
 }
