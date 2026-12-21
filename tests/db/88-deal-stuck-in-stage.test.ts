@@ -509,6 +509,8 @@ const RERUN = [
   migrationFile("_email_reply_to_ours_validate.sql"),
   // EML-06 redefines the email composer last (the sending person's signature)
   migrationFile("_email_signature.sql"),
+  // EML-06 redefines the card's email list last (a scheduled email)
+  migrationFile("_email_scheduled_send.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

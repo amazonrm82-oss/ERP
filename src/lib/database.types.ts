@@ -6211,6 +6211,12 @@ export type Database = {
         Returns: Json;
       };
       record_email_queue: { Args: { p_org: string; p_kind: string; p_record: string }; Returns: Json };
+      // EML-06: a card email at a chosen time (invoker over record_email_send) and the cancel of a scheduled one (definer)
+      record_email_send_at: {
+        Args: { p_org: string; p_kind: string; p_record: string; p_template: string; p_send_at: string; p_files?: string[]; p_library_items?: string[] };
+        Returns: Json;
+      };
+      record_email_cancel: { Args: { p_org: string; p_job: string }; Returns: Json };
       // SMS-02: an SMS from the record card (the person's call, invoker) and the card's list of them (definer, readers)
       record_sms_send: { Args: { p_org: string; p_kind: string; p_record: string; p_template: string }; Returns: Json };
       record_sms_queue: { Args: { p_org: string; p_kind: string; p_record: string }; Returns: Json };

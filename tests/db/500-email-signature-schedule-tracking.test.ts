@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { addMember, asAdmin, asService, asUser, closePool, createOrg, createUser, insertLead } from "./helpers";
+import { addMember, asAdmin, asService, asUser, closePool, createOrg, createUser, insertLead, pgError } from "./helpers";
 
 // EML-06: the person's signature (part one), scheduled card emails (part two) and open and click counts (part three)
 const KEY = "test-consent-key";
@@ -109,5 +109,98 @@ describe("EML-06: the sending person's signature", () => {
     expect(lines.indexOf("נועה")).toBeGreaterThan(0);
     expect(lines.indexOf("נועה")).toBeLessThan(lines.findIndex((l) => l.startsWith("להסרה מרשימת התפוצה")));
     expect(text).not.toContain(String.fromCharCode(1));
+  });
+});
+
+describe("EML-06: a card email at a chosen time", () => {
+  let owner: { id: string }, member: { id: string }, other: { id: string }, viewer: { id: string }, outsider: { id: string };
+  let org: string, lead: string, t: string;
+  const later = "date_trunc('hour', now()) + interval '3 hours'";
+
+  const sendAt = (user: string, at: string, record = lead) =>
+    asUser(user, async (q) => (await q<{ r: Answer }>(`select public.record_email_send_at($1, 'lead', $2, $3, ${at}) as r`, [org, record, t])).rows[0].r);
+  const queue = (user: string) =>
+    asUser(user, async (q) => (await q<{ r: Answer[] }>("select public.record_email_queue($1, 'lead', $2) as r", [org, lead])).rows[0].r);
+  const cancel = (user: string, job: string) =>
+    asUser(user, async (q) => (await q<{ r: Answer }>("select public.record_email_cancel($1, $2) as r", [org, job])).rows[0].r);
+  const jobsOf = () => asAdmin(async (q) => (await q<{ n: string }>("select count(*)::text as n from app.jobs where organization_id = $1", [org])).rows[0].n);
+
+  beforeAll(async () => {
+    owner = await createUser("esched-owner");
+    org = await createOrg(owner.id, "עסק התזמון");
+    member = await addMember(org, owner.id, "member", "esched-member");
+    other = await addMember(org, owner.id, "member", "esched-other");
+    viewer = await addMember(org, owner.id, "viewer", "esched-viewer");
+    outsider = await createUser("esched-outsider");
+    await createOrg(outsider.id, "עסק זר");
+    lead = await insertLead(member.id, org, { full_name: "רון לוי", email: "ron-s@example.test", owner_id: member.id });
+    t = await template(org, { type: "requested_document", body: "שלום {שם פרטי}" });
+  });
+
+  it("queues the card's email for the chosen time; nobody claims it before then", async () => {
+    const answer = await sendAt(member.id, later);
+    expect(answer.job_id).toBeTypeOf("string");
+    const row = await asAdmin(
+      async (q) => (await q<{ ok: boolean; s: boolean }>("select next_run_at = scheduled_at as ok, scheduled_at > now() as s from app.jobs where id = $1", [answer.job_id])).rows[0],
+    );
+    expect(row).toEqual({ ok: true, s: true });
+    const claimed = await asService(async (q) => (await q<{ r: Claimed[] }>("select public.claim_jobs(array['message.send'], 100) as r")).rows[0].r);
+    expect(claimed.map((c) => c.id)).not.toContain(answer.job_id);
+    const mine = (await queue(member.id)).find((e) => e.job_id === answer.job_id);
+    expect(mine).toMatchObject({ state: "scheduled", cancellable: true, reason: null });
+    expect(mine?.scheduled_at).toBeTypeOf("string");
+    // a colleague who reads the record sees it, but may not cancel it; an owner may
+    if ((await queue(other.id)).length > 0) expect((await queue(other.id)).find((e) => e.job_id === answer.job_id)?.cancellable).toBe(false);
+    expect((await queue(owner.id)).find((e) => e.job_id === answer.job_id)?.cancellable).toBe(true);
+  });
+
+  it("refuses a time in the past, off the 5-minute mark or beyond 30 days, and queues nothing then", async () => {
+    const before = await jobsOf();
+    for (const at of ["now() - interval '5 minutes'", `${later} + interval '2 minutes'`, `${later} + interval '30 seconds'`, `${later} + interval '32 days'`]) {
+      const e = await pgError(sendAt(member.id, at));
+      expect(e.hint, at).toBe("record_email:send_at");
+    }
+    expect(await jobsOf()).toBe(before);
+  });
+
+  it("moves only the caller's own email queued in the same transaction", async () => {
+    const answer = await sendAt(member.id, later);
+    // another transaction (even the sender's own): refused
+    const e = await pgError(asUser(member.id, (q) => q(`select app.record_email_schedule_job($1, $2, ${later} + interval '1 hour')`, [org, answer.job_id])));
+    expect(e.code).toBe("42501");
+    // a job of someone else, queued in this transaction by the owner's send
+    const e2 = await pgError(
+      asUser(owner.id, async (q) => {
+        const r = (await q<{ r: Answer }>("select public.record_email_send($1, 'lead', $2, $3) as r", [org, lead, t])).rows[0].r;
+        await q("select set_config('request.jwt.claims', json_build_object('sub', $1::text, 'role', 'authenticated')::text, true)", [member.id]);
+        await q(`select app.record_email_schedule_job($1, $2, ${later})`, [org, r.job_id]);
+      }),
+    );
+    expect(e2.code).toBe("42501");
+    // never public
+    const e3 = await pgError(asUser(member.id, (q) => q(`select public.record_email_schedule_job($1, $2, ${later})`, [org, answer.job_id])));
+    expect(e3.code).toBe("42883");
+  });
+
+  it("is cancelled by its sender or an owner while it waits, never by a colleague, a viewer or an outsider", async () => {
+    const answer = await sendAt(member.id, later);
+    const job = String(answer.job_id);
+    expect((await pgError(cancel(other.id, job))).code).toBe("42501");
+    expect((await pgError(cancel(viewer.id, job))).code).toBe("42501");
+    expect((await pgError(cancel(outsider.id, job))).code).toBe("42501");
+    expect(await cancel(member.id, job)).toEqual({ ok: true });
+    expect(await cancel(member.id, job)).toEqual({ ok: false, reason: "not_waiting" });
+    const row = await asAdmin(async (q) => (await q<{ status: string; last_error: string }>("select status, last_error from app.jobs where id = $1", [job])).rows[0]);
+    expect(row).toEqual({ status: "refused", last_error: "refused:scheduled_cancelled" });
+    expect((await queue(member.id)).find((e) => e.job_id === job)).toMatchObject({ state: "not_sent", reason: "cancelled", cancellable: false });
+    const audit = await asAdmin(
+      async (q) => (await q<{ n: string }>("select count(*)::text as n from public.audit_log where action = 'email_cancelled' and entity_id = $1 and changes ->> 'job_id' = $2", [lead, job])).rows[0].n,
+    );
+    expect(audit).toBe("1");
+    // the owner cancels another one; an email sent now (not scheduled) is not cancelled here
+    const second = await sendAt(member.id, later);
+    expect(await cancel(owner.id, String(second.job_id))).toEqual({ ok: true });
+    const now = await asUser(member.id, async (q) => (await q<{ r: Answer }>("select public.record_email_send($1, 'lead', $2, $3) as r", [org, lead, t])).rows[0].r);
+    expect((await pgError(cancel(member.id, String(now.job_id)))).code).toBe("42501");
   });
 });

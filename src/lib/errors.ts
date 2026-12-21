@@ -890,6 +890,8 @@ const LIMIT_MESSAGES: Record<string, string> = {
   "record_email:collection": "תבנית גבייה נשלחת רק על ידי מי שרושם תשלומים בעסק. בחרו תבנית אחרת.",
   "record_email:library": "אחד הקבצים מהספרייה כבר לא זמין לשליחה (כבוי, מחוץ לתוקף או הוחלף). רעננו את הדף ובחרו שוב.",
   "record_email:rate": "שלחתם הרבה אימיילים בשעה האחרונה. אפשר לשלוח עד 30 בשעה. נסו שוב מאוחר יותר.",
+  // EML-06: a scheduled send time (app.record_email_send_at_ok)
+  "record_email:send_at": "מועד השליחה לא תקין. בחרו מועד מאוחר יותר מעכשיו, בקפיצות של 5 דקות, עד 30 יום קדימה.",
   // SGN-01 (migration document_templates)
   "document_templates:max": "אפשר לשמור עד 50 תבניות מסמך. מחקו תבנית שלא בשימוש כדי להוסיף חדשה.",
   // LEGAL-2 (7): the health declaration is not released until PRV-05

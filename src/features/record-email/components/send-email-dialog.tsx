@@ -19,7 +19,11 @@ import { marketingEnvelopeMissing, marketingEnvelopeMissingText } from "@/featur
 import { MESSAGE_TYPE_LABELS } from "@/features/message-templates/templates";
 import type { MessageType } from "@/features/messaging/providers/types";
 
-import { sendRecordEmailAction } from "../actions";
+import { DateField } from "@/components/ui/date-picker";
+import { zoneDate } from "@/lib/format";
+
+import { cancelScheduledEmailAction, sendRecordEmailAction } from "../actions";
+import { addDays, nextScheduleTime, SCHEDULE_DAYS_AHEAD, scheduledAtText, scheduleSendIso, scheduleSendProblem, scheduleTimes } from "../schedule";
 import {
   emailPreview,
   fileSelectionProblem,
@@ -91,6 +95,14 @@ function SendEmailForm({ orgId, kind, recordId, address, templates: allTemplates
   const [pickedLibrary, setPickedLibrary] = useState<string[]>([]);
   const [failure, setFailure] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  // EML-06: a chosen send time, in the business's zone (the database judges it again)
+  const [now] = useState(() => new Date());
+  const today = zoneDate(now, timeZone);
+  const [scheduled, setScheduled] = useState(false);
+  const [day, setDay] = useState(() => (nextScheduleTime(now, timeZone) ? today : addDays(today, 1)));
+  const [time, setTime] = useState(() => nextScheduleTime(now, timeZone) ?? "09:00");
+  const sendAt = scheduled ? scheduleSendIso(day, time, timeZone) : null;
+  const scheduleProblem = scheduled ? scheduleSendProblem(sendAt, new Date(), timeZone) : null;
   const [pending, startTransition] = useTransition();
 
   const template = templates.find((t) => t.id === templateId) ?? null;
@@ -109,10 +121,10 @@ function SendEmailForm({ orgId, kind, recordId, address, templates: allTemplates
   }
 
   function send() {
-    if (!template || fileProblem || envelopeText) return;
+    if (!template || fileProblem || envelopeText || scheduleProblem) return;
     setFailure(null);
     startTransition(async () => {
-      const result = await sendRecordEmailAction(orgId, kind, recordId, template.id, picked, sentLibrary);
+      const result = await sendRecordEmailAction(orgId, kind, recordId, template.id, picked, sentLibrary, scheduled ? sendAt : null, timeZone);
       if (result.ok) setDone(result.message ?? "האימייל נכנס לתור השליחה.");
       else setFailure(result.message);
     });
@@ -233,10 +245,30 @@ function SendEmailForm({ orgId, kind, recordId, address, templates: allTemplates
         <FormError message={fileProblem} />
       </fieldset>
 
+      {template ? (
+        <fieldset className="space-y-2">
+          <legend className="sr-only">מועד השליחה</legend>
+          <Checkbox label="לתזמן את השליחה" hint={`אפשר לבחור מועד עד ${SCHEDULE_DAYS_AHEAD} יום קדימה.`} checked={scheduled} onChange={(event) => setScheduled(event.target.checked)} />
+          {scheduled ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <DateField label="יום" value={day} onChange={setDay} min={today} max={addDays(today, SCHEDULE_DAYS_AHEAD)} timeZone={timeZone} />
+              <SelectField label="שעה" value={time} onChange={(event) => setTime(event.target.value)}>
+                {scheduleTimes().map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </SelectField>
+            </div>
+          ) : null}
+          <FormError message={scheduleProblem} />
+        </fieldset>
+      ) : null}
+
       <FormError message={failure} />
       <div className="flex flex-wrap gap-2">
-        <Button onClick={send} loading={pending} disabled={!template || fileProblem !== null || envelopeText !== null}>
-          שליחה
+        <Button onClick={send} loading={pending} disabled={!template || fileProblem !== null || envelopeText !== null || scheduleProblem !== null}>
+          {scheduled ? "תזמון השליחה" : "שליחה"}
         </Button>
         <Button variant="secondary" onClick={onClose}>
           ביטול
@@ -260,11 +292,40 @@ function SendEmailForm({ orgId, kind, recordId, address, templates: allTemplates
                 {email.senderName ? <span className="text-ink-soft">{email.senderName}</span> : null}
                 {email.files > 0 ? <span className="text-ink-soft">{`${email.files} קבצים`}</span> : null}
                 <span className="font-medium text-ink">{queuedEmailStateText(email)}</span>
+                {email.scheduledAt && email.state === "scheduled" ? <span className="text-ink">{scheduledAtText(email.scheduledAt, timeZone)}</span> : null}
+                {email.cancellable ? <CancelScheduled orgId={orgId} kind={kind} recordId={recordId} jobId={email.jobId} /> : null}
               </li>
             ))}
           </ul>
         </section>
       ) : null}
     </div>
+  );
+}
+
+/** EML-06: cancels a scheduled email that still waits (its sender, or an owner or admin). */
+function CancelScheduled({ orgId, kind, recordId, jobId }: { orgId: string; kind: RecordEmailKind; recordId: string; jobId: string }) {
+  const [pending, startTransition] = useTransition();
+  const [message, setMessage] = useState<string | null>(null);
+  const [cancelled, setCancelled] = useState(false);
+  if (cancelled) return <span className="text-ink-soft">בוטל</span>;
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2">
+      <Button
+        variant="danger-ghost"
+        size="sm"
+        loading={pending}
+        onClick={() =>
+          startTransition(async () => {
+            const result = await cancelScheduledEmailAction(orgId, kind, recordId, jobId);
+            if (result.ok) setCancelled(true);
+            else setMessage(result.message);
+          })
+        }
+      >
+        ביטול השליחה
+      </Button>
+      {message ? <span className="text-danger">{message}</span> : null}
+    </span>
   );
 }

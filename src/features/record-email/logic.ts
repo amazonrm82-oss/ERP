@@ -112,12 +112,16 @@ export type QueuedEmail = {
   templateName: string | null;
   senderId: string | null;
   files: number;
-  state: "waiting" | "sent" | "not_sent";
-  reason: "consent" | "paused" | "unfilled" | "other" | null;
+  // EML-06: 'scheduled' = waits for the time its sender chose (scheduledAt)
+  state: "scheduled" | "waiting" | "sent" | "not_sent";
+  reason: "consent" | "paused" | "unfilled" | "cancelled" | "other" | null;
+  scheduledAt: string | null;
+  // whether the caller may still cancel it (its sender, or an owner or admin, while it waits)
+  cancellable: boolean;
 };
 
-const STATES = new Set(["waiting", "sent", "not_sent"]);
-const REASONS = new Set(["consent", "paused", "unfilled", "other"]);
+const STATES = new Set(["scheduled", "waiting", "sent", "not_sent"]);
+const REASONS = new Set(["consent", "paused", "unfilled", "cancelled", "other"]);
 
 /** Parses public.record_email_queue's answer; a malformed row is left out. */
 export function queuedEmails(data: unknown): QueuedEmail[] {
@@ -135,6 +139,8 @@ export function queuedEmails(data: unknown): QueuedEmail[] {
         files: typeof r.files === "number" ? r.files : 0,
         state: r.state as QueuedEmail["state"],
         reason: typeof r.reason === "string" && REASONS.has(r.reason) ? (r.reason as QueuedEmail["reason"]) : null,
+        scheduledAt: typeof r.scheduled_at === "string" && !Number.isNaN(Date.parse(r.scheduled_at)) ? r.scheduled_at : null,
+        cancellable: r.cancellable === true,
       },
     ];
   });
@@ -142,12 +148,15 @@ export function queuedEmails(data: unknown): QueuedEmail[] {
 
 /** One line per queued email: waiting (no provider yet, or paused), sent, or not sent and why in plain words. */
 export function queuedEmailStateText(email: Pick<QueuedEmail, "state" | "reason">): string {
+  // EML-06: the time itself is shown beside it (scheduledAtText)
+  if (email.state === "scheduled") return "מתוזמן";
   if (email.state === "waiting") return "ממתין לשליחה";
   if (email.state === "sent") return "נשלח";
   if (email.reason === "consent") return "לא נשלח: אין הסכמה לקבל הודעות שיווקיות באימייל, או שהכתובת חסומה";
   if (email.reason === "paused") return "לא נשלח: השליחה ללקוחות הייתה עצורה יותר מיממה";
   // EML-02 (15 November 2026): the composer refused it, a field of the template had no value (record_email_queue, 021279)
   if (email.reason === "unfilled") return UNFILLED_FIELD_TEXT;
+  if (email.reason === "cancelled") return "בוטל לפני השליחה";
   return "לא נשלח";
 }
 
@@ -166,6 +175,11 @@ export function replyPathText(repliesToSystem: boolean): string {
   return repliesToSystem
     ? "כשהלקוח עונה, התשובה חוזרת למערכת, נשמרת ברשומה ומועברת גם לאימייל שלכם."
     : "כשהלקוח עונה, התשובה מגיעה לאימייל שלכם.";
+}
+
+/** EML-06: what the dialog says after a scheduled email was queued (`when` = scheduledAtText's line). */
+export function scheduledMessage(when: string, repliesToSystem = false): string {
+  return `האימייל ${when.replace(/^מתוזמן/, "תוזמן")}. עד אז אפשר לבטל אותו ברשימת האימיילים שנשלחו מהכרטיס. אם המועד מחוץ לשעות השליחה של העסק, הוא יישלח כשהן ייפתחו. ${replyPathText(repliesToSystem)}`;
 }
 
 /** What the dialog says after the email was queued. */
