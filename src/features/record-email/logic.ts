@@ -114,7 +114,7 @@ export type QueuedEmail = {
   files: number;
   // EML-06: 'scheduled' = waits for the time its sender chose (scheduledAt)
   state: "scheduled" | "waiting" | "sent" | "not_sent";
-  reason: "consent" | "paused" | "unfilled" | "cancelled" | "other" | null;
+  reason: "consent" | "paused" | "unfilled" | "cancelled" | "sender_gone" | "signature_too_long" | "other" | null;
   scheduledAt: string | null;
   // whether the caller may still cancel it (its sender, or an owner or admin, while it waits)
   cancellable: boolean;
@@ -126,7 +126,7 @@ export type QueuedEmail = {
 };
 
 const STATES = new Set(["scheduled", "waiting", "sent", "not_sent"]);
-const REASONS = new Set(["consent", "paused", "unfilled", "cancelled", "other"]);
+const REASONS = new Set(["consent", "paused", "unfilled", "cancelled", "sender_gone", "signature_too_long", "other"]);
 
 const count = (value: unknown): number => (typeof value === "number" && Number.isInteger(value) && value > 0 ? value : 0);
 const time = (value: unknown): string | null => (typeof value === "string" && !Number.isNaN(Date.parse(value)) ? value : null);
@@ -169,6 +169,8 @@ export function queuedEmailStateText(email: Pick<QueuedEmail, "state" | "reason"
   // EML-02 (15 November 2026): the composer refused it, a field of the template had no value (record_email_queue, 021279)
   if (email.reason === "unfilled") return UNFILLED_FIELD_TEXT;
   if (email.reason === "cancelled") return "בוטל לפני השליחה";
+  if (email.reason === "sender_gone") return "לא נשלח: מי שתזמן את האימייל כבר לא פעיל בעסק";
+  if (email.reason === "signature_too_long") return "לא נשלח: החתימה שלכם ארוכה מדי לאימייל הזה. קצרו אותה בעמוד החשבון";
   return "לא נשלח";
 }
 

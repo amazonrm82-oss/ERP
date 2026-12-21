@@ -9,8 +9,7 @@
 -- server-only app.jobs.scheduled_at. Until then nobody claims it. Consent, the HEB-09 pause, sending hours, rates and caps
 -- are judged when its turn comes by the queue's own send check (public.job_message_may_send, unchanged); a time outside the
 -- business's sending hours waits for the next opening as any message does.
--- public.record_email_cancel (definer) cancels a scheduled card email while it still waits (queued or failed, never
--- running): by the person who sent it or an owner or admin (app.is_admin), an active member who is not a viewer
+-- public.record_email_cancel (definer) cancels a scheduled card email while it still waits (queued and never tried): by the person who sent it or an owner or admin (app.is_admin), an active member who is not a viewer
 -- (app.membership_role); the job ends refused 'refused:scheduled_cancelled' (no message row is written: the job never reached
 -- the provider), counted in app.job_cancel_counts and audited `email_cancelled` on the lead, or the contact for a deal's email
 -- (ids and the time only), so a privacy erasure of that person erases it with the rest of their history.
@@ -18,9 +17,8 @@
 -- 'cancelled'; every other line is 021279's (two exact one-place replacements).
 -- No destructive statement, no escaped code point; every statement is safe to run twice.
 
+-- app.jobs.scheduled_at is added by 021550 (the composer reads it); safe to run again here
 alter table app.jobs add column if not exists scheduled_at timestamptz;
-comment on column app.jobs.scheduled_at is
-  'EML-06: the time a person chose for a card email (server only; set once by app.record_email_schedule_job)';
 
 -- The time rule, the one place it is judged: after now, on a 5-minute mark (whole minute), no later than the end of the
 -- 30th day after today in the business's zone. = scheduleSendProblem() in src/features/record-email/schedule.ts.
@@ -113,7 +111,8 @@ begin
   if v_job.id is null or not ((v_job.payload ->> 'reply_to_user_id') = v_user::text or v_role in ('owner', 'admin')) then
     raise exception 'not permitted' using errcode = '42501', hint = 'record_email:not_found';
   end if;
-  if v_job.status not in ('queued', 'failed') then
+  -- review L6: only while it was never tried (a try may have reached the provider)
+  if v_job.status <> 'queued' or v_job.attempts <> 0 then
     return jsonb_build_object('ok', false, 'reason', case when v_job.status = 'done' then 'sent' else 'not_waiting' end);
   end if;
   update app.jobs j
@@ -174,7 +173,7 @@ begin
                       + coalesce(jsonb_array_length(j.payload -> 'library_file_ids'), 0),
              -- EML-06: a scheduled email, its time and whether the caller may still cancel it
              'scheduled_at', j.scheduled_at,
-             'cancellable', j.scheduled_at is not null and j.status in ('queued', 'failed')
+             'cancellable', j.scheduled_at is not null and j.status = 'queued' and j.attempts = 0
                             and ((j.payload ->> 'reply_to_user_id') = auth.uid()::text or app.is_admin(p_org)),
              'state', case when j.status = 'done' then 'sent'
                            when j.status = 'queued' and j.scheduled_at > now() then 'scheduled'
@@ -184,6 +183,10 @@ begin
                               case when j.last_error like 'refused:consent%' then 'consent'
                                    -- EML-06: cancelled by its sender or an owner or admin before it went
                                    when j.last_error = 'refused:scheduled_cancelled' then 'cancelled'
+                                   -- EML-06: the person who scheduled it is no longer an active member (021550)
+                                   when j.provider is null and j.provider_error_code = 'sender_gone' then 'sender_gone'
+                                   -- EML-06: too long only because of the sender's signature (021550)
+                                   when j.provider is null and j.provider_error_code = 'signature_too_long' then 'signature_too_long'
                                    -- EML-02 (15 November 2026): the composer found a field without a value
                                    when j.provider is null and j.provider_error_code = 'unfilled_field' then 'unfilled'
                                    when j.last_error = 'refused:pause_expired' then 'paused'

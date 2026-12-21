@@ -6223,6 +6223,7 @@ export type Database = {
       record_email_cancel: { Args: { p_org: string; p_job: string }; Returns: Json };
       // EML-06, owner (782) א: the open pixel and the click redirect (service_role only)
       email_track: { Args: { p_token: string; p_kind: string; p_ip_hash?: string }; Returns: Json };
+      email_tracking_of_person: { Args: { p_org: string; p_lead_ids: string[]; p_contact_ids: string[] }; Returns: Json };
       // SMS-02: an SMS from the record card (the person's call, invoker) and the card's list of them (definer, readers)
       record_sms_send: { Args: { p_org: string; p_kind: string; p_record: string; p_template: string }; Returns: Json };
       record_sms_queue: { Args: { p_org: string; p_kind: string; p_record: string }; Returns: Json };

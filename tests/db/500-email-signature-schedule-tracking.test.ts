@@ -89,10 +89,33 @@ describe("EML-06: the sending person's signature", () => {
     const gone = await prepared(org, { channel: "email", message_type: "requested_document", template_id: t, lead_id: lead, reply_to_user_id: member.id });
     expect((await compose(gone)).text).toBe("שלום רון\n\n");
     await asAdmin((q) => q("update public.memberships set status = 'active' where organization_id = $1 and user_id = $2", [org, member.id]));
-    // a service email of 1,990 characters plus the signature passes the 2,000 cap no more: too_long
+    // review L3: a service email of 1,990 characters plus the signature passes the 2,000 cap no more, only because of the
+    // signature: signature_too_long (the person can shorten it); the same email without a signature goes
     const long = await template(org, { type: "requested_document", body: "א".repeat(1990) });
     const over = await prepared(org, { channel: "email", message_type: "requested_document", template_id: long, lead_id: lead, reply_to_user_id: member.id });
-    expect(await compose(over)).toEqual({ refused: "too_long" });
+    expect(await compose(over)).toEqual({ refused: "signature_too_long" });
+    const unsigned = await prepared(org, { channel: "email", message_type: "requested_document", template_id: long, lead_id: lead, automation_id: long });
+    expect(String((await compose(unsigned)).text)).toHaveLength(1990);
+  });
+
+  it("is dropped from a service email when it holds an outside link; a marketing email keeps it (review L3)", async () => {
+    await asUser(member.id, (q) => q("update public.profiles set signature = $2 where id = $1", [member.id, "משה\nhttps://evil-site.co.il/x"]));
+    const lead = await insertLead(member.id, org, { full_name: "רון לוי", email: "ron-l3@example.test", owner_id: member.id });
+    const t = await template(org, { type: "requested_document", body: "שלום {שם פרטי}" });
+    const job = await prepared(org, { channel: "email", message_type: "requested_document", template_id: t, lead_id: lead, reply_to_user_id: member.id });
+    expect((await compose(job)).text).toBe("שלום רון");
+    // an email to the business's own site is not an outside link
+    await asAdmin((q) => q("update public.organizations set website = 'https://my-shop.co.il' where id = $1", [org]));
+    await asUser(member.id, (q) => q("update public.profiles set signature = $2 where id = $1", [member.id, "משה\nhttps://my-shop.co.il/about"]));
+    const ownSite = await prepared(org, { channel: "email", message_type: "requested_document", template_id: t, lead_id: lead, reply_to_user_id: member.id });
+    expect((await compose(ownSite)).text).toBe("שלום רון\n\nמשה\nhttps://my-shop.co.il/about");
+    await asUser(member.id, (q) => q("update public.profiles set signature = $2 where id = $1", [member.id, "משה\nhttps://evil-site.co.il/x"]));
+    await asAdmin(async (q) => {
+      await q("insert into public.consents (organization_id, lead_id, channel, state, source, method) values ($1, $2, 'email', 'granted', 'manual', 'בדיקה')", [org, lead]);
+    });
+    const m = await template(org, { type: "marketing", body: "מבצע {שם פרטי}" });
+    const mj = await prepared(org, { channel: "email", message_type: "marketing", template_id: m, lead_id: lead, reply_to_user_id: member.id });
+    expect(String((await compose(mj)).text)).toContain("https://evil-site.co.il/x");
   });
 
   it("stands before the marketing envelope's lines", async () => {
@@ -203,6 +226,37 @@ describe("EML-06: a card email at a chosen time", () => {
     const now = await asUser(member.id, async (q) => (await q<{ r: Answer }>("select public.record_email_send($1, 'lead', $2, $3) as r", [org, lead, t])).rows[0].r);
     expect((await pgError(cancel(member.id, String(now.job_id)))).code).toBe("42501");
   });
+
+  it("is cancelled only while it was never tried (review L6)", async () => {
+    const answer = await sendAt(member.id, later);
+    const job = String(answer.job_id);
+    await asAdmin((q) => q("update app.jobs set attempts = 1 where id = $1", [job]));
+    expect(await cancel(member.id, job)).toEqual({ ok: false, reason: "not_waiting" });
+    expect((await queue(member.id)).find((e) => e.job_id === job)).toMatchObject({ cancellable: false });
+    expect(await asAdmin(async (q) => (await q<{ s: string }>("select status as s from app.jobs where id = $1", [job])).rows[0].s)).toBe("queued");
+    await asAdmin((q) => q("update app.jobs set status = 'done' where id = $1", [job]));
+  });
+
+  it("is refused at its turn when the person who scheduled it is no longer an active member (review M2)", async () => {
+    const answer = await sendAt(member.id, later);
+    const job = String(answer.job_id);
+    await asAdmin((q) => q("update app.jobs set next_run_at = now() - interval '1 second' where id = $1", [job]));
+    const claimed = await claim(job);
+    await asAdmin((q) => q("update public.memberships set status = 'suspended' where organization_id = $1 and user_id = $2", [org, member.id]));
+    expect(await compose(claimed)).toEqual({ refused: "sender_gone" });
+    await asAdmin((q) => q("update public.memberships set status = 'active' where organization_id = $1 and user_id = $2", [org, member.id]));
+    // an email sent at once keeps the old rule: it goes, without the signature
+    const nowJob = await asUser(member.id, async (q) => (await q<{ r: Answer }>("select public.record_email_send($1, 'lead', $2, $3) as r", [org, lead, t])).rows[0].r);
+    const nowClaimed = await claim(String(nowJob.job_id));
+    await asAdmin((q) => q("update public.memberships set status = 'suspended' where organization_id = $1 and user_id = $2", [org, member.id]));
+    expect((await compose(nowClaimed)).to).toBe("ron-s@example.test");
+    await asAdmin((q) => q("update public.memberships set status = 'active' where organization_id = $1 and user_id = $2", [org, member.id]));
+    // the worker ends the refused job without a provider; the card names the reason
+    await asAdmin((q) =>
+      q("update app.jobs set status = 'dead', lease_id = null, locked_until = null, provider = null, provider_error_code = 'sender_gone', last_error = 'refused sender_gone' where id = $1", [job]),
+    );
+    expect((await queue(member.id)).find((e) => e.job_id === job)).toMatchObject({ state: "not_sent", reason: "sender_gone" });
+  });
 });
 
 describe("EML-06, owner (782) א: open and click counts, off by default", () => {
@@ -271,7 +325,10 @@ describe("EML-06, owner (782) א: open and click counts, off by default", () => 
     const kept = await asAdmin(async (q) => (await q<Record<string, unknown>>("select * from app.email_tracking_tokens where job_id = $1", [job.id])).rows);
     expect(kept).toHaveLength(1);
     expect(JSON.stringify(kept)).not.toContain(token);
-    expect(Object.keys(kept[0]).sort()).toEqual(["created_at", "job_id", "kind", "lease_id", "organization_id", "target_url", "token_sha256", "window_hits", "window_start"]);
+    expect(Object.keys(kept[0]).sort()).toEqual([
+      "contact_id", "created_at", "job_id", "kind", "lead_id", "lease_id", "organization_id", "target_url", "token_sha256", "window_hits", "window_start",
+    ]);
+    expect(kept[0]).toMatchObject({ lead_id: lead, contact_id: null });
     expect(await track(token, "open", "a".repeat(64))).toEqual({ status: "ok" });
     expect(await track(token, "open")).toEqual({ status: "ok" });
     // a token used as the other kind, or a wrong one: not found, nothing counted
@@ -280,7 +337,10 @@ describe("EML-06, owner (782) א: open and click counts, off by default", () => 
     expect(await track("../x", "open")).toEqual({ status: "not_found" });
     expect(await stats(job.id)).toEqual({ opens: 2, clicks: 0, org });
     const counted = await asAdmin(async (q) => (await q<Record<string, unknown>>("select * from app.email_tracking_stats where job_id = $1", [job.id])).rows[0]);
-    expect(Object.keys(counted).sort()).toEqual(["clicks", "first_click_at", "first_open_at", "job_id", "last_click_at", "last_open_at", "opens", "organization_id"]);
+    expect(Object.keys(counted).sort()).toEqual([
+      "clicks", "contact_id", "email_at", "first_click_at", "first_open_at", "job_id", "last_click_at", "last_open_at", "lead_id", "opens", "organization_id",
+    ]);
+    expect(counted).toMatchObject({ lead_id: lead, contact_id: null });
     // the card's list shows the counts to readers of the record; another business reads nothing of it
     const list = await asUser(member.id, async (q) => (await q<{ r: Answer[] }>("select public.record_email_queue($1, 'lead', $2) as r", [org, lead])).rows[0].r);
     expect(list.find((e) => e.job_id === job.id)).toMatchObject({ opens: 2, clicks: 0 });
@@ -295,34 +355,52 @@ describe("EML-06, owner (782) א: open and click counts, off by default", () => 
     await setSwitch(org, true);
   });
 
-  it("rewrites only an outside https link; a click answers only the stored target", async () => {
+  it("tracks only a card email; an automation's, a quote's or any other server email gets nothing (review M3)", async () => {
+    const auto = await prepared(org, { channel: "email", message_type: "requested_document", template_id: t, lead_id: lead, automation_id: t });
+    expect(await compose(auto)).not.toHaveProperty("tracking");
+    expect(await asAdmin(async (q) => (await q<{ r: boolean }>("select app.email_tracking_card_job($1::jsonb) as r", [
+      JSON.stringify({ channel: "email", message_type: "requested_document", lead_id: lead, reply_to_user_id: member.id, quote_id: lead }),
+    ])).rows[0].r)).toBe(false);
+    expect(await asAdmin(async (q) => (await q<{ r: boolean }>("select app.email_tracking_card_job($1::jsonb) as r", [
+      JSON.stringify({ channel: "email", message_type: "collection", contact_id: lead, reply_to_user_id: member.id, recurring_charge_id: lead }),
+    ])).rows[0].r)).toBe(false);
+    expect(await asAdmin(async (q) => (await q<{ n: string }>("select count(*)::text as n from app.email_tracking_tokens where job_id = $1", [auto.id])).rows[0].n)).toBe("0");
+  });
+
+  it("makes a click token only for the stored review link of a review request; never a card-update or payment page (review M1)", async () => {
     const job = await cardJob();
     await compose(job);
     const lease = await asAdmin(async (q) => (await q<{ l: string }>("select lease_id as l from app.jobs where id = $1", [job.id])).rows[0].l);
     // a second set for the same lease is never made
     expect(await asAdmin(async (q) => (await q<{ r: Answer | null }>("select app.email_tracking_mint($1, $2, $3, '[]'::jsonb) as r", [job.id, lease, SITE])).rows[0].r)).toBeNull();
-    const fresh = await cardJob();
-    const minted = await asAdmin(
-      async (q) =>
-        (
-          await q<{ r: { links: Record<string, string> } }>("select app.email_tracking_mint($1, $2, $3, $4::jsonb) as r", [
-            fresh.id,
-            fresh.lease,
-            SITE,
-            JSON.stringify(["https://g.page/r/review-me", `${SITE}/f/quote/abc`, `${SITE}/api/forms/unsub/abc`, "http://plain.example/x", "https://user@evil.example/x"]),
-          ])
-        ).rows[0].r,
+    await asAdmin((q) =>
+      q("insert into public.review_request_settings (organization_id, review_url) values ($1, 'https://g.page/r/review-me') on conflict (organization_id) do update set review_url = excluded.review_url", [org]),
     );
+    const outside = ["https://g.page/r/review-me", "https://pay.provider.example/card/update/abc", `${SITE}/f/quote/abc`, "https://shop.example/offer"];
+    const mint = async (job: Claimed) =>
+      asAdmin(async (q) => (await q<{ r: { open: string; links: Record<string, string> } }>("select app.email_tracking_mint($1, $2, $3, $4::jsonb) as r", [job.id, job.lease, SITE, JSON.stringify(outside)])).rows[0].r);
+    // not a review request: no click token at all, whatever the composer listed
+    expect((await mint(await cardJob())).links).toEqual({});
+    const review = await prepared(org, { channel: "email", message_type: "review_request", template_id: t, lead_id: lead, reply_to_user_id: member.id });
+    const minted = await mint(review);
     expect(Object.keys(minted.links)).toEqual(["https://g.page/r/review-me"]);
+    const targets = await asAdmin(async (q) => (await q<{ u: string }>("select target_url as u from app.email_tracking_tokens where target_url is not null")).rows.map((r) => r.u));
+    expect(targets.every((u) => u === "https://g.page/r/review-me")).toBe(true);
+    expect(targets).not.toContain("https://pay.provider.example/card/update/abc");
     const click = tokenOf(minted.links["https://g.page/r/review-me"]);
     expect(await track(click, "click", "b".repeat(64))).toEqual({ status: "ok", url: "https://g.page/r/review-me" });
     expect(await track(click, "open")).toEqual({ status: "not_found" });
-    expect(await stats(fresh.id)).toMatchObject({ opens: 0, clicks: 1 });
+    expect(await stats(review.id)).toMatchObject({ opens: 0, clicks: 1 });
     // the platform's outside-link switch: a click is not found and not counted
     await asAdmin((q) => q("insert into app.qr_external_blocks (organization_id, blocked, reason) values ($1, true, 'בדיקה') on conflict (organization_id) do update set blocked = true", [org]));
     expect(await track(click, "click")).toEqual({ status: "not_found" });
-    expect((await stats(fresh.id)).clicks).toBe(1);
+    expect((await stats(review.id)).clicks).toBe(1);
     await asAdmin((q) => q("update app.qr_external_blocks set blocked = false where organization_id = $1", [org]));
+    // older than 180 days: the click still goes to its target, uncounted; the pixel is not found (review L4)
+    await asAdmin((q) => q("update app.email_tracking_tokens set created_at = now() - interval '181 days' where job_id = $1", [review.id]));
+    expect(await track(click, "click")).toEqual({ status: "ok", url: "https://g.page/r/review-me" });
+    expect((await stats(review.id)).clicks).toBe(1);
+    expect(await track(tokenOf(minted.open), "open")).toEqual({ status: "not_found" });
   });
 
   it("limits 60 a token and 300 a sender in 10 minutes", async () => {
@@ -332,10 +410,60 @@ describe("EML-06, owner (782) א: open and click counts, off by default", () => 
     expect(await track(token, "open")).toEqual({ rate_limited: true });
     expect((await stats(job.id)).opens).toBe(60);
     const sender = "c".repeat(64);
-    await asAdmin((q) => q("insert into app.email_tracking_counts (bucket, window_start, hits) values (((hashtextextended('email-track:' || $1, 0) % 4096) + 4096) % 4096, now(), 300) on conflict (bucket) do update set window_start = now(), hits = 300", [sender]));
+    // review L2: the sender's bucket is scoped per business
+    const fill = (o: string) =>
+      asAdmin((q) =>
+        q(
+          "insert into app.email_tracking_counts (bucket, window_start, hits) values (((hashtextextended('email-track:' || $1 || ':' || $2, 0) % 4096) + 4096) % 4096, now(), 300) on conflict (bucket) do update set window_start = now(), hits = 300",
+          [o, sender],
+        ),
+      );
+    await asAdmin((q) => q("update app.email_tracking_counts set hits = 0"));
+    await fill(orgB);
     const other = await cardJob();
     const otherToken = tokenOf((((await compose(other)).tracking) as { open: string }).open);
+    expect(await track(otherToken, "open", sender)).toEqual({ status: "ok" });
+    await fill(org);
     expect(await track(otherToken, "open", sender)).toEqual({ rate_limited: true });
+  });
+
+  it("gives the person export the counts of the person's emails, to owners and admins only (review M3)", async () => {
+    const job = await cardJob();
+    await track(tokenOf((((await compose(job)).tracking) as { open: string }).open), "open");
+    const read = (user: string, o = org) =>
+      asUser(user, async (q) => (await q<{ r: Answer[] }>("select public.email_tracking_of_person($1, $2::uuid[], '{}'::uuid[]) as r", [o, [lead]])).rows[0].r);
+    const rows = await read(owner.id);
+    expect(rows.length).toBeGreaterThan(0);
+    expect(Object.keys(rows[0]).sort()).toEqual(["clicks", "contact_id", "email_at", "first_click_at", "first_open_at", "last_click_at", "last_open_at", "lead_id", "opens"]);
+    expect(JSON.stringify(rows)).not.toMatch(/[0-9a-f]{64}/);
+    expect(await read(member.id)).toEqual([]);
+    expect(await read(ownerB.id)).toEqual([]);
+    expect(await read(ownerB.id, orgB)).toEqual([]);
+  });
+
+  it("removes tokens and counts 13 months after the email, and with the person's lead (review M3)", async () => {
+    const job = await cardJob();
+    await track(tokenOf((((await compose(job)).tracking) as { open: string }).open), "open");
+    const fresh = await cardJob();
+    await track(tokenOf((((await compose(fresh)).tracking) as { open: string }).open), "open");
+    await asAdmin(async (q) => {
+      await q("update app.email_tracking_tokens set created_at = now() - interval '14 months' where job_id = $1", [job.id]);
+      await q("update app.email_tracking_stats set email_at = now() - interval '14 months' where job_id = $1", [job.id]);
+    });
+    expect(await asAdmin(async (q) => (await q<{ n: number }>("select app.run_email_tracking_purge() as n")).rows[0].n)).toBeGreaterThanOrEqual(2);
+    const left = (j: string) =>
+      asAdmin(async (q) =>
+        (await q<{ n: string }>("select ((select count(*) from app.email_tracking_tokens where job_id = $1) + (select count(*) from app.email_tracking_stats where job_id = $1))::text as n", [j])).rows[0].n,
+      );
+    expect(await left(job.id)).toBe("0");
+    expect(await left(fresh.id)).toBe("2");
+    // purging the lead takes its tokens and counts with it
+    const gone = await insertLead(member.id, org, { full_name: "דנה", email: "dana-t@example.test", owner_id: member.id });
+    const goneJob = await prepared(org, { channel: "email", message_type: "requested_document", template_id: t, lead_id: gone, reply_to_user_id: member.id });
+    await track(tokenOf((((await compose(goneJob)).tracking) as { open: string }).open), "open");
+    expect(await left(goneJob.id)).toBe("2");
+    await asAdmin((q) => q("delete from public.leads where id = $1", [gone]));
+    expect(await left(goneJob.id)).toBe("0");
   });
 
   it("is for the service role only; no client reads a token or a count", async () => {

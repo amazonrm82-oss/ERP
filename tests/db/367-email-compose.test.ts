@@ -76,8 +76,12 @@ const REVIEWED_MD5: Record<string, string> = {
   // declarations (v_signature, v_sig_mark), the sending person's signature read through app.email_signature_text only while
   // v_sender_active (never an automation's email), its mark after the template's text before the envelope, and the mark
   // replaced by the signature after both fills (so app.message_filled_problem judges it). Rechecked by a diff of the bodies
-  // (5 places, nothing else). Needs a fresh independent review.
-  "app.email_compose_core(uuid,uuid,text)": "b92904281956bfdcfa468695cd46064e",
+  // (5 places, nothing else). Review of 21 December 2026 (L3, M2), was b9290428…: for a service type the signature is
+  // dropped when app.message_external_link finds an outside link in it (marketing keeps it); a too_long that the text without
+  // the signature passes becomes `signature_too_long`; a SCHEDULED card email (app.jobs.scheduled_at set) whose sender is no
+  // longer an active non-viewer member is refused `sender_gone`, final (an email sent at once keeps 021531's rule).
+  // Rechecked by a diff of the bodies. Needs a fresh independent review.
+  "app.email_compose_core(uuid,uuid,text)": "ab091009653a30a0b9d3117870b3bebe",
   "app.email_usage_give_back(uuid)": "c952eaea4bb85cf196cf49280e8b7816",
   "email_quota_return(uuid,uuid)": "9a75bbbe4baa464daf175f376f2be501",
 };
