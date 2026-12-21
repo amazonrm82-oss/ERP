@@ -1328,6 +1328,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_report_jit_off.sql",
       // RVW-154 (א) redefines app.merge_pick_check() of _lead_company_price_list.sql last (a lead's branch is a pick)
       "_merge_branch_pick.sql",
+      // RVW-154 (ב) redefines app.automation_wait_end() of _automation_wait_rejudge.sql and its end reason check last
+      "_merge_moves_waits.sql",
+      "_merge_moves_waits_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

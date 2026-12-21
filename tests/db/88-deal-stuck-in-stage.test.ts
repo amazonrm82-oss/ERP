@@ -536,6 +536,9 @@ const RERUN = [
   migrationFile("_report_jit_off.sql"),
   // RVW-154 (א) redefines app.merge_pick_check() last
   migrationFile("_merge_branch_pick.sql"),
+  // RVW-154 (ב) redefines app.automation_wait_end() and its end reason check last
+  migrationFile("_merge_moves_waits.sql"),
+  migrationFile("_merge_moves_waits_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
