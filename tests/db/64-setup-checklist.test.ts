@@ -1295,6 +1295,10 @@ describe("setup checklist and sample data (USR-04)", () => {
       // public.email_reply_token_issue() last (our Reply-To and the forward of a reply); its foreign keys are validated after it
       "_email_reply_to_ours.sql",
       "_email_reply_to_ours_validate.sql",
+      // owner (784) א redefines public.email_inbound() last (inbound email attachments kept as record files); its checks on
+      // email_messages are validated after it
+      "_inbound_email_attachments.sql",
+      "_inbound_email_attachments_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

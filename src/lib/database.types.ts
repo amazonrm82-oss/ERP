@@ -3789,8 +3789,12 @@ export type EmailMessageRow = {
   subject: string | null;
   // plain text (HTML stripped), never drawn as HTML
   body: string | null;
-  // attachments are not stored, only counted
+  // how many attachments the email carried
   attachment_count: number;
+  // owner (784) א: the attachments kept as record files, in order (server only; a removed file's id may stay)
+  attachment_file_ids: string[];
+  // owner (784) א: the ones not kept, by code (server only)
+  attachments_not_stored: Json;
   // the provider proved the From address (DMARC-aligned); server only
   sender_verified: boolean;
   occurred_at: string;
@@ -5807,6 +5811,8 @@ export type Database = {
       whatsapp_inbound_rate_take: { Args: { p_phone_number_id: string; p_n: number }; Returns: Json };
       email_inbound: { Args: { p_provider: string; p_local_part: string; p_email: Json; p_sender_aligned: boolean }; Returns: Json };
       email_inbound_rate_take: { Args: { p_local_part: string }; Returns: Json };
+      // owner (784) א: the inbound email webhook records one uploaded attachment (service_role)
+      email_attachment_record: { Args: { p_attachment: string; p_outcome: string; p_code?: string | null }; Returns: Json };
       email_reply_token_issue: { Args: { p_job: string; p_lease: string }; Returns: Json };
       // owner (783) א: the OPS-04 worker's composer for email.forward (service_role, the live lease)
       email_forward_compose: { Args: { p_job: string; p_lease: string }; Returns: Json };

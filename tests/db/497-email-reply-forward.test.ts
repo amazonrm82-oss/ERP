@@ -21,7 +21,9 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.email_reply_forward_queue(p_org uuid, p_message uuid, p_job uuid, p_token_sha256 text)": "1c800d31df2c938a4bb5f2dcb4686866",
   "app.email_reply_token_mint(p_job uuid, p_lease uuid, p_forward_user uuid)": "e3101086e0e8607268814d6da64a6d52",
   "public.email_forward_compose(p_job uuid, p_lease uuid)": "08d1230b930eb6517f0daec6868bfb6e",
-  "public.email_inbound(p_provider text, p_local_part text, p_email jsonb, p_sender_aligned boolean)": "de7534d1893aeedba28cdf64cf64beef",
+  // _inbound_email_attachments.sql (021550, owner (784) א): 021548's body plus the first BCC entry kept and one call of
+  // app.email_attachments_note after the email is stored (`uploads` answered when not empty); test 501 pins the new functions
+  "public.email_inbound(p_provider text, p_local_part text, p_email jsonb, p_sender_aligned boolean)": "7bbbc372ee480200dbe6c60903169683",
   "public.email_reply_token_issue(p_job uuid, p_lease uuid)": "f6f4c9ecaaf1e55ee614b2ec64012e68",
 };
 

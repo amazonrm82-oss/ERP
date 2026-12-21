@@ -42,6 +42,8 @@ export type TimelineItem = {
   shareNote: boolean;
   // SGN-05 (536) א: a link the entry carries (the signed document on its record's card)
   link?: { href: string; label: string } | null;
+  // owner (784) א: an inbound email's attachments kept as files of the record (drawn like a note's files)
+  files?: Array<{ id: string; name: string; mimeType: string; sizeBytes: number; versions: number }> | null;
 };
 
 const TYPE_LABELS: Record<string, string> = {

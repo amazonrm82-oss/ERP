@@ -21,6 +21,11 @@ const authResult = z.enum(["pass", "fail", "softfail", "neutral", "none", "tempe
 const auth = z
   .object({ spf: authResult, dkim: authResult, dmarc: authResult, aligned: z.boolean().default(false) })
   .default({ spf: "none", dkim: "none", dmarc: "none", aligned: false });
+const attachment = z.object({
+  filename: z.string().max(1000).nullish(),
+  content_type: z.string().max(200).nullish(),
+  content: z.string().max(1_400_000).regex(/^[A-Za-z0-9+/]*={0,2}$/),
+});
 const list = z.array(z.string().max(320)).max(100).default([]);
 const payload = z.object({
   id: z.string().regex(/^[!-~]{1,200}$/),
@@ -33,7 +38,8 @@ const payload = z.object({
   text: z.string().max(1_000_000).nullish(),
   html: z.string().max(1_000_000).nullish(),
   date: z.string().max(64).nullish(),
-  attachments: z.number().int().min(0).max(10_000).default(0),
+  // a count only, or (owner (784) א) the files themselves: name, declared type and the bytes as base64 (inside the 1 MB body)
+  attachments: z.union([z.number().int().min(0).max(10_000), z.array(attachment).max(50)]).default(0),
   auth,
 });
 
@@ -65,7 +71,14 @@ export function createFakeInboundEmailProvider(options: { secret?: string }): In
         text: p.text ?? null,
         html: p.html ?? null,
         date: p.date ?? null,
-        attachments: p.attachments,
+        attachments: typeof p.attachments === "number" ? p.attachments : p.attachments.length,
+        attachmentFiles:
+          typeof p.attachments === "number"
+            ? []
+            : p.attachments.map((a) => {
+                const bytes = new Uint8Array(Buffer.from(a.content, "base64"));
+                return { filename: a.filename ?? null, contentType: a.content_type ?? null, size: bytes.byteLength, read: async () => bytes };
+              }),
         // aligned only together with a DMARC pass, whatever else the payload claims
         auth: { spf: p.auth.spf, dkim: p.auth.dkim, dmarc: p.auth.dmarc, aligned: p.auth.aligned && p.auth.dmarc === "pass" },
       };

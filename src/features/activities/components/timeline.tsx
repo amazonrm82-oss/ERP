@@ -171,9 +171,10 @@ export async function Timeline({ orgId, subject, canWrite, filter: filterParam, 
                     {item.link.label}
                   </a>
                 ) : null}
-                {noteFiles.get(item.id)?.length ? (
+                {(noteFiles.get(item.id) ?? item.files)?.length ? (
+                  // REC-07 a note's files; owner (784) א an inbound email's kept attachments
                   <ul className="mt-1.5 flex flex-wrap gap-2" aria-label="קבצים מצורפים">
-                    {noteFiles.get(item.id)!.map((file) => {
+                    {(noteFiles.get(item.id) ?? item.files)!.map((file) => {
                       const viewable = opensInBrowser(file.mimeType);
                       return (
                         <li key={file.id}>

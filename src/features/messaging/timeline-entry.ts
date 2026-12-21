@@ -246,24 +246,73 @@ export function whatsappEntryText(message: MessageEntryInput, content: WhatsAppE
 }
 
 /** CAP-14 / EML-04: the kept subject and plain text of an inbound email (public.email_messages). */
-export type EmailEntryContent = { subject: string | null; body: string | null; attachmentCount: number; senderVerified?: boolean };
+export type EmailEntryContent = {
+  subject: string | null;
+  body: string | null;
+  attachmentCount: number;
+  senderVerified?: boolean;
+  // owner (784) א: how many of its attachments are kept as files of the record now, and why others were not kept
+  storedFiles?: number;
+  notStored?: Record<string, number> | null;
+};
 
 /** EML-04 / CAP-14: shown under an inbound email whose From address the provider did not prove (DMARC) */
 export const UNVERIFIED_SENDER_TEXT = "שולח לא מאומת";
 
+/** owner (784) א: why an attachment was not kept (the codes of app.email_attachments.code). */
+export const EMAIL_ATTACHMENT_NOT_STORED: Record<string, string> = {
+  too_many: "יותר מ-10 קבצים באימייל אחד",
+  type: "סוג הקובץ לא נתמך",
+  size: "הקובץ ריק או גדול מ-25MB",
+  daily_limit: "הגעתם למכסת הקבצים היומית",
+  quota: "נגמר נפח האחסון של החבילה",
+  record_gone: "הרשומה בסל המחזור",
+  feature_off: "קליטת אימייל לא כלולה בחבילה",
+  provider: "הקובץ לא התקבל מספק האימייל",
+  unavailable: "הקובץ לא התקבל מספק האימייל",
+  expired: "הקובץ לא נשמר בזמן",
+};
+
+/** owner (784) א: the stored {code: count} of email_messages.attachments_not_stored, numbers only. */
+export function notStoredCounts(value: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return out;
+  for (const [code, n] of Object.entries(value)) if (typeof n === "number" && Number.isInteger(n) && n > 0) out[code] = n;
+  return out;
+}
+
+/** owner (784) א: the attachment lines of an inbound email: how many are kept, why others were not; null when none came. */
+export function emailAttachmentLines(content: EmailEntryContent): string[] {
+  if (content.attachmentCount <= 0) return [];
+  const stored = Math.max(0, content.storedFiles ?? 0);
+  const codes = Object.entries(content.notStored ?? {}).filter(([, n]) => typeof n === "number" && n > 0);
+  const notStored = codes.reduce((sum, [, n]) => sum + n, 0);
+  const lines: string[] = [];
+  if (stored > 0) lines.push(`קבצים מצורפים: ${stored}`);
+  if (notStored > 0) {
+    const reasons = [...new Set(codes.map(([code]) => EMAIL_ATTACHMENT_NOT_STORED[code] ?? "סיבה לא ידועה"))].join(", ");
+    lines.push(notStored === 1 ? `(קובץ אחד לא נשמר: ${reasons})` : `(${notStored} קבצים לא נשמרו: ${reasons})`);
+  }
+  const rest = content.attachmentCount - stored - notStored;
+  if (rest > 0) {
+    if (stored === 0 && notStored === 0) {
+      lines.push(rest === 1 ? "(קובץ מצורף אחד לא נשמר במערכת)" : `(${rest} קבצים מצורפים לא נשמרו במערכת)`);
+    } else {
+      lines.push(rest === 1 ? "(עוד קובץ אחד לא זמין)" : `(עוד ${rest} קבצים לא זמינים)`);
+    }
+  }
+  return lines;
+}
+
 /**
- * The entry's line for an email: the subject, the plain text and how many attachments came (they are not kept), then the
- * delivery status of an outbound one; without kept content, the status line as before.
+ * The entry's line for an email: the subject, the plain text and its attachments (owner (784) א: the kept ones are record
+ * files, linked under the entry), then the delivery status of an outbound one; without kept content, the status line as
+ * before.
  */
 export function emailEntryText(message: MessageEntryInput, content: EmailEntryContent | undefined, now: number = Date.now()): string {
   const status = message.direction === "inbound" ? "" : messageEntryText(message, now);
   if (!content) return status || messageEntryText(message, now);
-  const attachments =
-    content.attachmentCount > 0
-      ? content.attachmentCount === 1
-        ? "(קובץ מצורף אחד; הקבצים לא נשמרים במערכת)"
-        : `(${content.attachmentCount} קבצים מצורפים; הקבצים לא נשמרים במערכת)`
-      : null;
+  const attachments = emailAttachmentLines(content).join("\n") || null;
   const unverified = message.direction === "inbound" && content.senderVerified === false ? `(${UNVERIFIED_SENDER_TEXT})` : null;
   const parts = [unverified, content.subject ? `נושא: ${content.subject}` : null, content.body, attachments, status || null].filter(
     (part): part is string => !!part,

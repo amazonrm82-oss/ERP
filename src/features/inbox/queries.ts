@@ -2,7 +2,7 @@ import "server-only";
 
 import { contactDisplayName } from "@/features/contacts/display";
 import { leadDisplayName } from "@/features/leads/display";
-import type { EmailEntryContent, WhatsAppEntryContent } from "@/features/messaging/timeline-entry";
+import { notStoredCounts, type EmailEntryContent, type WhatsAppEntryContent } from "@/features/messaging/timeline-entry";
 import { getUserNames } from "@/features/shell/queries";
 import { must } from "@/lib/db-read";
 import { createClient } from "@/lib/supabase/server";
@@ -224,10 +224,22 @@ export async function conversationMessages(orgId: string, kind: ConversationKind
   const emails = new Map<string, EmailEntryContent>();
   if (emailIds.length > 0) {
     for (const t of must(
-      await supabase.from("email_messages").select("message_id, subject, body, attachment_count, sender_verified").eq("organization_id", orgId).in("message_id", emailIds),
+      await supabase
+        .from("email_messages")
+        .select("message_id, subject, body, attachment_count, sender_verified, attachment_file_ids, attachments_not_stored")
+        .eq("organization_id", orgId)
+        .in("message_id", emailIds),
       "inbox email texts",
     )) {
-      emails.set(t.message_id, { subject: t.subject, body: t.body, attachmentCount: t.attachment_count, senderVerified: t.sender_verified });
+      // owner (784) א: the kept files are linked on the record's timeline; here only their count
+      emails.set(t.message_id, {
+        subject: t.subject,
+        body: t.body,
+        attachmentCount: t.attachment_count,
+        senderVerified: t.sender_verified,
+        storedFiles: (t.attachment_file_ids ?? []).length,
+        notStored: notStoredCounts(t.attachments_not_stored),
+      });
     }
   }
   const messages = shown
