@@ -5817,7 +5817,6 @@ export type Database = {
       email_inbound_rate_take: { Args: { p_local_part: string }; Returns: Json };
       // owner (784) א: the inbound email webhook records one uploaded attachment (service_role)
       email_attachment_record: { Args: { p_attachment: string; p_outcome: string; p_code?: string | null }; Returns: Json };
-      email_reply_token_issue: { Args: { p_job: string; p_lease: string }; Returns: Json };
       // owner (783) א: the OPS-04 worker's composer for email.forward (service_role, the live lease)
       email_forward_compose: { Args: { p_job: string; p_lease: string }; Returns: Json };
       email_intake_address: { Args: { p_org: string }; Returns: Json };
