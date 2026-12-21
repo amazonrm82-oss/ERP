@@ -4056,7 +4056,8 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   counted), both through `app.ai_step_target_sensitive` (definer, no grants). The builder hides sensitive fields except a stored step's
   own, marked "(שדה רגיש)" with a warning that the step will not run. Test 493; test 470 pins the judge and the helper. Tests 64 and 88
   end with `_ai_step_sensitive_target.sql`. Values AI wrote before a field became sensitive stay (follow-up for the owner).
-  Since 021550 (RVW-198; an independent review and a fix; applied by the lead and md5 checked (5 functions) 21 December 2026): an AI
+  Since 021550 (RVW-198; an independent review and a fix; applied by the lead and md5 checked (5 functions) 21 December 2026; 021551 and 021552 pasted by hand by the owner, md5 checked
+  21 December 2026): an AI
   step's own tag rows follow a lead or contact merge (trigger `activities_merge_ai_step_tags`, `app.merge_ai_step_tags`, on the
   `merged` entry: the duplicate's live `app.ai_step_tags` rows move to the kept record where it holds the tag and has no row of
   that field and tag; a released kept row of the same field and tag is made live again; the rest cascade; accepted: that can
