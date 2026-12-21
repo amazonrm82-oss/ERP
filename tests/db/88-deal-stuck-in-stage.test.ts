@@ -507,6 +507,8 @@ const RERUN = [
   // owner (783) א redefines the job kinds and payloads, the inbound email webhook and the email composer's wrapper last
   migrationFile("_email_reply_to_ours.sql"),
   migrationFile("_email_reply_to_ours_validate.sql"),
+  // EML-06 redefines the email composer last (the sending person's signature)
+  migrationFile("_email_signature.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

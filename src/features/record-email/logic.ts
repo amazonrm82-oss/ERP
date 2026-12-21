@@ -9,6 +9,8 @@ import { marketingEnvelope } from "@/features/message-templates/envelope";
 import { fillMessage, unfilledMergeFields, type MergeValues } from "@/features/message-templates/fields";
 import type { MessageType } from "@/features/messaging/providers/types";
 
+import { bodyWithSignatureMark, SIGNATURE_MARK } from "./signature";
+
 export const RECORD_EMAIL_KINDS = ["lead", "contact", "deal"] as const;
 export type RecordEmailKind = (typeof RECORD_EMAIL_KINDS)[number];
 
@@ -85,12 +87,23 @@ export function emailPreview(
   template: Pick<CardTemplate, "messageType" | "subject" | "body">,
   values: MergeValues,
   customerLanguage: TemplateLanguage = "he",
+  // EML-06: the sending person's own signature (emailSignatureText), after the template's text and before the envelope
+  signature: string | null = null,
 ): EmailPreview {
   // HEB-07 (679) א, (684) ב: shown inside the envelope in the CUSTOMER's language, as it goes out (the composer's rule)
-  const envelope = marketingEnvelope({ channel: "email", messageType: template.messageType, subject: template.subject, body: template.body, locale: customerLanguage });
+  const envelope = marketingEnvelope({
+    channel: "email",
+    messageType: template.messageType,
+    subject: template.subject,
+    body: bodyWithSignatureMark(template.body, signature),
+    locale: customerLanguage,
+  });
   const subject = envelope.subject ? fillMessage(envelope.subject, values) : null;
-  const body = fillMessage(envelope.body, values);
-  return { subject, body, unfilled: unfilledMergeFields(`${subject ?? ""}\n${body}`), marketing: template.messageType === "marketing" };
+  const filled = fillMessage(envelope.body, values);
+  // the fields are judged without the signature (it is never filled: a brace the person typed stays as typed)
+  const unfilled = unfilledMergeFields(`${subject ?? ""}\n${filled}`);
+  const body = filled.replace(SIGNATURE_MARK, signature ?? "");
+  return { subject, body, unfilled, marketing: template.messageType === "marketing" };
 }
 
 export type QueuedEmail = {

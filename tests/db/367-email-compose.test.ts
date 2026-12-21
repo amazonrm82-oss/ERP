@@ -69,7 +69,12 @@ const REVIEWED_MD5: Record<string, string> = {
   // before COL-07's (collection with recurring_charge_id: app.recurring_card_update_refusal, the template's mark, the amount and
   // the link only from app.recurring_card_update_url) and the stored page among the clickable links when the text holds it;
   // rechecked by a diff of the bodies, nothing else changed.
-  "app.email_compose_core(uuid,uuid,text)": "984e4cbf1d86958469974713d9e26b42",
+  // EML-06 part one (_email_signature.sql, was 984e4cbf…): 021531's body plus five exact one-place replacements: two
+  // declarations (v_signature, v_sig_mark), the sending person's signature read through app.email_signature_text only while
+  // v_sender_active (never an automation's email), its mark after the template's text before the envelope, and the mark
+  // replaced by the signature after both fills (so app.message_filled_problem judges it). Rechecked by a diff of the bodies
+  // (5 places, nothing else). Needs a fresh independent review.
+  "app.email_compose_core(uuid,uuid,text)": "b92904281956bfdcfa468695cd46064e",
   "app.email_usage_give_back(uuid)": "c952eaea4bb85cf196cf49280e8b7816",
   "email_quota_return(uuid,uuid)": "9a75bbbe4baa464daf175f376f2be501",
 };

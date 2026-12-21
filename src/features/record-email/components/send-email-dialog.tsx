@@ -53,6 +53,8 @@ type Props = {
   timeZone: string;
   // HEB-07 (679) א: the customer's language (the templates in it are listed first)
   customerLanguage?: TemplateLanguage;
+  // EML-06: the person's own signature, added at the end of the email (null = none)
+  signature?: string | null;
 };
 
 const linkClass = "font-medium text-accent underline underline-offset-4 hover:text-accent-strong";
@@ -79,7 +81,7 @@ export function SendEmailDialog(props: Props) {
   );
 }
 
-function SendEmailForm({ orgId, kind, recordId, address, templates: allTemplates, files, library, queued, values, canManageTemplates, timeZone, customerLanguage = "he", aiDraft = false, aiTone = null, repliesToSystem = false, onClose }: Props & { onClose: () => void }) {
+function SendEmailForm({ orgId, kind, recordId, address, templates: allTemplates, files, library, queued, values, canManageTemplates, timeZone, customerLanguage = "he", aiDraft = false, aiTone = null, repliesToSystem = false, signature = null, onClose }: Props & { onClose: () => void }) {
   // EML-02 (owner, 15 November 2026): a template holding a field the card does not fill is not offered at all; one line
   // says how many were left out (the database refuses such a template too)
   const { offered: templates, hidden } = splitCardTemplates(allTemplates);
@@ -94,7 +96,7 @@ function SendEmailForm({ orgId, kind, recordId, address, templates: allTemplates
   const template = templates.find((t) => t.id === templateId) ?? null;
   // a marketing message carries the business's address and phone (the envelope); warned and not sent while either is missing
   const envelopeText = template && template.messageType === "marketing" ? marketingEnvelopeMissingText(marketingEnvelopeMissing(values)) : null;
-  const preview = template ? emailPreview(template, values, customerLanguage) : null;
+  const preview = template ? emailPreview(template, values, customerLanguage, signature) : null;
   const languageText = template ? languageMismatchText(template.locale, customerLanguage) : null;
   // owner (198) ב: library files go with a marketing template and with a card's service template alike (a manual send
   // from the card only); a service email stays a service email, without the marketing envelope
@@ -172,6 +174,12 @@ function SendEmailForm({ orgId, kind, recordId, address, templates: allTemplates
               </p>
             </div>
           ) : null}
+          <p className="text-sm text-ink-soft">
+            {signature ? "החתימה שלכם תתווסף בסוף האימייל. " : "אין לכם חתימה להודעות. "}
+            <Link href={`/o/${orgId}/settings/account`} className={linkClass}>
+              {signature ? "לעריכת החתימה" : "להוספת חתימה"}
+            </Link>
+          </p>
           {preview && preview.unfilled.length > 0 ? (
             <p className="text-sm text-ink-soft">{`שדות שהמערכת תמלא בזמן השליחה: ${preview.unfilled.join(", ")}`}</p>
           ) : null}

@@ -42,6 +42,7 @@ export async function SendEmailButton({ orgId, kind, recordId, userName, busines
       aiDraft={aiDraft !== null}
       aiTone={aiDraft?.tone ?? null}
       repliesToSystem={inboundEmailReady()}
+      signature={setup.signature}
     />
   );
 }
