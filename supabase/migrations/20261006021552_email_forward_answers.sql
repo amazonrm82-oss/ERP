@@ -18,7 +18,10 @@
 --   (app.email_reply_forwards_upkeep, pg_cron crm-email-forward-upkeep, hourly) once the job ended (done, dead, refused or
 --   gone), so a sent forward's text is gone within the hour; never a row delete. A cancelled or deleted business stays
 --   dropped and counted (`not_taken`), and BCC (bcc-) and leads- mail to a business that cannot write stay as before (not
---   stored). The token's 180 days and the caps apply.
+--   stored). The token's 180 days and the caps apply. Independent review: `forwarded` only when at least one forward was
+--   queued; else `not_kept`, counted `forward_none` in app.email_inbound_drop_days (one more column, logged with the others
+--   by app.flush_email_inbound_drops); the upkeep also empties any row older than 7 days; the first cap (10) counts the
+--   forwards of one REPLY, so the owners' fallback never spends a sent email's allowance (the 50 a person a day stays).
 -- (808) ג: the forward goes out in the business's name with Reply-To = the customer's address (the reply's Reply-To when
 --   it had one, else its From; kept server-only on the forward row, emptied with the text) only when it is a plain address
 --   (app.email_address_ok); else no Reply-To. public.email_forward_compose also answers `stored` (false for (807)) and
@@ -199,8 +202,9 @@ begin
     foreach v_user in array v_users loop
       -- the caps, judged under one lock per business and person (the business day in the business's zone)
       perform pg_advisory_xact_lock(hashtextextended('email_reply_forward:' || p_org::text || ':' || v_user::text, 0));
-      if (select count(*) from app.email_reply_forwards f
-           where f.organization_id = p_org and f.source_job_id = p_job and f.created_at >= v_since) >= v_limits.per_email
+      -- independent review: the first cap counts the forwards of THIS reply (one inbound message, made in this call), so the
+      -- (806) fallback to the owners and admins never spends a sent email's allowance; the 50 a person a day stays
+      if v_queued >= v_limits.per_email
          or (select count(*) from app.email_reply_forwards f
               where f.organization_id = p_org and f.user_id = v_user and f.created_at >= v_since) >= v_limits.per_person then
         perform app.email_reply_forward_note(p_org, 'capped');
@@ -783,7 +787,9 @@ begin
      where f.emptied_at is null
        and (j.id is null or j.status in ('done', 'dead', 'refused')
             -- older than 2 days with no live job
-            or (f.created_at < now() - interval '2 days' and j.status not in ('queued', 'running', 'failed')))
+            or (f.created_at < now() - interval '2 days' and j.status not in ('queued', 'running', 'failed'))
+            -- independent review: whatever the job's state, nothing waits longer than 7 days
+            or f.created_at < now() - interval '7 days')
      order by f.created_at
      limit 5000
      for update of f skip locked
@@ -804,6 +810,90 @@ begin
   end if;
 end;
 $$;
+
+-- ----------------------------------------------------------------------------
+-- Independent review: a reply to a business that cannot write that nobody got kept nothing at all: one more drop counter,
+-- `forward_none` (021515's two functions, one more column each)
+-- ----------------------------------------------------------------------------
+alter table app.email_inbound_drop_days add column if not exists forward_none integer not null default 0;
+create or replace function app.email_inbound_drop_note(p_org uuid, p_kind text) returns void
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+begin
+  if p_org is null or p_kind not in ('not_taken', 'ignored', 'refused', 'failed', 'intake_closed', 'unverified',
+                                          'forward_none') then
+    return;
+  end if;
+  insert into app.email_inbound_drop_days as d (organization_id, day, not_taken, ignored, refused, failed, intake_closed, unverified,
+                                               forward_none)
+  values (p_org, (now() at time zone 'UTC')::date, (p_kind = 'not_taken')::int, (p_kind = 'ignored')::int,
+          (p_kind = 'refused')::int, (p_kind = 'failed')::int, (p_kind = 'intake_closed')::int, (p_kind = 'unverified')::int,
+          (p_kind = 'forward_none')::int)
+  on conflict (organization_id, day) do update
+    set not_taken = d.not_taken + excluded.not_taken, ignored = d.ignored + excluded.ignored,
+        refused = d.refused + excluded.refused, failed = d.failed + excluded.failed,
+        intake_closed = d.intake_closed + excluded.intake_closed, unverified = d.unverified + excluded.unverified,
+        forward_none = d.forward_none + excluded.forward_none;
+end;
+$$;
+revoke all on function app.email_inbound_drop_note(uuid, text) from public, anon, authenticated, service_role;
+
+create or replace function app.flush_email_inbound_drops() returns integer
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_n integer;
+  v_u integer;
+begin
+  with taken as (
+    select d.organization_id, d.day from app.email_inbound_drop_days d
+     where d.logged_at is null and d.day < (now() at time zone 'UTC')::date
+     order by d.day, d.organization_id
+     limit 5000
+     for update skip locked
+  ), marked as (
+    update app.email_inbound_drop_days d set logged_at = now()
+      from taken t
+     where d.organization_id = t.organization_id and d.day = t.day
+    returning d.organization_id, d.day, d.not_taken, d.ignored, d.refused, d.failed, d.intake_closed, d.unverified,
+              d.forward_none
+  ), logged as (
+    insert into app.platform_log (actor_id, action, organization_id, details)
+    select null, 'email_inbound.dropped', m.organization_id,
+           jsonb_build_object('day', m.day, 'not_taken', m.not_taken, 'ignored', m.ignored, 'refused', m.refused,
+                              'failed', m.failed, 'intake_closed', m.intake_closed, 'unverified', m.unverified,
+                              'forward_none', m.forward_none,
+                              'total', m.not_taken + m.ignored + m.refused + m.failed + m.intake_closed + m.unverified
+                                       + m.forward_none)
+      from marked m
+    returning 1
+  )
+  select count(*) into v_n from logged;
+
+  with taken as (
+    select d.day from app.email_inbound_unknown_days d
+     where d.logged_at is null and d.day < (now() at time zone 'UTC')::date
+     order by d.day
+     limit 400
+     for update skip locked
+  ), marked as (
+    update app.email_inbound_unknown_days d set logged_at = now()
+      from taken t
+     where d.day = t.day
+    returning d.day, d.n
+  ), logged as (
+    insert into app.platform_log (actor_id, action, organization_id, details)
+    select null, 'email_inbound.unknown', null, jsonb_build_object('day', m.day, 'count', m.n)
+      from marked m
+    returning 1
+  )
+  select count(*) into v_u from logged;
+  return v_n + v_u;
+end;
+$$;
+revoke all on function app.flush_email_inbound_drops() from public, anon, authenticated, service_role;
 
 -- ----------------------------------------------------------------------------
 -- public.email_inbound: 021550's body; (807) ב a reply to a business that cannot write is forwarded without being stored,
@@ -849,6 +939,7 @@ declare
   v_uploads jsonb := '[]'::jsonb;
   -- owner (807) ב: a reply to a business that cannot write (read-only, suspended, waiting for deletion) is forwarded only
   v_unstored boolean := false;
+  v_forwarded text;
 begin
   if p_provider is null or p_provider !~ '^[a-z0-9_-]{1,30}$' then
     return jsonb_build_object('status', 'refused', 'reason', 'provider');
@@ -988,11 +1079,16 @@ begin
       end if;
       if v_unstored then
         -- (807) ב: nothing is kept on the record; the text waits server-only on the forward rows until their jobs end
-        perform app.email_reply_forward_send(v_route.organization_id, null, v_route.job_id,
-                                             encode(sha256(convert_to(substr(v_local, 7), 'UTF8')), 'hex'),
-                                             case when v_contact is null then v_lead end, v_contact, v_subject, v_text, v_aligned,
-                                             coalesce(v_reply, v_from));
-        return jsonb_build_object('status', 'forwarded');
+        v_forwarded := app.email_reply_forward_send(v_route.organization_id, null, v_route.job_id,
+                                                    encode(sha256(convert_to(substr(v_local, 7), 'UTF8')), 'hex'),
+                                                    case when v_contact is null then v_lead end, v_contact, v_subject, v_text,
+                                                    v_aligned, coalesce(v_reply, v_from));
+        if v_forwarded = 'queued' then
+          return jsonb_build_object('status', 'forwarded');
+        end if;
+        -- independent review: nobody got it, so nothing at all was kept (counted; the forward's own reason counted too)
+        perform app.email_inbound_drop_note(v_route.organization_id, 'forward_none');
+        return jsonb_build_object('status', 'not_kept');
       end if;
     else
       -- EML-03: only the person's own sent mail (From = their sign-in address, proven above), only while an active
@@ -1050,7 +1146,7 @@ begin
         raise exception 'email entry ignored' using errcode = 'P0001', hint = 'email:ignored';
       end if;
       -- 021550: the attachments are kept once, as files of the first entry (the newest matching record), never per entry
-      v_uploads := app.email_attachments_note(v_route.organization_id, null, v_first_activity, p_email -> 'attachment_files');
+      v_uploads := app.email_attachments_note(v_route.organization_id, null, v_first_activity, p_email -> 'attachment_files', true);
       if jsonb_array_length(v_uploads) > 0 then
         return jsonb_build_object('status', 'stored', 'entries', v_entries, 'uploads', v_uploads);
       end if;
@@ -1080,7 +1176,8 @@ begin
                                            null, null, null, null, v_aligned, coalesce(v_reply, v_from));
     end if;
     -- 021550: the attachments, as files of the record the message is kept on (the webhook uploads, then records each)
-    v_uploads := app.email_attachments_note(v_route.organization_id, v_message, null, p_email -> 'attachment_files');
+    -- the sender's verdict as kept on the email (CAP-14: aligned AND the From itself), for the lower unproven byte cap
+    v_uploads := app.email_attachments_note(v_route.organization_id, v_message, null, p_email -> 'attachment_files', v_aligned);
     if jsonb_array_length(v_uploads) > 0 then
       return jsonb_build_object('status', 'stored', 'uploads', v_uploads);
     end if;

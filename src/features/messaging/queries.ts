@@ -73,9 +73,15 @@ export async function messageTimelineItems(orgId: string, subject: TimelineSubje
     // owner (784) א: the kept attachments that still exist (a removed file is left out), read with the same session
     const fileIds = [...new Set(texts.flatMap((t) => t.attachment_file_ids ?? []))].slice(0, 500);
     const files = new Map<string, { id: string; name: string; mimeType: string; sizeBytes: number; versions: number }>();
-    if (fileIds.length > 0) {
+    // in chunks of 100 ids, so the request line stays short (independent review)
+    for (let at = 0; at < fileIds.length; at += 100) {
       for (const f of must(
-        await supabase.from("files").select("id, name, mime_type, size_bytes").eq("organization_id", orgId).in("id", fileIds).is("unconfirmed_since", null),
+        await supabase
+          .from("files")
+          .select("id, name, mime_type, size_bytes")
+          .eq("organization_id", orgId)
+          .in("id", fileIds.slice(at, at + 100))
+          .is("unconfirmed_since", null),
         "timeline email files",
       )) {
         files.set(f.id, { id: f.id, name: f.name, mimeType: f.mime_type, sizeBytes: Number(f.size_bytes), versions: 1 });

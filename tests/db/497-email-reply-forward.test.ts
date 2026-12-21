@@ -26,11 +26,11 @@ const REVIEWED_MD5: Record<string, string> = {
   // {forward_id, user_id}; for a reply that was not stored the subject, text, verdict and record kept on the row)
   "app.email_reply_forward_queue(p_org uuid, p_message uuid, p_job uuid, p_token_sha256 text)": "ef4cba52571f574031fa2ba229f570aa",
   "app.email_reply_forward_send(p_org uuid, p_message uuid, p_job uuid, p_token_sha256 text, p_lead uuid, p_contact uuid, p_subject text, p_body text, p_verified boolean, p_reply_to text)":
-    "6be648b4016e1d895a358c69dba3b0da",
+    "aa9846368eaa533b19b4371acfd077f1",
   "app.email_reply_forward_open(p_org uuid)": "724a127750467442d7d1f69cfbe5813a",
   "app.email_reply_forward_admins_max()": "0a8978b19b6113bc26d277682bf0cb33",
   "app.email_reply_forward_empty(p_forward uuid)": "7c996b6c1f509f5b24c24b5a015d1fcd",
-  "app.email_reply_forwards_upkeep()": "bd54c6ec6c770abbb7634f4b656db200",
+  "app.email_reply_forwards_upkeep()": "baeca81d8b2dc9b282021539b4443535",
   // 021552 (was 08d1230b…): the forward row found by forward_id (or 021548's message_id); a business that cannot write is
   // served while app.email_reply_forward_open holds; a reply that was not stored read from the row; answers stored, reply_to
   // (a plain address only) and the person's active bcc- local part; a final refusal empties the row's text
@@ -39,7 +39,10 @@ const REVIEWED_MD5: Record<string, string> = {
   // app.email_attachments_note after the email is stored (`uploads` answered when not empty); test 501 pins the new functions.
   // 021552 (was 7bbbc372…): (807) ב a reply to a business that cannot write but exists and is not cancelled is forwarded,
   // not stored (`forwarded`); the stored path calls app.email_reply_forward_send with the customer's address
-  "public.email_inbound(p_provider text, p_local_part text, p_email jsonb, p_sender_aligned boolean)": "9f6e8a603e423b59662514ce3fe1c3b4",
+  // the independent review of the lane: (807) answers `forwarded` only when a forward was queued, else `not_kept` (counted
+  // `forward_none`); the send's first cap counts one reply's forwards; the upkeep also empties rows older than 7 days;
+  // app.email_attachments_note takes the sender's verdict (the lower unproven byte cap)
+  "public.email_inbound(p_provider text, p_local_part text, p_email jsonb, p_sender_aligned boolean)": "455be4fdf0b998d18a0b6842f0a00dba",
 };
 
 /**
@@ -283,7 +286,7 @@ describe("email replies forwarded to the person (owner (783) א)", () => {
     expect((await forwardJobs(org)).at(-1)?.payload.user_id).toBe(owner.id);
   });
 
-  it("review (MEDIUM): at most 10 forwards per sent email and 50 per person a business day; over that, counted only", async () => {
+  it("review (MEDIUM): 50 forwards a person a business day (the cap of 10 counts one reply's forwards); over that, counted only", async () => {
     const lead = await insertLead(owner.id, org, { full_name: "מציף", email: "flood@cust.example", owner_id: owner.id });
     const { job, local } = await sent(org, lead, member.id);
     const forwardsOf = () => asAdmin((q) => count(q, "select 1 from app.email_reply_forwards where source_job_id = $1", [job.id]));
@@ -292,10 +295,10 @@ describe("email replies forwarded to the person (owner (783) א)", () => {
     }
     expect(await forwardsOf()).toBe(10);
     const capped = await counted(org, "capped");
-    // the 11th is stored on the record and not forwarded
+    // independent review of 021552: the 10 counts the forwards of ONE reply, so an 11th reply is forwarded too
     expect(await inbound(local, { id: mid(), from: { address: "flood@cust.example" }, text: "עוד" })).toEqual({ status: "stored" });
-    expect(await forwardsOf()).toBe(10);
-    expect(await counted(org, "capped")).toBe(capped + 1);
+    expect(await forwardsOf()).toBe(11);
+    expect(await counted(org, "capped")).toBe(capped);
     // 50 a person a business day: a fresh email to a person who already got 50 today is counted only
     const busy = await addMember(org, owner.id, "member", "fwd-busy");
     const other = await insertLead(owner.id, org, { full_name: "אחר", email: "other783@cust.example", owner_id: owner.id });
@@ -311,7 +314,7 @@ describe("email replies forwarded to the person (owner (783) א)", () => {
     );
     const fresh = await sent(org, other, busy.id);
     expect(await inbound(fresh.local, { id: mid(), from: { address: "other783@cust.example" }, text: "שלום" })).toEqual({ status: "stored" });
-    expect(await counted(org, "capped")).toBe(capped + 2);
+    expect(await counted(org, "capped")).toBe(capped + 1);
     expect(await asAdmin((q) => count(q, "select 1 from app.email_reply_forwards where source_job_id = $1", [fresh.job.id]))).toBe(0);
   });
 
@@ -390,6 +393,24 @@ describe("email replies forwarded to the person (owner (783) א)", () => {
     // BCC mail to a business that cannot write stays refused (not stored)
     const own = await asUser(boss.id, async (q) => (await q<{ r: { local_part: string } }>("select public.email_bcc_address($1) as r", [o])).rows[0].r.local_part);
     expect(await inbound(own, { id: mid(), from: { address: boss.email }, to: ["ro807@cust.example"], text: "x" })).toEqual({ status: "not_taken" });
+    // nobody gets it (no worker asked for the kind): nothing at all was kept, counted `forward_none`
+    const forwardNone = () =>
+      asAdmin(async (q) => (await q<{ n: number }>("select coalesce(sum(forward_none), 0)::int as n from app.email_inbound_drop_days where organization_id = $1", [o])).rows[0].n);
+    const noneBefore = await forwardNone();
+    await asAdmin((q) => q("update app.job_kind_seen set last_claimed_at = now() - interval '2 days' where kind = 'email.forward'"));
+    const unheard = await sent(o, lead, boss.id);
+    expect(await inbound(unheard.local, { id: mid(), from: { address: "ro807@cust.example" }, text: "אין מי" })).toEqual({ status: "not_kept" });
+    expect(await forwardNone()).toBe(noneBefore + 1);
+    await asAdmin((q) => q("update app.job_kind_seen set last_claimed_at = now() where kind = 'email.forward'"));
+    // a row older than 7 days is emptied whatever its job's state (here still queued)
+    const waiting = await sent(o, lead, boss.id);
+    expect(await inbound(waiting.local, { id: mid(), from: { address: "ro807@cust.example" }, text: "ממתינה" })).toEqual({ status: "forwarded" });
+    const old = await asAdmin(async (q) => (await q<{ id: string }>("select id from app.email_reply_forwards where organization_id = $1 and body = 'ממתינה'", [o])).rows[0].id);
+    await asAdmin((q) => q("select app.email_reply_forwards_upkeep()"));
+    expect(await asAdmin((q) => count(q, "select 1 from app.email_reply_forwards where id = $1 and body is not null", [old]))).toBe(1);
+    await asAdmin((q) => q("update app.email_reply_forwards set created_at = now() - interval '8 days' where id = $1", [old]));
+    await asAdmin((q) => q("select app.email_reply_forwards_upkeep()"));
+    expect(await asAdmin((q) => count(q, "select 1 from app.email_reply_forwards where id = $1 and body is null and subject is null and reply_address is null and emptied_at is not null", [old]))).toBe(1);
     // a suspended business forwards too
     await asAdmin((q) => q("update public.memberships set status = 'active' where organization_id = $1 and user_id = $2", [o, rep.id]));
     await asAdmin((q) => q("update public.organizations set status = 'suspended' where id = $1", [o]));

@@ -252,6 +252,43 @@ describe("inbound email attachments (owner (784) א)", () => {
     expect(await asAdmin((q) => count(q, "select 1 from public.email_messages where lead_id = $1", [lead]))).toBe(0);
   });
 
+  it("independent review: daily byte caps (500 MB, 100 MB from an unproven sender) and 5 MB a file from an unproven sender", async () => {
+    // the real numbers, and a transaction may only lower them
+    const caps = await asAdmin(async (q) => {
+      await q("select set_config('app.email_attachments_daily_bytes', '999999999999', true)");
+      return (await q<Answer>("select total::text, unproven::text, unproven_file::text from app.email_attachments_daily_bytes()")).rows[0];
+    });
+    expect(caps).toEqual({ total: "524288000", unproven: "104857600", unproven_file: "5242880" });
+    const boss = await createUser("eat-bytes");
+    const o = await createOrg(boss.id, "עסק הבתים");
+    const local = await asUser(boss.id, async (q) => (await q<{ r: { local_part: string } }>("select public.email_intake_address_set($1, 'on') as r", [o])).rows[0].r.local_part);
+    const send = (email: Record<string, unknown>, aligned: boolean, settings: Record<string, string> = {}) =>
+      asService(async (q) => {
+        for (const [k, v] of Object.entries(settings)) await q("select set_config($1, $2, true)", [k, v]);
+        return (await q<{ r: Answer }>("select public.email_inbound('fake', $1, $2, $3) as r", [local, JSON.stringify(email), aligned])).rows[0].r;
+      });
+    const notStored = async (address: string) =>
+      (await emailOf("lead_id", (await leadByEmail(o, address))!)).attachments_not_stored;
+    // an unproven sender: a file over 5 MB is not taken (`size`); the same file from a proven sender is
+    const big = { filename: "big.pdf", content_type: "application/pdf", size: 6 * 1024 * 1024 };
+    expect(await send({ id: mid(), from: { address: "big1@cust.example" }, attachments: 1, attachment_files: [big] }, false)).toEqual({ status: "stored" });
+    expect(await notStored("big1@cust.example")).toEqual({ size: 1 });
+    expect(((await send({ id: mid(), from: { address: "big2@cust.example" }, attachments: 1, attachment_files: [big] }, true)).uploads as Upload[]).length).toBe(1);
+    // the unproven day cap (lowered here to 3,000 bytes): the third 1,200-byte file is over it
+    const three = [pdf("1.pdf"), pdf("2.pdf"), pdf("3.pdf")];
+    const unproven = await send({ id: mid(), from: { address: "cap1@cust.example" }, attachments: 3, attachment_files: three }, false, {
+      "app.email_attachments_unproven_bytes": "3000",
+    });
+    expect((unproven.uploads as Upload[]).length).toBe(2);
+    expect(await notStored("cap1@cust.example")).toEqual({ daily_limit: 1 });
+    // the whole day's cap counts what is already kept or pending today (6 MB + 2,400 bytes): lowered just above it
+    const total = await send({ id: mid(), from: { address: "cap2@cust.example" }, attachments: 2, attachment_files: [pdf("4.pdf"), pdf("5.pdf")] }, true, {
+      "app.email_attachments_daily_bytes": String(6 * 1024 * 1024 + 2400 + 1200),
+    });
+    expect((total.uploads as Upload[]).length).toBe(1);
+    expect(await notStored("cap2@cust.example")).toEqual({ daily_limit: 1 });
+  });
+
   it("only the server role calls the record; the bodies are the reviewed ones", async () => {
     const rows = await asAdmin(
       async (q) =>
@@ -267,7 +304,8 @@ describe("inbound email attachments (owner (784) א)", () => {
                  or (n.nspname = 'app' and p.proname in ('email_attachments_note', 'email_attachment_end', 'email_attachment_count_skip',
                                                           'email_attachment_name', 'email_attachments_per_email', 'email_attachments_daily_limit',
                                                           'email_attachment_max_bytes', 'email_attachment_window', 'email_attachment_row_gone',
-                                                          'email_attachment_files_follow', 'sweep_email_attachments'))
+                                                          'email_attachment_files_follow', 'sweep_email_attachments',
+                                                          'email_attachments_daily_bytes'))
               order by 1`,
           )
         ).rows,
@@ -290,7 +328,9 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.email_attachment_row_gone": "0536e8a99fff566b779de09b82f07be8",
   "app.email_attachment_window": "72d99c60321c11a83ef9b1379ba30212",
   "app.email_attachments_daily_limit": "bf1759cad371a5c31b3997911b31b23f",
-  "app.email_attachments_note": "491d309c75fba14c9fddd3c53041ad06",
+  // the independent review: the sender's verdict and the daily byte caps (500 MB, 100 MB unproven, 5 MB an unproven file)
+  "app.email_attachments_daily_bytes": "4f4d277178907707e148676dbf2a28ef",
+  "app.email_attachments_note": "5bdd123907bc9d0677ca2b702c1e09ec",
   "app.email_attachments_per_email": "b6e2da9337cb1b2d6186589467a44403",
   "app.sweep_email_attachments": "ffd250c0d010164523430f8fd16a4f7f",
   "public.email_attachment_record": "c7586b17779bcd3f8f612a666a74c890",

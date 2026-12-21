@@ -20,7 +20,10 @@
 --    attachments; 40P01/40001/55P03 raised again so the provider retries) judges each, in order:
 --      at most app.email_attachments_per_email() (10) an email, the rest `too_many`; the declared type, folded
 --      (app.whatsapp_media_mime), in app.file_allowed_types(), else `type`; a declared size of 1..25 MB, else `size`; at
---      most app.email_attachments_daily_limit() (500) kept or pending a business a UTC day, else `daily_limit`; room in the
+--      most app.email_attachments_daily_limit() (500) kept or pending a business a UTC day, and (independent review, MEDIUM)
+--      at most 500 MB of them, of which at most 100 MB from mail whose sender is NOT proven (a CAP-14 lead from any sender,
+--      a reply whose From the provider did not align), else `daily_limit` (app.email_attachments_daily_bytes(); a
+--      transaction may only lower the three numbers); an unproven sender's file at most 5 MB, else `size`; room in the
 --      storage quota for it now (app.files_quota_ok), else `quota`.
 --    Each listed item gets one row in app.email_attachments (no grants; ids, the cleaned file name, the declared type and
 --    size, the state and a closed code); an accepted one gets a minted path `<org>/<uuid>` and state `pending`, and the
@@ -72,6 +75,8 @@ create table if not exists app.email_attachments (
   activity_id     uuid,
   position        integer not null check (position between 0 and 999),
   file_name       text not null check (char_length(file_name) between 1 and 200),
+  -- the email's sender was proven (DMARC-aligned and the From itself); unproven mail has the lower daily byte cap
+  sender_proven   boolean not null default true,
   declared_mime   text check (declared_mime is null or char_length(declared_mime) between 1 and 121),
   declared_size   bigint,
   upload_path     text,
@@ -115,6 +120,23 @@ language sql immutable
 set search_path = ''
 as $$ select 500 $$;
 revoke all on function app.email_attachments_daily_limit() from public, anon, authenticated, service_role;
+
+-- the daily byte caps (independent review, MEDIUM): kept or pending attachments a business a UTC day, those of mail whose
+-- sender is not proven, and the largest file of such mail. A transaction may only lower each (its own setting, as
+-- app.webhook_pending_max), never raise it.
+create or replace function app.email_attachments_daily_bytes(out total bigint, out unproven bigint, out unproven_file bigint)
+language sql stable
+set search_path = ''
+as $$
+  select
+    case when coalesce(current_setting('app.email_attachments_daily_bytes', true), '') ~ '^[0-9]{1,12}$'
+         then least(current_setting('app.email_attachments_daily_bytes', true)::bigint, 524288000) else 524288000 end,
+    case when coalesce(current_setting('app.email_attachments_unproven_bytes', true), '') ~ '^[0-9]{1,12}$'
+         then least(current_setting('app.email_attachments_unproven_bytes', true)::bigint, 104857600) else 104857600 end,
+    case when coalesce(current_setting('app.email_attachments_unproven_file_bytes', true), '') ~ '^[0-9]{1,12}$'
+         then least(current_setting('app.email_attachments_unproven_file_bytes', true)::bigint, 5242880) else 5242880 end
+$$;
+revoke all on function app.email_attachments_daily_bytes() from public, anon, authenticated, service_role;
 
 -- a record file's own bound (app.file_upload_problem)
 create or replace function app.email_attachment_max_bytes() returns bigint
@@ -218,7 +240,8 @@ create or replace trigger email_attachments_row_gone
 -- ----------------------------------------------------------------------------
 -- The arrival step (called only by public.email_inbound, after the email or the first BCC entry is stored)
 -- ----------------------------------------------------------------------------
-create or replace function app.email_attachments_note(p_org uuid, p_message uuid, p_activity uuid, p_items jsonb) returns jsonb
+create or replace function app.email_attachments_note(p_org uuid, p_message uuid, p_activity uuid, p_items jsonb,
+                                                      p_proven boolean) returns jsonb
 language plpgsql volatile security definer
 set search_path = ''
 as $$
@@ -227,6 +250,10 @@ declare
   v_item jsonb;
   v_i integer := 0;
   v_today integer;
+  v_bytes bigint;
+  v_unproven_bytes bigint;
+  v_caps record;
+  v_proven boolean := coalesce(p_proven, false);
   v_mime text;
   v_size bigint;
   v_code text;
@@ -242,9 +269,12 @@ begin
     -- at most 50 listed items are judged and kept as rows; a longer list is cut (the email's count says how many came)
     select coalesce(jsonb_agg(x order by n), '[]'::jsonb) into v_items
       from jsonb_array_elements(p_items) with ordinality as t(x, n) where n <= 50;
-    select count(*) into v_today from app.email_attachments a
+    select count(*), coalesce(sum(a.declared_size), 0), coalesce(sum(a.declared_size) filter (where not a.sender_proven), 0)
+      into v_today, v_bytes, v_unproven_bytes
+      from app.email_attachments a
      where a.organization_id = p_org and a.state in ('pending', 'stored')
        and a.created_at >= (date_trunc('day', now() at time zone 'UTC') at time zone 'UTC');
+    select * into v_caps from app.email_attachments_daily_bytes();
     for v_item in select x from jsonb_array_elements(v_items) x loop
       v_i := v_i + 1;
       v_code := null;
@@ -259,25 +289,31 @@ begin
         v_code := 'too_many';
       elsif v_mime is null or not (v_mime = any (app.file_allowed_types())) then
         v_code := 'type';
-      elsif v_size is null or v_size < 1 or v_size > app.email_attachment_max_bytes() then
+      elsif v_size is null or v_size < 1 or v_size > app.email_attachment_max_bytes()
+            or (not v_proven and v_size > v_caps.unproven_file) then
         v_code := 'size';
-      elsif v_today >= app.email_attachments_daily_limit() then
+      elsif v_today >= app.email_attachments_daily_limit() or v_bytes + v_size > v_caps.total
+            or (not v_proven and v_unproven_bytes + v_size > v_caps.unproven) then
         v_code := 'daily_limit';
       elsif not app.files_quota_ok(p_org, v_size) then
         v_code := 'quota';
       end if;
       v_path := case when v_code is null then p_org::text || '/' || gen_random_uuid()::text end;
-      insert into app.email_attachments (organization_id, message_id, activity_id, position, file_name, declared_mime,
-                                         declared_size, upload_path, state, code, done_at)
+      insert into app.email_attachments (organization_id, message_id, activity_id, position, file_name, sender_proven,
+                                         declared_mime, declared_size, upload_path, state, code, done_at)
       values (p_org, p_message, p_activity, v_i - 1,
               app.email_attachment_name(case when jsonb_typeof(v_item -> 'filename') = 'string' then v_item ->> 'filename' end,
                                         v_mime, v_i),
-              v_mime, case when v_size between 0 and 1000000000000 then v_size end, v_path,
+              v_proven, v_mime, case when v_size between 0 and 1000000000000 then v_size end, v_path,
               case when v_code is null then 'pending' else 'not_stored' end, v_code,
               case when v_code is not null then now() end)
       returning id into v_row;
       if v_code is null then
         v_today := v_today + 1;
+        v_bytes := v_bytes + v_size;
+        if not v_proven then
+          v_unproven_bytes := v_unproven_bytes + v_size;
+        end if;
         v_out := v_out || jsonb_build_array(jsonb_build_object('index', v_i - 1, 'id', v_row, 'path', v_path));
       else
         perform app.email_attachment_count_skip(p_org, p_message, v_code);
@@ -295,7 +331,7 @@ begin
   end;
 end;
 $$;
-revoke all on function app.email_attachments_note(uuid, uuid, uuid, jsonb) from public, anon, authenticated, service_role;
+revoke all on function app.email_attachments_note(uuid, uuid, uuid, jsonb, boolean) from public, anon, authenticated, service_role;
 
 -- ----------------------------------------------------------------------------
 -- The webhook's record call (service_role): keep the uploaded object as a record file, or end the row
@@ -699,7 +735,7 @@ begin
         raise exception 'email entry ignored' using errcode = 'P0001', hint = 'email:ignored';
       end if;
       -- 021550: the attachments are kept once, as files of the first entry (the newest matching record), never per entry
-      v_uploads := app.email_attachments_note(v_route.organization_id, null, v_first_activity, p_email -> 'attachment_files');
+      v_uploads := app.email_attachments_note(v_route.organization_id, null, v_first_activity, p_email -> 'attachment_files', true);
       if jsonb_array_length(v_uploads) > 0 then
         return jsonb_build_object('status', 'stored', 'entries', v_entries, 'uploads', v_uploads);
       end if;
@@ -727,7 +763,8 @@ begin
                                             encode(sha256(convert_to(substr(v_local, 7), 'UTF8')), 'hex'));
     end if;
     -- 021550: the attachments, as files of the record the message is kept on (the webhook uploads, then records each)
-    v_uploads := app.email_attachments_note(v_route.organization_id, v_message, null, p_email -> 'attachment_files');
+    -- the sender's verdict as kept on the email (CAP-14: aligned AND the From itself), for the lower unproven byte cap
+    v_uploads := app.email_attachments_note(v_route.organization_id, v_message, null, p_email -> 'attachment_files', v_aligned);
     if jsonb_array_length(v_uploads) > 0 then
       return jsonb_build_object('status', 'stored', 'uploads', v_uploads);
     end if;
