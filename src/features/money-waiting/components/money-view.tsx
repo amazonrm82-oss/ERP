@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { IntentLink } from "@/components/ui/intent-link";
 import type { ReactNode } from "react";
 
 import { Badge } from "@/components/ui/badge";
@@ -185,9 +186,9 @@ function DealsCard({
           {shown.map((deal) => (
             <li key={deal.id} className="px-4 py-3 sm:px-5">
               <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                <Link href={paths.deal(orgId, deal.id)} className="min-w-0 break-words font-medium underline-offset-4 hover:underline">
+                <IntentLink href={paths.deal(orgId, deal.id)} className="min-w-0 break-words font-medium underline-offset-4 hover:underline">
                   {deal.name || "עסקה ללא שם"}
-                </Link>
+                </IntentLink>
                 <span className="text-sm font-medium tabular-nums">{formatMoney(deal.amount)}</span>
               </div>
               <p className="mt-0.5 text-sm text-ink-soft">
@@ -237,9 +238,9 @@ function LeadsCard({
         <ul className="divide-y divide-line">
           {shown.map((lead) => (
             <li key={lead.id} className="px-4 py-3 sm:px-5">
-              <Link href={paths.lead(orgId, lead.id)} className="block min-w-0 break-words font-medium underline-offset-4 hover:underline">
+              <IntentLink href={paths.lead(orgId, lead.id)} className="block min-w-0 break-words font-medium underline-offset-4 hover:underline">
                 {lead.name}
-              </Link>
+              </IntentLink>
               <p className="mt-0.5 text-sm text-ink-soft">
                 {lead.ownerName ? <bdi>{lead.ownerName}</bdi> : "בלי אחראי"} · נוצר ב-<time dateTime={lead.createdAt}>{formatDate(lead.createdAt)}</time>
               </p>
@@ -327,9 +328,9 @@ function QuotesCard({
         return (
           <li key={quote.id} className="px-4 py-3 sm:px-5">
             <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-              <Link href={quotePath(orgId, quote.id)} className="min-w-0 break-words font-medium underline-offset-4 hover:underline">
+              <IntentLink href={quotePath(orgId, quote.id)} className="min-w-0 break-words font-medium underline-offset-4 hover:underline">
                 <bdi>{label}</bdi>
-              </Link>
+              </IntentLink>
               <span className="text-sm font-medium tabular-nums">{formatMoney(quote.amount)}</span>
             </div>
             <p className="mt-0.5 text-sm text-ink-soft">
@@ -415,9 +416,9 @@ function DebtsCard({
           <li key={debt.id} className="px-4 py-3 sm:px-5">
             <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
               {record ? (
-                <Link href={recordHref(orgId, record)} className="min-w-0 break-words font-medium underline-offset-4 hover:underline">
+                <IntentLink href={recordHref(orgId, record)} className="min-w-0 break-words font-medium underline-offset-4 hover:underline">
                   <bdi>{name}</bdi>
-                </Link>
+                </IntentLink>
               ) : (
                 <span className="min-w-0 break-words font-medium">
                   <bdi>{name}</bdi>
@@ -480,9 +481,9 @@ function RenewalsCard({
         return (
           <li key={renewal.id} className="px-4 py-3 sm:px-5">
             <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-              <Link href={paths.deal(orgId, renewal.id)} className="min-w-0 break-words font-medium underline-offset-4 hover:underline">
+              <IntentLink href={paths.deal(orgId, renewal.id)} className="min-w-0 break-words font-medium underline-offset-4 hover:underline">
                 <bdi>{name}</bdi>
-              </Link>
+              </IntentLink>
               <span className="text-sm font-medium tabular-nums">
                 {formatMoney(renewal.amount)} {renewal.billingKind === "monthly" ? "לחודש" : "לשנה"}
               </span>

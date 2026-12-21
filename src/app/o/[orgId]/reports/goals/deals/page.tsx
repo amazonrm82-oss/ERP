@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { IntentLink } from "@/components/ui/intent-link";
 import { notFound } from "next/navigation";
 
 import { Card } from "@/components/ui/card";
@@ -94,9 +94,9 @@ export default async function GoalDealsPage({ params, searchParams }: Props) {
             {deals.map((deal) => (
               <li key={deal.id} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 px-4 py-3 sm:px-5">
                 <span className="min-w-0">
-                  <Link href={paths.deal(orgId, deal.id)} className="break-words font-medium underline-offset-4 hover:underline">
+                  <IntentLink href={paths.deal(orgId, deal.id)} className="break-words font-medium underline-offset-4 hover:underline">
                     {deal.name}
-                  </Link>
+                  </IntentLink>
                   <span className="block text-sm text-ink-soft">
                     <bdi>{deal.ownerId ? (names.get(deal.ownerId) ?? "משתמש") : "ללא אחראי"}</bdi> · נסגרה ב-
                     <time dateTime={deal.closedAt}>{formatDate(deal.closedAt)}</time>

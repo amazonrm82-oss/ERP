@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { IntentLink } from "@/components/ui/intent-link";
 
 import { Badge } from "@/components/ui/badge";
 import { buttonClasses } from "@/components/ui/button";
@@ -343,7 +344,7 @@ export default async function CollectionPage({ params, searchParams }: Props) {
                   >
                     <div className="min-w-0 flex-1">
                       <p className="font-medium break-words">
-                        <Link
+                        <IntentLink
                           href={href({
                             customer: {
                               kind: row.customer_kind,
@@ -354,7 +355,7 @@ export default async function CollectionPage({ params, searchParams }: Props) {
                           aria-label={`${row.customer_name ?? "לקוח"}: רק המסמכים של הלקוח הזה`}
                         >
                           <bdi>{row.customer_name ?? "לקוח"}</bdi>
-                        </Link>{" "}
+                        </IntentLink>{" "}
                         <span className="text-sm font-normal text-ink-soft">
                           ({texts.kind[row.customer_kind]})
                         </span>
@@ -367,7 +368,7 @@ export default async function CollectionPage({ params, searchParams }: Props) {
                       </p>
                       <p className="text-sm break-words">
                         {home ? (
-                          <Link
+                          <IntentLink
                             href={home}
                             className="underline-offset-4 hover:underline"
                             aria-label={`${title}: לכרטיס`}
@@ -382,7 +383,7 @@ export default async function CollectionPage({ params, searchParams }: Props) {
                                 </bdi>
                               </>
                             )}
-                          </Link>
+                          </IntentLink>
                         ) : (
                           title
                         )}

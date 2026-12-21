@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { IntentLink } from "@/components/ui/intent-link";
 import type { ReactNode } from "react";
 
 import { Card, CardHeader } from "@/components/ui/card";
@@ -71,9 +71,9 @@ function Section({ section, id }: { section: ReportSection; id: string }) {
                   <tr key={rowIndex}>
                     <th scope="row" className="px-4 py-2.5 text-start font-normal sm:px-5">
                       {row._href ? (
-                        <Link href={row._href} className="underline underline-offset-4 hover:text-accent-strong">
+                        <IntentLink href={row._href} className="underline underline-offset-4 hover:text-accent-strong">
                           {label}
-                        </Link>
+                        </IntentLink>
                       ) : (
                         label
                       )}

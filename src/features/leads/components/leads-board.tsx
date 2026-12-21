@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { IntentLink } from "@/components/ui/intent-link";
 import { useOptimistic, useState, useTransition, type DragEvent } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -209,7 +209,7 @@ export function LeadsBoard({ orgId, board, canWrite, reasons, peek = null }: Pro
                               peek?.peekId === card.id && "border-accent bg-canvas",
                             )}
                           >
-                            <Link
+                            <IntentLink
                               href={peek ? peekRowHref(peek, card.id) : paths.lead(orgId, card.id)}
                               scroll={peek ? false : undefined}
                               aria-current={peek?.peekId === card.id ? "true" : undefined}
@@ -217,7 +217,7 @@ export function LeadsBoard({ orgId, board, canWrite, reasons, peek = null }: Pro
                               className="block break-words font-medium leading-snug underline-offset-4 hover:underline"
                             >
                               {nameOf(card)}
-                            </Link>
+                            </IntentLink>
                             {card.companyName && card.fullName ? <p className="mt-0.5 break-words text-sm text-ink-soft">{card.companyName}</p> : null}
                             {card.phone ? (
                               <p className="mt-0.5 text-sm text-ink-soft" dir="ltr">

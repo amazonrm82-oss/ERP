@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { IntentLink } from "@/components/ui/intent-link";
 
 import { Badge } from "@/components/ui/badge";
 import { BulkSelection, RowCheck } from "@/features/bulk/components/bulk-selection";
@@ -91,9 +91,9 @@ export function DealsTable({ orgId, deals, stages, columns, catalog, fields, sor
                 initial={{ text: deal.name }}
                 canEdit={editing.canEdit(deal.ownerId)}
               >
-                <Link href={paths.deal(orgId, deal.id)} className="font-medium text-ink underline-offset-4 hover:underline">
+                <IntentLink href={paths.deal(orgId, deal.id)} className="font-medium text-ink underline-offset-4 hover:underline">
                   {deal.name}
-                </Link>
+                </IntentLink>
               </InlineEdit>
             </div>
           </div>
@@ -119,9 +119,9 @@ export function DealsTable({ orgId, deals, stages, columns, catalog, fields, sor
               return <Badge tone={DEAL_STATUS[deal.status].tone}>{DEAL_STATUS[deal.status].label}</Badge>;
             case "contact":
               return deal.contactId && deal.contactName ? (
-                <Link href={paths.contact(orgId, deal.contactId)} className="underline-offset-4 hover:underline">
+                <IntentLink href={paths.contact(orgId, deal.contactId)} className="underline-offset-4 hover:underline">
                   {deal.contactName}
-                </Link>
+                </IntentLink>
               ) : null;
             case "company":
               return deal.companyName;

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { IntentLink } from "@/components/ui/intent-link";
 
 import { Badge } from "@/components/ui/badge";
 import { formatDate, formatMoney } from "@/lib/format";
@@ -27,7 +27,7 @@ export function OrderListItems({ orgId, orders, showCustomer = true, money }: { 
       {orders.map((order) => (
         <li key={order.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-4 py-3">
           <div className="min-w-0">
-            <Link href={orderPath(orgId, order.id)} className="font-medium text-accent-strong underline-offset-4 hover:underline">
+            <IntentLink href={orderPath(orgId, order.id)} className="font-medium text-accent-strong underline-offset-4 hover:underline">
               {order.numberDisplay ? (
                 <span dir="ltr" className="tabular-nums">
                   {order.numberDisplay}
@@ -35,7 +35,7 @@ export function OrderListItems({ orgId, orders, showCustomer = true, money }: { 
               ) : (
                 "הזמנה בטיוטה"
               )}
-            </Link>
+            </IntentLink>
             <p className="text-sm text-ink-soft">
               {showCustomer && order.customer ? (
                 <>

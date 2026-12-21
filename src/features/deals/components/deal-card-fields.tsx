@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { IntentLink } from "@/components/ui/intent-link";
 import type { ReactNode } from "react";
 
 import { Badge } from "@/components/ui/badge";
@@ -58,17 +58,17 @@ export function DealCardFields({ orgId, deal, keys, stuck, lookups }: { orgId: s
           case "contact":
             return deal.contactId && deal.contactName ? (
               <p key={key} className="mt-0.5 text-sm">
-                <Link href={paths.contact(orgId, deal.contactId)} draggable={false} className={linkClass}>
+                <IntentLink href={paths.contact(orgId, deal.contactId)} draggable={false} className={linkClass}>
                   {deal.contactName}
-                </Link>
+                </IntentLink>
               </p>
             ) : null;
           case "company":
             return deal.companyId && deal.companyName ? (
               <Line key={key} label="חברה">
-                <Link href={paths.company(orgId, deal.companyId)} draggable={false} className={linkClass}>
+                <IntentLink href={paths.company(orgId, deal.companyId)} draggable={false} className={linkClass}>
                   {deal.companyName}
-                </Link>
+                </IntentLink>
               </Line>
             ) : null;
           case "owner":

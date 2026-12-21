@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { IntentLink } from "@/components/ui/intent-link";
 
 import { ContactActions } from "@/components/contact-actions";
 import { Badge } from "@/components/ui/badge";
@@ -290,9 +291,9 @@ export default async function HomePage({ params, searchParams }: Props) {
                           <span>{MEETING_TYPE_LABEL[meeting.type] ?? meeting.type}</span>
                           {meeting.location ? <bdi className="break-words">{meeting.location}</bdi> : null}
                           {meeting.related ? (
-                            <Link href={recordPage(meeting.related.type, orgId, meeting.related.id)} className="text-accent-strong underline-offset-4 hover:underline">
+                            <IntentLink href={recordPage(meeting.related.type, orgId, meeting.related.id)} className="text-accent-strong underline-offset-4 hover:underline">
                               {RELATED_LABEL[meeting.related.type]}
-                            </Link>
+                            </IntentLink>
                           ) : null}
                         </span>
                       </span>
@@ -344,9 +345,9 @@ export default async function HomePage({ params, searchParams }: Props) {
                           </time>
                         ) : null}
                         {task.related ? (
-                          <Link href={recordPage(task.related.kind, orgId, task.related.id)} className="text-accent-strong underline-offset-4 hover:underline">
+                          <IntentLink href={recordPage(task.related.kind, orgId, task.related.id)} className="text-accent-strong underline-offset-4 hover:underline">
                             {RECORD_TYPES[task.related.kind].singular}: <bdi>{task.related.name ?? "ללא שם"}</bdi>
-                          </Link>
+                          </IntentLink>
                         ) : null}
                       </span>
                     </span>
@@ -398,14 +399,14 @@ export default async function HomePage({ params, searchParams }: Props) {
                     {day.newLeads.map((lead) => (
                       <li key={lead.id} className={cn("flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0", peek.peekId === lead.id && PEEK_ROW_MARK)}>
                         <span className="min-w-0">
-                          <Link
+                          <IntentLink
                             href={peek.hrefFor(lead.id)}
                             scroll={false}
                             aria-current={peek.peekId === lead.id ? "true" : undefined}
                             className="block truncate font-medium underline-offset-4 hover:underline"
                           >
                             {leadDisplayName(lead)}
-                          </Link>
+                          </IntentLink>
                           <span className="block truncate text-sm text-ink-soft">
                             {lead.companyName ? `${lead.companyName}, ` : ""}
                             נוצר ב-<time dateTime={lead.createdAt}>{formatDate(lead.createdAt)}</time>
@@ -463,14 +464,14 @@ export default async function HomePage({ params, searchParams }: Props) {
                   return (
                     <li key={quote.id} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-2.5 first:pt-0 last:pb-0">
                       <div className="min-w-0">
-                        <Link href={quotePath(orgId, quote.id)} className="block break-words font-medium underline-offset-4 hover:underline">
+                        <IntentLink href={quotePath(orgId, quote.id)} className="block break-words font-medium underline-offset-4 hover:underline">
                           {quote.numberDisplay ? (
                             <span dir="ltr" className="me-1 tabular-nums">
                               {quote.numberDisplay}
                             </span>
                           ) : null}
                           <bdi>{quote.title}</bdi>
-                        </Link>
+                        </IntentLink>
                         <span className="block text-sm text-ink-soft">
                           {quote.customerName ? (
                             <>
@@ -517,9 +518,9 @@ export default async function HomePage({ params, searchParams }: Props) {
                 <ul className="divide-y divide-line">
                   {noNextStep.deals.map((deal) => (
                     <li key={deal.id} className="py-2.5 first:pt-0 last:pb-0">
-                      <Link href={paths.deal(orgId, deal.id)} className="block break-words font-medium underline-offset-4 hover:underline">
+                      <IntentLink href={paths.deal(orgId, deal.id)} className="block break-words font-medium underline-offset-4 hover:underline">
                         {deal.name}
-                      </Link>
+                      </IntentLink>
                       <span className="block text-sm text-ink-soft">
                         {deal.stageName ? `${deal.stageName} · ` : ""}
                         {idleText(deal.idleDays)}

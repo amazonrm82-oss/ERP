@@ -1,7 +1,7 @@
 "use client";
 
 import type { BranchOption } from "@/features/branches/model";
-import Link from "next/link";
+import { IntentLink } from "@/components/ui/intent-link";
 import { useRouter } from "next/navigation";
 import {
   useEffect,
@@ -496,7 +496,7 @@ type GridProps = {
 function DayHeading({ day, today, href, short }: { day: string; today: string; href: string; short?: boolean }) {
   const names = short ? WEEKDAYS_SHORT : WEEKDAYS_LONG;
   return (
-    <Link
+    <IntentLink
       href={href}
       aria-label={longDay(day)}
       aria-current={day === today ? "date" : undefined}
@@ -504,7 +504,7 @@ function DayHeading({ day, today, href, short }: { day: string; today: string; h
     >
       <span className={cn(day === today ? "text-accent-strong" : "text-ink-soft")}>{names[weekday(day)]}</span>
       <span className="text-lead font-semibold tabular-nums">{Number(day.slice(8, 10))}</span>
-    </Link>
+    </IntentLink>
   );
 }
 
@@ -734,7 +734,7 @@ function MonthGrid({ days, focusDay, today, items, timeZone, dayHref, drag, item
                 data-cal-grid="month"
                 className={cn("min-h-16 min-w-0 border-s border-line p-1 first:border-s-0 sm:min-h-28", outside && "bg-canvas", target && "outline-2 -outline-offset-2 outline-accent")}
               >
-                <Link
+                <IntentLink
                   href={dayHref(day)}
                   aria-label={`${longDay(day)}${countText}`}
                   aria-current={day === today ? "date" : undefined}
@@ -744,7 +744,7 @@ function MonthGrid({ days, focusDay, today, items, timeZone, dayHref, drag, item
                   )}
                 >
                   {Number(day.slice(8, 10))}
-                </Link>
+                </IntentLink>
                 <HolidayMarks holidays={holidays[day] ?? []} compact className="mt-0.5" />
                 {onDay.length > 0 ? (
                   <span aria-hidden="true" className="mt-0.5 block text-center text-caption font-semibold text-accent sm:hidden">
@@ -759,9 +759,9 @@ function MonthGrid({ days, focusDay, today, items, timeZone, dayHref, drag, item
                   ))}
                   {onDay.length > MONTH_CELL_ITEMS ? (
                     <li>
-                      <Link href={dayHref(day)} className="block px-1.5 text-caption font-medium text-accent hover:underline">
+                      <IntentLink href={dayHref(day)} className="block px-1.5 text-caption font-medium text-accent hover:underline">
                         עוד {onDay.length - MONTH_CELL_ITEMS}
-                      </Link>
+                      </IntentLink>
                     </li>
                   ) : null}
                 </ul>
@@ -807,9 +807,9 @@ function AgendaList({
       {filled.map(({ day, onDay }) => (
         <section key={day} aria-labelledby={`agenda-${day}`} className="rounded-lg border border-line bg-surface">
           <h2 id={`agenda-${day}`} className="border-b border-line px-4 py-2.5 text-md font-semibold">
-            <Link href={dayHref(day)} className="hover:underline">
+            <IntentLink href={dayHref(day)} className="hover:underline">
               {longDay(day)}
-            </Link>
+            </IntentLink>
             {day === today ? <span className="ms-2 rounded-full bg-accent-soft px-2 py-0.5 text-caption text-accent-strong">היום</span> : null}
           </h2>
           {holidays[day]?.length ? <HolidayMarks holidays={holidays[day]} className="px-4 pt-2" /> : null}
@@ -984,9 +984,9 @@ function ItemDetails({
       ) : null}
       {item.related ? (
         <p>
-          <Link href={item.related.href} className="font-medium text-accent underline underline-offset-4 hover:text-accent-strong">
+          <IntentLink href={item.related.href} className="font-medium text-accent underline underline-offset-4 hover:text-accent-strong">
             {item.related.label}
-          </Link>
+          </IntentLink>
         </p>
       ) : null}
       {meeting && canMove ? (

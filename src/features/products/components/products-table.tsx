@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { IntentLink } from "@/components/ui/intent-link";
 
 import { Badge } from "@/components/ui/badge";
 import { BulkSelection, RowCheck } from "@/features/bulk/components/bulk-selection";
@@ -81,9 +81,9 @@ export function ProductsTable({ orgId, products, columns, catalog, categoryLabel
                 initial={{ text: product.name }}
                 canEdit={canEdit}
               >
-                <Link href={productPath(orgId, product.id)} className="font-medium text-accent-strong underline-offset-4 hover:underline">
+                <IntentLink href={productPath(orgId, product.id)} className="font-medium text-accent-strong underline-offset-4 hover:underline">
                   {product.name}
-                </Link>
+                </IntentLink>
               </InlineEdit>
             </div>
           </div>

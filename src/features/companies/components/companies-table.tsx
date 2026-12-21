@@ -2,7 +2,7 @@ import { cn } from "@/lib/cn";
 import type { DebtNumbers } from "@/features/balances/debt";
 import { CustomerCell } from "@/features/customer-status/components/customer-cells";
 import type { CustomerNumbers } from "@/features/customer-status/queries";
-import Link from "next/link";
+import { IntentLink } from "@/components/ui/intent-link";
 
 import { BulkSelection, RowCheck } from "@/features/bulk/components/bulk-selection";
 import { asCustomValues, type FieldDefinition } from "@/features/custom-fields/types";
@@ -80,9 +80,9 @@ export function CompaniesTable({ orgId, companies, columns, catalog, fields, sor
               initial={{ text: company.name }}
               canEdit={editing.canEdit(company.ownerId)}
             >
-              <Link href={paths.company(orgId, company.id)} className="font-medium text-ink underline-offset-4 hover:underline">
+              <IntentLink href={paths.company(orgId, company.id)} className="font-medium text-ink underline-offset-4 hover:underline">
                 {company.name}
-              </Link>
+              </IntentLink>
             </InlineEdit>
           </div>
         )}
