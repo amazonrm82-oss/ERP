@@ -243,12 +243,16 @@ describe("owner (816) ג: the settings line and one bell notice per episode", ()
     await addMember(a.org, a.owner.id, "member", "wdrop-bell-member");
     await asAdmin((q) => q("update public.organizations set status = 'read_only' where id = $1", [a.org]));
     await addEvent(a.org);
-    // the drain alone only opens the episode (notified_at null); the notice is sent by the step after it
-    await drain();
-    expect(await notices(a.org)).toEqual([]);
-    const opened = await asAdmin((q) => one<{ reason: string; notified: boolean; closed: boolean }>(q,
-      "select reason, notified_at is not null as notified, closed_at is not null as closed from app.webhook_drop_episodes where organization_id = $1", [a.org]));
-    expect(opened).toEqual({ reason: "not_writable", notified: false, closed: false });
+    // the drain alone only opens the episode (notified_at null); the notice is sent by the step after it. Judged inside the
+    // drain's own transaction: the new episode row is not visible to another file's pass yet, so nothing can race it.
+    const opened = await asAdmin(async (q) => {
+      await q("select app.webhook_drain()");
+      const told = (await one<{ n: number }>(q, "select count(*)::int as n from public.notifications where organization_id = $1 and title = 'אירועי webhook לא נשלחים'", [a.org])).n;
+      const ep = await one<{ reason: string; notified: boolean; closed: boolean }>(q,
+        "select reason, notified_at is not null as notified, closed_at is not null as closed from app.webhook_drop_episodes where organization_id = $1", [a.org]);
+      return { told, ...ep };
+    });
+    expect(opened).toEqual({ told: 0, reason: "not_writable", notified: false, closed: false });
     const first = await runUntilNotified(a.org, 2);
     // the owner and the admin, once each; counts only, no event data; the link opens the webhooks settings
     expect(first.map((n) => n.user_id).sort()).toEqual([a.owner.id, admin.id].sort());
@@ -296,6 +300,10 @@ describe("owner (816) ג: the settings line and one bell notice per episode", ()
       await q("create function app.webhook_drop_notices(integer) returns integer language plpgsql as $f$ begin raise exception 'x'; end $f$");
       try {
         await q("select app.run_webhooks()");
+        // judged in the same transaction: the episode the drain just opened is not visible to another file's pass yet
+        const told = (await one<{ n: number }>(q, "select count(*)::int as n from public.notifications where organization_id = $1 and title = 'אירועי webhook לא נשלחים'", [a.org])).n;
+        const ep = await one<{ notified: boolean }>(q, "select notified_at is not null as notified from app.webhook_drop_episodes where organization_id = $1", [a.org]);
+        expect({ told, notified: ep.notified }).toEqual({ told: 0, notified: false });
       } finally {
         await q("alter function app.webhook_drop_notices(integer) rename to webhook_drop_notices_failing");
         await q("alter function app.webhook_drop_notices_real(integer) rename to webhook_drop_notices");
@@ -306,7 +314,6 @@ describe("owner (816) ג: the settings line and one bell notice per episode", ()
     const row = await asAdmin((q) => one<{ processed: boolean; failed_code: string | null }>(q, "select processed_at is not null as processed, failed_code from app.webhook_events where id = $1", [id]));
     expect(row).toEqual({ processed: true, failed_code: null });
     expect((await counters(a.org))[0].not_writable).toBe(1);
-    expect(await notices(a.org)).toEqual([]);
     // the next pass tells them
     expect((await runUntilNotified(a.org, 1)).length).toBeGreaterThan(0);
   });

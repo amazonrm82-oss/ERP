@@ -229,7 +229,8 @@ revoke all on function app.run_webhook_drops_nightly() from public, anon, authen
 
 -- Owner (816) ג: the bell notice of each open episode not told yet: one `system` notice to the business's active owners and
 -- admins, counts only (no event data; the link opens the webhooks settings page), then notified_at is stamped. Episodes are
--- taken in business order, skip locked, at most p_limit a call. Runs from app.run_webhooks right after the drain, in its own
+-- taken in business order, skip locked, at most p_limit a call, each business in its own block (a failure only warns and
+-- leaves that episode untold for the next pass). Runs from app.run_webhooks right after the drain, in its own
 -- block, so the first notice goes out in the same run that counted the first drop (pg_cron 'crm-webhooks', 30 minutes an
 -- hour, at most 6 apart; every minute of the day is at test 438's bound, so no new job was added).
 create or replace function app.webhook_drop_notices(p_limit integer default 200) returns integer
@@ -247,17 +248,22 @@ begin
      limit least(greatest(coalesce(p_limit, 200), 1), 1000)
      for update skip locked
   loop
-    insert into public.notifications (organization_id, user_id, type, title, body, entity_type, entity_id)
-    select v_ep.organization_id, m.user_id, 'system', 'אירועי webhook לא נשלחים',
-           case when v_ep.reason = 'not_writable'
-                then 'העסק לא יכול לכתוב כרגע, ולכן אירועים לא נשלחים לכתובות ה-webhook ולא יישלחו גם אחר כך. הספירה בהגדרות > Webhooks.'
-                else 'ה-API וה-webhooks היוצאים אינם כלולים בחבילה, ולכן אירועים לא נשלחים לכתובות ה-webhook ולא יישלחו גם אחר כך. הספירה בהגדרות > Webhooks.'
-           end,
-           'webhook', v_ep.organization_id
-      from public.memberships m
-     where m.organization_id = v_ep.organization_id and m.status = 'active' and m.role in ('owner', 'admin');
-    update app.webhook_drop_episodes e set notified_at = now() where e.organization_id = v_ep.organization_id;
-    v_n := v_n + 1;
+    -- each business in its own block: one business's lasting failure never holds back everyone else's notices
+    begin
+      insert into public.notifications (organization_id, user_id, type, title, body, entity_type, entity_id)
+      select v_ep.organization_id, m.user_id, 'system', 'אירועי webhook לא נשלחים',
+             case when v_ep.reason = 'not_writable'
+                  then 'העסק לא יכול לכתוב כרגע, ולכן אירועים לא נשלחים לכתובות ה-webhook ולא יישלחו גם אחר כך. הספירה בהגדרות > Webhooks.'
+                  else 'ה-API וה-webhooks היוצאים אינם כלולים בחבילה, ולכן אירועים לא נשלחים לכתובות ה-webhook ולא יישלחו גם אחר כך. הספירה בהגדרות > Webhooks.'
+             end,
+             'webhook', v_ep.organization_id
+        from public.memberships m
+       where m.organization_id = v_ep.organization_id and m.status = 'active' and m.role in ('owner', 'admin');
+      update app.webhook_drop_episodes e set notified_at = now() where e.organization_id = v_ep.organization_id;
+      v_n := v_n + 1;
+    exception when others then
+      raise warning 'webhook drop notice of % not sent: %', v_ep.organization_id, sqlstate;
+    end;
   end loop;
   return v_n;
 end;
