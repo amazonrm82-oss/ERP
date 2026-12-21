@@ -539,6 +539,10 @@ const RERUN = [
   // RVW-154 (ב) redefines app.automation_wait_end() and its end reason check last
   migrationFile("_merge_moves_waits.sql"),
   migrationFile("_merge_moves_waits_validate.sql"),
+  // RVW-191 ז: app.api_view_log() (notes log their records); RVW-219 ב: record_views_kind and public.email_forward_compose()
+  migrationFile("_api_note_view_log.sql"),
+  migrationFile("_email_forward_view_log.sql"),
+  migrationFile("_email_forward_view_log_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

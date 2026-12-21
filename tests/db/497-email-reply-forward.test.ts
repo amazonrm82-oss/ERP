@@ -40,7 +40,10 @@ const REVIEWED_MD5: Record<string, string> = {
   // served while app.email_reply_forward_open holds; a reply that was not stored read from the row; answers stored, reply_to
   // (a plain address only) and the person's active bcc- local part; a final refusal empties the row's text
   // owner (814) ב (021563; was aca180d4…): the person judged again as an active NON-viewer; nothing else changed
-  "public.email_forward_compose(p_job uuid, p_lease uuid)": "fcd5408c5a45ec8914e7305e9cb875ea",
+  // RVW-219 ב (_email_forward_view_log.sql, 021591, 21 December 2026; was fcd5408c…): 021563's body plus one block after
+  // composed_at: in sensitive information mode app.email_forward_view_log logs one view (kind email_forward) of the reply's
+  // record as the person; any failure only warns, 40P01/40001/55P03 raised again. Needs a fresh review.
+  "public.email_forward_compose(p_job uuid, p_lease uuid)": "7146312ea5cc7f3f7919d672cb5fb404",
   // _inbound_email_attachments.sql (021557, owner (784) א): 021548's body plus the first BCC entry kept and one call of
   // app.email_attachments_note after the email is stored (`uploads` answered when not empty); test 502 pins the new functions.
   // 021559 (was 7bbbc372…): (807) ב a reply to a business that cannot write but exists and is not cancelled is forwarded,

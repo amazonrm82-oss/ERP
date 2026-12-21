@@ -1331,6 +1331,11 @@ describe("setup checklist and sample data (USR-04)", () => {
       // RVW-154 (ב) redefines app.automation_wait_end() of _automation_wait_rejudge.sql and its end reason check last
       "_merge_moves_waits.sql",
       "_merge_moves_waits_validate.sql",
+      // RVW-191 ז redefines app.api_view_log() (021459's body: notes log their records) last
+      "_api_note_view_log.sql",
+      // RVW-219 ב widens record_views_kind (email_forward, validated after) and redefines public.email_forward_compose() last
+      "_email_forward_view_log.sql",
+      "_email_forward_view_log_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

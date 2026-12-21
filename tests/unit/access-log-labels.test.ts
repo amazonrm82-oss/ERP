@@ -10,7 +10,7 @@ describe("personal data access log labels (PRK-03)", () => {
 
   it("names every action the database answers", () => {
     const listed = migration.match(/action in \(([^)]*)\)/)![1].match(/'([a-z_]+)'/g)!.map((code) => code.slice(1, -1));
-    for (const action of [...listed, "card", "file", "over_cap"]) {
+    for (const action of [...listed, "card", "file", "over_cap", "api", "email_forward"]) {
       expect(accessActionLabel({ action }), action).not.toBe(action);
     }
   });

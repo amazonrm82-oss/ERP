@@ -26,6 +26,8 @@ const ACTION_LABELS: Record<string, string> = {
   file: "פתיחת קובץ",
   // ANS-659: a list or get of the record through the public API, with the key's member's rights
   api: "קריאה דרך ה-API",
+  // RVW-219 ב: a customer's email reply forwarded to the person by email (EML-04)
+  email_forward: "העברת תשובת לקוח במייל",
   support_open: "כניסת צוות התמיכה (צפייה)",
   export: "ייצוא",
   person_export: "ייצוא כל המידע על האדם",
