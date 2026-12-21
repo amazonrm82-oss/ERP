@@ -4056,6 +4056,19 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   counted), both through `app.ai_step_target_sensitive` (definer, no grants). The builder hides sensitive fields except a stored step's
   own, marked "(שדה רגיש)" with a warning that the step will not run. Test 493; test 470 pins the judge and the helper. Tests 64 and 88
   end with `_ai_step_sensitive_target.sql`. Values AI wrote before a field became sensitive stay (follow-up for the owner).
+  Since 021550 (RVW-198; an independent review and a fix; applied by the lead and md5 checked (5 functions) 21 December 2026): an AI
+  step's own tag rows follow a lead or contact merge (trigger `activities_merge_ai_step_tags`, `app.merge_ai_step_tags`, on the
+  `merged` entry: the duplicate's live `app.ai_step_tags` rows move to the kept record where it holds the tag and has no row of
+  that field and tag; a released kept row of the same field and tag is made live again; the rest cascade; accepted: that can
+  revive the step's row while a person had put the tag back by hand). pg_cron `crm-ai-step-jobs-sweep` (hourly :17,
+  `app.sweep_ai_step_jobs`, step rows skip locked, never a job row) ends a queued step whose job ended or is gone (10 minutes'
+  grace) as failed/`job_ended`, or one past the 25-hour backstop whose job is not running on a live lease as failed/`timeout`,
+  through `app.ai_step_mark` and `app.ai_step_release`; a job waiting for its retry is left alone. Ended step rows are removed
+  13 months after they ended by the pasted `app.ai_step_jobs_purge_rows` (021551), never a row any `app.automation_waits` row
+  names (its FK cascades and ended waits are never removed), through `app.run_ai_step_jobs_purge` (pg_cron
+  `crm-ai-step-jobs-purge` 02:37 UTC, a no-op until pasted). `crm-whatsapp-drops` (00:53 UTC) runs `app.run_whatsapp_drops_nightly`:
+  the flush, then in its own block the pasted `app.whatsapp_drop_days_purge_rows` (021552; logged rows older than 13 months)
+  through `app.run_whatsapp_drop_days_purge`, a no-op until pasted. Test 500.
 - Custom field conditions (AUT-15, owner (721); migration 021513, applied by the lead in two statement-boundary parts and md5 checked (11 functions) 16 December 2026; an independent review): an automation condition leaf may name a
   custom field `{field: "cf:<key>", op, value?, on?}` of the rule's record or a linked one (top level, "or" groups, branches,
   until-waits). Operators per type are one closed list, `app.automation_cf_kind` / `app.automation_cf_ops` = `CF_CONDITION_KINDS` /
