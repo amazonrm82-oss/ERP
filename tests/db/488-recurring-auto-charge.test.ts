@@ -687,6 +687,30 @@ describe("automatic charge of recurring billings (SUB-06..SUB-09)", () => {
     expect(await asAdmin((q) => count(q, "select 1 from public.audit_log where organization_id = $1 and changes::text like $2", [org, `%${setup}%`]))).toBe(0);
   });
 
+  it("RVW-216: a page older than 14 days is never offered and is ended by the upkeep, as the webhook would drop its card", async () => {
+    const id = await billing();
+    const setup = await asUser(owner.id, async (q) =>
+      (await one<{ r: { setup_id: string } }>(q, "select public.recurring_charge_setup_begin($1, $2, gen_random_uuid(), 'fake') as r", [org, id])).r.setup_id,
+    );
+    const job = await asAdmin(async (q) => (await one<{ job_id: string }>(q, "select job_id from app.recurring_charge_setups where id = $1", [setup])).job_id);
+    const l = await lease(job);
+    await claim(job, l);
+    const url = `https://pay.fake-payments.invalid/card/${setup}`;
+    await record(job, l, { mode: "page", setup_id: setup, ok: true, hosted_url: url });
+    const link = () => asUser(owner.id, async (q) => (await one<{ u: string | null }>(q, "select public.recurring_charge_page_link($1, $2) as u", [org, id])).u);
+    expect(await link()).toBe(url);
+    await asAdmin((q) => q("update app.recurring_charge_setups set created_at = now() - interval '13 days 23 hours' where id = $1", [setup]));
+    expect(await asAdmin(async (q) => (await one<{ n: number }>(q, "select app.recurring_charge_setups_expire() as n")).n)).toBe(0);
+    expect(await link()).toBe(url);
+    await asAdmin((q) => q("update app.recurring_charge_setups set created_at = now() - interval '14 days 1 minute' where id = $1", [setup]));
+    expect(await link()).toBeNull();
+    await asAdmin((q) => q("select app.run_recurring_charge_upkeep()"));
+    expect(
+      await asAdmin(async (q) => one<{ status: string; error_code: string; hosted_url: string | null }>(q, "select status, error_code, hosted_url from app.recurring_charge_setups where id = $1", [setup])),
+    ).toEqual({ status: "failed", error_code: "expired", hosted_url: null });
+    expect(await asAdmin(async (q) => one<{ page_status: string }>(q, "select page_status from public.recurring_charge_methods where billing_id = $1", [id]))).toEqual({ page_status: "failed" });
+  });
+
   it("review 8: a 'not charged' close counts the tries from the close day; a try not opened tells the owners the tries stopped", async () => {
     const id = await billing({ amount: 85_000 });
     await saveCard(id);
