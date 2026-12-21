@@ -275,6 +275,8 @@ export const ACTION_LABELS: Record<string, string> = {
   retention_purge: "מחיקה לפי מדיניות השמירה",
   // RET-01 (64) ג: a dormant rule run once on the customers already dormant when it was switched on (the counts)
   dormant_backfill: "הרצת כלל לקוח רדום על לקוחות רדומים קיימים",
+  // owner (815) ב: the values an AI step wrote into a field marked sensitive were cleared (the count only)
+  ai_values_cleared: "ניקוי ערכי AI",
   // MSG-05 (135) ב: the marketing messages waiting for the cap were cancelled (the channel and the count)
   messages_cancelled: "ביטול הודעות שיווק שחיכו לתקרה",
   // PRV-01: one lead's details erased from the log by the policy (app.lead_retention_erase renames the core's 'erase' row)

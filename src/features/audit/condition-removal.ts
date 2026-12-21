@@ -91,6 +91,10 @@ export function auditEntryNote(action: string, changes: Json, terms: OrgTerms = 
     const lead = terms.lead;
     return changes.count === 1 ? `המדיניות מחקה ${lead.singular} ${byGender(lead, "אחד", "אחת")}` : `המדיניות מחקה ${changes.count} ${lead.plural}`;
   }
+  // owner (815) ב: how many AI values a cleanup removed from a sensitive field
+  if (action === "ai_values_cleared" && typeof changes.count === "number") {
+    return changes.count === 1 ? "נוקה ערך אחד שנכתב ב-AI" : `נוקו ${changes.count} ערכים שנכתבו ב-AI`;
+  }
   if (action === "person_erase" && typeof changes.reason === "string" && changes.reason.trim() !== "") {
     return `סיבה: ${changes.reason.trim()}`;
   }

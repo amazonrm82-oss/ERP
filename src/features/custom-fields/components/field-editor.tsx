@@ -12,7 +12,8 @@ import { SubmitButton } from "@/components/ui/submit-button";
 import { PRIVACY_CLASS_HINT, PRIVACY_CLASS_LABELS, PRIVACY_CLASSES } from "@/features/privacy-center/classes";
 import type { FormState } from "@/lib/action-result";
 
-import { createFieldAction, deleteFieldAction, moveFieldAction, setFieldActiveAction, updateFieldAction } from "../actions";
+import { AI_VALUES_TEXTS, aiValuesLine, type AiFieldValues } from "../ai-values";
+import { clearAiFieldValuesAction, createFieldAction, deleteFieldAction, moveFieldAction, setFieldActiveAction, updateFieldAction } from "../actions";
 import { conditionReminder, describeCondition, type BuiltinChoices } from "../conditions";
 import { canBeRequired, canBeUnique, canHaveDefault } from "../settings";
 import { STATUS_COLORS, statusTone } from "../status-colors";
@@ -158,9 +159,11 @@ type ListProps = {
   hideWarnings?: Record<string, string>;
   // FLD (owner, 9 November 2026): what keeps a field from being deleted, by field id (reason codes); null = unknown
   usage?: Record<string, string[]> | null;
+  // owner (815) ב: how many values an AI step wrote into each sensitive field, by field id (owners and admins only)
+  aiValues?: Record<string, AiFieldValues>;
 };
 
-export function FieldList({ orgId, objectType, fields, builtins, editable, hideWarnings = {}, usage = {} }: ListProps) {
+export function FieldList({ orgId, objectType, fields, builtins, editable, hideWarnings = {}, usage = {}, aiValues = {} }: ListProps) {
   return (
     <ol className="divide-y divide-line">
       {fields.map((field, index) => (
@@ -173,6 +176,7 @@ export function FieldList({ orgId, objectType, fields, builtins, editable, hideW
           field={field}
           editable={editable}
           hideWarning={hideWarnings[field.id]}
+          aiValues={aiValues[field.id]}
           deleteBlocked={usage === null ? USAGE_UNKNOWN_LINE : fieldDeleteBlockedText(usage[field.id] ?? [], { hidden: !field.isActive })}
           isFirst={index === 0}
           isLast={index === fields.length - 1}
@@ -190,13 +194,14 @@ type RowProps = {
   field: FieldDefinition;
   editable: boolean;
   hideWarning?: string;
+  aiValues?: AiFieldValues;
   // the line that says why "מחיקה" is off; null = the field may be deleted
   deleteBlocked: string | null;
   isFirst: boolean;
   isLast: boolean;
 };
 
-function FieldRow({ orgId, objectType, fields, builtins, field, editable, hideWarning, deleteBlocked, isFirst, isLast }: RowProps) {
+function FieldRow({ orgId, objectType, fields, builtins, field, editable, hideWarning, aiValues, deleteBlocked, isFirst, isLast }: RowProps) {
   const [editing, setEditing] = useState(false);
   const reminder = conditionReminder(field, fields, objectType, builtins);
 
@@ -280,6 +285,23 @@ function FieldRow({ orgId, objectType, fields, builtins, field, editable, hideWa
         </p>
       ) : null}
       {reminder ? <p className="text-sm text-warning">{reminder}</p> : null}
+      {aiValues && field.privacyClass === "sensitive" ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="text-sm text-warning">{aiValuesLine(aiValues)}</p>
+          {editable ? (
+            <ConfirmButton
+              variant="danger-ghost"
+              title={AI_VALUES_TEXTS.confirmTitle(field.label)}
+              description={AI_VALUES_TEXTS.confirmDescription}
+              confirmLabel={AI_VALUES_TEXTS.button}
+              action={clearAiFieldValuesAction.bind(null, orgId, field.id)}
+            >
+              {AI_VALUES_TEXTS.button}
+              <span className="sr-only">: {field.label}</span>
+            </ConfirmButton>
+          ) : null}
+        </div>
+      ) : null}
       {editable && deleteBlocked ? <p className="text-sm text-ink-soft">{deleteBlocked}</p> : null}
       {editing ? <EditFieldForm orgId={orgId} objectType={objectType} fields={fields} builtins={builtins} field={field} onDone={() => setEditing(false)} /> : null}
     </li>

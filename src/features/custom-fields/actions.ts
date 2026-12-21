@@ -14,6 +14,7 @@ import type { Json } from "@/lib/database.types";
 import { pick } from "@/lib/validation";
 import { privacyClassFromForm, type PrivacyClass } from "@/features/privacy-center/classes";
 
+import { AI_VALUES_TEXTS, parseAiValuesCleared } from "./ai-values";
 import { buildCondition, sameAsStored, type FieldCondition } from "./conditions";
 import { conditionBuiltinChoices } from "./condition-queries";
 import { listFieldDefinitions } from "./queries";
@@ -435,4 +436,32 @@ export async function moveFieldAction(orgId: string, fieldId: string, direction:
   }
   revalidateFields(orgId);
   return ok();
+}
+
+/** Owner (815) ב: at most this many calls of the database's cleanup per click (each walks up to 5,000 records). */
+const AI_VALUES_CLEAR_CALLS = 10;
+
+/**
+ * Owner (815) ב: "ניקוי ערכי AI" of a field marked sensitive. The database decides everything with the person's session
+ * (public.ai_field_values_clear: owners and admins of a writable business, a sensitive field, only values whose latest
+ * change was the AI step's) and writes one audit entry with the count per call that cleared something.
+ */
+export async function clearAiFieldValuesAction(orgId: string, fieldId: string): Promise<ActionResult> {
+  const context = await actionContext(orgId, fieldId);
+  if (!context.ok) return context;
+  let after: string | null = null;
+  let cleared = 0;
+  let more = false;
+  for (let call = 0; call < AI_VALUES_CLEAR_CALLS; call += 1) {
+    const { data, error } = await context.supabase.rpc("ai_field_values_clear", { p_org: orgId, p_field: fieldId, p_after: after });
+    if (error) return fail(dbErrorMessage(error, AI_VALUES_TEXTS.failed));
+    const answer = parseAiValuesCleared(data);
+    if (!answer) return fail(AI_VALUES_TEXTS.failed);
+    cleared += answer.cleared;
+    more = answer.more;
+    if (!answer.more) break;
+    after = answer.nextAfter;
+  }
+  revalidateFields(orgId);
+  return { ok: true, message: more ? `${AI_VALUES_TEXTS.done(cleared)} ${AI_VALUES_TEXTS.more}` : AI_VALUES_TEXTS.done(cleared) };
 }

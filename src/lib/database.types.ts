@@ -6319,6 +6319,9 @@ export type Database = {
       };
       // RVW-186 (714) ב: whether the AI subprocessor entry is in force, and its day while still ahead
       ai_availability: { Args: Record<string, never>; Returns: Json };
+      // owner (815) ב: AI values in a field marked sensitive (counts only) and their cleanup
+      ai_field_values_count: { Args: { p_org: string; p_field: string }; Returns: Json };
+      ai_field_values_clear: { Args: { p_org: string; p_field: string; p_after?: string | null }; Returns: Json };
       api_key_create: {
         Args: { p_org: string; p_user: string; p_name: string; p_read_only: boolean; p_objects: string[]; p_expires_at?: string | null };
         Returns: Json;
