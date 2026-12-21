@@ -1,10 +1,14 @@
 import { createHash } from "node:crypto";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import { awayFromMidnight, MIDNIGHT_WAIT_TIMEOUT_MS } from "./clock";
 import { addMember, asAdmin, asAnon, asService, asUser, closePool, createOrg, createUser, pgError, type Query } from "./helpers";
 
 afterAll(closePool);
+// RVW-191 ז: each test writes dates relative to today in Israel and reads the days the database works out from its own
+// clock, so no test may straddle midnight there (seen once a run crossed it: overdue days and "today" a day apart)
+beforeEach(() => awayFromMidnight(), MIDNIGHT_WAIT_TIMEOUT_MS);
 
 type U = { id: string; email: string };
 type Doc = { type: string; number: string | null; doc_date: string; due_date: string | null; amount_agorot: number; balance_agorot: number; overdue_days: number };
