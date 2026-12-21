@@ -264,7 +264,8 @@ export type EmailEntryContent = {
 /** Owner (814) ב: the line under a stored reply that was forwarded to people's own mailboxes, or null. */
 export function emailForwardedLine(names: readonly string[] | undefined): string | null {
   const list = [...new Set((names ?? []).map((n) => n.trim()).filter(Boolean))];
-  return list.length > 0 ? `הועבר אל: ${list.join(", ")}` : null;
+  // review (low): written when the forward is queued, so it says "sent to be forwarded", not "forwarded"
+  return list.length > 0 ? `נשלח להעברה אל: ${list.join(", ")}` : null;
 }
 
 /** EML-04 / CAP-14: shown under an inbound email whose From address the provider did not prove (DMARC) */

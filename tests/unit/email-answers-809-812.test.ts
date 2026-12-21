@@ -70,7 +70,10 @@ describe("owner (811) א and (812) ב on a BCC entry", () => {
     ]);
     const other = { kind: "email_bcc", attachments: 1, attachments_on: { activity_id: FIRST, contact_id: FIRST } };
     expect(bccAttachmentsEntryId(other)).toBe(FIRST);
-    expect(bccEntryAttachmentLines(other)).toEqual([BCC_FILES_ELSEWHERE_TEXT]);
+    expect(bccEntryAttachmentLines(other, true)).toEqual([BCC_FILES_ELSEWHERE_TEXT]);
+    // review (low): nothing when the first entry holds no file the viewer reads
+    expect(bccEntryAttachmentLines(other)).toEqual([]);
+    expect(bccEntryAttachmentLines({ ...other, attachments_not_stored: { size: 1 } }, false)).toEqual(["קובץ מצורף לא נשמר: הקובץ ריק או גדול מ-25MB"]);
     expect(BCC_FILES_ELSEWHERE_TEXT).toBe("הקבצים המצורפים נשמרו ברשומה אחרת");
   });
 
@@ -83,10 +86,10 @@ describe("owner (811) א and (812) ב on a BCC entry", () => {
 
 describe("owner (814) ב: the timeline names whom a stored reply was forwarded to", () => {
   it("one line with the names; nothing when nobody", () => {
-    expect(emailForwardedLine(["דנה כהן", "רון", "דנה כהן", " "])).toBe("הועבר אל: דנה כהן, רון");
+    expect(emailForwardedLine(["דנה כהן", "רון", "דנה כהן", " "])).toBe("נשלח להעברה אל: דנה כהן, רון");
     expect(emailForwardedLine([])).toBeNull();
     expect(emailForwardedLine(undefined)).toBeNull();
     const message = { channel: "email", direction: "inbound", status: "received" } as Parameters<typeof emailEntryText>[0];
-    expect(emailEntryText(message, { subject: "Re", body: "תודה", attachmentCount: 0, forwardedTo: ["דנה"] })).toBe("נושא: Re\nתודה\nהועבר אל: דנה");
+    expect(emailEntryText(message, { subject: "Re", body: "תודה", attachmentCount: 0, forwardedTo: ["דנה"] })).toBe("נושא: Re\nתודה\nנשלח להעברה אל: דנה");
   });
 });

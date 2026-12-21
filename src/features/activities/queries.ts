@@ -161,7 +161,7 @@ export async function getTimeline(
         .filter((id): id is string => id !== null),
     ),
   ].slice(0, 200);
-  const [statuses, stages, authors, quotes, bccFirst] = await Promise.all([
+  const [statuses, stages, authors, quotes, bccFirst, bccFirstFiles] = await Promise.all([
     needsStatuses
       ? supabase.from("lead_statuses").select("id, name").eq("organization_id", orgId)
       : Promise.resolve({ data: [] as Array<{ id: string; name: string }> }),
@@ -179,7 +179,12 @@ export async function getTimeline(
     bccFirstIds.length > 0
       ? supabase.from("activities").select("id, lead_id, contact_id").eq("organization_id", orgId).in("id", bccFirstIds)
       : Promise.resolve({ data: [] as Array<{ id: string; lead_id: string | null; contact_id: string | null }>, error: null }),
+    // review (low): the line is drawn only when the first entry really holds files the user reads
+    bccFirstIds.length > 0
+      ? supabase.from("files").select("activity_id").eq("organization_id", orgId).in("activity_id", bccFirstIds).is("unconfirmed_since", null)
+      : Promise.resolve({ data: [] as Array<{ activity_id: string | null }>, error: null }),
   ]);
+  const bccWithFiles = new Set(must(bccFirstFiles, "timeline bcc first entry files").flatMap((row) => (row.activity_id ? [row.activity_id] : [])));
   const bccFirstRecords = new Map(
     must(bccFirst, "timeline bcc first entries").map((row) => [
       row.id,
@@ -268,7 +273,7 @@ export async function getTimeline(
       isUserContent = false;
     } else if (isBccEmailEntry(activity.type, activity.metadata)) {
       // EML-03, owner (812) ב: why attachments were not kept; (811) א: the kept ones are on the first entry's record
-      const lines = bccEntryAttachmentLines(activity.metadata);
+      const lines = bccEntryAttachmentLines(activity.metadata, bccWithFiles.has(bccAttachmentsEntryId(activity.metadata) ?? ""));
       if (lines.length > 0) text = [text, lines.join("\n")].filter(Boolean).join("\n\n");
     }
 
@@ -310,7 +315,9 @@ export async function getTimeline(
       chatImport: isWhatsappImport(activity.type, metaString(activity.metadata, "kind")),
       shareNote: activity.type === "share_note",
       link:
-        isBccEmailEntry(activity.type, activity.metadata) && bccFirstRecords.get(bccAttachmentsEntryId(activity.metadata) ?? "")
+        isBccEmailEntry(activity.type, activity.metadata) &&
+        bccWithFiles.has(bccAttachmentsEntryId(activity.metadata) ?? "") &&
+        bccFirstRecords.get(bccAttachmentsEntryId(activity.metadata) ?? "")
           ? { href: bccFirstRecords.get(bccAttachmentsEntryId(activity.metadata) ?? "") as string, label: BCC_FILES_ELSEWHERE_LINK }
           : activity.type === "system" && metaString(activity.metadata, "kind") === "signature_fields_kept"
           ? signedDocumentLink(orgId, metaString(activity.metadata, "document_record_type"), metaString(activity.metadata, "document_record_id"), metaString(activity.metadata, "signature_document_id"))

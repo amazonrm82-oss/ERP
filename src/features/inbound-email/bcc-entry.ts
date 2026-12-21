@@ -34,11 +34,14 @@ export function bccAttachmentsEntryId(metadata: unknown): string | null {
   return typeof id === "string" && UUID.test(id) ? id : null;
 }
 
-/** The lines added under a BCC entry: why attachments were not kept (812), and where the kept ones are (811). */
-export function bccEntryAttachmentLines(metadata: unknown): string[] {
+/**
+ * The lines added under a BCC entry: why attachments were not kept (812), and where the kept ones are (811), the latter only
+ * when the first entry really holds files the viewer reads (`firstHoldsFiles`, read with the viewer's session).
+ */
+export function bccEntryAttachmentLines(metadata: unknown, firstHoldsFiles = false): string[] {
   const meta = asObject(metadata);
   if (!meta) return [];
   const lines = attachmentNotStoredLines(notStoredCounts(meta.attachments_not_stored));
-  if (bccAttachmentsEntryId(meta)) lines.push(BCC_FILES_ELSEWHERE_TEXT);
+  if (firstHoldsFiles && bccAttachmentsEntryId(meta)) lines.push(BCC_FILES_ELSEWHERE_TEXT);
   return lines;
 }
