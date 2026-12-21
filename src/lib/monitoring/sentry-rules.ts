@@ -20,6 +20,23 @@ export function isCustomerPagePath(pathname: string): boolean {
 }
 
 /**
+ * The same gate for a raw request path as the server sees it (RVW-122 follow-up): the query and fragment are cut off and
+ * the path is percent-decoded first, so `/%66/<token>` is a customer page too. A path that cannot be decoded counts as a
+ * customer page (the safe side: no identity is sent, the token stays hidden).
+ */
+export function isCustomerRequestPath(rawPath: string): boolean {
+  const path = rawPath.split("?")[0].split("#")[0];
+  if (isCustomerPagePath(path)) return true;
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(path);
+  } catch {
+    return true;
+  }
+  return isCustomerPagePath(decoded);
+}
+
+/**
  * Only in Vercel's production and only with a DSN whose ingest host is in the EU region (RVW-122): anything else (preview,
  * development, tests, no DSN, a US or any other region's DSN) = off.
  */
