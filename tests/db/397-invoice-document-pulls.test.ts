@@ -81,7 +81,9 @@ const REVIEWED_MD5: Record<string, string> = {
   // recurring_charge_id key (collection only, to a contact, email or SMS, no other subject); rechecked by a diff of the bodies
   // owner (783) א (_email_reply_to_ours.sql, was 3fa5e17c…): 021531's body plus one branch, exactly {message_id, user_id}
   // for email.forward; rechecked by a diff of the bodies
-  "app.job_payload_ok": "4120a62f0cf61eeb288bec199d8b8d7b",
+  // owners (806) א, (807) ב (_email_forward_answers.sql, was 4120a62f…): 021548's body, the email.forward branch also takes
+  // exactly {forward_id, user_id} (one of the two ids, never both); rechecked by a diff of the bodies
+  "app.job_payload_ok": "6c514791ec6d8aa71877c275bb205086",
   // 021377 (_invoice_lookup_by_match.sql, was 0bf68f6e39618b6a1f84822734ca960b): 021355's body; the periodic pull starts 2 days
   // before the last done pull's last day (was 1), so a document held back while its issue request was live is read again.
   "app.queue_invoice_document_pulls": "357ae20979cadad3bc4db3f6bccf1c52",

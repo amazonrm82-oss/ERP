@@ -37,10 +37,29 @@ export type InboundEmail = {
   html: string | null;
   /** ISO time the email says it was sent, if any */
   date: string | null;
-  /** attachments are never stored: only counted */
+  /** how many attachments the email carried */
   attachments: number;
+  /**
+   * owner (784) א: the attachments the adapter can hand over (their name, declared type and size, and a way to read the
+   * bytes); the database judges each and keeps the allowed ones as record files. Fewer than `attachments` when the provider
+   * lists only some; the rest are counted as not stored.
+   */
+  attachmentFiles: InboundEmailAttachment[];
   /** the provider's SPF / DKIM / DMARC verdict; the fake carries what it is given (none and not aligned by default) */
   auth: InboundEmailAuth;
+};
+
+/**
+ * One attachment: the sender's file name and declared type (both only claims; the database cleans the name and keeps the
+ * file only when the uploaded object is exactly the declared allowed type and size), its size in bytes, and `read()`, which
+ * gives the bytes or null when the provider cannot (the fake carries them in the payload; a real adapter fetches them from
+ * the provider's API by the attachment's id). Never logged.
+ */
+export type InboundEmailAttachment = {
+  filename: string | null;
+  contentType: string | null;
+  size: number;
+  read(): Promise<Uint8Array | null>;
 };
 
 export type InboundEmailProvider = {

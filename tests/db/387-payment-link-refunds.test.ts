@@ -44,7 +44,9 @@ const REVIEWED_MD5: Record<string, string> = {
   // recurring_charge_id key (collection only, to a contact, email or SMS, no other subject); rechecked by a diff of the bodies
   // owner (783) א (_email_reply_to_ours.sql, was 3fa5e17c…): 021531's body plus one branch, exactly {message_id, user_id}
   // for email.forward; rechecked by a diff of the bodies
-  "app.job_payload_ok": "4120a62f0cf61eeb288bec199d8b8d7b",
+  // owners (806) א, (807) ב (_email_forward_answers.sql, was 4120a62f…): 021548's body, the email.forward branch also takes
+  // exactly {forward_id, user_id} (one of the two ids, never both); rechecked by a diff of the bodies
+  "app.job_payload_ok": "6c514791ec6d8aa71877c275bb205086",
   "app.payment_link_refund_notice": "cb4670d41f7dedfcdcb4228beb353a4c",
   "app.payment_link_refund_room": "017e752938c8f68846a8d376e2977175",
   // review of the LNK branch (2, 3): PAY-08's check, 021154's body plus the open provider requests and refund:provider_made

@@ -5,7 +5,16 @@ import type { TimelineFilterKey, TimelineSubject } from "@/features/activities/s
 import { must } from "@/lib/db-read";
 import { createClient } from "@/lib/supabase/server";
 
-import { emailEntryText, MESSAGE_TIMELINE_TYPE, messageEntryLabel, messageEntryText, whatsappEntryText, type EmailEntryContent, type WhatsAppEntryContent } from "./timeline-entry";
+import {
+  emailEntryText,
+  MESSAGE_TIMELINE_TYPE,
+  messageEntryLabel,
+  messageEntryText,
+  notStoredCounts,
+  whatsappEntryText,
+  type EmailEntryContent,
+  type WhatsAppEntryContent,
+} from "./timeline-entry";
 
 export { mergeTimeline } from "./timeline-entry";
 
@@ -51,12 +60,45 @@ export async function messageTimelineItems(orgId: string, subject: TimelineSubje
   // CAP-14 / EML-04: the subject and plain text of the inbound emails among them (email_messages_select)
   const emailIds = rows.filter((row) => row.channel === "email" && row.direction === "inbound").map((row) => row.id);
   const emails = new Map<string, EmailEntryContent>();
+  const emailFiles = new Map<string, NonNullable<TimelineItem["files"]>>();
   if (emailIds.length > 0) {
     const texts = must(
-      await supabase.from("email_messages").select("message_id, subject, body, attachment_count, sender_verified").eq("organization_id", orgId).in("message_id", emailIds),
+      await supabase
+        .from("email_messages")
+        .select("message_id, subject, body, attachment_count, sender_verified, attachment_file_ids, attachments_not_stored")
+        .eq("organization_id", orgId)
+        .in("message_id", emailIds),
       "timeline email texts",
     );
-    for (const t of texts) emails.set(t.message_id, { subject: t.subject, body: t.body, attachmentCount: t.attachment_count, senderVerified: t.sender_verified });
+    // owner (784) א: the kept attachments that still exist (a removed file is left out), read with the same session
+    const fileIds = [...new Set(texts.flatMap((t) => t.attachment_file_ids ?? []))].slice(0, 500);
+    const files = new Map<string, { id: string; name: string; mimeType: string; sizeBytes: number; versions: number }>();
+    // in chunks of 100 ids, so the request line stays short (independent review)
+    for (let at = 0; at < fileIds.length; at += 100) {
+      for (const f of must(
+        await supabase
+          .from("files")
+          .select("id, name, mime_type, size_bytes")
+          .eq("organization_id", orgId)
+          .in("id", fileIds.slice(at, at + 100))
+          .is("unconfirmed_since", null),
+        "timeline email files",
+      )) {
+        files.set(f.id, { id: f.id, name: f.name, mimeType: f.mime_type, sizeBytes: Number(f.size_bytes), versions: 1 });
+      }
+    }
+    for (const t of texts) {
+      const kept = (t.attachment_file_ids ?? []).flatMap((id) => (files.has(id) ? [files.get(id)!] : []));
+      if (kept.length > 0) emailFiles.set(t.message_id, kept);
+      emails.set(t.message_id, {
+        subject: t.subject,
+        body: t.body,
+        attachmentCount: t.attachment_count,
+        senderVerified: t.sender_verified,
+        storedFiles: kept.length,
+        notStored: notStoredCounts(t.attachments_not_stored),
+      });
+    }
   }
   // SMS-05b: the "no delivery report" line is judged against the time the page is drawn
   const now = Date.now();
@@ -82,5 +124,6 @@ export async function messageTimelineItems(orgId: string, subject: TimelineSubje
     isPrivate: false,
     chatImport: false,
     shareNote: false,
+    files: emailFiles.get(row.id) ?? null,
   }));
 }

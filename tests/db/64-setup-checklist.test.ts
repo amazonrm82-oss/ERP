@@ -1301,6 +1301,14 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_email_scheduled_send.sql",
       // EML-06 redefines public.email_job_compose() and public.record_email_queue() last (open and click counts)
       "_email_tracking.sql",
+      // owner (784) א redefines public.email_inbound() last (inbound email attachments kept as record files); its checks on
+      // email_messages are validated after it
+      "_inbound_email_attachments.sql",
+      "_inbound_email_attachments_validate.sql",
+      // owners (806) א, (807) ב, (808) ג redefine app.job_payload_ok(), app.email_reply_forward_queue(),
+      // public.email_forward_compose() and public.email_inbound() last (the forward's fallback, read-only forward, Reply-To)
+      "_email_forward_answers.sql",
+      "_email_forward_answers_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
