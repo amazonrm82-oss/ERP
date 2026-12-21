@@ -10,6 +10,7 @@ import {
   cleanIdentity,
   dropBreadcrumb,
   isCustomerPagePath,
+  isCustomerRequestPath,
   israelDay,
   keptIntegrations,
   orgIdFromPath,
@@ -302,7 +303,7 @@ describe("OPS-05 identity on the server", () => {
     const source = read("src/instrumentation.ts");
     expect(source).toContain('logEvent("error", "request.error", fields)');
     expect(source.indexOf("logEvent(")).toBeLessThan(source.indexOf("reportRequestError("));
-    expect(source).toContain("if (monitoring && !isCustomerPagePath(");
+    expect(source).toContain("if (monitoring && !isCustomerRequestPath(request.path))");
     expect(source).toContain("monitoringIdentityOf(header, request.path, context.routeType)");
   });
 
@@ -328,6 +329,10 @@ describe("OPS-05 identity on the server", () => {
       instrumentation.onRequestError(new Error("boom"), { path: "/f/quote/tok?x=1", method: "GET", headers }, context);
       expect(logged).toEqual(["request.error"]);
       expect(reported).toHaveLength(0);
+      instrumentation.onRequestError(new Error("boom"), { path: "/%66/quote/tok", method: "GET", headers }, context);
+      instrumentation.onRequestError(new Error("boom"), { path: "/%E0%A4%A/tok", method: "GET", headers }, context);
+      expect(reported).toHaveLength(0);
+      logged.splice(1);
       instrumentation.onRequestError(new Error("boom"), { path: `/o/${ORG}/leads`, method: "GET", headers }, context);
       expect(logged).toEqual(["request.error", "request.error"]);
       expect(reported).toHaveLength(1);
@@ -346,6 +351,19 @@ describe("OPS-05 identity on the server", () => {
     expect(isCustomerPagePath("/f/book/x")).toBe(true);
     expect(isCustomerPagePath("/features")).toBe(false);
     expect(isCustomerPagePath("/o/x")).toBe(false);
+  });
+
+  it("RVW-122 follow-up: the server gate decodes the path and treats an undecodable one as a customer page", () => {
+    expect(isCustomerRequestPath("/f/abc?x=1")).toBe(true);
+    expect(isCustomerRequestPath("/%66/abc")).toBe(true);
+    expect(isCustomerRequestPath("/%66")).toBe(true);
+    expect(isCustomerRequestPath("/%E0%A4%A/x")).toBe(true);
+    expect(isCustomerRequestPath("/o/%zz")).toBe(true);
+    expect(isCustomerRequestPath("/o/x?q=%zz")).toBe(false);
+    expect(isCustomerRequestPath("/o/x#/f/y")).toBe(false);
+    expect(isCustomerRequestPath("/features")).toBe(false);
+    expect(isCustomerRequestPath("/%66eatures")).toBe(false);
+    expect(isCustomerRequestPath("/o/%41bc")).toBe(false);
   });
 });
 

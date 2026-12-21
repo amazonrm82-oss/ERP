@@ -20,6 +20,23 @@ export function isCustomerPagePath(pathname: string): boolean {
 }
 
 /**
+ * The same gate for a raw request path as the server sees it (RVW-122 follow-up): the query and fragment are cut off and
+ * the path is percent-decoded first, so `/%66/<token>` is a customer page too. A path that cannot be decoded counts as a
+ * customer page (the safe side: no identity is sent, the token stays hidden).
+ */
+export function isCustomerRequestPath(rawPath: string): boolean {
+  const path = rawPath.split("?")[0].split("#")[0];
+  if (isCustomerPagePath(path)) return true;
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(path);
+  } catch {
+    return true;
+  }
+  return isCustomerPagePath(decoded);
+}
+
+/**
  * Only in Vercel's production and only with a DSN whose ingest host is in the EU region (RVW-122): anything else (preview,
  * development, tests, no DSN, a US or any other region's DSN) = off.
  */
@@ -323,7 +340,10 @@ export function keptIntegrations<I extends { name: string }>(defaults: I[]): I[]
 }
 
 /** The EU region's ingest hosts only (the subprocessor entry, 021322, is Germany): ingest.de.sentry.io and its sub-hosts. */
-export const SENTRY_EU_INGEST_HOST = /^(?:[a-z0-9-]+\.)*ingest\.de\.sentry\.io$/;
+const SENTRY_EU_INGEST_HOST_PATTERN = String.raw`(?:[a-z0-9-]+\.)*ingest\.de\.sentry\.io`;
+export const SENTRY_EU_INGEST_HOST = new RegExp(`^${SENTRY_EU_INGEST_HOST_PATTERN}$`);
+/** The same hosts as an https origin (no port, no path): the CSP's check of the origin it is handed. */
+export const SENTRY_EU_INGEST_ORIGIN = new RegExp(`^https://${SENTRY_EU_INGEST_HOST_PATTERN}$`);
 
 /**
  * The Sentry ingest origin of a DSN (https://<key>@<host>/<project>) for the CSP's connect-src, or null. Only an EU host

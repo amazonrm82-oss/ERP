@@ -2,7 +2,7 @@ import type { Instrumentation } from "next";
 
 import { logEvent } from "@/lib/log";
 import { monitoringIdentityOf } from "@/lib/monitoring/request-identity";
-import { isCustomerPagePath, parseActiveFrom, sentryConfigured, sentryDsnRefused } from "@/lib/monitoring/sentry-rules";
+import { isCustomerRequestPath, parseActiveFrom, sentryConfigured, sentryDsnRefused } from "@/lib/monitoring/sentry-rules";
 import { requestErrorFields } from "@/lib/request-error-log";
 
 type ServerMonitoring = typeof import("@/lib/monitoring/sentry-server");
@@ -33,8 +33,9 @@ export async function register(): Promise<void> {
 export const onRequestError: Instrumentation.onRequestError = (error, request, context) => {
   const fields = requestErrorFields(error, request, context);
   logEvent("error", "request.error", fields);
-  // RVW-122: a customer page's error (/f/...) never goes to Sentry; the log line above stays
-  if (monitoring && !isCustomerPagePath(request.path.split("?")[0].split("#")[0])) {
+  // RVW-122: a customer page's error (/f/..., also percent-encoded; an undecodable path counts as one) never goes to
+  // Sentry; the log line above stays
+  if (monitoring && !isCustomerRequestPath(request.path)) {
     const header = (name: string) => {
       const value = request.headers?.[name];
       return Array.isArray(value) ? (value[0] ?? null) : (value ?? null);
