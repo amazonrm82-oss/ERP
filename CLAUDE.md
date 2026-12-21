@@ -934,7 +934,7 @@ and build this CRM here instead. The old code is preserved on the branch
    `public.record_email_cancel`, the sender or an owner/admin, only while queued and never tried, `refused:scheduled_cancelled`,
    audited `email_cancelled`; at its turn a scheduled email whose sender is no longer an active non-viewer is refused `sender_gone`).
    `public.record_email_queue` was last redefined in 021555. Test 501. The advisor's findings on the three app tables and on
-   `email_tracking_of_person` are expected.
+   `email_tracking_of_person` and `record_email_cancel` are expected.
    In use (CAP-11, owner 4 and 8 November 2026, answers (126) א, (143)-(148); migrations 021179-021182; four independent reviews):
    the Meta Lead Ads webhook (`src/features/meta-leads/webhook-server.ts`, route `/api/meta/leads`: GET answers only Meta's
    challenge against `META_VERIFY_TOKEN`; POST is refused before the database, without logging the body, unless its
