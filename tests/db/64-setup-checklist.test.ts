@@ -1288,6 +1288,10 @@ describe("setup checklist and sample data (USR-04)", () => {
       // owner (804) ב, (805) ב redefine public.report_ad_performance() last (cost per platform) and the shared snapshot's
       // cost keys and snapshot after 021542
       "_ad_report_platform_costs.sql",
+      // owner (783) א redefines app.job_kinds(), app.job_payload_ok(), public.email_inbound(), public.email_job_compose() and
+      // public.email_reply_token_issue() last (our Reply-To and the forward of a reply); its foreign keys are validated after it
+      "_email_reply_to_ours.sql",
+      "_email_reply_to_ours_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

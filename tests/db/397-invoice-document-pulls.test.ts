@@ -65,7 +65,8 @@ const REVIEWED_MD5: Record<string, string> = {
   // WA-05 (_whatsapp_media.sql, owner (769) א, was f5a335f2…): whatsapp.media added, every other kind unchanged
   // SUB-06..08 (_recurring_auto_charge.sql, owner (780) א, was be94a639… of _ad_platforms.sql): 021522's body plus recurring.charge;
   // rechecked after the merge with main: every other kind unchanged
-  "app.job_kinds": "acbbbf2331e20fbf041489198c367637",
+  // owner (783) א (_email_reply_to_ours.sql, was acbbbf23…): email.forward added, every other kind unchanged
+  "app.job_kinds": "00b78123a0f54764bd69807450519e20",
   // 021345's body plus one branch: exactly {pull_id} for the two kinds
   // LND-13 sender (_landing_waitlist_sender.sql, owner (491) א, was 014c6e2d…): 021354's body plus one branch, exactly {waitlist_id}
   // BIL-09 (_billing_notice_emails.sql, owner (511) א, was 42245913…): 021367's body plus one branch, exactly {request_id, user_id, kind}
@@ -78,7 +79,9 @@ const REVIEWED_MD5: Record<string, string> = {
   // exactly {charge_id} or exactly {setup_id} for recurring.charge; rechecked after the merge with main: the ads branches kept
   // SUB-08, owner (789) ב (_recurring_card_update_notice.sql, was 658bb660…): 021526's body plus the optional
   // recurring_charge_id key (collection only, to a contact, email or SMS, no other subject); rechecked by a diff of the bodies
-  "app.job_payload_ok": "3fa5e17cb2dca62a7b0f4dc28607404d",
+  // owner (783) א (_email_reply_to_ours.sql, was 3fa5e17c…): 021531's body plus one branch, exactly {message_id, user_id}
+  // for email.forward; rechecked by a diff of the bodies
+  "app.job_payload_ok": "4120a62f0cf61eeb288bec199d8b8d7b",
   // 021377 (_invoice_lookup_by_match.sql, was 0bf68f6e39618b6a1f84822734ca960b): 021355's body; the periodic pull starts 2 days
   // before the last done pull's last day (was 1), so a document held back while its issue request was live is read again.
   "app.queue_invoice_document_pulls": "357ae20979cadad3bc4db3f6bccf1c52",

@@ -84,8 +84,15 @@ function parseAttachment(value: unknown): EmailAttachmentRef | null {
   return { bucket: r.bucket, path: r.path, name: r.name, type: r.type };
 }
 
-/** EML-01: parses public.email_job_compose's answer strictly; anything malformed is null (a failed try, never a send). */
-export function parseComposedEmail(data: unknown): ComposeEmailAnswer | null {
+const REPLY_LOCAL_PART = /^reply[+][0-9a-f]{32}$/;
+
+/**
+ * EML-01: parses public.email_job_compose's answer strictly; anything malformed is null (a failed try, never a send).
+ * Owner (783) א: the composer also answers this job's reply token (`reply_local_part`); while the deployment takes inbound
+ * email (replyDomain, src/features/inbound-email/providers/select.ts) the Reply-To is ours alone, reply+<token>@<domain>, and
+ * never a person's address; without it the composer's reply_to stays (owner (8) ב), so a reply never goes nowhere.
+ */
+export function parseComposedEmail(data: unknown, replyDomain: string | null = null): ComposeEmailAnswer | null {
   if (!data || typeof data !== "object" || Array.isArray(data)) return null;
   const r = data as Record<string, unknown>;
   if (typeof r.refused === "string") return CODE.test(r.refused) ? { ok: false, code: r.refused } : null;
@@ -94,6 +101,8 @@ export function parseComposedEmail(data: unknown): ComposeEmailAnswer | null {
   if (typeof r.text !== "string" || r.text.trim() === "") return null;
   if (typeof r.from_name !== "string") return null;
   if (r.reply_to !== null && !isAddress(r.reply_to)) return null;
+  if (r.reply_local_part !== undefined && (typeof r.reply_local_part !== "string" || !REPLY_LOCAL_PART.test(r.reply_local_part))) return null;
+  const replyTo = replyDomain !== null && typeof r.reply_local_part === "string" ? `${r.reply_local_part}@${replyDomain}` : r.reply_to;
   if (r.list_unsubscribe !== null && (typeof r.list_unsubscribe !== "string" || !/^https?:\/\/[^\s<>]+$/.test(r.list_unsubscribe))) return null;
   // delta review (2): a link that is not a plain https URL is left out (it is then plain text), never a failed answer
   const links = Array.isArray(r.links)
@@ -109,7 +118,7 @@ export function parseComposedEmail(data: unknown): ComposeEmailAnswer | null {
       fromName: r.from_name,
       subject: r.subject,
       text: r.text,
-      replyTo: r.reply_to,
+      replyTo,
       listUnsubscribe: r.list_unsubscribe,
       links,
       attachments: attachments as EmailAttachmentRef[],
@@ -238,6 +247,8 @@ export function createSendHandler(deps: {
   // EML-01: public.email_job_compose and public.email_quota_return (service_role, the live lease only)
   composeEmail?: ComposeCall;
   returnEmailQuota?: ComposeCall;
+  // owner (783) א: the inbound domain while the deployment takes inbound email (replies come back to us), else null
+  replyDomain?: () => string | null;
   // EML-01: a file of the email, read at the path the composer answered (base64), null when it cannot be read now
   // the time it may take is bounded by timeoutMs (what is left of the email's EMAIL_ATTACHMENT_READS_MS)
   loadAttachment?: (ref: EmailAttachmentRef, job: ClaimedJob, timeoutMs: number) => Promise<string | null>;
@@ -304,7 +315,7 @@ export function createSendHandler(deps: {
       // EML-01: the address, the subject, the text, the reply-to and the files come from the database, for this lease only;
       // a refusal ends the job as the SMS composer's does
       if (!deps.composeEmail || !deps.loadAttachment) return { status: "failed", error: "no composer for channel" };
-      const composed = parseComposedEmail(await deps.composeEmail(job));
+      const composed = parseComposedEmail(await deps.composeEmail(job), deps.replyDomain?.() ?? null);
       if (!composed) return { status: "failed", error: "composer answered nothing" };
       if (!composed.ok) {
         if (composed.code === "stale") return { status: "failed", error: "stale lease" };

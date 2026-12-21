@@ -5808,6 +5808,8 @@ export type Database = {
       email_inbound: { Args: { p_provider: string; p_local_part: string; p_email: Json; p_sender_aligned: boolean }; Returns: Json };
       email_inbound_rate_take: { Args: { p_local_part: string }; Returns: Json };
       email_reply_token_issue: { Args: { p_job: string; p_lease: string }; Returns: Json };
+      // owner (783) א: the OPS-04 worker's composer for email.forward (service_role, the live lease)
+      email_forward_compose: { Args: { p_job: string; p_lease: string }; Returns: Json };
       email_intake_address: { Args: { p_org: string }; Returns: Json };
       email_intake_address_set: { Args: { p_org: string; p_action: "on" | "off" | "renew" }; Returns: Json };
       email_bcc_address: { Args: { p_org: string; p_renew?: boolean }; Returns: Json };

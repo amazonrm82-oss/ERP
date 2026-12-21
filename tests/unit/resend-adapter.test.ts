@@ -372,6 +372,21 @@ describe("EML-01: the send handler asks the email composer for a composing provi
     expect(returnEmailQuota).toHaveBeenCalledTimes(1);
   });
 
+  it("owner (783) א: the Reply-To is ours alone while inbound email is configured, else the composer's person", () => {
+    const local = `reply+${"a1".repeat(16)}`;
+    const answer = { ...composed, reply_to: "rep@biz.test", reply_local_part: local };
+    expect(parseComposedEmail(answer, "in.mexuz.test")).toMatchObject({ ok: true, content: { replyTo: `${local}@in.mexuz.test` } });
+    expect(parseComposedEmail({ ...answer, reply_to: null }, "in.mexuz.test")).toMatchObject({ ok: true, content: { replyTo: `${local}@in.mexuz.test` } });
+    // not configured: today's reply-to stays, so a reply never goes nowhere
+    expect(parseComposedEmail(answer, null)).toMatchObject({ ok: true, content: { replyTo: "rep@biz.test" } });
+    expect(parseComposedEmail(answer)).toMatchObject({ ok: true, content: { replyTo: "rep@biz.test" } });
+    // an older composer without a token: the person
+    expect(parseComposedEmail(composed, "in.mexuz.test")).toMatchObject({ ok: true, content: { replyTo: composed.reply_to } });
+    // a malformed token is a failed answer, never a send
+    expect(parseComposedEmail({ ...answer, reply_local_part: "reply+zz" }, "in.mexuz.test")).toBeNull();
+    expect(parseComposedEmail({ ...answer, reply_local_part: `${local}@evil.test` }, "in.mexuz.test")).toBeNull();
+  });
+
   it("parses the composer's answer strictly", () => {
     expect(parseComposedEmail(composed)).toMatchObject({ ok: true });
     expect(parseComposedEmail({ refused: "bad code!" })).toBeNull();
