@@ -62,6 +62,13 @@ export const getMeetingMessages = cache(async (orgId: string): Promise<MeetingMe
   return { confirm: row?.meeting_confirm ?? false, day: row?.meeting_remind_day ?? false, hour: row?.meeting_remind_hour ?? false };
 });
 
+/** EML-06, owner (782) א: whether the business counts opens and clicks of its customer emails (no row = off). */
+export const getEmailTracking = cache(async (orgId: string): Promise<boolean> => {
+  const supabase = await createClient();
+  const row = must(await supabase.from("org_message_settings").select("email_tracking").eq("organization_id", orgId).maybeSingle(), "email tracking");
+  return row?.email_tracking ?? false;
+});
+
 /** SMS-01 / SMS-01b: the business's SMS sender (null name = the platform account's default) and its state. */
 export const getSmsSender = cache(async (orgId: string): Promise<SmsSender> => {
   const supabase = await createClient();

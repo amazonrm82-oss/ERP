@@ -1194,6 +1194,8 @@ export type OrgMessageSettingsRow = {
   meeting_remind_hour: boolean;
   // SPD-04 (259) א: a new web form starts with the instant reply on
   instant_reply_default: boolean;
+  // EML-06, owner (782) א: open and click counts of customer emails, off by default (owners/admins)
+  email_tracking: boolean;
   // SMS-01: the sender the customer's phone shows (app.sms_sender_name_ok); null = the platform account's default
   sms_sender_name: string | null;
   // SMS-01b (server only): the business phone verified by a code, and the platform's approval of a letter name
@@ -4845,6 +4847,7 @@ export type Database = {
           meeting_remind_day?: boolean;
           meeting_remind_hour?: boolean;
           instant_reply_default?: boolean;
+          email_tracking?: boolean;
           sms_sender_name?: string | null;
         },
         {
@@ -4858,6 +4861,7 @@ export type Database = {
           meeting_remind_day?: boolean;
           meeting_remind_hour?: boolean;
           instant_reply_default?: boolean;
+          email_tracking?: boolean;
           sms_sender_name?: string | null;
         }
       >;
@@ -6217,6 +6221,8 @@ export type Database = {
         Returns: Json;
       };
       record_email_cancel: { Args: { p_org: string; p_job: string }; Returns: Json };
+      // EML-06, owner (782) א: the open pixel and the click redirect (service_role only)
+      email_track: { Args: { p_token: string; p_kind: string; p_ip_hash?: string }; Returns: Json };
       // SMS-02: an SMS from the record card (the person's call, invoker) and the card's list of them (definer, readers)
       record_sms_send: { Args: { p_org: string; p_kind: string; p_record: string; p_template: string }; Returns: Json };
       record_sms_queue: { Args: { p_org: string; p_kind: string; p_record: string }; Returns: Json };

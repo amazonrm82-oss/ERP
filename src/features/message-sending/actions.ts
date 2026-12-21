@@ -11,6 +11,8 @@ import { pick } from "@/lib/validation";
 
 import { messageSendingSettingsPath } from "./paths";
 import {
+  EMAIL_TRACKING_FIELD_NAMES,
+  emailTrackingSchema,
   MEETING_MESSAGE_FIELD_NAMES,
   meetingMessagesSchema,
   MESSAGE_CAP_FIELD_NAMES,
@@ -36,6 +38,7 @@ type Values = {
   meeting_remind_day?: boolean;
   meeting_remind_hour?: boolean;
   sms_sender_name?: string | null;
+  email_tracking?: boolean;
 };
 
 /**
@@ -82,6 +85,13 @@ export async function saveMessageCapsAction(orgId: string, _prev: FormState, for
 /** CAL-12: which meeting messages go to the customer (a confirmation, 24 hours and an hour before). */
 export async function saveMeetingMessagesAction(orgId: string, _prev: FormState, formData: FormData): Promise<FormState> {
   const parsed = meetingMessagesSchema.safeParse(pick(formData, MEETING_MESSAGE_FIELD_NAMES));
+  if (!parsed.success) return invalid(parsed.error, formData);
+  return saveSettings(orgId, parsed.data, formData);
+}
+
+/** EML-06, owner (782) א: open and click counts of customer emails (off by default; owners and admins). */
+export async function saveEmailTrackingAction(orgId: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  const parsed = emailTrackingSchema.safeParse(pick(formData, EMAIL_TRACKING_FIELD_NAMES));
   if (!parsed.success) return invalid(parsed.error, formData);
   return saveSettings(orgId, parsed.data, formData);
 }

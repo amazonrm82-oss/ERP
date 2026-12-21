@@ -1299,6 +1299,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_email_signature.sql",
       // EML-06 redefines public.record_email_queue() last (a scheduled email)
       "_email_scheduled_send.sql",
+      // EML-06 redefines public.email_job_compose() and public.record_email_queue() last (open and click counts)
+      "_email_tracking.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

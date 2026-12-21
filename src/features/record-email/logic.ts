@@ -118,10 +118,18 @@ export type QueuedEmail = {
   scheduledAt: string | null;
   // whether the caller may still cancel it (its sender, or an owner or admin, while it waits)
   cancellable: boolean;
+  // EML-06, owner (782) א: open and click counts (0 while the business does not count them) and their last times
+  opens: number;
+  lastOpenedAt: string | null;
+  clicks: number;
+  lastClickedAt: string | null;
 };
 
 const STATES = new Set(["scheduled", "waiting", "sent", "not_sent"]);
 const REASONS = new Set(["consent", "paused", "unfilled", "cancelled", "other"]);
+
+const count = (value: unknown): number => (typeof value === "number" && Number.isInteger(value) && value > 0 ? value : 0);
+const time = (value: unknown): string | null => (typeof value === "string" && !Number.isNaN(Date.parse(value)) ? value : null);
 
 /** Parses public.record_email_queue's answer; a malformed row is left out. */
 export function queuedEmails(data: unknown): QueuedEmail[] {
@@ -141,6 +149,10 @@ export function queuedEmails(data: unknown): QueuedEmail[] {
         reason: typeof r.reason === "string" && REASONS.has(r.reason) ? (r.reason as QueuedEmail["reason"]) : null,
         scheduledAt: typeof r.scheduled_at === "string" && !Number.isNaN(Date.parse(r.scheduled_at)) ? r.scheduled_at : null,
         cancellable: r.cancellable === true,
+        opens: count(r.opens),
+        lastOpenedAt: time(r.last_opened_at),
+        clicks: count(r.clicks),
+        lastClickedAt: time(r.last_clicked_at),
       },
     ];
   });

@@ -47,7 +47,10 @@ const REVIEWED_MD5: Record<string, string> = {
   // and lease, answered as reply_local_part; the core is unchanged; the 60 s setting kept. Needs a fresh independent review.
   // The lane's review (was d5570cee…): the person is the job's reply_to_user_id first; the address match only as the
   // fallback and only when exactly one active member holds the address.
-  "email_job_compose(uuid,uuid,text)": "0cc66003e84aa37c486b8c518f85554a",
+  // EML-06 part three, owner (782) א (_email_tracking.sql, was 0cc66003…): 021548's body plus one declaration (v_tracking) and
+  // one block after the reply token: app.email_tracking_mint on the same live lease, answered as `tracking` only while the
+  // business's switch is on; the 60 s setting kept. Rechecked by a diff of the bodies. Needs a fresh independent review.
+  "email_job_compose(uuid,uuid,text)": "967e908c139d27f147375f71d58dbcc0",
   // RVW-105, owner (399) א (_org_deletion_messages_wait.sql): one block before the writable check, a business in ADM-03's
   // deletion wait answers 'paused' (tried again, count given back) instead of 'not_writable'; every other line 021299's body.
   // Reviewed before merge (independent review of the RVW-105 fix, 021300); the weekly review of 19 November 2026

@@ -17,6 +17,7 @@ import { languageMismatchText, type TemplateLanguage } from "@/features/message-
 import { messageTemplatesPath } from "@/features/message-templates/paths";
 import { marketingEnvelopeMissing, marketingEnvelopeMissingText } from "@/features/message-sending/marketing-details";
 import { MESSAGE_TYPE_LABELS } from "@/features/message-templates/templates";
+import { emailTrackingLine, lastTrackedAt } from "@/features/message-sending/email-tracking";
 import type { MessageType } from "@/features/messaging/providers/types";
 
 import { DateField } from "@/components/ui/date-picker";
@@ -293,6 +294,14 @@ function SendEmailForm({ orgId, kind, recordId, address, templates: allTemplates
                 {email.files > 0 ? <span className="text-ink-soft">{`${email.files} קבצים`}</span> : null}
                 <span className="font-medium text-ink">{queuedEmailStateText(email)}</span>
                 {email.scheduledAt && email.state === "scheduled" ? <span className="text-ink">{scheduledAtText(email.scheduledAt, timeZone)}</span> : null}
+                {emailTrackingLine(email.opens, email.clicks) ? (
+                  <span className="text-ink-soft">
+                    {emailTrackingLine(email.opens, email.clicks)}
+                    {lastTrackedAt(email.lastOpenedAt, email.lastClickedAt)
+                      ? `, לאחרונה ${new Intl.DateTimeFormat("he-IL", { dateStyle: "short", timeStyle: "short", timeZone }).format(new Date(lastTrackedAt(email.lastOpenedAt, email.lastClickedAt) as string))}`
+                      : ""}
+                  </span>
+                ) : null}
                 {email.cancellable ? <CancelScheduled orgId={orgId} kind={kind} recordId={recordId} jobId={email.jobId} /> : null}
               </li>
             ))}
