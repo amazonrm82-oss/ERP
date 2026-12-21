@@ -14,3 +14,13 @@ export async function getDigestSettings(orgId: string): Promise<DigestSettings> 
   );
   return digestSettingsFromRow(row);
 }
+
+/** EML-04, owner (817) ב: whether the signed-in person asked not to get customers' email replies by email (no row = no). */
+export async function getEmailReplyForwardOff(orgId: string): Promise<boolean> {
+  const supabase = await createClient();
+  const row = must(
+    await supabase.from("digest_settings").select("email_reply_forward_off").eq("organization_id", orgId).maybeSingle(),
+    "email reply forward off",
+  );
+  return row?.email_reply_forward_off === true;
+}

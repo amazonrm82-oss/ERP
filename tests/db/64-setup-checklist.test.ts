@@ -1336,6 +1336,10 @@ describe("setup checklist and sample data (USR-04)", () => {
       // RVW-219 ב widens record_views_kind (email_forward, validated after) and redefines public.email_forward_compose() last
       "_email_forward_view_log.sql",
       "_email_forward_view_log_validate.sql",
+      // owner (817) ב re-adds the notification kinds constraints (email_reply, validated after) and redefines
+      // app.email_reply_forward_send() and public.email_forward_compose() last (the two forward switches and the bell)
+      "_email_reply_forward_switches.sql",
+      "_email_reply_forward_switches_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

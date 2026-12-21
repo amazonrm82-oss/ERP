@@ -183,6 +183,18 @@ export const NOTIFICATION_PATTERNS: readonly Pattern[] = [
     literals: ["הוקצתה לך שיחה עם ליד: ", "הוקצתה לך שיחה עם איש קשר: ", "ליד", "איש קשר"],
   },
   {
+    // app.email_reply_bell (EML-04, owner (817) ב); a record without a name is called by its word
+    id: "email_reply",
+    field: "title",
+    types: ["email_reply"],
+    re: /^התקבלה תשובה באימייל, (ליד|איש קשר): ([\s\S]*)$/,
+    render: (m, t) => {
+      const kind = WORD[m[1]];
+      return `התקבלה תשובה באימייל, ${t[kind].singular}: ${recordName(kind, m[2], t)}`;
+    },
+    literals: ["התקבלה תשובה באימייל, ליד: ", "התקבלה תשובה באימייל, איש קשר: ", "ליד", "איש קשר"],
+  },
+  {
     // app.suspended_lead_arrived (BIL-09): the first lead of a closed business, to its owner
     id: "suspended_first_lead",
     field: "title",

@@ -259,10 +259,16 @@ export type EmailEntryContent = {
   notStored?: Record<string, number> | null;
   // owner (814) ב: the staff a stored customer reply was forwarded to (names; staff-facing only)
   forwardedTo?: string[];
+  // owner (817) ב: not forwarded because the business switched the forward of replies off
+  forwardOff?: boolean;
 };
 
+/** Owner (817) ב: under a stored reply that was not forwarded because the business switched forwards off. */
+export const EMAIL_FORWARD_OFF_TEXT = "לא הועבר לאימייל (כבוי בהגדרות העסק)";
+
 /** Owner (814) ב: the line under a stored reply that was forwarded to people's own mailboxes, or null. */
-export function emailForwardedLine(names: readonly string[] | undefined): string | null {
+export function emailForwardedLine(names: readonly string[] | undefined, forwardOff = false): string | null {
+  if (forwardOff) return EMAIL_FORWARD_OFF_TEXT;
   const list = [...new Set((names ?? []).map((n) => n.trim()).filter(Boolean))];
   // review (low): written when the forward is queued, so it says "sent to be forwarded", not "forwarded"
   return list.length > 0 ? `נשלח להעברה אל: ${list.join(", ")}` : null;
@@ -340,7 +346,7 @@ export function emailEntryText(message: MessageEntryInput, content: EmailEntryCo
   if (!content) return status || messageEntryText(message, now);
   const attachments = emailAttachmentLines(content).join("\n") || null;
   const unverified = message.direction === "inbound" && content.senderVerified === false ? `(${UNVERIFIED_SENDER_TEXT})` : null;
-  const forwarded = message.direction === "inbound" ? emailForwardedLine(content.forwardedTo) : null;
+  const forwarded = message.direction === "inbound" ? emailForwardedLine(content.forwardedTo, content.forwardOff === true) : null;
   const parts = [unverified, content.subject ? `נושא: ${content.subject}` : null, content.body, attachments, forwarded, status || null].filter(
     (part): part is string => !!part,
   );

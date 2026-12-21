@@ -12,7 +12,10 @@ import { getCalendarSettings } from "@/features/calendar-days/queries";
 import { CalendarFeedCard } from "@/features/calendar-feed/components/calendar-feed-card";
 import { getCalendarFeedStatus } from "@/features/calendar-feed/queries";
 import { DigestSettingsForm } from "@/features/digest/components/digest-settings-form";
-import { getDigestSettings } from "@/features/digest/queries";
+import { EmailReplyForwardOffForm } from "@/features/digest/components/email-reply-forward-off-form";
+import { getDigestSettings, getEmailReplyForwardOff } from "@/features/digest/queries";
+import { EMAIL_REPLY_PERSONAL_TEXTS } from "@/features/message-sending/email-reply-forward";
+import { getEmailReplyForward } from "@/features/message-sending/queries";
 import { digestKindFor } from "@/features/digest/settings";
 import { BccAddressCard } from "@/features/inbound-email/components/bcc-address-card";
 import { inboundEmailDomain, inboundEmailReady } from "@/features/inbound-email/providers/select";
@@ -43,7 +46,7 @@ export default async function AccountPage({ params }: { params: Promise<{ orgId:
   const supabase = await createClient();
   // CAP-09: a support session is not a member, and a viewer gets no leads
   const showHours = !supportUntil && role !== "viewer";
-  const [profile, sessionsResult, { data: org }, codesLeft, signedVersion, notificationSettings, calendarFeed, hours, digest, bcc] = await Promise.all([
+  const [profile, sessionsResult, { data: org }, codesLeft, signedVersion, notificationSettings, calendarFeed, hours, digest, bcc, replyForward] = await Promise.all([
     getMyProfile(user.id),
     listMySessions(),
     supabase.from("organizations").select("require_mfa").eq("id", orgId).maybeSingle(),
@@ -59,6 +62,8 @@ export default async function AccountPage({ params }: { params: Promise<{ orgId:
     supportUntil ? null : Promise.all([getDigestSettings(orgId), orgHasFeature(orgId, "daily_digest")]),
     // EML-03: a support session and a viewer get no BCC address
     supportUntil || role === "viewer" ? null : getMyBccAddress(orgId),
+    // EML-04, owner (817) ב: customers' email replies are never forwarded to a viewer or a support session
+    supportUntil || role === "viewer" ? null : Promise.all([getEmailReplyForward(orgId), getEmailReplyForwardOff(orgId)]),
   ]);
   const sessions = sessionsResult.ok ? sessionsResult.sessions : [];
 
@@ -158,6 +163,14 @@ export default async function AccountPage({ params }: { params: Promise<{ orgId:
                 stoppedText={digest[0].stoppedByLinkAt ? formatDateTime(digest[0].stoppedByLinkAt) : null}
                 quiet={notificationSettings.quiet}
               />
+            </section>
+          ) : null}
+          {replyForward ? (
+            <section aria-labelledby="account-email-replies" className="space-y-3 border-t border-line pt-4">
+              <h3 id="account-email-replies" className="text-md font-semibold">
+                {EMAIL_REPLY_PERSONAL_TEXTS.title}
+              </h3>
+              <EmailReplyForwardOffForm orgId={orgId} businessOn={replyForward[0]} off={replyForward[1]} />
             </section>
           ) : null}
         </CardBody>

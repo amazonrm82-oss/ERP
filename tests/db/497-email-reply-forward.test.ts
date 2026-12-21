@@ -31,7 +31,11 @@ const REVIEWED_MD5: Record<string, string> = {
     // owner (814) ב (_email_forward_viewer.sql, 021563; was a73daa61…): 021559's body; the token's person only while an active
     // NON-viewer who reads the record (else 806's order), and the people queued for a stored reply written on
     // email_messages.forwarded_to
-    "aad5c8a37c0668f315c3d7dc7ca46767",
+    // owner (817) ב (_email_reply_forward_switches.sql, 021593, 21 December 2026; was aad5c8a3…): the people come from
+    // app.email_reply_forward_people (021563's order; a deal owner who cannot take it now falls to the record's owner); the
+    // bell (app.email_reply_bell, both switches ignored) before the forwards; the business switch off = no forward,
+    // email_messages.forward_off, answer 'off'; the personal switch honoured. Needs a fresh review.
+    "f1fe5955b2035f21509c752677e6e7e6",
   "app.email_reply_forward_open(p_org uuid)": "724a127750467442d7d1f69cfbe5813a",
   "app.email_reply_forward_admins_max()": "0a8978b19b6113bc26d277682bf0cb33",
   "app.email_reply_forward_empty(p_forward uuid)": "7c996b6c1f509f5b24c24b5a015d1fcd",
@@ -43,7 +47,9 @@ const REVIEWED_MD5: Record<string, string> = {
   // RVW-219 ב (_email_forward_view_log.sql, 021591, 21 December 2026; was fcd5408c…): 021563's body plus one block after
   // composed_at: in sensitive information mode app.email_forward_view_log logs one view (kind email_forward) of the reply's
   // record as the person; any failure only warns, 40P01/40001/55P03 raised again. Needs a fresh review.
-  "public.email_forward_compose(p_job uuid, p_lease uuid)": "7146312ea5cc7f3f7919d672cb5fb404",
+  // owner (817) ב (021593, 21 December 2026; was 7146312e…): 021591's body plus two refusals, forward_off (the business switch)
+  // and person_off (the person's switch). Needs a fresh review.
+  "public.email_forward_compose(p_job uuid, p_lease uuid)": "e0940cf5ac3df59d4ce0d489d7e448c9",
   // _inbound_email_attachments.sql (021557, owner (784) א): 021548's body plus the first BCC entry kept and one call of
   // app.email_attachments_note after the email is stored (`uploads` answered when not empty); test 502 pins the new functions.
   // 021559 (was 7bbbc372…): (807) ב a reply to a business that cannot write but exists and is not cancelled is forwarded,

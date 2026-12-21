@@ -53,6 +53,8 @@ export type DigestSettingsRow = {
   send_at: string;
   // owner (377) ב: server only, when the stop link in an email switched it off
   stopped_by_link_at: string | null;
+  // owner (817) ב: the person asked not to get customers' email replies by email in this business (false by default)
+  email_reply_forward_off: boolean;
   created_at: string;
   updated_at: string;
 };
@@ -1196,6 +1198,8 @@ export type OrgMessageSettingsRow = {
   instant_reply_default: boolean;
   // EML-06, owner (782) א: open and click counts of customer emails, off by default (owners/admins)
   email_tracking: boolean;
+  // owner (817) ב: customers' email replies are also forwarded to the rep's own mailbox (on by default; owners/admins)
+  email_reply_forward: boolean;
   // SMS-01: the sender the customer's phone shows (app.sms_sender_name_ok); null = the platform account's default
   sms_sender_name: string | null;
   // SMS-01b (server only): the business phone verified by a code, and the platform's approval of a letter name
@@ -3799,6 +3803,8 @@ export type EmailMessageRow = {
   attachments_not_stored: Json;
   // owner (814) ב: the people a stored reply was forwarded to (server only)
   forwarded_to: string[];
+  // owner (817) ב: not forwarded because the business switched forwards off (server only)
+  forward_off: boolean;
   // the provider proved the From address (DMARC-aligned); server only
   sender_verified: boolean;
   occurred_at: string;
@@ -4704,7 +4710,11 @@ export type Database = {
       // RPT-03: no update; an owner or admin removes anyone, a member themselves
       report_schedule_recipients: Table<ReportScheduleRecipientRow, { organization_id: string; schedule_id: string; user_id: string }, Record<string, never>>;
       // USR-11 / WAB-03: the person's own daily summary setting; no delete
-      digest_settings: Table<DigestSettingsRow, { organization_id: string; enabled?: boolean; send_at?: string }, { enabled?: boolean; send_at?: string }>;
+      digest_settings: Table<
+        DigestSettingsRow,
+        { organization_id: string; enabled?: boolean; send_at?: string; email_reply_forward_off?: boolean },
+        { enabled?: boolean; send_at?: string; email_reply_forward_off?: boolean }
+      >;
       companies: Table<CompanyRow, CompanyInsert>;
       contacts: Table<ContactRow, ContactInsert>;
       contact_channels: Table<
@@ -4854,6 +4864,7 @@ export type Database = {
           meeting_remind_hour?: boolean;
           instant_reply_default?: boolean;
           email_tracking?: boolean;
+          email_reply_forward?: boolean;
           sms_sender_name?: string | null;
         },
         {
@@ -4868,6 +4879,7 @@ export type Database = {
           meeting_remind_hour?: boolean;
           instant_reply_default?: boolean;
           email_tracking?: boolean;
+          email_reply_forward?: boolean;
           sms_sender_name?: string | null;
         }
       >;

@@ -11,7 +11,9 @@ import { pick } from "@/lib/validation";
 
 import { messageSendingSettingsPath } from "./paths";
 import {
+  EMAIL_REPLY_FORWARD_FIELD_NAMES,
   EMAIL_TRACKING_FIELD_NAMES,
+  emailReplyForwardSchema,
   emailTrackingSchema,
   MEETING_MESSAGE_FIELD_NAMES,
   meetingMessagesSchema,
@@ -39,6 +41,7 @@ type Values = {
   meeting_remind_hour?: boolean;
   sms_sender_name?: string | null;
   email_tracking?: boolean;
+  email_reply_forward?: boolean;
 };
 
 /**
@@ -92,6 +95,13 @@ export async function saveMeetingMessagesAction(orgId: string, _prev: FormState,
 /** EML-06, owner (782) א: open and click counts of customer emails (off by default; owners and admins). */
 export async function saveEmailTrackingAction(orgId: string, _prev: FormState, formData: FormData): Promise<FormState> {
   const parsed = emailTrackingSchema.safeParse(pick(formData, EMAIL_TRACKING_FIELD_NAMES));
+  if (!parsed.success) return invalid(parsed.error, formData);
+  return saveSettings(orgId, parsed.data, formData);
+}
+
+/** EML-04, owner (817) ב: whether customers' email replies are also forwarded to the rep's mailbox (owners and admins). */
+export async function saveEmailReplyForwardAction(orgId: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  const parsed = emailReplyForwardSchema.safeParse(pick(formData, EMAIL_REPLY_FORWARD_FIELD_NAMES));
   if (!parsed.success) return invalid(parsed.error, formData);
   return saveSettings(orgId, parsed.data, formData);
 }

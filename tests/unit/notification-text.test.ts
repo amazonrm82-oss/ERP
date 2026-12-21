@@ -77,6 +77,21 @@ const CASES: Case[] = [
     masculine: "הוקצתה לך שיחה עם לקוח: לקוח",
     feminine: "הוקצתה לך שיחה עם מטופל: מטופל",
   },
+  // EML-04 (817) ב: a customer's email reply told in the bell
+  {
+    pattern: "email_reply",
+    field: "title",
+    row: row("email_reply", "התקבלה תשובה באימייל, ליד: דנה כהן"),
+    masculine: "התקבלה תשובה באימייל, מתעניין: דנה כהן",
+    feminine: "התקבלה תשובה באימייל, פנייה: דנה כהן",
+  },
+  {
+    pattern: "email_reply",
+    field: "title",
+    row: row("email_reply", "התקבלה תשובה באימייל, איש קשר: איש קשר"),
+    masculine: "התקבלה תשובה באימייל, לקוח: לקוח",
+    feminine: "התקבלה תשובה באימייל, מטופל: מטופל",
+  },
   {
     pattern: "suspended_first_lead",
     field: "title",

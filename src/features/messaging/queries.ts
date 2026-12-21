@@ -66,7 +66,7 @@ export async function messageTimelineItems(orgId: string, subject: TimelineSubje
     const texts = must(
       await supabase
         .from("email_messages")
-        .select("message_id, subject, body, attachment_count, sender_verified, attachment_file_ids, attachments_not_stored, forwarded_to")
+        .select("message_id, subject, body, attachment_count, sender_verified, attachment_file_ids, attachments_not_stored, forwarded_to, forward_off")
         .eq("organization_id", orgId)
         .in("message_id", emailIds),
       "timeline email texts",
@@ -101,6 +101,7 @@ export async function messageTimelineItems(orgId: string, subject: TimelineSubje
         storedFiles: kept.length,
         notStored: notStoredCounts(t.attachments_not_stored),
         forwardedTo: (t.forwarded_to ?? []).flatMap((id) => (forwardNames.has(id) ? [forwardNames.get(id)!] : [])),
+        forwardOff: t.forward_off === true,
       });
     }
   }

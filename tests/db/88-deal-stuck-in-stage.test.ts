@@ -543,6 +543,9 @@ const RERUN = [
   migrationFile("_api_note_view_log.sql"),
   migrationFile("_email_forward_view_log.sql"),
   migrationFile("_email_forward_view_log_validate.sql"),
+  // owner (817) ב: the kinds constraints (email_reply) and the forward's send and compose last
+  migrationFile("_email_reply_forward_switches.sql"),
+  migrationFile("_email_reply_forward_switches_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

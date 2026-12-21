@@ -76,3 +76,8 @@ export const smsSenderSchema = z.object({
 });
 
 export type SmsSenderInput = z.infer<typeof smsSenderSchema>;
+
+export const EMAIL_REPLY_FORWARD_FIELD_NAMES = ["email_reply_forward"] as const;
+
+/** EML-04, owner (817) ב: customers' email replies also go to the rep's own mailbox (on by default). */
+export const emailReplyForwardSchema = z.object({ email_reply_forward: checkbox });

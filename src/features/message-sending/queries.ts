@@ -69,6 +69,16 @@ export const getEmailTracking = cache(async (orgId: string): Promise<boolean> =>
   return row?.email_tracking ?? false;
 });
 
+/** EML-04, owner (817) ב: whether customers' email replies are also forwarded to the rep's mailbox (no row = on). */
+export const getEmailReplyForward = cache(async (orgId: string): Promise<boolean> => {
+  const supabase = await createClient();
+  const row = must(
+    await supabase.from("org_message_settings").select("email_reply_forward").eq("organization_id", orgId).maybeSingle(),
+    "email reply forward",
+  );
+  return row?.email_reply_forward ?? true;
+});
+
 /** SMS-01 / SMS-01b: the business's SMS sender (null name = the platform account's default) and its state. */
 export const getSmsSender = cache(async (orgId: string): Promise<SmsSender> => {
   const supabase = await createClient();
