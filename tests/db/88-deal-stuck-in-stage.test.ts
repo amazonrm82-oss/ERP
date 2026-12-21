@@ -528,6 +528,8 @@ const RERUN = [
   migrationFile("_recurring_card_erase.sql"),
   migrationFile("_recurring_page_expiry.sql"),
   migrationFile("_review_1221_schema_edges.sql"),
+  // RVW-190 redefines app.seed_english_notice_templates() last (seeded as the server)
+  migrationFile("_english_seed_server.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
