@@ -1326,6 +1326,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_english_seed_server.sql",
       // RVW-191 follow-up sets jit = off on five money and report functions last
       "_report_jit_off.sql",
+      // RVW-191 ז redefines app.api_view_log() (021459's body: notes log their records) last
+      "_api_note_view_log.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

@@ -715,7 +715,10 @@ const API_BODY_MD5: Record<string, string> = {
   // rechecked against 021458's body (which changed only the claims hand-back line from 021452's)
   "app.api_call": "3b682ae138bfb5eb39fba09a116da569",
   // ANS-659 (20261006021459_api_sensitive_mode.sql): the view-log writer app.api_call calls for every record a successful answer returns
-  "app.api_view_log": "a56f8d48fd669e00b902cd82b762c2ed",
+  // RVW-191 ז (20261006021587_api_note_view_log.sql, 21 December 2026; was a56f8d48…): 021459's body plus the note branch only
+  // ('note' accepted; the returned notes' lead, contact, company and deal ids, read by id among the business's activities of
+  // type note, logged by the same body through four recursive calls); app.api_call is unchanged. Needs a fresh review.
+  "app.api_view_log": "a8db1b3ed0dbc388cf0a01b11be1ab96",
   "app.api_create_only_fields": "5b8377c39feb016c324fbf84a6c2fcf0",
   "app.api_error": "fa1678019b992bb980cdb0fcc94b965a",
   "app.api_filter_fields": "5c26cf0dd864dd45cc6ddff75d248fc7",
