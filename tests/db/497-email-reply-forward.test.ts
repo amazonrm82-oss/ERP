@@ -26,7 +26,9 @@ const REVIEWED_MD5: Record<string, string> = {
   // {forward_id, user_id}; for a reply that was not stored the subject, text, verdict and record kept on the row)
   "app.email_reply_forward_queue(p_org uuid, p_message uuid, p_job uuid, p_token_sha256 text)": "ef4cba52571f574031fa2ba229f570aa",
   "app.email_reply_forward_send(p_org uuid, p_message uuid, p_job uuid, p_token_sha256 text, p_lead uuid, p_contact uuid, p_subject text, p_body text, p_verified boolean, p_reply_to text)":
-    "aa9846368eaa533b19b4371acfd077f1",
+    // delta review (was aa984636…): the cap of 10 bounds the distinct REPLIES to one sent email a business day (reply_id),
+    // under one lock per business and sent email; past it every person the reply would reach is counted `capped`
+    "a73daa6183adcccb3e66c90bf47c115c",
   "app.email_reply_forward_open(p_org uuid)": "724a127750467442d7d1f69cfbe5813a",
   "app.email_reply_forward_admins_max()": "0a8978b19b6113bc26d277682bf0cb33",
   "app.email_reply_forward_empty(p_forward uuid)": "7c996b6c1f509f5b24c24b5a015d1fcd",
@@ -42,7 +44,8 @@ const REVIEWED_MD5: Record<string, string> = {
   // the independent review of the lane: (807) answers `forwarded` only when a forward was queued, else `not_kept` (counted
   // `forward_none`); the send's first cap counts one reply's forwards; the upkeep also empties rows older than 7 days;
   // app.email_attachments_note takes the sender's verdict (the lower unproven byte cap)
-  "public.email_inbound(p_provider text, p_local_part text, p_email jsonb, p_sender_aligned boolean)": "455be4fdf0b998d18a0b6842f0a00dba",
+  // delta review (was 455be4fd…): a leads- email is never proven for the byte caps; a reply keeps the raw DMARC verdict
+  "public.email_inbound(p_provider text, p_local_part text, p_email jsonb, p_sender_aligned boolean)": "96bc29acbccad1e9e145a1c2c211e976",
 };
 
 /**
@@ -286,7 +289,7 @@ describe("email replies forwarded to the person (owner (783) א)", () => {
     expect((await forwardJobs(org)).at(-1)?.payload.user_id).toBe(owner.id);
   });
 
-  it("review (MEDIUM): 50 forwards a person a business day (the cap of 10 counts one reply's forwards); over that, counted only", async () => {
+  it("review (MEDIUM): 10 replies a sent email and 50 forwards a person a business day; over that, counted only", async () => {
     const lead = await insertLead(owner.id, org, { full_name: "מציף", email: "flood@cust.example", owner_id: owner.id });
     const { job, local } = await sent(org, lead, member.id);
     const forwardsOf = () => asAdmin((q) => count(q, "select 1 from app.email_reply_forwards where source_job_id = $1", [job.id]));
@@ -295,10 +298,11 @@ describe("email replies forwarded to the person (owner (783) א)", () => {
     }
     expect(await forwardsOf()).toBe(10);
     const capped = await counted(org, "capped");
-    // independent review of 021552: the 10 counts the forwards of ONE reply, so an 11th reply is forwarded too
+    // delta review of 021552: at most 10 distinct replies to one sent email are forwarded a business day; the 11th is
+    // stored on the record but only counted `capped`
     expect(await inbound(local, { id: mid(), from: { address: "flood@cust.example" }, text: "עוד" })).toEqual({ status: "stored" });
-    expect(await forwardsOf()).toBe(11);
-    expect(await counted(org, "capped")).toBe(capped);
+    expect(await forwardsOf()).toBe(10);
+    expect(await counted(org, "capped")).toBe(capped + 1);
     // 50 a person a business day: a fresh email to a person who already got 50 today is counted only
     const busy = await addMember(org, owner.id, "member", "fwd-busy");
     const other = await insertLead(owner.id, org, { full_name: "אחר", email: "other783@cust.example", owner_id: owner.id });
@@ -314,7 +318,7 @@ describe("email replies forwarded to the person (owner (783) א)", () => {
     );
     const fresh = await sent(org, other, busy.id);
     expect(await inbound(fresh.local, { id: mid(), from: { address: "other783@cust.example" }, text: "שלום" })).toEqual({ status: "stored" });
-    expect(await counted(org, "capped")).toBe(capped + 1);
+    expect(await counted(org, "capped")).toBe(capped + 2);
     expect(await asAdmin((q) => count(q, "select 1 from app.email_reply_forwards where source_job_id = $1", [fresh.job.id]))).toBe(0);
   });
 
@@ -327,7 +331,7 @@ describe("email replies forwarded to the person (owner (783) א)", () => {
     // a suspended admin is passed over
     await asAdmin((q) => q("update public.memberships set status = 'suspended' where organization_id = $1 and user_id = $2", [o, admins[1].id]));
     const lead = await insertLead(boss.id, o, { full_name: "בלי אחראי", email: "nobody806@cust.example", owner_id: watcher.id });
-    const { local } = await sent(o, lead, null);
+    const { job: sentJob, local } = await sent(o, lead, null);
     const capped = await counted(o, "capped");
     expect(await inbound(local, { id: mid(), from: { address: "nobody806@cust.example" }, text: "שלום" })).toEqual({ status: "stored" });
     const order = await asAdmin(async (q) =>
@@ -338,6 +342,18 @@ describe("email replies forwarded to the person (owner (783) א)", () => {
     expect((await forwardJobs(o)).map((j) => j.payload.user_id as string).sort()).toEqual(order.slice(0, 5).sort());
     expect(await counted(o, "capped")).toBe(capped + 1);
     expect(await asAdmin((q) => count(q, "select 1 from app.email_reply_forwards where organization_id = $1 and message_id is not null", [o]))).toBe(5);
+    // delta review: one reply fanned out to five people counts as ONE reply of the sent email's 10: nine more replies are
+    // forwarded to all five (50 rows), the eleventh is counted `capped` for each person it would have reached
+    for (let i = 0; i < 9; i += 1) {
+      expect(await inbound(local, { id: mid(), from: { address: "nobody806@cust.example" }, text: `שוב ${i}` })).toEqual({ status: "stored" });
+    }
+    const rowsOf = () => asAdmin((q) => count(q, "select 1 from app.email_reply_forwards where source_job_id = $1", [sentJob.id]));
+    expect(await rowsOf()).toBe(50);
+    const before = await counted(o, "capped");
+    expect(await inbound(local, { id: mid(), from: { address: "nobody806@cust.example" }, text: "האחת עשרה" })).toEqual({ status: "stored" });
+    expect(await rowsOf()).toBe(50);
+    // the sixth admin past the five (counted first) and the five people the reply would have reached
+    expect(await counted(o, "capped")).toBe(before + 6);
   });
 
   it("(807) ב: a business that cannot write forwards the reply without storing it; the text is emptied once the job ends", async () => {
@@ -401,6 +417,16 @@ describe("email replies forwarded to the person (owner (783) א)", () => {
     const unheard = await sent(o, lead, boss.id);
     expect(await inbound(unheard.local, { id: mid(), from: { address: "ro807@cust.example" }, text: "אין מי" })).toEqual({ status: "not_kept" });
     expect(await forwardNone()).toBe(noneBefore + 1);
+    // the nightly flush logs it with the other drops (the day moved back so it is a past day)
+    await asAdmin((q) =>
+      q("update app.email_inbound_drop_days set day = day - 1 where organization_id = $1 and day = (now() at time zone 'UTC')::date", [o]),
+    );
+    await asAdmin((q) => q("select app.flush_email_inbound_drops()"));
+    const logged = await asAdmin(async (q) =>
+      (await q<{ d: Answer }>("select details as d from app.platform_log where action = 'email_inbound.dropped' and organization_id = $1 order by created_at desc limit 1", [o])).rows[0]?.d,
+    );
+    expect(logged).toMatchObject({ forward_none: noneBefore + 1 });
+    expect(Number(logged.total)).toBeGreaterThanOrEqual(noneBefore + 1);
     await asAdmin((q) => q("update app.job_kind_seen set last_claimed_at = now() where kind = 'email.forward'"));
     // a row older than 7 days is emptied whatever its job's state (here still queued)
     const waiting = await sent(o, lead, boss.id);

@@ -20,8 +20,11 @@
 --   dropped and counted (`not_taken`), and BCC (bcc-) and leads- mail to a business that cannot write stay as before (not
 --   stored). The token's 180 days and the caps apply. Independent review: `forwarded` only when at least one forward was
 --   queued; else `not_kept`, counted `forward_none` in app.email_inbound_drop_days (one more column, logged with the others
---   by app.flush_email_inbound_drops); the upkeep also empties any row older than 7 days; the first cap (10) counts the
---   forwards of one REPLY, so the owners' fallback never spends a sent email's allowance (the 50 a person a day stays).
+--   by app.flush_email_inbound_drops); the upkeep also empties any row older than 7 days. Delta review: the first cap (10)
+--   bounds the REPLIES to one sent email that are forwarded in a business day (distinct replies: a stored inbound message,
+--   or one call on the unstored (807) path, `reply_id` on the forward rows), not forward rows, so one reply fanned out to
+--   the owners and admins counts once; a reply past it is counted `capped` for each person it would have reached. Judged
+--   under one lock per business and sent email. The 50 forwards a person a business day stay.
 -- (808) ג: the forward goes out in the business's name with Reply-To = the customer's address (the reply's Reply-To when
 --   it had one, else its From; kept server-only on the forward row, emptied with the text) only when it is a plain address
 --   (app.email_address_ok); else no Reply-To. public.email_forward_compose also answers `stored` (false for (807)) and
@@ -44,6 +47,8 @@ alter table app.email_reply_forwards add column if not exists body text;
 alter table app.email_reply_forwards add column if not exists sender_verified boolean;
 alter table app.email_reply_forwards add column if not exists reply_address text;
 alter table app.email_reply_forwards add column if not exists emptied_at timestamptz;
+-- the reply a forward row belongs to (one id per reply; the message id when stored); rows of 021548 read their message id
+alter table app.email_reply_forwards add column if not exists reply_id uuid;
 alter table app.email_reply_forwards drop constraint if exists email_reply_forwards_pkey;
 alter table app.email_reply_forwards alter column message_id drop not null;
 do $$
@@ -129,6 +134,8 @@ declare
   v_limits record;
   v_queued integer := 0;
   v_capped integer := 0;
+  v_reply uuid := coalesce(p_message, gen_random_uuid());
+  v_replies integer;
   v_state text;
 begin
   begin
@@ -199,13 +206,23 @@ begin
     v_since := (date_trunc('day', now() at time zone app.intake_zone((select o.timezone from public.organizations o where o.id = p_org)))
                 at time zone app.intake_zone((select o.timezone from public.organizations o where o.id = p_org)));
     select * into v_limits from app.email_reply_forward_limits();
+    -- delta review: at most per_email (10) distinct REPLIES to one sent email are forwarded a business day, under one lock
+    -- per business and sent email; the people one reply reaches count once, so the (806) fallback never spends it
+    perform pg_advisory_xact_lock(hashtextextended('email_reply_forward_source:' || p_org::text || ':'
+                                                   || coalesce(p_job::text, ''), 0));
+    select count(distinct coalesce(f.reply_id, f.message_id)) into v_replies
+      from app.email_reply_forwards f
+     where f.organization_id = p_org and f.source_job_id = p_job and f.created_at >= v_since;
+    if v_replies >= v_limits.per_email then
+      foreach v_user in array v_users loop
+        perform app.email_reply_forward_note(p_org, 'capped');
+      end loop;
+      return 'capped';
+    end if;
     foreach v_user in array v_users loop
-      -- the caps, judged under one lock per business and person (the business day in the business's zone)
+      -- the person's cap, judged under one lock per business and person (the business day in the business's zone)
       perform pg_advisory_xact_lock(hashtextextended('email_reply_forward:' || p_org::text || ':' || v_user::text, 0));
-      -- independent review: the first cap counts the forwards of THIS reply (one inbound message, made in this call), so the
-      -- (806) fallback to the owners and admins never spends a sent email's allowance; the 50 a person a day stays
-      if v_queued >= v_limits.per_email
-         or (select count(*) from app.email_reply_forwards f
+      if (select count(*) from app.email_reply_forwards f
               where f.organization_id = p_org and f.user_id = v_user and f.created_at >= v_since) >= v_limits.per_person then
         perform app.email_reply_forward_note(p_org, 'capped');
         v_capped := v_capped + 1;
@@ -213,9 +230,9 @@ begin
       end if;
       v_forward := gen_random_uuid();
       v_job := app.enqueue_job(p_org, 'email.forward', jsonb_build_object('forward_id', v_forward, 'user_id', v_user), null);
-      insert into app.email_reply_forwards (id, message_id, organization_id, user_id, job_id, source_job_id, lead_id, contact_id,
-                                            subject, body, sender_verified, reply_address)
-      values (v_forward, p_message, p_org, v_user, v_job, p_job,
+      insert into app.email_reply_forwards (id, message_id, reply_id, organization_id, user_id, job_id, source_job_id, lead_id,
+                                            contact_id, subject, body, sender_verified, reply_address)
+      values (v_forward, p_message, v_reply, p_org, v_user, v_job, p_job,
               case when p_message is null then v_lead end, case when p_message is null then v_contact end,
               case when p_message is null then left(p_subject, 255) end,
               case when p_message is null then left(p_body, 20000) end,
@@ -1176,8 +1193,11 @@ begin
                                            null, null, null, null, v_aligned, coalesce(v_reply, v_from));
     end if;
     -- 021550: the attachments, as files of the record the message is kept on (the webhook uploads, then records each)
-    -- the sender's verdict as kept on the email (CAP-14: aligned AND the From itself), for the lower unproven byte cap
-    v_uploads := app.email_attachments_note(v_route.organization_id, v_message, null, p_email -> 'attachment_files', v_aligned);
+    -- delta review: a CAP-14 (leads-) email is never proven for the byte caps, whatever its alignment (any stranger's
+    -- mailbox passes DMARC); an EML-04 reply is proven by the provider's raw DMARC verdict, since the reply token already
+    -- limits who can write there
+    v_uploads := app.email_attachments_note(v_route.organization_id, v_message, null, p_email -> 'attachment_files',
+                                            v_route.kind = 'reply' and v_aligned);
     if jsonb_array_length(v_uploads) > 0 then
       return jsonb_build_object('status', 'stored', 'uploads', v_uploads);
     end if;

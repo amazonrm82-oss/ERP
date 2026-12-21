@@ -21,8 +21,9 @@
 --      at most app.email_attachments_per_email() (10) an email, the rest `too_many`; the declared type, folded
 --      (app.whatsapp_media_mime), in app.file_allowed_types(), else `type`; a declared size of 1..25 MB, else `size`; at
 --      most app.email_attachments_daily_limit() (500) kept or pending a business a UTC day, and (independent review, MEDIUM)
---      at most 500 MB of them, of which at most 100 MB from mail whose sender is NOT proven (a CAP-14 lead from any sender,
---      a reply whose From the provider did not align), else `daily_limit` (app.email_attachments_daily_bytes(); a
+--      at most 500 MB of them, of which at most 100 MB from mail whose sender is NOT proven (EVERY CAP-14 leads- email,
+--      aligned or not; an EML-04 reply whose From the provider did not align: raw DMARC, the reply token limits who can
+--      send; BCC mail is always proven, it is refused unless aligned), else `daily_limit` (app.email_attachments_daily_bytes(); a
 --      transaction may only lower the three numbers); an unproven sender's file at most 5 MB, else `size`; room in the
 --      storage quota for it now (app.files_quota_ok), else `quota`.
 --    Each listed item gets one row in app.email_attachments (no grants; ids, the cleaned file name, the declared type and
@@ -75,7 +76,8 @@ create table if not exists app.email_attachments (
   activity_id     uuid,
   position        integer not null check (position between 0 and 999),
   file_name       text not null check (char_length(file_name) between 1 and 200),
-  -- the email's sender was proven (DMARC-aligned and the From itself); unproven mail has the lower daily byte cap
+  -- the email's sender was proven (BCC, or an EML-04 reply the provider aligned; never a CAP-14 leads- email); unproven
+  -- mail has the lower daily byte caps
   sender_proven   boolean not null default true,
   declared_mime   text check (declared_mime is null or char_length(declared_mime) between 1 and 121),
   declared_size   bigint,
@@ -269,6 +271,8 @@ begin
     -- at most 50 listed items are judged and kept as rows; a longer list is cut (the email's count says how many came)
     select coalesce(jsonb_agg(x order by n), '[]'::jsonb) into v_items
       from jsonb_array_elements(p_items) with ordinality as t(x, n) where n <= 50;
+    -- one lock per business and day's counts, so two emails at once cannot both pass the caps
+    perform pg_advisory_xact_lock(hashtextextended('email_attachments_day:' || p_org::text, 0));
     select count(*), coalesce(sum(a.declared_size), 0), coalesce(sum(a.declared_size) filter (where not a.sender_proven), 0)
       into v_today, v_bytes, v_unproven_bytes
       from app.email_attachments a
@@ -763,8 +767,11 @@ begin
                                             encode(sha256(convert_to(substr(v_local, 7), 'UTF8')), 'hex'));
     end if;
     -- 021550: the attachments, as files of the record the message is kept on (the webhook uploads, then records each)
-    -- the sender's verdict as kept on the email (CAP-14: aligned AND the From itself), for the lower unproven byte cap
-    v_uploads := app.email_attachments_note(v_route.organization_id, v_message, null, p_email -> 'attachment_files', v_aligned);
+    -- delta review: a CAP-14 (leads-) email is never proven for the byte caps, whatever its alignment (any stranger's
+    -- mailbox passes DMARC); an EML-04 reply is proven by the provider's raw DMARC verdict, since the reply token already
+    -- limits who can write there
+    v_uploads := app.email_attachments_note(v_route.organization_id, v_message, null, p_email -> 'attachment_files',
+                                            v_route.kind = 'reply' and v_aligned);
     if jsonb_array_length(v_uploads) > 0 then
       return jsonb_build_object('status', 'stored', 'uploads', v_uploads);
     end if;

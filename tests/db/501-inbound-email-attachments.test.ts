@@ -243,6 +243,8 @@ describe("inbound email attachments (owner (784) א)", () => {
     expect(file.lead_id).toBe(file.entry_lead);
     expect([one, two]).toContain(file.lead_id);
     expect(await asAdmin((q) => count(q, "select 1 from public.files where lead_id = any($1) and name = 'bcc.pdf'", [[one, two]]))).toBe(1);
+    // delta review: BCC mail (aligned, the person's own sign-in address) is proven for the byte caps
+    expect(await asAdmin(async (q) => (await q<{ p: boolean }>("select sender_proven as p from app.email_attachments where id = $1", [u.id])).rows[0].p)).toBe(true);
   });
 
   it("an email whose sender is unproven and matches an existing record keeps no attachment there", async () => {
@@ -269,11 +271,12 @@ describe("inbound email attachments (owner (784) א)", () => {
       });
     const notStored = async (address: string) =>
       (await emailOf("lead_id", (await leadByEmail(o, address))!)).attachments_not_stored;
-    // an unproven sender: a file over 5 MB is not taken (`size`); the same file from a proven sender is
+    // a leads- email is never proven (delta review): a file over 5 MB is not taken (`size`), aligned or not
     const big = { filename: "big.pdf", content_type: "application/pdf", size: 6 * 1024 * 1024 };
     expect(await send({ id: mid(), from: { address: "big1@cust.example" }, attachments: 1, attachment_files: [big] }, false)).toEqual({ status: "stored" });
     expect(await notStored("big1@cust.example")).toEqual({ size: 1 });
-    expect(((await send({ id: mid(), from: { address: "big2@cust.example" }, attachments: 1, attachment_files: [big] }, true)).uploads as Upload[]).length).toBe(1);
+    expect(await send({ id: mid(), from: { address: "big2@cust.example" }, attachments: 1, attachment_files: [big] }, true)).toEqual({ status: "stored" });
+    expect(await notStored("big2@cust.example")).toEqual({ size: 1 });
     // the unproven day cap (lowered here to 3,000 bytes): the third 1,200-byte file is over it
     const three = [pdf("1.pdf"), pdf("2.pdf"), pdf("3.pdf")];
     const unproven = await send({ id: mid(), from: { address: "cap1@cust.example" }, attachments: 3, attachment_files: three }, false, {
@@ -281,12 +284,84 @@ describe("inbound email attachments (owner (784) א)", () => {
     });
     expect((unproven.uploads as Upload[]).length).toBe(2);
     expect(await notStored("cap1@cust.example")).toEqual({ daily_limit: 1 });
-    // the whole day's cap counts what is already kept or pending today (6 MB + 2,400 bytes): lowered just above it
+    // the whole day's cap counts what is already kept or pending today (2,400 bytes): lowered just above it
     const total = await send({ id: mid(), from: { address: "cap2@cust.example" }, attachments: 2, attachment_files: [pdf("4.pdf"), pdf("5.pdf")] }, true, {
-      "app.email_attachments_daily_bytes": String(6 * 1024 * 1024 + 2400 + 1200),
+      "app.email_attachments_daily_bytes": String(2400 + 1200),
     });
     expect((total.uploads as Upload[]).length).toBe(1);
     expect(await notStored("cap2@cust.example")).toEqual({ daily_limit: 1 });
+  });
+
+  it("delta review: a leads- email is never proven; a reply is proven by its raw DMARC verdict", async () => {
+    const proven = async (uploads: unknown) =>
+      asAdmin(async (q) => (await q<{ p: boolean }>("select sender_proven as p from app.email_attachments where id = $1", [(uploads as Upload[])[0].id])).rows[0].p);
+    // CAP-14: an aligned stranger (every mailbox provider passes DMARC) still counts as unproven
+    const lead = await inbound(intake, { id: mid(), from: { address: "aligned-stranger@cust.example" }, attachments: 1, attachment_files: [pdf("a.pdf")] }, true);
+    expect(lead.status).toBe("stored");
+    expect(await proven(lead.uploads)).toBe(false);
+    // EML-04: the reply token limits who can write there, so the provider's raw verdict decides
+    const recordLead = await insertLead(owner.id, org, { full_name: "משיבה", email: "replier@cust.example", owner_id: owner.id });
+    const token = async () => {
+      const job = await asAdmin(async (q) =>
+        (
+          await q<{ id: string; lease_id: string }>(
+            `insert into app.jobs (organization_id, kind, payload, status, lease_id, locked_until)
+             values ($1, 'message.send', $2, 'running', gen_random_uuid(), now() + interval '1 minute') returning id, lease_id`,
+            [org, JSON.stringify({ channel: "email", lead_id: recordLead, message_type: "requested_document" })],
+          )
+        ).rows[0],
+      );
+      const local = await asAdmin(async (q) => (await q<{ l: string }>("select app.email_reply_token_mint($1, $2, $3) as l", [job.id, job.lease_id, owner.id])).rows[0].l);
+      await asAdmin((q) =>
+        q(
+          "insert into public.messages (organization_id, lead_id, channel, direction, status, provider, provider_message_id, job_id) values ($1, $2, 'email', 'outbound', 'sent', 'resend', $3, $4)",
+          [org, recordLead, `out-att-${seq}`, job.id],
+        ),
+      );
+      return local;
+    };
+    const unaligned = await inbound(await token(), { id: mid(), from: { address: "replier@cust.example" }, attachments: 1, attachment_files: [pdf("r1.pdf")] }, false);
+    expect(unaligned.status).toBe("stored");
+    expect(await proven(unaligned.uploads)).toBe(false);
+    const aligned = await inbound(await token(), { id: mid(), from: { address: "replier@cust.example" }, attachments: 1, attachment_files: [pdf("r2.pdf")] }, true);
+    expect(aligned.status).toBe("stored");
+    expect(await proven(aligned.uploads)).toBe(true);
+  });
+
+  it("delta review: the unproven and per-file caps may only be lowered; earlier days are left out of the sums", async () => {
+    const caps = await asAdmin(async (q) => {
+      await q("select set_config('app.email_attachments_unproven_bytes', '999999999999', true)");
+      await q("select set_config('app.email_attachments_unproven_file_bytes', '999999999999', true)");
+      return (await q<Answer>("select unproven::text, unproven_file::text from app.email_attachments_daily_bytes()")).rows[0];
+    });
+    expect(caps).toEqual({ unproven: "104857600", unproven_file: "5242880" });
+    const lowered = await asAdmin(async (q) => {
+      await q("select set_config('app.email_attachments_unproven_bytes', '1000', true)");
+      await q("select set_config('app.email_attachments_unproven_file_bytes', '500', true)");
+      return (await q<Answer>("select unproven::text, unproven_file::text from app.email_attachments_daily_bytes()")).rows[0];
+    });
+    expect(lowered).toEqual({ unproven: "1000", unproven_file: "500" });
+    // a fresh business: yesterday's kept bytes do not count against today
+    const boss = await createUser("eat-days");
+    const o = await createOrg(boss.id, "עסק הימים");
+    const local = await asUser(boss.id, async (q) => (await q<{ r: { local_part: string } }>("select public.email_intake_address_set($1, 'on') as r", [o])).rows[0].r.local_part);
+    const send = (address: string, name: string) =>
+      asService(async (q) => {
+        await q("select set_config('app.email_attachments_unproven_bytes', '1500', true)");
+        return (await q<{ r: Answer }>("select public.email_inbound('fake', $1, $2, true) as r", [
+          local,
+          JSON.stringify({ id: mid(), from: { address }, attachments: 1, attachment_files: [pdf(name)] }),
+        ])).rows[0].r;
+      });
+    const first = await send("day1@cust.example", "d1.pdf");
+    expect((first.uploads as Upload[]).length).toBe(1);
+    // today again: 1,200 + 1,200 is over the lowered 1,500
+    const second = await send("day2@cust.example", "d2.pdf");
+    expect(second).toEqual({ status: "stored" });
+    // the earlier rows moved to yesterday: today's sum is empty again
+    await asAdmin((q) => q("update app.email_attachments set created_at = created_at - interval '1 day' where organization_id = $1", [o]));
+    const third = await send("day3@cust.example", "d3.pdf");
+    expect((third.uploads as Upload[]).length).toBe(1);
   });
 
   it("only the server role calls the record; the bodies are the reviewed ones", async () => {
@@ -330,7 +405,8 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.email_attachments_daily_limit": "bf1759cad371a5c31b3997911b31b23f",
   // the independent review: the sender's verdict and the daily byte caps (500 MB, 100 MB unproven, 5 MB an unproven file)
   "app.email_attachments_daily_bytes": "4f4d277178907707e148676dbf2a28ef",
-  "app.email_attachments_note": "5bdd123907bc9d0677ca2b702c1e09ec",
+  // delta review (was 5bdd1239…): one advisory lock per business before the day's sums
+  "app.email_attachments_note": "34435dae2c537ceb86b7ca606ae1eb89",
   "app.email_attachments_per_email": "b6e2da9337cb1b2d6186589467a44403",
   "app.sweep_email_attachments": "ffd250c0d010164523430f8fd16a4f7f",
   "public.email_attachment_record": "c7586b17779bcd3f8f612a666a74c890",
