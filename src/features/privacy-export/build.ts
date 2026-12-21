@@ -91,6 +91,7 @@ export const PERSON_EXPORT_README = `ייצוא כל המידע על אדם אח
 - accounting_document_lines: השורות של המסמכים החשבונאיים
 - payment_promises: הבטחות תשלום שנרשמו על איש הקשר או על המסמכים שלו, עם הערת הגבייה
 - recurring_billings, recurring_billing_lines, recurring_billing_cycles, recurring_billing_events: החיובים החוזרים של איש הקשר, השורות שלהם, המחזורים וההיסטוריה
+- recurring_charge_methods: הכרטיס השמור לחיוב אוטומטי של החיובים החוזרים, לתצוגה בלבד: ארבע הספרות האחרונות והתוקף (מספר הכרטיס לא נשמר אצלנו)
 - privacy_requests: בקשות פרטיות שקשורות לליד או לאיש הקשר
 - deal_lines: השורות (מוצרים ושירותים) של העסקאות
 - task_checklist_items: השלבים של המשימות
@@ -149,6 +150,7 @@ export const PERSON_EXPORT_TABLES = [
   "recurring_billing_lines",
   "recurring_billing_cycles",
   "recurring_billing_events",
+  "recurring_charge_methods",
   "accounting_documents",
   "accounting_document_lines",
   "privacy_requests",
