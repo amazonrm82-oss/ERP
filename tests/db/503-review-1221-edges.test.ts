@@ -63,3 +63,74 @@ describe("RVW-217: schema edges", () => {
     expect(await asUser(owner.id, async (q) => (await q("delete from public.ad_event_mappings where id = $1", [mapping])).rowCount)).toBe(1);
   });
 });
+
+describe("RVW-218: old rows are removed by the pasted purges, run through one nightly wrapper", () => {
+  it("removes only rows past their keep, and never the setup that saved the card in use", async () => {
+    const owner = await createUser("rvw218-owner");
+    const org = await createOrg(owner.id, "עסק השמירה");
+    const ids = await asAdmin(async (q) => {
+      const one = async (sql: string, params: unknown[]) => (await q<{ id: string }>(sql, params)).rows[0].id;
+      const contact = await one("insert into public.contacts (organization_id, first_name) values ($1, 'לקוח') returning id", [org]);
+      await q("select set_config('app.recurring_billing_server', $1, true)", [org]);
+      const billing = await one(
+        "insert into public.recurring_billings (organization_id, contact_id, name, cycle, start_date, billing_day, prices_include_vat) values ($1, $2, 'מנוי', 'monthly', current_date, 1, true) returning id",
+        [org, contact],
+      );
+      const rule = await one(
+        `insert into public.automations (organization_id, name, entity_type, trigger_type, trigger_config, conditions, actions, is_active)
+         values ($1, 'כלל', 'lead', 'created', '{}', '[]', '[{"type": "notify", "to": "owner", "title": "x"}]', false) returning id`,
+        [org],
+      );
+      await q(
+        "insert into app.recurring_charge_webhook_events (provider, event_id, type, created_at) values ('fake', 'old-' || $1::text, 'charge.paid', now() - interval '13 months'), ('fake', 'new-' || $1::text, 'charge.paid', now())",
+        [org],
+      );
+      await q(
+        "insert into app.recurring_billing_notices (billing_id, organization_id, kind, on_date, sent_at) values ($1, $2, 'card_expiry', current_date - 500, now() - interval '14 months'), ($1, $2, 'card_expiry', current_date, now())",
+        [billing, org],
+      );
+      await q(
+        "insert into app.automation_webhook_cap_notices (organization_id, automation_id, day) values ($1, $2, current_date - 500), ($1, $2, current_date)",
+        [org, rule],
+      );
+      await q("insert into app.email_reply_forward_days (organization_id, day) values ($1, current_date - 500), ($1, current_date)", [org]);
+      await q(
+        `insert into app.email_reply_forwards (organization_id, user_id, created_at, emptied_at) values
+           ($1, $2, now() - interval '14 months', now() - interval '14 months'),
+           ($1, $2, now() - interval '14 months', null),
+           ($1, $2, now(), now())`,
+        [org, owner.id],
+      );
+      const oldSetup = await one(
+        "insert into app.recurring_charge_setups (organization_id, billing_id, provider, status, created_at, finished_at) values ($1, $2, 'fake', 'failed', now() - interval '100 days', now() - interval '100 days') returning id",
+        [org, billing],
+      );
+      const kept = await one(
+        "insert into app.recurring_charge_setups (organization_id, billing_id, provider, status, created_at, finished_at) values ($1, $2, 'fake', 'saved', now() - interval '100 days', now() - interval '100 days') returning id",
+        [org, billing],
+      );
+      await q(
+        "insert into app.recurring_charge_tokens (billing_id, organization_id, provider, token_ciphertext, token_ref) values ($1, $2, 'fake', 'ps1.1.x', $3)",
+        [billing, org, kept],
+      );
+      const fresh = await one(
+        "insert into app.recurring_charge_setups (organization_id, billing_id, provider, status, created_at, finished_at) values ($1, $2, 'fake', 'failed', now() - interval '10 days', now() - interval '10 days') returning id",
+        [org, billing],
+      );
+      return { billing, rule, oldSetup, kept, fresh };
+    });
+    await asAdmin((q) => q("select app.run_old_rows_purge()"));
+    const left = await asAdmin(async (q) => {
+      const n = async (sql: string, params: unknown[]) => Number((await q<{ n: string }>(sql, params)).rows[0].n);
+      return {
+        events: await n("select count(*) as n from app.recurring_charge_webhook_events where event_id in ('old-' || $1::text, 'new-' || $1::text)", [org]),
+        notices: await n("select count(*) as n from app.recurring_billing_notices where billing_id = $1", [ids.billing]),
+        caps: await n("select count(*) as n from app.automation_webhook_cap_notices where automation_id = $1", [ids.rule]),
+        days: await n("select count(*) as n from app.email_reply_forward_days where organization_id = $1", [org]),
+        forwards: await n("select count(*) as n from app.email_reply_forwards where organization_id = $1", [org]),
+        setups: (await q<{ id: string }>("select id from app.recurring_charge_setups where billing_id = $1 order by created_at, id", [ids.billing])).rows.map((r) => r.id).sort(),
+      };
+    });
+    expect(left).toEqual({ events: 1, notices: 1, caps: 1, days: 1, forwards: 2, setups: [ids.kept, ids.fresh].sort() });
+  });
+});
