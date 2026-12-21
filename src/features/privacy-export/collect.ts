@@ -254,6 +254,17 @@ export async function collectPerson(orgId: string, kind: PersonKind, id: string,
   const signatureSignatures = await readByIds(supabase, orgId, "signature_signatures", "*", "document_id", signatureDocumentIds);
   files.push(...(await readByIds(supabase, orgId, "files", FILE_COLUMNS, "signature_document_id", signatureDocumentIds)));
 
+  // EML-06 (review M3): the open and click counts of the emails sent to the person from a record card (counts and times
+  // only, never a token or a link), read through an owners/admins definer, 200 ids of each kind a call
+  const emailTracking: Row[] = [];
+  for (let i = 0; i < Math.max(leadIds.length, contactIds.length); i += 200) {
+    const rows = check(
+      await supabase.rpc("email_tracking_of_person", { p_org: orgId, p_lead_ids: leadIds.slice(i, i + 200), p_contact_ids: contactIds.slice(i, i + 200) }),
+      "email tracking",
+    );
+    if (Array.isArray(rows)) emailTracking.push(...(rows.filter((r) => r && typeof r === "object") as Row[]));
+  }
+
   // 4. names for the ids, so the file can be read without the system
   const companyIds = uniqueIds([...contacts.map((c) => c.company_id), ...contactCompanies.map((c) => c.company_id), ...deals.map((d) => d.company_id)]);
   const [companies, statuses, sources, stages, pipelines, fields, relationTypes, segments] = await Promise.all([
@@ -326,6 +337,7 @@ export async function collectPerson(orgId: string, kind: PersonKind, id: string,
     messages,
     whatsapp_messages: whatsappMessages,
     email_messages: emailMessages,
+    email_tracking: emailTracking,
     library_links: libraryLinks,
     signature_documents: signatureDocuments,
     signature_signatures: signatureSignatures,

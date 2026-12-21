@@ -47,7 +47,10 @@ const REVIEWED_MD5: Record<string, string> = {
   // and lease, answered as reply_local_part; the core is unchanged; the 60 s setting kept. Needs a fresh independent review.
   // The lane's review (was d5570cee…): the person is the job's reply_to_user_id first; the address match only as the
   // fallback and only when exactly one active member holds the address.
-  "email_job_compose(uuid,uuid,text)": "0cc66003e84aa37c486b8c518f85554a",
+  // EML-06 part three, owner (782) א (_email_tracking.sql, was 0cc66003…): 021548's body plus one declaration (v_tracking) and
+  // one block after the reply token: app.email_tracking_mint on the same live lease, answered as `tracking` only while the
+  // business's switch is on; the 60 s setting kept. Rechecked by a diff of the bodies. Needs a fresh independent review.
+  "email_job_compose(uuid,uuid,text)": "967e908c139d27f147375f71d58dbcc0",
   // RVW-105, owner (399) א (_org_deletion_messages_wait.sql): one block before the writable check, a business in ADM-03's
   // deletion wait answers 'paused' (tried again, count given back) instead of 'not_writable'; every other line 021299's body.
   // Reviewed before merge (independent review of the RVW-105 fix, 021300); the weekly review of 19 November 2026
@@ -69,7 +72,16 @@ const REVIEWED_MD5: Record<string, string> = {
   // before COL-07's (collection with recurring_charge_id: app.recurring_card_update_refusal, the template's mark, the amount and
   // the link only from app.recurring_card_update_url) and the stored page among the clickable links when the text holds it;
   // rechecked by a diff of the bodies, nothing else changed.
-  "app.email_compose_core(uuid,uuid,text)": "984e4cbf1d86958469974713d9e26b42",
+  // EML-06 part one (_email_signature.sql, was 984e4cbf…): 021531's body plus five exact one-place replacements: two
+  // declarations (v_signature, v_sig_mark), the sending person's signature read through app.email_signature_text only while
+  // v_sender_active (never an automation's email), its mark after the template's text before the envelope, and the mark
+  // replaced by the signature after both fills (so app.message_filled_problem judges it). Rechecked by a diff of the bodies
+  // (5 places, nothing else). Review of 21 December 2026 (L3, M2), was b9290428…: for a service type the signature is
+  // dropped when app.message_external_link finds an outside link in it (marketing keeps it); a too_long that the text without
+  // the signature passes becomes `signature_too_long`; a SCHEDULED card email (app.jobs.scheduled_at set) whose sender is no
+  // longer an active non-viewer member is refused `sender_gone`, final (an email sent at once keeps 021531's rule).
+  // Rechecked by a diff of the bodies. Needs a fresh independent review.
+  "app.email_compose_core(uuid,uuid,text)": "ab091009653a30a0b9d3117870b3bebe",
   "app.email_usage_give_back(uuid)": "c952eaea4bb85cf196cf49280e8b7816",
   "email_quota_return(uuid,uuid)": "9a75bbbe4baa464daf175f376f2be501",
 };

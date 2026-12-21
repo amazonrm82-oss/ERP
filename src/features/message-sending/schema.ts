@@ -57,6 +57,11 @@ export const meetingMessagesSchema = z.object({
 
 export type MeetingMessagesInput = z.infer<typeof meetingMessagesSchema>;
 
+export const EMAIL_TRACKING_FIELD_NAMES = ["email_tracking"] as const;
+
+/** EML-06, owner (782) א: open and click counts of customer emails (off by default). */
+export const emailTrackingSchema = z.object({ email_tracking: checkbox });
+
 export const SMS_SENDER_FIELD_NAMES = ["sms_sender_name"] as const;
 
 /** SMS-01: the business's SMS sender name (empty = the platform account's default). */

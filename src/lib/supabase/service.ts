@@ -126,6 +126,8 @@ import { getSupabaseEnv } from "@/lib/env";
  *   - a library item sent by a tracked link (LIB-02, owner 11 November 2026)
  *     (src/features/library-links/public-server.ts): public.library_link_public(), library_link_public_link() and
  *     library_link_public_file() only, and a 60-second signed link to the path the latter answers;
+ *   - a customer email's open pixel and counted click (EML-06, owner's answer (782) א)
+ *     (src/features/email-tracking/public-server.ts): public.email_track() only;
  *   - the form that fills an existing record by a personal link (BIZ-05, owner 11 November 2026, answer (271) ב)
  *     (src/features/prefill-links/public-server.ts): public.prefill_public() and prefill_public_submit() only;
  *   - the daily summary email's one-click stop link (USR-11 / WAB-03, owner 15 November 2026, answer (377) ב)

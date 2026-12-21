@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { Detail, DetailList } from "@/components/detail-list";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { MarketingSmsDetailsNotice } from "@/features/message-sending/components/marketing-sms-details-notice";
+import { EmailTrackingForm } from "@/features/message-sending/components/email-tracking-form";
 import { MeetingMessagesForm } from "@/features/message-sending/components/meeting-messages-form";
 import { MessageCapsForm } from "@/features/message-sending/components/message-caps-form";
 import { MessageUsageCard } from "@/features/message-sending/components/message-usage-card";
@@ -10,7 +11,8 @@ import { SendingHoursForm } from "@/features/message-sending/components/sending-
 import { SmsSenderForm } from "@/features/message-sending/components/sms-sender-form";
 import { RATE_PER_MINUTE, SHORT_DAY_UNTIL, windowText } from "@/features/message-sending/hours";
 import { MEETING_MESSAGE_TEXTS, MEETING_REMINDERS_FEATURE } from "@/features/message-sending/meeting-messages";
-import { getMarketingSmsMissing, getMeetingMessages, getMessageCaps, getMessageUsage, getSendingHours, getSmsSender } from "@/features/message-sending/queries";
+import { EMAIL_TRACKING_TEXTS } from "@/features/message-sending/email-tracking";
+import { getEmailTracking, getMarketingSmsMissing, getMeetingMessages, getMessageCaps, getMessageUsage, getSendingHours, getSmsSender } from "@/features/message-sending/queries";
 import { CHANNEL_LABELS, MESSAGE_CHANNELS } from "@/features/message-sending/usage";
 import { isAdminRole } from "@/features/settings/permissions";
 import { orgHasFeature } from "@/features/settings/queries";
@@ -31,7 +33,7 @@ export default async function MessageSendingSettingsPage({ params }: Props) {
   const { role, canWrite } = await getOrgContext(orgId);
   const admin = isAdminRole(role);
   const editable = admin && canWrite;
-  const [hours, caps, meetingMessages, meetingRemindersInPlan, usage, smsSender, smsInPlan, smsMissing, smsBalance] = await Promise.all([
+  const [hours, caps, meetingMessages, meetingRemindersInPlan, usage, smsSender, smsInPlan, smsMissing, smsBalance, emailTracking] = await Promise.all([
     getSendingHours(orgId),
     getMessageCaps(orgId),
     getMeetingMessages(orgId),
@@ -41,6 +43,7 @@ export default async function MessageSendingSettingsPage({ params }: Props) {
     orgHasFeature(orgId, "sms"),
     getMarketingSmsMissing(orgId),
     admin ? getSmsBalance(orgId) : Promise.resolve(null),
+    getEmailTracking(orgId),
   ]);
   // RVW-89: a marketing SMS without the business's address or phone is refused by the composer; say so first
   const smsDetails = smsInPlan ? <MarketingSmsDetailsNotice orgId={orgId} missing={smsMissing} /> : null;
@@ -87,6 +90,7 @@ export default async function MessageSendingSettingsPage({ params }: Props) {
         <MessageCapsForm orgId={orgId} caps={caps} />
         <MeetingMessagesForm orgId={orgId} settings={meetingMessages} available={meetingRemindersInPlan} />
         <SmsSenderForm orgId={orgId} sender={smsSender} smsInPlan={smsInPlan} />
+        <EmailTrackingForm orgId={orgId} enabled={emailTracking} />
         {rules}
       </div>
     );
@@ -104,6 +108,7 @@ export default async function MessageSendingSettingsPage({ params }: Props) {
             <Detail label={MEETING_MESSAGE_TEXTS.day} value={meetingMessages.day ? "פעיל" : "כבוי"} />
             <Detail label={MEETING_MESSAGE_TEXTS.hour} value={meetingMessages.hour ? "פעיל" : "כבוי"} />
             <Detail label="שם השולח ב-SMS" value={smsSender.effective ?? "שם השולח הכללי של המערכת"} />
+            <Detail label={EMAIL_TRACKING_TEXTS.title} value={emailTracking ? "פעיל" : "כבוי"} />
             {admin
               ? MESSAGE_CHANNELS.map((channel) => {
                   const cap = caps[channel];

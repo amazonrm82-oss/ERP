@@ -1295,6 +1295,12 @@ describe("setup checklist and sample data (USR-04)", () => {
       // public.email_reply_token_issue() last (our Reply-To and the forward of a reply); its foreign keys are validated after it
       "_email_reply_to_ours.sql",
       "_email_reply_to_ours_validate.sql",
+      // EML-06 redefines app.email_compose_core() last (the sending person's signature)
+      "_email_signature.sql",
+      // EML-06 redefines public.record_email_queue() last (a scheduled email)
+      "_email_scheduled_send.sql",
+      // EML-06 redefines public.email_job_compose() and public.record_email_queue() last (open and click counts)
+      "_email_tracking.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

@@ -18,6 +18,7 @@ import { zoneDate } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 
 import { cardEmailTemplates, queuedEmails, type PickableFile, type QueuedEmail, type RecordEmailKind } from "./logic";
+import { emailSignatureText } from "./signature";
 
 export type RecordEmailSetup = {
   // the address the email goes to (the record's own; a deal's contact's), shown in the dialog
@@ -31,6 +32,8 @@ export type RecordEmailSetup = {
   queued: (QueuedEmail & { senderName: string | null })[];
   // the record's values for the preview (the user's and the business's are added by the page)
   values: MergeValues;
+  // EML-06: the person's own signature as the email carries it (null = none); edited on the account page
+  signature: string | null;
 };
 
 const FILE_COLUMN = { lead: "lead_id", contact: "contact_id", deal: "deal_id" } as const;
@@ -105,6 +108,9 @@ export async function getRecordEmailSetup(orgId: string, kind: RecordEmailKind, 
     Promise.all(["collection", "documents", "payments"].map((key) => orgHasFeature(orgId, key))).then((keys) => keys.every(Boolean)),
   ]);
   const today = zoneDate(new Date(), context.org.timeZone);
+  // EML-06: the person's own row (a failed read shows the preview without a signature; the composer reads it again)
+  const own = await supabase.from("profiles").select("signature").eq("id", context.user.id).maybeSingle();
+  const signature = own.error ? null : emailSignatureText(own.data?.signature ?? null);
   const fileRows = must(files, "record email files") ?? [];
   // the list is a nicety: a failed read shows the dialog without it
   const queued = queue.error ? [] : queuedEmails(queue.data);
@@ -119,6 +125,7 @@ export async function getRecordEmailSetup(orgId: string, kind: RecordEmailKind, 
       item.kind === "file" && item.file && isLibraryItemOfferable(item, today) ? [{ id: item.id, name: item.title, sizeBytes: item.file.sizeBytes }] : [],
     ),
     queued: queued.map((q) => ({ ...q, senderName: q.senderId ? (names.get(q.senderId) ?? null) : null })),
+    signature,
     values: {
       firstName: person.firstName?.trim() || firstNameOf(person.fullName),
       fullName: person.fullName,

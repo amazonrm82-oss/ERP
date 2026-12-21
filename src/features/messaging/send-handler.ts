@@ -9,6 +9,7 @@ import {
   type ComposedWhatsApp,
   type ComposedWhatsAppSealed,
   type EmailAttachmentRef,
+  type EmailTracking,
   type LoadedEmail,
   type MessageChannel,
   type MessagingProvider,
@@ -85,6 +86,28 @@ function parseAttachment(value: unknown): EmailAttachmentRef | null {
 }
 
 const REPLY_LOCAL_PART = /^reply[+][0-9a-f]{32}$/;
+// EML-06: the counting addresses the composer mints (a plain origin, then the route and a 64-hex token)
+const TRACK_OPEN = /^https?:\/\/[A-Za-z0-9.:-]+\/api\/email\/o\/[0-9a-f]{64}$/;
+const TRACK_CLICK = /^https?:\/\/[A-Za-z0-9.:-]+\/api\/email\/c\/[0-9a-f]{64}$/;
+
+/**
+ * EML-06, owner (782) א: the composer's `tracking` (absent while the business has it off). Anything malformed is null, and a
+ * malformed answer of an email that has it is never sent: a pixel or a redirect we did not mint never goes out. A redirect
+ * is kept only for a link the email lists as clickable.
+ */
+export function parseEmailTracking(value: unknown, links: readonly string[]): EmailTracking | null | "invalid" {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "object" || Array.isArray(value)) return "invalid";
+  const r = value as Record<string, unknown>;
+  if (typeof r.open !== "string" || !TRACK_OPEN.test(r.open)) return "invalid";
+  if (!r.links || typeof r.links !== "object" || Array.isArray(r.links)) return "invalid";
+  const out: Record<string, string> = {};
+  for (const [url, via] of Object.entries(r.links as Record<string, unknown>)) {
+    if (typeof via !== "string" || !TRACK_CLICK.test(via)) return "invalid";
+    if (links.includes(url)) out[url] = via;
+  }
+  return { open: r.open, links: out };
+}
 
 /**
  * EML-01: parses public.email_job_compose's answer strictly; anything malformed is null (a failed try, never a send).
@@ -111,6 +134,8 @@ export function parseComposedEmail(data: unknown, replyDomain: string | null = n
   if (!Array.isArray(r.attachments) || r.attachments.length > 5) return null;
   const attachments = r.attachments.map(parseAttachment);
   if (attachments.some((a) => a === null)) return null;
+  const tracking = parseEmailTracking(r.tracking, links);
+  if (tracking === "invalid") return null;
   return {
     ok: true,
     content: {
@@ -122,6 +147,8 @@ export function parseComposedEmail(data: unknown, replyDomain: string | null = n
       listUnsubscribe: r.list_unsubscribe,
       links,
       attachments: attachments as EmailAttachmentRef[],
+      // EML-06: only while the business counts (absent otherwise)
+      ...(tracking ? { tracking } : {}),
     },
   };
 }

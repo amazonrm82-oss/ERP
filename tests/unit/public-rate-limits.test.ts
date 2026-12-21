@@ -556,6 +556,22 @@ export const PUBLIC_ENTRY_POINTS: Record<string, Entry> = {
     refusal: JSON_429 + " (the provider sends it again; what was stored is not stored twice); 400 / 401 / 404 / 413 / 503",
     sender: { leftOut: "(43) א: server-to-server from the email provider's servers, which post for many businesses from shared addresses; the signature is the secret" },
   },
+  // EML-06 (owner (782) א): a customer email's open pixel and counted click (only while the business switched counting on)
+  "/api/email/o/[token]": {
+    guard: "database",
+    functions: ["email_track"],
+    limit:
+      "EML-06: a 64-hex token only (anything else answers the pixel without a database call); after the lookup 60 a token and 300 a sender (keyed IP hash scope email-track, one of 4,096 bucket numbers kept in app.email_tracking_counts) in 10 minutes, then not counted",
+    refusal: "the same transparent GIF (200) whatever the answer: a mail program never shows a broken image and nothing tells whether a token exists",
+    sender: { leftOut: "a mail program and its image proxy (Gmail's, Outlook's) load the pixel from shared addresses for many customers of many businesses; the shared not-found limit would refuse real opens, and the pixel answers the same for every token" },
+  },
+  "/api/email/c/[token]": {
+    guard: "database",
+    functions: ["public_sender_check", "public_sender_miss", "email_track"],
+    limit: SENDER + "a 64-hex token only; after the lookup 60 a token and 300 a sender (keyed IP hash scope email-track) in 10 minutes; a click redirects only to the target stored when the email was composed",
+    refusal: TEXT_429,
+    sender: "first",
+  },
   "/api/billing/[provider]/webhook": {
     guard: "database",
     functions: ["billing_webhook"],
@@ -807,6 +823,11 @@ describe("OPS-02: every public path has a named limit", () => {
     expect(isPublicPath("/api/email/inbound/fake")).toBe(true);
     expect(isPublicPath("/api/email/inbound/fake/x")).toBe(false);
     expect(isPublicPath("/api/email/inbound")).toBe(false);
+    expect(isPublicPath(`/api/email/o/${"a".repeat(64)}`)).toBe(true);
+    expect(isPublicPath(`/api/email/c/${"a".repeat(64)}`)).toBe(true);
+    expect(isPublicPath(`/api/email/c/${"a".repeat(65)}`)).toBe(false);
+    expect(isPublicPath(`/api/email/c/${"a".repeat(64)}/x`)).toBe(false);
+    expect(isPublicPath(`/api/email/x/${"a".repeat(64)}`)).toBe(false);
     for (const path of ["/api/payments/", "/api/payments/summary", "/api/payments/fake/refunds", "/api/payments/fake/webhook/x", "/api/payments/a/b/webhook"]) {
       expect(isPublicPath(path), path).toBe(false);
     }

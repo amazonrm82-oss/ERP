@@ -116,7 +116,13 @@ export type ComposedEmail = {
   // clickable in the HTML part
   links: string[];
   attachments: EmailAttachmentRef[];
+  // EML-06, owner (782) א: open and click counts, only while the business switched them on (null = none): the pixel's
+  // address (put in the HTML part only) and, for a listed link that leaves our site, the redirect that counts its click
+  // (the href of that link in the HTML part only; the text part keeps the link itself)
+  tracking?: EmailTracking | null;
 };
+
+export type EmailTracking = { open: string; links: Record<string, string> };
 
 /** A composed email with its files read (base64), as the adapter gets it. */
 export type LoadedEmail = Omit<ComposedEmail, "attachments"> & { attachments: { name: string; type: string; content: string }[] };

@@ -1,6 +1,6 @@
 import { logEvent, type LogFields } from "@/lib/log";
 
-import type { MessagingProvider, ProviderResult } from "./types";
+import type { EmailTracking, MessagingProvider, ProviderResult } from "./types";
 
 type Env = Record<string, string | undefined>;
 
@@ -101,7 +101,7 @@ const LINK_AFTER = /[\s.,;:!?)\]>"'\u00a0]/;
  * https URLs the composer put in the text itself (`links`: the minted links and the stored review link) are made clickable,
  * where they stand alone; any other address in the text (a name or a field a customer typed) stays plain text. Never http.
  */
-export function emailHtml(text: string, links: readonly string[] = []): string {
+export function emailHtml(text: string, links: readonly string[] = [], tracking: EmailTracking | null = null): string {
   const urls = [...new Set(links.filter((url) => /^https:\/\/[^\s<>"']+$/.test(url)))].sort((a, b) => b.length - a.length);
   const out: string[] = [];
   let last = 0;
@@ -120,13 +120,17 @@ export function emailHtml(text: string, links: readonly string[] = []): string {
     }
     if (!found) break;
     out.push(escapeHtml(text.slice(last, found.index)));
-    out.push(`<a href="${escapeHtml(found.url)}">${escapeHtml(found.url)}</a>`);
+    // EML-06: a link the composer minted a counting redirect for goes through it (the text shown stays the link itself)
+    const href = tracking?.links[found.url] ?? found.url;
+    out.push(`<a href="${escapeHtml(href)}">${escapeHtml(found.url)}</a>`);
     last = found.index + found.url.length;
     at = last;
   }
   out.push(escapeHtml(text.slice(last)));
   const body = out.join("").replace(/\r?\n/g, "<br>\n");
-  return `<!doctype html><html lang="he" dir="rtl"><body><div dir="rtl" style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;text-align:right">${body}</div></body></html>`;
+  // EML-06, owner (782) א: the open pixel, only while the business switched counting on (the composer minted it)
+  const pixel = tracking ? `<img src="${escapeHtml(tracking.open)}" width="1" height="1" alt="" style="border:0;width:1px;height:1px">` : "";
+  return `<!doctype html><html lang="he" dir="rtl"><body><div dir="rtl" style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;text-align:right">${body}</div>${pixel}</body></html>`;
 }
 
 /**
@@ -166,7 +170,7 @@ export function createResendProvider(env: Env = process.env, deps: { fetch?: Fet
         to: [content.to],
         subject: content.subject,
         text: content.text,
-        html: emailHtml(content.text, content.links),
+        html: emailHtml(content.text, content.links, content.tracking ?? null),
       };
       if (content.replyTo && plainEmailAddress(content.replyTo)) body.reply_to = content.replyTo;
       if (content.listUnsubscribe && /^https:\/\/[^\s<>]+$/.test(content.listUnsubscribe)) {
