@@ -79,7 +79,7 @@ export function ProfileForm({ orgId, profile, orgTimeZone, timeZones }: Props) {
         rows={4}
         maxLength={500}
         defaultValue={profile.signature}
-        hint="תצורף בסוף הודעות שתשלחו מתוך המערכת. עד 500 תווים."
+        hint="תצורף בסוף אימייל שתשלחו ללקוח מכרטיס הרשומה, מהצעת מחיר או ממסמך. טקסט רגיל בלבד, עד 500 תווים: קישורים בה לא יהיו לחיצים."
         error={failed?.fieldErrors?.signature}
       />
 

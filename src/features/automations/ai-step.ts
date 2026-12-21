@@ -162,6 +162,8 @@ export function aiStepLogText(step: { ai?: string; aiCode?: string }): string | 
       if (step.aiCode === "expired") return "לא נשמר: העיבוד לא הושלם בזמן, והקרדיט הוחזר.";
       // AUT-14 (719) ב: the waits job's backstop ended a step whose result never came
       if (step.aiCode === "timeout") return "לא נשמר: לא התקבלה תוצאה מה-AI תוך יממה, וההרצה המשיכה.";
+      // RVW-198 (ב): the hourly sweep ended a step whose background job ended without recording it
+      if (step.aiCode === "job_ended") return "לא נשמר: העבודה ברקע הסתיימה בלי תוצאה מה-AI.";
       // delta N5: nothing was sent and the credit went back
       if (step.aiCode === "input_too_large") return "לא נשלח: הרשומה וההגדרות של הצעד גדולות מדי לשליחה ל-AI, והקרדיט הוחזר.";
       return "לא נשמר: תקלה אצל ספק ה-AI.";

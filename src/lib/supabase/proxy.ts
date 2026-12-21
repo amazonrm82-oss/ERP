@@ -78,6 +78,8 @@ export const PUBLIC_PATTERNS: readonly RegExp[] = [
   /^\/api\/v1\/(?:leads|contacts|companies|deals|tasks|notes|products)(?:\/[A-Za-z0-9_-]+)?$/,
   // CAP-14 / EML-03 / EML-04: the inbound email provider's webhook (its own signature check, before the database)
   /^\/api\/email\/inbound\/[a-z0-9_-]+$/,
+  // EML-06 (owner (782) א): a customer email's open pixel and counted click (the route judges the 64-hex token)
+  /^\/api\/email\/[oc]\/[0-9a-z]{1,64}$/,
 ];
 
 /**

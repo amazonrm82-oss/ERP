@@ -97,6 +97,7 @@ export const PERSON_EXPORT_README = `ייצוא כל המידע על אדם אח
 - messages: יומן ההודעות שנשלחו לליד או לאיש הקשר או התקבלו מהם (ערוץ, סטטוס וזמנים, בלי תוכן)
 - whatsapp_messages: הטקסט של הודעות WhatsApp שנשלחו אליו או התקבלו ממנו
 - email_messages: הנושא והטקסט של אימיילים שהתקבלו ממנו (קבצים מצורפים שנשמרו נמצאים בין קבצי הרשומה)
+- email_tracking: כמה פעמים נפתחו האימיילים שנשלחו אליו מהכרטיס ונלחץ בהם קישור, ומתי (רק כשהעסק הפעיל מעקב; בלי כתובת IP)
 - library_links: פריטים מספריית התוכן שנשלחו אליו בקישור אישי, ומתי נפתחו
 - signature_documents: מסמכים שנשלחו לחתימה, עם הנוסח המלא כפי שנשלח והמצב שלהם
 - signature_signatures: החתימות על המסמכים האלה: שם החותם, מספר זהות, החתימה, כתובת IP והדפדפן
@@ -154,6 +155,7 @@ export const PERSON_EXPORT_TABLES = [
   "messages",
   "whatsapp_messages",
   "email_messages",
+  "email_tracking",
   "library_links",
   "signature_documents",
   "signature_signatures",

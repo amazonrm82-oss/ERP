@@ -44,7 +44,7 @@ export function parseForwardComposed(data: unknown): ForwardComposed | null {
   if (typeof r.record_id !== "string" || !UUID.test(r.record_id)) return null;
   if (r.subject !== null && typeof r.subject !== "string") return null;
   if (typeof r.sender_verified !== "boolean") return null;
-  // 021552's fields; a composer of 021548 (no `stored`) answered only stored replies
+  // 021559's fields; a composer of 021548 (no `stored`) answered only stored replies
   const stored = r.stored === undefined ? true : r.stored;
   if (typeof stored !== "boolean") return null;
   const replyTo = r.reply_to ?? null;

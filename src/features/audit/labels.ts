@@ -283,6 +283,8 @@ export const ACTION_LABELS: Record<string, string> = {
   pdf_remake: "יצירה מחדש של קובץ PDF של הצעה",
   // EML-02 (198) ב: the files an email from the record card carried (ids and names; the details are in the entry's note)
   email_attachments: "קבצים שצורפו לאימייל",
+  // EML-06: a scheduled card email cancelled before it went (public.record_email_cancel)
+  email_cancelled: "אימייל מתוזמן בוטל",
   // ADM-03: a request to delete the business, its confirmation by the emailed link, or its cancellation
   org_deletion: "מחיקת העסק",
   // LNK-07: an owner or admin asked the payment provider to refund part or all of a link's payment (the amount only)

@@ -50,7 +50,7 @@
 --    converted or merged-away lead never takes it. A BCC entry's files move with the entry (merge_move_links moves both).
 -- 5. pg_cron crm-email-attachments-sweep (app.sweep_email_attachments, hourly) ends rows still pending past the window
 --    (`expired`); a pending row whose email or entry goes away takes its path to the orphan cleanup (BEFORE DELETE trigger).
--- New check constraints on email_messages are added NOT VALID here and validated in 021551 (RVW-136). No destructive
+-- New check constraints on email_messages are added NOT VALID here and validated in 021558 (RVW-136). No destructive
 -- statement, no row removal; every statement is safe to run twice.
 
 -- ----------------------------------------------------------------------------

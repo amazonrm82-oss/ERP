@@ -82,7 +82,10 @@ export const REFUSED: Record<string, string> = {
   // owner (400) א: "ביטול כל הקישורים" stopped the quote's automatic reminders until the quote is sent again
   // DOC-15 part 3: a waiting automatic document email after the business chose the invoicing provider to send documents
   delivery_changed: "לא נשלחה: העסק בחר שספק החשבוניות ישלח את המסמכים.",
-  sender_gone: "לא נשלחה: מי ששלח אותה כבר לא יכול לשלוח מסמכים בעסק.",
+  // DOC-15 part 3 and EML-06's scheduled card email: the sending person may no longer send it
+  sender_gone: "לא נשלחה: מי ששלח אותה כבר לא חבר פעיל בעסק, או שכבר לא יכול לשלוח אותה.",
+  // EML-06: too long only because of the sending person's signature (021553)
+  signature_too_long: "לא נשלחה: חתימת השולח ארוכה מדי להודעה הזו.",
   reminders_stopped: "לא נשלחה: התזכורות להצעה נעצרו כשבוטלו כל הקישורים שלה.",
   stage_off: "לא נשלחה: שלב התזכורת כובה.",
   business_off: "לא נשלחה: התזכורות לעסק כבויות.",

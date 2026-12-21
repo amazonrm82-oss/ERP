@@ -33,7 +33,7 @@
 --   DRAFT) ends the email with the fixed line that a reply from the personal mailbox is not recorded in Mexuz unless the
 --   person's BCC address (with INBOUND_EMAIL_DOMAIN) is copied. The composer now serves a business that cannot write too,
 --   while app.email_reply_forward_open holds.
--- The new foreign keys are added NOT VALID here and validated in 021553 (RVW-136). No destructive statement, no row removal
+-- The new foreign keys are added NOT VALID here and validated in 021560 (RVW-136). No destructive statement, no row removal
 -- (the old primary key is replaced: message_id stays, unique per person); every statement is safe to run twice.
 
 -- ----------------------------------------------------------------------------
@@ -913,7 +913,7 @@ $$;
 revoke all on function app.flush_email_inbound_drops() from public, anon, authenticated, service_role;
 
 -- ----------------------------------------------------------------------------
--- public.email_inbound: 021550's body; (807) ב a reply to a business that cannot write is forwarded without being stored,
+-- public.email_inbound: 021557's body; (807) ב a reply to a business that cannot write is forwarded without being stored,
 -- and the forward goes through app.email_reply_forward_send with the customer's address
 -- ----------------------------------------------------------------------------
 create or replace function public.email_inbound(p_provider text, p_local_part text, p_email jsonb, p_sender_aligned boolean)

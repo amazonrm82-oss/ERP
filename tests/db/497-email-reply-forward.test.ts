@@ -20,7 +20,7 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.email_reply_forward_note(p_org uuid, p_kind text)": "086ca984dec8657c38d860dd89eef00d",
   "app.email_reply_token_mint(p_job uuid, p_lease uuid, p_forward_user uuid)": "e3101086e0e8607268814d6da64a6d52",
   "public.email_reply_token_issue(p_job uuid, p_lease uuid)": "f6f4c9ecaaf1e55ee614b2ec64012e68",
-  // _email_forward_answers.sql (021552, owners (806) א, (807) ב, (808) ג; was 1c800d31…): 021548's queue is now a thin wrapper
+  // _email_forward_answers.sql (021559, owners (806) א, (807) ב, (808) ג; was 1c800d31…): 021548's queue is now a thin wrapper
   // over app.email_reply_forward_send (the same person rule, then the active owners and admins who read the record, oldest
   // membership first, at most 5, the rest `capped`; the caps per person; one forward row per person with payload
   // {forward_id, user_id}; for a reply that was not stored the subject, text, verdict and record kept on the row)
@@ -33,13 +33,13 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.email_reply_forward_admins_max()": "0a8978b19b6113bc26d277682bf0cb33",
   "app.email_reply_forward_empty(p_forward uuid)": "7c996b6c1f509f5b24c24b5a015d1fcd",
   "app.email_reply_forwards_upkeep()": "baeca81d8b2dc9b282021539b4443535",
-  // 021552 (was 08d1230b…): the forward row found by forward_id (or 021548's message_id); a business that cannot write is
+  // 021559 (was 08d1230b…): the forward row found by forward_id (or 021548's message_id); a business that cannot write is
   // served while app.email_reply_forward_open holds; a reply that was not stored read from the row; answers stored, reply_to
   // (a plain address only) and the person's active bcc- local part; a final refusal empties the row's text
   "public.email_forward_compose(p_job uuid, p_lease uuid)": "aca180d412fef4494e011762c3f1cd25",
-  // _inbound_email_attachments.sql (021550, owner (784) א): 021548's body plus the first BCC entry kept and one call of
-  // app.email_attachments_note after the email is stored (`uploads` answered when not empty); test 501 pins the new functions.
-  // 021552 (was 7bbbc372…): (807) ב a reply to a business that cannot write but exists and is not cancelled is forwarded,
+  // _inbound_email_attachments.sql (021557, owner (784) א): 021548's body plus the first BCC entry kept and one call of
+  // app.email_attachments_note after the email is stored (`uploads` answered when not empty); test 502 pins the new functions.
+  // 021559 (was 7bbbc372…): (807) ב a reply to a business that cannot write but exists and is not cancelled is forwarded,
   // not stored (`forwarded`); the stored path calls app.email_reply_forward_send with the customer's address
   // the independent review of the lane: (807) answers `forwarded` only when a forward was queued, else `not_kept` (counted
   // `forward_none`); the send's first cap counts one reply's forwards; the upkeep also empties rows older than 7 days;
@@ -139,7 +139,7 @@ describe("email replies forwarded to the person (owner (783) א)", () => {
     const jobs = await forwardJobs(org);
     expect(jobs).toHaveLength(1);
     const message = await asAdmin(async (q) => (await q<{ id: string }>("select message_id as id from public.email_messages where lead_id = $1", [lead])).rows[0].id);
-    // ids only: the forward row and the person, never the token, the address or the text (since 021552)
+    // ids only: the forward row and the person, never the token, the address or the text (since 021559)
     const forward = await asAdmin(async (q) => (await q<{ id: string }>("select id from app.email_reply_forwards where message_id = $1", [message])).rows[0].id);
     expect(jobs[0].payload).toEqual({ forward_id: forward, user_id: member.id });
     expect(JSON.stringify(jobs[0].payload)).not.toContain(local.slice(6));
@@ -298,7 +298,7 @@ describe("email replies forwarded to the person (owner (783) א)", () => {
     }
     expect(await forwardsOf()).toBe(10);
     const capped = await counted(org, "capped");
-    // delta review of 021552: at most 10 distinct replies to one sent email are forwarded a business day; the 11th is
+    // delta review of 021559: at most 10 distinct replies to one sent email are forwarded a business day; the 11th is
     // stored on the record but only counted `capped`
     expect(await inbound(local, { id: mid(), from: { address: "flood@cust.example" }, text: "עוד" })).toEqual({ status: "stored" });
     expect(await forwardsOf()).toBe(10);

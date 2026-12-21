@@ -9,6 +9,8 @@ import { marketingEnvelope } from "@/features/message-templates/envelope";
 import { fillMessage, unfilledMergeFields, type MergeValues } from "@/features/message-templates/fields";
 import type { MessageType } from "@/features/messaging/providers/types";
 
+import { bodyWithSignatureMark, SIGNATURE_MARK } from "./signature";
+
 export const RECORD_EMAIL_KINDS = ["lead", "contact", "deal"] as const;
 export type RecordEmailKind = (typeof RECORD_EMAIL_KINDS)[number];
 
@@ -85,12 +87,23 @@ export function emailPreview(
   template: Pick<CardTemplate, "messageType" | "subject" | "body">,
   values: MergeValues,
   customerLanguage: TemplateLanguage = "he",
+  // EML-06: the sending person's own signature (emailSignatureText), after the template's text and before the envelope
+  signature: string | null = null,
 ): EmailPreview {
   // HEB-07 (679) א, (684) ב: shown inside the envelope in the CUSTOMER's language, as it goes out (the composer's rule)
-  const envelope = marketingEnvelope({ channel: "email", messageType: template.messageType, subject: template.subject, body: template.body, locale: customerLanguage });
+  const envelope = marketingEnvelope({
+    channel: "email",
+    messageType: template.messageType,
+    subject: template.subject,
+    body: bodyWithSignatureMark(template.body, signature),
+    locale: customerLanguage,
+  });
   const subject = envelope.subject ? fillMessage(envelope.subject, values) : null;
-  const body = fillMessage(envelope.body, values);
-  return { subject, body, unfilled: unfilledMergeFields(`${subject ?? ""}\n${body}`), marketing: template.messageType === "marketing" };
+  const filled = fillMessage(envelope.body, values);
+  // the fields are judged without the signature (it is never filled: a brace the person typed stays as typed)
+  const unfilled = unfilledMergeFields(`${subject ?? ""}\n${filled}`);
+  const body = filled.replace(SIGNATURE_MARK, signature ?? "");
+  return { subject, body, unfilled, marketing: template.messageType === "marketing" };
 }
 
 export type QueuedEmail = {
@@ -99,12 +112,24 @@ export type QueuedEmail = {
   templateName: string | null;
   senderId: string | null;
   files: number;
-  state: "waiting" | "sent" | "not_sent";
-  reason: "consent" | "paused" | "unfilled" | "other" | null;
+  // EML-06: 'scheduled' = waits for the time its sender chose (scheduledAt)
+  state: "scheduled" | "waiting" | "sent" | "not_sent";
+  reason: "consent" | "paused" | "unfilled" | "cancelled" | "sender_gone" | "signature_too_long" | "other" | null;
+  scheduledAt: string | null;
+  // whether the caller may still cancel it (its sender, or an owner or admin, while it waits)
+  cancellable: boolean;
+  // EML-06, owner (782) א: open and click counts (0 while the business does not count them) and their last times
+  opens: number;
+  lastOpenedAt: string | null;
+  clicks: number;
+  lastClickedAt: string | null;
 };
 
-const STATES = new Set(["waiting", "sent", "not_sent"]);
-const REASONS = new Set(["consent", "paused", "unfilled", "other"]);
+const STATES = new Set(["scheduled", "waiting", "sent", "not_sent"]);
+const REASONS = new Set(["consent", "paused", "unfilled", "cancelled", "sender_gone", "signature_too_long", "other"]);
+
+const count = (value: unknown): number => (typeof value === "number" && Number.isInteger(value) && value > 0 ? value : 0);
+const time = (value: unknown): string | null => (typeof value === "string" && !Number.isNaN(Date.parse(value)) ? value : null);
 
 /** Parses public.record_email_queue's answer; a malformed row is left out. */
 export function queuedEmails(data: unknown): QueuedEmail[] {
@@ -122,6 +147,12 @@ export function queuedEmails(data: unknown): QueuedEmail[] {
         files: typeof r.files === "number" ? r.files : 0,
         state: r.state as QueuedEmail["state"],
         reason: typeof r.reason === "string" && REASONS.has(r.reason) ? (r.reason as QueuedEmail["reason"]) : null,
+        scheduledAt: typeof r.scheduled_at === "string" && !Number.isNaN(Date.parse(r.scheduled_at)) ? r.scheduled_at : null,
+        cancellable: r.cancellable === true,
+        opens: count(r.opens),
+        lastOpenedAt: time(r.last_opened_at),
+        clicks: count(r.clicks),
+        lastClickedAt: time(r.last_clicked_at),
       },
     ];
   });
@@ -129,12 +160,17 @@ export function queuedEmails(data: unknown): QueuedEmail[] {
 
 /** One line per queued email: waiting (no provider yet, or paused), sent, or not sent and why in plain words. */
 export function queuedEmailStateText(email: Pick<QueuedEmail, "state" | "reason">): string {
+  // EML-06: the time itself is shown beside it (scheduledAtText)
+  if (email.state === "scheduled") return "מתוזמן";
   if (email.state === "waiting") return "ממתין לשליחה";
   if (email.state === "sent") return "נשלח";
   if (email.reason === "consent") return "לא נשלח: אין הסכמה לקבל הודעות שיווקיות באימייל, או שהכתובת חסומה";
   if (email.reason === "paused") return "לא נשלח: השליחה ללקוחות הייתה עצורה יותר מיממה";
   // EML-02 (15 November 2026): the composer refused it, a field of the template had no value (record_email_queue, 021279)
   if (email.reason === "unfilled") return UNFILLED_FIELD_TEXT;
+  if (email.reason === "cancelled") return "בוטל לפני השליחה";
+  if (email.reason === "sender_gone") return "לא נשלח: מי שתזמן את האימייל כבר לא פעיל בעסק";
+  if (email.reason === "signature_too_long") return "לא נשלח: החתימה שלכם ארוכה מדי לאימייל הזה. קצרו אותה בעמוד החשבון";
   return "לא נשלח";
 }
 
@@ -153,6 +189,11 @@ export function replyPathText(repliesToSystem: boolean): string {
   return repliesToSystem
     ? "כשהלקוח עונה, התשובה חוזרת למערכת, נשמרת ברשומה ומועברת גם לאימייל שלכם."
     : "כשהלקוח עונה, התשובה מגיעה לאימייל שלכם.";
+}
+
+/** EML-06: what the dialog says after a scheduled email was queued (`when` = scheduledAtText's line). */
+export function scheduledMessage(when: string, repliesToSystem = false): string {
+  return `האימייל ${when.replace(/^מתוזמן/, "תוזמן")}. עד אז אפשר לבטל אותו ברשימת האימיילים שנשלחו מהכרטיס. אם המועד מחוץ לשעות השליחה של העסק, הוא יישלח כשהן ייפתחו. ${replyPathText(repliesToSystem)}`;
 }
 
 /** What the dialog says after the email was queued. */

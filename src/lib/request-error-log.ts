@@ -29,6 +29,9 @@ const TOKEN_PREFIXES = [
   "/api/forms/unsub/",
   "/api/forms/widget/",
   "/api/calendar-feed/",
+  // EML-06: a customer email's open pixel and counted click
+  "/api/email/o/",
+  "/api/email/c/",
   // SMS-05: the InforU callbacks carry the webhook secret as their last segment
   "/api/sms/inforu/inbound/",
   "/api/sms/inforu/status/",
