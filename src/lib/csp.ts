@@ -5,6 +5,8 @@
 // this site and to Supabase (REST, Auth, Storage, Realtime over wss), and (OPS-05) to
 // the Sentry ingest host of the DSN where error monitoring may load.
 
+import { SENTRY_EU_INGEST_ORIGIN } from "@/lib/monitoring/sentry-rules";
+
 export function makeNonce(): string {
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
@@ -56,7 +58,7 @@ export function contentSecurityPolicy({ nonce, supabaseUrl, isDev, publicForm, t
     connect.push(supabase.origin, `${supabase.protocol === "https:" ? "wss" : "ws"}://${supabase.host}`);
   }
   // RVW-122: the EU region's ingest host only, the same rule as sentryIngestOrigin
-  if (sentryOrigin && /^https:\/\/(?:[a-z0-9-]+\.)*ingest\.de\.sentry\.io$/.test(sentryOrigin)) {
+  if (sentryOrigin && SENTRY_EU_INGEST_ORIGIN.test(sentryOrigin)) {
     connect.push(sentryOrigin);
   }
   // after a sign-in form, the browser may follow redirects to Supabase Auth and Google
