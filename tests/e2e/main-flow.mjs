@@ -2925,6 +2925,17 @@ try {
   await lost.reload();
   await lost.getByRole("button", { name: "שיתוף", exact: true }).waitFor();
 
+  step("webhooks: the settings page opens with an existing address and shows its actions (owner's 21 December report)");
+  // the page crashed once a destination existed: its actions used a toast with no provider around them
+  await sql(
+    `insert into public.webhooks (organization_id, name, url, events, secret_hint)
+     values ($1, 'בדיקת דף', 'https://example.com/hooks/e2e', array['lead.created'], 'whsec_e2eT')`,
+    [orgId],
+  );
+  await lost.goto(`${orgUrl}/settings/webhooks`);
+  await expectText(lost, "בדיקת דף");
+  await lost.getByText(/כתובות: 1 מתוך/).waitFor();
+
   step("handover: an admin moves all of a member's records to another user");
   await lost.goto(`${orgUrl}/settings/users`);
   await lost.getByRole("link", { name: /העברת רשומות.*דנה חברה/ }).click();

@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import { Suspense, type ReactNode } from "react";
 
 import { buttonClasses } from "@/components/ui/button";
+import { ToastProvider } from "@/components/ui/toast";
 import { Wordmark } from "@/components/wordmark";
 import { OrgLogo } from "@/features/branding/components/org-logo";
 import { getOrgBranding } from "@/features/branding/queries";
@@ -101,7 +102,8 @@ export default async function OrgLayout({ children, params }: Props) {
           <SystemBanners orgId={org.id} />
         </Suspense>
         <main id="main" className="mx-auto w-full max-w-3xl px-4 pt-5 pb-12 sm:px-6 sm:pt-7">
-          {children}
+          {/* every business page may show a toast (useToast); a page never has to bring its own provider */}
+          <ToastProvider>{children}</ToastProvider>
         </main>
       </div>
     );
@@ -244,7 +246,8 @@ export default async function OrgLayout({ children, params }: Props) {
 
       {/* bottom padding leaves room for the phone navigation bar */}
       <main id="main" className="mx-auto w-full max-w-6xl px-4 pt-5 pb-24 sm:px-6 sm:pt-7 md:pb-12">
-        {children}
+        {/* every business page may show a toast (useToast); a page never has to bring its own provider */}
+        <ToastProvider>{children}</ToastProvider>
       </main>
 
       <BottomNav
