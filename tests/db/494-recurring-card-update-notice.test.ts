@@ -484,7 +484,8 @@ describe("the card-update notice after a failed automatic charge (SUB-08, 789 ב
       await asAdmin((q) => q("select app.recurring_card_update_messages_settle()"));
       expect((await notice(c.cycle_id))[0].outcome).toBe("queued");
       await asAdmin((q) => q("update app.jobs set status = 'refused', finished_at = now(), lease_id = null, locked_until = null where id = $1", [row.job_id]));
-      await asAdmin((q) => q("select app.run_recurring_charge_upkeep()"));
+      // (the hourly upkeep, app.run_recurring_charge_upkeep, runs this; called directly so a parallel upkeep's try-lock never skips it)
+      await asAdmin((q) => q("select app.recurring_card_update_messages_settle()"));
       expect((await notice(c.cycle_id))[0].outcome).toBe("failed");
     });
 

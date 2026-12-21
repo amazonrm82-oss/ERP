@@ -29,17 +29,18 @@ describe("RVW-217: schema edges", () => {
     ]);
   });
 
-  it("(d) the old public reply-token helper is retired: no role executes it, nothing named so is left in public", async () => {
+  it("(d) the old public reply-token helper has no caller left: no role executes it, the service key included", async () => {
     const rows = await asAdmin(async (q) =>
       (
-        await q<{ schema: string; service: boolean; authenticated: boolean }>(
-          `select n.nspname as schema, has_function_privilege('service_role', p.oid, 'execute') as service,
-                  has_function_privilege('authenticated', p.oid, 'execute') as authenticated
-             from pg_proc p join pg_namespace n on n.oid = p.pronamespace where p.proname like 'email_reply_token_issue%'`,
+        await q<{ service: boolean; authenticated: boolean; anon: boolean }>(
+          `select has_function_privilege('service_role', p.oid, 'execute') as service,
+                  has_function_privilege('authenticated', p.oid, 'execute') as authenticated,
+                  has_function_privilege('anon', p.oid, 'execute') as anon
+             from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'email_reply_token_issue'`,
         )
       ).rows,
     );
-    expect(rows).toEqual([{ schema: "app", service: false, authenticated: false }]);
+    expect(rows).toEqual([{ service: false, authenticated: false, anon: false }]);
   });
 
   it("(a) behaviour: an admin of a read-only business removes no mapping", async () => {

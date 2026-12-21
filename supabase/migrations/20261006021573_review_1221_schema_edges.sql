@@ -12,9 +12,10 @@
 --     run by app.run_recurring_charge_upkeep (021572's body plus that call; the existing hourly job). A row whose job was
 --     sent (done) stays `queued` (the outcome says a job was queued; the message row says what happened to it). The rep's
 --     collection task, made with the decline, stays the action.
--- (d) public.email_reply_token_issue (021515, 021548) had no caller left (the email composer mints the token itself): it is
---     retired the usual way (renamed email_reply_token_issue_021573_retired, moved into schema app, every grant revoked,
---     service_role included), so the service key reaches one function fewer.
+-- (d) public.email_reply_token_issue (021515, 021548) had no caller left (the email composer mints the token itself): no
+--     role may execute it any more (service_role's grant revoked), so the service key reaches one function fewer. It is kept
+--     in place, not retired into schema app: a re-run of 021548 (the tests' rerun closures) makes it again, and this file's
+--     revoke then follows it safely.
 -- No statement starts with drop; nothing is deleted; safe to run twice.
 
 -- (a)
@@ -85,16 +86,6 @@ $$;
 revoke all on function app.run_recurring_charge_upkeep() from public, anon, authenticated, service_role;
 
 -- (d)
-do $$
-begin
-  if to_regprocedure('public.email_reply_token_issue(uuid, uuid)') is not null then
-    alter function public.email_reply_token_issue(uuid, uuid) rename to email_reply_token_issue_021573_retired;
-    alter function public.email_reply_token_issue_021573_retired(uuid, uuid) set schema app;
-  end if;
-  if to_regprocedure('app.email_reply_token_issue_021573_retired(uuid, uuid)') is not null then
-    revoke all on function app.email_reply_token_issue_021573_retired(uuid, uuid) from public, anon, authenticated, service_role;
-  end if;
-end;
-$$;
+revoke all on function public.email_reply_token_issue(uuid, uuid) from public, anon, authenticated, service_role;
 
 notify pgrst, 'reload schema';

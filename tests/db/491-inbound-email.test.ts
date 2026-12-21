@@ -85,8 +85,9 @@ describe("inbound email (CAP-14, EML-03, EML-04)", () => {
   it("only service_role calls the webhook functions; the address functions answer only their own people", async () => {
     expect((await pgError(asUser(owner.id, (q) => q("select public.email_inbound('fake', 'bcc-00000000000000000000000000000000', '{}', true)")))).code).toBe("42501");
     expect((await pgError(asAnon((q) => q("select public.email_inbound_rate_take('bcc-00000000000000000000000000000000')")))).code).toBe("42501");
-    // RVW-217 (d): the old public token helper is retired (the composer mints the token itself)
-    expect(await asAdmin(async (q) => (await q<{ f: string | null }>("select to_regprocedure('public.email_reply_token_issue(uuid, uuid)')::text as f")).rows[0].f)).toBeNull();
+    expect((await pgError(asUser(owner.id, (q) => q("select public.email_reply_token_issue(gen_random_uuid(), gen_random_uuid())")))).code).toBe("42501");
+    // RVW-217 (d): nor the service key any more (the composer mints the token itself)
+    expect((await pgError(asService((q) => q("select public.email_reply_token_issue(gen_random_uuid(), gen_random_uuid())")))).code).toBe("42501");
     expect((await pgError(asUser(member.id, (q) => q("select public.email_intake_address($1)", [org])))).code).toBe("42501");
     expect((await pgError(asUser(outsider.id, (q) => q("select public.email_intake_address_set($1, 'on')", [org])))).code).toBe("42501");
     expect((await pgError(asUser(owner.id, (q) => q("select app.email_lead_intake_on()")))).code).toBe("42501");

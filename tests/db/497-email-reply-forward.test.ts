@@ -19,6 +19,7 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.email_reply_forward_limits(OUT per_email integer, OUT per_person integer)": "ce3415c9b6be528dc44a47d613eff283",
   "app.email_reply_forward_note(p_org uuid, p_kind text)": "086ca984dec8657c38d860dd89eef00d",
   "app.email_reply_token_mint(p_job uuid, p_lease uuid, p_forward_user uuid)": "e3101086e0e8607268814d6da64a6d52",
+  "public.email_reply_token_issue(p_job uuid, p_lease uuid)": "f6f4c9ecaaf1e55ee614b2ec64012e68",
   // _email_forward_answers.sql (021559, owners (806) א, (807) ב, (808) ג; was 1c800d31…): 021548's queue is now a thin wrapper
   // over app.email_reply_forward_send (the same person rule, then the active owners and admins who read the record, oldest
   // membership first, at most 5, the rest `capped`; the caps per person; one forward row per person with payload
@@ -475,7 +476,7 @@ describe("email replies forwarded to the person (owner (783) א)", () => {
                   md5(p.prosrc || '|' || p.prosecdef::text || '|' || coalesce(p.proconfig::text, '') || '|' || pg_get_function_identity_arguments(p.oid)) as md5
              from pg_proc p join pg_namespace n on n.oid = p.pronamespace
             where (n.nspname, p.proname) in (('public', 'email_forward_compose'), ('app', 'email_reply_forward_queue'), ('app', 'email_forward_reads'),
-                                             ('app', 'email_reply_token_mint'), ('public', 'email_inbound'),
+                                             ('app', 'email_reply_token_mint'), ('public', 'email_reply_token_issue'), ('public', 'email_inbound'),
                                              ('app', 'email_reply_forward_note'), ('app', 'email_reply_forward_limits'),
                                              ('app', 'email_reply_forward_send'), ('app', 'email_reply_forward_open'),
                                              ('app', 'email_reply_forward_admins_max'), ('app', 'email_reply_forward_empty'),
