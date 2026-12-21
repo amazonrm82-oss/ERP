@@ -1326,6 +1326,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_english_seed_server.sql",
       // RVW-191 follow-up sets jit = off on five money and report functions last
       "_report_jit_off.sql",
+      // RVW-154 (א) redefines app.merge_pick_check() of _lead_company_price_list.sql last (a lead's branch is a pick)
+      "_merge_branch_pick.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
