@@ -86,6 +86,8 @@ describe("inbound email (CAP-14, EML-03, EML-04)", () => {
     expect((await pgError(asUser(owner.id, (q) => q("select public.email_inbound('fake', 'bcc-00000000000000000000000000000000', '{}', true)")))).code).toBe("42501");
     expect((await pgError(asAnon((q) => q("select public.email_inbound_rate_take('bcc-00000000000000000000000000000000')")))).code).toBe("42501");
     expect((await pgError(asUser(owner.id, (q) => q("select public.email_reply_token_issue(gen_random_uuid(), gen_random_uuid())")))).code).toBe("42501");
+    // RVW-217 (d): nor the service key any more (the composer mints the token itself)
+    expect((await pgError(asService((q) => q("select public.email_reply_token_issue(gen_random_uuid(), gen_random_uuid())")))).code).toBe("42501");
     expect((await pgError(asUser(member.id, (q) => q("select public.email_intake_address($1)", [org])))).code).toBe("42501");
     expect((await pgError(asUser(outsider.id, (q) => q("select public.email_intake_address_set($1, 'on')", [org])))).code).toBe("42501");
     expect((await pgError(asUser(owner.id, (q) => q("select app.email_lead_intake_on()")))).code).toBe("42501");
@@ -414,8 +416,8 @@ describe("inbound email (CAP-14, EML-03, EML-04)", () => {
         )
       ).rows[0],
     );
-    const issued = await asService(async (q) => (await q<{ r: { local_part: string } }>("select public.email_reply_token_issue($1, $2) as r", [job.id, job.lease_id])).rows[0].r);
-    return { job, local: issued.local_part };
+    const local = await asAdmin(async (q) => (await q<{ l: string }>("select app.email_reply_token_mint($1, $2, null) as l", [job.id, job.lease_id])).rows[0].l);
+    return { job, local };
   };
   const sentMessage = (lead: string, job: string) =>
     asAdmin((q) =>
@@ -429,7 +431,7 @@ describe("inbound email (CAP-14, EML-03, EML-04)", () => {
     const lead = await insertLead(owner.id, org, { full_name: "לקוח מגיב", email: "reply@cust.example" });
     const { job, local } = await sentJob(lead);
     // the token is issued only on the job's live lease
-    expect(await asService(async (q) => (await q<{ r: Answer }>("select public.email_reply_token_issue($1, gen_random_uuid()) as r", [job.id])).rows[0].r)).toEqual({ refused: "lease" });
+    expect(await asAdmin(async (q) => (await q<{ l: string | null }>("select app.email_reply_token_mint($1, gen_random_uuid(), null) as l", [job.id])).rows[0].l)).toBeNull();
     expect(local).toMatch(/^reply\+[0-9a-f]{32}$/);
     // only the SHA-256 is kept
     const hash = createHash("sha256").update(local.slice(6)).digest("hex");

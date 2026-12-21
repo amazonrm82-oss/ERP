@@ -480,6 +480,13 @@ describe("the card-update notice after a failed automatic charge (SUB-08, 789 ב
       expect((await composeEmail(row.job_id!)).to).toBe("payer@example.test");
       await asAdmin((q) => q("update public.deals set deleted_at = now() where id = $1", [deal]));
       expect(await composeEmail(row.job_id!)).toEqual({ refused: "customer_changed" });
+      // RVW-217 (c): once the worker ends the refused job, the hourly upkeep ends the row instead of leaving it queued
+      await asAdmin((q) => q("select app.recurring_card_update_messages_settle()"));
+      expect((await notice(c.cycle_id))[0].outcome).toBe("queued");
+      await asAdmin((q) => q("update app.jobs set status = 'refused', finished_at = now(), lease_id = null, locked_until = null where id = $1", [row.job_id]));
+      // (the hourly upkeep, app.run_recurring_charge_upkeep, runs this; called directly so a parallel upkeep's try-lock never skips it)
+      await asAdmin((q) => q("select app.recurring_card_update_messages_settle()"));
+      expect((await notice(c.cycle_id))[0].outcome).toBe("failed");
     });
 
     it("with no contact on the billing or its deal nothing is queued (no_customer); the rep's task stays the only action", async () => {

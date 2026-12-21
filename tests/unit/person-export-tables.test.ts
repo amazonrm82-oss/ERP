@@ -26,6 +26,8 @@ const LINK_COLUMNS = [
   "activity_id",
   "task_id",
   "meeting_id",
+  // RVW-214: a table that reaches a person through one of their recurring billings
+  "billing_id",
 ];
 
 const types = fs.readFileSync(path.join(process.cwd(), "src/lib/database.types.ts"), "utf8");

@@ -16,6 +16,8 @@ const PRIVACY_REQUEST_COLUMNS =
 const CONSENT_COLUMNS =
   "id, seq, lead_id, contact_id, subject_type, subject_id, channel, state, source, wording, method, copied_from, lift_method, lift_note, recorded_by, created_at";
 const SUBMISSION_COLUMNS = "id, form_id, form_name, status, lead_id, payload, created_at";
+// RVW-214: the saved card of an automatic charge (SUB-07): whether it is on and the card for display only, never staff fields
+const RECURRING_CHARGE_METHOD_COLUMNS = "id, billing_id, enabled, card_last4, card_exp_month, card_exp_year, card_saved_at, created_at";
 const FILE_COLUMNS =
   "id, name, mime_type, size_bytes, lead_id, contact_id, deal_id, activity_id, previous_id, accounting_document_id, payment_id, quote_id, order_id, uploaded_by, created_at, storage_path";
 
@@ -205,10 +207,12 @@ export async function collectPerson(orgId: string, kind: PersonKind, id: string,
   // SUB-01..05: the person's recurring billings (on one of their contacts), with their lines, cycles and history
   const recurringBillings = await readByIds(supabase, orgId, "recurring_billings", "*", "contact_id", contactIds);
   const billingIds = uniqueIds(recurringBillings.map((b) => b.id));
-  const [recurringBillingLines, recurringBillingCycles, recurringBillingEvents] = await Promise.all([
+  const [recurringBillingLines, recurringBillingCycles, recurringBillingEvents, recurringChargeMethods] = await Promise.all([
     readByIds(supabase, orgId, "recurring_billing_lines", "*", "billing_id", billingIds),
     readByIds(supabase, orgId, "recurring_billing_cycles", "*", "billing_id", billingIds),
     readByIds(supabase, orgId, "recurring_billing_events", "*", "billing_id", billingIds),
+    // RVW-214: SUB-07's saved card, for display only (the last 4 digits and the expiry; the card number is never kept)
+    readByIds(supabase, orgId, "recurring_charge_methods", RECURRING_CHARGE_METHOD_COLUMNS, "billing_id", billingIds),
   ]);
   // and their files (the copy of the paper that was issued), listed and stored like the records' files
   const documentIds = uniqueIds(accountingDocuments.map((d) => d.id));
@@ -331,6 +335,7 @@ export async function collectPerson(orgId: string, kind: PersonKind, id: string,
     recurring_billing_lines: recurringBillingLines,
     recurring_billing_cycles: recurringBillingCycles,
     recurring_billing_events: recurringBillingEvents,
+    recurring_charge_methods: recurringChargeMethods,
     privacy_requests: privacyRequests,
     deal_lines: dealLines,
     task_checklist_items: taskChecklistItems,

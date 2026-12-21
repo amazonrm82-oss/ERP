@@ -523,6 +523,11 @@ const RERUN = [
   migrationFile("_email_tracking_plan.sql"),
   migrationFile("_email_bcc_attachment_lines.sql"),
   migrationFile("_email_forward_viewer.sql"),
+  // the weekly review of 21 December 2026 redefines the webhook step, the erasure, the card page's link and the upkeep last
+  migrationFile("_webhook_step_grantee.sql"),
+  migrationFile("_recurring_card_erase.sql"),
+  migrationFile("_recurring_page_expiry.sql"),
+  migrationFile("_review_1221_schema_edges.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

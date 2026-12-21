@@ -546,4 +546,69 @@ describe("AUT-09: the call_webhook step", () => {
       expect(leads.slice(0, 3)).toContain(d.record_id);
     }
   });
+
+  // RVW-213 (weekly review 2026-12-21): a grantee never fires the step by hand, nor through a rule that runs a rule holding it
+  it("a manage_automations grantee neither runs the step by hand nor builds a rule that runs a rule holding it", async () => {
+    await setFeature(a.org, "granular_permissions", true);
+    await setFeature(a.org, "automation_flows", true);
+    await asUser(a.owner.id, (q) => q("select public.set_member_permissions($1, $2, $3)", [a.org, a.member.id, ["manage_automations"]]));
+    try {
+      const step = { type: "call_webhook", webhook_id: hook };
+      const target = await insertRule(a.owner.id, a.org, [step]);
+      const lead = await insertLead(a.owner.id, a.org, { full_name: "ליד ידני" });
+      const runNow = (user: string, rule: string) =>
+        asUser(user, async (q) => (await one<{ r: { status: string } }>(q, "select public.run_automation_now($1, $2) as r", [rule, lead])).r);
+      const lastRun = (rule: string) =>
+        asAdmin((q) => one<{ steps: Step[] }>(q, "select steps from public.automation_runs where automation_id = $1 order by created_at desc limit 1", [rule]));
+
+      // (a) a grantee's test run of the rule: the step fails, nothing queued
+      await runNow(a.member.id, target);
+      expect((await lastRun(target)).steps).toEqual([{ action: "call_webhook", status: "error", error: "only owners and admins run a webhook step by hand" }]);
+      expect((await stepLines(a.org)).filter((l) => l.record_id === lead)).toEqual([]);
+      // an owner's test run sends
+      await runNow(a.owner.id, target);
+      expect((await lastRun(target)).steps).toEqual([{ action: "call_webhook", status: "ok" }]);
+      expect((await stepLines(a.org)).filter((l) => l.record_id === lead)).toHaveLength(1);
+
+      // (b) a grantee's own rule with a run_automation step naming it (directly, or through another rule) is refused
+      const runIt = { type: "run_automation", automation_id: target };
+      expect((await pgError(insertRule(a.member.id, a.org, [runIt]))).hint).toBe("automation:webhook_chain_admin");
+      const middle = await insertRule(a.owner.id, a.org, [runIt]);
+      expect((await pgError(insertRule(a.member.id, a.org, [{ type: "run_automation", automation_id: middle }]))).hint).toBe("automation:webhook_chain_admin");
+      const plain = await insertRule(a.member.id, a.org, [{ type: "notify", to: "owner", title: "רגיל" }]);
+      expect(
+        (await pgError(asUser(a.member.id, (q) => q("update public.automations set actions = $2 where id = $1", [plain, JSON.stringify([runIt])])))).hint,
+      ).toBe("automation:webhook_chain_admin");
+      // an admin's rule that runs it: the grantee neither re-times nor widens it, but renames it, switches it off or takes the step out
+      expect(
+        (await pgError(asUser(a.member.id, (q) => q("update public.automations set trigger_type = 'created', trigger_config = '{}' where id = $1", [middle])))).hint,
+      ).toBe("automation:webhook_chain_admin");
+      expect(
+        (await pgError(asUser(a.member.id, (q) => q("update public.automations set conditions = '[{\"field\": \"email\", \"op\": \"not_empty\"}]' where id = $1", [middle])))).hint,
+      ).toBe("automation:webhook_chain_admin");
+      await asUser(a.member.id, (q) => q("update public.automations set name = 'שם אחר', is_active = false where id = $1", [middle]));
+      expect((await pgError(asUser(a.member.id, (q) => q("update public.automations set is_active = true where id = $1", [middle])))).hint).toBe(
+        "automation:webhook_chain_admin",
+      );
+      await asUser(a.owner.id, (q) => q("update public.automations set is_active = true where id = $1", [middle]));
+
+      // a grantee's test run of the admin's rule: the chained run of the target fails its step
+      const before = (await stepLines(a.org)).filter((l) => l.record_id === lead).length;
+      await runNow(a.member.id, middle);
+      expect((await lastRun(target)).steps).toEqual([{ action: "call_webhook", status: "error", error: "only owners and admins run a webhook step by hand" }]);
+      expect((await stepLines(a.org)).filter((l) => l.record_id === lead)).toHaveLength(before);
+      // the owner's test run of it reaches the target (the call the owner made above still waits, so nothing more is queued)
+      await runNow(a.owner.id, middle);
+      expect((await lastRun(target)).steps).toEqual([{ action: "call_webhook", status: "ok", warning: "a call to this destination is already waiting" }]);
+
+      // replacing the step is a change; taking it out of a rule (other steps unchanged) is not
+      expect(
+        (await pgError(asUser(a.member.id, (q) => q("update public.automations set actions = $2 where id = $1", [middle, JSON.stringify([{ type: "notify", to: "owner", title: "בלי" }])])))).hint,
+      ).toBe("automation:webhook_chain_admin");
+      const two = await insertRule(a.owner.id, a.org, [runIt, { type: "notify", to: "owner", title: "אחרי" }]);
+      await asUser(a.member.id, (q) => q("update public.automations set actions = $2 where id = $1", [two, JSON.stringify([{ type: "notify", to: "owner", title: "אחרי" }])]));
+    } finally {
+      await asUser(a.owner.id, (q) => q("select public.set_member_permissions($1, $2, $3)", [a.org, a.member.id, []]));
+    }
+  });
 });

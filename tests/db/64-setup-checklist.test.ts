@@ -1314,6 +1314,12 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_email_tracking_plan.sql",
       "_email_bcc_attachment_lines.sql",
       "_email_forward_viewer.sql",
+      // the weekly review of 21 December 2026 redefines app.automation_call_webhook() (RVW-213), app.audit_erase_core()
+      // (RVW-214), app.recurring_charge_page_link_of() (RVW-216) and app.run_recurring_charge_upkeep() (RVW-216, RVW-217) last
+      "_webhook_step_grantee.sql",
+      "_recurring_card_erase.sql",
+      "_recurring_page_expiry.sql",
+      "_review_1221_schema_edges.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

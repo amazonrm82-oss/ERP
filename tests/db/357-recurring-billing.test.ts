@@ -637,6 +637,16 @@ describe("recurring billing (SUB-01..SUB-05)", () => {
     const gone = await run(owner, async (q) => (await one<{ id: string }>(q, "insert into public.contacts (organization_id, first_name) values ($1, 'יוסי') returning id", [org])).id);
     const id = await billing(owner, { contact_id: gone, name: "המנוי של יוסי" });
     await run(owner, (q) => q("insert into public.recurring_billing_lines (organization_id, billing_id, description, unit_price_agorot) values ($1, $2, 'שיעור פרטי ליוסי', 1000)", [org, id]));
+    // RVW-214: the saved card of its automatic charge (server-written), changed once, and one charge
+    await asAdmin(async (q) => {
+      await q("insert into public.recurring_charge_methods (organization_id, billing_id, provider, card_last4, card_exp_month, card_exp_year, card_saved_at) values ($1, $2, 'fake', '4917', 7, 2031, now())", [org, id]);
+      await q("update public.recurring_charge_methods set card_last4 = '4918' where billing_id = $1", [id]);
+    });
+    const card = () =>
+      asAdmin((q) =>
+        count(q, "select 1 from public.audit_log where organization_id = $1 and entity_type = 'recurring_charge_methods' and (changes::text like '%4917%' or changes::text like '%4918%' or changes::text like '%2031%')", [org]),
+      );
+    expect(await card()).toBeGreaterThan(0);
     await run(owner, (q) => q("update public.contacts set deleted_at = now() where id = $1", [gone]));
     await run(owner, (q) => q("delete from public.contacts where id = $1", [gone]));
     const live = () =>
@@ -644,5 +654,6 @@ describe("recurring billing (SUB-01..SUB-05)", () => {
     expect(await live()).toBeGreaterThan(0);
     await run(owner, (q) => q("select public.audit_erase_record($1, 'contacts', $2)", [org, gone]));
     expect(await live()).toBe(0);
+    expect(await card()).toBe(0);
   });
 });

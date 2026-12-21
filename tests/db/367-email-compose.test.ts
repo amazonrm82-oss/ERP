@@ -292,9 +292,9 @@ describe("the email composer (EML-01, Resend)", () => {
       ),
     ).toBe(1);
     expect(await asAdmin(async (q) => (await q<{ p: string }>("select payload::text as p from app.jobs where id = $1", [job.id])).rows[0].p)).not.toContain(local.slice(6));
-    // a second compose on the same lease is refused (stale) and mints nothing more; the public helper never replaces the token
+    // a second compose on the same lease is refused (stale) and mints nothing more; the mint never replaces the token
     expect(await compose(job)).toEqual({ refused: "stale" });
-    expect(await asService(async (q) => (await q<{ r: Answer }>("select public.email_reply_token_issue($1, $2) as r", [job.id, job.lease])).rows[0].r)).toEqual({ refused: "lease" });
+    expect(await asAdmin(async (q) => (await q<{ l: string | null }>("select app.email_reply_token_mint($1, $2, null) as l", [job.id, job.lease])).rows[0].l)).toBeNull();
     expect(await asAdmin((q) => q("select 1 from app.email_reply_tokens where job_id = $1", [job.id]).then((r) => r.rowCount))).toBe(1);
   });
 
