@@ -903,6 +903,38 @@ and build this CRM here instead. The old code is preserved on the branch
    (pins in tests 284, 381, 387, 397); test 497. Follow-ups: the two forward tables are never purged (a hand-pasted delete); drops are
    not logged to `app.platform_log`; no setting to switch forwards off; in sensitive mode a forward writes no `record_views`. The
    advisor's findings on `app.email_reply_forwards` and `app.email_reply_forward_days` are expected.
+   In use (EML-06 open and click counts, owner 16 December 2026, answer (782) א, this rule's secret-link pattern; migrations
+   021553 (signature), 021554 (scheduled send), 021555 (tracking), applied by the courier and md5 checked 21 December 2026, and 021556
+   (pasted by hand: the purge); an independent review and two delta reviews): OFF by default (`org_message_settings.email_tracking`,
+   owners/admins, every plan until the owner assigns a plan key; the settings card shows a DRAFT privacy warning). Only a person's
+   email from a record card is tracked (`app.email_tracking_card_job`: `reply_to_user_id` and exactly the card's payload keys; never a
+   quote, document, signature, collection, review-request or automation email). `public.email_job_compose` (test 367's pin) asks
+   `app.email_tracking_mint` on the live lease, while the switch is on, for one open token and, from an explicit allow-list only, a
+   click token for the business's stored review link in a review request; a card email is never a review request, so clicks stay 0
+   until another allow-listed link is tracked; never SUB-08's card-update link, a payment page, our own pages or any other link. Only
+   the SHA-256 of each token is kept in `app.email_tracking_tokens` (no grants), bound to the job and its lead or contact by cascading
+   composite FKs (a merge drops the duplicate's counts, accepted). The worker puts the pixel and the redirect href in the HTML part
+   only. The routes `GET /api/email/o/<token>` and `GET /api/email/c/<token>` (`src/features/email-tracking/public-server.ts`, exact
+   public pattern in proxy.ts, OPS-02 list, in the eslint allow-list) call only `public.email_track(token, kind, ip_hash)`
+   (service_role): lookup first (a live business; a click not while `app.qr_external_off`), then 60 a token and 300 a sender in 10
+   minutes (keyed IP hash scope `email-track`, re-scoped per business, 4,096 bucket numbers), then counts and first/last times in
+   `app.email_tracking_stats` (no grants) only while the switch is still on and the email is at most 180 days old; an older open
+   answers not found, an older click still redirects to its stored target uncounted; the pixel answers the same GIF for an unknown
+   token (accepted: unbounded lookups of unknown tokens). No IP, user agent, cookie or visitor id is kept. Read through
+   `public.record_email_queue` (counts on the card) and, for PRV-02's person export, `public.email_tracking_of_person`
+   (owners/admins, counts only, 200 ids a kind). Removed 13 months after the email by the pasted `app.email_tracking_purge_rows`
+   (021556) through `app.run_email_tracking_purge` (pg_cron `crm-email-tracking-purge` 01:13 UTC, a no-op until pasted). The same
+   migrations add the person's signature (`profiles.signature` through `app.email_signature_text` = `emailSignatureText()`, shared
+   fixture; added by `app.email_compose_core`, last redefined in 021553, to a person's send while an active member, after the
+   template's text and before the marketing envelope, never filled or linked; dropped from a service email when
+   `app.message_external_link` finds an outside link in it; a body too long only because of it is refused `signature_too_long`) and
+   scheduled card emails (`public.record_email_send_at`, invoker over `record_email_send`, and `app.record_email_schedule_job`,
+   granted to authenticated for that wrapper, only the caller's own job queued in the same transaction: `next_run_at` and server-only
+   `app.jobs.scheduled_at`, a future 5-minute mark at most 30 days ahead in the business zone, hint `record_email:send_at`;
+   `public.record_email_cancel`, the sender or an owner/admin, only while queued and never tried, `refused:scheduled_cancelled`,
+   audited `email_cancelled`; at its turn a scheduled email whose sender is no longer an active non-viewer is refused `sender_gone`).
+   `public.record_email_queue` was last redefined in 021555. Test 501. The advisor's findings on the three app tables and on
+   `email_tracking_of_person` are expected.
    In use (CAP-11, owner 4 and 8 November 2026, answers (126) א, (143)-(148); migrations 021179-021182; four independent reviews):
    the Meta Lead Ads webhook (`src/features/meta-leads/webhook-server.ts`, route `/api/meta/leads`: GET answers only Meta's
    challenge against `META_VERIFY_TOKEN`; POST is refused before the database, without logging the body, unless its
