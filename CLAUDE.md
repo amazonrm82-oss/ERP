@@ -277,7 +277,7 @@ and build this CRM here instead. The old code is preserved on the branch
   with `_outgoing_webhooks.sql`. The advisor's findings on the five staff definers and the app tables `webhook_secrets`,
   `webhook_events`, `webhook_drain_turns`, `webhook_backlog_notices` are expected.
   Since 021581 (RVW-189, owner (816) ג; an independent review and two delta reviews; applied by the courier and md5 checked 21
-  December 2026; 021582 waits to be pasted by hand) an event of a business that cannot send when it is drained (not writable, or
+  December 2026; 021582 pasted by hand by the owner, md5 checked 21 December 2026) an event of a business that cannot send when it is drained (not writable, or
   no `api_access`; `app.webhook_drop_reason`) is still never kept, but counted: statement trigger `webhook_events_drop_count` on
   `app.webhook_events` (no exception block of its own: it runs inside the drain turn) adds to `app.webhook_drop_days` (business,
   UTC day, reason) and opens one episode in `app.webhook_drop_episodes`; `app.webhook_drop_notices` (from `app.run_webhooks`, last
