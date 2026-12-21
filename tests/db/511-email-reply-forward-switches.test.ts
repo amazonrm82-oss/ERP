@@ -214,6 +214,32 @@ describe("switching the forward of customers' email replies off (owner (817) ב)
     await asAdmin((q) => q("update app.jobs set status = 'done', lease_id = null, locked_until = null where kind = 'email.forward' and organization_id = $1", [org]));
   });
 
+  it("a forward step that fails still tells the bell, and the answer is 'failed' (independent review)", async () => {
+    const lead = await insertLead(owner.id, org, { full_name: "כשל", email: "fail@cust.example", owner_id: member.id });
+    const local = await sent(org, lead, member.id);
+    const seen = await asAdmin(async (q) => {
+      await q("savepoint forward_fails");
+      try {
+        // the forward's job cannot be queued (inside a rolled-back savepoint)
+        await q(
+          "create or replace function app.enqueue_job(p_org uuid, p_kind text, p_payload jsonb, p_run_at timestamptz default null) returns uuid language plpgsql as $f$ begin raise exception 'boom'; end $f$",
+        );
+        const stored = (await q<{ r: Answer }>("select public.email_inbound('fake', $1, $2, true) as r", [local, JSON.stringify({ id: mid(), from: { address: "fail@cust.example" }, text: "שלום" })])).rows[0].r;
+        const message = (await q<{ id: string }>("select message_id as id from public.email_messages where lead_id = $1", [lead])).rows[0].id;
+        const bellsAfterInbound = (await q<{ n: number }>("select count(*)::int as n from public.notifications where type = 'email_reply' and entity_id = $1 and user_id = $2", [lead, member.id])).rows[0].n;
+        const forwards = (await q<{ n: number }>("select count(*)::int as n from app.email_reply_forwards where message_id = $1", [message])).rows[0].n;
+        const sha = (await q<{ h: string }>("select encode(sha256(convert_to(substr($1, 7), 'UTF8')), 'hex') as h", [local])).rows[0].h;
+        const job = (await q<{ id: string }>("select job_id as id from public.messages where lead_id = $1 and direction = 'outbound'", [lead])).rows[0].id;
+        const answer = (await q<{ a: string }>("select app.email_reply_forward_send($1, $2, $3, $4, null, null, null, null, true, 'fail@cust.example') as a", [org, message, job, sha])).rows[0].a;
+        const bellsAfterSend = (await q<{ n: number }>("select count(*)::int as n from public.notifications where type = 'email_reply' and entity_id = $1 and user_id = $2", [lead, member.id])).rows[0].n;
+        return { stored, bellsAfterInbound, forwards, answer, bellsAfterSend };
+      } finally {
+        await q("rollback to savepoint forward_fails");
+      }
+    });
+    expect(seen).toEqual({ stored: { status: "stored" }, bellsAfterInbound: 1, forwards: 0, answer: "failed", bellsAfterSend: 2 });
+  });
+
   it("a viewer is never told; a muted kind is dropped by the person's own settings; another business is unaffected", async () => {
     // the bell follows 814's rule: a viewer who sent the email is passed over for the bell too
     const lead = await insertLead(owner.id, org, { full_name: "צופה", email: "view@cust.example", owner_id: owner.id });

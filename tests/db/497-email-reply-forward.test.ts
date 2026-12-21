@@ -34,8 +34,10 @@ const REVIEWED_MD5: Record<string, string> = {
     // owner (817) ב (_email_reply_forward_switches.sql, 021593, 21 December 2026; was aad5c8a3…): the people come from
     // app.email_reply_forward_people (021563's order; a deal owner who cannot take it now falls to the record's owner); the
     // bell (app.email_reply_bell, both switches ignored) before the forwards; the business switch off = no forward,
-    // email_messages.forward_off, answer 'off'; the personal switch honoured. Needs a fresh review.
-    "f1fe5955b2035f21509c752677e6e7e6",
+    // email_messages.forward_off, answer 'off'; the personal switch honoured.
+    // independent review (21 December 2026; was f1fe5955…): a forward step that fails rolls back its block, so the bell is
+    // sent again after the block (v_bell kept) before the 'failed' count. Needs a fresh review.
+    "88c189be4bfd24462ab4806c81e8a7cc",
   "app.email_reply_forward_open(p_org uuid)": "724a127750467442d7d1f69cfbe5813a",
   "app.email_reply_forward_admins_max()": "0a8978b19b6113bc26d277682bf0cb33",
   "app.email_reply_forward_empty(p_forward uuid)": "7c996b6c1f509f5b24c24b5a015d1fcd",

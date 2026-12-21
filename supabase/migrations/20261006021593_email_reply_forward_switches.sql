@@ -26,6 +26,13 @@
 --   bell-only kinds, quiet hours, a closed business stores only system notices to its owner).
 -- * public.email_forward_compose (021591's body): refuses `forward_off` when the business switched forwards off and
 --   `person_off` when the person switched the personal option on after the forward was queued (the row's text is emptied).
+-- * Deliberate change: a deal owner who cannot take the reply (a viewer, someone who cannot read the record, or one who
+--   opted out) now passes it to the record's owner before the owners and admins, (806)'s order as written (021563 went
+--   straight to the owners and admins).
+-- * A forward step that fails (any error but 40P01/40001/55P03) rolls back its block; the bell is then sent again after the
+--   block, so the people are always told and the answer is 'failed'.
+-- * Owner's words for the (807) case (a business that cannot write): with the business switch off, or everyone opted out,
+--   the reply is kept nowhere and only the bell tells.
 -- The kinds constraints are 021496's lists plus 'email_reply', re-added NOT VALID here and validated in the next file.
 -- No destructive statement, no row removal, no escaped code point; every statement is safe to run twice.
 
@@ -330,6 +337,9 @@ begin
     end if;
     raise warning 'email reply not forwarded (%): %', p_org, v_state;
   end;
+  -- owner (817) ב: the bell always tells. The failure rolled the block back, the bell with it, so the people chosen before
+  -- it (v_bell survives the rollback) are told again here; the bell has its own exception block
+  perform app.email_reply_bell(p_org, v_lead, v_contact, v_bell);
   perform app.email_reply_forward_note(p_org, 'failed');
   return 'failed';
 end;
