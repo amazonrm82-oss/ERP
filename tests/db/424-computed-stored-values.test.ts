@@ -498,80 +498,93 @@ describe("stored computed values and numbering existing records (FLD-12)", () =>
     }
   });
 
-  it("review HIGH 1: sorting a large list by a stored value stays within the bound, and a fabricated row reads nothing", async () => {
-    const BOUND_MS = 2000;
-    const bigOwner = await createUser("cs-perf");
-    const big = await createOrg(bigOwner.id, "עסק גדול");
-    const bigMember = await addMember(big, bigOwner.id, "member", "cs-perf-member");
-    const bigStatus = await defaultLeadStatus(big);
-    await asAdmin(async (q) => {
-      await q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [big, JSON.stringify({ computed_fields: true })]);
-      await q("insert into public.field_definitions (organization_id, object_type, key, label, field_type, computed) values ($1, 'lead', 'fx', 'fx', 'formula', $2), ($1, 'lead', 'rx', 'rx', 'rollup', $3)",
-        [big, JSON.stringify({ kind: "formula", expression: "1", format: "number", decimals: 0 }), JSON.stringify({ kind: "rollup", rollup: "open_tasks_count" })]);
-      // 10,000 leads, a tenth the member's, with their stored values current (as after a refresh)
-      await q(`insert into public.leads (organization_id, status_id, full_name, owner_id)
-               select $1, $2, 'ליד ' || g, case when g % 10 = 0 then $3::uuid else $4::uuid end from generate_series(1, 10000) g`, [big, bigStatus, bigMember.id, bigOwner.id]);
-      await q(`update public.stored_formula_values s set fields = jsonb_build_object('fx', (random() * 1000)::int), stale_since = null,
-                 generation = (select st.generation from public.computed_field_states st where st.organization_id = $1 and st.object_type = 'lead'),
-                 computed_on = app.computed_today($1)
-               where s.organization_id = $1`, [big]);
-      await q(`update public.stored_rollup_values s set fields = jsonb_build_object('rx', (random() * 10)::int), stale_since = null,
-                 generation = (select st.generation from public.computed_field_states st where st.organization_id = $1 and st.object_type = 'lead')
-               where s.organization_id = $1`, [big]);
-      await q("analyze public.leads");
-      await q("analyze public.stored_formula_values");
-      await q("analyze public.stored_rollup_values");
-    });
-    const time = async (userId: string, sql: string) => {
-      const runs: number[] = [];
-      let rows = 0;
-      for (let i = 0; i < 3; i += 1) {
-        const started = Date.now();
-        rows = await asUser(userId, async (q) => (await q(sql, [big])).rowCount ?? 0);
-        runs.push(Date.now() - started);
+  // RVW-147: the 10,000-lead fixture is built once in its own beforeAll with its own timeout, so the slower CI runner's
+  // fixture time never eats the timed test's budget; the bound is the timed sorts
+  describe("review HIGH 1: a large list", () => {
+    const FIXTURE_TIMEOUT_MS = 180_000;
+    let bigOwner: { id: string };
+    let big: string;
+    let bigMember: { id: string };
+    let bigStatus: string;
+
+    beforeAll(async () => {
+      bigOwner = await createUser("cs-perf");
+      big = await createOrg(bigOwner.id, "עסק גדול");
+      bigMember = await addMember(big, bigOwner.id, "member", "cs-perf-member");
+      bigStatus = await defaultLeadStatus(big);
+      await asAdmin(async (q) => {
+        await q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [big, JSON.stringify({ computed_fields: true })]);
+        await q("insert into public.field_definitions (organization_id, object_type, key, label, field_type, computed) values ($1, 'lead', 'fx', 'fx', 'formula', $2), ($1, 'lead', 'rx', 'rx', 'rollup', $3)",
+          [big, JSON.stringify({ kind: "formula", expression: "1", format: "number", decimals: 0 }), JSON.stringify({ kind: "rollup", rollup: "open_tasks_count" })]);
+        // 10,000 leads, a tenth the member's, with their stored values current (as after a refresh)
+        await q(`insert into public.leads (organization_id, status_id, full_name, owner_id)
+                 select $1, $2, 'ליד ' || g, case when g % 10 = 0 then $3::uuid else $4::uuid end from generate_series(1, 10000) g`, [big, bigStatus, bigMember.id, bigOwner.id]);
+        await q(`update public.stored_formula_values s set fields = jsonb_build_object('fx', (random() * 1000)::int), stale_since = null,
+                   generation = (select st.generation from public.computed_field_states st where st.organization_id = $1 and st.object_type = 'lead'),
+                   computed_on = app.computed_today($1)
+                 where s.organization_id = $1`, [big]);
+        await q(`update public.stored_rollup_values s set fields = jsonb_build_object('rx', (random() * 10)::int), stale_since = null,
+                   generation = (select st.generation from public.computed_field_states st where st.organization_id = $1 and st.object_type = 'lead')
+                 where s.organization_id = $1`, [big]);
+        await q("analyze public.leads");
+        await q("analyze public.stored_formula_values");
+        await q("analyze public.stored_rollup_values");
+      });
+    }, FIXTURE_TIMEOUT_MS);
+
+    it("review HIGH 1: sorting a large list by a stored value stays within the bound, and a fabricated row reads nothing", async () => {
+      const BOUND_MS = 2000;
+      const time = async (userId: string, sql: string) => {
+        const runs: number[] = [];
+        let rows = 0;
+        for (let i = 0; i < 3; i += 1) {
+          const started = Date.now();
+          rows = await asUser(userId, async (q) => (await q(sql, [big])).rowCount ?? 0);
+          runs.push(Date.now() - started);
+        }
+        return { ms: [...runs].sort((a, b) => a - b)[1], rows };
+      };
+      const byFormula = "select l.id from public.leads l where l.organization_id = $1 order by public.stored_formulas(l) -> 'fx' desc nulls last, l.id limit 50";
+      const byRollup = "select l.id from public.leads l where l.organization_id = $1 order by public.stored_rollups(l) -> 'rx' desc nulls last, l.id limit 50";
+      const results = {
+        ownerFormula: await time(bigOwner.id, byFormula),
+        ownerRollup: await time(bigOwner.id, byRollup),
+        memberFormula: await time(bigMember.id, byFormula),
+      };
+      console.info(`FLD-12 stored sort, 10,000 leads: ${JSON.stringify(results)}`);
+      for (const [name, r] of Object.entries(results)) {
+        expect(r.rows, name).toBe(50);
+        expect(r.ms, name).toBeLessThan(BOUND_MS);
       }
-      return { ms: [...runs].sort((a, b) => a - b)[1], rows };
-    };
-    const byFormula = "select l.id from public.leads l where l.organization_id = $1 order by public.stored_formulas(l) -> 'fx' desc nulls last, l.id limit 50";
-    const byRollup = "select l.id from public.leads l where l.organization_id = $1 order by public.stored_rollups(l) -> 'rx' desc nulls last, l.id limit 50";
-    const results = {
-      ownerFormula: await time(bigOwner.id, byFormula),
-      ownerRollup: await time(bigOwner.id, byRollup),
-      memberFormula: await time(bigMember.id, byFormula),
-    };
-    console.info(`FLD-12 stored sort, 10,000 leads: ${JSON.stringify(results)}`);
-    for (const [name, r] of Object.entries(results)) {
-      expect(r.rows, name).toBe(50);
-      expect(r.ms, name).toBeLessThan(BOUND_MS);
-    }
-    // delta review: visibility 'team', a member and a manager of a team that holds a fifth of the leads
-    const bigManager = await addMember(big, bigOwner.id, "manager", "cs-perf-manager");
-    await asAdmin(async (q) => {
-      const team = (await q<{ id: string }>("insert into public.teams (organization_id, name) values ($1, 'צוות') returning id", [big])).rows[0].id;
-      await q("insert into public.team_members (organization_id, team_id, user_id, is_manager) values ($1, $2, $3, false), ($1, $2, $4, true) on conflict do nothing", [big, team, bigMember.id, bigManager.id]);
-      await q("update public.leads set team_id = $2 where organization_id = $1 and full_name ~ '[05]$'", [big, team]);
-      await q("update public.organizations set record_visibility = 'team' where id = $1", [big]);
-      await q("analyze public.leads");
-    });
-    const team = { memberFormula: await time(bigMember.id, byFormula), managerFormula: await time(bigManager.id, byFormula) };
-    console.info(`FLD-12 stored sort, 10,000 leads, visibility team: ${JSON.stringify(team)}`);
-    for (const [name, r] of Object.entries(team)) {
-      expect(r.rows, name).toBe(50);
-      expect(r.ms, name).toBeLessThan(BOUND_MS);
-    }
-    // with visibility 'own' the member sees part of the business: no stored roll-up
-    await asUser(bigOwner.id, (q) => q("update public.organizations set record_visibility = 'own' where id = $1", [big]));
-    const memberRollups = await asUser(bigMember.id, async (q) => (await q<{ v: unknown }>("select public.stored_rollups(l) as v from public.leads l where l.organization_id = $1 limit 5", [big])).rows);
-    expect(memberRollups.every((r) => r.v === null)).toBe(true);
-    // a fabricated row: the owner's lead handed in by the member reads nothing (the reader re-reads the real owner)
-    const foreign = await asAdmin(async (q) => (await q<{ id: string }>("select id from public.leads where organization_id = $1 and owner_id = $2 limit 1", [big, bigOwner.id])).rows[0].id);
-    const fabricated = await asUser(bigMember.id, async (q) =>
-      (await q<{ v: unknown }>("select app.stored_formula_of($1, 'lead', $2) as v", [big, foreign])).rows[0].v);
-    expect(fabricated).toBeNull();
-    const ownRow = await asAdmin(async (q) => (await q<{ id: string }>("select id from public.leads where organization_id = $1 and owner_id = $2 limit 1", [big, bigMember.id])).rows[0].id);
-    expect(await asUser(bigMember.id, async (q) => (await q<{ v: unknown }>("select app.stored_formula_of($1, 'lead', $2) as v", [big, ownRow])).rows[0].v)).not.toBeNull();
-    // the 10,000-lead fixture alone takes most of the default 30 s on the slower CI runner; the bound is the timed sorts
-  }, 120_000);
+      // delta review: visibility 'team', a member and a manager of a team that holds a fifth of the leads
+      const bigManager = await addMember(big, bigOwner.id, "manager", "cs-perf-manager");
+      await asAdmin(async (q) => {
+        const team = (await q<{ id: string }>("insert into public.teams (organization_id, name) values ($1, 'צוות') returning id", [big])).rows[0].id;
+        await q("insert into public.team_members (organization_id, team_id, user_id, is_manager) values ($1, $2, $3, false), ($1, $2, $4, true) on conflict do nothing", [big, team, bigMember.id, bigManager.id]);
+        await q("update public.leads set team_id = $2 where organization_id = $1 and full_name ~ '[05]$'", [big, team]);
+        await q("update public.organizations set record_visibility = 'team' where id = $1", [big]);
+        await q("analyze public.leads");
+      });
+      const team = { memberFormula: await time(bigMember.id, byFormula), managerFormula: await time(bigManager.id, byFormula) };
+      console.info(`FLD-12 stored sort, 10,000 leads, visibility team: ${JSON.stringify(team)}`);
+      for (const [name, r] of Object.entries(team)) {
+        expect(r.rows, name).toBe(50);
+        expect(r.ms, name).toBeLessThan(BOUND_MS);
+      }
+      // with visibility 'own' the member sees part of the business: no stored roll-up
+      await asUser(bigOwner.id, (q) => q("update public.organizations set record_visibility = 'own' where id = $1", [big]));
+      const memberRollups = await asUser(bigMember.id, async (q) => (await q<{ v: unknown }>("select public.stored_rollups(l) as v from public.leads l where l.organization_id = $1 limit 5", [big])).rows);
+      expect(memberRollups.every((r) => r.v === null)).toBe(true);
+      // a fabricated row: the owner's lead handed in by the member reads nothing (the reader re-reads the real owner)
+      const foreign = await asAdmin(async (q) => (await q<{ id: string }>("select id from public.leads where organization_id = $1 and owner_id = $2 limit 1", [big, bigOwner.id])).rows[0].id);
+      const fabricated = await asUser(bigMember.id, async (q) =>
+        (await q<{ v: unknown }>("select app.stored_formula_of($1, 'lead', $2) as v", [big, foreign])).rows[0].v);
+      expect(fabricated).toBeNull();
+      const ownRow = await asAdmin(async (q) => (await q<{ id: string }>("select id from public.leads where organization_id = $1 and owner_id = $2 limit 1", [big, bigMember.id])).rows[0].id);
+      expect(await asUser(bigMember.id, async (q) => (await q<{ v: unknown }>("select app.stored_formula_of($1, 'lead', $2) as v", [big, ownRow])).rows[0].v)).not.toBeNull();
+      // the team step above updates and analyzes the 10,000 leads inside the test, so it keeps a timeout of its own
+    }, 120_000);
+  });
 
   it("the job path is the reviewed one (md5 of body, security definer, settings and arguments)", async () => {
     const rows = await asAdmin(

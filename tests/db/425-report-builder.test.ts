@@ -6,6 +6,10 @@ import { addMember, asAdmin, asUser, closePool, count, createOrg, createUser, de
 
 afterAll(closePool);
 
+// RVW-147: the bulk fixtures (20,000 leads; 50,000 meetings and tasks) are built once per speed block in a beforeAll with
+// a timeout of its own, so the slower CI runner's fixture time never falls on a timed test or the default hook timeout.
+const FIXTURE_TIMEOUT_MS = 180_000;
+
 // RPT-04 / RPT-05 / RPT-06: the report builder runs ONE security invoker function, so RLS decides what is counted; the spec
 // is read against a closed catalog and quoted values only; saved reports and dashboards are shared by role.
 
@@ -449,7 +453,7 @@ describe("speed", () => {
       );
     });
     await asAdmin((q) => q("analyze public.leads"));
-  });
+  }, FIXTURE_TIMEOUT_MS);
 
   it.each([
     ["owner", () => owner, 20000],
@@ -511,7 +515,7 @@ describe("speed of the bounded objects", () => {
       );
     });
     await asAdmin((q) => q("analyze public.leads, public.meetings, public.tasks"));
-  });
+  }, FIXTURE_TIMEOUT_MS);
 
   // business days, in the business zone (the default Asia/Jerusalem)
   // calendar days back from today in the business zone (subtracting 24-hour blocks crosses the daylight-saving change)

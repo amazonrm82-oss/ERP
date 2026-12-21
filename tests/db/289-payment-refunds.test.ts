@@ -1,8 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { freshPlannerStats } from "./fresh-planner-stats";
 import { addMember, asAdmin, asUser, closePool, createOrg, createUser, pgError, type Query } from "./helpers";
 
 afterAll(closePool);
+// RVW-191 ז: plans made for this file's rows, not for an earlier file's deleted bulk fixture (see fresh-planner-stats.ts)
+beforeAll(freshPlannerStats);
 
 type U = { id: string; email: string };
 
