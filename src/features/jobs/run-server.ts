@@ -5,6 +5,8 @@ import { BACKGROUND_RUN_BUDGET_MS } from "@/features/background/rules";
 import { backgroundJobsReady, createBackgroundTokenSource, createUserClient } from "@/features/background/user-token";
 import { createDigestHandler } from "@/features/digest/send-handler";
 import { createReportHandler } from "@/features/report-schedules/send-handler";
+import { createForwardHandler } from "@/features/inbound-email/forward-handler";
+import { inboundEmailDomain, inboundEmailReady } from "@/features/inbound-email/providers/select";
 import { createInvitationHandler } from "@/features/invitations/send-handler";
 import { createBillingNoticeHandler } from "@/features/billing-notices/send-handler";
 import { createComputedJobHandler } from "@/features/computed-fields/job-handler";
@@ -106,7 +108,7 @@ export function jobTimeLeftMs(now: number, claimedAt: number, routeStartedAt: nu
  * The background job worker (OPS-04), route POST /api/jobs/run. Called by the database (app.wake_job_worker, through
  * pg_net, every minute while work is due), never by a user: it carries the push dispatcher's shared secret, checked
  * timing-safe before anything else. With the service role it calls only public.claim_jobs(), public.finish_job() and,
- * for message.send, public.job_message_may_send() and, for the WhatsApp Cloud adapter (WA-03 outbound, owner (760) א), public.whatsapp_job_compose(), and, for a composing SMS provider (InforU, SMS-05), public.sms_job_compose() and public.sms_quota_return() (owner (326) ב), and for the composing email provider (Resend, EML-01, owner (195) א) public.email_job_compose() and public.email_quota_return(), for digest.send (USR-11 / WAB-03) only public.digest_job_compose(), for report.send (RPT-03) only public.scheduled_report_compose(), for invite.send (USR-09) only public.invitation_job_compose(), for signup.send (WEB-05, owner (418) ב) only public.signup_job_compose(), for billing.notice (BIL-09, owner (511) א) only public.billing_notice_compose(), for waitlist.send (LND-13's sender, owner (491) א; the only kind without a business, claimed in its own pass) only public.waitlist_claim_jobs(), public.waitlist_job_compose() and public.waitlist_job_sent(), for invoice.issue (DOC-07, owner (398) א) only public.invoice_issue_claim() and public.invoice_issue_record(), for documents.pull and documents.import (DOC-11 / DOC-12, owner (270) (2) א) only public.invoice_documents_claim() and public.invoice_documents_record(), for payment_link.create (LNK-02, owner (394) א) only public.payment_link_page_claim() and public.payment_link_page_record(), for payment_link.refund (LNK-07) only public.payment_link_refund_claim() and public.payment_link_refund_record(), for recurring.charge (SUB-06..08, owner (780) א) only public.recurring_charge_claim() and public.recurring_charge_record(), for billing.charge (BIL-03/04/07, owner (419) א) only public.billing_claim() and public.billing_record(), for computed.refresh and computed.number (FLD-12, owner (540) ב, (542) ב) only public.computed_refresh_run() and public.computed_number_run(), for webhook.deliver (API-04, owner (636) א) only public.webhook_delivery_claim() and public.webhook_delivery_record(), for ai.step (AUT-14, owner (707) א) only public.ai_step_compose() and public.ai_step_record(), for whatsapp.media (WA-05, owner (769) א) only public.whatsapp_media_claim() and public.whatsapp_media_record(), for ads.event and ads.spend (ADS-02 .. ADS-04, owner (781) א) only public.ad_event_claim(), public.ad_event_record(), public.ad_spend_claim() and public.ad_spend_record(), writing Storage only at the path the claim answered (record-files, upsert off), reading Storage only at the paths the composer answered (email-attachments-server.ts); for import.run and export.run (IMP-04, owner (155) א, (160) א) only
+ * for message.send, public.job_message_may_send() and, for the WhatsApp Cloud adapter (WA-03 outbound, owner (760) א), public.whatsapp_job_compose(), and, for a composing SMS provider (InforU, SMS-05), public.sms_job_compose() and public.sms_quota_return() (owner (326) ב), and for the composing email provider (Resend, EML-01, owner (195) א) public.email_job_compose() and public.email_quota_return(), for digest.send (USR-11 / WAB-03) only public.digest_job_compose(), for report.send (RPT-03) only public.scheduled_report_compose(), for invite.send (USR-09) only public.invitation_job_compose(), for email.forward (owner (783) א) only public.email_forward_compose(), for signup.send (WEB-05, owner (418) ב) only public.signup_job_compose(), for billing.notice (BIL-09, owner (511) א) only public.billing_notice_compose(), for waitlist.send (LND-13's sender, owner (491) א; the only kind without a business, claimed in its own pass) only public.waitlist_claim_jobs(), public.waitlist_job_compose() and public.waitlist_job_sent(), for invoice.issue (DOC-07, owner (398) א) only public.invoice_issue_claim() and public.invoice_issue_record(), for documents.pull and documents.import (DOC-11 / DOC-12, owner (270) (2) א) only public.invoice_documents_claim() and public.invoice_documents_record(), for payment_link.create (LNK-02, owner (394) א) only public.payment_link_page_claim() and public.payment_link_page_record(), for payment_link.refund (LNK-07) only public.payment_link_refund_claim() and public.payment_link_refund_record(), for recurring.charge (SUB-06..08, owner (780) א) only public.recurring_charge_claim() and public.recurring_charge_record(), for billing.charge (BIL-03/04/07, owner (419) א) only public.billing_claim() and public.billing_record(), for computed.refresh and computed.number (FLD-12, owner (540) ב, (542) ב) only public.computed_refresh_run() and public.computed_number_run(), for webhook.deliver (API-04, owner (636) א) only public.webhook_delivery_claim() and public.webhook_delivery_record(), for ai.step (AUT-14, owner (707) א) only public.ai_step_compose() and public.ai_step_record(), for whatsapp.media (WA-05, owner (769) א) only public.whatsapp_media_claim() and public.whatsapp_media_record(), for ads.event and ads.spend (ADS-02 .. ADS-04, owner (781) א) only public.ad_event_claim(), public.ad_event_record(), public.ad_spend_claim() and public.ad_spend_record(), writing Storage only at the path the claim answered (record-files, upsert off), reading Storage only at the paths the composer answered (email-attachments-server.ts); for import.run and export.run (IMP-04, owner (155) א, (160) א) only
  * public.background_job_begin(), background_job_progress() and background_job_end(), and, through the token source it hands
  * this client to (src/features/background/user-token.ts), background_job_token() before every signing of the person's token. No table is read or written with
  * the service role, and Storage is read only in the one line that hands the attachment downloader a reader of record-files (CLAUDE.md hard rule 5, wave 3 use (1)): a background job's own work is done with a short-lived token
@@ -155,6 +157,8 @@ export async function runJobsRoute(request: Request): Promise<Response> {
             if (error) throw new Error("compose failed");
             return data;
           },
+          // owner (783) א: while the deployment takes inbound email, the Reply-To is this job's reply+<token>@<domain> alone
+          replyDomain: () => (inboundEmailReady() ? inboundEmailDomain() : null),
           returnEmailQuota: async (job) => {
             const { data, error } = await supabase.rpc("email_quota_return", { p_job: job.id, p_lease: job.lease });
             if (error) throw new Error("quota return failed");
@@ -218,6 +222,19 @@ export async function runJobsRoute(request: Request): Promise<Response> {
           siteOrigin,
           compose: async (job) => {
             const { data, error } = await supabase.rpc("invitation_job_compose", { p_job: job.id, p_lease: job.lease });
+            if (error) throw new Error("compose failed");
+            return data;
+          },
+        })
+      : null,
+    // owner (783) א: a customer's reply that came back to the system, forwarded to the person's own mailbox; the composer
+    // re-checks the business, the stored reply, the record and the person (an active member who reads it) on the live lease
+    "email.forward": providers.email
+      ? createForwardHandler({
+          provider: providers.email,
+          siteOrigin,
+          compose: async (job) => {
+            const { data, error } = await supabase.rpc("email_forward_compose", { p_job: job.id, p_lease: job.lease });
             if (error) throw new Error("compose failed");
             return data;
           },

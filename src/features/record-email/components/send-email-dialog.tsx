@@ -28,6 +28,7 @@ import {
   type PickableFile,
   type QueuedEmail,
   type RecordEmailKind,
+  replyPathText,
 } from "../logic";
 
 type Template = { id: string; name: string; messageType: MessageType; subject: string | null; body: string; locale?: string | null };
@@ -37,6 +38,8 @@ type Props = {
   aiDraft?: boolean;
   // AI-04 (709 ב): the business's tone, preselected in the draft window
   aiTone?: AiTone | null;
+  // owner (783) א: whether a customer's reply comes back to the system (the deployment takes inbound email)
+  repliesToSystem?: boolean;
   orgId: string;
   kind: RecordEmailKind;
   recordId: string;
@@ -76,7 +79,7 @@ export function SendEmailDialog(props: Props) {
   );
 }
 
-function SendEmailForm({ orgId, kind, recordId, address, templates: allTemplates, files, library, queued, values, canManageTemplates, timeZone, customerLanguage = "he", aiDraft = false, aiTone = null, onClose }: Props & { onClose: () => void }) {
+function SendEmailForm({ orgId, kind, recordId, address, templates: allTemplates, files, library, queued, values, canManageTemplates, timeZone, customerLanguage = "he", aiDraft = false, aiTone = null, repliesToSystem = false, onClose }: Props & { onClose: () => void }) {
   // EML-02 (owner, 15 November 2026): a template holding a field the card does not fill is not offered at all; one line
   // says how many were left out (the database refuses such a template too)
   const { offered: templates, hidden } = splitCardTemplates(allTemplates);
@@ -129,7 +132,7 @@ function SendEmailForm({ orgId, kind, recordId, address, templates: allTemplates
   return (
     <div className="space-y-4">
       <p className="text-sm text-ink-soft">
-        נשלח אל <span dir="ltr" className="font-medium text-ink">{address}</span> מהכתובת של המערכת. כשהלקוח עונה, התשובה מגיעה לאימייל שלכם.
+        נשלח אל <span dir="ltr" className="font-medium text-ink">{address}</span> מהכתובת של המערכת. {replyPathText(repliesToSystem)}
       </p>
       {templates.length === 0 ? (
         <p className="text-md text-ink-soft">

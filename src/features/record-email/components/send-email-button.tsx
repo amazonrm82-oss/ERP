@@ -1,5 +1,6 @@
 import type { RecordEmailKind } from "../logic";
 import { aiDraftDefaults } from "@/features/ai/queries";
+import { inboundEmailReady } from "@/features/inbound-email/providers/select";
 
 import { getRecordEmailSetup } from "../queries";
 
@@ -40,6 +41,7 @@ export async function SendEmailButton({ orgId, kind, recordId, userName, busines
       timeZone={timeZone}
       aiDraft={aiDraft !== null}
       aiTone={aiDraft?.tone ?? null}
+      repliesToSystem={inboundEmailReady()}
     />
   );
 }

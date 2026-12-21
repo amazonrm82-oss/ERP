@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
+import { inboundEmailReady } from "@/features/inbound-email/providers/select";
 import { cardFieldsErrorMessage } from "@/features/message-templates/card-fields";
 import { INVALID_ARGS, validArg } from "@/lib/action-args";
 import { actionContext } from "@/lib/action-context";
@@ -47,5 +48,5 @@ export async function sendRecordEmailAction(
   }
   const paused = Boolean(data && typeof data === "object" && !Array.isArray(data) && (data as Record<string, unknown>).paused === true);
   revalidatePath(recordPage(kind, orgId, recordId));
-  return { ok: true, message: queuedMessage(paused) };
+  return { ok: true, message: queuedMessage(paused, inboundEmailReady()) };
 }

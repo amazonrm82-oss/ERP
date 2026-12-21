@@ -504,6 +504,9 @@ const RERUN = [
   migrationFile("_ad_report_platform_costs.sql"),
   // HEB-07's follow-up redefines public.consent_preferences_public() of _staff_preference_link.sql last (the customer's language)
   migrationFile("_prefs_pages_locale.sql"),
+  // owner (783) א redefines the job kinds and payloads, the inbound email webhook and the email composer's wrapper last
+  migrationFile("_email_reply_to_ours.sql"),
+  migrationFile("_email_reply_to_ours_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

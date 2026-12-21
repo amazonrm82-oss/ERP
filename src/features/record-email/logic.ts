@@ -144,9 +144,20 @@ export const UNFILLED_FIELD_TEXT = "לא נשלח: בתבנית יש שדה בל
 /** EML-02 (15 November 2026): where the person sees whether it went (it may still be refused when its turn comes). */
 export const QUEUED_RESULT_WHERE = "התוצאה תופיע ברשימת ההודעות שנשלחו מהכרטיס ובציר הזמן של הרשומה.";
 
+/**
+ * Owner (783) א: where a customer's reply goes. While the deployment takes inbound email the Reply-To is the system's own
+ * address, so the reply is kept on the record and forwarded to the person's mailbox; without it (owner (8) ב) the Reply-To
+ * is still the person's own address.
+ */
+export function replyPathText(repliesToSystem: boolean): string {
+  return repliesToSystem
+    ? "כשהלקוח עונה, התשובה חוזרת למערכת, נשמרת ברשומה ומועברת גם לאימייל שלכם."
+    : "כשהלקוח עונה, התשובה מגיעה לאימייל שלכם.";
+}
+
 /** What the dialog says after the email was queued. */
-export function queuedMessage(paused: boolean): string {
+export function queuedMessage(paused: boolean, repliesToSystem = false): string {
   return paused
     ? `האימייל נכנס לתור השליחה. השליחה ללקוחות עצורה כרגע, והוא יישלח כשהיא תחודש. ${QUEUED_RESULT_WHERE}`
-    : `האימייל נכנס לתור השליחה. התשובות יגיעו לאימייל שלכם. ${QUEUED_RESULT_WHERE}`;
+    : `האימייל נכנס לתור השליחה. ${replyPathText(repliesToSystem)} ${QUEUED_RESULT_WHERE}`;
 }

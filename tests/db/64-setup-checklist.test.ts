@@ -1291,6 +1291,10 @@ describe("setup checklist and sample data (USR-04)", () => {
       // HEB-07's follow-up redefines public.consent_preferences_public() of _staff_preference_link.sql last (the customer's
       // language on the unsubscribe and preferences pages)
       "_prefs_pages_locale.sql",
+      // owner (783) א redefines app.job_kinds(), app.job_payload_ok(), public.email_inbound(), public.email_job_compose() and
+      // public.email_reply_token_issue() last (our Reply-To and the forward of a reply); its foreign keys are validated after it
+      "_email_reply_to_ours.sql",
+      "_email_reply_to_ours_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
