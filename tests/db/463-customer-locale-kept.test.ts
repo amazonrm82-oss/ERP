@@ -113,7 +113,8 @@ describe("the customer's language kept on the link (HEB-07, (675) ב)", () => {
         )
       ).rows,
     );
-    expect(defs).toHaveLength(5);
+    // HEB-07's follow-up (_prefs_pages_locale.sql) adds the preference links (the unsubscribe and preferences pages) by the same rule
+    expect(defs).toHaveLength(6);
     for (const d of defs) expect(d.def).toContain("customer_locale IS NULL");
   });
 
@@ -157,7 +158,7 @@ describe("the customer's language kept on the link (HEB-07, (675) ב)", () => {
         )
       ).rows.map((r) => r.t),
     );
-    expect(triggers).toEqual(["booking_manage_links", "document_links", "order_links", "quote_links", "signature_links"]);
+    expect(triggers).toEqual(["booking_manage_links", "consent_preference_links", "document_links", "order_links", "quote_links", "signature_links"]);
     const c = await quoteFor("en");
     // a write of another value is refused (past the trigger, which would put the live language back)
     expect(

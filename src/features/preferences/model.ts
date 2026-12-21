@@ -38,6 +38,8 @@ export type PreferencesPage = {
   /** Owner (250) ב: a link a person on the staff copied, more than 7 days ago: it only removes (nothing is turned on from it). */
   unsubscribeOnly: boolean;
   channels: PreferenceChannelRow[];
+  /** HEB-07: the customer's language as the database answered it ('he' | 'en'), when it answered one */
+  locale?: "he" | "en";
 };
 
 const isChannel = (value: unknown): value is PreferenceChannel => typeof value === "string" && (PREFERENCE_CHANNELS as readonly string[]).includes(value);
@@ -66,6 +68,7 @@ export function preferencesPageFrom(data: unknown): PreferencesPage | null {
     full: d.full,
     unsubscribeOnly: d.unsubscribe_only === true,
     channels,
+    ...(d.locale === "he" || d.locale === "en" ? { locale: d.locale } : {}),
   };
 }
 

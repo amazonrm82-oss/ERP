@@ -76,6 +76,7 @@ describe("customer page dictionaries", () => {
       ["decision", "questionReplies"],
       ["sign", "replies"],
       ["booking", "replies"],
+      ["prefs", "replies"],
     ] as const) {
       const map = en[section]?.[key] as Record<string, string> | null | undefined;
       if (!map) continue;

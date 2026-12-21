@@ -6,17 +6,17 @@ import { Button } from "@/components/ui/button";
 import { FormError, FormNotice } from "@/components/ui/feedback";
 import { SubmitButton } from "@/components/ui/submit-button";
 
+import { BASE_LOCALE, localReply, type CustomerLocale } from "@/features/customer-locale/locale";
+import { customerTexts } from "@/features/customer-locale/texts";
+
 import {
-  channelPhrase,
-  PREFERENCES_TEXTS,
   preferencesSubmitPath,
-  STATE_TEXTS,
   type PreferenceChannel,
   type PreferenceChannelRow,
   type PreferenceResult,
 } from "../model";
 
-type Reply = { ok: true; results?: { channel: PreferenceChannel; result: PreferenceResult }[] } | { ok: false; message: string };
+type Reply = { ok: true; results?: { channel: PreferenceChannel; result: PreferenceResult }[] } | { ok: false; status?: string; message: string };
 
 /**
  * CNS-10: the link's own channel, one switch (review 1: a link sent on one channel never turns another one on, and the page
@@ -24,7 +24,21 @@ type Reply = { ok: true; results?: { channel: PreferenceChannel; result: Prefere
  * where the database allows it (never over an erasure, a manual or SMS-reply blocklist entry, or another opt-out), so its
  * box is disabled otherwise.
  */
-export function PreferencesForm({ token, channels, unsubscribeOnly = false }: { token: string; channels: PreferenceChannelRow[]; unsubscribeOnly?: boolean }) {
+export function PreferencesForm({
+  token,
+  channels,
+  unsubscribeOnly = false,
+  locale = BASE_LOCALE,
+}: {
+  token: string;
+  channels: PreferenceChannelRow[];
+  unsubscribeOnly?: boolean;
+  /** HEB-07: the page's language (the customer's, or the visitor's ?lang) */
+  locale?: CustomerLocale;
+}) {
+  const tx = customerTexts(locale);
+  const t = tx.prefs;
+  const replyText = (reply: { status?: string; message: string }) => localReply(t.replies, reply.status, reply.message);
   const [rows, setRows] = useState(channels);
   const [picked, setPicked] = useState<Record<string, boolean>>(() => Object.fromEntries(channels.map((c) => [c.channel, c.state === "in"])));
   const [pending, setPending] = useState(false);
@@ -49,14 +63,14 @@ export function PreferencesForm({ token, channels, unsubscribeOnly = false }: { 
       .filter((row) => picked[row.channel] !== (row.state === "in"))
       .map((row) => ({ channel: row.channel, on: picked[row.channel] }));
     if (choices.length === 0) {
-      setNotice(PREFERENCES_TEXTS.saved);
+      setNotice(t.saved);
       return;
     }
     setPending(true);
     try {
       const reply = await post({ choices });
       if (!reply.ok) {
-        setError(reply.message);
+        setError(replyText(reply));
         return;
       }
       const results = new Map((reply.results ?? []).map((r) => [r.channel, r.result]));
@@ -68,10 +82,10 @@ export function PreferencesForm({ token, channels, unsubscribeOnly = false }: { 
         for (const [channel, result] of results) if (result === "refused") next[channel] = false;
         return next;
       });
-      if ([...results.values()].includes("refused")) setError(PREFERENCES_TEXTS.refused);
-      else setNotice(PREFERENCES_TEXTS.saved);
+      if ([...results.values()].includes("refused")) setError(t.refused);
+      else setNotice(t.saved);
     } catch {
-      setError("אין חיבור לשרת כרגע. בדקו את החיבור לאינטרנט ונסו שוב.");
+      setError(tx.common.offline);
     } finally {
       setPending(false);
     }
@@ -84,16 +98,16 @@ export function PreferencesForm({ token, channels, unsubscribeOnly = false }: { 
     try {
       const reply = await post({ all: true });
       if (!reply.ok) {
-        setError(reply.message);
+        setError(replyText(reply));
         return;
       }
       // delta review 4: the person's own removal can be undone from the page (owner (231) ב); the server judges it again
       // owner (250) ב: a staff link past its 7 days never turns a channel on
       setRows((current) => current.map((row) => ({ ...row, state: "out", canTurnOn: !unsubscribeOnly })));
       setPicked((current) => Object.fromEntries(Object.keys(current).map((channel) => [channel, false])));
-      setNotice(PREFERENCES_TEXTS.removedAll);
+      setNotice(t.removedAll);
     } catch {
-      setError("אין חיבור לשרת כרגע. בדקו את החיבור לאינטרנט ונסו שוב.");
+      setError(tx.common.offline);
     } finally {
       setRemoving(false);
     }
@@ -120,22 +134,22 @@ export function PreferencesForm({ token, channels, unsubscribeOnly = false }: { 
                 className="mt-1 size-4 accent-accent"
               />
               <span className="min-w-0">
-                <span className="block font-medium">{`הודעות שיווקיות ב${channelPhrase(row.channel)}`}</span>
+                <span className="block font-medium">{t.channelLine(row.channel)}</span>
                 <span id={hintId} className="block text-sm text-ink-soft">
-                  {STATE_TEXTS[row.state]}
+                  {t.states[row.state]}
                 </span>
               </span>
             </label>
           );
         })}
-        <SubmitButton pending={pending} pendingText="שומרים…" className="w-full">
-          שמירה
+        <SubmitButton pending={pending} pendingText={t.saving} className="w-full">
+          {t.save}
         </SubmitButton>
       </form>
       <div className="space-y-2 border-t border-line pt-4">
-        <p className="text-sm text-ink-soft">{PREFERENCES_TEXTS.removeAllLine}</p>
+        <p className="text-sm text-ink-soft">{t.removeAllLine}</p>
         <Button variant="secondary" className="w-full" onClick={() => void removeAll()} disabled={removing}>
-          {removing ? "מסירים…" : PREFERENCES_TEXTS.removeAll}
+          {removing ? t.removing : t.removeAll}
         </Button>
       </div>
     </div>

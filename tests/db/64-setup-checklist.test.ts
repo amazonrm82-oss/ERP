@@ -1288,6 +1288,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       // owner (804) ב, (805) ב redefine public.report_ad_performance() last (cost per platform) and the shared snapshot's
       // cost keys and snapshot after 021542
       "_ad_report_platform_costs.sql",
+      // HEB-07's follow-up redefines public.consent_preferences_public() of _staff_preference_link.sql last (the customer's
+      // language on the unsubscribe and preferences pages)
+      "_prefs_pages_locale.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

@@ -9,6 +9,7 @@ import { WEEKDAYS } from "@/features/profile/working-hours";
 import { formatDate, formatDateTime, formatMoney, formatNumber } from "@/lib/format";
 import { RATE_LIMITED_PAGE_TEXT } from "@/lib/public-rate-limit";
 import type { NoticePart, PublicNoticeContact } from "@/features/privacy-center/wordings";
+import { channelPhrase, PREFERENCES_MESSAGES, PREFERENCES_TEXTS, STATE_TEXTS, type PreferenceChannel, type PreferenceState } from "@/features/preferences/model";
 
 import { own } from "../own";
 import type { CustomerFormat, CustomerLocaleFile } from "./types";
@@ -305,6 +306,34 @@ const texts = {
     changeFailed: "משהו השתבש. נסו שוב בעוד רגע.",
     change: "העברת הפגישה לזמן הזה",
     changeNote: "הפגישה הקודמת תבוטל, והעסק יקבל הודעה.",
+  },
+  // CNS-09 / CNS-10: the unsubscribe and preferences pages (the Hebrew entries ARE the texts of src/features/preferences/model.ts)
+  prefs: {
+    title: PREFERENCES_TEXTS.title as string,
+    unsubscribeTitle: PREFERENCES_TEXTS.unsubscribeTitle as string,
+    intro: PREFERENCES_TEXTS.intro as string,
+    removeAll: PREFERENCES_TEXTS.removeAll as string,
+    removeAllLine: PREFERENCES_TEXTS.removeAllLine as string,
+    removedAll: PREFERENCES_TEXTS.removedAll as string,
+    saved: PREFERENCES_TEXTS.saved as string,
+    refused: PREFERENCES_TEXTS.refused as string,
+    unsubscribeOnly: PREFERENCES_TEXTS.unsubscribeOnly as string,
+    unsubscribeIntro: PREFERENCES_TEXTS.unsubscribeIntro as (channel: PreferenceChannel) => string,
+    unsubscribeNote: PREFERENCES_TEXTS.unsubscribeNote as string,
+    unsubscribeButton: PREFERENCES_TEXTS.unsubscribeButton as string,
+    unsubscribed: PREFERENCES_TEXTS.unsubscribed as string,
+    unsubscribedLine: PREFERENCES_TEXTS.unsubscribedLine as string,
+    morePreferences: PREFERENCES_TEXTS.morePreferences as string,
+    draft: PREFERENCES_TEXTS.draft as string,
+    channelLine: (channel: PreferenceChannel) => `הודעות שיווקיות ב${channelPhrase(channel)}`,
+    states: STATE_TEXTS as Record<PreferenceState, string>,
+    save: "שמירה",
+    saving: "שומרים…",
+    removing: "מסירים…",
+    notFound: PREFERENCES_MESSAGES["not-found"] as string,
+    notConfigured: PREFERENCES_MESSAGES["not-configured"] as string,
+    // English replies by the route's answer; null = the route's own message
+    replies: null as Record<string, string> | null,
   },
   // the English page's draft translation of a Hebrew legal wording; nothing on a Hebrew page
   // owner (680) ב: under a Hebrew legal wording, a page or PDF in another language shows the wording's draft translation

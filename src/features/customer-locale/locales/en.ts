@@ -13,6 +13,9 @@ import type { CustomerFormat, CustomerLocaleFile, CustomerTexts } from "./types"
 /** Marks the English wording as a draft; a change to the wording is a new version. */
 export const EN_TEXTS_VERSION = "en-draft-2";
 
+// CNS-09 / CNS-10: the channels of the unsubscribe and preferences pages
+const EN_CHANNELS: Record<string, string> = { email: "email", sms: "SMS", whatsapp: "WhatsApp" };
+
 const EN_DOCUMENT_TYPES: Record<string, string> = {
   tax_invoice: "Tax invoice",
   tax_invoice_receipt: "Tax invoice/receipt",
@@ -400,6 +403,37 @@ const texts: CustomerTexts = {
     changeFailed: "Something went wrong. Please try again in a moment.",
     change: "Move the meeting to this time",
     changeNote: "The earlier meeting will be cancelled, and the business will be told.",
+  },
+  prefs: {
+    title: "Mailing preferences",
+    unsubscribeTitle: "Unsubscribe from the mailing list",
+    intro: "Here you choose whether to get marketing messages from us on this channel. Service messages, such as a meeting reminder, keep coming.",
+    removeAll: "Unsubscribe from all channels",
+    removeAllLine: "Stops our marketing messages on every channel.",
+    removedAll: "You were unsubscribed from all channels.",
+    saved: "The changes were saved.",
+    refused: "This channel cannot be turned back on here. You can contact the business.",
+    unsubscribeOnly:
+      "This link can only stop the messages. To subscribe again, use the link in the latest message you got from us, or contact the business.",
+    unsubscribeIntro: (channel) => `Stop getting marketing messages from us by ${EN_CHANNELS[channel]}?`,
+    unsubscribeNote: "Service messages, such as a meeting reminder, keep coming.",
+    unsubscribeButton: "Yes, unsubscribe me",
+    unsubscribed: "You were unsubscribed from the mailing list.",
+    unsubscribedLine: "We will not send you more marketing messages on this channel. Service messages, such as a meeting reminder, keep coming.",
+    morePreferences: "More preferences",
+    draft: "The wording on this page is a draft.",
+    channelLine: (channel) => `Marketing messages by ${EN_CHANNELS[channel]}`,
+    states: { in: "Getting messages", out: "Not getting messages", unknown: "Not chosen" },
+    save: "Save",
+    saving: "Saving…",
+    removing: "Unsubscribing…",
+    notFound: "The link is not available. For a new link, contact the business that sent it.",
+    notConfigured: "The page is not available right now.",
+    replies: {
+      not_found: "The link is not available. For a new link, contact the business that sent it.",
+      rate_limited: "Too many tries in a short time. Please try again in a few minutes.",
+      failed: "Something went wrong. Please try again in a moment.",
+    },
   },
   legal: {
     draftLabel: "Translation (draft):",

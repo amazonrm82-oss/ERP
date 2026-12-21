@@ -164,7 +164,8 @@ describe("consent preferences link (CNS-09, CNS-10)", () => {
     const lead = await insertLead(owner.id, org, { full_name: "שרה כהן", email: "sara@example.test", phone: "052-3330002" });
     const token = await mint(owner.id, org, "lead", lead, "email");
     const page = await read(token);
-    expect(Object.keys(page).sort()).toEqual(["brand", "built_with", "business", "channel", "channels", "full", "unsubscribe_only"]);
+    // HEB-07 (_prefs_pages_locale.sql) adds the customer's language ('he' | 'en'), nothing about the person (test 499)
+    expect(Object.keys(page).sort()).toEqual(["brand", "built_with", "business", "channel", "channels", "full", "locale", "unsubscribe_only"]);
     expect(page.business).toBe("עסק העדפות");
     expect(page.channel).toBe("email");
     expect(page.full).toBe(true);

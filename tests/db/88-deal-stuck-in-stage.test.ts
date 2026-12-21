@@ -502,6 +502,8 @@ const RERUN = [
   migrationFile("_recurring_charge_company_payer.sql"),
   // owner (804) ב, (805) ב redefine the ad report last (cost per platform) and the shared snapshot's cost keys
   migrationFile("_ad_report_platform_costs.sql"),
+  // HEB-07's follow-up redefines public.consent_preferences_public() of _staff_preference_link.sql last (the customer's language)
+  migrationFile("_prefs_pages_locale.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
