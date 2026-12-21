@@ -1608,8 +1608,8 @@ and build this CRM here instead. The old code is preserved on the branch
   calls use their own session (`recurring_charge_setup_begin|set_enabled|close|stop|page_link`). pg_cron
   `crm-recurring-charge-upkeep` (`app.run_recurring_charge_upkeep`) ends charges whose job died or stalled and, SUB-09, sends the
   commitment-end, yearly-renewal and card-expiry notices (`org_document_settings.recurring_notice_days`, default 30).
-  Weekly review 2026-12-21 (migrations 021571-021575, applied by the courier and md5 checked 21 December 2026, and 021576, waiting to be pasted by
-  hand by the owner; an independent review): RVW-214 a person's erasure also erases the audit entries of their billings' saved card
+  Weekly review 2026-12-21 (migrations 021571-021575, applied by the courier and md5 checked 21 December 2026, and 021576, pasted by
+  hand by the owner, md5 checked 21 December 2026; an independent review): RVW-214 a person's erasure also erases the audit entries of their billings' saved card
   and charges (`app.audit_erase_core`, last redefined in 021571; the person export carries `recurring_charge_methods`); RVW-216 the
   hosted card page is offered only 14 days (`app.recurring_charge_page_link_of`, `app.recurring_charge_page_days`) and older pending or
   page_ready setups end `expired` (`app.recurring_charge_setups_expire`); RVW-217 `ad_event_mappings_delete` needs a writable business,
