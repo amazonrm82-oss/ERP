@@ -17,7 +17,7 @@
 -- 'cancelled'; every other line is 021279's (two exact one-place replacements).
 -- No destructive statement, no escaped code point; every statement is safe to run twice.
 
--- app.jobs.scheduled_at is added by 021550 (the composer reads it); safe to run again here
+-- app.jobs.scheduled_at is added by 021553 (the composer reads it); safe to run again here
 alter table app.jobs add column if not exists scheduled_at timestamptz;
 
 -- The time rule, the one place it is judged: after now, on a 5-minute mark (whole minute), no later than the end of the

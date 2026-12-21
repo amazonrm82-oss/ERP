@@ -20,7 +20,7 @@ describe("EML-06: the person's signature", () => {
   });
 
   it("is the composer's mark (chr(1) mexuz-signature chr(1))", () => {
-    const migration = readFileSync(fileURLToPath(new URL("../../supabase/migrations/20261006021550_email_signature.sql", import.meta.url)), "utf8");
+    const migration = readFileSync(fileURLToPath(new URL("../../supabase/migrations/20261006021553_email_signature.sql", import.meta.url)), "utf8");
     expect(migration).toContain("v_sig_mark constant text := chr(1) || 'mexuz-signature' || chr(1);");
     expect(SIGNATURE_MARK).toBe(`${String.fromCharCode(1)}mexuz-signature${String.fromCharCode(1)}`);
   });

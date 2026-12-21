@@ -32,7 +32,7 @@ describe("EML-06: a card email at a chosen time", () => {
     expect(scheduleSendProblem(scheduleSendIso(addDays("2026-12-21", 30), "23:55", ZONE), NOW, ZONE)).toBeNull();
     expect(scheduleSendProblem(scheduleSendIso(addDays("2026-12-21", 31), "00:00", ZONE), NOW, ZONE)).toMatch(/30 יום/);
     expect(scheduleSendProblem(null, NOW, ZONE)).toMatch(/יום ושעה/);
-    const migration = readFileSync(fileURLToPath(new URL("../../supabase/migrations/20261006021551_email_scheduled_send.sql", import.meta.url)), "utf8");
+    const migration = readFileSync(fileURLToPath(new URL("../../supabase/migrations/20261006021554_email_scheduled_send.sql", import.meta.url)), "utf8");
     expect(migration).toMatch(/extract\(minute from p_send_at\)::integer % 5 = 0/);
     expect(migration).toMatch(/::date \+ 30/);
   });

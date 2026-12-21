@@ -1,7 +1,7 @@
 // EML-06: the sending person's own signature (profiles.signature) at the end of an email they send from the system. The
 // database appends it (app.email_compose_core, migration email_signature); this is the same cleaning, for the preview the
 // card's send window shows. Kept equal to app.email_signature_text by the shared fixture
-// tests/unit/fixtures/email-signatures.json (unit test and database test 500).
+// tests/unit/fixtures/email-signatures.json (unit test and database test 501).
 
 /** = app.email_signature_text: plain text, at most 500 characters, no control, direction or zero-width character. */
 export const EMAIL_SIGNATURE_MAX = 500;

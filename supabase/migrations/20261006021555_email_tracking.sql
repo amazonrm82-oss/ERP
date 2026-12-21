@@ -21,6 +21,9 @@
 --   them), with the click's stored target. The answer gains `tracking` {open: <site>/api/email/o/<token>, links:
 --   {<url>: <site>/api/email/c/<token>}}; the worker puts the pixel in the HTML part only and the redirect as the href of that
 --   link only (the text part keeps the link itself).
+--   Dormant clicks (delta review, finding 1): a card email is never a review request (people cannot make a review_request
+--   template, and its link field is filled only for that type), so today no click token is ever made and `clicks` stays 0.
+--   Clicks are counted only once review requests, or another allow-listed link, are tracked; the click route waits for that.
 -- * Counting: public.email_track(token, kind, ip_hash) (service_role only), called by the two public routes
 --   (src/features/email-tracking/public-server.ts): looks the token up (its kind, a live business; a click also not while the
 --   platform's outside-link switch app.qr_external_off holds the business), then limits it: 60 a token and 300 a sender
@@ -33,11 +36,13 @@
 --   (accepted; an "open" is a hint, not proof).
 --   Accepted (review L1): the open route answers the same GIF for an unknown token, so a flood of made-up tokens is not
 --   refused by a per-token or per-sender limit (it reads one row by its hash and writes nothing).
--- * Reading: public.record_email_queue (021551's body plus the counts; the card's list, readers of the record only) and,
+-- * Reading: public.record_email_queue (021554's body plus the counts; the card's list, readers of the record only) and,
 --   for PRV-02's person export, public.email_tracking_of_person (owners/admins: the counts of the person's emails, never a
 --   token or target).
+-- * Merges (delta review, finding 2, accepted): the counts follow the lead or contact by cascade, so a merge drops the
+--   duplicate's tokens and counts with the duplicate; the kept record keeps only its own.
 -- * Removal: app.run_email_tracking_purge (pg_cron crm-email-tracking-purge, 01:13 UTC) calls the hand-pasted
---   app.email_tracking_purge_rows (021553: tokens, counts and sender windows 13 months after the email); a no-op until pasted.
+--   app.email_tracking_purge_rows (021556: tokens, counts and sender windows 13 months after the email); a no-op until pasted.
 -- No destructive statement, no escaped code point; every statement is safe to run twice.
 
 alter table public.org_message_settings add column if not exists email_tracking boolean not null default false;
@@ -294,7 +299,7 @@ $$;
 revoke all on function public.email_tracking_of_person(uuid, uuid[], uuid[]) from public, anon;
 grant execute on function public.email_tracking_of_person(uuid, uuid[], uuid[]) to authenticated;
 
--- Removal: the hand-pasted app.email_tracking_purge_rows (021553) removes the rows; this runner is a no-op until it exists
+-- Removal: the hand-pasted app.email_tracking_purge_rows (021556) removes the rows; this runner is a no-op until it exists
 create or replace function app.run_email_tracking_purge() returns integer
 language plpgsql volatile security definer
 set search_path = ''
@@ -369,7 +374,7 @@ grant execute on function public.email_job_compose(uuid, uuid, text) to service_
 alter function public.email_job_compose(uuid, uuid, text) set statement_timeout = '60s';
 
 -- ----------------------------------------------------------------------------
--- public.record_email_queue: 021551's body plus the open and click counts
+-- public.record_email_queue: 021554's body plus the open and click counts
 -- ----------------------------------------------------------------------------
 create or replace function public.record_email_queue(p_org uuid, p_kind text, p_record uuid)
 returns jsonb

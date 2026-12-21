@@ -2,7 +2,7 @@
 -- EML-06 part three: removing old open and click counts (PASTED BY HAND in the SQL Editor)
 -- =============================================================================
 -- The connector stops on a statement that deletes, so this one function is its own file, pasted by the owner
--- (CLAUDE.md, Migrations). Until it exists, app.run_email_tracking_purge (021552, pg_cron crm-email-tracking-purge) does
+-- (CLAUDE.md, Migrations). Until it exists, app.run_email_tracking_purge (021555, pg_cron crm-email-tracking-purge) does
 -- nothing. Review M3: tokens and counts are kept 13 months after the email, then removed in bounded batches (oldest first,
 -- skip locked, at most p_limit rows of each table a call); a sender window older than a day is removed too (it only ever
 -- holds a bucket number and a count). Answers the number of rows removed. Safe to run twice.
