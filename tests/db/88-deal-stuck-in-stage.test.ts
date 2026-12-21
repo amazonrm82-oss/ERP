@@ -519,6 +519,10 @@ const RERUN = [
   // owners (806)-(808) redefine the job payloads, the reply's forward and the inbound email webhook last
   migrationFile("_email_forward_answers.sql"),
   migrationFile("_email_forward_answers_validate.sql"),
+  // owners (809)-(812), (814) ב: the plan key email_tracking, the BCC entries' attachment lines and never a viewer, last
+  migrationFile("_email_tracking_plan.sql"),
+  migrationFile("_email_bcc_attachment_lines.sql"),
+  migrationFile("_email_forward_viewer.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

@@ -28,7 +28,10 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.email_reply_forward_send(p_org uuid, p_message uuid, p_job uuid, p_token_sha256 text, p_lead uuid, p_contact uuid, p_subject text, p_body text, p_verified boolean, p_reply_to text)":
     // delta review (was aa984636…): the cap of 10 bounds the distinct REPLIES to one sent email a business day (reply_id),
     // under one lock per business and sent email; past it every person the reply would reach is counted `capped`
-    "a73daa6183adcccb3e66c90bf47c115c",
+    // owner (814) ב (_email_forward_viewer.sql, 021563; was a73daa61…): 021559's body; the token's person only while an active
+    // NON-viewer who reads the record (else 806's order), and the people queued for a stored reply written on
+    // email_messages.forwarded_to
+    "aad5c8a37c0668f315c3d7dc7ca46767",
   "app.email_reply_forward_open(p_org uuid)": "724a127750467442d7d1f69cfbe5813a",
   "app.email_reply_forward_admins_max()": "0a8978b19b6113bc26d277682bf0cb33",
   "app.email_reply_forward_empty(p_forward uuid)": "7c996b6c1f509f5b24c24b5a015d1fcd",
@@ -36,7 +39,8 @@ const REVIEWED_MD5: Record<string, string> = {
   // 021559 (was 08d1230b…): the forward row found by forward_id (or 021548's message_id); a business that cannot write is
   // served while app.email_reply_forward_open holds; a reply that was not stored read from the row; answers stored, reply_to
   // (a plain address only) and the person's active bcc- local part; a final refusal empties the row's text
-  "public.email_forward_compose(p_job uuid, p_lease uuid)": "aca180d412fef4494e011762c3f1cd25",
+  // owner (814) ב (021563; was aca180d4…): the person judged again as an active NON-viewer; nothing else changed
+  "public.email_forward_compose(p_job uuid, p_lease uuid)": "fcd5408c5a45ec8914e7305e9cb875ea",
   // _inbound_email_attachments.sql (021557, owner (784) א): 021548's body plus the first BCC entry kept and one call of
   // app.email_attachments_note after the email is stored (`uploads` answered when not empty); test 502 pins the new functions.
   // 021559 (was 7bbbc372…): (807) ב a reply to a business that cannot write but exists and is not cancelled is forwarded,
@@ -45,7 +49,9 @@ const REVIEWED_MD5: Record<string, string> = {
   // `forward_none`); the send's first cap counts one reply's forwards; the upkeep also empties rows older than 7 days;
   // app.email_attachments_note takes the sender's verdict (the lower unproven byte cap)
   // delta review (was 455be4fd…): a leads- email is never proven for the byte caps; a reply keeps the raw DMARC verdict
-  "public.email_inbound(p_provider text, p_local_part text, p_email jsonb, p_sender_aligned boolean)": "96bc29acbccad1e9e145a1c2c211e976",
+  // owner (811) א (_email_bcc_attachment_lines.sql, 021562; was 96bc29ac…): 021559's body; the first BCC entry's record is
+  // remembered and every other entry of an email with attachments names it in `attachments_on`; nothing else changed
+  "public.email_inbound(p_provider text, p_local_part text, p_email jsonb, p_sender_aligned boolean)": "bc02a0d94debd129541913868b717240",
 };
 
 /**
@@ -193,6 +199,33 @@ describe("email replies forwarded to the person (owner (783) א)", () => {
     expect(await inbound(third.local, { id: mid(), from: { address: "quiet@cust.example" }, text: "היי" })).toEqual({ status: "stored" });
     expect((await forwardJobs(org)).slice(before).map((j) => j.payload.user_id)).toEqual([owner.id]);
     expect(await asAdmin((q) => count(q, "select 1 from public.email_messages where lead_id = $1 and body = 'היי'", [quiet]))).toBe(1);
+  });
+
+  it("(814) ב: a viewer sender never gets the reply; it goes by 806's order, and the stored email names the people", async () => {
+    const lead = await insertLead(owner.id, org, { full_name: "נועה", email: "noa814@cust.example", owner_id: member.id });
+    const { local } = await sent(org, lead, viewer.id);
+    const before = (await forwardJobs(org)).length;
+    expect(await inbound(local, { id: mid(), from: { address: "noa814@cust.example" }, text: "תשובה" })).toEqual({ status: "stored" });
+    const jobs = (await forwardJobs(org)).slice(before);
+    expect(jobs.map((j) => j.payload.user_id)).toEqual([member.id]);
+    expect(await asAdmin(async (q) => (await q<{ f: string[] }>("select forwarded_to as f from public.email_messages where lead_id = $1", [lead])).rows[0].f)).toEqual([member.id]);
+    // a member turned viewer after the queueing is refused at compose
+    // the viewer made a member for a while: the reply is queued to them, then they are a viewer again at compose
+    const setRole = (role: string, seat: string) =>
+      asAdmin((q) => q("update public.memberships set role = $3::membership_role, seat_type = $4::seat_type where organization_id = $1 and user_id = $2", [org, viewer.id, role, seat]));
+    await setRole("member", "full");
+    const reader = viewer;
+    const lead2 = await insertLead(owner.id, org, { full_name: "גל", email: "gal814@cust.example", owner_id: owner.id });
+    const second = await sent(org, lead2, reader.id);
+    expect(await inbound(second.local, { id: mid(), from: { address: "gal814@cust.example" }, text: "שוב" })).toEqual({ status: "stored" });
+    const job = await claim((await forwardJobs(org)).at(-1)!.id);
+    await setRole("viewer", "view");
+    expect(job).toBeDefined();
+    expect((await forwardJobs(org)).at(-1)?.payload.user_id).toBe(reader.id);
+    expect(await compose(job)).toEqual({ refused: "person_gone" });
+    // the column is read by whoever reads the email; no client writes it
+    expect(await asUser(owner.id, async (q) => (await q<{ f: string[] }>("select forwarded_to as f from public.email_messages where lead_id = $1", [lead])).rows[0].f)).toEqual([member.id]);
+    expect((await pgError(asUser(owner.id, (q) => q("update public.email_messages set forwarded_to = '{}' where lead_id = $1", [lead])))).code).toBe("42501");
   });
 
   it("no worker asked for the kind: counted, nothing queued; a reply that cannot be attached stays dropped and counted", async () => {

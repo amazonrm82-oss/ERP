@@ -3797,6 +3797,8 @@ export type EmailMessageRow = {
   attachment_file_ids: string[];
   // owner (784) א: the ones not kept, by code (server only)
   attachments_not_stored: Json;
+  // owner (814) ב: the people a stored reply was forwarded to (server only)
+  forwarded_to: string[];
   // the provider proved the From address (DMARC-aligned); server only
   sender_verified: boolean;
   occurred_at: string;

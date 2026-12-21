@@ -1,7 +1,7 @@
 // Plan keys, prices and states (owner's pricing of 13 October 2026; it replaces the
 // temporary "everything open, high values" defaults). Mirrors migrations plan_pricing
 // (the seed), plan_trial_built_with (the changes of the owner's later decisions) and
-// plan_review_fixes, lead_distribution_plan, campaign_costs_plan, punch_cards_plan, meta_leads_plan, meeting_customer_reminders, document_templates, sms_b_send, review_requests, business_page, free_plan_quotes, recurring_billing, prefill_forms, sms_packs, validation_rules, computed_fields, branches, automation_chaining, approvals, record_shares, api_keys, public_api, whatsapp_inbound, ad_platforms and recurring_auto_charge (the latest app.plan_key_defaults(): recurring_auto_charge): PLAN_VALUES = the seed with
+// plan_review_fixes, lead_distribution_plan, campaign_costs_plan, punch_cards_plan, meta_leads_plan, meeting_customer_reminders, document_templates, sms_b_send, review_requests, business_page, free_plan_quotes, recurring_billing, prefill_forms, sms_packs, validation_rules, computed_fields, branches, automation_chaining, approvals, record_shares, api_keys, public_api, whatsapp_inbound, ad_platforms, recurring_auto_charge and email_tracking_plan (the latest app.plan_key_defaults(): email_tracking_plan): PLAN_VALUES = the seed with
 // those changes, PLAN_KEY_FALLBACK = the latest app.plan_key_defaults().
 // tests/unit/plan-keys.test.ts reads the migrations and compares; keep them in step.
 //
@@ -105,6 +105,8 @@ const FEATURES: Record<string, Record<SoldPlan, boolean>> = {
   whatsapp_inbox: BASIC_UP,
   // CAP-14 / EML-03 / EML-04 (owner (524) ב, migration inbound_email): inbound email, from Basic up (as whatsapp_inbox)
   email_inbound: BASIC_UP,
+  // EML-06 (owner, 21 December 2026, answer (810) ב): open counts of customer emails, basic and up
+  email_tracking: BASIC_UP,
   // ADS-02 .. ADS-06 (owner (527) ב, migration ad_platforms): pro and up
   ad_platforms: PRO_UP,
   goals: ALL, // one goal for the business
@@ -261,6 +263,8 @@ const WAVE2_FEATURE_LIST = [
   "ad_platforms",
   // SUB-06 (migration recurring_auto_charge)
   "recurring_auto_charge",
+  // EML-06, owner (810) ב (migration email_tracking_plan)
+  "email_tracking",
 ] as const;
 const WAVE2_LIMIT_LIST = [
   "max_products", "max_price_lists", "max_quote_templates", "max_booking_pages", "max_booking_pages_per_user",

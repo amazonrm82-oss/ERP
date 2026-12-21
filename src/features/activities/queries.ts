@@ -5,9 +5,10 @@ import { getUserNames } from "@/features/shell/queries";
 import { DEFAULT_TERMS, type OrgTerms } from "@/features/terminology/terms";
 import type { Json } from "@/lib/database.types";
 import { must, errorCode } from "@/lib/db-read";
-import { RECORD_TYPES } from "@/lib/record-types";
+import { RECORD_TYPES, recordPage } from "@/lib/record-types";
 import { createClient } from "@/lib/supabase/server";
 
+import { BCC_FILES_ELSEWHERE_LINK, bccAttachmentsEntryId, bccEntryAttachmentLines, isBccEmailEntry } from "@/features/inbound-email/bcc-entry";
 import { isWhatsappImport } from "@/features/whatsapp/chat-import";
 
 import { moneyEntryKind, moneyEntryLabel } from "./money-entries";
@@ -150,7 +151,17 @@ export async function getTimeline(
         .filter((id): id is string => id !== null),
     ),
   ];
-  const [statuses, stages, authors, quotes] = await Promise.all([
+  // EML-03, owner (811) א: the first entries other BCC entries point at, read with the user's session (an entry the user
+  // cannot read, so its record, gets the line without a link)
+  const bccFirstIds = [
+    ...new Set(
+      activities
+        .filter((a) => isBccEmailEntry(a.type, a.metadata))
+        .map((a) => bccAttachmentsEntryId(a.metadata))
+        .filter((id): id is string => id !== null),
+    ),
+  ].slice(0, 200);
+  const [statuses, stages, authors, quotes, bccFirst, bccFirstFiles] = await Promise.all([
     needsStatuses
       ? supabase.from("lead_statuses").select("id, name").eq("organization_id", orgId)
       : Promise.resolve({ data: [] as Array<{ id: string; name: string }> }),
@@ -165,7 +176,21 @@ export async function getTimeline(
     quoteIds.length > 0
       ? supabase.from("quotes").select("id, title").eq("organization_id", orgId).in("id", quoteIds)
       : Promise.resolve({ data: [] as Array<{ id: string; title: string }>, error: null }),
+    bccFirstIds.length > 0
+      ? supabase.from("activities").select("id, lead_id, contact_id").eq("organization_id", orgId).in("id", bccFirstIds)
+      : Promise.resolve({ data: [] as Array<{ id: string; lead_id: string | null; contact_id: string | null }>, error: null }),
+    // review (low): the line is drawn only when the first entry really holds files the user reads
+    bccFirstIds.length > 0
+      ? supabase.from("files").select("activity_id").eq("organization_id", orgId).in("activity_id", bccFirstIds).is("unconfirmed_since", null)
+      : Promise.resolve({ data: [] as Array<{ activity_id: string | null }>, error: null }),
   ]);
+  const bccWithFiles = new Set(must(bccFirstFiles, "timeline bcc first entry files").flatMap((row) => (row.activity_id ? [row.activity_id] : [])));
+  const bccFirstRecords = new Map(
+    must(bccFirst, "timeline bcc first entries").map((row) => [
+      row.id,
+      row.lead_id ? recordPage("lead", orgId, row.lead_id) : row.contact_id ? recordPage("contact", orgId, row.contact_id) : null,
+    ]),
+  );
   const quoteTitles = new Map(must(quotes, "timeline quotes").map((row) => [row.id, row.title]));
   const statusNames = new Map((statuses.data ?? []).map((row) => [row.id, row.name]));
   const stageNames = new Map((stages.data ?? []).map((row) => [row.id, row.name]));
@@ -246,6 +271,10 @@ export async function getTimeline(
     } else if (activity.type === "conversion") {
       text = conversionText(terms);
       isUserContent = false;
+    } else if (isBccEmailEntry(activity.type, activity.metadata)) {
+      // EML-03, owner (812) ב: why attachments were not kept; (811) א: the kept ones are on the first entry's record
+      const lines = bccEntryAttachmentLines(activity.metadata, bccWithFiles.has(bccAttachmentsEntryId(activity.metadata) ?? ""));
+      if (lines.length > 0) text = [text, lines.join("\n")].filter(Boolean).join("\n\n");
     }
 
     // TASK-08: a logged entry is named by the business's type (its own, else the default of its kind)
@@ -286,7 +315,11 @@ export async function getTimeline(
       chatImport: isWhatsappImport(activity.type, metaString(activity.metadata, "kind")),
       shareNote: activity.type === "share_note",
       link:
-        activity.type === "system" && metaString(activity.metadata, "kind") === "signature_fields_kept"
+        isBccEmailEntry(activity.type, activity.metadata) &&
+        bccWithFiles.has(bccAttachmentsEntryId(activity.metadata) ?? "") &&
+        bccFirstRecords.get(bccAttachmentsEntryId(activity.metadata) ?? "")
+          ? { href: bccFirstRecords.get(bccAttachmentsEntryId(activity.metadata) ?? "") as string, label: BCC_FILES_ELSEWHERE_LINK }
+          : activity.type === "system" && metaString(activity.metadata, "kind") === "signature_fields_kept"
           ? signedDocumentLink(orgId, metaString(activity.metadata, "document_record_type"), metaString(activity.metadata, "document_record_id"), metaString(activity.metadata, "signature_document_id"))
           : activity.type === "system" && metaString(activity.metadata, "kind") === "whatsapp_previous_lead"
             ? previousLeadLink(orgId, terms, metaString(activity.metadata, "previous_lead_id"))

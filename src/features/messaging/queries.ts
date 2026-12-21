@@ -2,6 +2,7 @@ import "server-only";
 
 import type { TimelineItem } from "@/features/activities/queries";
 import type { TimelineFilterKey, TimelineSubject } from "@/features/activities/schema";
+import { getUserNames } from "@/features/shell/queries";
 import { must } from "@/lib/db-read";
 import { createClient } from "@/lib/supabase/server";
 
@@ -65,11 +66,13 @@ export async function messageTimelineItems(orgId: string, subject: TimelineSubje
     const texts = must(
       await supabase
         .from("email_messages")
-        .select("message_id, subject, body, attachment_count, sender_verified, attachment_file_ids, attachments_not_stored")
+        .select("message_id, subject, body, attachment_count, sender_verified, attachment_file_ids, attachments_not_stored, forwarded_to")
         .eq("organization_id", orgId)
         .in("message_id", emailIds),
       "timeline email texts",
     );
+    // owner (814) ב: the staff a stored reply was forwarded to, by name
+    const forwardNames = await getUserNames(texts.flatMap((t) => t.forwarded_to ?? []).slice(0, 200));
     // owner (784) א: the kept attachments that still exist (a removed file is left out), read with the same session
     const fileIds = [...new Set(texts.flatMap((t) => t.attachment_file_ids ?? []))].slice(0, 500);
     const files = new Map<string, { id: string; name: string; mimeType: string; sizeBytes: number; versions: number }>();
@@ -97,6 +100,7 @@ export async function messageTimelineItems(orgId: string, subject: TimelineSubje
         senderVerified: t.sender_verified,
         storedFiles: kept.length,
         notStored: notStoredCounts(t.attachments_not_stored),
+        forwardedTo: (t.forwarded_to ?? []).flatMap((id) => (forwardNames.has(id) ? [forwardNames.get(id)!] : [])),
       });
     }
   }
