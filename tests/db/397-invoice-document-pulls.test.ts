@@ -26,7 +26,8 @@ const REVIEWED_MD5: Record<string, string> = {
   // review item 1, owner (472) ג: 021105's body; an imported document is judged with no due date and answers no balance
   "app.document_pay_rows": "269f3240415929f86cf1ed1ac662f52b",
   // review item 1, owner (472) ג: 021154's body; an imported line is listed, marked, and moves no figure
-  "public.customer_ledger": "1f92b7ca877cc713da4f1315b4be6103",
+  // 21 December 2026 (RVW-191 follow-up, 021586): only `set jit = off` added, body unchanged (rechecked)
+  "public.customer_ledger": "8e21bfa5425bbd81fbb576ffca5ccbca",
   // review item 1, owner (472) ג: 021154's body; an imported row is listed, marked, out of the totals (test 275 pins statement_public)
   "public.statement_staff_view": "dd4b7995517cfb75de76f003af2eadcd",
   "app.contacts_invoice_inbox_clear": "028476e35b254a0d83d3b81d9a3fc529",
