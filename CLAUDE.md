@@ -868,8 +868,8 @@ and build this CRM here instead. The old code is preserved on the branch
    contacts.email, CON-01 further emails) the person may READ and EDIT (`app.email_bcc_edit_ok`: `app.user_can_read_record` or a
    live share, the edit rule for a named person or a live edit share, shares only while the plan holds `record_sharing`, and the
    PRM-03 view and edit scopes), at most 20. `reply+<hex>` (EML-04): a token of one sent email job (SHA-256 only in
-   `app.email_reply_tokens`, minted by `public.email_reply_token_issue` on the job's live lease; nothing puts it in Reply-To yet,
-   owner (8) ב; (783) א's Reply-To change is a follow-up), honoured 180 days (`app.email_reply_token_lifetime`); the reply is stored on
+   `app.email_reply_tokens`, minted on the job's live lease; since 021548 the email composer mints it and the worker puts it in
+   Reply-To, below), honoured 180 days (`app.email_reply_token_lifetime`); the reply is stored on
    the record of the job's message row as an inbound `public.messages` row with its subject and text in `public.email_messages` (read
    like messages, no client writes, not audited, `sender_verified` server-only and shown as "שולח לא מאומת"; conversion and merge move
    it). A provider message id is taken once per business, provider and address (`app.email_inbound_seen`), and a message already kept
@@ -881,6 +881,28 @@ and build this CRM here instead. The old code is preserved on the branch
    (`app.run_email_inbound_purge`, a no-op until pasted). `app.guard_form`, `app.plan_key_defaults` and `public.plans_public` (test
    344's pin) were last redefined in 021515. Test 491. In the eslint allow-list. The advisor's findings on the app tables and on
    `email_bcc_address`, `email_intake_address` and `email_intake_address_set` are expected.
+   In use (EML-04 Reply-To and forward, owner 16 December 2026, answer (783) א, which replaces (8) ב for the Reply-To; migrations
+   021548 and 021549 (validates `email_reply_tokens_forward_user_fk`, `email_reply_tokens_deal_fk`), applied by the courier and md5
+   checked (11 functions) 21 December 2026; an independent review and a delta review): `public.email_job_compose` (test 367's pin
+   changed, reviewed) mints, once per job and lease, a `reply+<hex>` token (`app.email_reply_token_mint`, `on conflict do nothing`;
+   `public.email_reply_token_issue` answers `refused:lease` instead of overwriting) and answers `reply_local_part`; the worker sets
+   Reply-To to `reply+<token>@INBOUND_EMAIL_DOMAIN` only while `inboundEmailReady()`, else to the person as before. The token row keeps,
+   server-only, `forward_user_id` (the job's `reply_to_user_id`, else the one active member whose sign-in address is the reply-to
+   address) and the deal. `public.email_inbound` (last redefined in 021548; still refused for a business that cannot write, owner
+   question 807) stores the reply as before and queues, through `app.email_reply_forward_queue` (given the answered token's SHA-256),
+   one OPS-04 job of the new kind `email.forward` (payload exactly `{message_id, user_id}`) to `forward_user_id` while
+   `app.email_forward_reads` holds (an active non-viewer who reads the record, the PRM-03 custom-role view scope by
+   `app.user_role_scope_covers`), else to the deal's, else the record's owner under the same rule, else nobody (question 806); at most
+   10 forwards per sent email and 50 per person a business day (`app.email_reply_forward_limits`, under an advisory lock; the rest
+   counted `capped` in `app.email_reply_forward_days`; a rare overrun across concurrent recipients accepted); one row per message in
+   `app.email_reply_forwards`. The OPS-04 worker (same route and secret) calls with the service key only
+   `public.email_forward_compose()` (service_role, the live lease: re-checks the job, the open business, the stored reply, the record
+   still live and the person still an active member who reads it, a plain address; answers `{to, business_name, record_kind,
+   record_id, record_name, subject, text, sender_verified}` or `{refused}`) and sends the fixed DRAFT text `forward-draft-1` (`src/features/inbound-email/forward-email.ts`; from the
+   business name `<RESEND_FROM>`, no reply-to, question 808). `app.job_kinds` and `app.job_payload_ok` were last redefined in 021548
+   (pins in tests 284, 381, 387, 397); test 497. Follow-ups: the two forward tables are never purged (a hand-pasted delete); drops are
+   not logged to `app.platform_log`; no setting to switch forwards off; in sensitive mode a forward writes no `record_views`. The
+   advisor's findings on `app.email_reply_forwards` and `app.email_reply_forward_days` are expected.
    In use (CAP-11, owner 4 and 8 November 2026, answers (126) א, (143)-(148); migrations 021179-021182; four independent reviews):
    the Meta Lead Ads webhook (`src/features/meta-leads/webhook-server.ts`, route `/api/meta/leads`: GET answers only Meta's
    challenge against `META_VERIFY_TOKEN`; POST is refused before the database, without logging the body, unless its
@@ -2644,7 +2666,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   its 020985 answer). Blocklist removal reasons are now added_by_mistake | person_consented | other | resubscribed | superseded (the
   last two server-only; the menu offers `BLOCKLIST_PERSON_REMOVED_REASONS`). `app.consent_state_of`, `app.consent_prepare`,
   `app.consent_service_blocked`, `app.consent_blocklist_backfill`, `public.consent_blocklist_remove`, `public.consent_blocklist_add_noted`
-  and `public.sms_inbound_optout` were last redefined in 021210; `app.consent_register_walk` (now a wrapper over `app.consent_register_walk_full`: a later change to the walk goes there), `app.consent_prepare`, `app.consent_preference_channels`, `app.consent_preference_withdraw`, `public.consent_preferences_public` were last redefined in 021221, and `app.consent_register_walk_full`, `app.consent_prepare`, `app.consent_preference_channels` and `public.consent_preferences_submit` in 021222; tests 64 and 88 end with `_staff_link_first_grant.sql`. The stored
+  and `public.sms_inbound_optout` were last redefined in 021210; `app.consent_register_walk` (now a wrapper over `app.consent_register_walk_full`: a later change to the walk goes there), `app.consent_prepare`, `app.consent_preference_channels`, `app.consent_preference_withdraw`, `public.consent_preferences_public` were last redefined in 021221, and `app.consent_register_walk_full`, `app.consent_prepare`, `app.consent_preference_channels` and `public.consent_preferences_submit` in 021222; since 021547 (HEB-07; an independent review; applied by the courier and md5 checked 21 December 2026) `app.consent_preference_links.customer_locale` keeps the customer's language like the other link tables (021466's triggers `consent_preference_links_keep_locale`, `contacts_|leads_zz_preference_links_locale`; old links not filled, they read Hebrew until refreshed) and `public.consent_preferences_public` (last redefined there) answers `locale` through `app.customer_locale_kept`, so the unsubscribe and preferences pages render in English for an English customer; tests 64 and 88 end with `_staff_link_first_grant.sql`. The stored
   token hashes are one more set of HMACs the `consent_hash_key` replacement procedure must recompute.
 - Awaiting double opt-in (CAP-07 follow-up, migration 020975; owner 26 October 2026, answer 3): a public-form tick on a locked address
   (opt-out, erasure block, blocklist) writes `consents.state = 'awaiting_confirmation'` (source 'form' only, `consents_awaiting_form`;
@@ -3894,8 +3916,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `app.sms_compose_core` (test 367 / 352 pins changed, reviewed) differ only for an English template: values in English
   (`app.message_values_english`) and the marketing envelope `app.marketing_prefix_en` ("פרסומת | Advertisement: ", never doubled; the
   word פרסומת is always kept, owner question 668; = `marketingEnvelope()` locale 'en', fixture `marketing-envelope.json`). The language
-  is judged when the message is queued (accepted). Follow-ups: English link previews (English PDFs built, (681) ב), card previews by locale, English
-  unsubscribe and preferences pages, a TS mirror of `message_values_english`. The advisor's finding on `app.english_template_seeds` is
+  is judged when the message is queued (accepted). Follow-ups: English link previews (English PDFs built, (681) ב), card previews by locale, a TS mirror of `message_values_english`. The advisor's finding on `app.english_template_seeds` is
   expected.
   Owner answers 672-679 and 685-688 (10 December 2026; migrations 021466-021468, applied by the lead in statement-boundary parts and
   md5 checked (37 functions) 10 December 2026; an independent review and delta reviews). (675) ב: each link table (quote, order,
