@@ -1320,6 +1320,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_recurring_card_erase.sql",
       "_recurring_page_expiry.sql",
       "_review_1221_schema_edges.sql",
+      // RVW-189 / owner (816) ג redefines app.run_webhooks() (the notices step after the drain) last
+      "_webhook_drops.sql",
       // RVW-190 redefines app.seed_english_notice_templates() of _customer_locale_templates.sql last (seeded as the server)
       "_english_seed_server.sql",
     ].map((suffix) => {

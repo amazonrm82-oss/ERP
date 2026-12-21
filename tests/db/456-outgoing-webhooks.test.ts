@@ -41,13 +41,16 @@ type Job = { id: string; lease: string; kind: string; organization_id: string; p
 // 16 December 2026, AUT-09 (owner (779) א; lane worker, independent review pending): claim (also answers the delivery's
 // automation_id and run_id, and cancels an automation.step delivery whose rule or run was removed, code automation_gone;
 // every other line unchanged) changed; the 17 helpers unchanged (the step queues through webhook_enqueue as it is).
+// 21 December 2026, RVW-189 / owner (816) ג (lane worker, independent review of the branch): run_webhooks changed: after the
+// unchanged drain call it runs app.webhook_drop_notices(200) in its own block (a failure only warns) and still answers the
+// drain's count; the drain, the fan-out and every other helper unchanged.
 const REVIEWED_MD5: Record<string, string> = {
   "public.webhook_delivery_claim": "fe0ed7009e1b48611dfd6d2a079a4ae9",
   "public.webhook_delivery_record": "8e6a8d785cec96d3d442e81647ea4614",
 };
 const REVIEWED_HELPER_MD5: Record<string, string> = {
   "app.run_webhook_deliveries_purge": "8c98f0834a28d849b1a573140df266d3",
-  "app.run_webhooks": "550e47d4339e1dd1b53f20e92467e383",
+  "app.run_webhooks": "ce773bda044f3a7d80ff21f132d1905e",
   "app.run_webhook_sweep": "0a1cff1bf226ecfcb6ef854c00c6af76",
   "app.webhook_backlog_trim": "a6554b91ac989cc1d45ece88de6bb27f",
   "app.webhook_in_flight_max": "061beb113801ea245844209c6607c8d4",

@@ -6338,6 +6338,8 @@ export type Database = {
       webhook_set_active: { Args: { p_org: string; p_webhook: string; p_active: boolean }; Returns: Json };
       webhook_secret_set: { Args: { p_org: string; p_webhook: string; p_secret_ciphertext: string; p_secret_hint: string }; Returns: Json };
       webhook_test: { Args: { p_org: string; p_webhook: string }; Returns: Json };
+      // RVW-189 / owner (816) ג (migration webhook_drops): owners/admins, counts of events not sent in the last 7 days
+      webhook_drop_summary: { Args: { p_org: string }; Returns: Json };
       webhook_delivery_claim: { Args: { p_job: string; p_lease: string }; Returns: Json };
       webhook_delivery_record: { Args: { p_job: string; p_lease: string; p_ok: boolean; p_http: number | null; p_code: string | null }; Returns: Json };
       // API-02 (migration public_api): service_role only; p_token_sha256 is the hex SHA-256 of the presented key

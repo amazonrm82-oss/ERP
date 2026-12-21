@@ -163,3 +163,32 @@ export function cleanWebhookName(value: FormDataEntryValue | null): { ok: true; 
   }
   return { ok: true, value: name };
 }
+
+/** RVW-189 / owner (816) ג: why events of the business were not sent (counted per reason, never kept for a later send). */
+export type WebhookDropReason = "not_writable" | "no_api_access";
+export const WEBHOOK_DROP_DAYS = 7;
+export const WEBHOOK_DROP_REASON_LABELS: Record<WebhookDropReason, string> = {
+  not_writable: "העסק לא יכול לכתוב כרגע",
+  no_api_access: "אין API בחבילה",
+};
+export type WebhookDropSummary = Record<WebhookDropReason, number>;
+
+/** One line per reason with a count above 0, e.g. "12 אירועים לא נשלחו ב-7 הימים האחרונים: אין API בחבילה". */
+export function webhookDropLines(summary: WebhookDropSummary | null): string[] {
+  if (!summary) return [];
+  return (Object.keys(WEBHOOK_DROP_REASON_LABELS) as WebhookDropReason[])
+    .filter((reason) => summary[reason] > 0)
+    .map((reason) => {
+      const n = summary[reason];
+      const head = n === 1 ? "אירוע אחד לא נשלח" : `${n.toLocaleString("he-IL")} אירועים לא נשלחו`;
+      return `${head} ב-${WEBHOOK_DROP_DAYS} הימים האחרונים: ${WEBHOOK_DROP_REASON_LABELS[reason]}`;
+    });
+}
+
+/** The answer of public.webhook_drop_summary: null unless allowed; anything that is not a whole count above 0 reads 0. */
+export function parseWebhookDropSummary(data: unknown): WebhookDropSummary | null {
+  if (!data || typeof data !== "object" || (data as Record<string, unknown>).allowed !== true) return null;
+  const record = data as Record<string, unknown>;
+  const num = (value: unknown) => (typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0);
+  return { not_writable: num(record.not_writable), no_api_access: num(record.no_api_access) };
+}

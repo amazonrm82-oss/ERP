@@ -1,9 +1,10 @@
 import "server-only";
 
 import { must } from "@/lib/db-read";
+import { serverLog } from "@/lib/log-server";
 import { createClient } from "@/lib/supabase/server";
 
-import { AUTOMATION_STEP_EVENT, isWebhookEvent, WEBHOOK_SOURCES, type DeliveryEvent, type DeliveryStatus, type Webhook, type WebhookDelivery, type WebhookSource } from "./model";
+import { AUTOMATION_STEP_EVENT, isWebhookEvent, WEBHOOK_SOURCES, type DeliveryEvent, type DeliveryStatus, type Webhook, type WebhookDelivery, type WebhookDropSummary, type WebhookSource, parseWebhookDropSummary } from "./model";
 
 /** API-04: the business's webhooks (owners and admins read them; anyone else gets none, RLS), oldest first. */
 export async function listWebhooks(orgId: string): Promise<Webhook[]> {
@@ -63,4 +64,18 @@ export async function listWebhookDeliveries(orgId: string, webhookId?: string): 
     source: (WEBHOOK_SOURCES as readonly string[]).includes(row.source ?? "") ? (row.source as WebhookSource) : null,
     createdAt: row.created_at,
   }));
+}
+
+/**
+ * RVW-189 / owner (816) ג: counts of events not sent in the last 7 days, per reason (owners and admins; null otherwise). A
+ * failed read (a timeout, or code deployed before the migration) only hides the card: one redacted log line, never a broken page.
+ */
+export async function getWebhookDropSummary(orgId: string): Promise<WebhookDropSummary | null> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("webhook_drop_summary", { p_org: orgId });
+  if (error) {
+    await serverLog("warn", "webhooks.drop_summary_failed", { org_id: orgId, code: error.code ?? "unknown" });
+    return null;
+  }
+  return parseWebhookDropSummary(data);
 }

@@ -528,6 +528,8 @@ const RERUN = [
   migrationFile("_recurring_card_erase.sql"),
   migrationFile("_recurring_page_expiry.sql"),
   migrationFile("_review_1221_schema_edges.sql"),
+  // RVW-189 / owner (816) ג redefines app.run_webhooks() last
+  migrationFile("_webhook_drops.sql"),
   // RVW-190 redefines app.seed_english_notice_templates() last (seeded as the server)
   migrationFile("_english_seed_server.sql"),
 ];
