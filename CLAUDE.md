@@ -853,8 +853,7 @@ and build this CRM here instead. The old code is preserved on the branch
    3-argument version is retired to schema app). `sender_aligned` is the provider's DMARC result for the same header From the payload
    carries (`InboundEmail.auth`; never assumed true); it proves the From DOMAIN, not the mailbox. The payload's `id` is the
    provider-assigned delivery id, never the Message-ID header. HTML is turned into text in the app (`htmlToText`, ASCII-only
-   lower-casing, linear); attachments are counted, never stored (storing them per ALLOWED_TYPES and within `storage_gb`, as (784) א
-   allows, is a follow-up). `leads-<hex>` (CAP-14; one per business, owners/admins switch it on, off or replace it,
+   lower-casing, linear); attachments are stored since 021557 (In use (inbound email attachments …) below). `leads-<hex>` (CAP-14; one per business, owners/admins switch it on, off or replace it,
    `public.email_intake_address(_set)`, audited without the address): behind one switch `app.email_lead_intake_on()` (true; only a
    migration changes it; off = dropped and counted `intake_closed`, hint `email_intake:closed`, the screen says "בקרוב"); a new lead
    from any sender through `intake_submit`'s path with the server's form of kind 'email' (source "אימייל"; sender = Reply-To, else
@@ -888,21 +887,48 @@ and build this CRM here instead. The old code is preserved on the branch
    `public.email_reply_token_issue` answers `refused:lease` instead of overwriting) and answers `reply_local_part`; the worker sets
    Reply-To to `reply+<token>@INBOUND_EMAIL_DOMAIN` only while `inboundEmailReady()`, else to the person as before. The token row keeps,
    server-only, `forward_user_id` (the job's `reply_to_user_id`, else the one active member whose sign-in address is the reply-to
-   address) and the deal. `public.email_inbound` (last redefined in 021548; still refused for a business that cannot write, owner
-   question 807) stores the reply as before and queues, through `app.email_reply_forward_queue` (given the answered token's SHA-256),
+   address) and the deal. `public.email_inbound` (last redefined in 021559; see the 806-808 paragraph below for a business that cannot write) stores the reply as before and queues, through `app.email_reply_forward_queue` (given the answered token's SHA-256),
    one OPS-04 job of the new kind `email.forward` (payload exactly `{message_id, user_id}`) to `forward_user_id` while
    `app.email_forward_reads` holds (an active non-viewer who reads the record, the PRM-03 custom-role view scope by
-   `app.user_role_scope_covers`), else to the deal's, else the record's owner under the same rule, else nobody (question 806); at most
+   `app.user_role_scope_covers`), else to the deal's, else the record's owner under the same rule (806: else owners/admins, below); at most
    10 forwards per sent email and 50 per person a business day (`app.email_reply_forward_limits`, under an advisory lock; the rest
    counted `capped` in `app.email_reply_forward_days`; a rare overrun across concurrent recipients accepted); one row per message in
    `app.email_reply_forwards`. The OPS-04 worker (same route and secret) calls with the service key only
    `public.email_forward_compose()` (service_role, the live lease: re-checks the job, the open business, the stored reply, the record
    still live and the person still an active member who reads it, a plain address; answers `{to, business_name, record_kind,
    record_id, record_name, subject, text, sender_verified}` or `{refused}`) and sends the fixed DRAFT text `forward-draft-1` (`src/features/inbound-email/forward-email.ts`; from the
-   business name `<RESEND_FROM>`, no reply-to, question 808). `app.job_kinds` and `app.job_payload_ok` were last redefined in 021548
+   business name `<RESEND_FROM>`; since 021559 `forward-draft-2`, below). `app.job_kinds` was last redefined in 021548
    (pins in tests 284, 381, 387, 397); test 497. Follow-ups: the two forward tables are never purged (a hand-pasted delete); drops are
    not logged to `app.platform_log`; no setting to switch forwards off; in sensitive mode a forward writes no `record_views`. The
    advisor's findings on `app.email_reply_forwards` and `app.email_reply_forward_days` are expected.
+   In use (inbound email attachments, owner (784) א; migrations 021557 and 021558 (validates the two `email_messages` checks), applied by
+   the courier and md5 checked 21 December 2026; an independent review and two delta reviews): an inbound email's attachments are kept
+   as record files only where the email itself is kept (CAP-14 and EML-04: the message's lead or contact; EML-03: once, on the first
+   BCC entry, `files.activity_id`). `public.email_inbound` hands the webhook's metadata list (never bytes) to `app.email_attachments_note`
+   (definer, no grants, own exception block, 40P01/40001/55P03 re-raised): 10 an email (`too_many`), types of `app.file_allowed_types()`
+   (`type`), 1..25 MB (`size`), per business and UTC day 500 files and 500 MB, of which 100 MB and 5 MB a file from an unproven sender
+   (every `leads-` email; an unaligned reply) (`daily_limit` / `size`), room in `storage_gb` (`quota`); one row per item in
+   `app.email_attachments` (no grants; ids, cleaned name, declared type and size, state and code) with a minted `<org>/<uuid>` path. The
+   webhook uploads only to that path (record-files, upsert off) and calls the ONE new service_role function
+   `public.email_attachment_record(id, outcome, code)`: within 15 minutes it keeps a confirmed record file (no uploader) only after the
+   object shows exactly the declared size and type, the business still takes inbound email, the record is live and the quota has room;
+   else the row ends not stored and the path goes to the orphan cleanup. Server-only `email_messages.attachment_file_ids` and
+   `attachments_not_stored` ({code: count}); files follow their email on conversion or merge (trigger
+   `email_messages_attachment_files_follow`); pg_cron `crm-email-attachments-sweep` (:17 hourly) ends rows pending past the window
+   (`expired`). Test 502. In the eslint allow-list. The advisor's finding on `app.email_attachments` is expected.
+   Owner answers (806) א, (807) ב, (808) ג (21 December 2026; migrations 021559 and 021560 (validates the forward rows' FKs), applied by
+   the courier and md5 checked 21 December 2026; an independent review and two delta reviews): a reply goes to the token's person, else
+   the deal's owner, else the record's owner, and when none of them reads the record to up to 5 active owners and admins
+   (`app.email_reply_forward_send`; `app.email_reply_forward_queue` is its wrapper). (807) a reply to a business that cannot write but
+   exists and is not cancelled (`app.email_reply_forward_open`: read-only, suspended, ADM-03 waiting) is NOT stored but is forwarded;
+   its subject, text, sender verdict and Reply-To wait server-only on `app.email_reply_forwards` (one row per person, payload `{forward_id,
+   user_id}`) and are emptied when the composer refuses, by pg_cron `crm-email-forward-upkeep` (:29 hourly,
+   `app.email_reply_forwards_upkeep`) once the job ended, and after 7 days at most; a reply that reached nobody answers `not_kept`,
+   counted `forward_none`. The first cap counts distinct replies to one sent email in a business day (10, under a lock per business and
+   sent email); 50 forwards a person a day stay. (808) the forward's Reply-To is the customer's plain address; `public.email_forward_compose`
+   (last redefined in 021559) also answers `stored` and `bcc_local_part`, and DRAFT `forward-draft-2` ends with the fixed line that a
+   reply from the personal mailbox is recorded only with the BCC address copied. `public.email_inbound`, `app.job_payload_ok` and
+   `app.flush_email_inbound_drops` were last redefined in 021559 (pins in tests 284, 381, 387, 397 rechecked); tests 497 and 502.
    In use (EML-06 open and click counts, owner 16 December 2026, answer (782) א, this rule's secret-link pattern; migrations
    021553 (signature), 021554 (scheduled send), 021555 (tracking), applied by the courier and md5 checked 21 December 2026, and 021556
    (pasted by hand: the purge); an independent review and two delta reviews): OFF by default (`org_message_settings.email_tracking`,
