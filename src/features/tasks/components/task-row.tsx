@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { IntentLink } from "@/components/ui/intent-link";
 import { useActionState, useRef, useState, useTransition } from "react";
 
 import { Badge } from "@/components/ui/badge";
@@ -165,9 +165,9 @@ export function TaskRow({ orgId, task, canEdit, showOwner, assignees, businessDa
           {!task.done && task.priority === 3 ? <span>עדיפות נמוכה</span> : null}
           {showOwner && task.ownerName ? <span>באחריות {task.ownerName}</span> : null}
           {task.related ? (
-            <Link href={task.related.href} className="underline underline-offset-4 hover:text-ink">
+            <IntentLink href={task.related.href} className="underline underline-offset-4 hover:text-ink">
               {task.related.label}
-            </Link>
+            </IntentLink>
           ) : null}
         </p>
         {task.collectionDocumentId && whatsapp && canEdit && !task.done ? (
@@ -177,9 +177,9 @@ export function TaskRow({ orgId, task, canEdit, showOwner, assignees, businessDa
         ) : null}
         {task.prepareDocument && !task.done ? (
           <p className="mt-2 text-sm">
-            <Link href={task.prepareDocument.href} className="font-medium underline underline-offset-4 hover:text-ink">
+            <IntentLink href={task.prepareDocument.href} className="font-medium underline underline-offset-4 hover:text-ink">
               להפקת {task.prepareDocument.label}
-            </Link>
+            </IntentLink>
           </p>
         ) : null}
         <TaskChecklist orgId={orgId} taskId={task.id} taskTitle={task.title} steps={task.checklist ?? []} canEdit={canEdit} templates={templates} />
@@ -291,9 +291,9 @@ function TeamTaskRow({ orgId, task, teamName, canTake }: { orgId: string; task: 
           {task.kindLabel ? <span>{task.kindLabel}</span> : null}
           <span>עדיין אין אחראי. מי שלוקח ראשון הופך לאחראי.</span>
           {task.related ? (
-            <Link href={task.related.href} className="underline underline-offset-4 hover:text-ink">
+            <IntentLink href={task.related.href} className="underline underline-offset-4 hover:text-ink">
               {task.related.label}
-            </Link>
+            </IntentLink>
           ) : null}
         </p>
         {error ? (

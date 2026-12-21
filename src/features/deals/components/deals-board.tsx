@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { IntentLink } from "@/components/ui/intent-link";
 import {
   useEffect,
   useId,
@@ -565,13 +566,13 @@ export function DealsBoard({ orgId, board, canWrite, hrefs, stuck, lossReasons, 
                             )}
                           >
                             <div className="flex items-start justify-between gap-2">
-                              <Link
+                              <IntentLink
                                 href={paths.deal(orgId, deal.id)}
                                 draggable={false}
                                 className="min-w-0 break-words font-medium leading-snug underline-offset-4 hover:underline"
                               >
                                 {deal.name}
-                              </Link>
+                              </IntentLink>
                               {canWrite ? (
                                 <Button
                                   variant="ghost"

@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { IntentLink } from "@/components/ui/intent-link";
 import { useRouter } from "next/navigation";
 import { useActionState, useEffect, useState } from "react";
 
@@ -63,9 +63,9 @@ export function CleanupList({ orgId, deals, total, actions }: Props) {
           return (
             <li key={deal.id} className="px-4 py-3 sm:px-5">
               <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                <Link href={paths.deal(orgId, deal.id)} className="min-w-0 break-words font-medium underline-offset-4 hover:underline">
+                <IntentLink href={paths.deal(orgId, deal.id)} className="min-w-0 break-words font-medium underline-offset-4 hover:underline">
                   {deal.name || "עסקה ללא שם"}
-                </Link>
+                </IntentLink>
                 <span className="text-sm font-medium tabular-nums">{formatMoney(deal.amount)}</span>
               </div>
               <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-soft">

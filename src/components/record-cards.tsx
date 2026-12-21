@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { IntentLink } from "@/components/ui/intent-link";
 import { Fragment, type ReactNode } from "react";
 
 import { ContactActions } from "@/components/contact-actions";
@@ -32,7 +32,7 @@ export function RecordCards({ label, cards, className }: { label: string; cards:
     <ul aria-label={label} className={className}>
       {cards.map((card) => (
         <li key={card.id} className="mb-2 flex flex-wrap items-center gap-3 rounded-lg border border-line bg-surface py-2.5 ps-4 pe-2.5">
-          <Link href={card.href} className="min-w-0 flex-1 py-1">
+          <IntentLink href={card.href} className="min-w-0 flex-1 py-1">
             <span className="block truncate font-medium text-ink">{card.title}</span>
             <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-soft">
               {card.badge}
@@ -49,7 +49,7 @@ export function RecordCards({ label, cards, className }: { label: string; cards:
                 </span>
               ) : null}
             </span>
-          </Link>
+          </IntentLink>
           <ContactActions phone={card.phone} phoneE164={card.phoneE164} email={null} compact={{ name: card.title }} whatsappLog={card.whatsappLog} />
           {card.action ? <div className="basis-full">{card.action}</div> : null}
         </li>

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { IntentLink } from "@/components/ui/intent-link";
 
 import { Badge } from "@/components/ui/badge";
 import { BulkSelection, RowCheck } from "@/features/bulk/components/bulk-selection";
@@ -74,9 +74,9 @@ export function QuotesTable({ orgId, quotes, columns, catalog, ownerNames, sort,
         nameCell={(quote) => (
           <div className="flex items-start gap-2">
             <RowCheck id={quote.id} label={quote.numberDisplay ? `${quote.numberDisplay} ${quote.title}` : quote.title} />
-            <Link href={quotePath(orgId, quote.id)} className="min-w-0 font-medium text-accent-strong underline-offset-4 hover:underline">
+            <IntentLink href={quotePath(orgId, quote.id)} className="min-w-0 font-medium text-accent-strong underline-offset-4 hover:underline">
               <QuoteName quote={quote} />
-            </Link>
+            </IntentLink>
           </div>
         )}
         columns={columns}

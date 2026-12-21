@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { IntentLink } from "@/components/ui/intent-link";
 
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/feedback";
@@ -92,12 +92,12 @@ export default async function InboxPage({ params, searchParams }: Props) {
             return (
               <li key={item.id} className="px-4 py-3 sm:px-5">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <Link
+                  <IntentLink
                     href={conversationPath(orgId, item.kind, item.recordId)}
                     className="min-w-0 break-words font-medium underline-offset-4 hover:underline"
                   >
                     <bdi>{item.name}</bdi>
-                  </Link>
+                  </IntentLink>
                   <Badge tone={STATUS_TONE[status]}>{CONVERSATION_STATUS_LABELS[status]}</Badge>
                   <span className="text-sm text-ink-soft">{item.kind === "lead" ? terms.lead.singular : terms.contact.singular}</span>
                 </div>

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { IntentLink } from "@/components/ui/intent-link";
 
 import { ContactActions } from "@/components/contact-actions";
 import { EmptyState } from "@/components/ui/feedback";
@@ -126,14 +127,14 @@ export default async function WaitingLeadsPage({ params, searchParams }: Props) 
           {leads.map((lead) => (
             <li key={lead.id} className={cn("flex items-center gap-3 px-4 py-3 sm:px-5", peek.peekId === lead.id && PEEK_ROW_MARK)}>
               <div className="min-w-0 flex-1">
-                <Link
+                <IntentLink
                   href={peek.hrefFor(lead.id)}
                   scroll={false}
                   aria-current={peek.peekId === lead.id ? "true" : undefined}
                   className="block break-words font-medium underline-offset-4 hover:underline"
                 >
                   <bdi>{lead.name}</bdi>
-                </Link>
+                </IntentLink>
                 <p className="mt-0.5 flex flex-wrap gap-x-3 text-sm text-ink-soft">
                   <span className="font-medium text-warning">
                     ממתין <WaitingClock since={lead.createdAt} initial={waitingText(now - Date.parse(lead.createdAt))} />

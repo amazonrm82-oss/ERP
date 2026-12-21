@@ -2,7 +2,7 @@ import { cn } from "@/lib/cn";
 import type { DebtNumbers } from "@/features/balances/debt";
 import { CustomerCell } from "@/features/customer-status/components/customer-cells";
 import type { CustomerNumbers } from "@/features/customer-status/queries";
-import Link from "next/link";
+import { IntentLink } from "@/components/ui/intent-link";
 
 import { BulkSelection, RowCheck } from "@/features/bulk/components/bulk-selection";
 import { asCustomValues, type FieldDefinition } from "@/features/custom-fields/types";
@@ -96,9 +96,9 @@ export function ContactsTable({ orgId, contacts, columns, catalog, fields, sort,
                 }}
                 canEdit={editing.canEdit(contact.ownerId)}
               >
-                <Link href={paths.contact(orgId, contact.id)} className="font-medium text-ink underline-offset-4 hover:underline">
+                <IntentLink href={paths.contact(orgId, contact.id)} className="font-medium text-ink underline-offset-4 hover:underline">
                   {contactDisplayName(contact)}
-                </Link>
+                </IntentLink>
               </InlineEdit>
               {contact.jobTitle && !columns.some((c) => c.key === "job_title") ? <span className="block text-sm text-ink-soft">{contact.jobTitle}</span> : null}
             </div>

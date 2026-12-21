@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { IntentLink } from "@/components/ui/intent-link";
 
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { BulkSelection, RowCheck } from "@/features/bulk/components/bulk-selection";
@@ -110,9 +110,9 @@ export function TasksTable({ orgId, tasks, columns, catalog, sort, sortHref, own
               return PRIORITY_LABEL[task.priority] ?? null;
             case "related":
               return task.related ? (
-                <Link href={relatedHref(orgId, task.related)} className="underline-offset-4 hover:underline">
+                <IntentLink href={relatedHref(orgId, task.related)} className="underline-offset-4 hover:underline">
                   {task.related.name ?? "פתיחה"}
-                </Link>
+                </IntentLink>
               ) : null;
             case "parent":
               // TASK-06 part B: a sub-task's parent ("משימה" when the user cannot see it)

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { IntentLink } from "@/components/ui/intent-link";
 
 import { Badge } from "@/components/ui/badge";
 import { BulkSelection, RowCheck } from "@/features/bulk/components/bulk-selection";
@@ -114,9 +114,9 @@ export function DocumentsTable({ orgId, documents, columns, catalog, recorderNam
             <div className="flex items-start gap-2">
               <RowCheck id={doc.id} label={documentTitle(doc)} />
               {home ? (
-                <Link href={home} className="min-w-0 font-medium text-accent-strong underline-offset-4 hover:underline">
+                <IntentLink href={home} className="min-w-0 font-medium text-accent-strong underline-offset-4 hover:underline">
                   <DocumentName doc={doc} />
-                </Link>
+                </IntentLink>
               ) : (
                 <span className="min-w-0 font-medium">
                   <DocumentName doc={doc} />

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { IntentLink } from "@/components/ui/intent-link";
 
 import { Badge } from "@/components/ui/badge";
 import { BulkSelection, RowCheck } from "@/features/bulk/components/bulk-selection";
@@ -107,9 +107,9 @@ export function LeadsTable({ orgId, leads, statuses, sources, columns, catalog, 
                 initial={{ text: lead.fullName ?? "" }}
                 canEdit={editing.canEdit(lead.ownerId)}
               >
-                <Link href={nameHref ? nameHref(lead.id) : paths.lead(orgId, lead.id)} scroll={nameHref ? false : undefined} aria-current={peekId === lead.id ? "true" : undefined} data-peek-current={peekId === lead.id ? "" : undefined} className="font-medium text-ink underline-offset-4 hover:underline">
+                <IntentLink href={nameHref ? nameHref(lead.id) : paths.lead(orgId, lead.id)} scroll={nameHref ? false : undefined} aria-current={peekId === lead.id ? "true" : undefined} data-peek-current={peekId === lead.id ? "" : undefined} className="font-medium text-ink underline-offset-4 hover:underline">
                   {leadDisplayName(lead)}
-                </Link>
+                </IntentLink>
               </InlineEdit>
               {lead.companyName && !columns.some((c) => c.key === "company") ? <span className="block text-sm text-ink-soft">{lead.companyName}</span> : null}
               {/* SPD-01: a lead nobody has goes to the first one who takes it */}

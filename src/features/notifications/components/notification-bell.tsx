@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { IntentLink } from "@/components/ui/intent-link";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 
 import { BellIcon } from "@/components/ui/icons";
@@ -209,9 +210,9 @@ export function NotificationLink({ item, onOpen }: { item: NotificationView; onO
   );
   const className = "block w-full px-4 py-3 text-start hover:bg-canvas";
   return item.href ? (
-    <Link href={item.href} onClick={onOpen} className={className}>
+    <IntentLink href={item.href} onClick={onOpen} className={className}>
       {content}
-    </Link>
+    </IntentLink>
   ) : (
     <button type="button" onClick={onOpen} className={className}>
       {content}

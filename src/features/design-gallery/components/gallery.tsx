@@ -21,6 +21,7 @@ import { SearchPicker, type SearchPickerResult } from "@/components/ui/search-pi
 import { ReorderButtons } from "@/components/ui/reorder-buttons";
 import { ListSkeleton, Skeleton } from "@/components/ui/skeleton";
 import { ListCard, ListCards, Table, Td, Th, Tr } from "@/components/ui/table";
+import { IntentLink } from "@/components/ui/intent-link";
 import { TextLink } from "@/components/ui/text-link";
 import { ToastProvider, ToastView, useToast } from "@/components/ui/toast";
 import { FormGuard } from "@/components/ui/unsaved-changes";
@@ -168,6 +169,7 @@ function GalleryBody({ theme }: { theme: "light" | "dark" }) {
           <Badge tone="warning">באיחור</Badge>
           <Badge tone="danger">אבוד</Badge>
           <TextLink href="#">קישור בטקסט</TextLink>
+          <IntentLink href="#" className="text-accent underline underline-offset-4">קישור בשורת רשימה</IntentLink>
         </Row>
       </Section>
 

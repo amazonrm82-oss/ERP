@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { IntentLink } from "@/components/ui/intent-link";
 
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { BulkSelection, RowCheck } from "@/features/bulk/components/bulk-selection";
@@ -75,9 +75,9 @@ export function PaymentsTable({ orgId, payments, columns, catalog, recorderNames
             <div className="flex items-start gap-2">
               <RowCheck id={payment.id} label={`${formatMoney(payment.amountAgorot)} מ-${formatDate(`${payment.paidOn}T12:00:00Z`)}`} />
               {home ? (
-                <Link href={home} className="min-w-0 font-medium whitespace-nowrap text-accent-strong underline-offset-4 hover:underline">
+                <IntentLink href={home} className="min-w-0 font-medium whitespace-nowrap text-accent-strong underline-offset-4 hover:underline">
                   {amount}
-                </Link>
+                </IntentLink>
               ) : (
                 <span className="min-w-0 font-medium whitespace-nowrap">{amount}</span>
               )}

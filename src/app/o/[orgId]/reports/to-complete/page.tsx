@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { IntentLink } from "@/components/ui/intent-link";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -94,17 +95,17 @@ export default async function ToCompletePage({ params, searchParams }: Props) {
                     return (
                       <li key={row.id} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 px-4 py-3 sm:px-5">
                         <div className="min-w-0">
-                          <Link href={href} className="font-medium text-ink underline-offset-4 hover:underline">
+                          <IntentLink href={href} className="font-medium text-ink underline-offset-4 hover:underline">
                             {row.name || "ללא שם"}
-                          </Link>
+                          </IntentLink>
                           <p className="text-sm text-ink-soft">{missingText(row.missing.map((m) => m.label))}</p>
                         </div>
                         <div className="flex items-center gap-3">
                           <Badge tone={row.score < 50 ? "warning" : "neutral"}>{row.score}%</Badge>
                           {first && context.canWrite ? (
-                            <Link href={`${href}?${EDIT_PARAM}=${encodeURIComponent(first)}`} className={`${linkClass} text-sm`}>
+                            <IntentLink href={`${href}?${EDIT_PARAM}=${encodeURIComponent(first)}`} className={`${linkClass} text-sm`}>
                               להשלמה
-                            </Link>
+                            </IntentLink>
                           ) : null}
                         </div>
                       </li>

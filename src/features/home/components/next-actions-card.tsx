@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { IntentLink } from "@/components/ui/intent-link";
 
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/feedback";
@@ -30,9 +30,9 @@ export function NextActionsCard({ next }: { next: NextActions }) {
                     {index + 1}
                   </span>
                   <span className="min-w-0">
-                    <Link href={action.href} className="block break-words font-medium underline-offset-4 hover:underline">
+                    <IntentLink href={action.href} className="block break-words font-medium underline-offset-4 hover:underline">
                       <bdi>{action.title}</bdi>
-                    </Link>
+                    </IntentLink>
                     <span className="block text-sm text-ink-soft">
                       <span className={action.urgent ? "font-medium text-danger" : undefined}>{action.reason}</span>
                       {action.context ? (

@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { IntentLink } from "@/components/ui/intent-link";
 import { useState, useTransition } from "react";
 
 import { Badge } from "@/components/ui/badge";
@@ -59,9 +59,9 @@ export function TeamTasksList({ orgId, tasks, canTake }: { orgId: string; tasks:
                     צוות <bdi>{task.teamName}</bdi>
                   </span>
                   {task.related ? (
-                    <Link href={task.related.href} className="text-accent-strong underline-offset-4 hover:underline">
+                    <IntentLink href={task.related.href} className="text-accent-strong underline-offset-4 hover:underline">
                       {task.related.kind}: <bdi>{task.related.name}</bdi>
-                    </Link>
+                    </IntentLink>
                   ) : null}
                 </span>
               </span>

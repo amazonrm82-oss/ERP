@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { IntentLink } from "@/components/ui/intent-link";
 import type { ComponentProps, ReactNode } from "react";
 
 import { cn } from "@/lib/cn";
@@ -51,13 +51,13 @@ type ListCardProps = {
 export function ListCard({ href, title, subtitle, meta, className }: ListCardProps) {
   return (
     <li>
-      <Link href={href} className={cn("flex min-h-14 items-center justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-3 hover:bg-canvas", className)}>
+      <IntentLink href={href} className={cn("flex min-h-14 items-center justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-3 hover:bg-canvas", className)}>
         <span className="min-w-0">
           <span className="block truncate font-medium text-ink">{title}</span>
           {subtitle ? <span className="block truncate text-sm text-ink-soft">{subtitle}</span> : null}
         </span>
         {meta ? <span className="flex shrink-0 items-center gap-2">{meta}</span> : null}
-      </Link>
+      </IntentLink>
     </li>
   );
 }
