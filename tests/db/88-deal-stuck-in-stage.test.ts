@@ -534,8 +534,10 @@ const RERUN = [
   migrationFile("_english_seed_server.sql"),
   // RVW-191 follow-up sets jit = off on five money and report functions last
   migrationFile("_report_jit_off.sql"),
-  // RVW-191 ז: app.api_view_log() (notes log their records)
+  // RVW-191 ז: app.api_view_log() (notes log their records); RVW-219 ב: record_views_kind and public.email_forward_compose()
   migrationFile("_api_note_view_log.sql"),
+  migrationFile("_email_forward_view_log.sql"),
+  migrationFile("_email_forward_view_log_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

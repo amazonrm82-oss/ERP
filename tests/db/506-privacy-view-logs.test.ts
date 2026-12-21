@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { afterAll, beforeAll describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { addMember, asAdmin, asMfaUser, asService, closePool, createOrg, createUser, defaultLeadStatus, insertLead } from "./helpers";
 
@@ -116,6 +116,93 @@ describe("privacy view logs for API notes and email forwards (RVW-191 ז, RVW-21
       const n = await asAdmin(async (q) => (await q<{ n: number }>("select app.api_view_log($1, $2, 'note', array[$3::uuid]) as n", [org, member.id, otherNote])).rows[0].n);
       expect(n).toBe(0);
       expect(await views(member)).toEqual([]);
+    });
+  });
+
+  describe("email replies forwarded to the person (RVW-219 ב)", () => {
+    const mid = () => `<pvl${next()}@mail.example>`;
+    beforeEach(() =>
+      asAdmin((q) => q("insert into app.job_kind_seen (kind, last_claimed_at) values ('email.forward', now()) on conflict (kind) do update set last_claimed_at = now()")),
+    );
+    const inbound = (local: string, email: Record<string, unknown>) =>
+      asService(async (q) => (await q<{ r: Record<string, unknown> }>("select public.email_inbound('fake', $1, $2, true) as r", [local, JSON.stringify(email)])).rows[0].r);
+    /** A sent email job of the record with a reply token for `forwardTo`, a stored reply, and the forward job claimed. */
+    const forwarded = async (column: "lead_id" | "contact_id", record: string, address: string) => {
+      const job = await asAdmin(async (q) => (await q<{ id: string; lease_id: string }>(
+        `insert into app.jobs (organization_id, kind, payload, status, lease_id, locked_until)
+         values ($1, 'message.send', $2, 'running', gen_random_uuid(), now() + interval '1 minute') returning id, lease_id`,
+        [org, JSON.stringify({ channel: "email", [column]: record, message_type: "requested_document" })])).rows[0]);
+      const local = await asAdmin(async (q) => (await q<{ l: string }>("select app.email_reply_token_mint($1, $2, $3) as l", [job.id, job.lease_id, member.id])).rows[0].l);
+      await asAdmin((q) => q(
+        `insert into public.messages (organization_id, ${column}, channel, direction, status, provider, provider_message_id, job_id) values ($1, $2, 'email', 'outbound', 'sent', 'resend', $3, $4)`,
+        [org, record, `pvl-out-${next()}`, job.id]));
+      expect(await inbound(local, { id: mid(), from: { address }, subject: "Re: שאלה", text: "תשובה" })).toEqual({ status: "stored" });
+      const fwd = await asAdmin(async (q) => (await q<{ id: string }>(
+        "select id from app.jobs where organization_id = $1 and kind = 'email.forward' and status = 'queued' order by created_at desc limit 1", [org])).rows[0].id);
+      const rows = await asService(async (q) => (await q<{ r: { id: string; lease: string }[] }>("select public.claim_jobs(array['email.forward'], 100) as r")).rows[0].r);
+      const claimed = rows.find((r) => r.id === fwd);
+      expect(claimed, "claimed").toBeDefined();
+      return claimed as { id: string; lease: string };
+    };
+    const compose = (job: { id: string; lease: string }, cap: string | null = null) =>
+      asService(async (q) => {
+        if (cap !== null) await q("select set_config('app.record_view_hour_cap', $1, true)", [cap]);
+        return (await q<{ r: Record<string, unknown> }>("select public.email_forward_compose($1, $2) as r", [job.id, job.lease])).rows[0].r;
+      });
+
+    it("outside the mode a forward writes nothing", async () => {
+      await setMode(false);
+      await clearViews();
+      const job = await forwarded("lead_id", lead, "pvl-lead@cust.example");
+      expect((await compose(job)).to).toBe(member.email);
+      expect(await views(member, "email_forward")).toEqual([]);
+    });
+
+    it("in the mode a forward logs one view of the reply's record as the person it goes to", async () => {
+      await setMode(true);
+      await clearViews();
+      const first = await forwarded("lead_id", lead, "pvl-lead@cust.example");
+      expect((await compose(first)).to).toBe(member.email);
+      const second = await forwarded("contact_id", contact, "pvl-contact@cust.example");
+      expect((await compose(second)).record_kind).toBe("contact");
+      expect(await views(member, "email_forward")).toEqual([
+        { kind: "email_forward", entity_type: "contact", entity_id: contact, views: 1 },
+        { kind: "email_forward", entity_type: "lead", entity_id: lead, views: 1 },
+      ]);
+      // a stale lease refuses and logs nothing more
+      expect(await compose({ id: second.id, lease: "00000000-0000-4000-8000-000000000000" })).toEqual({ refused: "stale" });
+      expect((await views(member, "email_forward")).map((r) => r.views)).toEqual([1, 1]);
+      // shown in the access log under its own action
+      const log = await asMfaUser(owner.id, async (q) => (await q<{ r: { items: { action: string; entity_id: string; user_id: string }[] } }>(
+        "select public.personal_data_access_log($1, now() - interval '1 hour', now() + interval '1 minute') as r", [org])).rows[0].r);
+      expect(log.items.filter((i) => i.action === "email_forward").map((i) => i.entity_id).sort()).toEqual([contact, lead].sort());
+    });
+
+    it("past the hourly cap the forward counts on the over_cap row", async () => {
+      await clearViews();
+      const job = await forwarded("lead_id", lead, "pvl-lead@cust.example");
+      expect((await compose(job, "0")).to).toBe(member.email);
+      expect(await views(member)).toEqual([{ kind: "over_cap", entity_type: null, entity_id: null, views: 1 }]);
+    });
+
+    it("a logging failure never stops the forward", async () => {
+      await clearViews();
+      const job = await forwarded("lead_id", lead, "pvl-lead@cust.example");
+      // an unreadable hourly cap makes the helper raise (it reads the cap only for a record not yet logged this hour)
+      const answer = await compose(job, "not-a-number");
+      expect(answer.to).toBe(member.email);
+      expect(answer.text).toBe("תשובה");
+      expect(await views(member)).toEqual([]);
+    });
+
+    it("the kind check is validated and the helper is reachable by no client role", async () => {
+      const valid = await asAdmin(async (q) => (await q<{ v: boolean; d: string }>(
+        "select convalidated as v, pg_get_constraintdef(oid) as d from pg_constraint where conname = 'record_views_kind'")).rows[0]);
+      expect(valid.v).toBe(true);
+      expect(valid.d).toContain("email_forward");
+      const granted = await asAdmin(async (q) => (await q<{ r: string | null }>(
+        "select string_agg(r, ',' order by r) as r from unnest(array['anon','authenticated','service_role']) r where has_function_privilege(r, 'app.email_forward_view_log(uuid, uuid, text, uuid)', 'execute')")).rows[0].r);
+      expect(granted).toBeNull();
     });
   });
 });

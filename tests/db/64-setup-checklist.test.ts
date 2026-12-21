@@ -1328,6 +1328,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_report_jit_off.sql",
       // RVW-191 ז redefines app.api_view_log() (021459's body: notes log their records) last
       "_api_note_view_log.sql",
+      // RVW-219 ב widens record_views_kind (email_forward, validated after) and redefines public.email_forward_compose() last
+      "_email_forward_view_log.sql",
+      "_email_forward_view_log_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
