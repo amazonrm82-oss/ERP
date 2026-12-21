@@ -288,11 +288,12 @@ describe("attachments (owner (784) א)", () => {
     expect(emailAttachmentLines({ subject: null, body: null, attachmentCount: 0 })).toEqual([]);
     expect(emailAttachmentLines({ subject: null, body: null, attachmentCount: 3, storedFiles: 2, notStored: { type: 1 } })).toEqual([
       "קבצים מצורפים: 2",
-      "(קובץ אחד לא נשמר: סוג הקובץ לא נתמך)",
+      "קובץ מצורף לא נשמר: סוג הקובץ לא נתמך",
     ]);
     expect(emailAttachmentLines({ subject: null, body: null, attachmentCount: 5, storedFiles: 1, notStored: { quota: 2, size: 1 } })).toEqual([
       "קבצים מצורפים: 1",
-      "(3 קבצים לא נשמרו: נגמר נפח האחסון של החבילה, הקובץ ריק או גדול מ-25MB)",
+      "2 קבצים מצורפים לא נשמרו: נגמר נפח האחסון של החבילה",
+      "קובץ מצורף לא נשמר: הקובץ ריק או גדול מ-25MB",
       "(עוד קובץ אחד לא זמין)",
     ]);
     expect(notStoredCounts({ type: 2, size: 0, bad: "x", n: 1.5 })).toEqual({ type: 2 });

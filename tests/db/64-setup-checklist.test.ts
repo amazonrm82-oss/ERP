@@ -1309,6 +1309,11 @@ describe("setup checklist and sample data (USR-04)", () => {
       // public.email_forward_compose() and public.email_inbound() last (the forward's fallback, read-only forward, Reply-To)
       "_email_forward_answers.sql",
       "_email_forward_answers_validate.sql",
+      // owners (809)-(812), (814) ב: the plan key email_tracking (plan_key_defaults, plans_public, the tracking mint and count),
+      // the BCC entries' attachment lines (email_inbound) and never a viewer (the forward's send and compose) last
+      "_email_tracking_plan.sql",
+      "_email_bcc_attachment_lines.sql",
+      "_email_forward_viewer.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

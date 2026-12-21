@@ -11,10 +11,14 @@ import type { FormState } from "@/lib/action-result";
 import { saveEmailTrackingAction } from "../actions";
 import { EMAIL_TRACKING_TEXTS } from "../email-tracking";
 
-type Props = { orgId: string; enabled: boolean };
+type Props = { orgId: string; enabled: boolean; available: boolean };
 
-/** EML-06, owner (782) א: open and click counts of customer emails, off by default. Owners and admins of a writable business. */
-export function EmailTrackingForm({ orgId, enabled }: Props) {
+/**
+ * EML-06, owner (782) א: open and click counts of customer emails, off by default. Owners and admins of a writable business.
+ * Owner (810) ב: without the plan key the switch is disabled ("זמין מחבילה בסיסית"); a switch left on from before can only be
+ * turned off (the database refuses switching on and counts nothing meanwhile).
+ */
+export function EmailTrackingForm({ orgId, enabled, available }: Props) {
   const [state, formAction] = useActionState<FormState, FormData>(saveEmailTrackingAction.bind(null, orgId), null);
   const failure = state && !state.ok ? state : null;
   const checked = failure?.values ? failure.values.email_tracking === "on" : enabled;
@@ -29,11 +33,17 @@ export function EmailTrackingForm({ orgId, enabled }: Props) {
             {EMAIL_TRACKING_TEXTS.privacy}
           </p>
           <p className="text-sm text-ink-soft">{EMAIL_TRACKING_TEXTS.accuracy}</p>
-          <Checkbox name="email_tracking" label={EMAIL_TRACKING_TEXTS.label} hint={EMAIL_TRACKING_TEXTS.off} defaultChecked={checked} />
+          <Checkbox
+            name="email_tracking"
+            label={EMAIL_TRACKING_TEXTS.label}
+            hint={available ? EMAIL_TRACKING_TEXTS.off : enabled ? EMAIL_TRACKING_TEXTS.notInPlanOn : EMAIL_TRACKING_TEXTS.notInPlan}
+            defaultChecked={checked}
+            disabled={!available && !enabled}
+          />
           <p className="text-sm text-ink-soft">{EMAIL_TRACKING_TEXTS.draft}</p>
           <FormError message={failure?.message} />
           <FormNotice message={state?.ok ? state.message : null} />
-          <SubmitButton>שמירה</SubmitButton>
+          {available || enabled ? <SubmitButton>שמירה</SubmitButton> : null}
         </CardBody>
       </Card>
     </form>

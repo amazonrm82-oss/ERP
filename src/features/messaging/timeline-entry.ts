@@ -257,7 +257,15 @@ export type EmailEntryContent = {
   // owner (784) א: how many of its attachments are kept as files of the record now, and why others were not kept
   storedFiles?: number;
   notStored?: Record<string, number> | null;
+  // owner (814) ב: the staff a stored customer reply was forwarded to (names; staff-facing only)
+  forwardedTo?: string[];
 };
+
+/** Owner (814) ב: the line under a stored reply that was forwarded to people's own mailboxes, or null. */
+export function emailForwardedLine(names: readonly string[] | undefined): string | null {
+  const list = [...new Set((names ?? []).map((n) => n.trim()).filter(Boolean))];
+  return list.length > 0 ? `הועבר אל: ${list.join(", ")}` : null;
+}
 
 /** EML-04 / CAP-14: shown under an inbound email whose From address the provider did not prove (DMARC) */
 export const UNVERIFIED_SENDER_TEXT = "שולח לא מאומת";
@@ -284,18 +292,32 @@ export function notStoredCounts(value: unknown): Record<string, number> {
   return out;
 }
 
+/**
+ * Owner (812) ב: one line per reason an attachment was not kept, "קובץ מצורף לא נשמר: <סיבה>" (with the count when more than
+ * one), from the closed list only: no file name, no content. Codes outside the list are left out (a BCC entry's metadata can
+ * be written by its author too).
+ */
+export function attachmentNotStoredLines(notStored: Record<string, number> | null | undefined): string[] {
+  const byReason = new Map<string, number>();
+  for (const [code, n] of Object.entries(notStored ?? {})) {
+    const reason = Object.hasOwn(EMAIL_ATTACHMENT_NOT_STORED, code) ? EMAIL_ATTACHMENT_NOT_STORED[code] : null;
+    if (!reason || typeof n !== "number" || !Number.isInteger(n) || n <= 0) continue;
+    byReason.set(reason, (byReason.get(reason) ?? 0) + n);
+  }
+  return [...byReason].map(([reason, n]) => (n === 1 ? `קובץ מצורף לא נשמר: ${reason}` : `${n} קבצים מצורפים לא נשמרו: ${reason}`));
+}
+
 /** owner (784) א: the attachment lines of an inbound email: how many are kept, why others were not; null when none came. */
 export function emailAttachmentLines(content: EmailEntryContent): string[] {
   if (content.attachmentCount <= 0) return [];
   const stored = Math.max(0, content.storedFiles ?? 0);
-  const codes = Object.entries(content.notStored ?? {}).filter(([, n]) => typeof n === "number" && n > 0);
-  const notStored = codes.reduce((sum, [, n]) => sum + n, 0);
+  const notStoredLines = attachmentNotStoredLines(content.notStored);
+  const notStored = Object.entries(content.notStored ?? {})
+    .filter(([code, n]) => Object.hasOwn(EMAIL_ATTACHMENT_NOT_STORED, code) && typeof n === "number" && Number.isInteger(n) && n > 0)
+    .reduce((sum, [, n]) => sum + n, 0);
   const lines: string[] = [];
   if (stored > 0) lines.push(`קבצים מצורפים: ${stored}`);
-  if (notStored > 0) {
-    const reasons = [...new Set(codes.map(([code]) => EMAIL_ATTACHMENT_NOT_STORED[code] ?? "סיבה לא ידועה"))].join(", ");
-    lines.push(notStored === 1 ? `(קובץ אחד לא נשמר: ${reasons})` : `(${notStored} קבצים לא נשמרו: ${reasons})`);
-  }
+  lines.push(...notStoredLines);
   const rest = content.attachmentCount - stored - notStored;
   if (rest > 0) {
     if (stored === 0 && notStored === 0) {
@@ -317,7 +339,8 @@ export function emailEntryText(message: MessageEntryInput, content: EmailEntryCo
   if (!content) return status || messageEntryText(message, now);
   const attachments = emailAttachmentLines(content).join("\n") || null;
   const unverified = message.direction === "inbound" && content.senderVerified === false ? `(${UNVERIFIED_SENDER_TEXT})` : null;
-  const parts = [unverified, content.subject ? `נושא: ${content.subject}` : null, content.body, attachments, status || null].filter(
+  const forwarded = message.direction === "inbound" ? emailForwardedLine(content.forwardedTo) : null;
+  const parts = [unverified, content.subject ? `נושא: ${content.subject}` : null, content.body, attachments, forwarded, status || null].filter(
     (part): part is string => !!part,
   );
   return parts.length > 0 ? parts.join("\n") : STATUS[message.status] || "";

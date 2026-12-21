@@ -69,7 +69,10 @@ afterAll(closePool);
 // body): 'recurring_auto_charge' added after 'recurring_billing' (a built capability of PLAN_CAPABILITIES, pro and up);
 // rechecked after the merge with main: 'email_inbound' kept, nothing else changed (no new field, table, argument or grant;
 // the grants re-asserted: anon and authenticated only).
-const REVIEWED_BODY_MD5 = "6fbf62b95313d64f4af668cd340a978a";
+// EML-06, owner (810) ב (migration 20261006021561_email_tracking_plan.sql; 6fbf62b95313d64f4af668cd340a978a before, 021526's
+// body): 'email_tracking' added after 'email_inbound' (a built capability of PLAN_CAPABILITIES, basic and up); rechecked:
+// nothing else changed (no new field, table, argument or grant; the grants re-asserted: anon and authenticated only).
+const REVIEWED_BODY_MD5 = "22e600069170aa6098fc1770bbbdb16a";
 
 type PublicPlan = Record<string, unknown> & { key: string; availability: string; limits: Record<string, unknown>; features: string[] };
 
