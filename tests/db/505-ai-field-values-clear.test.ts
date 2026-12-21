@@ -190,6 +190,17 @@ describe("AI values in a field marked sensitive (owner (815) ב)", () => {
     expect(await asAdmin((q) => count(q, "select 1 from public.audit_log where organization_id = $1 and action = 'ai_values_cleared'", [org]))).toBe(2);
   });
 
+  it("walks at most 1,000 records a count and 500 a clear; a transaction may only lower the sizes", async () => {
+    const sizes = (setting: string | null) =>
+      asAdmin(async (q) => {
+        if (setting !== null) await q("select set_config('app.ai_field_values_batch', $1, true)", [setting]);
+        return one<{ c: number; k: number }>(q, "select app.ai_field_values_count_batch() as c, app.ai_field_values_clear_batch() as k");
+      });
+    expect(await sizes(null)).toEqual({ c: 1000, k: 500 });
+    expect(await sizes("100000")).toEqual({ c: 1000, k: 500 });
+    expect(await sizes("2")).toEqual({ c: 2, k: 2 });
+  });
+
   it("an unchanged field definition and no other business's record were touched", async () => {
     expect(await asAdmin(async (q) => (await one<{ p: string }>(q, "select privacy_class as p from public.field_definitions where id = $1", [field])).p)).toBe("sensitive");
     expect(await asAdmin((q) => count(q, "select 1 from public.audit_log where organization_id = $1 and action = 'ai_values_cleared'", [otherOrg]))).toBe(0);

@@ -438,8 +438,9 @@ export async function moveFieldAction(orgId: string, fieldId: string, direction:
   return ok();
 }
 
-/** Owner (815) ב: at most this many calls of the database's cleanup per click (each walks up to 5,000 records). */
-const AI_VALUES_CLEAR_CALLS = 10;
+/** Owner (815) ב: at most this many calls of the database's cleanup per click (each walks up to 500 records in its own
+ * transaction, under the hosted 8 s statement timeout); more left = the person presses again. */
+const AI_VALUES_CLEAR_CALLS = 40;
 
 /**
  * Owner (815) ב: "ניקוי ערכי AI" of a field marked sensitive. The database decides everything with the person's session
@@ -463,5 +464,8 @@ export async function clearAiFieldValuesAction(orgId: string, fieldId: string): 
     after = answer.nextAfter;
   }
   revalidateFields(orgId);
-  return { ok: true, message: more ? `${AI_VALUES_TEXTS.done(cleared)} ${AI_VALUES_TEXTS.more}` : AI_VALUES_TEXTS.done(cleared) };
+  // more left: said in the confirmation window (a refusal keeps it open), never closed silently. Values cleared drop out of
+  // the next walk, so a second press goes on from where this one stopped.
+  if (more) return fail(AI_VALUES_TEXTS.more(cleared));
+  return { ok: true, message: AI_VALUES_TEXTS.done(cleared) };
 }

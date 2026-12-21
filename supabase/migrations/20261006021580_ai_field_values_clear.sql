@@ -14,8 +14,9 @@
 -- custom_fields, so a value a record was created with never counts. Erased entries ({"erased": true}) belong to purged
 -- records only. Each record's entries are read through audit_log_entity_idx (organization_id, entity_type, entity_id).
 --
--- Bounds: the records of the field's type holding the key are walked by id from p_after, 5,000 a call
--- (app.ai_field_values_batch); the answer says `more` and the next cursor. AI steps write leads, contacts and deals only,
+-- Bounds (the hosted authenticated role has an 8 s statement timeout): the count walks at most 1,000 records of the field's
+-- type holding the key a call (app.ai_field_values_count_batch; the answer says `more`, the screen "לפחות N"), the clear at
+-- most 500 from p_after a call (app.ai_field_values_clear_batch; `more` and the next cursor). AI steps write leads, contacts and deals only,
 -- so a company field answers 0.
 --
 -- public.ai_field_values_count(org, field): owners/admins (app.is_admin: support sessions and sessions without a required
@@ -48,14 +49,22 @@ as $$
 $$;
 revoke all on function app.ai_field_value_from_ai(uuid, text, uuid, text, jsonb) from public, anon, authenticated, service_role;
 
--- The batch size (a transaction may lower it; tests do)
-create or replace function app.ai_field_values_batch() returns integer
+-- The batch sizes (a transaction may only lower them through app.ai_field_values_batch; tests do)
+create or replace function app.ai_field_values_count_batch() returns integer
 language sql stable
 set search_path = ''
 as $$
-  select least(greatest(coalesce(nullif(current_setting('app.ai_field_values_batch', true), '')::integer, 5000), 1), 5000)
+  select least(greatest(coalesce(nullif(current_setting('app.ai_field_values_batch', true), '')::integer, 1000), 1), 1000)
 $$;
-revoke all on function app.ai_field_values_batch() from public, anon, authenticated, service_role;
+revoke all on function app.ai_field_values_count_batch() from public, anon, authenticated, service_role;
+
+create or replace function app.ai_field_values_clear_batch() returns integer
+language sql stable
+set search_path = ''
+as $$
+  select least(greatest(coalesce(nullif(current_setting('app.ai_field_values_batch', true), '')::integer, 500), 1), 500)
+$$;
+revoke all on function app.ai_field_values_clear_batch() from public, anon, authenticated, service_role;
 
 create or replace function public.ai_field_values_count(p_org uuid, p_field uuid) returns jsonb
 language plpgsql stable security definer
@@ -64,7 +73,7 @@ as $$
 declare
   v_def public.field_definitions%rowtype;
   v_table text;
-  v_batch integer := app.ai_field_values_batch();
+  v_batch integer := app.ai_field_values_count_batch();
   v_count integer := 0;
   v_seen integer := 0;
   v_row record;
@@ -102,7 +111,7 @@ as $$
 declare
   v_def public.field_definitions%rowtype;
   v_table text;
-  v_batch integer := app.ai_field_values_batch();
+  v_batch integer := app.ai_field_values_clear_batch();
   v_cleared integer := 0;
   v_seen integer := 0;
   v_last uuid;

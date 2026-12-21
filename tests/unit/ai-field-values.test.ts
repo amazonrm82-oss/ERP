@@ -9,6 +9,7 @@ describe("AI values in a sensitive field (owner (815) ב)", () => {
     expect(aiValuesLine({ count: 1, more: true })).toBe("AI כתב לפחות 1 ערכים בשדה הזה");
     expect(AI_VALUES_TEXTS.button).toBe("ניקוי ערכי AI");
     expect(AI_VALUES_TEXTS.done(1)).toBe("נוקה ערך אחד שנכתב ב-AI.");
+    expect(AI_VALUES_TEXTS.more(20000)).toBe("נוקו 20000 ערכים, נשארו עוד, לחצו שוב");
   });
 
   it("shows nothing unless allowed, sensitive and above zero", () => {
