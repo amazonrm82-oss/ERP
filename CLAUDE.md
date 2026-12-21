@@ -276,6 +276,17 @@ and build this CRM here instead. The old code is preserved on the branch
   pasted). The two worker functions and 17 helpers are pinned by md5 in test 456; a change needs a fresh review. Tests 64 and 88 end
   with `_outgoing_webhooks.sql`. The advisor's findings on the five staff definers and the app tables `webhook_secrets`,
   `webhook_events`, `webhook_drain_turns`, `webhook_backlog_notices` are expected.
+  Since 021581 (RVW-189, owner (816) ג; an independent review and two delta reviews; applied by the courier and md5 checked 21
+  December 2026; 021582 waits to be pasted by hand) an event of a business that cannot send when it is drained (not writable, or
+  no `api_access`; `app.webhook_drop_reason`) is still never kept, but counted: statement trigger `webhook_events_drop_count` on
+  `app.webhook_events` (no exception block of its own: it runs inside the drain turn) adds to `app.webhook_drop_days` (business,
+  UTC day, reason) and opens one episode in `app.webhook_drop_episodes`; `app.webhook_drop_notices` (from `app.run_webhooks`, last
+  redefined there, right after the drain in its own block, each business in its own block; test 456's pin) tells the active owners
+  and admins once per episode (`system`, counts only); an episode closes when the business can send again (the trigger, or the
+  nightly `app.run_webhook_drops_nightly`, pg_cron `crm-webhook-drops` 00:58 UTC, which also flushes the counts to
+  `app.platform_log` as `webhooks.dropped` and calls the pasted purge, 13 months). `public.webhook_drop_summary(org)` (definer,
+  owners/admins, 7 UTC days, counts only) feeds the card "אירועים שלא נשלחו" on the webhooks page; a failed read hides the card.
+  The advisor's findings on the two app tables and `webhook_drop_summary` are expected.
   AUT-09 (owner (779) א; migrations 021520 (applied by the lead in four statement-boundary parts) and 021521 (validates the four delivery constraints), md5 checked (7 functions) 17 December 2026; an independent review and two delta
   reviews): automation step `call_webhook` {webhook_id} on every rule type sends to ONE existing live destination of the business under
   API-04's rules, through `app.webhook_enqueue` (event `automation.step`, source `automation`, `public.webhook_deliveries.automation_id`
@@ -2541,7 +2552,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `scripts/perf/money-allocation-state*.sql` measure it: one document 7.8 s -> 0.08 s locally). JIT is off and unavailable on the
   hosted project (checked 28 October 2026), and since 021144 `report_money_waiting` (last redefined there: the 021089 body plus `set jit = off`) runs without JIT too: with
   analyzed tables its estimate passed every JIT threshold and compiling took 6.6 s of a 60 ms call (test 257 analyzes its bulk fixture;
-  `scripts/perf/money-waiting*.sql`). Rule: a large invoker report under RLS carries `set jit = off`, and a perf test analyzes its bulk
+  `scripts/perf/money-waiting*.sql`). Since 021586 (RVW-191 follow-up) `report_goal_progress`, `money_customer_credit`, `money_apply_credit`, `order_money_state` and `customer_ledger` carry it too (setting only; test 397's pin). Rule: a large invoker report under RLS carries `set jit = off`, and a perf test analyzes its bulk
   fixture first, because unanalyzed estimates hide JIT.
 - Stage-required built-in fields (DEAL-05, migration 020475): `stages.required_fields` (subset of amount | expected_close_date |
   contact_id, constraint `stages_required_fields_known`, mirrored by `STAGE_REQUIRED_FIELDS` in `src/features/deals/stage-required.ts`).
@@ -4008,7 +4019,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `app.sms_compose_core` (test 367 / 352 pins changed, reviewed) differ only for an English template: values in English
   (`app.message_values_english`) and the marketing envelope `app.marketing_prefix_en` ("פרסומת | Advertisement: ", never doubled; the
   word פרסומת is always kept, owner question 668; = `marketingEnvelope()` locale 'en', fixture `marketing-envelope.json`). The language
-  is judged when the message is queued (accepted). Follow-ups: English link previews (English PDFs built, (681) ב), card previews by locale, a TS mirror of `message_values_english`. The advisor's finding on `app.english_template_seeds` is
+  is judged when the message is queued (accepted). Since 021585 (RVW-190; an independent review) `app.seed_english_notice_templates` (last redefined there) seeds as the server: it sets the JWT claims aside around its inserts, so the audit entry names no person. Follow-ups: English link previews (English PDFs built, (681) ב), card previews by locale, a TS mirror of `message_values_english`. The advisor's finding on `app.english_template_seeds` is
   expected.
   Owner answers 672-679 and 685-688 (10 December 2026; migrations 021466-021468, applied by the lead in statement-boundary parts and
   md5 checked (37 functions) 10 December 2026; an independent review and delta reviews). (675) ב: each link table (quote, order,
