@@ -30,7 +30,13 @@ const REVIEWED_MD5: Record<string, string> = {
   // RVW-130 review fix (was 94d78ea9…): the same block also walks the quote's version chain (previous_id both ways, this
   // business only, QUO-19's walk; for an order, the chain of orders.quote_id): the chain's advances and its paid links other
   // than the source quote's own; one new variable v_chain_root. Needs a fresh independent review.
-  "app.payment_links_check": "b3b5ceccb711a0629373fac11618457c",
+  // RVW-130 (ב) leftovers (_payment_link_room_allocations.sql, was b3b5cecc…): rechecked by its writer with a mechanical diff
+  // against 021596's body: only the room block changed. The paid links and the payments naming the source become ORD-02/04's
+  // A + C + greatest(F, R) over the source order and the orders made from the quote's chain: allocations and opening-credit
+  // offsets onto those orders' documents, active invoice-receipts typed on them, each payment once, a counted link's payment
+  // only through the link; everything filtered to the link's business. Reviewed 22 December 2026 (independent review of
+  // 021600 pending).
+  "app.payment_links_check": "77b4657a1ba3c6a8fc62f9bbfc5ee7e0",
   // RVW-121: the contact's before-delete trigger that detaches its PAID links only (skipped while the business is deleted),
   // under 'detach', then puts the setting back
   "app.payment_links_detach_contact": "93adea09cda7ceabc9ecfe637ecd40b0",

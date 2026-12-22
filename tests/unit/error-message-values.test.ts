@@ -498,7 +498,7 @@ const KNOWN_SQL_VIOLATIONS: SqlFinding[] = [
   },
   {
     fn: "app.payment_links_check",
-    migration: "20261006021596_payment_link_order_room.sql",
+    migration: "20261006021600_payment_link_room_allocations.sql",
     raise: "'the source''s module is not in the plan' hint = 'feature:' || v_key",
     problem: "hint",
   },

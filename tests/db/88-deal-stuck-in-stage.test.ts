@@ -552,6 +552,8 @@ const RERUN = [
   migrationFile("_custom_reports_usage.sql"),
   // RVW-76: public.claim_jobs last (a business's service messages first)
   migrationFile("_claim_service_first.sql"),
+  // RVW-130 (ב) leftovers: app.payment_links_check last (the order's documents, its invoice-receipts and a quote's orders)
+  migrationFile("_payment_link_room_allocations.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
