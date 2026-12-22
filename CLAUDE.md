@@ -4891,8 +4891,13 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `public.message_usage(org)` and `public.message_cancel_waiting(org, channel)` (definer, owners/admins; the cancel ends the
   channel's cap waiters as `refused:cap_cancelled`, counted in `app.job_cancel_counts`, audit `messages_cancelled`; allowed in a
   read-only business on purpose, cancelling is the safe side) feed `/settings/message-sending`; the advisor's findings on both are
-  expected. Tests 64 and 88 end with `_message_send_review_fixes.sql`. Known (low): while a business is at its rate, a meeting
-  reminder still waits a minute per check and can lose the claim race behind a big backlog (follow-up: claim service types first).
+  expected. Tests 64 and 88 end with `_message_send_review_fixes.sql`.
+  Since 021599 (RVW-76; an independent review) `public.claim_jobs` (last redefined there; test 284's pin) ranks a business's due
+  `message.send` jobs of a service type (`app.service_message_types()`, read through the partial index `jobs_service_due_idx`)
+  before its other due jobs, each rank keeping the old order's due time, so fairness between businesses is unchanged and the
+  worker, which handles a claim in order, gives a service message the minute's rate before that business's marketing. A later
+  redefinition of `app.service_message_types` must `reindex index app.jobs_service_due_idx` in the same migration (unit test
+  `service-types-index`). Test 515; perf `scripts/perf/claim-service-first.sql`. Tests 64 and 88 end with `_claim_service_first.sql`.
 - Customer sending pause (HEB-09, migrations 021134, 021135; owner (44) א (45) א (46) א): `public.org_sending_pauses` (one row per org; owners/
   admins of a business that is not closed write `paused` + `reason` 1..500; stamps server-kept by `app.org_sending_pauses_stamp`; members
   read; no delete; audited). THE rule is `app.customer_sending_paused(org)` (definer, no grants; no row = not paused): EVERY automatic

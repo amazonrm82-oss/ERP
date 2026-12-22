@@ -24,7 +24,7 @@ const REVIEWED_MD5 = {
   // 021500's body: a business's due message.send jobs of a service type (app.service_message_types()) rank first, then every
   // due job by due time as before (two bounded reads, distinct by id), each rank keeping the old order's due time at that rank
   // so the order between businesses is unchanged; the businesses, their order, the 500 cap, the limit, skip locked, the
-  // lease, the last-try and channel rules and the answer are unchanged. NEEDS A FRESH INDEPENDENT REVIEW
+  // lease, the last-try and channel rules and the answer are unchanged. Reviewed 22 December 2026 (independent review of 021599, approved).
   claim_jobs: "bd55491205f813ceabaf3cd29c8235c2",
   // MSG-03 (021152): three optional arguments, the provider's receipt and the message outcome kept on the job
   // (rechecked: three independent reviews, 3 November 2026)

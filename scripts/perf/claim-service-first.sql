@@ -26,7 +26,7 @@ select o.id, 'message.send',
        now() - interval '3 hours' + make_interval(secs => g)
   from perf_orgs o cross join generate_series(1, 1000) g where o.n > 1;
 analyze app.jobs;
--- the claim: the business's 5 service jobs must be its first 5
+-- the claim: at limit 20 among 21 businesses the big business gets one place, and it must be a service job (not marketing)
 savepoint s;
 \echo claim
 select count(*) filter (where (j ->> 'payload')::jsonb ->> 'message_type' = 'meeting_reminder') as service_claimed,
