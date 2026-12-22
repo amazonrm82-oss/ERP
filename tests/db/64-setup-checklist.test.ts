@@ -1351,6 +1351,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_payment_link_room_allocations.sql",
       // RVW-154 ד redefines app.audit_row() of _order_pdf_versions.sql last (the price-list approval stamps are not logged)
       "_approval_stamp_audit.sql",
+      // RVW-100 redefines app.consent_preference_withdraw() of _staff_preference_link.sql and public.consent_preferences_submit()
+      // of _staff_link_first_grant.sql last (a staff link names its maker), and sets the 021461 statement timeout again
+      "_preference_link_recorder.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
