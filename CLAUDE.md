@@ -4271,6 +4271,9 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
 - Plan and usage (FXU-04, migration 0046): `public.org_plan_usage(org)` (security definer, members only, read only)
   returns the plan, trial and usage against each effective limit for `/settings/plan`. Support contact details come
   from `src/lib/support-phone.ts` / `src/lib/support.ts` only; a message that says "contact support" uses them.
+  Since 021597 (RVW-154 ג; an independent review) `public.org_plan_usage` (last redefined there, 021249's body plus one row) also
+  lists `max_custom_reports` while the plan has `custom_reports` (a null limit = no cap, shown "ללא הגבלה"), counting every
+  `public.custom_reports` row of the business as `app.custom_reports_quota` does; the downgrade screen flags it too. Test 516.
 - Field settings (FLD-07, migrations 0175 and 017510 pasted by hand): `field_definitions.is_unique|is_read_only|default_value`
   (checked by `field_definitions_settings_check`). Unique values live in `app.custom_unique_values` (field, record, normalized value
   by `app.custom_unique_norm`), kept by `*_custom_unique_sync` triggers with a deferred unique constraint; the deferred trigger
