@@ -97,19 +97,13 @@ describe("conversation inbox (MSG-07)", () => {
     expect(await assign(member, other.id)).toBe(1);
   });
 
-  it("an inbound message reopens a closed or waiting conversation; a failed outbound one does not", async () => {
+  it("an inbound message reopens a closed or waiting conversation; an outbound one reopens a closed one (RVW-209 ד)", async () => {
     const lead = await insertLead(member.id, org, { owner_id: member.id });
     await message(lead, null, "sms", "outbound");
     await asUser(member.id, (q) => q("update public.conversation_states set status = 'closed' where lead_id = $1", [lead]));
-    // RVW-209 ד: only an outbound message that went out reopens (test 512); a failed one leaves it closed
-    await asAdmin((q) =>
-      q(
-        `insert into public.messages (organization_id, lead_id, channel, direction, status, occurred_at)
-         values ($1, $2, 'sms', 'outbound', 'failed', now())`,
-        [org, lead],
-      ),
-    );
-    expect((await stateOf("lead_id", lead))[0].status).toBe("closed");
+    // owner (2) ב: any outbound message of ours reopens a closed conversation (test 512 has the details)
+    await message(lead, null, "sms", "outbound");
+    expect((await stateOf("lead_id", lead))[0].status).toBe("open");
     await message(lead, null, "whatsapp", "inbound");
     expect((await stateOf("lead_id", lead))[0]).toMatchObject({ status: "open", last_direction: "inbound" });
     await asUser(member.id, (q) => q("update public.conversation_states set status = 'waiting' where lead_id = $1", [lead]));
