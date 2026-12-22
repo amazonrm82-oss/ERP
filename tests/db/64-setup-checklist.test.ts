@@ -1346,6 +1346,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_custom_reports_usage.sql",
       // RVW-76 redefines public.claim_jobs() of _punch_card_whatsapp.sql last (a business's service messages first)
       "_claim_service_first.sql",
+      // RVW-154 ד redefines app.audit_row() of _order_pdf_versions.sql last (the price-list approval stamps are not logged)
+      "_approval_stamp_audit.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
