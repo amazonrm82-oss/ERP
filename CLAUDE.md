@@ -4271,7 +4271,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
 - Plan and usage (FXU-04, migration 0046): `public.org_plan_usage(org)` (security definer, members only, read only)
   returns the plan, trial and usage against each effective limit for `/settings/plan`. Support contact details come
   from `src/lib/support-phone.ts` / `src/lib/support.ts` only; a message that says "contact support" uses them.
-  Since 021597 (RVW-154 ג; an independent review) `public.org_plan_usage` (last redefined there, 021249's body plus one row) also
+  Since 021597 (RVW-154 ג; an independent review; applied and md5 checked 22 December 2026) `public.org_plan_usage` (last redefined there, 021249's body plus one row) also
   lists `max_custom_reports` while the plan has `custom_reports` (a null limit = no cap, shown "ללא הגבלה"), counting every
   `public.custom_reports` row of the business as `app.custom_reports_quota` does; the downgrade screen flags it too. Test 516.
 - Field settings (FLD-07, migrations 0175 and 017510 pasted by hand): `field_definitions.is_unique|is_read_only|default_value`
@@ -4895,7 +4895,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   channel's cap waiters as `refused:cap_cancelled`, counted in `app.job_cancel_counts`, audit `messages_cancelled`; allowed in a
   read-only business on purpose, cancelling is the safe side) feed `/settings/message-sending`; the advisor's findings on both are
   expected. Tests 64 and 88 end with `_message_send_review_fixes.sql`.
-  Since 021599 (RVW-76; an independent review) `public.claim_jobs` (last redefined there; test 284's pin) ranks a business's due
+  Since 021599 (RVW-76; an independent review; applied and md5 checked 22 December 2026) `public.claim_jobs` (last redefined there; test 284's pin) ranks a business's due
   `message.send` jobs of a service type (`app.service_message_types()`, read through the partial index `jobs_service_due_idx`)
   before its other due jobs, each rank keeping the old order's due time, so fairness between businesses is unchanged and the
   worker, which handles a claim in order, gives a service message the minute's rate before that business's marketing. A later
@@ -5010,7 +5010,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `app.whatsapp_template_fill` fills in one pass (= `fillCloudTemplate()`); `public.whatsapp_job_compose` (test 479's pin changed,
   reviewed) stamps `charged_at` again after a give-back. All five were last redefined in 021525; tests 64 and 88 end with
   `_review_1217.sql`. Accepted: suspending before a handover leaves the conversations unassigned; a rare 40P01 with a message insert.
-  Since 021598 (RVW-209 ד, owner's answer of 22 December 2026, ב with an exception; an independent review) a merge judges every
+  Since 021598 (RVW-209 ד, owner's answer of 22 December 2026, ב with an exception; an independent review; applied and md5 checked 22 December 2026) a merge judges every
   `message.send` job still waiting for the duplicate (payload `lead_id` / `contact_id`; WhatsApp, email and SMS; a person's or an
   automatic one), from the `merged` entry (BEFORE INSERT trigger `activities_zzzz_merge_waiting_messages`,
   `app.merge_waiting_messages`, definer, no grants; jobs `for update skip locked`; partial indexes `jobs_message_lead_waiting_idx` /
