@@ -554,6 +554,8 @@ const RERUN = [
   migrationFile("_claim_service_first.sql"),
   // RVW-130 (ב) leftovers: app.payment_links_check last (the order's documents, its invoice-receipts and a quote's orders)
   migrationFile("_payment_link_room_allocations.sql"),
+  // MSG-02 separators: app.message_offer last (the phrase separators)
+  migrationFile("_instant_reply_offer_separators.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

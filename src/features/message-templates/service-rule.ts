@@ -650,11 +650,14 @@ const OFFER_SHEKEL = /\u05E9["'\u05F4\u05F3\u201C\u201D\u201E\u2033\u2032\u2018\
 const OFFER_BARE_SHEKEL = /[0-9] *\u05E9\u05D7([^\u05D0-\u05EA]|$)|(^|[^\u05D0-\u05EA])\u05E9\u05D7 *[0-9]/;
 const OFFER_PERCENT = /[0-9] *[%\u066A]|[%\u066A] *[0-9]/;
 // owner (305) ב: "הנחה" counts only in a phrase: "הנחה של" or a percent sign before it; "רק היום" counts as a phrase. The first
-// word may carry up to three prefix letters (= the phrase scans of app.message_offer).
+// word may carry up to three prefix letters (= the phrase scans of app.message_offer). MSG-02 separators (migration
+// instant_reply_offer_separators): the words may stand apart by any run of spaces, commas, hyphens, the Hebrew maqaf and the
+// dashes U+2010..U+2015 (= v_sep), and after a percent sign the plural "הנחות" counts too.
+const OFFER_SEP = "[ ,\u05BE\u2010-\u2015-]";
 const OFFER_PHRASES = [
-  /(^|[^\u05D0-\u05EA])[ובלהשכמ]{0,3}הנחה +של([^\u05D0-\u05EA]|$)/,
-  /[%\u066A] *[ובלהשכמ]{0,3}הנחה([^\u05D0-\u05EA]|$)/,
-  /(^|[^\u05D0-\u05EA])[ובלהשכמ]{0,3}רק +היום([^\u05D0-\u05EA]|$)/,
+  new RegExp(`(^|[^\u05D0-\u05EA])[ובלהשכמ]{0,3}הנחה${OFFER_SEP}+של([^\u05D0-\u05EA]|$)`),
+  new RegExp(`[%\u066A]${OFFER_SEP}*[ובלהשכמ]{0,3}הנח(ה|ות)([^\u05D0-\u05EA]|$)`),
+  new RegExp(`(^|[^\u05D0-\u05EA])[ובלהשכמ]{0,3}רק${OFFER_SEP}+היום([^\u05D0-\u05EA]|$)`),
 ];
 const OFFER_WORD = /[\u05D0-\u05EA]+|[a-z]+/g;
 

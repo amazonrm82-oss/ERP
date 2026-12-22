@@ -1351,6 +1351,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_payment_link_room_allocations.sql",
       // RVW-154 ד redefines app.audit_row() of _order_pdf_versions.sql last (the price-list approval stamps are not logged)
       "_approval_stamp_audit.sql",
+      // MSG-02 separators redefine app.message_offer() of _instant_reply_offer_words.sql last (the phrase separators)
+      "_instant_reply_offer_separators.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
