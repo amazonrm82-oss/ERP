@@ -24,3 +24,16 @@ export async function awayFromMidnight(timeZone = "Asia/Jerusalem", marginMs = M
 
 /** A hook timeout that covers the longest wait of `awayFromMidnight`. */
 export const MIDNIGHT_WAIT_TIMEOUT_MS = MIDNIGHT_MARGIN_MS + 15_000;
+
+/**
+ * RVW-191 ז: a test that counts requests in a bucket of one clock minute (`date_trunc('minute', now())`, e.g. the public
+ * API's per-key minute) and expects the last of a burst to be refused must not straddle the minute's end: the requests
+ * after it land in a new, empty bucket. Waits out the last `marginMs` of the current minute; else returns at once.
+ */
+export async function awayFromMinuteEnd(marginMs = 10_000, at: number = Date.now()): Promise<void> {
+  const left = 60_000 - (at % 60_000);
+  if (left < marginMs) await new Promise((resolve) => setTimeout(resolve, left + 500));
+}
+
+/** The longest wait of `awayFromMinuteEnd` with its default margin. */
+export const MINUTE_WAIT_MS = 10_500;

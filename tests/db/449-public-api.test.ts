@@ -1,7 +1,9 @@
 import { createHash, randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { awayFromMidnight, awayFromMinuteEnd, MIDNIGHT_WAIT_TIMEOUT_MS, MINUTE_WAIT_MS } from "./clock";
 import { addMember, asAdmin, asService, asUser, closePool, count, createOrg, createUser, defaultLeadStatus, defaultPipeline, pgError } from "./helpers";
+import { shareFacts } from "./share-diagnostics";
 
 afterAll(closePool);
 
@@ -134,7 +136,12 @@ describe("public API, first slice (API-02 leads and contacts, API-03, API-05)", 
     await asUser(owner.id, (q) => q("select public.set_member_custom_role($1, $2, $3)", [org, roleMember.id, role]));
     // REC-12: one lead of team T shared with a member of team U
     const sharedLead = await asAdmin(async (q) => (await q<{ id: string }>("select id from public.leads where organization_id = $1 and team_id = $2 and owner_id = $3", [org, teamT, m1.id])).rows[0].id);
-    await asUser(owner.id, (q) => q("insert into public.record_shares (organization_id, lead_id, user_id, level) values ($1, $2, $3, 'view')", [org, sharedLead, sharee.id]));
+    try {
+      await asUser(owner.id, (q) => q("insert into public.record_shares (organization_id, lead_id, user_id, level) values ($1, $2, $3, 'view')", [org, sharedLead, sharee.id]));
+    } catch (error) {
+      // RVW-191 ז: refused a few times in full runs only; say which part of the share rule was false
+      throw new Error(`${String(error)} | owner: ${await shareFacts(org, owner.id, { lead: sharedLead })} | sharee: ${await shareFacts(org, sharee.id, { lead: sharedLead })}`);
+    }
     // HEB-08: m1 is away today and the deputy stands in (their unanswered open leads become readable)
     await asAdmin((q) => q("insert into public.member_leaves (organization_id, user_id, starts_on, ends_on, kind, deputy_id) values ($1, $2, current_date - 1, current_date + 3, 'vacation', $3)", [org, m1.id, deputy.id]));
 
@@ -353,7 +360,12 @@ describe("public API, first slice (API-02 leads and contacts, API-03, API-05)", 
     expect(await asAdmin((q) => count(q, "select 1 from public.contacts where organization_id = $1 and first_name = 'ב'", [org]))).toBe(0);
   });
 
+  // RVW-191 ז: the key's minute is `date_trunc('minute', now())` and the business's day its local date, so the burst below
+  // must not straddle a minute's end (the fourth request would land in a new minute and pass) nor midnight in Israel (the
+  // day's count would start again); the test waits those out, hence its own timeout
   it("rate limits (their own transaction) per key and minute and per business and day: 429 with Retry-After, the allowance in headers", async () => {
+    await awayFromMidnight();
+    await awayFromMinuteEnd();
     const key = await makeKey(admin);
     await resetCounters();
     await limits(3, 5);
@@ -386,7 +398,7 @@ describe("public API, first slice (API-02 leads and contacts, API-03, API-05)", 
       await limits(null, null);
       await resetCounters();
     }
-  });
+  }, MIDNIGHT_WAIT_TIMEOUT_MS + MINUTE_WAIT_MS + 30_000);
 
   it("L4: a sender with 30 answers of 401 in 10 minutes is refused before the key lookup; only a bucket is kept", async () => {
     const sender = createHash("sha256").update("api-sender-1").digest("hex");
