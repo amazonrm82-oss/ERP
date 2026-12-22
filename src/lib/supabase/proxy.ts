@@ -9,7 +9,7 @@ import type { Database } from "@/lib/database.types";
 import { getSupabaseEnv } from "@/lib/env";
 import { safeNextPath } from "@/lib/paths";
 import { MONITORING_USER_HEADER, monitoringUserHeaderValue } from "@/lib/monitoring/request-identity";
-import { isCustomerPagePath, sentryConfigured, sentryIngestOrigin } from "@/lib/monitoring/sentry-rules";
+import { isCustomerRequestPath, sentryConfigured, sentryIngestOrigin } from "@/lib/monitoring/sentry-rules";
 
 const AUTH_PAGES = ["/login", "/signup", "/forgot-password"];
 
@@ -250,7 +250,7 @@ export async function updateSession(request: NextRequest): Promise<NextResponse>
 /** The Sentry ingest origin the CSP allows: production with a browser DSN, and never on a public customer page. */
 export function sentryConnectOrigin(pathname: string): string | null {
   const dsn = process.env.NEXT_PUBLIC_SENTRY_DSN;
-  if (!sentryConfigured(dsn, process.env.VERCEL_ENV) || isCustomerPagePath(pathname)) return null;
+  if (!sentryConfigured(dsn, process.env.VERCEL_ENV) || isCustomerRequestPath(pathname)) return null;
   return sentryIngestOrigin(dsn);
 }
 

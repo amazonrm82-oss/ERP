@@ -16,6 +16,8 @@ import {
   orgIdFromPath,
   parseActiveFrom,
   databaseErrorSummary,
+  SENTRY_EU_INGEST_HOST,
+  SENTRY_EU_INGEST_ORIGIN,
   SENTRY_TEXT_MAX,
   scrubEvent,
   scrubFramePath,
@@ -102,7 +104,8 @@ describe("OPS-05 gate: production, a DSN and SENTRY_ACTIVE_FROM", () => {
     expect(register).toContain("parseActiveFrom(process.env.SENTRY_ACTIVE_FROM)");
     const client = read("src/instrumentation-client.ts");
     expect(client).toContain("NEXT_PUBLIC_SENTRY_ACTIVE_FROM");
-    expect(client).toContain("isCustomerPagePath(window.location.pathname)");
+    expect(client).toContain("isCustomerRequestPath(window.location.pathname)");
+    expect(read("src/lib/monitoring/sentry-client.ts")).toContain("isCustomerRequestPath(window.location.pathname)");
     // the browser's module is fetched only on demand, never statically bundled into every page
     expect(client).not.toMatch(/^import .*@sentry\/nextjs/m);
     expect(client).not.toMatch(/^import .*sentry-client/m);
@@ -287,6 +290,9 @@ describe("OPS-05 identity on the server", () => {
     expect(monitoringIdentityOf(headers, `/o/${ORG}/leads?x=1`)).toEqual({ userId: USER, orgId: ORG });
     expect(monitoringIdentityOf(headers, "/app")).toEqual({ userId: USER, orgId: null });
     expect(monitoringIdentityOf(headers, "/f/quote/tok")).toEqual({ userId: null, orgId: null });
+    // percent-encoded or undecodable: still a customer page, no identity
+    expect(monitoringIdentityOf(headers, "/%66/quote/tok")).toEqual({ userId: null, orgId: null });
+    expect(monitoringIdentityOf(headers, "/%E0%A4%A/x")).toEqual({ userId: null, orgId: null });
     // RVW-122 (c): inside the proxy the header is still the visitor's own, so it is never read there
     expect(monitoringIdentityOf(headers, `/o/${ORG}/leads`, "proxy")).toEqual({ userId: null, orgId: ORG });
     expect(monitoringIdentityOf(headers, `/o/${ORG}/leads`, "middleware")).toEqual({ userId: null, orgId: ORG });
@@ -384,6 +390,16 @@ describe("OPS-05 CSP and build", () => {
     expect(sentryIngestOrigin("https://key@sentry.io/1")).toBeNull();
   });
 
+  it("RVW-122 follow-up: the CSP's ingest origin rule and SENTRY_EU_INGEST_HOST are one pattern", () => {
+    for (const host of ["ingest.de.sentry.io", "o1.ingest.de.sentry.io", "a.b.ingest.de.sentry.io", "o1.ingest.us.sentry.io", "ingest.sentry.io", "o1.ingest.de.sentry.io.evil.com", "evil-ingest.de.sentry.io", "O1.INGEST.DE.SENTRY.IO"]) {
+      expect(SENTRY_EU_INGEST_ORIGIN.test(`https://${host}`)).toBe(SENTRY_EU_INGEST_HOST.test(host));
+    }
+    // the host is written once, in sentry-rules.ts; csp.ts only imports the derived origin rule
+    const csp = read("src/lib/csp.ts");
+    expect(csp).not.toMatch(/ingest\\?\.de/);
+    expect(csp).toContain("SENTRY_EU_INGEST_ORIGIN");
+  });
+
   it("RVW-122 (a): connect-src takes an EU ingest host only", () => {
     const base = { nonce: "n", supabaseUrl: "https://ref.supabase.co", isDev: false, publicForm: false };
     expect(contentSecurityPolicy({ ...base, sentryOrigin: "https://o1.ingest.us.sentry.io" })).not.toContain("sentry");
@@ -407,7 +423,7 @@ describe("OPS-05 CSP and build", () => {
 
   it("the proxy gives the host only where Sentry may load (never /f/)", () => {
     const proxy = read("src/lib/supabase/proxy.ts");
-    expect(proxy).toMatch(/sentryConfigured\(dsn, process\.env\.VERCEL_ENV\) \|\| isCustomerPagePath\(pathname\)/);
+    expect(proxy).toMatch(/sentryConfigured\(dsn, process\.env\.VERCEL_ENV\) \|\| isCustomerRequestPath\(pathname\)/);
   });
 
   it("source maps upload only with all three Sentry build variables", () => {

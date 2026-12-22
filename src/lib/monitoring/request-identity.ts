@@ -1,4 +1,4 @@
-import { cleanIdentity, isCustomerPagePath, orgIdFromPath, type MonitoringIdentity } from "@/lib/monitoring/sentry-rules";
+import { cleanIdentity, isCustomerRequestPath, orgIdFromPath, type MonitoringIdentity } from "@/lib/monitoring/sentry-rules";
 
 // OPS-05: the user and business a server error belongs to. The proxy already asks Auth who the visitor is; it writes the user
 // id (a uuid only) on the request as x-crm-user-id, always overwriting a visitor's own header, and only on a page of the app
@@ -29,7 +29,7 @@ export function raisedInProxy(routeType: string | null | undefined): boolean {
  */
 export function monitoringIdentityOf(getHeader: HeaderGetter, path: string, routeType?: string | null): MonitoringIdentity {
   const pathname = path.split("?")[0].split("#")[0];
-  if (isCustomerPagePath(pathname)) return { userId: null, orgId: null };
+  if (isCustomerRequestPath(pathname)) return { userId: null, orgId: null };
   const userId = raisedInProxy(routeType) ? null : getHeader(MONITORING_USER_HEADER);
   return cleanIdentity({ userId, orgId: orgIdFromPath(pathname) });
 }
