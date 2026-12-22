@@ -22,7 +22,8 @@ const REVIEWED_MD5: Record<string, string> = {
   // PKG-03 on WhatsApp (owner (773) ג, _punch_card_whatsapp.sql): an automatic punch card send judged as PKG-03's sender;
   // reviewed 15 December 2026 (independent review and delta review of 021500)
   // RVW-212 (c) (_review_1217.sql, was 2207debd…): 021500's body; charged_at is stamped now when the charge is taken
-  // again after a give-back (refunded_at set), else kept; no other line changed. Needs review.
+  // again after a give-back (refunded_at set), else kept; no other line changed. Reviewed 17 December 2026: an independent
+  // review of 021525 (the charged_at line only; applied and md5 checked 17 December 2026).
   "whatsapp_job_compose(uuid,uuid)": "3a80f073fb833ec3589a422bc85ea837",
   "app.whatsapp_usage_give_back(uuid)": "230024e48008728d3aae95e014d77574",
   "app.whatsapp_send_connection(uuid)": "31d746cd53722788d992696779992437",

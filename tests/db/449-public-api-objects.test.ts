@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { addMember, asAdmin, asService, asUser, closePool, count, createOrg, createUser, defaultPipeline } from "./helpers";
+import { shareFacts } from "./share-diagnostics";
 
 afterAll(closePool);
 
@@ -181,7 +182,9 @@ describe("public API, second slice (companies, deals, tasks, notes, products)", 
       expect(new Set(sizes).size, object).toBeGreaterThan(2);
     }
     // the share recipient reads the shared company and deal (and their notes) and nothing else of those kinds
-    expect((await rlsIds(sharee, "company")).length).toBe(1);
+    // RVW-191 ז: once 0 in a full run only (never alone); the message carries the facts the share rule reads
+    const sharedCompanies = await rlsIds(sharee, "company");
+    expect(sharedCompanies.length, sharedCompanies.length === 1 ? "" : await shareFacts(org, sharee.id)).toBe(1);
     expect((await rlsIds(sharee, "deal")).length).toBe(1);
     // PRM-04: only `piped` (and owners/admins) see the restricted pipeline's deals
     const restricted = await asAdmin(async (q) => (await q<{ id: string }>("select id from public.deals where organization_id = $1 and pipeline_id = $2", [org, closedPipe])).rows.map((r) => r.id));
