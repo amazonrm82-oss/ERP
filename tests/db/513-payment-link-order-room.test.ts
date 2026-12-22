@@ -197,4 +197,121 @@ describe("payment link room on a quote or an order (RVW-130)", () => {
     });
     expect((await link("order_id", o, 11800)).status).toBe("pending");
   });
+
+  // ---- 021600: money that reached the order through its documents, an invoice-receipt typed on it, and a quote's orders
+  const invoice = (contactId: string, orderId: string, docType: string, amount: number) =>
+    run(async (q) =>
+      (
+        await one<{ id: string }>(
+          q,
+          "insert into public.accounting_documents (organization_id, order_id, contact_id, doc_type, number, amount_agorot) values ($1, $2, $3, $4, $5, $6) returning id",
+          [org, orderId, contactId, docType, `D-${randomUUID().slice(0, 8)}`, amount],
+        )
+      ).id,
+    );
+  const allocate = (paymentId: string, documentId: string, amount: number) =>
+    run((q) => q("insert into public.payment_allocations (organization_id, payment_id, document_id, amount_agorot) values ($1, $2, $3, $4)", [org, paymentId, documentId, amount]));
+
+  it("021600 (1): a payment that reached the order only through an allocation onto its invoice counts", async () => {
+    const c = await contact();
+    const o = await numberedOrder(c); // 11800
+    const inv = await invoice(c, o, "tax_invoice", 11800);
+    const loose = await payment(c, 3000, {});
+    // a payment of the customer not allocated anywhere does not count
+    expect(await hint(link("order_id", o, 11801))).toBe("payment_link:over");
+    await allocate(loose, inv, 3000);
+    expect(await hint(link("order_id", o, 8801))).toBe("payment_link:over");
+    expect((await link("order_id", o, 8800)).status).toBe("pending");
+  });
+
+  it("021600 (1): an opening credit offset onto the order's invoice counts", async () => {
+    const c = await contact();
+    const o = await numberedOrder(c);
+    const inv = await invoice(c, o, "tax_invoice", 11800);
+    const credit = await run(async (q) => (await one<{ id: string }>(q, "select public.opening_balance_set($1, $2, null, -2000, '2026-01-01') as id", [org, c])).id);
+    await run((q) => q("insert into public.opening_credit_allocations (organization_id, credit_document_id, document_id, amount_agorot) values ($1, $2, $3, 1500)", [org, credit, inv]));
+    expect(await hint(link("order_id", o, 10301))).toBe("payment_link:over");
+    expect((await link("order_id", o, 10300)).status).toBe("pending");
+  });
+
+  it("021600 (2): an invoice-receipt typed on the order counts, the larger of it and the order's own payments", async () => {
+    const c = await contact();
+    const o = await numberedOrder(c);
+    await invoice(c, o, "tax_invoice_receipt", 4000);
+    expect(await hint(link("order_id", o, 7801))).toBe("payment_link:over");
+    // a hand payment on the order for the same money is not counted twice
+    await payment(c, 3000, { order_id: o });
+    expect(await hint(link("order_id", o, 7801))).toBe("payment_link:over");
+    // more paid on the order than the receipt: the payments win
+    await payment(c, 2000, { order_id: o });
+    expect(await hint(link("order_id", o, 6801))).toBe("payment_link:over");
+    expect((await link("order_id", o, 6800)).status).toBe("pending");
+    // a cancelled invoice-receipt counts nothing
+    const c2 = await contact();
+    const o2 = await numberedOrder(c2);
+    const r = await invoice(c2, o2, "tax_invoice_receipt", 5000);
+    await run((q) => q("update public.accounting_documents set status = 'cancelled', cancel_reason = 'טעות' where id = $1", [r]));
+    expect((await link("order_id", o2, 11800)).status).toBe("pending");
+  });
+
+  it("021600: a payment naming the order and allocated onto its invoice is counted once", async () => {
+    const c = await contact();
+    const o = await numberedOrder(c);
+    const inv = await invoice(c, o, "tax_invoice", 11800);
+    const p = await payment(c, 5000, { order_id: o });
+    await allocate(p, inv, 2000);
+    // 11800 - 5000, not 11800 - 7000
+    expect(await hint(link("order_id", o, 6801))).toBe("payment_link:over");
+    expect((await link("order_id", o, 6800)).status).toBe("pending");
+  });
+
+  it("021600: an order link's payment allocated onto the order's invoice is counted once, through the link", async () => {
+    const c = await contact();
+    const o = await numberedOrder(c);
+    const inv = await invoice(c, o, "tax_invoice", 11800);
+    const l = await link("order_id", o, 4000);
+    expect(await hook(l.id, 4000)).toEqual({ status: "recorded" });
+    const made = await asAdmin(async (q) => (await one<{ id: string }>(q, "select payment_id as id from public.payment_links where id = $1", [l.id])).id);
+    await allocate(made, inv, 4000);
+    expect(await hint(link("order_id", o, 7801))).toBe("payment_link:over");
+    expect((await link("order_id", o, 7800)).status).toBe("pending");
+  });
+
+  it("021600 (3): a quote counts the payments of the order made from it", async () => {
+    const c = await contact();
+    const q = await sentQuote(c); // 11800
+    await asAdmin((x) => x("update public.quotes set status = 'accepted' where id = $1", [q]));
+    const o = await run(async (x) => (await one<{ id: string }>(x, "select public.order_from_quote($1, $2) as id", [org, q])).id);
+    await payment(c, 2000, { order_id: o });
+    const inv = await invoice(c, o, "tax_invoice", 11800);
+    const loose = await payment(c, 1000, {});
+    await allocate(loose, inv, 1000);
+    // the order's own link, paid, counts against the quote too
+    const l = await link("order_id", o, 500);
+    expect(await hook(l.id, 500)).toEqual({ status: "recorded" });
+    // an accepted quote is open for a link (QUO-19's deposit): 11800 - 2000 - 1000 - 500 = 8300
+    expect(await hint(link("quote_id", q, 8301))).toBe("payment_link:over");
+    expect((await link("quote_id", q, 8300)).status).toBe("pending");
+    // and the order itself (the quote's pending link is the quote's own, not the order's)
+    expect(await hint(link("order_id", o, 8301))).toBe("payment_link:over");
+    expect((await link("order_id", o, 8300)).status).toBe("pending");
+  });
+
+  it("021600: another business's allocation, credit offset or invoice-receipt on the order's ids never counts", async () => {
+    const c = await contact();
+    const o = await numberedOrder(c);
+    const inv = await invoice(c, o, "tax_invoice", 11800);
+    const stranger = await createUser("lnkroom-stranger2");
+    const org2 = await createOrg(stranger.id, "עסק אחר 2");
+    await asAdmin(async (x) => {
+      const c2 = (await one<{ id: string }>(x, "insert into public.contacts (organization_id, first_name) values ($1, 'זר') returning id", [org2])).id;
+      // past the triggers and FKs, to prove the business filter itself
+      await x("set local session_replication_role = replica");
+      const p2 = (await one<{ id: string }>(x, "insert into public.payments (organization_id, contact_id, amount_agorot, method, status) values ($1, $2, 9000, 'cash', 'confirmed') returning id", [org2, c2])).id;
+      await x("insert into public.payment_allocations (organization_id, payment_id, document_id, amount_agorot) values ($1, $2, $3, 9000)", [org2, p2, inv]);
+      await x("insert into public.opening_credit_allocations (organization_id, credit_document_id, document_id, amount_agorot) values ($1, $2, $3, 500)", [org2, randomUUID(), inv]);
+      await x("insert into public.accounting_documents (organization_id, order_id, contact_id, doc_type, number, amount_agorot) values ($1, $2, $3, 'tax_invoice_receipt', 'X-1', 7000)", [org2, o, c2]);
+    });
+    expect((await link("order_id", o, 11800)).status).toBe("pending");
+  });
 });
