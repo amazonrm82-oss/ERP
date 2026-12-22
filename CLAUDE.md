@@ -3551,8 +3551,13 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `payment_link:partial`. Definer `app.payment_links_check` (outsider guard on INSERT): the open rule `app.payment_link_source_open` (never an imported provider document, `imported_at`, RVW-142, 021396; nor does
   `app.document_paid_now` fire `document_paid` for one)
   (also the job's), and under a per-business advisory lock the new link plus the source's pending and paid links never pass the quote's
-  or order's total or the document's balance (an order's payments recorded outside links are not subtracted: follow-up); 20 pending per
-  source. `provider = 'fake'` only while `app.settings` key `payment_links_fake` is 'on' (never set by a migration; unset on hosted).
+  or order's total or the document's balance; 20 pending per source. Since 021596 (RVW-130 ב; an independent review and a delta review)
+  a quote's or an order's room also subtracts the counted amount (less active refunds) of its recorded/confirmed payments that no link
+  made (`payment_links.payment_id`): an order's by `order_id` / `advance_order_id`, and over the quote's version chain (`previous_id`
+  both ways, this business; for an order, the chain of `orders.quote_id`) by `advance_quote_id`, plus the chain's other paid links; a
+  payment naming both counts once. `app.payment_links_check` was last redefined there (test 386's pin), test 513. Accepted: a refunded
+  link-made payment keeps its link's amount; a `paid_unrecorded` link recorded again by hand counts twice (both only shrink the room); a
+  refusal tells a recorder that unseen money exists (no amount), as paid links already did. `provider = 'fake'` only while `app.settings` key `payment_links_fake` is 'on' (never set by a migration; unset on hosted).
   pg_cron `crm-payment-link-expiry` (every 15 minutes, `app.close_payment_links(2000, 2000, 30)`): expires due links, then cancels
   pending links whose source closed (`source_closed`), oldest judged first, skip locked, a time budget. A contact merge moves free links
   (`app.merge_payment_links`). `app.sample_untouched` and `app.import_record_worked` were last redefined in 021295; tests 64 and 88 end
