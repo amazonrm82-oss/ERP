@@ -5007,13 +5007,25 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `app.whatsapp_template_fill` fills in one pass (= `fillCloudTemplate()`); `public.whatsapp_job_compose` (test 479's pin changed,
   reviewed) stamps `charged_at` again after a give-back. All five were last redefined in 021525; tests 64 and 88 end with
   `_review_1217.sql`. Accepted: suspending before a handover leaves the conversations unassigned; a rare 40P01 with a message insert.
-  Since 021598 (RVW-209 ד remainder; an independent review) a merge carries the duplicate's `app.whatsapp_sends` rows to the kept
-  record, or to the kept lead's contact when it is converted (trigger `activities_merge_whatsapp_sends`, `app.merge_whatsapp_sends`,
-  definer, no grants, on the `merged` entry; send rows and their jobs `for update skip locked`); a job still to send (queued, failed,
-  running) gets its payload `lead_id` / `contact_id` rewritten in the same step, an ended job's row moves alone so the sweep still
-  empties and refunds it. The composer judges the kept record unchanged: a template goes to its current phone (owner question open,
-  lead's choice (א)). Accepted: a job a worker holds at that moment is skipped and loses its row to the cascade (refused as before).
-  Test 514.
+  Since 021598 (RVW-209 ד, owner's answer of 22 December 2026, ב with an exception; an independent review) a merge judges every
+  `message.send` job still waiting for the duplicate (payload `lead_id` / `contact_id`; WhatsApp, email and SMS; a person's or an
+  automatic one), from the `merged` entry (BEFORE INSERT trigger `activities_zzzz_merge_waiting_messages`,
+  `app.merge_waiting_messages`, definer, no grants; jobs `for update skip locked`; partial indexes `jobs_message_lead_waiting_idx` /
+  `jobs_message_contact_waiting_idx`): when the channel's address of the duplicate equals the target's (phone_e164 for SMS and
+  WhatsApp, the email trimmed and lower-cased; both present) the payload is rewritten to the kept record, or to the kept lead's contact
+  when it is converted, its WhatsApp send row moves, and the composer judges it as any send; otherwise a queued or failed job ends
+  `refused:merged` (counted in `app.job_cancel_counts` 'merged'), its count or charge goes back (`app.merge_message_give_back`: SMS
+  balance and day, email day, WhatsApp wallet and usage), no `public.messages` row is written, the person who sent it
+  (`sent_by_user_id`, else `reply_to_user_id`, else the send row's sender) gets one `system` notice per merge ("ההודעה לא נשלחה: הרשומה
+  מוזגה" / "N הודעות לא נשלחו…", "אפשר לשלוח שוב מהרשומה שנשארת.", linking to the kept record), else the active owners and admins when
+  the sender left; an automation's, a button press's or a server chooser's message tells nobody; the `merged` entry carries
+  `waiting_messages_cancelled`, drawn under it on the timeline (`mergedWaitingMessagesLine`). A running job is never cancelled (it may
+  be at the provider; with the same address its payload moves, otherwise the composer refuses it later); ended jobs' WhatsApp send rows
+  move without their payload so the sweep still empties and refunds them. No composer changed. Accepted (review): a job a worker holds
+  at that moment, or a running job whose lease died, is skipped: with another address it is refused at its next compose without a
+  notice or a timeline count, and its skipped WhatsApp send row can go with the duplicate's cascade (no refund by the sweep); a counted
+  but uncomposed SMS or email job gives its count back on today's day, not the day it was counted. Lead's choices (owner may change):
+  WhatsApp free text to another number is cancelled too; a missing address on either side cancels. Test 514.
 - WhatsApp wallet (WA-06, owner (750) ב, (751) א; migrations 021492 and 021493 (021493 validates the three billing checks added not
   valid), applied by the lead (021492 in four statement-boundary parts) and md5 checked 15 December 2026; an independent review and two delta reviews; owner questions 754-759 built as (א)): WhatsApp messages a business SENDS (part two;
   no sender yet) are paid from a prepaid wallet in agorot (numeric, 4 places) at a price per Meta category (`app.whatsapp_categories()` =
