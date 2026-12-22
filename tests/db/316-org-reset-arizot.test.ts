@@ -61,9 +61,10 @@ const KEPT = new Set([
   "app.meta_lead_notice_days", "app.org_activation", "app.org_suspensions", "app.pdf_months",
   // owner (331) א (after the script): the month's sent-quote counter is a quota like pdf_months, kept
   "app.quote_months", "app.platform_assignments",
-  // APR owner (575) ב (after the script): who changed a kept price list since its last approval stays with the list. The
-  // reset empties approval_requests but keeps the changers (and the lists' and lines' stamps), so after a reset no
-  // member's stamp is replaceable and no changer decides until the list's next approval: the safe side.
+  // APR owner (575) ב (after the script): who changed a kept price list since its last approval stays with the list, with
+  // the lists' and lines' stamps. The script names no approval table: a request of a quote, order or deal goes with its
+  // record by the foreign key's cascade, and a price list's request stays with its kept list (test 518; the fixture here
+  // holds none, so approval_requests is empty after the run).
   "app.price_list_changers",
   "app.platform_log", "app.privacy_request_counts", "app.privacy_request_links", "app.privacy_request_notice_days",
   "app.punch_card_alert_orgs", "app.punch_card_alert_turns", "app.punch_card_template_seeds", "app.qr_external_blocks",
