@@ -4983,7 +4983,13 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   grants; never to the person who assigned themselves, never for the server's fold or reopen or a cleared assignee), naming only the
   record type and name (pattern `conversation_assigned` in notification-text.ts) with entity_type `conversation_lead|conversation_contact`
   linking to `/o/[org]/inbox/[kind]/[recordId]`. The kinds constraints were re-added not valid in 021496 and validated in 021497; tests 64
-  and 88 end with those two files. Follow-up: an outbound message does not reopen a closed conversation.
+  and 88 end with those two files. Since 021595 (RVW-209 ד, owner's answers (1) א, (2) ב of 22 December 2026; an independent review
+  and a delta review) every outbound message recorded on a record (any status, a person's or an automation's) reopens its CLOSED
+  conversation at once, before any delivery report (`app.conversation_reopen`, definer, no grants, called from
+  `app.messages_conversation_state`, last redefined there; `app.conversation_touch` unchanged); a later status change of the row (a
+  delivery report, `app.jobs_record_message`'s on-conflict update) reopens nothing, so a conversation closed after the message stays
+  closed. Waiting stays waiting for outbound; only an inbound message or a person's change ends a wait. Never fails the message's
+  write (one warning), not audited, the assignee untouched. Test 512.
   Since 021525 (weekly review 2026-12-17, RVW-204, RVW-205, RVW-212; an independent review; applied by the lead in three statement-boundary parts and md5 checked (5 functions) 17 December 2026): a member suspended or made a viewer is
   taken off every conversation assigned to them (trigger `memberships_conversation_assignee_off`); `public.transfer_records` also moves
   `conversation_states.assigned_to` where the new owner may take it (`app.conversation_assignee_ok`) and answers `conversations`; a
