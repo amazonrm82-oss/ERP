@@ -918,7 +918,8 @@ and build this CRM here instead. The old code is preserved on the branch
    record_id, record_name, subject, text, sender_verified}` or `{refused}`) and sends the fixed DRAFT text `forward-draft-1` (`src/features/inbound-email/forward-email.ts`; from the
    business name `<RESEND_FROM>`; since 021559 `forward-draft-2`, below). `app.job_kinds` was last redefined in 021548
    (pins in tests 284, 381, 387, 397); test 497. Follow-ups: the two forward tables are never purged (a hand-pasted delete); drops are
-   not logged to `app.platform_log`; no setting to switch forwards off; in sensitive mode a forward writes no `record_views`. The
+   not logged to `app.platform_log`; since 021593 forwards can be switched off (owner (817), below); since 021591 (RVW-219 ב) in sensitive mode
+   a successful forward compose writes one `record_views` row of kind `email_forward` as the recipient. The
    advisor's findings on `app.email_reply_forwards` and `app.email_reply_forward_days` are expected.
    In use (inbound email attachments, owner (784) א; migrations 021557 and 021558 (validates the two `email_messages` checks), applied by
    the courier and md5 checked 21 December 2026; an independent review and two delta reviews): an inbound email's attachments are kept
@@ -962,6 +963,16 @@ and build this CRM here instead. The old code is preserved on the branch
    timeline line "הועבר אל: <names>". `public.email_inbound` (test 497's pin), `app.email_reply_forward_send`, `public.email_forward_compose`,
    `app.email_tracking_mint` and `public.email_track` were last redefined in 021561-021563; test 503. Accepted (review): the entry's author
    can edit the BCC metadata keys.
+   Owner answer (817) ב with ג (22 December 2026; migrations 021593 and 021594 (validates the two kinds constraints), applied by the courier
+   and md5 checked 22 December 2026; an independent review and a delta review): `org_message_settings.email_reply_forward` (default true,
+   owners/admins through column grants, audited) switches every forward of customers' email replies off: the reply is still stored, marked
+   server-only `email_messages.forward_off` (timeline "לא הועבר לאימייל (כבוי בהגדרות העסק)"), and the answer is `off`. A person's own
+   `digest_settings.email_reply_forward_off` (default false) passes them over in 806/814's order (`app.email_reply_forward_people`,
+   `app.email_reply_forward_wanted`). Deliberate: a deal owner who cannot take the reply now passes it to the record's owner before the
+   owners and admins (806 as written). NEW bell notice of mutable kind `email_reply` (`app.email_reply_bell`, own exception block; at most
+   50 a person a business day, `app.email_reply_bell_max`): the people 806/814 chooses, ignoring both switches, at most 5, record type and
+   name only; sent again after a failed forward block. `public.email_forward_compose` refuses `forward_off` / `person_off`.
+   `app.email_reply_forward_send` and `public.email_forward_compose` were last redefined in 021593 (test 497's pins); test 511.
    In use (EML-06 open and click counts, owner 16 December 2026, answer (782) א, this rule's secret-link pattern; migrations
    021553 (signature), 021554 (scheduled send), 021555 (tracking), applied by the courier and md5 checked 21 December 2026, and 021556
    (pasted by hand by the owner, md5 checked 21 December 2026: the purge); an independent review and two delta reviews): OFF by default (`org_message_settings.email_tracking`,
@@ -3992,8 +4003,8 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   as action `api`; a log failure answers 500 (`view_log_failed`) and rolls the call back. Turning the mode on (`public.sensitive_mode_set`,
   under the `api_keys:<org>` lock) revokes every live key of the business with reason `sensitive_mode` and tells each key's member once
   (`system`, no key name); while it is on `public.api_key_create` needs aal2 (hint `api_key:sensitive_aal2`, judged again after its
-  lock). Constraints `record_views_kind` and `api_keys_revoke_shape` added not valid in 021459, validated in 021460. Follow-up: notes read
-  through the API are not logged. (660) א: `alter function … set statement_timeout = '60s'` (021461) on 23 service_role entry points:
+  lock). Constraints `record_views_kind` and `api_keys_revoke_shape` added not valid in 021459, validated in 021460. Since 021590 (RVW-191 ז)
+  notes read through the API log a view of every record they name (`app.api_view_log`, last redefined there; test 449's pin). (660) א: `alter function … set statement_timeout = '60s'` (021461) on 23 service_role entry points:
   the four of 021455 plus the email and SMS composers, the lead intakes (`intake_submit`, site widget, business card, business page,
   booking, `meta_lead_finish`), and the customer answers on a secret link (quote answer and question, order decision, signing, prefill,
   booking manage change/cancel/confirm, unsubscribe and preferences, the two signed-PDF stores); test 452 lists them; `tests/db/rerun.ts`
@@ -4466,7 +4477,11 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   a session (a button press) never waits; `public.run_dormant_backfill` refuses a rule with a wait. `app.execute_automation`,
   `app.process_outbox`, `app.retry_automation_run`, `app.automation_runs_retry_plan` and `public.run_manual_automation` were last
   redefined in 021417-021420. The advisor's findings on the three app tables and `public.automation_versions` are expected.
-  Follow-ups: a merge does not move a waiting run; ended waits are never removed (a hand-pasted delete).
+  Follow-up: ended waits are never removed (a hand-pasted delete). Since 021588/021589 (RVW-154 ב; an independent review; applied by
+  the courier and md5 checked 22 December 2026) a merge moves the duplicate's live waits to the kept record (trigger
+  `activities_merge_automation_waits` on the `merged` entry, `app.merge_automation_waits`, waits `for update skip locked`; index
+  `automation_waits_entity_open_idx`), or ends one `record_merged` when the kept record already waits in the same rule
+  (`app.automation_wait_end`, last redefined in 021588). Test 509.
   Since 021425 (owner (596) ב, RVW-149; an independent review and a delta review; applied and md5 checked 1 December 2026)
   `app.automation_resume_wait` judges again, only when a step is left to run: a lead converted or in a status of kind converted
   or disqualified ends the wait `record_closed` ("נעצר: הליד הומר או סומן לא רלוונטי"), the rule's own conditions failing ends it
@@ -5113,7 +5128,8 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `p_branch uuid default null` (still invoker; the old signatures retired as `<name>_021408_retired` in schema app). `public.booking_page_public`
   answers `branch {name, address, working_hours}` only while the key holds and the branch is active (test 253's pin and test 125's list).
   `app.plan_key_defaults` and `public.plans_public` (test 344's pin), `app.card_layout_builtin_keys`, `public.accounting_document_record`,
-  `app.lead_rule_match`, `app.lead_routing_context` and `app.lead_routing_rules_check` were last redefined there. Follow-ups: merge picks;
+  `app.lead_rule_match`, `app.lead_routing_context` and `app.lead_routing_rules_check` were last redefined there. Since 021587 (RVW-154 א) a lead's branch is a merge pick (`app.merge_columns`, `app.merge_pick_check` last
+  redefined there: key `branches` and an active branch). Follow-ups:
   deleting a branch with many records sets them null in one statement (audit and outbox burst); a booking writes the branch in an extra
   audited update.
 - Team hierarchy (PRM-05, migration 021409, applied and md5 checked 30 November 2026; an independent review and fixes): owners/admins set
