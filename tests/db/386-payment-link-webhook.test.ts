@@ -35,7 +35,7 @@ const REVIEWED_MD5: Record<string, string> = {
   // A + C + greatest(F, R) over the source order and the orders made from the quote's chain: allocations and opening-credit
   // offsets onto those orders' documents, active invoice-receipts typed on them, each payment once, a counted link's payment
   // only through the link; everything filtered to the link's business. Reviewed 22 December 2026 (independent review of
-  // 021600 pending).
+  // 021600, approved).
   "app.payment_links_check": "77b4657a1ba3c6a8fc62f9bbfc5ee7e0",
   // RVW-121: the contact's before-delete trigger that detaches its PAID links only (skipped while the business is deleted),
   // under 'detach', then puts the setting back
