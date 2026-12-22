@@ -2417,7 +2417,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `app.document_bank_snapshot` by definer triggers `quotes_zz_bank_details` (draft -> sent) and `orders_zz_bank_details` (numbering),
   only while that type's switch `quote_designs.show_bank_details_quote` / `show_bank_details_order` (default true) is on at that
   moment; every other write puts the old value back. A third switch, `show_bank_details_statement` (021115), controls the statement page (BAL-04), read live there. Shown on the staff documents, the PDF and `quote_public` / `order_public`
-  (`bank`, full page only, per the switch). `app.audit_row` (last redefined in 021087) ignores `bank_details` on update and strips it
+  (`bank`, full page only, per the switch). `app.audit_row` (last redefined in 021601) ignores `bank_details` on update and strips it
   on delete, so the account number never enters `audit_log`. Documents sent before 021087 or while the switch was off have none
   (owner (2) א). Accepted: a snapshot taken while on stays readable by the row's readers after the switch is turned off.
   Since 0193 (ADM-01) the platform owner (aal2) adds, edits or removes a FUTURE rate through `platform_add/update/remove_vat_rate`
@@ -3555,7 +3555,12 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   a quote's or an order's room also subtracts the counted amount (less active refunds) of its recorded/confirmed payments that no link
   made (`payment_links.payment_id`): an order's by `order_id` / `advance_order_id`, and over the quote's version chain (`previous_id`
   both ways, this business; for an order, the chain of `orders.quote_id`) by `advance_quote_id`, plus the chain's other paid links; a
-  payment naming both counts once. `app.payment_links_check` was last redefined there (test 386's pin), test 513. Accepted: a refunded
+  payment naming both counts once. Since 021600 (RVW-130 ב leftovers; an independent review; applied by the courier and md5 checked 22
+  December 2026) the room counts paid money as ORD-02/04 does, A + C + greatest(F, R), over the source order and every order made from
+  the quote chain: allocations and opening-credit offsets onto those orders' documents, active invoice-receipts typed on them, a
+  counted link's payment only through the link, each payment once (inline, keep in step with `app.order_money_facts`; F subtracts only
+  allocations onto these orders' own documents, so the room only shrinks). `app.payment_links_check` was last redefined in 021600
+  (test 386's pin), test 513. Accepted: a refunded
   link-made payment keeps its link's amount; a `paid_unrecorded` link recorded again by hand counts twice (both only shrink the room); a
   refusal tells a recorder that unseen money exists (no amount), as paid links already did. `provider = 'fake'` only while `app.settings` key `payment_links_fake` is 'on' (never set by a migration; unset on hosted).
   pg_cron `crm-payment-link-expiry` (every 15 minutes, `app.close_payment_links(2000, 2000, 30)`): expires due links, then cancels
@@ -3848,7 +3853,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `orders_zz_pdf_content` stamps server-only `orders.pdf_content_changed_at` when a numbered order's delivery date, shipping address or
   notes change; each file keeps the stamp its render read (`files.order_content_stamp`); `order_pdf_store` keeps the current file
   only while the stamps match, else makes a version (a stale render answers `changed`); `order_public_pdf` serves the newest confirmed
-  version; staff see every version. `app.audit_row` (last redefined in 021121) ignores the stamp. RPT-02 (021118): `log_export` takes
+  version; staff see every version. `app.audit_row` (last redefined in 021601) ignores the stamp. RPT-02 (021118): `log_export` takes
   'pdf' for a report and counts it through `app.pdf_take` atomically with the audit; `public.pdf_quota_check` (definer, exporters
   only, read-only; the advisor's finding on it is expected) is the route's pre-check. The files policies, `app.files_keep_attached`,
   `app.reconcile_pending_files`, `public.order_public` and `app.audit_erase_core` were last redefined in 021119, `log_export` in 021118.
@@ -4528,7 +4533,9 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   (trigger `contacts_zz_company_price_list`, hint `contact:company_price_list`; CON-09's domain link skips such a company for others;
   `app.merge_pick_check` and `public.merge_records` (last redefined there) refuse the company pick or a company merge that moves contacts;
   conversion `leads_zz_convert_company_price_list`, hint `lead:convert_company_price_list`; an import row is refused). Questions 594-595 are
-  open, built as (א). Follow-ups: the stamp columns add audit noise; the business reset does not keep `approval_requests`. The advisor's
+  open, built as (א). Since 021601 (RVW-154 ד; an independent review; applied by the courier and md5 checked 22 December 2026) `app.audit_row` ignores
+  the stamp columns on update of `price_lists` / `price_list_lines` (a restamp alone writes no entry; test 518); the one-off business
+  reset (021195) keeps a kept price list's requests, and `approval_requests` is in both exports. The advisor's
   findings on the eight authenticated definers and `app.price_list_changers` are expected.
   Since 021426 (owner (594) ג, (595) ב; an independent review and three delta reviews; applied by the courier and md5 checked
   1 December 2026) conversion links a listed company freely (`app.convert_company_price_list` is a no-op; hint
