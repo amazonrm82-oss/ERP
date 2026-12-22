@@ -3653,5 +3653,125 @@
     "subject": null,
     "body": "מבצעים: 20% הנחה",
     "problem": "offer"
+  },
+  {
+    "note": "MSG-02 separators: a hyphen in הנחה-של",
+    "channel": "sms",
+    "messageType": "instant_reply",
+    "subject": null,
+    "body": "הנחה-של 10",
+    "problem": "offer"
+  },
+  {
+    "note": "MSG-02 separators: a Hebrew maqaf in רק־היום",
+    "channel": "sms",
+    "messageType": "instant_reply",
+    "subject": null,
+    "body": "רק־היום",
+    "problem": "offer"
+  },
+  {
+    "note": "MSG-02 separators: an en dash in רק–היום",
+    "channel": "sms",
+    "messageType": "instant_reply",
+    "subject": null,
+    "body": "רק – היום",
+    "problem": "offer"
+  },
+  {
+    "note": "MSG-02 separators: an em dash in הנחה—של",
+    "channel": "sms",
+    "messageType": "instant_reply",
+    "subject": null,
+    "body": "בהנחה—של מאה",
+    "problem": "offer"
+  },
+  {
+    "note": "MSG-02 separators: a comma in רק, היום",
+    "channel": "sms",
+    "messageType": "instant_reply",
+    "subject": null,
+    "body": "רק, היום!",
+    "problem": "offer"
+  },
+  {
+    "note": "MSG-02 separators: a non-breaking hyphen in הנחה‑של",
+    "channel": "sms",
+    "messageType": "instant_reply",
+    "subject": null,
+    "body": "הנחה‑של עשרה",
+    "problem": "offer"
+  },
+  {
+    "note": "MSG-02 separators: a percent then a hyphen before הנחה",
+    "channel": "sms",
+    "messageType": "instant_reply",
+    "subject": null,
+    "body": "%-הנחה למצטרפים",
+    "problem": "offer"
+  },
+  {
+    "note": "MSG-02 separators: % הנחות without a digit",
+    "channel": "sms",
+    "messageType": "instant_reply",
+    "subject": null,
+    "body": "% הנחות למצטרפים",
+    "problem": "offer"
+  },
+  {
+    "note": "MSG-02 separators: a percent and a maqaf before הנחות",
+    "channel": "sms",
+    "messageType": "instant_reply",
+    "subject": null,
+    "body": "%־הנחות",
+    "problem": "offer"
+  },
+  {
+    "note": "MSG-02 separators: a hyphen alone is no phrase separator for another word",
+    "channel": "sms",
+    "messageType": "instant_reply",
+    "subject": null,
+    "body": "הנחה-שלנו נכונה",
+    "problem": null
+  },
+  {
+    "note": "MSG-02 separators: רק-היומי is not the phrase",
+    "channel": "sms",
+    "messageType": "instant_reply",
+    "subject": null,
+    "body": "רק-היומי",
+    "problem": null
+  },
+  {
+    "note": "MSG-02 separators: a hyphen before הנחה without a percent is no offer",
+    "channel": "sms",
+    "messageType": "instant_reply",
+    "subject": null,
+    "body": "זו-הנחה סבירה",
+    "problem": null
+  },
+  {
+    "note": "MSG-02 separators: הנחות-של is still not the phrase",
+    "channel": "sms",
+    "messageType": "instant_reply",
+    "subject": null,
+    "body": "הנחות-של 10",
+    "problem": null
+  },
+  {
+    "note": "MSG-02 separators: a bare הנחות after a word, no percent",
+    "channel": "sms",
+    "messageType": "instant_reply",
+    "subject": null,
+    "body": "הנחות, מבצעים",
+    "problem": null
+  },
+  {
+    "note": "MSG-02 separators: a slash is not a separator",
+    "channel": "sms",
+    "messageType": "instant_reply",
+    "subject": null,
+    "body": "רק/היום",
+    "problem": null
   }
 ]

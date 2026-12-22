@@ -556,6 +556,8 @@ const RERUN = [
   migrationFile("_payment_link_room_allocations.sql"),
   // RVW-100: app.consent_preference_withdraw / public.consent_preferences_submit last (a staff link names its maker)
   migrationFile("_preference_link_recorder.sql"),
+  // MSG-02 separators: app.message_offer last (the phrase separators)
+  migrationFile("_instant_reply_offer_separators.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

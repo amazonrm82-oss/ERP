@@ -1354,6 +1354,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // RVW-100 redefines app.consent_preference_withdraw() of _staff_preference_link.sql and public.consent_preferences_submit()
       // of _staff_link_first_grant.sql last (a staff link names its maker), and sets the 021461 statement timeout again
       "_preference_link_recorder.sql",
+      // MSG-02 separators redefine app.message_offer() of _instant_reply_offer_words.sql last (the phrase separators)
+      "_instant_reply_offer_separators.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
