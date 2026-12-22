@@ -5002,6 +5002,13 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `app.whatsapp_template_fill` fills in one pass (= `fillCloudTemplate()`); `public.whatsapp_job_compose` (test 479's pin changed,
   reviewed) stamps `charged_at` again after a give-back. All five were last redefined in 021525; tests 64 and 88 end with
   `_review_1217.sql`. Accepted: suspending before a handover leaves the conversations unassigned; a rare 40P01 with a message insert.
+  Since 021598 (RVW-209 ד remainder; an independent review) a merge carries the duplicate's `app.whatsapp_sends` rows to the kept
+  record, or to the kept lead's contact when it is converted (trigger `activities_merge_whatsapp_sends`, `app.merge_whatsapp_sends`,
+  definer, no grants, on the `merged` entry; send rows and their jobs `for update skip locked`); a job still to send (queued, failed,
+  running) gets its payload `lead_id` / `contact_id` rewritten in the same step, an ended job's row moves alone so the sweep still
+  empties and refunds it. The composer judges the kept record unchanged: a template goes to its current phone (owner question open,
+  lead's choice (א)). Accepted: a job a worker holds at that moment is skipped and loses its row to the cascade (refused as before).
+  Test 514.
 - WhatsApp wallet (WA-06, owner (750) ב, (751) א; migrations 021492 and 021493 (021493 validates the three billing checks added not
   valid), applied by the lead (021492 in four statement-boundary parts) and md5 checked 15 December 2026; an independent review and two delta reviews; owner questions 754-759 built as (א)): WhatsApp messages a business SENDS (part two;
   no sender yet) are paid from a prepaid wallet in agorot (numeric, 4 places) at a price per Meta category (`app.whatsapp_categories()` =
