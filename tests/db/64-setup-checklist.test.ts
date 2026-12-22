@@ -1342,6 +1342,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_email_reply_forward_switches_validate.sql",
       // RVW-130 (ב) redefines app.payment_links_check() last (a quote's or an order's payments outside links)
       "_payment_link_order_room.sql",
+      // RVW-76 redefines public.claim_jobs() of _punch_card_whatsapp.sql last (a business's service messages first)
+      "_claim_service_first.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
