@@ -38,7 +38,8 @@ type Job = { id: string; lease: string; kind: string; organization_id: string; p
 // (401 and 403 final too; only 408 and 429 of the 4xx retry), webhook_fanout (source system when no person, run or key;
 // automation only when app.automation_run_id names a run of the business), webhook_backlog_trim (jobs locked first,
 // skip locked, then only those jobs' deliveries).
-// 16 December 2026, AUT-09 (owner (779) א; lane worker, independent review pending): claim (also answers the delivery's
+// 16 December 2026, AUT-09 (owner (779) א; reviewed 16 December 2026: an independent review and two delta reviews; md5 checked
+// on the hosted project 17 December 2026): claim (also answers the delivery's
 // automation_id and run_id, and cancels an automation.step delivery whose rule or run was removed, code automation_gone;
 // every other line unchanged) changed; the 17 helpers unchanged (the step queues through webhook_enqueue as it is).
 // 21 December 2026, RVW-189 / owner (816) ג (lane worker, independent review of the branch): run_webhooks changed: after the

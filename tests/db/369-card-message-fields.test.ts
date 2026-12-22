@@ -62,7 +62,8 @@ const SENDER_NOTICE_MD5 = "57d1c65f2b45743a46439bea1d989702";
 // only schema app through app.sms_balance_refund, never a public table, and never fails the write)
 // SMS-06 follow-up item 2 (_sms_packs_followups.sql) splits it: messages_sms_failed_refund keeps the insert path (row) and
 // messages_sms_failed_refund_batch takes the update path (one statement trigger, refunds in business order, same rule, same
-// writes: schema app only, never fails the write). NEEDS A FRESH INDEPENDENT REVIEW before merge.
+// writes: schema app only, never fails the write). Reviewed 24 November 2026: an independent review of 021365 (the batch
+// trigger's business-then-job order and its writes); the trigger list rechecked on the hosted project after the apply.
 // MSG-07 (_conversation_inbox.sql) adds messages_conversation_state: a new message keeps its record's inbox state in
 // public.conversation_states (insert or update of that one row; an inbound message reopens a closed or waiting conversation);
 // it never fails the message's write (every error caught with one warning); reviewed before merge (an independent review and a
