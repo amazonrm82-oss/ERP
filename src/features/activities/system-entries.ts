@@ -71,3 +71,12 @@ export function recordLinkRemovedText(targetType: string | null, terms: OrgTerms
   const { singular } = recordTypeNames(targetType as (typeof LINK_TARGET_TYPES)[number], terms);
   return `הקישור ל-${singular} הוסר: הרשומה נמחקה`;
 }
+
+/**
+ * RVW-209 (ד), owner's answer of 22 December 2026: a merge cancelled the duplicate's messages still waiting to be sent
+ * (app.merge_waiting_messages writes the count into the `merged` entry as waiting_messages_cancelled). Null = nothing cancelled.
+ */
+export function mergedWaitingMessagesLine(count: number | null): string | null {
+  if (count === null || !Number.isInteger(count) || count <= 0) return null;
+  return count === 1 ? "הודעה ממתינה אחת בוטלה במיזוג (לא נשלחה)." : `${count} הודעות ממתינות בוטלו במיזוג (לא נשלחו).`;
+}
