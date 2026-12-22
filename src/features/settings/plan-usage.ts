@@ -24,6 +24,8 @@ const LABELS: Record<string, { label: string; unit?: string }> = {
   max_automation_runs_per_month: { label: "הרצות אוטומציה החודש" },
   // owner (331) א: quotes sent this month (listed only while the plan caps them)
   max_quotes_per_month: { label: "הצעות מחיר שנשלחו החודש" },
+  // RPT-04: custom reports saved in the business (listed while the plan has the report builder)
+  max_custom_reports: { label: "דוחות מותאמים" },
 };
 
 /** The business's plan, trial and usage against each limit (FXU-04, migration 0046). */

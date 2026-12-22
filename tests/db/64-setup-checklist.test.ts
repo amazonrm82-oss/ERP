@@ -1342,6 +1342,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_email_reply_forward_switches_validate.sql",
       // RVW-130 (ב) redefines app.payment_links_check() last (a quote's or an order's payments outside links)
       "_payment_link_order_room.sql",
+      // RPT-04 (RVW-154 ג) redefines public.org_plan_usage() of _free_plan_quotes.sql last (the custom-reports quota)
+      "_custom_reports_usage.sql",
       // RVW-76 redefines public.claim_jobs() of _punch_card_whatsapp.sql last (a business's service messages first)
       "_claim_service_first.sql",
     ].map((suffix) => {
