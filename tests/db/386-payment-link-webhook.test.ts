@@ -26,8 +26,11 @@ const REVIEWED_MD5: Record<string, string> = {
   // RVW-130 (ב) (_payment_link_order_room.sql, was fbbddae8…): rechecked by its writer with a mechanical diff against 021336's
   // body: one new block on the insert path, after the paid links, that adds to a quote's or an order's taken amount the counted
   // amount (less active refunds) of its recorded/confirmed payments naming it (order_id, advance_order_id, advance_quote_id)
-  // that no payment link made; nothing else changed. Needs a fresh independent review.
-  "app.payment_links_check": "94d78ea97031a9c6e318ea9ebd548567",
+  // that no payment link made; nothing else changed. Reviewed (independent review of lane/c-rvw130b).
+  // RVW-130 review fix (was 94d78ea9…): the same block also walks the quote's version chain (previous_id both ways, this
+  // business only, QUO-19's walk; for an order, the chain of orders.quote_id): the chain's advances and its paid links other
+  // than the source quote's own; one new variable v_chain_root. Needs a fresh independent review.
+  "app.payment_links_check": "b3b5ceccb711a0629373fac11618457c",
   // RVW-121: the contact's before-delete trigger that detaches its PAID links only (skipped while the business is deleted),
   // under 'detach', then puts the setting back
   "app.payment_links_detach_contact": "93adea09cda7ceabc9ecfe637ecd40b0",

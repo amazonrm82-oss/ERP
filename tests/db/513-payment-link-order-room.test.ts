@@ -155,4 +155,46 @@ describe("payment link room on a quote or an order (RVW-130)", () => {
     expect(await hint(link("quote_id", q2, 9801))).toBe("payment_link:over");
     expect((await link("quote_id", q2, 9800)).status).toBe("pending");
   });
+
+  it("QUO-19: an order made from a quote subtracts the deposit paid on that quote, by a link and by hand, once each", async () => {
+    const c = await contact();
+    const q = await sentQuote(c); // 11800 with VAT
+    const l = await link("quote_id", q, 2000);
+    expect(await hook(l.id, 2000)).toEqual({ status: "recorded" });
+    await payment(c, 1000, { is_advance: true, advance_quote_id: q, status: "confirmed" });
+    await asAdmin((x) => x("update public.quotes set status = 'accepted' where id = $1", [q]));
+    const o = await run(async (x) => (await one<{ id: string }>(x, "select public.order_from_quote($1, $2) as id", [org, q])).id);
+    // a payment naming both the order and the quote counts once
+    await payment(c, 500, { is_advance: true, advance_quote_id: q, order_id: o });
+    // 11800 - 2000 (paid link) - 1000 - 500 = 8300
+    expect(await hint(link("order_id", o, 8301))).toBe("payment_link:over");
+    expect((await link("order_id", o, 8300)).status).toBe("pending");
+  });
+
+  it("a quote's other versions: their advances and paid links count against the newest version", async () => {
+    const c = await contact();
+    const q1 = await sentQuote(c);
+    const l = await link("quote_id", q1, 1000);
+    expect(await hook(l.id, 1000)).toEqual({ status: "recorded" });
+    await payment(c, 3000, { is_advance: true, advance_quote_id: q1 });
+    const q2 = await run(async (x) => (await one<{ id: string }>(x, "select public.quote_new_version($1, $2) as id", [org, q1])).id);
+    await run((x) => x("select public.quote_send($1, $2)", [org, q2]));
+    // 11800 - 1000 (q1's paid link) - 3000 (q1's advance) = 7800
+    expect(await hint(link("quote_id", q2, 7801))).toBe("payment_link:over");
+    expect((await link("quote_id", q2, 7800)).status).toBe("pending");
+  });
+
+  it("a payment of another business that names the same order id never counts", async () => {
+    const c = await contact();
+    const o = await numberedOrder(c);
+    const stranger = await createUser("lnkroom-stranger");
+    const org2 = await createOrg(stranger.id, "עסק אחר");
+    await asAdmin(async (x) => {
+      const c2 = (await one<{ id: string }>(x, "insert into public.contacts (organization_id, first_name) values ($1, 'זר') returning id", [org2])).id;
+      // the composite FK would refuse it; written past the triggers to prove the business filter itself
+      await x("set local session_replication_role = replica");
+      await x("insert into public.payments (organization_id, contact_id, amount_agorot, method, status, order_id) values ($1, $2, 9000, 'cash', 'confirmed', $3)", [org2, c2, o]);
+    });
+    expect((await link("order_id", o, 11800)).status).toBe("pending");
+  });
 });

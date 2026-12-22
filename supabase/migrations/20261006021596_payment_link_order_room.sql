@@ -10,8 +10,14 @@
 -- payment link made (public.payment_links.payment_id names it): a paid link is already counted by its own amount, so it is
 -- never counted twice. A refund gives its part of the room back. Judged under the existing per-business advisory lock; the
 -- refusal is the existing `payment_link:over`. A document's room is its balance, which already holds every payment (unchanged).
--- Payments allocated to an order's documents without naming the order, and advances on another version of a quote chain, are
--- not counted (as before).
+-- The quote's version chain (previous_id both ways, this business only, QUO-19's walk) counts too: a quote source also
+-- counts the advances and paid links of its other versions, and an order made from a quote (orders.quote_id) the advances
+-- and paid links of that quote's whole chain (the deposit paid before the order). A payment naming both the order and a
+-- chain quote is counted once. Payments only allocated to an order's documents without naming the order are not counted.
+--
+-- Accepted (review), both only make the room smaller: a link-made payment that was later refunded or cancelled still uses
+-- its paid link's full amount; and a link left paid_unrecorded whose payment staff then record by hand is counted twice
+-- (once by the link, once by the hand payment).
 --
 -- Everything else is 021336's body, unchanged (test 386's pin changed; needs a fresh review).
 -- create or replace only; safe to run twice.
@@ -33,6 +39,7 @@ declare
   v_pending bigint;
   v_balance bigint;
   v_seen text;
+  v_chain_root uuid;
 begin
   -- outsider guard on INSERT: RLS refuses (42501) a person who may not record payments here, before anything is revealed.
   -- (An UPDATE by such a person never reaches this trigger: payment_links_update's USING needs the same rights; the
@@ -142,18 +149,42 @@ begin
            and l.quote_id is not distinct from new.quote_id and l.order_id is not distinct from new.order_id), 0);
     end if;
     -- RVW-130 (ב): money paid on the quote or the order outside links counts too (recorded or confirmed, its counted amount
-    -- less active refunds); a payment a link made is left out, its paid link is counted above
+    -- less active refunds), and so does what was paid on the quote's version chain (previous_id both ways, this business only;
+    -- an addendum is its own quote; QUO-19's walk): for an order, the chain of the quote it was made from (orders.quote_id).
+    -- A payment a link made is left out (its paid link is counted by its amount); a paid link of the source quote itself is
+    -- already counted above; a payment naming both the order and a chain quote is one row, counted once
+    if new.quote_id is not null then
+      v_chain_root := new.quote_id;
+    elsif new.order_id is not null then
+      select o.quote_id into v_chain_root from public.orders o
+       where o.organization_id = new.organization_id and o.id = new.order_id;
+    end if;
     if new.quote_id is not null or new.order_id is not null then
       v_pending := v_pending + coalesce((
-        select sum(greatest(p.amount_agorot - coalesce((select sum(r.amount_agorot) from public.payment_refunds r
-                                                         where r.organization_id = p.organization_id and r.payment_id = p.id
-                                                           and r.status = 'active'), 0), 0))
-          from public.payments p
-         where p.organization_id = new.organization_id and p.status in ('recorded', 'confirmed')
-           and ((new.order_id is not null and (p.order_id = new.order_id or p.advance_order_id = new.order_id))
-             or (new.quote_id is not null and p.advance_quote_id = new.quote_id))
-           and not exists (select 1 from public.payment_links pl
-                            where pl.organization_id = p.organization_id and pl.payment_id = p.id)), 0);
+        with recursive older as (
+          select q.id, q.previous_id from public.quotes q where q.organization_id = new.organization_id and q.id = v_chain_root
+          union
+          select q.id, q.previous_id from public.quotes q join older o on q.id = o.previous_id
+           where q.organization_id = new.organization_id),
+        newer as (
+          select q.id from public.quotes q where q.organization_id = new.organization_id and q.id = v_chain_root
+          union
+          select q.id from public.quotes q join newer n on q.previous_id = n.id
+           where q.organization_id = new.organization_id),
+        chain as (select id from older union select id from newer)
+        select coalesce((select sum(l.amount_agorot) from public.payment_links l
+                          where l.organization_id = new.organization_id and l.status = 'paid'
+                            and l.quote_id in (select c.id from chain c)
+                            and l.quote_id is distinct from new.quote_id), 0)
+             + coalesce((select sum(greatest(p.amount_agorot - coalesce((select sum(r.amount_agorot) from public.payment_refunds r
+                                                                          where r.organization_id = p.organization_id
+                                                                            and r.payment_id = p.id and r.status = 'active'), 0), 0))
+                           from public.payments p
+                          where p.organization_id = new.organization_id and p.status in ('recorded', 'confirmed')
+                            and ((new.order_id is not null and (p.order_id = new.order_id or p.advance_order_id = new.order_id))
+                              or p.advance_quote_id in (select c.id from chain c))
+                            and not exists (select 1 from public.payment_links pl
+                                             where pl.organization_id = p.organization_id and pl.payment_id = p.id)), 0)), 0);
     end if;
     -- finding 2: this link and the source's other pending links together never pass what is open
     if v_open is not null and new.amount_agorot > v_open - v_pending then
