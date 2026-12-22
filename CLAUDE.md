@@ -3551,7 +3551,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `payment_link:partial`. Definer `app.payment_links_check` (outsider guard on INSERT): the open rule `app.payment_link_source_open` (never an imported provider document, `imported_at`, RVW-142, 021396; nor does
   `app.document_paid_now` fire `document_paid` for one)
   (also the job's), and under a per-business advisory lock the new link plus the source's pending and paid links never pass the quote's
-  or order's total or the document's balance; 20 pending per source. Since 021596 (RVW-130 ב; an independent review and a delta review)
+  or order's total or the document's balance; 20 pending per source. Since 021596 (RVW-130 ב; an independent review and a delta review; applied and md5 checked 22 December 2026)
   a quote's or an order's room also subtracts the counted amount (less active refunds) of its recorded/confirmed payments that no link
   made (`payment_links.payment_id`): an order's by `order_id` / `advance_order_id`, and over the quote's version chain (`previous_id`
   both ways, this business; for an order, the chain of `orders.quote_id`) by `advance_quote_id`, plus the chain's other paid links; a
@@ -4989,7 +4989,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   record type and name (pattern `conversation_assigned` in notification-text.ts) with entity_type `conversation_lead|conversation_contact`
   linking to `/o/[org]/inbox/[kind]/[recordId]`. The kinds constraints were re-added not valid in 021496 and validated in 021497; tests 64
   and 88 end with those two files. Since 021595 (RVW-209 ד, owner's answers (1) א, (2) ב of 22 December 2026; an independent review
-  and a delta review) every outbound message recorded on a record (any status, a person's or an automation's) reopens its CLOSED
+  and a delta review; applied and md5 checked 22 December 2026) every outbound message recorded on a record (any status, a person's or an automation's) reopens its CLOSED
   conversation at once, before any delivery report (`app.conversation_reopen`, definer, no grants, called from
   `app.messages_conversation_state`, last redefined there; `app.conversation_touch` unchanged); a later status change of the row (a
   delivery report, `app.jobs_record_message`'s on-conflict update) reopens nothing, so a conversation closed after the message stays
