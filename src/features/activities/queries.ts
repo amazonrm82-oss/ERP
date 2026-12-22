@@ -13,7 +13,7 @@ import { isWhatsappImport } from "@/features/whatsapp/chat-import";
 
 import { moneyEntryKind, moneyEntryLabel } from "./money-entries";
 import { quoteEntryBy, quoteEntryKind, quoteEntryText } from "./quote-entries";
-import { conversionText, previousLeadLink, previousLeadText, recordLinkRemovedText, responsePassText, signedDocumentLink, stageChangeText } from "./system-entries";
+import { conversionText, mergedWaitingMessagesLine, previousLeadLink, previousLeadText, recordLinkRemovedText, responsePassText, signedDocumentLink, stageChangeText } from "./system-entries";
 import { CALL_OUTCOME_LABEL, managesTeamChain, SUBJECT_COLUMN, type TimelineFilter, type TimelineSubject } from "./schema";
 
 export type TimelineItem = {
@@ -250,6 +250,10 @@ export async function getTimeline(
       isUserContent = false;
     } else if (activity.type === "system" && metaString(activity.metadata, "kind") === "signature_fields_kept") {
       // SGN-05 (536) א: written by the database when the signer filled another value than the record holds (labels only)
+      isUserContent = false;
+    } else if (activity.type === "system" && metaString(activity.metadata, "merged_id") && mergedWaitingMessagesLine(metaNumber(activity.metadata, "waiting_messages_cancelled"))) {
+      // RVW-209 (ד): the merge cancelled the duplicate's waiting messages; the count is drawn under the stored text
+      text = [text, mergedWaitingMessagesLine(metaNumber(activity.metadata, "waiting_messages_cancelled"))].filter(Boolean).join("\n");
       isUserContent = false;
     } else if (activity.type === "system" && metaString(activity.metadata, "kind") === "snooze_cleared") {
       // written by the database when a move to another stage cancels a postponement
