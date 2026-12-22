@@ -23,7 +23,11 @@ const REVIEWED_MD5: Record<string, string> = {
   // columns. Needs the independent review.
   // Review of 23 November 2026 (was ddd54706…): the 'mark' branch also writes failed_at once (the link stays pending), and the
   // insert path clears it; nothing else changed.
-  "app.payment_links_check": "fbbddae81d30134479e07372af9a6c0c",
+  // RVW-130 (ב) (_payment_link_order_room.sql, was fbbddae8…): rechecked by its writer with a mechanical diff against 021336's
+  // body: one new block on the insert path, after the paid links, that adds to a quote's or an order's taken amount the counted
+  // amount (less active refunds) of its recorded/confirmed payments naming it (order_id, advance_order_id, advance_quote_id)
+  // that no payment link made; nothing else changed. Needs a fresh independent review.
+  "app.payment_links_check": "94d78ea97031a9c6e318ea9ebd548567",
   // RVW-121: the contact's before-delete trigger that detaches its PAID links only (skipped while the business is deleted),
   // under 'detach', then puts the setting back
   "app.payment_links_detach_contact": "93adea09cda7ceabc9ecfe637ecd40b0",
