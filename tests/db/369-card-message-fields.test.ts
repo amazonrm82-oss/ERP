@@ -71,7 +71,11 @@ const SENDER_NOTICE_MD5 = "57d1c65f2b45743a46439bea1d989702";
 // a failed WhatsApp delivery gives the wallet's charge back (schema app only, never fails the write), and
 // messages_whatsapp_outbound_text, which writes the sent text into public.whatsapp_messages (outbound) and clears the copy kept in
 // app.whatsapp_sends; it writes a PUBLIC table; reviewed before merge (an independent review and two delta reviews, 15 December 2026).
+// RVW-209 ד (_conversation_outbound_reopen.sql) adds messages_conversation_reopen (after update of status, row): an outbound
+// message settled into sent|delivered|read reopens its record's closed conversation (one update of public.conversation_states;
+// never fails the write, every error caught with one warning). NEEDS A FRESH INDEPENDENT REVIEW before merge.
 const MESSAGES_TRIGGERS = [
+  "messages_conversation_reopen",
   "messages_conversation_state",
   "messages_refused_sender_notice",
   "messages_sms_failed_refund",
