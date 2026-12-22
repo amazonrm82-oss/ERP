@@ -729,7 +729,7 @@ const API_BODY_MD5: Record<string, string> = {
   // ANS-659 (20261006021459_api_sensitive_mode.sql): the view-log writer app.api_call calls for every record a successful answer returns
   // RVW-191 ז (20261006021590_api_note_view_log.sql, 21 December 2026; was a56f8d48…): 021459's body plus the note branch only
   // ('note' accepted; the returned notes' lead, contact, company and deal ids, read by id among the business's activities of
-  // type note, logged by the same body through four recursive calls); app.api_call is unchanged. Needs a fresh review.
+  // type note, logged by the same body through four recursive calls); app.api_call is unchanged. Reviewed 22 December 2026 (independent review of 021590, approved).
   "app.api_view_log": "a8db1b3ed0dbc388cf0a01b11be1ab96",
   "app.api_create_only_fields": "5b8377c39feb016c324fbf84a6c2fcf0",
   "app.api_error": "fa1678019b992bb980cdb0fcc94b965a",
