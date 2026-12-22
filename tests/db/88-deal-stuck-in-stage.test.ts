@@ -546,6 +546,8 @@ const RERUN = [
   // owner (817) ב: the kinds constraints (email_reply) and the forward's send and compose last
   migrationFile("_email_reply_forward_switches.sql"),
   migrationFile("_email_reply_forward_switches_validate.sql"),
+  // RVW-130 (ב): app.payment_links_check last (a quote's or an order's payments outside links)
+  migrationFile("_payment_link_order_room.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

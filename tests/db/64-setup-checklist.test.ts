@@ -1340,6 +1340,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // app.email_reply_forward_send() and public.email_forward_compose() last (the two forward switches and the bell)
       "_email_reply_forward_switches.sql",
       "_email_reply_forward_switches_validate.sql",
+      // RVW-130 (ב) redefines app.payment_links_check() last (a quote's or an order's payments outside links)
+      "_payment_link_order_room.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
