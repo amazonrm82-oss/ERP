@@ -1173,7 +1173,7 @@ and build this CRM here instead. The old code is preserved on the branch
    an automation's email (no `reply_to_user_id`, button runs too) replies to the record owner (a deal email: the deal's owner) while an
    active non-viewer member, else none. Owner (7) ב: a 401/403 from Resend ends the job at once, not sent, code `key_refused`, the count
    given back, one error log line `email.key_refused`; `public.platform_email_health()` (platform owner/support, aal2, counts only,
-   index `app.jobs_key_refused_idx`) feeds a warning card on the admin dashboard. `app.email_compose_core` was last redefined in 021278 (then 021279, 021283).
+   index `app.jobs_key_refused_idx`) feeds a warning card on the admin dashboard. `app.email_compose_core` was last redefined in 021278 (then 021279, 021283). Since 021608 (FLD-04 / DSN-17; an independent review; applied by the courier and md5 checked 23 December 2026) the composer (last redefined there; test 367's pin) also answers the job's own business's `logo_path` (only of the shape `<org id>/<uuid>`) and `brand_color` (`#rrggbb`), display only; the worker draws them in the HTML part only (`emailHtml()`, the logo's URL pinned to the project's own `org-logos` public bucket, the colour corrected by `brandPalette`).
    Addresses, text and keys never logged. Pinned by md5 in test 367 (email-compose). Since RVW-104 the worker reads Storage objects of
    `record-files` only at the paths the composer answered, through a reader bound to that bucket in `run-server.ts`;
    `email-attachments-server.ts` holds no client, and the unit scan in `tests/unit/jobs-queue.test.ts` (`SERVICE_CLIENT_HANDOVERS`)
