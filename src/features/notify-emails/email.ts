@@ -36,6 +36,14 @@ const RECORD_WORD: Record<NotifyEmailRecordType, string> = {
   task: "משימה",
 };
 
+/**
+ * = app.notify_email_has_phone: a run of 7 or more digits (ASCII, Arabic-Indic or extended Arabic-Indic) once spaces,
+ * hyphens, dots, parentheses and plus signs are removed. Such a name is never sent (owner (849) ב: never a phone).
+ */
+export function holdsPhone(text: string): boolean {
+  return /[0-9\u0660-\u0669\u06F0-\u06F9]{7,}/.test(text.replace(/[\s.()+-]/g, ""));
+}
+
 export type NotifyEmailInput = {
   kind: NotifyEmailKind;
   businessName: string;
@@ -60,7 +68,7 @@ export function buildNotifyEmail(input: NotifyEmailInput): NotifyEmail | null {
   const business = signupBusinessName(input.businessName);
   const of = business === NEUTRAL_BUSINESS_NAME ? "העסק" : business;
   const cleaned = input.recordName === null ? NEUTRAL_BUSINESS_NAME : signupBusinessName(input.recordName);
-  const name = cleaned === NEUTRAL_BUSINESS_NAME ? null : cleaned;
+  const name = cleaned === NEUTRAL_BUSINESS_NAME || holdsPhone(cleaned) ? null : cleaned;
   const word = RECORD_WORD[input.recordType];
   const subject = (
     name

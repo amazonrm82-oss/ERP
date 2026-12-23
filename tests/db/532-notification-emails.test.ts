@@ -269,6 +269,30 @@ describe("queueing", () => {
     expect((await jobFor(await notify(org, person.id, "mention", "lead", lead))).length).toBe(1);
   });
 
+  it("caps: 500 a business in 24 hours", async () => {
+    const bizOwner = await createUser("ne-q-biz-owner");
+    const biz = await createOrg(bizOwner.id, "עסק המכסה");
+    const filler = await addMember(biz, bizOwner.id, "member", "ne-q-biz-filler");
+    const person = await addMember(biz, bizOwner.id, "member", "ne-q-biz-person");
+    const bizLead = await insertLead(bizOwner.id, biz, { full_name: "ליד", owner_id: person.id });
+    const ids = await asAdmin(async (q) =>
+      (
+        await q<{ id: string }>(
+          "insert into public.notifications (organization_id, user_id, type, title, entity_type, entity_id) select $1, $2, 'mention', 't', 'lead', $3 from generate_series(1, 500) returning id",
+          [biz, filler.id, bizLead],
+        )
+      ).rows.map((r) => r.id),
+    );
+    // 500 of the business sent between one and 24 hours ago, all to someone else
+    await asAdmin((q) =>
+      q("insert into app.notify_email_sends (notification_id, organization_id, user_id, kind, queued_at) select unnest($1::uuid[]), $2, $3, 'mention', now() - interval '2 hours'", [ids, biz, filler.id]),
+    );
+    await setKinds(person.id, biz, ["mention"]);
+    expect(await jobFor(await notify(biz, person.id, "mention", "lead", bizLead))).toEqual([]);
+    await asAdmin((q) => q("update app.notify_email_sends set queued_at = now() - interval '25 hours' where notification_id = $1", [ids[0]]));
+    expect((await jobFor(await notify(biz, person.id, "mention", "lead", bizLead))).length).toBe(1);
+  });
+
   it("caps: a person an hour (a transaction may lower it)", async () => {
     await setKinds(other.id, org, ["mention"]);
     const capped = await asAdmin(async (q) => {
@@ -358,6 +382,16 @@ describe("the composer", () => {
     } finally {
       await setSensitive(false);
     }
+  });
+
+  it("never a phone: a task title or a lead's name holding 7 or more digits answers no name", async () => {
+    const task = await asUser(owner.id, async (q) =>
+      (await one<{ id: string }>(q, "insert into public.tasks (organization_id, title, owner_id) values ($1, 'להתקשר ל-050-1234567', $2) returning id", [org, member.id])).id,
+    );
+    expect(await (await claimAndCompose(await notify(org, member.id, "assigned", "task", task))).compose()).toMatchObject({ kind: "assigned", record_name: null });
+    const phoneLead = await insertLead(owner.id, org, { full_name: "0501234567", owner_id: member.id });
+    expect(await (await claimAndCompose(await notify(org, member.id, "lead_new", "lead", phoneLead))).compose()).toMatchObject({ kind: "lead_new", record_name: null });
+    expect(await asAdmin(async (q) => (await one<{ a: boolean; b: boolean; c: boolean }>(q, "select app.notify_email_has_phone('הזמנה 123456') as a, app.notify_email_has_phone('+972 (50) 123.45.67') as b, app.notify_email_has_phone(null) as c")))).toEqual({ a: false, b: true, c: false });
   });
 
   it("an assigned task: its title and the tasks page", async () => {

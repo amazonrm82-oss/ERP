@@ -1059,7 +1059,7 @@ describe("background job queue (OPS-04)", () => {
                from pg_proc p join pg_namespace n on n.oid = p.pronamespace
               where (n.nspname, p.proname) in (('public', 'notify_email_compose'), ('app', 'notify_email_queue'),
                                                ('app', 'notify_email_limits'), ('app', 'notify_email_quiet_end'),
-                                               ('app', 'notify_email_kinds'))
+                                               ('app', 'notify_email_kinds'), ('app', 'notify_email_has_phone'))
               order by 1`,
           )
         ).rows,
@@ -1067,6 +1067,8 @@ describe("background job queue (OPS-04)", () => {
     // written with 021618; needs an independent review
     expect(Object.fromEntries(rows.map((r) => [r.name, r.md5]))).toEqual({
       "app.notify_email_kinds": "f5aa172e5bf90c148a77ca73f68024f2",
+      // delta review (owner (849) ב, never a phone): the 7-digit rule of app.signature_scrub, Arabic-Indic digits too
+      "app.notify_email_has_phone": "a076bece9ef9b0d485b1398106192c10",
       "app.notify_email_limits": "c8d799bf0452aee9a414bee4f70aebce",
       // owner (843) ב: lead_new (app.quiet_hours_exempt_kinds()) is never held by quiet hours, at the queue and the composer;
       // review: owner (844) א, a lead_new only to the lead's own owner, judged before the caps
@@ -1074,8 +1076,9 @@ describe("background job queue (OPS-04)", () => {
       "app.notify_email_quiet_end": "4b9a16f128d28d3604c18f802f1717f5",
       // review: not_owner for a lead_new no longer the person's; inside quiet hours a mention/assigned job is handed back
       // uncounted for the window's end ({waiting}); owner (849) ב: record_name by WEB-05's name rule, null while the
-      // business's PRV-05 sensitive mode is on (judged at send time)
-      "public.notify_email_compose": "797b19ae98043d57343e906d564058e0",
+      // business's PRV-05 sensitive mode is on (judged at send time); delta review: sensitive mode through
+      // app.org_sensitive_mode, and no name holding 7+ digits (app.notify_email_has_phone)
+      "public.notify_email_compose": "d80d1e642ba52beaf9dbb0a4c50d507a",
     });
   });
 

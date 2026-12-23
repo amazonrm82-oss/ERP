@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { buildNotifyEmail, NOTIFY_EMAIL_KINDS } from "@/features/notify-emails/email";
+import { buildNotifyEmail, holdsPhone, NOTIFY_EMAIL_KINDS } from "@/features/notify-emails/email";
 import { createNotifyEmailHandler, parseNotifyEmailComposed } from "@/features/notify-emails/send-handler";
 import { notifyEmailKindsFromForm, notifyEmailKindsFromRow } from "@/features/notify-emails/settings";
 import type { MessagingProvider } from "@/features/messaging/providers/types";
@@ -49,6 +49,14 @@ describe("USR-02: the email (owner (849) ב)", () => {
     expect(task.subject).toBe("הוקצתה לכם משימה בעסק: להתקשר לספק");
     const mention = buildNotifyEmail({ kind: "mention", businessName: "עסק", recordType: "deal", recordName: "שיפוץ מטבח", link })!;
     expect(mention.text).toContain('עסקה "שיפוץ מטבח"');
+  });
+
+  it("never a phone: a name or title holding 7 or more digits is not sent (= app.notify_email_has_phone)", () => {
+    for (const t of ["להתקשר ל-050-1234567", "0501234567", "(050) 123.45.67", "+972 50 1234567", "٠٥٠١٢٣٤٥٦٧"]) expect(holdsPhone(t), t).toBe(true);
+    for (const t of ["דנה לוי", "הזמנה 123456", "12-34-56"]) expect(holdsPhone(t), t).toBe(false);
+    const e = buildNotifyEmail({ kind: "assigned", businessName: "עסק", recordType: "task", recordName: "להתקשר ל-050-1234567", link })!;
+    expect(e.subject).toBe("הוקצתה לכם משימה בעסק");
+    expect(e.text).not.toContain("1234567");
   });
 
   it("is generic without a name (sensitive mode, or a name that held a link), the link always there", () => {

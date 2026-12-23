@@ -37,7 +37,9 @@
 --   kind, record_type, record_name, link_path}, {waiting} or {refused}; a refusal is final. Owner (849) ב: record_name is the
 --   lead's, contact's, company's or deal's name or the task's title, through WEB-05's name rule (app.signup_business_name:
 --   control, bidi and invisible characters stripped, cut to 80, a link, '@' or '://' = null), never a phone, an email, a
---   note's body or a mention's text; null while the business's PRV-05 sensitive mode is on, judged at send time.
+--   note's body or a mention's text (a name holding 7 or more digits once phone punctuation is removed is not sent,
+--   app.notify_email_has_phone); null while the business's PRV-05 sensitive mode is on (app.org_sensitive_mode), judged
+--   at send time.
 -- * The text is fixed in TypeScript (src/features/notify-emails/email.ts, DRAFT wording `notify-email-draft-1`), from "מקסוז"
 --   <RESEND_FROM>, no reply-to and no unsubscribe header, a link into the app only.
 -- No line drops anything, no row is deleted, nothing is granted to anon. Safe to run twice.
@@ -530,6 +532,18 @@ end;
 $$;
 revoke all on function app.notify_email_quiet_end(uuid, uuid, timestamptz) from public, anon, authenticated, service_role;
 
+-- review (owner (849) ב, never a phone): a name or task title holding a run of 7 or more digits once spaces, hyphens,
+-- dots, parentheses and plus signs are removed (the 7-digit rule of app.signature_scrub; Arabic-Indic and extended
+-- Arabic-Indic digits too) is not sent
+create or replace function app.notify_email_has_phone(p_text text) returns boolean
+language sql immutable
+set search_path = ''
+as $$
+  select coalesce(regexp_replace(p_text, '[[:space:].()+-]', '', 'g')
+                    ~ ('[0-9' || chr(1632) || '-' || chr(1641) || chr(1776) || '-' || chr(1785) || ']{7,}'), false)
+$$;
+revoke all on function app.notify_email_has_phone(text) from public, anon, authenticated, service_role;
+
 -- ----------------------------------------------------------------------------
 -- The queue: one job for a new notification of the three kinds (AFTER INSERT on public.notifications)
 -- ----------------------------------------------------------------------------
@@ -723,7 +737,7 @@ begin
   end if;
   -- owner (849) ב: the record's name (the customer's, or the task's title) by WEB-05's name rule, judged now at send time;
   -- in a business with PRV-05 sensitive mode on the email is generic: no name
-  if coalesce((select p.sensitive_mode from public.org_privacy_settings p where p.organization_id = v_org.id), false) then
+  if coalesce(app.org_sensitive_mode(v_org.id), false) or app.notify_email_has_phone(v_name) then
     v_name := null;
   else
     v_name := nullif(app.signup_business_name(v_name), 'העסק');
