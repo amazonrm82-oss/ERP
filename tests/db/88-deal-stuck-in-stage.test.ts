@@ -559,6 +559,8 @@ const RERUN = [
   // MSG-02 separators: app.message_offer last (the phrase separators)
   migrationFile("_instant_reply_offer_separators.sql"),
   migrationFile("_instant_reply_offer_punctuation.sql"),
+  // FLD-04 / DSN-17: app.email_compose_core last (the business's logo and colour)
+  migrationFile("_email_brand.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

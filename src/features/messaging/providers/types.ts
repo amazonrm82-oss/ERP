@@ -120,6 +120,9 @@ export type ComposedEmail = {
   // address (put in the HTML part only) and, for a listed link that leaves our site, the redirect that counts its click
   // (the href of that link in the HTML part only; the text part keeps the link itself)
   tracking?: EmailTracking | null;
+  // FLD-04 / DSN-17: the business's public logo address and colour as the composer answered them (absent when it has
+  // neither); shown in the HTML part only
+  brand?: { logoUrl: string | null; color: string | null };
 };
 
 export type EmailTracking = { open: string; links: Record<string, string> };

@@ -213,7 +213,8 @@ export function createResendProvider(env: Env = process.env, deps: { fetch?: Fet
         to: [content.to],
         subject: content.subject,
         text: content.text,
-        html: emailHtml(content.text, content.links, content.tracking ?? null),
+        // FLD-04 / DSN-17: the business's logo and colour (an email of the business to its customer: this composer has no other)
+        html: emailHtml(content.text, content.links, content.tracking ?? null, content.brand ? { name: content.fromName, ...content.brand } : null),
       };
       if (content.replyTo && plainEmailAddress(content.replyTo)) body.reply_to = content.replyTo;
       if (content.listUnsubscribe && /^https:\/\/[^\s<>]+$/.test(content.listUnsubscribe)) {

@@ -1,3 +1,4 @@
+import { isLogoPath, logoPublicUrl } from "@/features/branding/logo";
 import type { ClaimedJob, JobHandler } from "@/features/jobs/registry";
 
 import {
@@ -109,13 +110,20 @@ export function parseEmailTracking(value: unknown, links: readonly string[]): Em
   return { open: r.open, links: out };
 }
 
+/** FLD-04 / DSN-17: the logo's public address (a well-formed org-logos path only) and a "#rrggbb" colour, else nothing. */
+function composedBrand(path: unknown, color: unknown, supabaseUrl: string | null | undefined): { brand?: { logoUrl: string | null; color: string | null } } {
+  const logoUrl = isLogoPath(path) ? (supabaseUrl === undefined ? logoPublicUrl(path) : logoPublicUrl(path, supabaseUrl)) : null;
+  const hex = typeof color === "string" && /^#[0-9a-f]{6}$/.test(color) ? color : null;
+  return logoUrl || hex ? { brand: { logoUrl, color: hex } } : {};
+}
+
 /**
  * EML-01: parses public.email_job_compose's answer strictly; anything malformed is null (a failed try, never a send).
  * Owner (783) א: the composer also answers this job's reply token (`reply_local_part`); while the deployment takes inbound
  * email (replyDomain, src/features/inbound-email/providers/select.ts) the Reply-To is ours alone, reply+<token>@<domain>, and
  * never a person's address; without it the composer's reply_to stays (owner (8) ב), so a reply never goes nowhere.
  */
-export function parseComposedEmail(data: unknown, replyDomain: string | null = null): ComposeEmailAnswer | null {
+export function parseComposedEmail(data: unknown, replyDomain: string | null = null, supabaseUrl?: string | null): ComposeEmailAnswer | null {
   if (!data || typeof data !== "object" || Array.isArray(data)) return null;
   const r = data as Record<string, unknown>;
   if (typeof r.refused === "string") return CODE.test(r.refused) ? { ok: false, code: r.refused } : null;
@@ -149,6 +157,8 @@ export function parseComposedEmail(data: unknown, replyDomain: string | null = n
       attachments: attachments as EmailAttachmentRef[],
       // EML-06: only while the business counts (absent otherwise)
       ...(tracking ? { tracking } : {}),
+      // FLD-04 / DSN-17: display values only; a malformed one is left out, never a failed answer
+      ...composedBrand(r.logo_path, r.brand_color, supabaseUrl),
     },
   };
 }

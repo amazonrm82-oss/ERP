@@ -85,7 +85,10 @@ const REVIEWED_MD5: Record<string, string> = {
   // longer an active non-viewer member is refused `sender_gone`, final (an email sent at once keeps 021531's rule).
   // Rechecked by a diff of the bodies. Reviewed 21 December 2026: an independent review and two delta reviews of EML-06 (fixes
   // e81bb85c): the signature only while the sender is active, dropped on an outside link in a service email, signature_too_long, sender_gone.
-  "app.email_compose_core(uuid,uuid,text)": "ab091009653a30a0b9d3117870b3bebe",
+  // FLD-04 / DSN-17 (_email_brand.sql, was ab091009…): 021553's body with one change in the final answer: `logo_path`
+  // (organizations.logo_path only when it is "<the job's org id>/<uuid>", else null) and `brand_color` (only "#rrggbb", else
+  // null) added after `attachments`. Rechecked by a diff of the bodies (that one place, nothing else); test case above.
+  "app.email_compose_core(uuid,uuid,text)": "0250c500fc6a86d61d329e93c3ba9337",
   "app.email_usage_give_back(uuid)": "c952eaea4bb85cf196cf49280e8b7816",
   "email_quota_return(uuid,uuid)": "9a75bbbe4baa464daf175f376f2be501",
 };
@@ -282,6 +285,9 @@ describe("the email composer (EML-01, Resend)", () => {
       ],
       // owner (783) א: this job's reply token, for Reply-To reply+<token>@<inbound domain>
       reply_local_part: expect.stringMatching(/^reply\+[0-9a-f]{32}$/),
+      // FLD-04 / DSN-17: the business has no logo and no colour
+      logo_path: null,
+      brand_color: null,
     });
     // only the token's SHA-256 is kept, with the person the email answered to; never in the job's payload
     const local = String(answer.reply_local_part);
@@ -316,6 +322,39 @@ describe("the email composer (EML-01, Resend)", () => {
     expect(await compose(job)).toMatchObject({ reply_to: null, reply_local_part: expect.stringMatching(/^reply\+[0-9a-f]{32}$/) });
     // the card's sender is kept as the token's person (the forward judges them again: suspended = the record's owner instead)
     expect(await asAdmin((q) => q("select 1 from app.email_reply_tokens where job_id = $1 and forward_user_id = $2", [job.id, leaver.id]).then((r) => r.rowCount))).toBe(1);
+  });
+
+  it("FLD-04 / DSN-17: answers the business's own logo path and colour, never another business's and never a malformed one", async () => {
+    const lead = await insertLead(owner.id, org, { full_name: "ליה", email: "lia-brand@example.test", owner_id: owner.id });
+    const t = await template(org, { type: "requested_document", body: "שלום {שם פרטי}" });
+    const mine = `${org}/11111111-2222-4333-8444-555555555555`;
+    const theirs = `${orgB}/11111111-2222-4333-8444-555555555555`;
+    // the logo check trigger wants an uploaded object; the paths here stand in for stored values, so it is set aside
+    const setLogo = (target: string, path: string | null, color: string | null) =>
+      asAdmin(async (q) => {
+        await q("alter table public.organizations disable trigger organizations_branding_check");
+        try {
+          await q("update public.organizations set logo_path = $2, brand_color = $3 where id = $1", [target, path, color]);
+        } finally {
+          await q("alter table public.organizations enable trigger organizations_branding_check");
+        }
+      });
+    try {
+      await setLogo(org, mine, "#1e56d6");
+      await setLogo(orgB, theirs, "#ff0000");
+      const job = await prepared(org, { channel: "email", message_type: "requested_document", template_id: t, lead_id: lead });
+      expect(await compose(job)).toMatchObject({ to: "lia-brand@example.test", logo_path: mine, brand_color: "#1e56d6" });
+      // a stored path in another business's folder is never answered
+      await setLogo(org, theirs, "#1e56d6");
+      const other = await prepared(org, { channel: "email", message_type: "requested_document", template_id: t, lead_id: lead });
+      expect(await compose(other)).toMatchObject({ logo_path: null, brand_color: "#1e56d6" });
+      await setLogo(org, null, null);
+      const none = await prepared(org, { channel: "email", message_type: "requested_document", template_id: t, lead_id: lead });
+      expect(await compose(none)).toMatchObject({ logo_path: null, brand_color: null });
+    } finally {
+      await setLogo(org, null, null);
+      await setLogo(orgB, null, null);
+    }
   });
 
   it("has no reply-to once the sender is no longer an active member", async () => {
