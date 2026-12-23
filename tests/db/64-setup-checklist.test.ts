@@ -1357,6 +1357,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // MSG-02 separators redefine app.message_offer() of _instant_reply_offer_words.sql last (the phrase separators)
       "_instant_reply_offer_separators.sql",
       "_instant_reply_offer_punctuation.sql",
+      // CHN-03 redefines app.plan_key_defaults() and public.plans_public() last (the accountant_access key)
+      "_accountant_access.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

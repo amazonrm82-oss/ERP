@@ -1,0 +1,268 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { addMember, asAdmin, asMfaUser, asUser, closePool, count, createOrg, createUser, pgError, type Query } from "./helpers";
+
+afterAll(closePool);
+
+type U = { id: string; email: string };
+type Json = Record<string, unknown>;
+
+/**
+ * CHN-03: the accountant's account. Not a membership and not a role: one grant per business (public.accountant_access), made
+ * by the owner only, accepted by the person the email names with two-step verification, and read only through definer
+ * functions that check the live grant, aal2, the business's state and the plan key on every call. They answer documents,
+ * payments and the BAL-01 ledger, never a lead, a deal's details, a task or a note, and log every read.
+ */
+describe("accountant's account (CHN-03)", () => {
+  let owner: U, admin: U, member: U, accountant: U, stranger: U, otherOwner: U;
+  let org: string, otherOrg: string;
+  let pipelineId: string, stageId: string;
+  let companyId: string, contactId: string, soloContactId: string, dealId: string, leadId: string;
+  let grantId: string;
+  let n = 0;
+  const FEATURES = { documents: true, payments: true, balances: true, accountant_access: true };
+
+  const one = async <T extends object>(q: Query, sql: string, params: unknown[] = []) => (await q<T>(sql, params)).rows[0];
+  const aal2 = <T>(u: U, fn: (q: Query) => Promise<T>) => asMfaUser(u.id, fn);
+  const call = (u: U, sql: string, params: unknown[], mfa = true) =>
+    (mfa ? aal2 : (x: U, fn: (q: Query) => Promise<Json>) => asUser(x.id, fn))(u, async (q) => (await one<{ r: Json }>(q, sql, params)).r);
+  const docs = (u: U, o = org, mfa = true, exp = false) =>
+    call(u, "select public.accountant_documents($1, '2026-01-01', '2026-12-31', 500, $2) as r", [o, exp], mfa);
+  const pays = (u: U, o = org, mfa = true, exp = false) =>
+    call(u, "select public.accountant_payments($1, '2026-01-01', '2026-12-31', 500, $2) as r", [o, exp], mfa);
+
+  async function seedMoney(o: string, ownerId: string, tag: string) {
+    const pipe = await asAdmin((q) =>
+      one<{ p: string; s: string }>(
+        q,
+        "select p.id as p, s.id as s from public.pipelines p join public.stages s on s.pipeline_id = p.id where p.organization_id = $1 and p.is_default and s.kind = 'open' order by s.position limit 1",
+        [o],
+      ),
+    );
+    return asUser(ownerId, async (q) => {
+      const company = (await one<{ id: string }>(q, "insert into public.companies (organization_id, name, tax_id, owner_id) values ($1, $2, '514123454', $3) returning id", [o, `חברה ${tag}`, ownerId])).id;
+      const contact = (
+        await one<{ id: string }>(q, "insert into public.contacts (organization_id, first_name, company_id, phone, email, owner_id) values ($1, $2, $3, '050-1234567', 'secret@example.test', $4) returning id", [o, `איש ${tag}`, company, ownerId])
+      ).id;
+      const solo = (await one<{ id: string }>(q, "insert into public.contacts (organization_id, first_name, billing_name, billing_tax_id, owner_id) values ($1, $2, $3, '000000018', $4) returning id", [o, `יחיד ${tag}`, `חיוב ${tag}`, ownerId])).id;
+      const deal = (
+        await one<{ id: string }>(q, "insert into public.deals (organization_id, name, pipeline_id, stage_id, contact_id, company_id, owner_id) values ($1, $2, $3, $4, $5, $6, $7) returning id", [o, `עסקה סודית ${tag}`, pipe.p, pipe.s, contact, company, ownerId])
+      ).id;
+      const lead = (await one<{ id: string }>(q, "insert into public.leads (organization_id, full_name, phone, owner_id, status_id) values ($1, $2, '052-7654321', $3, (select id from public.lead_statuses where organization_id = $1 and is_default)) returning id", [o, `ליד ${tag}`, ownerId])).id;
+      await q("insert into public.tasks (organization_id, title, deal_id, owner_id) values ($1, $2, $3, $4)", [o, `משימה סודית ${tag}`, deal, ownerId]);
+      const invoice = (
+        await one<{ id: string }>(q, "insert into public.accounting_documents (organization_id, deal_id, contact_id, doc_type, number, doc_date, amount_agorot) values ($1, $2, $3, 'tax_invoice', $4, '2026-03-01', 11700) returning id", [o, deal, contact, `AC-${tag}-${++n}`])
+      ).id;
+      await q("insert into public.accounting_documents (organization_id, contact_id, doc_type, number, doc_date, amount_agorot) values ($1, $2, 'tax_invoice', $3, '2026-04-01', 5000)", [o, solo, `AC-${tag}-${++n}`]);
+      const payment = (await one<{ id: string }>(q, "insert into public.payments (organization_id, deal_id, contact_id, amount_agorot, paid_on, method, reference, note) values ($1, $2, $3, 7000, '2026-03-05', 'transfer', 'REF-1', 'הערה סודית') returning id", [o, deal, contact])).id;
+      await q("insert into public.payment_allocations (organization_id, payment_id, document_id, amount_agorot) values ($1, $2, $3, 6000)", [o, payment, invoice]);
+      await q("insert into public.payment_refunds (organization_id, payment_id, amount_agorot, refunded_on, method) values ($1, $2, 1000, '2026-03-06', 'transfer')", [o, payment]);
+      return { company, contact, solo, deal, lead, pipe };
+    });
+  }
+
+  beforeAll(async () => {
+    owner = await createUser("ac-owner");
+    org = await createOrg(owner.id, "עסק רואה החשבון");
+    admin = await addMember(org, owner.id, "admin", "ac-admin");
+    member = await addMember(org, owner.id, "member", "ac-member");
+    accountant = await createUser("ac-accountant");
+    stranger = await createUser("ac-stranger");
+    otherOwner = await createUser("ac-other");
+    otherOrg = await createOrg(otherOwner.id, "עסק אחר");
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = $2 where organization_id = any($1)", [[org, otherOrg], JSON.stringify(FEATURES)]));
+    const seeded = await seedMoney(org, owner.id, "א");
+    ({ company: companyId, contact: contactId, solo: soloContactId, deal: dealId, lead: leadId } = seeded);
+    pipelineId = seeded.pipe.p;
+    stageId = seeded.pipe.s;
+    await seedMoney(otherOrg, otherOwner.id, "ב");
+  });
+
+  it("only the business's owner invites; one live grant per business; the plan key and the email are judged", async () => {
+    for (const u of [admin, member, accountant]) {
+      expect((await pgError(asUser(u.id, (q) => q("select public.accountant_access_invite($1, $2)", [org, accountant.email])))).code, u.email).toBe("42501");
+    }
+    expect((await pgError(asUser(owner.id, (q) => q("select public.accountant_access_invite($1, 'not-an-email')", [org])))).hint).toBe("accountant:email");
+    expect((await pgError(asUser(owner.id, (q) => q("select public.accountant_access_invite($1, $2)", [org, owner.email])))).hint).toBe("accountant:self");
+    // the free plan (no key) refuses
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = feature_overrides || '{\"accountant_access\": false}' where organization_id = $1", [org]));
+    expect((await pgError(asUser(owner.id, (q) => q("select public.accountant_access_invite($1, $2)", [org, accountant.email])))).hint).toBe("feature:accountant_access");
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [org, JSON.stringify(FEATURES)]));
+
+    grantId = await asUser(owner.id, async (q) => (await one<{ id: string }>(q, "select public.accountant_access_invite($1, $2) as id", [org, ` ${accountant.email.toUpperCase()} `])).id);
+    expect(await asAdmin((q) => one<{ email: string }>(q, "select email from public.accountant_access where id = $1", [grantId]))).toEqual({ email: accountant.email });
+    expect((await pgError(asUser(owner.id, (q) => q("select public.accountant_access_invite($1, $2)", [org, stranger.email])))).hint).toBe("accountant:exists");
+    // no client write of any kind
+    expect((await pgError(asUser(owner.id, (q) => q("insert into public.accountant_access (organization_id, email) values ($1, 'x@example.test')", [org])))).code).toBe("42501");
+    expect((await pgError(asUser(owner.id, (q) => q("update public.accountant_access set email = 'x@example.test' where id = $1", [grantId])))).code).toBe("42501");
+    // the invitation was audited
+    expect(await asAdmin((q) => count(q, "select 1 from public.audit_log where organization_id = $1 and entity_type = 'accountant_access' and action = 'insert'", [org]))).toBe(1);
+  });
+
+  it("the invitation is answered only by the email's own account, and accepting needs two-step verification", async () => {
+    const home = (u: U) => asUser(u.id, async (q) => (await one<{ r: { invitations: { id: string }[]; businesses: unknown[] } }>(q, "select public.accountant_home() as r")).r);
+    expect((await home(accountant)).invitations.map((i) => i.id)).toEqual([grantId]);
+    expect((await home(stranger)).invitations).toEqual([]);
+    expect((await pgError(asMfaUser(stranger.id, (q) => q("select public.accountant_access_answer($1, true)", [grantId])))).hint).toBe("accountant:invitation");
+    expect((await pgError(asUser(accountant.id, (q) => q("select public.accountant_access_answer($1, true)", [grantId])))).hint).toBe("accountant:mfa");
+    // no grant yet: nothing
+    expect(await docs(accountant)).toEqual({ allowed: false, reason: "none" });
+    await asMfaUser(accountant.id, (q) => q("select public.accountant_access_answer($1, true)", [grantId]));
+    expect((await home(accountant)).businesses).toHaveLength(1);
+    // the accountant reads their own row; a member does not; owners and admins do
+    expect(await asUser(accountant.id, (q) => count(q, "select 1 from public.accountant_access where organization_id = $1", [org]))).toBe(1);
+    expect(await asUser(member.id, (q) => count(q, "select 1 from public.accountant_access where organization_id = $1", [org]))).toBe(0);
+    expect(await asUser(admin.id, (q) => count(q, "select 1 from public.accountant_access where organization_id = $1", [org]))).toBe(1);
+    // the accountant is not a member: no row of the business is readable to them directly
+    for (const table of ["accounting_documents", "payments", "contacts", "companies", "deals", "leads", "tasks"]) {
+      expect(await asMfaUser(accountant.id, (q) => count(q, `select 1 from public.${table} where organization_id = $1`, [org])), table).toBe(0);
+    }
+  });
+
+  it("an aal1 session is refused; another business answers nothing", async () => {
+    expect(await docs(accountant, org, false)).toEqual({ allowed: false, reason: "mfa" });
+    expect(await pays(accountant, org, false)).toEqual({ allowed: false, reason: "mfa" });
+    expect(await docs(accountant, otherOrg)).toEqual({ allowed: false, reason: "none" });
+    expect(await pays(accountant, otherOrg)).toEqual({ allowed: false, reason: "none" });
+    expect(await call(accountant, "select public.accountant_customers($1) as r", [otherOrg])).toEqual({ allowed: false, reason: "none" });
+    const otherCompany = await asAdmin(async (q) => (await one<{ id: string }>(q, "select id from public.companies where organization_id = $1", [otherOrg])).id);
+    expect(await call(accountant, "select public.accountant_ledger($1, null, $2, '2026-01-01', '2026-12-31') as r", [otherOrg, otherCompany])).toEqual({ allowed: false, reason: "none" });
+    // the other business's customer through this business's grant: not found
+    expect(await call(accountant, "select public.accountant_ledger($1, null, $2, '2026-01-01', '2026-12-31') as r", [org, otherCompany])).toEqual({ allowed: true, found: false });
+    // a member of the business has no grant either
+    expect(await docs(member)).toEqual({ allowed: false, reason: "none" });
+  });
+
+  it("documents and payments: this business's only, accounting facts only, every read logged", async () => {
+    const before = await asAdmin((q) => count(q, "select 1 from public.audit_log where organization_id = $1 and action = 'accountant_view'", [org]));
+    const d = (await docs(accountant)) as { allowed: boolean; documents: Json[] };
+    expect(d.allowed).toBe(true);
+    expect(d.documents).toHaveLength(2);
+    expect(d.documents[0]).toMatchObject({ type: "tax_invoice", amount: 5000, customer: { kind: "contact", name: "חיוב א", tax_id: "000000018" } });
+    expect(d.documents[1]).toMatchObject({ type: "tax_invoice", amount: 11700, state: "partial", balance: 5700, customer: { kind: "contact", name: "איש א", tax_id: null } });
+    const p = (await pays(accountant)) as { payments: Json[] };
+    expect(p.payments).toHaveLength(1);
+    expect(p.payments[0]).toMatchObject({ amount: 7000, refunded: 1000, reference: "REF-1", customer: { kind: "contact", name: "איש א" } });
+    expect((p.payments[0].allocations as Json[])[0]).toMatchObject({ document_type: "tax_invoice", amount: 6000 });
+    // no lead, deal detail, task, note, phone or email in any answer
+    const detail = await call(accountant, "select public.accountant_document($1, $2) as r", [org, (d.documents[1] as { id: string }).id]);
+    const customers = await call(accountant, "select public.accountant_customers($1) as r", [org]);
+    const all = JSON.stringify([d, p, detail, customers]);
+    for (const secret of ["עסקה סודית", "משימה סודית", "ליד א", "050-1234567", "052-7654321", "secret@example.test", "הערה סודית", dealId, leadId, pipelineId, stageId]) {
+      expect(all, secret).not.toContain(secret);
+    }
+    expect(detail).toMatchObject({ allowed: true, found: true, allocations: [{ amount: 6000 }] });
+    expect(customers).toMatchObject({ allowed: true, more: false });
+    expect(((customers as { customers: Json[] }).customers).map((c) => c.id).sort()).toEqual([companyId, soloContactId].sort());
+    // four reads, four entries (documents, payments, the document, the customers), ids and counts only
+    expect(await asAdmin((q) => count(q, "select 1 from public.audit_log where organization_id = $1 and action = 'accountant_view'", [org]))).toBe(before + 4);
+    const entry = await asAdmin((q) => one<{ actor_id: string; changes: Json }>(q, "select actor_id, changes from public.audit_log where organization_id = $1 and action = 'accountant_view' and changes ->> 'list' = 'documents' order by id desc limit 1", [org]));
+    expect(entry).toEqual({ actor_id: accountant.id, changes: { list: "documents", from: "2026-01-01", to: "2026-12-31", rows: 2 } });
+    // the grant's last use
+    expect(await asAdmin((q) => one<{ used: boolean }>(q, "select last_used_at is not null as used from public.accountant_access where id = $1", [grantId]))).toEqual({ used: true });
+  });
+
+  it("an export is logged as one", async () => {
+    await docs(accountant, org, true, true);
+    await pays(accountant, org, true, true);
+    await call(accountant, "select public.accountant_ledger($1, null, $2, '2026-01-01', '2026-12-31', true) as r", [org, companyId]);
+    const lists = await asAdmin(async (q) => (await q<{ list: string }>("select changes ->> 'list' as list from public.audit_log where organization_id = $1 and action = 'accountant_export' order by id", [org])).rows.map((r) => r.list));
+    expect(lists).toEqual(["documents", "payments", "ledger"]);
+  });
+
+  it("the ledger equals the owner's for the same customer (the company, and a contact of it), and the copy stays verbatim", async () => {
+    for (const where of [{ contact: null, company: companyId }, { contact: contactId, company: null }, { contact: soloContactId, company: null }]) {
+      const theirs = (await call(accountant, "select public.accountant_ledger($1, $2, $3, '2026-01-01', '2026-12-31') as r", [org, where.contact, where.company])) as Json;
+      const owners = await asUser(owner.id, async (q) => (await one<{ r: Json }>(q, "select public.customer_ledger($1, $2, $3, '2026-01-01', '2026-12-31') as r", [org, where.contact, where.company])).r);
+      expect(owners.partial).toBe(false);
+      const { found, customer, ...ledger } = theirs;
+      expect(found).toBe(true);
+      expect(customer).toBeTruthy();
+      expect(ledger).toEqual(owners);
+    }
+    // app.accountant_ledger_full holds public.customer_ledger's full branch, verbatim
+    const src = await asAdmin((q) =>
+      one<{ ledger: string; copy: string }>(
+        q,
+        "select (select prosrc from pg_proc where oid = 'public.customer_ledger(uuid, uuid, uuid, date, date)'::regprocedure) as ledger, (select prosrc from pg_proc where oid = 'app.accountant_ledger_full(uuid, uuid, uuid, date, date)'::regprocedure) as copy",
+      ),
+    );
+    const start = src.ledger.lastIndexOf("\n  with origin_companies as (");
+    const end = src.ledger.lastIndexOf("  ) into v_out;");
+    expect(start).toBeGreaterThan(0);
+    const block = src.ledger.slice(start + 1, end + "  ) into v_out;".length);
+    const copy = src.copy.slice(src.copy.indexOf("-- accountant-ledger: begin"), src.copy.indexOf("-- accountant-ledger: end"));
+    expect(copy).toContain(block);
+    expect(copy.replace(/^-- accountant-ledger: begin[^\n]*\n/, "").trim()).toBe(block.trim());
+  });
+
+  it("a business that loses the plan key, or is closed, answers nothing", async () => {
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = feature_overrides || '{\"accountant_access\": false}' where organization_id = $1", [org]));
+    expect(await docs(accountant)).toEqual({ allowed: false, reason: "plan" });
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [org, JSON.stringify(FEATURES)]));
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = feature_overrides || '{\"payments\": false}' where organization_id = $1", [org]));
+    expect(await pays(accountant)).toEqual({ allowed: false, reason: "plan" });
+    expect((await docs(accountant)).allowed).toBe(true);
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [org, JSON.stringify(FEATURES)]));
+    await asAdmin((q) => q("update public.organizations set status = 'suspended' where id = $1", [org]));
+    expect(await docs(accountant)).toEqual({ allowed: false, reason: "closed" });
+    await asAdmin((q) => q("update public.organizations set status = 'active' where id = $1", [org]));
+    expect((await docs(accountant)).allowed).toBe(true);
+  });
+
+  it("a revoke ends access at once; a member cannot revoke; the grant goes with the accountant's account", async () => {
+    expect((await pgError(asUser(member.id, (q) => q("select public.accountant_access_revoke($1, $2)", [org, grantId])))).code).toBe("42501");
+    await asUser(admin.id, (q) => q("select public.accountant_access_revoke($1, $2)", [org, grantId]));
+    expect(await docs(accountant)).toEqual({ allowed: false, reason: "none" });
+    expect(await asAdmin((q) => one<{ revoked_reason: string }>(q, "select revoked_reason from public.accountant_access where id = $1", [grantId]))).toEqual({ revoked_reason: "manual" });
+    // final
+    expect((await pgError(asAdmin((q) => q("update public.accountant_access set revoked_at = null, revoked_by = null, revoked_reason = null where id = $1", [grantId])))).hint).toBe("accountant:fixed");
+    // a new grant, accepted, then the accountant's account is removed: the grant goes with it
+    const second = await createUser("ac-second");
+    const id = await asUser(owner.id, async (q) => (await one<{ id: string }>(q, "select public.accountant_access_invite($1, $2) as id", [org, second.email])).id);
+    await asMfaUser(second.id, (q) => q("select public.accountant_access_answer($1, true)", [id]));
+    expect((await docs(second)).allowed).toBe(true);
+    // the accountant leaves by themself
+    await asUser(second.id, (q) => q("select public.accountant_access_revoke($1, $2)", [org, id]));
+    expect(await asAdmin((q) => one<{ revoked_reason: string }>(q, "select revoked_reason from public.accountant_access where id = $1", [id]))).toEqual({ revoked_reason: "left" });
+    const third = await createUser("ac-third");
+    const id3 = await asUser(owner.id, async (q) => (await one<{ id: string }>(q, "select public.accountant_access_invite($1, $2) as id", [org, third.email])).id);
+    await asMfaUser(third.id, (q) => q("select public.accountant_access_answer($1, true)", [id3]));
+    await asAdmin((q) => q("delete from auth.users where id = $1", [third.id]));
+    expect(await asAdmin((q) => count(q, "select 1 from public.accountant_access where id = $1", [id3]))).toBe(0);
+  });
+
+  it("an invitation not accepted in 14 days ends when a new one is made; a declined one ends", async () => {
+    const late = await createUser("ac-late");
+    const id = await asUser(owner.id, async (q) => (await one<{ id: string }>(q, "select public.accountant_access_invite($1, $2) as id", [org, late.email])).id);
+    await asAdmin((q) => q("alter table public.accountant_access disable trigger accountant_access_guard"));
+    await asAdmin((q) => q("update public.accountant_access set invite_expires_at = now() - interval '1 minute' where id = $1", [id]));
+    await asAdmin((q) => q("alter table public.accountant_access enable trigger accountant_access_guard"));
+    expect((await pgError(asMfaUser(late.id, (q) => q("select public.accountant_access_answer($1, true)", [id])))).hint).toBe("accountant:invitation");
+    const next = await createUser("ac-next");
+    const id2 = await asUser(owner.id, async (q) => (await one<{ id: string }>(q, "select public.accountant_access_invite($1, $2) as id", [org, next.email])).id);
+    expect(await asAdmin((q) => one<{ revoked_reason: string }>(q, "select revoked_reason from public.accountant_access where id = $1", [id]))).toEqual({ revoked_reason: "expired" });
+    await asUser(next.id, (q) => q("select public.accountant_access_answer($1, false)", [id2]));
+    expect(await asAdmin((q) => one<{ revoked_reason: string }>(q, "select revoked_reason from public.accountant_access where id = $1", [id2]))).toEqual({ revoked_reason: "declined" });
+  });
+
+  it("the functions: definer, no anon or public execute; the helpers have no grants", async () => {
+    const rows = await asAdmin(async (q) =>
+      (
+        await q<{ name: string; definer: boolean; anon: boolean; authenticated: boolean }>(
+          `select p.oid::regprocedure::text as name, p.prosecdef as definer,
+                  has_function_privilege('anon', p.oid, 'execute') as anon,
+                  has_function_privilege('authenticated', p.oid, 'execute') as authenticated
+             from pg_proc p join pg_namespace s on s.oid = p.pronamespace
+            where p.proname like 'accountant%' order by 1`,
+        )
+      ).rows,
+    );
+    for (const row of rows) {
+      if (!row.name.startsWith("app.accountant_period_ok")) expect(row.definer, row.name).toBe(true);
+      expect(row.anon, row.name).toBe(false);
+      expect(row.authenticated, row.name).toBe(row.name.startsWith("accountant") || row.name.startsWith("public."));
+    }
+    expect(rows.filter((r) => r.authenticated).length).toBe(9);
+  });
+});

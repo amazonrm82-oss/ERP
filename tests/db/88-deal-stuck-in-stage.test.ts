@@ -559,6 +559,8 @@ const RERUN = [
   // MSG-02 separators: app.message_offer last (the phrase separators)
   migrationFile("_instant_reply_offer_separators.sql"),
   migrationFile("_instant_reply_offer_punctuation.sql"),
+  // CHN-03: app.plan_key_defaults() and public.plans_public() last (the accountant_access key)
+  migrationFile("_accountant_access.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
