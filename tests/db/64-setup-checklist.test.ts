@@ -1372,6 +1372,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       // app.automation_event_still_holds() of _whatsapp_inbound.sql last (the new trigger type), and validates its constraint
       "_recurring_charge_failed_trigger.sql",
       "_recurring_charge_failed_trigger_validate.sql",
+      // CAP-13 (819) redefines public.intake_submit() of _qr_lead_source.sql last (a webhook's custom fields), with
+      // 021461's statement timeout in its own definition
+      "_webhook_custom_fields.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

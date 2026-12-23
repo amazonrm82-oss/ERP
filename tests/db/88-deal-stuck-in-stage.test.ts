@@ -571,6 +571,8 @@ const RERUN = [
   // recurring_charge_failed: the trigger-type functions, app.process_outbox and the AUT-06 facts and check last
   migrationFile("_recurring_charge_failed_trigger.sql"),
   migrationFile("_recurring_charge_failed_trigger_validate.sql"),
+  // CAP-13 (819): public.intake_submit last (a webhook's custom fields)
+  migrationFile("_webhook_custom_fields.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
