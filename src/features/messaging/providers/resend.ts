@@ -1,3 +1,4 @@
+import { getSupabaseEnv } from "@/lib/env";
 import { logEvent, type LogFields } from "@/lib/log";
 
 import { brandPalette, normalizeHex } from "@/features/branding/color";
@@ -118,7 +119,17 @@ const LOGO_URL = /^https:\/\/[^\s<>"'?#]+\/storage\/v1\/object\/public\/org-logo
 export function emailLogoUrl(url: string | null | undefined): string | null {
   if (typeof url !== "string") return null;
   const match = LOGO_URL.exec(url);
-  return match && isLogoPath(match[1]) ? url : null;
+  if (!match || !isLogoPath(match[1])) return null;
+  // review: only our own Supabase origin, never another host with the same path
+  const base = getSupabaseEnv()?.url;
+  if (base) {
+    try {
+      if (new URL(url).origin !== new URL(base).origin) return null;
+    } catch {
+      return null;
+    }
+  }
+  return url;
 }
 
 /** The accent an email uses for a picked colour (corrected to pass contrast on white), else null. */
