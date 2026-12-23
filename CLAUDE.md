@@ -4896,8 +4896,9 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   (6 args) and `app.message_send_refusal_text` were last redefined in 021162. `app.message_plain_email` requires printable
   ASCII; trigger `org_document_settings_email_latin` (invoker, new or changed value, every writer) refuses a business email
   above ASCII (P0001 `document_settings:email_latin`, `BUSINESS_EMAIL_LATIN`). Re-running 021159-021161 needs 021162 after
-  them. Follow-ups: an IPv4 or `xn--` ending glued to Hebrew is not a link; SQL judges about 2 ms per paired-mark token
-  (fine at the 2,000 cap).
+  them. Since 021607 (an independent review; applied and md5 checked 23 December 2026) an IPv4 address or an `xn--` ending glued to
+  Hebrew or Arabic letters is a link (`app.message_part_link`, `app.message_domain_suffix`, last redefined there; TS `partLink`,
+  `domainSuffix`); re-running 021160 or 021162 needs 021607 after it. SQL judges about 2 ms per paired-mark token (fine at the 2,000 cap).
 - Sending hours, rates and caps (MSG-06, MSG-05; migrations 021172-021175; owner (119)-(125), (133)-(136)): `public.org_message_settings`
   (one row per business; `window_from`/`window_until`, `skip_rest_days`, `monthly_cap_email|sms|whatsapp` 0..10,000,000 or null;
   members read; owners/admins of a writable business write through column grants; no delete; audited; no row = 08:00-20:00, rest days
