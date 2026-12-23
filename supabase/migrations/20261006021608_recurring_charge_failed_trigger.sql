@@ -1,27 +1,37 @@
 -- =============================================================================
--- AUT-04 follow-up: automation trigger "recurring charge failed" (recurring_charge_failed)
+-- AUT-04 follow-up: automation triggers "recurring charge failed" and "recurring charge failed finally"
 -- =============================================================================
--- SUB-06..SUB-09 charge a recurring billing's saved card automatically. A rule of type recurring_charge_failed (deal and
--- contact rules; plan keys recurring_billing AND recurring_auto_charge AND payments, app.automation_trigger_flags) runs when
--- an automatic charge ends `failed`: the provider declined it (app.recurring_charge_end from the worker's record), or an owner
--- or admin closed an unrecorded charge as "not charged" (public.recurring_charge_close; SUB-08 treats it as a decline). A
--- Mexuz-side failure never fires it: those end `cancelled` (app.recurring_charge_our_code, method off, no payer, job refused)
--- or `unrecorded` (may have reached the provider). Once per charge row: the AFTER UPDATE OF status trigger
--- recurring_charges_emit_failed fires only on the move into `failed`, and a charge never leaves `failed`; every try of a cycle
--- (the cycle's charge and the retries on days 1, 3 and 7) is its own charge row, so each declined try is its own event.
--- The event (app.emit_commercial_event, origin automation while an automation runs) goes to the billing's deal and to its
+-- SUB-06..SUB-09 charge a recurring billing's saved card automatically: the cycle's charge, then retries on days 1, 3 and 7
+-- after the first failure (attempts 1..4, one public.recurring_charges row each). Owner's answer (836) ד (23 December 2026):
+-- * recurring_charge_failed (deal and contact rules; plan keys recurring_billing AND recurring_auto_charge AND payments,
+--   app.automation_trigger_flags) runs on the FIRST failed try of a cycle only: the AFTER UPDATE OF status trigger
+--   recurring_charges_emit_failed fires on a charge's move into `failed` while no other charge of the same cycle is failed.
+--   `failed` is the provider's decline (app.recurring_charge_end from the worker's record) or an owner's or admin's close of
+--   an unrecorded try as "not charged" (public.recurring_charge_close; SUB-08 treats it as a decline). A Mexuz-side failure
+--   never fires it: those end `cancelled` (app.recurring_charge_our_code, method off, no payer, job refused) or `unrecorded`.
+-- * recurring_charge_failed_final (same records and keys) runs once per cycle when its LAST try (attempt 4, day 7) failed and
+--   the cycle is still unpaid: the moment app.recurring_charge_failure handles that failure (it stamps failure_handled_at,
+--   then marks the billing `failed`); the AFTER UPDATE OF failure_handled_at trigger recurring_charges_emit_failed_final
+--   fires for attempt 4 only (unique per cycle, recurring_charges_once).
+-- * Neither fires for a cycle already settled (app.recurring_cycle_settled: paid by another try, collected by hand, skipped,
+--   stopped), so a late "not charged" close after the cycle was settled never tells a rule that a payment failed (review).
+-- * A send step of such a rule (send_sms, send_email) names a SERVICE template only (requested_document or collection), the
+--   payment-link triggers' rule (LNK-05, owner (416) א): the invoker trigger automations_recurring_charge_service refuses a
+--   person's save (hint automation:recurring_charge_service), and app.automation_send_email / app.automation_send_sms (bodies
+--   of 021336 / 021365 plus the two types in their send-time check) send nothing when the template's CURRENT type is not one
+--   (step warning 'a recurring charge rule sends a service template only').
+-- The events (app.emit_commercial_event, origin automation while an automation runs) go to the billing's deal and to its
 -- contact, else the deal's contact (a company billing with no contact of its own, 021545's payer); a company is not a rule
--- record for this trigger. Payload ids, numbers and one code only: {charge_id, billing_id, cycle_id, attempt, amount_agorot,
--- source provider|closed} (closed = the owner's "not charged" close, close_outcome); never the provider's code or a card
--- detail. Review: a charge whose cycle is already settled (app.recurring_cycle_settled) starts nothing, so a late hand close
--- after the cycle was paid, collected by hand or skipped never tells a rule that the payment failed. `source` is in the
--- payload only (automation conditions read record fields, not event payloads). The emitter never fails the charge's write: any error is one warning, except 40P01,
--- 40001 and 55P03, raised again. No pinned function changes (test 488's recurring-charge functions are untouched).
--- AUT-06: the facts are the charge id of the run's own outbox event; a retry runs only while the charge is still failed and its
--- cycle is not settled (app.recurring_cycle_settled).
+-- record for these triggers. Payload ids, numbers and one code only: {charge_id, billing_id, cycle_id, attempt,
+-- amount_agorot, source provider|closed} (closed = the owner's "not charged" close, close_outcome; payload only: automation
+-- conditions read record fields, not event payloads); never the provider's code or a card detail. The emitters never fail
+-- the charge's write: any error is one warning, except 40P01, 40001 and 55P03, raised again. No pinned function changes
+-- (test 488's recurring-charge functions are untouched).
+-- AUT-06 (836): the facts are the cycle (and the charge) of the run's own outbox event; a retry runs only while the cycle is
+-- still unpaid (not app.recurring_cycle_settled).
 -- app.automation_trigger_feature, app.automation_trigger_flags and app.automation_event_matches are 021352's bodies,
--- app.process_outbox 021417's, app.automation_run_facts and app.automation_event_still_holds 021490's, each with the new type's
--- lines only. The trigger-type constraint is added NOT VALID here and validated in the next file (RVW-136).
+-- app.process_outbox 021417's, app.automation_run_facts and app.automation_event_still_holds 021490's, each with the new
+-- types' lines only. The trigger-type constraint is added NOT VALID here and validated in the next file (RVW-136).
 -- Every statement is safe to run twice. No drops but the constraint's own replacement, no row removal.
 -- =============================================================================
 
@@ -31,7 +41,8 @@ alter table public.automations add constraint automations_trigger_type_check che
   'task_due_soon', 'date_reached', 'payment_received', 'payment_confirmed', 'quote_viewed', 'quote_accepted',
   'quote_declined', 'quote_expired', 'document_recorded', 'meeting_scheduled', 'meeting_cancelled', 'meeting_no_show',
   'debt_overdue', 'form_submitted', 'schedule', 'manual', 'customer_dormant', 'payment_link_failed',
-  'payment_link_abandoned', 'document_issued', 'document_paid', 'credit_invoice_issued', 'recurring_charge_failed'])) not valid;
+  'payment_link_abandoned', 'document_issued', 'document_paid', 'credit_invoice_issued', 'recurring_charge_failed',
+  'recurring_charge_failed_final'])) not valid;
 
 CREATE OR REPLACE FUNCTION app.automation_trigger_feature(p_trigger text)
  RETURNS text
@@ -49,7 +60,7 @@ AS $function$
     -- LNK-05: the link's own key (app.automation_trigger_flags adds payments)
     when p_trigger in ('payment_link_failed', 'payment_link_abandoned') then 'payment_links'
     -- recurring charge failed: the automatic charge's own key (app.automation_trigger_flags adds recurring_billing, payments)
-    when p_trigger = 'recurring_charge_failed' then 'recurring_auto_charge'
+    when p_trigger in ('recurring_charge_failed', 'recurring_charge_failed_final') then 'recurring_auto_charge'
   end
 $function$;
 revoke all on function app.automation_trigger_feature(text) from public, anon, authenticated, service_role;
@@ -67,7 +78,7 @@ AS $function$
     -- LNK-05: payment links need payments and payment links
     when p_trigger in ('payment_link_failed', 'payment_link_abandoned') then array['payments', 'payment_links']
     -- recurring charge failed: the module's keys (SUB-06: recurring_billing, recurring_auto_charge and payments)
-    when p_trigger = 'recurring_charge_failed' then array['recurring_billing', 'recurring_auto_charge', 'payments']
+    when p_trigger in ('recurring_charge_failed', 'recurring_charge_failed_final') then array['recurring_billing', 'recurring_auto_charge', 'payments']
     when app.automation_trigger_feature(p_trigger) is not null then array[app.automation_trigger_feature(p_trigger)]
     else array[]::text[]
   end
@@ -127,8 +138,9 @@ AS $function$
     -- expired unpaid)
     when 'payment_link_failed' then p_event.event_type = 'payment_link_failed'
     when 'payment_link_abandoned' then p_event.event_type = 'payment_link_abandoned'
-    -- an automatic charge of a recurring billing of the record was declined (app.emit_recurring_charge_failed)
+    -- (836) ד: the first declined try of a cycle of a recurring billing of the record, and the cycle's last try declined
     when 'recurring_charge_failed' then p_event.event_type = 'recurring_charge_failed'
+    when 'recurring_charge_failed_final' then p_event.event_type = 'recurring_charge_failed_final'
     when 'meeting_scheduled' then p_event.event_type = 'meeting_scheduled'
     when 'meeting_cancelled' then p_event.event_type = 'meeting_cancelled'
     when 'meeting_no_show' then p_event.event_type = 'meeting_no_show'
@@ -185,7 +197,7 @@ begin
                                    'document_recorded', 'meeting_scheduled', 'meeting_cancelled', 'meeting_no_show',
                                    'form_submitted', 'payment_link_failed', 'payment_link_abandoned',
                                    'document_issued', 'document_paid', 'credit_invoice_issued',
-                                   'recurring_charge_failed')
+                                   'recurring_charge_failed', 'recurring_charge_failed_final')
              -- AUT-04: a rule whose trigger belongs to a module runs only while the plan has it; LNK-05: every flag it
              -- needs (app.automation_trigger_flags; one flag for every earlier type, so the same answer for them)
              and app.automation_trigger_flags_ok(a.organization_id, a.trigger_type)
@@ -314,15 +326,16 @@ begin
       select e.payload into v_payload from public.outbox_events e
        where e.organization_id = p_org and e.id = v_text::bigint and e.event_type = p_trigger;
       return case when v_payload ->> 'link_id' is not null then jsonb_build_object('link_id', (v_payload ->> 'link_id')::uuid) end;
-    when 'recurring_charge_failed' then
-      -- the declined automatic charge named by the run's own outbox event
+    when 'recurring_charge_failed', 'recurring_charge_failed_final' then
+      -- (836) ד: the cycle (and the declined charge) named by the run's own outbox event
       v_text := substring(p_run_key from '^event:([0-9]{1,18})$');
       if v_text is null then
         return null;
       end if;
       select e.payload into v_payload from public.outbox_events e
        where e.organization_id = p_org and e.id = v_text::bigint and e.event_type = p_trigger;
-      return case when v_payload ->> 'charge_id' is not null then jsonb_build_object('charge_id', (v_payload ->> 'charge_id')::uuid) end;
+      return case when v_payload ->> 'cycle_id' is not null and v_payload ->> 'charge_id' is not null
+                  then jsonb_build_object('cycle_id', (v_payload ->> 'cycle_id')::uuid, 'charge_id', (v_payload ->> 'charge_id')::uuid) end;
     when 'debt_overdue' then
       -- AUT-04 follow-up: the document and the due date the scan saw, from the run key
       v_text := substring(p_run_key from '^debt:([0-9a-f-]{36}):[0-9]{4}-[0-9]{2}-[0-9]{2}:');
@@ -501,11 +514,11 @@ begin
       return exists (select 1 from public.payment_links l
                       where l.organization_id = p_org and l.id = (p_facts ->> 'link_id')::uuid
                         and l.status in ('pending', 'expired') and l.abandoned_at is not null);
-    when 'recurring_charge_failed' then
-      -- the charge is still failed and its cycle not settled since (paid by another try, collected by hand, skipped)
-      return exists (select 1 from public.recurring_charges r
-                      where r.organization_id = p_org and r.id = (p_facts ->> 'charge_id')::uuid and r.status = 'failed'
-                        and not app.recurring_cycle_settled(r.organization_id, r.cycle_id));
+    when 'recurring_charge_failed', 'recurring_charge_failed_final' then
+      -- (836) ד: the cycle is still unpaid (not paid by another try, collected by hand, skipped or stopped since)
+      return exists (select 1 from public.recurring_billing_cycles c
+                      where c.organization_id = p_org and c.id = (p_facts ->> 'cycle_id')::uuid)
+         and not app.recurring_cycle_settled(p_org, (p_facts ->> 'cycle_id')::uuid);
     when 'payment_confirmed' then
       -- the payment is still confirmed (not moved back to recorded, failed, refunded or cancelled)
       return exists (select 1 from public.payments p
@@ -553,15 +566,21 @@ begin
     if v_deal is null and v_contact is null then
       return null;
     end if;
-    -- review (2): a cycle already settled (paid by another try, collected by hand, skipped, stopped) tells no rule that a
+    -- review: a cycle already settled (paid by another try, collected by hand, skipped, stopped) tells no rule that a
     -- payment failed: an owner's late "not charged" close of an unrecorded try after the cycle was settled starts nothing
     if app.recurring_cycle_settled(new.organization_id, new.cycle_id) then
+      return null;
+    end if;
+    -- (836) ד: the first failed try of the cycle only; a later failed try (days 1, 3, 7) starts nothing
+    if exists (select 1 from public.recurring_charges r
+                where r.organization_id = new.organization_id and r.cycle_id = new.cycle_id and r.id <> new.id
+                  and r.status = 'failed') then
       return null;
     end if;
     perform app.emit_commercial_event(new.organization_id, 'recurring_charge_failed',
       jsonb_build_object('charge_id', new.id, 'billing_id', new.billing_id, 'cycle_id', new.cycle_id,
                          'attempt', new.attempt, 'amount_agorot', new.amount_agorot,
-                         -- review (3): provider = the provider declined it; closed = an owner or admin closed an unrecorded
+                         -- review: provider = the provider declined it; closed = an owner or admin closed an unrecorded
                          -- try as "not charged" (public.recurring_charge_close stamps close_outcome before the status)
                          'source', case when new.close_outcome = 'not_charged' then 'closed' else 'provider' end),
       jsonb_build_object('deal', v_deal, 'contact', v_contact));
@@ -579,3 +598,356 @@ revoke all on function app.emit_recurring_charge_failed() from public, anon, aut
 create or replace trigger recurring_charges_emit_failed after update of status on public.recurring_charges
   for each row when (new.status = 'failed' and old.status is distinct from 'failed')
   execute function app.emit_recurring_charge_failed();
+
+-- ----------------------------------------------------------------------------
+-- (836) ד: the cycle's last try (attempt 4) failed and the cycle is still unpaid: one event per cycle
+-- ----------------------------------------------------------------------------
+create or replace function app.emit_recurring_charge_failed_final() returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+declare
+  v_deal uuid;
+  v_contact uuid;
+begin
+  begin
+    if new.attempt <> 4 or new.status <> 'failed' or app.recurring_cycle_settled(new.organization_id, new.cycle_id) then
+      return null;
+    end if;
+    select b.deal_id, coalesce(b.contact_id,
+             (select d.contact_id from public.deals d where d.organization_id = b.organization_id and d.id = b.deal_id))
+      into v_deal, v_contact
+      from public.recurring_billings b
+     where b.organization_id = new.organization_id and b.id = new.billing_id;
+    if v_deal is null and v_contact is null then
+      return null;
+    end if;
+    perform app.emit_commercial_event(new.organization_id, 'recurring_charge_failed_final',
+      jsonb_build_object('charge_id', new.id, 'billing_id', new.billing_id, 'cycle_id', new.cycle_id,
+                         'attempt', new.attempt, 'amount_agorot', new.amount_agorot,
+                         'source', case when new.close_outcome = 'not_charged' then 'closed' else 'provider' end),
+      jsonb_build_object('deal', v_deal, 'contact', v_contact));
+  exception
+    when deadlock_detected or serialization_failure or lock_not_available then
+      raise;
+    when others then
+      raise warning 'recurring_charge_failed_final event not written for charge % (%)', new.id, sqlstate;
+  end;
+  return null;
+end;
+$$;
+revoke all on function app.emit_recurring_charge_failed_final() from public, anon, authenticated, service_role;
+
+-- app.recurring_charge_failure stamps failure_handled_at once per failed charge, first thing, before it marks the billing
+create or replace trigger recurring_charges_emit_failed_final after update of failure_handled_at on public.recurring_charges
+  for each row when (new.failure_handled_at is not null and old.failure_handled_at is null and new.attempt = 4)
+  execute function app.emit_recurring_charge_failed_final();
+
+-- ----------------------------------------------------------------------------
+-- (836) ד: a recurring charge rule sends a service message only: its send_sms / send_email steps name a requested_document
+-- or collection template, never a marketing one (a person's save; the twin of automations_payment_link_service, LNK-05;
+-- the builder says the same, serviceOnlyTriggerProblem())
+-- ----------------------------------------------------------------------------
+create or replace function app.automations_recurring_charge_service_check() returns trigger
+language plpgsql security invoker
+set search_path = ''
+as $$
+begin
+  if current_user <> 'authenticated' or not coalesce(app.is_member(new.organization_id), false) then
+    return new;
+  end if;
+  if new.trigger_type not in ('recurring_charge_failed', 'recurring_charge_failed_final') then
+    return new;
+  end if;
+  if exists (select 1
+               from jsonb_array_elements(case when jsonb_typeof(new.actions) = 'array' then new.actions else '[]'::jsonb end) a
+               join public.message_templates t
+                 on t.organization_id = new.organization_id
+                and (a ->> 'template_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                and t.id = (a ->> 'template_id')::uuid
+              where a ->> 'type' in ('send_sms', 'send_email')
+                and t.message_type not in ('requested_document', 'collection')) then
+    raise exception 'a recurring charge message is a service message' using errcode = 'P0001', hint = 'automation:recurring_charge_service';
+  end if;
+  return new;
+end;
+$$;
+-- a trigger function: no role needs execute on it (the trigger runs it whatever the caller's grants)
+revoke all on function app.automations_recurring_charge_service_check() from public, anon, authenticated, service_role;
+
+create or replace trigger automations_recurring_charge_service before insert or update of trigger_type, actions on public.automations
+  for each row execute function app.automations_recurring_charge_service_check();
+
+-- ----------------------------------------------------------------------------
+-- app.automation_send_email: 021336's body plus the recurring charge rules in the send-time service check
+-- ----------------------------------------------------------------------------
+create or replace function app.automation_send_email(p_auto public.automations, p_entity text, p_id uuid, p_template uuid)
+returns text
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_org uuid := p_auto.organization_id;
+  v_email text;
+  v_contact uuid;
+  v_deleted timestamptz;
+  v_c_owner uuid;
+  v_c_team uuid;
+  v_refusal text;
+  v_type text;
+  v_zone text;
+  v_day_start timestamptz;
+  v_record_key text;
+  v_presser uuid := auth.uid();
+begin
+  -- AUT-08 final review: a run with a session takes the person's two send locks up front, always record_email then record_sms,
+  -- so two button rules with their email and SMS steps in opposite orders never wait on each other (40P01); the later
+  -- per-person locks of this function are then re-entrant
+  if v_presser is not null then
+    perform pg_advisory_xact_lock(hashtextextended('record_email:' || v_presser::text, 0));
+    perform pg_advisory_xact_lock(hashtextextended('record_sms:' || v_presser::text, 0));
+  end if;
+  if p_entity not in ('lead', 'contact', 'deal') then
+    raise exception 'an email goes to a lead, a contact or a deal''s contact';
+  end if;
+  if p_template is null then
+    raise exception 'the email template no longer exists';
+  end if;
+  if p_entity = 'lead' then
+    select l.email, l.deleted_at into v_email, v_deleted from public.leads l where l.organization_id = v_org and l.id = p_id;
+  elsif p_entity = 'contact' then
+    select c.email, c.deleted_at into v_email, v_deleted from public.contacts c where c.organization_id = v_org and c.id = p_id;
+    v_contact := p_id;
+  else
+    select d.contact_id, d.deleted_at into v_contact, v_deleted from public.deals d where d.organization_id = v_org and d.id = p_id;
+  end if;
+  if not found then
+    raise exception 'the record no longer exists';
+  end if;
+  if v_deleted is not null then
+    raise exception 'the record is in the recycle bin';
+  end if;
+  if p_entity = 'deal' then
+    select c.email, c.owner_id, c.team_id into v_email, v_c_owner, v_c_team from public.contacts c
+     where c.organization_id = v_org and c.id = v_contact and c.deleted_at is null;
+    if v_contact is null or not found then
+      raise exception 'the deal has no contact';
+    end if;
+    -- EML-02: with a session the deal's contact must be readable by that person
+    if v_presser is not null and not app.record_email_readable(v_org, 'contact', v_contact, v_c_owner, v_c_team) then
+      raise exception 'the deal has no contact';
+    end if;
+  end if;
+  if v_email is null or btrim(v_email) !~ '^[^@[:space:]]+@[^@[:space:]]+$' then
+    raise exception 'the record has no email';
+  end if;
+  -- p_person: a run with a session (a button press, an admin's test run) judges collection by that person's right
+  v_refusal := app.record_email_template_refusal(v_org, p_template, v_presser is not null);
+  if v_refusal = 'template' then
+    raise exception 'the email template no longer exists';
+  elsif v_refusal = 'channel' then
+    raise exception 'the template is not an email template';
+  elsif v_refusal = 'type' then
+    raise exception 'this message type is not sent by an automation';
+  elsif v_refusal = 'notice_template' then
+    raise exception 'the system sends this template itself, not an automation';
+  elsif v_refusal = 'collection' then
+    raise exception 'collection messages need the payments right of the person who pressed';
+  elsif v_refusal like 'feature:%' then
+    raise exception 'collection messages are not in the plan';
+  elsif v_refusal = 'not_sendable:inactive' then
+    raise exception 'the email template is off';
+  elsif v_refusal = 'unfillable_field' then
+    -- EML-02 (15 November 2026): a field an automation's message does not fill (app.card_message_fields())
+    raise exception 'the template holds a field an automation cannot fill';
+  elsif v_refusal = 'business_details' then
+    -- EML-02 (owner, 15 November 2026): a marketing message's envelope needs the business's address and phone
+    raise exception 'the business address or phone is missing for a marketing message';
+  elsif v_refusal is not null then
+    raise exception 'the email template cannot be sent';
+  end if;
+  select t.message_type into v_type from public.message_templates t where t.organization_id = v_org and t.id = p_template;
+  -- LNK-05 (owner (416) א), judged at send time: a payment link rule sends a service template only; the template's CURRENT
+  -- type is read, so a template switched to marketing after the rule was saved sends nothing (a step warning)
+  if p_auto.trigger_type in ('payment_link_failed', 'payment_link_abandoned')
+     and v_type is distinct from 'requested_document' and v_type is distinct from 'collection' then
+    return 'a payment link rule sends a service template only';
+  end if;
+  -- (836) ד: a recurring charge rule likewise sends a service template only (the template's CURRENT type)
+  if p_auto.trigger_type in ('recurring_charge_failed', 'recurring_charge_failed_final')
+     and v_type is distinct from 'requested_document' and v_type is distinct from 'collection' then
+    return 'a recurring charge rule sends a service template only';
+  end if;
+
+  -- one email per rule and record a business day (the business's zone), under a lock of the rule and record
+  v_record_key := case when p_entity = 'lead' then 'lead_id' when p_entity = 'contact' then 'contact_id' else 'deal_id' end;
+  perform pg_advisory_xact_lock(hashtextextended('automation_email:' || p_auto.id::text || ':' || p_id::text, 0));
+  select app.intake_zone(o.timezone) into v_zone from public.organizations o where o.id = v_org;
+  v_day_start := ((now() at time zone coalesce(v_zone, 'Asia/Jerusalem'))::date)::timestamp at time zone coalesce(v_zone, 'Asia/Jerusalem');
+  if exists (
+    select 1 from app.jobs j
+     where j.organization_id = v_org and j.kind = 'message.send' and j.payload ? 'automation_id' and j.created_at >= v_day_start
+       and (j.payload ->> 'channel') = 'email'
+       and (j.payload ->> 'automation_id') = p_auto.id::text
+       and (j.payload ->> v_record_key) = p_id::text) then
+    return 'an email was already sent today by this rule';
+  end if;
+  -- a run with a session counts in that person's 30 emails an hour (the card's lock, so the two cannot pass it together)
+  if v_presser is not null then
+    perform pg_advisory_xact_lock(hashtextextended('record_email:' || v_presser::text, 0));
+    if app.automation_email_sent_last_hour(v_presser) >= app.record_email_hourly_limit() then
+      return 'too many emails this hour by the person who pressed';
+    end if;
+  end if;
+
+  perform app.enqueue_job(v_org, 'message.send',
+    jsonb_build_object('channel', 'email', 'message_type', v_type, 'template_id', p_template, 'automation_id', p_auto.id)
+      || case when v_presser is not null then jsonb_build_object('pressed_by_user_id', v_presser) else '{}'::jsonb end
+      || case when p_entity = 'lead' then jsonb_build_object('lead_id', p_id) else jsonb_build_object('contact_id', v_contact) end
+      || case when p_entity = 'deal' then jsonb_build_object('deal_id', p_id) else '{}'::jsonb end,
+    null);
+  return case when coalesce(app.customer_sending_paused(v_org), false) then 'customer sending is paused' end;
+end;
+$$;
+revoke all on function app.automation_send_email(public.automations, text, uuid, uuid) from public, anon, authenticated, service_role;
+
+-- ----------------------------------------------------------------------------
+-- app.automation_send_sms: 021365's body plus the recurring charge rules in the send-time service check
+-- ----------------------------------------------------------------------------
+create or replace function app.automation_send_sms(p_auto public.automations, p_entity text, p_id uuid, p_template uuid)
+returns text
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_org uuid := p_auto.organization_id;
+  v_phone text;
+  v_contact uuid;
+  v_deleted timestamptz;
+  v_refusal text;
+  v_type text;
+  v_zone text;
+  v_day_start timestamptz;
+  v_record_key text;
+  v_presser uuid := auth.uid();
+begin
+  -- AUT-08 final review: a run with a session takes the person's two send locks up front, always record_email then record_sms,
+  -- so two button rules with their email and SMS steps in opposite orders never wait on each other (40P01); the later
+  -- per-person locks of this function are then re-entrant
+  if v_presser is not null then
+    perform pg_advisory_xact_lock(hashtextextended('record_email:' || v_presser::text, 0));
+    perform pg_advisory_xact_lock(hashtextextended('record_sms:' || v_presser::text, 0));
+  end if;
+  if p_entity not in ('lead', 'contact', 'deal') then
+    raise exception 'an SMS goes to a lead, a contact or a deal''s contact';
+  end if;
+  -- review F1: the plan's sms flag
+  if not app.org_has_feature(v_org, 'sms') then
+    raise exception 'SMS is not in the plan';
+  end if;
+  if p_template is null then
+    raise exception 'the SMS template no longer exists';
+  end if;
+  if p_entity = 'lead' then
+    select l.phone_e164, l.deleted_at into v_phone, v_deleted from public.leads l where l.organization_id = v_org and l.id = p_id;
+  elsif p_entity = 'contact' then
+    select c.phone_e164, c.deleted_at into v_phone, v_deleted from public.contacts c where c.organization_id = v_org and c.id = p_id;
+    v_contact := p_id;
+  else
+    select d.contact_id, d.deleted_at into v_contact, v_deleted from public.deals d where d.organization_id = v_org and d.id = p_id;
+  end if;
+  if not found then
+    raise exception 'the record no longer exists';
+  end if;
+  if v_deleted is not null then
+    raise exception 'the record is in the recycle bin';
+  end if;
+  if p_entity = 'deal' then
+    select c.phone_e164 into v_phone from public.contacts c
+     where c.organization_id = v_org and c.id = v_contact and c.deleted_at is null;
+    if v_contact is null or not found then
+      raise exception 'the deal has no contact';
+    end if;
+  end if;
+  if nullif(btrim(v_phone), '') is null then
+    raise exception 'the record has no phone';
+  end if;
+  -- p_person: a run with a session (a button press, an admin's test run) judges collection by that person's right
+  v_refusal := app.record_sms_template_refusal(v_org, p_template, auth.uid() is not null);
+  if v_refusal = 'template' then
+    raise exception 'the SMS template no longer exists';
+  elsif v_refusal = 'channel' then
+    raise exception 'the template is not an SMS template';
+  elsif v_refusal = 'feature:sms' then
+    raise exception 'SMS is not in the plan';
+  elsif v_refusal = 'type' then
+    raise exception 'this message type is not sent by an automation';
+  elsif v_refusal = 'notice_template' then
+    -- SGN-03 review M1
+    raise exception 'the system sends this template itself, not an automation';
+  elsif v_refusal = 'collection' then
+    raise exception 'collection messages need the payments right of the person who pressed';
+  elsif v_refusal like 'feature:%' then
+    raise exception 'collection messages are not in the plan';
+  elsif v_refusal = 'not_sendable:inactive' then
+    raise exception 'the SMS template is off';
+  elsif v_refusal = 'unfillable_field' then
+    -- EML-02 (15 November 2026): a field an automation's message does not fill (app.card_message_fields())
+    raise exception 'the template holds a field an automation cannot fill';
+  elsif v_refusal = 'business_details' then
+    -- EML-02 (owner, 15 November 2026): a marketing message's envelope needs the business's address and phone
+    raise exception 'the business address or phone is missing for a marketing message';
+  elsif v_refusal is not null then
+    raise exception 'the SMS template cannot be sent';
+  end if;
+  select t.message_type into v_type from public.message_templates t where t.organization_id = v_org and t.id = p_template;
+  -- LNK-05 (owner (416) א), judged at send time: a payment link rule sends a service template only; the template's CURRENT
+  -- type is read, so a template switched to marketing after the rule was saved sends nothing (a step warning)
+  if p_auto.trigger_type in ('payment_link_failed', 'payment_link_abandoned')
+     and v_type is distinct from 'requested_document' and v_type is distinct from 'collection' then
+    return 'a payment link rule sends a service template only';
+  end if;
+  -- (836) ד: a recurring charge rule likewise sends a service template only (the template's CURRENT type)
+  if p_auto.trigger_type in ('recurring_charge_failed', 'recurring_charge_failed_final')
+     and v_type is distinct from 'requested_document' and v_type is distinct from 'collection' then
+    return 'a recurring charge rule sends a service template only';
+  end if;
+
+  -- review F4: one SMS per rule and record a business day (the business's zone), under a lock of the rule and record
+  v_record_key := case when p_entity = 'lead' then 'lead_id' when p_entity = 'contact' then 'contact_id' else 'deal_id' end;
+  perform pg_advisory_xact_lock(hashtextextended('automation_sms:' || p_auto.id::text || ':' || p_id::text, 0));
+  select app.intake_zone(o.timezone) into v_zone from public.organizations o where o.id = v_org;
+  v_day_start := ((now() at time zone coalesce(v_zone, 'Asia/Jerusalem'))::date)::timestamp at time zone coalesce(v_zone, 'Asia/Jerusalem');
+  if exists (
+    select 1 from app.jobs j
+     where j.organization_id = v_org and j.kind = 'message.send' and j.payload ? 'automation_id' and j.created_at >= v_day_start
+       and (j.payload ->> 'automation_id') = p_auto.id::text
+       -- AUT-08: only this rule's SMS (its email of the same record is counted by app.automation_send_email)
+       and (j.payload ->> 'channel') = 'sms'
+       and (j.payload ->> v_record_key) = p_id::text) then
+    return 'an SMS was already sent today by this rule';
+  end if;
+  -- review (7): a run with a session (a button press, an admin's test run) counts in that person's 30 an hour
+  if v_presser is not null then
+    perform pg_advisory_xact_lock(hashtextextended('record_sms:' || v_presser::text, 0));
+    if app.record_sms_sent_last_hour(v_presser) >= app.record_sms_hourly_limit() then
+      return 'too many SMS this hour by the person who pressed';
+    end if;
+  end if;
+
+  -- SMS-06 follow-up (item 3): no SMS balance was ever loaded, or it was cleared: the channel is off, so nothing is queued
+  -- (it would only wait 24 hours and be cancelled); judged after every other refusal and warning of the step, as the card's
+  -- send (public.record_sms_send) does; the step fails and AUT-06 tries it again later
+  if not app.sms_channel_open(v_org) then
+    raise exception 'the business has no SMS balance';
+  end if;
+  perform app.enqueue_job(v_org, 'message.send',
+    jsonb_build_object('channel', 'sms', 'message_type', v_type, 'template_id', p_template, 'automation_id', p_auto.id)
+      || case when v_presser is not null then jsonb_build_object('pressed_by_user_id', v_presser) else '{}'::jsonb end
+      || case when p_entity = 'lead' then jsonb_build_object('lead_id', p_id) else jsonb_build_object('contact_id', v_contact) end
+      || case when p_entity = 'deal' then jsonb_build_object('deal_id', p_id) else '{}'::jsonb end,
+    null);
+  return case when coalesce(app.customer_sending_paused(v_org), false) then 'customer sending is paused' end;
+end;
+$$;
+revoke all on function app.automation_send_sms(public.automations, text, uuid, uuid) from public, anon, authenticated;

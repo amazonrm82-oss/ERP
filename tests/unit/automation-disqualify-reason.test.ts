@@ -169,6 +169,8 @@ describe("run log warnings", () => {
       "a call to this destination is already waiting",
       // LNK-05 (owner (416) א): a payment link rule's template is judged again at send time
       "a payment link rule sends a service template only",
+      // owner (836) ד: a recurring charge rule's template is judged again at send time, the same way
+      "a recurring charge rule sends a service template only",
       // SMS-02 (review F4): one SMS per rule and record a business day
       "an SMS was already sent today by this rule",
       // AUT-08: one email per rule and record a business day

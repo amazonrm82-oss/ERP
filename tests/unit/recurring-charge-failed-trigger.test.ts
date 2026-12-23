@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { TRIGGERS, triggerFeature, triggerFlags, triggerOffered } from "@/features/automations/definitions";
+import { paymentLinkServiceOnly, serviceOnlyTrigger, TRIGGERS, triggerFeature, triggerFlags, triggerOffered } from "@/features/automations/definitions";
+import { STEP_WARNINGS } from "@/features/automations/describe";
 
 import { latestMigrationText } from "./helpers/migrations";
 
@@ -23,12 +24,34 @@ describe("recurring charge failed trigger", () => {
     expect(triggerOffered(deal, {}, deal.key)).toBe(true);
   });
 
+  it("(836) ד: the final failure is its own trigger, on deals and contacts, with the same keys", () => {
+    const finals = TRIGGERS.filter((t) => t.type === "recurring_charge_failed_final");
+    expect(finals.map((t) => t.entity).sort()).toEqual(["contact", "deal"]);
+    for (const option of finals) expect(option.label).toContain("חיוב חוזר נכשל סופית");
+    expect(triggerFlags("recurring_charge_failed_final")).toEqual(["recurring_billing", "recurring_auto_charge", "payments"]);
+  });
+
+  it("(836) ד: a send step takes a service template only", () => {
+    for (const type of ["recurring_charge_failed", "recurring_charge_failed_final"] as const) {
+      expect(serviceOnlyTrigger(type)).toBe(true);
+      expect(paymentLinkServiceOnly(type, "collection")).toBeNull();
+      expect(paymentLinkServiceOnly(type, "requested_document")).toBeNull();
+      expect(paymentLinkServiceOnly(type, "marketing")).toContain("חיוב חוזר");
+    }
+    expect(serviceOnlyTrigger("created")).toBe(false);
+    expect(paymentLinkServiceOnly("created", "marketing")).toBeNull();
+    expect(STEP_WARNINGS["a recurring charge rule sends a service template only"]).toBeTruthy();
+    expect(latestMigrationText("function app.automations_recurring_charge_service_check")).toContain(
+      "t.message_type not in ('requested_document', 'collection')",
+    );
+  });
+
   it("mirrors the engine's flag functions", () => {
     expect(latestMigrationText("function app.automation_trigger_flags")).toContain(
-      "when p_trigger = 'recurring_charge_failed' then array['recurring_billing', 'recurring_auto_charge', 'payments']",
+      "when p_trigger in ('recurring_charge_failed', 'recurring_charge_failed_final') then array['recurring_billing', 'recurring_auto_charge', 'payments']",
     );
     expect(latestMigrationText("function app.automation_trigger_feature")).toContain(
-      "when p_trigger = 'recurring_charge_failed' then 'recurring_auto_charge'",
+      "when p_trigger in ('recurring_charge_failed', 'recurring_charge_failed_final') then 'recurring_auto_charge'",
     );
   });
 });

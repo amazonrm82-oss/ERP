@@ -532,6 +532,7 @@ const LIMIT_MESSAGES: Record<string, string> = {
   "sms_sender:not_own_phone": "מספר שולח יכול להיות רק מספר הטלפון של העסק, כפי שהוא רשום בפרטי העסק. בחרו את המספר הזה, או שם באותיות באנגלית.",
   // LNK-05, owner (416) א: a payment link reminder is a service message
   "automation:payment_link_service": "תזכורת על קישור תשלום נשלחת רק מתבנית שירות (מסמך מבוקש או גבייה), לא מתבנית שיווקית. בחרו תבנית אחרת.",
+  "automation:recurring_charge_service": "הודעה על חיוב חוזר שנכשל נשלחת רק מתבנית שירות (מסמך מבוקש או גבייה), לא מתבנית שיווקית. בחרו תבנית אחרת.",
   // SMS-02 review (2): a send_sms step of a collection template is saved only by a payment recorder
   "automation:sms_collection": "שלב SMS עם תבנית גבייה יכול לשמור רק מי שרושם תשלומים בעסק. בחרו תבנית אחרת או בקשו מבעלי העסק לשמור את הכלל.",
   // AUT-08: a send_email step of a collection template is saved only by a payment recorder

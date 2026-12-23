@@ -18,7 +18,7 @@ describe("recurring charge failed trigger", () => {
   let org: string;
   let pipelineId: string, stageId: string;
   let n = 0;
-  const FLAGS = { recurring_billing: true, recurring_auto_charge: true, payments: true };
+  const FLAGS = { recurring_billing: true, recurring_auto_charge: true, payments: true, sms: true };
 
   const one = async <T extends object>(q: Query, sql: string, params: unknown[] = []) => (await q<T>(sql, params)).rows[0];
   const insert = (sql: string, params: unknown[]) => asUser(owner.id, async (q) => (await one<{ id: string }>(q, sql, params)).id);
@@ -31,12 +31,13 @@ describe("recurring charge failed trigger", () => {
       "insert into public.deals (organization_id, name, pipeline_id, stage_id, owner_id, contact_id, company_id) values ($1, $2, $3, $4, $5, $6, $7) returning id",
       [org, `עסקה ${++n}`, pipelineId, stageId, owner.id, contact, company],
     );
-  const rule = (entity: string) =>
-    insert("insert into public.automations (organization_id, name, entity_type, trigger_type, actions) values ($1, $2, $3, 'recurring_charge_failed', $4) returning id", [
+  const rule = (entity: string, trigger = "recurring_charge_failed", actions: unknown[] = [{ type: "notify", to: "owner", title: `חיוב נכשל ${n}` }]) =>
+    insert("insert into public.automations (organization_id, name, entity_type, trigger_type, actions) values ($1, $2, $3, $4, $5) returning id", [
       org,
       `כלל ${++n}`,
       entity,
-      JSON.stringify([{ type: "notify", to: "owner", title: `חיוב נכשל ${n}` }]),
+      trigger,
+      JSON.stringify(actions),
     ]);
   /** a billing, one due cycle and one pending automatic charge of it (as the worker's path made them) */
   const charge = (links: { contact: string | null; deal: string | null; company?: string }) =>
@@ -64,8 +65,21 @@ describe("recurring charge failed trigger", () => {
           [org, billing, cycle],
         )
       ).id;
-      return { id, cycle };
+      return { id, cycle, billing };
     });
+  /** a later try of the same cycle (SUB-08's retries are attempts 2..4) */
+  const retry = (c: { cycle: string; billing: string }, attempt: number) =>
+    asAdmin(async (q) =>
+      (
+        await one<{ id: string }>(
+          q,
+          "insert into public.recurring_charges (organization_id, billing_id, cycle_id, attempt, amount_agorot, provider, run_on) values ($1, $2, $3, $4, 10000, 'fake', current_date) returning id",
+          [org, c.billing, c.cycle, attempt],
+        )
+      ).id,
+    );
+  /** SUB-08's handling of a failed try (app.recurring_charge_failure stamps failure_handled_at first) */
+  const handle = (id: string) => asAdmin((q) => q("select app.recurring_charge_failure($1, null)", [id]));
   const end = (id: string, status: string) =>
     asAdmin((q) => q("update public.recurring_charges set status = $2, finished_at = now() where id = $1", [id, status]));
   /** the worker's path: app.recurring_charge_end moves a pending charge (the provider declined it) */
@@ -78,13 +92,13 @@ describe("recurring charge failed trigger", () => {
     });
   const closeNotCharged = (id: string) =>
     asUser(owner.id, (q) => q("select public.recurring_charge_close($1, $2, 'not_charged')", [org, id]));
-  const events = (chargeId: string) =>
+  const events = (chargeId: string, type = "recurring_charge_failed") =>
     asAdmin(
       async (q) =>
         (
           await q<Ev>(
-            "select id::text, entity_type, entity_id, payload from public.outbox_events where event_type = 'recurring_charge_failed' and payload ->> 'charge_id' = $1 order by id",
-            [chargeId],
+            "select id::text, entity_type, entity_id, payload from public.outbox_events where event_type = $2 and payload ->> 'charge_id' = $1 order by id",
+            [chargeId, type],
           )
         ).rows,
     );
@@ -92,7 +106,7 @@ describe("recurring charge failed trigger", () => {
     for (let i = 0; i < 50; i += 1) {
       await asAdmin((q) => q("select app.process_outbox(5000)"));
       const left = await asAdmin((q) =>
-        count(q, "select 1 from public.outbox_events where event_type = 'recurring_charge_failed' and payload ->> 'charge_id' = $1 and processed_at is null", [chargeId]),
+        count(q, "select 1 from public.outbox_events where event_type like 'recurring_charge_failed%' and payload ->> 'charge_id' = $1 and processed_at is null", [chargeId]),
       );
       if (left === 0) return;
       await asAdmin((q) => q("select pg_sleep(0.1)"));
@@ -137,6 +151,10 @@ describe("recurring charge failed trigger", () => {
     // the status written again (e.g. finished_at moves) never makes a second event
     await end(failed.id, "failed");
     expect(await events(failed.id)).toHaveLength(2);
+    // (836) ד: a later declined try of the same cycle starts nothing
+    const second = await retry(failed, 2);
+    await decline(second);
+    expect(await events(second)).toHaveLength(0);
 
     const paid = await charge({ contact, deal: null });
     await end(paid.id, "paid");
@@ -173,6 +191,62 @@ describe("recurring charge failed trigger", () => {
     expect(await events(raced.id)).toHaveLength(0);
   });
 
+  it("(836) ד: the cycle's last try declined starts recurring_charge_failed_final once; never an earlier try or a settled cycle", async () => {
+    const company = await newCompany();
+    const contact = await newContact();
+    const deal = await newDeal(contact, company);
+    const onDeal = await rule("deal", "recurring_charge_failed_final");
+    const first = await charge({ contact: null, company, deal });
+    await decline(first.id);
+    const third = await retry(first, 3);
+    await decline(third);
+    await handle(third);
+    expect(await events(third, "recurring_charge_failed_final")).toHaveLength(0);
+    const last = await retry(first, 4);
+    await decline(last);
+    expect(await events(last)).toHaveLength(0);
+    await handle(last);
+    const evs = await events(last, "recurring_charge_failed_final");
+    expect(evs.map((e) => e.entity_type).sort()).toEqual(["contact", "deal"]);
+    expect(evs[0].payload).toMatchObject({ cycle_id: first.cycle, attempt: 4, source: "provider" });
+    // the billing is failed (SUB-08) and handling again starts nothing more
+    expect(await asAdmin(async (q) => (await one<{ s: string }>(q, "select status as s from public.recurring_billings where id = $1", [first.billing])).s)).toBe("failed");
+    await handle(last);
+    expect(await events(last, "recurring_charge_failed_final")).toHaveLength(2);
+    await process(last);
+    expect(await runsOf(onDeal, deal)).toBe(1);
+
+    // a settled cycle (collected by hand before the last try's handling): nothing
+    const other = await charge({ contact, deal: null });
+    const otherLast = await retry(other, 4);
+    await decline(otherLast);
+    await settle(other.cycle);
+    await handle(otherLast);
+    expect(await events(otherLast, "recurring_charge_failed_final")).toHaveLength(0);
+  });
+
+  it("(836) ד: a send step of these rules takes a service template only", async () => {
+    const tpl = (type: string) =>
+      insert("insert into public.message_templates (organization_id, name, channel, message_type, body) values ($1, $2, 'sms', $3, $4) returning id", [
+        org,
+        `תבנית ${++n}`,
+        type,
+        "שלום {שם פרטי}, {שם העסק}",
+      ]);
+    const service = await tpl("requested_document");
+    const marketing = await tpl("marketing");
+    for (const trigger of ["recurring_charge_failed", "recurring_charge_failed_final"]) {
+      expect(await rule("contact", trigger, [{ type: "send_sms", template_id: service }])).toBeTruthy();
+      const error = await rule("contact", trigger, [{ type: "send_sms", template_id: marketing }]).then(
+        () => null,
+        (e: { hint?: string }) => e,
+      );
+      expect(error?.hint).toBe("automation:recurring_charge_service");
+    }
+    // other rules keep marketing templates
+    expect(await rule("contact", "created", [{ type: "send_sms", template_id: marketing }])).toBeTruthy();
+  });
+
   it("without one of the plan keys the event is written but no rule runs", async () => {
     const contact = await newContact();
     const onContact = await rule("contact");
@@ -199,7 +273,7 @@ describe("recurring charge failed trigger", () => {
         ])
       ).f,
     );
-    expect(facts).toEqual({ charge_id: failed.id });
+    expect(facts).toEqual({ cycle_id: failed.cycle, charge_id: failed.id });
     const holds = () =>
       asAdmin(async (q) =>
         (

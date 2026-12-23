@@ -40,8 +40,9 @@ export type TriggerType =
   | "document_paid"
   // DOC-18 (468) ג: a credit invoice the provider issued through Mexuz (never document_issued)
   | "credit_invoice_issued"
-  // SUB-06..SUB-09: an automatic charge of a recurring billing was declined (each failed try, once per charge)
-  | "recurring_charge_failed";
+  // SUB-06..SUB-09, owner (836) ד: the first declined try of a cycle of a recurring billing, and its last try declined
+  | "recurring_charge_failed"
+  | "recurring_charge_failed_final";
 
 /** AUT-04: the plan flags a trigger may need (app.automation_trigger_feature). */
 export type TriggerFeature = "payments" | "quotes" | "documents" | "payment_links" | "recurring_billing" | "recurring_auto_charge";
@@ -171,22 +172,38 @@ export const TRIGGERS: TriggerOption[] = [
   // DOC-18 (468) ג: a credit invoice the provider issued through Mexuz
   { key: "deal:credit_invoice_issued", label: "הופקה חשבונית זיכוי בעסקה", entity: "deal", type: "credit_invoice_issued" },
   { key: "contact:credit_invoice_issued", label: "הופקה חשבונית זיכוי לאיש קשר", entity: "contact", type: "credit_invoice_issued" },
-  // SUB-06..SUB-09: the provider declined an automatic charge of a recurring billing of the deal or contact (each failed try
-  // once; never a failure on our side). Offered only with recurring_billing, recurring_auto_charge and payments.
+  // SUB-06..SUB-09, owner (836) ד: the provider declined an automatic charge of a recurring billing of the deal or contact:
+  // its cycle's first declined try, and separately its last try (day 7) declined; once per cycle each, never a failure on our
+  // side or a cycle already settled. Offered only with recurring_billing, recurring_auto_charge and payments; a send step
+  // takes a service template only.
   { key: "deal:recurring_charge_failed", label: "חיוב חוזר נכשל בעסקה", entity: "deal", type: "recurring_charge_failed" },
   { key: "contact:recurring_charge_failed", label: "חיוב חוזר נכשל לאיש קשר", entity: "contact", type: "recurring_charge_failed" },
+  { key: "deal:recurring_charge_failed_final", label: "חיוב חוזר נכשל סופית בעסקה", entity: "deal", type: "recurring_charge_failed_final" },
+  { key: "contact:recurring_charge_failed_final", label: "חיוב חוזר נכשל סופית לאיש קשר", entity: "contact", type: "recurring_charge_failed_final" },
 ];
 
 /** LNK-05: the payment link triggers; their send steps take a service template only (owner (416) א). */
 export const PAYMENT_LINK_TRIGGERS: readonly TriggerType[] = ["payment_link_failed", "payment_link_abandoned"];
 
-/** The message types a payment link rule's send step may use (= app.automations_payment_link_service_check). */
+/** Owner (836) ד: the recurring charge triggers; their send steps take a service template only, like the payment link ones. */
+export const RECURRING_CHARGE_TRIGGERS: readonly TriggerType[] = ["recurring_charge_failed", "recurring_charge_failed_final"];
+
+/** The message types a payment link or recurring charge rule's send step may use (= app.automations_payment_link_service_check
+ * and app.automations_recurring_charge_service_check). */
 export const PAYMENT_LINK_SERVICE_TYPES: readonly string[] = ["requested_document", "collection"];
 
-/** Why a payment link rule's send step cannot use the template, or null. */
+/** Whether a trigger's send steps take a service template only (payment link and recurring charge triggers). */
+export function serviceOnlyTrigger(trigger: TriggerType): boolean {
+  return PAYMENT_LINK_TRIGGERS.includes(trigger) || RECURRING_CHARGE_TRIGGERS.includes(trigger);
+}
+
+/** Why a payment link or recurring charge rule's send step cannot use the template, or null. */
 export function paymentLinkServiceOnly(trigger: TriggerType, messageType: string | undefined): string | null {
-  if (!PAYMENT_LINK_TRIGGERS.includes(trigger)) return null;
+  if (!serviceOnlyTrigger(trigger)) return null;
   if (messageType !== undefined && PAYMENT_LINK_SERVICE_TYPES.includes(messageType)) return null;
+  if (RECURRING_CHARGE_TRIGGERS.includes(trigger)) {
+    return "הודעה על חיוב חוזר שנכשל נשלחת רק מתבנית שירות (מסמך מבוקש או גבייה), לא מתבנית שיווקית. בחרו תבנית אחרת.";
+  }
   return "תזכורת על קישור תשלום נשלחת רק מתבנית שירות (מסמך מבוקש או גבייה), לא מתבנית שיווקית. בחרו תבנית אחרת.";
 }
 
@@ -199,7 +216,7 @@ export function triggerFeature(type: TriggerType): TriggerFeature | null {
   if (type === "quote_viewed" || type === "quote_accepted" || type === "quote_declined" || type === "quote_expired") return "quotes";
   if (type === "document_recorded" || type === "document_issued" || type === "document_paid" || type === "credit_invoice_issued") return "documents";
   if (type === "payment_link_failed" || type === "payment_link_abandoned") return "payment_links";
-  if (type === "recurring_charge_failed") return "recurring_auto_charge";
+  if (type === "recurring_charge_failed" || type === "recurring_charge_failed_final") return "recurring_auto_charge";
   return null;
 }
 
@@ -217,7 +234,7 @@ export const FEATURE_MISSING: Record<TriggerFeature, string> = {
 export function triggerFlags(type: TriggerType): TriggerFeature[] {
   if (type === "debt_overdue" || type === "document_paid") return ["documents", "payments"];
   if (type === "payment_link_failed" || type === "payment_link_abandoned") return ["payments", "payment_links"];
-  if (type === "recurring_charge_failed") return ["recurring_billing", "recurring_auto_charge", "payments"];
+  if (type === "recurring_charge_failed" || type === "recurring_charge_failed_final") return ["recurring_billing", "recurring_auto_charge", "payments"];
   const feature = triggerFeature(type);
   return feature ? [feature] : [];
 }
