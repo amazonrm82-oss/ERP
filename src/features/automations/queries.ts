@@ -39,6 +39,9 @@ export type Lookups = {
   quotes?: boolean;
   // LNK-05: whether the plan has payment links (their triggers are offered only with payments too)
   payment_links?: boolean;
+  // SUB-06..SUB-09: whether the plan has recurring billing and its automatic charge (the "recurring charge failed" trigger)
+  recurring_billing?: boolean;
+  recurring_auto_charge?: boolean;
   // SMS-02 (review F1): whether the plan has the sms flag (the "send SMS" step is offered and saved only then)
   sms?: boolean;
   // SMS-02 review (2): whether the person records payments (a collection SMS step is saved only then)
@@ -92,6 +95,8 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
   let quotes: boolean;
   let documents: boolean;
   let paymentLinks: boolean;
+  let recurringBilling: boolean;
+  let recurringAutoCharge: boolean;
   let sms: boolean;
   let recordsPayments: boolean;
   let automationFlows: boolean;
@@ -100,7 +105,7 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
   let callWebhook: boolean;
   let callWebhookAdmin: boolean;
   try {
-    const [[lead, contact, company, deal], hasPayments, hasQuotes, hasDocuments, hasSms, context, granted, hasPaymentLinks, hasFlows, aiStatus] = await Promise.all([
+    const [[lead, contact, company, deal], hasPayments, hasQuotes, hasDocuments, hasSms, context, granted, hasPaymentLinks, hasFlows, aiStatus, hasRecurring, hasAutoCharge] = await Promise.all([
       Promise.all((["lead", "contact", "company", "deal"] as const).map((type) => listFieldDefinitions(orgId, type))),
       orgHasFeature(orgId, "payments"),
       orgHasFeature(orgId, "quotes"),
@@ -111,12 +116,16 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
       orgHasFeature(orgId, "payment_links"),
       orgHasFeature(orgId, "automation_flows"),
       getAiAutomationStatus(orgId),
+      orgHasFeature(orgId, "recurring_billing"),
+      orgHasFeature(orgId, "recurring_auto_charge"),
     ]);
     // AUT-09: the step sends data out, so it is the owners' and admins' (as the destinations are), with api_access
     callWebhookAdmin = context.role === "owner" || context.role === "admin";
     callWebhook = callWebhookAdmin && (await orgHasFeature(orgId, "api_access"));
     fields = { lead, contact, company, deal };
     paymentLinks = hasPaymentLinks;
+    recurringBilling = hasRecurring;
+    recurringAutoCharge = hasAutoCharge;
     payments = hasPayments;
     quotes = hasQuotes;
     documents = hasDocuments;
@@ -214,6 +223,8 @@ export async function readLookups(orgId: string): Promise<{ data: Lookups; error
       quotes,
       documents,
       payment_links: paymentLinks,
+      recurring_billing: recurringBilling,
+      recurring_auto_charge: recurringAutoCharge,
       sms,
       canRecordPayments: recordsPayments,
       quoteTemplates: templates.data ?? [],

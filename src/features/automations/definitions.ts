@@ -39,10 +39,12 @@ export type TriggerType =
   | "document_issued"
   | "document_paid"
   // DOC-18 (468) ג: a credit invoice the provider issued through Mexuz (never document_issued)
-  | "credit_invoice_issued";
+  | "credit_invoice_issued"
+  // SUB-06..SUB-09: an automatic charge of a recurring billing was declined (each failed try, once per charge)
+  | "recurring_charge_failed";
 
 /** AUT-04: the plan flags a trigger may need (app.automation_trigger_feature). */
-export type TriggerFeature = "payments" | "quotes" | "documents" | "payment_links";
+export type TriggerFeature = "payments" | "quotes" | "documents" | "payment_links" | "recurring_billing" | "recurring_auto_charge";
 
 export type TriggerOption = {
   key: string;
@@ -169,6 +171,10 @@ export const TRIGGERS: TriggerOption[] = [
   // DOC-18 (468) ג: a credit invoice the provider issued through Mexuz
   { key: "deal:credit_invoice_issued", label: "הופקה חשבונית זיכוי בעסקה", entity: "deal", type: "credit_invoice_issued" },
   { key: "contact:credit_invoice_issued", label: "הופקה חשבונית זיכוי לאיש קשר", entity: "contact", type: "credit_invoice_issued" },
+  // SUB-06..SUB-09: the provider declined an automatic charge of a recurring billing of the deal or contact (each failed try
+  // once; never a failure on our side). Offered only with recurring_billing, recurring_auto_charge and payments.
+  { key: "deal:recurring_charge_failed", label: "חיוב חוזר נכשל בעסקה", entity: "deal", type: "recurring_charge_failed" },
+  { key: "contact:recurring_charge_failed", label: "חיוב חוזר נכשל לאיש קשר", entity: "contact", type: "recurring_charge_failed" },
 ];
 
 /** LNK-05: the payment link triggers; their send steps take a service template only (owner (416) א). */
@@ -193,6 +199,7 @@ export function triggerFeature(type: TriggerType): TriggerFeature | null {
   if (type === "quote_viewed" || type === "quote_accepted" || type === "quote_declined" || type === "quote_expired") return "quotes";
   if (type === "document_recorded" || type === "document_issued" || type === "document_paid" || type === "credit_invoice_issued") return "documents";
   if (type === "payment_link_failed" || type === "payment_link_abandoned") return "payment_links";
+  if (type === "recurring_charge_failed") return "recurring_auto_charge";
   return null;
 }
 
@@ -202,12 +209,15 @@ export const FEATURE_MISSING: Record<TriggerFeature, string> = {
   quotes: "הצעות מחיר אינן כלולות בתוכנית של העסק.",
   documents: "מסמכים אינם כלולים בתוכנית של העסק.",
   payment_links: "קישורי תשלום אינם כלולים בתוכנית של העסק.",
+  recurring_billing: "חיובים חוזרים אינם כלולים בתוכנית של העסק.",
+  recurring_auto_charge: "חיוב אוטומטי של חיובים חוזרים אינו כלול בתוכנית של העסק.",
 };
 
 /** Every plan flag a trigger type needs (mirrors app.automation_trigger_flags): debt needs documents and payments. */
 export function triggerFlags(type: TriggerType): TriggerFeature[] {
   if (type === "debt_overdue" || type === "document_paid") return ["documents", "payments"];
   if (type === "payment_link_failed" || type === "payment_link_abandoned") return ["payments", "payment_links"];
+  if (type === "recurring_charge_failed") return ["recurring_billing", "recurring_auto_charge", "payments"];
   const feature = triggerFeature(type);
   return feature ? [feature] : [];
 }

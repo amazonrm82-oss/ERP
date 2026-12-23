@@ -1,0 +1,187 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { asAdmin, asUser, closePool, count, createOrg, createUser, type Query } from "./helpers";
+
+afterAll(closePool);
+
+type Ev = { id: string; entity_type: string; entity_id: string; payload: Record<string, unknown> };
+
+/**
+ * AUT-04 follow-up (migration recurring_charge_failed_trigger): trigger type recurring_charge_failed. An automatic charge of a
+ * recurring billing that moves into `failed` (the provider declined it) writes one outbox event per linked record (the
+ * billing's deal and its contact, else the deal's contact); a rule on the deal or the contact runs once per charge, only while
+ * the plan holds recurring_billing, recurring_auto_charge and payments; a paid or cancelled charge starts nothing. AUT-06's
+ * facts are the charge id; a retry holds only while the charge is failed and its cycle not settled.
+ */
+describe("recurring charge failed trigger", () => {
+  let owner: { id: string };
+  let org: string;
+  let pipelineId: string, stageId: string;
+  let n = 0;
+  const FLAGS = { recurring_billing: true, recurring_auto_charge: true, payments: true };
+
+  const one = async <T extends object>(q: Query, sql: string, params: unknown[] = []) => (await q<T>(sql, params)).rows[0];
+  const insert = (sql: string, params: unknown[]) => asUser(owner.id, async (q) => (await one<{ id: string }>(q, sql, params)).id);
+  const setFlags = (flags: Record<string, boolean>) =>
+    asAdmin((q) => q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [org, JSON.stringify(flags)]));
+  const newContact = () => insert("insert into public.contacts (organization_id, first_name, owner_id) values ($1, $2, $3) returning id", [org, `לקוח ${++n}`, owner.id]);
+  const newCompany = () => insert("insert into public.companies (organization_id, name, owner_id) values ($1, $2, $3) returning id", [org, `חברה ${++n}`, owner.id]);
+  const newDeal = (contact: string | null, company: string | null) =>
+    insert(
+      "insert into public.deals (organization_id, name, pipeline_id, stage_id, owner_id, contact_id, company_id) values ($1, $2, $3, $4, $5, $6, $7) returning id",
+      [org, `עסקה ${++n}`, pipelineId, stageId, owner.id, contact, company],
+    );
+  const rule = (entity: string) =>
+    insert("insert into public.automations (organization_id, name, entity_type, trigger_type, actions) values ($1, $2, $3, 'recurring_charge_failed', $4) returning id", [
+      org,
+      `כלל ${++n}`,
+      entity,
+      JSON.stringify([{ type: "notify", to: "owner", title: `חיוב נכשל ${n}` }]),
+    ]);
+  /** a billing, one due cycle and one pending automatic charge of it (as the worker's path made them) */
+  const charge = (links: { contact: string | null; deal: string | null; company?: string }) =>
+    asAdmin(async (q) => {
+      const billing = (
+        await one<{ id: string }>(
+          q,
+          "insert into public.recurring_billings (organization_id, contact_id, company_id, deal_id, name, cycle, start_date, billing_day, prices_include_vat) values ($1, $2, $3, $4, 'מנוי', 'monthly', current_date, 5, true) returning id",
+          [org, links.contact, links.company ?? null, links.deal],
+        )
+      ).id;
+      await q("select set_config('app.recurring_billing_server', $1, true)", [org]);
+      const cycle = (
+        await one<{ id: string }>(
+          q,
+          "insert into public.recurring_billing_cycles (organization_id, billing_id, cycle_on, period_end, net_agorot, vat_agorot, total_agorot) values ($1, $2, current_date, current_date + 30, 10000, 0, 10000) returning id",
+          [org, billing],
+        )
+      ).id;
+      await q("select set_config('app.recurring_billing_server', '', true)");
+      const id = (
+        await one<{ id: string }>(
+          q,
+          "insert into public.recurring_charges (organization_id, billing_id, cycle_id, attempt, amount_agorot, provider, run_on) values ($1, $2, $3, 1, 10000, 'fake', current_date) returning id",
+          [org, billing, cycle],
+        )
+      ).id;
+      return { id, cycle };
+    });
+  const end = (id: string, status: string) =>
+    asAdmin((q) => q("update public.recurring_charges set status = $2, finished_at = now() where id = $1", [id, status]));
+  const events = (chargeId: string) =>
+    asAdmin(
+      async (q) =>
+        (
+          await q<Ev>(
+            "select id::text, entity_type, entity_id, payload from public.outbox_events where event_type = 'recurring_charge_failed' and payload ->> 'charge_id' = $1 order by id",
+            [chargeId],
+          )
+        ).rows,
+    );
+  const process = async (chargeId: string) => {
+    for (let i = 0; i < 50; i += 1) {
+      await asAdmin((q) => q("select app.process_outbox(5000)"));
+      const left = await asAdmin((q) =>
+        count(q, "select 1 from public.outbox_events where event_type = 'recurring_charge_failed' and payload ->> 'charge_id' = $1 and processed_at is null", [chargeId]),
+      );
+      if (left === 0) return;
+      await asAdmin((q) => q("select pg_sleep(0.1)"));
+    }
+    throw new Error("events were not processed");
+  };
+  const runsOf = (auto: string, record: string) => asAdmin((q) => count(q, "select 1 from public.automation_runs where automation_id = $1 and entity_id = $2", [auto, record]));
+
+  beforeAll(async () => {
+    owner = await createUser("rcf-owner");
+    org = await createOrg(owner.id, "עסק החיובים שנכשלו");
+    await setFlags(FLAGS);
+    const p = await asUser(owner.id, (q) =>
+      one<{ pipeline: string; stage: string }>(
+        q,
+        "select p.id as pipeline, s.id as stage from public.pipelines p join public.stages s on s.pipeline_id = p.id where p.organization_id = $1 and s.kind = 'open' order by p.created_at, s.position limit 1",
+        [org],
+      ),
+    );
+    pipelineId = p.pipeline;
+    stageId = p.stage;
+  });
+
+  it("a declined charge starts the deal's and the contact's rules once; a paid charge starts nothing", async () => {
+    const contact = await newContact();
+    const company = await newCompany();
+    const deal = await newDeal(contact, company);
+    const onDeal = await rule("deal");
+    const onContact = await rule("contact");
+    const failed = await charge({ contact: null, company, deal });
+    await end(failed.id, "failed");
+    const evs = await events(failed.id);
+    // a company billing with no contact of its own: the deal's contact
+    expect(evs.map((e) => e.entity_type).sort()).toEqual(["contact", "deal"]);
+    expect(evs.find((e) => e.entity_type === "contact")?.entity_id).toBe(contact);
+    expect(evs[0].payload).toMatchObject({ charge_id: failed.id, attempt: 1, amount_agorot: 10000 });
+    expect(Object.keys(evs[0].payload).sort()).toEqual(["amount_agorot", "attempt", "billing_id", "charge_id", "cycle_id"]);
+    await process(failed.id);
+    expect(await runsOf(onDeal, deal)).toBe(1);
+    expect(await runsOf(onContact, contact)).toBe(1);
+    // the status written again (e.g. finished_at moves) never makes a second event
+    await end(failed.id, "failed");
+    expect(await events(failed.id)).toHaveLength(2);
+
+    const paid = await charge({ contact, deal: null });
+    await end(paid.id, "paid");
+    expect(await events(paid.id)).toHaveLength(0);
+    // our side's failures end cancelled or unrecorded: no event
+    const ours = await charge({ contact, deal: null });
+    await end(ours.id, "cancelled");
+    const unknown = await charge({ contact, deal: null });
+    await end(unknown.id, "unrecorded");
+    expect(await events(ours.id)).toHaveLength(0);
+    expect(await events(unknown.id)).toHaveLength(0);
+  });
+
+  it("without one of the plan keys the event is written but no rule runs", async () => {
+    const contact = await newContact();
+    const onContact = await rule("contact");
+    await setFlags({ recurring_billing: true, recurring_auto_charge: false, payments: true });
+    const failed = await charge({ contact, deal: null });
+    await end(failed.id, "failed");
+    expect(await events(failed.id)).toHaveLength(1);
+    await process(failed.id);
+    expect(await runsOf(onContact, contact)).toBe(0);
+    await setFlags(FLAGS);
+  });
+
+  it("AUT-06: the facts are the charge; a retry holds only while it is failed and its cycle not settled", async () => {
+    const contact = await newContact();
+    const failed = await charge({ contact, deal: null });
+    await end(failed.id, "failed");
+    const ev = (await events(failed.id))[0];
+    const facts = await asAdmin(async (q) =>
+      (
+        await one<{ f: Record<string, unknown> | null }>(q, "select app.automation_run_facts('recurring_charge_failed', '{}'::jsonb, 'contact', $1, $2, $3) as f", [
+          org,
+          contact,
+          `event:${ev.id}`,
+        ])
+      ).f,
+    );
+    expect(facts).toEqual({ charge_id: failed.id });
+    const holds = () =>
+      asAdmin(async (q) =>
+        (
+          await one<{ h: boolean }>(
+            q,
+            "select app.automation_event_still_holds('recurring_charge_failed', '{}'::jsonb, 'contact', $1, $2, app.automation_record('contact', $1, $2), $3) as h",
+            [org, contact, JSON.stringify(facts)],
+          )
+        ).h,
+      );
+    expect(await holds()).toBe(true);
+    // the cycle collected otherwise (skipped here) settles it
+    await asAdmin(async (q) => {
+      await q("select set_config('app.recurring_billing_server', $1, true)", [org]);
+      await q("update public.recurring_billing_cycles set status = 'skipped' where id = $1", [failed.cycle]);
+    });
+    expect(await holds()).toBe(false);
+  });
+});

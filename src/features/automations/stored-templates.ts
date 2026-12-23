@@ -99,6 +99,8 @@ export function sampleLookups(rule: Record<string, unknown>): Lookups {
     payments: true,
     quotes: true,
     payment_links: true,
+    recurring_billing: true,
+    recurring_auto_charge: true,
     sms: true,
     canRecordPayments: true,
     documents: true,

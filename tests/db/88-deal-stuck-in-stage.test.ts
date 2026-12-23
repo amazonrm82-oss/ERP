@@ -561,6 +561,9 @@ const RERUN = [
   migrationFile("_instant_reply_offer_punctuation.sql"),
   // the teams quota: public.org_plan_usage last (the teams row)
   migrationFile("_teams_quota.sql"),
+  // recurring_charge_failed: the trigger-type functions, app.process_outbox and the AUT-06 facts and check last
+  migrationFile("_recurring_charge_failed_trigger.sql"),
+  migrationFile("_recurring_charge_failed_trigger_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

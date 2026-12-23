@@ -1359,6 +1359,11 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_instant_reply_offer_punctuation.sql",
       // the teams quota redefines public.org_plan_usage() of _custom_reports_usage.sql last (the teams row)
       "_teams_quota.sql",
+      // recurring_charge_failed redefines app.automation_event_matches() and app.automation_trigger_feature|flags() of
+      // _document_automations.sql, app.process_outbox() of _automation_chaining.sql and app.automation_run_facts() /
+      // app.automation_event_still_holds() of _whatsapp_inbound.sql last (the new trigger type), and validates its constraint
+      "_recurring_charge_failed_trigger.sql",
+      "_recurring_charge_failed_trigger_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
