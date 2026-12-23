@@ -86,6 +86,7 @@ import { RecordSignaturesCard } from "@/features/signatures/components/record-si
 import { LibraryLinksCard } from "@/features/library-links/components/library-links-card";
 import { RecordDocumentsCard } from "@/features/documents/components/record-documents-card";
 import { RecordPaymentsCard } from "@/features/payments/components/record-payments-card";
+import { issueDocumentOffered } from "@/features/invoicing/queries";
 import { getOrdersAccess } from "@/features/orders/access";
 import { quoteAmountMark } from "@/features/quotes/accept-deal";
 import { getQuoteNumberDisplay } from "@/features/quotes/queries";
@@ -157,6 +158,8 @@ export default async function DealPage({ params, searchParams }: Props) {
     ),
     // DEAL-04 wave 2: the close window also offers the deal's order while the orders module is on
     orders: (await getOrdersAccess(orgId)).on,
+    // DEAL-04 / DOC-07: and the deal's issue page while the person may issue
+    issueDocument: context.canWrite && (await issueDocumentOffered(orgId)),
   };
   // DEAL-11: the deal this one continues and its follow-ups; the pipelines for a new deal (writers only)
   const [links, pipelines, lines, hasProducts, hasDiscounts, hasQuotes, branchPicker] = await Promise.all([
