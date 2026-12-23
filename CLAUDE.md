@@ -1025,6 +1025,37 @@ and build this CRM here instead. The old code is preserved on the branch
    audited `email_cancelled`; at its turn a scheduled email whose sender is no longer an active non-viewer is refused `sender_gone`).
    `public.record_email_queue` was last redefined in 021555. Test 501. The advisor's findings on the three app tables and on
    `email_tracking_of_person` and `record_email_cancel` are expected.
+   In use (CAP-13 Google Ads lead forms, owner 23 December 2026, answers (818) א, (832) א+ג, (833) א, (834) ב; migrations 021609 and
+   021610 (validates the two checks), applied by the courier and md5 checked (31 functions) 23 December 2026, and 021611 (to be pasted by
+   hand by the owner: the purge); an independent review and two delta reviews): route `POST /api/google-ads/leads/<hook>`
+   (`src/features/google-ads-leads/webhook-server.ts`, exact public pattern in proxy.ts, OPS-02 list, in the eslint allow-list) answers
+   503 before reading anything until `GOOGLE_ADS_LEADS_ENABLED=on` (read only by `enabled.ts`, server-only), then calls only
+   `public.google_lead_key(hook)` (a read: the connection's ids and the key's INT-02 envelope; an unknown hook = 404, never counted),
+   `public.google_lead_sender(integration, ip_hash, miss)` (30 wrong keys in 10 minutes from one sender to ONE connection = 429 for that
+   connection only, before the decrypt; keyed IP hash scope `google-leads` with the hook; only a bucket number per connection in
+   `app.google_lead_sender_counts`), compares the body's `google_key` timing-safe (a wrong key = 401, body never logged) and then
+   `public.google_lead_submit(hook, integration, lead)`, which makes the lead through intake_submit's path (`leads.google_lead_id`
+   unique per business, a repeated lead taken once, `app.ad_lead_arrivals` ids and codes only; a test lead only verifies). A failure
+   that may pass keeps the arrival pending and answers 503 (Google resends); pending past 24 hours is given up `expired` by
+   `app.give_up_google_lead_arrivals` (pg_cron `crm-google-leads-giveup`, hourly) with one notice a business and day ("פניות"); a late
+   resend of an expired arrival is taken. Connections are INT-02 `google_ads_leads` rows (hook made by our server, key made by our
+   server, shown once); up to 5 live a business per provider ((834) ב, `app.ad_lead_connection_live`, hint `ad_leads:max`), each with
+   its own form of kind `google_ads` routed per connection through `public.ad_lead_routing_set` (owners/admins, plan key `meta_leads`).
+   Plan key `meta_leads` (lead's choice). Pulling leads through the Google Ads API is a contract only (832; `api.ts`, no caller).
+   In use (CAP-13 TikTok Lead Generation, same answers plus (835) ב; same migrations and reviews): routes `POST /api/tiktok/leads`
+   (refused 401 before the database, body never logged, unless the signature matches the App Secret) and `POST /api/tiktok/leads/sweep`
+   (woken by `app.wake_tiktok_lead_sweep()`, pg_cron `crm-tiktok-leads-sweep`, shared secret `push_dispatch_secret`, only while an
+   arrival is due) call only `public.tiktok_lead_receive`, `public.tiktok_lead_claim` (the token's envelope, decrypted in memory,
+   INT-02) and `public.tiktok_lead_finish` (CAP-11's three in shape and its advertiser-ownership rule: verified only by a successful
+   fetch, hint `integration:advertiser_taken`; `leads.tiktok_lead_id` unique per business; given up after 3 days with one notice).
+   "בדיקת חיבור" (`src/features/tiktok-leads/test-server.ts`, after the person's own session is checked as an owner/admin who reads the
+   connection under RLS) calls only `public.tiktok_test_claim` / `public.tiktok_test_finish` (INT-01's pattern, `app.integration_tests`).
+   A verified connection shows "החיבור עובד" ((833) א). Rate limits: 1,000 arrivals per connection an hour, 3,000 a minute per provider
+   (`app.ad_lead_rate_counts`). Fake provider only until the owner sets the keys in Vercel. Finished arrivals of both providers are
+   removed after 12 months by the pasted `app.ad_lead_arrivals_purge_rows` through `app.run_ad_lead_arrivals_purge` (pg_cron
+   `crm-ad-lead-arrivals-purge` 02:36 UTC, a no-op until pasted). `app.guard_form` and `app.integration_failure_notice` were last
+   redefined in 021609. The service-role functions are pinned by md5 in test 531. The advisor's findings on the new app tables and on
+   `ad_lead_routing_set` / `ad_lead_summary` are expected. The settings screen is "לידים מפלטפורמות פרסום".
    In use (CAP-11, owner 4 and 8 November 2026, answers (126) א, (143)-(148); migrations 021179-021182; four independent reviews):
    the Meta Lead Ads webhook (`src/features/meta-leads/webhook-server.ts`, route `/api/meta/leads`: GET answers only Meta's
    challenge against `META_VERIFY_TOKEN`; POST is refused before the database, without logging the body, unless its
