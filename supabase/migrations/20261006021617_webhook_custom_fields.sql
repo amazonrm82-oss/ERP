@@ -14,13 +14,14 @@
 -- * Never accepted: a field with privacy_class 'sensitive', a switched-off field, and every type a public form never
 --   shows (FORM_NEVER_TYPES: user, rich_text, duration, status, record_link, file, formula, rollup, autonumber). When a
 --   name MAY mean such a field (any of its candidates by key, prefixed key or label, over all the business's lead
---   fields), only the name is listed, never the value (owner (837) א; review), also when it clashes with another field.
+--   fields), only the name is listed, never the value (owner (837) א; review), also when it clashes with another field
+--   or is a near-miss spelling of one (app.intake_webhook_fold: letters and digits only, so "cf: key", "label *").
 -- * A name no field answers to, or a value the field refuses, never fails the lead: it is listed, with its value, in
 --   the lead's message under "שדות שלא נקלטו:" (20 lines, at most 3,000 characters; the sender's own message is cut
 --   first, so the note keeps its room within 5,000). Technical fields senders add (form id or name, referrer, page
 --   title or address, IP or client address, user agent, date and time of sending, tokens; compared on letters and
 --   digits only), names starting with "_" and bracketed names (meta[...], fields[...][id]) are left out quietly
---   (owner (839) א).
+--   whenever no field is chosen, a clash included (owner (839) א).
 -- * The inquiry kept in form_submissions never holds custom values (app.trim_submission_payload keeps the five lead
 --   fields only), so a sensitive value sent is kept nowhere.
 --
@@ -149,6 +150,17 @@ $$;
 
 revoke all on function app.intake_webhook_note_text(text, integer) from public, anon, authenticated, service_role;
 
+-- A name folded for the blocked-field test: lower case, letters (Latin, Hebrew, Arabic, Cyrillic) and digits only, so
+-- spaces, no-break spaces, direction marks, niqqud, ":" / "*" / "-" / "." are all dropped (review)
+create or replace function app.intake_webhook_fold(p_text text) returns text
+language sql immutable
+set search_path = ''
+as $$
+  select regexp_replace(lower(coalesce(p_text, '')), '[^a-z0-9א-תء-يа-яёА-ЯЁ]', '', 'g')
+$$;
+
+revoke all on function app.intake_webhook_fold(text) from public, anon, authenticated, service_role;
+
 create or replace function app.intake_webhook_custom(p_org uuid, p_inputs jsonb, out custom jsonb, out note text)
 language plpgsql stable security definer
 set search_path = ''
@@ -165,6 +177,7 @@ declare
   v_more integer := 0;
   v_seen integer := 0;
   v_lower text;
+  v_nfold text;
   v_prefixed text;
   v_candidates integer;
   v_blocked integer;
@@ -197,7 +210,19 @@ begin
        and (d.key = v_lower or d.key = v_prefixed or lower(btrim(d.label)) = v_lower);
 
     -- a name that may mean a sensitive field, a type never taken or a switched-off field: the name only, never the
-    -- value (owner (837) א, review): also when it clashes with another field
+    -- value (owner (837) א, review): also when it clashes with another field, and also for a near-miss spelling
+    -- (folded to letters and digits: "cf: key", "cf-key", "label *", "label:", spaces, marks, niqqud)
+    v_nfold := app.intake_webhook_fold(v_name);
+    if v_blocked = 0 and v_nfold <> '' and exists (
+         select 1 from public.field_definitions d
+          where d.organization_id = p_org and d.object_type = 'lead'
+            and (d.privacy_class = 'sensitive' or not d.is_active
+                 or d.field_type in ('user', 'rich_text', 'duration', 'status', 'record_link', 'file',
+                                     'formula', 'rollup', 'autonumber'))
+            and v_nfold in (app.intake_webhook_fold(d.key), app.intake_webhook_fold('cf' || d.key),
+                            app.intake_webhook_fold(d.label))) then
+      v_blocked := 1;
+    end if;
     if v_blocked > 0 then
       if cardinality(v_lines) < 20 then
         v_lines := v_lines || (v_name || ' (שדה שלא נקלט מ-webhook)');
@@ -231,8 +256,8 @@ begin
     if v_def.key is null then
       -- technical fields senders add are left out quietly (folded to letters and digits): ids, addresses, browser,
       -- page, time of sending, tokens; names starting with "_" and bracketed names (meta[...], fields[...][id])
-      v_fold := lower(regexp_replace(v_name, '[^[:alnum:]]+', '', 'g'));
-      continue when v_candidates = 0 and (left(v_name, 1) = '_' or position('[' in v_name) > 0
+      v_fold := app.intake_webhook_fold(v_name);
+      continue when (left(v_name, 1) = '_' or position('[' in v_name) > 0
         or v_fold in ('formid', 'formname', 'form', 'referer', 'referrer', 'remoteip', 'ip', 'ipaddress', 'clientip',
                       'remoteaddr', 'useragent', 'httpuseragent', 'pagetitle', 'pageurl', 'date', 'time', 'poweredby',
                       'submittedat', 'submit', 'action', 'nonce', 'grecaptcharesponse', 'recaptcha',

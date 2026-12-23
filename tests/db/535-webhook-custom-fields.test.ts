@@ -66,6 +66,10 @@ describe("webhook custom fields (CAP-13, 819)", () => {
     // review: a label two fields share, one of them sensitive
     await field(org, "source_a", "מקור פנימי", "text");
     await field(org, "source_b", "מקור פנימי", "text", { privacy: "sensitive" });
+    // delta review: a sensitive label with a trailing no-break space; a bare key that clashes and is a technical name
+    await field(org, "health", "מצב בריאות\u00a0", "text", { privacy: "sensitive" });
+    await field(org, "useragent", "דפדפן", "text");
+    await field(org, "ua_label", "useragent", "text");
     // another business's field: never reached through this business's webhook
     await field(otherOrg, "color", "צבע", "text");
     await asUser(owner.id, async (q) => {
@@ -185,6 +189,15 @@ describe("webhook custom fields (CAP-13, 819)", () => {
       "סוד ישן": "ערך-רגיש-4",
       old_secret: "ערך-רגיש-5",
       "מקור פנימי": "ערך-רגיש-6",
+      // delta review: near-miss spellings
+      "cf: diagnosis": "ערך-רגיש-7",
+      "cf-diagnosis": "ערך-רגיש-8",
+      "cf.diagnosis": "ערך-רגיש-9",
+      "אבחנה *": "ערך-רגיש-10",
+      "אבחנה:": "ערך-רגיש-11",
+      "מצב בריאות": "ערך-רגיש-12",
+      "מצב\u00a0 בריאות\u200f": "ערך-רגיש-13",
+      "אַבְחָנָה": "ערך-רגיש-14",
     };
     const first = await submit(webhook.token, { full_name: "חן", phone: "050-7000010", custom: values });
     expect(first.status).toBe("accepted");
@@ -194,6 +207,14 @@ describe("webhook custom fields (CAP-13, 819)", () => {
     const repeat = await submit(webhook.token, { phone: "050-7000010", custom: values });
     expect(repeat.status).toBe("duplicate");
     for (const value of Object.values(values)) expect(Number(await leaks(value)), value).toBe(0);
+  });
+
+  it("a technical name is dropped quietly also when it clashes between fields (delta review)", async () => {
+    const result = await submit(webhook.token, { phone: "050-7000012", custom: { useragent: "Mozilla/5.0 secret-ua" } });
+    const lead = await leadOf(result.lead_id!);
+    expect(lead.custom_fields).toEqual({});
+    expect(lead.message).toBeNull();
+    expect(Number(await leaks("secret-ua"))).toBe(0);
   });
 
   it("the note keeps its room when the sender's message is long", async () => {
@@ -253,7 +274,7 @@ describe("webhook custom fields (CAP-13, 819)", () => {
         `select r.role, f.fn, has_function_privilege(r.role, f.fn, 'execute') as ok
            from unnest(array['anon', 'authenticated', 'service_role']) r(role)
           cross join unnest(array['app.intake_webhook_custom(uuid, jsonb)', 'app.intake_webhook_value(text, jsonb, jsonb, text)',
-                                  'app.intake_webhook_note_text(text, integer)']) f(fn)`,
+                                  'app.intake_webhook_note_text(text, integer)', 'app.intake_webhook_fold(text)']) f(fn)`,
       )).rows,
     );
     expect(rows.filter((r) => r.ok)).toEqual([]);
