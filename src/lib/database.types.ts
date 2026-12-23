@@ -1536,6 +1536,27 @@ export type RecordShareRow = {
   updated_at: string;
 };
 
+// CHN-03: the business's accountant (migration accountant_access); written only through accountant_access_* definers.
+export type AccountantAccessRow = {
+  id: string;
+  organization_id: string;
+  email: string;
+  user_id: string | null;
+  invited_by: string | null;
+  invited_at: string;
+  invite_expires_at: string;
+  accepted_at: string | null;
+  // the account that accepted, as it was then (server only)
+  accepted_email: string | null;
+  accepted_name: string | null;
+  revoked_at: string | null;
+  revoked_by: string | null;
+  revoked_reason: string | null;
+  last_used_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 // API-01: an API key of one member (migration api_keys); the secret's hash is in app.api_key_secrets only, never here.
 export type ApiKeyRow = {
   id: string;
@@ -4435,6 +4456,8 @@ export type Database = {
         },
         { level?: string; ends_on?: string | null }
       >;
+      // CHN-03: written only by the accountant_access_* definers; owners/admins and the accountant read
+      accountant_access: ReadOnlyTable<AccountantAccessRow>;
       // API-01: made only by api_key_create (no insert grant); only the name changes (column-level grant)
       api_keys: Table<ApiKeyRow, Record<string, never>, { name?: string }>;
       // API-04: written only through webhook_* (no insert or update grant); owners and admins read and delete
@@ -6357,6 +6380,26 @@ export type Database = {
         Returns: Json;
       };
       api_key_revoke: { Args: { p_org: string; p_key: string }; Returns: Json };
+      // CHN-03 (migration accountant_access): the accountant's grant and reads (definer, authenticated)
+      accountant_access_invite: { Args: { p_org: string; p_email: string }; Returns: string };
+      accountant_access_revoke: { Args: { p_org: string; p_id: string }; Returns: Json };
+      accountant_access_answer: { Args: { p_id: string; p_accept: boolean }; Returns: string };
+      accountant_home: { Args: Record<string, never>; Returns: Json };
+      accountant_documents: { Args: { p_org: string; p_from: string; p_to: string; p_limit?: number; p_export?: boolean }; Returns: Json };
+      accountant_document: { Args: { p_org: string; p_document: string }; Returns: Json };
+      accountant_payments: { Args: { p_org: string; p_from: string; p_to: string; p_limit?: number; p_export?: boolean }; Returns: Json };
+      accountant_customers: { Args: { p_org: string }; Returns: Json };
+      // owner (829) ב: the invitation email (sent again by the owner; its state for owners/admins); the worker's composer (service_role)
+      accountant_access_email: { Args: { p_org: string; p_id: string }; Returns: Json };
+      accountant_invite_email_status: { Args: { p_org: string }; Returns: Json };
+      accountant_invite_compose: { Args: { p_job: string; p_lease: string }; Returns: Json };
+      // owner (828) ב: a document's file: the person's one-time ticket, then the one service_role function
+      accountant_file_ticket: { Args: { p_org: string; p_file: string }; Returns: Json };
+      accountant_file: { Args: { p_ticket: string; p_user: string }; Returns: Json };
+      accountant_ledger: {
+        Args: { p_org: string; p_contact: string | null; p_company: string | null; p_from: string; p_to: string; p_export?: boolean };
+        Returns: Json;
+      };
       // API-04 (migration outgoing_webhooks): owners/admins manage; the two delivery functions are service_role only
       webhook_create: {
         Args: { p_org: string; p_id: string; p_name: string; p_url: string; p_events: string[]; p_secret_ciphertext: string; p_secret_hint: string };

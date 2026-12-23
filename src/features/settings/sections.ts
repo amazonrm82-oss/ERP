@@ -49,6 +49,7 @@ import { inboundEmailSettingsPath } from "@/features/inbound-email/paths";
 import { adPlatformsSettingsPath } from "@/features/ad-platforms/paths";
 import { integrationsSettingsPath } from "@/features/integrations/paths";
 import { apiKeysPath } from "@/features/api-keys/paths";
+import { accountantSettingsPath } from "@/features/accountant/paths";
 import { aiSettingsPath } from "@/features/ai/paths";
 import { webhooksPath } from "@/features/webhooks/paths";
 import { invoicingSettingsPath } from "@/features/invoicing/paths";
@@ -298,6 +299,10 @@ export function settingsGroups(orgId: string, access: SettingsAccess): SettingsG
           : []),
         // API-01: everyone reads their own keys; owners and admins make and see all of them
         { href: apiKeysPath(orgId), label: "מפתחות API", description: "מפתחות לחיבור מערכות אחרות, עם הרשאות מצומצמות, תוקף וביטול", icon: LockIcon },
+        // CHN-03: owners and admins see and revoke the accountant's access; only the owner invites
+        ...(access.admin
+          ? [{ href: accountantSettingsPath(orgId), label: "רואה חשבון", description: "גישת קריאה למסמכים, לתשלומים ולכרטסת, בלי לידים ועסקאות", icon: LockIcon }]
+          : []),
         // AI-01 / AI-02: everyone sees the switch and their own use; owners and admins switch it and see the credits
         { href: aiSettingsPath(orgId), label: "AI", description: "הפעלה וכיבוי של AI בעסק, קרדיטים החודש ויומן שימוש", icon: BoltIcon },
         // API-04: owners and admins only
