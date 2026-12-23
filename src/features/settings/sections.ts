@@ -304,9 +304,9 @@ export function settingsGroups(orgId: string, access: SettingsAccess): SettingsG
         ...(access.admin
           ? [{ href: webhooksPath(orgId), label: "Webhooks", description: "הודעה חתומה למערכת אחרת על לידים, אנשי קשר ועסקאות, וכל משלוח שנשלח", icon: BoltIcon }]
           : []),
-        // CAP-11: owners and admins only
+        // CAP-11 / CAP-13: owners and admins only (renamed for Google Ads and TikTok, owner (818) א)
         ...(access.admin
-          ? [{ href: metaLeadsSettingsPath(orgId), label: "לידים מפייסבוק ואינסטגרם", description: "חיבור דף עסקי: מי שממלא טופס במודעה נכנס כליד", icon: InboxIcon }]
+          ? [{ href: metaLeadsSettingsPath(orgId), label: "לידים מפלטפורמות פרסום", description: "פייסבוק ואינסטגרם, Google Ads ו-TikTok: מי שממלא טופס במודעה נכנס כליד", icon: InboxIcon }]
           : []),
         // WA-02 / WA-03: owners and admins only
         ...(access.admin

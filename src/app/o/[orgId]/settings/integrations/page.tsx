@@ -97,6 +97,14 @@ export default async function IntegrationsPage({ params }: Props) {
                         ) : null}
                         <TextLink href={metaLeadsSettingsPath(orgId)}>{metaCount > 0 ? "ניהול הדפים והטפסים" : "חיבור דף"}</TextLink>
                       </p>
+                    ) : item.provider === "google_ads_leads" || item.provider === "tiktok_leads" ? (
+                      <p className="text-sm">
+                        {!metaInPlan ? <span className="text-ink-soft">לא כלול בחבילה הנוכחית. </span> : null}
+                        {allConnections.some((c) => c.provider === item.provider) ? <span className="text-ink-soft">מחובר. </span> : null}
+                        <TextLink href={metaLeadsSettingsPath(orgId)}>
+                          {allConnections.some((c) => c.provider === item.provider) ? "ניהול החיבור" : "חיבור"}
+                        </TextLink>
+                      </p>
                     ) : item.provider === "whatsapp_cloud" ? (
                       <p className="text-sm">
                         {!whatsappInPlan ? (

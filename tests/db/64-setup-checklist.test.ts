@@ -1362,6 +1362,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_message_glue_ipv4_punycode.sql",
       // FLD-04 / DSN-17 redefines app.email_compose_core of _email_signature.sql last (the business's logo and colour)
       "_email_brand.sql",
+      // CAP-13 redefines app.guard_form() of _inbound_email.sql last (Google Ads and TikTok forms)
+      "_ad_platform_leads.sql",
+      "_ad_platform_leads_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

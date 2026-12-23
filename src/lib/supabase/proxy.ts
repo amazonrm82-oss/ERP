@@ -39,6 +39,9 @@ const PUBLIC_EXACT = [
   "/developers/openapi.json",
   // WA-03: the WhatsApp Cloud webhook (its own signature check, before the database)
   "/api/whatsapp/webhook",
+  // CAP-13: the TikTok Lead Generation webhook (its own signature check, before the database) and its sweep (the shared secret)
+  "/api/tiktok/leads",
+  "/api/tiktok/leads/sweep",
 ];
 
 export const PUBLIC_PREFIXES = [
@@ -80,6 +83,8 @@ export const PUBLIC_PATTERNS: readonly RegExp[] = [
   /^\/api\/email\/inbound\/[a-z0-9_-]+$/,
   // EML-06 (owner (782) א): a customer email's open pixel and counted click (the route judges the 64-hex token)
   /^\/api\/email\/[oc]\/[0-9a-z]{1,64}$/,
+  // CAP-13: a business's Google Ads lead form webhook (the route judges the 32-hex hook and the body's key before writing)
+  /^\/api\/google-ads\/leads\/[0-9a-z]{1,64}$/,
 ];
 
 /**

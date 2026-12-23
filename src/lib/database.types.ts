@@ -1977,6 +1977,8 @@ export type FormRow = {
   meta_lead_form_id: string | null;
   // BIZ-01: the business page this form belongs to (kind 'page' only; made by the page's trigger)
   business_page_id: string | null;
+  // CAP-13: the Google Ads or TikTok connection this form belongs to (kinds 'google_ads' | 'tiktok' only; made with it)
+  ad_lead_integration_id: string | null;
 };
 
 export type FormSubmissionRow = {
@@ -2514,6 +2516,9 @@ export type LeadRow = {
   fbclid: string | null;
   ctwa_clid: string | null;
   meta_lead_id: string | null;
+  // CAP-13: the Google Ads and TikTok lead ids, unique per business (server only)
+  google_lead_id: string | null;
+  tiktok_lead_id: string | null;
   // API-02: an outside system's id, unique per business (upsert matches by it)
   external_id: string | null;
   // SPD-01: when someone pressed "I took it" (take_lead() only; cleared when the owner changes)
@@ -5824,6 +5829,17 @@ export type Database = {
       integration_test_claim: { Args: { p_org: string; p_integration: string; p_user: string }; Returns: Json };
       integration_test_finish: { Args: { p_org: string; p_integration: string; p_lease: string; p_result: string }; Returns: string };
       meta_lead_summary: { Args: { p_org: string }; Returns: Json };
+      // CAP-13 (owner (818) א): Google Ads and TikTok leads (service_role only, but the summary)
+      google_lead_sender: { Args: { p_integration: string; p_ip_hash: string | null; p_miss?: boolean }; Returns: boolean };
+      google_lead_key: { Args: { p_hook: string }; Returns: Json };
+      google_lead_submit: { Args: { p_hook: string; p_integration: string; p_lead: Json }; Returns: string };
+      tiktok_lead_receive: { Args: { p_advertiser: string; p_leads: Json }; Returns: Json };
+      tiktok_lead_claim: { Args: { p_limit?: number; p_ids?: string[] | null }; Returns: Json };
+      tiktok_lead_finish: { Args: { p_arrival: string; p_lease: string; p_lead?: Json | null; p_error?: string | null }; Returns: string };
+      ad_lead_summary: { Args: { p_org: string }; Returns: Json };
+      ad_lead_routing_set: { Args: { p_org: string; p_integration: string; p_assign_mode: string; p_owner: string | null; p_team: string | null }; Returns: undefined };
+      tiktok_test_claim: { Args: { p_org: string; p_integration: string; p_user: string }; Returns: Json };
+      tiktok_test_finish: { Args: { p_org: string; p_integration: string; p_lease: string; p_result: string }; Returns: string };
       // WA-03: the WhatsApp Cloud webhook (service_role only)
       whatsapp_inbound: { Args: { p_phone_number_id: string; p_messages: Json; p_statuses: Json }; Returns: Json };
       whatsapp_inbound_rate_take: { Args: { p_phone_number_id: string; p_n: number }; Returns: Json };
