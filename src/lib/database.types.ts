@@ -1417,7 +1417,7 @@ export type OrgPrivacySettingsRow = {
 
 // PRV-05: who viewed which record (one row per person, record, kind and UTC hour; ids and counts only). Written by the
 // server only (public.record_view_log); read by owners and admins.
-export type RecordViewKind = "card" | "file" | "over_cap" | "api";
+export type RecordViewKind = "card" | "file" | "over_cap" | "api" | "email_forward";
 export type RecordViewRow = {
   id: string;
   organization_id: string;
@@ -1425,7 +1425,7 @@ export type RecordViewRow = {
   // lead | contact | company | deal (null only on an over_cap row)
   entity_type: string | null;
   entity_id: string | null;
-  // card | file | over_cap | api (RecordViewKind)
+  // card | file | over_cap | api | email_forward (RecordViewKind)
   kind: string;
   hour: string;
   first_at: string;

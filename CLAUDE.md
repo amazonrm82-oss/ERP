@@ -321,7 +321,7 @@ and build this CRM here instead. The old code is preserved on the branch
   for the record an hour (ok with a warning, one notice a rule and business day, `app.automation_webhook_cap_notices`) break loops with
   the receiver; the 10,000 cap is probed on the first call and every 500th. `app.run_automation_actions`, `app.automation_actions_ok`
   and `public.webhook_delivery_claim` were last redefined in 021520. The advisor's finding on `app.automation_webhook_cap_notices` is
-  expected; its rows are never removed (a hand-pasted delete, follow-up).
+  expected; its rows are removed after 13 months by the pasted 021576 (`app.run_old_rows_purge`).
   Since 021570 (RVW-213; an independent review; applied by the courier and md5 checked 21 December 2026) a grantee never makes the step
   fire more often: `app.automation_call_webhook` (last redefined there) fails the step on a `manual:` run, or a `chain:` run whose chain
   holds a rule run by `manual:` in the same transaction, unless the session is an owner's or an admin's ('only owners and admins run a
@@ -938,8 +938,7 @@ and build this CRM here instead. The old code is preserved on the branch
    still live and the person still an active member who reads it, a plain address; answers `{to, business_name, record_kind,
    record_id, record_name, subject, text, sender_verified}` or `{refused}`) and sends the fixed DRAFT text `forward-draft-1` (`src/features/inbound-email/forward-email.ts`; from the
    business name `<RESEND_FROM>`; since 021559 `forward-draft-2`, below). `app.job_kinds` was last redefined in 021548
-   (pins in tests 284, 381, 387, 397); test 497. Follow-ups: the two forward tables are never purged (a hand-pasted delete); drops are
-   not logged to `app.platform_log`; since 021593 forwards can be switched off (owner (817), below); since 021591 (RVW-219 ב) in sensitive mode
+   (pins in tests 284, 381, 387, 397); test 497. Follow-ups: drops are not logged to `app.platform_log` (RVW-226, backlog); the two forward tables are purged by the pasted 021576; since 021593 forwards can be switched off (owner (817), below); since 021591 (RVW-219 ב; applied by the courier and md5 checked 22 December 2026) in sensitive mode
    a successful forward compose writes one `record_views` row of kind `email_forward` as the recipient. The
    advisor's findings on `app.email_reply_forwards` and `app.email_reply_forward_days` are expected.
    In use (inbound email attachments, owner (784) א; migrations 021557 and 021558 (validates the two `email_messages` checks), applied by
@@ -2584,7 +2583,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `scripts/perf/money-allocation-state*.sql` measure it: one document 7.8 s -> 0.08 s locally). JIT is off and unavailable on the
   hosted project (checked 28 October 2026), and since 021144 `report_money_waiting` (last redefined there: the 021089 body plus `set jit = off`) runs without JIT too: with
   analyzed tables its estimate passed every JIT threshold and compiling took 6.6 s of a 60 ms call (test 257 analyzes its bulk fixture;
-  `scripts/perf/money-waiting*.sql`). Since 021586 (RVW-191 follow-up) `report_goal_progress`, `money_customer_credit`, `money_apply_credit`, `order_money_state` and `customer_ledger` carry it too (setting only; test 397's pin). Rule: a large invoker report under RLS carries `set jit = off`, and a perf test analyzes its bulk
+  `scripts/perf/money-waiting*.sql`). Since 021586 (RVW-191 follow-up; applied by the courier and md5 checked 21 December 2026) `report_goal_progress`, `money_customer_credit`, `money_apply_credit`, `order_money_state` and `customer_ledger` carry it too (setting only; test 397's pin). Rule: a large invoker report under RLS carries `set jit = off`, and a perf test analyzes its bulk
   fixture first, because unanalyzed estimates hide JIT.
 - Stage-required built-in fields (DEAL-05, migration 020475): `stages.required_fields` (subset of amount | expected_close_date |
   contact_id, constraint `stages_required_fields_known`, mirrored by `STAGE_REQUIRED_FIELDS` in `src/features/deals/stage-required.ts`).
@@ -4034,7 +4033,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   as action `api`; a log failure answers 500 (`view_log_failed`) and rolls the call back. Turning the mode on (`public.sensitive_mode_set`,
   under the `api_keys:<org>` lock) revokes every live key of the business with reason `sensitive_mode` and tells each key's member once
   (`system`, no key name); while it is on `public.api_key_create` needs aal2 (hint `api_key:sensitive_aal2`, judged again after its
-  lock). Constraints `record_views_kind` and `api_keys_revoke_shape` added not valid in 021459, validated in 021460. Since 021590 (RVW-191 ז)
+  lock). Constraints `record_views_kind` and `api_keys_revoke_shape` added not valid in 021459, validated in 021460. Since 021590 (RVW-191 ז; applied by the courier and md5 checked 22 December 2026)
   notes read through the API log a view of every record they name (`app.api_view_log`, last redefined there; test 449's pin). (660) א: `alter function … set statement_timeout = '60s'` (021461) on 23 service_role entry points:
   the four of 021455 plus the email and SMS composers, the lead intakes (`intake_submit`, site widget, business card, business page,
   booking, `meta_lead_finish`), and the customer answers on a secret link (quote answer and question, order decision, signing, prefill,
@@ -4061,7 +4060,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `app.sms_compose_core` (test 367 / 352 pins changed, reviewed) differ only for an English template: values in English
   (`app.message_values_english`) and the marketing envelope `app.marketing_prefix_en` ("פרסומת | Advertisement: ", never doubled; the
   word פרסומת is always kept, owner question 668; = `marketingEnvelope()` locale 'en', fixture `marketing-envelope.json`). The language
-  is judged when the message is queued (accepted). Since 021585 (RVW-190; an independent review) `app.seed_english_notice_templates` (last redefined there) seeds as the server: it sets the JWT claims aside around its inserts, so the audit entry names no person. Follow-ups: English link previews (English PDFs built, (681) ב), card previews by locale, a TS mirror of `message_values_english`. The advisor's finding on `app.english_template_seeds` is
+  is judged when the message is queued (accepted). Since 021585 (RVW-190; an independent review; applied by the courier and md5 checked 21 December 2026) `app.seed_english_notice_templates` (last redefined there) seeds as the server: it sets the JWT claims aside around its inserts, so the audit entry names no person. Follow-ups: English link previews (English PDFs built, (681) ב), card previews by locale, a TS mirror of `message_values_english`. The advisor's finding on `app.english_template_seeds` is
   expected.
   Owner answers 672-679 and 685-688 (10 December 2026; migrations 021466-021468, applied by the lead in statement-boundary parts and
   md5 checked (37 functions) 10 December 2026; an independent review and delta reviews). (675) ב: each link table (quote, order,
@@ -5195,7 +5194,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `p_branch uuid default null` (still invoker; the old signatures retired as `<name>_021408_retired` in schema app). `public.booking_page_public`
   answers `branch {name, address, working_hours}` only while the key holds and the branch is active (test 253's pin and test 125's list).
   `app.plan_key_defaults` and `public.plans_public` (test 344's pin), `app.card_layout_builtin_keys`, `public.accounting_document_record`,
-  `app.lead_rule_match`, `app.lead_routing_context` and `app.lead_routing_rules_check` were last redefined there. Since 021587 (RVW-154 א) a lead's branch is a merge pick (`app.merge_columns`, `app.merge_pick_check` last
+  `app.lead_rule_match`, `app.lead_routing_context` and `app.lead_routing_rules_check` were last redefined there. Since 021587 (RVW-154 א; applied by the courier and md5 checked 22 December 2026) a lead's branch is a merge pick (`app.merge_columns`, `app.merge_pick_check` last
   redefined there: key `branches` and an active branch). Follow-ups:
   deleting a branch with many records sets them null in one statement (audit and outbox burst); a booking writes the branch in an extra
   audited update.
