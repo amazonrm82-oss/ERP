@@ -9,10 +9,11 @@
 --   `failed` is the provider's decline (app.recurring_charge_end from the worker's record) or an owner's or admin's close of
 --   an unrecorded try as "not charged" (public.recurring_charge_close; SUB-08 treats it as a decline). A Mexuz-side failure
 --   never fires it: those end `cancelled` (app.recurring_charge_our_code, method off, no payer, job refused) or `unrecorded`.
--- * recurring_charge_failed_final (same records and keys) runs once per cycle when its LAST try (attempt 4, day 7) failed and
---   the cycle is still unpaid: the moment app.recurring_charge_failure handles that failure (it stamps failure_handled_at,
---   then marks the billing `failed`); the AFTER UPDATE OF failure_handled_at trigger recurring_charges_emit_failed_final
---   fires for attempt 4 only (unique per cycle, recurring_charges_once).
+-- * recurring_charge_failed_final (same records and keys) runs once per cycle when its LAST try failed and the cycle is still
+--   unpaid: the try whose handling by app.recurring_charge_failure (it stamps failure_handled_at, then opens the next try or
+--   marks the billing `failed`) leaves no later attempt of the cycle: attempt 4 (day 7), or an earlier try when no retry was
+--   opened (automatic charge off, card expired, billing not active). The deferred constraint trigger
+--   recurring_charges_emit_failed_final judges it at commit; app.recurring_charge_final_events keeps it once per cycle.
 -- * Neither fires for a cycle already settled (app.recurring_cycle_settled: paid by another try, collected by hand, skipped,
 --   stopped), so a late "not charged" close after the cycle was settled never tells a rule that a payment failed (review).
 -- * A send step of such a rule (send_sms, send_email) names a SERVICE template only (requested_document or collection), the
@@ -600,32 +601,65 @@ create or replace trigger recurring_charges_emit_failed after update of status o
   execute function app.emit_recurring_charge_failed();
 
 -- ----------------------------------------------------------------------------
--- (836) ד: the cycle's last try (attempt 4) failed and the cycle is still unpaid: one event per cycle
+-- (836) ד: the cycle's last try failed and the cycle is still unpaid: one event per cycle
 -- ----------------------------------------------------------------------------
+-- "The last try" (delta review): the try whose failure handling (app.recurring_charge_failure, which stamps
+-- failure_handled_at first and then may open the next try) leaves no later attempt of the cycle: attempt 4, or an earlier try
+-- when no retry was opened (automatic charge off, the card expired, the billing not active). Judged at commit by a DEFERRABLE
+-- INITIALLY DEFERRED constraint trigger, so a retry the same handling opened is seen. At most once per cycle: a marker row in
+-- app.recurring_charge_final_events (ids only, RLS on, no grants, cascades with the business), so a try SUB-08's card page
+-- opens later and that fails again starts no second event.
+create table if not exists app.recurring_charge_final_events (
+  organization_id uuid not null references public.organizations (id) on delete cascade,
+  cycle_id        uuid not null,
+  charge_id       uuid not null,
+  created_at      timestamptz not null default now(),
+  primary key (organization_id, cycle_id)
+);
+alter table app.recurring_charge_final_events enable row level security;
+revoke all on table app.recurring_charge_final_events from public, anon, authenticated, service_role;
+
 create or replace function app.emit_recurring_charge_failed_final() returns trigger
 language plpgsql security definer
 set search_path = ''
 as $$
 declare
+  v_c public.recurring_charges;
   v_deal uuid;
   v_contact uuid;
 begin
   begin
-    if new.attempt <> 4 or new.status <> 'failed' or app.recurring_cycle_settled(new.organization_id, new.cycle_id) then
+    -- the row as it stands at commit
+    select * into v_c from public.recurring_charges r where r.organization_id = new.organization_id and r.id = new.id;
+    if v_c.id is null or v_c.status <> 'failed' or v_c.failure_handled_at is null
+       or app.recurring_cycle_settled(v_c.organization_id, v_c.cycle_id) then
+      return null;
+    end if;
+    -- a later try of the cycle exists (the handling opened a retry): not the last try
+    if v_c.attempt < 4 and exists (select 1 from public.recurring_charges r
+                                    where r.organization_id = v_c.organization_id and r.cycle_id = v_c.cycle_id
+                                      and r.attempt > v_c.attempt) then
       return null;
     end if;
     select b.deal_id, coalesce(b.contact_id,
              (select d.contact_id from public.deals d where d.organization_id = b.organization_id and d.id = b.deal_id))
       into v_deal, v_contact
       from public.recurring_billings b
-     where b.organization_id = new.organization_id and b.id = new.billing_id;
+     where b.organization_id = v_c.organization_id and b.id = v_c.billing_id;
     if v_deal is null and v_contact is null then
       return null;
     end if;
-    perform app.emit_commercial_event(new.organization_id, 'recurring_charge_failed_final',
-      jsonb_build_object('charge_id', new.id, 'billing_id', new.billing_id, 'cycle_id', new.cycle_id,
-                         'attempt', new.attempt, 'amount_agorot', new.amount_agorot,
-                         'source', case when new.close_outcome = 'not_charged' then 'closed' else 'provider' end),
+    -- once per cycle
+    insert into app.recurring_charge_final_events (organization_id, cycle_id, charge_id)
+    values (v_c.organization_id, v_c.cycle_id, v_c.id)
+    on conflict do nothing;
+    if not found then
+      return null;
+    end if;
+    perform app.emit_commercial_event(v_c.organization_id, 'recurring_charge_failed_final',
+      jsonb_build_object('charge_id', v_c.id, 'billing_id', v_c.billing_id, 'cycle_id', v_c.cycle_id,
+                         'attempt', v_c.attempt, 'amount_agorot', v_c.amount_agorot,
+                         'source', case when v_c.close_outcome = 'not_charged' then 'closed' else 'provider' end),
       jsonb_build_object('deal', v_deal, 'contact', v_contact));
   exception
     when deadlock_detected or serialization_failure or lock_not_available then
@@ -638,10 +672,27 @@ end;
 $$;
 revoke all on function app.emit_recurring_charge_failed_final() from public, anon, authenticated, service_role;
 
--- app.recurring_charge_failure stamps failure_handled_at once per failed charge, first thing, before it marks the billing
-create or replace trigger recurring_charges_emit_failed_final after update of failure_handled_at on public.recurring_charges
-  for each row when (new.failure_handled_at is not null and old.failure_handled_at is null and new.attempt = 4)
-  execute function app.emit_recurring_charge_failed_final();
+-- A deferred constraint trigger (CREATE OR REPLACE is not available for constraint triggers: created only when missing; the
+-- name present as anything but a deferred constraint trigger is refused). app.recurring_charge_failure stamps
+-- failure_handled_at once per failed charge.
+do $$
+begin
+  if exists (select 1 from pg_trigger t where t.tgrelid = 'public.recurring_charges'::regclass
+              and t.tgname = 'recurring_charges_emit_failed_final' and not t.tgisinternal
+              and not (t.tgconstraint <> 0 and t.tgdeferrable and t.tginitdeferred)) then
+    raise exception 'recurring_charges_emit_failed_final exists as a plain trigger; it must be a deferred constraint trigger'
+      using errcode = '55000';
+  end if;
+  if not exists (select 1 from pg_trigger where tgrelid = 'public.recurring_charges'::regclass
+                  and tgname = 'recurring_charges_emit_failed_final' and not tgisinternal) then
+    create constraint trigger recurring_charges_emit_failed_final
+      after update of failure_handled_at on public.recurring_charges
+      deferrable initially deferred
+      for each row when (new.failure_handled_at is not null and old.failure_handled_at is null)
+      execute function app.emit_recurring_charge_failed_final();
+  end if;
+end;
+$$;
 
 -- ----------------------------------------------------------------------------
 -- (836) ד: a recurring charge rule sends a service message only: its send_sms / send_email steps name a requested_document

@@ -191,38 +191,51 @@ describe("recurring charge failed trigger", () => {
     expect(await events(raced.id)).toHaveLength(0);
   });
 
-  it("(836) ד: the cycle's last try declined starts recurring_charge_failed_final once; never an earlier try or a settled cycle", async () => {
+  it("(836) ד: the cycle's last try declined starts recurring_charge_failed_final once per cycle; never a try that opened a retry or a settled cycle", async () => {
     const company = await newCompany();
     const contact = await newContact();
     const deal = await newDeal(contact, company);
     const onDeal = await rule("deal", "recurring_charge_failed_final");
+    const finals = (cycle: string) =>
+      asAdmin((q) => count(q, "select 1 from public.outbox_events where event_type = 'recurring_charge_failed_final' and payload ->> 'cycle_id' = $1", [cycle]));
+
+    // the normal path: try 1 failed and its handling sees try 2 waiting (opened): nothing
     const first = await charge({ contact: null, company, deal });
     await decline(first.id);
-    const third = await retry(first, 3);
-    await decline(third);
-    await handle(third);
-    expect(await events(third, "recurring_charge_failed_final")).toHaveLength(0);
-    const last = await retry(first, 4);
-    await decline(last);
-    expect(await events(last)).toHaveLength(0);
-    await handle(last);
-    const evs = await events(last, "recurring_charge_failed_final");
+    const second = await retry(first, 2);
+    await handle(first.id);
+    expect(await finals(first.cycle)).toBe(0);
+    // try 2 failed and no retry was opened (automatic charge off, no card): it was the last try
+    await decline(second);
+    await handle(second);
+    const evs = await events(second, "recurring_charge_failed_final");
     expect(evs.map((e) => e.entity_type).sort()).toEqual(["contact", "deal"]);
-    expect(evs[0].payload).toMatchObject({ cycle_id: first.cycle, attempt: 4, source: "provider" });
-    // the billing is failed (SUB-08) and handling again starts nothing more
-    expect(await asAdmin(async (q) => (await one<{ s: string }>(q, "select status as s from public.recurring_billings where id = $1", [first.billing])).s)).toBe("failed");
-    await handle(last);
-    expect(await events(last, "recurring_charge_failed_final")).toHaveLength(2);
-    await process(last);
+    expect(evs[0].payload).toMatchObject({ cycle_id: first.cycle, attempt: 2, source: "provider" });
+    await process(second);
     expect(await runsOf(onDeal, deal)).toBe(1);
+    // a later try (SUB-08's card page opened one) that fails again: no second final event for the cycle
+    const late = await retry(first, 3);
+    await decline(late);
+    await handle(late);
+    expect(await finals(first.cycle)).toBe(2);
+
+    // attempt 4 (day 7): once
+    const other = await charge({ contact, deal: null });
+    const last = await retry(other, 4);
+    await decline(last);
+    await handle(last);
+    expect(await events(last, "recurring_charge_failed_final")).toHaveLength(1);
+    expect(await asAdmin(async (q) => (await one<{ s: string }>(q, "select status as s from public.recurring_billings where id = $1", [other.billing])).s)).toBe("failed");
+    await handle(last);
+    expect(await finals(other.cycle)).toBe(1);
 
     // a settled cycle (collected by hand before the last try's handling): nothing
-    const other = await charge({ contact, deal: null });
-    const otherLast = await retry(other, 4);
-    await decline(otherLast);
-    await settle(other.cycle);
-    await handle(otherLast);
-    expect(await events(otherLast, "recurring_charge_failed_final")).toHaveLength(0);
+    const settled = await charge({ contact, deal: null });
+    const settledLast = await retry(settled, 4);
+    await decline(settledLast);
+    await settle(settled.cycle);
+    await handle(settledLast);
+    expect(await finals(settled.cycle)).toBe(0);
   });
 
   it("(836) ד: a send step of these rules takes a service template only", async () => {
