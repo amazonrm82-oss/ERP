@@ -33,6 +33,10 @@ describe("webhookCustomInputs", () => {
     for (const name of ["name", "phone", "last_name", "utm_source", "page_url", "referer"]) expect(WEBHOOK_READ_NAMES.has(name)).toBe(true);
   });
 
+  it("passes a bare key on by the sender's name, for the database to match (owner (838) ב)", () => {
+    expect(webhookCustomInputs({ budget: "100", Budget: "200" })).toEqual({ budget: "100", Budget: "200" });
+  });
+
   it("caps the count, the list items and the text", () => {
     const body: Record<string, unknown> = {};
     for (let i = 0; i < 80; i++) body[`field${i}`] = "x";

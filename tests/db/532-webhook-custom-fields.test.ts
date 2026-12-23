@@ -55,6 +55,10 @@ describe("webhook custom fields (CAP-13, 819)", () => {
     await field(org, "diagnosis", "אבחנה", "text", { privacy: "sensitive" });
     await field(org, "doc", "מסמך", "file");
     await field(org, "gone", "כבוי", "text", { active: false });
+    await field(org, "rooms", "חדרים", "number");
+    // owner (838) ב: "size" is one field's key and another's label, so a bare "size" matches neither
+    await field(org, "size", "גודל", "number");
+    await field(org, "size_note", "size", "text");
     // another business's field: never reached through this business's webhook
     await field(otherOrg, "color", "צבע", "text");
     await asUser(owner.id, async (q) => {
@@ -95,6 +99,23 @@ describe("webhook custom fields (CAP-13, 819)", () => {
       visit: "2026-12-01T08:00:00Z",
     });
     expect(lead.message).toBeNull();
+  });
+
+  it("a bare key matches its field while unique among the active lead fields (838 ב)", async () => {
+    const result = await submit(webhook.token, { phone: "050-7000007", custom: { Rooms: "3" } });
+    const lead = await leadOf(result.lead_id!);
+    expect(lead.custom_fields).toEqual({ rooms: 3 });
+    expect(lead.message).toBeNull();
+  });
+
+  it("a bare key that is another field's key or label matches nothing and goes to the note (838 ב)", async () => {
+    const result = await submit(webhook.token, { phone: "050-7000008", custom: { size: "5" } });
+    const lead = await leadOf(result.lead_id!);
+    expect(lead.custom_fields).toEqual({});
+    expect(lead.message).toContain("size: 5");
+    // the prefixed key still reaches it
+    const prefixed = await submit(webhook.token, { phone: "050-7000009", custom: { cf_size: "5" } });
+    expect((await leadOf(prefixed.lead_id!)).custom_fields).toEqual({ size: 5 });
   });
 
   it("an unknown name or a refused value never fails the lead: it is listed in the message with its value", async () => {
