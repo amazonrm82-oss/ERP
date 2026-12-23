@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -391,7 +393,16 @@ describe("the composer", () => {
     expect(await (await claimAndCompose(await notify(org, member.id, "assigned", "task", task))).compose()).toMatchObject({ kind: "assigned", record_name: null });
     const phoneLead = await insertLead(owner.id, org, { full_name: "0501234567", owner_id: member.id });
     expect(await (await claimAndCompose(await notify(org, member.id, "lead_new", "lead", phoneLead))).compose()).toMatchObject({ kind: "lead_new", record_name: null });
-    expect(await asAdmin(async (q) => (await one<{ a: boolean; b: boolean; c: boolean }>(q, "select app.notify_email_has_phone('הזמנה 123456') as a, app.notify_email_has_phone('+972 (50) 123.45.67') as b, app.notify_email_has_phone(null) as c")))).toEqual({ a: false, b: true, c: false });
+    // the shared cases (= holdsPhone() in the app)
+    const cases = JSON.parse(readFileSync(join(process.cwd(), "tests/unit/fixtures/notify-email-phones.json"), "utf8")) as { phone: string[]; not_phone: string[] };
+    const judged = await asAdmin(async (q) =>
+      (await q<{ t: string; p: boolean }>("select t, app.notify_email_has_phone(t) as p from unnest($1::text[]) t", [[...cases.phone, ...cases.not_phone]])).rows,
+    );
+    for (const r of judged) expect(r.p, JSON.stringify(r.t)).toBe(cases.phone.includes(r.t));
+    expect(await asAdmin(async (q) => (await one<{ c: boolean }>(q, "select app.notify_email_has_phone(null) as c")).c)).toBe(false);
+    // the cleaned name is judged too: a phone split by an invisible character the name rule turns into a space
+    const split = await insertLead(owner.id, org, { full_name: `דנה 050${String.fromCharCode(0x200b)}1234567`, owner_id: member.id });
+    expect(await (await claimAndCompose(await notify(org, member.id, "lead_new", "lead", split))).compose()).toMatchObject({ record_name: null });
   });
 
   it("an assigned task: its title and the tasks page", async () => {

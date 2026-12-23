@@ -532,15 +532,21 @@ end;
 $$;
 revoke all on function app.notify_email_quiet_end(uuid, uuid, timestamptz) from public, anon, authenticated, service_role;
 
--- review (owner (849) ב, never a phone): a name or task title holding a run of 7 or more digits once spaces, hyphens,
--- dots, parentheses and plus signs are removed (the 7-digit rule of app.signature_scrub; Arabic-Indic and extended
--- Arabic-Indic digits too) is not sent
+-- review (owner (849) ב, never a phone): after NFKC, every character that is not a letter or a digit is removed (so any
+-- separator, a dash, a maqaf, a slash, a zero-width or no-break space, never joins or splits a number), then a run of 7 or
+-- more digits (ASCII, Arabic-Indic or extended Arabic-Indic) is a phone (the 7-digit rule of app.signature_scrub); letters
+-- still break a run. Hebrew and Arabic letters are kept explicitly besides [[:alpha:]], whatever the collation. Such a name
+-- is not sent. = holdsPhone() in src/features/notify-emails/email.ts (shared cases in the tests).
 create or replace function app.notify_email_has_phone(p_text text) returns boolean
 language sql immutable
 set search_path = ''
 as $$
-  select coalesce(regexp_replace(p_text, '[[:space:].()+-]', '', 'g')
-                    ~ ('[0-9' || chr(1632) || '-' || chr(1641) || chr(1776) || '-' || chr(1785) || ']{7,}'), false)
+  select coalesce(
+    regexp_replace(normalize(p_text, nfkc),
+                   '[^[:alpha:]A-Za-z0-9' || chr(1488) || '-' || chr(1514) || chr(1568) || '-' || chr(1610)
+                     || chr(1632) || '-' || chr(1641) || chr(1776) || '-' || chr(1785) || ']', '', 'g')
+      ~ ('[0-9' || chr(1632) || '-' || chr(1641) || chr(1776) || '-' || chr(1785) || ']{7,}'),
+    false)
 $$;
 revoke all on function app.notify_email_has_phone(text) from public, anon, authenticated, service_role;
 
@@ -646,6 +652,7 @@ declare
   v_creator uuid;
   v_quiet_end timestamptz;
   v_name text;
+  v_clean text;
   v_found boolean := false;
   v_segment text;
   v_email text;
@@ -737,10 +744,13 @@ begin
   end if;
   -- owner (849) ב: the record's name (the customer's, or the task's title) by WEB-05's name rule, judged now at send time;
   -- in a business with PRV-05 sensitive mode on the email is generic: no name
-  if coalesce(app.org_sensitive_mode(v_org.id), false) or app.notify_email_has_phone(v_name) then
+  v_clean := nullif(app.signup_business_name(v_name), 'העסק');
+  -- the phone rule on the raw value and again on the cleaned one that would be sent
+  if coalesce(app.org_sensitive_mode(v_org.id), false) or app.notify_email_has_phone(v_name)
+     or app.notify_email_has_phone(v_clean) then
     v_name := null;
   else
-    v_name := nullif(app.signup_business_name(v_name), 'העסק');
+    v_name := v_clean;
   end if;
   update app.notify_email_sends x set composed_at = now() where x.notification_id = v_n.id;
   return jsonb_build_object(

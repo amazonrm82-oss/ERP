@@ -37,11 +37,12 @@ const RECORD_WORD: Record<NotifyEmailRecordType, string> = {
 };
 
 /**
- * = app.notify_email_has_phone: a run of 7 or more digits (ASCII, Arabic-Indic or extended Arabic-Indic) once spaces,
- * hyphens, dots, parentheses and plus signs are removed. Such a name is never sent (owner (849) ב: never a phone).
+ * = app.notify_email_has_phone: after NFKC every character that is not a letter or a digit is removed (any separator, dash,
+ * maqaf, slash, zero-width or no-break space), then a run of 7 or more digits (ASCII, Arabic-Indic or extended Arabic-Indic)
+ * is a phone; letters still break a run. Such a name is never sent (owner (849) ב: never a phone).
  */
 export function holdsPhone(text: string): boolean {
-  return /[0-9\u0660-\u0669\u06F0-\u06F9]{7,}/.test(text.replace(/[\s.()+-]/g, ""));
+  return /[0-9\u0660-\u0669\u06F0-\u06F9]{7,}/.test(text.normalize("NFKC").replace(/[^\p{L}\p{Nd}]/gu, ""));
 }
 
 export type NotifyEmailInput = {

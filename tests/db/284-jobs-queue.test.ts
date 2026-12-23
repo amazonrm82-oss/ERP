@@ -1067,8 +1067,9 @@ describe("background job queue (OPS-04)", () => {
     // written with 021618; needs an independent review
     expect(Object.fromEntries(rows.map((r) => [r.name, r.md5]))).toEqual({
       "app.notify_email_kinds": "f5aa172e5bf90c148a77ca73f68024f2",
-      // delta review (owner (849) ב, never a phone): the 7-digit rule of app.signature_scrub, Arabic-Indic digits too
-      "app.notify_email_has_phone": "a076bece9ef9b0d485b1398106192c10",
+      // delta review (owner (849) ב, never a phone): the 7-digit rule of app.signature_scrub, Arabic-Indic digits too;
+      // last delta review: after NFKC every character but a letter or a digit is removed (shared fixture notify-email-phones.json)
+      "app.notify_email_has_phone": "0b5c95321d9855082798813f6f87357f",
       "app.notify_email_limits": "c8d799bf0452aee9a414bee4f70aebce",
       // owner (843) ב: lead_new (app.quiet_hours_exempt_kinds()) is never held by quiet hours, at the queue and the composer;
       // review: owner (844) א, a lead_new only to the lead's own owner, judged before the caps
@@ -1077,8 +1078,8 @@ describe("background job queue (OPS-04)", () => {
       // review: not_owner for a lead_new no longer the person's; inside quiet hours a mention/assigned job is handed back
       // uncounted for the window's end ({waiting}); owner (849) ב: record_name by WEB-05's name rule, null while the
       // business's PRV-05 sensitive mode is on (judged at send time); delta review: sensitive mode through
-      // app.org_sensitive_mode, and no name holding 7+ digits (app.notify_email_has_phone)
-      "public.notify_email_compose": "d80d1e642ba52beaf9dbb0a4c50d507a",
+      // app.org_sensitive_mode, and no name holding 7+ digits (app.notify_email_has_phone, on the raw and the cleaned name)
+      "public.notify_email_compose": "e7134e2b2240bdbba50f7e151dc129ba",
     });
   });
 

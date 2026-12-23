@@ -52,8 +52,9 @@ describe("USR-02: the email (owner (849) ב)", () => {
   });
 
   it("never a phone: a name or title holding 7 or more digits is not sent (= app.notify_email_has_phone)", () => {
-    for (const t of ["להתקשר ל-050-1234567", "0501234567", "(050) 123.45.67", "+972 50 1234567", "٠٥٠١٢٣٤٥٦٧"]) expect(holdsPhone(t), t).toBe(true);
-    for (const t of ["דנה לוי", "הזמנה 123456", "12-34-56"]) expect(holdsPhone(t), t).toBe(false);
+    const cases = JSON.parse(readFileSync(join(process.cwd(), "tests/unit/fixtures/notify-email-phones.json"), "utf8")) as { phone: string[]; not_phone: string[] };
+    for (const t of cases.phone) expect(holdsPhone(t), JSON.stringify(t)).toBe(true);
+    for (const t of cases.not_phone) expect(holdsPhone(t), JSON.stringify(t)).toBe(false);
     const e = buildNotifyEmail({ kind: "assigned", businessName: "עסק", recordType: "task", recordName: "להתקשר ל-050-1234567", link })!;
     expect(e.subject).toBe("הוקצתה לכם משימה בעסק");
     expect(e.text).not.toContain("1234567");
