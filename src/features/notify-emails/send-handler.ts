@@ -17,6 +17,8 @@ export type NotifyEmailComposed =
       businessName: string;
       kind: NotifyEmailKind;
       recordType: NotifyEmailRecordType;
+      /** owner (849) ב: the record's name or the task's title; null in sensitive mode (generic email) */
+      recordName: string | null;
       linkPath: string;
     }
   | { ok: false; code: string }
@@ -37,6 +39,8 @@ export function parseNotifyEmailComposed(data: unknown): NotifyEmailComposed | n
   if (typeof r.to !== "string" || typeof r.business_name !== "string" || typeof r.link_path !== "string") return null;
   if (!isNotifyEmailKind(r.kind)) return null;
   if (!(NOTIFY_EMAIL_RECORD_TYPES as readonly unknown[]).includes(r.record_type)) return null;
+  const name = r.record_name;
+  if (name !== null && name !== undefined && typeof name !== "string") return null;
   if (!LINK_PATH.test(r.link_path)) return null;
   return {
     ok: true,
@@ -44,6 +48,7 @@ export function parseNotifyEmailComposed(data: unknown): NotifyEmailComposed | n
     businessName: r.business_name,
     kind: r.kind,
     recordType: r.record_type as NotifyEmailRecordType,
+    recordName: typeof name === "string" ? name : null,
     linkPath: r.link_path,
   };
 }
@@ -73,6 +78,7 @@ export function createNotifyEmailHandler(deps: {
       kind: composed.kind,
       businessName: composed.businessName,
       recordType: composed.recordType,
+      recordName: composed.recordName,
       link: `${origin}${composed.linkPath}`,
     });
     if (!email) return { status: "failed", error: "bad notification email", final: true, receipt: { provider: null, errorCode: "bad_email" } };

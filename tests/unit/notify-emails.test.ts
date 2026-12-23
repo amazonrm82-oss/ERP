@@ -16,6 +16,7 @@ const composed = {
   business_name: "עסק",
   kind: "lead_new",
   record_type: "lead",
+  record_name: "דנה",
   link_path: `/o/${org}/leads/${rec}`,
 };
 
@@ -36,21 +37,39 @@ describe("USR-02: the kinds", () => {
   });
 });
 
-describe("USR-02: the email", () => {
-  it("says what happened and links into the app; never a customer's name or a task's title", () => {
-    const e = buildNotifyEmail({ kind: "lead_new", businessName: "עסק", recordType: "lead", link: "https://x.co/o/a" })!;
-    expect(e.subject).toBe("ליד חדש בעסק");
-    expect(e.text).toContain("https://x.co/o/a");
-    expect(e.links).toEqual(["https://x.co/o/a"]);
-    expect(buildNotifyEmail({ kind: "mention", businessName: "עסק", recordType: "deal", link: "https://x.co/o/a" })!.text).toContain("עסקה");
-    expect(buildNotifyEmail({ kind: "assigned", businessName: "www.evil.com", recordType: "task", link: "https://x.co/o/a" })!.subject).toBe("הוקצתה לכם משימה בהעסק");
-    expect(buildNotifyEmail({ kind: "lead_new", businessName: "עסק", recordType: "lead", link: "javascript:x" })).toBeNull();
+describe("USR-02: the email (owner (849) ב)", () => {
+  const link = "https://x.co/o/a";
+  it("names the record (a customer's name or a task's title) and links into the app", () => {
+    const e = buildNotifyEmail({ kind: "lead_new", businessName: "עסק", recordType: "lead", recordName: "דנה לוי", link })!;
+    expect(e.subject).toBe("ליד חדש בעסק: דנה לוי");
+    expect(e.text).toContain("דנה לוי");
+    expect(e.text).toContain(link);
+    expect(e.links).toEqual([link]);
+    const task = buildNotifyEmail({ kind: "assigned", businessName: "עסק", recordType: "task", recordName: "להתקשר לספק", link })!;
+    expect(task.subject).toBe("הוקצתה לכם משימה בעסק: להתקשר לספק");
+    const mention = buildNotifyEmail({ kind: "mention", businessName: "עסק", recordType: "deal", recordName: "שיפוץ מטבח", link })!;
+    expect(mention.text).toContain('עסקה "שיפוץ מטבח"');
+  });
+
+  it("is generic without a name (sensitive mode, or a name that held a link), the link always there", () => {
+    const e = buildNotifyEmail({ kind: "lead_new", businessName: "עסק", recordType: "lead", recordName: null, link })!;
+    expect(e.subject).toBe("ליד חדש ממתין לכם בעסק");
+    expect(e.text).toContain("ליד חדש ממתין לכם במקסוז.");
+    expect(e.text).toContain(link);
+    expect(buildNotifyEmail({ kind: "mention", businessName: "עסק", recordType: "lead", recordName: null, link })!.subject).toBe("הוזכרתם בהערה בעסק");
+    expect(buildNotifyEmail({ kind: "assigned", businessName: "עסק", recordType: "task", recordName: null, link })!.subject).toBe("הוקצתה לכם משימה בעסק");
+    const linked = buildNotifyEmail({ kind: "mention", businessName: "www.evil.com", recordType: "deal", recordName: "www.evil.com", link })!;
+    expect(linked.text).not.toContain("evil");
+    expect(linked.subject).toBe("הוזכרתם בהערה בהעסק");
+    expect(buildNotifyEmail({ kind: "lead_new", businessName: "עסק", recordType: "lead", recordName: null, link: "javascript:x" })).toBeNull();
   });
 });
 
 describe("USR-02: the composer's answer and the handler", () => {
   it("accepts only the listed shape and paths of this kind", () => {
-    expect(parseNotifyEmailComposed(composed)).toMatchObject({ ok: true, kind: "lead_new" });
+    expect(parseNotifyEmailComposed(composed)).toMatchObject({ ok: true, kind: "lead_new", recordName: "דנה" });
+    expect(parseNotifyEmailComposed({ ...composed, record_name: null })).toMatchObject({ ok: true, recordName: null });
+    expect(parseNotifyEmailComposed({ ...composed, record_name: 5 })).toBeNull();
     expect(parseNotifyEmailComposed({ refused: "read" })).toEqual({ ok: false, code: "read" });
     expect(parseNotifyEmailComposed({ waiting: "quiet_hours" })).toEqual({ ok: false, waiting: "quiet_hours" });
     expect(parseNotifyEmailComposed({ waiting: "other" })).toBeNull();

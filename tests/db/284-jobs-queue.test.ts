@@ -1073,8 +1073,9 @@ describe("background job queue (OPS-04)", () => {
       "app.notify_email_queue": "d7eca32aef1ddbdab3ba6e3ed067915e",
       "app.notify_email_quiet_end": "4b9a16f128d28d3604c18f802f1717f5",
       // review: not_owner for a lead_new no longer the person's; inside quiet hours a mention/assigned job is handed back
-      // uncounted for the window's end ({waiting}); no record name in the answer
-      "public.notify_email_compose": "fa3b72db623eab1621dde8e8ba191428",
+      // uncounted for the window's end ({waiting}); owner (849) ב: record_name by WEB-05's name rule, null while the
+      // business's PRV-05 sensitive mode is on (judged at send time)
+      "public.notify_email_compose": "797b19ae98043d57343e906d564058e0",
     });
   });
 

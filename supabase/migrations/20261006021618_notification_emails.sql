@@ -34,8 +34,10 @@
 --   the sign-in address is plain (app.email_address_ok). Inside the person's quiet hours (a window set after the job was
 --   queued) a mention or assigned-task job is handed back uncounted for the window's end ({waiting: 'quiet_hours'}, as
 --   job_message_may_send hands back a message outside sending hours); never a lead_new. It answers ONLY {to, business_name,
---   kind, record_type, link_path}, {waiting} or {refused}; a refusal is final. No customer name and no task title (lead's
---   safe side while the owner's question is open); the business name goes through WEB-05's rule (app.signup_business_name).
+--   kind, record_type, record_name, link_path}, {waiting} or {refused}; a refusal is final. Owner (849) ב: record_name is the
+--   lead's, contact's, company's or deal's name or the task's title, through WEB-05's name rule (app.signup_business_name:
+--   control, bidi and invisible characters stripped, cut to 80, a link, '@' or '://' = null), never a phone, an email, a
+--   note's body or a mention's text; null while the business's PRV-05 sensitive mode is on, judged at send time.
 -- * The text is fixed in TypeScript (src/features/notify-emails/email.ts, DRAFT wording `notify-email-draft-1`), from "מקסוז"
 --   <RESEND_FROM>, no reply-to and no unsubscribe header, a link into the app only.
 -- No line drops anything, no row is deleted, nothing is granted to anon. Safe to run twice.
@@ -629,6 +631,7 @@ declare
   v_team uuid;
   v_creator uuid;
   v_quiet_end timestamptz;
+  v_name text;
   v_found boolean := false;
   v_segment text;
   v_email text;
@@ -683,23 +686,23 @@ begin
   end if;
   -- the record: live, of this business, and the person still reads it
   if v_n.entity_type = 'lead' then
-    select l.owner_id, l.team_id, l.created_by, true into v_owner, v_team, v_creator, v_found
+    select l.owner_id, l.team_id, l.created_by, l.full_name, true into v_owner, v_team, v_creator, v_name, v_found
       from public.leads l where l.organization_id = v_org.id and l.id = v_n.entity_id and l.deleted_at is null;
     v_segment := 'leads/' || v_n.entity_id::text;
   elsif v_n.entity_type = 'contact' then
-    select c.owner_id, c.team_id, c.created_by, true into v_owner, v_team, v_creator, v_found
+    select c.owner_id, c.team_id, c.created_by, c.full_name, true into v_owner, v_team, v_creator, v_name, v_found
       from public.contacts c where c.organization_id = v_org.id and c.id = v_n.entity_id and c.deleted_at is null;
     v_segment := 'contacts/' || v_n.entity_id::text;
   elsif v_n.entity_type = 'company' then
-    select c.owner_id, c.team_id, c.created_by, true into v_owner, v_team, v_creator, v_found
+    select c.owner_id, c.team_id, c.created_by, c.name, true into v_owner, v_team, v_creator, v_name, v_found
       from public.companies c where c.organization_id = v_org.id and c.id = v_n.entity_id and c.deleted_at is null;
     v_segment := 'companies/' || v_n.entity_id::text;
   elsif v_n.entity_type = 'deal' then
-    select d.owner_id, d.team_id, d.created_by, true into v_owner, v_team, v_creator, v_found
+    select d.owner_id, d.team_id, d.created_by, d.name, true into v_owner, v_team, v_creator, v_name, v_found
       from public.deals d where d.organization_id = v_org.id and d.id = v_n.entity_id and d.deleted_at is null;
     v_segment := 'deals/' || v_n.entity_id::text;
   elsif v_n.entity_type = 'task' then
-    select t.owner_id, t.team_id, t.created_by, true into v_owner, v_team, v_creator, v_found
+    select t.owner_id, t.team_id, t.created_by, t.title, true into v_owner, v_team, v_creator, v_name, v_found
       from public.tasks t where t.organization_id = v_org.id and t.id = v_n.entity_id and t.deleted_at is null;
     v_segment := 'tasks';
   end if;
@@ -718,12 +721,20 @@ begin
   if not app.email_address_ok(v_email) then
     return jsonb_build_object('refused', 'no_address');
   end if;
+  -- owner (849) ב: the record's name (the customer's, or the task's title) by WEB-05's name rule, judged now at send time;
+  -- in a business with PRV-05 sensitive mode on the email is generic: no name
+  if coalesce((select p.sensitive_mode from public.org_privacy_settings p where p.organization_id = v_org.id), false) then
+    v_name := null;
+  else
+    v_name := nullif(app.signup_business_name(v_name), 'העסק');
+  end if;
   update app.notify_email_sends x set composed_at = now() where x.notification_id = v_n.id;
   return jsonb_build_object(
     'to', v_email,
     'business_name', app.signup_business_name(v_org.name),
     'kind', v_n.type,
     'record_type', v_n.entity_type,
+    'record_name', v_name,
     'link_path', '/o/' || v_org.id::text || '/' || v_segment);
 end;
 $$;

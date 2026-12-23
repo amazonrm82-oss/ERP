@@ -322,25 +322,51 @@ describe("the composer", () => {
     const n = await notify(org, member.id, "mention", "lead", lead);
     const { compose } = await claimAndCompose(n);
     const r = await compose();
-    expect(Object.keys(r).sort()).toEqual(["business_name", "kind", "link_path", "record_type", "to"]);
+    expect(Object.keys(r).sort()).toEqual(["business_name", "kind", "link_path", "record_name", "record_type", "to"]);
+    // owner (849) ב: the record's name, never a phone, an email or a note
     expect(r).toEqual({
       to: member.email,
       business_name: "עסק המיילים",
       kind: "mention",
       record_type: "lead",
+      record_name: "דנה כהן",
       link_path: `/o/${org}/leads/${lead}`,
     });
-    // never the customer's name
-    expect(JSON.stringify(r)).not.toContain("דנה");
   });
 
-  it("an assigned task: the type and the tasks page, never the task's title", async () => {
+  const setSensitive = (on: boolean) =>
+    asAdmin((q) =>
+      q(
+        "insert into public.org_privacy_settings (organization_id, sensitive_mode) values ($1, $2) on conflict (organization_id) do update set sensitive_mode = excluded.sensitive_mode",
+        [org, on],
+      ),
+    );
+
+  it("owner (849) ב: no name while sensitive mode is on, judged at send time", async () => {
+    await setSensitive(true);
+    try {
+      const n = await notify(org, member.id, "mention", "lead", lead);
+      expect(await (await claimAndCompose(n)).compose()).toMatchObject({ kind: "mention", record_name: null, link_path: `/o/${org}/leads/${lead}` });
+    } finally {
+      await setSensitive(false);
+    }
+    // queued while off, switched on before the email's turn: no name
+    const later = await notify(org, member.id, "mention", "lead", lead);
+    await setSensitive(true);
+    try {
+      expect(await (await claimAndCompose(later)).compose()).toMatchObject({ record_name: null });
+    } finally {
+      await setSensitive(false);
+    }
+  });
+
+  it("an assigned task: its title and the tasks page", async () => {
     const task = await asUser(owner.id, async (q) =>
       (await one<{ id: string }>(q, "insert into public.tasks (organization_id, title, owner_id) values ($1, 'להתקשר לדנה כהן', $2) returning id", [org, member.id])).id,
     );
     const n = await notify(org, member.id, "assigned", "task", task);
     const r = await (await claimAndCompose(n)).compose();
-    expect(r).toEqual({ to: member.email, business_name: "עסק המיילים", kind: "assigned", record_type: "task", link_path: `/o/${org}/tasks` });
+    expect(r).toEqual({ to: member.email, business_name: "עסק המיילים", kind: "assigned", record_type: "task", record_name: "להתקשר לדנה כהן", link_path: `/o/${org}/tasks` });
   });
 
   it("a new lead taken by someone else before the email's turn is refused not_owner", async () => {
