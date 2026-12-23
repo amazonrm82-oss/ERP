@@ -32,7 +32,7 @@ describe("plan and usage for the 'חבילה ושימוש' page (FXU-04)", () =>
     expect(by.max_pipelines.used).toBe(1);
     // PRM-02: view seats are listed while the plan has them (the trial does); RPT-04: custom reports too (the trial's pro plan
     // has the report builder)
-    expect(Object.keys(by).sort()).toEqual(["max_active_automations", "max_automation_runs_per_month", "max_custom_reports", "max_forms", "max_pipelines", "max_price_lists", "max_products", "max_records", "max_users", "storage_gb", "view_seats"]);
+    expect(Object.keys(by).sort()).toEqual(["max_active_automations", "max_automation_runs_per_month", "max_custom_reports", "max_forms", "max_pipelines", "max_price_lists", "max_products", "max_records", "max_teams", "max_users", "storage_gb", "view_seats"]);
     expect(by.view_seats).toEqual({ key: "view_seats", limit: 2, used: 0 });
   });
 
