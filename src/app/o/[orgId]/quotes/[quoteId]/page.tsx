@@ -13,6 +13,7 @@ import { copyNoticeText, readCopyNotice } from "@/features/quotes/duplicate";
 import { offersDealMove } from "@/features/quotes/accept-deal";
 import { QuoteDealMoveCard } from "@/features/quotes/components/quote-deal-move-card";
 import { orderFromQuoteAction } from "@/features/orders/actions";
+import { issueDocumentOffered } from "@/features/invoicing/queries";
 import { getOrdersAccess } from "@/features/orders/access";
 import { OrdersOffer } from "@/features/orders/components/orders-offer";
 import { orderPath } from "@/features/orders/paths";
@@ -185,6 +186,7 @@ export default async function QuotePage({ params, searchParams }: Props) {
   // HEB-03: the validity shortcuts count the business's working days (CAP-03 settings), as HEB-02's task shortcuts do
   const validity = canEdit ? { calendar: await getCalendarSettings(orgId), today: zoneDate(new Date(), context.org.timeZone) } : null;
   const ordersOn = offerMove ? (await getOrdersAccess(orgId)).on : false;
+  const issueOn = offerMove ? await issueDocumentOffered(orgId) : false;
   const moveSetup = offerMove
     ? await Promise.all([listMembers(orgId), getCalendarSettings(orgId)]).then(([members, calendar]) =>
         ({
@@ -196,6 +198,7 @@ export default async function QuotePage({ params, searchParams }: Props) {
           ),
           // DEAL-04 wave 2: the close window also offers the quote's order while the orders module is on
           orders: ordersOn,
+          issueDocument: issueOn,
         }),
       )
     : null;

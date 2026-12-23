@@ -16,6 +16,7 @@ import {
   oldCloseDateQuestion,
   parseCloseWon,
   storedOnboardingChoice,
+  wonIssueHref,
 } from "@/features/deals/close-window";
 
 const TODAY = "2026-10-13";
@@ -200,5 +201,16 @@ describe("deal close window (DEAL-04)", () => {
 
     const badOwner = parseCloseWon(form({ amount: "5000", closed_date: TODAY, onboarding: "on", task_title: "קליטה", task_owner_id: "x" }), TODAY);
     expect(badOwner.success).toBe(false);
+  });
+});
+
+describe("DEAL-04 / DOC-07: issue a document after closing", () => {
+  const org = "11111111-1111-4111-8111-111111111111";
+  const deal = "22222222-2222-4222-8222-222222222222";
+  it("goes to the deal's issue page only when offered and chosen", () => {
+    expect(wonIssueHref(org, deal, true, true)).toBe(`/o/${org}/documents/issue?from=deal&id=${deal}`);
+    expect(wonIssueHref(org, deal, true, false)).toBeNull();
+    expect(wonIssueHref(org, deal, false, true)).toBeNull();
+    expect(wonIssueHref(org, deal, undefined, true)).toBeNull();
   });
 });

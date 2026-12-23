@@ -103,6 +103,27 @@ and build this CRM here instead. The old code is preserved on the branch
    carries a lead id only and the details are fetched from the Graph API with the page token, stored encrypted (INT-02); `meta_lead_id`
    unique per business, a repeated lead is taken once; leads that arrived during a failure are fetched by a later sweep; a fake provider
    until the owner sets the App ID and App Secret in Vercel. Its own "In use" line here once built.
+   Owner, 23 December 2026, answer (818) א (approved, not built yet): two more uses under CAP-11's conditions exactly, one per provider:
+   Google Ads lead form webhooks and TikTok Lead Generation. Each: one definer function granted to `service_role` only, which creates the
+   lead through `intake_submit`'s path; the POST is refused before the database, without logging the body, when the authentication fails
+   (Google: the body's `google_key` against a per-business secret; TikTok: the webhook signature against the App Secret); a lead id unique
+   per business (`google_lead_id` / `tiktok_lead_id`), a repeated lead taken once; rate limits; tokens stored encrypted (INT-02); a sweep
+   for leads that arrived during a failure; a fake provider until the owner sets keys in Vercel; database tests and an independent review
+   before merge; its own "In use" line per provider once built. Plan key: the existing `meta_leads` (lead's choice); the settings screen is
+   renamed "לידים מפלטפורמות פרסום".
+   Owner, 23 December 2026, answers (821) א, (823) ב, (825) א (approved, not built yet; each needs its own "In use" line once built,
+   database tests and an independent review): automatic WhatsApp through the existing composer (`public.whatsapp_job_compose`) for an
+   automation step, meeting confirmation and reminders, and collection reminders, only through Cloud templates Meta approved, charged to
+   the wallet, under the SMS sender's conditions (consent/service rule, sending hours, HEB-09, re-checked at send time); one OPS-04 job kind
+   for notification emails (new lead, mention, assigned task only; a switch per kind, off by default, quiet hours, never in a support
+   session) and one for reading external ICS calendars (up to 3 per person, every 30 minutes, 365 days ahead, busy time only, the event name
+   shown only to the calendar's owner, the URL encrypted per INT-02, https public addresses only by API-04's address rule, no redirects,
+   size and time limits, never written back), both under answer (55)'s conditions.
+   Owner, 23 December 2026, answers (828) ב, (829) ב (approved, not built yet; each needs its own "In use" line once built, database
+   tests and an independent review): CHN-03's accountant downloads a document's attached file through a one-minute signed link our server
+   makes, after one `security definer` function granted to `service_role` only checks the live accountant grant (aal2) and answers only that
+   file's path, each download logged in `record_views` as `file`; and one OPS-04 job kind for the accountant invitation email (ids only,
+   a DRAFT service text, the caps of member invitation emails), under answer (55)'s conditions.
    Owner, 9 November 2026, answer (155) א (built, see "In use (IMP-04 …)"): two more OPS-04 job kinds, `import.run` and `export.run`
    (IMP-04), under answer (55)'s conditions: ids and codes only in the queue, the functions pinned by md5, an "In use" line here once
    built; the job writes with the rights of the user who ordered it (never as an admin), so every rule of the browser import holds;
@@ -300,7 +321,7 @@ and build this CRM here instead. The old code is preserved on the branch
   for the record an hour (ok with a warning, one notice a rule and business day, `app.automation_webhook_cap_notices`) break loops with
   the receiver; the 10,000 cap is probed on the first call and every 500th. `app.run_automation_actions`, `app.automation_actions_ok`
   and `public.webhook_delivery_claim` were last redefined in 021520. The advisor's finding on `app.automation_webhook_cap_notices` is
-  expected; its rows are never removed (a hand-pasted delete, follow-up).
+  expected; its rows are removed after 13 months by the pasted 021576 (`app.run_old_rows_purge`).
   Since 021570 (RVW-213; an independent review; applied by the courier and md5 checked 21 December 2026) a grantee never makes the step
   fire more often: `app.automation_call_webhook` (last redefined there) fails the step on a `manual:` run, or a `chain:` run whose chain
   holds a rule run by `manual:` in the same transaction, unless the session is an owner's or an admin's ('only owners and admins run a
@@ -917,8 +938,7 @@ and build this CRM here instead. The old code is preserved on the branch
    still live and the person still an active member who reads it, a plain address; answers `{to, business_name, record_kind,
    record_id, record_name, subject, text, sender_verified}` or `{refused}`) and sends the fixed DRAFT text `forward-draft-1` (`src/features/inbound-email/forward-email.ts`; from the
    business name `<RESEND_FROM>`; since 021559 `forward-draft-2`, below). `app.job_kinds` was last redefined in 021548
-   (pins in tests 284, 381, 387, 397); test 497. Follow-ups: the two forward tables are never purged (a hand-pasted delete); drops are
-   not logged to `app.platform_log`; since 021593 forwards can be switched off (owner (817), below); since 021591 (RVW-219 ב) in sensitive mode
+   (pins in tests 284, 381, 387, 397); test 497. Follow-ups: drops are not logged to `app.platform_log` (RVW-226, backlog); the two forward tables are purged by the pasted 021576; since 021593 forwards can be switched off (owner (817), below); since 021591 (RVW-219 ב; applied by the courier and md5 checked 22 December 2026) in sensitive mode
    a successful forward compose writes one `record_views` row of kind `email_forward` as the recipient. The
    advisor's findings on `app.email_reply_forwards` and `app.email_reply_forward_days` are expected.
    In use (inbound email attachments, owner (784) א; migrations 021557 and 021558 (validates the two `email_messages` checks), applied by
@@ -1005,6 +1025,37 @@ and build this CRM here instead. The old code is preserved on the branch
    audited `email_cancelled`; at its turn a scheduled email whose sender is no longer an active non-viewer is refused `sender_gone`).
    `public.record_email_queue` was last redefined in 021555. Test 501. The advisor's findings on the three app tables and on
    `email_tracking_of_person` and `record_email_cancel` are expected.
+   In use (CAP-13 Google Ads lead forms, owner 23 December 2026, answers (818) א, (832) א+ג, (833) א, (834) ב; migrations 021609 and
+   021610 (validates the two checks), applied by the courier and md5 checked (31 functions) 23 December 2026, and 021611 (to be pasted by
+   hand by the owner: the purge); an independent review and two delta reviews): route `POST /api/google-ads/leads/<hook>`
+   (`src/features/google-ads-leads/webhook-server.ts`, exact public pattern in proxy.ts, OPS-02 list, in the eslint allow-list) answers
+   503 before reading anything until `GOOGLE_ADS_LEADS_ENABLED=on` (read only by `enabled.ts`, server-only), then calls only
+   `public.google_lead_key(hook)` (a read: the connection's ids and the key's INT-02 envelope; an unknown hook = 404, never counted),
+   `public.google_lead_sender(integration, ip_hash, miss)` (30 wrong keys in 10 minutes from one sender to ONE connection = 429 for that
+   connection only, before the decrypt; keyed IP hash scope `google-leads` with the hook; only a bucket number per connection in
+   `app.google_lead_sender_counts`), compares the body's `google_key` timing-safe (a wrong key = 401, body never logged) and then
+   `public.google_lead_submit(hook, integration, lead)`, which makes the lead through intake_submit's path (`leads.google_lead_id`
+   unique per business, a repeated lead taken once, `app.ad_lead_arrivals` ids and codes only; a test lead only verifies). A failure
+   that may pass keeps the arrival pending and answers 503 (Google resends); pending past 24 hours is given up `expired` by
+   `app.give_up_google_lead_arrivals` (pg_cron `crm-google-leads-giveup`, hourly) with one notice a business and day ("פניות"); a late
+   resend of an expired arrival is taken. Connections are INT-02 `google_ads_leads` rows (hook made by our server, key made by our
+   server, shown once); up to 5 live a business per provider ((834) ב, `app.ad_lead_connection_live`, hint `ad_leads:max`), each with
+   its own form of kind `google_ads` routed per connection through `public.ad_lead_routing_set` (owners/admins, plan key `meta_leads`).
+   Plan key `meta_leads` (lead's choice). Pulling leads through the Google Ads API is a contract only (832; `api.ts`, no caller).
+   In use (CAP-13 TikTok Lead Generation, same answers plus (835) ב; same migrations and reviews): routes `POST /api/tiktok/leads`
+   (refused 401 before the database, body never logged, unless the signature matches the App Secret) and `POST /api/tiktok/leads/sweep`
+   (woken by `app.wake_tiktok_lead_sweep()`, pg_cron `crm-tiktok-leads-sweep`, shared secret `push_dispatch_secret`, only while an
+   arrival is due) call only `public.tiktok_lead_receive`, `public.tiktok_lead_claim` (the token's envelope, decrypted in memory,
+   INT-02) and `public.tiktok_lead_finish` (CAP-11's three in shape and its advertiser-ownership rule: verified only by a successful
+   fetch, hint `integration:advertiser_taken`; `leads.tiktok_lead_id` unique per business; given up after 3 days with one notice).
+   "בדיקת חיבור" (`src/features/tiktok-leads/test-server.ts`, after the person's own session is checked as an owner/admin who reads the
+   connection under RLS) calls only `public.tiktok_test_claim` / `public.tiktok_test_finish` (INT-01's pattern, `app.integration_tests`).
+   A verified connection shows "החיבור עובד" ((833) א). Rate limits: 1,000 arrivals per connection an hour, 3,000 a minute per provider
+   (`app.ad_lead_rate_counts`). Fake provider only until the owner sets the keys in Vercel. Finished arrivals of both providers are
+   removed after 12 months by the pasted `app.ad_lead_arrivals_purge_rows` through `app.run_ad_lead_arrivals_purge` (pg_cron
+   `crm-ad-lead-arrivals-purge` 02:36 UTC, a no-op until pasted). `app.guard_form` and `app.integration_failure_notice` were last
+   redefined in 021609. The service-role functions are pinned by md5 in test 531. The advisor's findings on the new app tables and on
+   `ad_lead_routing_set` / `ad_lead_summary` are expected. The settings screen is "לידים מפלטפורמות פרסום".
    In use (CAP-11, owner 4 and 8 November 2026, answers (126) א, (143)-(148); migrations 021179-021182; four independent reviews):
    the Meta Lead Ads webhook (`src/features/meta-leads/webhook-server.ts`, route `/api/meta/leads`: GET answers only Meta's
    challenge against `META_VERIFY_TOKEN`; POST is refused before the database, without logging the body, unless its
@@ -1153,7 +1204,7 @@ and build this CRM here instead. The old code is preserved on the branch
    an automation's email (no `reply_to_user_id`, button runs too) replies to the record owner (a deal email: the deal's owner) while an
    active non-viewer member, else none. Owner (7) ב: a 401/403 from Resend ends the job at once, not sent, code `key_refused`, the count
    given back, one error log line `email.key_refused`; `public.platform_email_health()` (platform owner/support, aal2, counts only,
-   index `app.jobs_key_refused_idx`) feeds a warning card on the admin dashboard. `app.email_compose_core` was last redefined in 021278 (then 021279, 021283).
+   index `app.jobs_key_refused_idx`) feeds a warning card on the admin dashboard. `app.email_compose_core` was last redefined in 021278 (then 021279, 021283). Since 021608 (FLD-04 / DSN-17; an independent review; applied by the courier and md5 checked 23 December 2026) the composer (last redefined there; test 367's pin) also answers the job's own business's `logo_path` (only of the shape `<org id>/<uuid>`) and `brand_color` (`#rrggbb`), display only; the worker draws them in the HTML part only (`emailHtml()`, the logo's URL pinned to the project's own `org-logos` public bucket, the colour corrected by `brandPalette`).
    Addresses, text and keys never logged. Pinned by md5 in test 367 (email-compose). Since RVW-104 the worker reads Storage objects of
    `record-files` only at the paths the composer answered, through a reader bound to that bucket in `run-server.ts`;
    `email-attachments-server.ts` holds no client, and the unit scan in `tests/unit/jobs-queue.test.ts` (`SERVICE_CLIENT_HANDOVERS`)
@@ -2563,7 +2614,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `scripts/perf/money-allocation-state*.sql` measure it: one document 7.8 s -> 0.08 s locally). JIT is off and unavailable on the
   hosted project (checked 28 October 2026), and since 021144 `report_money_waiting` (last redefined there: the 021089 body plus `set jit = off`) runs without JIT too: with
   analyzed tables its estimate passed every JIT threshold and compiling took 6.6 s of a 60 ms call (test 257 analyzes its bulk fixture;
-  `scripts/perf/money-waiting*.sql`). Since 021586 (RVW-191 follow-up) `report_goal_progress`, `money_customer_credit`, `money_apply_credit`, `order_money_state` and `customer_ledger` carry it too (setting only; test 397's pin). Rule: a large invoker report under RLS carries `set jit = off`, and a perf test analyzes its bulk
+  `scripts/perf/money-waiting*.sql`). Since 021586 (RVW-191 follow-up; applied by the courier and md5 checked 21 December 2026) `report_goal_progress`, `money_customer_credit`, `money_apply_credit`, `order_money_state` and `customer_ledger` carry it too (setting only; test 397's pin). Rule: a large invoker report under RLS carries `set jit = off`, and a perf test analyzes its bulk
   fixture first, because unanalyzed estimates hide JIT.
 - Stage-required built-in fields (DEAL-05, migration 020475): `stages.required_fields` (subset of amount | expected_close_date |
   contact_id, constraint `stages_required_fields_known`, mirrored by `STAGE_REQUIRED_FIELDS` in `src/features/deals/stage-required.ts`).
@@ -4013,7 +4064,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   as action `api`; a log failure answers 500 (`view_log_failed`) and rolls the call back. Turning the mode on (`public.sensitive_mode_set`,
   under the `api_keys:<org>` lock) revokes every live key of the business with reason `sensitive_mode` and tells each key's member once
   (`system`, no key name); while it is on `public.api_key_create` needs aal2 (hint `api_key:sensitive_aal2`, judged again after its
-  lock). Constraints `record_views_kind` and `api_keys_revoke_shape` added not valid in 021459, validated in 021460. Since 021590 (RVW-191 ז)
+  lock). Constraints `record_views_kind` and `api_keys_revoke_shape` added not valid in 021459, validated in 021460. Since 021590 (RVW-191 ז; applied by the courier and md5 checked 22 December 2026)
   notes read through the API log a view of every record they name (`app.api_view_log`, last redefined there; test 449's pin). (660) א: `alter function … set statement_timeout = '60s'` (021461) on 23 service_role entry points:
   the four of 021455 plus the email and SMS composers, the lead intakes (`intake_submit`, site widget, business card, business page,
   booking, `meta_lead_finish`), and the customer answers on a secret link (quote answer and question, order decision, signing, prefill,
@@ -4040,7 +4091,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `app.sms_compose_core` (test 367 / 352 pins changed, reviewed) differ only for an English template: values in English
   (`app.message_values_english`) and the marketing envelope `app.marketing_prefix_en` ("פרסומת | Advertisement: ", never doubled; the
   word פרסומת is always kept, owner question 668; = `marketingEnvelope()` locale 'en', fixture `marketing-envelope.json`). The language
-  is judged when the message is queued (accepted). Since 021585 (RVW-190; an independent review) `app.seed_english_notice_templates` (last redefined there) seeds as the server: it sets the JWT claims aside around its inserts, so the audit entry names no person. Follow-ups: English link previews (English PDFs built, (681) ב), card previews by locale, a TS mirror of `message_values_english`. The advisor's finding on `app.english_template_seeds` is
+  is judged when the message is queued (accepted). Since 021585 (RVW-190; an independent review; applied by the courier and md5 checked 21 December 2026) `app.seed_english_notice_templates` (last redefined there) seeds as the server: it sets the JWT claims aside around its inserts, so the audit entry names no person. Follow-ups: English link previews (English PDFs built, (681) ב), card previews by locale, a TS mirror of `message_values_english`. The advisor's finding on `app.english_template_seeds` is
   expected.
   Owner answers 672-679 and 685-688 (10 December 2026; migrations 021466-021468, applied by the lead in statement-boundary parts and
   md5 checked (37 functions) 10 December 2026; an independent review and delta reviews). (675) ב: each link table (quote, order,
@@ -4880,8 +4931,9 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   (6 args) and `app.message_send_refusal_text` were last redefined in 021162. `app.message_plain_email` requires printable
   ASCII; trigger `org_document_settings_email_latin` (invoker, new or changed value, every writer) refuses a business email
   above ASCII (P0001 `document_settings:email_latin`, `BUSINESS_EMAIL_LATIN`). Re-running 021159-021161 needs 021162 after
-  them. Follow-ups: an IPv4 or `xn--` ending glued to Hebrew is not a link; SQL judges about 2 ms per paired-mark token
-  (fine at the 2,000 cap).
+  them. Since 021607 (an independent review; applied and md5 checked 23 December 2026) an IPv4 address or an `xn--` ending glued to
+  Hebrew or Arabic letters is a link (`app.message_part_link`, `app.message_domain_suffix`, last redefined there; TS `partLink`,
+  `domainSuffix`); re-running 021160 or 021162 needs 021607 after it. SQL judges about 2 ms per paired-mark token (fine at the 2,000 cap).
 - Sending hours, rates and caps (MSG-06, MSG-05; migrations 021172-021175; owner (119)-(125), (133)-(136)): `public.org_message_settings`
   (one row per business; `window_from`/`window_until`, `skip_rest_days`, `monthly_cap_email|sms|whatsapp` 0..10,000,000 or null;
   members read; owners/admins of a writable business write through column grants; no delete; audited; no row = 08:00-20:00, rest days
@@ -5173,7 +5225,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `p_branch uuid default null` (still invoker; the old signatures retired as `<name>_021408_retired` in schema app). `public.booking_page_public`
   answers `branch {name, address, working_hours}` only while the key holds and the branch is active (test 253's pin and test 125's list).
   `app.plan_key_defaults` and `public.plans_public` (test 344's pin), `app.card_layout_builtin_keys`, `public.accounting_document_record`,
-  `app.lead_rule_match`, `app.lead_routing_context` and `app.lead_routing_rules_check` were last redefined there. Since 021587 (RVW-154 א) a lead's branch is a merge pick (`app.merge_columns`, `app.merge_pick_check` last
+  `app.lead_rule_match`, `app.lead_routing_context` and `app.lead_routing_rules_check` were last redefined there. Since 021587 (RVW-154 א; applied by the courier and md5 checked 22 December 2026) a lead's branch is a merge pick (`app.merge_columns`, `app.merge_pick_check` last
   redefined there: key `branches` and an active branch). Follow-ups:
   deleting a branch with many records sets them null in one statement (audit and outbox burst); a booking writes the branch in an extra
   audited update.

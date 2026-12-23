@@ -134,9 +134,35 @@ const inboundEmailSecretSelectors = [
   selector,
   message: "FAKE_INBOUND_EMAIL_SECRET is read only by src/features/inbound-email/providers/select.ts (RVW-208).",
 }));
+// CAP-13 (owner (818) א): the TikTok webhook's App Secret is read in ONE file only, the webhook's entry.
+const TIKTOK_WEBHOOK = "src/features/tiktok-leads/webhook.ts";
+const tiktokSecretSelectors = [
+  "MemberExpression[property.name='TIKTOK_APP_SECRET']",
+  "MemberExpression[property.value='TIKTOK_APP_SECRET']",
+  "Property[key.name='TIKTOK_APP_SECRET']",
+  "Property[key.value='TIKTOK_APP_SECRET']",
+  "Literal[value=/TIKTOK_APP_SECRET/]",
+  "TemplateElement[value.raw=/TIKTOK_APP_SECRET/]",
+].map((selector) => ({
+  selector,
+  message: "TIKTOK_APP_SECRET is read only by src/features/tiktok-leads/webhook.ts (CAP-13).",
+}));
+// CAP-13 review M1: the owner's switch for Google Ads leads (GOOGLE_ADS_LEADS_ENABLED) is read in ONE file only.
+const GOOGLE_LEADS_SWITCH = "src/features/google-ads-leads/enabled.ts";
+const googleSwitchSelectors = [
+  "MemberExpression[property.name='GOOGLE_ADS_LEADS_ENABLED']",
+  "MemberExpression[property.value='GOOGLE_ADS_LEADS_ENABLED']",
+  "Property[key.name='GOOGLE_ADS_LEADS_ENABLED']",
+  "Property[key.value='GOOGLE_ADS_LEADS_ENABLED']",
+  "Literal[value=/GOOGLE_ADS_LEADS_ENABLED/]",
+  "TemplateElement[value.raw=/GOOGLE_ADS_LEADS_ENABLED/]",
+].map((selector) => ({
+  selector,
+  message: "GOOGLE_ADS_LEADS_ENABLED is read only by src/features/google-ads-leads/enabled.ts (CAP-13 review M1).",
+}));
 // every block below keeps these; the adapter's own block drops only the Anthropic rule, and each secret's one reader drops
 // only its own rule
-const secretReaderSelectors = [...whatsappSecretSelectors, ...inboundEmailSecretSelectors];
+const secretReaderSelectors = [...whatsappSecretSelectors, ...inboundEmailSecretSelectors, ...tiktokSecretSelectors, ...googleSwitchSelectors];
 const baseSelectors = [...readAndDesignSelectors, ...anthropicKeySelectors].concat(secretReaderSelectors);
 // BIL-03 (owner (419) א, (461) ב): the billing provider's settings and secrets (BILLING_PROVIDER, FAKE_BILLING_*, and a real
 // provider's keys under BILLING_PROVIDER_*) are read in ONE file only, the provider choice.
@@ -157,6 +183,7 @@ const billingKeySelectors = [
 const PUSH_SECRET_READERS = [
   "src/features/jobs/run-server.ts",
   "src/features/meta-leads/webhook.ts",
+  "src/features/tiktok-leads/sweep.ts",
   "src/features/files/cleanup-server.ts",
   "src/features/notifications/push-server.ts",
 ];
@@ -262,6 +289,11 @@ const serviceKeyAllowList = {
     "src/features/orders/pdf-public-server.ts",
     // CAP-11 (owner, 4 November 2026, answer (126) א): the Meta Lead Ads webhook and its sweep
     "src/features/meta-leads/webhook-server.ts",
+    // CAP-13 (owner, 23 December 2026, answer (818) א): the Google Ads lead form webhook (public.google_lead_key, a read,
+    // then public.google_lead_submit after the body's key matched) and the TikTok webhook and its sweep
+    "src/features/google-ads-leads/webhook-server.ts",
+    "src/features/tiktok-leads/webhook-server.ts",
+    "src/features/tiktok-leads/test-server.ts",
     // WA-03 (owner (523) א, wave 3 use (2)): the WhatsApp Cloud webhook (public.whatsapp_inbound), after its signature is checked
     "src/features/whatsapp/cloud/webhook-server.ts",
     // CAP-14 / EML-03 / EML-04 (owner (524) ב, wave 3 use (2)): the inbound email webhook (public.email_inbound), after its signature is checked
@@ -337,7 +369,7 @@ const eslintConfig = defineConfig([
   ...nextTs,
   {
     files: ["src/**/*.ts", "src/**/*.tsx"],
-    ignores: [JWT_SECRET_SIGNER, AUTH_FORWARDER, TURNSTILE_VERIFIER, INFORU_ADAPTER, RESEND_ADAPTER, BILLING_PROVIDER_READER, ANTHROPIC_ADAPTER, WHATSAPP_WEBHOOK, INBOUND_EMAIL_SELECT],
+    ignores: [JWT_SECRET_SIGNER, AUTH_FORWARDER, TURNSTILE_VERIFIER, INFORU_ADAPTER, RESEND_ADAPTER, BILLING_PROVIDER_READER, ANTHROPIC_ADAPTER, WHATSAPP_WEBHOOK, INBOUND_EMAIL_SELECT, TIKTOK_WEBHOOK, GOOGLE_LEADS_SWITCH],
     rules: {
       "no-restricted-syntax": ["error", ...baseSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...resendKeySelectors, ...billingKeySelectors, ...pushSecretSelectors, ...signingSecretSelectors],
     },
@@ -357,11 +389,19 @@ const eslintConfig = defineConfig([
   // RVW-208: each secret's one reader keeps every other rule
   {
     files: [WHATSAPP_WEBHOOK],
-    rules: { "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...anthropicKeySelectors, ...inboundEmailSecretSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...resendKeySelectors, ...billingKeySelectors, ...pushSecretSelectors, ...signingSecretSelectors] },
+    rules: { "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...anthropicKeySelectors, ...inboundEmailSecretSelectors, ...tiktokSecretSelectors, ...googleSwitchSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...resendKeySelectors, ...billingKeySelectors, ...pushSecretSelectors, ...signingSecretSelectors] },
+  },
+  {
+    files: [TIKTOK_WEBHOOK],
+    rules: { "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...anthropicKeySelectors, ...whatsappSecretSelectors, ...inboundEmailSecretSelectors, ...googleSwitchSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...resendKeySelectors, ...billingKeySelectors, ...pushSecretSelectors, ...signingSecretSelectors] },
+  },
+  {
+    files: [GOOGLE_LEADS_SWITCH],
+    rules: { "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...anthropicKeySelectors, ...whatsappSecretSelectors, ...inboundEmailSecretSelectors, ...tiktokSecretSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...resendKeySelectors, ...billingKeySelectors, ...pushSecretSelectors, ...signingSecretSelectors] },
   },
   {
     files: [INBOUND_EMAIL_SELECT],
-    rules: { "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...anthropicKeySelectors, ...whatsappSecretSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...resendKeySelectors, ...billingKeySelectors, ...pushSecretSelectors, ...signingSecretSelectors] },
+    rules: { "no-restricted-syntax": ["error", ...readAndDesignSelectors, ...anthropicKeySelectors, ...whatsappSecretSelectors, ...tiktokSecretSelectors, ...googleSwitchSelectors, ...jwtSecretSelectors, ...secretKeySelectors, ...turnstileSecretSelectors, ...inforuKeySelectors, ...resendKeySelectors, ...billingKeySelectors, ...pushSecretSelectors, ...signingSecretSelectors] },
   },
   {
     files: [BILLING_PROVIDER_READER],

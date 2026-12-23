@@ -39,6 +39,9 @@ const EXCEPTIONS = {
   "public.whatsapp_inbound": "60s",
   // CAP-14 / EML-03 / EML-04 (migration _inbound_email.sql): the inbound email webhook makes new leads through intake_submit
   "public.email_inbound": "60s",
+  // CAP-13 (migration _ad_platform_leads.sql, owner (818) א): Google Ads and TikTok leads go through intake_submit
+  "public.google_lead_submit": "60s",
+  "public.tiktok_lead_finish": "60s",
 };
 
 describe("ANS-645: the server role's statement timeout", () => {

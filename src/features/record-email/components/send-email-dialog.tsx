@@ -125,7 +125,7 @@ function SendEmailForm({ orgId, kind, recordId, address, templates: allTemplates
     if (!template || fileProblem || envelopeText || scheduleProblem) return;
     setFailure(null);
     startTransition(async () => {
-      const result = await sendRecordEmailAction(orgId, kind, recordId, template.id, picked, sentLibrary, scheduled ? sendAt : null, timeZone);
+      const result = await sendRecordEmailAction(orgId, kind, recordId, template.id, picked, sentLibrary, scheduled ? sendAt : null);
       if (result.ok) setDone(result.message ?? "האימייל נכנס לתור השליחה.");
       else setFailure(result.message);
     });
