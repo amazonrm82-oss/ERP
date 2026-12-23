@@ -134,8 +134,9 @@ describe("public API, first slice (API-02 leads and contacts, API-03, API-05)", 
       "insert into public.custom_roles (organization_id, name, base_role, scopes, denied) values ($1, 'רק שלי', 'member', $2, '{}') returning id",
       [org, JSON.stringify({ lead: { view: "own", edit: "own" }, contact: { view: "own", edit: "own" } })])).rows[0].id);
     await asUser(owner.id, (q) => q("select public.set_member_custom_role($1, $2, $3)", [org, roleMember.id, role]));
-    // REC-12: one lead of team T shared with a member of team U
-    const sharedLead = await asAdmin(async (q) => (await q<{ id: string }>("select id from public.leads where organization_id = $1 and team_id = $2 and owner_id = $3", [org, teamT, m1.id])).rows[0].id);
+    // REC-12: one lead of team T shared with a member of team U (the binned lead above gets m1's team from the default-team
+    // trigger too, so it is left out by deleted_at: picking it was RVW-191 ז's intermittent refusal)
+    const sharedLead = await asAdmin(async (q) => (await q<{ id: string }>("select id from public.leads where organization_id = $1 and team_id = $2 and owner_id = $3 and deleted_at is null", [org, teamT, m1.id])).rows[0].id);
     try {
       await asUser(owner.id, (q) => q("insert into public.record_shares (organization_id, lead_id, user_id, level) values ($1, $2, $3, 'view')", [org, sharedLead, sharee.id]));
     } catch (error) {
@@ -189,7 +190,7 @@ describe("public API, first slice (API-02 leads and contacts, API-03, API-05)", 
     expect(a.status).toBe(200);
     expect(Object.keys(a.body.data as object).sort()).toEqual(expect.arrayContaining(["id", "full_name", "owner_id", "custom_fields", "external_id"]));
     expect(a.body.data).not.toHaveProperty("organization_id");
-    const hidden = await asAdmin(async (q) => (await q<{ id: string }>("select id from public.leads where organization_id = $1 and team_id = $2 and owner_id = $3", [org, teamU, m2.id])).rows[0].id);
+    const hidden = await asAdmin(async (q) => (await q<{ id: string }>("select id from public.leads where organization_id = $1 and team_id = $2 and owner_id = $3 and deleted_at is null", [org, teamU, m2.id])).rows[0].id);
     expect((await get(t1, "lead", hidden)).status).toBe(404);
     const other = await asAdmin(async (q) => (await q<{ id: string }>("select id from public.leads where organization_id = $1", [orgB])).rows[0].id);
     expect((await get(t1, "lead", other)).status).toBe(404);
