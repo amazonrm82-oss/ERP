@@ -4503,6 +4503,17 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   the constraint, `app.automation_event_matches`, `app.process_outbox` (event types), `app.automation_run_facts` and
   `app.automation_event_still_holds` (test 230). All five plus `app.retry_automation_run` were last redefined in 020805 (event
   matching and the outbox in 020800).
+  Since 021614 (owner (836) ד; an independent review and two delta reviews; applied by the lead in four statement-boundary parts with
+  021615 (validates the trigger-type constraint), md5 checked (13 functions with 021613) 23 December 2026) trigger types
+  `recurring_charge_failed` (the FIRST failed try of a cycle only, trigger `recurring_charges_emit_failed`) and
+  `recurring_charge_failed_final` (the cycle's last try failed, judged at commit by deferred constraint trigger
+  `recurring_charges_emit_failed_final`, once per cycle through `app.recurring_charge_final_events`), deal and contact rules, keys
+  recurring_billing + recurring_auto_charge + payments, never for a settled cycle (`app.recurring_cycle_settled`); payload ids, numbers
+  and `source` provider|closed. A send step of such a rule names a service template only (trigger `automations_recurring_charge_service`,
+  hint `automation:recurring_charge_service`; judged again at send time by `app.automation_send_email` / `app.automation_send_sms`, last
+  redefined there). The six AUT-04 functions above were last redefined in 021614. 021613: plan quota `max_teams` (trigger
+  `teams_quota`, hint `limit:max_teams`, inserts only) and its row in `public.org_plan_usage` (last redefined there). The advisor's
+  finding on `app.recurring_charge_final_events` is expected.
 - Automation triggers, the rest (AUT-03, migration 021000; owner 26 October 2026: core, every plan, answers (א) to all eight):
   `field_changed` watches any column or custom field (`cf:<key>`, through `app.automation_field_value`; a value to wait for only on
   closed-list fields, free text = "changed"); `app.emit_event` (last redefined in 021000) adds `cf:<key>` to `payload.changed`.
