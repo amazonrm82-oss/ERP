@@ -899,7 +899,17 @@ try {
     await card.getByText(/עסקה אחת/).waitFor({ timeout: 15000 });
     await card.getByText(/12,500/).waitFor();
     await card.getByText(/^שיחה$/).waitFor();
-    await card.getByText(/היום/).first().waitFor();
+    // the call's day against today, both in Israel and on the database's clock: "היום", or "אתמול" when the run crossed
+    // midnight there since the call. The page was drawn before this query, so it may be one day behind it.
+    {
+      const [{ days }] = await sql(
+        `select (now() at time zone 'Asia/Jerusalem')::date - (occurred_at at time zone 'Asia/Jerusalem')::date as days
+           from public.activities where body = 'דיברנו בטלפון, מעוניין בהצעה' and type = 'call' order by occurred_at desc limit 1`,
+      );
+      const ago = (n) => (n <= 0 ? "היום" : n === 1 ? "אתמול" : n === 2 ? "לפני יומיים" : `לפני ${n} ימים`);
+      const words = Number(days) === 0 ? ago(0) : `${ago(Number(days) - 1)}|${ago(Number(days))}`;
+      await card.getByText(new RegExp(words)).first().waitFor();
+    }
     await card.getByText(/אין משימה פתוחה/).waitFor();
     // a new task on the contact becomes the next action
     const contactTasks = ownerDesk.locator('section[aria-labelledby="record-tasks-title"]');
@@ -1268,11 +1278,31 @@ try {
     [orgUrl.split("/").pop()],
   );
   {
-    // LEAD-02: "no contact for 0 days or more" leaves out the lead that was called today
-    const idle = JSON.stringify({ match: "all", groups: [{ match: "all", conditions: [{ field: "no_contact", op: "idle_days", value: "0" }] }] });
-    await ownerDesk.goto(`${orgUrl}/leads?f=${encodeURIComponent(idle)}`);
-    await ownerDesk.getByRole("heading", { name: /^לידים$/ }).waitFor();
-    if ((await ownerDesk.locator("tbody tr", { hasText: "משה כהן" }).count()) !== 0) throw new Error("a lead contacted today is listed as idle");
+    // LEAD-02: "no contact for N days or more" leaves out a lead whose last contact was N days ago (N = 0 when it was
+    // called today). N is read from the database's clock in Israel before and after the page, and the check is made
+    // again when midnight there fell in between: a run that crossed it (10 December, 23:54-00:30) saw the call made
+    // "yesterday" listed for N = 0, which is the right answer for that day.
+    const daysSinceCall = async () => {
+      const [{ days }] = await sql(
+        `select (now() at time zone 'Asia/Jerusalem')::date - (last_contacted_at at time zone 'Asia/Jerusalem')::date as days
+           from public.leads where organization_id = $1 and full_name = 'משה כהן' and last_contacted_at is not null
+          order by last_contacted_at desc limit 1`,
+        [orgUrl.split("/").pop()],
+      );
+      return Number(days);
+    };
+    let checked = false;
+    for (let attempt = 0; attempt < 2 && !checked; attempt++) {
+      const before = await daysSinceCall();
+      const idle = JSON.stringify({ match: "all", groups: [{ match: "all", conditions: [{ field: "no_contact", op: "idle_days", value: String(before) }] }] });
+      await ownerDesk.goto(`${orgUrl}/leads?f=${encodeURIComponent(idle)}`);
+      await ownerDesk.getByRole("heading", { name: /^לידים$/ }).waitFor();
+      const listed = await ownerDesk.locator("tbody tr", { hasText: "משה כהן" }).count();
+      if ((await daysSinceCall()) !== before) continue;
+      if (listed !== 0) throw new Error(`a lead contacted ${before} days ago is listed as idle for ${before} days or more`);
+      checked = true;
+    }
+    if (!checked) throw new Error("the idle filter could not be checked within one day in Israel");
   }
   await ownerDesk.goto(`${orgUrl}/leads?sort=status`);
   const firstByStatus = (await ownerDesk.locator("tbody tr td:first-child a").first().innerText()).trim();

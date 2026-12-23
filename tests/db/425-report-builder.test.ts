@@ -1,8 +1,13 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { RB_FIELDS, RB_OBJECT_INFO, RB_OBJECTS } from "@/features/report-builder/catalog";
 
+import { awayFromMidnight, MIDNIGHT_WAIT_TIMEOUT_MS } from "./clock";
 import { addMember, asAdmin, asUser, closePool, count, createOrg, createUser, defaultPipeline, insertLead, pgError, type Query } from "./helpers";
+
+// RVW-191 ז: dates written relative to today in Israel and days the database works out from its own clock must belong to one
+// day, so no test may straddle midnight there (as test 274)
+beforeEach(() => awayFromMidnight(), MIDNIGHT_WAIT_TIMEOUT_MS);
 
 afterAll(closePool);
 
