@@ -85,7 +85,7 @@ export function siteAndPathUrl(value: string | null): string | null {
 }
 
 // Other names webhook senders use for the same thing (the canonical key wins).
-const ALIASES: Partial<Record<AttributionKey, string[]>> = {
+export const ATTRIBUTION_ALIASES: Partial<Record<AttributionKey, readonly string[]>> = {
   utm_campaign: ["campaign"],
   referrer_url: ["referrer", "referer"],
   landing_url: ["page_url"],
@@ -120,7 +120,7 @@ function cleanValue(key: AttributionKey, value: unknown): string | null {
 export function parseAttribution(body: Record<string, unknown>): Attribution {
   const out: Attribution = {};
   for (const key of ATTRIBUTION_KEYS) {
-    for (const name of [key, ...(ALIASES[key] ?? [])]) {
+    for (const name of [key, ...(ATTRIBUTION_ALIASES[key] ?? [])]) {
       const value = cleanValue(key, body[name]);
       if (value !== null) {
         out[key] = value;
