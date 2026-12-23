@@ -3888,6 +3888,36 @@ describe("API keys by role (API-01)", () => {
   });
 });
 
+describe("The accountant's account by role (CHN-03)", () => {
+  let org: string;
+  const people: Record<string, { id: string; email: string }> = {};
+
+  beforeAll(async () => {
+    const owner = await createUser("acrole-owner");
+    org = await createOrg(owner.id);
+    people.owner = owner;
+    for (const r of ["admin", "manager", "member", "viewer"] as const) people[r] = await addMember(org, owner.id, r, `acrole-${r}`);
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = coalesce(feature_overrides, '{}'::jsonb) || '{\"accountant_access\": true}' where organization_id = $1", [org]));
+  });
+
+  it("only the owner invites; owners and admins read the grant and revoke it; others see nothing and revoke nothing", async () => {
+    const invite = (r: string) => asUser(people[r].id, async (q) => (await q<{ id: string }>("select public.accountant_access_invite($1, 'acrole-acc@example.test') as id", [org])).rows[0].id);
+    for (const r of ["admin", "manager", "member", "viewer"]) {
+      expect((await pgError(invite(r))).code, r).toBe("42501");
+    }
+    const id = await invite("owner");
+    const seen = (r: string) => asUser(people[r].id, (q) => count(q, "select 1 from public.accountant_access where organization_id = $1", [org]));
+    expect(await seen("owner")).toBe(1);
+    expect(await seen("admin")).toBe(1);
+    for (const r of ["manager", "member", "viewer"]) {
+      expect(await seen(r), r).toBe(0);
+      expect((await pgError(asUser(people[r].id, (q) => q("select public.accountant_access_revoke($1, $2)", [org, id])))).code, r).toBe("42501");
+    }
+    await asUser(people.admin.id, (q) => q("select public.accountant_access_revoke($1, $2)", [org, id]));
+    expect(await asAdmin((q) => count(q, "select 1 from public.accountant_access where id = $1 and revoked_reason = 'manual'", [id]))).toBe(1);
+  });
+});
+
 describe("Outgoing webhooks by role (API-04)", () => {
   let org: string;
   const people: Record<string, { id: string; email: string }> = {};

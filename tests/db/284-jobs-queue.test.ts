@@ -820,9 +820,11 @@ describe("background job queue (OPS-04)", () => {
   // through a reply token, ids only; its composer public.email_forward_compose is pinned there)
   // USR-02: notify.email, owner's answer (823) ב, 23 December 2026 (test 532-notification-emails; queued by the AFTER INSERT
   // trigger on notifications for three kinds only, ids only)
-  it("(55) א: the job kinds are exactly {message.send, import.run, export.run, digest.send, report.send, invite.send, invoice.issue, payment_link.create, payment_link.refund, signup.send, billing.charge, documents.pull, documents.import, waitlist.send, billing.notice, computed.refresh, computed.number, webhook.deliver, ai.step, whatsapp.media, ads.event, ads.spend, recurring.charge, email.forward, notify.email}", async () => {
+  // CHN-03: accountant.invite, owner's answer (829) ב, 23 December 2026 (test 521-accountant-access; queued when the owner
+  // invites the business's accountant, ids only; its composer public.accountant_invite_compose is pinned there)
+  it("(55) א: the job kinds are exactly {message.send, import.run, export.run, digest.send, report.send, invite.send, invoice.issue, payment_link.create, payment_link.refund, signup.send, billing.charge, documents.pull, documents.import, waitlist.send, billing.notice, computed.refresh, computed.number, webhook.deliver, ai.step, whatsapp.media, ads.event, ads.spend, recurring.charge, email.forward, accountant.invite, notify.email}", async () => {
     const kinds = await asAdmin(async (q) => (await q<{ k: string[] }>("select app.job_kinds() as k")).rows[0].k);
-    expect(kinds).toEqual(["message.send", "import.run", "export.run", "digest.send", "report.send", "invite.send", "invoice.issue", "payment_link.create", "payment_link.refund", "signup.send", "billing.charge", "documents.pull", "documents.import", "waitlist.send", "billing.notice", "computed.refresh", "computed.number", "webhook.deliver", "ai.step", "whatsapp.media", "ads.event", "ads.spend", "recurring.charge", "email.forward", "notify.email"]);
+    expect(kinds).toEqual(["message.send", "import.run", "export.run", "digest.send", "report.send", "invite.send", "invoice.issue", "payment_link.create", "payment_link.refund", "signup.send", "billing.charge", "documents.pull", "documents.import", "waitlist.send", "billing.notice", "computed.refresh", "computed.number", "webhook.deliver", "ai.step", "whatsapp.media", "ads.event", "ads.spend", "recurring.charge", "email.forward", "accountant.invite", "notify.email"]);
   });
 
   // USR-11 / WAB-03 (owner (267) א, (375) ב): the daily summary's worker path, pinned like the queue's own functions (body,
@@ -1062,13 +1064,14 @@ describe("background job queue (OPS-04)", () => {
           )
         ).rows,
     );
-    // written with 021616; needs an independent review
+    // written with 021618; needs an independent review
     expect(Object.fromEntries(rows.map((r) => [r.name, r.md5]))).toEqual({
       "app.notify_email_kinds": "f5aa172e5bf90c148a77ca73f68024f2",
       "app.notify_email_limits": "c8d799bf0452aee9a414bee4f70aebce",
-      "app.notify_email_queue": "9250fd915c17206244f40c107b1ae487",
+      // owner (843) ב: lead_new (app.quiet_hours_exempt_kinds()) is never held by quiet hours, at the queue and the composer
+      "app.notify_email_queue": "a9614096d9c5e979996c8e01d76d55e0",
       "app.notify_email_quiet_end": "4b9a16f128d28d3604c18f802f1717f5",
-      "public.notify_email_compose": "b96e89193411a7c1e9f05e269348b726",
+      "public.notify_email_compose": "f0fa14e9483d2c70c5ba2c1ecd3636ec",
     });
   });
 

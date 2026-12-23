@@ -24,7 +24,7 @@ export function NotifyEmailForm({ orgId, kinds }: { orgId: string; kinds: Notify
         <Checkbox key={kind} name={`notify_email_${kind}`} label={NOTIFY_EMAIL_LABELS[kind]} defaultChecked={kinds.includes(kind)} />
       ))}
       <p className="text-sm text-ink-soft">
-        המייל נשלח לכתובת שאיתה אתם נכנסים, רק בעסק הזה. בשעות השקט הוא מחכה לסופן. התראה שכבר קראתם בפעמון לא נשלחת במייל.
+        המייל נשלח לכתובת שאיתה אתם נכנסים, רק בעסק הזה. בשעות השקט מייל על אזכור או משימה מחכה לסופן; ליד חדש נשלח מיד. התראה שכבר קראתם בפעמון לא נשלחת במייל.
       </p>
       <SubmitButton>שמירה</SubmitButton>
     </form>

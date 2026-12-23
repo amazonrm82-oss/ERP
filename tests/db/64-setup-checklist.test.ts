@@ -1372,7 +1372,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       // app.automation_event_still_holds() of _whatsapp_inbound.sql last (the new trigger type), and validates its constraint
       "_recurring_charge_failed_trigger.sql",
       "_recurring_charge_failed_trigger_validate.sql",
-      // USR-02 redefines app.job_kinds() and app.job_payload_ok() of _email_forward_answers.sql last (notify.email)
+      // CHN-03 redefines app.plan_key_defaults() and public.plans_public() last (the accountant_access key)
+      "_accountant_access.sql",
+      // USR-02 redefines app.job_kinds() and app.job_payload_ok() of _accountant_access.sql last (notify.email)
       "_notification_emails.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));

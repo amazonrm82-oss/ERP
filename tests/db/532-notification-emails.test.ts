@@ -161,23 +161,35 @@ describe("queueing", () => {
     expect((await jobFor(await notify(org, member.id, "mention", "lead", lead))).length).toBe(1);
   });
 
-  it("quiet hours: the job waits for the window's end", async () => {
+  it("quiet hours (owner (843) ב): a mention or an assigned task waits for the window's end; a new lead goes at once", async () => {
     // a window around now in the business's zone
     await asAdmin(async (q) => {
-      const now = await one<{ t: string }>(q, "select to_char((now() at time zone o.timezone) - interval '1 hour', 'HH24:MI') as t from public.organizations o where o.id = $1", [org]);
+      const from = await one<{ t: string }>(q, "select to_char((now() at time zone o.timezone) - interval '1 hour', 'HH24:MI') as t from public.organizations o where o.id = $1", [org]);
       const until = await one<{ t: string }>(q, "select to_char((now() at time zone o.timezone) + interval '2 hours', 'HH24:MI') as t from public.organizations o where o.id = $1", [org]);
       await q(
         "insert into public.notification_settings (user_id, muted, no_push, quiet_from, quiet_until) values ($1, '{}', '{}', $2::time, $3::time) on conflict (user_id) do update set quiet_from = excluded.quiet_from, quiet_until = excluded.quiet_until",
-        [member.id, now.t, until.t],
+        [member.id, from.t, until.t],
       );
     });
+    // held: a mention and an assigned task
+    for (const [type, entityType, id] of [["mention", "lead", lead], ["assigned", "task", task]] as const) {
+      const n = await notify(org, member.id, type, entityType, id);
+      const jobs = await jobFor(n);
+      expect(jobs.length, type).toBe(1);
+      expect(jobs[0].next_run_at.getTime(), type).toBeGreaterThan(Date.now() + 60 * 60 * 1000);
+      // the composer, called inside the window, refuses
+      const { compose } = await claimAndCompose(n);
+      expect(await compose(), type).toEqual({ refused: "quiet_hours" });
+    }
+    // at once: a new lead (= app.quiet_hours_exempt_kinds(), as the phone push)
+    const exempt = await asAdmin(async (q) => (await one<{ k: string[] }>(q, "select app.quiet_hours_exempt_kinds() as k")).k);
+    expect(exempt).toContain("lead_new");
     const n = await notify(org, member.id, "lead_new", "lead", lead);
     const jobs = await jobFor(n);
     expect(jobs.length).toBe(1);
-    expect(jobs[0].next_run_at.getTime()).toBeGreaterThan(Date.now() + 60 * 60 * 1000);
-    // the composer, called inside the window, refuses
+    expect(jobs[0].next_run_at.getTime()).toBeLessThanOrEqual(Date.now() + 5_000);
     const { compose } = await claimAndCompose(n);
-    expect(await compose()).toEqual({ refused: "quiet_hours" });
+    expect(await compose()).toMatchObject({ kind: "lead_new", record_type: "lead" });
     await asAdmin((q) => q("update public.notification_settings set quiet_from = null, quiet_until = null where user_id = $1", [member.id]));
   });
 

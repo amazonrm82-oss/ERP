@@ -41,7 +41,7 @@
 // registered while an ads provider is configured (ADS_PROVIDER, the fake only), in their own pass.
 // USR-02 (owner (823) ב): notify.email, one notification email to staff (src/features/notify-emails/send-handler.ts), in the
 // staff pass while the email channel has a provider.
-export const JOB_KINDS = ["message.send", "import.run", "export.run", "digest.send", "report.send", "invite.send", "invoice.issue", "payment_link.create", "payment_link.refund", "signup.send", "billing.charge", "documents.pull", "documents.import", "waitlist.send", "billing.notice", "computed.refresh", "computed.number", "webhook.deliver", "ai.step", "whatsapp.media", "ads.event", "ads.spend", "recurring.charge", "email.forward", "notify.email"] as const;
+export const JOB_KINDS = ["message.send", "import.run", "export.run", "digest.send", "report.send", "invite.send", "invoice.issue", "payment_link.create", "payment_link.refund", "signup.send", "billing.charge", "documents.pull", "documents.import", "waitlist.send", "billing.notice", "computed.refresh", "computed.number", "webhook.deliver", "ai.step", "whatsapp.media", "ads.event", "ads.spend", "recurring.charge", "email.forward", "accountant.invite", "notify.email"] as const;
 export type JobKind = (typeof JOB_KINDS)[number];
 
 export function isJobKind(value: unknown): value is JobKind {

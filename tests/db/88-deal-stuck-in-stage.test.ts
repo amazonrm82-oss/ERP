@@ -571,6 +571,8 @@ const RERUN = [
   // recurring_charge_failed: the trigger-type functions, app.process_outbox and the AUT-06 facts and check last
   migrationFile("_recurring_charge_failed_trigger.sql"),
   migrationFile("_recurring_charge_failed_trigger_validate.sql"),
+  // CHN-03: app.plan_key_defaults() and public.plans_public() last (the accountant_access key)
+  migrationFile("_accountant_access.sql"),
   // USR-02: app.job_kinds and app.job_payload_ok last (notify.email)
   migrationFile("_notification_emails.sql"),
 ];

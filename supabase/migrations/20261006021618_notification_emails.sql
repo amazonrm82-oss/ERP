@@ -1,5 +1,5 @@
 -- =============================================================================
--- 021616 USR-02 (owner, 23 December 2026, answer (823) ב): a notification email for three kinds only
+-- 021618 USR-02 (owner, 23 December 2026, answer (823) ב): a notification email for three kinds only
 -- =============================================================================
 -- Owner (823) ב, word for word: "מייל רק על ליד חדש, אזכור ומשימה שהוקצתה; מתג לכל סוג בהגדרות ההתראות, כבוי כברירת מחדל,
 -- שעות שקט חלות, לא בסשן תמיכה." One new OPS-04 job kind, notify.email, under answer (55)'s conditions (hard rule 5: ids
@@ -9,7 +9,7 @@
 --   per business, on the person's own settings row (the row of the daily summary and EML-04's switch; client insert/update
 --   grants, its policies: own row, a plain membership, never a support session). Only 'lead_new', 'mention' and 'assigned'
 --   (= app.notify_email_kinds(); 'assigned' is emailed only for a task: "משימה שהוקצתה").
--- * app.job_kinds() (021548's list) gains 'notify.email'; app.job_payload_ok() (021559's body, one more branch) takes exactly
+-- * app.job_kinds() (021616's list) gains 'notify.email'; app.job_payload_ok() (021616's body, one more branch) takes exactly
 --   {notification_id, user_id}. Never an address, a name or a text in the queue.
 -- * app.notify_email_sends (RLS on, no grants): one row per notification (FK cascade, so a purged notification takes its row),
 --   with its business, person, kind, job and when the composer answered.
@@ -19,13 +19,13 @@
 --   the session is not a support session of the business; the business is open (not deleted, closed or waiting for deletion);
 --   the person is an active member whose switch for that kind is on; and the caps (app.notify_email_limits: 10 a person an
 --   hour, 50 a person in 24 hours across businesses, 500 a business in 24 hours; a transaction may only lower them; soft: two
---   transactions at the same moment may pass one by one). Quiet hours (owner: "שעות שקט חלות", for every kind, lead_new
---   included): during the person's window, in the business's zone, the job is queued for the window's end
---   (app.quiet_hours_end). A muted kind never reaches this trigger (its row is dropped before insert). Its own exception
+--   transactions at the same moment may pass one by one). Quiet hours (owner: "שעות שקט חלות"; (843) ב): during the person's
+--   window, in the business's zone, a mention or assigned-task email is queued for the window's end (app.quiet_hours_end);
+--   a kind the phone push never holds (app.quiet_hours_exempt_kinds(): lead_new) goes at once. A muted kind never reaches this trigger (its row is dropped before insert). Its own exception
 --   block: a failure warns and never fails the write that made the notification; 40P01/40001/55P03 are re-raised.
 -- * public.notify_email_compose(job, lease) (service_role, the live lease only): re-checks the queued row is this job's, the
 --   notification still exists for that person and is UNREAD (read in the bell = no email, 'read'), the business is open, the
---   person is still an active member, the switch is still on, the person is not inside quiet hours now ('quiet_hours'), the
+--   person is still an active member, the switch is still on, the person is not inside quiet hours now ('quiet_hours'; never for a kind of app.quiet_hours_exempt_kinds()), the
 --   record is live and the person still reads it (app.user_can_read_record and the PRM-03 view scope,
 --   app.user_role_scope_covers; deputies and SPD-01's offered leads are not judged here, so such a notice is refused
 --   'cannot_read', the safe side), and the sign-in address is plain (app.email_address_ok). It answers ONLY {to,
@@ -42,12 +42,12 @@ as $$ select array['message.send', 'import.run', 'export.run', 'digest.send', 'r
                    'payment_link.create', 'payment_link.refund', 'signup.send', 'billing.charge',
                    'documents.pull', 'documents.import', 'waitlist.send', 'billing.notice',
                    'computed.refresh', 'computed.number', 'webhook.deliver', 'ai.step', 'whatsapp.media',
-                   'ads.event', 'ads.spend', 'recurring.charge', 'email.forward', 'notify.email']::text[] $$;
+                   'ads.event', 'ads.spend', 'recurring.charge', 'email.forward', 'accountant.invite', 'notify.email']::text[] $$;
 revoke all on function app.job_kinds() from public, anon, authenticated;
 
 insert into app.job_kind_seen (kind) select k from unnest(app.job_kinds()) k on conflict (kind) do nothing;
 
--- the payload: 021559's body plus one branch, exactly {notification_id, user_id} for notify.email
+-- the payload: 021616's body plus one branch, exactly {notification_id, user_id} for notify.email
 CREATE OR REPLACE FUNCTION app.job_payload_ok(p_kind text, p_payload jsonb)
  RETURNS boolean
  LANGUAGE sql
@@ -431,6 +431,16 @@ AS $function$
              or (jsonb_typeof(p_payload -> 'forward_id') = 'string'
                  and (p_payload ->> 'forward_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')),
         false)
+    -- CHN-03 (owner (829) ב): the accountant grant and the owner who invited, nothing else
+    when p_kind = 'accountant.invite' then
+      coalesce(
+        coalesce((select bool_and(k in ('access_id', 'requested_by')) from jsonb_object_keys(p_payload) k), false)
+        and (select count(*) from jsonb_object_keys(p_payload)) = 2
+        and jsonb_typeof(p_payload -> 'access_id') = 'string'
+        and jsonb_typeof(p_payload -> 'requested_by') = 'string'
+        and (p_payload ->> 'access_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        and (p_payload ->> 'requested_by') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+        false)
     -- USR-02, owner (823) ב: one notification (its id) and the person it is emailed to, nothing else
     when p_kind = 'notify.email' then
       coalesce(
@@ -569,8 +579,10 @@ begin
     if not found then
       return null;
     end if;
-    -- quiet hours: the email waits for the window's end
-    v_at := coalesce(app.notify_email_quiet_end(new.user_id, new.organization_id, now()), now());
+    -- quiet hours (owner (843) ב): the email waits for the window's end, except the urgent kinds the phone push never holds
+    -- either (app.quiet_hours_exempt_kinds(): lead_new goes at once), so the two stay in step
+    v_at := case when new.type = any (app.quiet_hours_exempt_kinds()) then now()
+                 else coalesce(app.notify_email_quiet_end(new.user_id, new.organization_id, now()), now()) end;
     v_job := app.enqueue_job(new.organization_id, 'notify.email',
                jsonb_build_object('notification_id', new.id::text, 'user_id', new.user_id::text), v_at);
     update app.notify_email_sends x set job_id = v_job where x.notification_id = new.id;
@@ -644,7 +656,9 @@ begin
                   where d.organization_id = v_org.id and d.user_id = v_user and v_n.type = any (d.notify_email_kinds)) then
     return jsonb_build_object('refused', 'switch_off');
   end if;
-  if app.notify_email_quiet_end(v_user, v_org.id, now()) is not null then
+  -- owner (843) ב: never refused for quiet hours when the kind is one the push does not hold (lead_new)
+  if not (v_n.type = any (app.quiet_hours_exempt_kinds()))
+     and app.notify_email_quiet_end(v_user, v_org.id, now()) is not null then
     return jsonb_build_object('refused', 'quiet_hours');
   end if;
   -- the record: live, of this business, and the person still reads it

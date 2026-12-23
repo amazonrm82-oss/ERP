@@ -129,8 +129,9 @@ const REVIEWED_MD5: Record<string, string> = {
   // SUB-06..08 (_recurring_auto_charge.sql, owner (780) א, was be94a639… of _ad_platforms.sql): 021522's body plus recurring.charge;
   // rechecked after the merge with main: every other kind unchanged
   // owner (783) א (_email_reply_to_ours.sql, was acbbbf23…): email.forward added, every other kind unchanged
-  // USR-02, owner (823) ב (_notification_emails.sql, was 00b78123…): notify.email added, every other kind unchanged
-  "app.job_kinds": "82be6f456270a4733d5e9be00b89d390",
+  // CHN-03 (_accountant_access.sql, owner (829) ב, was 00b78123…): accountant.invite added, every other kind unchanged
+  // USR-02, owner (823) ב (_notification_emails.sql, was 9dffbd2d…): notify.email added, every other kind unchanged
+  "app.job_kinds": "4be65e37dca6b0258990ae8b87ae1e61",
   // DOC-15 part 3 (_document_message_payload.sql, was 1ef8d4ac…): document_id added (a requested_document to a contact by email only, nothing else)
   // DOC-15 (owner (453) ב, was d3707195…): document_id also on an automatic SMS (channel sms without reply_to_user_id)
   // BIL-04 (_billing_job_kind.sql, was 68cb0bad…, settled at merge 23 November 2026): DOC-15's body plus the billing.charge branch only
@@ -150,9 +151,10 @@ const REVIEWED_MD5: Record<string, string> = {
   // for email.forward; rechecked by a diff of the bodies
   // owners (806) א, (807) ב (_email_forward_answers.sql, was 4120a62f…): 021548's body, the email.forward branch also takes
   // exactly {forward_id, user_id} (one of the two ids, never both); rechecked by a diff of the bodies
-  // USR-02, owner (823) ב (_notification_emails.sql, was 6c514791…): 021559's body plus one branch, exactly
+  // CHN-03 (_accountant_access.sql, owner (829) ב, was 6c514791…): 021559's body plus the accountant.invite branch, exactly {access_id, requested_by}
+  // USR-02, owner (823) ב (_notification_emails.sql, was 952548c6…): 021616's body plus one branch, exactly
   // {notification_id, user_id} for notify.email; rechecked by a diff of the bodies
-  "app.job_payload_ok": "22665c521cdd0f8052ecd7bce0549687",
+  "app.job_payload_ok": "8dc0387edbe072b99d00dedd06d66780",
   "app.merge_invoice_issue_requests": "1cd6caad6241cf0e7e225ae508862f6e",
   "public.invoice_credit_begin": "b078292f9cd4aac6ec416ee597fe0d7e",
   // delta review (was 89d27137…): refuses a request the provider issued; stamps credit_released_at / _by only

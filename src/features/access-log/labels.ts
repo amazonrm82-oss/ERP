@@ -37,6 +37,9 @@ const ACTION_LABELS: Record<string, string> = {
   person_erase: "מחיקת אדם מכל מקום (בקשת פרטיות)",
   retention: "נמחק לפי מדיניות השמירה",
   retention_purge: "מחיקה לפי מדיניות השמירה",
+  // CHN-03: the accountant's reads and exports (documents, payments, the ledger)
+  accountant_view: "צפייה כרואה חשבון",
+  accountant_export: "ייצוא כרואה חשבון",
 };
 
 // what an export or another entry was about, when it is not one of the four record types
@@ -51,6 +54,7 @@ const SUBJECT_LABELS: Record<string, string> = {
   quotes: "הצעות מחיר",
   documents: "מסמכים",
   payments: "תשלומים",
+  accountant_access: "מסמכים, תשלומים וכרטסת (רואה חשבון)",
 };
 
 export type AccessItem = {

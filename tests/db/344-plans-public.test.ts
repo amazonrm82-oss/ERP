@@ -72,7 +72,10 @@ afterAll(closePool);
 // EML-06, owner (810) ב (migration 20261006021561_email_tracking_plan.sql; 6fbf62b95313d64f4af668cd340a978a before, 021526's
 // body): 'email_tracking' added after 'email_inbound' (a built capability of PLAN_CAPABILITIES, basic and up); rechecked:
 // nothing else changed (no new field, table, argument or grant; the grants re-asserted: anon and authenticated only).
-const REVIEWED_BODY_MD5 = "22e600069170aa6098fc1770bbbdb16a";
+// CHN-03 (migration 20261006021616_accountant_access.sql; 22e600069170aa6098fc1770bbbdb16a before, 021561's body):
+// 'accountant_access' added after 'record_sharing' (a built capability of PLAN_CAPABILITIES, basic and up); rechecked:
+// nothing else changed (no new field, table, argument or grant; the grants re-asserted: anon and authenticated only).
+const REVIEWED_BODY_MD5 = "12e970e9a99657a61d48e7754e9a5899";
 
 type PublicPlan = Record<string, unknown> & { key: string; availability: string; limits: Record<string, unknown>; features: string[] };
 
