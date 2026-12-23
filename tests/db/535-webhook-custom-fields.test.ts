@@ -70,6 +70,10 @@ describe("webhook custom fields (CAP-13, 819)", () => {
     await field(org, "health", "מצב בריאות\u00a0", "text", { privacy: "sensitive" });
     await field(org, "useragent", "דפדפן", "text");
     await field(org, "ua_label", "useragent", "text");
+    // second delta review: a switched-off field replaced by an active one of the same label; Greek and fullwidth names
+    await field(org, "fee_old", "דמי טיפול", "number", { active: false });
+    await field(org, "fee", "דמי טיפול", "number");
+    await field(org, "greek_secret", "Διάγνωση", "text", { privacy: "sensitive" });
     // another business's field: never reached through this business's webhook
     await field(otherOrg, "color", "צבע", "text");
     await asUser(owner.id, async (q) => {
@@ -198,6 +202,10 @@ describe("webhook custom fields (CAP-13, 819)", () => {
       "מצב בריאות": "ערך-רגיש-12",
       "מצב\u00a0 בריאות\u200f": "ערך-רגיש-13",
       "אַבְחָנָה": "ערך-רגיש-14",
+      // second delta review
+      "Διάγνωση:": "ערך-רגיש-15",
+      "ｄｉａｇｎｏｓｉｓ": "ערך-רגיש-16",
+      "ΔΙΆΓΝΩΣΗ": "ערך-רגיש-17",
     };
     const first = await submit(webhook.token, { full_name: "חן", phone: "050-7000010", custom: values });
     expect(first.status).toBe("accepted");
@@ -207,6 +215,19 @@ describe("webhook custom fields (CAP-13, 819)", () => {
     const repeat = await submit(webhook.token, { phone: "050-7000010", custom: values });
     expect(repeat.status).toBe("duplicate");
     for (const value of Object.values(values)) expect(Number(await leaks(value)), value).toBe(0);
+  });
+
+  it("a switched-off field never stops its active replacement; a switched-off sensitive one still blocks (second delta review)", async () => {
+    const result = await submit(webhook.token, { phone: "050-7000013", custom: { "דמי טיפול": "120", fee_old: "5" } });
+    const lead = await leadOf(result.lead_id!);
+    expect(lead.custom_fields).toEqual({ fee: 120 });
+    // the switched-off field by its own key: the name only
+    expect(lead.message).toContain("fee_old (שדה שלא נקלט מ-webhook)");
+    expect(String(lead.message)).not.toContain("fee_old: 5");
+    // "סוד ישן" is switched off and sensitive: blocked although nothing active takes it
+    const blocked = await submit(webhook.token, { phone: "050-7000014", custom: { "סוד ישן": "ערך-רגיש-18" } });
+    expect((await leadOf(blocked.lead_id!)).message).toContain("סוד ישן (שדה שלא נקלט מ-webhook)");
+    expect(Number(await leaks("ערך-רגיש-18"))).toBe(0);
   });
 
   it("a technical name is dropped quietly also when it clashes between fields (delta review)", async () => {

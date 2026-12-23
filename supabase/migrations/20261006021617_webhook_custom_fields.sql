@@ -15,7 +15,9 @@
 --   shows (FORM_NEVER_TYPES: user, rich_text, duration, status, record_link, file, formula, rollup, autonumber). When a
 --   name MAY mean such a field (any of its candidates by key, prefixed key or label, over all the business's lead
 --   fields), only the name is listed, never the value (owner (837) א; review), also when it clashes with another field
---   or is a near-miss spelling of one (app.intake_webhook_fold: letters and digits only, so "cf: key", "label *").
+--   or is a near-miss spelling of one (app.intake_webhook_fold: NFKC, marks dropped, letters and digits only, so
+--   "cf: key", "label *", fullwidth). A sensitive field or a never-taken type blocks whether active or not; a
+--   switched-off field of an allowed type blocks only when no active field takes the name (its replacement still does).
 -- * A name no field answers to, or a value the field refuses, never fails the lead: it is listed, with its value, in
 --   the lead's message under "שדות שלא נקלטו:" (20 lines, at most 3,000 characters; the sender's own message is cut
 --   first, so the note keeps its room within 5,000). Technical fields senders add (form id or name, referrer, page
@@ -150,13 +152,20 @@ $$;
 
 revoke all on function app.intake_webhook_note_text(text, integer) from public, anon, authenticated, service_role;
 
--- A name folded for the blocked-field test: lower case, letters (Latin, Hebrew, Arabic, Cyrillic) and digits only, so
--- spaces, no-break spaces, direction marks, niqqud, ":" / "*" / "-" / "." are all dropped (review)
+-- A name folded for the blocked-field test (review): NFKC (fullwidth and compatibility forms), lower case, NFD with the
+-- combining marks of Latin, Greek, Hebrew (niqqud) and Arabic dropped, then every character that is not a letter or a
+-- digit dropped ([:alnum:], Unicode-aware under a UTF-8 ctype such as C.UTF-8 or en_US.UTF-8), so spaces, no-break
+-- spaces, direction marks, ":" / "*" / "-" / "." all go. Under a plain "C" ctype only ASCII would stay; the empty-fold
+-- rule in app.intake_webhook_custom then still lists the name only.
 create or replace function app.intake_webhook_fold(p_text text) returns text
 language sql immutable
 set search_path = ''
 as $$
-  select regexp_replace(lower(coalesce(p_text, '')), '[^a-z0-9א-תء-يа-яёА-ЯЁ]', '', 'g')
+  select regexp_replace(
+           regexp_replace(normalize(lower(normalize(coalesce(p_text, ''), NFKC)), NFD),
+                          '[' || chr(768) || '-' || chr(879) || chr(1425) || '-' || chr(1479)
+                              || chr(1611) || '-' || chr(1631) || chr(1648) || ']', '', 'g'),
+           '[^[:alnum:]]', '', 'g')
 $$;
 
 revoke all on function app.intake_webhook_fold(text) from public, anon, authenticated, service_role;
@@ -180,8 +189,13 @@ declare
   v_nfold text;
   v_prefixed text;
   v_candidates integer;
-  v_blocked integer;
   v_key_hits integer;
+  -- folded key, 'cf'||key and label of the fields a value is never taken for, active or not (sensitive, never-taken
+  -- type), and of the switched-off fields of an allowed type (they block only when no active field takes the name)
+  v_hard text[];
+  v_soft text[];
+  v_hard_empty boolean;
+  v_soft_empty boolean;
 begin
   custom := '{}'::jsonb;
   note := null;
@@ -190,6 +204,24 @@ begin
   end if;
   select o.timezone into v_zone from public.organizations o where o.id = p_org;
 
+  -- the business's blocked fields, folded once per call
+  select coalesce(array_agg(f.v) filter (where f.hard), '{}'), coalesce(array_agg(f.v) filter (where not f.hard), '{}'),
+         coalesce(bool_or(f.hard and f.label_empty), false), coalesce(bool_or(not f.hard and f.label_empty), false)
+    into v_hard, v_soft, v_hard_empty, v_soft_empty
+    from (select (coalesce(d.privacy_class = 'sensitive', false)
+                  or d.field_type in ('user', 'rich_text', 'duration', 'status', 'record_link', 'file',
+                                      'formula', 'rollup', 'autonumber')) as hard,
+                 app.intake_webhook_fold(d.label) = '' as label_empty,
+                 x.v
+            from public.field_definitions d
+           cross join lateral unnest(array[app.intake_webhook_fold(d.key), app.intake_webhook_fold('cf' || d.key),
+                                           app.intake_webhook_fold(d.label)]) x(v)
+           where d.organization_id = p_org and d.object_type = 'lead'
+             and (d.privacy_class = 'sensitive' or not d.is_active
+                  or d.field_type in ('user', 'rich_text', 'duration', 'status', 'record_link', 'file',
+                                      'formula', 'rollup', 'autonumber'))
+             and x.v <> '') f;
+
   for v_entry in select e.key, e.value from jsonb_each(p_inputs) e order by e.key loop
     v_seen := v_seen + 1;
     exit when v_seen > 60;
@@ -197,33 +229,11 @@ begin
     continue when v_name = '';
     v_lower := lower(v_name);
     v_prefixed := case when v_lower ~ '^cf[:_][a-z][a-z0-9_]{0,39}$' then substr(v_lower, 4) end;
-    -- every lead field the name may mean, over ALL the business's lead fields (switched off included): by the
-    -- prefixed key, the bare key (owner (838) ב) or the label, case folded
-    select count(*),
-           count(*) filter (where d.privacy_class = 'sensitive' or not d.is_active
-                              or d.field_type in ('user', 'rich_text', 'duration', 'status', 'record_link', 'file',
-                                                  'formula', 'rollup', 'autonumber')),
-           count(*) filter (where d.key = v_lower)
-      into v_candidates, v_blocked, v_key_hits
-      from public.field_definitions d
-     where d.organization_id = p_org and d.object_type = 'lead'
-       and (d.key = v_lower or d.key = v_prefixed or lower(btrim(d.label)) = v_lower);
-
-    -- a name that may mean a sensitive field, a type never taken or a switched-off field: the name only, never the
-    -- value (owner (837) א, review): also when it clashes with another field, and also for a near-miss spelling
-    -- (folded to letters and digits: "cf: key", "cf-key", "label *", "label:", spaces, marks, niqqud)
     v_nfold := app.intake_webhook_fold(v_name);
-    if v_blocked = 0 and v_nfold <> '' and exists (
-         select 1 from public.field_definitions d
-          where d.organization_id = p_org and d.object_type = 'lead'
-            and (d.privacy_class = 'sensitive' or not d.is_active
-                 or d.field_type in ('user', 'rich_text', 'duration', 'status', 'record_link', 'file',
-                                     'formula', 'rollup', 'autonumber'))
-            and v_nfold in (app.intake_webhook_fold(d.key), app.intake_webhook_fold('cf' || d.key),
-                            app.intake_webhook_fold(d.label))) then
-      v_blocked := 1;
-    end if;
-    if v_blocked > 0 then
+    -- a name that may mean a sensitive field or a type never taken, active or not: the name only, never the value
+    -- (owner (837) א, review): matched exactly or as a near-miss spelling ("cf: key", "cf-key", "label *", "label:",
+    -- spaces, marks, niqqud, fullwidth); a name that folds to nothing while such a field's label also does: the same
+    if (v_nfold <> '' and v_nfold = any (v_hard)) or (v_nfold = '' and v_hard_empty) then
       if cardinality(v_lines) < 20 then
         v_lines := v_lines || (v_name || ' (שדה שלא נקלט מ-webhook)');
       else
@@ -232,14 +242,22 @@ begin
       continue;
     end if;
 
+    -- the active fields that may take it: by the prefixed key, the bare key (owner (838) ב) or the label, case folded
+    select count(*), count(*) filter (where d.key = v_lower)
+      into v_candidates, v_key_hits
+      from public.field_definitions d
+     where d.organization_id = p_org and d.object_type = 'lead' and d.is_active
+       and (d.key = v_lower or d.key = v_prefixed or lower(btrim(d.label)) = v_lower);
+
     select d.key into v_def from public.field_definitions d where false;
     if v_prefixed is not null and exists (select 1 from public.field_definitions d
-                                           where d.organization_id = p_org and d.object_type = 'lead' and d.key = v_prefixed) then
+                                           where d.organization_id = p_org and d.object_type = 'lead' and d.is_active
+                                             and d.key = v_prefixed) then
       select d.key, d.label, d.field_type, d.options, d.privacy_class into v_def
         from public.field_definitions d
        where d.organization_id = p_org and d.object_type = 'lead' and d.key = v_prefixed;
     elsif v_key_hits > 0 then
-      -- owner (838) ב: a bare key matches only while no other field has that key or label
+      -- owner (838) ב: a bare key matches only while no other active field has that key or label
       if v_candidates = 1 then
         select d.key, d.label, d.field_type, d.options, d.privacy_class into v_def
           from public.field_definitions d
@@ -248,9 +266,20 @@ begin
     elsif v_candidates > 0 then
       select d.key, d.label, d.field_type, d.options, d.privacy_class into v_def
         from public.field_definitions d
-       where d.organization_id = p_org and d.object_type = 'lead' and lower(btrim(d.label)) = v_lower
+       where d.organization_id = p_org and d.object_type = 'lead' and d.is_active and lower(btrim(d.label)) = v_lower
        order by d.created_at, d.id
        limit 1;
+    end if;
+
+    -- a switched-off field of an allowed type: the name only, but only when no active field takes the name (review:
+    -- a switched-off "תקציב" never stops its active replacement)
+    if v_def.key is null and ((v_nfold <> '' and v_nfold = any (v_soft)) or (v_nfold = '' and v_soft_empty)) then
+      if cardinality(v_lines) < 20 then
+        v_lines := v_lines || (v_name || ' (שדה שלא נקלט מ-webhook)');
+      else
+        v_more := v_more + 1;
+      end if;
+      continue;
     end if;
 
     if v_def.key is null then
