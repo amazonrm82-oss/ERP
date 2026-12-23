@@ -217,6 +217,29 @@ describe("a conversion judges the lead's waiting messages (RVW-224)", () => {
     expect(await job(running2)).toMatchObject({ status: "running", payload: { contact_id: contact2 } });
   });
 
+  it("a job bound to something that stays on the lead stays on the lead; a meeting reminder moves (review)", async () => {
+    const lead = await insertLead(member.id, org, { full_name: "ליד קבצים", email: "files@cust.example", phone: `+${phone()}`, owner_id: member.id });
+    const fake = "00000000-0000-4000-8000-0000000000aa";
+    const withFiles = await enqueue({ channel: "email", message_type: "requested_document", template_id: emailTpl, lead_id: lead, reply_to_user_id: member.id, file_ids: [fake] });
+    const noFiles = await enqueue({ channel: "email", message_type: "requested_document", template_id: emailTpl, lead_id: lead, reply_to_user_id: member.id });
+    const signature = await enqueue({ channel: "sms", message_type: "requested_document", lead_id: lead, signature_document_id: fake });
+    const meeting = await enqueue({ channel: "sms", message_type: "meeting_reminder", lead_id: lead, meeting_id: fake, event_at: new Date(Date.now() + 86400000).toISOString() });
+    const contact = await convert(lead);
+    expect(await job(withFiles)).toMatchObject({ status: "queued", payload: { lead_id: lead, file_ids: [fake] } });
+    expect(await job(signature)).toMatchObject({ status: "queued", payload: { lead_id: lead, signature_document_id: fake } });
+    expect((await job(noFiles)).payload).toMatchObject({ contact_id: contact });
+    expect((await job(meeting)).payload).toMatchObject({ contact_id: contact, meeting_id: fake });
+    expect(await notices(contact)).toEqual([]);
+  });
+
+  it("the trigger fires only when the conversion starts or names another contact", async () => {
+    const def = await asAdmin(async (q) =>
+      (await q<{ d: string }>("select pg_get_triggerdef(t.oid) as d from pg_trigger t where t.tgname = 'leads_waiting_messages_convert'")).rows[0].d,
+    );
+    expect(def).toContain("old.converted_at IS NULL");
+    expect(def).toContain("old.converted_contact_id IS DISTINCT FROM new.converted_contact_id");
+  });
+
   it("the trigger function has no grants and reads only the lead's business", async () => {
     const fn = await asAdmin(async (q) => (await q<{ d: string }>("select pg_get_functiondef('app.convert_waiting_messages()'::regprocedure) as d")).rows[0].d);
     expect(fn).toContain("skip locked");

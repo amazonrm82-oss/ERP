@@ -21,6 +21,10 @@
 --     row's sender) gets ONE `system` notice per conversion "ההודעה לא נשלחה: הרשומה הומרה" / "N הודעות לא נשלחו: הרשומה
 --     הומרה", body "אפשר לשלוח שוב מהרשומה החדשה.", linking to the contact; a sender who is no longer an active member hands
 --     it to the active owners and admins. An automation's, a button press's or a server chooser's message tells nobody.
+--   * A job bound to something that stays on the lead is left on the lead and sent and recorded there as before: a card email
+--     with record files (`file_ids`: the composer matches them to the payload's record and files do not follow a conversion)
+--     and a job of the lead's signature document (`signature_document_id`). A meeting reminder, a review request and an
+--     instant reply follow the record (their meeting, request and submission are judged against the contact after the move).
 --   * A running job (a worker's live lease) is never cancelled (it may be at the provider): with an equal address its payload
 --     moves (021598's rule: the record row is then written on the contact), otherwise it is left as is. A job row a worker holds
 --     right now is skipped (`for update skip locked`; the composer then judges it). An ended job's WhatsApp send row moves too,
@@ -68,6 +72,14 @@ begin
     -- take the job row; one a worker holds right now is left alone (its composer judges it)
     perform 1 from app.jobs j where j.id = v_row.id and j.status = v_row.status for update skip locked;
     if not found then
+      continue;
+    end if;
+    -- bound to something that stays on the lead: left on the lead, sent and recorded there as before (review): a card
+    -- email's record files (the composer matches them to the payload's record; files do not follow a conversion, it would end
+    -- attachment_changed) and the lead's own signature document (document_changed). A meeting reminder, a review request and
+    -- an instant reply follow the record (convert_lead moves meetings, leads_review_requests_convert the requests) and move.
+    if (jsonb_typeof(v_row.payload -> 'file_ids') = 'array' and jsonb_array_length(v_row.payload -> 'file_ids') > 0)
+       or v_row.payload ? 'signature_document_id' then
       continue;
     end if;
     v_channel := v_row.payload ->> 'channel';
@@ -157,5 +169,6 @@ revoke all on function app.convert_waiting_messages() from public, anon, authent
 create or replace trigger leads_waiting_messages_convert
   after update of converted_at, converted_contact_id on public.leads
   for each row
-  when (new.converted_at is not null and new.converted_contact_id is not null)
+  when (new.converted_at is not null and new.converted_contact_id is not null
+        and (old.converted_at is null or old.converted_contact_id is distinct from new.converted_contact_id))
   execute function app.convert_waiting_messages();
