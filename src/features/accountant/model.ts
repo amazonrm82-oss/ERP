@@ -217,3 +217,11 @@ export const GRANT_REASON_LABELS: Record<string, string> = {
   declined: "ההזמנה נדחתה",
   expired: "ההזמנה פגה",
 };
+
+/** Review: an export never goes out cut short; the list hit its cap (`more`) or the ledger its 500 lines (`truncated`). */
+export const EXPORT_CUT_SHORT_TEXT = "יש בתקופה הזאת יותר שורות ממה שאפשר לייצא בקובץ אחד, והקובץ היה יוצא חלקי. קצרו את טווח התאריכים ונסו שוב.";
+
+export function exportCutShort(answer: { more?: boolean; truncated?: boolean }): string | null {
+  return answer.more === true || answer.truncated === true ? EXPORT_CUT_SHORT_TEXT : null;
+}
+

@@ -222,6 +222,9 @@ create table if not exists public.accountant_access (
   invited_at        timestamptz not null default now(),
   invite_expires_at timestamptz not null default now() + interval '14 days',
   accepted_at       timestamptz,
+  -- review: the account that accepted, as it was then (its sign-in email and name), so the owner sees who holds the grant
+  accepted_email    text,
+  accepted_name     text,
   revoked_at        timestamptz,
   revoked_by        uuid references auth.users (id) on delete set null,
   revoked_reason    text,
@@ -275,7 +278,8 @@ begin
                   is not distinct from (old.id, old.organization_id, old.email, old.invited_at, old.invite_expires_at, old.created_at)) then
     raise exception 'a grant''s identity never changes' using errcode = 'P0001', hint = 'accountant:fixed';
   end if;
-  if old.accepted_at is not null and (new.accepted_at, new.user_id) is distinct from (old.accepted_at, old.user_id) then
+  if old.accepted_at is not null
+     and (new.accepted_at, new.user_id, new.accepted_email, new.accepted_name) is distinct from (old.accepted_at, old.user_id, old.accepted_email, old.accepted_name) then
     raise exception 'an acceptance is final' using errcode = 'P0001', hint = 'accountant:fixed';
   end if;
   if old.revoked_at is not null and (new.revoked_at, new.revoked_reason) is distinct from (old.revoked_at, old.revoked_reason) then
@@ -310,6 +314,11 @@ begin
   end if;
   if v_email = (select lower(u.email) from auth.users u where u.id = auth.uid()) then
     raise exception 'the owner is not the accountant' using errcode = 'P0001', hint = 'accountant:self';
+  end if;
+  -- review: an active member of the business (any role) is not invited as its accountant, as accept_invitation refuses a member
+  if exists (select 1 from public.memberships m join auth.users u on u.id = m.user_id
+              where m.organization_id = p_org and m.status = 'active' and lower(u.email) = v_email) then
+    raise exception 'an active member is not the accountant' using errcode = 'P0001', hint = 'accountant:member';
   end if;
   perform pg_advisory_xact_lock(hashtextextended('accountant_access:' || p_org::text, 0));
   -- an invitation nobody accepted in time ends, so a new one can be made
@@ -373,7 +382,8 @@ begin
   if v_uid is null then
     return jsonb_build_object('invitations', '[]'::jsonb, 'businesses', '[]'::jsonb);
   end if;
-  select lower(u.email) into v_email from auth.users u where u.id = v_uid;
+  -- review: only a confirmed sign-in address sees invitations to it
+  select lower(u.email) into v_email from auth.users u where u.id = v_uid and u.email_confirmed_at is not null;
   return jsonb_build_object(
     'invitations', coalesce((
       select jsonb_agg(jsonb_build_object('id', a.id, 'organization_id', a.organization_id, 'name', o.name,
@@ -414,7 +424,8 @@ begin
   if v_uid is null then
     raise exception 'not authenticated' using errcode = '28000';
   end if;
-  select lower(u.email) into v_email from auth.users u where u.id = v_uid;
+  -- review: only a confirmed sign-in address answers an invitation to it
+  select lower(u.email) into v_email from auth.users u where u.id = v_uid and u.email_confirmed_at is not null;
   select * into v_row from public.accountant_access a where a.id = p_id for update;
   if not found or v_email is null or v_row.email is distinct from v_email or v_row.revoked_at is not null
      or v_row.accepted_at is not null or v_row.invite_expires_at <= now() then
@@ -434,7 +445,11 @@ begin
   if not coalesce(app.org_has_feature(v_row.organization_id, 'accountant_access'), false) then
     raise exception 'the accountant''s account is not in the plan' using errcode = 'P0001', hint = 'feature:accountant_access';
   end if;
-  update public.accountant_access a set user_id = v_uid, accepted_at = now() where a.id = p_id;
+  update public.accountant_access a
+     set user_id = v_uid, accepted_at = now(), accepted_email = v_email,
+         accepted_name = (select left(coalesce(nullif(btrim(pr.full_name), ''), nullif(btrim(u.raw_user_meta_data ->> 'full_name'), '')), 120)
+                            from auth.users u left join public.profiles pr on pr.id = u.id where u.id = v_uid)
+   where a.id = p_id;
   return v_row.organization_id;
 end;
 $$;
@@ -743,20 +758,27 @@ begin
     union
     select distinct 'contact'::text, x.contact_id from resolved x where x.company_id is null and x.contact_id is not null
   ),
-  named as (
-    select c.kind, c.id, app.accountant_customer(p_org, case when c.kind = 'contact' then c.id end, null,
-                                                case when c.kind = 'company' then c.id end) as customer
-      from customers c
-  ),
+  -- review: rank by the name accountant_customer gives (joined, not built per customer), then build only the first 2,000
   ranked as (
-    select n.*, row_number() over (order by lower(coalesce(n.customer ->> 'name', '')), n.id) as rn from named n
-     where n.customer is not null
+    select c.kind, c.id, row_number() over (order by lower(coalesce(n.name, '')), c.id) as rn
+      from customers c
+      left join public.companies co on c.kind = 'company' and co.organization_id = p_org and co.id = c.id
+      left join public.contacts ct on c.kind = 'contact' and ct.organization_id = p_org and ct.id = c.id
+      cross join lateral (select case when c.kind = 'company' then coalesce(nullif(btrim(co.billing_name), ''), co.name)
+                                      else coalesce(nullif(btrim(ct.billing_name), ''), ct.full_name) end as name,
+                                 coalesce(co.id, ct.id) is not null as found) n
+     where n.found
+  ),
+  named as (
+    select r.kind, r.id, r.rn, app.accountant_customer(p_org, case when r.kind = 'contact' then r.id end, null,
+                                                       case when r.kind = 'company' then r.id end) as customer
+      from ranked r
+     where r.rn <= 2000
   )
-  select coalesce(jsonb_agg(jsonb_build_object('kind', r.kind, 'id', r.id, 'name', r.customer ->> 'name', 'tax_id', r.customer ->> 'tax_id')
-                            order by r.rn) filter (where r.rn <= 2000), '[]'::jsonb),
-         coalesce(bool_or(r.rn > 2000), false)
-    into v_out, v_more
-    from ranked r;
+  select coalesce((select jsonb_agg(jsonb_build_object('kind', n.kind, 'id', n.id, 'name', n.customer ->> 'name', 'tax_id', n.customer ->> 'tax_id')
+                                    order by n.rn) from named n), '[]'::jsonb),
+         exists (select 1 from ranked r where r.rn > 2000)
+    into v_out, v_more;
   perform app.accountant_log(p_org, (v_gate ->> 'grant_id')::uuid, false, jsonb_build_object('list', 'customers', 'rows', jsonb_array_length(v_out)));
   return jsonb_build_object('allowed', true, 'more', v_more, 'customers', v_out);
 end;

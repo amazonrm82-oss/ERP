@@ -13,6 +13,7 @@ import {
   amountCell,
   DOCUMENT_EXPORT_HEADER,
   documentExportRow,
+  exportCutShort,
   ledgerRefusal,
   PAYMENT_EXPORT_HEADER,
   paymentExportRow,
@@ -58,11 +59,15 @@ export async function exportAccountantList(request: Request, orgId: string): Pro
   if (kind === "documents") {
     const answer = await getAccountantDocuments(orgId, period, { limit: EXPORT_LIMIT, exported: true });
     if (!answer.allowed) return text(ACCOUNTANT_REASON_TEXT[answer.reason], 403);
+    const cut = exportCutShort(answer);
+    if (cut) return text(cut, 422);
     return fileResponse("documents", "מסמכים", DOCUMENT_EXPORT_HEADER, answer.documents.map(documentExportRow), format);
   }
   if (kind === "payments") {
     const answer = await getAccountantPayments(orgId, period, { limit: EXPORT_LIMIT, exported: true });
     if (!answer.allowed) return text(ACCOUNTANT_REASON_TEXT[answer.reason], 403);
+    const cut = exportCutShort(answer);
+    if (cut) return text(cut, 422);
     return fileResponse("payments", "תשלומים", PAYMENT_EXPORT_HEADER, answer.payments.map(paymentExportRow), format);
   }
   if (kind === "ledger") {
@@ -73,6 +78,8 @@ export async function exportAccountantList(request: Request, orgId: string): Pro
     if (refusal) return text("reason" in refusal ? ACCOUNTANT_REASON_TEXT[refusal.reason] : "הלקוח לא נמצא.", "reason" in refusal ? 403 : 404);
     const ledger = parseLedger(raw);
     if (!ledger.allowed || ledger.partial) return text("לא הצלחנו להכין את הקובץ.", 500);
+    const cut = exportCutShort(ledger);
+    if (cut) return text(cut, 422);
     const rows = ledger.lines.map((line) => [line.date, lineTitle(line), lineNote(line) ?? "", amountCell(line.debit), amountCell(line.credit), amountCell(line.balance)]);
     return fileResponse("ledger", "כרטסת", LEDGER_HEADER, rows, format);
   }

@@ -88,6 +88,15 @@ export default async function AccountantSettingsPage({ params }: Props) {
                       {grant.revoked_at ? ` · הסתיים ב-${formatDate(grant.revoked_at)}` : ""}
                     </p>
                     {grant.accepted_at ? (
+                      <p className="text-sm text-ink">
+                        {"אושר בחשבון: "}
+                        {grant.accepted_name ? `${grant.accepted_name} · ` : ""}
+                        <span dir="ltr" className="break-all">
+                          {grant.accepted_email ?? grant.email}
+                        </span>
+                      </p>
+                    ) : null}
+                    {grant.accepted_at ? (
                       <p className="text-sm text-ink-soft">{grant.last_used_at ? `שימוש אחרון: ${formatDateTime(grant.last_used_at)}` : "לא נעשה שימוש"}</p>
                     ) : null}
                   </div>

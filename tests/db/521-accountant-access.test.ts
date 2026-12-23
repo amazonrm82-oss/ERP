@@ -84,6 +84,10 @@ describe("accountant's account (CHN-03)", () => {
     }
     expect((await pgError(asUser(owner.id, (q) => q("select public.accountant_access_invite($1, 'not-an-email')", [org])))).hint).toBe("accountant:email");
     expect((await pgError(asUser(owner.id, (q) => q("select public.accountant_access_invite($1, $2)", [org, owner.email])))).hint).toBe("accountant:self");
+    // an active member of the business (any role) is not its accountant
+    for (const u of [admin, member]) {
+      expect((await pgError(asUser(owner.id, (q) => q("select public.accountant_access_invite($1, $2)", [org, u.email])))).hint, u.email).toBe("accountant:member");
+    }
     // the free plan (no key) refuses
     await asAdmin((q) => q("update public.subscriptions set feature_overrides = feature_overrides || '{\"accountant_access\": false}' where organization_id = $1", [org]));
     expect((await pgError(asUser(owner.id, (q) => q("select public.accountant_access_invite($1, $2)", [org, accountant.email])))).hint).toBe("feature:accountant_access");
@@ -103,12 +107,23 @@ describe("accountant's account (CHN-03)", () => {
     const home = (u: U) => asUser(u.id, async (q) => (await one<{ r: { invitations: { id: string }[]; businesses: unknown[] } }>(q, "select public.accountant_home() as r")).r);
     expect((await home(accountant)).invitations.map((i) => i.id)).toEqual([grantId]);
     expect((await home(stranger)).invitations).toEqual([]);
+    // an account whose address is not confirmed neither sees nor answers the invitation
+    await asAdmin((q) => q("update auth.users set email_confirmed_at = null where id = $1", [accountant.id]));
+    expect((await home(accountant)).invitations).toEqual([]);
+    expect((await pgError(asMfaUser(accountant.id, (q) => q("select public.accountant_access_answer($1, true)", [grantId])))).hint).toBe("accountant:invitation");
+    expect((await pgError(asUser(accountant.id, (q) => q("select public.accountant_access_answer($1, false)", [grantId])))).hint).toBe("accountant:invitation");
+    await asAdmin((q) => q("update auth.users set email_confirmed_at = now() where id = $1", [accountant.id]));
     expect((await pgError(asMfaUser(stranger.id, (q) => q("select public.accountant_access_answer($1, true)", [grantId])))).hint).toBe("accountant:invitation");
     expect((await pgError(asUser(accountant.id, (q) => q("select public.accountant_access_answer($1, true)", [grantId])))).hint).toBe("accountant:mfa");
     // no grant yet: nothing
     expect(await docs(accountant)).toEqual({ allowed: false, reason: "none" });
     await asMfaUser(accountant.id, (q) => q("select public.accountant_access_answer($1, true)", [grantId]));
     expect((await home(accountant)).businesses).toHaveLength(1);
+    // the owner sees which account accepted
+    expect(await asUser(owner.id, async (q) => (await one<{ accepted_email: string; accepted_name: string }>(q, "select accepted_email, accepted_name from public.accountant_access where id = $1", [grantId])))).toEqual({
+      accepted_email: accountant.email,
+      accepted_name: "ac-accountant",
+    });
     // the accountant reads their own row; a member does not; owners and admins do
     expect(await asUser(accountant.id, (q) => count(q, "select 1 from public.accountant_access where organization_id = $1", [org]))).toBe(1);
     expect(await asUser(member.id, (q) => count(q, "select 1 from public.accountant_access where organization_id = $1", [org]))).toBe(0);
@@ -153,7 +168,11 @@ describe("accountant's account (CHN-03)", () => {
     }
     expect(detail).toMatchObject({ allowed: true, found: true, allocations: [{ amount: 6000 }] });
     expect(customers).toMatchObject({ allowed: true, more: false });
-    expect(((customers as { customers: Json[] }).customers).map((c) => c.id).sort()).toEqual([companyId, soloContactId].sort());
+    // the whole answer, in name order (the ranking reads joined names; each customer is built as accountant_customer gives it)
+    expect((customers as { customers: Json[] }).customers).toEqual([
+      { kind: "company", id: companyId, name: "חברה א", tax_id: "514123454" },
+      { kind: "contact", id: soloContactId, name: "חיוב א", tax_id: "000000018" },
+    ]);
     // four reads, four entries (documents, payments, the document, the customers), ids and counts only
     expect(await asAdmin((q) => count(q, "select 1 from public.audit_log where organization_id = $1 and action = 'accountant_view'", [org]))).toBe(before + 4);
     const entry = await asAdmin((q) => one<{ actor_id: string; changes: Json }>(q, "select actor_id, changes from public.audit_log where organization_id = $1 and action = 'accountant_view' and changes ->> 'list' = 'documents' order by id desc limit 1", [org]));

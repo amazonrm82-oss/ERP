@@ -33,7 +33,10 @@ create table auth.users (
   reauthentication_sent_at  timestamptz,
   -- an email change Supabase Auth has not finished (ADM-03 refuses to confirm while one is open)
   email_change              varchar(255),
-  email_change_sent_at      timestamptz
+  email_change_sent_at      timestamptz,
+  -- when Supabase Auth confirmed the address (CHN-03 reads it: an invitation to an email is answered only from a confirmed
+  -- one); the shim's users are confirmed unless a test clears it
+  email_confirmed_at        timestamptz default now()
 );
 
 -- the parts of Supabase Auth's own tables that the app reads

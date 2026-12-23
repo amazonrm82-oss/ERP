@@ -1546,6 +1546,9 @@ export type AccountantAccessRow = {
   invited_at: string;
   invite_expires_at: string;
   accepted_at: string | null;
+  // the account that accepted, as it was then (server only)
+  accepted_email: string | null;
+  accepted_name: string | null;
   revoked_at: string | null;
   revoked_by: string | null;
   revoked_reason: string | null;
