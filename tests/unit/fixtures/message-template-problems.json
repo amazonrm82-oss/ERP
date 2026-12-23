@@ -3813,5 +3813,93 @@
     "subject": null,
     "body": "נחזור רק. היומי ייקבע מחר",
     "problem": null
+  },
+  {
+    "note": "MSG-02 glue follow-up: an IPv4 address glued to a Hebrew word after it",
+    "channel": "sms",
+    "messageType": "collection",
+    "subject": null,
+    "body": "היכנסו ל 1.2.3.4שלום",
+    "problem": "external_link"
+  },
+  {
+    "note": "MSG-02 glue follow-up: an IPv4 address glued to a Hebrew word before it",
+    "channel": "sms",
+    "messageType": "collection",
+    "subject": null,
+    "body": "שלום1.2.3.4 תודה",
+    "problem": "external_link"
+  },
+  {
+    "note": "MSG-02 glue follow-up: an IPv4 address joined to Hebrew by a hyphen",
+    "channel": "sms",
+    "messageType": "collection",
+    "subject": null,
+    "body": "1.2.3.4-שלום",
+    "problem": "external_link"
+  },
+  {
+    "note": "MSG-02 glue follow-up: a Hebrew prefix glued to an IPv4 address",
+    "channel": "sms",
+    "messageType": "collection",
+    "subject": null,
+    "body": "שלמו ב1.2.3.4",
+    "problem": "external_link"
+  },
+  {
+    "note": "MSG-02 glue follow-up: an IPv4 address glued to an Arabic word",
+    "channel": "sms",
+    "messageType": "collection",
+    "subject": null,
+    "body": "1.2.3.4مرحبا",
+    "problem": "external_link"
+  },
+  {
+    "note": "MSG-02 glue follow-up: not an IPv4 (256) glued to Hebrew",
+    "channel": "sms",
+    "messageType": "collection",
+    "subject": null,
+    "body": "גרסה 1.2.3.256שלום",
+    "problem": null
+  },
+  {
+    "note": "MSG-02 glue follow-up: three numbers glued to Hebrew are no address",
+    "channel": "sms",
+    "messageType": "collection",
+    "subject": null,
+    "body": "גרסה 1.2.3שלום",
+    "problem": null
+  },
+  {
+    "note": "MSG-02 glue follow-up: a punycode ending glued to a Hebrew word",
+    "channel": "sms",
+    "messageType": "collection",
+    "subject": null,
+    "body": "evil.xn--p1aiשלום",
+    "problem": "external_link"
+  },
+  {
+    "note": "MSG-02 glue follow-up: a punycode ending joined to Hebrew by a hyphen",
+    "channel": "sms",
+    "messageType": "collection",
+    "subject": null,
+    "body": "evil.xn--p1ai-שלום",
+    "problem": "external_link"
+  },
+  {
+    "note": "MSG-02 glue follow-up: a punycode ending glued to an Arabic word",
+    "channel": "sms",
+    "messageType": "collection",
+    "subject": null,
+    "body": "evil.xn--p1aiمرحبا",
+    "problem": "external_link"
+  },
+  {
+    "note": "MSG-02 glue follow-up: an address on a punycode ending glued to Hebrew",
+    "channel": "sms",
+    "messageType": "collection",
+    "subject": null,
+    "body": "x@evil.xn--p1aiשלום",
+    "problem": "glued_address"
   }
 ]
