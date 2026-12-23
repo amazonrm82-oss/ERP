@@ -119,6 +119,11 @@ and build this CRM here instead. The old code is preserved on the branch
    session) and one for reading external ICS calendars (up to 3 per person, every 30 minutes, 365 days ahead, busy time only, the event name
    shown only to the calendar's owner, the URL encrypted per INT-02, https public addresses only by API-04's address rule, no redirects,
    size and time limits, never written back), both under answer (55)'s conditions.
+   Owner, 23 December 2026, answers (828) ב, (829) ב (approved, not built yet; each needs its own "In use" line once built, database
+   tests and an independent review): CHN-03's accountant downloads a document's attached file through a one-minute signed link our server
+   makes, after one `security definer` function granted to `service_role` only checks the live accountant grant (aal2) and answers only that
+   file's path, each download logged in `record_views` as `file`; and one OPS-04 job kind for the accountant invitation email (ids only,
+   a DRAFT service text, the caps of member invitation emails), under answer (55)'s conditions.
    Owner, 9 November 2026, answer (155) א (built, see "In use (IMP-04 …)"): two more OPS-04 job kinds, `import.run` and `export.run`
    (IMP-04), under answer (55)'s conditions: ids and codes only in the queue, the functions pinned by md5, an "In use" line here once
    built; the job writes with the rights of the user who ordered it (never as an admin), so every rule of the browser import holds;
