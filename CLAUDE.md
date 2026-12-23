@@ -119,11 +119,31 @@ and build this CRM here instead. The old code is preserved on the branch
    session) and one for reading external ICS calendars (up to 3 per person, every 30 minutes, 365 days ahead, busy time only, the event name
    shown only to the calendar's owner, the URL encrypted per INT-02, https public addresses only by API-04's address rule, no redirects,
    size and time limits, never written back), both under answer (55)'s conditions.
-   Owner, 23 December 2026, answers (828) ב, (829) ב (approved, not built yet; each needs its own "In use" line once built, database
+   Owner, 23 December 2026, answers (828) ב, (829) ב (built, see "In use (CHN-03 …)"; each needs its own "In use" line once built, database
    tests and an independent review): CHN-03's accountant downloads a document's attached file through a one-minute signed link our server
    makes, after one `security definer` function granted to `service_role` only checks the live accountant grant (aal2) and answers only that
    file's path, each download logged in `record_views` as `file`; and one OPS-04 job kind for the accountant invitation email (ids only,
    a DRAFT service text, the caps of member invitation emails), under answer (55)'s conditions.
+   In use (CHN-03, owner 26 November 2026 answer (529) ב and 23 December 2026 answers (828) ב, (829) ב, (830) ב, (831) א; migration
+   021616 (applied by the lead in statement-boundary parts and md5 checked 23 December 2026); an independent review and a delta
+   review): the accountant's account, plan key `accountant_access` (basic and up; `public.plans_public` lists it, test 344's pin). One
+   grant `public.accountant_access` per business (made only by the owner by sign-in email, 14 days to accept, accepted by that address
+   with an aal2 session, revoked by owners/admins or the accountant; no client writes); not a membership and no seat; nothing of the
+   business's RLS or access helpers changes. Every read is a narrow definer granted to authenticated (`accountant_home|documents|
+   document|payments|customers|ledger`) behind `app.accountant_gate` (live accepted grant, aal2, an open business, the plan and module
+   keys), answering accounting facts only (never a lead, a deal's details, a task, a note, a phone or an email), each list logged
+   `accountant_view` / `accountant_export` in the business's audit log; the ledger is BAL-01's full branch copied (test 521 compares).
+   (828) ב: the download of a document's attached file (`src/features/accountant/file-server.ts`, in the eslint allow-list) first gets
+   a one-time 60-second ticket with the person's own session (`public.accountant_file_ticket`, only its SHA-256 kept in
+   `app.accountant_file_tickets`, no grants), then with the service key calls only `public.accountant_file(ticket, user)` (service_role:
+   takes the ticket once, judges the grant and the file again, writes `record_views` kind `file` and one audit entry, answers only the
+   file's path, name, type and SHA-256), then a one-minute signed link (or the bytes after they match the SHA-256). (829) ב: OPS-04 job
+   kind `accountant.invite` (payload `{access_id, requested_by}` only; `app.job_kinds` and `app.job_payload_ok` last redefined there),
+   queued under the member invitation emails' caps (`app.invitation_email_limits`, counted in `app.invitation_email_sends`); the worker
+   calls with the service key only `public.accountant_invite_compose()` (service_role, the live lease: the grant still pending and not
+   expired, a writable business, the asker still its owner; answers the address, business name and expiry or `{refused}`) and sends a
+   fixed DRAFT text with a link to `/accountant`, no token. The advisor's findings on the new authenticated definers and the app table
+   are expected.
    Owner, 9 November 2026, answer (155) א (built, see "In use (IMP-04 …)"): two more OPS-04 job kinds, `import.run` and `export.run`
    (IMP-04), under answer (55)'s conditions: ids and codes only in the queue, the functions pinned by md5, an "In use" line here once
    built; the job writes with the rights of the user who ordered it (never as an admin), so every rule of the browser import holds;
@@ -1026,8 +1046,8 @@ and build this CRM here instead. The old code is preserved on the branch
    `public.record_email_queue` was last redefined in 021555. Test 501. The advisor's findings on the three app tables and on
    `email_tracking_of_person` and `record_email_cancel` are expected.
    In use (CAP-13 Google Ads lead forms, owner 23 December 2026, answers (818) א, (832) א+ג, (833) א, (834) ב; migrations 021609 and
-   021610 (validates the two checks), applied by the courier and md5 checked (31 functions) 23 December 2026, and 021611 (to be pasted by
-   hand by the owner: the purge); an independent review and two delta reviews): route `POST /api/google-ads/leads/<hook>`
+   021610 (validates the two checks), applied by the courier and md5 checked (31 functions) 23 December 2026, and 021611 (pasted by
+   hand by the owner, md5 checked 23 December 2026: the purge); an independent review and two delta reviews): route `POST /api/google-ads/leads/<hook>`
    (`src/features/google-ads-leads/webhook-server.ts`, exact public pattern in proxy.ts, OPS-02 list, in the eslint allow-list) answers
    503 before reading anything until `GOOGLE_ADS_LEADS_ENABLED=on` (read only by `enabled.ts`, server-only), then calls only
    `public.google_lead_key(hook)` (a read: the connection's ids and the key's INT-02 envelope; an unknown hook = 404, never counted),

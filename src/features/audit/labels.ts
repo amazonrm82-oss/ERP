@@ -79,6 +79,8 @@ export const ENTITY_LABELS: Record<string, string> = {
   record_shares: "שיתוף רשומה",
   // MSG-07
   conversation_states: "שיחה",
+  // CHN-03
+  accountant_access: "חשבון רואה חשבון",
   // API-01
   api_keys: "מפתח API",
   webhooks: "Webhook",
@@ -227,6 +229,9 @@ export const ACTION_LABELS: Record<string, string> = {
   // owner (594) ג: a lead's company with a price list set by the public form or an import (021424)
   company_price_list: "שיוך לחברה עם מחירון (מטופס או מייבוא)",
   export: "ייצוא",
+  // CHN-03: the accountant read a list, or exported one
+  accountant_view: "צפייה של רואה החשבון",
+  accountant_export: "ייצוא של רואה החשבון",
   // PRV-02: everything about one person, in one file
   person_export: "ייצוא כל המידע על האדם",
   // CNS-05: the importer's declaration of where a file's marketing consents came from

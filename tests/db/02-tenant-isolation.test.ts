@@ -316,6 +316,8 @@ describe("tenant isolation", () => {
       await q("insert into public.record_shares (organization_id, lead_id, user_id, level) values ($1, $2, $3, 'view')", [orgA, ids.leadA, helper.id]);
       // API-01: a key of A's owner (the superuser writes; people make keys only through api_key_create)
       await q("insert into public.api_keys (organization_id, user_id, name, key_prefix, objects) values ($1, $2, 'מפתח של א', 'mxz_live_AAAA', '{lead}')", [orgA, a.id]);
+      // CHN-03: A's accountant invitation (the superuser writes; people only through accountant_access_*)
+      await q("insert into public.accountant_access (organization_id, email, invited_by) values ($1, 'accountant-a@example.test', $2)", [orgA, a.id]);
       // API-04: a (switched-off) webhook of A and one delivery line (the superuser writes; people only through webhook_*)
       ids.webhookA = (await q<{ id: string }>("insert into public.webhooks (organization_id, name, url, events, is_active, disabled_at, disabled_reason, secret_hint) values ($1, 'יעד של א', 'https://hooks.example.co.il/a', '{lead.created}', false, now(), 'manual', 'whsec_AAAA') returning id", [orgA])).rows[0].id;
       await q("insert into public.webhook_deliveries (organization_id, webhook_id, event_type) values ($1, $2, 'webhook.test')", [orgA, ids.webhookA]);
@@ -663,6 +665,8 @@ describe("tenant isolation", () => {
     "record_shares",
     // API-01
     "api_keys",
+    // CHN-03
+    "accountant_access",
     // API-04
     "webhooks",
     "webhook_deliveries",
@@ -1002,6 +1006,8 @@ describe("tenant isolation", () => {
       pipeline_access: "level = level",
       record_shares: "level = level",
       api_keys: "name = name",
+      // CHN-03: no client write grant at all (the definers write): a permission error is the expected outcome
+      accountant_access: "email = email",
       // API-04: no client update grant at all (webhook_* write): a permission error is the expected outcome
       webhooks: "name = name",
       webhook_deliveries: "status = status",
@@ -1253,6 +1259,7 @@ describe("tenant isolation", () => {
       ["insert into public.pipeline_access (organization_id, pipeline_id, subject_kind, role, level) values ($1, $2, 'role', 'member', 'view')", [orgA, ids.pipelineA]],
       ["insert into public.record_shares (organization_id, lead_id, user_id, level) values ($1, $2, $3, 'view')", [orgA, ids.leadA, b.id]],
       ["insert into public.api_keys (organization_id, user_id, name, key_prefix, objects) values ($1, $2, 'x', 'mxz_live_BBBB', '{lead}')", [orgA, b.id]],
+      ["insert into public.accountant_access (organization_id, email) values ($1, 'x@example.test')", [orgA]],
       ["insert into public.webhooks (organization_id, name, url, events, secret_hint) values ($1, 'x', 'https://hooks.example.co.il/x', '{lead.created}', 'whsec_BBBB')", [orgA]],
       ["insert into public.webhook_deliveries (organization_id, webhook_id, event_type) values ($1, $2, 'webhook.test')", [orgA, ids.webhookA]],
       ["insert into public.approval_rules (organization_id, kind, threshold_bp, approver_kind) values ($1, 'quote_discount', 10, 'team_manager')", [orgA]],
@@ -1549,6 +1556,7 @@ describe("tenant isolation", () => {
       ["pipeline_access", "level = 'view'", "level = 'view'"],
       ["record_shares", "ends_on = '2999-01-01'", "ends_on = '2999-01-01'"],
       ["api_keys", "name = 'HACKED'", "name = 'HACKED'"],
+      ["accountant_access", "email = 'hacked@example.test'", "email = 'hacked@example.test'"],
       ["webhooks", "url = 'https://evil.example.co.il/x'", "url = 'https://evil.example.co.il/x'"],
       ["webhook_deliveries", "status = 'failed'", "status = 'failed'"],
       ["support_requests", "status = 'closed'", "status = 'closed'"],

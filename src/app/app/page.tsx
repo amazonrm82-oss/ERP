@@ -4,6 +4,8 @@ import { redirect } from "next/navigation";
 
 import { ForwardIcon } from "@/components/ui/icons";
 import { Wordmark } from "@/components/wordmark";
+import { accountantHomePath } from "@/features/accountant/paths";
+import { getAccountantHome } from "@/features/accountant/queries";
 import { SignOutButton } from "@/features/auth/components/sign-out-button";
 import { listMfaBlockedOrganizations, listMyOrganizations } from "@/features/onboarding/queries";
 import { requireAgreement } from "@/features/legal/queries";
@@ -24,16 +26,21 @@ export default async function RootPage() {
   await requireAgreement(paths.home);
   const organizations = await listMyOrganizations(user.id);
 
-  const [blocked, closed] = await Promise.all([listMfaBlockedOrganizations(), listClosedOrganizations()]);
+  const [blocked, closed, accountant] = await Promise.all([listMfaBlockedOrganizations(), listClosedOrganizations(), getAccountantHome()]);
+  // CHN-03: an accountant of other businesses (or invited to be one)
+  const isAccountant = accountant.invitations.length > 0 || accountant.businesses.length > 0;
   const mfaHref = (orgId: string) => `${paths.loginMfa}?next=${encodeURIComponent(paths.org(orgId))}`;
   if (organizations.length === 0 && closed.length === 0 && blocked.length > 0) {
     redirect(mfaHref(blocked[0].id));
+  }
+  if (organizations.length === 0 && closed.length === 0 && isAccountant) {
+    redirect(accountantHomePath);
   }
   if (organizations.length === 0 && closed.length === 0) {
     // platform staff without a business of their own go to the admin panel
     redirect((await getPlatformMe()) ? paths.admin : paths.onboarding);
   }
-  if (organizations.length === 1 && blocked.length === 0 && closed.length === 0) {
+  if (organizations.length === 1 && blocked.length === 0 && closed.length === 0 && !isAccountant) {
     redirect(paths.org(organizations[0].id));
   }
   // BIL-09: a business closed until payment shows nothing but its closed screen
@@ -88,6 +95,13 @@ export default async function RootPage() {
             </li>
           ))}
         </ul>
+        {isAccountant ? (
+          <p className="mt-6 text-md">
+            <Link href={accountantHomePath} className="text-accent underline underline-offset-4 hover:text-accent-strong">
+              העסקים שלי כרואה חשבון
+            </Link>
+          </p>
+        ) : null}
         <p className="mt-6 text-md">
           <Link href={`${paths.onboarding}?new=1`} className="text-accent underline underline-offset-4 hover:text-accent-strong">
             הוספת עסק חדש

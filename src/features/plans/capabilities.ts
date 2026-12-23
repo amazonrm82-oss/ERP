@@ -103,6 +103,8 @@ export const PLAN_CAPABILITIES: readonly PlanCapability[] = [
   { feature: "custom_roles", label: "תפקידים מותאמים", built: true },
   // REC-12 (owner, 30 November 2026, answer (587) ב): pro and up
   { feature: "record_sharing", label: "שיתוף רשומה עם משתמש מסוים, לצפייה או לעריכה", built: true },
+  // CHN-03 (owner (529) ב; 18.12: basic and up)
+  { feature: "accountant_access", label: "חשבון רואה חשבון: צפייה במסמכים, בתשלומים ובכרטסת, בלי לידים ועסקאות", built: true },
   // PRM-01
   { feature: "granular_permissions", label: "הרשאות נקודתיות למשתמש", built: true },
   // FLD-11 (owner, 26 November 2026, answer (527) ב): pro and up
