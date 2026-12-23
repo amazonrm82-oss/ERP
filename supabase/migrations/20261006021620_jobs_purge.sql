@@ -15,8 +15,8 @@
 --     listed column names; the rows stay locked to the end of the transaction, so a new foreign-key reference cannot appear before the
 --     delete. The cursor moves past what it examined; when fewer than `examine` were found it starts again from the oldest on the next
 --     run, so a job a row still named is taken once that row is gone (each such table has its own retention);
---   * the windows: a message.send job 13 months after it finished (MNY-06's monthly summary, public.report_monthly_summary, counts
---     past months' automatic messages from app.jobs), every other kind 30 days after it finished (the longest look-back of a reader is
+--   * the windows: a message.send job 25 months after it finished (owner (846) ב: MNY-06's monthly summary, public.report_monthly_summary,
+--     counts past months' automatic messages from app.jobs and compares a year with the year before), every other kind 30 days after it finished (the longest look-back of a reader is
 --     30 days: the card email/SMS/quote/document queues and caps read at most the last 30 days; anomaly alerts a week); queued, running
 --     and failed (retryable) jobs are never taken;
 --   * app.run_jobs_purge() and app.run_privacy_request_notice_days_purge(), each a no-op until its pasted function exists, and two more
@@ -120,7 +120,7 @@ begin
   if coalesce(p_examine, 0) <= 0 then
     return '{}';
   end if;
-  v_cut := now() - case when v_message then interval '13 months' else interval '30 days' end;
+  v_cut := now() - case when v_message then interval '25 months' else interval '30 days' end;
   insert into app.jobs_purge_cursors (stream) values (p_stream) on conflict (stream) do nothing;
   select c.after_at, c.after_id into v_after_at, v_after_id from app.jobs_purge_cursors c where c.stream = p_stream for update;
 

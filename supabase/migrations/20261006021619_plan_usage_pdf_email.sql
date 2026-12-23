@@ -1,7 +1,7 @@
 -- BIL-01 (completions of waves 1-4, item 7): the plan screen (/settings/plan) also shows the PDF quota of the month and the
 -- customer email quotas.
 --
--- public.org_plan_usage is 021613's body (the latest definition) plus three rows, always listed (a null limit = no cap):
+-- public.org_plan_usage is 021613's body (the latest definition) plus three rows, each listed only while the plan caps it (a non-null limit, owner (847) ב, like the quotes row):
 --   * max_pdf_per_month: this month's counted PDF files, exactly what app.pdf_take counts in app.pdf_months for the month of
 --     app.automation_run_month (the business's zone): order and report PDFs only; a quote's PDF is never counted (021249);
 --   * max_customer_emails_per_month / max_customer_emails_per_day: MARKETING email counted in app.message_usage_days this month
@@ -54,19 +54,7 @@ begin
         'used', (select count(*) from public.price_lists pli where pli.organization_id = p_org)),
       -- AUT-07: this month's counted automation runs (the month in the business's time zone)
       jsonb_build_object('key', 'max_automation_runs_per_month', 'limit', app.org_limit(p_org, 'max_automation_runs_per_month'),
-        'used', app.automation_runs_this_month(p_org)),
-      -- BIL-01: this month's counted PDF files (order and report PDFs; app.pdf_take's count)
-      jsonb_build_object('key', 'max_pdf_per_month', 'limit', app.org_limit(p_org, 'max_pdf_per_month'),
-        'used', coalesce((select pm.produced from app.pdf_months pm
-                           where pm.organization_id = p_org and pm.month = app.automation_run_month(p_org)), 0)),
-      -- BIL-01: marketing email to customers this month and today (app.message_usage_days, the business's day)
-      jsonb_build_object('key', 'max_customer_emails_per_month', 'limit', app.org_limit(p_org, 'max_customer_emails_per_month'),
-        'used', coalesce((select sum(d.marketing) from app.message_usage_days d
-                           where d.organization_id = p_org and d.channel = 'email'
-                             and d.day >= date_trunc('month', v_today)::date and d.day <= v_today), 0)),
-      jsonb_build_object('key', 'max_customer_emails_per_day', 'limit', app.org_limit(p_org, 'max_customer_emails_per_day'),
-        'used', coalesce((select sum(d.marketing) from app.message_usage_days d
-                           where d.organization_id = p_org and d.channel = 'email' and d.day = v_today), 0))
+        'used', app.automation_runs_this_month(p_org))
     )
     -- PRM-02: view seats, while the plan has them (limit = per paid seat x active paid seats; null = no limit)
     || case when app.org_has_feature(p_org, 'view_seats') then jsonb_build_array(
@@ -78,6 +66,25 @@ begin
     || case when app.org_has_feature(p_org, 'quotes') and app.org_limit(p_org, 'max_quotes_per_month') is not null then jsonb_build_array(
          jsonb_build_object('key', 'max_quotes_per_month', 'limit', app.org_limit(p_org, 'max_quotes_per_month'),
            'used', app.quotes_sent_this_month(p_org)))
+       else '[]'::jsonb end
+    -- BIL-01, owner (847) ב: this month's counted PDF files (order and report PDFs; app.pdf_take's count), only while the plan caps them
+    || case when app.org_limit(p_org, 'max_pdf_per_month') is not null then jsonb_build_array(
+         jsonb_build_object('key', 'max_pdf_per_month', 'limit', app.org_limit(p_org, 'max_pdf_per_month'),
+           'used', coalesce((select pm.produced from app.pdf_months pm
+                              where pm.organization_id = p_org and pm.month = app.automation_run_month(p_org)), 0)))
+       else '[]'::jsonb end
+    -- BIL-01, owner (847) ב: marketing email to customers this month and today (app.message_usage_days, the business's day), each
+    -- only while the plan caps it
+    || case when app.org_limit(p_org, 'max_customer_emails_per_month') is not null then jsonb_build_array(
+         jsonb_build_object('key', 'max_customer_emails_per_month', 'limit', app.org_limit(p_org, 'max_customer_emails_per_month'),
+           'used', coalesce((select sum(d.marketing) from app.message_usage_days d
+                              where d.organization_id = p_org and d.channel = 'email'
+                                and d.day >= date_trunc('month', v_today)::date and d.day <= v_today), 0)))
+       else '[]'::jsonb end
+    || case when app.org_limit(p_org, 'max_customer_emails_per_day') is not null then jsonb_build_array(
+         jsonb_build_object('key', 'max_customer_emails_per_day', 'limit', app.org_limit(p_org, 'max_customer_emails_per_day'),
+           'used', coalesce((select sum(d.marketing) from app.message_usage_days d
+                              where d.organization_id = p_org and d.channel = 'email' and d.day = v_today), 0)))
        else '[]'::jsonb end
     -- RPT-04 (RVW-154 ג): custom reports, while the plan has them (null limit = no cap); counted as the quota trigger
     -- app.custom_reports_quota counts them: every row of the business

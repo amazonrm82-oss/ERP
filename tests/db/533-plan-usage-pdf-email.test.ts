@@ -10,7 +10,7 @@ type Usage = { usage: Row[] };
 /**
  * BIL-01 (migration plan_usage_pdf_email): public.org_plan_usage also lists the PDF files of the month (what app.pdf_take counts in
  * app.pdf_months for the business's month) and the MARKETING email to customers this month and today (app.message_usage_days on
- * channel email, the day in the business's zone). Service email, other channels, other months and other businesses are not counted.
+ * channel email, the day in the business's zone), each only while the plan caps it (owner (847) ב). Service email, other channels, other months and other businesses are not counted.
  */
 describe("plan page: PDF and customer email quotas (BIL-01)", () => {
   let owner: { id: string };
@@ -35,7 +35,7 @@ describe("plan page: PDF and customer email quotas (BIL-01)", () => {
     });
   });
 
-  it("lists the three rows with the plan's limits and zero use", async () => {
+  it("lists the three capped rows with the plan's limits and zero use", async () => {
     const by = await rows(org);
     expect(by.max_pdf_per_month).toEqual({ key: "max_pdf_per_month", limit: 7, used: 0 });
     expect(by.max_customer_emails_per_month).toEqual({ key: "max_customer_emails_per_month", limit: 50, used: 0 });
@@ -84,7 +84,7 @@ describe("plan page: PDF and customer email quotas (BIL-01)", () => {
     expect((await rows(other)).max_customer_emails_per_day.used).toBe(8);
   });
 
-  it("a plan without a cap answers a null limit", async () => {
+  it("a row is left out while the plan sets no cap on it (owner (847) ב)", async () => {
     await asAdmin((q) =>
       q("update public.subscriptions set limit_overrides = $2::jsonb where organization_id = $1", [
         org,
@@ -92,7 +92,8 @@ describe("plan page: PDF and customer email quotas (BIL-01)", () => {
       ]),
     );
     const by = await rows(org);
-    expect(by.max_pdf_per_month.limit).toBeNull();
-    expect(by.max_customer_emails_per_month.limit).toBeNull();
+    expect(by.max_pdf_per_month).toBeUndefined();
+    expect(by.max_customer_emails_per_month).toBeUndefined();
+    expect(by.max_customer_emails_per_day).toBeUndefined();
   });
 });

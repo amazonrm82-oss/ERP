@@ -6,7 +6,7 @@ afterAll(closePool);
 
 /**
  * Retention (completions of waves 1-4, item 12; migrations jobs_purge and the pasted jobs_purge_rows): finished app.jobs rows are
- * removed 30 days after they finished (message.send 13 months, MNY-06 reads past months), only when no column of
+ * removed 30 days after they finished (message.send 25 months, owner (846) ב: MNY-06 compares a year with the year before), only when no column of
  * app.job_reference_columns() names them; queued, running and failed jobs are never taken. app.privacy_request_notice_days rows go
  * 13 months after their day. Both run from app.run_old_rows_purge (crm-old-rows-purge) and are no-ops until the pasted functions exist.
  */
@@ -89,11 +89,12 @@ describe("finished jobs and old privacy notice days are removed", () => {
     const failed = await job("other", "failed", null);
     const queued = await job("other", "queued", null);
     const running = await job("other", "running", null);
-    const msgOld = await job("message", "done", "14 months");
+    const msgOld = await job("message", "done", "26 months");
+    const msgTwoYears = await job("message", "done", "14 months");
     const msgYear = await job("message", "dead", "2 months");
     // referenced: a public.messages row (plain id) and an email tracking token (a cascading foreign key)
     const lead = await insertLead(owner.id, org, { full_name: "ליד ניקוי" });
-    const named = await job("message", "done", "14 months");
+    const named = await job("message", "done", "26 months");
     const tokened = await job("other", "done", "40 days");
     await asAdmin(async (q) => {
       await q(
@@ -106,8 +107,8 @@ describe("finished jobs and old privacy notice days are removed", () => {
       );
     });
     await asAdmin((q) => q("select app.run_old_rows_purge()"));
-    const all = [done, dead, refused, recent, failed, queued, running, msgOld, msgYear, named, tokened];
-    expect(await left(all)).toEqual([recent, failed, queued, running, msgYear, named, tokened].sort());
+    const all = [done, dead, refused, recent, failed, queued, running, msgOld, msgYear, msgTwoYears, named, tokened];
+    expect(await left(all)).toEqual([recent, failed, queued, running, msgYear, msgTwoYears, named, tokened].sort());
   });
 
   it("walks a stream from its cursor and starts again at the end", async () => {
