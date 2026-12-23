@@ -26,7 +26,8 @@ const REVIEWED_MD5: Record<string, string> = {
   // SUB-06..08 (_recurring_auto_charge.sql, owner (780) א, was be94a639… of _ad_platforms.sql): 021522's body plus recurring.charge;
   // rechecked after the merge with main: every other kind unchanged
   // owner (783) א (_email_reply_to_ours.sql, was acbbbf23…): email.forward added, every other kind unchanged
-  "app.job_kinds": "00b78123a0f54764bd69807450519e20",
+  // USR-02, owner (823) ב (_notification_emails.sql, was 00b78123…): notify.email added, every other kind unchanged
+  "app.job_kinds": "82be6f456270a4733d5e9be00b89d390",
   // DOC-15 part 3 (_document_message_payload.sql, was 1ef8d4ac…): document_id added (a requested_document to a contact by email only, nothing else)
   // DOC-15 (owner (453) ב, was d3707195…): document_id also on an automatic SMS (channel sms without reply_to_user_id)
   // BIL-04 (_billing_job_kind.sql, was 68cb0bad…, settled at merge 23 November 2026): DOC-15's body plus the billing.charge branch only
@@ -46,7 +47,9 @@ const REVIEWED_MD5: Record<string, string> = {
   // for email.forward; rechecked by a diff of the bodies
   // owners (806) א, (807) ב (_email_forward_answers.sql, was 4120a62f…): 021548's body, the email.forward branch also takes
   // exactly {forward_id, user_id} (one of the two ids, never both); rechecked by a diff of the bodies
-  "app.job_payload_ok": "6c514791ec6d8aa71877c275bb205086",
+  // USR-02, owner (823) ב (_notification_emails.sql, was 6c514791…): 021559's body plus one branch, exactly
+  // {notification_id, user_id} for notify.email; rechecked by a diff of the bodies
+  "app.job_payload_ok": "22665c521cdd0f8052ecd7bce0549687",
   "app.payment_link_refund_notice": "cb4670d41f7dedfcdcb4228beb353a4c",
   "app.payment_link_refund_room": "017e752938c8f68846a8d376e2977175",
   // review of the LNK branch (2, 3): PAY-08's check, 021154's body plus the open provider requests and refund:provider_made

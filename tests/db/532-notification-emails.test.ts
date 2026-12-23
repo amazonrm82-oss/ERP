@@ -1,0 +1,290 @@
+import { randomUUID } from "node:crypto";
+
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { addMember, asAdmin, asService, asUser, closePool, count, createOrg, createUser, insertLead, pgError, type Query } from "./helpers";
+
+afterAll(closePool);
+
+// USR-02 (owner (823) ב, 23 December 2026): a notification email only for a new lead, a mention and an assigned task; a
+// switch per kind, off by default; quiet hours apply; never in a support session. One OPS-04 job kind, notify.email, with
+// ids only in the queue; the composer re-checks everything on the live lease and answers only the listed fields.
+
+const one = async <T extends object>(q: Query, sql: string, params: unknown[] = []) => (await q<T>(sql, params)).rows[0];
+
+const workerSeen = (seen: boolean) =>
+  asAdmin((q) => q("update app.job_kind_seen set last_claimed_at = case when $1 then now() else null end where kind = 'notify.email'", [seen]));
+
+type U = { id: string; email: string };
+
+const notify = (org: string, user: string, type: string, entityType: string | null, entityId: string | null, causedBy?: string) =>
+  asAdmin(async (q) => {
+    if (causedBy) await q("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: causedBy, role: "authenticated" })]);
+    return (
+      await one<{ id: string }>(
+        q,
+        "insert into public.notifications (organization_id, user_id, type, title, entity_type, entity_id) values ($1, $2, $3, 'כותרת', $4, $5) returning id",
+        [org, user, type, entityType, entityId],
+      )
+    ).id;
+  });
+
+const jobFor = (notificationId: string) =>
+  asAdmin(async (q) =>
+    (
+      await q<{ id: string; payload: Record<string, string>; next_run_at: Date; status: string }>(
+        "select id, payload, next_run_at, status from app.jobs where kind = 'notify.email' and payload ->> 'notification_id' = $1",
+        [notificationId],
+      )
+    ).rows,
+  );
+
+const setKinds = (user: string, org: string, kinds: string[]) =>
+  asUser(user, async (q) => {
+    const updated = await q("update public.digest_settings set notify_email_kinds = $2 where organization_id = $1 returning id", [org, kinds]);
+    if (updated.rows.length === 0) await q("insert into public.digest_settings (organization_id, notify_email_kinds) values ($1, $2)", [org, kinds]);
+  });
+
+const claimAndCompose = async (notificationId: string) => {
+  const job = (await jobFor(notificationId))[0];
+  await asAdmin((q) => q("update app.jobs set next_run_at = now() - interval '1 second' where id = $1", [job.id]));
+  const rows = await asService(
+    async (q) => (await one<{ r: Array<{ id: string; lease: string; payload: Record<string, string> }> }>(q, "select public.claim_jobs(array['notify.email'], 100) as r")).r,
+  );
+  const claimed = rows.find((r) => r.id === job.id);
+  expect(claimed).toBeTruthy();
+  return {
+    job: claimed!,
+    compose: (lease = claimed!.lease) =>
+      asService(async (q) => (await one<{ r: Record<string, unknown> }>(q, "select public.notify_email_compose($1, $2) as r", [claimed!.id, lease])).r),
+  };
+};
+
+describe("the job kind and its payload", () => {
+  const n = "11111111-2222-4333-8444-555555555555";
+  const u = "66666666-7777-4888-8999-aaaaaaaaaaaa";
+  const ok = (payload: unknown) =>
+    asAdmin(async (q) => (await one<{ ok: boolean }>(q, "select app.job_payload_ok('notify.email', $1) as ok", [JSON.stringify(payload)])).ok);
+
+  it("notify.email holds exactly the notification and the person; never an address or a text", async () => {
+    const kinds = await asAdmin(async (q) => (await one<{ k: string[] }>(q, "select app.job_kinds() as k")).k);
+    expect(kinds).toContain("notify.email");
+    expect(await ok({ notification_id: n, user_id: u })).toBe(true);
+    expect(await ok({ notification_id: n })).toBe(false);
+    expect(await ok({ notification_id: n, user_id: u, email: "a@x.co" })).toBe(false);
+    expect(await ok({ notification_id: n, user_id: u, title: "x" })).toBe(false);
+    expect(await ok({ notification_id: "x", user_id: u })).toBe(false);
+  });
+});
+
+describe("the person's switch", () => {
+  let owner: U, member: U;
+  let org: string;
+  beforeAll(async () => {
+    owner = await createUser("ne-sw-owner");
+    org = await createOrg(owner.id, "עסק המתגים");
+    member = await addMember(org, owner.id, "member", "ne-sw-member");
+  });
+
+  it("only the three kinds, saved on the person's own row; an unknown kind is refused", async () => {
+    await setKinds(member.id, org, ["lead_new", "mention"]);
+    const row = await asUser(member.id, async (q) => one<{ k: string[] }>(q, "select notify_email_kinds as k from public.digest_settings where organization_id = $1", [org]));
+    expect(row.k).toEqual(["lead_new", "mention"]);
+    expect((await pgError(setKinds(member.id, org, ["follow"]))).code).toBe("23514");
+    // never someone else's row
+    const others = await asUser(owner.id, (q) => count(q, "select 1 from public.digest_settings where user_id = $1", [member.id]));
+    expect(others).toBe(0);
+  });
+});
+
+describe("queueing", () => {
+  let owner: U, member: U, other: U;
+  let org: string;
+  let lead: string;
+  let task: string;
+  beforeAll(async () => {
+    owner = await createUser("ne-q-owner");
+    org = await createOrg(owner.id, "עסק התור");
+    member = await addMember(org, owner.id, "member", "ne-q-member");
+    other = await addMember(org, owner.id, "member", "ne-q-other");
+    lead = await insertLead(owner.id, org, { full_name: "ליד לבדיקה" });
+    task = await asUser(owner.id, async (q) => (await one<{ id: string }>(q, "insert into public.tasks (organization_id, title) values ($1, 'משימה') returning id", [org])).id);
+  });
+  afterAll(async () => {
+    await asAdmin((q) =>
+      q("update app.jobs set status = 'refused', last_error = 'test', lease_id = null, locked_until = null, finished_at = now() where kind = 'notify.email' and status in ('queued', 'running')"),
+    );
+    await workerSeen(false);
+  });
+
+  it("queues nothing while no worker sends the kind", async () => {
+    await workerSeen(false);
+    await setKinds(member.id, org, ["lead_new", "mention", "assigned"]);
+    const n = await notify(org, member.id, "lead_new", "lead", lead);
+    expect(await jobFor(n)).toEqual([]);
+  });
+
+  it("off by default: a person without the switch gets no email", async () => {
+    await workerSeen(true);
+    const n = await notify(org, other.id, "lead_new", "lead", lead);
+    expect(await jobFor(n)).toEqual([]);
+  });
+
+  it("queues ids only for the three kinds; assigned only for a task; never another kind", async () => {
+    const n1 = await notify(org, member.id, "lead_new", "lead", lead);
+    const jobs = await jobFor(n1);
+    expect(jobs.length).toBe(1);
+    expect(jobs[0].payload).toEqual({ notification_id: n1, user_id: member.id });
+    expect((await jobFor(await notify(org, member.id, "mention", "lead", lead))).length).toBe(1);
+    expect((await jobFor(await notify(org, member.id, "assigned", "task", task))).length).toBe(1);
+    expect(await jobFor(await notify(org, member.id, "assigned", "lead", lead))).toEqual([]);
+    expect(await jobFor(await notify(org, member.id, "follow", "lead", lead))).toEqual([]);
+    expect(await jobFor(await notify(org, member.id, "lead_new", null, null))).toEqual([]);
+  });
+
+  it("only the switched kinds", async () => {
+    await setKinds(member.id, org, ["mention"]);
+    expect(await jobFor(await notify(org, member.id, "lead_new", "lead", lead))).toEqual([]);
+    expect((await jobFor(await notify(org, member.id, "mention", "lead", lead))).length).toBe(1);
+    await setKinds(member.id, org, ["lead_new", "mention", "assigned"]);
+  });
+
+  it("never a notice the person caused", async () => {
+    expect(await jobFor(await notify(org, member.id, "mention", "lead", lead, member.id))).toEqual([]);
+    expect((await jobFor(await notify(org, member.id, "mention", "lead", lead, owner.id))).length).toBe(1);
+  });
+
+  it("never for a suspended member, a closed business or one waiting for deletion", async () => {
+    await asAdmin((q) => q("update public.memberships set status = 'suspended' where organization_id = $1 and user_id = $2", [org, member.id]));
+    expect(await jobFor(await notify(org, member.id, "mention", "lead", lead))).toEqual([]);
+    await asAdmin((q) => q("update public.memberships set status = 'active' where organization_id = $1 and user_id = $2", [org, member.id]));
+    expect((await jobFor(await notify(org, member.id, "mention", "lead", lead))).length).toBe(1);
+  });
+
+  it("quiet hours: the job waits for the window's end", async () => {
+    // a window around now in the business's zone
+    await asAdmin(async (q) => {
+      const now = await one<{ t: string }>(q, "select to_char((now() at time zone o.timezone) - interval '1 hour', 'HH24:MI') as t from public.organizations o where o.id = $1", [org]);
+      const until = await one<{ t: string }>(q, "select to_char((now() at time zone o.timezone) + interval '2 hours', 'HH24:MI') as t from public.organizations o where o.id = $1", [org]);
+      await q(
+        "insert into public.notification_settings (user_id, muted, no_push, quiet_from, quiet_until) values ($1, '{}', '{}', $2::time, $3::time) on conflict (user_id) do update set quiet_from = excluded.quiet_from, quiet_until = excluded.quiet_until",
+        [member.id, now.t, until.t],
+      );
+    });
+    const n = await notify(org, member.id, "lead_new", "lead", lead);
+    const jobs = await jobFor(n);
+    expect(jobs.length).toBe(1);
+    expect(jobs[0].next_run_at.getTime()).toBeGreaterThan(Date.now() + 60 * 60 * 1000);
+    // the composer, called inside the window, refuses
+    const { compose } = await claimAndCompose(n);
+    expect(await compose()).toEqual({ refused: "quiet_hours" });
+    await asAdmin((q) => q("update public.notification_settings set quiet_from = null, quiet_until = null where user_id = $1", [member.id]));
+  });
+
+  it("caps: a person an hour (a transaction may lower it)", async () => {
+    await setKinds(other.id, org, ["mention"]);
+    const capped = await asAdmin(async (q) => {
+      await q("select set_config('app.notify_email_per_person_hour', '1', true)");
+      const ids: string[] = [];
+      for (let i = 0; i < 3; i += 1) {
+        ids.push(
+          (await one<{ id: string }>(q, "insert into public.notifications (organization_id, user_id, type, title, entity_type, entity_id) values ($1, $2, 'mention', 't', 'lead', $3) returning id", [org, other.id, lead])).id,
+        );
+      }
+      return count(q, "select 1 from app.jobs where kind = 'notify.email' and payload ->> 'notification_id' = any ($1)", [ids]);
+    });
+    expect(capped).toBe(1);
+    // a transaction can never raise a cap
+    const limits = await asAdmin(async (q) => {
+      await q("select set_config('app.notify_email_per_person_hour', '1000', true)");
+      return one<{ per_person_hour: number; per_person_day: number; per_business_day: number }>(q, "select * from app.notify_email_limits()");
+    });
+    expect(limits).toEqual({ per_person_hour: 10, per_person_day: 50, per_business_day: 500 });
+  });
+});
+
+describe("the composer", () => {
+  let owner: U, member: U, rep: U;
+  let org: string, otherOrg: string;
+  let lead: string, hiddenLead: string;
+  beforeAll(async () => {
+    owner = await createUser("ne-c-owner");
+    org = await createOrg(owner.id, "עסק המיילים");
+    member = await addMember(org, owner.id, "member", "ne-c-member");
+    rep = await addMember(org, owner.id, "member", "ne-c-rep");
+    lead = await insertLead(owner.id, org, { full_name: "דנה כהן", owner_id: member.id });
+    hiddenLead = await insertLead(owner.id, org, { full_name: "ליד של אחר", owner_id: rep.id });
+    await asAdmin((q) => q("update public.organizations set record_visibility = 'own' where id = $1", [org]));
+    const other = await createUser("ne-c-other");
+    otherOrg = await createOrg(other.id, "עסק אחר");
+    await setKinds(member.id, org, ["lead_new", "mention", "assigned"]);
+    await workerSeen(true);
+  });
+  afterAll(async () => {
+    await asAdmin((q) =>
+      q("update app.jobs set status = 'refused', last_error = 'test', lease_id = null, locked_until = null, finished_at = now() where kind = 'notify.email' and status in ('queued', 'running')"),
+    );
+    await workerSeen(false);
+  });
+
+  it("answers only the listed fields", async () => {
+    const n = await notify(org, member.id, "mention", "lead", lead);
+    const { compose } = await claimAndCompose(n);
+    const r = await compose();
+    expect(Object.keys(r).sort()).toEqual(["business_name", "kind", "link_path", "record_name", "record_type", "to"]);
+    expect(r).toEqual({
+      to: member.email,
+      business_name: "עסק המיילים",
+      kind: "mention",
+      record_type: "lead",
+      record_name: "דנה כהן",
+      link_path: `/o/${org}/leads/${lead}`,
+    });
+  });
+
+  it("a wrong lease is stale", async () => {
+    const n = await notify(org, member.id, "lead_new", "lead", lead);
+    const { compose } = await claimAndCompose(n);
+    expect(await compose(randomUUID())).toEqual({ refused: "stale" });
+  });
+
+  it("refuses a notification already read, a switch turned off, a record gone or one the person cannot read", async () => {
+    const read = await notify(org, member.id, "mention", "lead", lead);
+    await asAdmin((q) => q("update public.notifications set read_at = now() where id = $1", [read]));
+    expect(await (await claimAndCompose(read)).compose()).toEqual({ refused: "read" });
+
+    const off = await notify(org, member.id, "lead_new", "lead", lead);
+    await setKinds(member.id, org, ["mention", "assigned"]);
+    expect(await (await claimAndCompose(off)).compose()).toEqual({ refused: "switch_off" });
+    await setKinds(member.id, org, ["lead_new", "mention", "assigned"]);
+
+    const hidden = await notify(org, member.id, "mention", "lead", hiddenLead);
+    expect(await (await claimAndCompose(hidden)).compose()).toEqual({ refused: "cannot_read" });
+
+    const gone = await notify(org, member.id, "mention", "lead", lead);
+    await asAdmin((q) => q("update public.leads set deleted_at = now() where id = $1", [lead]));
+    expect(await (await claimAndCompose(gone)).compose()).toEqual({ refused: "record_gone" });
+    await asAdmin((q) => q("update public.leads set deleted_at = null where id = $1", [lead]));
+  });
+
+  it("no cross-business access: a job whose queued row is of another business is refused", async () => {
+    const n = await notify(org, member.id, "mention", "lead", lead);
+    const job = (await jobFor(n))[0];
+    // move the job to another business: the queued row no longer matches
+    await asAdmin((q) => q("update app.jobs set organization_id = $2 where id = $1", [job.id, otherOrg]));
+    const { compose } = await claimAndCompose(n);
+    expect(await compose()).toEqual({ refused: "invalid" });
+  });
+
+  it("never granted to a person", async () => {
+    const n = await notify(org, member.id, "mention", "lead", lead);
+    const job = (await jobFor(n))[0];
+    expect((await pgError(asUser(member.id, (q) => q("select public.notify_email_compose($1, $2)", [job.id, randomUUID()]))))).toMatchObject({ code: "42501" });
+    const grants = await asAdmin(async (q) =>
+      (await q<{ g: string }>("select grantee as g from information_schema.routine_privileges where routine_schema = 'public' and routine_name = 'notify_email_compose' order by 1")).rows.map((r) => r.g),
+    );
+    expect(grants).not.toContain("authenticated");
+    expect(grants).not.toContain("anon");
+    expect(grants).toContain("service_role");
+  });
+});

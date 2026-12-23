@@ -818,9 +818,11 @@ describe("background job queue (OPS-04)", () => {
   // AUT-14: ai.step, owner's answer (707) א, 11 December 2026 (test 470-ai-automation-step; queued by an automation's AI step, ids only)
   // owner (783) א: email.forward, 16 December 2026 (test 497-email-reply-forward; queued by public.email_inbound for a reply stored
   // through a reply token, ids only; its composer public.email_forward_compose is pinned there)
-  it("(55) א: the job kinds are exactly {message.send, import.run, export.run, digest.send, report.send, invite.send, invoice.issue, payment_link.create, payment_link.refund, signup.send, billing.charge, documents.pull, documents.import, waitlist.send, billing.notice, computed.refresh, computed.number, webhook.deliver, ai.step, whatsapp.media, ads.event, ads.spend, recurring.charge, email.forward}", async () => {
+  // USR-02: notify.email, owner's answer (823) ב, 23 December 2026 (test 532-notification-emails; queued by the AFTER INSERT
+  // trigger on notifications for three kinds only, ids only)
+  it("(55) א: the job kinds are exactly {message.send, import.run, export.run, digest.send, report.send, invite.send, invoice.issue, payment_link.create, payment_link.refund, signup.send, billing.charge, documents.pull, documents.import, waitlist.send, billing.notice, computed.refresh, computed.number, webhook.deliver, ai.step, whatsapp.media, ads.event, ads.spend, recurring.charge, email.forward, notify.email}", async () => {
     const kinds = await asAdmin(async (q) => (await q<{ k: string[] }>("select app.job_kinds() as k")).rows[0].k);
-    expect(kinds).toEqual(["message.send", "import.run", "export.run", "digest.send", "report.send", "invite.send", "invoice.issue", "payment_link.create", "payment_link.refund", "signup.send", "billing.charge", "documents.pull", "documents.import", "waitlist.send", "billing.notice", "computed.refresh", "computed.number", "webhook.deliver", "ai.step", "whatsapp.media", "ads.event", "ads.spend", "recurring.charge", "email.forward"]);
+    expect(kinds).toEqual(["message.send", "import.run", "export.run", "digest.send", "report.send", "invite.send", "invoice.issue", "payment_link.create", "payment_link.refund", "signup.send", "billing.charge", "documents.pull", "documents.import", "waitlist.send", "billing.notice", "computed.refresh", "computed.number", "webhook.deliver", "ai.step", "whatsapp.media", "ads.event", "ads.spend", "recurring.charge", "email.forward", "notify.email"]);
   });
 
   // USR-11 / WAB-03 (owner (267) א, (375) ב): the daily summary's worker path, pinned like the queue's own functions (body,
@@ -1038,6 +1040,35 @@ describe("background job queue (OPS-04)", () => {
       "app.queue_billing_notices": "e362b9f0cf5bd28c20acacb6f17ae55f",
       // delta review: paid_since for a renewal email only by a paid renewal of the same cycle or a purchase
       "public.billing_notice_compose": "7f790ba083293bc788a939136aa20702",
+    });
+  });
+
+  // USR-02 (owner (823) ב): the notification email's path, pinned like the other staff emails (body, security definer,
+  // settings, arguments). A change of any of them needs a fresh independent review against hard rule 5's conditions (ids only
+  // in the queue; three kinds only, the person's switch, quiet hours, never a support session or a notice the person caused;
+  // the composer answers only the address, the business name, the kind, the record's type and name and the link path).
+  it("USR-02: the notify.email functions are the reviewed ones", async () => {
+    const rows = await asAdmin(
+      async (q) =>
+        (
+          await q<{ name: string; md5: string }>(
+            `select n.nspname || '.' || p.proname as name,
+                    md5(p.prosrc || '|' || p.prosecdef::text || '|' || coalesce(p.proconfig::text, '') || '|' || pg_get_function_identity_arguments(p.oid)) as md5
+               from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+              where (n.nspname, p.proname) in (('public', 'notify_email_compose'), ('app', 'notify_email_queue'),
+                                               ('app', 'notify_email_limits'), ('app', 'notify_email_quiet_end'),
+                                               ('app', 'notify_email_kinds'))
+              order by 1`,
+          )
+        ).rows,
+    );
+    // written with 021616; needs an independent review
+    expect(Object.fromEntries(rows.map((r) => [r.name, r.md5]))).toEqual({
+      "app.notify_email_kinds": "f5aa172e5bf90c148a77ca73f68024f2",
+      "app.notify_email_limits": "c8d799bf0452aee9a414bee4f70aebce",
+      "app.notify_email_queue": "9250fd915c17206244f40c107b1ae487",
+      "app.notify_email_quiet_end": "4b9a16f128d28d3604c18f802f1717f5",
+      "public.notify_email_compose": "b96e89193411a7c1e9f05e269348b726",
     });
   });
 
