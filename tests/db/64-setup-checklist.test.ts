@@ -1356,6 +1356,7 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_preference_link_recorder.sql",
       // MSG-02 separators redefine app.message_offer() of _instant_reply_offer_words.sql last (the phrase separators)
       "_instant_reply_offer_separators.sql",
+      "_instant_reply_offer_punctuation.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

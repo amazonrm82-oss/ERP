@@ -653,7 +653,7 @@ const OFFER_PERCENT = /[0-9] *[%\u066A]|[%\u066A] *[0-9]/;
 // word may carry up to three prefix letters (= the phrase scans of app.message_offer). MSG-02 separators (migration
 // instant_reply_offer_separators): the words may stand apart by any run of spaces, commas, hyphens, the Hebrew maqaf and the
 // dashes U+2010..U+2015 (= v_sep), and after a percent sign the plural "הנחות" counts too.
-const OFFER_SEP = "[ ,\u05BE\u2010-\u2015-]";
+const OFFER_SEP = "[ ,.:;\u05BE\u2010-\u2015-]";
 const OFFER_PHRASES = [
   new RegExp(`(^|[^\u05D0-\u05EA])[ובלהשכמ]{0,3}הנחה${OFFER_SEP}+של([^\u05D0-\u05EA]|$)`),
   new RegExp(`[%\u066A]${OFFER_SEP}*[ובלהשכמ]{0,3}הנח(ה|ות)([^\u05D0-\u05EA]|$)`),

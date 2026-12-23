@@ -558,6 +558,7 @@ const RERUN = [
   migrationFile("_preference_link_recorder.sql"),
   // MSG-02 separators: app.message_offer last (the phrase separators)
   migrationFile("_instant_reply_offer_separators.sql"),
+  migrationFile("_instant_reply_offer_punctuation.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

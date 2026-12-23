@@ -3773,5 +3773,45 @@
     "subject": null,
     "body": "רק/היום",
     "problem": null
+  },
+  {
+    "note": "MSG-02 separators (owner 23 December 2026): a period between the words",
+    "channel": "sms",
+    "messageType": "instant_reply",
+    "subject": null,
+    "body": "רק.היום",
+    "problem": "offer"
+  },
+  {
+    "note": "MSG-02 separators: a colon between the words",
+    "channel": "sms",
+    "messageType": "instant_reply",
+    "subject": null,
+    "body": "הנחה: של 10",
+    "problem": "offer"
+  },
+  {
+    "note": "MSG-02 separators: a semicolon between the words",
+    "channel": "sms",
+    "messageType": "instant_reply",
+    "subject": null,
+    "body": "רק;היום נסגר",
+    "problem": "offer"
+  },
+  {
+    "note": "MSG-02 separators: a period after a percent sign",
+    "channel": "sms",
+    "messageType": "instant_reply",
+    "subject": null,
+    "body": "15%. הנחות",
+    "problem": "offer"
+  },
+  {
+    "note": "MSG-02 separators: a period ends the sentence, not a phrase",
+    "channel": "sms",
+    "messageType": "instant_reply",
+    "subject": null,
+    "body": "נחזור רק. היומי ייקבע מחר",
+    "problem": null
   }
 ]
