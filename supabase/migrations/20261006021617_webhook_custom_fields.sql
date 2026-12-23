@@ -4,20 +4,23 @@
 -- * The app (src/features/intake/webhook-format.ts, webhookCustomInputs) hands every body field it does not already
 --   read (the five lead fields and their aliases, campaign parameters) to intake_submit as payload 'custom', by the
 --   name the sender used: at most 60, values cut to 5,000 characters, lists to 50 items.
--- * app.intake_webhook_custom(org, inputs) maps a name to an ACTIVE lead field of the business by 'cf:<key>' or
---   'cf_<key>' (the hosted form's input name), else by the bare key ("budget", owner (838) ב: only while no other
---   active lead field has that key or label, case folded; a clash matches nothing and goes to the note), else by the
---   field's label (trimmed, case folded; the oldest field of a label wins). The value is brought into the field's
---   shape (app.intake_webhook_value: numbers without commas,
---   shekels into agorot, "on"/"true"/"1"/"כן" for a checkbox, a comma list for a multiple choice, a date-time without a
---   zone read in the business's zone, an ID padded to 9 digits, a link without a scheme gets https://) and judged by
---   app.custom_value_ok, the rule of a regular form.
--- * Never accepted: a field with privacy_class 'sensitive', and every type a public form never shows
---   (FORM_NEVER_TYPES: user, rich_text, duration, status, record_link, file, formula, rollup, autonumber).
+-- * app.intake_webhook_custom(org, inputs) maps a name (case folded) to an active lead field of the business by
+--   'cf:<key>' or 'cf_<key>' (the hosted form's input name), else by the bare key ("budget", owner (838) ב: only while
+--   no other lead field has that key or label; a clash matches nothing and goes to the note), else by the field's label
+--   (trimmed; the oldest field of a label wins). The value is brought into the field's shape (app.intake_webhook_value:
+--   numbers without commas, as the hosted form reads them; shekels into agorot; "on"/"true"/"1"/"כן" for a checkbox; a
+--   comma list for a multiple choice; a date-time without a zone read in the business's zone; an ID padded to 9
+--   digits; a link without a scheme gets https://) and judged by app.custom_value_ok, the rule of a regular form.
+-- * Never accepted: a field with privacy_class 'sensitive', a switched-off field, and every type a public form never
+--   shows (FORM_NEVER_TYPES: user, rich_text, duration, status, record_link, file, formula, rollup, autonumber). When a
+--   name MAY mean such a field (any of its candidates by key, prefixed key or label, over all the business's lead
+--   fields), only the name is listed, never the value (owner (837) א; review), also when it clashes with another field.
 -- * A name no field answers to, or a value the field refuses, never fails the lead: it is listed, with its value, in
---   the lead's message under "שדות שלא נקלטו:". A sensitive field or a type that is never taken is listed by name
---   only (its value is never kept anywhere). Technical fields senders add (form id, page title, IP address, user agent,
---   date and time of sending, names starting with "_") are left out quietly, as before.
+--   the lead's message under "שדות שלא נקלטו:" (20 lines, at most 3,000 characters; the sender's own message is cut
+--   first, so the note keeps its room within 5,000). Technical fields senders add (form id or name, referrer, page
+--   title or address, IP or client address, user agent, date and time of sending, tokens; compared on letters and
+--   digits only), names starting with "_" and bracketed names (meta[...], fields[...][id]) are left out quietly
+--   (owner (839) א).
 -- * The inquiry kept in form_submissions never holds custom values (app.trim_submission_payload keeps the five lead
 --   fields only), so a sensitive value sent is kept nowhere.
 --
@@ -161,7 +164,11 @@ declare
   v_lines text[] := '{}';
   v_more integer := 0;
   v_seen integer := 0;
-  v_key_hit uuid;
+  v_lower text;
+  v_prefixed text;
+  v_candidates integer;
+  v_blocked integer;
+  v_key_hits integer;
 begin
   custom := '{}'::jsonb;
   note := null;
@@ -175,46 +182,61 @@ begin
     exit when v_seen > 60;
     v_name := app.intake_webhook_note_text(v_entry.key, 100);
     continue when v_name = '';
-    if v_name ~ '^cf[:_][a-z][a-z0-9_]{0,39}$' then
+    v_lower := lower(v_name);
+    v_prefixed := case when v_lower ~ '^cf[:_][a-z][a-z0-9_]{0,39}$' then substr(v_lower, 4) end;
+    -- every lead field the name may mean, over ALL the business's lead fields (switched off included): by the
+    -- prefixed key, the bare key (owner (838) ב) or the label, case folded
+    select count(*),
+           count(*) filter (where d.privacy_class = 'sensitive' or not d.is_active
+                              or d.field_type in ('user', 'rich_text', 'duration', 'status', 'record_link', 'file',
+                                                  'formula', 'rollup', 'autonumber')),
+           count(*) filter (where d.key = v_lower)
+      into v_candidates, v_blocked, v_key_hits
+      from public.field_definitions d
+     where d.organization_id = p_org and d.object_type = 'lead'
+       and (d.key = v_lower or d.key = v_prefixed or lower(btrim(d.label)) = v_lower);
+
+    -- a name that may mean a sensitive field, a type never taken or a switched-off field: the name only, never the
+    -- value (owner (837) א, review): also when it clashes with another field
+    if v_blocked > 0 then
+      if cardinality(v_lines) < 20 then
+        v_lines := v_lines || (v_name || ' (שדה שלא נקלט מ-webhook)');
+      else
+        v_more := v_more + 1;
+      end if;
+      continue;
+    end if;
+
+    select d.key into v_def from public.field_definitions d where false;
+    if v_prefixed is not null and exists (select 1 from public.field_definitions d
+                                           where d.organization_id = p_org and d.object_type = 'lead' and d.key = v_prefixed) then
       select d.key, d.label, d.field_type, d.options, d.privacy_class into v_def
         from public.field_definitions d
-       where d.organization_id = p_org and d.object_type = 'lead' and d.is_active and d.key = substr(v_name, 4);
-    else
-      -- owner (838) ב: a bare key ("budget") matches its field only while no other active lead field has that key or
-      -- label (case folded); a clash matches nothing and the name goes to the note
-      v_key_hit := null;
-      if lower(v_name) ~ '^[a-z][a-z0-9_]{0,39}$' then
-        select d.id into v_key_hit
-          from public.field_definitions d
-         where d.organization_id = p_org and d.object_type = 'lead' and d.is_active and d.key = lower(v_name);
-      end if;
-      if v_key_hit is not null then
-        if not exists (select 1 from public.field_definitions d
-                        where d.organization_id = p_org and d.object_type = 'lead' and d.is_active and d.id <> v_key_hit
-                          and (lower(btrim(d.label)) = lower(v_name) or d.key = lower(v_name))) then
-          select d.key, d.label, d.field_type, d.options, d.privacy_class into v_def
-            from public.field_definitions d
-           where d.organization_id = p_org and d.id = v_key_hit;
-        else
-          select d.key into v_def from public.field_definitions d where false;
-        end if;
-      else
+       where d.organization_id = p_org and d.object_type = 'lead' and d.key = v_prefixed;
+    elsif v_key_hits > 0 then
+      -- owner (838) ב: a bare key matches only while no other field has that key or label
+      if v_candidates = 1 then
         select d.key, d.label, d.field_type, d.options, d.privacy_class into v_def
           from public.field_definitions d
-         where d.organization_id = p_org and d.object_type = 'lead' and d.is_active
-           and lower(btrim(d.label)) = lower(v_name)
-         order by d.created_at, d.id
-         limit 1;
+         where d.organization_id = p_org and d.object_type = 'lead' and d.key = v_lower;
       end if;
+    elsif v_candidates > 0 then
+      select d.key, d.label, d.field_type, d.options, d.privacy_class into v_def
+        from public.field_definitions d
+       where d.organization_id = p_org and d.object_type = 'lead' and lower(btrim(d.label)) = v_lower
+       order by d.created_at, d.id
+       limit 1;
     end if;
 
     if v_def.key is null then
-      -- technical fields senders add are left out quietly
-      v_fold := lower(regexp_replace(v_name, '[[:space:]_-]+', '_', 'g'));
-      continue when left(v_name, 1) = '_'
-        or v_fold in ('form_id', 'form_name', 'form', 'formid', 'referer', 'referrer', 'remote_ip', 'ip', 'ip_address',
-                      'user_agent', 'page_title', 'date', 'time', 'powered_by', 'submitted_at', 'submit', 'action',
-                      'nonce', 'g_recaptcha_response', 'recaptcha', 'cf_turnstile_response');
+      -- technical fields senders add are left out quietly (folded to letters and digits): ids, addresses, browser,
+      -- page, time of sending, tokens; names starting with "_" and bracketed names (meta[...], fields[...][id])
+      v_fold := lower(regexp_replace(v_name, '[^[:alnum:]]+', '', 'g'));
+      continue when v_candidates = 0 and (left(v_name, 1) = '_' or position('[' in v_name) > 0
+        or v_fold in ('formid', 'formname', 'form', 'referer', 'referrer', 'remoteip', 'ip', 'ipaddress', 'clientip',
+                      'remoteaddr', 'useragent', 'httpuseragent', 'pagetitle', 'pageurl', 'date', 'time', 'poweredby',
+                      'submittedat', 'submit', 'action', 'nonce', 'grecaptcharesponse', 'recaptcha',
+                      'cfturnstileresponse'));
       v_raw_text := app.intake_webhook_note_text(
         case when jsonb_typeof(v_entry.value) = 'array'
              then (select string_agg(a.value, ', ') from jsonb_array_elements_text(v_entry.value) a)
@@ -228,17 +250,6 @@ begin
       continue;
     end if;
 
-    -- never a sensitive field, nor a type a public form never takes; the value is not kept anywhere
-    if v_def.privacy_class = 'sensitive'
-       or v_def.field_type in ('user', 'rich_text', 'duration', 'status', 'record_link', 'file',
-                               'formula', 'rollup', 'autonumber') then
-      if cardinality(v_lines) < 20 then
-        v_lines := v_lines || (app.intake_webhook_note_text(v_def.label, 80) || ' (שדה שלא נקלט מ-webhook)');
-      else
-        v_more := v_more + 1;
-      end if;
-      continue;
-    end if;
     -- the first value sent for a field wins
     continue when custom ? v_def.key;
 
@@ -464,7 +475,10 @@ begin
       from app.intake_webhook_custom(v_form.organization_id, v_custom_in) w;
     v_custom := coalesce(v_custom, '{}'::jsonb);
     if v_webhook_note is not null then
-      v_message := left(concat_ws(chr(10) || chr(10), v_message, v_webhook_note), 5000);
+      -- the note keeps its room: the sender's own message is cut first (at most 3,000 for the note)
+      v_webhook_note := left(v_webhook_note, 3000);
+      v_message := case when v_message is null then v_webhook_note
+                        else left(v_message, 5000 - char_length(v_webhook_note) - 2) || chr(10) || chr(10) || v_webhook_note end;
     end if;
   end if;
 

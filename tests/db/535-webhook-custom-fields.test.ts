@@ -59,6 +59,13 @@ describe("webhook custom fields (CAP-13, 819)", () => {
     // owner (838) ב: "size" is one field's key and another's label, so a bare "size" matches neither
     await field(org, "size", "גודל", "number");
     await field(org, "size_note", "size", "text");
+    // review: a bare key of a sensitive field that another field's label also names
+    await field(org, "diag_label", "diagnosis", "text");
+    // review: a switched-off sensitive field
+    await field(org, "old_secret", "סוד ישן", "text", { active: false, privacy: "sensitive" });
+    // review: a label two fields share, one of them sensitive
+    await field(org, "source_a", "מקור פנימי", "text");
+    await field(org, "source_b", "מקור פנימי", "text", { privacy: "sensitive" });
     // another business's field: never reached through this business's webhook
     await field(otherOrg, "color", "צבע", "text");
     await asUser(owner.id, async (q) => {
@@ -130,9 +137,12 @@ describe("webhook custom fields (CAP-13, 819)", () => {
     expect(lead.custom_fields).toEqual({});
     const message = String(lead.message);
     expect(message.startsWith("שלום\n\nשדות שלא נקלטו:\n")).toBe(true);
-    for (const line of ["צבע: אדום", "שלב: ג", "תקציב: הרבה", "כבוי: משהו", "תקציב חודשי: 1, 2"]) {
+    for (const line of ["צבע: אדום", "שלב: ג", "תקציב: הרבה", "תקציב חודשי: 1, 2"]) {
       expect(message).toContain(line);
     }
+    // a switched-off field: the name only (review)
+    expect(message).toContain("כבוי (שדה שלא נקלט מ-webhook)");
+    expect(message).not.toContain("משהו");
   });
 
   it("a sensitive field or a file is never taken, and its value is kept nowhere", async () => {
@@ -145,7 +155,7 @@ describe("webhook custom fields (CAP-13, 819)", () => {
     const lead = await leadOf(result.lead_id!);
     expect(lead.custom_fields).toEqual({ budget: 7 });
     expect(lead.message).toContain("אבחנה (שדה שלא נקלט מ-webhook)");
-    expect(lead.message).toContain("מסמך (שדה שלא נקלט מ-webhook)");
+    expect(lead.message).toContain("cf_doc (שדה שלא נקלט מ-webhook)");
     expect(String(lead.message)).not.toContain("סוד גדול");
     const stored = await asAdmin(async (q) =>
       (await q<{ payload: Row }>("select payload from public.form_submissions where lead_id = $1", [result.lead_id])).rows[0].payload,
@@ -154,10 +164,53 @@ describe("webhook custom fields (CAP-13, 819)", () => {
     expect(stored.custom).toBeUndefined();
   });
 
+  // review (high): a value that may belong to a sensitive, never-taken or switched-off field is kept nowhere
+  const leaks = (value: string) =>
+    asAdmin(async (q) =>
+      (await q<{ n: number }>(
+        `select (select count(*) from public.leads where organization_id = $1 and (message like $2 or custom_fields::text like $2))
+              + (select count(*) from public.activities where organization_id = $1 and (body like $2 or metadata::text like $2))
+              + (select count(*) from public.audit_log where organization_id = $1 and changes::text like $2)
+              + (select count(*) from public.outbox_events where organization_id = $1 and payload::text like $2)
+              + (select count(*) from public.form_submissions where organization_id = $1 and payload::text like $2) as n`,
+        [org, `%${value}%`],
+      )).rows[0].n,
+    );
+
+  it("a name that may mean a sensitive, switched-off or shared-label field lists the name only, also on a repeat", async () => {
+    const values = {
+      diagnosis: "ערך-רגיש-1",
+      CF_diagnosis: "ערך-רגיש-2",
+      "cf:Diagnosis": "ערך-רגיש-3",
+      "סוד ישן": "ערך-רגיש-4",
+      old_secret: "ערך-רגיש-5",
+      "מקור פנימי": "ערך-רגיש-6",
+    };
+    const first = await submit(webhook.token, { full_name: "חן", phone: "050-7000010", custom: values });
+    expect(first.status).toBe("accepted");
+    const lead = await leadOf(first.lead_id!);
+    expect(lead.custom_fields).toEqual({});
+    for (const name of Object.keys(values)) expect(lead.message).toContain(`${name} (שדה שלא נקלט מ-webhook)`);
+    const repeat = await submit(webhook.token, { phone: "050-7000010", custom: values });
+    expect(repeat.status).toBe("duplicate");
+    for (const value of Object.values(values)) expect(Number(await leaks(value)), value).toBe(0);
+  });
+
+  it("the note keeps its room when the sender's message is long", async () => {
+    const result = await submit(webhook.token, { phone: "050-7000011", message: "א".repeat(5000), custom: { "צבע": "לבן" } });
+    const message = String((await leadOf(result.lead_id!)).message);
+    expect(Array.from(message).length).toBeLessThanOrEqual(5000);
+    expect(message.endsWith("שדות שלא נקלטו:\nצבע: לבן")).toBe(true);
+  });
+
   it("technical fields senders add are left out quietly", async () => {
     const result = await submit(webhook.token, {
       phone: "050-7000004",
-      custom: { "Remote IP": "1.2.3.4", "_wpnonce": "abc", "Form ID": "12", "User Agent": "x" },
+      custom: {
+        "Remote IP": "1.2.3.4", "_wpnonce": "abc", "Form ID": "12", "User Agent": "x", useragent: "x", "Remote-Addr": "x",
+        "Client IP": "x", HTTP_USER_AGENT: "x", "form name": "x", "Page URL": "https://x.co/?gclid=1", "IP Address": "x",
+        "meta[ip]": "x", "fields[name][id]": "x", "form[id]": "x",
+      },
     });
     const lead = await leadOf(result.lead_id!);
     expect(lead.message).toBeNull();
