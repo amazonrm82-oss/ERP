@@ -11,8 +11,11 @@
 -- (the cycle's charge and the retries on days 1, 3 and 7) is its own charge row, so each declined try is its own event.
 -- The event (app.emit_commercial_event, origin automation while an automation runs) goes to the billing's deal and to its
 -- contact, else the deal's contact (a company billing with no contact of its own, 021545's payer); a company is not a rule
--- record for this trigger. Payload ids and numbers only: {charge_id, billing_id, cycle_id, attempt, amount_agorot}; never the
--- provider's code or a card detail. The emitter never fails the charge's write: any error is one warning, except 40P01,
+-- record for this trigger. Payload ids, numbers and one code only: {charge_id, billing_id, cycle_id, attempt, amount_agorot,
+-- source provider|closed} (closed = the owner's "not charged" close, close_outcome); never the provider's code or a card
+-- detail. Review: a charge whose cycle is already settled (app.recurring_cycle_settled) starts nothing, so a late hand close
+-- after the cycle was paid, collected by hand or skipped never tells a rule that the payment failed. `source` is in the
+-- payload only (automation conditions read record fields, not event payloads). The emitter never fails the charge's write: any error is one warning, except 40P01,
 -- 40001 and 55P03, raised again. No pinned function changes (test 488's recurring-charge functions are untouched).
 -- AUT-06: the facts are the charge id of the run's own outbox event; a retry runs only while the charge is still failed and its
 -- cycle is not settled (app.recurring_cycle_settled).
@@ -550,9 +553,17 @@ begin
     if v_deal is null and v_contact is null then
       return null;
     end if;
+    -- review (2): a cycle already settled (paid by another try, collected by hand, skipped, stopped) tells no rule that a
+    -- payment failed: an owner's late "not charged" close of an unrecorded try after the cycle was settled starts nothing
+    if app.recurring_cycle_settled(new.organization_id, new.cycle_id) then
+      return null;
+    end if;
     perform app.emit_commercial_event(new.organization_id, 'recurring_charge_failed',
       jsonb_build_object('charge_id', new.id, 'billing_id', new.billing_id, 'cycle_id', new.cycle_id,
-                         'attempt', new.attempt, 'amount_agorot', new.amount_agorot),
+                         'attempt', new.attempt, 'amount_agorot', new.amount_agorot,
+                         -- review (3): provider = the provider declined it; closed = an owner or admin closed an unrecorded
+                         -- try as "not charged" (public.recurring_charge_close stamps close_outcome before the status)
+                         'source', case when new.close_outcome = 'not_charged' then 'closed' else 'provider' end),
       jsonb_build_object('deal', v_deal, 'contact', v_contact));
   exception
     when deadlock_detected or serialization_failure or lock_not_available then

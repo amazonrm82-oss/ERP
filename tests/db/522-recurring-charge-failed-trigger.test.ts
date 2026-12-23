@@ -68,6 +68,16 @@ describe("recurring charge failed trigger", () => {
     });
   const end = (id: string, status: string) =>
     asAdmin((q) => q("update public.recurring_charges set status = $2, finished_at = now() where id = $1", [id, status]));
+  /** the worker's path: app.recurring_charge_end moves a pending charge (the provider declined it) */
+  const decline = (id: string) =>
+    asAdmin((q) => q("select app.recurring_charge_end(r, 'failed', 'card_declined') from public.recurring_charges r where r.id = $1", [id]));
+  const settle = (cycle: string) =>
+    asAdmin(async (q) => {
+      await q("select set_config('app.recurring_billing_server', $1, true)", [org]);
+      await q("update public.recurring_billing_cycles set status = 'skipped' where id = $1", [cycle]);
+    });
+  const closeNotCharged = (id: string) =>
+    asUser(owner.id, (q) => q("select public.recurring_charge_close($1, $2, 'not_charged')", [org, id]));
   const events = (chargeId: string) =>
     asAdmin(
       async (q) =>
@@ -113,13 +123,14 @@ describe("recurring charge failed trigger", () => {
     const onDeal = await rule("deal");
     const onContact = await rule("contact");
     const failed = await charge({ contact: null, company, deal });
-    await end(failed.id, "failed");
+    // the provider declined it: the worker's own path, the cycle still due
+    await decline(failed.id);
     const evs = await events(failed.id);
     // a company billing with no contact of its own: the deal's contact
     expect(evs.map((e) => e.entity_type).sort()).toEqual(["contact", "deal"]);
     expect(evs.find((e) => e.entity_type === "contact")?.entity_id).toBe(contact);
-    expect(evs[0].payload).toMatchObject({ charge_id: failed.id, attempt: 1, amount_agorot: 10000 });
-    expect(Object.keys(evs[0].payload).sort()).toEqual(["amount_agorot", "attempt", "billing_id", "charge_id", "cycle_id"]);
+    expect(evs[0].payload).toMatchObject({ charge_id: failed.id, attempt: 1, amount_agorot: 10000, source: "provider" });
+    expect(Object.keys(evs[0].payload).sort()).toEqual(["amount_agorot", "attempt", "billing_id", "charge_id", "cycle_id", "source"]);
     await process(failed.id);
     expect(await runsOf(onDeal, deal)).toBe(1);
     expect(await runsOf(onContact, contact)).toBe(1);
@@ -137,6 +148,29 @@ describe("recurring charge failed trigger", () => {
     await end(unknown.id, "unrecorded");
     expect(await events(ours.id)).toHaveLength(0);
     expect(await events(unknown.id)).toHaveLength(0);
+  });
+
+  it("an owner's not-charged close fires with source closed, never once the cycle is settled", async () => {
+    const contact = await newContact();
+    const due = await charge({ contact, deal: null });
+    await end(due.id, "unrecorded");
+    await closeNotCharged(due.id);
+    const evs = await events(due.id);
+    expect(evs).toHaveLength(1);
+    expect(evs[0].payload).toMatchObject({ charge_id: due.id, source: "closed" });
+
+    // the cycle was collected otherwise (skipped here) before the late hand close: nothing
+    const late = await charge({ contact, deal: null });
+    await end(late.id, "unrecorded");
+    await settle(late.cycle);
+    await closeNotCharged(late.id);
+    expect(await asAdmin(async (q) => (await one<{ s: string }>(q, "select status as s from public.recurring_charges where id = $1", [late.id])).s)).toBe("failed");
+    expect(await events(late.id)).toHaveLength(0);
+    // and a decline on a settled cycle (a race with a hand collection) tells nobody either
+    const raced = await charge({ contact, deal: null });
+    await settle(raced.cycle);
+    await decline(raced.id);
+    expect(await events(raced.id)).toHaveLength(0);
   });
 
   it("without one of the plan keys the event is written but no rule runs", async () => {
@@ -178,10 +212,7 @@ describe("recurring charge failed trigger", () => {
       );
     expect(await holds()).toBe(true);
     // the cycle collected otherwise (skipped here) settles it
-    await asAdmin(async (q) => {
-      await q("select set_config('app.recurring_billing_server', $1, true)", [org]);
-      await q("update public.recurring_billing_cycles set status = 'skipped' where id = $1", [failed.cycle]);
-    });
+    await settle(failed.cycle);
     expect(await holds()).toBe(false);
   });
 });
