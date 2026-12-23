@@ -12,16 +12,17 @@ import { googleLeadsRoute, type GoogleLeadsDb, type KeyRow } from "./webhook";
 
 /**
  * CAP-13 (owner, 23 December 2026, answer (818) א; CLAUDE.md hard rule 5): the Google Ads lead form webhook. With the
- * service role it calls only public.google_lead_sender() (the sender's refusal count, a bucket number only),
- * public.google_lead_key() (a read: the connection's ids and the key's envelope) and, after the body's google_key matched,
+ * service role it calls only public.google_lead_key() (a read: the connection's ids and the key's envelope),
+ * public.google_lead_sender() (this connection's wrong keys from the sender, a bucket number only) and, after the body's
+ * google_key matched,
  * public.google_lead_submit(); no table is read or written directly. Nothing at all until GOOGLE_ADS_LEADS_ENABLED=on.
  */
 function database(): GoogleLeadsDb | null {
   const supabase = createServiceClient();
   if (!supabase) return null;
   return {
-    async sender(ipHash, miss) {
-      const { data, error } = await supabase.rpc("google_lead_sender", { p_ip_hash: ipHash, p_miss: miss });
+    async sender(integrationId, ipHash, miss) {
+      const { data, error } = await supabase.rpc("google_lead_sender", { p_integration: integrationId, p_ip_hash: ipHash, p_miss: miss });
       if (error) throw new Error("sender failed");
       return data !== false;
     },
@@ -42,7 +43,7 @@ function database(): GoogleLeadsDb | null {
 export const googleLeadsWebhook = (request: Request, hook: string) =>
   googleLeadsRoute(request, hook, {
     enabled: googleLeadsEnabled(),
-    sender: keyedIpHash(publicSenderAddress(clientIp(request.headers)), "google-leads"),
+    sender: keyedIpHash(publicSenderAddress(clientIp(request.headers)), "google-leads", hook),
     db: database,
     keys: secretKeyring(),
     log: (event) => logEvent("warn", event),

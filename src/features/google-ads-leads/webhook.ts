@@ -13,10 +13,10 @@ import { googleWebhook, type GoogleLead } from "./payload";
  *   0. until the owner switches Google Ads leads on (GOOGLE_ADS_LEADS_ENABLED=on), 503 and nothing else is read;
  *   1. the hook is 32 hex, else 404; a body over 64 KB is refused (413) before it is read in full;
  *   2. the body is parsed (Google puts the key in it) but nothing of it is logged;
- *   2b. a sender (keyed IP hash) whose requests named an unknown hook or a wrong key 30 times in 10 minutes gets 429
- *       before the key's envelope is read; every such refusal counts (public.google_lead_sender);
  *   3. the connection's key envelope is READ (public.google_lead_key: nothing is written), decrypted in memory and compared
- *      with the body's google_key timing-safe; no live connection = 404, a wrong key = 401 and one redacted counter line;
+ *      with the body's google_key timing-safe; no live connection = 404 (never counted); a sender (keyed IP hash with the
+ *      hook) that sent a wrong key 30 times in 10 minutes to THIS connection gets 429 before the decrypt; a wrong key = 401,
+ *      one count for this connection and sender (public.google_lead_sender), and one redacted counter line;
  *   4. only then public.google_lead_submit writes: the arrival (the lead id taken once) and the lead through intake_submit.
  * A failure that may pass answers 503 so Google sends the lead again (the arrival waits, holding no personal data); a
  * connection over its limit answers 429.
@@ -24,15 +24,15 @@ import { googleWebhook, type GoogleLead } from "./payload";
 
 export type KeyRow = { organization_id: string; integration_id: string; ciphertext: string };
 export type GoogleLeadsDb = {
-  /** miss false: may the sender go on; miss true: count one refusal (unknown hook, wrong key) */
-  sender(ipHash: string | null, miss: boolean): Promise<boolean>;
+  /** this connection's wrong keys from the sender: miss false = may it go on; miss true = count one wrong key */
+  sender(integrationId: string, ipHash: string | null, miss: boolean): Promise<boolean>;
   key(hook: string): Promise<KeyRow | null>;
   submit(hook: string, integrationId: string, lead: GoogleLead): Promise<string>;
 };
 export type GoogleLeadsDeps = {
   /** GOOGLE_ADS_LEADS_ENABLED=on (enabled.ts) */
   enabled: boolean;
-  /** the sender's keyed IP hash (scope google-leads), or null (no address or no secret: not limited) */
+  /** the sender's keyed IP hash (scope google-leads, with the hook), or null (no address or no secret: not limited) */
   sender: string | null;
   db: () => GoogleLeadsDb | null;
   keys: SecretKey[];
@@ -62,25 +62,28 @@ export async function googleLeadsRoute(request: Request, hook: string, deps: Goo
   const db = deps.db();
   if (!db) return json(503, { error: "not configured" });
 
-  // a refusal is counted, but a database error while counting never turns into an answer of its own
-  const miss = async () => {
-    try {
-      await db.sender(deps.sender, true);
-    } catch {
-      // counted on the next refusal
-    }
-  };
   let row: KeyRow | null;
   try {
-    if (!(await db.sender(deps.sender, false))) return rateLimitedJson({ ok: false });
     row = await db.key(hook);
   } catch {
     return json(503, { error: "try again" });
   }
-  if (!row) {
-    await miss();
-    return json(404, { error: "not found" });
+  // an unknown hook is never counted: Google's shared servers must not lose another business's leads to it
+  if (!row) return json(404, { error: "not found" });
+  const known = row;
+  try {
+    if (!(await db.sender(known.integration_id, deps.sender, false))) return rateLimitedJson({ ok: false });
+  } catch {
+    return json(503, { error: "try again" });
   }
+  // a wrong key is counted, but a database error while counting never turns into an answer of its own
+  const miss = async () => {
+    try {
+      await db.sender(known.integration_id, deps.sender, true);
+    } catch {
+      // counted on the next wrong key
+    }
+  };
   let expected: string;
   try {
     expected = decryptSecret(row.ciphertext, deps.keys, { organizationId: row.organization_id, integrationId: row.integration_id, externalId: hook });

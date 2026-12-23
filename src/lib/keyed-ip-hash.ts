@@ -12,7 +12,7 @@ import { logEvent } from "@/lib/log";
 /** `login` / `login-email` (USR-13): the sign-in lockout hashes the sender and the typed address (never stored plain). */
 /** `landing` (LND-14): the landing page's counters (a visit, a sign-up press, a sign-up), only a bucket number kept. */
 /** `api` (API-02): the public API's count of answers to keys that are not valid, per sender; only a bucket number kept. */
-/** `google-leads` (CAP-13): the Google Ads lead webhook's count of refused requests (unknown hook, wrong key) per sender. */
+/** `google-leads` (CAP-13): the Google Ads lead webhook's count of wrong keys per connection and sender (the hook a part). */
 /** `public` (OPS-02, owner (40) ב) is the one value per visitor across every public page, for the shared limit before a token is looked up. */
 export type IpHashScope = "intake" | "booking" | "card" | "widget" | "waitlist" | "order" | "quote" | "preview" | "statement" | "document" | "public" | "privacy" | "preferences" | "signature" | "library" | "bizpage" | "prefill" | "login" | "login-email" | "digest" | "landing" | "api" | "ads" | "email-track" | "google-leads";
 

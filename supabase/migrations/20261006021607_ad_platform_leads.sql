@@ -23,7 +23,8 @@
 --     with the connection's own token (verified_at, server only); only a VERIFIED live connection blocks another business
 --     (hint integration:advertiser_taken); the first verification ends every other connection naming the advertiser
 --     (code page_taken, as Meta's, so app.meta_lead_connection_open treats it the same).
--- * Owner (834) ב: up to 5 connections a business per provider (hint ad_leads:max). Each connection owns one intake form of
+-- * Owner (834) ב: up to 5 live connections a business per provider (hint ad_leads:max; disconnected or ended ones do
+--   not count). Each connection owns one intake form of
 --   the new kinds 'google_ads' / 'tiktok' (forms.ad_lead_integration_id), made by app.integrations_ad_lead_form and locked
 --   by app.forms_ad_lead_lock; routed first by the business's usual distribution (round robin with no team), then as owners
 --   or admins set it per connection through public.ad_lead_routing_set (a fixed person, or the distribution with a team,
@@ -42,8 +43,10 @@
 --   (code 'expired') by app.give_up_google_lead_arrivals (pg_cron `crm-google-leads-giveup`, hourly), with one notice a
 --   business and day to its owners and admins: the leads can be downloaded from Google Ads (kept there 30 days).
 --   The route answers 503 without reading the database until the owner sets GOOGLE_ADS_LEADS_ENABLED=on (review M1).
---   A sender (keyed IP hash, scope google-leads) whose requests named an unknown hook or a wrong key 30 times in 10 minutes
---   is refused (429) before the key's envelope is read (public.google_lead_sender; only a bucket number is kept).
+--   An unknown hook answers 404 and is never counted. A sender (keyed IP hash, scope google-leads, with the hook) that sent
+--   a wrong key 30 times in 10 minutes to ONE connection is refused (429) for that connection only, before the key's
+--   envelope is decrypted (public.google_lead_sender; only a bucket number per connection is kept). An arrival given up as
+--   'expired' that Google delivers again is taken like a pending one (the lead is in the body).
 -- * TikTok (the webhook carries ids; details are fetched with the advertiser's token): public.tiktok_lead_receive,
 --   public.tiktok_lead_claim and public.tiktok_lead_finish, Meta's three in shape (claim answers the token's ENVELOPE; given
 --   up after 3 days with one notice a business and day for a verified connection; retries 5 min, 15 min, then hourly,
@@ -136,6 +139,16 @@ set search_path = ''
 as $$ select 5 $$;
 revoke all on function app.ad_lead_connections_max() from public, anon, authenticated, service_role;
 
+-- A connection that counts in the cap: waiting for its key, or live by CAP-11's rule (not disconnected, not an unverified
+-- connection ended by page_taken, token_invalid or secret_unreadable)
+create or replace function app.ad_lead_connection_live(p_status text, p_verified_at timestamptz, p_error text) returns boolean
+language sql immutable
+set search_path = ''
+as $$
+  select p_status = 'pending' or app.meta_lead_connection_open(p_status, p_verified_at, p_error)
+$$;
+revoke all on function app.ad_lead_connection_live(text, timestamptz, text) from public, anon, authenticated, service_role;
+
 -- A Google or TikTok connection: the server-made hook (Google), the advertiser id's shape (TikTok), at most 5 connections
 -- per provider and business (an advertiser once per business), the plan key on insert and on going live again, and CAP-11's ownership rule for TikTok. Definer
 -- (it counts and reads other businesses' rows); every writer; the outsider guard first (RVW-23).
@@ -159,13 +172,6 @@ begin
       -- the hook id is ours, never the writer's: 122 random bits
       new.external_id := replace(gen_random_uuid()::text, '-', '');
     end if;
-    -- owner (834) ב: up to 5 connections a business per platform (several ad accounts), each with its own form
-    perform pg_advisory_xact_lock(hashtextextended('ad_lead_connections:' || new.organization_id::text, 0));
-    if (select count(*) from public.integrations i
-         where i.organization_id = new.organization_id and i.provider = new.provider and i.id <> new.id)
-       >= app.ad_lead_connections_max() then
-      raise exception 'too many connections of this platform' using errcode = 'P0001', hint = 'ad_leads:max';
-    end if;
     if new.provider = 'tiktok_leads' and exists (select 1 from public.integrations i
                 where i.organization_id = new.organization_id and i.provider = new.provider
                   and i.external_id = new.external_id and i.id <> new.id) then
@@ -178,6 +184,18 @@ begin
     if new.status in ('connected', 'error') and old.status not in ('connected', 'error')
        and not app.org_has_feature(new.organization_id, 'meta_leads') then
       raise exception 'ad platform leads are not in the plan' using errcode = 'P0001', hint = 'feature:meta_leads';
+    end if;
+  end if;
+  -- owner (834) ב: up to 5 LIVE connections a business per platform (several ad accounts), each with its own form; a
+  -- disconnected or ended connection does not count (delta review L2), and counts again when it goes live
+  if app.ad_lead_connection_live(new.status, new.verified_at, new.last_error_code)
+     and (tg_op = 'INSERT' or not app.ad_lead_connection_live(old.status, old.verified_at, old.last_error_code)) then
+    perform pg_advisory_xact_lock(hashtextextended('ad_lead_connections:' || new.organization_id::text, 0));
+    if (select count(*) from public.integrations i
+         where i.organization_id = new.organization_id and i.provider = new.provider and i.id <> new.id
+           and app.ad_lead_connection_live(i.status, i.verified_at, i.last_error_code))
+       >= app.ad_lead_connections_max() then
+      raise exception 'too many connections of this platform' using errcode = 'P0001', hint = 'ad_leads:max';
     end if;
   end if;
   if new.provider = 'tiktok_leads' then
@@ -669,10 +687,15 @@ begin
   if found then
     if v_arr.status = 'done' then
       return 'duplicate';
+    elsif v_arr.status = 'given_up' and v_arr.last_error_code = 'expired' then
+      -- delta review L1: given up after 24 hours, then delivered again by Google: the lead is in the body, so it is
+      -- taken like a pending one
+      update app.ad_lead_arrivals a set status = 'pending', done_at = null, attempts = a.attempts + 1 where a.id = v_arr.id;
     elsif v_arr.status <> 'pending' then
       return 'refused';
+    else
+      update app.ad_lead_arrivals a set attempts = a.attempts + 1 where a.id = v_arr.id;
     end if;
-    update app.ad_lead_arrivals a set attempts = a.attempts + 1 where a.id = v_arr.id;
     v_id := v_arr.id;
   else
     -- a new lead counts in the connection's hour and the provider's minute
@@ -724,16 +747,25 @@ grant execute on function public.google_lead_submit(text, uuid, jsonb) to servic
 alter function public.google_lead_submit(text, uuid, jsonb) set statement_timeout = '60s';
 
 -- ----------------------------------------------------------------------------
--- Google Ads: a sender's refused requests (review L1). Keyed IP hash (scope google-leads, IPv6 by its /64); only one of
--- 4,096 bucket numbers is kept, never the hash. A sender whose requests named an unknown hook or a wrong key thirty times in
--- 10 minutes is refused (429) before the key's envelope is read. p_miss false = only ask; true = count one refusal.
--- Answers true while the sender may go on. No hash = never refused, never counted.
+-- Google Ads: wrong keys per connection and sender (review L1; delta review M1). Google posts for every business from the
+-- same servers, so a count shared across hooks would let misses on one hook refuse another business's real leads. Here an
+-- unknown hook is never counted (it answers 404 without any envelope read); only a WRONG KEY on a known hook counts, in a
+-- bucket of THAT connection and the sender (keyed IP hash, scope google-leads, the hook a part of it; one of 4,096 bucket
+-- numbers per connection kept, never the hash). 30 wrong keys in 10 minutes refuse (429) only that connection's posts from
+-- that bucket, before the key's envelope is decrypted. p_miss false = only ask; true = count one wrong key. Answers true
+-- while the sender may go on. No hash = never refused, never counted.
 -- ----------------------------------------------------------------------------
 create table if not exists app.google_lead_sender_counts (
-  bucket       smallint primary key check (bucket between 0 and 4095),
-  window_start timestamptz not null,
-  misses       integer not null default 0 check (misses >= 0)
+  organization_id uuid not null,
+  integration_id  uuid not null,
+  bucket          smallint not null check (bucket between 0 and 4095),
+  window_start    timestamptz not null,
+  misses          integer not null default 0 check (misses >= 0),
+  primary key (integration_id, bucket),
+  constraint google_lead_sender_counts_integration_fk foreign key (organization_id, integration_id)
+    references public.integrations (organization_id, id) on delete cascade
 );
+create index if not exists google_lead_sender_counts_org_idx on app.google_lead_sender_counts (organization_id, integration_id);
 alter table app.google_lead_sender_counts enable row level security;
 revoke all on app.google_lead_sender_counts from public, anon, authenticated, service_role;
 
@@ -743,37 +775,44 @@ set search_path = ''
 as $$ select 30 $$;
 revoke all on function app.google_lead_sender_limit() from public, anon, authenticated, service_role;
 
-create or replace function public.google_lead_sender(p_ip_hash text, p_miss boolean default false) returns boolean
+create or replace function public.google_lead_sender(p_integration uuid, p_ip_hash text, p_miss boolean default false) returns boolean
 language plpgsql volatile security definer
 set search_path = ''
 as $$
 declare
+  v_org uuid;
   v_bucket smallint;
   v_window timestamptz := now() - interval '10 minutes';
   v_misses integer;
 begin
-  if p_ip_hash is null or p_ip_hash !~ '^[0-9a-f]{64}$' then
+  if p_integration is null or p_ip_hash is null or p_ip_hash !~ '^[0-9a-f]{64}$' then
+    return true;
+  end if;
+  select i.organization_id into v_org from public.integrations i
+   where i.id = p_integration and i.provider = 'google_ads_leads';
+  if v_org is null then
     return true;
   end if;
   v_bucket := (('x' || left(p_ip_hash, 4))::bit(16)::integer % 4096)::smallint;
   if not coalesce(p_miss, false) then
     select case when c.window_start > v_window then c.misses else 0 end into v_misses
-      from app.google_lead_sender_counts c where c.bucket = v_bucket;
+      from app.google_lead_sender_counts c where c.integration_id = p_integration and c.bucket = v_bucket;
     return coalesce(v_misses, 0) < app.google_lead_sender_limit();
   end if;
-  insert into app.google_lead_sender_counts (bucket, window_start, misses) values (v_bucket, now(), 0)
-  on conflict (bucket) do nothing;
+  insert into app.google_lead_sender_counts (organization_id, integration_id, bucket, window_start, misses)
+  values (v_org, p_integration, v_bucket, now(), 0)
+  on conflict (integration_id, bucket) do nothing;
   select case when c.window_start > v_window then c.misses else 0 end into v_misses
-    from app.google_lead_sender_counts c where c.bucket = v_bucket for update;
+    from app.google_lead_sender_counts c where c.integration_id = p_integration and c.bucket = v_bucket for update;
   update app.google_lead_sender_counts c
      set misses = v_misses + 1,
          window_start = case when c.window_start > v_window then c.window_start else now() end
-   where c.bucket = v_bucket;
+   where c.integration_id = p_integration and c.bucket = v_bucket;
   return v_misses + 1 < app.google_lead_sender_limit();
 end;
 $$;
-revoke all on function public.google_lead_sender(text, boolean) from public, anon, authenticated;
-grant execute on function public.google_lead_sender(text, boolean) to service_role;
+revoke all on function public.google_lead_sender(uuid, text, boolean) from public, anon, authenticated;
+grant execute on function public.google_lead_sender(uuid, text, boolean) to service_role;
 
 -- ----------------------------------------------------------------------------
 -- Google Ads: arrivals that waited 24 hours (Google stopped sending them again) are given up (review M2), code 'expired';
@@ -1184,6 +1223,10 @@ begin
   if not exists (select 1 from public.integrations i
                   where i.organization_id = p_org and i.id = p_integration and i.provider in ('google_ads_leads', 'tiktok_leads')) then
     raise exception 'not found' using errcode = '42501';
+  end if;
+  -- delta review L3: a change needs the plan key, as connecting does
+  if not app.org_has_feature(p_org, 'meta_leads') then
+    raise exception 'ad platform leads are not in the plan' using errcode = 'P0001', hint = 'feature:meta_leads';
   end if;
   if p_assign_mode is null or p_assign_mode not in ('owner', 'round_robin') then
     raise exception 'unknown routing' using errcode = 'P0001', hint = 'ad_lead_routing:mode';

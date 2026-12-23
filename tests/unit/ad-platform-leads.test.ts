@@ -31,7 +31,7 @@ const envelope = encryptSecret(googleKey, KEY, { organizationId: ORG, integratio
 function googleDb(overrides: Partial<GoogleLeadsDb> = {}) {
   const calls: string[] = [];
   const db: GoogleLeadsDb = {
-    async sender(_ip, miss) {
+    async sender(_integration, _ip, miss) {
       calls.push(miss ? "miss" : "sender");
       return true;
     },
@@ -126,7 +126,7 @@ describe("CAP-13 Google Ads: the route checks the key before anything is written
     const { db, calls } = googleDb();
     const response = await googleLeadsRoute(googlePost(googleBody()), HOOK, googleDeps(db));
     expect(response.status).toBe(200);
-    expect(calls).toEqual(["sender", "key", "submit"]);
+    expect(calls).toEqual(["key", "sender", "submit"]);
   });
 
   it("a wrong key answers 401 and never submits; one counter line, no body", async () => {
@@ -134,7 +134,7 @@ describe("CAP-13 Google Ads: the route checks the key before anything is written
     const logs: string[] = [];
     const response = await googleLeadsRoute(googlePost(googleBody({ google_key: "wrong" })), HOOK, googleDeps(db, logs));
     expect(response.status).toBe(401);
-    expect(calls).toEqual(["sender", "key", "miss"]);
+    expect(calls).toEqual(["key", "sender", "miss"]);
     expect(logs).toEqual(["google_leads.key_refused"]);
   });
 
@@ -155,7 +155,8 @@ describe("CAP-13 Google Ads: the route checks the key before anything is written
     expect(moved.calls).not.toContain("submit");
     const none = googleDb({ key: async () => null });
     expect((await googleLeadsRoute(googlePost(googleBody()), HOOK, googleDeps(none.db))).status).toBe(404);
-    expect(none.calls).toEqual(["sender", "miss"]);
+    // an unknown hook is never counted (delta review M1)
+    expect(none.calls).toEqual([]);
   });
 
   it("review M1: until GOOGLE_ADS_LEADS_ENABLED=on, 503 and nothing is read", async () => {
@@ -168,12 +169,18 @@ describe("CAP-13 Google Ads: the route checks the key before anything is written
     expect(googleLeadsEnabled({})).toBe(false);
   });
 
-  it("review L1: a sender over its refusals gets 429 before the key's envelope is read", async () => {
-    const { db, calls } = googleDb({ sender: async () => false });
+  it("delta review M1: a sender over this connection's wrong keys gets 429 before the decrypt; the count names the connection", async () => {
+    const seen: string[] = [];
+    const { db, calls } = googleDb({
+      sender: async (integration) => {
+        seen.push(integration);
+        return false;
+      },
+    });
     const response = await googleLeadsRoute(googlePost(googleBody()), HOOK, googleDeps(db));
     expect(response.status).toBe(429);
-    expect(calls).not.toContain("key");
-    expect(calls).not.toContain("submit");
+    expect(calls).toEqual(["key"]);
+    expect(seen).toEqual([CONN]);
   });
 
   it("maps the database's outcomes: retry 503 (Google sends again), rate limited 429, taken once 200", async () => {

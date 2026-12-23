@@ -715,11 +715,11 @@ export const PUBLIC_ENTRY_POINTS: Record<string, Entry> = {
   },
   "/api/google-ads/leads/[hook]": {
     guard: "database",
-    functions: ["google_lead_sender", "google_lead_key", "google_lead_submit"],
+    functions: ["google_lead_key", "google_lead_sender", "google_lead_submit"],
     limit:
-      "CAP-13 (owner (818) א): 503 without any read until GOOGLE_ADS_LEADS_ENABLED=on (review M1); a hook that is not 32 hex answers 404, bodies over 64 KB refused (413); a sender (keyed IP hash, scope google-leads, 4,096 buckets, no hash kept) with 30 refused requests (unknown hook or wrong key) in 10 minutes gets 429 BEFORE the key's envelope is read (google_lead_sender, review L1); the key's envelope is only READ (google_lead_key) and the body's google_key is compared timing-safe BEFORE anything is written (wrong = 401 and one redacted counter line, no live connection = 404); then 1,000 new leads per connection an hour and 3,000 a minute in total (app.ad_lead_rate_counts), a Google lead id taken once per business; intake_submit's 500 per form an hour",
+      "CAP-13 (owner (818) א): 503 without any read until GOOGLE_ADS_LEADS_ENABLED=on (review M1); a hook that is not 32 hex answers 404, bodies over 64 KB refused (413); the key's envelope is only READ (google_lead_key; an unknown hook = 404, never counted); a sender (keyed IP hash, scope google-leads with the hook, 4,096 buckets per connection, no hash kept) with 30 wrong keys in 10 minutes to that connection gets 429 for that connection only, BEFORE the decrypt (google_lead_sender, delta review M1); the body's google_key is compared timing-safe BEFORE anything is written (wrong = 401, counted, and one redacted counter line); then 1,000 new leads per connection an hour and 3,000 a minute in total (app.ad_lead_rate_counts), a Google lead id taken once per business; intake_submit's 500 per form an hour",
     refusal: JSON_429 + " (Google sends it again; what was taken is not taken twice); 400 / 401 / 404 / 413 / 503",
-    sender: { leftOut: "(43) א: server-to-server from Google's servers, which post for many businesses from shared addresses; the per-business key is the secret; refused requests have their own per-sender count (google_lead_sender)" },
+    sender: { leftOut: "(43) א: server-to-server from Google's servers, which post for many businesses from shared addresses; the per-business key is the secret; wrong keys have their own count per connection and sender (google_lead_sender)" },
   },
   "/api/tiktok/leads": {
     guard: "database",

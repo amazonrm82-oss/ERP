@@ -100,6 +100,14 @@ describe("Google Ads and TikTok leads (CAP-13)", () => {
     expect(await pgError(asUser(owner.id, (q) => q("insert into public.integrations (organization_id, provider, name) values ($1, 'google_ads_leads', 'שישי')", [org])))).toMatchObject({
       hint: "ad_leads:max",
     });
+    // delta review L2: only live connections count; a disconnected one frees its place and counts again when it goes live
+    await asAdmin((q) => q("update public.integrations set status = 'disconnected' where id = $1", [extra[0]]));
+    extra.push(
+      await asUser(owner.id, async (q) =>
+        (await q<{ id: string }>("insert into public.integrations (organization_id, provider, name) values ($1, 'google_ads_leads', 'שישי') returning id", [org])).rows[0].id,
+      ),
+    );
+    expect(await pgError(asAdmin((q) => q("update public.integrations set status = 'connected' where id = $1", [extra[0]])))).toMatchObject({ hint: "ad_leads:max" });
     await asUser(owner.id, (q) => q("delete from public.integrations where id = any($1::uuid[])", [extra]));
     const form = await asAdmin(async (q) =>
       (
@@ -286,30 +294,44 @@ describe("Google Ads and TikTok leads (CAP-13)", () => {
     await make();
     await asAdmin((q) => q("select app.give_up_google_lead_arrivals()"));
     expect(await notices(org)).toHaveLength(2);
-    // Google's resend of a given-up lead is taken as ended (200, never twice)
-    expect(await submit(google.hook, google.id, { lead_id: a, full_name: "מאוחר", phone: "050-7771212" })).toBe("refused");
+    // delta review L1: Google's later resend of an expired lead is taken like a pending one (the lead is in the body), once
+    expect(await submit(google.hook, google.id, { lead_id: a, full_name: "מאוחר", phone: "050-7771212" })).toBe("accepted");
+    expect(await asAdmin(async (q) => (await q<Answer>("select status, last_error_code from app.ad_lead_arrivals where provider_lead_id = $1", [a])).rows[0])).toEqual({
+      status: "done",
+      last_error_code: null,
+    });
+    expect(await asAdmin((q) => count(q, "select 1 from public.leads where google_lead_id = $1", [a]))).toBe(1);
+    expect(await submit(google.hook, google.id, { lead_id: a, full_name: "מאוחר", phone: "050-7771212" })).toBe("duplicate");
   });
 
-  it("review L1: a sender with 30 refused requests in 10 minutes is refused; only a bucket number is kept", async () => {
+  it("delta review M1: wrong keys count per connection and sender; misses on hook A never refuse hook B from the same sender", async () => {
     const sender = "ab12".padEnd(64, "0");
     const other = "cd34".padEnd(64, "0");
-    const ask = (h: string | null, miss = false) =>
-      one<boolean>(async (q) => (await q<{ r: boolean }>("select public.google_lead_sender($1, $2) as r", [h, miss])).rows[0].r);
-    expect(await ask(sender)).toBe(true);
-    for (let i = 0; i < 29; i += 1) await ask(sender, true);
-    expect(await ask(sender)).toBe(true);
-    expect(await ask(sender, true)).toBe(false);
-    expect(await ask(sender)).toBe(false);
-    expect(await ask(other)).toBe(true);
-    // no hash, or a malformed one: never refused, never counted
-    expect(await ask(null, true)).toBe(true);
-    expect(await ask("not-a-hash", true)).toBe(true);
-    const cols = await asAdmin(async (q) => (await q<{ c: string }>("select column_name as c from information_schema.columns where table_schema = 'app' and table_name = 'google_lead_sender_counts' order by 1")).rows.map((r) => r.c));
-    expect(cols).toEqual(["bucket", "misses", "window_start"]);
+    const ask = (integration: string | null, h: string | null, miss = false) =>
+      one<boolean>(async (q) => (await q<{ r: boolean }>("select public.google_lead_sender($1, $2, $3) as r", [integration, h, miss])).rows[0].r);
+    expect(await ask(google.id, sender)).toBe(true);
+    for (let i = 0; i < 29; i += 1) await ask(google.id, sender, true);
+    expect(await ask(google.id, sender)).toBe(true);
+    expect(await ask(google.id, sender, true)).toBe(false);
+    expect(await ask(google.id, sender)).toBe(false);
+    // the same sender (Google's shared servers) posting to another business's hook is never refused for hook A's misses
+    expect(await ask(otherGoogle.id, sender)).toBe(true);
+    expect(await submit(otherGoogle.hook, otherGoogle.id, { lead_id: `b-${id()}`, full_name: "עסק אחר", phone: "050-7774545" })).toBe("accepted");
+    // another sender on hook A is not refused either
+    expect(await ask(google.id, other)).toBe(true);
+    // no hash, a malformed one, or no such connection: never refused, never counted
+    expect(await ask(google.id, null, true)).toBe(true);
+    expect(await ask(google.id, "not-a-hash", true)).toBe(true);
+    expect(await ask("00000000-0000-4000-8000-000000000000", sender, true)).toBe(true);
+    expect(await asAdmin((q) => count(q, "select 1 from app.google_lead_sender_counts where integration_id = '00000000-0000-4000-8000-000000000000'"))).toBe(0);
+    const cols = await asAdmin(async (q) =>
+      (await q<{ c: string }>("select column_name as c from information_schema.columns where table_schema = 'app' and table_name = 'google_lead_sender_counts' order by 1")).rows.map((r) => r.c),
+    );
+    expect(cols).toEqual(["bucket", "integration_id", "misses", "organization_id", "window_start"]);
     // the window passes
-    await asAdmin((q) => q("update app.google_lead_sender_counts set window_start = now() - interval '11 minutes'"));
-    expect(await ask(sender)).toBe(true);
-    expect(await pgError(asUser(owner.id, (q) => q("select public.google_lead_sender($1, false)", [sender])))).toMatchObject({ code: "42501" });
+    await asAdmin((q) => q("update app.google_lead_sender_counts set window_start = now() - interval '11 minutes' where integration_id = $1", [google.id]));
+    expect(await ask(google.id, sender)).toBe(true);
+    expect(await pgError(asUser(owner.id, (q) => q("select public.google_lead_sender($1, $2, false)", [google.id, sender])))).toMatchObject({ code: "42501" });
   });
 
   it("a TikTok connection: advertiser digits, an advertiser once per business, a form of kind tiktok, the source made once", async () => {
@@ -424,6 +446,13 @@ describe("Google Ads and TikTok leads (CAP-13)", () => {
     expect(await pgError(route(outsider, google.id, "round_robin", null))).toMatchObject({ code: "42501" });
     // another business's connection is not found from this business
     expect(await pgError(route(owner, otherGoogle.id, "round_robin", null))).toMatchObject({ code: "42501" });
+    // delta review L3: a change needs the plan key
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [org, JSON.stringify({ meta_leads: false })]));
+    try {
+      expect(await pgError(route(owner, google.id, "round_robin", null))).toMatchObject({ hint: "feature:meta_leads" });
+    } finally {
+      await asAdmin((q) => q("update public.subscriptions set feature_overrides = '{}' where organization_id = $1", [org]));
+    }
     await route(admin, google.id, "round_robin", null);
     expect(await formOf()).toEqual({ assign_mode: "round_robin", owner_id: null, team_id: null });
     // a person still never writes the form directly

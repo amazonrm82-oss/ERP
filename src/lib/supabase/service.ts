@@ -78,8 +78,8 @@ import { getSupabaseEnv } from "@/lib/env";
  *   (the lead through intake_submit);
  * - the Google Ads lead form webhook (src/features/google-ads-leads/webhook-server.ts, route
  *   /api/google-ads/leads/<hook>; CAP-13, owner 23 December 2026, answer (818) א; only with GOOGLE_ADS_LEADS_ENABLED=on):
- *   calls only public.google_lead_sender() (a sender's refusal count), public.google_lead_key() (a read: the key's
- *   envelope, decrypted in memory) and, after the body's google_key
+ *   calls only public.google_lead_key() (a read: the key's envelope, decrypted in memory),
+ *   public.google_lead_sender() (one connection's wrong keys per sender) and, after the body's google_key
  *   matched timing-safe, public.google_lead_submit() (the lead through intake_submit);
  * - the TikTok Lead Generation webhook and its sweep (src/features/tiktok-leads/webhook-server.ts, routes
  *   /api/tiktok/leads and /api/tiktok/leads/sweep; CAP-13, owner (818) א): the client is made only after the
