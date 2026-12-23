@@ -1023,7 +1023,11 @@ const LIMIT_MESSAGES: Record<string, string> = {
   "form:ad_leads": "טופס של Google Ads או TikTok משתנה רק דרך החיבור. שנו אותו ב\"הגדרות > לידים מפלטפורמות פרסום\".",
   "integration:advertiser_id": "מזהה המפרסם ב-TikTok הוא מספר בלבד. העתיקו אותו מ-TikTok Ads Manager.",
   "integration:advertiser_taken": "חשבון המפרסם הזה ב-TikTok כבר מחובר לעסק אחר במקסוז. אם החשבון שלכם, פנו לתמיכה.",
-  "ad_leads:one": "כבר יש חיבור לפלטפורמה הזו. אפשר להחליף בו את המפתח או את הטוקן, או למחוק אותו ולחבר מחדש.",
+  "ad_leads:max": "אפשר לחבר עד 5 חשבונות לכל פלטפורמה. מחקו חיבור שלא בשימוש כדי להוסיף חדש.",
+  "ad_leads:same_account": "חשבון המפרסם הזה כבר מחובר לעסק. אפשר להחליף בחיבור הקיים את הטוקן.",
+  "ad_lead_routing:owner": "יש לבחור משתמש פעיל (לא צופה) שיקבל את הלידים.",
+  "ad_lead_routing:mode": "יש לבחור למי הולכים הלידים מהחיבור: לפי חלוקת הלידים של העסק, או לאחראי קבוע.",
+  "ad_lead_routing:team": "הצוות שנבחר לא נמצא. רעננו את הדף ובחרו שוב.",
   // WA-02 / WA-03: the WhatsApp connection and the business's WhatsApp intake form
   "form:whatsapp": "הטופס של WhatsApp נשמר על ידי המערכת ואי אפשר לשנות או למחוק אותו. את החיבור עצמו שנו ב\"הגדרות > WhatsApp Business\".",
   "integration:phone_number_id": "מזהה מספר הטלפון ב-WhatsApp הוא מספר בלבד. העתיקו אותו מ-WhatsApp Manager.",

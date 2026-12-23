@@ -13,6 +13,8 @@ import { createFakeTiktokProvider } from "@/features/tiktok-leads/provider/fake"
 import { tiktokLeadsProvider } from "@/features/tiktok-leads/provider/select";
 import { tiktokSignatureValid } from "@/features/tiktok-leads/signature";
 import { tiktokSweep } from "@/features/tiktok-leads/sweep";
+import { tiktokTestMessage, type TiktokTestOutcome } from "@/features/tiktok-leads/test-messages";
+import { googleLeadsApiNotConfigured } from "@/features/google-ads-leads/api";
 import { MAX_LEADS, tiktokLeadWebhook } from "@/features/tiktok-leads/webhook-payload";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
@@ -323,5 +325,25 @@ describe("CAP-13 TikTok: the route checks the signature before the database", ()
     expect((await tiktokSweep(req("Bearer wrong"), ttDeps(db), { PUSH_DISPATCH_SECRET: "s3cret" })).status).toBe(401);
     expect((await tiktokSweep(req("Bearer s3cret"), ttDeps(db), { PUSH_DISPATCH_SECRET: "s3cret" })).status).toBe(200);
     expect((await tiktokSweepCore({ ...ttDeps(db), provider: null })).status).toBe(503);
+  });
+});
+
+describe("CAP-13 owner answers (832)-(835)", () => {
+  it("835 ב: every TikTok test outcome has a Hebrew line; only ok is a success", () => {
+    const outcomes: TiktokTestOutcome[] = [
+      "ok", "page_taken", "token_invalid", "not_found", "provider_unavailable", "rate_limited", "secret_unreadable", "changed", "closed", "expired",
+      "busy", "error", "no_provider", "no_key", "refused_not_found", "refused_read_only", "refused_feature", "refused_closed", "refused_no_secret", "refused_rate",
+    ];
+    for (const outcome of outcomes) {
+      const message = tiktokTestMessage(outcome, 120);
+      expect(message.ok, outcome).toBe(outcome === "ok");
+      expect(message.text, outcome).toMatch(/[\u0590-\u05FF]/);
+    }
+    expect(tiktokTestMessage("refused_rate", 120).text).toContain("בעוד 2 דקות");
+    expect(tiktokTestMessage("ok").text).toContain("החיבור עובד");
+  });
+
+  it("832 ג: the Google Ads API sweep has a contract and, until keys exist, answers not configured", async () => {
+    expect(await googleLeadsApiNotConfigured.listLeads("123", new Date(), 10)).toEqual({ ok: false, code: "not_configured" });
   });
 });

@@ -10,6 +10,8 @@ afterAll(closePool);
 // tiktok_lead_receive writes ids only; tiktok_lead_claim answers only what fetching the lead needs. Their md5 (body,
 // security definer, settings and arguments) and their helpers' are pinned as written; the first independent review
 // re-pins them with a line saying what was checked. A change fails this test until it gets a fresh review.
+// Review of the first commit: M2 added the Google give-up, L1 the sender count, L3 the rest; the owner's answers (834) ב and
+// (835) ב changed app.integrations_ad_leads_check (5 per platform) and added the routing and the TikTok test.
 const REVIEWED_MD5: Record<string, string> = {
   "public.google_lead_key": "f9f868efea707db670577bd361b84c85",
   "public.google_lead_sender": "54a6e3b95693d3a079388f2004eaaa9d",
@@ -17,8 +19,12 @@ const REVIEWED_MD5: Record<string, string> = {
   "public.tiktok_lead_claim": "91ebd8b755b5f623658907bd574c485a",
   "public.tiktok_lead_finish": "fd7c5e0b01f64fc76b19bf291d5503e4",
   "public.tiktok_lead_receive": "7b192f271cbb7e511d69e410e9c50e64",
+  // owner (835) ב: the TikTok connection test, INT-01's pattern
+  "public.tiktok_test_claim": "14dd259dbb0dd57764303e49ca5c6a04",
+  "public.tiktok_test_finish": "682e3b1616816b40fca9252a1128d5cd",
 };
 const REVIEWED_HELPER_MD5: Record<string, string> = {
+  "app.ad_lead_connections_max": "0a8978b19b6113bc26d277682bf0cb33",
   "app.ad_lead_form_token": "ff6bd1e7c1821c447fc75bb8068f6182",
   "app.ad_lead_receive_limit": "498424fd1370d0801db2a2a034f903f2",
   "app.ad_lead_total_limit": "18ee8dcc875ed648018131b5ffe6b8ad",
@@ -29,7 +35,8 @@ const REVIEWED_HELPER_MD5: Record<string, string> = {
   "app.ad_lead_rate_add": "170383ccba2e1c011383a8ad4272d397",
   "app.ad_lead_rate_room": "906c7a39621531a66e9481ec86af3515",
   "app.ad_lead_source": "10b1fd35f9dd6fe2f90660ccb90dd973",
-  "app.integrations_ad_leads_check": "22dd272476f75200fad81c2e3f7f6b29",
+  "app.integration_failure_notice": "22a2e51b1d00f0096c8f6b8f552b74bf",
+  "app.integrations_ad_leads_check": "6210ddcffa8374a468bd1575b0335b94",
   "app.tiktok_advertiser_taken": "30765452d91f947c8a941284a1ad355a",
   "app.tiktok_lead_end_connection": "6cf8f9e7df2692adec07b2240b531d1a",
   "app.wake_tiktok_lead_sweep": "ab1cf43342063cb920bb271e25a14492",
@@ -38,6 +45,8 @@ const REVIEWED_HELPER_MD5: Record<string, string> = {
 // are pinned too, with their grants.
 const REVIEWED_SESSION_MD5: Record<string, { md5: string; authenticated: boolean }> = {
   "app.ad_lead_integration_exists": { md5: "a399981691bfd1893cec1f5dae693873", authenticated: true },
+  // owner (834) ב: each connection's routing, owners and admins of a writable business
+  "public.ad_lead_routing_set": { md5: "4434b8bbcd4ce84a605e8d8635dcb4a1", authenticated: true },
   "public.ad_lead_summary": { md5: "b20e0288da2ceb433f634f730efd87ad", authenticated: true },
 };
 

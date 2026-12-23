@@ -7,7 +7,7 @@ import { FormError, FormNotice } from "@/components/ui/feedback";
 import { SubmitButton } from "@/components/ui/submit-button";
 import type { FormState } from "@/lib/action-result";
 
-import { connectTiktokAction, replaceTiktokTokenAction } from "../actions";
+import { connectTiktokAction, replaceTiktokTokenAction, testTiktokConnectionAction } from "../actions";
 
 /** CAP-13: connects a TikTok advertiser account (its id, a name and the access token, stored encrypted, never shown again). */
 export function ConnectTiktokForm({ orgId }: { orgId: string }) {
@@ -69,6 +69,23 @@ export function ReplaceTiktokTokenForm({ orgId, integrationId }: { orgId: string
         hint="מחליף את הטוקן השמור. הטוקן הקודם לא נשמר בשום מקום."
       />
       <SubmitButton variant="secondary">החלפת הטוקן</SubmitButton>
+      <FormNotice message={state?.ok ? (state.message ?? null) : null} />
+    </form>
+  );
+}
+
+/**
+ * Owner (835) ב: "בדיקת החיבור" with the STORED token (INT-01's pattern). The server reads and decrypts the token itself;
+ * nothing is typed here and nothing of the token reaches the browser. 5 tests per connection in 10 minutes.
+ */
+export function TestTiktokConnectionForm({ orgId, integrationId }: { orgId: string; integrationId: string }) {
+  const [state, formAction] = useActionState<FormState, FormData>(testTiktokConnectionAction.bind(null, orgId, integrationId), null);
+  const failure = state && !state.ok ? state : null;
+  return (
+    <form action={formAction} className="space-y-3">
+      <FormError message={failure ? failure.message : null} />
+      <SubmitButton variant="secondary">בדיקת החיבור</SubmitButton>
+      <p className="text-sm text-ink-soft">הבדיקה נעשית עם הטוקן השמור, מול TikTok. אפשר לבדוק עד 5 פעמים ב-10 דקות.</p>
       <FormNotice message={state?.ok ? (state.message ?? null) : null} />
     </form>
   );

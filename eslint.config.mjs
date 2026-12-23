@@ -293,6 +293,7 @@ const serviceKeyAllowList = {
     // then public.google_lead_submit after the body's key matched) and the TikTok webhook and its sweep
     "src/features/google-ads-leads/webhook-server.ts",
     "src/features/tiktok-leads/webhook-server.ts",
+    "src/features/tiktok-leads/test-server.ts",
     // WA-03 (owner (523) א, wave 3 use (2)): the WhatsApp Cloud webhook (public.whatsapp_inbound), after its signature is checked
     "src/features/whatsapp/cloud/webhook-server.ts",
     // CAP-14 / EML-03 / EML-04 (owner (524) ב, wave 3 use (2)): the inbound email webhook (public.email_inbound), after its signature is checked

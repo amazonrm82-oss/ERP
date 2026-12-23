@@ -17,15 +17,17 @@
 --   - google_ads_leads: external_id is a hook id OUR server makes (32 hex, set by app.integrations_ad_leads_check on every
 --     insert, whatever the writer sent; unique across businesses). The webhook URL is /api/google-ads/leads/<hook>. The
 --     secret is the webhook key, made by our server, encrypted (additional data: business, connection, hook) and stored
---     through integration_secret_set; it is shown once and never read back by a screen. One connection per business.
---   - tiktok_leads: external_id is the TikTok advertiser id (digits); the secret is the advertiser's access token. One
---     connection per business. CAP-11's ownership rule, copied: an advertiser id is proven only by a successful lead fetch
+--     through integration_secret_set; it is shown once and never read back by a screen.
+--   - tiktok_leads: external_id is the TikTok advertiser id (digits, once per business); the secret is the advertiser's
+--     access token. CAP-11's ownership rule, copied: an advertiser id is proven only by a successful lead fetch
 --     with the connection's own token (verified_at, server only); only a VERIFIED live connection blocks another business
 --     (hint integration:advertiser_taken); the first verification ends every other connection naming the advertiser
 --     (code page_taken, as Meta's, so app.meta_lead_connection_open treats it the same).
--- * Each connection owns one intake form of the new kinds 'google_ads' / 'tiktok' (forms.ad_lead_integration_id), made by
---   app.integrations_ad_lead_form and locked by app.forms_ad_lead_lock; routed by the business's usual distribution
---   (round robin with no team = CAP-08's rules); the source "Google Ads" / "TikTok" (lead_sources kind google_ads | tiktok,
+-- * Owner (834) ב: up to 5 connections a business per provider (hint ad_leads:max). Each connection owns one intake form of
+--   the new kinds 'google_ads' / 'tiktok' (forms.ad_lead_integration_id), made by app.integrations_ad_lead_form and locked
+--   by app.forms_ad_lead_lock; routed first by the business's usual distribution (round robin with no team), then as owners
+--   or admins set it per connection through public.ad_lead_routing_set (a fixed person, or the distribution with a team,
+--   as Meta's meta_lead_forms); the source "Google Ads" / "TikTok" (lead_sources kind google_ads | tiktok,
 --   made once per business by app.ad_lead_source, found by kind like app.meta_lead_source). Like meta forms they are not
 --   web forms (outside max_forms and the forms lists).
 -- * app.ad_lead_arrivals: one row per (business, provider, lead id), ids and codes only, never a person's details. The row
@@ -50,6 +52,11 @@
 --   push_dispatch_secret) only while an arrival is due.
 -- * Rate limits: 1,000 new arrivals per connection an hour and 3,000 a minute per provider in total (app.ad_lead_rate_counts),
 --   then intake_submit's 500 per form an hour.
+-- * Owner (835) ב: "בדיקת חיבור" for a TikTok connection with its stored token, INT-01's pattern: public.tiktok_test_claim
+--   and public.tiktok_test_finish (service_role only; app.integration_tests' 5 per connection in 10 minutes; the finish
+--   applies the ownership rule as tiktok_lead_finish does). Owner (833) א: a verified connection shows "החיבור עובד"; the
+--   INT-03 log line 'verified' comes from the existing app.integrations_events trigger. app.integration_failure_notice now
+--   names the connection's own platform.
 -- * public.ad_lead_summary(org): the settings screen's counts (owners/admins; an unverified TikTok connection answers only
 --   {verified: false}).
 -- * Plan key `meta_leads` (lead's choice, owner (818)): a new connection, and a connection going live again, need it, for
@@ -122,8 +129,15 @@ end;
 $$;
 revoke all on function app.tiktok_advertiser_taken(text, uuid) from public, anon, authenticated, service_role;
 
--- A Google or TikTok connection: the server-made hook (Google), the advertiser id's shape (TikTok), one connection per
--- provider and business, the plan key on insert and on going live again, and CAP-11's ownership rule for TikTok. Definer
+-- Owner (834) ב: at most 5 connections a business per platform
+create or replace function app.ad_lead_connections_max() returns integer
+language sql immutable
+set search_path = ''
+as $$ select 5 $$;
+revoke all on function app.ad_lead_connections_max() from public, anon, authenticated, service_role;
+
+-- A Google or TikTok connection: the server-made hook (Google), the advertiser id's shape (TikTok), at most 5 connections
+-- per provider and business (an advertiser once per business), the plan key on insert and on going live again, and CAP-11's ownership rule for TikTok. Definer
 -- (it counts and reads other businesses' rows); every writer; the outsider guard first (RVW-23).
 create or replace function app.integrations_ad_leads_check() returns trigger
 language plpgsql volatile security definer
@@ -145,10 +159,17 @@ begin
       -- the hook id is ours, never the writer's: 122 random bits
       new.external_id := replace(gen_random_uuid()::text, '-', '');
     end if;
+    -- owner (834) ב: up to 5 connections a business per platform (several ad accounts), each with its own form
     perform pg_advisory_xact_lock(hashtextextended('ad_lead_connections:' || new.organization_id::text, 0));
-    if exists (select 1 from public.integrations i
-                where i.organization_id = new.organization_id and i.provider = new.provider and i.id <> new.id) then
-      raise exception 'one connection of each platform' using errcode = 'P0001', hint = 'ad_leads:one';
+    if (select count(*) from public.integrations i
+         where i.organization_id = new.organization_id and i.provider = new.provider and i.id <> new.id)
+       >= app.ad_lead_connections_max() then
+      raise exception 'too many connections of this platform' using errcode = 'P0001', hint = 'ad_leads:max';
+    end if;
+    if new.provider = 'tiktok_leads' and exists (select 1 from public.integrations i
+                where i.organization_id = new.organization_id and i.provider = new.provider
+                  and i.external_id = new.external_id and i.id <> new.id) then
+      raise exception 'this advertiser is connected already' using errcode = 'P0001', hint = 'ad_leads:same_account';
     end if;
   else
     if new.external_id is distinct from old.external_id then
@@ -1138,6 +1159,269 @@ end;
 $$;
 revoke all on function public.ad_lead_summary(uuid) from public, anon;
 grant execute on function public.ad_lead_summary(uuid) to authenticated;
+
+-- ----------------------------------------------------------------------------
+-- Owner (834) ב: where one connection's leads go (owners and admins of a writable business). Meta's meta_lead_forms rule:
+-- assign_mode 'owner' = a fixed active non-viewer member (and optionally the lead's team); 'round_robin' = the business's
+-- distribution, optionally within a team (with an optional fallback person). The connection's form is written as the server
+-- (app.ad_lead_form), so app.guard_form and app.forms_ad_lead_lock pass only through here. Answers nothing; refuses with a
+-- hint. The forms audit trigger records the change with the person as actor.
+-- ----------------------------------------------------------------------------
+create or replace function public.ad_lead_routing_set(p_org uuid, p_integration uuid, p_assign_mode text, p_owner uuid, p_team uuid)
+returns void
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_form uuid;
+begin
+  if p_org is null or p_integration is null or not app.is_admin(p_org) then
+    raise exception 'not allowed' using errcode = '42501';
+  end if;
+  if not app.org_writable(p_org) then
+    raise exception 'the business is read only' using errcode = 'P0001', hint = 'org:read_only';
+  end if;
+  if not exists (select 1 from public.integrations i
+                  where i.organization_id = p_org and i.id = p_integration and i.provider in ('google_ads_leads', 'tiktok_leads')) then
+    raise exception 'not found' using errcode = '42501';
+  end if;
+  if p_assign_mode is null or p_assign_mode not in ('owner', 'round_robin') then
+    raise exception 'unknown routing' using errcode = 'P0001', hint = 'ad_lead_routing:mode';
+  end if;
+  if (p_assign_mode = 'owner' and p_owner is null)
+     or (p_owner is not null and not exists (select 1 from public.memberships m
+                                              where m.organization_id = p_org and m.user_id = p_owner
+                                                and m.status = 'active' and m.role <> 'viewer')) then
+    raise exception 'the leads go to an active member' using errcode = 'P0001', hint = 'ad_lead_routing:owner';
+  end if;
+  if p_team is not null and not exists (select 1 from public.teams t where t.organization_id = p_org and t.id = p_team) then
+    raise exception 'not found' using errcode = 'P0001', hint = 'ad_lead_routing:team';
+  end if;
+  -- the form exists (made again if it is gone)
+  perform app.ad_lead_form_token(p_org, p_integration,
+                                 (select i.provider from public.integrations i where i.organization_id = p_org and i.id = p_integration));
+  perform set_config('app.ad_lead_form', 'on', true);
+  update public.forms f set assign_mode = p_assign_mode, owner_id = p_owner, team_id = p_team
+   where f.organization_id = p_org and f.ad_lead_integration_id = p_integration
+  returning f.id into v_form;
+  perform set_config('app.ad_lead_form', '', true);
+  if v_form is null then
+    raise exception 'not found' using errcode = '42501';
+  end if;
+end;
+$$;
+revoke all on function public.ad_lead_routing_set(uuid, uuid, text, uuid, uuid) from public, anon;
+grant execute on function public.ad_lead_routing_set(uuid, uuid, text, uuid, uuid) to authenticated;
+
+-- ----------------------------------------------------------------------------
+-- Owner (835) ב: "בדיקת חיבור" for TikTok with the stored token, INT-01's pattern exactly (public.integration_test_claim /
+-- _finish are Meta's and pinned; these are TikTok's own). Called only by the server AFTER the person's own session was
+-- checked (an active owner or admin who reads the connection under RLS). Service role only.
+-- ----------------------------------------------------------------------------
+-- Answers {lease, advertiser_id, ciphertext} or {refused: not_found | read_only | feature | closed | no_secret | rate,
+-- retry_seconds}. 5 answered tests per connection in 10 minutes (app.integration_tests, shared with INT-01: one row per
+-- connection). A refused call writes nothing.
+create or replace function public.tiktok_test_claim(p_org uuid, p_integration uuid, p_user uuid) returns jsonb
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_int public.integrations;
+  v_secret app.integration_secrets;
+  v_row app.integration_tests;
+  v_lease uuid := gen_random_uuid();
+begin
+  if p_org is null or p_integration is null or p_user is null
+     or not exists (select 1 from public.memberships m
+                     where m.organization_id = p_org and m.user_id = p_user
+                       and m.status = 'active' and m.role in ('owner', 'admin')) then
+    return jsonb_build_object('refused', 'not_found');
+  end if;
+  select * into v_int from public.integrations i
+   where i.organization_id = p_org and i.id = p_integration and i.provider = 'tiktok_leads';
+  if not found or v_int.external_id is null then
+    return jsonb_build_object('refused', 'not_found');
+  end if;
+  if not app.org_writable(p_org) then
+    return jsonb_build_object('refused', 'read_only');
+  end if;
+  if not app.org_has_feature(p_org, 'meta_leads') then
+    return jsonb_build_object('refused', 'feature');
+  end if;
+  if not app.meta_lead_connection_open(v_int.status, v_int.verified_at, v_int.last_error_code) then
+    return jsonb_build_object('refused', 'closed');
+  end if;
+  select * into v_secret from app.integration_secrets s
+   where s.organization_id = p_org and s.integration_id = v_int.id;
+  if not found then
+    return jsonb_build_object('refused', 'no_secret');
+  end if;
+  insert into app.integration_tests (integration_id, organization_id, window_start, tests)
+  values (v_int.id, p_org, now(), 0)
+  on conflict (integration_id) do nothing;
+  select * into v_row from app.integration_tests t where t.integration_id = v_int.id for update;
+  if v_row.window_start <= now() - interval '10 minutes' then
+    v_row.window_start := now();
+    v_row.tests := 0;
+  end if;
+  if v_row.tests >= app.integration_test_limit() then
+    return jsonb_build_object('refused', 'rate',
+      'retry_seconds', greatest(1, ceil(extract(epoch from v_row.window_start + interval '10 minutes' - now())))::integer);
+  end if;
+  update app.integration_tests t
+     set window_start = v_row.window_start, tests = v_row.tests + 1,
+         lease = v_lease, lease_until = now() + interval '60 seconds', secret_updated_at = v_secret.updated_at
+   where t.integration_id = v_int.id;
+  return jsonb_build_object('lease', v_lease, 'advertiser_id', v_int.external_id, 'ciphertext', v_secret.ciphertext);
+end;
+$$;
+revoke all on function public.tiktok_test_claim(uuid, uuid, uuid) from public, anon, authenticated;
+grant execute on function public.tiktok_test_claim(uuid, uuid, uuid) to service_role;
+
+-- The test's outcome (the claim's lease, once). p_result: 'ok' or the provider's code (token_invalid, not_found,
+-- provider_unavailable, rate_limited, secret_unreadable; anything else 'error'). Writes only verified_at / last_error_code
+-- and one INT-03 line; a successful test of an UNVERIFIED connection applies the ownership rule as tiktok_lead_finish does
+-- (an advertiser verified elsewhere ends this connection with page_taken; else every other connection of the advertiser
+-- ends and this one is verified). Lock order as tiktok_lead_finish: the advertiser lock, then the connection row FOR NO KEY
+-- UPDATE SKIP LOCKED (held = 'busy'), then the test row. Answers ok | page_taken | changed | closed | expired | busy | code.
+create or replace function public.tiktok_test_finish(p_org uuid, p_integration uuid, p_lease uuid, p_result text) returns text
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_code text := case when p_result in ('ok', 'token_invalid', 'not_found', 'provider_unavailable', 'rate_limited', 'secret_unreadable')
+                      then p_result else 'error' end;
+  v_adv text;
+  v_int public.integrations;
+  v_test app.integration_tests;
+  v_secret timestamptz;
+  v_other record;
+begin
+  select i.external_id into v_adv from public.integrations i
+   where i.organization_id = p_org and i.id = p_integration and i.provider = 'tiktok_leads';
+  if v_adv is null then
+    return 'expired';
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('tiktok_advertiser:' || v_adv, 0));
+  select * into v_int from public.integrations i
+   where i.organization_id = p_org and i.id = p_integration
+   for no key update skip locked;
+  if not found then
+    return 'busy';
+  end if;
+  if v_int.external_id is distinct from v_adv then
+    return 'expired';
+  end if;
+  select * into v_test from app.integration_tests t
+   where t.organization_id = p_org and t.integration_id = p_integration
+   for update;
+  if not found or p_lease is null or v_test.lease is distinct from p_lease or v_test.lease_until < now() then
+    return 'expired';
+  end if;
+  update app.integration_tests t set lease = null, lease_until = null where t.integration_id = p_integration;
+
+  select s.updated_at into v_secret from app.integration_secrets s
+   where s.organization_id = p_org and s.integration_id = p_integration;
+  if v_secret is null or v_secret is distinct from v_test.secret_updated_at then
+    perform app.integration_event_log(p_org, p_integration, 'test_failed', 'changed');
+    return 'changed';
+  end if;
+  if not app.meta_lead_connection_open(v_int.status, v_int.verified_at, v_int.last_error_code) then
+    perform app.integration_event_log(p_org, p_integration, 'test_failed', 'closed');
+    return 'closed';
+  end if;
+
+  if v_code = 'ok' then
+    if v_int.verified_at is null then
+      if exists (select 1 from public.integrations o
+                  where o.provider = 'tiktok_leads' and o.external_id = v_int.external_id and o.id <> v_int.id
+                    and o.status in ('connected', 'error') and o.verified_at is not null) then
+        update public.integrations i set last_error_code = 'page_taken'
+         where i.organization_id = p_org and i.id = p_integration;
+        perform app.integration_event_log(p_org, p_integration, 'test_failed', 'page_taken');
+        return 'page_taken';
+      end if;
+      for v_other in
+        select o.organization_id, o.id from public.integrations o
+         where o.provider = 'tiktok_leads' and o.external_id = v_int.external_id and o.id <> v_int.id
+           and o.status in ('connected', 'error')
+         order by o.id
+      loop
+        perform app.tiktok_lead_end_connection(v_other.organization_id, v_other.id, 'page_taken');
+      end loop;
+      update public.integrations i
+         set verified_at = now(),
+             last_error_code = case when i.last_error_code in ('token_invalid', 'secret_unreadable') then null
+                                    else i.last_error_code end
+       where i.organization_id = p_org and i.id = p_integration;
+    elsif v_int.last_error_code in ('token_invalid', 'secret_unreadable') then
+      update public.integrations i set last_error_code = null
+       where i.organization_id = p_org and i.id = p_integration;
+    end if;
+    perform app.integration_event_log(p_org, p_integration, 'test_ok', null);
+    return 'ok';
+  end if;
+
+  if v_code in ('token_invalid', 'secret_unreadable') then
+    update public.integrations i set last_error_code = v_code
+     where i.organization_id = p_org and i.id = p_integration and i.last_error_code is distinct from v_code;
+  end if;
+  perform app.integration_event_log(p_org, p_integration, 'test_failed', v_code);
+  return v_code;
+end;
+$$;
+revoke all on function public.tiktok_test_finish(uuid, uuid, uuid, text) from public, anon, authenticated;
+grant execute on function public.tiktok_test_finish(uuid, uuid, uuid, text) to service_role;
+
+-- ----------------------------------------------------------------------------
+-- INT-03's failure notice names the connection's own platform (021208's body for Meta, unchanged; Google Ads and TikTok
+-- get their own words). Definer, no grants; never raises.
+-- ----------------------------------------------------------------------------
+create or replace function app.integration_failure_notice(p_org uuid, p_integration uuid, p_code text) returns void
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_provider text;
+begin
+  insert into app.integration_notice_days (organization_id, integration_id, day)
+  values (p_org, p_integration, app.integration_event_day(p_org))
+  on conflict do nothing;
+  if not found then
+    return;
+  end if;
+  select i.provider into v_provider from public.integrations i where i.organization_id = p_org and i.id = p_integration;
+  insert into public.notifications (organization_id, user_id, type, title, body, entity_type, entity_id)
+  select p_org, m.user_id, 'system',
+         case v_provider
+           when 'tiktok_leads' then 'חיבור ל-TikTok הפסיק לעבוד'
+           when 'google_ads_leads' then 'חיבור ל-Google Ads הפסיק לעבוד'
+           else 'חיבור לפייסבוק ולאינסטגרם הפסיק לעבוד'
+         end,
+         case
+           when v_provider = 'tiktok_leads' then
+             case p_code
+               when 'token_invalid' then 'TikTok לא מקבלת את הטוקן של חשבון הפרסום. כדאי להחליף אותו בהגדרות > אינטגרציות.'
+               when 'page_taken' then 'חשבון הפרסום מחובר לעסק אחר במקסוז, ולכן פניות ממנו לא ייכנסו כאן.'
+               else 'לא הצלחנו לקרוא את הטוקן השמור של חשבון הפרסום. כדאי לשמור טוקן חדש בהגדרות > אינטגרציות.'
+             end
+           when v_provider = 'google_ads_leads' then
+             'לא הצלחנו לקרוא את המפתח השמור של Google Ads. כדאי ליצור מפתח חדש בהגדרות > אינטגרציות.'
+           else
+             case p_code
+               when 'token_invalid' then 'פייסבוק לא מקבלת את הטוקן של הדף. כדאי להחליף אותו בהגדרות > אינטגרציות.'
+               when 'page_taken' then 'הדף מחובר לעסק אחר במקסוז, ולכן פניות ממנו לא ייכנסו כאן.'
+               else 'לא הצלחנו לקרוא את הטוקן השמור. כדאי לשמור טוקן חדש בהגדרות > אינטגרציות.'
+             end
+         end,
+         'integration', p_integration
+    from public.memberships m
+   where m.organization_id = p_org and m.status = 'active' and m.role in ('owner', 'admin');
+exception when others then
+  raise warning 'integration notice not sent (%): %', p_integration, sqlstate;
+end;
+$$;
+revoke all on function app.integration_failure_notice(uuid, uuid, text) from public, anon, authenticated, service_role;
 
 -- ----------------------------------------------------------------------------
 -- The TikTok sweep: wake the route while an arrival is due

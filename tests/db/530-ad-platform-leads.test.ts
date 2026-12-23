@@ -84,12 +84,23 @@ describe("Google Ads and TikTok leads (CAP-13)", () => {
     otherTiktok = await connectTiktok(outsider, otherOrg, otherAdvertiser);
   });
 
-  it("a Google connection gets a server-made hook, one per business, and a locked form of kind google_ads", async () => {
+  it("a Google connection gets a server-made hook, up to 5 per business (834 ב), and a locked form of kind google_ads", async () => {
     expect(google.hook).toMatch(/^[0-9a-f]{32}$/);
     expect(google.hook).not.toBe(otherGoogle.hook);
-    expect(await pgError(asUser(owner.id, (q) => q("insert into public.integrations (organization_id, provider, name) values ($1, 'google_ads_leads', 'שני')", [org])))).toMatchObject({
-      hint: "ad_leads:one",
+    const extra: string[] = [];
+    for (let i = 2; i <= 5; i += 1) {
+      extra.push(
+        await asUser(owner.id, async (q) =>
+          (await q<{ id: string }>("insert into public.integrations (organization_id, provider, name) values ($1, 'google_ads_leads', $2) returning id", [org, `גוגל ${i}`])).rows[0].id,
+        ),
+      );
+    }
+    // each its own hook and its own form
+    expect(await asAdmin((q) => count(q, "select 1 from public.forms where ad_lead_integration_id = any($1::uuid[])", [extra]))).toBe(4);
+    expect(await pgError(asUser(owner.id, (q) => q("insert into public.integrations (organization_id, provider, name) values ($1, 'google_ads_leads', 'שישי')", [org])))).toMatchObject({
+      hint: "ad_leads:max",
     });
+    await asUser(owner.id, (q) => q("delete from public.integrations where id = any($1::uuid[])", [extra]));
     const form = await asAdmin(async (q) =>
       (
         await q<Answer>(
@@ -301,13 +312,18 @@ describe("Google Ads and TikTok leads (CAP-13)", () => {
     expect(await pgError(asUser(owner.id, (q) => q("select public.google_lead_sender($1, false)", [sender])))).toMatchObject({ code: "42501" });
   });
 
-  it("a TikTok connection: advertiser digits, one per business, a form of kind tiktok, the source made once", async () => {
+  it("a TikTok connection: advertiser digits, an advertiser once per business, a form of kind tiktok, the source made once", async () => {
     expect(await pgError(asUser(admin.id, (q) => q("insert into public.integrations (organization_id, provider, external_id, name) values ($1, 'tiktok_leads', 'abc', 'x')", [otherOrg])))).toMatchObject({
       code: "42501",
     });
-    expect(await pgError(asUser(owner.id, (q) => q("insert into public.integrations (organization_id, provider, external_id, name) values ($1, 'tiktok_leads', $2, 'x')", [org, id()])))).toMatchObject({
-      hint: "ad_leads:one",
+    expect(await pgError(asUser(owner.id, (q) => q("insert into public.integrations (organization_id, provider, external_id, name) values ($1, 'tiktok_leads', $2, 'x')", [org, advertiser])))).toMatchObject({
+      hint: "ad_leads:same_account",
     });
+    // a second ad account of the same business is its own connection (834 ב)
+    const second = await asUser(owner.id, async (q) =>
+      (await q<{ id: string }>("insert into public.integrations (organization_id, provider, external_id, name) values ($1, 'tiktok_leads', $2, 'שני') returning id", [org, id()])).rows[0].id,
+    );
+    await asUser(owner.id, (q) => q("delete from public.integrations where id = $1", [second]));
     const form = await asAdmin(async (q) =>
       (await q<Answer>("select f.kind, s.name as source from public.forms f join public.lead_sources s on s.id = f.source_id where f.ad_lead_integration_id = $1", [tiktok])).rows[0],
     );
@@ -386,6 +402,85 @@ describe("Google Ads and TikTok leads (CAP-13)", () => {
       expect(await receive(advertiser, [{ id: id() }, { id: id() }])).toMatchObject({ status: "rate_limited", new: 1 });
     } finally {
       await asAdmin((q) => q("update app.ad_lead_rate_counts set used = 0 where bucket = $1", [`conn:${tiktok}`]));
+    }
+  });
+
+  it("834 ב: each connection's leads go where owners and admins set them; the form follows only through the function", async () => {
+    const viewer = await addMember(org, owner.id, "viewer", "adleads-viewer");
+    const route = (who: U, integration: string, mode: string, ownerId: string | null, team: string | null = null) =>
+      asUser(who.id, (q) => q("select public.ad_lead_routing_set($1, $2, $3, $4, $5)", [org, integration, mode, ownerId, team]));
+    await route(owner, google.id, "owner", member.id);
+    const formOf = () =>
+      asAdmin(async (q) => (await q<Answer>("select assign_mode, owner_id, team_id from public.forms where ad_lead_integration_id = $1", [google.id])).rows[0]);
+    expect(await formOf()).toEqual({ assign_mode: "owner", owner_id: member.id, team_id: null });
+    const leadId = `routed-${id()}`;
+    expect(await submit(google.hook, google.id, { lead_id: leadId, full_name: "מנותב", phone: "050-7771313" })).toBe("accepted");
+    expect(await asAdmin(async (q) => (await q<Answer>("select owner_id from public.leads where google_lead_id = $1", [leadId])).rows[0])).toEqual({ owner_id: member.id });
+    expect(await pgError(route(owner, google.id, "owner", null))).toMatchObject({ hint: "ad_lead_routing:owner" });
+    expect(await pgError(route(owner, google.id, "owner", viewer.id))).toMatchObject({ hint: "ad_lead_routing:owner" });
+    expect(await pgError(route(owner, google.id, "fixed", null))).toMatchObject({ hint: "ad_lead_routing:mode" });
+    expect(await pgError(route(owner, google.id, "round_robin", null, "00000000-0000-4000-8000-000000000000"))).toMatchObject({ hint: "ad_lead_routing:team" });
+    expect(await pgError(route(member, google.id, "round_robin", null))).toMatchObject({ code: "42501" });
+    expect(await pgError(route(outsider, google.id, "round_robin", null))).toMatchObject({ code: "42501" });
+    // another business's connection is not found from this business
+    expect(await pgError(route(owner, otherGoogle.id, "round_robin", null))).toMatchObject({ code: "42501" });
+    await route(admin, google.id, "round_robin", null);
+    expect(await formOf()).toEqual({ assign_mode: "round_robin", owner_id: null, team_id: null });
+    // a person still never writes the form directly
+    expect(await pgError(asUser(owner.id, (q) => q("update public.forms set owner_id = $2 where ad_lead_integration_id = $1", [google.id, member.id])))).toMatchObject({ hint: "form:ad_leads" });
+  });
+
+  it("835 ב: a TikTok connection test with the stored token, INT-01's rules; 833 א: verified, logged, notices by platform", async () => {
+    const advT = id();
+    const connT = await connectTiktok(owner, org, advT);
+    const connO = await connectTiktok(outsider, otherOrg, advT);
+    type Claim = Record<string, unknown>;
+    const testClaim = (o: string, conn: string, user: string) =>
+      one<Claim>(async (q) => (await q<{ r: Claim }>("select public.tiktok_test_claim($1, $2, $3) as r", [o, conn, user])).rows[0].r);
+    const testFinish = (o: string, conn: string, lease: unknown, result: string) =>
+      one<string>(async (q) => (await q<{ r: string }>("select public.tiktok_test_finish($1, $2, $3, $4) as r", [o, conn, lease, result])).rows[0].r);
+    try {
+      for (const user of [member.id, outsider.id]) expect(await testClaim(org, connT, user)).toEqual({ refused: "not_found" });
+      expect(await testClaim(org, connO, owner.id)).toEqual({ refused: "not_found" });
+      const claimed = await testClaim(org, connT, owner.id);
+      expect(Object.keys(claimed).sort()).toEqual(["advertiser_id", "ciphertext", "lease"]);
+      expect(claimed.advertiser_id).toBe(advT);
+      // a wrong lease does nothing
+      expect(await testFinish(org, connT, "00000000-0000-4000-8000-000000000000", "ok")).toBe("expired");
+      expect(await testFinish(org, connT, claimed.lease, "ok")).toBe("ok");
+      const conn = await asAdmin(async (q) => (await q<Answer>("select verified_at is not null as verified, status from public.integrations where id = $1", [connT])).rows[0]);
+      expect(conn).toEqual({ verified: true, status: "connected" });
+      // the advertiser's other (unverified) connection of another business ended with page_taken, told by its platform's name
+      expect(await asAdmin(async (q) => (await q<Answer>("select status, last_error_code from public.integrations where id = $1", [connO])).rows[0])).toEqual({
+        status: "error",
+        last_error_code: "page_taken",
+      });
+      expect(
+        await asAdmin(async (q) =>
+          (await q<{ title: string; body: string }>("select title, body from public.notifications where organization_id = $1 and entity_id = $2 and type = 'system'", [otherOrg, connO])).rows[0],
+        ),
+      ).toEqual({ title: "חיבור ל-TikTok הפסיק לעבוד", body: "חשבון הפרסום מחובר לעסק אחר במקסוז, ולכן פניות ממנו לא ייכנסו כאן." });
+      expect(await testClaim(otherOrg, connO, outsider.id)).toEqual({ refused: "closed" });
+      // the INT-03 log: verified (the existing trigger) and the test's own line
+      const kinds = await asAdmin(async (q) =>
+        (await q<{ kind: string }>("select kind from public.integration_events where connection_id = $1 order by created_at, kind", [connT])).rows.map((r) => r.kind),
+      );
+      expect(kinds).toEqual(expect.arrayContaining(["verified", "test_ok"]));
+      // a failed test keeps its code
+      const second = await testClaim(org, connT, owner.id);
+      expect(await testFinish(org, connT, second.lease, "token_invalid")).toBe("token_invalid");
+      expect(await asAdmin(async (q) => (await q<Answer>("select last_error_code from public.integrations where id = $1", [connT])).rows[0])).toEqual({ last_error_code: "token_invalid" });
+      // 5 tests per connection in 10 minutes
+      for (let i = 0; i < 3; i += 1) expect(await testClaim(org, connT, owner.id)).toHaveProperty("lease");
+      const refused = await testClaim(org, connT, owner.id);
+      expect(refused.refused).toBe("rate");
+      expect(refused.retry_seconds).toBeGreaterThan(0);
+      for (const run of [asAnon, (fn: Parameters<typeof asAnon>[0]) => asUser(owner.id, fn)]) {
+        expect(await pgError(run((q) => q("select public.tiktok_test_claim($1, $2, $3)", [org, connT, owner.id])))).toMatchObject({ code: "42501" });
+        expect(await pgError(run((q) => q("select public.tiktok_test_finish($1, $2, gen_random_uuid(), 'ok')", [org, connT])))).toMatchObject({ code: "42501" });
+      }
+    } finally {
+      await asAdmin((q) => q("delete from public.integrations where id = any($1::uuid[])", [[connT, connO]]));
     }
   });
 

@@ -5,10 +5,15 @@ import { ConnectGoogleLeadsForm, ReplaceGoogleKeyForm } from "@/features/google-
 import { googleLeadsEnabled } from "@/features/google-ads-leads/enabled";
 import { currentSecretKey } from "@/features/integrations/keys-server";
 import { deleteConnectionAction, setConnectionStatusAction } from "@/features/meta-leads/actions";
-import { ConnectTiktokForm, ReplaceTiktokTokenForm } from "@/features/tiktok-leads/components/tiktok-forms";
+import { ConnectTiktokForm, ReplaceTiktokTokenForm, TestTiktokConnectionForm } from "@/features/tiktok-leads/components/tiktok-forms";
 import { tiktokLeadsProvider } from "@/features/tiktok-leads/provider/select";
 
 import type { AdLeadConnection } from "../queries";
+import { AdLeadRoutingEditor } from "./routing-editor";
+
+/** Owner (834) ב: up to 5 connections a business per platform (app.ad_lead_connections_max). */
+const MAX_CONNECTIONS = 5;
+type Option = { id: string; name: string };
 
 type Props = {
   orgId: string;
@@ -16,6 +21,8 @@ type Props = {
   inPlan: boolean;
   canWrite: boolean;
   when: Intl.DateTimeFormat;
+  members: Option[];
+  teams: Option[];
 };
 
 const STATUS: Record<AdLeadConnection["status"], { label: string; tone: BadgeTone }> = {
@@ -33,7 +40,7 @@ const PLAN_LINE =
  * checks the role first). Google: the address and a key our server makes, shown once. TikTok: the advertiser id and its
  * access token, stored encrypted (INT-02). Plan key `meta_leads` for both (lead's choice).
  */
-export function AdLeadsSections({ orgId, connections, inPlan, canWrite, when }: Props) {
+export function AdLeadsSections({ orgId, connections, inPlan, canWrite, when, members, teams }: Props) {
   const google = connections.filter((c) => c.provider === "google_ads_leads");
   const tiktok = connections.filter((c) => c.provider === "tiktok_leads");
   const keyReady = currentSecretKey() !== null;
@@ -49,7 +56,7 @@ export function AdLeadsSections({ orgId, connections, inPlan, canWrite, when }: 
             מי שממלא טופס לידים במודעה של Google Ads נכנס למערכת כליד, עם המקור &quot;Google Ads&quot; ומזהי הקמפיין. Google שולחת כל ליד
             לכתובת קבועה של העסק, עם מפתח שרק אתם ו-Google יודעים; ליד בלי המפתח הנכון לא נקלט.
           </p>
-          {google.length === 0 ? (
+          {google.length < MAX_CONNECTIONS ? (
             !googleOn ? (
               <Line text="בקרוב: החיבור ל-Google Ads עדיין לא זמין. נעדכן כשיהיה אפשר להתחבר." />
             ) : !inPlan ? (
@@ -58,12 +65,21 @@ export function AdLeadsSections({ orgId, connections, inPlan, canWrite, when }: 
               <Line text="החיבור ל-Google Ads עוד לא הופעל במערכת. נעדכן כשיהיה אפשר להתחבר." />
             ) : !canWrite ? (
               <p className="text-md text-ink-soft">העסק במצב קריאה בלבד, ולכן אי אפשר להתחבר עכשיו.</p>
-            ) : (
+            ) : google.length === 0 ? (
               <ConnectGoogleLeadsForm orgId={orgId} />
+            ) : (
+              <details className="rounded-md border border-line p-3">
+                <summary className="cursor-pointer text-md font-medium">חיבור חשבון Google Ads נוסף</summary>
+                <div className="pt-3">
+                  <ConnectGoogleLeadsForm orgId={orgId} />
+                </div>
+              </details>
             )
-          ) : null}
+          ) : (
+            <p className="text-sm text-ink-soft">אפשר לחבר עד 5 חשבונות Google Ads. כדי להוסיף חשבון, מחקו חיבור שלא בשימוש.</p>
+          )}
           {google.map((connection) => (
-            <ConnectionPart key={connection.id} orgId={orgId} connection={connection} canWrite={canWrite} when={when}>
+            <ConnectionPart key={connection.id} orgId={orgId} connection={connection} canWrite={canWrite} when={when} members={members} teams={teams}>
               {editable && keyReady && googleOn ? <ReplaceGoogleKeyForm orgId={orgId} integrationId={connection.id} /> : null}
             </ConnectionPart>
           ))}
@@ -77,19 +93,29 @@ export function AdLeadsSections({ orgId, connections, inPlan, canWrite, when }: 
             מי שממלא טופס לידים במודעה של TikTok נכנס למערכת כליד, עם המקור &quot;TikTok&quot; ושם הקמפיין. ליד שהגיע בזמן תקלה נמשך שוב
             אוטומטית.
           </p>
-          {tiktok.length === 0 ? (
+          {tiktok.length < MAX_CONNECTIONS ? (
             !inPlan ? (
               <Line text={PLAN_LINE} />
             ) : !tiktokReady ? (
               <Line text="החיבור ל-TikTok עוד לא הופעל במערכת. אפשר לראות את ההגדרות, ונעדכן כשיהיה אפשר לחבר חשבון." />
             ) : !canWrite ? (
               <p className="text-md text-ink-soft">העסק במצב קריאה בלבד, ולכן אי אפשר לחבר חשבון עכשיו.</p>
-            ) : (
+            ) : tiktok.length === 0 ? (
               <ConnectTiktokForm orgId={orgId} />
+            ) : (
+              <details className="rounded-md border border-line p-3">
+                <summary className="cursor-pointer text-md font-medium">חיבור חשבון מפרסם נוסף</summary>
+                <div className="pt-3">
+                  <ConnectTiktokForm orgId={orgId} />
+                </div>
+              </details>
             )
-          ) : null}
+          ) : (
+            <p className="text-sm text-ink-soft">אפשר לחבר עד 5 חשבונות מפרסם ב-TikTok. כדי להוסיף חשבון, מחקו חיבור שלא בשימוש.</p>
+          )}
           {tiktok.map((connection) => (
-            <ConnectionPart key={connection.id} orgId={orgId} connection={connection} canWrite={canWrite} when={when}>
+            <ConnectionPart key={connection.id} orgId={orgId} connection={connection} canWrite={canWrite} when={when} members={members} teams={teams}>
+              {editable && tiktokReady && connection.secretSetAt ? <TestTiktokConnectionForm orgId={orgId} integrationId={connection.id} /> : null}
               {editable && tiktokReady ? <ReplaceTiktokTokenForm orgId={orgId} integrationId={connection.id} /> : null}
             </ConnectionPart>
           ))}
@@ -112,12 +138,16 @@ function ConnectionPart({
   connection,
   canWrite,
   when,
+  members,
+  teams,
   children,
 }: {
   orgId: string;
   connection: AdLeadConnection;
   canWrite: boolean;
   when: Intl.DateTimeFormat;
+  members: Option[];
+  teams: Option[];
   children: React.ReactNode;
 }) {
   const status = STATUS[connection.status];
@@ -128,7 +158,7 @@ function ConnectionPart({
       <div className="flex flex-wrap items-center gap-2 text-md">
         <span className="font-medium">{connection.name}</span>
         <Badge tone={status.tone}>{status.label}</Badge>
-        {connection.verifiedAt ? <Badge tone="success">מאומת</Badge> : null}
+        {connection.verifiedAt ? <Badge tone="success">החיבור עובד</Badge> : null}
         {google ? null : (
           <span className="text-sm text-ink-soft">
             מזהה המפרסם: <span dir="ltr">{connection.externalId}</span>
@@ -139,7 +169,7 @@ function ConnectionPart({
         <p className="text-sm text-ink-soft">
           {connection.status === "error"
             ? "לא הצלחנו לקלוט ממנו ליד. אם החשבון שלכם, החליפו את הטוקן בטוקן של החשבון."
-            : "ממתין לליד הראשון. כשליד ייקלט, החיבור יאומת והספירות יופיעו כאן."}
+            : "ממתין לליד הראשון. כשליד ייקלט או כשבדיקת החיבור תצליח, החיבור יאומת והספירות יופיעו כאן."}
         </p>
       ) : (
         <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
@@ -161,6 +191,7 @@ function ConnectionPart({
           </div>
         </dl>
       )}
+      {canWrite ? <AdLeadRoutingEditor orgId={orgId} integrationId={connection.id} routing={connection.routing} members={members} teams={teams} /> : null}
       {canWrite ? (
         <div className="space-y-3">
           {children}

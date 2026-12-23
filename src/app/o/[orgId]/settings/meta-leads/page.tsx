@@ -189,7 +189,7 @@ export default async function MetaLeadsPage({ params }: Props) {
         );
       })}
 
-      <AdLeadsSections orgId={orgId} connections={adConnections} inPlan={inPlan} canWrite={canWrite} when={when} />
+      <AdLeadsSections orgId={orgId} connections={adConnections} inPlan={inPlan} canWrite={canWrite} when={when} members={people} teams={teamOptions} />
     </div>
   );
 }

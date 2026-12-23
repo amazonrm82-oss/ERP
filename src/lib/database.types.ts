@@ -5837,6 +5837,9 @@ export type Database = {
       tiktok_lead_claim: { Args: { p_limit?: number; p_ids?: string[] | null }; Returns: Json };
       tiktok_lead_finish: { Args: { p_arrival: string; p_lease: string; p_lead?: Json | null; p_error?: string | null }; Returns: string };
       ad_lead_summary: { Args: { p_org: string }; Returns: Json };
+      ad_lead_routing_set: { Args: { p_org: string; p_integration: string; p_assign_mode: string; p_owner: string | null; p_team: string | null }; Returns: undefined };
+      tiktok_test_claim: { Args: { p_org: string; p_integration: string; p_user: string }; Returns: Json };
+      tiktok_test_finish: { Args: { p_org: string; p_integration: string; p_lease: string; p_result: string }; Returns: string };
       // WA-03: the WhatsApp Cloud webhook (service_role only)
       whatsapp_inbound: { Args: { p_phone_number_id: string; p_messages: Json; p_statuses: Json }; Returns: Json };
       whatsapp_inbound_rate_take: { Args: { p_phone_number_id: string; p_n: number }; Returns: Json };

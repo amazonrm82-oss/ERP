@@ -16,6 +16,8 @@ import { pick } from "@/lib/validation";
 
 import { tiktokLeadsProvider } from "./provider/select";
 import type { TiktokErrorCode } from "./provider/types";
+import { tiktokTestMessage } from "./test-messages";
+import { runTiktokConnectionTest } from "./test-server";
 
 /**
  * CAP-13 (owner (818) א): the TikTok settings' actions, with the user's own session (owners and admins; RLS and the
@@ -123,4 +125,23 @@ export async function replaceTiktokTokenAction(orgId: string, integrationId: str
   if (problem) return fail(problem);
   revalidateAll(orgId);
   return { ok: true, message: "הטוקן החדש נשמר. הלידים שחיכו יימשכו בדקות הקרובות." };
+}
+
+/**
+ * Owner (835) ב: "בדיקת חיבור" with the STORED token (INT-01's pattern). The person's own session is checked first (an active
+ * owner or admin who reads this TikTok connection under RLS); only then does the server read and decrypt the token
+ * (test-server.ts). 5 tests per connection in 10 minutes.
+ */
+export async function testTiktokConnectionAction(orgId: string, integrationId: string): Promise<FormState> {
+  const context = await actionContext(orgId, integrationId);
+  if (!context.ok) return context;
+  const { supabase } = context;
+  if (!(await isOwnerOrAdmin(supabase, orgId, context.user.id))) return fail(NOT_FOUND_OR_FORBIDDEN);
+  const { data, error } = await supabase.from("integrations").select("id, provider").eq("organization_id", orgId).eq("id", integrationId);
+  if (error) return fail(dbErrorMessage(error));
+  if (data[0]?.provider !== "tiktok_leads") return fail(NOT_FOUND_OR_FORBIDDEN);
+  const result = await runTiktokConnectionTest(orgId, integrationId, context.user.id);
+  const message = tiktokTestMessage(result.outcome, result.retrySeconds);
+  revalidateAll(orgId);
+  return message.ok ? { ok: true, message: message.text } : fail(message.text);
 }
