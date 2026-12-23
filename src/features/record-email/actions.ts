@@ -30,15 +30,12 @@ export async function sendRecordEmailAction(
   libraryItemIds: string[] = [],
   // EML-06: the chosen send time (a UTC instant); null = now. The database judges it again (app.record_email_send_at_ok).
   sendAt: string | null = null,
-  // the business's zone, for the scheduled line of the answer only
-  timeZone?: string,
 ): Promise<ActionResult> {
   if (
     !validArg(z.enum(RECORD_EMAIL_KINDS), kind) ||
     !validArg(filesArg, fileIds) ||
     !validArg(filesArg, libraryItemIds) ||
-    !validArg(z.string().datetime().nullable(), sendAt) ||
-    !validArg(z.string().max(64).optional(), timeZone)
+    !validArg(z.string().datetime().nullable(), sendAt)
   ) {
     return fail(INVALID_ARGS);
   }
@@ -62,7 +59,13 @@ export async function sendRecordEmailAction(
   }
   const paused = Boolean(data && typeof data === "object" && !Array.isArray(data) && (data as Record<string, unknown>).paused === true);
   revalidatePath(recordPage(kind, orgId, recordId));
-  if (sendAt !== null) return { ok: true, message: scheduledMessage(scheduledAtText(sendAt, timeZone ?? "Asia/Jerusalem"), inboundEmailReady()) };
+  if (sendAt !== null) {
+    // RVW-225: the business's own zone, read on the server (never the browser's); the email is already scheduled, so a failed
+    // read or an unknown zone only changes how the time is written, never the answer
+    const zone = await context.supabase.from("organizations").select("timezone").eq("id", orgId).maybeSingle();
+    const timeZone = zone.error ? "Asia/Jerusalem" : (zone.data?.timezone ?? "Asia/Jerusalem");
+    return { ok: true, message: scheduledMessage(scheduledAtText(sendAt, timeZone), inboundEmailReady()) };
+  }
   return { ok: true, message: queuedMessage(paused, inboundEmailReady()) };
 }
 

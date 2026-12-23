@@ -44,6 +44,17 @@ describe("EML-06: a card email at a chosen time", () => {
     expect(scheduledAtText("2026-12-21T08:05:00.000Z", ZONE)).toMatch(/^מתוזמן ל-.*10:05/);
   });
 
+  it("RVW-225: an unknown zone or a bad time never throws; the action reads the zone on the server", () => {
+    expect(() => scheduledAtText("2026-12-21T08:05:00.000Z", "Not/AZone")).not.toThrow();
+    expect(scheduledAtText("2026-12-21T08:05:00.000Z", "Not/AZone")).toMatch(/^מתוזמן ל-.*10:05/);
+    expect(scheduledAtText("nope", ZONE)).toBe("מתוזמן");
+    const action = readFileSync(fileURLToPath(new URL("../../src/features/record-email/actions.ts", import.meta.url)), "utf8");
+    const send = action.slice(action.indexOf("export async function sendRecordEmailAction"), action.indexOf("export async function cancelScheduledEmailAction"));
+    // the browser no longer sends a zone; the business's own is read
+    expect(send).not.toMatch(/timeZone\?:/);
+    expect(send).toContain('.from("organizations").select("timezone")');
+  });
+
   it("reads a scheduled and a cancelled email from the card's list", () => {
     const [scheduled, cancelled] = queuedEmails([
       { job_id: "a", created_at: "2026-12-21T08:00:00Z", state: "scheduled", scheduled_at: "2026-12-22T08:00:00Z", cancellable: true, reason: null },
