@@ -559,6 +559,8 @@ const RERUN = [
   // MSG-02 separators: app.message_offer last (the phrase separators)
   migrationFile("_instant_reply_offer_separators.sql"),
   migrationFile("_instant_reply_offer_punctuation.sql"),
+  // MSG-02 glue follow-up: app.message_part_link / app.message_domain_suffix last (IPv4 or punycode glued to Hebrew)
+  migrationFile("_message_glue_ipv4_punycode.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

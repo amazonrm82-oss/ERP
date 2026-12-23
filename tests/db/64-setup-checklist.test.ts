@@ -1357,6 +1357,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       // MSG-02 separators redefine app.message_offer() of _instant_reply_offer_words.sql last (the phrase separators)
       "_instant_reply_offer_separators.sql",
       "_instant_reply_offer_punctuation.sql",
+      // MSG-02 glue follow-up redefines app.message_part_link() of _service_message_send_rules.sql and
+      // app.message_domain_suffix() of _glued_address.sql last (an IPv4 address or a punycode ending glued to Hebrew)
+      "_message_glue_ipv4_punycode.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

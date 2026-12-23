@@ -184,6 +184,8 @@ function domainSuffix(part: string): string | null {
   // a top-level label glued to Hebrew or Arabic letters ("evil.comשלום"), or joined to them by a hyphen
   // ("evil.com-שלום"), is its ASCII part
   labels[n - 1] = labels[n - 1].replace(/^([a-z]{2,63})-?[א-תء-ي]+$/, "$1");
+  // a punycode top-level label glued to them the same way ("evil.xn--p1aiשלום", "evil.xn--p1ai-שלום") is its ASCII part too
+  labels[n - 1] = labels[n - 1].replace(/^(xn--[a-z0-9-]*[a-z0-9])-?[א-תء-ي]+$/, "$1");
   // owner (110) ב: only an ending on the closed list, or punycode
   if (!(TLDS.has(labels[n - 1]) || /^xn--[a-z0-9-]{1,59}$/.test(labels[n - 1])) || FILES.has(labels[n - 1])) return null;
   let length = labels[n - 1].length;
@@ -204,7 +206,9 @@ function partLink(part: string, own: string): boolean {
   // a Hebrew or Arabic prefix joined by a hyphen ("ב-biz.co.il") is not part of the host
   const value = trimChars(part, ".-").toLowerCase().replace(/^[א-תء-ي]+-/, "");
   if (value.startsWith("www.")) return !isOwnHost(value, own);
-  if (IPV4.test(value) && value.split(".").every((octet) => Number(octet) <= 255)) return true;
+  // an IPv4 address, also with Hebrew or Arabic letters glued to it, with or without a hyphen ("1.2.3.4שלום")
+  const ip = value.replace(/^[א-תء-ي]+-?/, "").replace(/-?[א-תء-ي]+$/, "");
+  if (IPV4.test(ip) && ip.split(".").every((octet) => Number(octet) <= 255)) return true;
   const domain = domainSuffix(value);
   return domain !== null && !isOwnHost(domain, own);
 }
