@@ -1357,6 +1357,9 @@ describe("setup checklist and sample data (USR-04)", () => {
       // MSG-02 separators redefine app.message_offer() of _instant_reply_offer_words.sql last (the phrase separators)
       "_instant_reply_offer_separators.sql",
       "_instant_reply_offer_punctuation.sql",
+      // CAP-13 redefines app.guard_form() of _inbound_email.sql last (Google Ads and TikTok forms)
+      "_ad_platform_leads.sql",
+      "_ad_platform_leads_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

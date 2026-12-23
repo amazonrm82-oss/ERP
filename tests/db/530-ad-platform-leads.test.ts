@@ -1,0 +1,336 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { addMember, asAdmin, asAnon, asService, asUser, closePool, count, createOrg, createUser, pgError } from "./helpers";
+
+afterAll(closePool);
+
+type U = { id: string; email: string };
+type Answer = Record<string, unknown>;
+type Claimed = {
+  arrival: string;
+  lease: string;
+  tiktok_lead_id: string;
+  organization_id: string;
+  integration_id: string;
+  advertiser_id: string;
+  ciphertext: string;
+};
+
+const envelope = (body: string) => `ps1.1.AAAAAAAAAAAAAAAA.${body}.BBBBBBBBBBBBBBBBBBBBBB`;
+
+/**
+ * CAP-13 (owner (818) א): leads from Google Ads lead forms and TikTok Lead Generation, under CAP-11's conditions:
+ * service_role-only definer functions, no direct table access; the lead goes through intake_submit with the source
+ * "Google Ads" / "TikTok"; a lead id is taken once per business; TikTok arrivals that failed are claimed again by the
+ * sweep; nothing beyond what is needed is returned, and no business reaches another's connection, arrivals or leads.
+ */
+describe("Google Ads and TikTok leads (CAP-13)", () => {
+  let owner: U, admin: U, member: U, outsider: U;
+  let org: string, otherOrg: string;
+  let google: { id: string; hook: string }, otherGoogle: { id: string; hook: string };
+  let tiktok: string, otherTiktok: string;
+  let seq = (process.pid % 100000) * 1000;
+  const id = () => String(8000000000 + (seq += 1));
+  let advertiser: string, otherAdvertiser: string;
+
+  const one = async <T,>(fn: Parameters<typeof asService>[0]) => (await asService(fn)) as T;
+  const key = (hook: string) => one<Answer | null>(async (q) => (await q<{ r: Answer | null }>("select public.google_lead_key($1) as r", [hook])).rows[0].r);
+  const submit = (hook: string, integration: string, lead: Answer) =>
+    one<string>(async (q) => (await q<{ r: string }>("select public.google_lead_submit($1, $2, $3) as r", [hook, integration, JSON.stringify(lead)])).rows[0].r);
+  const receive = (adv: string, leads: unknown[]) =>
+    one<Answer>(async (q) => (await q<{ r: Answer }>("select public.tiktok_lead_receive($1, $2) as r", [adv, JSON.stringify(leads)])).rows[0].r);
+  const claim = (limit = 20, ids: string[] | null = null) =>
+    one<Claimed[]>(async (q) => (await q<{ r: Claimed[] }>("select public.tiktok_lead_claim($1, $2::uuid[]) as r", [limit, ids])).rows[0].r);
+  const finish = (c: Claimed, lead: Answer | null, error: string | null = null) =>
+    one<string>(
+      async (q) =>
+        (await q<{ r: string }>("select public.tiktok_lead_finish($1, $2, $3, $4) as r", [c.arrival, c.lease, lead === null ? null : JSON.stringify(lead), error])).rows[0].r,
+    );
+  const arrivalOf = (arrival: string) => asAdmin(async (q) => (await q<Answer>("select * from app.ad_lead_arrivals where id = $1", [arrival])).rows[0]);
+  const connectGoogle = (who: U, o: string) =>
+    asUser(who.id, async (q) => {
+      const made = (await q<{ id: string; external_id: string }>(
+        "insert into public.integrations (organization_id, provider, external_id, name) values ($1, 'google_ads_leads', 'chosen-by-me', 'גוגל') returning id, external_id",
+        [o],
+      )).rows[0];
+      await q("select public.integration_secret_set($1, $2, $3, 1)", [o, made.id, envelope(`R29vZ2xl${o.slice(0, 4)}`)]);
+      return { id: made.id, hook: made.external_id };
+    });
+  const connectTiktok = (who: U, o: string, adv: string) =>
+    asUser(who.id, async (q) => {
+      const made = (await q<{ id: string }>("insert into public.integrations (organization_id, provider, external_id, name) values ($1, 'tiktok_leads', $2, 'טיקטוק') returning id", [o, adv])).rows[0].id;
+      await q("select public.integration_secret_set($1, $2, $3, 1)", [o, made, envelope(`VGlrVG9r${o.slice(0, 4)}`)]);
+      return made;
+    });
+  const arrive = async (adv: string) => {
+    const leadId = id();
+    const got = await receive(adv, [{ id: leadId }]);
+    const claimed = await claim(20, got.arrivals as string[]);
+    return { leadId, got, claimed: claimed[0] };
+  };
+
+  beforeAll(async () => {
+    owner = await createUser("adleads-owner");
+    org = await createOrg(owner.id, "עסק הפרסום");
+    admin = await addMember(org, owner.id, "admin", "adleads-admin");
+    member = await addMember(org, owner.id, "member", "adleads-member");
+    outsider = await createUser("adleads-outsider");
+    otherOrg = await createOrg(outsider.id, "עסק שכן");
+    advertiser = id();
+    otherAdvertiser = id();
+    google = await connectGoogle(owner, org);
+    otherGoogle = await connectGoogle(outsider, otherOrg);
+    tiktok = await connectTiktok(owner, org, advertiser);
+    otherTiktok = await connectTiktok(outsider, otherOrg, otherAdvertiser);
+  });
+
+  it("a Google connection gets a server-made hook, one per business, and a locked form of kind google_ads", async () => {
+    expect(google.hook).toMatch(/^[0-9a-f]{32}$/);
+    expect(google.hook).not.toBe(otherGoogle.hook);
+    expect(await pgError(asUser(owner.id, (q) => q("insert into public.integrations (organization_id, provider, name) values ($1, 'google_ads_leads', 'שני')", [org])))).toMatchObject({
+      hint: "ad_leads:one",
+    });
+    const form = await asAdmin(async (q) =>
+      (
+        await q<Answer>(
+          `select f.kind, f.name, f.assign_mode, f.owner_id, s.name as source, s.kind as source_kind from public.forms f
+             join public.lead_sources s on s.organization_id = f.organization_id and s.id = f.source_id
+            where f.ad_lead_integration_id = $1`,
+          [google.id],
+        )
+      ).rows[0],
+    );
+    expect(form).toMatchObject({ kind: "google_ads", name: "Google Ads: גוגל", assign_mode: "round_robin", owner_id: null, source: "Google Ads", source_kind: "google_ads" });
+    expect(await pgError(asUser(owner.id, (q) => q("insert into public.forms (organization_id, kind, name) values ($1, 'google_ads', 'x')", [org])))).toMatchObject({ hint: "form:ad_leads" });
+    expect(await pgError(asUser(owner.id, (q) => q("update public.forms set name = 'x' where ad_lead_integration_id = $1", [google.id])))).toMatchObject({ hint: "form:ad_leads" });
+    expect(await pgError(asUser(owner.id, (q) => q("delete from public.forms where ad_lead_integration_id = $1", [google.id])))).toMatchObject({ hint: "form:ad_leads" });
+    // the hook never changes; the provider never changes
+    expect(await pgError(asAdmin((q) => q("update public.integrations set external_id = 'abc' where id = $1", [google.id])))).toMatchObject({ hint: "integration:fixed" });
+  });
+
+  it("google_lead_key reads only the live connection's envelope; a wrong or disconnected hook answers nothing", async () => {
+    const row = await key(google.hook);
+    expect(Object.keys(row ?? {}).sort()).toEqual(["ciphertext", "integration_id", "organization_id"]);
+    expect(row).toMatchObject({ organization_id: org, integration_id: google.id });
+    expect(await key("0".repeat(32))).toBeNull();
+    expect(await key("not-a-hook")).toBeNull();
+    // reading writes nothing
+    expect(await asAdmin((q) => count(q, "select 1 from app.ad_lead_arrivals where integration_id = $1", [google.id]))).toBe(0);
+  });
+
+  it("a Google lead becomes a lead through intake_submit: its source, its Google id, campaign ids, taken once", async () => {
+    const leadId = `TeSter-${id()}-Abc_def.1`;
+    expect(
+      await submit(google.hook, google.id, {
+        lead_id: leadId,
+        full_name: "ליד מגוגל",
+        phone: "050-7771234",
+        email: "g@example.test",
+        message: "שאלה: תשובה",
+        campaign_id: "111",
+        adgroup_id: "222",
+        creative_id: "333",
+        gclid: "Cj0KCQ_abc",
+        owner_id: owner.id,
+      }),
+    ).toBe("accepted");
+    const lead = await asAdmin(async (q) =>
+      (
+        await q<Answer>(
+          `select l.full_name, l.email, l.google_lead_id, l.utm, l.gclid, s.name as source
+             from public.leads l join public.lead_sources s on s.organization_id = l.organization_id and s.id = l.source_id
+            where l.organization_id = $1 and l.google_lead_id = $2`,
+          [org, leadId],
+        )
+      ).rows[0],
+    );
+    expect(lead).toMatchObject({
+      full_name: "ליד מגוגל",
+      email: "g@example.test",
+      google_lead_id: leadId,
+      source: "Google Ads",
+      gclid: "Cj0KCQ_abc",
+      utm: { utm_source: "google", utm_medium: "lead_form", utm_campaign: "111", utm_term: "222", utm_content: "333" },
+    });
+    expect(await submit(google.hook, google.id, { lead_id: leadId, full_name: "שוב", phone: "050-7772222" })).toBe("duplicate");
+    expect(await asAdmin((q) => count(q, "select 1 from public.leads where organization_id = $1 and google_lead_id = $2", [org, leadId]))).toBe(1);
+    const stored = await asAdmin(async (q) => (await q<Answer>("select * from app.ad_lead_arrivals where provider_lead_id = $1", [leadId])).rows[0]);
+    expect(stored).toMatchObject({ status: "done", outcome: "accepted", provider: "google_ads_leads" });
+    expect(JSON.stringify(stored)).not.toContain("050-7771234");
+    // the first real lead verifies the connection
+    expect((await asAdmin((q) => q<Answer>("select verified_at from public.integrations where id = $1", [google.id]))).rows[0].verified_at).not.toBeNull();
+    // a browser cannot set the Google id
+    expect((await pgError(asUser(owner.id, (q) => q("update public.leads set google_lead_id = 'x' where organization_id = $1", [org])))).code).toBe("42501");
+  });
+
+  it("a Google test lead makes nothing; another business's hook or id never mixes; bad input is refused", async () => {
+    const before = await asAdmin((q) => count(q, "select 1 from public.leads where organization_id = $1", [otherOrg]));
+    expect(await submit(otherGoogle.hook, otherGoogle.id, { is_test: true, lead_id: "TeSter-1", full_name: "x", phone: "050-1" })).toBe("test");
+    expect(await asAdmin((q) => count(q, "select 1 from public.leads where organization_id = $1", [otherOrg]))).toBe(before);
+    // the hook of one business with the connection of another is unknown
+    expect(await submit(google.hook, otherGoogle.id, { lead_id: "mix-1", full_name: "x", phone: "050-7773333" })).toBe("unknown");
+    // the same Google lead id in two businesses is each one's own
+    const shared = `shared-${id()}`;
+    expect(await submit(google.hook, google.id, { lead_id: shared, full_name: "א", phone: "050-7774444" })).toBe("accepted");
+    expect(await submit(otherGoogle.hook, otherGoogle.id, { lead_id: shared, full_name: "ב", phone: "050-7775555" })).toBe("accepted");
+    expect(await asAdmin((q) => count(q, "select 1 from public.leads where google_lead_id = $1", [shared]))).toBe(2);
+    expect((await pgError(submit(google.hook, google.id, { lead_id: "bad id!", full_name: "x" }))).code).toBe("22023");
+    expect((await pgError(submit("zz", google.id, { lead_id: "x" }))).code).toBe("22023");
+  });
+
+  it("Google: bad data is refused once; a closed business refuses; the plan key off refuses; the hourly limit holds", async () => {
+    const bad = `bad-${id()}`;
+    expect(await submit(google.hook, google.id, { lead_id: bad })).toBe("refused");
+    expect(await submit(google.hook, google.id, { lead_id: bad, full_name: "מאוחר", phone: "050-7776666" })).toBe("refused");
+    await asAdmin((q) => q("update public.organizations set status = 'cancelled' where id = $1", [org]));
+    try {
+      expect(await submit(google.hook, google.id, { lead_id: `closed-${id()}`, full_name: "סגור", phone: "050-7777777" })).toBe("refused");
+    } finally {
+      await asAdmin((q) => q("update public.organizations set status = 'active' where id = $1", [org]));
+    }
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [org, JSON.stringify({ meta_leads: false })]));
+    try {
+      const off = `off-${id()}`;
+      expect(await submit(google.hook, google.id, { lead_id: off, full_name: "כבוי", phone: "050-7778888" })).toBe("refused");
+      expect(await asAdmin(async (q) => (await q<Answer>("select last_error_code from app.ad_lead_arrivals where provider_lead_id = $1", [off])).rows[0])).toEqual({ last_error_code: "feature_off" });
+      // no new connection and no reconnect without the key
+      await asUser(owner.id, (q) => q("update public.integrations set status = 'disconnected' where id = $1", [google.id]));
+      expect(await pgError(asUser(owner.id, (q) => q("update public.integrations set status = 'connected' where id = $1", [google.id])))).toMatchObject({ hint: "feature:meta_leads" });
+    } finally {
+      await asAdmin((q) => q("update public.subscriptions set feature_overrides = '{}' where organization_id = $1", [org]));
+      await asUser(owner.id, (q) => q("update public.integrations set status = 'connected' where id = $1", [google.id]));
+    }
+    await asAdmin((q) => q("update app.ad_lead_rate_counts set used = 1000, window_start = now() where bucket = $1", [`conn:${google.id}`]));
+    try {
+      expect(await submit(google.hook, google.id, { lead_id: `limit-${id()}`, full_name: "מוגבל", phone: "050-7779999" })).toBe("rate_limited");
+    } finally {
+      await asAdmin((q) => q("update app.ad_lead_rate_counts set used = 0 where bucket = $1", [`conn:${google.id}`]));
+    }
+  });
+
+  it("Google: a transient intake failure keeps the arrival pending (no personal data) and Google's resend takes it", async () => {
+    const leadId = `retry-${id()}`;
+    const form = await asAdmin(async (q) => (await q<{ id: string }>("select id from public.forms where ad_lead_integration_id = $1", [google.id])).rows[0].id);
+    // intake_submit's per-form hour is full
+    await asAdmin((q) =>
+      q("insert into public.form_submissions (organization_id, form_id, status, payload) select $1, $2, 'spam', '{}'::jsonb from generate_series(1, 500)", [org, form]),
+    );
+    try {
+      expect(await submit(google.hook, google.id, { lead_id: leadId, full_name: "חוזר", phone: "050-7770000" })).toBe("retry");
+      expect(await asAdmin(async (q) => (await q<Answer>("select status, last_error_code from app.ad_lead_arrivals where provider_lead_id = $1", [leadId])).rows[0])).toEqual({
+        status: "pending",
+        last_error_code: "rate_limited",
+      });
+    } finally {
+      await asAdmin((q) => q("update public.form_submissions set created_at = now() - interval '2 hours' where form_id = $1", [form]));
+    }
+    expect(await submit(google.hook, google.id, { lead_id: leadId, full_name: "חוזר", phone: "050-7770000" })).toBe("accepted");
+  });
+
+  it("a TikTok connection: advertiser digits, one per business, a form of kind tiktok, the source made once", async () => {
+    expect(await pgError(asUser(admin.id, (q) => q("insert into public.integrations (organization_id, provider, external_id, name) values ($1, 'tiktok_leads', 'abc', 'x')", [otherOrg])))).toMatchObject({
+      code: "42501",
+    });
+    expect(await pgError(asUser(owner.id, (q) => q("insert into public.integrations (organization_id, provider, external_id, name) values ($1, 'tiktok_leads', $2, 'x')", [org, id()])))).toMatchObject({
+      hint: "ad_leads:one",
+    });
+    const form = await asAdmin(async (q) =>
+      (await q<Answer>("select f.kind, s.name as source from public.forms f join public.lead_sources s on s.id = f.source_id where f.ad_lead_integration_id = $1", [tiktok])).rows[0],
+    );
+    expect(form).toEqual({ kind: "tiktok", source: "TikTok" });
+  });
+
+  it("a fetched TikTok lead becomes a lead; a repeated id is taken once; claim answers only what the fetch needs", async () => {
+    const { leadId, got, claimed } = await arrive(advertiser);
+    expect(got).toEqual({ status: "ok", new: 1, arrivals: [claimed.arrival] });
+    expect(Object.keys(claimed).sort()).toEqual(["advertiser_id", "arrival", "ciphertext", "integration_id", "lease", "organization_id", "tiktok_lead_id"]);
+    expect(claimed).toMatchObject({ tiktok_lead_id: leadId, organization_id: org, integration_id: tiktok, advertiser_id: advertiser });
+    expect(await finish(claimed, { full_name: "ליד מטיקטוק", phone: "050-8881234", campaign: "קמפיין קיץ", ad: "מודעה 1", status_id: "x" })).toBe("accepted");
+    const lead = await asAdmin(async (q) =>
+      (await q<Answer>("select l.full_name, l.tiktok_lead_id, l.utm, l.campaign from public.leads l where l.organization_id = $1 and l.tiktok_lead_id = $2", [org, leadId])).rows[0],
+    );
+    expect(lead).toMatchObject({ full_name: "ליד מטיקטוק", tiktok_lead_id: leadId, campaign: "קמפיין קיץ", utm: { utm_source: "tiktok", utm_medium: "lead_gen", utm_content: "מודעה 1" } });
+    expect(await receive(advertiser, [{ id: leadId }, { id: leadId }])).toEqual({ status: "ok", new: 0, arrivals: [] });
+    expect(await finish(claimed, { full_name: "שוב", phone: "050-8882222" })).toBe("stale");
+    // the first fetch verified the connection
+    expect((await asAdmin((q) => q<Answer>("select verified_at from public.integrations where id = $1", [tiktok]))).rows[0].verified_at).not.toBeNull();
+  });
+
+  it("TikTok: an unknown advertiser takes nothing; bad input refused; errors retried by the sweep; not found ends it", async () => {
+    expect(await receive(id(), [{ id: id() }])).toEqual({ status: "unknown_advertiser" });
+    expect((await pgError(receive("x", []))).code).toBe("22023");
+    expect((await pgError(receive(advertiser, Array.from({ length: 101 }, () => ({ id: id() }))))).code).toBe("22023");
+    const { claimed } = await arrive(advertiser);
+    expect(await finish(claimed, null, "provider_unavailable")).toBe("retry");
+    expect(await arrivalOf(claimed.arrival)).toMatchObject({ status: "pending", attempts: 1, last_error_code: "provider_unavailable", lease: null });
+    expect((await claim(100, [claimed.arrival])).length).toBe(0);
+    await asAdmin((q) => q("update app.ad_lead_arrivals set next_try_at = now() - interval '1 second' where id = $1", [claimed.arrival]));
+    const swept = await claim(100, [claimed.arrival]);
+    expect(swept.length).toBe(1);
+    expect(await finish(swept[0], { full_name: "אחרי", phone: "050-8883333" })).toBe("accepted");
+    const gone = await arrive(advertiser);
+    expect(await finish(gone.claimed, null, "not_found")).toBe("refused");
+    const odd = await arrive(advertiser);
+    expect(await finish(odd.claimed, null, "Error: 050-1 failed")).toBe("retry");
+    expect((await arrivalOf(odd.claimed.arrival)).last_error_code).toBe("error");
+  });
+
+  it("TikTok ownership: an advertiser verified by one business refuses another's connection going live", async () => {
+    const shared = id();
+    const third = await createUser("adleads-third");
+    const thirdOrg = await createOrg(third.id, "עסק שלישי");
+    const verified = await connectTiktok(third, thirdOrg, shared);
+    const first = await arrive(shared);
+    expect(await finish(first.claimed, { full_name: "מאמת", phone: "050-8884444" })).toBe("accepted");
+    expect((await asAdmin((q) => q<Answer>("select verified_at from public.integrations where id = $1", [verified]))).rows[0].verified_at).not.toBeNull();
+    // the same advertiser in another business: the token save is refused while it is verified elsewhere
+    const fourth = await createUser("adleads-fourth");
+    const fourthOrg = await createOrg(fourth.id, "עסק רביעי");
+    const squat = await asUser(fourth.id, async (q) =>
+      (await q<{ id: string }>("insert into public.integrations (organization_id, provider, external_id, name) values ($1, 'tiktok_leads', $2, 'x') returning id", [fourthOrg, shared])).rows[0].id,
+    );
+    expect(await pgError(asUser(fourth.id, (q) => q("select public.integration_secret_set($1, $2, $3, 1)", [fourthOrg, squat, envelope("U3F1YXQ")])))).toMatchObject({
+      hint: "integration:advertiser_taken",
+    });
+    // the webhook gives the verified one only
+    const got = await receive(shared, [{ id: id() }]);
+    const rows = await asAdmin(async (q) => (await q<{ integration_id: string }>("select integration_id from app.ad_lead_arrivals where id = any($1::uuid[])", [got.arrivals])).rows);
+    expect(rows.map((r) => r.integration_id)).toEqual([verified]);
+  });
+
+  it("TikTok: the plan key off refuses claimed and due arrivals; the hourly limit holds", async () => {
+    const waiting = await receive(advertiser, [{ id: id() }]);
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [org, JSON.stringify({ meta_leads: false })]));
+    try {
+      expect(await claim(20, waiting.arrivals as string[])).toEqual([]);
+      expect(await arrivalOf((waiting.arrivals as string[])[0])).toMatchObject({ status: "refused", last_error_code: "feature_off" });
+    } finally {
+      await asAdmin((q) => q("update public.subscriptions set feature_overrides = '{}' where organization_id = $1", [org]));
+    }
+    await asAdmin((q) => q("update app.ad_lead_rate_counts set used = 999, window_start = now() where bucket = $1", [`conn:${tiktok}`]));
+    try {
+      expect(await receive(advertiser, [{ id: id() }, { id: id() }])).toMatchObject({ status: "rate_limited", new: 1 });
+    } finally {
+      await asAdmin((q) => q("update app.ad_lead_rate_counts set used = 0 where bucket = $1", [`conn:${tiktok}`]));
+    }
+  });
+
+  it("only the service role calls the webhook functions; the summary is for owners and admins of the business", async () => {
+    for (const run of [asAnon, (fn: Parameters<typeof asAnon>[0]) => asUser(owner.id, fn)]) {
+      expect(await pgError(run((q) => q("select public.google_lead_key('x')")))).toMatchObject({ code: "42501" });
+      expect(await pgError(run((q) => q("select public.google_lead_submit('x', gen_random_uuid(), '{}')")))).toMatchObject({ code: "42501" });
+      expect(await pgError(run((q) => q("select public.tiktok_lead_receive('1', '[]')")))).toMatchObject({ code: "42501" });
+      expect(await pgError(run((q) => q("select public.tiktok_lead_claim(1, null)")))).toMatchObject({ code: "42501" });
+      expect(await pgError(run((q) => q("select public.tiktok_lead_finish(gen_random_uuid(), gen_random_uuid(), null, 'x')")))).toMatchObject({ code: "42501" });
+      expect(await pgError(run((q) => q("select * from app.ad_lead_arrivals")))).toMatchObject({ code: "42501" });
+    }
+    const summary = await asUser(admin.id, async (q) => (await q<{ r: Record<string, Answer> }>("select public.ad_lead_summary($1) as r", [org])).rows[0].r);
+    expect(Object.keys(summary).sort()).toEqual([google.id, tiktok].sort());
+    expect(Object.keys(summary[google.id]).sort()).toEqual(["done", "given_up", "last_received_at", "pending", "refused", "verified"]);
+    for (const who of [member, outsider]) {
+      expect(await pgError(asUser(who.id, (q) => q("select public.ad_lead_summary($1)", [org])))).toMatchObject({ code: "42501" });
+    }
+    // another business's connection is invisible to this one's owner
+    expect(await asUser(owner.id, (q) => count(q, "select 1 from public.integrations where id = any($1::uuid[])", [[otherGoogle.id, otherTiktok]]))).toBe(0);
+  });
+});

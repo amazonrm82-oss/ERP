@@ -713,6 +713,23 @@ export const PUBLIC_ENTRY_POINTS: Record<string, Entry> = {
     refusal: API_REFUSAL,
     sender: { leftOut: API_LEFT_OUT },
   },
+  "/api/google-ads/leads/[hook]": {
+    guard: "database",
+    functions: ["google_lead_key", "google_lead_submit"],
+    limit:
+      "CAP-13 (owner (818) א): a hook that is not 32 hex answers 404, bodies over 64 KB refused (413); the key's envelope is only READ (google_lead_key) and the body's google_key is compared timing-safe BEFORE anything is written (wrong = 401 and one redacted counter line, no live connection = 404); then 1,000 new leads per connection an hour and 3,000 a minute in total (app.ad_lead_rate_counts), a Google lead id taken once per business; intake_submit's 500 per form an hour",
+    refusal: JSON_429 + " (Google sends it again; what was taken is not taken twice); 400 / 401 / 404 / 413 / 503",
+    sender: { leftOut: "(43) א: server-to-server from Google's servers, which post for many businesses from shared addresses; the per-business key is the secret" },
+  },
+  "/api/tiktok/leads": {
+    guard: "database",
+    functions: ["tiktok_lead_receive", "tiktok_lead_claim", "tiktok_lead_finish"],
+    limit:
+      "CAP-13 (owner (818) א): POST refused (401) BEFORE the database unless the TikTok-Signature header is the HMAC of the timestamp and the raw body with TIKTOK_APP_SECRET (timing-safe, five minutes' tolerance), bodies over 256 KB refused (413); then 100 lead ids a request, 1,000 new ones per connection an hour and 3,000 a minute in total (app.ad_lead_rate_counts), a lead id taken once per business; intake_submit's 500 per form an hour",
+    refusal: JSON_429 + " (TikTok sends it again; what was taken is not taken twice); 400 / 401 / 413 / 503",
+    sender: { leftOut: "(43) א: server-to-server from TikTok's servers, which post for many businesses from shared addresses; the signature is the secret" },
+  },
+  "/api/tiktok/leads/sweep": { guard: "secret", limit: "Bearer PUSH_DISPATCH_SECRET (timing-safe); woken by pg_cron every 5 minutes while a TikTok lead is due", refusal: "401" },
   "/api/meta/leads/sweep": { guard: "secret", limit: "Bearer PUSH_DISPATCH_SECRET (timing-safe); woken by pg_cron every 5 minutes while a Meta lead is due", refusal: "401" },
 };
 

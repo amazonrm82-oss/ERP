@@ -559,6 +559,9 @@ const RERUN = [
   // MSG-02 separators: app.message_offer last (the phrase separators)
   migrationFile("_instant_reply_offer_separators.sql"),
   migrationFile("_instant_reply_offer_punctuation.sql"),
+  // CAP-13: app.guard_form last (Google Ads and TikTok forms)
+  migrationFile("_ad_platform_leads.sql"),
+  migrationFile("_ad_platform_leads_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

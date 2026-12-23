@@ -76,6 +76,15 @@ import { getSupabaseEnv } from "@/lib/env";
  *   public.meta_lead_claim() (which answers the page token's ciphertext, decrypted on the
  *   server with PROVIDER_SECRETS_KEY for one Graph API call) and public.meta_lead_finish()
  *   (the lead through intake_submit);
+ * - the Google Ads lead form webhook (src/features/google-ads-leads/webhook-server.ts, route
+ *   /api/google-ads/leads/<hook>; CAP-13, owner 23 December 2026, answer (818) א): calls only
+ *   public.google_lead_key() (a read: the key's envelope, decrypted in memory) and, after the body's google_key
+ *   matched timing-safe, public.google_lead_submit() (the lead through intake_submit);
+ * - the TikTok Lead Generation webhook and its sweep (src/features/tiktok-leads/webhook-server.ts, routes
+ *   /api/tiktok/leads and /api/tiktok/leads/sweep; CAP-13, owner (818) א): the client is made only after the
+ *   signature (TIKTOK_APP_SECRET) or the sweep's shared secret passed, and calls only public.tiktok_lead_receive(),
+ *   public.tiktok_lead_claim() (the access token's ciphertext, decrypted in memory for one API call) and
+ *   public.tiktok_lead_finish() (the lead through intake_submit);
  * - the WhatsApp Cloud webhook (src/features/whatsapp/cloud/webhook-server.ts, route /api/whatsapp/webhook; WA-03,
  *   owner (523) א, wave 3 use (2)): the client is made only after the X-Hub-Signature-256 check passed, and calls only
  *   public.whatsapp_inbound_rate_take() (first, the limits in their own short transaction) and
