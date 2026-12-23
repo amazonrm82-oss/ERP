@@ -155,7 +155,7 @@ export default async function IntakeItemPage({ params }: Props) {
           <CardHeader id="hook-title" title="חיבור ה-webhook" />
           <CardBody className="space-y-4">
             <p className="text-md text-ink-soft">
-              הכתובת היא הסיסמה: מי שמחזיק בה יכול ליצור לידים. לא לפרסם אותה באתר. שולחים POST עם JSON, עם השדות full_name, phone,
+              הכתובת היא הסיסמה: מי שמחזיק בה יכול ליצור לידים. לא לפרסם אותה באתר. שולחים POST עם JSON או כטופס רגיל (form), עם השדות full_name, phone,
               email, company_name, message (גם name, company ו-notes מתקבלים).
             </p>
             <CopyBlock label="כתובת ה-webhook" value={hookUrl} />
