@@ -1068,10 +1068,13 @@ describe("background job queue (OPS-04)", () => {
     expect(Object.fromEntries(rows.map((r) => [r.name, r.md5]))).toEqual({
       "app.notify_email_kinds": "f5aa172e5bf90c148a77ca73f68024f2",
       "app.notify_email_limits": "c8d799bf0452aee9a414bee4f70aebce",
-      // owner (843) ב: lead_new (app.quiet_hours_exempt_kinds()) is never held by quiet hours, at the queue and the composer
-      "app.notify_email_queue": "a9614096d9c5e979996c8e01d76d55e0",
+      // owner (843) ב: lead_new (app.quiet_hours_exempt_kinds()) is never held by quiet hours, at the queue and the composer;
+      // review: owner (844) א, a lead_new only to the lead's own owner, judged before the caps
+      "app.notify_email_queue": "d7eca32aef1ddbdab3ba6e3ed067915e",
       "app.notify_email_quiet_end": "4b9a16f128d28d3604c18f802f1717f5",
-      "public.notify_email_compose": "f0fa14e9483d2c70c5ba2c1ecd3636ec",
+      // review: not_owner for a lead_new no longer the person's; inside quiet hours a mention/assigned job is handed back
+      // uncounted for the window's end ({waiting}); no record name in the answer
+      "public.notify_email_compose": "fa3b72db623eab1621dde8e8ba191428",
     });
   });
 

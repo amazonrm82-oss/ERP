@@ -1,6 +1,7 @@
 // USR-02 (owner (823) ב): the OPS-04 handler of notify.email. Pure of the database: it gets the composer
 // (public.notify_email_compose, service_role, on the job's live lease) and the email channel's provider, and sends the fixed
-// service text. Every check lives in the composer (the notification still there and unread, the person's switch, quiet hours,
+// service text. Every check lives in the composer (the notification still there and unread, the person's switch, quiet hours
+// (a wait hands the job back uncounted),
 // an active member who still reads the record, a plain address); a refusal sends nothing and ends the job. The queue holds
 // ids only.
 
@@ -16,10 +17,11 @@ export type NotifyEmailComposed =
       businessName: string;
       kind: NotifyEmailKind;
       recordType: NotifyEmailRecordType;
-      recordName: string | null;
       linkPath: string;
     }
-  | { ok: false; code: string };
+  | { ok: false; code: string }
+  // owner (843) ב: inside quiet hours the composer handed the job back uncounted for the window's end
+  | { ok: false; waiting: string };
 
 const CODE = /^[a-z_]{1,40}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -31,11 +33,10 @@ export function parseNotifyEmailComposed(data: unknown): NotifyEmailComposed | n
   if (!data || typeof data !== "object" || Array.isArray(data)) return null;
   const r = data as Record<string, unknown>;
   if (typeof r.refused === "string") return CODE.test(r.refused) ? { ok: false, code: r.refused } : null;
+  if (typeof r.waiting === "string") return r.waiting === "quiet_hours" ? { ok: false, waiting: r.waiting } : null;
   if (typeof r.to !== "string" || typeof r.business_name !== "string" || typeof r.link_path !== "string") return null;
   if (!isNotifyEmailKind(r.kind)) return null;
   if (!(NOTIFY_EMAIL_RECORD_TYPES as readonly unknown[]).includes(r.record_type)) return null;
-  const name = r.record_name;
-  if (name !== null && name !== undefined && typeof name !== "string") return null;
   if (!LINK_PATH.test(r.link_path)) return null;
   return {
     ok: true,
@@ -43,7 +44,6 @@ export function parseNotifyEmailComposed(data: unknown): NotifyEmailComposed | n
     businessName: r.business_name,
     kind: r.kind,
     recordType: r.record_type as NotifyEmailRecordType,
-    recordName: typeof name === "string" ? name : null,
     linkPath: r.link_path,
   };
 }
@@ -59,6 +59,8 @@ export function createNotifyEmailHandler(deps: {
     if (!UUID.test(job.organization_id)) return { status: "failed", error: "bad job", final: true, receipt: { provider: null, errorCode: "invalid" } };
     const composed = parseNotifyEmailComposed(await deps.compose(job));
     if (!composed) return { status: "failed", error: "compose answered an unexpected shape" };
+    // the composer already put the job back in the queue, uncounted, for the end of the person's quiet hours
+    if (!composed.ok && "waiting" in composed) return { status: "ended", reason: `waiting ${composed.waiting}` };
     if (!composed.ok) {
       if (composed.code === "stale") return { status: "failed", error: "stale lease" };
       return { status: "failed", error: `refused ${composed.code}`, final: true, receipt: { provider: null, errorCode: composed.code } };
@@ -71,7 +73,6 @@ export function createNotifyEmailHandler(deps: {
       kind: composed.kind,
       businessName: composed.businessName,
       recordType: composed.recordType,
-      recordName: composed.recordName,
       link: `${origin}${composed.linkPath}`,
     });
     if (!email) return { status: "failed", error: "bad notification email", final: true, receipt: { provider: null, errorCode: "bad_email" } };

@@ -1,6 +1,6 @@
 // USR-02 (owner (823) ב): the fixed text of a notification email to a member of staff. Pure. A service text only (no offer, no
-// unsubscribe header): it says what happened (a new lead, a mention, an assigned task), names the record and links into the app,
-// where the details are read under the person's own rights. Never a customer's phone, email or note: the composer
+// unsubscribe header): it says what happened (a new lead, a mention, an assigned task), the record's type, and links into the app,
+// where the details are read under the person's own rights. Never a customer's name, phone, email or note, or a task's title: the composer
 // (public.notify_email_compose) answers none. DRAFT wording until the lawyer and the language editor go over it
 // (NOTIFY_EMAIL_WORDING names the version).
 
@@ -28,48 +28,42 @@ export function isNotifyEmailKind(value: unknown): value is NotifyEmailKind {
 }
 
 const RECORD_WORD: Record<NotifyEmailRecordType, string> = {
-  lead: "הליד",
-  contact: "איש הקשר",
-  company: "החברה",
-  deal: "העסקה",
-  task: "המשימה",
+  lead: "ליד",
+  contact: "איש קשר",
+  company: "חברה",
+  deal: "עסקה",
+  task: "משימה",
 };
 
 export type NotifyEmailInput = {
   kind: NotifyEmailKind;
   businessName: string;
   recordType: NotifyEmailRecordType;
-  /** the record's name as the composer answered it (null = not sent: empty, or it held a link) */
-  recordName: string | null;
   /** the absolute link into the app */
   link: string;
 };
 
 export type NotifyEmail = { subject: string; text: string; links: string[] };
 
-/** The email, or null for an input it cannot write. */
+/**
+ * The email, or null for an input it cannot write. It names no customer and no task title (the lead's safe side while the
+ * owner's question is open): only what happened, the record's type and the link; the details are read in the app.
+ */
 export function buildNotifyEmail(input: NotifyEmailInput): NotifyEmail | null {
   if (!isNotifyEmailKind(input.kind) || !(NOTIFY_EMAIL_RECORD_TYPES as readonly string[]).includes(input.recordType)) return null;
   if (!/^https?:\/\/[^\s]+$/.test(input.link)) return null;
   const business = signupBusinessName(input.businessName);
   const of = business === NEUTRAL_BUSINESS_NAME ? "העסק" : business;
-  const cleaned = input.recordName === null ? NEUTRAL_BUSINESS_NAME : signupBusinessName(input.recordName);
-  const name = cleaned === NEUTRAL_BUSINESS_NAME ? null : cleaned;
   const word = RECORD_WORD[input.recordType];
-  const named = name ? `${word} "${name}"` : word;
   const subject = (
-    input.kind === "lead_new"
-      ? `ליד חדש ב${of}${name ? `: ${name}` : ""}`
-      : input.kind === "mention"
-        ? `הזכירו אתכם ב${of}`
-        : `הוקצתה לכם משימה ב${of}${name ? `: ${name}` : ""}`
+    input.kind === "lead_new" ? `ליד חדש ב${of}` : input.kind === "mention" ? `הזכירו אתכם ב${of}` : `הוקצתה לכם משימה ב${of}`
   ).slice(0, 255);
   const line =
     input.kind === "lead_new"
-      ? `נכנס אליכם ליד חדש במקסוז: ${named}.`
+      ? "נכנס אליכם ליד חדש במקסוז."
       : input.kind === "mention"
-        ? `הזכירו אתכם בהערה על ${named} במקסוז.`
-        : `הוקצתה לכם משימה במקסוז: ${named}.`;
+        ? `הזכירו אתכם בהערה על ${word} במקסוז.`
+        : "הוקצתה לכם משימה במקסוז.";
   const text = [
     "שלום,",
     line,

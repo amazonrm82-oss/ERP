@@ -16,7 +16,6 @@ const composed = {
   business_name: "עסק",
   kind: "lead_new",
   record_type: "lead",
-  record_name: "דנה",
   link_path: `/o/${org}/leads/${rec}`,
 };
 
@@ -38,14 +37,14 @@ describe("USR-02: the kinds", () => {
 });
 
 describe("USR-02: the email", () => {
-  it("names the record and links into the app; no record name when it held a link", () => {
-    const e = buildNotifyEmail({ kind: "lead_new", businessName: "עסק", recordType: "lead", recordName: "דנה", link: "https://x.co/o/a" })!;
-    expect(e.subject).toBe("ליד חדש בעסק: דנה");
+  it("says what happened and links into the app; never a customer's name or a task's title", () => {
+    const e = buildNotifyEmail({ kind: "lead_new", businessName: "עסק", recordType: "lead", link: "https://x.co/o/a" })!;
+    expect(e.subject).toBe("ליד חדש בעסק");
     expect(e.text).toContain("https://x.co/o/a");
     expect(e.links).toEqual(["https://x.co/o/a"]);
-    const linked = buildNotifyEmail({ kind: "mention", businessName: "עסק", recordType: "deal", recordName: "www.evil.com", link: "https://x.co/o/a" })!;
-    expect(linked.text).not.toContain("evil");
-    expect(buildNotifyEmail({ kind: "lead_new", businessName: "עסק", recordType: "lead", recordName: null, link: "javascript:x" })).toBeNull();
+    expect(buildNotifyEmail({ kind: "mention", businessName: "עסק", recordType: "deal", link: "https://x.co/o/a" })!.text).toContain("עסקה");
+    expect(buildNotifyEmail({ kind: "assigned", businessName: "www.evil.com", recordType: "task", link: "https://x.co/o/a" })!.subject).toBe("הוקצתה לכם משימה בהעסק");
+    expect(buildNotifyEmail({ kind: "lead_new", businessName: "עסק", recordType: "lead", link: "javascript:x" })).toBeNull();
   });
 });
 
@@ -53,6 +52,8 @@ describe("USR-02: the composer's answer and the handler", () => {
   it("accepts only the listed shape and paths of this kind", () => {
     expect(parseNotifyEmailComposed(composed)).toMatchObject({ ok: true, kind: "lead_new" });
     expect(parseNotifyEmailComposed({ refused: "read" })).toEqual({ ok: false, code: "read" });
+    expect(parseNotifyEmailComposed({ waiting: "quiet_hours" })).toEqual({ ok: false, waiting: "quiet_hours" });
+    expect(parseNotifyEmailComposed({ waiting: "other" })).toBeNull();
     expect(parseNotifyEmailComposed({ ...composed, link_path: "https://evil.com" })).toBeNull();
     expect(parseNotifyEmailComposed({ ...composed, kind: "follow" })).toBeNull();
     expect(parseNotifyEmailComposed({ ...composed, link_path: `/o/${org}/tasks` })).toMatchObject({ ok: true });
@@ -72,6 +73,13 @@ describe("USR-02: the composer's answer and the handler", () => {
     const handler = createNotifyEmailHandler({ provider, siteOrigin: () => "https://app.test", compose: async () => composed });
     expect(await handler(job)).toMatchObject({ status: "done" });
     expect(sent[0]).toMatchObject({ purpose: "service", emailContent: { to: "a@example.test", fromName: "מקסוז", replyTo: null, listUnsubscribe: null } });
+  });
+
+  it("a quiet-hours wait ends the try without a send or a count (the composer handed the job back)", async () => {
+    sent.length = 0;
+    const waiting = createNotifyEmailHandler({ provider, siteOrigin: () => "https://app.test", compose: async () => ({ waiting: "quiet_hours" }) });
+    expect(await waiting(job)).toEqual({ status: "ended", reason: "waiting quiet_hours" });
+    expect(sent).toEqual([]);
   });
 
   it("a refusal is final and sends nothing; a link to another business is refused", async () => {

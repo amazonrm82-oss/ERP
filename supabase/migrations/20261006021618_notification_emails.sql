@@ -15,22 +15,27 @@
 --   with its business, person, kind, job and when the composer answered.
 -- * AFTER INSERT trigger notifications_zz_notify_email (app.notify_email_queue, definer, no grants): queues one job for a new
 --   notification of those kinds when ALL hold: a worker asked for the kind in the last day; the notice is about a lead,
---   contact, company, deal or task (assigned: a task only); the person did not cause it (auth.uid() is not the recipient);
---   the session is not a support session of the business; the business is open (not deleted, closed or waiting for deletion);
---   the person is an active member whose switch for that kind is on; and the caps (app.notify_email_limits: 10 a person an
---   hour, 50 a person in 24 hours across businesses, 500 a business in 24 hours; a transaction may only lower them; soft: two
---   transactions at the same moment may pass one by one). Quiet hours (owner: "שעות שקט חלות"; (843) ב): during the person's
---   window, in the business's zone, a mention or assigned-task email is queued for the window's end (app.quiet_hours_end);
---   a kind the phone push never holds (app.quiet_hours_exempt_kinds(): lead_new) goes at once. A muted kind never reaches this trigger (its row is dropped before insert). Its own exception
---   block: a failure warns and never fails the write that made the notification; 40P01/40001/55P03 are re-raised.
+--   contact, company, deal or task (lead_new: a lead; assigned: a task only); the person did not cause it (auth.uid() is not
+--   the recipient); the session is not a support session of the business; the business is open (not deleted, closed or
+--   waiting for deletion); the person is an active member whose switch for that kind is on; owner (844) א: a lead_new only
+--   while the lead's owner_id is the recipient (never an unowned lead offered to take, never a colleague's), judged before
+--   the caps; and the caps (app.notify_email_limits: 10 a person an hour, 50 a person in 24 hours across businesses, 500 a
+--   business in 24 hours; a transaction may only lower them; soft: two transactions at the same moment may pass one by one).
+--   Quiet hours (owner: "שעות שקט חלות"; (843) ב): during the person's window, in the business's zone, a mention or
+--   assigned-task email is queued for the window's end (app.quiet_hours_end); a kind the phone push never holds
+--   (app.quiet_hours_exempt_kinds(): lead_new) goes at once. A muted kind never reaches this trigger (its row is dropped
+--   before insert). Its own exception block: a failure warns and never fails the write that made the notification;
+--   40P01/40001/55P03 are re-raised.
 -- * public.notify_email_compose(job, lease) (service_role, the live lease only): re-checks the queued row is this job's, the
 --   notification still exists for that person and is UNREAD (read in the bell = no email, 'read'), the business is open, the
---   person is still an active member, the switch is still on, the person is not inside quiet hours now ('quiet_hours'; never for a kind of app.quiet_hours_exempt_kinds()), the
---   record is live and the person still reads it (app.user_can_read_record and the PRM-03 view scope,
---   app.user_role_scope_covers; deputies and SPD-01's offered leads are not judged here, so such a notice is refused
---   'cannot_read', the safe side), and the sign-in address is plain (app.email_address_ok). It answers ONLY {to,
---   business_name, kind, record_type, record_name, link_path} or {refused}; a refusal is final. The names go through WEB-05's
---   rule (app.signup_business_name: a name holding a link, '@' or '://' is not sent; the record's then answers null).
+--   person is still an active member, the switch is still on, the record is live, a lead_new's lead is still the person's
+--   own ('not_owner'), the person still reads the record (app.user_can_read_record and the PRM-03 view scope,
+--   app.user_role_scope_covers; deputies are not judged here, so such a notice is refused 'cannot_read', the safe side), and
+--   the sign-in address is plain (app.email_address_ok). Inside the person's quiet hours (a window set after the job was
+--   queued) a mention or assigned-task job is handed back uncounted for the window's end ({waiting: 'quiet_hours'}, as
+--   job_message_may_send hands back a message outside sending hours); never a lead_new. It answers ONLY {to, business_name,
+--   kind, record_type, link_path}, {waiting} or {refused}; a refusal is final. No customer name and no task title (lead's
+--   safe side while the owner's question is open); the business name goes through WEB-05's rule (app.signup_business_name).
 -- * The text is fixed in TypeScript (src/features/notify-emails/email.ts, DRAFT wording `notify-email-draft-1`), from "מקסוז"
 --   <RESEND_FROM>, no reply-to and no unsubscribe header, a link into the app only.
 -- No line drops anything, no row is deleted, nothing is granted to anon. Safe to run twice.
@@ -564,6 +569,14 @@ begin
     if app.org_deletion_pending(new.organization_id) then
       return null;
     end if;
+    -- owner (844) א: a new lead is emailed only to the lead's own owner (never an unowned lead offered to take, never a
+    -- colleague's lead), judged before the caps so such notices never use them
+    if new.type = 'lead_new'
+       and not exists (select 1 from public.leads l
+                        where l.organization_id = new.organization_id and l.id = new.entity_id
+                          and l.owner_id = new.user_id and l.deleted_at is null) then
+      return null;
+    end if;
     select * into v_limits from app.notify_email_limits();
     if (select count(*) from app.notify_email_sends x
          where x.user_id = new.user_id and x.queued_at > now() - interval '1 hour') >= v_limits.per_person_hour
@@ -615,7 +628,7 @@ declare
   v_owner uuid;
   v_team uuid;
   v_creator uuid;
-  v_name text;
+  v_quiet_end timestamptz;
   v_found boolean := false;
   v_segment text;
   v_email text;
@@ -656,35 +669,46 @@ begin
                   where d.organization_id = v_org.id and d.user_id = v_user and v_n.type = any (d.notify_email_kinds)) then
     return jsonb_build_object('refused', 'switch_off');
   end if;
-  -- owner (843) ב: never refused for quiet hours when the kind is one the push does not hold (lead_new)
-  if not (v_n.type = any (app.quiet_hours_exempt_kinds()))
-     and app.notify_email_quiet_end(v_user, v_org.id, now()) is not null then
-    return jsonb_build_object('refused', 'quiet_hours');
+  -- owner (843) ב: inside the person's quiet hours (set after the job was queued) a mention or assigned-task email is handed
+  -- back uncounted for the window's end, as job_message_may_send hands back a message outside sending hours; never for a
+  -- kind the push does not hold (lead_new)
+  if not (v_n.type = any (app.quiet_hours_exempt_kinds())) then
+    v_quiet_end := app.notify_email_quiet_end(v_user, v_org.id, now());
+    if v_quiet_end is not null then
+      update app.jobs j set status = 'queued', attempts = greatest(j.attempts - 1, 0), lease_id = null, locked_until = null,
+                            next_run_at = v_quiet_end, last_error = 'waiting:quiet_hours'
+       where j.id = v_job.id;
+      return jsonb_build_object('waiting', 'quiet_hours');
+    end if;
   end if;
   -- the record: live, of this business, and the person still reads it
   if v_n.entity_type = 'lead' then
-    select l.owner_id, l.team_id, l.created_by, l.full_name, true into v_owner, v_team, v_creator, v_name, v_found
+    select l.owner_id, l.team_id, l.created_by, true into v_owner, v_team, v_creator, v_found
       from public.leads l where l.organization_id = v_org.id and l.id = v_n.entity_id and l.deleted_at is null;
     v_segment := 'leads/' || v_n.entity_id::text;
   elsif v_n.entity_type = 'contact' then
-    select c.owner_id, c.team_id, c.created_by, c.full_name, true into v_owner, v_team, v_creator, v_name, v_found
+    select c.owner_id, c.team_id, c.created_by, true into v_owner, v_team, v_creator, v_found
       from public.contacts c where c.organization_id = v_org.id and c.id = v_n.entity_id and c.deleted_at is null;
     v_segment := 'contacts/' || v_n.entity_id::text;
   elsif v_n.entity_type = 'company' then
-    select c.owner_id, c.team_id, c.created_by, c.name, true into v_owner, v_team, v_creator, v_name, v_found
+    select c.owner_id, c.team_id, c.created_by, true into v_owner, v_team, v_creator, v_found
       from public.companies c where c.organization_id = v_org.id and c.id = v_n.entity_id and c.deleted_at is null;
     v_segment := 'companies/' || v_n.entity_id::text;
   elsif v_n.entity_type = 'deal' then
-    select d.owner_id, d.team_id, d.created_by, d.name, true into v_owner, v_team, v_creator, v_name, v_found
+    select d.owner_id, d.team_id, d.created_by, true into v_owner, v_team, v_creator, v_found
       from public.deals d where d.organization_id = v_org.id and d.id = v_n.entity_id and d.deleted_at is null;
     v_segment := 'deals/' || v_n.entity_id::text;
   elsif v_n.entity_type = 'task' then
-    select t.owner_id, t.team_id, t.created_by, t.title, true into v_owner, v_team, v_creator, v_name, v_found
+    select t.owner_id, t.team_id, t.created_by, true into v_owner, v_team, v_creator, v_found
       from public.tasks t where t.organization_id = v_org.id and t.id = v_n.entity_id and t.deleted_at is null;
     v_segment := 'tasks';
   end if;
   if not coalesce(v_found, false) then
     return jsonb_build_object('refused', 'record_gone');
+  end if;
+  -- owner (844) א: a new lead's email only while the person still owns it (taken by someone else or reassigned = no email)
+  if v_n.type = 'lead_new' and v_owner is distinct from v_user then
+    return jsonb_build_object('refused', 'not_owner');
   end if;
   if not app.user_can_read_record(v_org.id, v_user, v_owner, v_team)
      or not app.user_role_scope_covers(v_org.id, v_user, v_n.entity_type, 'view', v_owner, v_team, v_creator) then
@@ -700,7 +724,6 @@ begin
     'business_name', app.signup_business_name(v_org.name),
     'kind', v_n.type,
     'record_type', v_n.entity_type,
-    'record_name', nullif(app.signup_business_name(v_name), 'העסק'),
     'link_path', '/o/' || v_org.id::text || '/' || v_segment);
 end;
 $$;
