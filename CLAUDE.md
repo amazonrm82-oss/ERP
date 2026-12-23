@@ -103,6 +103,14 @@ and build this CRM here instead. The old code is preserved on the branch
    carries a lead id only and the details are fetched from the Graph API with the page token, stored encrypted (INT-02); `meta_lead_id`
    unique per business, a repeated lead is taken once; leads that arrived during a failure are fetched by a later sweep; a fake provider
    until the owner sets the App ID and App Secret in Vercel. Its own "In use" line here once built.
+   Owner, 23 December 2026, answer (818) א (approved, not built yet): two more uses under CAP-11's conditions exactly, one per provider:
+   Google Ads lead form webhooks and TikTok Lead Generation. Each: one definer function granted to `service_role` only, which creates the
+   lead through `intake_submit`'s path; the POST is refused before the database, without logging the body, when the authentication fails
+   (Google: the body's `google_key` against a per-business secret; TikTok: the webhook signature against the App Secret); a lead id unique
+   per business (`google_lead_id` / `tiktok_lead_id`), a repeated lead taken once; rate limits; tokens stored encrypted (INT-02); a sweep
+   for leads that arrived during a failure; a fake provider until the owner sets keys in Vercel; database tests and an independent review
+   before merge; its own "In use" line per provider once built. Plan key: the existing `meta_leads` (lead's choice); the settings screen is
+   renamed "לידים מפלטפורמות פרסום".
    Owner, 9 November 2026, answer (155) א (built, see "In use (IMP-04 …)"): two more OPS-04 job kinds, `import.run` and `export.run`
    (IMP-04), under answer (55)'s conditions: ids and codes only in the queue, the functions pinned by md5, an "In use" line here once
    built; the job writes with the rights of the user who ordered it (never as an admin), so every rule of the browser import holds;
