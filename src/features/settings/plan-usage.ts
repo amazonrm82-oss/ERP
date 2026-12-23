@@ -27,6 +27,11 @@ const LABELS: Record<string, { label: string; unit?: string }> = {
   max_quotes_per_month: { label: "הצעות מחיר שנשלחו החודש" },
   // RPT-04: custom reports saved in the business (listed while the plan has the report builder)
   max_custom_reports: { label: "דוחות מותאמים" },
+  // BIL-01: order and report PDF files made this month (a quote's PDF is never counted)
+  max_pdf_per_month: { label: "קובצי PDF החודש (הזמנות ודוחות)" },
+  // BIL-01: marketing email to customers (service email is not counted against these quotas)
+  max_customer_emails_per_month: { label: "אימיילים שיווקיים ללקוחות החודש" },
+  max_customer_emails_per_day: { label: "אימיילים שיווקיים ללקוחות היום" },
 };
 
 /** The business's plan, trial and usage against each limit (FXU-04, migration 0046). */

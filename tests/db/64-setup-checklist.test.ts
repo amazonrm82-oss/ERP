@@ -1372,6 +1372,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // app.automation_event_still_holds() of _whatsapp_inbound.sql last (the new trigger type), and validates its constraint
       "_recurring_charge_failed_trigger.sql",
       "_recurring_charge_failed_trigger_validate.sql",
+      // BIL-01 redefines public.org_plan_usage() of _teams_quota.sql last (the PDF and customer email quotas)
+      "_plan_usage_pdf_email.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
