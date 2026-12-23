@@ -10,8 +10,11 @@ import { googleWebhook, type GoogleLead } from "./payload";
  * binds them), so the order of the checks is tested without a database.
  *
  * POST /api/google-ads/leads/<hook>
+ *   0. until the owner switches Google Ads leads on (GOOGLE_ADS_LEADS_ENABLED=on), 503 and nothing else is read;
  *   1. the hook is 32 hex, else 404; a body over 64 KB is refused (413) before it is read in full;
  *   2. the body is parsed (Google puts the key in it) but nothing of it is logged;
+ *   2b. a sender (keyed IP hash) whose requests named an unknown hook or a wrong key 30 times in 10 minutes gets 429
+ *       before the key's envelope is read; every such refusal counts (public.google_lead_sender);
  *   3. the connection's key envelope is READ (public.google_lead_key: nothing is written), decrypted in memory and compared
  *      with the body's google_key timing-safe; no live connection = 404, a wrong key = 401 and one redacted counter line;
  *   4. only then public.google_lead_submit writes: the arrival (the lead id taken once) and the lead through intake_submit.
@@ -21,10 +24,16 @@ import { googleWebhook, type GoogleLead } from "./payload";
 
 export type KeyRow = { organization_id: string; integration_id: string; ciphertext: string };
 export type GoogleLeadsDb = {
+  /** miss false: may the sender go on; miss true: count one refusal (unknown hook, wrong key) */
+  sender(ipHash: string | null, miss: boolean): Promise<boolean>;
   key(hook: string): Promise<KeyRow | null>;
   submit(hook: string, integrationId: string, lead: GoogleLead): Promise<string>;
 };
 export type GoogleLeadsDeps = {
+  /** GOOGLE_ADS_LEADS_ENABLED=on (enabled.ts) */
+  enabled: boolean;
+  /** the sender's keyed IP hash (scope google-leads), or null (no address or no secret: not limited) */
+  sender: string | null;
   db: () => GoogleLeadsDb | null;
   keys: SecretKey[];
   /** one redacted line, no body, no key, no hook */
@@ -37,6 +46,7 @@ const noStore = { "Cache-Control": "no-store" };
 const json = (status: number, body: Record<string, unknown>) => Response.json(body, { status, headers: noStore });
 
 export async function googleLeadsRoute(request: Request, hook: string, deps: GoogleLeadsDeps): Promise<Response> {
+  if (!deps.enabled) return json(503, { error: "not available" });
   if (!HOOK.test(hook)) return json(404, { error: "not found" });
   const body = await readLimitedBody(request, MAX_BODY_BYTES);
   if (body === null) return json(413, { error: "too large" });
@@ -52,13 +62,25 @@ export async function googleLeadsRoute(request: Request, hook: string, deps: Goo
   const db = deps.db();
   if (!db) return json(503, { error: "not configured" });
 
+  // a refusal is counted, but a database error while counting never turns into an answer of its own
+  const miss = async () => {
+    try {
+      await db.sender(deps.sender, true);
+    } catch {
+      // counted on the next refusal
+    }
+  };
   let row: KeyRow | null;
   try {
+    if (!(await db.sender(deps.sender, false))) return rateLimitedJson({ ok: false });
     row = await db.key(hook);
   } catch {
     return json(503, { error: "try again" });
   }
-  if (!row) return json(404, { error: "not found" });
+  if (!row) {
+    await miss();
+    return json(404, { error: "not found" });
+  }
   let expected: string;
   try {
     expected = decryptSecret(row.ciphertext, deps.keys, { organizationId: row.organization_id, integrationId: row.integration_id, externalId: hook });
@@ -69,6 +91,7 @@ export async function googleLeadsRoute(request: Request, hook: string, deps: Goo
   }
   // the key first: nothing below writes unless it is the business's own
   if (!googleKeyMatches(webhook.googleKey, expected)) {
+    await miss();
     deps.log("google_leads.key_refused");
     return json(401, { error: "unauthorized" });
   }

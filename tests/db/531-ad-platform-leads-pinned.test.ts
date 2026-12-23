@@ -12,6 +12,7 @@ afterAll(closePool);
 // re-pins them with a line saying what was checked. A change fails this test until it gets a fresh review.
 const REVIEWED_MD5: Record<string, string> = {
   "public.google_lead_key": "f9f868efea707db670577bd361b84c85",
+  "public.google_lead_sender": "54a6e3b95693d3a079388f2004eaaa9d",
   "public.google_lead_submit": "3659cbabc86fb5379002eac61e763def",
   "public.tiktok_lead_claim": "91ebd8b755b5f623658907bd574c485a",
   "public.tiktok_lead_finish": "fd7c5e0b01f64fc76b19bf291d5503e4",
@@ -19,6 +20,11 @@ const REVIEWED_MD5: Record<string, string> = {
 };
 const REVIEWED_HELPER_MD5: Record<string, string> = {
   "app.ad_lead_form_token": "ff6bd1e7c1821c447fc75bb8068f6182",
+  "app.ad_lead_receive_limit": "498424fd1370d0801db2a2a034f903f2",
+  "app.ad_lead_total_limit": "18ee8dcc875ed648018131b5ffe6b8ad",
+  "app.give_up_google_lead_arrivals": "67f215f5bc07eb7ef1036b9bfcbd1afc",
+  "app.google_lead_sender_limit": "1d6624b96f7ace92bc55afbeba42ecc4",
+  "app.integrations_ad_lead_form": "c961fae5d22adfd2b26224a04d2da821",
   "app.ad_lead_make": "4834ef99b511fd9e4f7b024c6bbae0d9",
   "app.ad_lead_rate_add": "170383ccba2e1c011383a8ad4272d397",
   "app.ad_lead_rate_room": "906c7a39621531a66e9481ec86af3515",
@@ -26,6 +32,13 @@ const REVIEWED_HELPER_MD5: Record<string, string> = {
   "app.integrations_ad_leads_check": "22dd272476f75200fad81c2e3f7f6b29",
   "app.tiktok_advertiser_taken": "30765452d91f947c8a941284a1ad355a",
   "app.tiktok_lead_end_connection": "6cf8f9e7df2692adec07b2240b531d1a",
+  "app.wake_tiktok_lead_sweep": "ab1cf43342063cb920bb271e25a14492",
+};
+// Review L3: the two functions a person's session may call (the form lock's existence check; the settings screen's counts)
+// are pinned too, with their grants.
+const REVIEWED_SESSION_MD5: Record<string, { md5: string; authenticated: boolean }> = {
+  "app.ad_lead_integration_exists": { md5: "a399981691bfd1893cec1f5dae693873", authenticated: true },
+  "public.ad_lead_summary": { md5: "b20e0288da2ceb433f634f730efd87ad", authenticated: true },
 };
 
 const MD5 = "md5(p.prosrc || '|' || p.prosecdef::text || '|' || coalesce(p.proconfig::text, '') || '|' || pg_get_function_identity_arguments(p.oid))";
@@ -41,8 +54,9 @@ describe("Google Ads and TikTok lead functions are pinned (CAP-13, owner (818) ×
                     has_function_privilege('authenticated', p.oid, 'execute') as authenticated,
                     has_function_privilege('service_role', p.oid, 'execute') as service
                from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-              where n.nspname = 'public' and p.proname in ('google_lead_key', 'google_lead_submit', 'tiktok_lead_receive', 'tiktok_lead_claim', 'tiktok_lead_finish')
+              where n.nspname = 'public' and p.proname = any($1)
               order by 1`,
+            [Object.keys(REVIEWED_MD5).map((k) => k.slice(7))],
           )
         ).rows,
     );
@@ -72,6 +86,25 @@ describe("Google Ads and TikTok lead functions are pinned (CAP-13, owner (818) ×
     );
     expect(Object.fromEntries(rows.map((r) => [r.name, r.md5]))).toEqual(REVIEWED_HELPER_MD5);
     for (const row of rows) expect(row, row.name).toMatchObject({ anon: false, authenticated: false, service: false });
+  });
+
+  it("the functions a session may call are the reviewed ones, with their grants", async () => {
+    const rows = await asAdmin(
+      async (q) =>
+        (
+          await q<{ name: string; md5: string; anon: boolean; authenticated: boolean }>(
+            `select n.nspname || '.' || p.proname as name, ${MD5} as md5,
+                    has_function_privilege('anon', p.oid, 'execute') as anon,
+                    has_function_privilege('authenticated', p.oid, 'execute') as authenticated
+               from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+              where n.nspname || '.' || p.proname = any($1)
+              order by 1`,
+            [Object.keys(REVIEWED_SESSION_MD5)],
+          )
+        ).rows,
+    );
+    expect(Object.fromEntries(rows.map((r) => [r.name, { md5: r.md5, authenticated: r.authenticated }]))).toEqual(REVIEWED_SESSION_MD5);
+    for (const row of rows) expect(row.anon, row.name).toBe(false);
   });
 
   it("the lead is made only through intake_submit; the key read writes nothing; receive writes the arrivals only", async () => {

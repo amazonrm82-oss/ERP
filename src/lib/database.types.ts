@@ -5830,6 +5830,7 @@ export type Database = {
       integration_test_finish: { Args: { p_org: string; p_integration: string; p_lease: string; p_result: string }; Returns: string };
       meta_lead_summary: { Args: { p_org: string }; Returns: Json };
       // CAP-13 (owner (818) א): Google Ads and TikTok leads (service_role only, but the summary)
+      google_lead_sender: { Args: { p_ip_hash: string | null; p_miss?: boolean }; Returns: boolean };
       google_lead_key: { Args: { p_hook: string }; Returns: Json };
       google_lead_submit: { Args: { p_hook: string; p_integration: string; p_lead: Json }; Returns: string };
       tiktok_lead_receive: { Args: { p_advertiser: string; p_leads: Json }; Returns: Json };

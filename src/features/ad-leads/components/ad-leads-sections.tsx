@@ -2,6 +2,7 @@ import { ActionButton } from "@/components/action-button";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { ConnectGoogleLeadsForm, ReplaceGoogleKeyForm } from "@/features/google-ads-leads/components/google-leads-forms";
+import { googleLeadsEnabled } from "@/features/google-ads-leads/enabled";
 import { currentSecretKey } from "@/features/integrations/keys-server";
 import { deleteConnectionAction, setConnectionStatusAction } from "@/features/meta-leads/actions";
 import { ConnectTiktokForm, ReplaceTiktokTokenForm } from "@/features/tiktok-leads/components/tiktok-forms";
@@ -36,19 +37,22 @@ export function AdLeadsSections({ orgId, connections, inPlan, canWrite, when }: 
   const google = connections.filter((c) => c.provider === "google_ads_leads");
   const tiktok = connections.filter((c) => c.provider === "tiktok_leads");
   const keyReady = currentSecretKey() !== null;
+  const googleOn = googleLeadsEnabled();
   const tiktokReady = keyReady && tiktokLeadsProvider() !== null;
   const editable = canWrite && inPlan;
   return (
     <>
       <Card aria-labelledby="gl-title">
-        <CardHeader id="gl-title" title="Google Ads" />
+        <CardHeader id="gl-title" title="Google Ads" action={googleOn ? undefined : <Badge tone="neutral">בקרוב</Badge>} />
         <CardBody className="space-y-4">
           <p className="text-md text-ink-soft">
             מי שממלא טופס לידים במודעה של Google Ads נכנס למערכת כליד, עם המקור &quot;Google Ads&quot; ומזהי הקמפיין. Google שולחת כל ליד
             לכתובת קבועה של העסק, עם מפתח שרק אתם ו-Google יודעים; ליד בלי המפתח הנכון לא נקלט.
           </p>
           {google.length === 0 ? (
-            !inPlan ? (
+            !googleOn ? (
+              <Line text="בקרוב: החיבור ל-Google Ads עדיין לא זמין. נעדכן כשיהיה אפשר להתחבר." />
+            ) : !inPlan ? (
               <Line text={PLAN_LINE} />
             ) : !keyReady ? (
               <Line text="החיבור ל-Google Ads עוד לא הופעל במערכת. נעדכן כשיהיה אפשר להתחבר." />
@@ -60,7 +64,7 @@ export function AdLeadsSections({ orgId, connections, inPlan, canWrite, when }: 
           ) : null}
           {google.map((connection) => (
             <ConnectionPart key={connection.id} orgId={orgId} connection={connection} canWrite={canWrite} when={when}>
-              {editable && keyReady ? <ReplaceGoogleKeyForm orgId={orgId} integrationId={connection.id} /> : null}
+              {editable && keyReady && googleOn ? <ReplaceGoogleKeyForm orgId={orgId} integrationId={connection.id} /> : null}
             </ConnectionPart>
           ))}
         </CardBody>

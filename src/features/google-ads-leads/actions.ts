@@ -14,6 +14,7 @@ import { dbErrorMessage, NOT_FOUND_OR_FORBIDDEN } from "@/lib/errors";
 import { siteOrigin } from "@/lib/site-origin";
 import { pick } from "@/lib/validation";
 
+import { googleLeadsEnabled } from "./enabled";
 import { HOOK, newGoogleKey } from "./key";
 import { googleLeadsWebhookPath } from "./paths";
 
@@ -25,6 +26,8 @@ import { googleLeadsWebhookPath } from "./paths";
 
 export type GoogleKeyShown = { url: string; key: string };
 
+/** review M1: until the owner switches Google Ads leads on in Vercel */
+const GOOGLE_NOT_YET = "החיבור ל-Google Ads עדיין לא זמין. נעדכן כשיהיה אפשר להתחבר.";
 const NO_KEY = "מפתח ההצפנה של המערכת עוד לא הוגדר, ולכן אי אפשר ליצור מפתח לחיבור. פנו לתמיכה.";
 const nameSchema = z.object({ name: z.string().trim().min(1, "יש לתת שם לחיבור.").max(120, "עד 120 תווים.") });
 
@@ -49,6 +52,7 @@ async function storeNewKey(supabase: Supabase, orgId: string, integrationId: str
 export async function connectGoogleLeadsAction(orgId: string, _prev: FormState<GoogleKeyShown>, formData: FormData): Promise<FormState<GoogleKeyShown>> {
   const context = await actionContext(orgId);
   if (!context.ok) return context;
+  if (!googleLeadsEnabled()) return fail(GOOGLE_NOT_YET, { values: formValues(formData) });
   const parsed = nameSchema.safeParse(pick(formData, ["name"]));
   if (!parsed.success) return invalid(parsed.error, formData);
   const { supabase } = context;
@@ -78,6 +82,7 @@ export async function replaceGoogleKeyAction(orgId: string, integrationId: strin
   if (!context.ok) return context;
   const { supabase } = context;
   if (!(await isOwnerOrAdmin(supabase, orgId, context.user.id))) return fail(NOT_FOUND_OR_FORBIDDEN);
+  if (!googleLeadsEnabled()) return fail(GOOGLE_NOT_YET);
   if (!currentSecretKey()) return fail(NO_KEY);
   const { data, error } = await supabase
     .from("integrations")

@@ -2,6 +2,7 @@ import { createHmac, randomBytes } from "node:crypto";
 
 import { describe, expect, it } from "vitest";
 
+import { googleLeadsEnabled } from "@/features/google-ads-leads/enabled";
 import { googleKeyMatches, newGoogleKey } from "@/features/google-ads-leads/key";
 import { googleWebhook } from "@/features/google-ads-leads/payload";
 import { googleLeadsRoute, type GoogleLeadsDb, type GoogleLeadsDeps } from "@/features/google-ads-leads/webhook";
@@ -28,6 +29,10 @@ const envelope = encryptSecret(googleKey, KEY, { organizationId: ORG, integratio
 function googleDb(overrides: Partial<GoogleLeadsDb> = {}) {
   const calls: string[] = [];
   const db: GoogleLeadsDb = {
+    async sender(_ip, miss) {
+      calls.push(miss ? "miss" : "sender");
+      return true;
+    },
     async key() {
       calls.push("key");
       return { organization_id: ORG, integration_id: CONN, ciphertext: envelope };
@@ -40,7 +45,14 @@ function googleDb(overrides: Partial<GoogleLeadsDb> = {}) {
   };
   return { db, calls };
 }
-const googleDeps = (db: GoogleLeadsDb | null, logs: string[] = []): GoogleLeadsDeps => ({ db: () => db, keys: [KEY], log: (e) => void logs.push(e) });
+const SENDER = "a".repeat(64);
+const googleDeps = (db: GoogleLeadsDb | null, logs: string[] = []): GoogleLeadsDeps => ({
+  enabled: true,
+  sender: SENDER,
+  db: () => db,
+  keys: [KEY],
+  log: (e) => void logs.push(e),
+});
 const googleBody = (extra: Record<string, unknown> = {}) =>
   JSON.stringify({
     lead_id: "TeSter-123-ABC",
@@ -112,7 +124,7 @@ describe("CAP-13 Google Ads: the route checks the key before anything is written
     const { db, calls } = googleDb();
     const response = await googleLeadsRoute(googlePost(googleBody()), HOOK, googleDeps(db));
     expect(response.status).toBe(200);
-    expect(calls).toEqual(["key", "submit"]);
+    expect(calls).toEqual(["sender", "key", "submit"]);
   });
 
   it("a wrong key answers 401 and never submits; one counter line, no body", async () => {
@@ -120,13 +132,13 @@ describe("CAP-13 Google Ads: the route checks the key before anything is written
     const logs: string[] = [];
     const response = await googleLeadsRoute(googlePost(googleBody({ google_key: "wrong" })), HOOK, googleDeps(db, logs));
     expect(response.status).toBe(401);
-    expect(calls).toEqual(["key"]);
+    expect(calls).toEqual(["sender", "key", "miss"]);
     expect(logs).toEqual(["google_leads.key_refused"]);
   });
 
   it("a missing key, a bad hook or a large body never reach the database", async () => {
     let made = 0;
-    const deps: GoogleLeadsDeps = { db: () => (made++, googleDb().db), keys: [KEY], log: () => undefined };
+    const deps: GoogleLeadsDeps = { enabled: true, sender: SENDER, db: () => (made++, googleDb().db), keys: [KEY], log: () => undefined };
     expect((await googleLeadsRoute(googlePost(googleBody({ google_key: undefined })), HOOK, deps)).status).toBe(401);
     expect((await googleLeadsRoute(googlePost(googleBody()), "NOT-A-HOOK", deps)).status).toBe(404);
     expect((await googleLeadsRoute(googlePost("x".repeat(70 * 1024)), HOOK, deps)).status).toBe(413);
@@ -141,6 +153,25 @@ describe("CAP-13 Google Ads: the route checks the key before anything is written
     expect(moved.calls).not.toContain("submit");
     const none = googleDb({ key: async () => null });
     expect((await googleLeadsRoute(googlePost(googleBody()), HOOK, googleDeps(none.db))).status).toBe(404);
+    expect(none.calls).toEqual(["sender", "miss"]);
+  });
+
+  it("review M1: until GOOGLE_ADS_LEADS_ENABLED=on, 503 and nothing is read", async () => {
+    let made = 0;
+    const deps: GoogleLeadsDeps = { ...googleDeps(null), enabled: false, db: () => (made++, googleDb().db) };
+    expect((await googleLeadsRoute(googlePost(googleBody()), HOOK, deps)).status).toBe(503);
+    expect(made).toBe(0);
+    expect(googleLeadsEnabled({ GOOGLE_ADS_LEADS_ENABLED: "on" })).toBe(true);
+    expect(googleLeadsEnabled({ GOOGLE_ADS_LEADS_ENABLED: "true" })).toBe(false);
+    expect(googleLeadsEnabled({})).toBe(false);
+  });
+
+  it("review L1: a sender over its refusals gets 429 before the key's envelope is read", async () => {
+    const { db, calls } = googleDb({ sender: async () => false });
+    const response = await googleLeadsRoute(googlePost(googleBody()), HOOK, googleDeps(db));
+    expect(response.status).toBe(429);
+    expect(calls).not.toContain("key");
+    expect(calls).not.toContain("submit");
   });
 
   it("maps the database's outcomes: retry 503 (Google sends again), rate limited 429, taken once 200", async () => {

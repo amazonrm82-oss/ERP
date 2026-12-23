@@ -36,7 +36,12 @@
 --   (intake rate limit, an intake error) keeps the arrival pending with its code and answers 'retry'; the route answers
 --   503 and Google sends the same lead again, which then goes through (the arrival waits; it stores no personal data, so
 --   there is nothing to fetch later: the "sweep" for Google is Google's own retry). A test lead (is_test) makes no lead and
---   only marks the connection verified: the key works.
+--   only marks the connection verified: the key works. An arrival still pending 24 hours after it first came is given up
+--   (code 'expired') by app.give_up_google_lead_arrivals (pg_cron `crm-google-leads-giveup`, hourly), with one notice a
+--   business and day to its owners and admins: the leads can be downloaded from Google Ads (kept there 30 days).
+--   The route answers 503 without reading the database until the owner sets GOOGLE_ADS_LEADS_ENABLED=on (review M1).
+--   A sender (keyed IP hash, scope google-leads) whose requests named an unknown hook or a wrong key 30 times in 10 minutes
+--   is refused (429) before the key's envelope is read (public.google_lead_sender; only a bucket number is kept).
 -- * TikTok (the webhook carries ids; details are fetched with the advertiser's token): public.tiktok_lead_receive,
 --   public.tiktok_lead_claim and public.tiktok_lead_finish, Meta's three in shape (claim answers the token's ENVELOPE; given
 --   up after 3 days with one notice a business and day for a verified connection; retries 5 min, 15 min, then hourly,
@@ -698,6 +703,108 @@ grant execute on function public.google_lead_submit(text, uuid, jsonb) to servic
 alter function public.google_lead_submit(text, uuid, jsonb) set statement_timeout = '60s';
 
 -- ----------------------------------------------------------------------------
+-- Google Ads: a sender's refused requests (review L1). Keyed IP hash (scope google-leads, IPv6 by its /64); only one of
+-- 4,096 bucket numbers is kept, never the hash. A sender whose requests named an unknown hook or a wrong key thirty times in
+-- 10 minutes is refused (429) before the key's envelope is read. p_miss false = only ask; true = count one refusal.
+-- Answers true while the sender may go on. No hash = never refused, never counted.
+-- ----------------------------------------------------------------------------
+create table if not exists app.google_lead_sender_counts (
+  bucket       smallint primary key check (bucket between 0 and 4095),
+  window_start timestamptz not null,
+  misses       integer not null default 0 check (misses >= 0)
+);
+alter table app.google_lead_sender_counts enable row level security;
+revoke all on app.google_lead_sender_counts from public, anon, authenticated, service_role;
+
+create or replace function app.google_lead_sender_limit() returns integer
+language sql immutable
+set search_path = ''
+as $$ select 30 $$;
+revoke all on function app.google_lead_sender_limit() from public, anon, authenticated, service_role;
+
+create or replace function public.google_lead_sender(p_ip_hash text, p_miss boolean default false) returns boolean
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_bucket smallint;
+  v_window timestamptz := now() - interval '10 minutes';
+  v_misses integer;
+begin
+  if p_ip_hash is null or p_ip_hash !~ '^[0-9a-f]{64}$' then
+    return true;
+  end if;
+  v_bucket := (('x' || left(p_ip_hash, 4))::bit(16)::integer % 4096)::smallint;
+  if not coalesce(p_miss, false) then
+    select case when c.window_start > v_window then c.misses else 0 end into v_misses
+      from app.google_lead_sender_counts c where c.bucket = v_bucket;
+    return coalesce(v_misses, 0) < app.google_lead_sender_limit();
+  end if;
+  insert into app.google_lead_sender_counts (bucket, window_start, misses) values (v_bucket, now(), 0)
+  on conflict (bucket) do nothing;
+  select case when c.window_start > v_window then c.misses else 0 end into v_misses
+    from app.google_lead_sender_counts c where c.bucket = v_bucket for update;
+  update app.google_lead_sender_counts c
+     set misses = v_misses + 1,
+         window_start = case when c.window_start > v_window then c.window_start else now() end
+   where c.bucket = v_bucket;
+  return v_misses + 1 < app.google_lead_sender_limit();
+end;
+$$;
+revoke all on function public.google_lead_sender(text, boolean) from public, anon, authenticated;
+grant execute on function public.google_lead_sender(text, boolean) to service_role;
+
+-- ----------------------------------------------------------------------------
+-- Google Ads: arrivals that waited 24 hours (Google stopped sending them again) are given up (review M2), code 'expired';
+-- the active owners and admins get ONE notice a business and day with the count (counts only; the leads stay in Google
+-- Ads for 30 days). The words are "פניות" (inquiries), never the business's record word, as the TikTok and Meta notices
+-- (tests/unit/notification-text.test.ts redraws only listed patterns). Run hourly by pg_cron `crm-google-leads-giveup`. Never deletes. Definer, no grants.
+-- ----------------------------------------------------------------------------
+create or replace function app.give_up_google_lead_arrivals(p_limit integer default 5000) returns integer
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_org uuid;
+  v_int uuid;
+  v_n integer;
+  v_total integer := 0;
+begin
+  for v_org, v_int, v_n in
+    with gone as (
+      update app.ad_lead_arrivals a
+         set status = 'given_up', last_error_code = 'expired', done_at = now(), lease = null, lease_until = null
+       where a.id in (select o.id from app.ad_lead_arrivals o
+                       where o.provider = 'google_ads_leads' and o.status = 'pending'
+                         and o.received_at < now() - interval '24 hours'
+                       order by o.received_at
+                       limit greatest(1, least(coalesce(p_limit, 5000), 50000))
+                       for update skip locked)
+      returning a.organization_id, a.integration_id
+    )
+    select g.organization_id, min(g.integration_id::text)::uuid, count(*)::integer from gone g group by g.organization_id
+  loop
+    v_total := v_total + v_n;
+    insert into app.ad_lead_notice_days (organization_id, provider, day)
+    values (v_org, 'google_ads_leads',
+            (now() at time zone coalesce((select o.timezone from public.organizations o where o.id = v_org), 'Asia/Jerusalem'))::date)
+    on conflict do nothing;
+    if found then
+      insert into public.notifications (organization_id, user_id, type, title, body, entity_type, entity_id)
+      select v_org, m.user_id, 'system', 'פניות מ-Google Ads לא נקלטו',
+             case when v_n = 1 then 'פנייה אחת מ-Google Ads לא נקלטה; אפשר להוריד אותה מ-Google Ads (נשמרות שם 30 יום).'
+                  else v_n::text || ' פניות מ-Google Ads לא נקלטו; אפשר להוריד אותן מ-Google Ads (נשמרות שם 30 יום).' end,
+             'integration', v_int
+        from public.memberships m
+       where m.organization_id = v_org and m.status = 'active' and m.role in ('owner', 'admin');
+    end if;
+  end loop;
+  return v_total;
+end;
+$$;
+revoke all on function app.give_up_google_lead_arrivals(integer) from public, anon, authenticated, service_role;
+
+-- ----------------------------------------------------------------------------
 -- TikTok: the webhook's lead ids for an advertiser (service_role only)
 -- ----------------------------------------------------------------------------
 create or replace function public.tiktok_lead_receive(p_advertiser text, p_leads jsonb) returns jsonb
@@ -1084,6 +1191,7 @@ begin
   if exists (select 1 from pg_extension where extname = 'pg_cron') then
     perform cron.schedule('crm-tiktok-leads-sweep', '2-57/5 * * * *', 'select app.wake_tiktok_lead_sweep();');
     perform cron.schedule('crm-ad-lead-arrivals-purge', '36 2 * * *', 'select app.run_ad_lead_arrivals_purge();');
+    perform cron.schedule('crm-google-leads-giveup', '27 * * * *', 'select app.give_up_google_lead_arrivals();');
   end if;
 end;
 $$;
