@@ -1357,6 +1357,21 @@ describe("setup checklist and sample data (USR-04)", () => {
       // MSG-02 separators redefine app.message_offer() of _instant_reply_offer_words.sql last (the phrase separators)
       "_instant_reply_offer_separators.sql",
       "_instant_reply_offer_punctuation.sql",
+      // MSG-02 glue follow-up redefines app.message_part_link() of _service_message_send_rules.sql and
+      // app.message_domain_suffix() of _glued_address.sql last (an IPv4 address or a punycode ending glued to Hebrew)
+      "_message_glue_ipv4_punycode.sql",
+      // FLD-04 / DSN-17 redefines app.email_compose_core of _email_signature.sql last (the business's logo and colour)
+      "_email_brand.sql",
+      // CAP-13 redefines app.guard_form() of _inbound_email.sql last (Google Ads and TikTok forms)
+      "_ad_platform_leads.sql",
+      "_ad_platform_leads_validate.sql",
+      // the teams quota redefines public.org_plan_usage() of _custom_reports_usage.sql last (the teams row)
+      "_teams_quota.sql",
+      // recurring_charge_failed redefines app.automation_event_matches() and app.automation_trigger_feature|flags() of
+      // _document_automations.sql, app.process_outbox() of _automation_chaining.sql and app.automation_run_facts() /
+      // app.automation_event_still_holds() of _whatsapp_inbound.sql last (the new trigger type), and validates its constraint
+      "_recurring_charge_failed_trigger.sql",
+      "_recurring_charge_failed_trigger_validate.sql",
       // CHN-03 redefines app.plan_key_defaults() and public.plans_public() last (the accountant_access key)
       "_accountant_access.sql",
     ].map((suffix) => {

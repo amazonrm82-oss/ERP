@@ -25,7 +25,19 @@ import { SCHEDULE_MINUTES, WEEKDAYS } from "../schedule-trigger";
 import { offeredEmailTemplates } from "../send-email";
 import { offeredSmsTemplates } from "../send-sms";
 import { fitConditions, type ConditionItem } from "../conditions";
-import { actionOffered, actionsFor, DOC_TYPE_TRIGGERS, PREPARE_DOCUMENT_TYPES, TASK_TYPES, TRIGGERS, triggerOffered, type ActionType, type Entity } from "../definitions";
+import {
+  actionOffered,
+  actionsFor,
+  DOC_TYPE_TRIGGERS,
+  PAYMENT_LINK_SERVICE_TYPES,
+  PREPARE_DOCUMENT_TYPES,
+  serviceOnlyTrigger,
+  TASK_TYPES,
+  TRIGGERS,
+  triggerOffered,
+  type ActionType,
+  type Entity,
+} from "../definitions";
 import type { Lookups } from "../queries";
 import { CHANNEL_CHOICES, isDateSetField, LOCALE_CHOICES, RELATIVE_DATE_MAX_DAYS, setFieldChoices, type SetFieldChoice } from "../set-field";
 
@@ -409,6 +421,7 @@ export function RuleBuilder({ orgId, lookups, edit, aiDraft }: Props) {
             renderFields={(action, index, number) => (
               <ActionFields
                 manual={!!trigger.manual}
+                serviceOnly={serviceOnlyTrigger(trigger.type)}
                 orgId={orgId}
                 entity={entity}
                 action={action}
@@ -432,6 +445,8 @@ export function RuleBuilder({ orgId, lookups, edit, aiDraft }: Props) {
 type FieldsProps = {
   // whether the rule is a button rule (AUT-12: only a button rule may run one)
   manual?: boolean;
+  // LNK-05, owner (836) ד: a payment link or recurring charge rule sends a service template only (marketing ones are hidden)
+  serviceOnly?: boolean;
   orgId: string;
   entity: Entity;
   action: Draft;
@@ -442,8 +457,11 @@ type FieldsProps = {
   onChange: (patch: Draft) => void;
 };
 
-function ActionFields({ manual, orgId, entity, action, index, lookups, selfId, onChange }: FieldsProps) {
+function ActionFields({ manual, serviceOnly, orgId, entity, action, index, lookups, selfId, onChange }: FieldsProps) {
   const n = index + 1;
+  // a service-only rule offers service templates only (a saved rule keeps its own, so the save names the problem)
+  const serviceFilter = <T extends { id: string; messageType: string }>(list: T[]): T[] =>
+    serviceOnly ? list.filter((t) => PAYMENT_LINK_SERVICE_TYPES.includes(t.messageType) || t.id === action.template_id) : list;
   const memberSelect = (label: string) => (
     <SelectField label={label} value={action.user_id} onChange={(e) => onChange({ user_id: e.target.value })} controlSize="sm">
       <option value="">בחירת משתמש</option>
@@ -689,7 +707,7 @@ function ActionFields({ manual, orgId, entity, action, index, lookups, selfId, o
       );
     case "send_sms": {
       // SMS-02: one SMS of an SMS template to the record (a deal: its contact); the queue judges consent and the pause
-      const templates = offeredSmsTemplates(lookups.smsTemplates ?? [], action.template_id);
+      const templates = serviceFilter(offeredSmsTemplates(lookups.smsTemplates ?? [], action.template_id));
       return (
         <div className="space-y-2">
           {templates.length > 0 ? (
@@ -858,7 +876,7 @@ function ActionFields({ manual, orgId, entity, action, index, lookups, selfId, o
     }
     case "send_email": {
       // AUT-08: one email of an email template to the record (a deal: its contact); the queue judges consent and the pause
-      const templates = offeredEmailTemplates(lookups.emailTemplates ?? [], action.template_id);
+      const templates = serviceFilter(offeredEmailTemplates(lookups.emailTemplates ?? [], action.template_id));
       return (
         <div className="space-y-2">
           {templates.length > 0 ? (

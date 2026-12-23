@@ -12,6 +12,7 @@ const LABELS: Record<string, { label: string; unit?: string }> = {
   max_users: { label: "משתמשים" },
   max_records: { label: "רשומות (לידים, אנשי קשר, חברות ועסקאות)" },
   max_pipelines: { label: "תהליכי מכירה" },
+  max_teams: { label: "צוותים" },
   max_forms: { label: "טפסים לקליטת לידים" },
   max_active_automations: { label: "אוטומציות פעילות" },
   storage_gb: { label: "אחסון קבצים", unit: "GB" },

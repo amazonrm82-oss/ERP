@@ -532,6 +532,7 @@ const LIMIT_MESSAGES: Record<string, string> = {
   "sms_sender:not_own_phone": "מספר שולח יכול להיות רק מספר הטלפון של העסק, כפי שהוא רשום בפרטי העסק. בחרו את המספר הזה, או שם באותיות באנגלית.",
   // LNK-05, owner (416) א: a payment link reminder is a service message
   "automation:payment_link_service": "תזכורת על קישור תשלום נשלחת רק מתבנית שירות (מסמך מבוקש או גבייה), לא מתבנית שיווקית. בחרו תבנית אחרת.",
+  "automation:recurring_charge_service": "הודעה על חיוב חוזר שנכשל נשלחת רק מתבנית שירות (מסמך מבוקש או גבייה), לא מתבנית שיווקית. בחרו תבנית אחרת.",
   // SMS-02 review (2): a send_sms step of a collection template is saved only by a payment recorder
   "automation:sms_collection": "שלב SMS עם תבנית גבייה יכול לשמור רק מי שרושם תשלומים בעסק. בחרו תבנית אחרת או בקשו מבעלי העסק לשמור את הכלל.",
   // AUT-08: a send_email step of a collection template is saved only by a payment recorder
@@ -1019,7 +1020,15 @@ const LIMIT_MESSAGES: Record<string, string> = {
   "meta_lead_form:owner": "לידים מהטופס עוברים למשתמש פעיל בעסק שאינו בהרשאת צפייה בלבד. בחרו משתמש אחר.",
   "meta_lead_forms:max": "אפשר להגדיר עד 50 טפסים לכל דף. מחקו טופס שלא בשימוש כדי להוסיף חדש.",
   "meta_lead_form:default": "ההגדרה של כל הטפסים בדף נשארת. כדי להפסיק לקבל ממנה לידים, בטלו את הסימון \"מקבלים לידים מהטופס\".",
-  "form:meta": "טופס של פייסבוק ואינסטגרם משתנה רק דרך החיבור. שנו אותו ב\"הגדרות > לידים מפייסבוק ואינסטגרם\".",
+  "form:meta": "טופס של פייסבוק ואינסטגרם משתנה רק דרך החיבור. שנו אותו ב\"הגדרות > לידים מפלטפורמות פרסום\".",
+  "form:ad_leads": "טופס של Google Ads או TikTok משתנה רק דרך החיבור. שנו אותו ב\"הגדרות > לידים מפלטפורמות פרסום\".",
+  "integration:advertiser_id": "מזהה המפרסם ב-TikTok הוא מספר בלבד. העתיקו אותו מ-TikTok Ads Manager.",
+  "integration:advertiser_taken": "חשבון המפרסם הזה ב-TikTok כבר מחובר לעסק אחר במקסוז. אם החשבון שלכם, פנו לתמיכה.",
+  "ad_leads:max": "אפשר לחבר עד 5 חשבונות לכל פלטפורמה. מחקו חיבור שלא בשימוש כדי להוסיף חדש.",
+  "ad_leads:same_account": "חשבון המפרסם הזה כבר מחובר לעסק. אפשר להחליף בחיבור הקיים את הטוקן.",
+  "ad_lead_routing:owner": "יש לבחור משתמש פעיל (לא צופה) שיקבל את הלידים.",
+  "ad_lead_routing:mode": "יש לבחור למי הולכים הלידים מהחיבור: לפי חלוקת הלידים של העסק, או לאחראי קבוע.",
+  "ad_lead_routing:team": "הצוות שנבחר לא נמצא. רעננו את הדף ובחרו שוב.",
   // WA-02 / WA-03: the WhatsApp connection and the business's WhatsApp intake form
   "form:whatsapp": "הטופס של WhatsApp נשמר על ידי המערכת ואי אפשר לשנות או למחוק אותו. את החיבור עצמו שנו ב\"הגדרות > WhatsApp Business\".",
   "integration:phone_number_id": "מזהה מספר הטלפון ב-WhatsApp הוא מספר בלבד. העתיקו אותו מ-WhatsApp Manager.",

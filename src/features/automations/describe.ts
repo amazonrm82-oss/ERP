@@ -291,6 +291,7 @@ export const STEP_WARNINGS: Record<string, string> = {
   "too many emails this hour by the person who pressed": "לא נשלח: מי שלחץ על הכפתור כבר שלח 30 הודעות אימייל בשעה האחרונה",
   // LNK-05 (owner (416) א): a payment link rule's template became a marketing one after the rule was saved
   "a payment link rule sends a service template only": "לא נשלח: כלל של קישור תשלום שולח רק תבנית שירות, והתבנית כבר לא כזו",
+  "a recurring charge rule sends a service template only": "לא נשלח: כלל של חיוב חוזר שנכשל שולח רק תבנית שירות, והתבנית כבר לא כזו",
   // DOC-18: an open task to issue the same document on the same record already waits
   "an open task to prepare this document already exists": "לא נוצרה משימה: כבר יש משימה פתוחה להפקת המסמך הזה ברשומה",
   // AUT-12: the explicit "run another automation" step

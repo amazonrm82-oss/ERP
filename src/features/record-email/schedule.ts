@@ -47,7 +47,20 @@ export function scheduleSendProblem(iso: string | null, now: Date, timeZone: str
   return null;
 }
 
-/** The card's line for a scheduled email, in the business's zone. */
+/**
+ * The card's line for a scheduled email, in the business's zone. Never throws (RVW-225): an unknown zone falls back to
+ * Asia/Jerusalem, and a time that cannot be written at all reads "מתוזמן", so a formatting problem never fails a send that
+ * already succeeded.
+ */
 export function scheduledAtText(iso: string, timeZone: string): string {
-  return `מתוזמן ל-${new Intl.DateTimeFormat("he-IL", { dateStyle: "short", timeStyle: "short", timeZone }).format(new Date(iso))}`;
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return "מתוזמן";
+  for (const zone of [timeZone, "Asia/Jerusalem"]) {
+    try {
+      return `מתוזמן ל-${new Intl.DateTimeFormat("he-IL", { dateStyle: "short", timeStyle: "short", timeZone: zone }).format(at)}`;
+    } catch {
+      // an unknown zone: try the next one
+    }
+  }
+  return "מתוזמן";
 }

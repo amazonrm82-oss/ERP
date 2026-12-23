@@ -12,8 +12,10 @@ import { listMetaConnections, type MetaConnection } from "@/features/meta-leads/
 import { isAdminRole } from "@/features/settings/permissions";
 import { listMembers, listTeams, orgHasFeature } from "@/features/settings/queries";
 import { getOrgContext } from "@/features/shell/queries";
+import { AdLeadsSections } from "@/features/ad-leads/components/ad-leads-sections";
+import { listAdLeadConnections } from "@/features/ad-leads/queries";
 
-export const metadata: Metadata = { title: "לידים מפייסבוק ואינסטגרם" };
+export const metadata: Metadata = { title: "לידים מפלטפורמות פרסום" };
 
 type Props = { params: Promise<{ orgId: string }> };
 
@@ -35,18 +37,19 @@ export default async function MetaLeadsPage({ params }: Props) {
   if (!isAdminRole(role)) {
     return (
       <Card aria-labelledby="ml-title">
-        <CardHeader id="ml-title" title="לידים מפייסבוק ואינסטגרם" />
+        <CardHeader id="ml-title" title="לידים מפלטפורמות פרסום" />
         <CardBody>
-          <p className="text-md text-ink-soft">את החיבור לפייסבוק ולאינסטגרם מנהלים בעלי העסק ומנהלי המערכת.</p>
+          <p className="text-md text-ink-soft">את החיבור לפלטפורמות הפרסום מנהלים בעלי העסק ומנהלי המערכת.</p>
         </CardBody>
       </Card>
     );
   }
-  const [inPlan, connections, members, teams] = await Promise.all([
+  const [inPlan, connections, members, teams, adConnections] = await Promise.all([
     orgHasFeature(orgId, "meta_leads"),
     listMetaConnections(orgId),
     listMembers(orgId),
     listTeams(orgId),
+    listAdLeadConnections(orgId),
   ]);
   const people = members.filter((m) => m.status === "active" && m.role !== "viewer").map((m) => ({ id: m.userId, name: m.name }));
   const teamOptions = teams.map((t) => ({ id: t.id, name: t.name }));
@@ -58,8 +61,13 @@ export default async function MetaLeadsPage({ params }: Props) {
   return (
     <div className="space-y-6">
       <Card aria-labelledby="ml-title">
-        <CardHeader id="ml-title" title="לידים מפייסבוק ואינסטגרם" />
+        <CardHeader id="ml-title" title="לידים מפלטפורמות פרסום" />
         <CardBody className="space-y-4">
+          <p className="text-md text-ink-soft">
+            מי שממלא טופס לידים במודעה נכנס למערכת כליד, עם המקור של הפלטפורמה ופרטי הקמפיין, ומחולק לפי הגדרות החלוקה של העסק. ליד שכבר
+            נקלט לא נקלט פעם שנייה. אפשר לחבר פייסבוק ואינסטגרם, Google Ads ו-TikTok.
+          </p>
+          <h2 className="text-md font-medium">פייסבוק ואינסטגרם</h2>
           <p className="text-md text-ink-soft">
             מי שממלא טופס לידים במודעה בפייסבוק או באינסטגרם נכנס למערכת כליד, עם המקור &quot;פייסבוק/אינסטגרם&quot; ושם הקמפיין. ליד שכבר
             נקלט לא נקלט פעם שנייה, וליד שהגיע בזמן תקלה נמשך שוב אוטומטית.
@@ -180,6 +188,8 @@ export default async function MetaLeadsPage({ params }: Props) {
           </Card>
         );
       })}
+
+      <AdLeadsSections orgId={orgId} connections={adConnections} inPlan={inPlan} canWrite={canWrite} when={when} members={people} teams={teamOptions} />
     </div>
   );
 }

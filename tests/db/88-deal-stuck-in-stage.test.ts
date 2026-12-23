@@ -559,6 +559,18 @@ const RERUN = [
   // MSG-02 separators: app.message_offer last (the phrase separators)
   migrationFile("_instant_reply_offer_separators.sql"),
   migrationFile("_instant_reply_offer_punctuation.sql"),
+  // MSG-02 glue follow-up: app.message_part_link / app.message_domain_suffix last (IPv4 or punycode glued to Hebrew)
+  migrationFile("_message_glue_ipv4_punycode.sql"),
+  // FLD-04 / DSN-17: app.email_compose_core last (the business's logo and colour)
+  migrationFile("_email_brand.sql"),
+  // CAP-13: app.guard_form last (Google Ads and TikTok forms)
+  migrationFile("_ad_platform_leads.sql"),
+  migrationFile("_ad_platform_leads_validate.sql"),
+  // the teams quota: public.org_plan_usage last (the teams row)
+  migrationFile("_teams_quota.sql"),
+  // recurring_charge_failed: the trigger-type functions, app.process_outbox and the AUT-06 facts and check last
+  migrationFile("_recurring_charge_failed_trigger.sql"),
+  migrationFile("_recurring_charge_failed_trigger_validate.sql"),
   // CHN-03: app.plan_key_defaults() and public.plans_public() last (the accountant_access key)
   migrationFile("_accountant_access.sql"),
 ];

@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useActionState, useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -19,12 +20,15 @@ import { closeDealWonAction, closeOpenDealWonAction, closeQuoteDealWonAction, de
 import {
   amountInputValue,
   type CloseWindowSetup,
+  ISSUE_DOCUMENT_HINT,
+  ISSUE_DOCUMENT_LABEL,
   ONBOARDING_EXISTS,
   ONBOARDING_TITLE_MAX,
   onboardingChoiceFromStored,
   onboardingChoiceKey,
   onboardingTitle,
   storedOnboardingChoice,
+  wonIssueHref,
 } from "../close-window";
 import { OldCloseDateQuestion, useOldCloseDate } from "./old-close-date";
 
@@ -109,6 +113,7 @@ function WonForm({
   onCancel: () => void;
   onDone: (message?: string) => void;
 }) {
+  const router = useRouter();
   const choiceKey = onboardingChoiceKey(orgId, setup.userId);
   // an open onboarding task already linked to the deal: none is offered (checked again on save)
   const [existing, setExisting] = useState<"checking" | "open" | "none">("checking");
@@ -158,7 +163,10 @@ function WonForm({
       : await (expectOpen ? closeOpenDealWonAction : closeDealWonAction)(orgId, target.dealId, target.stageId, prev, formData);
     if (result?.ok) {
       if (existing !== "open") rememberChoice(choiceKey, formData.get("onboarding") === "on");
+      // DEAL-04 / DOC-07: the person chose to issue a document; only the page opens, nothing is issued here
+      const issueHref = wonIssueHref(orgId, target.dealId, setup.issueDocument, formData.get("issue_document") === "on");
       onDone(result.message);
+      if (issueHref) router.push(issueHref);
     }
     return result;
   }, null);
@@ -256,6 +264,9 @@ function WonForm({
           />
         ) : setup.orders && orderState === "has" ? (
           <p className="text-sm text-ink-soft">לעסקה כבר יש הזמנה.</p>
+        ) : null}
+        {setup.issueDocument ? (
+          <Checkbox label={ISSUE_DOCUMENT_LABEL} hint={ISSUE_DOCUMENT_HINT} name="issue_document" defaultChecked={values?.issue_document === "on"} />
         ) : null}
       </fieldset>
       <OldCloseDateQuestion day={asking} onConfirm={confirm} onCancel={cancel} />

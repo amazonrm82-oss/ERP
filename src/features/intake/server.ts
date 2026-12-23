@@ -11,6 +11,7 @@ import { CHANNEL_INPUT, channelInput } from "./channel";
 import { LOCALE_INPUT, localeInput } from "./locale";
 import { MARKETING_CONSENT_INPUT, marketingConsentInput } from "./marketing-consent";
 import { PRODUCT_INPUT, PRODUCT_INVALID, productInput } from "./product";
+import { INTAKE_FIELD_ALIASES, INTAKE_MAX_BODY_BYTES, LAST_NAME_FIELD } from "./webhook-format";
 import { HONEYPOT_FIELD, STARTED_AT_FIELD, type IntakeField } from "./fields";
 import { INACTIVE_FORM_TEXT, readPublicForm } from "./public-form";
 import { checkSubmission, wrongField, type RawValues } from "./public-validate";
@@ -19,21 +20,15 @@ import { floodCaptchaCheck, type FloodCaptcha } from "./flood-captcha-server";
 
 export type IntakeKind = "form" | "webhook";
 
-// What other systems call the fields: Zapier, Make, WordPress plugins, etc.
-const ALIASES: Record<IntakeField, string[]> = {
-  full_name: ["full_name", "fullName", "name", "שם", "first_name"],
-  phone: ["phone", "phone_number", "tel", "mobile", "טלפון"],
-  email: ["email", "email_address", "mail", "אימייל"],
-  company_name: ["company_name", "company", "business", "חברה"],
-  message: ["message", "notes", "comments", "text", "הודעה"],
-};
+// What other systems call the fields (CAP-13: shared with the connection guides).
+const ALIASES = INTAKE_FIELD_ALIASES;
 
 // A human needs more than this to fill in a form.
 const MIN_FILL_MS = 2000;
 
 // FXS-02: a form post is a few fields. Bigger bodies are refused before the
 // database, and each field is cut to the length the lead keeps.
-export const MAX_BODY_BYTES = 32 * 1024;
+export const MAX_BODY_BYTES = INTAKE_MAX_BODY_BYTES;
 const MAX_LENGTH: Record<IntakeField, number> = { full_name: 200, phone: 40, email: 254, company_name: 200, message: 5000 };
 
 const CORS_HEADERS = {
@@ -114,11 +109,11 @@ function text(value: unknown): string | null {
 /** The known lead fields from a body, whatever the sender called them. */
 export function normalize(body: Record<string, unknown>): Record<IntakeField, string | null> {
   const out = {} as Record<IntakeField, string | null>;
-  for (const [field, names] of Object.entries(ALIASES) as Array<[IntakeField, string[]]>) {
+  for (const [field, names] of Object.entries(ALIASES) as Array<[IntakeField, readonly string[]]>) {
     out[field] = names.map((name) => text(body[name])).find((value) => value !== null) ?? null;
   }
   // "first_name" + "last_name" senders
-  const last = text(body.last_name);
+  const last = text(body[LAST_NAME_FIELD]);
   if (out.full_name && last && text(body.first_name) === out.full_name) {
     out.full_name = `${out.full_name} ${last}`;
   }
