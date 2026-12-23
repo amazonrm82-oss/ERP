@@ -1,5 +1,8 @@
+import { getSupabaseEnv } from "@/lib/env";
 import { logEvent, type LogFields } from "@/lib/log";
 
+import { brandPalette, normalizeHex } from "@/features/branding/color";
+import { isLogoPath } from "@/features/branding/logo";
 import type { EmailTracking, MessagingProvider, ProviderResult } from "./types";
 
 type Env = Record<string, string | undefined>;
@@ -101,7 +104,58 @@ const LINK_AFTER = /[\s.,;:!?)\]>"'\u00a0]/;
  * https URLs the composer put in the text itself (`links`: the minted links and the stored review link) are made clickable,
  * where they stand alone; any other address in the text (a name or a field a customer typed) stays plain text. Never http.
  */
-export function emailHtml(text: string, links: readonly string[] = [], tracking: EmailTracking | null = null): string {
+/**
+ * FLD-04 / DSN-17: the business's look on an email it sends to its OWN customers (never on Mexuz's service emails to staff or
+ * to people signing up). `logoUrl` is the public address of the logo in the org-logos bucket (shown only when it is exactly
+ * such an https address), `color` the colour as the business picked it (shown as brandPalette's light accent, which meets
+ * 4.5:1 against white, on the header's line and the links only). The name is the logo's alt text, or the header's text
+ * when there is no logo.
+ */
+export type EmailBrand = { name: string; logoUrl: string | null; color: string | null };
+
+const LOGO_URL = /^https:\/\/[^\s<>"'?#]+\/storage\/v1\/object\/public\/org-logos\/([^\s<>"'?#]+)$/;
+
+/** The logo address when it is a public org-logos object over https, else null. */
+export function emailLogoUrl(url: string | null | undefined): string | null {
+  if (typeof url !== "string") return null;
+  const match = LOGO_URL.exec(url);
+  if (!match || !isLogoPath(match[1])) return null;
+  // review: only our own Supabase origin, never another host with the same path
+  const base = getSupabaseEnv()?.url;
+  if (base) {
+    try {
+      if (new URL(url).origin !== new URL(base).origin) return null;
+    } catch {
+      return null;
+    }
+  }
+  return url;
+}
+
+/** The accent an email uses for a picked colour (corrected to pass contrast on white), else null. */
+export function emailAccent(color: string | null | undefined): string | null {
+  const hex = normalizeHex(color);
+  return hex ? brandPalette(hex, "light").accent : null;
+}
+
+function emailHeader(brand: EmailBrand | null): { header: string; accent: string | null } {
+  if (!brand) return { header: "", accent: null };
+  const logo = emailLogoUrl(brand.logoUrl);
+  const accent = emailAccent(brand.color);
+  const name = brand.name.trim();
+  if (!logo && !accent) return { header: "", accent: null };
+  const line = accent ? `border-bottom:3px solid ${accent};` : "";
+  const inner = logo
+    ? `<img src="${escapeHtml(logo)}" alt="${escapeHtml(name)}" height="48" style="border:0;height:48px;width:auto;max-width:240px;display:block">`
+    : name
+      ? `<span style="font-size:18px;font-weight:bold;color:${accent}">${escapeHtml(name)}</span>`
+      : "";
+  if (!inner && !line) return { header: "", accent };
+  return { header: `<div dir="rtl" style="padding:0 0 12px 0;margin:0 0 16px 0;${line}text-align:right">${inner}</div>`, accent };
+}
+
+export function emailHtml(text: string, links: readonly string[] = [], tracking: EmailTracking | null = null, brand: EmailBrand | null = null): string {
+  const { header, accent } = emailHeader(brand);
   const urls = [...new Set(links.filter((url) => /^https:\/\/[^\s<>"']+$/.test(url)))].sort((a, b) => b.length - a.length);
   const out: string[] = [];
   let last = 0;
@@ -122,7 +176,7 @@ export function emailHtml(text: string, links: readonly string[] = [], tracking:
     out.push(escapeHtml(text.slice(last, found.index)));
     // EML-06: a link the composer minted a counting redirect for goes through it (the text shown stays the link itself)
     const href = tracking?.links[found.url] ?? found.url;
-    out.push(`<a href="${escapeHtml(href)}">${escapeHtml(found.url)}</a>`);
+    out.push(`<a href="${escapeHtml(href)}"${accent ? ` style="color:${accent}"` : ""}>${escapeHtml(found.url)}</a>`);
     last = found.index + found.url.length;
     at = last;
   }
@@ -130,7 +184,7 @@ export function emailHtml(text: string, links: readonly string[] = [], tracking:
   const body = out.join("").replace(/\r?\n/g, "<br>\n");
   // EML-06, owner (782) א: the open pixel, only while the business switched counting on (the composer minted it)
   const pixel = tracking ? `<img src="${escapeHtml(tracking.open)}" width="1" height="1" alt="" style="border:0;width:1px;height:1px">` : "";
-  return `<!doctype html><html lang="he" dir="rtl"><body><div dir="rtl" style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;text-align:right">${body}</div>${pixel}</body></html>`;
+  return `<!doctype html><html lang="he" dir="rtl"><body><div dir="rtl" style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;text-align:right">${header}${body}</div>${pixel}</body></html>`;
 }
 
 /**
@@ -170,7 +224,8 @@ export function createResendProvider(env: Env = process.env, deps: { fetch?: Fet
         to: [content.to],
         subject: content.subject,
         text: content.text,
-        html: emailHtml(content.text, content.links, content.tracking ?? null),
+        // FLD-04 / DSN-17: the business's logo and colour (an email of the business to its customer: this composer has no other)
+        html: emailHtml(content.text, content.links, content.tracking ?? null, content.brand ? { name: content.fromName, ...content.brand } : null),
       };
       if (content.replyTo && plainEmailAddress(content.replyTo)) body.reply_to = content.replyTo;
       if (content.listUnsubscribe && /^https:\/\/[^\s<>]+$/.test(content.listUnsubscribe)) {

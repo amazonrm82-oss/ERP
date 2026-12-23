@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { issueDocumentPath } from "@/features/invoicing/paths";
 import { type CalendarSettings, DEFAULT_CALENDAR_SETTINGS, isRestDay } from "@/features/calendar-days/holidays";
 import { addDays, addMonths, MONTHS } from "@/lib/calendar-grid";
 import { isCalendarDate } from "@/lib/calendar-date";
@@ -193,7 +194,19 @@ export type CloseWindowSetup = {
   userId: string;
   // DEAL-04 wave 2: the orders module is on (ORD-01), so "what next" also offers an order
   orders?: boolean;
+  // DEAL-04 / DOC-07: an invoice provider is usable and the person may issue (getInvoicingAccess: canIssue, switch on), so
+  // "what next" also offers to go to the issue page of the deal once it is closed. Nothing is ever issued automatically
+  // (owner (466) א): the person issues on that page.
+  issueDocument?: boolean;
 };
+
+export const ISSUE_DOCUMENT_LABEL = "להפיק מסמך לעסקה";
+export const ISSUE_DOCUMENT_HINT = "אחרי הסגירה נעבור לדף הפקת המסמך, עם פרטי העסקה. שום מסמך לא מופק בלי אישור שלכם שם.";
+
+/** Where the window goes after a successful close: the deal's issue page when it was offered and chosen, else nowhere. */
+export function wonIssueHref(orgId: string, dealId: string, offered: boolean | undefined, chosen: boolean): string | null {
+  return offered && chosen ? issueDocumentPath(orgId, "deal", dealId) : null;
+}
 
 /** Built on the server for a page that may close deals: owners are the active members who write. */
 export function closeWindowSetup(

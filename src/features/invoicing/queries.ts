@@ -97,6 +97,12 @@ export const getInvoicingAccess = cache(async (orgId: string): Promise<Invoicing
   };
 });
 
+/** DEAL-04: whether the close window may offer the issue page (connected, the person may issue, the provider's switch on). */
+export async function issueDocumentOffered(orgId: string): Promise<boolean> {
+  const access = await getInvoicingAccess(orgId);
+  return access.canIssue && !access.switchedOff;
+}
+
 /** DOC-06: whether the database lets the provider be used now (a yes or no about the platform's switch only). */
 async function providerSwitchOn(provider: string): Promise<boolean> {
   const supabase = await createClient();
