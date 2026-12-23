@@ -561,6 +561,11 @@ const RERUN = [
   migrationFile("_instant_reply_offer_punctuation.sql"),
   // MSG-02 glue follow-up: app.message_part_link / app.message_domain_suffix last (IPv4 or punycode glued to Hebrew)
   migrationFile("_message_glue_ipv4_punycode.sql"),
+  // FLD-04 / DSN-17: app.email_compose_core last (the business's logo and colour)
+  migrationFile("_email_brand.sql"),
+  // CAP-13: app.guard_form last (Google Ads and TikTok forms)
+  migrationFile("_ad_platform_leads.sql"),
+  migrationFile("_ad_platform_leads_validate.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

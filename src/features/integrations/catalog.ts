@@ -14,7 +14,7 @@ export type CatalogItem = {
   description: string;
   availability: CatalogAvailability;
   /** the provider code in public.integrations, for an item a business connects itself */
-  provider?: "meta_lead_ads" | "whatsapp_cloud";
+  provider?: "meta_lead_ads" | "whatsapp_cloud" | "google_ads_leads" | "tiktok_leads";
 };
 
 export type CatalogCategory = { key: string; label: string; items: CatalogItem[] };
@@ -30,6 +30,21 @@ export const INTEGRATIONS_CATALOG: readonly CatalogCategory[] = [
         description: "מי שממלא טופס לידים במודעה נכנס למערכת כליד, עם המקור ושם הקמפיין.",
         availability: "available",
         provider: "meta_lead_ads",
+      },
+      // CAP-13 (owner (818) א): against the fake provider until the owner sets the keys
+      {
+        key: "google_ads_leads",
+        name: "Google Ads (טופסי לידים)",
+        description: "Google שולחת כל ליד מטופס במודעה לכתובת של העסק, עם מפתח סודי, והוא נכנס כליד עם מזהי הקמפיין.",
+        availability: "available",
+        provider: "google_ads_leads",
+      },
+      {
+        key: "tiktok_leads",
+        name: "TikTok (טופסי לידים)",
+        description: "מי שממלא טופס לידים במודעה ב-TikTok נכנס למערכת כליד, עם המקור ושם הקמפיין.",
+        availability: "available",
+        provider: "tiktok_leads",
       },
     ],
   },
