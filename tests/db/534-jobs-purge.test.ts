@@ -63,7 +63,9 @@ describe("finished jobs and old privacy notice days are removed", () => {
       ).rows.map((r) => r.t).sort();
       return { listed, catalogue };
     });
-    expect(listed).toEqual(catalogue);
+    // hand-checked: reference columns whose name does not hold `job_id` (a new one needs an edit here and in the list)
+    const otherNames = ["app.whatsapp_balance_movements.ref_id"];
+    expect(listed).toEqual([...catalogue, ...otherNames].sort());
   });
 
   it("the runner is a no-op without the pasted function", async () => {
@@ -127,7 +129,7 @@ describe("finished jobs and old privacy notice days are removed", () => {
         [org, lead, a],
       ),
     );
-    const first = await asAdmin(async (q) => (await one<{ n: number }>(q, "select app.jobs_purge_rows(2) as n")).n);
+    const first = await asAdmin(async (q) => (await one<{ n: number }>(q, "select app.jobs_purge_rows(1) as n")).n);
     expect(first).toBe(1); // a is kept (named), b removed, the cursor stops at b
     expect(await left([a, b, c])).toEqual([a, c].sort());
     const second = await asAdmin(async (q) => (await one<{ n: number }>(q, "select app.jobs_purge_rows(1000) as n")).n);
@@ -139,6 +141,68 @@ describe("finished jobs and old privacy notice days are removed", () => {
     await asAdmin((q) => q("delete from public.messages where job_id = $1", [a]));
     await asAdmin((q) => q("select app.jobs_purge_rows(100)"));
     expect(await left([a])).toEqual([]);
+  });
+
+  it("never locks a referenced job, and keeps one a WhatsApp wallet movement names", async () => {
+    await asAdmin((q) => q("select app.jobs_purge_rows(100000)"));
+    await resetCursors();
+    const lead = await insertLead(owner.id, org, { full_name: "ליד נעילה" });
+    const named = await job("other", "done", "1700 days");
+    const walleted = await job("other", "done", "1699 days");
+    const free = await job("other", "done", "1698 days");
+    await asAdmin(async (q) => {
+      await q(
+        "insert into public.messages (organization_id, lead_id, channel, direction, status, provider, provider_message_id, job_id) values ($1, $2, 'email', 'outbound', 'sent', 'fake', $3::text, $3::text::uuid)",
+        [org, lead, named],
+      );
+      await q(
+        `insert into app.whatsapp_balance_movements (organization_id, kind, amount_agorot, balance_after, category, ref_id, usage_month)
+         values ($1, 'charge', -10, 0, 'service', $2, date_trunc('month', now())::date)`,
+        [org, walleted],
+      );
+    });
+    // inside one walk's transaction: the free job is locked and taken, the referenced ones are not even locked
+    const seen = await asAdmin(async (q) => {
+      const ids = (await one<{ ids: string[] }>(q, "select app.jobs_purge_candidates('other', 100) as ids")).ids;
+      const lockable = await asAdmin(async (q2) => {
+        const out: Record<string, boolean> = {};
+        for (const id of [named, walleted, free]) {
+          out[id] = await q2("select id from app.jobs where id = $1 for update nowait", [id]).then(
+            () => true,
+            () => false,
+          );
+          await q2("rollback; begin");
+        }
+        return out;
+      });
+      throw Object.assign(new Error("roll back"), { result: { ids, lockable } });
+    }).catch((e: { result?: { ids: string[]; lockable: Record<string, boolean> } }) => e.result);
+    expect(seen?.ids).toContain(free);
+    expect(seen?.ids).not.toContain(named);
+    expect(seen?.ids).not.toContain(walleted);
+    expect(seen?.lockable[named]).toBe(true);
+    expect(seen?.lockable[walleted]).toBe(true);
+    expect(seen?.lockable[free]).toBe(false);
+    await asAdmin((q) => q("select app.jobs_purge_rows(100)"));
+    expect(await left([named, walleted, free])).toEqual([named, walleted].sort());
+  });
+
+  it("walks more than one batch in a run", async () => {
+    await asAdmin((q) => q("select app.jobs_purge_rows(100000)"));
+    await resetCursors();
+    const ids = await asAdmin(async (q) =>
+      (
+        await q<{ id: string }>(
+          `insert into app.jobs (organization_id, kind, payload, status, finished_at, created_at)
+           select $1, 'computed.refresh', '{"object_type": "lead"}'::jsonb, 'done', now() - interval '1600 days' + g * interval '1 second', now() - interval '1601 days'
+             from generate_series(1, 4500) g returning id`,
+          [org],
+        )
+      ).rows.map((r) => r.id),
+    );
+    const n = await asAdmin(async (q) => (await one<{ n: number }>(q, "select app.run_jobs_purge() as n")).n);
+    expect(n).toBeGreaterThanOrEqual(4500);
+    expect(await left(ids)).toEqual([]);
   });
 
   it("removes privacy notice days older than 13 months only", async () => {
