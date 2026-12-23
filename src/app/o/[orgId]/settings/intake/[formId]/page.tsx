@@ -27,6 +27,7 @@ import { getLeadLookups } from "@/features/leads/queries";
 import { isAdminRole } from "@/features/settings/permissions";
 import { getOrganizationSettings, getTeam, listMembers, listTeams, orgHasFeature } from "@/features/settings/queries";
 import { UNOWNED_NOTE, unownedLeadsGoTo } from "@/features/intake/unowned";
+import { WEBHOOK_GUIDES } from "@/features/intake/webhook-format";
 import { whatsappNumber } from "@/features/intake/whatsapp";
 import { getOrgContext } from "@/features/shell/queries";
 import { isUuid, paths } from "@/lib/paths";
@@ -162,6 +163,18 @@ export default async function IntakeItemPage({ params }: Props) {
               label="דוגמה לבדיקה"
               value={`curl -X POST "${hookUrl}" \\\n  -H "Content-Type: application/json" \\\n  -d '{"full_name":"ישראל ישראלי","phone":"050-1234567","email":"israel@example.com"}'`}
             />
+            {/* CAP-13: connection guides for website builders (help articles, drafts until the owner rewrites them) */}
+            <nav aria-label="מדריכי חיבור" className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+              <span className="text-ink-soft">מדריך חיבור:</span>
+              {WEBHOOK_GUIDES.map((guide, index) => (
+                <span key={guide.slug} className="inline-flex items-center gap-2">
+                  {index > 0 ? <span aria-hidden="true" className="text-ink-soft">·</span> : null}
+                  <Link href={paths.orgHelpArticle(orgId, guide.slug)} className="font-medium text-accent-strong underline underline-offset-4">
+                    {guide.label}
+                  </Link>
+                </span>
+              ))}
+            </nav>
           </CardBody>
         </Card>
       )}
