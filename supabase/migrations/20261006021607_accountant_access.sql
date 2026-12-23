@@ -331,6 +331,9 @@ begin
   insert into public.accountant_access (organization_id, email, invited_by)
   values (p_org, v_email, auth.uid())
   returning id into v_id;
+  -- owner (829) ב: the invitation email, through the queue under the member invitations' caps; its answer never fails the
+  -- invitation (the owner's screen shows the email's state and offers to send it again)
+  perform app.accountant_invite_email_queue(p_org, v_id);
   return v_id;
 end;
 $$;
@@ -396,8 +399,7 @@ begin
     'businesses', coalesce((
       select jsonb_agg(jsonb_build_object('id', a.id, 'organization_id', a.organization_id, 'name', o.name,
                                           'accepted_at', a.accepted_at,
-                                          'reason', case when app.org_status_closed(o.status) then 'closed'
-                                                         when not coalesce(app.org_has_feature(o.id, 'accountant_access'), false) then 'plan'
+                                          'reason', case when not coalesce(app.org_has_feature(o.id, 'accountant_access'), false) then 'plan'
                                                     end)
                        order by o.name, o.id)
         from public.accountant_access a
@@ -438,8 +440,9 @@ begin
   if app.session_aal() is distinct from 'aal2' then
     raise exception 'two-step verification first' using errcode = 'P0001', hint = 'accountant:mfa';
   end if;
+  -- owner (831) א: only a deleted business refuses (reading is all the grant gives)
   select * into v_org from public.organizations o where o.id = v_row.organization_id;
-  if v_org.deleted_at is not null or app.org_status_closed(v_org.status) then
+  if v_org.id is null or v_org.deleted_at is not null then
     raise exception 'the business is closed' using errcode = 'P0001', hint = 'accountant:closed';
   end if;
   if not coalesce(app.org_has_feature(v_row.organization_id, 'accountant_access'), false) then
@@ -480,8 +483,10 @@ begin
   if app.session_aal() is distinct from 'aal2' then
     return jsonb_build_object('reason', 'mfa');
   end if;
+  -- owner (831) א: only a deleted business ends the read; a business waiting for deletion, suspended or cancelled stays
+  -- readable (as its owner keeps the role there); nothing here writes the business's data
   select * into v_org from public.organizations o where o.id = p_org;
-  if v_org.id is null or v_org.deleted_at is not null or app.org_status_closed(v_org.status) then
+  if v_org.id is null or v_org.deleted_at is not null then
     return jsonb_build_object('reason', 'closed');
   end if;
   if not coalesce(app.org_has_feature(p_org, 'accountant_access'), false) then
@@ -538,8 +543,15 @@ begin
     select jsonb_build_object('kind', 'company', 'id', c.id, 'name', coalesce(nullif(btrim(c.billing_name), ''), c.name), 'tax_id', c.tax_id)
       into v_out from public.companies c where c.organization_id = p_org and c.id = v_company;
   elsif v_contact is not null then
-    select jsonb_build_object('kind', 'contact', 'id', c.id, 'name', coalesce(nullif(btrim(c.billing_name), ''), c.full_name), 'tax_id', c.billing_tax_id)
-      into v_out from public.contacts c where c.organization_id = p_org and c.id = v_contact;
+    -- owner (830) ב: a contact's empty billing field takes its live company's value, as effectiveBilling() shows it on
+    -- documents (the company's billing name, then the contact's own name; the company's tax id)
+    select jsonb_build_object('kind', 'contact', 'id', c.id,
+                              'name', coalesce(nullif(btrim(c.billing_name), ''), nullif(btrim(co.billing_name), ''), c.full_name),
+                              'tax_id', coalesce(nullif(btrim(c.billing_tax_id), ''), nullif(btrim(co.tax_id), '')))
+      into v_out
+      from public.contacts c
+      left join public.companies co on co.organization_id = c.organization_id and co.id = c.company_id and co.deleted_at is null
+     where c.organization_id = p_org and c.id = v_contact;
   end if;
   return v_out;
 end;
@@ -645,7 +657,7 @@ begin
                                                            'vat_exempt', l.vat_exempt, 'total', l.total_agorot)
                                         order by l.position, l.id)
                          from public.accounting_document_lines l where l.organization_id = p_org and l.document_id = v_doc.id), '[]'::jsonb),
-    'files', coalesce((select jsonb_agg(jsonb_build_object('name', f.name, 'mime_type', f.mime_type, 'size_bytes', f.size_bytes, 'created_at', f.created_at)
+    'files', coalesce((select jsonb_agg(jsonb_build_object('id', f.id, 'name', f.name, 'mime_type', f.mime_type, 'size_bytes', f.size_bytes, 'created_at', f.created_at)
                                         order by f.created_at, f.id)
                          from public.files f
                         where f.organization_id = p_org and f.accounting_document_id = v_doc.id and f.unconfirmed_since is null), '[]'::jsonb),
@@ -970,3 +982,852 @@ end;
 $$;
 revoke all on function public.accountant_ledger(uuid, uuid, uuid, date, date, boolean) from public, anon;
 grant execute on function public.accountant_ledger(uuid, uuid, uuid, date, date, boolean) to authenticated;
+
+-- ============================================================================
+-- Owner (829) ב: the invitation email. One OPS-04 job kind, accountant.invite, payload {access_id, requested_by} only,
+-- under the member invitation emails' caps (app.invitation_email_limits, counted in the same app.invitation_email_sends:
+-- the grant's id stands in its invitation_id column, which has no foreign key, so an accountant invitation and a member
+-- invitation to one address share its day). The composer re-checks everything on the job's live lease. No token: the
+-- invitation is answered from /accountant by the signed-in, confirmed address it names.
+-- ============================================================================
+-- job_kinds: 021548's body plus accountant.invite; every other kind unchanged
+create or replace function app.job_kinds() returns text[]
+language sql immutable
+set search_path = ''
+as $$ select array['message.send', 'import.run', 'export.run', 'digest.send', 'report.send', 'invite.send', 'invoice.issue',
+                   'payment_link.create', 'payment_link.refund', 'signup.send', 'billing.charge',
+                   'documents.pull', 'documents.import', 'waitlist.send', 'billing.notice',
+                   'computed.refresh', 'computed.number', 'webhook.deliver', 'ai.step', 'whatsapp.media',
+                   'ads.event', 'ads.spend', 'recurring.charge', 'email.forward', 'accountant.invite']::text[] $$;
+revoke all on function app.job_kinds() from public, anon, authenticated;
+
+insert into app.job_kind_seen (kind) select k from unnest(app.job_kinds()) k on conflict (kind) do nothing;
+
+-- job_payload_ok: 021559's body plus the accountant.invite branch; every other kind unchanged
+CREATE OR REPLACE FUNCTION app.job_payload_ok(p_kind text, p_payload jsonb)
+ RETURNS boolean
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO ''
+AS $function$
+  select case
+    when p_payload is null or jsonb_typeof(p_payload) <> 'object' then false
+    when p_kind = 'message.send' then
+      coalesce(
+        (select bool_and(k in ('channel', 'lead_id', 'contact_id', 'event_at', 'message_type', 'template_id', 'punch_card_id',
+                               'meeting_id', 'deal_id', 'file_ids', 'library_file_ids',
+                               'reply_to_user_id', 'sent_by_user_id', 'automation_id', 'pressed_by_user_id',
+                               'sender_check_id', 'signature_document_id', 'form_submission_id',
+                               'collection_document_id', 'review_request_id', 'quote_id', 'document_id',
+                               'recurring_charge_id'))
+           from jsonb_object_keys(p_payload) k), false)
+      and jsonb_typeof(p_payload -> 'channel') = 'string'
+      and (p_payload ->> 'channel') in ('email', 'sms', 'whatsapp')
+      -- SMS-01b (owner (211) א): the code that verifies the business's sender number goes to the business's own phone, named by
+      -- its check row (public.sms_sender_verify_start), never to a lead or a contact: sms, verification_code, nothing a record carries
+      and (case when p_payload ? 'sender_check_id' then
+             not (p_payload ? 'lead_id') and not (p_payload ? 'contact_id')
+             and jsonb_typeof(p_payload -> 'sender_check_id') = 'string'
+             and (p_payload ->> 'sender_check_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+             and (p_payload ->> 'channel') = 'sms' and (p_payload ->> 'message_type') is not distinct from 'verification_code'
+             and not (p_payload ?| array['template_id', 'punch_card_id', 'meeting_id', 'deal_id', 'event_at', 'sent_by_user_id',
+                                         'automation_id', 'pressed_by_user_id', 'signature_document_id',
+                                         'collection_document_id'])
+           else
+             -- review (7): on sms a verification code is only a sender check's
+             ((p_payload ->> 'channel') <> 'sms' or (p_payload ->> 'message_type') is distinct from 'verification_code')
+             and ((p_payload ? 'lead_id') <> (p_payload ? 'contact_id'))
+             and jsonb_typeof(coalesce(p_payload -> 'lead_id', p_payload -> 'contact_id')) = 'string'
+             and coalesce(p_payload ->> 'lead_id', p_payload ->> 'contact_id')
+                 ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+           end)
+      -- CNS-07: the message's type, from the closed list (enqueue_job requires it; a job queued before 021147 has none and is
+      -- judged as marketing)
+      and (not (p_payload ? 'message_type')
+           or (jsonb_typeof(p_payload -> 'message_type') = 'string'
+               and (p_payload ->> 'message_type') = any (app.message_types())))
+      -- MSG-02 (103): the template the message is made from, so a refusal names it
+      and (not (p_payload ? 'template_id')
+           or (jsonb_typeof(p_payload -> 'template_id') = 'string'
+               and (p_payload ->> 'template_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'))
+      -- PKG-03: the punch card a punch_card_notice is about (the sender fills its name, entries and date)
+      and (not (p_payload ? 'punch_card_id')
+           or (jsonb_typeof(p_payload -> 'punch_card_id') = 'string'
+               and (p_payload ->> 'punch_card_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'))
+      -- CAL-12: the meeting a meeting_reminder is about (the sender re-reads it and fills its date, time and location)
+      and (not (p_payload ? 'meeting_id')
+           or (jsonb_typeof(p_payload -> 'meeting_id') = 'string'
+               and (p_payload ->> 'meeting_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'))
+      -- SGN-03 (owner (249) א): the document for signature a requested_document reminder is about (the sender re-reads it)
+      and (not (p_payload ? 'signature_document_id')
+           or (jsonb_typeof(p_payload -> 'signature_document_id') = 'string'
+               and (p_payload ->> 'signature_document_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+               and (p_payload ->> 'message_type') is not distinct from 'requested_document'))
+      -- COL-07: the debt document a collection reminder to the customer is about (the sender re-reads it); collection only,
+      -- on a contact, by SMS or email
+      and (not (p_payload ? 'collection_document_id')
+           or (jsonb_typeof(p_payload -> 'collection_document_id') = 'string'
+               and (p_payload ->> 'collection_document_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+               and (p_payload ->> 'message_type') is not distinct from 'collection'
+               and p_payload ? 'contact_id'
+               and (p_payload ->> 'channel') in ('email', 'sms')))
+      -- SPD-04 (owner (80) א): the form submission an instant reply answers (the sender re-reads the address typed there)
+      and (not (p_payload ? 'form_submission_id')
+           or (jsonb_typeof(p_payload -> 'form_submission_id') = 'string'
+               and (p_payload ->> 'form_submission_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+               and (p_payload ->> 'message_type') is not distinct from 'instant_reply'
+               and not (p_payload ?| array['deal_id', 'file_ids', 'library_file_ids', 'reply_to_user_id', 'sent_by_user_id',
+                                           'automation_id', 'pressed_by_user_id', 'sender_check_id'])))
+      -- RET-02: the review request a message is (the sender re-reads it and the business's settings); review_request only, on a
+      -- contact or (owner (309) ב) a lead, by SMS or email, with no files, reply-to person, sender or rule
+      and (not (p_payload ? 'review_request_id')
+           or (jsonb_typeof(p_payload -> 'review_request_id') = 'string'
+               and (p_payload ->> 'review_request_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+               and (p_payload ->> 'message_type') is not distinct from 'review_request'
+               and (p_payload ? 'contact_id' or p_payload ? 'lead_id')
+               and (p_payload ->> 'channel') in ('email', 'sms')
+               and not (p_payload ?| array['file_ids', 'library_file_ids', 'reply_to_user_id', 'sent_by_user_id',
+                                           'automation_id', 'pressed_by_user_id', 'sender_check_id'])))
+      -- QUO-18: the quote a requested_document is (the sender re-reads it and mints its link); to a contact, by email or SMS,
+      -- with no files, rule, button, sender check or other subject
+      and (not (p_payload ? 'quote_id')
+           or (jsonb_typeof(p_payload -> 'quote_id') = 'string'
+               and (p_payload ->> 'quote_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+               and (p_payload ->> 'message_type') is not distinct from 'requested_document'
+               and p_payload ? 'contact_id'
+               and (p_payload ->> 'channel') in ('email', 'sms')
+               and not (p_payload ?| array['deal_id', 'file_ids', 'library_file_ids', 'automation_id', 'pressed_by_user_id',
+                                           'sender_check_id', 'signature_document_id', 'collection_document_id',
+                                           'form_submission_id', 'review_request_id', 'punch_card_id', 'meeting_id'])))
+      -- DOC-15 part 3: the accounting document a requested_document is (the email composer re-reads it and mints its link);
+      -- to a contact, by email (or, automatically, by SMS: owner (453) ב), with no files, rule, button, deal, event time,
+      -- sender check or other subject
+      and (not (p_payload ? 'document_id')
+           or (jsonb_typeof(p_payload -> 'document_id') = 'string'
+               and (p_payload ->> 'document_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+               and (p_payload ->> 'message_type') is not distinct from 'requested_document'
+               and p_payload ? 'contact_id'
+               -- owner (453) ב: by email, or by SMS (automatic only: no person sends a document's SMS)
+               and ((p_payload ->> 'channel') = 'email'
+                    or ((p_payload ->> 'channel') = 'sms' and not (p_payload ? 'reply_to_user_id')))
+               and not (p_payload ?| array['deal_id', 'file_ids', 'library_file_ids', 'automation_id', 'pressed_by_user_id',
+                                           'sent_by_user_id', 'sender_check_id', 'signature_document_id', 'collection_document_id',
+                                           'form_submission_id', 'review_request_id', 'punch_card_id', 'meeting_id', 'quote_id',
+                                           'event_at'])))
+      -- SUB-08, owner (789) ב: the failed automatic charge a card-update notice to the customer is about (the sender re-reads it
+      -- and fills the provider's stored page); collection only, to a contact, by email or SMS, with no files, rule, button, deal,
+      -- sender check or other subject
+      and (not (p_payload ? 'recurring_charge_id')
+           or (jsonb_typeof(p_payload -> 'recurring_charge_id') = 'string'
+               and (p_payload ->> 'recurring_charge_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+               and (p_payload ->> 'message_type') is not distinct from 'collection'
+               and p_payload ? 'contact_id'
+               and (p_payload ->> 'channel') in ('email', 'sms')
+               and not (p_payload ?| array['deal_id', 'file_ids', 'library_file_ids', 'reply_to_user_id', 'sent_by_user_id',
+                                           'automation_id', 'pressed_by_user_id', 'sender_check_id', 'signature_document_id',
+                                           'collection_document_id', 'form_submission_id', 'review_request_id', 'punch_card_id',
+                                           'meeting_id', 'quote_id', 'document_id'])))
+      and (not (p_payload ? 'event_at')
+           or (jsonb_typeof(p_payload -> 'event_at') = 'string'
+               and (p_payload ->> 'event_at')
+                   ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2}([.][0-9]{1,6})?)?(Z|[+-][0-9]{2}:[0-9]{2})$'))
+      -- EML-02: an email from a record's card: the deal it was sent from (with the deal's contact as the record), the record
+      -- files attached and the person who sent it (the reply-to address), ids only and email only
+      -- SMS-02: deal_id also on an SMS from a deal's card or a deal rule
+      and (not (p_payload ? 'deal_id')
+           or (jsonb_typeof(p_payload -> 'deal_id') = 'string'
+               and (p_payload ->> 'deal_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+               and p_payload ? 'contact_id'))
+      and (not (p_payload ? 'reply_to_user_id')
+           or (jsonb_typeof(p_payload -> 'reply_to_user_id') = 'string'
+               and (p_payload ->> 'reply_to_user_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'))
+      and (not (p_payload ? 'file_ids')
+           or (jsonb_typeof(p_payload -> 'file_ids') = 'array'
+               and jsonb_array_length(p_payload -> 'file_ids') between 1 and 5
+               and coalesce((select bool_and(jsonb_typeof(f) = 'string'
+                                             and (f #>> '{}') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
+                               from jsonb_array_elements(p_payload -> 'file_ids') f), false)
+               and (select count(distinct f #>> '{}') from jsonb_array_elements(p_payload -> 'file_ids') f)
+                   = jsonb_array_length(p_payload -> 'file_ids')))
+      and (not (p_payload ? 'library_file_ids')
+           or (jsonb_typeof(p_payload -> 'library_file_ids') = 'array'
+               and jsonb_array_length(p_payload -> 'library_file_ids') between 1 and 5
+               and coalesce((select bool_and(jsonb_typeof(f) = 'string'
+                                             and (f #>> '{}') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
+                               from jsonb_array_elements(p_payload -> 'library_file_ids') f), false)
+               and (select count(distinct f #>> '{}') from jsonb_array_elements(p_payload -> 'library_file_ids') f)
+                   = jsonb_array_length(p_payload -> 'library_file_ids')))
+      -- the two kinds together: at most 5 files on one email
+      and (case when jsonb_typeof(p_payload -> 'file_ids') = 'array' then jsonb_array_length(p_payload -> 'file_ids') else 0 end
+           + case when jsonb_typeof(p_payload -> 'library_file_ids') = 'array' then jsonb_array_length(p_payload -> 'library_file_ids') else 0 end) <= 5
+      and ((not (p_payload ? 'file_ids') and not (p_payload ? 'library_file_ids') and not (p_payload ? 'reply_to_user_id'))
+           or (p_payload ->> 'channel') = 'email')
+      -- WA-03 outbound: a person's WhatsApp from a deal's card names the deal too
+      and (not (p_payload ? 'deal_id') or (p_payload ->> 'channel') in ('email', 'sms', 'whatsapp'))
+      -- SMS-02: the person who sent an SMS from a card, or the rule that queued it; sms only, never both
+      and (not (p_payload ? 'sent_by_user_id')
+           or (jsonb_typeof(p_payload -> 'sent_by_user_id') = 'string'
+               and (p_payload ->> 'sent_by_user_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'))
+      and (not (p_payload ? 'automation_id')
+           or (jsonb_typeof(p_payload -> 'automation_id') = 'string'
+               and (p_payload ->> 'automation_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'))
+      and not ((p_payload ? 'sent_by_user_id') and (p_payload ? 'automation_id'))
+      -- review (7): the person who pressed a button rule's SMS (counted in their hourly cap); only with automation_id
+      and (not (p_payload ? 'pressed_by_user_id')
+           or ((p_payload ? 'automation_id') and jsonb_typeof(p_payload -> 'pressed_by_user_id') = 'string'
+               and (p_payload ->> 'pressed_by_user_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'))
+      -- AUT-08: sent_by_user_id stays sms only; automation_id (and so pressed_by_user_id) on sms and email
+      -- WA-03 outbound (owner (761) א): sent_by_user_id also names the person who sent a WhatsApp from a card
+      and (not (p_payload ? 'sent_by_user_id') or (p_payload ->> 'channel') in ('sms', 'whatsapp'))
+      and (not (p_payload ? 'automation_id') or (p_payload ->> 'channel') in ('sms', 'email'))
+      -- AUT-08: an automation's email has no reply-to person and no attachments
+      and not ((p_payload ? 'automation_id') and (p_payload ?| array['reply_to_user_id', 'file_ids', 'library_file_ids']))
+    -- IMP-04 (owner (155) א): the order and the person who made it, nothing else
+    -- (never null: a missing key is false, not unknown, so the check constraint and enqueue_job refuse it)
+    when p_kind in ('import.run', 'export.run') then
+      coalesce(
+        coalesce((select bool_and(k in ('request_id', 'user_id')) from jsonb_object_keys(p_payload) k), false)
+        and jsonb_typeof(p_payload -> 'request_id') = 'string'
+        and jsonb_typeof(p_payload -> 'user_id') = 'string'
+        and (p_payload ->> 'request_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        and (p_payload ->> 'user_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+        false)
+    -- USR-11 / WAB-03 (owner (267) א): the person, the business, the kind of summary and the business day, nothing else
+    when p_kind = 'digest.send' then
+      coalesce(
+        coalesce((select bool_and(k in ('user_id', 'organization_id', 'digest_kind', 'day')) from jsonb_object_keys(p_payload) k), false)
+        and (select count(*) from jsonb_object_keys(p_payload)) = 4
+        and jsonb_typeof(p_payload -> 'user_id') = 'string'
+        and jsonb_typeof(p_payload -> 'organization_id') = 'string'
+        and jsonb_typeof(p_payload -> 'digest_kind') = 'string'
+        and jsonb_typeof(p_payload -> 'day') = 'string'
+        and (p_payload ->> 'user_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        and (p_payload ->> 'organization_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        and (p_payload ->> 'digest_kind') in ('manager', 'personal')
+        and (p_payload ->> 'day') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$',
+        false)
+    -- RPT-03 (owner (386) א): the schedule, the recipient and the business day, nothing else
+    when p_kind = 'report.send' then
+      coalesce(
+        coalesce((select bool_and(k in ('schedule_id', 'user_id', 'day')) from jsonb_object_keys(p_payload) k), false)
+        and (select count(*) from jsonb_object_keys(p_payload)) = 3
+        and jsonb_typeof(p_payload -> 'schedule_id') = 'string'
+        and jsonb_typeof(p_payload -> 'user_id') = 'string'
+        and jsonb_typeof(p_payload -> 'day') = 'string'
+        and (p_payload ->> 'schedule_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        and (p_payload ->> 'user_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        and (p_payload ->> 'day') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$',
+        false)
+    -- USR-09 (owner (387) א): the invitation and the person who asked to send it, nothing else (never the token)
+    when p_kind = 'invite.send' then
+      coalesce(
+        coalesce((select bool_and(k in ('invitation_id', 'requested_by')) from jsonb_object_keys(p_payload) k), false)
+        and (select count(*) from jsonb_object_keys(p_payload)) = 2
+        and jsonb_typeof(p_payload -> 'invitation_id') = 'string'
+        and jsonb_typeof(p_payload -> 'requested_by') = 'string'
+        and (p_payload ->> 'invitation_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        and (p_payload ->> 'requested_by') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+        false)
+    -- DOC-07 (owner (398) א): the issue request's id, nothing else (the request itself stays in its own table)
+    when p_kind = 'invoice.issue' then
+      coalesce(
+        coalesce((select bool_and(k = 'request_id') from jsonb_object_keys(p_payload) k), false)
+        and (select count(*) from jsonb_object_keys(p_payload)) = 1
+        and jsonb_typeof(p_payload -> 'request_id') = 'string'
+        and (p_payload ->> 'request_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+        false)
+    -- LNK-02 (owner (394) א): the payment link's id, nothing else (the link itself stays in its own table)
+    when p_kind = 'payment_link.create' then
+      coalesce(
+        coalesce((select bool_and(k = 'link_id') from jsonb_object_keys(p_payload) k), false)
+        and (select count(*) from jsonb_object_keys(p_payload)) = 1
+        and jsonb_typeof(p_payload -> 'link_id') = 'string'
+        and (p_payload ->> 'link_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+        false)
+    -- LNK-07 (owner (394) א): the refund request's id, nothing else (the request stays in its own table)
+    when p_kind = 'payment_link.refund' then
+      coalesce(
+        coalesce((select bool_and(k = 'request_id') from jsonb_object_keys(p_payload) k), false)
+        and (select count(*) from jsonb_object_keys(p_payload)) = 1
+        and jsonb_typeof(p_payload -> 'request_id') = 'string'
+        and (p_payload ->> 'request_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+        false)
+    -- WEB-05 (owner (418) ב): the business, its owner and which service email, nothing else (never an address or a text)
+    when p_kind = 'signup.send' then
+      coalesce(
+        coalesce((select bool_and(k in ('organization_id', 'user_id', 'kind')) from jsonb_object_keys(p_payload) k), false)
+        and (select count(*) from jsonb_object_keys(p_payload)) = 3
+        and jsonb_typeof(p_payload -> 'organization_id') = 'string'
+        and jsonb_typeof(p_payload -> 'user_id') = 'string'
+        and jsonb_typeof(p_payload -> 'kind') = 'string'
+        and (p_payload ->> 'organization_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        and (p_payload ->> 'user_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        and (p_payload ->> 'kind') in ('welcome', 'trial_ending'),
+        false)
+    -- BIL-04 (owner (419) א, (461) ב): one billing request (a charge, then its invoice), nothing else
+    when p_kind = 'billing.charge' then
+      coalesce(
+        coalesce((select bool_and(k = 'request_id') from jsonb_object_keys(p_payload) k), false)
+        and (select count(*) from jsonb_object_keys(p_payload)) = 1
+        and jsonb_typeof(p_payload -> 'request_id') = 'string'
+        and (p_payload ->> 'request_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+        false)
+    -- DOC-11 / DOC-12 (owner (270) (2) א): one pull of the provider's documents (its row id)
+    when p_kind in ('documents.pull', 'documents.import') then
+      coalesce(
+        coalesce((select bool_and(k = 'pull_id') from jsonb_object_keys(p_payload) k), false)
+        and (select count(*) from jsonb_object_keys(p_payload)) = 1
+        and jsonb_typeof(p_payload -> 'pull_id') = 'string'
+        and (p_payload ->> 'pull_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+        false)
+    -- LND-13 (owner (491) א): one row of the landing page's notify-me list (its id), nothing else (never the address)
+    when p_kind = 'waitlist.send' then
+      coalesce(
+        coalesce((select bool_and(k = 'waitlist_id') from jsonb_object_keys(p_payload) k), false)
+        and (select count(*) from jsonb_object_keys(p_payload)) = 1
+        and jsonb_typeof(p_payload -> 'waitlist_id') = 'string'
+        and (p_payload ->> 'waitlist_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+        false)
+    -- BIL-09 (owner (511) א): the failed billing request, the owner it goes to and which text, nothing else
+    when p_kind = 'billing.notice' then
+      coalesce(
+        coalesce((select bool_and(k in ('request_id', 'user_id', 'kind')) from jsonb_object_keys(p_payload) k), false)
+        and (select count(*) from jsonb_object_keys(p_payload)) = 3
+        and jsonb_typeof(p_payload -> 'request_id') = 'string'
+        and jsonb_typeof(p_payload -> 'user_id') = 'string'
+        and jsonb_typeof(p_payload -> 'kind') = 'string'
+        and (p_payload ->> 'request_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        and (p_payload ->> 'user_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        and (p_payload ->> 'kind') in ('charge_failed', 'renewal_failed', 'renewal_final'),
+        false)
+    -- FLD-12 (owner (542) ב): the record type to refresh, nothing else (the business is the job's own)
+    when p_kind = 'computed.refresh' then
+      coalesce(
+        coalesce((select bool_and(k = 'object_type') from jsonb_object_keys(p_payload) k), false)
+        and (select count(*) from jsonb_object_keys(p_payload)) = 1
+        and jsonb_typeof(p_payload -> 'object_type') = 'string'
+        and (p_payload ->> 'object_type') in ('lead', 'contact', 'company', 'deal'),
+        false)
+    -- FLD-12 (owner (540) ב): the numbering run's id, nothing else (the run itself stays in its own table)
+    when p_kind = 'computed.number' then
+      coalesce(
+        coalesce((select bool_and(k = 'numbering_id') from jsonb_object_keys(p_payload) k), false)
+        and (select count(*) from jsonb_object_keys(p_payload)) = 1
+        and jsonb_typeof(p_payload -> 'numbering_id') = 'string'
+        and (p_payload ->> 'numbering_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+        false)
+    -- API-04 (owner (636) א): one delivery of an outgoing webhook (its row id), nothing else (never the URL or the body)
+    when p_kind = 'webhook.deliver' then
+      coalesce(
+        coalesce((select bool_and(k = 'delivery_id') from jsonb_object_keys(p_payload) k), false)
+        and (select count(*) from jsonb_object_keys(p_payload)) = 1
+        and jsonb_typeof(p_payload -> 'delivery_id') = 'string'
+        and (p_payload ->> 'delivery_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+        false)
+    -- AUT-14 (owner (707) א): the rule, the run, the step (md5 of its JSON), the record type and the record, nothing else
+    when p_kind = 'ai.step' then
+      coalesce(
+        coalesce((select bool_and(k in ('automation_id', 'run_id', 'step_key', 'entity_type', 'record_id'))
+                    from jsonb_object_keys(p_payload) k), false)
+        and (select count(*) from jsonb_object_keys(p_payload)) = 5
+        and jsonb_typeof(p_payload -> 'automation_id') = 'string'
+        and jsonb_typeof(p_payload -> 'run_id') = 'string'
+        and jsonb_typeof(p_payload -> 'step_key') = 'string'
+        and jsonb_typeof(p_payload -> 'entity_type') = 'string'
+        and jsonb_typeof(p_payload -> 'record_id') = 'string'
+        and (p_payload ->> 'automation_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        and (p_payload ->> 'run_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        and (p_payload ->> 'step_key') ~ '^[0-9a-f]{32}$'
+        and (p_payload ->> 'entity_type') in ('lead', 'contact', 'deal')
+        and (p_payload ->> 'record_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+        false)
+    -- WA-05 (owner (769) א): one inbound media item to download (its media row's id), nothing else
+    when p_kind = 'whatsapp.media' then
+      coalesce(
+        coalesce((select bool_and(k = 'media_row_id') from jsonb_object_keys(p_payload) k), false)
+        and (select count(*) from jsonb_object_keys(p_payload)) = 1
+        and jsonb_typeof(p_payload -> 'media_row_id') = 'string'
+        and (p_payload ->> 'media_row_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+        false)
+    -- ADS-02 .. ADS-05 (owner (781) א): one conversion event to an ad platform (its row id), nothing else
+    when p_kind = 'ads.event' then
+      coalesce(
+        coalesce((select bool_and(k = 'event_id') from jsonb_object_keys(p_payload) k), false)
+        and (select count(*) from jsonb_object_keys(p_payload)) = 1
+        and jsonb_typeof(p_payload -> 'event_id') = 'string'
+        and (p_payload ->> 'event_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+        false)
+    -- ADS-04 (owner (781) א): one day's spend pull of an ad account (its pull row id), nothing else
+    when p_kind = 'ads.spend' then
+      coalesce(
+        coalesce((select bool_and(k = 'pull_id') from jsonb_object_keys(p_payload) k), false)
+        and (select count(*) from jsonb_object_keys(p_payload)) = 1
+        and jsonb_typeof(p_payload -> 'pull_id') = 'string'
+        and (p_payload ->> 'pull_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+        false)
+    -- SUB-06 / SUB-07 (owner (780) א): one automatic charge of a recurring billing cycle (its charge row's id), or one hosted
+    -- card page a person asked for (its setup request's id); exactly one of the two, nothing else
+    when p_kind = 'recurring.charge' then
+      coalesce(
+        (select count(*) from jsonb_object_keys(p_payload)) = 1
+        and ((jsonb_typeof(p_payload -> 'charge_id') = 'string'
+              and (p_payload ->> 'charge_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
+             or (jsonb_typeof(p_payload -> 'setup_id') = 'string'
+                 and (p_payload ->> 'setup_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')),
+        false)
+    -- owner (783) א: a customer's stored reply (its public.messages id) and the person it is forwarded to, nothing else;
+    -- owners (806) א, (807) ב: or the forward row's id and the person, exactly one of the two ids
+    when p_kind = 'email.forward' then
+      coalesce(
+        (select count(*) from jsonb_object_keys(p_payload)) = 2
+        and jsonb_typeof(p_payload -> 'user_id') = 'string'
+        and (p_payload ->> 'user_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        and ((jsonb_typeof(p_payload -> 'message_id') = 'string'
+              and (p_payload ->> 'message_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
+             or (jsonb_typeof(p_payload -> 'forward_id') = 'string'
+                 and (p_payload ->> 'forward_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')),
+        false)
+    -- CHN-03 (owner (829) ב): the accountant grant and the owner who invited, nothing else
+    when p_kind = 'accountant.invite' then
+      coalesce(
+        coalesce((select bool_and(k in ('access_id', 'requested_by')) from jsonb_object_keys(p_payload) k), false)
+        and (select count(*) from jsonb_object_keys(p_payload)) = 2
+        and jsonb_typeof(p_payload -> 'access_id') = 'string'
+        and jsonb_typeof(p_payload -> 'requested_by') = 'string'
+        and (p_payload ->> 'access_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        and (p_payload ->> 'requested_by') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+        false)
+    else false
+  end
+$function$;
+revoke all on function app.job_payload_ok(text, jsonb) from public, anon, authenticated;
+
+-- Queues one accountant.invite job for a pending grant. Answers queued | not_pending | unavailable (no worker sends the kind:
+-- nothing queued) | rate (3 to this address in this business today, or 5 across businesses in 24 hours) | rate_business (100
+-- for the business today) | rate_requester (100 by this person in 24 hours). Called only by the owner's invite and resend
+-- (both check the owner first). Lock order: invitation_email_queue's: the requesting person, the address, the business's
+-- sends, then the grant row.
+create or replace function app.accountant_invite_email_queue(p_org uuid, p_id uuid) returns text
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_uid    uuid := auth.uid();
+  v_email  text;
+  v_row    public.accountant_access;
+  v_day    date;
+  v_limits record;
+  v_job    uuid;
+begin
+  if v_uid is null or p_org is null or p_id is null then
+    return 'not_pending';
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('invitation_email_requester:' || v_uid::text, 0));
+  select a.email into v_email from public.accountant_access a where a.organization_id = p_org and a.id = p_id;
+  if v_email is not null then
+    perform pg_advisory_xact_lock(hashtextextended('invitation_email_address:' || lower(v_email), 0));
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('invitation_email_sends:' || p_org::text, 0));
+  select * into v_row from public.accountant_access a where a.organization_id = p_org and a.id = p_id for update;
+  if v_row.id is null or v_row.accepted_at is not null or v_row.revoked_at is not null or v_row.invite_expires_at <= now()
+     or v_row.email is distinct from v_email then
+    return 'not_pending';
+  end if;
+  if not exists (select 1 from app.job_kind_seen s
+                  where s.kind = 'accountant.invite' and s.last_claimed_at > now() - interval '1 day') then
+    return 'unavailable';
+  end if;
+  v_day := (now() at time zone app.intake_zone((select o.timezone from public.organizations o where o.id = p_org)))::date;
+  select * into v_limits from app.invitation_email_limits();
+  if (select count(*) from app.invitation_email_sends s
+       where s.organization_id = p_org and s.email = v_row.email and s.day = v_day) >= v_limits.per_address then
+    return 'rate';
+  end if;
+  if (select count(*) from app.invitation_email_sends s
+       where s.email = v_row.email and s.requested_at > now() - interval '1 day') >= v_limits.per_address_all then
+    return 'rate';
+  end if;
+  if (select count(*) from app.invitation_email_sends s where s.organization_id = p_org and s.day = v_day) >= v_limits.per_business then
+    return 'rate_business';
+  end if;
+  if (select count(*) from app.invitation_email_sends s
+       where s.requested_by = v_uid and s.requested_at > now() - interval '1 day') >= v_limits.per_requester then
+    return 'rate_requester';
+  end if;
+  v_job := app.enqueue_job(p_org, 'accountant.invite',
+             jsonb_build_object('access_id', v_row.id::text, 'requested_by', v_uid::text), now());
+  insert into app.invitation_email_sends (organization_id, invitation_id, email, requested_by, day, job_id)
+  values (p_org, v_row.id, v_row.email, v_uid, v_day, v_job);
+  return 'queued';
+end;
+$$;
+revoke all on function app.accountant_invite_email_queue(uuid, uuid) from public, anon, authenticated, service_role;
+
+-- Sending the invitation email again: the business's owner, a writable business, a pending grant. {ok: true} or
+-- {ok: false, reason: not_pending|unavailable|rate|rate_business|rate_requester}
+create or replace function public.accountant_access_email(p_org uuid, p_id uuid) returns jsonb
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_answer text;
+begin
+  if p_org is null or app.membership_role(p_org) is distinct from 'owner' or not app.org_writable(p_org) then
+    raise exception 'only the business''s owner invites an accountant' using errcode = '42501';
+  end if;
+  v_answer := app.accountant_invite_email_queue(p_org, p_id);
+  if v_answer = 'queued' then
+    return jsonb_build_object('ok', true);
+  end if;
+  return jsonb_build_object('ok', false, 'reason', v_answer);
+end;
+$$;
+revoke all on function public.accountant_access_email(uuid, uuid) from public, anon;
+grant execute on function public.accountant_access_email(uuid, uuid) to authenticated;
+
+-- The pending grants' latest email, for the owner's screen (owners and admins): [{access_id, state, last_requested_at}],
+-- state waiting | sent | failed (the latest send's job), none when no email was queued
+create or replace function public.accountant_invite_email_status(p_org uuid) returns jsonb
+language plpgsql stable security definer
+set search_path = ''
+as $$
+begin
+  if p_org is null or not coalesce(app.is_admin(p_org), false) then
+    return '[]'::jsonb;
+  end if;
+  return coalesce((
+    select jsonb_agg(jsonb_build_object(
+             'access_id', a.id,
+             'last_requested_at', l.requested_at,
+             'state', case
+                        when l.requested_at is null then 'none'
+                        when j.status = 'done' then 'sent'
+                        when j.status in ('dead', 'refused') or j.id is null then 'failed'
+                        else 'waiting'
+                      end)
+             order by a.invited_at, a.id)
+      from public.accountant_access a
+      left join lateral (select s.requested_at, s.job_id from app.invitation_email_sends s
+                          where s.organization_id = p_org and s.invitation_id = a.id
+                          order by s.requested_at desc, s.id desc limit 1) l on true
+      left join app.jobs j on j.id = l.job_id
+     where a.organization_id = p_org and a.accepted_at is null and a.revoked_at is null and a.invite_expires_at > now()), '[]'::jsonb);
+end;
+$$;
+revoke all on function public.accountant_invite_email_status(uuid) from public, anon;
+grant execute on function public.accountant_invite_email_status(uuid) to authenticated;
+
+-- The worker's composer: one function, service_role only, on the job's live lease. {refused: stale} on a lease that is not
+-- this job's live one; {refused: <code>} when nothing may be sent (invalid, not_pending: accepted, revoked or gone; expired;
+-- business_closed: not writable; inviter_gone: the person who asked is no longer the business's active owner; no_address).
+-- Else {to, business_name, expires_at}: the invited address, the business's display name (the neutral "העסק" when it holds
+-- a link, an "@" or a "://", as invitation_job_compose) and when the invitation ends.
+create or replace function public.accountant_invite_compose(p_job uuid, p_lease uuid) returns jsonb
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_job  app.jobs;
+  v_row  public.accountant_access;
+  v_org  public.organizations;
+  v_name text;
+begin
+  select * into v_job from app.jobs j where j.id = p_job for update;
+  if v_job.id is null or v_job.kind <> 'accountant.invite' or v_job.status <> 'running' or v_job.lease_id is distinct from p_lease
+     or v_job.locked_until is null or v_job.locked_until < now() then
+    return jsonb_build_object('refused', 'stale');
+  end if;
+  if not app.job_payload_ok('accountant.invite', v_job.payload) then
+    return jsonb_build_object('refused', 'invalid');
+  end if;
+  select * into v_row from public.accountant_access a
+   where a.organization_id = v_job.organization_id and a.id = (v_job.payload ->> 'access_id')::uuid
+   for update;
+  if v_row.id is null or v_row.accepted_at is not null or v_row.revoked_at is not null then
+    return jsonb_build_object('refused', 'not_pending');
+  end if;
+  if v_row.invite_expires_at <= now() then
+    return jsonb_build_object('refused', 'expired');
+  end if;
+  select * into v_org from public.organizations o where o.id = v_job.organization_id;
+  if v_org.id is null or not app.org_writable(v_org.id) then
+    return jsonb_build_object('refused', 'business_closed');
+  end if;
+  if not exists (select 1 from public.memberships m
+                  where m.organization_id = v_org.id and m.user_id = (v_job.payload ->> 'requested_by')::uuid
+                    and m.status = 'active' and m.role = 'owner') then
+    return jsonb_build_object('refused', 'inviter_gone');
+  end if;
+  if not app.email_address_ok(v_row.email) then
+    return jsonb_build_object('refused', 'no_address');
+  end if;
+  update app.invitation_email_sends s set composed_at = now() where s.job_id = v_job.id;
+  v_name := case
+              when v_org.name is null or btrim(v_org.name) = '' or position('@' in v_org.name) > 0 or position('://' in v_org.name) > 0
+                   or coalesce(app.message_external_link(v_org.name, null, null), true) then 'העסק'
+              else v_org.name
+            end;
+  return jsonb_build_object(
+    'to', v_row.email,
+    'business_name', v_name,
+    'expires_at', to_char(v_row.invite_expires_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'));
+end;
+$$;
+revoke all on function public.accountant_invite_compose(uuid, uuid) from public, anon, authenticated;
+grant execute on function public.accountant_invite_compose(uuid, uuid) to service_role;
+
+-- ============================================================================
+-- Owner (828) ב: the accountant downloads a file attached to an accounting document. Two steps, so the database judges the
+-- person's own session (aal2 included) and the service key only signs a path the database answered:
+--   public.accountant_file_ticket(org, file), with the person's session: the gate, a confirmed file of a document of that
+--     business; answers a one-time ticket good for 60 seconds (one per person, only its SHA-256 kept);
+--   public.accountant_file(ticket, user), service_role only: takes the ticket once, judges the grant and the file again,
+--     logs the download and answers only that file's path, name, type and SHA-256 (when the row has one).
+-- ============================================================================
+create table if not exists app.accountant_file_tickets (
+  user_id         uuid primary key references auth.users (id) on delete cascade,
+  organization_id uuid not null references public.organizations (id) on delete cascade,
+  file_id         uuid not null,
+  token_sha256    text not null,
+  expires_at      timestamptz not null,
+  used_at         timestamptz
+);
+create index if not exists accountant_file_tickets_org_idx on app.accountant_file_tickets (organization_id);
+alter table app.accountant_file_tickets enable row level security;
+revoke all on app.accountant_file_tickets from public, anon, authenticated, service_role;
+
+create or replace function public.accountant_file_ticket(p_org uuid, p_file uuid) returns jsonb
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_gate  jsonb := app.accountant_gate(p_org, array['documents']);
+  v_token text;
+begin
+  if v_gate ? 'reason' then
+    return jsonb_build_object('allowed', false, 'reason', v_gate ->> 'reason');
+  end if;
+  if not exists (select 1 from public.files f
+                   join public.accounting_documents d on d.organization_id = f.organization_id and d.id = f.accounting_document_id
+                  where f.organization_id = p_org and f.id = p_file and f.unconfirmed_since is null) then
+    return jsonb_build_object('allowed', true, 'found', false);
+  end if;
+  v_token := replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '');
+  insert into app.accountant_file_tickets as t (user_id, organization_id, file_id, token_sha256, expires_at, used_at)
+  values (auth.uid(), p_org, p_file, encode(sha256(convert_to(v_token, 'UTF8')), 'hex'), now() + interval '60 seconds', null)
+  on conflict (user_id) do update
+    set organization_id = excluded.organization_id, file_id = excluded.file_id, token_sha256 = excluded.token_sha256,
+        expires_at = excluded.expires_at, used_at = null;
+  return jsonb_build_object('allowed', true, 'found', true, 'ticket', v_token);
+end;
+$$;
+revoke all on function public.accountant_file_ticket(uuid, uuid) from public, anon;
+grant execute on function public.accountant_file_ticket(uuid, uuid) to authenticated;
+
+-- Answers null for anything but a live ticket of that person whose grant and file still hold. The download is logged as a
+-- view of the document's customer record (record_views kind 'file', PRV-05's hourly cap; shown in personal_data_access_log),
+-- or, for a document without one, as one accountant_view audit entry (ids only).
+create or replace function public.accountant_file(p_ticket text, p_user uuid) returns jsonb
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_ticket app.accountant_file_tickets;
+  v_grant  uuid;
+  v_file   public.files;
+  v_doc    public.accounting_documents;
+  v_type   text;
+  v_id     uuid;
+  v_hour   timestamptz := date_trunc('hour', now(), 'UTC');
+begin
+  if p_user is null or p_ticket is null or p_ticket !~ '^[0-9a-f]{64}$' then
+    return null;
+  end if;
+  select * into v_ticket from app.accountant_file_tickets t
+   where t.user_id = p_user and t.token_sha256 = encode(sha256(convert_to(p_ticket, 'UTF8')), 'hex')
+   for update;
+  if v_ticket.user_id is null or v_ticket.used_at is not null or v_ticket.expires_at <= now() then
+    return null;
+  end if;
+  update app.accountant_file_tickets t set used_at = now() where t.user_id = p_user;
+  -- the grant again: accepted, not revoked, a business not deleted, the plan keys
+  select a.id into v_grant from public.accountant_access a
+    join public.organizations o on o.id = a.organization_id and o.deleted_at is null
+   where a.organization_id = v_ticket.organization_id and a.user_id = p_user and a.accepted_at is not null and a.revoked_at is null;
+  if v_grant is null or not coalesce(app.org_has_feature(v_ticket.organization_id, 'accountant_access'), false)
+     or not coalesce(app.org_has_feature(v_ticket.organization_id, 'documents'), false) then
+    return null;
+  end if;
+  select * into v_file from public.files f
+   where f.organization_id = v_ticket.organization_id and f.id = v_ticket.file_id and f.unconfirmed_since is null
+     and f.accounting_document_id is not null;
+  if v_file.id is null then
+    return null;
+  end if;
+  select * into v_doc from public.accounting_documents d
+   where d.organization_id = v_file.organization_id and d.id = v_file.accounting_document_id;
+  if v_doc.id is null then
+    return null;
+  end if;
+  if v_doc.contact_id is not null then
+    v_type := 'contact'; v_id := v_doc.contact_id;
+  elsif v_doc.deal_id is not null then
+    v_type := 'deal'; v_id := v_doc.deal_id;
+  elsif v_doc.company_id is not null then
+    v_type := 'company'; v_id := v_doc.company_id;
+  end if;
+  if v_type is null then
+    insert into public.audit_log (organization_id, actor_id, action, entity_type, entity_id, changes)
+    values (v_file.organization_id, p_user, 'accountant_view', 'accountant_access', v_grant,
+            jsonb_build_object('list', 'file', 'file_id', v_file.id, 'document_id', v_doc.id, 'rows', 1));
+  else
+    update public.record_views v
+       set views = v.views + 1, last_at = now()
+     where v.organization_id = v_file.organization_id and v.user_id = p_user and v.hour = v_hour and v.kind = 'file'
+       and v.entity_type = v_type and v.entity_id = v_id;
+    if not found then
+      if (select count(*) from public.record_views v
+           where v.organization_id = v_file.organization_id and v.user_id = p_user and v.hour = v_hour and v.kind <> 'over_cap')
+         >= app.record_view_hour_cap() then
+        insert into public.record_views as v (organization_id, user_id, entity_type, entity_id, kind, hour, support)
+        values (v_file.organization_id, p_user, null, null, 'over_cap', v_hour, false)
+        on conflict (organization_id, user_id, hour, kind, entity_type, entity_id)
+          do update set views = v.views + 1, last_at = now();
+      else
+        insert into public.record_views as v (organization_id, user_id, entity_type, entity_id, kind, hour, support)
+        values (v_file.organization_id, p_user, v_type, v_id, 'file', v_hour, false)
+        on conflict (organization_id, user_id, hour, kind, entity_type, entity_id)
+          do update set views = v.views + 1, last_at = now();
+      end if;
+    end if;
+  end if;
+  update public.accountant_access a set last_used_at = now()
+   where a.id = v_grant and (a.last_used_at is null or a.last_used_at < now() - interval '1 minute');
+  return jsonb_build_object('path', v_file.storage_path, 'name', v_file.name, 'mime_type', v_file.mime_type, 'sha256', v_file.sha256);
+end;
+$$;
+revoke all on function public.accountant_file(text, uuid) from public, anon, authenticated;
+grant execute on function public.accountant_file(text, uuid) to service_role;
+
+-- ============================================================================
+-- Review of CHN-03 (finding 4): the privacy officer's access log (PRK-03) lists the accountant's reads and exports.
+-- public.personal_data_access_log: 021416's body; only the closed audit action list gains accountant_view (kind view) and
+-- accountant_export (kind export), entity accountant_access (a type filter, which names a record type, leaves them out).
+-- A wider partial index carries the new list (the old audit_log_access_idx stays, unused by it).
+-- ============================================================================
+create index if not exists audit_log_access_v2_idx on public.audit_log (organization_id, created_at desc)
+  where action in ('export', 'person_export', 'trash', 'delete', 'erase', 'person_erase', 'retention', 'retention_purge', 'support_open',
+                   'accountant_view', 'accountant_export');
+
+create or replace function public.personal_data_access_log(
+  p_org uuid,
+  p_from timestamptz,
+  p_to timestamptz,
+  p_user uuid default null,
+  p_type text default null,
+  p_kind text default null,
+  p_offset integer default 0,
+  p_limit integer default 50
+) returns jsonb
+language plpgsql stable security definer
+set search_path = ''
+as $$
+declare
+  v_limit integer := least(greatest(coalesce(p_limit, 50), 1), 100);
+  v_offset integer := least(greatest(coalesce(p_offset, 0), 0), 20000);
+  v_take integer;
+  v_items jsonb;
+begin
+  if auth.uid() is null or p_org is null
+     or not (coalesce(app.is_admin(p_org), false) or coalesce(app.is_privacy_officer(p_org), false)) then
+    return jsonb_build_object('allowed', false);
+  end if;
+  if p_from is null or p_to is null or p_to <= p_from or p_to - p_from > interval '366 days' then
+    raise exception 'the period must be up to 366 days' using errcode = 'P0001', hint = 'access_log:range';
+  end if;
+  if p_type is not null and p_type not in ('lead', 'contact', 'company', 'deal') then
+    raise exception 'unknown record type' using errcode = '22023';
+  end if;
+  if p_kind is not null and p_kind not in ('view', 'export', 'delete') then
+    raise exception 'unknown kind' using errcode = '22023';
+  end if;
+  v_take := v_offset + v_limit + 1;
+
+  with views as (
+    select x.* from (
+      select 'view'::text as kind, v.kind as action, v.first_at as at, v.last_at, v.user_id,
+             v.entity_type, v.entity_id, v.views, v.support, null::bigint as rows, v.id::text as tie
+        from public.record_views v
+       where v.organization_id = p_org
+         -- the indexed hour bounds the read; first_at (within the row's hour) is the exact filter
+         and v.hour >= date_trunc('hour', p_from, 'UTC') and v.hour < p_to
+         and v.first_at >= p_from and v.first_at < p_to
+         and (p_user is null or v.user_id = p_user)
+         and (p_type is null or v.entity_type = p_type)
+         and (p_kind is null or p_kind = 'view')
+       -- the final key ('view' is the part's one kind); the hour leads so the index is read in order
+       order by v.hour desc, v.first_at desc, v.entity_id nulls last, v.user_id nulls last, v.id::text
+       limit v_take) x
+  ),
+  audit as (
+    select y.* from (
+      select case when a.action in ('export', 'person_export', 'accountant_export') then 'export'
+                  when a.action in ('support_open', 'accountant_view') then 'view'
+                  else 'delete' end as kind,
+             a.action, a.created_at as at, a.created_at as last_at, a.actor_id as user_id,
+             case a.entity_type when 'leads' then 'lead' when 'contacts' then 'contact'
+                                when 'companies' then 'company' when 'deals' then 'deal' else a.entity_type end as entity_type,
+             a.entity_id, null::integer as views, a.action = 'support_open' as support,
+             case when jsonb_typeof(a.changes -> 'rows') = 'number' then (a.changes ->> 'rows')::bigint
+                  when jsonb_typeof(a.changes -> 'count') = 'number' then (a.changes ->> 'count')::bigint end as rows,
+             a.id::text as tie
+        from public.audit_log a
+       where a.organization_id = p_org
+         and a.created_at >= p_from and a.created_at < p_to
+         -- the index's predicate (audit_log_access_v2_idx, CHN-03), repeated so the planner proves it
+         and a.action in ('export', 'person_export', 'trash', 'delete', 'erase', 'person_erase', 'retention', 'retention_purge', 'support_open',
+                          'accountant_view', 'accountant_export')
+         and (a.action not in ('trash', 'delete') or a.entity_type in ('leads', 'contacts', 'companies', 'deals'))
+         and (p_user is null or a.actor_id = p_user)
+         and (p_kind is null
+              or (p_kind = 'export' and a.action in ('export', 'person_export', 'accountant_export'))
+              or (p_kind = 'view' and a.action in ('support_open', 'accountant_view'))
+              or (p_kind = 'delete' and a.action in ('trash', 'delete', 'erase', 'person_erase', 'retention', 'retention_purge')))
+         and (p_type is null
+              or a.entity_type = case p_type when 'lead' then 'leads' when 'contact' then 'contacts'
+                                             when 'company' then 'companies' else 'deals' end)
+       -- the final key: time, kind, record, person, then the entry's own id
+       order by a.created_at desc,
+                case when a.action in ('export', 'person_export', 'accountant_export') then 'export'
+                     when a.action in ('support_open', 'accountant_view') then 'view' else 'delete' end,
+                a.entity_id nulls last, a.actor_id nulls last, a.id::text
+       limit v_take) y
+  ),
+  everything as (
+    select * from views
+    union all
+    select * from audit
+  ),
+  page as (
+    select * from everything e
+     order by e.at desc, e.kind, e.entity_id nulls last, e.user_id nulls last, e.tie
+     offset v_offset limit v_limit + 1
+  )
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'kind', p.kind, 'action', p.action, 'at', p.at, 'last_at', p.last_at, 'user_id', p.user_id,
+           'entity_type', p.entity_type, 'entity_id', p.entity_id, 'views', p.views, 'support', p.support, 'rows', p.rows)
+           order by p.at desc, p.kind, p.entity_id nulls last, p.user_id nulls last, p.tie), '[]'::jsonb)
+    into v_items
+    from page p;
+
+  return jsonb_build_object(
+    'allowed', true,
+    'items', case when jsonb_array_length(v_items) > v_limit
+                  then (select jsonb_agg(x.value order by x.ordinality) from jsonb_array_elements(v_items) with ordinality x
+                         where x.ordinality <= v_limit)
+                  else v_items end,
+    'more', jsonb_array_length(v_items) > v_limit);
+end;
+$$;
+revoke all on function public.personal_data_access_log(uuid, timestamptz, timestamptz, uuid, text, text, integer, integer) from public, anon;
+grant execute on function public.personal_data_access_log(uuid, timestamptz, timestamptz, uuid, text, text, integer, integer) to authenticated;

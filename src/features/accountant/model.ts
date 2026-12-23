@@ -13,7 +13,8 @@ export type AccountantReason = (typeof ACCOUNTANT_REASONS)[number];
 export const ACCOUNTANT_REASON_TEXT: Record<AccountantReason, string> = {
   none: "אין לכם גישה לעסק הזה כרואה חשבון. אם הגישה בוטלה, בקשו מבעל העסק הזמנה חדשה.",
   mfa: "הגישה כרואה חשבון דורשת כניסה עם אימות דו-שלבי.",
-  closed: "העסק סגור כרגע, ולכן אין גישה לנתונים שלו.",
+  // owner (831) א: only a deleted business ends the read (a suspended or cancelled one, or one waiting for deletion, stays readable)
+  closed: "העסק נמחק, ולכן אין גישה לנתונים שלו.",
   plan: "החבילה של העסק לא כוללת את הנתונים האלה כרגע.",
 };
 
@@ -225,3 +226,57 @@ export function exportCutShort(answer: { more?: boolean; truncated?: boolean }):
   return answer.more === true || answer.truncated === true ? EXPORT_CUT_SHORT_TEXT : null;
 }
 
+/** CHN-03 (owner (828) ב): the ticket public.accountant_file_ticket answers (a refusal, a file that is not there, or a ticket). */
+export type AccountantFileTicket = { kind: "refused"; reason: AccountantReason } | { kind: "not_found" } | { kind: "ticket"; ticket: string };
+
+export function parseAccountantFileTicket(raw: unknown): AccountantFileTicket | null {
+  const no = refused.safeParse(raw);
+  if (no.success) return { kind: "refused", reason: no.data.reason };
+  const r = z.union([z.object({ allowed: z.literal(true), found: z.literal(false) }), z.object({ allowed: z.literal(true), found: z.literal(true), ticket: z.string().regex(/^[0-9a-f]{64}$/) })]).safeParse(raw);
+  if (!r.success) return null;
+  return r.data.found ? { kind: "ticket", ticket: r.data.ticket } : { kind: "not_found" };
+}
+
+/** What public.accountant_file answers for a taken ticket: only that file's path (of this business), name, type and SHA-256. */
+export type AccountantFileAnswer = { path: string; name: string; mimeType: string; sha256: string | null };
+
+export function parseAccountantFileAnswer(raw: unknown, orgId: string): AccountantFileAnswer | null {
+  const r = z
+    .object({ path: z.string(), name: z.string().min(1), mime_type: z.string().min(1), sha256: z.string().regex(/^[0-9a-f]{64}$/).nullable() })
+    .safeParse(raw);
+  if (!r.success) return null;
+  const match = /^([0-9a-f-]{36})\/([0-9a-f-]{36})$/.exec(r.data.path);
+  if (!match || match[1] !== orgId) return null;
+  return { path: r.data.path, name: r.data.name, mimeType: r.data.mime_type, sha256: r.data.sha256 };
+}
+
+/** CHN-03 (owner (829) ב): the invitation email's state per pending grant (public.accountant_invite_email_status). */
+export const inviteEmailStatusSchema = z.array(
+  z.object({ access_id: z.string(), state: z.enum(["none", "waiting", "sent", "failed"]), last_requested_at: z.string().nullable() }),
+);
+export type InviteEmailStatus = z.infer<typeof inviteEmailStatusSchema>[number];
+
+export const INVITE_EMAIL_STATE_TEXT: Record<InviteEmailStatus["state"], string> = {
+  none: "מייל ההזמנה לא נשלח.",
+  waiting: "מייל ההזמנה בדרך.",
+  sent: "מייל ההזמנה נשלח.",
+  failed: "מייל ההזמנה לא נשלח.",
+};
+
+/** Why the invitation email was not queued (public.accountant_access_email's reason), in Hebrew. */
+export function inviteEmailRefusalText(reason: string): string {
+  switch (reason) {
+    case "unavailable":
+      return "שליחה באימייל עוד לא זמינה. אמרו לרואה החשבון להיכנס לאזור רואה החשבון עם כתובת המייל שהוזמנה.";
+    case "rate":
+      return "לכתובת הזו כבר נשלחו 3 הזמנות היום. אפשר לשלוח שוב מחר.";
+    case "rate_requester":
+      return "שלחת היום 100 הזמנות באימייל. אפשר לשלוח שוב מחר.";
+    case "rate_business":
+      return "העסק שלח היום 100 הזמנות באימייל. אפשר לשלוח שוב מחר.";
+    case "not_pending":
+      return "ההזמנה כבר לא ממתינה. רעננו את הדף.";
+    default:
+      return "לא הצלחנו לשלוח את ההזמנה באימייל. נסו שוב.";
+  }
+}

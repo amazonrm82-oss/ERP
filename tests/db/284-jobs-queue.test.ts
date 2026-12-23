@@ -818,9 +818,11 @@ describe("background job queue (OPS-04)", () => {
   // AUT-14: ai.step, owner's answer (707) א, 11 December 2026 (test 470-ai-automation-step; queued by an automation's AI step, ids only)
   // owner (783) א: email.forward, 16 December 2026 (test 497-email-reply-forward; queued by public.email_inbound for a reply stored
   // through a reply token, ids only; its composer public.email_forward_compose is pinned there)
-  it("(55) א: the job kinds are exactly {message.send, import.run, export.run, digest.send, report.send, invite.send, invoice.issue, payment_link.create, payment_link.refund, signup.send, billing.charge, documents.pull, documents.import, waitlist.send, billing.notice, computed.refresh, computed.number, webhook.deliver, ai.step, whatsapp.media, ads.event, ads.spend, recurring.charge, email.forward}", async () => {
+  // CHN-03: accountant.invite, owner's answer (829) ב, 23 December 2026 (test 521-accountant-access; queued when the owner
+  // invites the business's accountant, ids only; its composer public.accountant_invite_compose is pinned there)
+  it("(55) א: the job kinds are exactly {message.send, import.run, export.run, digest.send, report.send, invite.send, invoice.issue, payment_link.create, payment_link.refund, signup.send, billing.charge, documents.pull, documents.import, waitlist.send, billing.notice, computed.refresh, computed.number, webhook.deliver, ai.step, whatsapp.media, ads.event, ads.spend, recurring.charge, email.forward, accountant.invite}", async () => {
     const kinds = await asAdmin(async (q) => (await q<{ k: string[] }>("select app.job_kinds() as k")).rows[0].k);
-    expect(kinds).toEqual(["message.send", "import.run", "export.run", "digest.send", "report.send", "invite.send", "invoice.issue", "payment_link.create", "payment_link.refund", "signup.send", "billing.charge", "documents.pull", "documents.import", "waitlist.send", "billing.notice", "computed.refresh", "computed.number", "webhook.deliver", "ai.step", "whatsapp.media", "ads.event", "ads.spend", "recurring.charge", "email.forward"]);
+    expect(kinds).toEqual(["message.send", "import.run", "export.run", "digest.send", "report.send", "invite.send", "invoice.issue", "payment_link.create", "payment_link.refund", "signup.send", "billing.charge", "documents.pull", "documents.import", "waitlist.send", "billing.notice", "computed.refresh", "computed.number", "webhook.deliver", "ai.step", "whatsapp.media", "ads.event", "ads.spend", "recurring.charge", "email.forward", "accountant.invite"]);
   });
 
   // USR-11 / WAB-03 (owner (267) א, (375) ב): the daily summary's worker path, pinned like the queue's own functions (body,

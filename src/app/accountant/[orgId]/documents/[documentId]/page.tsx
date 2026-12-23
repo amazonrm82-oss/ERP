@@ -9,7 +9,7 @@ import { BackIcon } from "@/components/ui/icons";
 import { Table, Td, Th, Tr } from "@/components/ui/table";
 import { Wordmark } from "@/components/wordmark";
 import { ACCOUNTANT_REASONS, ACCOUNTANT_REASON_TEXT, DOCUMENT_STATE_LABELS, documentStatusLabel, documentTypeLabel, paymentMethodLabel } from "@/features/accountant/model";
-import { accountantOrgPath } from "@/features/accountant/paths";
+import { accountantFilePath, accountantOrgPath } from "@/features/accountant/paths";
 import { SignOutButton } from "@/features/auth/components/sign-out-button";
 import { requireAgreement } from "@/features/legal/queries";
 import { requireUser } from "@/lib/auth";
@@ -47,7 +47,7 @@ const detailSchema = z.union([
     }),
     state: z.object({ state: z.string().nullable().optional(), balance: money.nullable().optional() }).nullable(),
     lines: z.array(z.object({ description: z.string(), quantity: z.coerce.number(), unit_price: money, discount: money, vat_exempt: z.boolean(), total: money })),
-    files: z.array(z.object({ name: z.string(), mime_type: z.string(), size_bytes: z.coerce.number(), created_at: z.string() })),
+    files: z.array(z.object({ id: z.string(), name: z.string(), mime_type: z.string(), size_bytes: z.coerce.number(), created_at: z.string() })),
     allocations: z.array(z.object({ paid_on: z.string(), method: z.string(), reference: z.string().nullable(), amount: money })),
   }),
 ]);
@@ -191,13 +191,16 @@ export default async function AccountantDocumentPage({ params }: Props) {
                 <CardHeader id="doc-files" title="קבצים מצורפים" />
                 <CardBody className="space-y-2">
                   <ul className="space-y-1 text-md">
-                    {answer.files.map((file, index) => (
-                      <li key={index} className="break-all">
-                        {file.name}
+                    {answer.files.map((file) => (
+                      <li key={file.id} className="break-all">
+                        {/* owner (828) ב: a one-minute signed link, each download logged in the business's access log */}
+                        <a className="text-accent-strong underline underline-offset-4" href={accountantFilePath(orgId, file.id)}>
+                          {file.name}
+                        </a>
                       </li>
                     ))}
                   </ul>
-                  <p className="text-sm text-ink-soft">את הקבצים עצמם אפשר לבקש מהעסק.</p>
+                  <p className="text-sm text-ink-soft">כל הורדה נרשמת ביומן הגישה של העסק.</p>
                 </CardBody>
               </Card>
             ) : null}

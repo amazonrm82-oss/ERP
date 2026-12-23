@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { addMember, asAdmin, asMfaUser, asUser, closePool, count, createOrg, createUser, pgError, type Query } from "./helpers";
+import { createHash } from "node:crypto";
+
+import { addMember, asAdmin, asMfaUser, asService, asUser, closePool, count, createOrg, createUser, pgError, type Query } from "./helpers";
 
 afterAll(closePool);
 
@@ -154,7 +156,8 @@ describe("accountant's account (CHN-03)", () => {
     expect(d.allowed).toBe(true);
     expect(d.documents).toHaveLength(2);
     expect(d.documents[0]).toMatchObject({ type: "tax_invoice", amount: 5000, customer: { kind: "contact", name: "חיוב א", tax_id: "000000018" } });
-    expect(d.documents[1]).toMatchObject({ type: "tax_invoice", amount: 11700, state: "partial", balance: 5700, customer: { kind: "contact", name: "איש א", tax_id: null } });
+    // owner (830) ב: the contact's empty billing fields take its live company's (no billing name there: the contact's name)
+    expect(d.documents[1]).toMatchObject({ type: "tax_invoice", amount: 11700, state: "partial", balance: 5700, customer: { kind: "contact", name: "איש א", tax_id: "514123454" } });
     const p = (await pays(accountant)) as { payments: Json[] };
     expect(p.payments).toHaveLength(1);
     expect(p.payments[0]).toMatchObject({ amount: 7000, refunded: 1000, reference: "REF-1", customer: { kind: "contact", name: "איש א" } });
@@ -215,7 +218,7 @@ describe("accountant's account (CHN-03)", () => {
     expect(copy.replace(/^-- accountant-ledger: begin[^\n]*\n/, "").trim()).toBe(block.trim());
   });
 
-  it("a business that loses the plan key, or is closed, answers nothing", async () => {
+  it("a business that loses the plan key, or is deleted, answers nothing; suspended, cancelled or waiting for deletion stays readable", async () => {
     await asAdmin((q) => q("update public.subscriptions set feature_overrides = feature_overrides || '{\"accountant_access\": false}' where organization_id = $1", [org]));
     expect(await docs(accountant)).toEqual({ allowed: false, reason: "plan" });
     await asAdmin((q) => q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [org, JSON.stringify(FEATURES)]));
@@ -223,10 +226,150 @@ describe("accountant's account (CHN-03)", () => {
     expect(await pays(accountant)).toEqual({ allowed: false, reason: "plan" });
     expect((await docs(accountant)).allowed).toBe(true);
     await asAdmin((q) => q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [org, JSON.stringify(FEATURES)]));
-    await asAdmin((q) => q("update public.organizations set status = 'suspended' where id = $1", [org]));
-    expect(await docs(accountant)).toEqual({ allowed: false, reason: "closed" });
+    // owner (831) א: like the owner, the accountant keeps reading a suspended or cancelled business (reading is all it has)
+    for (const status of ["suspended", "cancelled", "read_only"]) {
+      await asAdmin((q) => q("update public.organizations set status = $2 where id = $1", [org, status]));
+      expect((await docs(accountant)).allowed, status).toBe(true);
+      expect(((await asUser(accountant.id, async (q) => (await one<{ r: { businesses: Json[] } }>(q, "select public.accountant_home() as r")).r)).businesses[0] as Json).reason, status).toBeNull();
+    }
     await asAdmin((q) => q("update public.organizations set status = 'active' where id = $1", [org]));
+    // a business deleted (soft) ends it; the purge removes the grant with the business
+    await asAdmin((q) => q("update public.organizations set deleted_at = now() where id = $1", [org]));
+    expect(await docs(accountant)).toEqual({ allowed: false, reason: "closed" });
+    expect((await asUser(accountant.id, async (q) => (await one<{ r: { businesses: Json[] } }>(q, "select public.accountant_home() as r")).r)).businesses).toEqual([]);
+    await asAdmin((q) => q("update public.organizations set deleted_at = null where id = $1", [org]));
     expect((await docs(accountant)).allowed).toBe(true);
+  });
+
+  it("owner (828) ב: a document's file through a one-time ticket and the one service_role function; every download logged", async () => {
+    const fileOf = async (o: string, by: string, docId: string | null, extra: Json = {}) =>
+      asAdmin(async (q) => {
+        const id = (await one<{ id: string }>(q, "select gen_random_uuid() as id")).id;
+        await q(
+          `insert into public.files (id, organization_id, accounting_document_id, contact_id, name, mime_type, size_bytes, storage_path, uploaded_by)
+           values ($1::uuid, $2::uuid, $3, $4, 'invoice.pdf', 'application/pdf', 10, $2::text || '/' || $1::text, $5)`,
+          [id, o, docId, (extra.contact_id as string | undefined) ?? null, by],
+        );
+        return id;
+      });
+    const docId = (d: string) => asAdmin(async (q) => (await one<{ id: string }>(q, "select id from public.accounting_documents where organization_id = $1 and number like 'AC-%' and contact_id = $2 limit 1", [d === "org" ? org : otherOrg, d === "org" ? contactId : (await one<{ id: string }>(q, "select id from public.contacts where organization_id = $1 and company_id is not null limit 1", [otherOrg])).id])).id);
+    const myDoc = await docId("org");
+    const theirDoc = await docId("other");
+    let mine: string, theirs: string, plain: string;
+    try {
+      mine = await fileOf(org, owner.id, myDoc);
+      theirs = await fileOf(otherOrg, otherOwner.id, theirDoc);
+      plain = await fileOf(org, owner.id, null, { contact_id: contactId });
+    } catch (e) {
+      throw new Error(`file insert: ${String(e)}`);
+    }
+    const ticket = (u: U, o: string, f: string, mfa = true) => call(u, "select public.accountant_file_ticket($1, $2) as r", [o, f], mfa);
+    const take = (t: unknown, u: U) => asService(async (q) => (await one<{ r: Json | null }>(q, "select public.accountant_file($1, $2) as r", [t, u.id])).r);
+
+    // refused: aal1, another business's file, a file not of a document, no grant
+    expect(await ticket(accountant, org, mine, false)).toEqual({ allowed: false, reason: "mfa" });
+    expect(await ticket(accountant, otherOrg, theirs)).toEqual({ allowed: false, reason: "none" });
+    expect(await ticket(accountant, org, theirs)).toEqual({ allowed: true, found: false });
+    expect(await ticket(accountant, org, plain)).toEqual({ allowed: true, found: false });
+    expect(await ticket(member, org, mine)).toEqual({ allowed: false, reason: "none" });
+    // an unconfirmed upload is not served
+    await asAdmin((q) => q("update public.files set unconfirmed_since = now() where id = $1", [mine]));
+    expect(await ticket(accountant, org, mine)).toEqual({ allowed: true, found: false });
+    await asAdmin((q) => q("update public.files set unconfirmed_since = null where id = $1", [mine]));
+
+    // a ticket: only its SHA-256 is kept; taken once, by that person only; only the path, name, type and SHA-256 come back
+    const t = (await ticket(accountant, org, mine)) as { ticket: string };
+    expect(t.ticket).toMatch(/^[0-9a-f]{64}$/);
+    const kept = await asAdmin((q) => one<{ token_sha256: string }>(q, "select token_sha256 from app.accountant_file_tickets where user_id = $1", [accountant.id]));
+    expect(kept.token_sha256).toBe(createHash("sha256").update(t.ticket, "utf8").digest("hex"));
+    expect(await take(t.ticket, stranger)).toBeNull();
+    const before = await asAdmin((q) => count(q, "select 1 from public.record_views where organization_id = $1 and user_id = $2 and kind = 'file'", [org, accountant.id]));
+    expect(await take(t.ticket, accountant)).toEqual({ path: `${org}/${mine}`, name: "invoice.pdf", mime_type: "application/pdf", sha256: null });
+    expect(await take(t.ticket, accountant)).toBeNull();
+    // logged as a view of the document's customer (contact), and shown in the privacy officer's access log
+    expect(await asAdmin((q) => one<{ n: number; t: string; id: string }>(q, "select views::int as n, entity_type as t, entity_id::text as id from public.record_views where organization_id = $1 and user_id = $2 and kind = 'file'", [org, accountant.id]))).toEqual({ n: before + 1, t: "contact", id: contactId });
+    const log = await asUser(owner.id, async (q) => (await one<{ r: { items: Json[] } }>(q, "select public.personal_data_access_log($1, now() - interval '1 hour', now() + interval '1 minute') as r", [org])).r);
+    expect(log.items.some((i) => i.action === "file" && i.user_id === accountant.id && i.entity_id === contactId)).toBe(true);
+    // and the accountant's reads and exports are there too (finding 4)
+    expect(log.items.some((i) => i.action === "accountant_view" && i.kind === "view" && i.user_id === accountant.id)).toBe(true);
+    expect(log.items.some((i) => i.action === "accountant_export" && i.kind === "export" && i.user_id === accountant.id)).toBe(true);
+    const views = await asUser(owner.id, async (q) => (await one<{ r: { items: Json[] } }>(q, "select public.personal_data_access_log($1, now() - interval '1 hour', now() + interval '1 minute', null, null, 'export') as r", [org])).r);
+    expect(views.items.every((i) => i.kind === "export")).toBe(true);
+    expect(views.items.some((i) => i.action === "accountant_export")).toBe(true);
+
+    // an expired ticket, a revoked grant, the plan key off: nothing
+    const t2 = (await ticket(accountant, org, mine)) as { ticket: string };
+    await asAdmin((q) => q("update app.accountant_file_tickets set expires_at = now() - interval '1 second' where user_id = $1", [accountant.id]));
+    expect(await take(t2.ticket, accountant)).toBeNull();
+    const t3 = (await ticket(accountant, org, mine)) as { ticket: string };
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = feature_overrides || '{\"documents\": false}' where organization_id = $1", [org]));
+    expect(await take(t3.ticket, accountant)).toBeNull();
+    expect(await ticket(accountant, org, mine)).toEqual({ allowed: false, reason: "plan" });
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [org, JSON.stringify(FEATURES)]));
+    // only service_role takes a ticket; the ticket function is the person's own
+    expect((await pgError(asUser(accountant.id, (q) => q("select public.accountant_file($1, $2)", ["a".repeat(64), accountant.id])))).code).toBe("42501");
+    // the detail page lists the file by id
+    const detail = (await call(accountant, "select public.accountant_document($1, $2) as r", [org, myDoc])) as { files: Json[] };
+    expect(detail.files.map((f) => f.id)).toEqual([mine]);
+  });
+
+  it("owner (829) ב: the invitation email through the queue (ids only), under the member invitations' caps; the composer judges again", async () => {
+    const seen = (on: boolean) => asAdmin((q) => q("update app.job_kind_seen set last_claimed_at = case when $1 then now() else null end where kind = 'accountant.invite'", [on]));
+    const okPayload = (payload: unknown) => asAdmin(async (q) => (await one<{ ok: boolean }>(q, "select app.job_payload_ok('accountant.invite', $1) as ok", [JSON.stringify(payload)])).ok);
+    const a = "11111111-2222-4333-8444-555555555555";
+    expect(await okPayload({ access_id: a, requested_by: a })).toBe(true);
+    expect(await okPayload({ access_id: a })).toBe(false);
+    expect(await okPayload({ access_id: a, requested_by: a, email: "x@example.test" })).toBe(false);
+    expect(await asAdmin(async (q) => (await one<{ k: string[] }>(q, "select app.job_kinds() as k")).k)).toContain("accountant.invite");
+
+    const io = await createUser("ac-io");
+    const ioOrg = await createOrg(io.id, "עסק המייל");
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [ioOrg, JSON.stringify(FEATURES)]));
+    const jobsOf = (id: string) => asAdmin(async (q) => (await q<{ payload: Json; status: string }>("select payload, status from app.jobs where kind = 'accountant.invite' and payload ->> 'access_id' = $1", [id])).rows);
+    try {
+      // no worker asks for the kind: the invitation is made, no email queued, the screen says "none"
+      await seen(false);
+      const quiet = await createUser("ac-quiet");
+      const qid = await asUser(io.id, async (q) => (await one<{ id: string }>(q, "select public.accountant_access_invite($1, $2) as id", [ioOrg, quiet.email])).id);
+      expect(await jobsOf(qid)).toEqual([]);
+      expect(await asUser(io.id, async (q) => (await one<{ r: Json[] }>(q, "select public.accountant_invite_email_status($1) as r", [ioOrg])).r)).toMatchObject([{ access_id: qid, state: "none" }]);
+      expect(await asUser(io.id, async (q) => (await one<{ r: Json }>(q, "select public.accountant_access_email($1, $2) as r", [ioOrg, qid])).r)).toEqual({ ok: false, reason: "unavailable" });
+      await asUser(io.id, (q) => q("select public.accountant_access_revoke($1, $2)", [ioOrg, qid]));
+
+      // a worker asks: invite queues one job with ids only
+      await seen(true);
+      const acc = await createUser("ac-mail");
+      const id = await asUser(io.id, async (q) => (await one<{ id: string }>(q, "select public.accountant_access_invite($1, $2) as id", [ioOrg, acc.email])).id);
+      const jobs = await jobsOf(id);
+      expect(jobs).toHaveLength(1);
+      expect(jobs[0].payload).toEqual({ access_id: id, requested_by: io.id });
+      expect(await asUser(io.id, async (q) => (await one<{ r: Json[] }>(q, "select public.accountant_invite_email_status($1) as r", [ioOrg])).r)).toMatchObject([{ access_id: id, state: "waiting" }]);
+      // only the owner sends again; 3 to the address a day (the invite's own counts), then "rate"
+      expect((await pgError(asUser(stranger.id, (q) => q("select public.accountant_access_email($1, $2)", [ioOrg, id])))).code).toBe("42501");
+      expect(await asUser(io.id, async (q) => (await one<{ r: Json }>(q, "select public.accountant_access_email($1, $2) as r", [ioOrg, id])).r)).toEqual({ ok: true });
+      expect(await asUser(io.id, async (q) => (await one<{ r: Json }>(q, "select public.accountant_access_email($1, $2) as r", [ioOrg, id])).r)).toEqual({ ok: true });
+      expect(await asUser(io.id, async (q) => (await one<{ r: Json }>(q, "select public.accountant_access_email($1, $2) as r", [ioOrg, id])).r)).toEqual({ ok: false, reason: "rate" });
+      expect(await jobsOf(id)).toHaveLength(3);
+
+      // the composer on the live lease: the address, the business and the end; nothing else
+      const claimed = await asService(async (q) => (await one<{ r: Array<{ id: string; lease: string; payload: Json }> }>(q, "select public.claim_jobs(array['accountant.invite'], 100) as r")).r);
+      const job = claimed.find((r) => r.payload.access_id === id)!;
+      expect(job).toBeDefined();
+      const compose = (j: { id: string; lease: string }) => asService(async (q) => (await one<{ r: Json }>(q, "select public.accountant_invite_compose($1, $2) as r", [j.id, j.lease])).r);
+      expect(await compose({ id: job.id, lease: "00000000-0000-4000-8000-000000000000" })).toEqual({ refused: "stale" });
+      const r = await compose(job);
+      expect(Object.keys(r).sort()).toEqual(["business_name", "expires_at", "to"]);
+      expect(r).toMatchObject({ to: acc.email, business_name: "עסק המייל" });
+      // a revoked grant, or an inviter no longer the owner, refuses
+      const second = claimed.find((x) => x.payload.access_id === id && x.id !== job.id)!;
+      await asUser(io.id, (q) => q("select public.accountant_access_revoke($1, $2)", [ioOrg, id]));
+      expect(await compose(second)).toEqual({ refused: "not_pending" });
+      // only service_role composes
+      expect((await pgError(asUser(io.id, (q) => q("select public.accountant_invite_compose($1, $2)", [job.id, job.lease])))).code).toBe("42501");
+    } finally {
+      await seen(false);
+      await asAdmin((q) => q("update app.jobs set status = 'refused', last_error = 'test', lease_id = null, locked_until = null, finished_at = now() where kind = 'accountant.invite' and status in ('queued', 'running')"));
+    }
   });
 
   it("a revoke ends access at once; a member cannot revoke; the grant goes with the accountant's account", async () => {
@@ -265,6 +408,30 @@ describe("accountant's account (CHN-03)", () => {
     expect(await asAdmin((q) => one<{ revoked_reason: string }>(q, "select revoked_reason from public.accountant_access where id = $1", [id2]))).toEqual({ revoked_reason: "declined" });
   });
 
+  // owner (828) ב, (829) ב, under answer (55)'s conditions: the service-key path and the job's functions are pinned (body,
+  // security definer, settings, arguments, as test 284); a change of any of them needs a fresh independent review
+  it("the file download's and the invitation email's functions are the reviewed ones", async () => {
+    const rows = await asAdmin(async (q) =>
+      (
+        await q<{ name: string; md5: string }>(
+          `select n.nspname || '.' || p.proname as name,
+                  md5(p.prosrc || '|' || p.prosecdef::text || '|' || coalesce(p.proconfig::text, '') || '|' || pg_get_function_identity_arguments(p.oid)) as md5
+             from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+            where (n.nspname, p.proname) in (('public', 'accountant_file'), ('public', 'accountant_file_ticket'), ('public', 'accountant_invite_compose'),
+                                             ('public', 'accountant_access_email'), ('app', 'accountant_invite_email_queue'))
+            order by 1`,
+        )
+      ).rows,
+    );
+    expect(Object.fromEntries(rows.map((r) => [r.name, r.md5]))).toEqual({
+      "app.accountant_invite_email_queue": "191f2f8f01754dc487e4ace716cec946",
+      "public.accountant_access_email": "d9a8beaf66eb7e6dd59b83c1226308f1",
+      "public.accountant_file": "968f8a7482a4f61dbde97190569e181e",
+      "public.accountant_file_ticket": "c56674ba04245f29f20ccded28b3cf41",
+      "public.accountant_invite_compose": "3b17874fb5146228fdabf12af5b1652a",
+    });
+  });
+
   it("the functions: definer, no anon or public execute; the helpers have no grants", async () => {
     const rows = await asAdmin(async (q) =>
       (
@@ -277,11 +444,18 @@ describe("accountant's account (CHN-03)", () => {
         )
       ).rows,
     );
+    // owner (828) ב, (829) ב: the two service_role functions (the file and the invitation email's composer)
+    const serviceOnly = ["accountant_file(text,uuid)", "accountant_invite_compose(uuid,uuid)"];
     for (const row of rows) {
       if (!row.name.startsWith("app.accountant_period_ok")) expect(row.definer, row.name).toBe(true);
       expect(row.anon, row.name).toBe(false);
-      expect(row.authenticated, row.name).toBe(row.name.startsWith("accountant") || row.name.startsWith("public."));
+      const service = serviceOnly.includes(row.name.replace(/^public\./, "").replace(/ /g, ""));
+      expect(row.authenticated, row.name).toBe(!service && (row.name.startsWith("accountant") || row.name.startsWith("public.")));
     }
-    expect(rows.filter((r) => r.authenticated).length).toBe(9);
+    expect(rows.filter((r) => r.authenticated).length).toBe(12);
+    const service = await asAdmin(async (q) =>
+      (await q<{ name: string }>("select p.oid::regprocedure::text as name from pg_proc p where p.proname like 'accountant%' and has_function_privilege('service_role', p.oid, 'execute') and not has_function_privilege('authenticated', p.oid, 'execute') order by 1")).rows.map((r) => r.name.replace(/ /g, "")),
+    );
+    expect(service).toEqual(serviceOnly);
   });
 });

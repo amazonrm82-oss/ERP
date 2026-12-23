@@ -6,4 +6,5 @@ export const accountantOrgPath = (orgId: string, query: Record<string, string> =
 };
 export const accountantExportPath = (orgId: string, query: Record<string, string>) =>
   `/accountant/${orgId}/export?${new URLSearchParams(query).toString()}`;
+export const accountantFilePath = (orgId: string, fileId: string) => `/accountant/${orgId}/files/${fileId}`;
 export const accountantSettingsPath = (orgId: string) => `/o/${orgId}/settings/accountant`;

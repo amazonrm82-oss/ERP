@@ -5,6 +5,7 @@ import { must } from "@/lib/db-read";
 import { createClient } from "@/lib/supabase/server";
 
 import {
+  inviteEmailStatusSchema,
   parseAccountantCustomers,
   parseAccountantDocuments,
   parseAccountantHome,
@@ -13,6 +14,7 @@ import {
   type AccountantDocuments,
   type AccountantHome,
   type AccountantPayments,
+  type InviteEmailStatus,
 } from "./model";
 
 // CHN-03: every read goes through the accountant_* definer functions with the person's own session; each checks the live
@@ -88,4 +90,10 @@ export async function listAccountantGrants(orgId: string): Promise<AccountantAcc
       .limit(20),
     "accountant grants",
   );
+}
+
+/** CHN-03 (owner (829) ב): the invitation email's state per pending grant (owners and admins; [] for anyone else). */
+export async function getAccountantInviteEmailStatus(orgId: string): Promise<InviteEmailStatus[]> {
+  const supabase = await createClient();
+  return inviteEmailStatusSchema.parse(must(await supabase.rpc("accountant_invite_email_status", { p_org: orgId }), "accountant invite email status"));
 }

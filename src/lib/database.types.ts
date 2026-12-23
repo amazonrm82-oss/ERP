@@ -6373,6 +6373,13 @@ export type Database = {
       accountant_document: { Args: { p_org: string; p_document: string }; Returns: Json };
       accountant_payments: { Args: { p_org: string; p_from: string; p_to: string; p_limit?: number; p_export?: boolean }; Returns: Json };
       accountant_customers: { Args: { p_org: string }; Returns: Json };
+      // owner (829) ב: the invitation email (sent again by the owner; its state for owners/admins); the worker's composer (service_role)
+      accountant_access_email: { Args: { p_org: string; p_id: string }; Returns: Json };
+      accountant_invite_email_status: { Args: { p_org: string }; Returns: Json };
+      accountant_invite_compose: { Args: { p_job: string; p_lease: string }; Returns: Json };
+      // owner (828) ב: a document's file: the person's one-time ticket, then the one service_role function
+      accountant_file_ticket: { Args: { p_org: string; p_file: string }; Returns: Json };
+      accountant_file: { Args: { p_ticket: string; p_user: string }; Returns: Json };
       accountant_ledger: {
         Args: { p_org: string; p_contact: string | null; p_company: string | null; p_from: string; p_to: string; p_export?: boolean };
         Returns: Json;

@@ -42,7 +42,8 @@ import { getSupabaseEnv } from "@/lib/env";
  *   runs under a short token for the ordering person, never with the service key; and,
  *   while the email channel has a provider, digest.send (USR-11 / WAB-03, owner (267) א, (375) ב), for which it calls
  *   only public.digest_job_compose() (the daily summary's counts under the recipient's own read rules), report.send
- *   (public.scheduled_report_compose(), RPT-03), invite.send (public.invitation_job_compose(), USR-09), signup.send
+ *   (public.scheduled_report_compose(), RPT-03), invite.send (public.invitation_job_compose(), USR-09), accountant.invite
+ *   (public.accountant_invite_compose(), CHN-03, owner (829) ב), signup.send
  *   (public.signup_job_compose(), WEB-05), waitlist.send in its own pass (public.waitlist_claim_jobs(),
  *   public.waitlist_job_compose() and public.waitlist_job_sent(), LND-13's sender, owner (491) א) and invoice.issue
  *   (public.invoice_issue_claim() and public.invoice_issue_record(), DOC-07);
@@ -198,6 +199,12 @@ import { getSupabaseEnv } from "@/lib/env";
  *   (SHA-256) and calls only public.api_list(), api_get(), api_create(), api_update(), api_delete()
  *   and api_upsert(), which check the key, the plan, the rate limits and the Idempotency-Key, then work
  *   with the rights of the key's member (their RLS, column grants and triggers);
+ * - the accountant's download of a document's file (src/features/accountant/file-server.ts; CHN-03, owner
+ *   23 December 2026, answer (828) ב; a second approved use inside a signed-in person's request): the person's own
+ *   session first asks public.accountant_file_ticket() (the live grant, aal2, a file of a document), then the file
+ *   calls only public.accountant_file() (service_role: takes the ticket once, judges the grant and the file again,
+ *   logs the download, answers only the path) and signs that one path for a minute, or serves its bytes after they
+ *   match its SHA-256;
  * Never import this from any other code that serves a signed-in user.
  * Returns null when the key is not configured.
  */

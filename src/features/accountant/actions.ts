@@ -7,6 +7,7 @@ import { actionContext } from "@/lib/action-context";
 import { fail, ok, type ActionResult, type FormState } from "@/lib/action-result";
 import { dbErrorMessage, NOT_FOUND_OR_FORBIDDEN } from "@/lib/errors";
 
+import { inviteEmailRefusalText } from "./model";
 import { accountantHomePath, accountantSettingsPath } from "./paths";
 
 // CHN-03: the owner invites the business's one accountant by their sign-in email; owners, admins and the accountant revoke
@@ -29,7 +30,7 @@ export async function inviteAccountantAction(orgId: string, _prev: FormState, fo
     });
   }
   revalidatePath(accountantSettingsPath(orgId));
-  return ok(undefined, "ההזמנה נשמרה.");
+  return ok(undefined, "ההזמנה נשמרה, ומייל ההזמנה בדרך כשהשליחה זמינה.");
 }
 
 const revoked = z.object({ ok: z.literal(true), already: z.boolean() });
@@ -55,4 +56,19 @@ export async function answerAccountantInvitationAction(grantId: string, accept: 
   if (error) return fail(dbErrorMessage(error, "לא הצלחנו לענות להזמנה. נסו שוב."));
   revalidatePath(accountantHomePath);
   return ok();
+}
+
+const emailAnswer = z.union([z.object({ ok: z.literal(true) }), z.object({ ok: z.literal(false), reason: z.string() })]);
+
+/** CHN-03 (owner (829) ב): the owner sends the invitation email again (the member invitations' daily caps hold). */
+export async function resendAccountantInviteEmailAction(orgId: string, grantId: string): Promise<ActionResult> {
+  const context = await actionContext(orgId, grantId);
+  if (!context.ok) return context;
+  const { data, error } = await context.supabase.rpc("accountant_access_email", { p_org: orgId, p_id: grantId });
+  if (error) return fail(error.code === "42501" ? "רק בעל העסק שולח את ההזמנה." : dbErrorMessage(error, "לא הצלחנו לשלוח את ההזמנה באימייל. נסו שוב."));
+  const answer = emailAnswer.safeParse(data);
+  if (!answer.success) return fail("לא הצלחנו לשלוח את ההזמנה באימייל. נסו שוב.");
+  if (!answer.data.ok) return fail(inviteEmailRefusalText(answer.data.reason));
+  revalidatePath(accountantSettingsPath(orgId));
+  return ok(undefined, "מייל ההזמנה בדרך.");
 }

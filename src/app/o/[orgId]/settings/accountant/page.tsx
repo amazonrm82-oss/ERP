@@ -5,9 +5,10 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/feedback";
 import { LockIcon } from "@/components/ui/icons";
 import { InviteAccountantForm } from "@/features/accountant/components/invite-form";
+import { ResendAccountantEmailButton } from "@/features/accountant/components/resend-email-button";
 import { RevokeAccountantButton } from "@/features/accountant/components/revoke-button";
-import { GRANT_REASON_LABELS, grantState } from "@/features/accountant/model";
-import { listAccountantGrants } from "@/features/accountant/queries";
+import { GRANT_REASON_LABELS, grantState, INVITE_EMAIL_STATE_TEXT } from "@/features/accountant/model";
+import { getAccountantInviteEmailStatus, listAccountantGrants } from "@/features/accountant/queries";
 import { orgHasFeature } from "@/features/settings/queries";
 import { getOrgContext } from "@/features/shell/queries";
 import { formatDate, formatDateTime } from "@/lib/format";
@@ -34,7 +35,11 @@ export default async function AccountantSettingsPage({ params }: Props) {
       </Card>
     );
   }
-  const [grants, inPlan] = await Promise.all([listAccountantGrants(orgId), orgHasFeature(orgId, "accountant_access")]);
+  const [grants, inPlan, emails] = await Promise.all([
+    listAccountantGrants(orgId),
+    orgHasFeature(orgId, "accountant_access"),
+    getAccountantInviteEmailStatus(orgId),
+  ]);
   const live = grants.find((g) => g.revoked_at === null && grantState(g) !== "expired") ?? null;
   const canInvite = context.role === "owner" && context.canWrite && inPlan && live === null;
 
@@ -69,6 +74,8 @@ export default async function AccountantSettingsPage({ params }: Props) {
           <ul className="divide-y divide-line">
             {grants.map((grant) => {
               const state = grantState(grant);
+              const email = state === "pending" ? emails.find((e) => e.access_id === grant.id) ?? null : null;
+              const canResend = state === "pending" && context.role === "owner" && context.canWrite;
               return (
                 <li key={grant.id} className="flex flex-col gap-2 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
                   <div className="min-w-0 space-y-1">
@@ -87,6 +94,7 @@ export default async function AccountantSettingsPage({ params }: Props) {
                       {state === "pending" ? ` · בתוקף עד ${formatDate(grant.invite_expires_at)}` : ""}
                       {grant.revoked_at ? ` · הסתיים ב-${formatDate(grant.revoked_at)}` : ""}
                     </p>
+                    {email ? <p className="text-sm text-ink-soft">{INVITE_EMAIL_STATE_TEXT[email.state]}</p> : null}
                     {grant.accepted_at ? (
                       <p className="text-sm text-ink">
                         {"אושר בחשבון: "}
@@ -100,7 +108,12 @@ export default async function AccountantSettingsPage({ params }: Props) {
                       <p className="text-sm text-ink-soft">{grant.last_used_at ? `שימוש אחרון: ${formatDateTime(grant.last_used_at)}` : "לא נעשה שימוש"}</p>
                     ) : null}
                   </div>
-                  {state === "active" || state === "pending" ? <RevokeAccountantButton orgId={orgId} grantId={grant.id} pending={state === "pending"} /> : null}
+                  {state === "active" || state === "pending" ? (
+                    <span className="flex flex-wrap items-start gap-2">
+                      {canResend ? <ResendAccountantEmailButton orgId={orgId} grantId={grant.id} sent={email !== null && email.state !== "none"} /> : null}
+                      <RevokeAccountantButton orgId={orgId} grantId={grant.id} pending={state === "pending"} />
+                    </span>
+                  ) : null}
                 </li>
               );
             })}

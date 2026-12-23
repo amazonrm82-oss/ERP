@@ -237,6 +237,8 @@ const serviceKeyAllowList = {
     "src/features/ad-report-links/public-server.ts",
     // LIB-02: a library item sent by a tracked link, approved public secret-link pattern (owner, 11 November 2026)
     "src/features/library-links/public-server.ts",
+    // CHN-03: the accountant's download of a document's file, after the person's own session got a ticket (owner (828) ב)
+    "src/features/accountant/file-server.ts",
     // EML-06: a customer email's open pixel and counted click, approved public secret-link pattern (owner's answer (782) א)
     "src/features/email-tracking/public-server.ts",
     // BIZ-01: the public business page, approved public secret-link pattern (owner, 11 November 2026, answer (271) ב)
