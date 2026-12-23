@@ -228,6 +228,13 @@ describe("recurring charge failed trigger", () => {
     expect(await asAdmin(async (q) => (await one<{ s: string }>(q, "select status as s from public.recurring_billings where id = $1", [other.billing])).s)).toBe("failed");
     await handle(last);
     expect(await finals(other.cycle)).toBe(1);
+    // the once-per-cycle marker goes with its cycle (composite FK, on delete cascade): deleting the billing takes it
+    const markers = (cycle: string) =>
+      asAdmin((q) => count(q, "select 1 from app.recurring_charge_final_events where organization_id = $1 and cycle_id = $2", [org, cycle]));
+    expect(await markers(other.cycle)).toBe(1);
+    await asAdmin((q) => q("delete from public.recurring_billings where id = $1", [other.billing]));
+    expect(await asAdmin((q) => count(q, "select 1 from public.recurring_billing_cycles where id = $1", [other.cycle]))).toBe(0);
+    expect(await markers(other.cycle)).toBe(0);
 
     // a settled cycle (collected by hand before the last try's handling): nothing
     const settled = await charge({ contact, deal: null });

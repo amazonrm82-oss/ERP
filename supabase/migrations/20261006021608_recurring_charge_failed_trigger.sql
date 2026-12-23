@@ -607,14 +607,17 @@ create or replace trigger recurring_charges_emit_failed after update of status o
 -- failure_handled_at first and then may open the next try) leaves no later attempt of the cycle: attempt 4, or an earlier try
 -- when no retry was opened (automatic charge off, the card expired, the billing not active). Judged at commit by a DEFERRABLE
 -- INITIALLY DEFERRED constraint trigger, so a retry the same handling opened is seen. At most once per cycle: a marker row in
--- app.recurring_charge_final_events (ids only, RLS on, no grants, cascades with the business), so a try SUB-08's card page
+-- app.recurring_charge_final_events (ids only, RLS on, no grants, cascades with its cycle and the business), so a try SUB-08's card page
 -- opens later and that fails again starts no second event.
 create table if not exists app.recurring_charge_final_events (
   organization_id uuid not null references public.organizations (id) on delete cascade,
   cycle_id        uuid not null,
   charge_id       uuid not null,
   created_at      timestamptz not null default now(),
-  primary key (organization_id, cycle_id)
+  primary key (organization_id, cycle_id),
+  -- the marker goes with its cycle (and so with the billing); the primary key is the FK's index (test 130)
+  constraint recurring_charge_final_events_cycle_fk foreign key (organization_id, cycle_id)
+    references public.recurring_billing_cycles (organization_id, id) on delete cascade
 );
 alter table app.recurring_charge_final_events enable row level security;
 revoke all on table app.recurring_charge_final_events from public, anon, authenticated, service_role;
