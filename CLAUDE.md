@@ -111,6 +111,14 @@ and build this CRM here instead. The old code is preserved on the branch
    for leads that arrived during a failure; a fake provider until the owner sets keys in Vercel; database tests and an independent review
    before merge; its own "In use" line per provider once built. Plan key: the existing `meta_leads` (lead's choice); the settings screen is
    renamed "לידים מפלטפורמות פרסום".
+   Owner, 23 December 2026, answers (821) א, (823) ב, (825) א (approved, not built yet; each needs its own "In use" line once built,
+   database tests and an independent review): automatic WhatsApp through the existing composer (`public.whatsapp_job_compose`) for an
+   automation step, meeting confirmation and reminders, and collection reminders, only through Cloud templates Meta approved, charged to
+   the wallet, under the SMS sender's conditions (consent/service rule, sending hours, HEB-09, re-checked at send time); one OPS-04 job kind
+   for notification emails (new lead, mention, assigned task only; a switch per kind, off by default, quiet hours, never in a support
+   session) and one for reading external ICS calendars (up to 3 per person, every 30 minutes, 365 days ahead, busy time only, the event name
+   shown only to the calendar's owner, the URL encrypted per INT-02, https public addresses only by API-04's address rule, no redirects,
+   size and time limits, never written back), both under answer (55)'s conditions.
    Owner, 9 November 2026, answer (155) א (built, see "In use (IMP-04 …)"): two more OPS-04 job kinds, `import.run` and `export.run`
    (IMP-04), under answer (55)'s conditions: ids and codes only in the queue, the functions pinned by md5, an "In use" line here once
    built; the job writes with the rights of the user who ordered it (never as an admin), so every rule of the browser import holds;
