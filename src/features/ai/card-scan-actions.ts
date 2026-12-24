@@ -25,7 +25,8 @@ import {
   type CardScanProposal,
   type ScanMode,
 } from "./card-scan-ai";
-import { DOCUMENT_SCAN_PAGE_MAX_BYTES, firstPagePdf, isPdfBytes, pdfRefusedUnread } from "./pdf-first-page";
+import { serverFirstPagePdf } from "./pdf-first-page-server";
+import { DOCUMENT_SCAN_PAGE_MAX_BYTES, isPdfBytes } from "./pdf-limits";
 import { cardScanBusinessContacts, cardScanCreateAllowed, cardScanOffered } from "./card-scan-server";
 import { AI_TEXTS } from "./texts";
 import { runAiAction } from "./run-server";
@@ -85,13 +86,16 @@ async function scanImage(orgId: string, kind: string, form: FormData, mode: Scan
   if (!(await cardScanOffered(orgId))) return fail(AI_TEXTS.off);
 
   // (867) ב: the first page only, cut here again whatever the browser sent, and only after every check above (delta
-  // review): a PDF with object streams is refused unread (the browser's cut never has them), an unreadable, encrypted or
-  // cyclic one is refused by firstPagePdf
+  // review)
   let page: { bytes: Uint8Array; pages: number } | null = null;
   if (pdf) {
-    if (pdfRefusedUnread(bytes)) return fail(DOCUMENT_SCAN_TEXTS.pdfUnsupported);
-    page = await firstPagePdf(bytes);
-    if (page === null) return fail(texts.unreadable);
+    // review of d85f1292: parsed only in the isolated worker (memory cap, hard time limit), after the cheap pre-scan
+    const cut = await serverFirstPagePdf(bytes);
+    if (!cut.ok) {
+      if (cut.reason === "busy") return fail(DOCUMENT_SCAN_TEXTS.busy);
+      return fail(cut.reason === "unreadable" ? texts.unreadable : DOCUMENT_SCAN_TEXTS.pdfUnsupported);
+    }
+    page = { bytes: cut.bytes, pages: cut.pages };
     if (page.bytes.length > DOCUMENT_SCAN_PAGE_MAX_BYTES) return fail(texts.tooLarge);
   }
 

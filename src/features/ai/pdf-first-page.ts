@@ -9,7 +9,7 @@ import { PDFDocument } from "pdf-lib";
 
 import { isPdfBytes } from "./pdf-limits";
 
-export { DOCUMENT_SCAN_PAGE_MAX_BYTES, DOCUMENT_SCAN_PDF_MAX_BYTES, isPdfBytes, pdfRefusedUnread } from "./pdf-limits";
+export { DOCUMENT_SCAN_PAGE_MAX_BYTES, DOCUMENT_SCAN_PDF_MAX_BYTES, isPdfBytes } from "./pdf-limits";
 
 /**
  * The first page of a PDF as a new one-page PDF, and how many pages the original had. Null when it is not a PDF, cannot be

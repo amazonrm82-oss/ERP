@@ -486,6 +486,7 @@ export const DOCUMENT_SCAN_TEXTS = {
   firstPage: "נסרק העמוד הראשון.",
   pdfTooLarge: "קובץ ה-PDF גדול מ-10 MB.",
   pdfUnsupported: "את הקובץ הזה לא ניתן לסרוק; צלמו את העמוד.",
+  busy: "הסריקה עמוסה כרגע, נסו שוב בעוד רגע.",
   pageTooLarge: "העמוד הראשון גדול מדי לסריקה. צלמו אותו או שמרו אותו כתמונה.",
   read: "קריאת המסמך",
   reading: "קוראים את המסמך…",

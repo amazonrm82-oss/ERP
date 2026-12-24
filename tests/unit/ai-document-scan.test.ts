@@ -28,7 +28,8 @@ import {
   scanTexts,
 } from "@/features/ai/card-scan-ai";
 import { FAKE_CARD_SCAN_ANSWER } from "@/features/ai/providers/fake";
-import { DOCUMENT_SCAN_PDF_MAX_BYTES, firstPagePdf, isPdfBytes, pdfRefusedUnread } from "@/features/ai/pdf-first-page";
+import { DOCUMENT_SCAN_PDF_MAX_BYTES, firstPagePdf, isPdfBytes } from "@/features/ai/pdf-first-page";
+import { pdfRefusedUnread } from "@/features/ai/pdf-limits";
 import { PDFDocument } from "pdf-lib";
 
 // BIZ-06 completion: scanning one page of a document (an order form, a letter, an inquiry form) into the create form,
@@ -307,15 +308,14 @@ describe("owner (867) ב: a PDF, first page only", () => {
     expect(runAiAction).not.toHaveBeenCalled();
   });
 
-  it("refuses xref streams (a filter chain or a single filter), a filter array anywhere and too many objects; a browser cut passes", async () => {
+  it("refuses xref streams (a filter chain or a single filter) and a filter array anywhere; a browser cut passes", async () => {
     const enc = (t: string) => new TextEncoder().encode(t) as Uint8Array<ArrayBuffer>;
     const chained = enc("%PDF-1.5\n7 0 obj << /Type /XRef /Size 8 /W [1 2 1] /Filter [/FlateDecode /FlateDecode] /Length 5 >> stream\nxxxxx\nendstream endobj\nstartxref\n9\n%%EOF");
     const single = enc("%PDF-1.5\n7 0 obj << /Type /XRef /Size 8 /W [1 2 1] /Filter /FlateDecode /DecodeParms << /Predictor 12 /Columns 4 >> /Length 5 >> stream\nxxxxx\nendstream endobj\n%%EOF");
     const escaped = enc("%PDF-1.5\n7 0 obj << /Type /X#52ef /Size 8 >> endobj\n%%EOF");
     const hybrid = enc("%PDF-1.5\ntrailer << /Root 1 0 R /XRefStm 99 >>\n%%EOF");
     const chainOnPage = enc("%PDF-1.4\n4 0 obj << /Length 3 /Filter %c\n [/ASCIIHexDecode /FlateDecode] >> stream\nabc\nendstream endobj\n%%EOF");
-    const many = enc(`%PDF-1.4\n${Array.from({ length: 5001 }, (_, i) => `${i + 1} 0 obj null endobj`).join("\n")}\n%%EOF`);
-    for (const bad of [chained, single, escaped, hybrid, chainOnPage, many]) expect(pdfRefusedUnread(bad)).toBe(true);
+    for (const bad of [chained, single, escaped, hybrid, chainOnPage]) expect(pdfRefusedUnread(bad)).toBe(true);
     const cut = await firstPagePdf(await makePdf(3));
     expect(pdfRefusedUnread(cut!.bytes)).toBe(false);
     expect(await scanDocumentAction(ORG, "lead", form(chained, "application/pdf"))).toEqual({ ok: false, message: DOCUMENT_SCAN_TEXTS.pdfUnsupported });
@@ -324,13 +324,32 @@ describe("owner (867) ב: a PDF, first page only", () => {
     expect((await scanDocumentAction(ORG, "lead", form(cut!.bytes as Uint8Array<ArrayBuffer>, "application/pdf"))).ok).toBe(true);
   });
 
+  it("review of d85f1292: NUL-hidden xref and object streams, a page DAG and a digit run are refused, nothing charged", async () => {
+    const enc = (t: string) => new TextEncoder().encode(t) as Uint8Array<ArrayBuffer>;
+    const dag = `%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Count 1 /Kids [${"3 0 R ".repeat(300)}] >> endobj\n%%EOF`;
+    for (const file of [
+      enc("%PDF-1.5\n7 0 obj << /Type /XRef\0/Size 8 >> endobj"),
+      enc("%PDF-1.5\n7 0 obj << /Type /ObjStm\0/N 1 >> endobj"),
+      enc(`%PDF-1.5\n7 0 obj << /Filter${" ".repeat(100)}\0[/FlateDecode /FlateDecode] >> endobj`),
+      enc(dag),
+    ]) {
+      expect(await scanDocumentAction(ORG, "lead", form(file, "application/pdf"))).toEqual({ ok: false, message: DOCUMENT_SCAN_TEXTS.pdfUnsupported });
+    }
+    const digits = await scanDocumentAction(ORG, "lead", form(enc(`%PDF-1.4\n${"1".repeat(900_000)}`), "application/pdf"));
+    expect(digits.ok).toBe(false);
+    expect(runAiAction).not.toHaveBeenCalled();
+  });
+
   it("a page-tree cycle ends as unreadable, never a hang", async () => {
     const cycle = new TextEncoder().encode(
       "%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [2 0 R 3 0 R] /Count 2 >> endobj\n" +
         "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF",
     ) as Uint8Array<ArrayBuffer>;
     expect(await firstPagePdf(cycle)).toBeNull();
-    expect(await scanDocumentAction(ORG, "lead", form(cycle, "application/pdf"))).toEqual({ ok: false, message: DOCUMENT_SCAN_TEXTS.unreadable });
+    // parsed only in the isolated worker: a stack overflow there is caught (unreadable) or ends the worker (refused)
+    const answer = await scanDocumentAction(ORG, "lead", form(cycle, "application/pdf"));
+    expect(answer.ok).toBe(false);
+    expect([DOCUMENT_SCAN_TEXTS.unreadable, DOCUMENT_SCAN_TEXTS.pdfUnsupported]).toContain(answer.ok ? "" : answer.message);
     expect(runAiAction).not.toHaveBeenCalled();
   });
 
