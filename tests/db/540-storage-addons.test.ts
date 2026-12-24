@@ -685,11 +685,23 @@ describe("BIL-13: storage add-ons (021629)", () => {
     await daysAfter(89);
     expect(await limit(org)).toBe(1);
     expect(await billedGb()).toBe(10);
+    await asAdmin((q) => q("select app.run_storage_addon_stop_notices()"));
+    expect(await told("%תחויב שוב בחידוש הבא%")).toBe(1);
     const before = await holders();
-    // past 90 days it ends
+    // from day 90 it ends: told as expired, never as the customer's failed renewal
     await daysAfter(90);
     expect(await billedGb()).toBe(0);
     expect(await holders()).toBe(before - 1);
+    await asAdmin((q) => q("select app.run_storage_addon_stop_notices()"));
+    expect(await told("%הסתיימה כי המנוי לא חודש תוך 90 יום%")).toBe(1);
+    expect(await told("%החידוש לא עבר%")).toBe(0);
+    // the told kind is a closed list (named check storage_addons_stop_told_kind)
+    expect((await pgError(asAdmin((q) => q("update app.storage_addons set stop_told_kind = 'other' where organization_id = $1", [org])))).message).toContain("storage_addons_stop_told_kind");
+    // a clean slate for the steps below
+    await asAdmin(async (q) => {
+      await q("delete from public.notifications where organization_id = $1", [org]);
+      await q("update app.storage_addons set stop_told_for = null, stop_told_kind = null where organization_id = $1", [org]);
+    });
     // a scheduled cancel ends it; the owners are told it ended
     await daysAfter(40);
     expect(await billedGb()).toBe(10);

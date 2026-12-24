@@ -115,7 +115,7 @@ create table if not exists app.storage_addons (
   -- review of be4ae4af: the paid_through whose end of counting the owners were told of (once per paid period)
   stop_told_for   date,
   -- review of 61e7f4f2: what they were told (cleared|ended|billable|chosen); a change of it is told again
-  stop_told_kind  text check (stop_told_kind is null or stop_told_kind in ('cleared', 'ended', 'billable', 'chosen')),
+  stop_told_kind  text,
   updated_at      timestamptz not null default now(),
   constraint storage_addons_next_shape check ((next_gb is null) = (next_from is null)
                                               and (next_gb is null or next_gb < coalesce(gb, 0)))
@@ -127,6 +127,17 @@ alter table app.storage_addons add column if not exists paid_monthly_agorot bigi
 alter table app.storage_addons add column if not exists paid_through date;
 alter table app.storage_addons add column if not exists stop_told_for date;
 alter table app.storage_addons add column if not exists stop_told_kind text;
+-- review of e0e41819: a named check, added by a guarded block so a re-run adds it too (021629 was never applied anywhere; a
+-- belt-and-braces guard). The table is new and empty here, so no NOT VALID step is needed.
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'storage_addons_stop_told_kind'
+                    and conrelid = 'app.storage_addons'::regclass) then
+    alter table app.storage_addons add constraint storage_addons_stop_told_kind
+      check (stop_told_kind is null or stop_told_kind in ('cleared', 'ended', 'billable', 'chosen', 'expired'));
+  end if;
+end;
+$$;
 -- review of 61e7f4f2: the hourly sweep reads only held add-ons
 create index if not exists storage_addons_held_idx on app.storage_addons (paid_through)
   where paid_through is not null and (gb is not null or next_gb is not null);
@@ -311,9 +322,14 @@ create or replace function app.storage_addon_stop_kind(p_org uuid) returns text
 language sql stable security definer
 set search_path = ''
 as $$
+  -- review of e0e41819: 'chosen' only after a customer-counted failure of the renewal of the period paid through; a lapse
+  -- not of the customer's making whose 90-day billing window passed is 'expired'
   select case when not app.storage_addon_running(p_org) then 'ended'
               when app.storage_addon_billable(p_org) then 'billable'
-              else 'chosen' end
+              when exists (select 1 from app.storage_addons a
+                            where a.organization_id = p_org and a.paid_through is not null
+                              and app.storage_addon_renewal_of(p_org, a.paid_through, true, false)) then 'chosen'
+              else 'expired' end
 $$;
 revoke all on function app.storage_addon_stop_kind(uuid) from public, anon, authenticated, service_role;
 
@@ -358,7 +374,7 @@ begin
                   then v_add.paid_through + app.storage_addon_billed_days() - 1 end;
   v_body := 'תוספת האחסון של ' || v_gb || ' GB ';
   if v_kind = 'billable' and v_add.stop_told_for is not distinct from v_add.paid_through
-     and v_add.stop_told_kind in ('ended', 'chosen') then
+     and v_add.stop_told_kind in ('ended', 'chosen', 'expired') then
     v_title := 'תוספת האחסון חוזרת';
     v_body := v_body || 'חוזרת: היא תחויב בחידוש הבא של המנוי ותחזור להיחשב במכסת האחסון.';
   else
@@ -370,6 +386,7 @@ begin
                                      || ', היא תחויב בחידוש הבא ותחזור להיחשב.'
                                 else ' כדי להחזיר אותה, בחרו אותה שוב במסך החבילה כשהמנוי פעיל.' end
       when 'billable' then 'בגלל תקלה אצלנו בחידוש המנוי, היא תחויב שוב בחידוש הבא ותחזור להיחשב.'
+      when 'expired' then 'התוספת הסתיימה כי המנוי לא חודש תוך 90 יום. אפשר לבחור אותה שוב במסך החבילה.'
       else 'החידוש לא עבר, ולכן היא לא תחויב בחידוש הבא. כדי להחזיר אותה, בחרו אותה שוב במסך החבילה.' end;
   end if;
   update app.storage_addons a set stop_told_for = v_add.paid_through, stop_told_kind = v_kind, updated_at = now()
