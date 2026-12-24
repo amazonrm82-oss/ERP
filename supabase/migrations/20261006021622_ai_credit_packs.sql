@@ -1088,7 +1088,8 @@ begin
 
   update public.ai_usage_log
      set outcome = p_outcome, model = p_model, input_tokens = p_input_tokens, output_tokens = p_output_tokens,
-         finished_at = now(), credits_returned = (p_outcome = 'not_sent' and credits > 0),
+         -- BIL-13 (021622): a bought credit counts as returned only when the refund below gives it back
+         finished_at = now(), credits_returned = (p_outcome = 'not_sent' and credits > 0 and paid_from = 'plan'),
          output_cut = (p_outcome = 'ok' and coalesce(p_output_cut, false)),
          finish_token_sha256 = null
    where id = v_row.id;
@@ -1096,7 +1097,9 @@ begin
   -- the provider was never reached, or refused before answering: the credits go back to the row's own month
   -- BIL-13 (021622): a bought credit goes back to the business's bought balance (once, never into a cleared one)
   if p_outcome = 'not_sent' and v_row.paid_from = 'bought' then
-    perform app.ai_credit_refund(p_org, v_row.id);
+    if app.ai_credit_refund(p_org, v_row.id) then
+      update public.ai_usage_log set credits_returned = true where id = v_row.id;
+    end if;
   elsif p_outcome = 'not_sent' and v_row.credits > 0 then
     update app.ai_usage_months
        set credits = greatest(credits - v_row.credits, 0)
@@ -1133,7 +1136,8 @@ begin
        for update skip locked
   ), done as (
     update public.ai_usage_log u
-       set outcome = 'expired', finished_at = now(), credits_returned = (u.credits > 0), finish_token_sha256 = null
+       set outcome = 'expired', finished_at = now(), credits_returned = (u.credits > 0 and u.paid_from = 'plan'),
+           finish_token_sha256 = null
       from picked p
      where u.id = p.id
     returning u.id, u.month, u.credits, u.by_automation, u.paid_from
@@ -1165,7 +1169,10 @@ begin
   end loop;
   -- then each bought credit to the bought balance (after the months: the lock order of public.ai_credit_take)
   for v_i in 1 .. coalesce(array_length(v_bought, 1), 0) loop
-    perform app.ai_credit_refund(p_org, v_bought[v_i]);
+    -- BIL-13: a bought row counts as returned only when the refund gave it back (never into a balance cleared after it)
+    if app.ai_credit_refund(p_org, v_bought[v_i]) then
+      update public.ai_usage_log set credits_returned = true where id = v_bought[v_i];
+    end if;
   end loop;
   return v_n;
 end;

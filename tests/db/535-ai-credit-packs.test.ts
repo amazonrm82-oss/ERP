@@ -160,6 +160,16 @@ describe("BIL-13: AI credit packs (021622)", () => {
     expect(await balance(org)).toBe(200);
     await asAdmin((q) => q("select app.billing_apply_paid(r) from app.billing_requests r where r.id = $1", [r.request_id]));
     expect(await balance(org)).toBe(200);
+    // review: the worker claiming the already-paid request again grants nothing more
+    await asAdmin((q) =>
+      q("update app.jobs set status = 'queued', lease_id = null, locked_until = null, next_run_at = now() where id = (select job_id from app.billing_requests where id = $1)", [r.request_id]),
+    );
+    const again = await claimCharge(r.request_id as string);
+    const second = await claim(again);
+    expect(second.mode === "charge").toBe(false);
+    expect(await balance(org)).toBe(200);
+    expect(await asAdmin((q) => count(q, "select 1 from app.billing_ai_grants where request_id = $1", [r.request_id]))).toBe(1);
+    expect(await asAdmin((q) => count(q, "select 1 from app.ai_credit_movements where organization_id = $1 and kind = 'purchase'", [org]))).toBe(1);
     expect(await asAdmin((q) => count(q, "select 1 from app.platform_log where action = 'ai.purchase' and organization_id = $1", [org]))).toBe(1);
     const listed = await packs(owner, org);
     expect(listed).toMatchObject({ balance: 200 });
@@ -196,13 +206,28 @@ describe("BIL-13: AI credit packs (021622)", () => {
       await q("select app.ai_usage_expire($1, 100)", [org]);
     });
     expect(await balance(org)).toBe(2);
-    // a cleared balance gets nothing back
+    const returned = (id: unknown) =>
+      asAdmin(async (q) => (await one<{ r: boolean }>(q, "select credits_returned as r from public.ai_usage_log where id = $1", [id])).r);
+    expect(await returned(a.usage_id)).toBe(true);
+    expect(await returned(b.usage_id)).toBe(true);
+    // review: a POSITIVE balance cleared after a charge gets nothing back, and the row says it was not returned
     const c = await take(member, org, light);
+    const d = await take(member, org, light);
+    expect(await balance(org)).toBe(0);
+    await grant(org, 4);
     await asAdmin((q) => q("select app.ai_credit_clear($1, 'test')", [org]));
     await asUser(member.id, (q) => q("select public.ai_usage_finish($1, $2, $3, 'not_sent')", [org, c.usage_id, c.finish_token]));
     expect(await balance(org)).toBe(0);
+    expect(await returned(c.usage_id)).toBe(false);
+    // and the same for an expired reservation of a charge made before the clear
+    await asAdmin(async (q) => {
+      await q("update public.ai_usage_log set created_at = now() - interval '1 hour' where id = $1", [d.usage_id]);
+      await q("select app.ai_usage_expire($1, 100)", [org]);
+    });
+    expect(await balance(org)).toBe(0);
+    expect(await returned(d.usage_id)).toBe(false);
     const summary = await asUser(owner.id, async (q) => (await one<{ r: Answer }>(q, "select public.ai_usage_summary($1) as r", [org])).r);
-    expect(summary).toMatchObject({ quota: 3, used: 3, bought_balance: 0, bought_used: 0 });
+    expect(summary).toMatchObject({ quota: 3, used: 3, bought_balance: 0, bought_used: 2 });
     // the automations' cap is still 20% of the plan's quota
     expect(summary.automation_cap).toBe(0);
   });
