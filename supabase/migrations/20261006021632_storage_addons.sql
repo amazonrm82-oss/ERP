@@ -1,5 +1,5 @@
 -- =============================================================================
--- 021629 BIL-13 (owner, backlog item 20א; answers (862) ג, (863) א, (864) א, (865) ב): storage add-ons on the subscription
+-- 021632 BIL-13 (owner, backlog item 20א; answers (862) ג, (863) א, (864) א, (865) ב): storage add-ons on the subscription
 -- =============================================================================
 -- Owner's decision: a monthly storage add-on that joins the subscription's renewal (billing.charge, never a one-off pack from
 -- a wallet), before VAT: +10 GB 19 ₪, +50 GB 59 ₪, +200 GB 149 ₪ a month; prices in a table the platform edits; hidden until
@@ -10,7 +10,7 @@
 -- (863) א an annual subscription pays 12 x the monthly price, prorated for the days left of the year when added in the middle.
 -- (864) א one size at a time; a larger size = a prorated charge on the difference; a smaller size = at the end of the period.
 -- (865) ב a price change reaches holders from a later renewal, with a notice to the owners 30 days before, with a way to remove.
--- This migration (with 021630) has never been applied anywhere: every table and column starts empty, so no backfill is needed
+-- This migration (with 021633) has never been applied anywhere: every table and column starts empty, so no backfill is needed
 -- (an existing row with a null paid_through simply does not count).
 --
 -- * Prices: app.storage_addon_prices (size in GB; the LIST price before VAT in whole agorot; on_sale) STARTS EMPTY. Only
@@ -65,7 +65,7 @@
 --   with VAT before choosing), public.billing_summary ('storage_addon') and public.billing_quote ('storage_addon_net').
 --   public.billing_claim, app.billing_apply_paid, app.billing_charge_end (test 396's pins), app.billing_description and
 --   public.platform_billing_requests are redefined from 021627 with only the storage add-on lines.
--- The checks on app.billing_requests are added NOT VALID here and validated in 021630.
+-- The checks on app.billing_requests are added NOT VALID here and validated in 021633.
 -- No statement starts with drop; nothing is deleted. Every statement is safe to run twice.
 
 -- ----------------------------------------------------------------------------
@@ -126,7 +126,7 @@ alter table app.storage_addons add column if not exists paid_monthly_agorot bigi
 alter table app.storage_addons add column if not exists paid_through date;
 alter table app.storage_addons add column if not exists stop_told_for date;
 alter table app.storage_addons add column if not exists stop_told_kind text;
--- review of e0e41819: a named check, added by a guarded block so a re-run adds it too (021629 was never applied anywhere; a
+-- review of e0e41819: a named check, added by a guarded block so a re-run adds it too (021632 was never applied anywhere; a
 -- belt-and-braces guard). The table is new and empty here, so no NOT VALID step is needed.
 do $$
 begin
@@ -162,7 +162,7 @@ create index if not exists billing_storage_grants_org_idx on app.billing_storage
 alter table app.billing_storage_grants enable row level security;
 revoke all on app.billing_storage_grants from public, anon, authenticated, service_role;
 
--- the billing request: a renewal's add-on, or a storage add-on charge (the checks NOT VALID here, validated in 021630)
+-- the billing request: a renewal's add-on, or a storage add-on charge (the checks NOT VALID here, validated in 021633)
 alter table app.billing_requests add column if not exists storage_addon_gb integer;
 alter table app.billing_requests add column if not exists storage_addon_agorot bigint;
 alter table app.billing_requests add column if not exists storage_addon_from_gb integer;
@@ -271,6 +271,10 @@ as $$
   select not app.storage_addon_renewal_of(p_org, p_through, true, false)
          and (app.storage_addon_renewal_of(p_org, p_through, null, false)
               or (app.storage_addon_running(p_org)
+                  -- review of 16c69c6e: only a subscription the renewal run would have queued (active, billed through a
+                  -- provider); a hand-billed or inactive subscription is not a lapse of Mexuz's making
+                  and exists (select 1 from public.subscriptions s
+                               where s.organization_id = p_org and s.status = 'active' and s.provider is not null)
                   and exists (select 1 from app.billing_accounts b
                                where b.organization_id = p_org and b.token_ciphertext is not null
                                  and app.billing_provider_usable(b.provider))))
@@ -1069,7 +1073,7 @@ begin
   select * into v_sub from public.subscriptions s where s.organization_id = p_org;
   select * into v_acc from app.billing_accounts a where a.organization_id = p_org;
   select * into v_can from app.billing_cancellations c where c.organization_id = p_org and c.ended_at is null;
-  -- BIL-13 (021629): the held storage add-on
+  -- BIL-13 (021632): the held storage add-on
   select * into v_add from app.storage_addons a where a.organization_id = p_org;
   v_today := app.billing_today(p_org);
   v_end := case when v_sub.current_period_end is not null then app.billing_day_of(p_org, v_sub.current_period_end) end;
@@ -1103,7 +1107,7 @@ begin
                          'set_at', v_acc.token_set_at) end,
     'next', case when v_acc.next_plan_key is not null or v_acc.next_seats is not null or v_acc.next_cycle is not null then
       jsonb_build_object('plan_key', v_acc.next_plan_key, 'seats', v_acc.next_seats, 'billing_cycle', v_acc.next_cycle) end,
-    -- BIL-13 (021629): the add-on in force, a scheduled change, and what the next renewal adds (0 on an uncapped plan)
+    -- BIL-13 (021632): the add-on in force, a scheduled change, and what the next renewal adds (0 on an uncapped plan)
     -- delta review 4: an add-on that ended unpaid; the next purchase does not carry it over
     'storage_addon_lapsed_gb', case when not app.storage_addon_in_force(p_org) then nullif(coalesce(v_add.gb, 0), 0) end,
     'storage_addon', case when app.storage_addon_effective_gb(p_org) > 0
@@ -1135,7 +1139,7 @@ revoke all on function public.billing_summary(uuid) from public, anon;
 grant execute on function public.billing_summary(uuid) to authenticated;
 
 
--- what a change would do and cost (owners and admins; nothing is written); BIL-13 (021629): 'storage_addon_net' is what the
+-- what a change would do and cost (owners and admins; nothing is written); BIL-13 (021632): 'storage_addon_net' is what the
 -- storage add-on adds to the next period of the quoted cycle (0 without one, or while the plan has no storage cap)
 create or replace function public.billing_quote(p_org uuid, p_plan text, p_cycle text, p_seats integer) returns jsonb
 language plpgsql stable security definer
@@ -1282,7 +1286,7 @@ begin
       v_rate := null;
     end;
     continue when v_net is null or v_rate is null;
-    -- BIL-13 (021629): the add-on in force in the renewed period (the scheduled size when its day came) joins the renewal at
+    -- BIL-13 (021632): the add-on in force in the renewed period (the scheduled size when its day came) joins the renewal at
     -- the price holders pay now ((865) ב) times the cycle's months, never while the plan has no storage cap. The subscription
     -- row is taken FOR UPDATE first (review 4: the lock app.billing_apply_paid takes for a zero total, so no share-to-update
     -- upgrade): public.billing_storage_addon_set takes it FOR UPDATE too, so an owner's change either lands before this read
@@ -1373,7 +1377,7 @@ begin
     if p_req.purpose = 'purchase' then
       update public.organizations o set status = 'active' where o.id = p_req.organization_id and o.status = 'trial';
     end if;
-    -- BIL-13 storage add-ons (021629): a purchase starts a new paid period after a lapse (or none): an add-on held from before
+    -- BIL-13 storage add-ons (021632): a purchase starts a new paid period after a lapse (or none): an add-on held from before
     -- was not paid through the gap and ends; it must be chosen again (review, medium)
     if p_req.purpose = 'purchase' then
       perform app.storage_addon_tell_stopped(p_req.organization_id, true);
@@ -1382,7 +1386,7 @@ begin
        where a.organization_id = p_req.organization_id
          and (a.gb is not null or a.next_gb is not null or a.paid_through is not null);
     end if;
-    -- BIL-13 storage add-ons (021629): a smaller size or a removal scheduled for this period's start takes its place
+    -- BIL-13 storage add-ons (021632): a smaller size or a removal scheduled for this period's start takes its place
     if p_req.purpose = 'renewal' then
       if p_req.storage_addon_gb is null then
         -- review of f720ff13: a renewal that did not bill the add-on ends it (a lapsed add-on never comes back free)
@@ -1433,7 +1437,7 @@ begin
         jsonb_build_object('amount_agorot', p_req.whatsapp_pack_agorot, 'balance_after', v_wa_balance, 'request_id', p_req.id));
     end if;
   elsif p_req.purpose = 'storage_addon' then
-    -- BIL-13 storage add-ons (021629): the paid size takes effect, once per request; a scheduled smaller size is dropped
+    -- BIL-13 storage add-ons (021632): the paid size takes effect, once per request; a scheduled smaller size is dropped
     insert into app.billing_storage_grants (request_id, organization_id, gb)
     values (p_req.id, p_req.organization_id, p_req.storage_addon_gb)
     on conflict (request_id) do nothing;
@@ -1462,7 +1466,7 @@ begin
   -- delta review LOW12: a charge opens a business closed because of payment; a zero total does so only for a plan whose two
   -- prices are 0 (a free plan), never a zero-cost seat change or a prorated zero on a paid plan. SMS-04: an SMS pack never
   -- opens a business (only a subscription payment does); nor does a WhatsApp wallet pack (WA-06), nor an AI pack (BIL-13)
-  -- nor a storage add-on (021629)
+  -- nor a storage add-on (021632)
   if p_req.purpose not in ('sms_pack', 'whatsapp_pack', 'ai_pack', 'storage_addon')
      and (coalesce(p_req.total_agorot, 0) > 0
           or exists (select 1 from public.plans p
@@ -1546,7 +1550,7 @@ begin
     when v_req.purpose = 'whatsapp_pack' and app.billing_whatsapp_pack_refusal(v_req.organization_id) is not null then 'billing:closed'
     -- BIL-13 (021627): an AI pack is charged only while the business may still buy one
     when v_req.purpose = 'ai_pack' and app.billing_ai_pack_refusal(v_req.organization_id) is not null then 'billing:closed'
-    -- BIL-13 storage add-ons (021629): charged only while the business may still choose a larger size, the period and the
+    -- BIL-13 storage add-ons (021632): charged only while the business may still choose a larger size, the period and the
     -- size in force are those the amount was computed from
     when v_req.purpose = 'storage_addon' and app.storage_addon_refusal(v_req.organization_id) is not null then 'billing:closed'
     when v_req.purpose = 'storage_addon' and (v_sub.current_period_end is null
@@ -1602,7 +1606,7 @@ begin
       perform app.billing_notice(p_req.organization_id, 'חבילת ה-SMS לא נרכשה',
         'בגלל תקלה אצלנו לא ביצענו את החיוב של ' || app.billing_amount_text(p_req.total_agorot) || ' על חבילת SMS. לא חויבתם. נסו שוב מאוחר יותר במסך החבילה.');
     elsif p_req.purpose = 'storage_addon' then
-      -- BIL-13 storage add-ons (021629): the add-on's own words (DRAFT)
+      -- BIL-13 storage add-ons (021632): the add-on's own words (DRAFT)
       perform app.billing_notice(p_req.organization_id, 'תוספת האחסון לא נוספה',
         'בגלל תקלה אצלנו לא ביצענו את החיוב של ' || app.billing_amount_text(p_req.total_agorot) || ' על תוספת אחסון. לא חויבתם, והמכסה לא השתנתה. נסו שוב מאוחר יותר במסך החבילה.');
     elsif p_req.purpose = 'ai_pack' then

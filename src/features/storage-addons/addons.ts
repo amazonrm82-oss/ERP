@@ -1,4 +1,4 @@
-// BIL-13 storage add-ons (backlog 20א, owner (862) ג, (863) א, (864) א, (865) ב; migration 021629): one storage add-on size at a
+// BIL-13 storage add-ons (backlog 20א, owner (862) ג, (863) א, (864) א, (865) ב; migration 021632): one storage add-on size at a
 // time, chosen by the owner on the plan screen. A first or larger size is charged at once for the days left of the paid period
 // (annual: 12 x the monthly price, prorated) and takes effect only once paid; a smaller size or a removal waits for the end of
 // the paid period, no refund. Renewals bill the size in force at the price holders pay (a rise reaches them 30 days after the

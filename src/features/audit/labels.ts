@@ -315,7 +315,7 @@ export const ACTION_LABELS: Record<string, string> = {
   billing_whatsapp_pack: "טעינת ארנק WhatsApp",
   // BIL-13 (owner (822) א): the owner bought an AI credit pack (the credits and the amount; never a card detail)
   billing_ai_pack: "רכישת חבילת קרדיטי AI",
-  // BIL-13 storage add-ons (021629): the owner chose, changed or removed a storage add-on (sizes and price only)
+  // BIL-13 storage add-ons (021632): the owner chose, changed or removed a storage add-on (sizes and price only)
   billing_storage_addon: "שינוי תוספת אחסון",
 };
 
