@@ -1045,6 +1045,26 @@ and build this CRM here instead. The old code is preserved on the branch
    audited `email_cancelled`; at its turn a scheduled email whose sender is no longer an active non-viewer is refused `sender_gone`).
    `public.record_email_queue` was last redefined in 021555. Test 501. The advisor's findings on the three app tables and on
    `email_tracking_of_person` and `record_email_cancel` are expected.
+   In use (USR-02 notification emails, owner 23 December 2026, answers (823) ב, (841) א, (842) א, (843) ב, (844) א, (848) א, (849) ב;
+   migration 021622 (applied by the lead and md5 checked 24 December 2026); an independent review and four delta reviews): OPS-04 job
+   kind `notify.email` (payload exactly `{notification_id, user_id}`; `app.job_kinds` and `app.job_payload_ok` last redefined there, pins
+   in tests 381, 387, 397). A person's own switch per kind and business, off by default, `public.digest_settings.notify_email_kinds`
+   (lead_new, mention, assigned; assigned only for a task). AFTER INSERT trigger `notifications_zz_notify_email` (`app.notify_email_queue`,
+   own exception block, 40P01/40001/55P03 re-raised) queues one job only while a worker asked for the kind, the notice is about a lead,
+   contact, company, deal or task, the person did not cause it, it is not a support session, the business is open, the person is an
+   active member with the switch on, a lead_new's lead is the recipient's own (844 א), and the caps (`app.notify_email_limits`: 10 a
+   person an hour, 50 a person in 24 hours, 500 a business in 24 hours; `app.notify_email_sends`, no grants) allow; during quiet hours
+   a mention or task waits for the window's end, a lead_new goes at once (843 ב). With the service key the worker calls only
+   `public.notify_email_compose()` (service_role, the live lease): re-checks the row, the notice still UNREAD (842 א), the open business,
+   the member and switch, the live record, a lead_new still the person's own, that the person still reads the record (PRM-03 scope;
+   deputies refused, the safe side) and a plain sign-in address; hands a quiet-hours job back uncounted; answers only `{to,
+   business_name, kind, record_type, record_name, link_path}` or `{refused}`. (849) ב: `record_name` is the record's name or the task's
+   title through `app.signup_business_name`, null when it holds a phone (`app.notify_email_has_phone` = `holdsPhone()`: after NFKC,
+   digits 0-9 and Arabic-Indic, letters A-Z, Latin with accents, Hebrew and Arabic break a run, everything else joins it, 7+ digits =
+   phone; shared fixture `notify-email-phones.json`) and while PRV-05 sensitive mode is on (judged at send time); never a phone, email,
+   note body or mention text. Fixed DRAFT text `notify-email-draft-1` (`src/features/notify-emails/email.ts`, 848 א), from "מקסוז"
+   `<RESEND_FROM>`, no reply-to, a link into the app only. `app.notify_email_sends.job_id` joined `app.job_reference_columns()` (last
+   redefined there). Pinned by md5 in test 284; test 532. The advisor's finding on `app.notify_email_sends` is expected.
    In use (CAP-13 Google Ads lead forms, owner 23 December 2026, answers (818) א, (832) א+ג, (833) א, (834) ב; migrations 021609 and
    021610 (validates the two checks), applied by the courier and md5 checked (31 functions) 23 December 2026, and 021611 (pasted by
    hand by the owner, md5 checked 23 December 2026: the purge); an independent review and two delta reviews): route `POST /api/google-ads/leads/<hook>`
@@ -4355,9 +4375,9 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   (`app.pdf_months.produced` of `app.automation_run_month`, what `app.pdf_take` counts: order and report PDFs) and
   `max_customer_emails_per_month` / `_per_day` (marketing email of `app.message_usage_days` in the business zone, as
   `public.job_message_may_send` counts it). Test 533.
-- Job retention (owner (845) א, (846) ב; migrations 021620 (applied and md5 checked 23 December 2026) and 021621 (to be pasted by
-  hand by the owner: the deletes); an independent review and a delta review): `app.run_old_rows_purge` (last redefined in 021620)
-  adds `app.run_jobs_purge` and `app.run_privacy_request_notice_days_purge` (no-ops until 021621 is pasted). Finished `app.jobs`
+- Job retention (owner (845) א, (846) ב; migrations 021620 (applied and md5 checked 23 December 2026) and 021621 (pasted by
+  hand by the owner, md5 checked 24 December 2026: the deletes); an independent review and a delta review): `app.run_old_rows_purge` (last redefined in 021620)
+  adds `app.run_jobs_purge` and `app.run_privacy_request_notice_days_purge` (they call 021621's deletes). Finished `app.jobs`
   (done|dead|refused; never queued, running or failed) are removed 25 months after `finished_at` for `message.send` and 30 days
   for every other kind, but only while no column of `app.job_reference_columns()` names them (every `*job_id*` column, the three FKs
   to `app.jobs`, and the hand-checked `app.whatsapp_balance_movements.ref_id`; test 534 compares the list with the catalogue plus
