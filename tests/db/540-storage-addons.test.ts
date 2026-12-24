@@ -696,14 +696,43 @@ describe("BIL-13: storage add-ons (021629)", () => {
     await asAdmin((q) => q("update public.subscriptions set cancel_at_period_end = true where organization_id = $1", [org]));
     expect(await billedGb()).toBe(0);
     await asAdmin((q) => q("select app.run_storage_addon_stop_notices()"));
-    expect(await told("%התוספת הסתיימה%")).toBe(1);
+    expect(await told("%אם הביטול יבוטל או שהעסק יחזור לפעול עד%")).toBe(1);
+    // the cancel is withdrawn: billed again, and the owners are told it is back (once)
     await asAdmin((q) => q("update public.subscriptions set cancel_at_period_end = false where organization_id = $1", [org]));
+    expect(await billedGb()).toBe(10);
+    await asAdmin((q) => q("select app.run_storage_addon_stop_notices()"));
+    await asAdmin((q) => q("select app.run_storage_addon_stop_notices()"));
+    expect(await asAdmin((q) => count(q, "select 1 from public.notifications where organization_id = $1 and title = 'תוספת האחסון חוזרת'", [org]))).toBe(1);
+    // read-only and waiting for deletion do not run normally either
+    await asAdmin((q) => q("update public.organizations set status = 'read_only' where id = $1", [org]));
+    expect(await billedGb()).toBe(0);
+    await asAdmin((q) => q("update public.organizations set status = 'active' where id = $1", [org]));
+    expect(await billedGb()).toBe(10);
+    await asAdmin((q) =>
+      q("insert into app.org_deletions (organization_id, requested_by, confirmed_at, scheduled_for) values ($1, $2, now(), now() + interval '30 days')", [org, owner.id]),
+    );
+    expect(await billedGb()).toBe(0);
+    await asAdmin((q) => q("update app.org_deletions set cancelled_at = now() where organization_id = $1", [org]));
     expect(await billedGb()).toBe(10);
     // a business staff suspended: not billed, and not told of price rises
     await asAdmin((q) => q("update public.organizations set status = 'suspended' where id = $1", [org]));
     expect(await billedGb()).toBe(0);
     expect(await holders()).toBe(before - 1);
     await asAdmin((q) => q("update public.organizations set status = 'active' where id = $1", [org]));
+    // a purchase after a "will be billed again" notice says it ended
+    await asAdmin((q) => q("update app.storage_addons set stop_told_for = null, stop_told_kind = null where organization_id = $1", [org]));
+    await asAdmin((q) => q("select app.run_storage_addon_stop_notices()"));
+    expect(await told("%תחויב שוב בחידוש הבא%")).toBe(1);
+    await asAdmin(async (q) => {
+      const row = await one<{ id: string }>(
+        q,
+        `insert into app.billing_requests (organization_id, kind, purpose, status, plan_key, billing_cycle, seats, period_start, period_end, net_agorot, vat_rate_bp, vat_agorot, total_agorot, provider, finished_at)
+         values ($1, 'charge', 'purchase', 'paid', $2, 'monthly', 3, app.billing_today($1), app.billing_today($1) + 30, 100, 1800, 18, 118, 'fake', now()) returning id`,
+        [org, plan.key],
+      );
+      await q("select app.billing_apply_paid(r) from app.billing_requests r where r.id = $1", [row.id]);
+    });
+    expect(await told("%התוספת הסתיימה%")).toBe(1);
   });
 
   it("review of 706a4cc3: a purchase inside the grace still tells the owners the add-on ended", async () => {

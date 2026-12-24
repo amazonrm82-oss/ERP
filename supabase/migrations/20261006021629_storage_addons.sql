@@ -114,6 +114,8 @@ create table if not exists app.storage_addons (
   paid_through    date,
   -- review of be4ae4af: the paid_through whose end of counting the owners were told of (once per paid period)
   stop_told_for   date,
+  -- review of 61e7f4f2: what they were told (cleared|ended|billable|chosen); a change of it is told again
+  stop_told_kind  text check (stop_told_kind is null or stop_told_kind in ('cleared', 'ended', 'billable', 'chosen')),
   updated_at      timestamptz not null default now(),
   constraint storage_addons_next_shape check ((next_gb is null) = (next_from is null)
                                               and (next_gb is null or next_gb < coalesce(gb, 0)))
@@ -124,6 +126,10 @@ revoke all on app.storage_addons from public, anon, authenticated, service_role;
 alter table app.storage_addons add column if not exists paid_monthly_agorot bigint;
 alter table app.storage_addons add column if not exists paid_through date;
 alter table app.storage_addons add column if not exists stop_told_for date;
+alter table app.storage_addons add column if not exists stop_told_kind text;
+-- review of 61e7f4f2: the hourly sweep reads only held add-ons
+create index if not exists storage_addons_held_idx on app.storage_addons (paid_through)
+  where paid_through is not null and (gb is not null or next_gb is not null);
 
 -- delta review 5: the businesses told of each announced rise, so a cancelled rise is told to the same businesses
 create table if not exists app.storage_addon_rise_notices (
@@ -297,8 +303,24 @@ as $$
 $$;
 revoke all on function app.storage_addon_held_gb(uuid) from public, anon, authenticated, service_role;
 
--- review of be4ae4af, 1: the active owners are told once (per paid period) when a held add-on stops counting, for any reason;
--- the wording says whether the next renewal bills it again (a lapse not of the customer's making) or it must be chosen again
+-- reviews of be4ae4af (1), 706a4cc3 and 61e7f4f2: what the owners should know about a held add-on that does not count:
+-- 'ended' (a cancel scheduled, or the business does not run normally), 'billable' (a lapse not of the customer's making: the
+-- next renewal bills it again) or 'chosen' (the customer's failed renewal: it must be chosen again). 'cleared' is told by
+-- app.billing_apply_paid when it clears the add-on.
+create or replace function app.storage_addon_stop_kind(p_org uuid) returns text
+language sql stable security definer
+set search_path = ''
+as $$
+  select case when not app.storage_addon_running(p_org) then 'ended'
+              when app.storage_addon_billable(p_org) then 'billable'
+              else 'chosen' end
+$$;
+revoke all on function app.storage_addon_stop_kind(uuid) from public, anon, authenticated, service_role;
+
+-- The active owners are told when a held add-on stops counting, and again whenever what they should know changes within the
+-- same paid period (kept as stop_told_for + stop_told_kind): ended -> billable says it is back; anything -> cleared says it
+-- ended. p_ended = app.billing_apply_paid's clear (the row is taken normally, after the locks apply_paid already holds: the
+-- same row its next statement updates, so no new lock order); the sweep skips a locked row and tries it next hour.
 create or replace function app.storage_addon_tell_stopped(p_org uuid, p_ended boolean default false) returns boolean
 language plpgsql volatile security definer
 set search_path = ''
@@ -306,30 +328,54 @@ as $$
 declare
   v_add app.storage_addons;
   v_gb integer;
+  v_kind text;
+  v_title text := 'תוספת האחסון לא נחשבת כרגע';
   v_body text;
+  v_until date;
 begin
-  select * into v_add from app.storage_addons a where a.organization_id = p_org for update skip locked;
-  -- p_ended (app.billing_apply_paid's clear, review of 706a4cc3 (2)): told even while it still counts, as ended
+  if coalesce(p_ended, false) then
+    select * into v_add from app.storage_addons a where a.organization_id = p_org for update;
+  else
+    select * into v_add from app.storage_addons a where a.organization_id = p_org for update skip locked;
+  end if;
   if v_add.organization_id is null or v_add.paid_through is null
-     or v_add.stop_told_for is not distinct from v_add.paid_through
      or (not coalesce(p_ended, false) and app.storage_addon_in_force(p_org)) then
     return false;
   end if;
-  v_gb := nullif(app.storage_addon_held_gb(p_org), 0);
-  update app.storage_addons a set stop_told_for = v_add.paid_through, updated_at = now() where a.organization_id = p_org;
-  if v_gb is null then
+  v_kind := case when coalesce(p_ended, false) then 'cleared' else app.storage_addon_stop_kind(p_org) end;
+  if v_add.stop_told_for is not distinct from v_add.paid_through and v_add.stop_told_kind is not distinct from v_kind then
     return false;
   end if;
-  -- the wording by state: ended (cleared, a cancel scheduled, or a business that does not run normally), billed again (a lapse
-  -- not of the customer's making), or chosen again (the customer's failed renewal)
-  v_body := 'תוספת האחסון של ' || v_gb || ' GB לא נכללת יותר במכסת האחסון. הקבצים לא נמחקו. '
-            || case when coalesce(p_ended, false) or not app.storage_addon_running(p_org)
-                    then 'התוספת הסתיימה. אפשר לבחור אותה שוב במסך החבילה כשהמנוי פעיל.'
-                    when app.storage_addon_billable(p_org)
-                    then 'בגלל תקלה אצלנו בחידוש המנוי, היא תחויב שוב בחידוש הבא ותחזור להיחשב.'
-                    else 'החידוש לא עבר, ולכן היא לא תחויב בחידוש הבא. כדי להחזיר אותה, בחרו אותה שוב במסך החבילה.' end;
+  v_gb := nullif(app.storage_addon_held_gb(p_org), 0);
+  if v_gb is null then
+    update app.storage_addons a set stop_told_for = v_add.paid_through, stop_told_kind = v_kind, updated_at = now()
+     where a.organization_id = p_org;
+    return false;
+  end if;
+  -- the last day a withdrawn cancel or a reopened business can still bring it back (a lapse not of the customer's making)
+  v_until := case when not app.storage_addon_renewal_of(p_org, v_add.paid_through, true, false)
+                       and app.billing_today(p_org) < v_add.paid_through + app.storage_addon_billed_days()
+                  then v_add.paid_through + app.storage_addon_billed_days() - 1 end;
+  v_body := 'תוספת האחסון של ' || v_gb || ' GB ';
+  if v_kind = 'billable' and v_add.stop_told_for is not distinct from v_add.paid_through
+     and v_add.stop_told_kind in ('ended', 'chosen') then
+    v_title := 'תוספת האחסון חוזרת';
+    v_body := v_body || 'חוזרת: היא תחויב בחידוש הבא של המנוי ותחזור להיחשב במכסת האחסון.';
+  else
+    v_body := v_body || 'לא נכללת יותר במכסת האחסון. הקבצים לא נמחקו. ' || case v_kind
+      when 'cleared' then 'התוספת הסתיימה. אפשר לבחור אותה שוב במסך החבילה כשהמנוי פעיל.'
+      when 'ended' then 'היא לא תחויב כל עוד המנוי מתוכנן להתבטל או שהעסק אינו פעיל.'
+                        || case when v_until is not null
+                                then ' אם הביטול יבוטל או שהעסק יחזור לפעול עד ' || to_char(v_until, 'DD/MM/YYYY')
+                                     || ', היא תחויב בחידוש הבא ותחזור להיחשב.'
+                                else ' כדי להחזיר אותה, בחרו אותה שוב במסך החבילה כשהמנוי פעיל.' end
+      when 'billable' then 'בגלל תקלה אצלנו בחידוש המנוי, היא תחויב שוב בחידוש הבא ותחזור להיחשב.'
+      else 'החידוש לא עבר, ולכן היא לא תחויב בחידוש הבא. כדי להחזיר אותה, בחרו אותה שוב במסך החבילה.' end;
+  end if;
+  update app.storage_addons a set stop_told_for = v_add.paid_through, stop_told_kind = v_kind, updated_at = now()
+   where a.organization_id = p_org;
   insert into public.notifications (organization_id, user_id, type, title, body, entity_type, entity_id)
-  select m.organization_id, m.user_id, 'system', 'תוספת האחסון לא נחשבת כרגע', v_body, 'subscription', m.organization_id
+  select m.organization_id, m.user_id, 'system', v_title, v_body, 'subscription', m.organization_id
     from public.memberships m
    where m.organization_id = p_org and m.status = 'active' and m.role = 'owner';
   return true;
@@ -347,10 +393,12 @@ declare
 begin
   for v_org in
     select a.organization_id from app.storage_addons a
-     where a.paid_through is not null and a.stop_told_for is distinct from a.paid_through
-       and (a.gb is not null or a.next_gb is not null)
-       -- review of 706a4cc3 (3): only rows that stopped counting, so rows still counting never fill the window
+     where a.paid_through is not null and (a.gb is not null or a.next_gb is not null)
+       -- review of 706a4cc3 (3): only rows that stopped counting, so rows still counting never fill the window; and only
+       -- rows whose told state is not the current one (review of 61e7f4f2)
        and not app.storage_addon_in_force(a.organization_id)
+       and (a.stop_told_for is distinct from a.paid_through
+            or a.stop_told_kind is distinct from app.storage_addon_stop_kind(a.organization_id))
      order by a.paid_through
      limit greatest(coalesce(p_limit, 500), 1)
   loop
