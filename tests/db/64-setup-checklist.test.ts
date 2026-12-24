@@ -1376,6 +1376,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_accountant_access.sql",
       // BIL-01 redefines public.org_plan_usage() of _teams_quota.sql last (the PDF and customer email quotas)
       "_plan_usage_pdf_email.sql",
+      // owner (850) ב redefines app.payment_refunds_check() of _payment_link_refunds.sql last (the provider's mark)
+      "_payment_webhook_retention.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

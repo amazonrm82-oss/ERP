@@ -12,9 +12,11 @@ type U = { id: string; email: string };
  * Owner (826) ב (RVW-130 א): LNK-04's payment webhook events and LNK-07's ended refund requests are kept 7 years, then removed by
  * the pasted app.payment_webhook_events_purge_rows / app.payment_link_refund_requests_purge_rows through their no-op wrappers, run
  * from app.run_old_rows_purge (crm-old-rows-purge). Pending and unrecorded requests are never removed, nor a request whose refund
- * is still active (PAY-08's refund:provider_made guard reads it).
+ * is still active and carries no provider's mark (PAY-08's refund:provider_made guard reads the request for such an older refund).
+ * Owner (850)-(852) ב: a refund a payment link's request recorded carries public.payment_refunds.provider_made, so its request goes
+ * after 7 years too; SUB-06's and BIL-04's webhook events are kept 7 years; every table loses at most 1,000 rows a run.
  */
-describe("payment webhook events and refund requests are removed after 7 years (owner 826 ב)", () => {
+describe("payment webhook events and refund requests are removed after 7 years (owner 826 ב, 850-852 ב)", () => {
   let owner: U;
   let org: string;
   let other: string;
@@ -71,6 +73,42 @@ describe("payment webhook events and refund requests are removed after 7 years (
         )
       ).id,
     );
+  const rawEvent = (table: "billing_webhook_events" | "recurring_charge_webhook_events", age: string) =>
+    asAdmin(async (q) =>
+      (
+        await one<{ id: string }>(
+          q,
+          table === "billing_webhook_events"
+            ? "insert into app.billing_webhook_events (provider, event_id, status, received_at) values ('fake', $1, 'charge.succeeded', now() - $2::interval) returning event_id as id"
+            : "insert into app.recurring_charge_webhook_events (provider, event_id, type, created_at) values ('fake', $1, 'charge.succeeded', now() - $2::interval) returning event_id as id",
+          [`ev_${randomUUID()}`, age],
+        )
+      ).id,
+    );
+  const rawLeft = (table: "billing_webhook_events" | "recurring_charge_webhook_events", ids: string[]) =>
+    asAdmin(async (q) => (await q<{ id: string }>(`select event_id as id from app.${table} where event_id = any ($1::text[])`, [ids])).rows.map((r) => r.id).sort());
+  // the provider path's order (payment_link_refund_record / _close): the request moves to refunded, the refund is inserted, then named
+  const providerRefund = async (business: string, p: string) =>
+    asAdmin(async (q) => {
+      const req = (
+        await one<{ id: string }>(
+          q,
+          `insert into app.payment_link_refund_requests (organization_id, payment_id, idempotency_key, amount_agorot, provider, status, created_at, finished_at)
+           values ($1, $2, $3, 1000, 'fake', 'refunded', now() - interval '8 years', now() - interval '8 years') returning id`,
+          [business, p, randomUUID()],
+        )
+      ).id;
+      const refund = (
+        await one<{ id: string; made: boolean }>(
+          q,
+          "insert into public.payment_refunds (organization_id, payment_id, amount_agorot, refunded_on, method, reference) values ($1, $2, 1000, current_date + 1, 'credit', 'fake_r') returning id, provider_made as made",
+          [business, p],
+        )
+      );
+      await q("update app.payment_link_refund_requests set refund_id = $2 where id = $1", [req, refund.id]);
+      return { req, refund: refund.id, made: refund.made };
+    });
+  const made = (id: string) => asAdmin(async (q) => (await one<{ m: boolean }>(q, "select provider_made as m from public.payment_refunds where id = $1", [id])).m);
   const requestsLeft = (ids: string[]) =>
     asAdmin(async (q) => (await q<{ id: string }>("select id from app.payment_link_refund_requests where id = any ($1::uuid[])", [ids])).rows.map((r) => r.id).sort());
   const eventsLeft = (ids: string[]) =>
@@ -165,6 +203,77 @@ describe("payment webhook events and refund requests are removed after 7 years (
     expect(await requestsLeft([req])).toEqual([]);
   });
 
+  it("a refund the provider path recorded carries the mark; a person's refund never does, and nobody changes it", async () => {
+    const p = await payment(org);
+    const pr = await providerRefund(org, p);
+    expect(pr.made).toBe(true);
+    const p2 = await payment(org);
+    const manual = await refund(org, p2);
+    expect(await made(manual)).toBe(false);
+    // a person cannot write the column (no grant), and a server update keeps it
+    const e = await asUser(owner.id, (q) => q("update public.payment_refunds set provider_made = true where id = $1", [manual])).catch((err: { code?: string }) => err);
+    expect((e as { code?: string }).code).toBe("42501");
+    await asAdmin((q) => q("update public.payment_refunds set provider_made = false where id = $1", [pr.refund])).catch(() => undefined);
+    expect(await made(pr.refund)).toBe(true);
+    // a person's insert naming the column is refused (insert grant has no such column)
+    const c = await asUser(owner.id, async (q) =>
+      (await one<{ id: string }>(q, "select contact_id as id from public.payments where id = $1", [p2])).id,
+    );
+    expect(c).toBeTruthy();
+    const ins = await asUser(owner.id, (q) =>
+      q("insert into public.payment_refunds (organization_id, payment_id, amount_agorot, refunded_on, method, provider_made) values ($1, $2, 10, current_date + 1, 'cash', true)", [org, p2]),
+    ).catch((err: { code?: string }) => err);
+    expect((ins as { code?: string }).code).toBe("42501");
+  });
+
+  it("a request whose refund carries the mark goes after 7 years, and the refund still cannot be cancelled by hand", async () => {
+    const p = await payment(org);
+    const pr = await providerRefund(org, p);
+    await asAdmin((q) => q("select app.run_payment_link_refund_requests_purge()"));
+    expect(await requestsLeft([pr.req])).toEqual([]);
+    const e = await asUser(owner.id, (q) => q("update public.payment_refunds set status = 'cancelled', cancel_reason = 'טעות' where id = $1", [pr.refund])).catch(
+      (err: { hint?: string }) => err,
+    );
+    expect((e as { hint?: string }).hint).toBe("refund:provider_made");
+    // a person's own refund with no request is still cancelled as before
+    const p2 = await payment(org);
+    const manual = await refund(org, p2);
+    await asUser(owner.id, (q) => q("update public.payment_refunds set status = 'cancelled', cancel_reason = 'טעות' where id = $1", [manual]));
+  });
+
+  it("recurring-charge and billing webhook events are kept 7 years (no longer 12 months)", async () => {
+    const recOld = await rawEvent("recurring_charge_webhook_events", "7 years 1 day");
+    const recYear = await rawEvent("recurring_charge_webhook_events", "13 months");
+    const recNew = await rawEvent("recurring_charge_webhook_events", "6 years 11 months");
+    const billOld = await rawEvent("billing_webhook_events", "7 years 1 day");
+    const billNew = await rawEvent("billing_webhook_events", "6 years 11 months");
+    await asAdmin((q) => q("select app.run_old_rows_purge()"));
+    expect(await rawLeft("recurring_charge_webhook_events", [recOld, recYear, recNew])).toEqual([recYear, recNew].sort());
+    expect(await rawLeft("billing_webhook_events", [billOld, billNew])).toEqual([billNew]);
+  });
+
+  it("each table loses at most 1,000 rows a run, whatever limit is asked", async () => {
+    await asAdmin((q) =>
+      q("insert into app.billing_webhook_events (provider, event_id, status, received_at) select 'fake', 'cap_' || g, 'x', now() - interval '8 years' - g * interval '1 second' from generate_series(1, 1005) g"),
+    );
+    const n = await asAdmin(async (q) => (await one<{ n: number }>(q, "select app.run_billing_webhook_events_purge() as n")).n);
+    expect(n).toBe(1000);
+    const asked = await asAdmin(async (q) => (await one<{ n: number }>(q, "select app.billing_webhook_events_purge_rows(5000) as n")).n);
+    expect(asked).toBe(5);
+    // the cap holds inside every pasted function
+    const caps = await asAdmin(async (q) =>
+      (
+        await q<{ proname: string }>(
+          `select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+            where n.nspname = 'app' and p.proname in ('payment_webhook_events_purge_rows', 'billing_webhook_events_purge_rows',
+                  'recurring_charge_webhook_events_purge_rows', 'payment_link_refund_requests_purge_rows')
+              and p.prosrc like '%least(greatest(coalesce(p_limit, 0), 0), 1000)%' order by 1`,
+        )
+      ).rows.map((r) => r.proname),
+    );
+    expect(caps).toHaveLength(4);
+  });
+
   it("the functions are executable by no client role, the service key included, and the indexes exist", async () => {
     const rows = await asAdmin(async (q) =>
       (
@@ -173,26 +282,32 @@ describe("payment webhook events and refund requests are removed after 7 years (
                    or has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('public', p.oid, 'execute')) as granted
              from pg_proc p join pg_namespace n on n.oid = p.pronamespace
             where n.nspname = 'app' and p.proname in ('run_payment_webhook_events_purge', 'payment_webhook_events_purge_rows',
-                  'run_payment_link_refund_requests_purge', 'payment_link_refund_requests_purge_rows', 'run_old_rows_purge')
+                  'run_payment_link_refund_requests_purge', 'payment_link_refund_requests_purge_rows', 'run_old_rows_purge',
+                  'run_billing_webhook_events_purge', 'billing_webhook_events_purge_rows',
+                  'run_recurring_charge_webhook_events_purge', 'recurring_charge_webhook_events_purge_rows')
             order by p.proname`,
         )
       ).rows,
     );
     expect(rows).toEqual([
+      { proname: "billing_webhook_events_purge_rows", granted: false },
       { proname: "payment_link_refund_requests_purge_rows", granted: false },
       { proname: "payment_webhook_events_purge_rows", granted: false },
+      { proname: "recurring_charge_webhook_events_purge_rows", granted: false },
+      { proname: "run_billing_webhook_events_purge", granted: false },
       { proname: "run_old_rows_purge", granted: false },
       { proname: "run_payment_link_refund_requests_purge", granted: false },
       { proname: "run_payment_webhook_events_purge", granted: false },
+      { proname: "run_recurring_charge_webhook_events_purge", granted: false },
     ]);
     const idx = await asAdmin(async (q) =>
       (
         await one<{ n: number }>(
           q,
-          "select count(*)::int as n from pg_indexes where schemaname = 'app' and indexname in ('payment_webhook_events_received_idx', 'payment_link_refund_requests_ended_idx')",
+          "select count(*)::int as n from pg_indexes where schemaname = 'app' and indexname in ('payment_webhook_events_received_idx', 'payment_link_refund_requests_ended_idx', 'billing_webhook_events_received_idx', 'recurring_charge_webhook_events_created_idx')",
         )
       ).n,
     );
-    expect(idx).toBe(2);
+    expect(idx).toBe(4);
   });
 });

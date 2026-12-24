@@ -575,6 +575,8 @@ const RERUN = [
   migrationFile("_accountant_access.sql"),
   // BIL-01: public.org_plan_usage last (the PDF and customer email quotas)
   migrationFile("_plan_usage_pdf_email.sql"),
+  // owner (850) ב: app.payment_refunds_check last (the provider's mark)
+  migrationFile("_payment_webhook_retention.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

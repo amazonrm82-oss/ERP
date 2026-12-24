@@ -3395,6 +3395,8 @@ export type PaymentRefundRow = {
   cancelled_at: string | null;
   cancelled_by: string | null;
   payment_status_before: string | null;
+  // owner (850) ב: server only; true when a payment link's refund request recorded it (migration payment_webhook_retention)
+  provider_made: boolean;
   created_by: string | null;
   updated_by: string | null;
   created_at: string;
