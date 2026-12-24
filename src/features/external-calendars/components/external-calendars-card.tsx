@@ -15,10 +15,12 @@ import { EXTERNAL_CALENDAR_MAX, pullCodeText, type ExternalCalendarView } from "
 
 type Props = {
   orgId: string;
-  calendars: (ExternalCalendarView & { lastOkText: string | null })[];
+  calendars: (ExternalCalendarView & { lastOkText: string | null; staleText: string | null })[];
   // a provider secrets key is set (the address is kept encrypted, INT-02); without one nothing can be added
   ready: boolean;
   canWrite: boolean;
+  // owner (873) ב: a viewer adds no calendar; their calendars are not read and do not count (they may still remove them)
+  viewer: boolean;
 };
 
 /**
@@ -26,7 +28,7 @@ type Props = {
  * every 30 minutes, 365 days ahead; only the busy time counts (booking pages and conflict warnings), the event names are
  * shown only to the person, and nothing is ever written back.
  */
-export function ExternalCalendarsCard({ orgId, calendars, ready, canWrite }: Props) {
+export function ExternalCalendarsCard({ orgId, calendars, ready, canWrite, viewer }: Props) {
   const [state, formAction] = useActionState<FormState, FormData>(addExternalCalendarAction.bind(null, orgId), null);
   const formRef = useRef<HTMLFormElement>(null);
   const [rowError, setRowError] = useState<string | null>(null);
@@ -63,7 +65,8 @@ export function ExternalCalendarsCard({ orgId, calendars, ready, canWrite }: Pro
                   <p className="flex flex-wrap items-center gap-2">
                     <span className="break-words font-medium">{calendar.label}</span>
                     {calendar.active ? null : <Badge>כבוי</Badge>}
-                    {calendar.active && problem && calendar.failCount > 0 ? <Badge tone="warning">לא מתעדכן</Badge> : null}
+                    {calendar.active && calendar.staleText ? <Badge tone="warning">לא נספר</Badge> : null}
+                    {calendar.active && !calendar.staleText && problem && calendar.failCount > 0 ? <Badge tone="warning">לא מתעדכן</Badge> : null}
                   </p>
                   <p className="text-sm text-ink-soft" dir="ltr">
                     {calendar.host}
@@ -72,13 +75,21 @@ export function ExternalCalendarsCard({ orgId, calendars, ready, canWrite }: Pro
                     {calendar.lastOkText ? `עודכן לאחרונה ${calendar.lastOkText}, ${calendar.eventCount} אירועים` : "עוד לא נקרא. היומן ייקרא בתוך חצי שעה."}
                     {calendar.truncated ? " (נשמרו 2,000 הראשונים)" : ""}
                   </p>
+                  {calendar.unreadEvents > 0 ? (
+                    <p className="text-sm text-ink-soft">אירועים שלא נקראו: {calendar.unreadEvents} (לא הצלחנו לקבוע את אזור הזמן שלהם).</p>
+                  ) : null}
+                  {calendar.active && calendar.staleText ? (
+                    <p className="text-sm text-warning">לא נקרא מאז {calendar.staleText}. הזמנים התפוסים של היומן לא נספרים עד הקריאה המוצלחת הבאה.</p>
+                  ) : null}
                   {calendar.active && problem && calendar.failCount > 0 ? <p className="text-sm text-warning">הקריאה האחרונה נכשלה: {problem}.</p> : null}
                 </div>
-                {canWrite ? (
+                {canWrite || viewer ? (
                   <div className="flex flex-wrap gap-2">
-                    <Button size="sm" variant="secondary" disabled={pending} onClick={() => toggle(calendar)}>
-                      {calendar.active ? "כיבוי" : "הפעלה"}
-                    </Button>
+                    {canWrite ? (
+                      <Button size="sm" variant="secondary" disabled={pending} onClick={() => toggle(calendar)}>
+                        {calendar.active ? "כיבוי" : "הפעלה"}
+                      </Button>
+                    ) : null}
                     <ConfirmButton
                       title={`להסיר את היומן "${calendar.label}"?`}
                       description="הקישור השמור והזמנים התפוסים שלו יימחקו מהמערכת."
@@ -96,7 +107,9 @@ export function ExternalCalendarsCard({ orgId, calendars, ready, canWrite }: Pro
       ) : null}
       <FormError message={rowError} />
 
-      {!canWrite ? null : !ready ? (
+      {viewer ? (
+        <p className="text-sm text-ink-soft">בתפקיד צפייה אי אפשר לחבר יומנים חיצוניים, ויומנים שכבר חוברו לא נקראים ולא נספרים.</p>
+      ) : !canWrite ? null : !ready ? (
         <p className="text-sm text-ink-soft">חיבור יומנים חיצוניים עוד לא הופעל במערכת.</p>
       ) : full ? (
         <p className="text-sm text-ink-soft">חיברתם {EXTERNAL_CALENDAR_MAX} יומנים, המספר המרבי. כדי להוסיף יומן אחר, הסירו אחד.</p>

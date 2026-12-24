@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { fetchIcsWith, ICS_MAX_BYTES, type GetTarget } from "@/features/external-calendars/fetch";
 import { cleanSummary, parseIcs } from "@/features/external-calendars/ics";
-import { PULL_CODE_TEXT } from "@/features/external-calendars/model";
+import { PULL_CODE_TEXT, staleSince } from "@/features/external-calendars/model";
 import { createCalendarPullHandler, parseCalendarClaim, parseInTurn, type CalendarRecordInput } from "@/features/external-calendars/pull-handler";
 import { normalizeIcsUrl } from "@/features/external-calendars/url";
 import { JOB_KINDS, type ClaimedJob } from "@/features/jobs/registry";
@@ -148,7 +148,7 @@ describe("GAP-07: the ICS reader", () => {
     const started = Date.now();
     const r = parseIcs(junk, { now: NOW, zone: "Not/AZone" });
     expect(Date.now() - started).toBeLessThan(3000);
-    expect(r).toEqual({ ok: true, events: [], truncated: false });
+    expect(r).toEqual({ ok: true, events: [], truncated: false, unread: 0 });
   });
 
   // review of e7018bad: a rule that never yields (31 February) used to walk thousands of steps per event; every
@@ -167,7 +167,7 @@ describe("GAP-07: the ICS reader", () => {
     const started = Date.now();
     const r = parseIcs(text, { now: NOW, zone: "Asia/Jerusalem" });
     expect(Date.now() - started).toBeLessThan(2000);
-    expect(r).toEqual({ ok: true, events: [], truncated: true });
+    expect(r).toEqual({ ok: true, events: [], truncated: true, unread: 0 });
   });
 
   it("the monthly and yearly variants end within 2 s too", () => {
@@ -260,6 +260,163 @@ describe("GAP-07: the ICS reader", () => {
   });
 });
 
+// Owner (876) ב: first the file's own VTIMEZONE, then the business zone; an event whose zone the file defines but cannot be
+// worked out is skipped and counted
+describe("GAP-07 (876) ב: the file's VTIMEZONE", () => {
+  // Outlook writes a custom zone like this, with a name no zone database knows
+  const israelVtz = (tzid: string) =>
+    [
+      "BEGIN:VTIMEZONE",
+      `TZID:${tzid}`,
+      "BEGIN:STANDARD",
+      "DTSTART:16010101T020000",
+      "TZOFFSETFROM:+0300",
+      "TZOFFSETTO:+0200",
+      "RRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=10",
+      "END:STANDARD",
+      "BEGIN:DAYLIGHT",
+      "DTSTART:16010101T020000",
+      "TZOFFSETFROM:+0200",
+      "TZOFFSETTO:+0300",
+      "RRULE:FREQ=YEARLY;BYMONTH=3;BYMONTHDAY=23,24,25,26,27,28,29;BYDAY=FR",
+      "END:DAYLIGHT",
+      "END:VTIMEZONE",
+    ].join("\r\n");
+
+  it("a known Windows name stays on the zone database, whatever the file says", () => {
+    const r = parse(
+      [israelVtz("Jerusalem Standard Time"), ev(["UID:a", "DTSTART;TZID=Jerusalem Standard Time:20270114T090000", "DTEND;TZID=Jerusalem Standard Time:20270114T100000"])].join("\r\n"),
+      "UTC",
+    );
+    expect(r.events).toEqual([{ s: "2027-01-14T07:00:00Z", e: "2027-01-14T08:00:00Z", a: false, t: null }]);
+    expect(r.unread).toBe(0);
+  });
+
+  it("an unknown name is read by its VTIMEZONE, across both clock changes (business zone UTC, so the fallback would be wrong)", () => {
+    const tz = "Customized Time Zone";
+    const r = parse(
+      [
+        israelVtz(tz),
+        // winter (+2), the Friday before the last Sunday of March 2027 = 26 March: summer (+3) from 02:00
+        ev(["UID:w", `DTSTART;TZID=${tz}:20270114T090000`, `DTEND;TZID=${tz}:20270114T100000`]),
+        ev(["UID:s", `DTSTART;TZID=${tz}:20270326T090000`, `DTEND;TZID=${tz}:20270326T100000`]),
+        ev(["UID:b", `DTSTART;TZID=${tz}:20270325T090000`, `DTEND;TZID=${tz}:20270325T100000`]),
+        // the last Sunday of October 2027 = 31 October: back to +2 at 02:00
+        ev(["UID:o", `DTSTART;TZID=${tz}:20271030T090000`, `DTEND;TZID=${tz}:20271030T100000`]),
+        ev(["UID:n", `DTSTART;TZID=${tz}:20271031T090000`, `DTEND;TZID=${tz}:20271031T100000`]),
+        // a weekly rule in that zone keeps its local time over the change
+        ev(["UID:r", `DTSTART;TZID=${tz}:20270319T080000`, "DURATION:PT1H", "RRULE:FREQ=WEEKLY;COUNT=2", `EXDATE;TZID=${tz}:20270101T080000`]),
+      ].join("\r\n"),
+      "UTC",
+    );
+    expect(r.events.map((e) => e.s)).toEqual([
+      "2027-01-14T07:00:00Z",
+      "2027-03-19T06:00:00Z",
+      "2027-03-25T07:00:00Z",
+      "2027-03-26T05:00:00Z",
+      "2027-03-26T06:00:00Z",
+      "2027-10-30T06:00:00Z",
+      "2027-10-31T07:00:00Z",
+    ]);
+    expect(r.unread).toBe(0);
+  });
+
+  it("a fixed offset without rules, and RDATE onsets", () => {
+    const r = parse(
+      [
+        "BEGIN:VTIMEZONE",
+        "TZID:My Office",
+        "BEGIN:STANDARD",
+        "DTSTART:19700101T000000",
+        "TZOFFSETFROM:+0530",
+        "TZOFFSETTO:+0530",
+        "RDATE:20271001T000000",
+        "END:STANDARD",
+        "BEGIN:DAYLIGHT",
+        "DTSTART:20270601T000000",
+        "TZOFFSETFROM:+0530",
+        "TZOFFSETTO:+0630",
+        "END:DAYLIGHT",
+        "END:VTIMEZONE",
+        ev(["UID:a", "DTSTART;TZID=My Office:20270114T090000", "DTEND;TZID=My Office:20270114T100000"]),
+        ev(["UID:b", "DTSTART;TZID=My Office:20270602T090000", "DTEND;TZID=My Office:20270602T100000"]),
+        ev(["UID:c", "DTSTART;TZID=My Office:20271005T090000", "DTEND;TZID=My Office:20271005T100000"]),
+      ].join("\r\n"),
+      "UTC",
+    );
+    expect(r.events.map((e) => e.s)).toEqual(["2027-01-14T03:30:00Z", "2027-06-02T02:30:00Z", "2027-10-05T03:30:00Z"]);
+  });
+
+  it("BYMONTHDAY with BYDAY narrows the weekday (a Friday the 13th rule), in events as in zone rules", () => {
+    const r = parse(ev(["UID:f13", "DTSTART:20270101T090000Z", "DURATION:PT1H", "RRULE:FREQ=MONTHLY;BYDAY=FR;BYMONTHDAY=13;COUNT=2"]));
+    // the only Friday the 13th inside the window is 13 August 2027 (the second one, October 2028, is past it)
+    expect(r.events.map((e) => e.s)).toEqual(["2027-08-13T09:00:00Z"]);
+  });
+
+  it("a TZID the file does not define is read in the business zone; one it defines but cannot be worked out is skipped and counted", () => {
+    const broken = ["BEGIN:VTIMEZONE", "TZID:Broken Zone", "BEGIN:STANDARD", "DTSTART:16010101T020000", "TZOFFSETTO:+0200", "END:STANDARD", "END:VTIMEZONE"].join("\r\n");
+    const unsupported = [
+      "BEGIN:VTIMEZONE",
+      "TZID:Odd Zone",
+      "BEGIN:STANDARD",
+      "DTSTART:16010101T020000",
+      "TZOFFSETFROM:+0300",
+      "TZOFFSETTO:+0200",
+      "RRULE:FREQ=MONTHLY;BYDAY=-1SU",
+      "END:STANDARD",
+      "END:VTIMEZONE",
+    ].join("\r\n");
+    const r = parse(
+      [
+        broken,
+        unsupported,
+        ev(["UID:a", "DTSTART;TZID=Nowhere Standard Time:20270114T090000", "DTEND;TZID=Nowhere Standard Time:20270114T100000"]),
+        ev(["UID:b", "DTSTART;TZID=Broken Zone:20270115T090000", "DTEND;TZID=Broken Zone:20270115T100000"]),
+        ev(["UID:c", "DTSTART;TZID=Odd Zone:20270116T090000", "DTEND;TZID=Odd Zone:20270116T100000"]),
+        ev(["UID:d", "DTSTART:20270117T090000Z", "DTEND;TZID=Broken Zone:20270117T100000"]),
+        ev(["UID:e", "DTSTART:20270118T090000Z", "DTEND:20270118T100000Z", "RRULE:FREQ=DAILY;COUNT=3", "EXDATE;TZID=Broken Zone:20270119T110000"]),
+      ].join("\r\n"),
+    );
+    // only the undefined TZID survives, in the business zone (Israel, +2)
+    expect(r.events).toEqual([{ s: "2027-01-14T07:00:00Z", e: "2027-01-14T08:00:00Z", a: false, t: null }]);
+    expect(r.unread).toBe(4);
+  });
+
+  it("a hostile VTIMEZONE (many observances, wide rules, many RDATEs) on many events stays under the budget", () => {
+    const observances = Array.from({ length: 20 }, (_, i) =>
+      [
+        i % 2 ? "BEGIN:DAYLIGHT" : "BEGIN:STANDARD",
+        "DTSTART:16010101T020000",
+        `TZOFFSETFROM:+0${i % 9}00`,
+        `TZOFFSETTO:+0${(i + 1) % 9}00`,
+        "RRULE:FREQ=YEARLY;BYMONTH=1,2,3,4,5,6,7,8,9,10,11,12;BYDAY=SU,MO,TU,WE,TH,FR,SA,1SU,2MO,3TU,-1WE,-2TH",
+        `RDATE:${Array.from({ length: 100 }, (_, k) => `${1700 + k}0101T000000`).join(",")}`,
+        i % 2 ? "END:DAYLIGHT" : "END:STANDARD",
+      ].join("\r\n"),
+    ).join("\r\n");
+    const zones = Array.from({ length: 30 }, (_, z) => ["BEGIN:VTIMEZONE", `TZID:Hostile ${z}`, observances, "END:VTIMEZONE"].join("\r\n")).join("\r\n");
+    const events = Array.from({ length: 3000 }, (_, i) =>
+      ev([`UID:h${i}`, `DTSTART;TZID=Hostile ${i % 30}:${1700 + (i % 300)}0315T090000`, `DTEND;TZID=Hostile ${i % 30}:${1700 + (i % 300)}0315T100000`, "RRULE:FREQ=WEEKLY"]),
+    ).join("\r\n");
+    const text = cal([zones, events].join("\r\n"));
+    expect(text.length).toBeLessThan(ICS_MAX_BYTES);
+    const started = Date.now();
+    const r = parseIcs(text, { now: NOW, zone: "Asia/Jerusalem" });
+    expect(Date.now() - started).toBeLessThan(2500);
+    expect(r.ok && r.truncated).toBe(true);
+  });
+});
+
+describe("GAP-07 (874) ב: a calendar not read for 7 days", () => {
+  it("stops counting after 7 days without a good read (a never-read one counts from the day it was added)", () => {
+    const now = new Date("2027-01-10T08:00:00Z");
+    expect(staleSince({ active: true, lastOkAt: "2027-01-04T08:00:00Z", createdAt: "2026-01-01T00:00:00Z" }, now)).toBeNull();
+    expect(staleSince({ active: true, lastOkAt: "2027-01-03T07:59:00Z", createdAt: "2026-01-01T00:00:00Z" }, now)).toBe("2027-01-03T07:59:00Z");
+    expect(staleSince({ active: true, lastOkAt: null, createdAt: "2027-01-01T00:00:00Z" }, now)).toBe("2027-01-01T00:00:00Z");
+    expect(staleSince({ active: false, lastOkAt: null, createdAt: "2027-01-01T00:00:00Z" }, now)).toBeNull();
+  });
+});
+
 describe("GAP-07: the ICS address rule (API-04's)", () => {
   it("takes https and webcal links on a public host, port 443 or 8443", () => {
     expect(normalizeIcsUrl("webcal://calendar.google.com/calendar/ical/x%40gmail.com/private-abc/basic.ics")).toMatchObject({ ok: true, host: "calendar.google.com" });
@@ -330,7 +487,7 @@ describe("GAP-07: the calendar.pull handler", () => {
         now: () => NOW,
       });
     expect(await handler(async () => ({ ok: true, body: cal(ev(["UID:a", "DTSTART:20270112T090000Z", "DTEND:20270112T100000Z"])) }))(job)).toEqual({ status: "done" });
-    expect(records.pop()).toEqual({ outcome: "ok", events: [{ s: "2027-01-12T09:00:00Z", e: "2027-01-12T10:00:00Z", a: false, t: null }], truncated: false });
+    expect(records.pop()).toEqual({ outcome: "ok", events: [{ s: "2027-01-12T09:00:00Z", e: "2027-01-12T10:00:00Z", a: false, t: null }], truncated: false, unread: 0 });
     await handler(async () => ({ ok: false, code: "timeout" }))(job);
     expect(records.pop()).toEqual({ outcome: "failed", code: "timeout" });
     await handler(async () => ({ ok: true, body: "<html>" }))(job);

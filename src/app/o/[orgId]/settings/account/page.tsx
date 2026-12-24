@@ -12,6 +12,7 @@ import { getCalendarSettings } from "@/features/calendar-days/queries";
 import { CalendarFeedCard } from "@/features/calendar-feed/components/calendar-feed-card";
 import { getCalendarFeedStatus } from "@/features/calendar-feed/queries";
 import { ExternalCalendarsCard } from "@/features/external-calendars/components/external-calendars-card";
+import { staleSince } from "@/features/external-calendars/model";
 import { listMyExternalCalendars } from "@/features/external-calendars/queries";
 import { icsSecretsReady } from "@/features/external-calendars/secret-server";
 import { DigestSettingsForm } from "@/features/digest/components/digest-settings-form";
@@ -39,7 +40,7 @@ import { orgHasFeature } from "@/features/settings/queries";
 import { getOrgContext } from "@/features/shell/queries";
 import { MemberHoursSection } from "@/features/work-hours/components/member-hours-section";
 import { getDeputyOptions, getFixedOwnerForms, getMemberHours, getOrgHours } from "@/features/work-hours/queries";
-import { formatDateTime } from "@/lib/format";
+import { formatDate, formatDateTime } from "@/lib/format";
 import { paths } from "@/lib/paths";
 import { createClient } from "@/lib/supabase/server";
 
@@ -215,9 +216,14 @@ export default async function AccountPage({ params }: { params: Promise<{ orgId:
           <CardBody>
             <ExternalCalendarsCard
               orgId={orgId}
-              calendars={externalCalendars.map((calendar) => ({ ...calendar, lastOkText: calendar.lastOkAt ? formatDateTime(calendar.lastOkAt) : null }))}
+              calendars={externalCalendars.map((calendar) => {
+                // owner (874) ב: after 7 days without a good read the busy time stops counting; the card says since when
+                const stale = staleSince(calendar, new Date());
+                return { ...calendar, lastOkText: calendar.lastOkAt ? formatDateTime(calendar.lastOkAt) : null, staleText: stale ? formatDate(stale) : null };
+              })}
               ready={icsSecretsReady()}
               canWrite={canWrite}
+              viewer={role === "viewer"}
             />
           </CardBody>
         </Card>

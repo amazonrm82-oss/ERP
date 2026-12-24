@@ -11,7 +11,7 @@ export async function listMyExternalCalendars(orgId: string): Promise<ExternalCa
   const rows = must(
     await supabase
       .from("external_calendars")
-      .select("id, label, url_host, is_active, event_count, truncated, last_ok_at, last_pulled_at, last_error_code, fail_count")
+      .select("id, label, url_host, is_active, event_count, truncated, last_ok_at, last_pulled_at, last_error_code, fail_count, created_at, unread_events")
       .eq("organization_id", orgId)
       .order("created_at"),
     "external calendars",
@@ -27,5 +27,7 @@ export async function listMyExternalCalendars(orgId: string): Promise<ExternalCa
     lastPulledAt: r.last_pulled_at,
     errorCode: r.last_error_code,
     failCount: r.fail_count,
+    createdAt: r.created_at,
+    unreadEvents: r.unread_events,
   }));
 }

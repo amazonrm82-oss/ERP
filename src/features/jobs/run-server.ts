@@ -606,7 +606,10 @@ export async function runJobsRoute(request: Request): Promise<Response> {
               p_job: job.id,
               p_lease: job.lease,
               p_outcome: input.outcome,
-              ...(input.outcome === "ok" ? { p_events: input.events as unknown as Json, p_truncated: input.truncated } : { p_code: input.code }),
+              // (876) ב: the events with the count of those whose time zone could not be worked out
+              ...(input.outcome === "ok"
+                ? { p_events: { events: input.events, unread: input.unread } as unknown as Json, p_truncated: input.truncated }
+                : { p_code: input.code }),
             });
             if (error) throw new Error("record failed");
             return data;

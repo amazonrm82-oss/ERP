@@ -24,6 +24,21 @@ export function pullCodeText(code: string | null): string | null {
 
 export const EXTERNAL_CALENDAR_MAX = 3;
 
+/** Owner (874) ב: days without a good read after which a calendar's busy time stops counting (= app.external_calendar_stale_days()). */
+export const EXTERNAL_CALENDAR_STALE_DAYS = 7;
+
+/**
+ * The moment a calendar's busy time stopped counting for want of a good read: null while it counts (or is switched off).
+ * A never-read calendar counts from the day it was added.
+ */
+export function staleSince(calendar: { active: boolean; lastOkAt: string | null; createdAt: string }, now: Date): string | null {
+  if (!calendar.active) return null;
+  const since = calendar.lastOkAt ?? calendar.createdAt;
+  const ms = Date.parse(since);
+  if (!Number.isFinite(ms)) return null;
+  return now.getTime() - ms > EXTERNAL_CALENDAR_STALE_DAYS * 86_400_000 ? since : null;
+}
+
 export type ExternalCalendarView = {
   id: string;
   label: string;
@@ -35,4 +50,7 @@ export type ExternalCalendarView = {
   lastPulledAt: string | null;
   errorCode: string | null;
   failCount: number;
+  createdAt: string;
+  // (876) ב: events of the last good read skipped because their time zone could not be worked out
+  unreadEvents: number;
 };

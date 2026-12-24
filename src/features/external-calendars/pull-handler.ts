@@ -9,7 +9,8 @@ import type { FetchResult } from "./fetch";
 import { parseIcs, type BusyEvent } from "./ics";
 
 export type CalendarClaim = { calendarId: string; userId: string; timeZone: string; secret: string };
-export type CalendarRecordInput = { outcome: "ok"; events: BusyEvent[]; truncated: boolean } | { outcome: "failed"; code: string };
+// unread (owner (876) ב): events skipped because their time zone could not be worked out
+export type CalendarRecordInput = { outcome: "ok"; events: BusyEvent[]; truncated: boolean; unread: number } | { outcome: "failed"; code: string };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const CODE = /^[a-z_]{1,40}$/;
@@ -92,6 +93,6 @@ export function createCalendarPullHandler(deps: {
       const code = parsed.code;
       return finish(() => deps.record(job, { outcome: "failed", code }));
     }
-    return finish(() => deps.record(job, { outcome: "ok", events: parsed.events, truncated: parsed.truncated }));
+    return finish(() => deps.record(job, { outcome: "ok", events: parsed.events, truncated: parsed.truncated, unread: parsed.unread }));
   };
 }

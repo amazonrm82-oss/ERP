@@ -590,6 +590,8 @@ const RERUN = [
   migrationFile("_report_builder_export_records.sql"),
   // GAP-07: app.job_kinds, app.job_payload_ok (calendar.pull) and app.booking_rep_slots (external busy time) last
   migrationFile("_external_calendars.sql"),
+  // GAP-07 answers (873)-(876): the external calendar functions of _external_calendars.sql last
+  migrationFile("_external_calendar_answers.sql"),
   // BIZ-06 completion: app.ai_action_credits() last (document_scan)
   migrationFile("_ai_document_scan.sql"),
 ];

@@ -621,6 +621,7 @@ const LIMIT_MESSAGES: Record<string, string> = {
   "external_calendar:max": "אפשר לחבר עד 3 יומנים חיצוניים. הסירו יומן כדי להוסיף אחר.",
   "external_calendar:invalid": "פרטי היומן אינם תקינים. בדקו את השם והקישור ונסו שוב.",
   "external_calendar:closed": "העסק לא מקבל שינויים כרגע, ולכן אי אפשר להוסיף יומן.",
+  "external_calendar:viewer": "בתפקיד צפייה אי אפשר לחבר יומנים חיצוניים.",
   "webhook:name": "השם צריך להיות באורך 1 עד 60 תווים, בלי תווים נסתרים. תקנו את השם ונסו שוב.",
   "webhook:url": "כתובות של רשת פנימית לא מתקבלות. הזינו כתובת https ציבורית, למשל https://example.com/hooks.",
   "webhook:events": "בחרו לפחות אירוע אחד שיישלח לכתובת.",

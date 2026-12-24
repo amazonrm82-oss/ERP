@@ -1602,6 +1602,9 @@ export type ExternalCalendarRow = {
   events: Json;
   event_count: number;
   truncated: boolean;
+  // 021632 (876) ב: events skipped because their time zone could not be worked out; (874) ב: the stale notice
+  unread_events: number;
+  stale_notified_at: string | null;
 };
 
 // API-04: an outgoing webhook of the business (migration outgoing_webhooks); its secret is ciphertext in app.webhook_secrets only.
