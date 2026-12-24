@@ -5,7 +5,7 @@ import { buttonClasses } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Select, TextField } from "@/components/ui/field";
 import { PageHeader } from "@/components/ui/page-header";
-import { setUnitPriceAction, setWhatsAppPacksAction, setWhatsAppPriceAction } from "@/features/platform/actions";
+import { setAiPackPriceAction, setUnitPriceAction, setWhatsAppPacksAction, setWhatsAppPriceAction } from "@/features/platform/actions";
 import { PlatformForm } from "@/features/platform/components/platform-form";
 import { agorotToShekelText, costText, monthLabel, monthParam, previousMonth, quantityText, rowCostText, UNIT_LABELS } from "@/features/platform/costs";
 import { canDo } from "@/features/platform/labels";
@@ -16,6 +16,7 @@ import { firstParam } from "@/lib/search";
 import { marginText } from "@/features/whatsapp-wallet/platform";
 import { getPlatformWhatsAppPrices } from "@/features/whatsapp-wallet/queries";
 import { WHATSAPP_CATEGORY_LABELS } from "@/features/whatsapp-wallet/wallet";
+import { getPlatformAiPacks } from "@/features/ai-packs/queries";
 
 export const metadata: Metadata = { title: "עלויות" };
 
@@ -38,10 +39,11 @@ export default async function AdminCostsPage({ searchParams }: Props) {
   const params = await searchParams;
   const month = monthParam(firstParam(params.month), current);
   const page = Math.max(1, Math.min(10_000, Number(firstParam(params.page)) || 1));
-  const [prices, costs, waPrices] = await Promise.all([
+  const [prices, costs, waPrices, aiPacks] = await Promise.all([
     getUnitPrices(),
     getOrgCosts(month, { offset: (page - 1) * COSTS_PAGE_SIZE }),
     getPlatformWhatsAppPrices(),
+    getPlatformAiPacks(),
   ]);
   const pages = costs ? Math.max(1, Math.ceil(costs.total / COSTS_PAGE_SIZE)) : 1;
   const pageHref = (p: number) => `${paths.adminCosts}?month=${month}&page=${p}`;
@@ -226,6 +228,37 @@ export default async function AdminCostsPage({ searchParams }: Props) {
                       <p className="text-md">{waPrices.packs.length === 0 ? "לא נקבעו" : waPrices.packs.map((a) => formatMoney(a)).join(", ")}</p>
                     )}
                   </div>
+                </>
+              )}
+            </CardBody>
+          </Card>
+
+          {/* BIL-13 (owner (822) א): AI credit packs; the table starts empty and a size without a price is not on sale */}
+          <Card aria-labelledby="ai-packs">
+            <CardHeader id="ai-packs" title="חבילות קרדיטי AI" />
+            <CardBody className="space-y-4">
+              {aiPacks === null ? (
+                <p className="text-md">לא הצלחנו לקרוא את החבילות.</p>
+              ) : (
+                <>
+                  <p className="text-sm text-ink-soft">מחיר לפני מע״מ. חבילה בלי מחיר לא מוצגת לעסקים ולא נמכרת. עד 5 חבילות למכירה.</p>
+                  {aiPacks.length === 0 ? (
+                    <p className="text-sm text-ink-soft">לא נקבעו חבילות.</p>
+                  ) : (
+                    <ul className="text-sm">
+                      {aiPacks.map((p) => (
+                        <li key={p.credits}>{`${formatNumber(p.credits)} קרדיטים: ${p.priceAgorot === null ? "לא נמכרת" : formatMoney(p.priceAgorot)}`}</li>
+                      ))}
+                    </ul>
+                  )}
+                  {canEdit ? (
+                    <PlatformForm action={setAiPackPriceAction} submitLabel="שמירה">
+                      <TextField label="מספר קרדיטים" name="credits" inputMode="numeric" dir="ltr" required />
+                      <TextField label="מחיר בשקלים, לפני מע״מ" name="price" inputMode="numeric" dir="ltr" hint="ריק: החבילה לא נמכרת" />
+                    </PlatformForm>
+                  ) : (
+                    <p className="text-sm text-ink-soft">רק בעל הפלטפורמה קובע מחירים.</p>
+                  )}
                 </>
               )}
             </CardBody>

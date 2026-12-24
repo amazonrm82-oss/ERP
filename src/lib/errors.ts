@@ -266,6 +266,10 @@ const LIMIT_MESSAGES: Record<string, string> = {
   // WA-06 (owner (751) א): loading the WhatsApp wallet
   "billing:whatsapp_pack": "הסכום הזה לא נמכר לטעינת ארנק ה-WhatsApp. בחרו אחד מהסכומים שבמסך.",
   "billing:whatsapp_pack_closed": "אפשר לטעון את ארנק ה-WhatsApp רק כשהעסק פעיל. שלמו קודם על המנוי במסך החבילה, ואז נסו שוב.",
+  // BIL-13 (owner (822) א): buying an AI credit pack
+  "billing:ai_pack": "חבילת הקרדיטים הזו לא נמכרת. בחרו אחת מהחבילות שבמסך.",
+  "billing:ai_pack_closed": "אפשר לרכוש קרדיטי AI רק כשהעסק פעיל. שלמו קודם על המנוי במסך החבילה, ואז נסו שוב.",
+  "billing:ai_unlimited": "בחבילה הנוכחית אין מגבלה על קרדיטי AI, ולכן אין צורך לרכוש עוד. רעננו את הדף כדי לראות את המצב העדכני.",
   "billing:cancel_unpaid": "אפשר לבטל רק מנוי שתקופה ששולמה עדיין רצה בו.",
   "billing:cancel_ended": "התקופה ששולמה כבר הסתיימה, ולכן אי אפשר לחזור מהביטול. כדי להמשיך לעבוד, בחרו חבילה ושלמו עליה במסך החבילה.",
   "billing:closed_request": "החיוב הזה כבר נסגר, או שאינו ממתין לבדיקה. רעננו את הדף.",
@@ -956,6 +960,11 @@ const LIMIT_MESSAGES: Record<string, string> = {
   "whatsapp_price:category": "סוג ההודעה אינו מוכר. רעננו את הדף ונסו שוב.",
   "whatsapp_price:value": "המחיר אינו תקין. כתבו מספר בשקלים, עד ארבע ספרות אחרי הנקודה באגורות, או השאירו ריק.",
   "whatsapp_packs:value": "אפשר לקבוע עד 5 סכומים, כל אחד בין 1 ל-100,000 ש\"ח.",
+  // BIL-13 (owner (822) א): the platform owner's AI credit pack prices
+  "ai_pack:size": "גודל החבילה אינו תקין. כתבו מספר קרדיטים בין 10 ל-1,000,000.",
+  "ai_pack:price": "המחיר אינו תקין. כתבו מחיר שלם בשקלים, בין 1 ל-100,000, או השאירו ריק.",
+  "ai_pack:max": "אפשר עד 10 גדלים, ועד 5 מהם למכירה. נקו מחיר של גודל אחר ונסו שוב.",
+  "ai_credit_balance:movement": "יתרת הקרדיטים משתנה רק דרך רכישה או שימוש. רעננו את הדף ונסו שוב.",
   "record_sms:rate": "שלחתם הרבה הודעות SMS בשעה האחרונה. אפשר לשלוח עד 30 בשעה. נסו שוב מאוחר יותר.",
   // SGN-02 (migration signature_documents)
   "signature_document:template": "התבנית כבר לא פעילה, או שהיא לסוג רשומה אחר. רעננו את הדף ובחרו תבנית.",

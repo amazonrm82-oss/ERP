@@ -1399,6 +1399,8 @@ export type AiUsageLogRow = {
   finished_at: string | null;
   // AUT-14: an automation's AI step (no user; counted in the automations' own cap)
   by_automation: boolean;
+  // BIL-13 (021622): where the action was paid from
+  paid_from: string;
 };
 
 export type OrgPrivacySettingsRow = {
@@ -6707,6 +6709,12 @@ export type Database = {
       whatsapp_balance_summary: { Args: { p_org: string }; Returns: Json };
       billing_whatsapp_pack_quote: { Args: { p_org: string; p_amount: number }; Returns: Json };
       billing_whatsapp_pack_begin: { Args: { p_org: string; p_key: string; p_amount: number; p_shown_total: number }; Returns: Json };
+      platform_set_ai_pack_price: { Args: { p_credits: number; p_price: number | null }; Returns: undefined };
+      platform_ai_pack_prices: { Args: Record<string, never>; Returns: Json };
+      platform_ai_credit_balance: { Args: { p_org: string }; Returns: Json };
+      billing_ai_packs: { Args: { p_org: string }; Returns: Json };
+      billing_ai_pack_quote: { Args: { p_org: string; p_credits: number }; Returns: Json };
+      billing_ai_pack_begin: { Args: { p_org: string; p_key: string; p_credits: number; p_shown_total: number }; Returns: Json };
       platform_unit_prices: { Args: Record<string, never>; Returns: Json };
       // OPS-11: product usage counts per period and capability, totals and a page of businesses (ids only); logged
       platform_product_usage: {

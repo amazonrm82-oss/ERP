@@ -16,6 +16,7 @@ import { createClient } from "@/lib/supabase/server";
 
 import { isUnitKey, parseShekelPrice } from "./costs";
 import { isWhatsAppCategory, parsePackAmounts } from "@/features/whatsapp-wallet/platform";
+import { parseAiPackCredits, parseAiPackPrice } from "@/features/ai-packs/packs";
 import { IDENTITY_CHECKS } from "./labels";
 import { parsePlanJson } from "./plan-json";
 import { collapseSpaces, firstNoticeDay, normalizeWebsite, SUBPROCESSORS_CACHE_TAG } from "./subprocessors";
@@ -168,6 +169,20 @@ export async function setWhatsAppPacksAction(_prev: FormState, formData: FormDat
   if (error) return fail(platformError(error), { values: formValues(formData) });
   revalidatePath(paths.adminCosts);
   return { ok: true, message: amounts.length === 0 ? "נשמר. אין עכשיו סכומי טעינה למכירה." : "נשמר." };
+}
+
+/** BIL-13 (owner (822) א): the platform owner sets one AI credit pack's price in whole shekels (empty = off sale; logged). */
+export async function setAiPackPriceAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  const supabase = await client();
+  if (!supabase) return fail(SESSION_EXPIRED);
+  const credits = parseAiPackCredits(text(formData, "credits"));
+  if (credits === null) return fail("כתבו מספר קרדיטים שלם, בין 10 ל-1,000,000.", { values: formValues(formData) });
+  const price = parseAiPackPrice(text(formData, "price"));
+  if (price === undefined) return fail("כתבו מחיר שלם בשקלים, בין 1 ל-100,000, או השאירו ריק כדי להוריד מהמכירה.", { values: formValues(formData) });
+  const { error } = await supabase.rpc("platform_set_ai_pack_price", { p_credits: credits, p_price: price });
+  if (error) return fail(platformError(error), { values: formValues(formData) });
+  revalidatePath(paths.adminCosts);
+  return { ok: true, message: price === null ? "נשמר. החבילה הזו לא נמכרת עכשיו." : "נשמר." };
 }
 
 /**

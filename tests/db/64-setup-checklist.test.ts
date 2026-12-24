@@ -1376,6 +1376,10 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_accountant_access.sql",
       // BIL-01 redefines public.org_plan_usage() of _teams_quota.sql last (the PDF and customer email quotas)
       "_plan_usage_pdf_email.sql",
+      // BIL-13 redefines app.ai_usage_expire() / public.ai_usage_summary() of _ai_automation_step.sql last (bought AI credits),
+      // and validates its checks
+      "_ai_credit_packs.sql",
+      "_ai_credit_packs_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

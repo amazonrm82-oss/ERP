@@ -313,6 +313,8 @@ export const ACTION_LABELS: Record<string, string> = {
   billing_sms_pack: "רכישת חבילת SMS",
   // WA-06 (owner (751) א): the owner loaded the WhatsApp wallet (the amount; never a card detail)
   billing_whatsapp_pack: "טעינת ארנק WhatsApp",
+  // BIL-13 (owner (822) א): the owner bought an AI credit pack (the credits and the amount; never a card detail)
+  billing_ai_pack: "רכישת חבילת קרדיטי AI",
 };
 
 export const LOGIN_ACTION_LABELS: Record<string, string> = {
