@@ -244,19 +244,35 @@ describe("BIL-13: AI credit packs (021622)", () => {
     // the included credit is used up while bought credits remain: no 'stop' notice
     await take(member, org);
     expect(await titles(owner)).toEqual([]);
-    // 10 -> 8: above 20% (2); 8 -> 2: at 20%, one low notice
-    for (let i = 0; i < 8; i += 1) expect((await take(member, org)).paid_from).toBe("bought");
+    // delta review: the first action paid from bought credits marks the month (the 100% rule), still without a notice
+    const warned = () =>
+      asAdmin(async (q) => (await one<{ w: string | null }>(q, "select warned_100_at::text as w from app.ai_usage_months where organization_id = $1 and month = app.ai_month($1)", [org])).w);
+    await asAdmin((q) => q("update app.ai_usage_months set warned_100_at = null, warned_80_at = null where organization_id = $1", [org]));
+    expect((await take(member, org)).paid_from).toBe("bought");
+    expect(await warned()).not.toBeNull();
+    expect(await titles(owner)).toEqual([]);
+    // 10 -> 9 above; 9 -> 2: at 20% (2), one low notice
+    for (let i = 0; i < 7; i += 1) expect((await take(member, org)).paid_from).toBe("bought");
     expect(await titles(owner)).toEqual(["נשארו מעט קרדיטי AI שנרכשו"]);
     await take(member, org);
     expect(await titles(owner)).toEqual(["נשארו מעט קרדיטי AI שנרכשו"]);
     await take(member, org);
-    expect(await titles(owner)).toEqual(["נשארו מעט קרדיטי AI שנרכשו", "קרדיטי ה-AI שנרכשו נגמרו"]);
+    expect(await titles(owner)).toEqual(["נשארו מעט קרדיטי AI שנרכשו", "קרדיטי ה-AI של החודש נגמרו"]);
+    // delta review (857) ג: with the included credits used up, the 0 notice says AI has stopped, once
+    const stop = await asAdmin(async (q) =>
+      (await q<{ b: string }>("select body as b from public.notifications where organization_id = $1 and user_id = $2 and title = 'קרדיטי ה-AI של החודש נגמרו'", [org, owner.id])).rows,
+    );
+    expect(stop).toHaveLength(1);
+    expect(stop[0].b).toContain("נעצרות");
+    expect(stop[0].b).not.toContain("ממשיכות");
+    expect(await hint(take(member, org))).toBe("limit:ai_credits");
+    expect(await titles(owner)).toHaveLength(2);
     // owners only, never admins
     expect(await titles(admin)).toEqual([]);
     // a new load re-arms them
     await asAdmin((q) => q("select app.ai_credit_move($1, 'purchase', 5, null, null, null)", [org]));
     for (let i = 0; i < 5; i += 1) await take(member, org);
-    expect((await titles(owner)).slice(2)).toEqual(["נשארו מעט קרדיטי AI שנרכשו", "קרדיטי ה-AI שנרכשו נגמרו"]);
+    expect((await titles(owner)).slice(2)).toEqual(["נשארו מעט קרדיטי AI שנרכשו", "קרדיטי ה-AI של החודש נגמרו"]);
   });
 
   it("(857) ג: the monthly 'stop' notice goes when the included credits run out and no bought credit is left", async () => {

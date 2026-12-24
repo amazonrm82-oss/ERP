@@ -25,7 +25,9 @@
 -- * Notices (owner (856) ג, (857) ג): one `system` notice to active owners when a charge takes the bought balance to 20% of
 --   the last pack loaded or below, and one when it reaches 0, each once until the next load (app.ai_credit_notice, SMS-06 /
 --   WA-06's pattern). The monthly 100% notice ("actions stop") goes only when the plan's included credits are used up AND
---   the bought balance is 0; while bought credits remain it is marked sent but not sent. The 80% notice is unchanged.
+--   the bought balance is 0; while bought credits remain it is marked sent but not sent (also when an action is paid from
+--   bought credits). A charge happens only when the included credits no longer cover the action, so the 0 notice uses the
+--   stop wording. The 80% notice is unchanged.
 -- * Cleared (a final 'clear' movement to 0) when the business is marked deleted or becomes cancelled, except BIL-10's own
 --   closing step (the rule of app.organizations_whatsapp_balance_clear / RVW-139 for SMS): trigger
 --   organizations_ai_credit_clear. Suspended and read-only keep the balance (AI is refused there anyway: ai:read_only).
@@ -207,9 +209,11 @@ begin
     v_body := 'נשארו ' || p_balance || ' קרדיטי AI שנרכשו. כשהם והקרדיטים הכלולים בחבילה החודש נגמרים, פעולות ה-AI נעצרות. '
               || 'רכישת קרדיטים: "הגדרות > חבילה ושימוש".';
   elsif p_kind = 'zero' then
-    v_title := 'קרדיטי ה-AI שנרכשו נגמרו';
-    v_body := 'קרדיטי ה-AI שנרכשו נגמרו. פעולות ה-AI ממשיכות רק עם הקרדיטים הכלולים בחבילה, עד שהם נגמרים החודש. '
-              || 'רכישת קרדיטים: "הגדרות > חבילה ושימוש".';
+    -- delta review (857) ג: a charge happens only when the month's included credits no longer cover the action, so the
+    -- bought balance reaching 0 means AI has stopped: the monthly stop wording, once (the month is marked by the take)
+    v_title := 'קרדיטי ה-AI של החודש נגמרו';
+    v_body := 'נגמרו גם הקרדיטים הכלולים בחבילה החודש וגם הקרדיטים שנרכשו, ולכן פעולות ה-AI נעצרות עד תחילת החודש הבא, '
+              || 'עד רכישת קרדיטים או עד הגדלת החבילה: "הגדרות > חבילה ושימוש".';
   else
     return 0;
   end if;
@@ -1072,6 +1076,13 @@ begin
   returning id into v_id;
   if v_bought and not app.ai_credit_draw(p_org, v_id, v_credits) then
     raise exception 'the monthly AI credits are used up' using errcode = 'P0001', hint = 'limit:ai_credits';
+  end if;
+  -- delta review: an action paid from bought credits means the month's included credits no longer cover it; the month is
+  -- marked as warned (the 100% rule), and the stop notice goes from app.ai_credit_move only when the balance reaches 0 (857 ג).
+  -- The month row is already held, so the lock order stays month row then balance row.
+  if v_bought and v_row.warned_100_at is null then
+    update app.ai_usage_months set warned_100_at = now(), warned_80_at = coalesce(warned_80_at, now())
+     where organization_id = p_org and month = v_month;
   end if;
 
   -- the owners and admins hear once at 80% and once at 100% of the month's quota
