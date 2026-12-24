@@ -5331,6 +5331,17 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `max_custom_reports`, `dashboards` (50 a business), 20 widgets a dashboard; the spec checked on every person's write. `public.plans_public`
   (test 344's pin) was last redefined in 021411. Pages `/reports/custom`, `/reports/dashboards`. Not built: CSV export of a builder report,
   formula and roll-up fields in the builder, the quota on the plan page.
+  RPT-04 completions (migration 021624, applied by the lead and md5 checked 24 December 2026; an independent review):
+  `app.report_builder_field` (last redefined there, still invoker) offers FLD-12 formula and roll-up fields as numbers (sum, average,
+  median, number filter; never a group), read from the CURRENT stored value by a scalar subquery on `public.stored_formula_values` /
+  `stored_rollup_values` by the record's own subject column inside the invoker run, so those tables' select policies decide (a stale
+  value is empty; a roll-up reads empty for a viewer who does not see every record, with a note on screen, `computedNotes`); only
+  roll-ups of `app.computed_rollups(type)`, never autonumber. A saved report exports as CSV or Excel at
+  `/o/[org]/reports/custom/[id]/export` with the user's session; before any byte `public.custom_report_export_log(org, report, rows,
+  format)` (definer: member, `app.can_export`, plan key `custom_reports`, a report the caller reads by `custom_reports_select`'s rule
+  written out, keep in step; csv|xlsx) writes one `audit_log` entry `export` / `custom_reports`; no PDF. Test 536 (speed: 20,000 leads
+  under 1 s). Tests 64 and 88 end with `_report_builder_export_computed.sql`. The advisor's finding on `custom_report_export_log` is
+  expected.
 - Sensitive mode, view log, access log and privacy report (PRV-05, PRK-03, PRK-05, migrations 021412-021416, applied and md5 checked
   30 November 2026; 021413 pasted by hand by the owner, md5 checked 30 November 2026; owner answers 552-559; an independent review and two delta reviews;
   privacy, every plan): `org_privacy_settings.sensitive_mode` (server only) through `public.sensitive_mode_set` (owners/admins, turning on
