@@ -23,7 +23,7 @@ const REVIEWED_MD5: Record<string, string> = {
   // app.billing_sms_pack_refusal no longer holds; reviewed before merge (an independent review and two delta reviews;
   // md5 checked on hosted 25 November 2026). WA-06 (021492, owner (751) א): one more line, a WhatsApp wallet pack's charge
   // refused 'billing:closed' when app.billing_whatsapp_pack_refusal no longer holds; rechecked: nothing else changed;
-  // reviewed before merge (an independent review and two delta reviews, 15 December 2026). BIL-13 (021622, owner (822) א):
+  // reviewed before merge (an independent review and two delta reviews, 15 December 2026). BIL-13 (021627, owner (822) א):
   // one more line, an AI pack's charge refused 'billing:closed' when app.billing_ai_pack_refusal no longer
   // holds; rechecked: nothing else changed; needs its independent review before merge
   "public.billing_claim": "284640730deef0cb746de484ca473cde",
@@ -39,7 +39,7 @@ const REVIEWED_MD5: Record<string, string> = {
   // WA-06 (021492): a paid WhatsApp wallet pack loads once (app.billing_whatsapp_grants, app.whatsapp_balance_move
   // 'purchase') and never reopens the business; rechecked: the subscription branches, the invoice and the SMS pack branch are
   // unchanged; reviewed before merge (an independent review and two delta reviews, 15 December 2026)
-  // BIL-13 (021622): a paid AI pack loads its credits once (app.billing_ai_grants, app.ai_credit_move 'purchase') and never
+  // BIL-13 (021627): a paid AI pack loads its credits once (app.billing_ai_grants, app.ai_credit_move 'purchase') and never
   // reopens the business; rechecked: the subscription, SMS and WhatsApp branches and the invoice are unchanged; needs its
   // independent review before merge
   "app.billing_apply_paid": "c9b8cf9779db96d14a6c0aac2db45f8e",
@@ -48,7 +48,7 @@ const REVIEWED_MD5: Record<string, string> = {
   // independent review and two delta reviews; md5 checked on hosted 25 November 2026)
   // WA-06 (021492): three more branches in a wallet pack's own words beside the SMS pack's; the subscription branches are
   // unchanged; reviewed before merge (an independent review and two delta reviews, 15 December 2026)
-  // BIL-13 (021622): three more branches in an AI pack's own words beside the wallet's; the other branches are
+  // BIL-13 (021627): three more branches in an AI pack's own words beside the wallet's; the other branches are
   // unchanged; needs its independent review before merge
   "app.billing_charge_end": "df7ab968597efd46df274aacb11b2b99",
   "app.billing_close_for_payment": "ec659c363b054b4c0e1283ca01ec4e91",

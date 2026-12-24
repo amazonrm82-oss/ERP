@@ -216,6 +216,8 @@ const C_HANDLED = { formula: "handled", rollup: "handled", autonumber: "handled"
 const C_EXCLUDED = { formula: "excluded", rollup: "excluded", autonumber: "excluded" } as const;
 // a running number is a stored number: it behaves as one where only the stored value matters
 const C_NUMBER_ONLY = { formula: "excluded", rollup: "excluded", autonumber: "handled" } as const;
+// the report builder: the stored formula and roll-up values as numbers, never the running number
+const C_NUMBER_ONLY_STORED = { formula: "handled", rollup: "handled", autonumber: "excluded" } as const;
 
 const FLD12: Record<string, { decisions: Record<"formula" | "rollup" | "autonumber", TypeDecision>; note: string }> = {
   "sql:app.custom_value_ok": { decisions: C_HANDLED, note: "FLD-12: false for every value of the three, so conversion, set_field and defaults never write one" },
@@ -228,7 +230,7 @@ const FLD12: Record<string, { decisions: Record<"formula" | "rollup" | "autonumb
   "sql:app.date_trigger fields": { decisions: C_EXCLUDED, note: "FLD-12: date and datetime only" },
   "src/features/custom-fields/types.ts": { decisions: C_HANDLED, note: "FLD-12: labels; sortableField: a formula sorts by its stored value, a roll-up only for a reader who sees every record (owner (542) ב, (543) ב)" },
   "src/features/custom-fields/values.ts": { decisions: C_HANDLED, note: "FLD-12: never read from a form; shown through formatComputed" },
-  "src/features/report-builder/queries.ts": { decisions: C_EXCLUDED, note: "FLD-12: the builder reads custom_fields only; stored formula and roll-up values live elsewhere (RPT-04 follow-up)" },
+  "src/features/report-builder/queries.ts": { decisions: C_NUMBER_ONLY_STORED, note: "RPT-04 completion: a formula and a roll-up by their STORED value (stored_formula_values / stored_rollup_values under their own select policies, a roll-up empty for a viewer who does not see every record); never a group; a running number stays out (summing it means nothing)" },
   "src/features/lead-peek/queries.ts": { decisions: C_EXCLUDED, note: "FLD-12: the panel does not read formula and roll-up values; they belong on the full page" },
   "src/features/custom-fields/components/custom-field-inputs.tsx": { decisions: C_HANDLED, note: "FLD-12: left out of every form" },
   "src/features/custom-fields/components/custom-field-value.tsx": { decisions: C_HANDLED, note: "FLD-12: the formatted text" },

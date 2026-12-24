@@ -55,6 +55,8 @@ export type DigestSettingsRow = {
   stopped_by_link_at: string | null;
   // owner (817) ב: the person asked not to get customers' email replies by email in this business (false by default)
   email_reply_forward_off: boolean;
+  // USR-02 (owner (823) ב): the kinds the person gets by email in this business ('lead_new' | 'mention' | 'assigned'); [] = none
+  notify_email_kinds: string[];
   created_at: string;
   updated_at: string;
 };
@@ -3397,6 +3399,8 @@ export type PaymentRefundRow = {
   cancelled_at: string | null;
   cancelled_by: string | null;
   payment_status_before: string | null;
+  // owner (850) ב: server only; true when a payment link's refund request recorded it (migration payment_webhook_retention)
+  provider_made: boolean;
   created_by: string | null;
   updated_by: string | null;
   created_at: string;
@@ -4742,8 +4746,8 @@ export type Database = {
       // USR-11 / WAB-03: the person's own daily summary setting; no delete
       digest_settings: Table<
         DigestSettingsRow,
-        { organization_id: string; enabled?: boolean; send_at?: string; email_reply_forward_off?: boolean },
-        { enabled?: boolean; send_at?: string; email_reply_forward_off?: boolean }
+        { organization_id: string; enabled?: boolean; send_at?: string; email_reply_forward_off?: boolean; notify_email_kinds?: string[] },
+        { enabled?: boolean; send_at?: string; email_reply_forward_off?: boolean; notify_email_kinds?: string[] }
       >;
       companies: Table<CompanyRow, CompanyInsert>;
       contacts: Table<ContactRow, ContactInsert>;
@@ -5950,10 +5954,13 @@ export type Database = {
       signup_job_compose: { Args: { p_job: string; p_lease: string }; Returns: Json };
       // BIL-09 (owner (511) א): the email to the owners when a charge fails
       billing_notice_compose: { Args: { p_job: string; p_lease: string }; Returns: Json };
+      // USR-02 (owner (823) ב): the notification email's composer (service_role, the live lease only)
+      notify_email_compose: { Args: { p_job: string; p_lease: string }; Returns: Json };
       invitation_email_queue: { Args: { p_org: string; p_invitation: string }; Returns: Json };
       invitation_email_status: { Args: { p_org: string }; Returns: Json };
       // RPT-04 / RPT-06: security invoker, RLS decides
       custom_report_run: { Args: { p_org: string; p_spec: Json; p_filters?: Json }; Returns: Json };
+      custom_report_export_log: { Args: { p_org: string; p_report: string; p_rows: number; p_format?: string }; Returns: undefined };
       scheduled_report_create: {
         Args: { p_org: string; p_report: string; p_period: string | null; p_frequency: string; p_weekday: number | null; p_send_at: string; p_recipients: string[] };
         Returns: string;

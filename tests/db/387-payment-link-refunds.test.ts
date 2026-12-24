@@ -27,7 +27,8 @@ const REVIEWED_MD5: Record<string, string> = {
   // rechecked after the merge with main: every other kind unchanged
   // owner (783) א (_email_reply_to_ours.sql, was acbbbf23…): email.forward added, every other kind unchanged
   // CHN-03 (_accountant_access.sql, owner (829) ב, was 00b78123…): accountant.invite added, every other kind unchanged
-  "app.job_kinds": "9dffbd2d6e5487035027d2640ed43e35",
+  // USR-02, owner (823) ב (_notification_emails.sql, was 9dffbd2d…): notify.email added, every other kind unchanged
+  "app.job_kinds": "4be65e37dca6b0258990ae8b87ae1e61",
   // DOC-15 part 3 (_document_message_payload.sql, was 1ef8d4ac…): document_id added (a requested_document to a contact by email only, nothing else)
   // DOC-15 (owner (453) ב, was d3707195…): document_id also on an automatic SMS (channel sms without reply_to_user_id)
   // BIL-04 (_billing_job_kind.sql, was 68cb0bad…, settled at merge 23 November 2026): DOC-15's body plus the billing.charge branch only
@@ -48,11 +49,16 @@ const REVIEWED_MD5: Record<string, string> = {
   // owners (806) א, (807) ב (_email_forward_answers.sql, was 4120a62f…): 021548's body, the email.forward branch also takes
   // exactly {forward_id, user_id} (one of the two ids, never both); rechecked by a diff of the bodies
   // CHN-03 (_accountant_access.sql, owner (829) ב, was 6c514791…): 021559's body plus the accountant.invite branch, exactly {access_id, requested_by}
-  "app.job_payload_ok": "952548c67112053579123b52d272cc14",
+  // USR-02, owner (823) ב (_notification_emails.sql, was 952548c6…): 021616's body plus one branch, exactly
+  // {notification_id, user_id} for notify.email; rechecked by a diff of the bodies
+  "app.job_payload_ok": "8dc0387edbe072b99d00dedd06d66780",
   "app.payment_link_refund_notice": "cb4670d41f7dedfcdcb4228beb353a4c",
   "app.payment_link_refund_room": "017e752938c8f68846a8d376e2977175",
   // review of the LNK branch (2, 3): PAY-08's check, 021154's body plus the open provider requests and refund:provider_made
-  "app.payment_refunds_check": "dd6043767014a14e78a055876fa174f1",
+  // owner (850) ב (_payment_webhook_retention.sql, was dd604376…): 021317's body plus the provider's mark: set at insert when a refund
+  // request of the payment moved to refunded in this transaction for exactly this amount and names no refund yet, never changed
+  // on update, and refund:provider_made reads the mark or (rows made before) a request naming the refund. Needs a fresh review.
+  "app.payment_refunds_check": "b6e384c0dafa6b3eda9992499c32892f",
   // delta review (2): PAY-08's guard, 021154's body plus the open provider requests
   "app.payments_refund_guard": "6afd86d2b815707beed4abe9f9d2afbb", // lead, 18 November 2026: allocation cap judged against active refunds only (second delta review)
   // RVW-134 (_refund_begin_key_owner.sql, was f8465be1…): the three key-ownership checks use `is distinct from` (a request

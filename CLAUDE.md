@@ -1045,6 +1045,37 @@ and build this CRM here instead. The old code is preserved on the branch
    audited `email_cancelled`; at its turn a scheduled email whose sender is no longer an active non-viewer is refused `sender_gone`).
    `public.record_email_queue` was last redefined in 021555. Test 501. The advisor's findings on the three app tables and on
    `email_tracking_of_person` and `record_email_cancel` are expected.
+   In use (USR-02 notification emails, owner 23 December 2026, answers (823) ב, (841) א, (842) א, (843) ב, (844) א, (848) א, (849) ב;
+   migration 021622 (applied by the lead and md5 checked 24 December 2026); an independent review and four delta reviews): OPS-04 job
+   kind `notify.email` (payload exactly `{notification_id, user_id}`; `app.job_kinds` and `app.job_payload_ok` last redefined there, pins
+   in tests 381, 387, 397). A person's own switch per kind and business, off by default, `public.digest_settings.notify_email_kinds`
+   (lead_new, mention, assigned; assigned only for a task). AFTER INSERT trigger `notifications_zz_notify_email` (`app.notify_email_queue`,
+   own exception block, 40P01/40001/55P03 re-raised) queues one job only while a worker asked for the kind, the notice is about a lead,
+   contact, company, deal or task, the person did not cause it, it is not a support session, the business is open, the person is an
+   active member with the switch on, a lead_new's lead is the recipient's own (844 א), and the caps (`app.notify_email_limits`: 10 a
+   person an hour, 50 a person in 24 hours, 500 a business in 24 hours; `app.notify_email_sends`, no grants) allow; during quiet hours
+   a mention or task waits for the window's end, a lead_new goes at once (843 ב). With the service key the worker calls only
+   `public.notify_email_compose()` (service_role, the live lease): re-checks the row, the notice still UNREAD (842 א), the open business,
+   the member and switch, the live record, a lead_new still the person's own, that the person still reads the record (PRM-03 scope;
+   deputies refused, the safe side) and a plain sign-in address; hands a quiet-hours job back uncounted; answers only `{to,
+   business_name, kind, record_type, record_name, link_path}` or `{refused}`. (849) ב: `record_name` is the record's name or the task's
+   title through `app.signup_business_name`, null when it holds a phone (`app.notify_email_has_phone` = `holdsPhone()`: after NFKC,
+   digits 0-9 and Arabic-Indic, letters A-Z, Latin with accents, Hebrew and Arabic break a run, everything else joins it, 7+ digits =
+   phone; shared fixture `notify-email-phones.json`) and while PRV-05 sensitive mode is on (judged at send time); never a phone, email,
+   note body or mention text. Fixed DRAFT text `notify-email-draft-1` (`src/features/notify-emails/email.ts`, 848 א), from "מקסוז"
+   `<RESEND_FROM>`, no reply-to, a link into the app only. `app.notify_email_sends.job_id` joined `app.job_reference_columns()` (last
+   redefined there). Pinned by md5 in test 284; test 532. The advisor's finding on `app.notify_email_sends` is expected.
+   CAP-13 webhook custom fields (owner (819) ב, (837) א, (838) ב, (839) א, (840) א; migration 021623, applied by the courier and md5
+   checked 24 December 2026; an independent review and four delta reviews): an incoming lead webhook (forms of kind `webhook`) also takes
+   the business's lead custom fields by `cf:<key>`, by a bare key only when unique among the type's active fields ignoring case (838 ב),
+   or by exact label, through `app.intake_webhook_custom` / `app.intake_webhook_value` (the `app.custom_value_ok` rules, the form
+   rules of `FORM_EXCLUDED_TYPES`; duration, status and rich text never, 840 א). A field that is sensitive, switched off or of a
+   never-taken type (`app.intake_webhook_takes`) is never filled: a name matching it exactly, or by `app.intake_webhook_fold`
+   (NFKC, lower case, every Unicode letter and digit kept; follows the database's Unicode ctype, a plain C ctype folds non-ASCII to
+   empty, the safe side) lists the name only, never the value (837 א); a switched-off allowed field blocks only when no active field
+   takes the name; a second check on the chosen field refuses a sensitive or never-taken one. Technical names (IP, browser, form id,
+   date) are dropped quietly (839 א); anything else unknown or invalid goes to the inquiry's note "שדות שלא נקלטו". The helpers have
+   no grants. Test 535 (the second check proven alone). Accepted (review): a switched-off sensitive field is guarded by the fold only.
    In use (CAP-13 Google Ads lead forms, owner 23 December 2026, answers (818) א, (832) א+ג, (833) א, (834) ב; migrations 021609 and
    021610 (validates the two checks), applied by the courier and md5 checked (31 functions) 23 December 2026, and 021611 (pasted by
    hand by the owner, md5 checked 23 December 2026: the purge); an independent review and two delta reviews): route `POST /api/google-ads/leads/<hook>`
@@ -3032,7 +3063,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   over `app.lead_distribution_pick` (CAP-09/HEB-08 eligibility unchanged; weighted = stride passes in `app.lead_rotation_passes` /
   `app.lead_rotation_clock`; load = unanswered open leads, `app.member_open_load`). `leads.preferred_locale` and
   `forms.locale_choice` (column grants; conversion copies to an empty contact). An automation round robin with a team now puts that
-  team on the lead (deliberate). `public.intake_submit` was last redefined in 021093 (BIZ-03 QR source; keep its `app.emit_form_submitted` calls) and `public.intake_form` in
+  team on the lead (deliberate). `public.intake_submit` was last redefined in 021623 (CAP-13 webhook custom fields, on 021093's body; keep its `app.emit_form_submitted` calls) and `public.intake_form` in
   020935 (`app.run_automation_actions` in 021060); `app.check_lead_responses` and `app.next_lead_turn` in 019600; `app.default_team` in 019630.
 - Requested product on the public form (LEAD-04 / CAP-08, migration 020830; owner 14 and 25 October 2026): `forms.product_choice` asks
   "במה אתם מתעניינים?" (shown only with the `products` flag); `forms.product_ids` (1..100) and `product_category_ids` (1..50, a top
@@ -4355,9 +4386,9 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   (`app.pdf_months.produced` of `app.automation_run_month`, what `app.pdf_take` counts: order and report PDFs) and
   `max_customer_emails_per_month` / `_per_day` (marketing email of `app.message_usage_days` in the business zone, as
   `public.job_message_may_send` counts it). Test 533.
-- Job retention (owner (845) א, (846) ב; migrations 021620 (applied and md5 checked 23 December 2026) and 021621 (to be pasted by
-  hand by the owner: the deletes); an independent review and a delta review): `app.run_old_rows_purge` (last redefined in 021620)
-  adds `app.run_jobs_purge` and `app.run_privacy_request_notice_days_purge` (no-ops until 021621 is pasted). Finished `app.jobs`
+- Job retention (owner (845) א, (846) ב; migrations 021620 (applied and md5 checked 23 December 2026) and 021621 (pasted by
+  hand by the owner, md5 checked 24 December 2026: the deletes); an independent review and a delta review): `app.run_old_rows_purge` (last redefined in 021620)
+  adds `app.run_jobs_purge` and `app.run_privacy_request_notice_days_purge` (they call 021621's deletes). Finished `app.jobs`
   (done|dead|refused; never queued, running or failed) are removed 25 months after `finished_at` for `message.send` and 30 days
   for every other kind, but only while no column of `app.job_reference_columns()` names them (every `*job_id*` column, the three FKs
   to `app.jobs`, and the hand-checked `app.whatsapp_balance_movements.ref_id`; test 534 compares the list with the catalogue plus
@@ -4367,6 +4398,23 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   provider stays as long as its `public.messages` row, so the 25 months apply in practice to refused or cancelled ones. Job ids in
   jsonb logs are history only. `app.privacy_request_notice_days` rows go 13 months after their day. Partial indexes on the reference
   columns. The advisor's finding on `app.jobs_purge_cursors` is expected.
+- Payment event retention (completions item 23; owner (826) ב, (850) ב, (851) ב, (852) ב, RVW-130 א; migrations 021625 (applied by the
+  lead and md5 checked 24 December 2026) and 021626 (to be pasted by hand by the owner: the deletes); an independent review): every
+  payment webhook event (LNK-04 `app.payment_webhook_events` and BIL-04 `app.billing_webhook_events` by `received_at`, SUB-06
+  `app.recurring_charge_webhook_events` by `created_at`, 12 months before) is removed 7 years after the event, and so is an ended refund
+  request (`app.payment_link_refund_requests`: refunded, failed, released) 7 years after `coalesce(closed_at, finished_at, created_at)`;
+  a pending or unrecorded request is never removed. `public.payment_refunds.provider_made` (server only, no client grant, no backfill) is
+  set by `app.payment_refunds_check` (last redefined in 021625; test 387's pin) only on an insert made while a refund request of that
+  payment, for exactly that amount, is 'refunded' and names no refund yet (the invariant: both provider paths move the request, insert
+  the refund and write `refund_id` in one transaction, after the payment lock; checked on hosted, no committed refunded request without
+  a refund), and is never changed on update; `refund:provider_made` reads the mark, or for older rows a request naming the refund, so a
+  request whose refund is active and unmarked is kept. At most 1,000 rows per table a run (the four wrappers
+  `app.run_payment_webhook_events_purge`, `run_payment_link_refund_requests_purge`, `run_billing_webhook_events_purge`,
+  `run_recurring_charge_webhook_events_purge`, last redefined in 021625; every pasted `app.<table>_purge_rows` of 021626 caps itself,
+  the recurring one replaces 021576's body), oldest first, skip locked, the payment row taken for no key update first, from
+  `crm-old-rows-purge` (03:33 UTC) through `app.run_old_rows_purge` (last redefined in 021625), each a no-op until pasted. No other row
+  refers to these rows, and none holds a request body (only the refund request's note, which a privacy erasure empties). Test 537;
+  tests 64 and 88 end with `_payment_webhook_retention.sql`.
 - Field settings (FLD-07, migrations 0175 and 017510 pasted by hand): `field_definitions.is_unique|is_read_only|default_value`
   (checked by `field_definitions_settings_check`). Unique values live in `app.custom_unique_values` (field, record, normalized value
   by `app.custom_unique_norm`), kept by `*_custom_unique_sync` triggers with a deferred unique constraint; the deferred trigger
@@ -5300,6 +5348,17 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `max_custom_reports`, `dashboards` (50 a business), 20 widgets a dashboard; the spec checked on every person's write. `public.plans_public`
   (test 344's pin) was last redefined in 021411. Pages `/reports/custom`, `/reports/dashboards`. Not built: CSV export of a builder report,
   formula and roll-up fields in the builder, the quota on the plan page.
+  RPT-04 completions (migration 021624, applied by the lead and md5 checked 24 December 2026; an independent review):
+  `app.report_builder_field` (last redefined there, still invoker) offers FLD-12 formula and roll-up fields as numbers (sum, average,
+  median, number filter; never a group), read from the CURRENT stored value by a scalar subquery on `public.stored_formula_values` /
+  `stored_rollup_values` by the record's own subject column inside the invoker run, so those tables' select policies decide (a stale
+  value is empty; a roll-up reads empty for a viewer who does not see every record, with a note on screen, `computedNotes`); only
+  roll-ups of `app.computed_rollups(type)`, never autonumber. A saved report exports as CSV or Excel at
+  `/o/[org]/reports/custom/[id]/export` with the user's session; before any byte `public.custom_report_export_log(org, report, rows,
+  format)` (definer: member, `app.can_export`, plan key `custom_reports`, a report the caller reads by `custom_reports_select`'s rule
+  written out, keep in step; csv|xlsx) writes one `audit_log` entry `export` / `custom_reports`; no PDF. Test 536 (speed: 20,000 leads
+  under 1 s). Tests 64 and 88 end with `_report_builder_export_computed.sql`. The advisor's finding on `custom_report_export_log` is
+  expected.
 - Sensitive mode, view log, access log and privacy report (PRV-05, PRK-03, PRK-05, migrations 021412-021416, applied and md5 checked
   30 November 2026; 021413 pasted by hand by the owner, md5 checked 30 November 2026; owner answers 552-559; an independent review and two delta reviews;
   privacy, every plan): `org_privacy_settings.sensitive_mode` (server only) through `public.sensitive_mode_set` (owners/admins, turning on

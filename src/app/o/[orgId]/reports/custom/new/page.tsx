@@ -8,6 +8,7 @@ import { AdvancedFilter } from "@/features/list-filters/components/advanced-filt
 import { BuilderForm } from "@/features/report-builder/components/builder-form";
 import { SaveReportForm } from "@/features/report-builder/components/forms";
 import { ReportView } from "@/features/report-builder/components/report-view";
+import { computedNotes } from "@/features/report-builder/export";
 import { objectLabels } from "@/features/report-builder/labels";
 import { customReportPath, customReportsPath, reportBuilderPath } from "@/features/report-builder/paths";
 import { builderFields, filterFieldsOf, getCustomReport, reportBuilderAccess, runReport } from "@/features/report-builder/queries";
@@ -74,7 +75,7 @@ export default async function ReportBuilderPage({ params, searchParams }: { para
             {!result.ok ? (
               <FormError message={result.message} />
             ) : result.value.allowed ? (
-              <ReportView answer={result.value} fields={fields} title={title} />
+              <ReportView answer={result.value} fields={fields} title={title} extraNotes={computedNotes(spec, fields)} />
             ) : (
               <p className="text-md text-ink-soft">אין לכם גישה לדוחות של העסק הזה.</p>
             )}

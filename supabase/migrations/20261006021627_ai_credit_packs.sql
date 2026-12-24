@@ -1,5 +1,5 @@
 -- =============================================================================
--- 021622 BIL-13 (owner, 23 December 2026, answer (822) א and its prices): AI credit packs, bought by the owner
+-- 021627 BIL-13 (owner, 23 December 2026, answer (822) א and its prices): AI credit packs, bought by the owner
 -- =============================================================================
 -- The owner buys, on the plan screen, a pack of AI credits beyond the plan's monthly quota, along SMS-04's path (021385) and
 -- WA-06's (021492), against the FAKE clearing provider only. Storage packs are NOT here (owner: a separate monthly add-on on
@@ -36,7 +36,7 @@
 --   ai_pack_credits; the price read from app.ai_pack_prices and the VAT recomputed under the lock, the saved method, one open
 --   charge; refused when the business cannot buy (billing:closed, billing:ai_pack_closed), while a BIL-10 cancel is scheduled
 --   (billing:cancel_scheduled), before AI's subprocessor entry is in force (ai:not_yet) or on a plan without an AI cap
---   (billing:ai_unlimited). The checks are added NOT VALID here and validated in 021623. public.billing_claim,
+--   (billing:ai_unlimited). The checks are added NOT VALID here and validated in 021628. public.billing_claim,
 --   app.billing_apply_paid, app.billing_charge_end, app.billing_description and public.platform_billing_requests are
 --   redefined from 021492 with only the ai_pack lines (the first three pinned in test 396). A paid pack loads once
 --   (app.billing_ai_grants) and never reopens a business.
@@ -108,14 +108,14 @@ create index if not exists billing_ai_grants_org_idx on app.billing_ai_grants (o
 alter table app.billing_ai_grants enable row level security;
 revoke all on app.billing_ai_grants from public, anon, authenticated, service_role;
 
--- where an AI action was paid from (the check NOT VALID here, validated in 021623)
+-- where an AI action was paid from (the check NOT VALID here, validated in 021628)
 alter table public.ai_usage_log add column if not exists paid_from text not null default 'plan';
 alter table public.ai_usage_log drop constraint if exists ai_usage_log_paid_from_check;
 alter table public.ai_usage_log add constraint ai_usage_log_paid_from_check
   check (paid_from in ('plan', 'bought') and (paid_from = 'plan' or (credits > 0 and not by_automation))) not valid;
 grant select (paid_from) on public.ai_usage_log to authenticated;
 
--- the billing request of an AI pack (the checks NOT VALID here, validated in 021623)
+-- the billing request of an AI pack (the checks NOT VALID here, validated in 021628)
 alter table app.billing_requests add column if not exists ai_pack_credits integer;
 alter table app.billing_requests drop constraint if exists billing_requests_ai_pack_known;
 alter table app.billing_requests add constraint billing_requests_ai_pack_known
@@ -734,7 +734,7 @@ begin
         jsonb_build_object('amount_agorot', p_req.whatsapp_pack_agorot, 'balance_after', v_wa_balance, 'request_id', p_req.id));
     end if;
   elsif p_req.purpose = 'ai_pack' then
-    -- BIL-13 (021622, owner (822) א): the pack's credits, once per request, through the AI balance's one writer
+    -- BIL-13 (021627, owner (822) א): the pack's credits, once per request, through the AI balance's one writer
     insert into app.billing_ai_grants (request_id, organization_id, credits)
     values (p_req.id, p_req.organization_id, p_req.ai_pack_credits)
     on conflict (request_id) do nothing;
@@ -829,7 +829,7 @@ begin
     when v_req.purpose = 'sms_pack' and app.billing_sms_pack_refusal(v_req.organization_id) is not null then 'billing:closed'
     -- WA-06 (021492): a WhatsApp wallet pack is charged only while the business may still buy one
     when v_req.purpose = 'whatsapp_pack' and app.billing_whatsapp_pack_refusal(v_req.organization_id) is not null then 'billing:closed'
-    -- BIL-13 (021622): an AI pack is charged only while the business may still buy one
+    -- BIL-13 (021627): an AI pack is charged only while the business may still buy one
     when v_req.purpose = 'ai_pack' and app.billing_ai_pack_refusal(v_req.organization_id) is not null then 'billing:closed'
     when v_req.purpose = 'renewal' and (v_sub.status <> 'active' or v_sub.cancel_at_period_end
          or v_sub.current_period_end is null
@@ -879,7 +879,7 @@ begin
       perform app.billing_notice(p_req.organization_id, 'חבילת ה-SMS לא נרכשה',
         'בגלל תקלה אצלנו לא ביצענו את החיוב של ' || app.billing_amount_text(p_req.total_agorot) || ' על חבילת SMS. לא חויבתם. נסו שוב מאוחר יותר במסך החבילה.');
     elsif p_req.purpose = 'ai_pack' then
-      -- BIL-13 (021622): a pack's own words (DRAFT)
+      -- BIL-13 (021627): a pack's own words (DRAFT)
       perform app.billing_notice(p_req.organization_id, 'חבילת קרדיטי ה-AI לא נרכשה',
         'בגלל תקלה אצלנו לא ביצענו את החיוב של ' || app.billing_amount_text(p_req.total_agorot) || ' על חבילת קרדיטי AI. לא חויבתם. נסו שוב מאוחר יותר במסך החבילה.');
     elsif p_req.purpose = 'whatsapp_pack' then
@@ -1057,7 +1057,7 @@ begin
   select * into v_row from app.ai_usage_months
    where organization_id = p_org and month = v_month for update;
 
-  -- BIL-13 (021622, owner (822) א): the plan's included credits of the month first, with the action's weight; when they do
+  -- BIL-13 (021627, owner (822) א): the plan's included credits of the month first, with the action's weight; when they do
   -- not cover it, the action's weight is drawn from the bought balance (below, once the usage row exists)
   v_bought := v_quota is not null and v_row.credits + v_credits > v_quota;
   if v_bought then
@@ -1164,14 +1164,14 @@ begin
 
   update public.ai_usage_log
      set outcome = p_outcome, model = p_model, input_tokens = p_input_tokens, output_tokens = p_output_tokens,
-         -- BIL-13 (021622): a bought credit counts as returned only when the refund below gives it back
+         -- BIL-13 (021627): a bought credit counts as returned only when the refund below gives it back
          finished_at = now(), credits_returned = (p_outcome = 'not_sent' and credits > 0 and paid_from = 'plan'),
          output_cut = (p_outcome = 'ok' and coalesce(p_output_cut, false)),
          finish_token_sha256 = null
    where id = v_row.id;
 
   -- the provider was never reached, or refused before answering: the credits go back to the row's own month
-  -- BIL-13 (021622): a bought credit goes back to the business's bought balance (once, never into a cleared one)
+  -- BIL-13 (021627): a bought credit goes back to the business's bought balance (once, never into a cleared one)
   if p_outcome = 'not_sent' and v_row.paid_from = 'bought' then
     if app.ai_credit_refund(p_org, v_row.id) then
       update public.ai_usage_log set credits_returned = true where id = v_row.id;
@@ -1218,7 +1218,7 @@ begin
      where u.id = p.id
     returning u.id, u.month, u.credits, u.by_automation, u.paid_from
   ), kept as (
-    -- BIL-13 (021622): a bought credit goes back to the bought balance, below; never to the month's counter
+    -- BIL-13 (021627): a bought credit goes back to the bought balance, below; never to the month's counter
     select d.* from done d where d.paid_from = 'plan'
   ), by_month as (
     select d.month, sum(d.credits) filter (where not d.by_automation)::integer as credits,
@@ -1273,7 +1273,7 @@ begin
     'enabled', app.ai_enabled(p_org),
     'month', v_month,
     'quota', app.ai_credit_quota(p_org),
-    -- BIL-13 (021622): the bought balance, and how many actions it paid for this month
+    -- BIL-13 (021627): the bought balance, and how many actions it paid for this month
     'bought_balance', coalesce((select b.balance from app.ai_credit_balances b where b.organization_id = p_org), 0),
     'bought_used', (select count(*)::integer from public.ai_usage_log l
                      where l.organization_id = p_org and l.month = v_month and l.paid_from = 'bought' and not l.credits_returned),

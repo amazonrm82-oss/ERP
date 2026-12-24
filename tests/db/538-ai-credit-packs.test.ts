@@ -23,9 +23,9 @@ async function paidOrg(label: string) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// BIL-13 (owner (822) א): AI credit packs bought by the owner through the billing layer (021622)
+// BIL-13 (owner (822) א): AI credit packs bought by the owner through the billing layer (021627)
 // ---------------------------------------------------------------------------------------------------------------------
-describe("BIL-13: AI credit packs (021622)", () => {
+describe("BIL-13: AI credit packs (021627)", () => {
   const ciphertext = `ps1.1.${"a".repeat(16)}.${"b".repeat(40)}.${"c".repeat(22)}`;
   let staff: U, support: U, finance: U;
   let hadFake: string | null = null;
