@@ -4415,6 +4415,33 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `crm-old-rows-purge` (03:33 UTC) through `app.run_old_rows_purge` (last redefined in 021625), each a no-op until pasted. No other row
   refers to these rows, and none holds a request body (only the refund request's note, which a privacy erasure empties). Test 537;
   tests 64 and 88 end with `_payment_webhook_retention.sql`.
+- AI credit packs (BIL-13, owner (822) א and its prices, (856) ג, (857) ג, (858) א; migrations 021627 and 021628 (021628 validates
+  `billing_requests_ai_pack_known`, `_purpose_check`, `_charge_shape` and `ai_usage_log_paid_from_check`), applied and md5 checked 24
+  December 2026; an independent review and two delta reviews): the owner buys AI credits beyond the plan's monthly quota on
+  `/settings/plan`, along SMS-04's path, against the FAKE clearing provider only. Prices in `app.ai_pack_prices` (credits 10..1,000,000,
+  price before VAT in whole agorot, null = off sale; RLS on, no grants) START EMPTY; only `public.platform_set_ai_pack_price` writes it
+  (platform owner, aal2, logged `ai_pack.price`; 10 sizes, 5 on sale; the owner's intended prices 200 = 29 ₪, 1,000 = 119 ₪, 5,000 = 449 ₪,
+  set on `/admin/costs`). Until a price is set the card is hidden (unless the business holds bought credits) and nothing can be bought.
+  Staff read through `platform_ai_pack_prices` and `platform_ai_credit_balance`. Bought credits add up and never expire while the business
+  lives: `app.ai_credit_balances` / `app.ai_credit_movements` (grant | purchase | charge | refund | clear), WA-06's shape; `app.ai_credit_move`
+  is the one writer, guard trigger `ai_credit_balances_guard`, frozen movements, `seq` under the balance lock. `public.ai_credit_take` (last
+  redefined in 021627) uses the plan's included credits of the month first, then draws the whole weight from the bought balance
+  (`app.ai_credit_draw`); `ai_usage_log.paid_from` plan | bought (column select grant). A give-back (`public.ai_usage_finish` `not_sent`,
+  `app.ai_usage_expire`, last redefined in 021627) returns credits to where they came from (`app.ai_credit_refund`, once, never into a
+  balance cleared after the charge, by `seq`; `credits_returned` set from the refund's result; lock order month row then balance row).
+  Notices (856 ג, 857 ג; `app.ai_credit_notice`, active owners, re-raises 40P01/40001/55P03): at 20% of the last pack loaded and at 0,
+  once each until the next load (a balance loaded before 021627 has no last pack, so only the 0 notice); the 0 notice says AI stopped (a
+  bought credit is charged only when the included ones no longer cover the action); the monthly 100% notice only when the bought balance
+  is 0 too, and an action paid from bought credits marks the month as warned. The automations' cap (`app.ai_automation_cap`) never draws
+  from bought credits. Trigger `organizations_ai_credit_clear` clears the balance when the business is marked deleted or becomes
+  cancelled, except BIL-10's own closing step; suspended and read-only keep it (858 א). Buying: `public.billing_ai_pack_quote`
+  (owners/admins) and `public.billing_ai_pack_begin` (active owner; price and VAT recomputed under the lock, saved method, one open charge;
+  hints `billing:ai_pack|ai_pack_closed|ai_unlimited|cancel_scheduled`, `ai:not_yet`), purpose `ai_pack` with `ai_pack_credits`; a paid
+  pack loads once (`app.billing_ai_grants`, logged `ai.purchase`) and never reopens a business. `public.billing_claim`,
+  `app.billing_apply_paid`, `app.billing_charge_end` (test 396's pins), `app.billing_description`, `public.platform_billing_requests` and
+  `public.ai_usage_summary` (adds `bought_balance`, `bought_used`) were last redefined in 021627. `public.billing_ai_packs` feeds the plan
+  screen. Test 538. Tests 64 and 88 end with `_ai_credit_packs_validate.sql`. The advisor's findings on the new owner/platform definers and
+  the four app tables are expected.
 - Field settings (FLD-07, migrations 0175 and 017510 pasted by hand): `field_definitions.is_unique|is_read_only|default_value`
   (checked by `field_definitions_settings_check`). Unique values live in `app.custom_unique_values` (field, record, normalized value
   by `app.custom_unique_norm`), kept by `*_custom_unique_sync` triggers with a deferred unique constraint; the deferred trigger
