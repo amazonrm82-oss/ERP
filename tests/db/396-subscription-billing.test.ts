@@ -53,8 +53,9 @@ const REVIEWED_MD5: Record<string, string> = {
   // Review of f720ff13: the add-on's paid-through day (storage_addons.paid_through) is set by a paid add-on charge and by a
   // paid renewal that billed it; a paid renewal or purchase that did not bill it clears it; rechecked: only the add-on lines.
   // Review of be4ae4af: before clearing, the owners are told once that it stopped counting (app.storage_addon_tell_stopped);
-  // rechecked: only those two calls added
-  "app.billing_apply_paid": "e22a2a81939ba83ca416f71d59d4511a",
+  // rechecked: only those two calls added. Review of 706a4cc3: those calls pass p_ended = true, so the notice goes even while
+  // the add-on still counts (a purchase inside the grace); rechecked: only that argument changed
+  "app.billing_apply_paid": "a3130affc594c59ca2a2446dc6c8b74e",
   // SMS-04 / BIL-13 (021385, the lead's review): a failed, ours-failed or unclear SMS pack charge tells the owners in a
   // pack's own words (three new branches before the subscription ones, which are unchanged); reviewed before merge (an
   // independent review and two delta reviews; md5 checked on hosted 25 November 2026)
