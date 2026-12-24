@@ -1068,8 +1068,10 @@ describe("background job queue (OPS-04)", () => {
     expect(Object.fromEntries(rows.map((r) => [r.name, r.md5]))).toEqual({
       "app.notify_email_kinds": "f5aa172e5bf90c148a77ca73f68024f2",
       // delta review (owner (849) ב, never a phone): the 7-digit rule of app.signature_scrub, Arabic-Indic digits too;
-      // last delta review: after NFKC every character but a letter or a digit is removed (shared fixture notify-email-phones.json)
-      "app.notify_email_has_phone": "0b5c95321d9855082798813f6f87357f",
+      // last delta review: after NFKC every character but a letter or a digit is removed (shared fixture notify-email-phones.json);
+      // review: one explicit rule by code point ranges (digits 0-9, U+0660-0669, U+06F0-06F9; breakers A-Z, a-z, U+00C0-024F,
+      // Hebrew and Arabic letters; everything else, niqqud and harakat too, joins the run), never the database's ctype
+      "app.notify_email_has_phone": "75b946ee100e7a4f86aa9accd6298e7f",
       "app.notify_email_limits": "c8d799bf0452aee9a414bee4f70aebce",
       // owner (843) ב: lead_new (app.quiet_hours_exempt_kinds()) is never held by quiet hours, at the queue and the composer;
       // review: owner (844) א, a lead_new only to the lead's own owner, judged before the caps

@@ -37,7 +37,7 @@
 --   kind, record_type, record_name, link_path}, {waiting} or {refused}; a refusal is final. Owner (849) ב: record_name is the
 --   lead's, contact's, company's or deal's name or the task's title, through WEB-05's name rule (app.signup_business_name:
 --   control, bidi and invisible characters stripped, cut to 80, a link, '@' or '://' = null), never a phone, an email, a
---   note's body or a mention's text (a name holding 7 or more digits once phone punctuation is removed is not sent,
+--   note's body or a mention's text (a name holding a run of 7 or more digits by that function's rule is not sent,
 --   app.notify_email_has_phone); null while the business's PRV-05 sensitive mode is on (app.org_sensitive_mode), judged
 --   at send time.
 -- * The text is fixed in TypeScript (src/features/notify-emails/email.ts, DRAFT wording `notify-email-draft-1`), from "מקסוז"
@@ -532,19 +532,26 @@ end;
 $$;
 revoke all on function app.notify_email_quiet_end(uuid, uuid, timestamptz) from public, anon, authenticated, service_role;
 
--- review (owner (849) ב, never a phone): after NFKC, every character that is not a letter or a digit is removed (so any
--- separator, a dash, a maqaf, a slash, a zero-width or no-break space, never joins or splits a number), then a run of 7 or
--- more digits (ASCII, Arabic-Indic or extended Arabic-Indic) is a phone (the 7-digit rule of app.signature_scrub); letters
--- still break a run. Hebrew and Arabic letters are kept explicitly besides [[:alpha:]], whatever the collation. Such a name
--- is not sent. = holdsPhone() in src/features/notify-emails/email.ts (shared cases in the tests).
+-- review (owner (849) ב, never a phone): one explicit rule, the same in SQL and TS and never read from the database's
+-- ctype or collation. After NFKC a character is a DIGIT when it is 0-9, U+0660-0669 or U+06F0-06F9; it BREAKS a run when
+-- it is A-Z, a-z, U+00C0-024F (Latin letters with accents), U+05D0-05EA (Hebrew letters), U+0620-064A or U+0671-06D3
+-- (Arabic letters); every other character (separators, dashes, maqaf, slash, zero-width or no-break space, niqqud,
+-- harakat, other scripts) is removed and so joins the run, the safe side. Then a run of 7 or more digits is a phone (the
+-- 7-digit rule of app.signature_scrub). Such a name is not sent. = holdsPhone() in src/features/notify-emails/email.ts
+-- (shared cases in tests/unit/fixtures/notify-email-phones.json).
 create or replace function app.notify_email_has_phone(p_text text) returns boolean
 language sql immutable
 set search_path = ''
 as $$
   select coalesce(
     regexp_replace(normalize(p_text, nfkc),
-                   '[^[:alpha:]A-Za-z0-9' || chr(1488) || '-' || chr(1514) || chr(1568) || '-' || chr(1610)
-                     || chr(1632) || '-' || chr(1641) || chr(1776) || '-' || chr(1785) || ']', '', 'g')
+                   '[^A-Za-z0-9'
+                     || chr(192) || '-' || chr(591)
+                     || chr(1488) || '-' || chr(1514)
+                     || chr(1568) || '-' || chr(1610)
+                     || chr(1632) || '-' || chr(1641)
+                     || chr(1649) || '-' || chr(1747)
+                     || chr(1776) || '-' || chr(1785) || ']', '', 'g')
       ~ ('[0-9' || chr(1632) || '-' || chr(1641) || chr(1776) || '-' || chr(1785) || ']{7,}'),
     false)
 $$;
