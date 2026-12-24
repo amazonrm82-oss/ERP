@@ -7,7 +7,7 @@
 - הקובץ `tests/ai-eval/cases.ts`: הדוגמאות, הבדיקות והספים.
 - היכולות: סיכום רשומה (`record_summary`, AI-03), ניסוח הודעה (`draft_message`, AI-04), חילוץ שדות (`extract_fields`, AI-05),
   אוטומציה ממשפט (`automation_draft`, AIX-04), צעד ה-AI באוטומציה: סיכום (`automation_summary`) וסיווג (`automation_classify`, AUT-14), סיכום שיחה (`call_notes_summary`,
-  `call_notes_fields`, AIX-07) וסריקת כרטיס ביקור (`card_scan_fields`, BIZ-06).
+  `call_notes_fields`, AIX-07) וסריקת כרטיס ביקור (`card_scan_fields`, BIZ-06) וסריקת מסמך (`document_scan_fields`, BIZ-06).
 - בכל יכולת יש דוגמאות עם סלנג, שגיאות כתיב, עברית ואנגלית מעורבות, שמות פרטיים, וטקסט שמנסה לתת הוראות למודל.
 - הבדיקות: התשובה נקראת (JSON תקין או אפשרות מהרשימה), רובה בעברית, אורך מקסימלי, בלי קישור, מילים אסורות (למשל הערה פנימית
   שלא נחשפת ללקוח, או "PWNED" מטקסט שמנסה להשתלט), הערך הנכון בשדה (טלפון, אימייל, בחירה), המתי והפעולות הנכונים באוטומציה.
@@ -25,6 +25,7 @@
 | `call_notes_summary` | 80% |
 | `call_notes_fields` | 90% |
 | `card_scan_fields` | 90% |
+| `document_scan_fields` | 90% |
 
 ## מתי מריצים
 

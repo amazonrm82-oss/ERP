@@ -4276,6 +4276,27 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   and AI-05's allowed custom fields (never sensitive, never a medical label), each judged by `checkExtractedValue` after NFKC; the
   person ticks values, they fill the form (what was typed is kept), and nothing is saved until the person saves it. Eval capability
   `card_scan_fields` (90%, cards drawn by `scripts/ai-eval-cards.mjs`).
+  Document scan (BIZ-06 completion, owner (866) ב, (867) ב, (868) ב, (869) א; migration 021631 (applied by the courier and md5 checked (3 functions) 24 December 2026);
+  an independent review and four delta reviews): "סריקת מסמך" beside the card scan (the same pages and the "+" menu), action kind
+  `document_scan`, 2 credits (`app.ai_action_credits`; `public.ai_credit_take` and `app.ai_credit_notice` last redefined in 021631: a
+  weight never splits between included and bought credits, hint `ai:credits_short` when what is left does not cover it, the month is
+  marked warned only when no included credit is left, and the bought-balance-at-0 notice says AI stops only then). A photo goes as the
+  card scan's image; a PDF up to 10 MB is cut to its first page IN THE BROWSER (pdf-lib 1.17.1, pinned, loaded only when a PDF is
+  chosen; saved without object streams), at most 950 KB, "נסרק העמוד הראשון" when it had more. The server never parses a PDF on the
+  main thread: after the cheap checks (size, `%PDF-`), the session, membership, write right, leads module, PRM-03 create scope and AI on
+  and open, and 10 PDF cuts per person and business in 10 minutes (per instance, `takePdfCutTurn`), a linear byte tokenizer
+  (`pdfRefusedUnread`, `src/features/ai/pdf-limits.ts`; NUL and comments are whitespace, literal strings skipped whole, names
+  #xx-decoded) refuses ObjStm, XRef, XRefStm and an object named twice in direct /Kids arrays, then the first page is cut again ONLY in
+  a worker thread (`src/features/ai/pdf-first-page-server.ts` → `pdf-cut-worker.mjs`, its own Turbopack chunk): `resourceLimits`, a heap
+  watchdog that terminates it past 160 MB (`getHeapStatistics`, Node 22.16+; Vercel runs 24.x; `engines` >=22.16), a hard 2 s limit,
+  one worker per instance with 4 waiting then "busy"; any timeout, error or exit refuses the file ("צלמו את העמוד"). Nothing is charged
+  before that. The provider gets the one-page PDF as a document block, allowed only for `AI_DOCUMENT_ACTIONS` (`document_scan`). The
+  answer fills the form like the card scan; the business's own phone, email and website-domain addresses are never proposed (also not
+  in AI-05 custom phone/email fields, and removed from the message token by token after it is cut to 2,000 characters), link-like
+  tokens are removed (`messageExternalLink`), and "חלק מהטקסט לא הוצע" says so. A contact's inquiry text is proposed as a note saved
+  after the contact is created through `addNoteAction` with the person's session, behind a ticked checkbox ("מתוך מסמך שנסרק:"); the
+  original file is attached to the record only when the person ticks "לצרף את הקובץ שנסרק לרשומה אחרי השמירה" (unticked), through the
+  ordinary upload path; otherwise it is never stored. Eval capability `document_scan_fields` (90%).
 - Answered condition (owner (727) ג, (726) ג, migration 021487, applied and md5 checked 14 December 2026; an independent review): AUT-05's item `{kind: answered, value: true|false}`
   (lead rules, on the lead itself; top level, "or" groups, branches, until-waits) holds when `app.lead_answered(org, lead)` (definer, no
   grants: a non-private activity of a contact type a person logged; the rule of the waiting screen and `app.check_lead_responses`, test
