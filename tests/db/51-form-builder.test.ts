@@ -173,14 +173,16 @@ describe("form builder: custom fields, help text and conditions (CAP-01)", () =>
     expect(payload).toEqual({ full_name: "לוג", phone: "052-8100011" });
   });
 
-  it("webhooks take no custom values", async () => {
+  // CAP-13 / owner (819) ב (23 December 2026): a webhook takes custom values by cf:<key> or label, by a form's rules
+  // (tests/db/532-webhook-custom-fields.test.ts); before it, it took none
+  it("webhooks take custom values by label, judged like a form", async () => {
     const hook = await asUser(owner.id, async (q) =>
       (await q<{ token: string }>("insert into public.forms (organization_id, kind, name) values ($1, 'webhook', 'הוק') returning token", [org])).rows[0],
     );
     const r = await asService(async (q) =>
-      (await q<{ r: Reply }>("select public.intake_submit($1, 'webhook', $2) as r", [hook.token, JSON.stringify({ email: "hook@example.com", custom: { service: "שיפוץ" } })])).rows[0].r,
+      (await q<{ r: Reply }>("select public.intake_submit($1, 'webhook', $2) as r", [hook.token, JSON.stringify({ email: "hook@example.com", custom: { service: "שיפוץ", budget: "הרבה" } })])).rows[0].r,
     );
-    expect(await customOf(r.lead_id!)).toEqual({});
+    expect(await customOf(r.lead_id!)).toEqual({ service: "שיפוץ" });
   });
 
   it("forms.fields must have the builder's shape", async () => {

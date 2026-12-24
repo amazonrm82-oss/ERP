@@ -575,6 +575,10 @@ const RERUN = [
   migrationFile("_accountant_access.sql"),
   // BIL-01: public.org_plan_usage last (the PDF and customer email quotas)
   migrationFile("_plan_usage_pdf_email.sql"),
+  // USR-02: app.job_kinds and app.job_payload_ok last (notify.email)
+  migrationFile("_notification_emails.sql"),
+  // CAP-13 (819): public.intake_submit last (a webhook's custom fields)
+  migrationFile("_webhook_custom_fields.sql"),
   // RPT-04 completions redefine app.report_builder_field() of _report_builder.sql last (formula and roll-up fields)
   migrationFile("_report_builder_export_computed.sql"),
 ];

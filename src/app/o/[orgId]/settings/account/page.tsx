@@ -25,6 +25,8 @@ import { DeviceOffLine } from "@/features/notifications/components/device-warnin
 import { NotificationSettingsForm } from "@/features/notifications/components/notification-settings-form";
 import { TestNotificationButton } from "@/features/notifications/components/test-notification-button";
 import { getNotificationPreferences } from "@/features/notifications/queries";
+import { NotifyEmailForm } from "@/features/notify-emails/components/notify-email-form";
+import { getNotifyEmailKinds } from "@/features/notify-emails/queries";
 import { AvatarPicker } from "@/features/profile/components/avatar-picker";
 import { ProfileForm } from "@/features/profile/components/profile-form";
 import { ThemePicker } from "@/features/theme/components/theme-picker";
@@ -46,7 +48,7 @@ export default async function AccountPage({ params }: { params: Promise<{ orgId:
   const supabase = await createClient();
   // CAP-09: a support session is not a member, and a viewer gets no leads
   const showHours = !supportUntil && role !== "viewer";
-  const [profile, sessionsResult, { data: org }, codesLeft, signedVersion, notificationSettings, calendarFeed, hours, digest, bcc, replyForward] = await Promise.all([
+  const [profile, sessionsResult, { data: org }, codesLeft, signedVersion, notificationSettings, calendarFeed, hours, digest, bcc, replyForward, notifyEmailKinds] = await Promise.all([
     getMyProfile(user.id),
     listMySessions(),
     supabase.from("organizations").select("require_mfa").eq("id", orgId).maybeSingle(),
@@ -64,6 +66,8 @@ export default async function AccountPage({ params }: { params: Promise<{ orgId:
     supportUntil || role === "viewer" ? null : getMyBccAddress(orgId),
     // EML-04, owner (817) ב: customers' email replies are never forwarded to a viewer or a support session
     supportUntil || role === "viewer" ? null : Promise.all([getEmailReplyForward(orgId), getEmailReplyForwardOff(orgId)]),
+    // USR-02 (owner (823) ב): never in a support session (a support session is not a member)
+    supportUntil ? null : getNotifyEmailKinds(orgId),
   ]);
   const sessions = sessionsResult.ok ? sessionsResult.sessions : [];
 
@@ -163,6 +167,14 @@ export default async function AccountPage({ params }: { params: Promise<{ orgId:
                 stoppedText={digest[0].stoppedByLinkAt ? formatDateTime(digest[0].stoppedByLinkAt) : null}
                 quiet={notificationSettings.quiet}
               />
+            </section>
+          ) : null}
+          {notifyEmailKinds ? (
+            <section aria-labelledby="account-notify-email" className="space-y-3 border-t border-line pt-4">
+              <h3 id="account-notify-email" className="text-md font-semibold">
+                התראות במייל
+              </h3>
+              <NotifyEmailForm orgId={orgId} kinds={notifyEmailKinds} />
             </section>
           ) : null}
           {replyForward ? (
