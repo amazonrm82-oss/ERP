@@ -82,8 +82,9 @@ describe("RVW-218: old rows are removed by the pasted purges, run through one ni
          values ($1, 'כלל', 'lead', 'created', '{}', '[]', '[{"type": "notify", "to": "owner", "title": "x"}]', false) returning id`,
         [org],
       );
+      // owner (851) ב (_payment_webhook_retention_rows.sql): recurring-charge webhook events are kept 7 years, no longer 12 months
       await q(
-        "insert into app.recurring_charge_webhook_events (provider, event_id, type, created_at) values ('fake', 'old-' || $1::text, 'charge.paid', now() - interval '13 months'), ('fake', 'new-' || $1::text, 'charge.paid', now())",
+        "insert into app.recurring_charge_webhook_events (provider, event_id, type, created_at) values ('fake', 'old-' || $1::text, 'charge.paid', now() - interval '7 years 1 day'), ('fake', 'new-' || $1::text, 'charge.paid', now() - interval '13 months')",
         [org],
       );
       await q(

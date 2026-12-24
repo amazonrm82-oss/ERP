@@ -23,8 +23,10 @@ const REVIEWED_MD5: Record<string, string> = {
   // app.billing_sms_pack_refusal no longer holds; reviewed before merge (an independent review and two delta reviews;
   // md5 checked on hosted 25 November 2026). WA-06 (021492, owner (751) א): one more line, a WhatsApp wallet pack's charge
   // refused 'billing:closed' when app.billing_whatsapp_pack_refusal no longer holds; rechecked: nothing else changed;
-  // reviewed before merge (an independent review and two delta reviews, 15 December 2026)
-  "public.billing_claim": "af9f74b46c34b375be79bc80fee1348d",
+  // reviewed before merge (an independent review and two delta reviews, 15 December 2026). BIL-13 (021627, owner (822) א):
+  // one more line, an AI pack's charge refused 'billing:closed' when app.billing_ai_pack_refusal no longer
+  // holds; rechecked: nothing else changed; needs its independent review before merge
+  "public.billing_claim": "9df5de82408ac8f5f47cccdc8730a351",
   "public.billing_record": "9f25f1d7f01d0f336f7737092e4ebbe2",
   // RVW-141 (021395): token.saved for a setup request is refused (the request ends failed) when the request is more than
   // an hour old or its requester is no longer an active owner; rechecked: nothing else in the body changed, the token is
@@ -37,13 +39,18 @@ const REVIEWED_MD5: Record<string, string> = {
   // WA-06 (021492): a paid WhatsApp wallet pack loads once (app.billing_whatsapp_grants, app.whatsapp_balance_move
   // 'purchase') and never reopens the business; rechecked: the subscription branches, the invoice and the SMS pack branch are
   // unchanged; reviewed before merge (an independent review and two delta reviews, 15 December 2026)
-  "app.billing_apply_paid": "22bab9db6e253f511d8a781f2d4dc966",
+  // BIL-13 (021627): a paid AI pack loads its credits once (app.billing_ai_grants, app.ai_credit_move 'purchase') and never
+  // reopens the business; rechecked: the subscription, SMS and WhatsApp branches and the invoice are unchanged; needs its
+  // independent review before merge
+  "app.billing_apply_paid": "c3ac528d5191729ad3b4f0ba54f68b84",
   // SMS-04 / BIL-13 (021385, the lead's review): a failed, ours-failed or unclear SMS pack charge tells the owners in a
   // pack's own words (three new branches before the subscription ones, which are unchanged); reviewed before merge (an
   // independent review and two delta reviews; md5 checked on hosted 25 November 2026)
   // WA-06 (021492): three more branches in a wallet pack's own words beside the SMS pack's; the subscription branches are
   // unchanged; reviewed before merge (an independent review and two delta reviews, 15 December 2026)
-  "app.billing_charge_end": "6f31ad2bf3025c4d1122a2dcb282592d",
+  // BIL-13 (021627): three more branches in an AI pack's own words beside the wallet's; the other branches are
+  // unchanged; needs its independent review before merge
+  "app.billing_charge_end": "4392d6c9efb0d64a37cd1d5bbc421676",
   "app.billing_close_for_payment": "ec659c363b054b4c0e1283ca01ec4e91",
   // BIL-10 (021371, owner (505) ב): also reopens a business the cancel run closed, ends its cancel row and clears the flag
   // (its BIL-11 row is left to BIL-11's own run); reviewed before merge (an independent review and two delta reviews;

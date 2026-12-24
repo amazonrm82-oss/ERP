@@ -1383,6 +1383,12 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_webhook_custom_fields.sql",
       // RPT-04 completions redefine app.report_builder_field() of _report_builder.sql last (formula and roll-up fields)
       "_report_builder_export_computed.sql",
+      // owner (850) ב redefines app.payment_refunds_check() of _payment_link_refunds.sql last (the provider's mark)
+      "_payment_webhook_retention.sql",
+      // BIL-13 redefines app.ai_usage_expire() / public.ai_usage_summary() of _ai_automation_step.sql last (bought AI credits),
+      // and validates its checks
+      "_ai_credit_packs.sql",
+      "_ai_credit_packs_validate.sql",
       // RPT-04 export (853) ב redefines public.custom_report_export_log() of _report_builder_export_computed.sql last (a wrapper)
       "_report_builder_export_records.sql",
     ].map((suffix) => {
