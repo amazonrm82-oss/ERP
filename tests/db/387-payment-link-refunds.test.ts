@@ -58,7 +58,7 @@ const REVIEWED_MD5: Record<string, string> = {
   // owner (850) ב (_payment_webhook_retention.sql, was dd604376…): 021317's body plus the provider's mark: set at insert when a refund
   // request of the payment moved to refunded in this transaction for exactly this amount and names no refund yet, never changed
   // on update, and refund:provider_made reads the mark or (rows made before) a request naming the refund. Needs a fresh review.
-  "app.payment_refunds_check": "f3d58c59ac574bf57f51f813d48b34a7",
+  "app.payment_refunds_check": "b6e384c0dafa6b3eda9992499c32892f",
   // delta review (2): PAY-08's guard, 021154's body plus the open provider requests
   "app.payments_refund_guard": "6afd86d2b815707beed4abe9f9d2afbb", // lead, 18 November 2026: allocation cap judged against active refunds only (second delta review)
   // RVW-134 (_refund_begin_key_owner.sql, was f8465be1…): the three key-ownership checks use `is distinct from` (a request
