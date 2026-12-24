@@ -49,8 +49,10 @@ const REVIEWED_MD5: Record<string, string> = {
   // for its period's start; a storage add-on never reopens the business; rechecked: the other branches and the invoice are
   // unchanged; needs its review before merge. Review of f28ff2a0 (medium): a paid purchase clears a held add-on (it lapsed
   // unpaid and must be chosen again); rechecked: only that block added. Delta review of 1b111afe: the add-on's monthly price
-  // paid is kept (storage_addons.paid_monthly_agorot) from the add-on charge and the paid renewal; rechecked: only those lines
-  "app.billing_apply_paid": "0fd34ae1dcf7246157407a7db1ea5d0c",
+  // paid is kept (storage_addons.paid_monthly_agorot) from the add-on charge and the paid renewal; rechecked: only those lines.
+  // Review of f720ff13: the add-on's paid-through day (storage_addons.paid_through) is set by a paid add-on charge and by a
+  // paid renewal that billed it; a paid renewal or purchase that did not bill it clears it; rechecked: only the add-on lines
+  "app.billing_apply_paid": "a17af69a2bd5d94a719d864a1e8d13bd",
   // SMS-04 / BIL-13 (021385, the lead's review): a failed, ours-failed or unclear SMS pack charge tells the owners in a
   // pack's own words (three new branches before the subscription ones, which are unchanged); reviewed before merge (an
   // independent review and two delta reviews; md5 checked on hosted 25 November 2026)

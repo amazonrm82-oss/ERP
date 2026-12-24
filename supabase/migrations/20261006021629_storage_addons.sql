@@ -27,10 +27,11 @@
 -- * The business's add-on: app.storage_addons (one row per business; RLS on, no grants; cascades): `gb` in force, and a
 --   smaller size or a removal scheduled for the end of the paid period (`next_gb`, 0 = removal, and `next_from` = the period's
 --   end day). The scheduled value is in force from next_from (app.storage_addon_effective_gb) and is folded into `gb` when the
---   renewal of a period starting on or after next_from is paid. Review (medium) and delta review 2: an add-on counts only while
---   paid for, through the current paid period and 3 days after it, and then only while the ended period's renewal is open or
---   still has customer tries left (a failure on Mexuz's side never counts; app.storage_addon_in_force); a period that ends
---   without a paid renewal stops it, and a later purchase clears it (it must be chosen again; the purchase quote names it,
+--   renewal of a period starting on or after next_from is paid. Review of f720ff13: an add-on counts by its paid-through day
+--   (`paid_through`, set by a paid add-on charge and by a paid renewal that billed it): through it and 3 days after, then only
+--   while the renewal of exactly that period is open or failed only on Mexuz's side, never past 30 days
+--   (app.storage_addon_in_force); a paid renewal or purchase that did not bill it clears it (it must be chosen again; the
+--   purchase quote names it,
 --   'storage_addon_dropped_gb'). Files are never deleted. `paid_monthly_agorot` keeps the monthly price actually paid for the
 --   held size in the current period (the add-on charge's list price, or the paid renewal's storage line,
 --   billing_requests.storage_addon_monthly_agorot); an upgrade credits it (delta review 1).
@@ -102,6 +103,9 @@ create table if not exists app.storage_addons (
   -- delta review 1: the monthly price actually paid for `gb` in the current paid period (the mid-period charge's list price,
   -- or the paid renewal's storage line); an upgrade credits this, prorated
   paid_monthly_agorot bigint check (paid_monthly_agorot is null or paid_monthly_agorot >= 0),
+  -- review of f720ff13: the end day of the period the add-on was last paid for (a paid add-on charge: the current period's
+  -- end; a paid renewal that billed it: the renewed period's end); server only
+  paid_through    date,
   updated_at      timestamptz not null default now(),
   constraint storage_addons_next_shape check ((next_gb is null) = (next_from is null)
                                               and (next_gb is null or next_gb < coalesce(gb, 0)))
@@ -110,6 +114,7 @@ alter table app.storage_addons enable row level security;
 revoke all on app.storage_addons from public, anon, authenticated, service_role;
 
 alter table app.storage_addons add column if not exists paid_monthly_agorot bigint;
+alter table app.storage_addons add column if not exists paid_through date;
 
 -- delta review 5: the businesses told of each announced rise, so a cancelled rise is told to the same businesses
 create table if not exists app.storage_addon_rise_notices (
@@ -184,39 +189,42 @@ alter table app.billing_requests add constraint billing_requests_charge_shape ch
 -- ----------------------------------------------------------------------------
 -- The add-on in force, and the one reader of limits
 -- ----------------------------------------------------------------------------
--- review (medium) and delta review 2: an add-on is in force only while it is paid for, or while its renewal is still live:
--- through the current paid period and 3 days after it (owner (458) ב: 3 tries in 3 days); after that only while the renewal of
--- the ended period is open (pending or unrecorded), or was tried and still has customer tries left (fewer than 3 counted,
--- app.billing_try_counts) in an active, open business that did not schedule a cancel. A failure on Mexuz's side never counts
--- (app.billing_try_counts), so a renewal waiting for staff's resume (app.billing_our_failure_days) keeps it. A period that ends
--- without a paid renewal (customer's third failure, BIL-09 read-only, BIL-10 close, no method) stops it counting; a later
--- purchase clears it (app.billing_apply_paid; it must be chosen again). Files are never deleted.
+-- review (medium), delta review 2 and the review of f720ff13: an add-on counts by an explicit paid-through day, never by
+-- inference. It counts while today <= paid_through + 3 days (owner (458) ב: 3 tries in 3 days); beyond that only while the
+-- renewal of exactly that period is open (pending or unrecorded) or every failure of it so far was on Mexuz's side (none
+-- counts by app.billing_try_counts), and never past paid_through + 30 days. A paid renewal or purchase that did not bill the
+-- add-on clears it (app.billing_apply_paid), so a lapsed add-on never comes back free. Files are never deleted.
 create or replace function app.storage_addon_grace_days() returns integer
 language sql immutable
 set search_path = ''
 as $$ select 3 $$;
 revoke all on function app.storage_addon_grace_days() from public, anon, authenticated, service_role;
 
+create or replace function app.storage_addon_outage_days() returns integer
+language sql immutable
+set search_path = ''
+as $$ select 30 $$;
+revoke all on function app.storage_addon_outage_days() from public, anon, authenticated, service_role;
+
 create or replace function app.storage_addon_in_force(p_org uuid) returns boolean
 language sql stable security definer
 set search_path = ''
 as $$
   select coalesce((
-    select v.today < v.end_day + app.storage_addon_grace_days()
-           or exists (select 1 from app.billing_requests r
-                       where r.organization_id = p_org and r.purpose = 'renewal' and r.period_start = v.end_day
-                         and r.status in ('pending', 'unrecorded'))
-           or (s.status = 'active' and not s.cancel_at_period_end and app.billing_org_open(p_org)
-               and app.billing_status_ok(p_org)
-               and exists (select 1 from app.billing_requests r
-                            where r.organization_id = p_org and r.purpose = 'renewal' and r.period_start = v.end_day)
-               and (select count(*) from app.billing_requests r
-                     where r.organization_id = p_org and r.purpose = 'renewal' and r.period_start = v.end_day
-                       and app.billing_try_counts(r.status, r.error_code)) < 3)
-      from public.subscriptions s
-      cross join lateral (select app.billing_today(p_org) as today,
-                                 app.billing_day_of(p_org, s.current_period_end) as end_day) v
-     where s.organization_id = p_org and s.current_period_end is not null), false)
+    select v.today <= a.paid_through + app.storage_addon_grace_days()
+           or (v.today <= a.paid_through + app.storage_addon_outage_days()
+               and (exists (select 1 from app.billing_requests r
+                             where r.organization_id = p_org and r.purpose = 'renewal' and r.period_start = a.paid_through
+                               and r.status in ('pending', 'unrecorded'))
+                    or (exists (select 1 from app.billing_requests r
+                                 where r.organization_id = p_org and r.purpose = 'renewal' and r.period_start = a.paid_through)
+                        and not exists (select 1 from app.billing_requests r
+                                         where r.organization_id = p_org and r.purpose = 'renewal'
+                                           and r.period_start = a.paid_through
+                                           and app.billing_try_counts(r.status, r.error_code)))))
+      from app.storage_addons a
+      cross join lateral (select app.billing_today(p_org) as today) v
+     where a.organization_id = p_org and a.paid_through is not null), false)
 $$;
 revoke all on function app.storage_addon_in_force(uuid) from public, anon, authenticated, service_role;
 
@@ -753,7 +761,8 @@ begin
     end if;
     if (v_change ->> 'total_agorot')::bigint = 0 then
       update app.storage_addons a set gb = v_gb, next_gb = null, next_from = null, set_at = now(), set_by = auth.uid(),
-                                      paid_monthly_agorot = (v_change ->> 'price_agorot')::bigint, updated_at = now()
+                                      paid_monthly_agorot = coalesce(a.paid_monthly_agorot, (v_change ->> 'price_agorot')::bigint),
+                                      paid_through = (v_change ->> 'period_end')::date, updated_at = now()
        where a.organization_id = p_org;
       v_action := 'set';
     else
@@ -1137,17 +1146,27 @@ begin
     -- BIL-13 storage add-ons (021629): a purchase starts a new paid period after a lapse (or none): an add-on held from before
     -- was not paid through the gap and ends; it must be chosen again (review, medium)
     if p_req.purpose = 'purchase' then
-      update app.storage_addons a set gb = null, next_gb = null, next_from = null, paid_monthly_agorot = null, updated_at = now()
-       where a.organization_id = p_req.organization_id and (a.gb is not null or a.next_gb is not null);
+      update app.storage_addons a set gb = null, next_gb = null, next_from = null, paid_monthly_agorot = null, paid_through = null,
+                                      updated_at = now()
+       where a.organization_id = p_req.organization_id
+         and (a.gb is not null or a.next_gb is not null or a.paid_through is not null);
     end if;
     -- BIL-13 storage add-ons (021629): a smaller size or a removal scheduled for this period's start takes its place
     if p_req.purpose = 'renewal' then
-      update app.storage_addons a set gb = nullif(a.next_gb, 0), next_gb = null, next_from = null, updated_at = now()
-       where a.organization_id = p_req.organization_id and a.next_from is not null and a.next_from <= p_req.period_start;
-      -- delta review 1: what the renewed period's add-on cost a month (null when the renewal carried none)
-      update app.storage_addons a set paid_monthly_agorot = p_req.storage_addon_monthly_agorot, updated_at = now()
-       where a.organization_id = p_req.organization_id
-         and a.paid_monthly_agorot is distinct from p_req.storage_addon_monthly_agorot;
+      if p_req.storage_addon_gb is null then
+        -- review of f720ff13: a renewal that did not bill the add-on ends it (a lapsed add-on never comes back free)
+        update app.storage_addons a set gb = null, next_gb = null, next_from = null, paid_monthly_agorot = null,
+                                        paid_through = null, updated_at = now()
+         where a.organization_id = p_req.organization_id
+           and (a.gb is not null or a.next_gb is not null or a.paid_through is not null);
+      else
+        update app.storage_addons a set gb = nullif(a.next_gb, 0), next_gb = null, next_from = null, updated_at = now()
+         where a.organization_id = p_req.organization_id and a.next_from is not null and a.next_from <= p_req.period_start;
+        -- delta review 1: what the renewed period's add-on cost a month, and the day it is paid through
+        update app.storage_addons a set paid_monthly_agorot = p_req.storage_addon_monthly_agorot,
+                                        paid_through = p_req.period_end, updated_at = now()
+         where a.organization_id = p_req.organization_id;
+      end if;
     end if;
   elsif p_req.purpose = 'seats' then
     update public.subscriptions s set seats = p_req.seats, updated_at = now() where s.organization_id = p_req.organization_id;
@@ -1190,7 +1209,7 @@ begin
       insert into app.storage_addons (organization_id) values (p_req.organization_id) on conflict (organization_id) do nothing;
       update app.storage_addons a set gb = p_req.storage_addon_gb, next_gb = null, next_from = null, set_at = now(),
                                       set_by = p_req.requested_by, paid_monthly_agorot = p_req.storage_addon_monthly_agorot,
-                                      updated_at = now()
+                                      paid_through = p_req.period_end, updated_at = now()
        where a.organization_id = p_req.organization_id;
       perform app.log_platform('storage_addon.purchase', p_req.organization_id,
         jsonb_build_object('gb', p_req.storage_addon_gb, 'from_gb', p_req.storage_addon_from_gb, 'request_id', p_req.id));

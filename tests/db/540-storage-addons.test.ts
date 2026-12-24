@@ -375,50 +375,58 @@ describe("BIL-13: storage add-ons (021629)", () => {
     expect(((await addons(owner, org)).sizes as Answer[]).map((x) => x.gb)).not.toContain(10);
   });
 
-  it("review: an add-on stops counting when its paid period ends without a paid renewal; a purchase after the lapse clears it", async () => {
+  it("review of f720ff13: an add-on counts through its paid-through day + 3; a renewal or purchase that did not bill it ends it", async () => {
     await setPrice(10, 1900);
     const { owner, org } = await paidOrg("storage-l");
     await withMethod(org);
     const q1 = await quote(owner, org, 10);
     await pay((await choose(owner, org, 10, q1.total_agorot as number)).request_id as string);
     expect(await limit(org)).toBe(11);
-    const endedDaysAgo = (n: number) =>
-      asAdmin((q) =>
-        q(
-          "update public.subscriptions set current_period_end = app.billing_day_start(organization_id, app.billing_today(organization_id) - $2::int), current_period_start = app.billing_day_start(organization_id, app.billing_today(organization_id) - 30 - $2::int) where organization_id = $1",
-          [org, n],
-        ),
-      );
-    // within the renewal's 3-day try window it still counts
-    await endedDaysAgo(2);
+    const paidThroughDaysAgo = (o: string, n: number) =>
+      asAdmin((q) => q("update app.storage_addons set paid_through = app.billing_today(organization_id) - $2::int where organization_id = $1", [o, n]));
+    await paidThroughDaysAgo(org, 3);
     expect(await limit(org)).toBe(11);
-    // after it, unpaid: it no longer counts (the file rows stay; only new uploads are judged)
-    await endedDaysAgo(3);
+    // after the grace, no renewal tried: it no longer counts (the file rows stay; only new uploads are judged)
+    await paidThroughDaysAgo(org, 4);
     expect(await limit(org)).toBe(1);
     expect((await addons(owner, org)).addon).toBeNull();
-    // a purchase that starts a new paid period clears it: it must be chosen again
+    // a renewal queued while it does not count is billed without it, and once paid the add-on does not come back
+    await periodEndsToday(org);
+    await asAdmin((q) => q("select app.queue_billing_renewals()"));
+    const r = await renewalOf(org);
+    expect(r).toMatchObject({ gb: null, addon: null });
+    await pay(r.id);
+    expect(await asAdmin(async (q) => await one<{ gb: number | null; pt: string | null }>(q, "select gb, paid_through::text as pt from app.storage_addons where organization_id = $1", [org]))).toEqual({ gb: null, pt: null });
+    expect(await limit(org)).toBe(1);
+    // a purchase that starts a new paid period clears a held add-on too
+    const { owner: o3, org: org3 } = await paidOrg("storage-l3");
+    await withMethod(org3);
+    const q3 = await quote(o3, org3, 10);
+    await pay((await choose(o3, org3, 10, q3.total_agorot as number)).request_id as string);
     await asAdmin(async (q) => {
-      const r = await one<{ id: string }>(
+      const row = await one<{ id: string }>(
         q,
         `insert into app.billing_requests (organization_id, kind, purpose, status, plan_key, billing_cycle, seats, period_start, period_end, net_agorot, vat_rate_bp, vat_agorot, total_agorot, provider, finished_at)
          values ($1, 'charge', 'purchase', 'paid', $2, 'monthly', 3, app.billing_today($1), app.billing_today($1) + 30, 100, 1800, 18, 118, 'fake', now()) returning id`,
-        [org, plan.key],
+        [org3, plan.key],
       );
-      await q("select app.billing_apply_paid(r) from app.billing_requests r where r.id = $1", [r.id]);
+      await q("select app.billing_apply_paid(r) from app.billing_requests r where r.id = $1", [row.id]);
     });
-    expect(await asAdmin(async (q) => (await one<{ gb: number | null; n: number | null }>(q, "select gb, next_gb as n from app.storage_addons where organization_id = $1", [org])))).toEqual({ gb: null, n: null });
-    expect(await limit(org)).toBe(1);
-    // a paid renewal in the window keeps it
+    expect(await asAdmin(async (q) => await one<{ gb: number | null; n: number | null }>(q, "select gb, next_gb as n from app.storage_addons where organization_id = $1", [org3]))).toEqual({ gb: null, n: null });
+    // a paid renewal that billed it keeps it, paid through the new period's end
     const { owner: o2, org: org2 } = await paidOrg("storage-l2");
     await withMethod(org2);
     const q2 = await quote(o2, org2, 10);
     await pay((await choose(o2, org2, 10, q2.total_agorot as number)).request_id as string);
     await periodEndsToday(org2);
+    await asAdmin((q) => q("update app.storage_addons set paid_through = app.billing_today(organization_id) where organization_id = $1", [org2]));
     await asAdmin((q) => q("select app.queue_billing_renewals()"));
-    await pay((await renewalOf(org2)).id);
+    const r2 = await renewalOf(org2);
+    expect(r2.gb).toBe(10);
+    await pay(r2.id);
     expect(await limit(org2)).toBe(11);
+    expect(await asAdmin(async (q) => (await one<{ ok: boolean }>(q, "select a.paid_through = r.period_end as ok from app.storage_addons a join app.billing_requests r on r.id = $2 where a.organization_id = $1", [org2, r2.id])).ok)).toBe(true);
   });
-
   it("review 2, 3, 5: an upgrade during a pending rise pays from what holders pay; the rise starts on a business day; the notices", async () => {
     // a clean history for the size (earlier tests changed its price)
     await asAdmin((q) => q("delete from app.storage_addon_price_history where gb = 10"));
@@ -527,53 +535,81 @@ describe("BIL-13: storage add-ons (021629)", () => {
     expect(await at("2027-03-01T21:30:00Z")).toBe("2027-04-01T21:00");
   });
 
-  it("delta review 2: the add-on keeps counting while its renewal fails on Mexuz's side or has customer tries left", async () => {
+  it("review of f720ff13: past the grace it counts only while the renewal is open or failed on Mexuz's side, never past 30 days", async () => {
     await setPrice(10, 1900);
     const { owner, org } = await paidOrg("storage-g");
     await withMethod(org);
     const q1 = await quote(owner, org, 10);
     await pay((await choose(owner, org, 10, q1.total_agorot as number)).request_id as string);
     await periodEndsToday(org);
+    await asAdmin((q) => q("update app.storage_addons set paid_through = app.billing_today(organization_id) where organization_id = $1", [org]));
     await asAdmin((q) => q("select app.queue_billing_renewals()"));
     const r = await renewalOf(org);
     const job = await claimCharge(r.id);
     expect((await claim(job)).mode).toBe("charge");
-    expect(await record(job, { mode: "charge", ok: false, code: "card_declined", final: true })).toEqual({ status: "failed", code: "card_declined" });
-    // time passes: the period ended 5 days ago (the request moves with it)
-    await asAdmin(async (q) => {
-      await q("update public.subscriptions set current_period_end = current_period_end - interval '5 days', current_period_start = current_period_start - interval '5 days' where organization_id = $1", [org]);
-      await q("update app.billing_requests set period_start = period_start - 5, period_end = period_end - 5, from_period_end = from_period_end - 5 where id = $1", [r.id]);
-    });
+    // a failure on Mexuz's side (the token cannot be read): no further tries come
+    expect((await record(job, { mode: "charge", ok: false, code: "token_unreadable", final: true })).status).toBe("failed");
+    // time passes: n days after the paid-through day (the renewal's period moves with it)
+    const daysAfter = (n: number) =>
+      asAdmin(async (q) => {
+        await q("update app.storage_addons set paid_through = app.billing_today(organization_id) - $2::int where organization_id = $1", [org, n]);
+        await q("update app.billing_requests set period_start = app.billing_today(organization_id) - $2::int, period_end = app.billing_today(organization_id) - $2::int + 30, from_period_end = app.billing_today(organization_id) - $2::int where organization_id = $1 and purpose = 'renewal'", [org, n]);
+      });
+    await daysAfter(10);
     expect(await limit(org)).toBe(11);
-    const copy = (code: string) =>
-      asAdmin((q) =>
-        q(
-          `insert into app.billing_requests (organization_id, kind, purpose, attempt, status, plan_key, billing_cycle, seats, period_start, period_end,
-             from_plan_key, from_seats, from_period_end, net_agorot, vat_rate_bp, vat_agorot, total_agorot, provider, error_code, finished_at,
-             storage_addon_gb, storage_addon_agorot, storage_addon_monthly_agorot)
-           select organization_id, kind, purpose, 2, 'failed', plan_key, billing_cycle, seats, period_start, period_end, from_plan_key, from_seats,
-             from_period_end, net_agorot, vat_rate_bp, vat_agorot, total_agorot, provider, $2, now(), storage_addon_gb, storage_addon_agorot,
-             storage_addon_monthly_agorot from app.billing_requests where id = $1`,
-          [r.id, code],
-        ),
-      );
-    // failures on Mexuz's side never count
-    await copy("job_refused");
-    await copy("token_unreadable");
+    await daysAfter(30);
     expect(await limit(org)).toBe(11);
-    // a second customer failure: one try left, still counting; the third ends it
-    await copy("card_declined");
-    expect(await limit(org)).toBe(11);
-    await copy("card_declined");
+    // never past 30 days
+    await daysAfter(31);
     expect(await limit(org)).toBe(1);
     expect((await addons(owner, org)).lapsed_gb).toBe(10);
-    // the purchase quote says the add-on does not carry over; the summary names it
     const bq = await asUser(owner.id, async (q) => (await one<{ r: Answer }>(q, "select public.billing_quote($1, $2, 'monthly', 3) as r", [org, plan.key])).r);
     expect(bq).toMatchObject({ action: "purchase", storage_addon_net: 0, storage_addon_dropped_gb: 10 });
     const sum = await asUser(owner.id, async (q) => (await one<{ r: Answer }>(q, "select public.billing_summary($1) as r", [org])).r);
     expect(sum.storage_addon_lapsed_gb).toBe(10);
+    // a customer's failure ends it at once past the grace, even with tries left
+    await daysAfter(5);
+    expect(await limit(org)).toBe(11);
+    await asAdmin((q) =>
+      q(
+        `insert into app.billing_requests (organization_id, kind, purpose, attempt, status, plan_key, billing_cycle, seats, period_start, period_end,
+           from_plan_key, from_seats, from_period_end, net_agorot, vat_rate_bp, vat_agorot, total_agorot, provider, error_code, finished_at,
+           storage_addon_gb, storage_addon_agorot, storage_addon_monthly_agorot)
+         select organization_id, kind, purpose, 2, 'failed', plan_key, billing_cycle, seats, period_start, period_end, from_plan_key, from_seats,
+           from_period_end, net_agorot, vat_rate_bp, vat_agorot, total_agorot, provider, 'card_declined', now(), storage_addon_gb, storage_addon_agorot,
+           storage_addon_monthly_agorot from app.billing_requests where id = $1`,
+        [r.id],
+      ),
+    );
+    expect(await limit(org)).toBe(1);
   });
 
+  it("review of f720ff13: an outage then recovery keeps a paid add-on, but only through 30 days", async () => {
+    await setPrice(10, 1900);
+    const { owner, org } = await paidOrg("storage-o");
+    await withMethod(org);
+    const q1 = await quote(owner, org, 10);
+    await pay((await choose(owner, org, 10, q1.total_agorot as number)).request_id as string);
+    await periodEndsToday(org);
+    await asAdmin((q) => q("update app.storage_addons set paid_through = app.billing_today(organization_id) where organization_id = $1", [org]));
+    await asAdmin((q) => q("select app.queue_billing_renewals()"));
+    const r = await renewalOf(org);
+    expect(r.gb).toBe(10);
+    // the renewal stays open (an outage) 20 days on: it counts while open
+    await asAdmin(async (q) => {
+      await q("update app.storage_addons set paid_through = app.billing_today(organization_id) - 20 where organization_id = $1", [org]);
+      await q("update app.billing_requests set period_start = app.billing_today(organization_id) - 20, period_end = app.billing_today(organization_id) + 10, from_period_end = app.billing_today(organization_id) - 20 where id = $1", [r.id]);
+      await q("update public.subscriptions set current_period_end = app.billing_day_start(organization_id, app.billing_today(organization_id) - 20), current_period_start = app.billing_day_start(organization_id, app.billing_today(organization_id) - 50) where organization_id = $1", [org]);
+    });
+    expect(await limit(org)).toBe(11);
+    // the provider recovers and the renewal is paid: paid through the new period's end
+    await pay(r.id);
+    expect(await limit(org)).toBe(11);
+    expect(await asAdmin(async (q) => (await one<{ ok: boolean }>(q, "select a.paid_through = r.period_end as ok from app.storage_addons a join app.billing_requests r on r.id = $2 where a.organization_id = $1", [org, r.id])).ok)).toBe(true);
+    // the same open renewal past 30 days would not count
+    await asAdmin((q) => q("update app.storage_addons set paid_through = app.billing_today(organization_id) - 31 where organization_id = $1", [org]));
+    expect(await limit(org)).toBe(1);
+  });
   it("delta review 5: a cancelled rise is told to every business told of it", async () => {
     await asAdmin((q) => q("delete from app.storage_addon_price_history where gb = 10"));
     await setPrice(10, 1900);
