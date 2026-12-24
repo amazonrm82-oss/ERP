@@ -4,21 +4,24 @@ import { useEffect, useRef, useState, useTransition, type ComponentProps } from 
 
 import { Button, buttonClasses } from "@/components/ui/button";
 import { FormError, FormNotice } from "@/components/ui/feedback";
-import { BoltIcon, UploadIcon } from "@/components/ui/icons";
+import { BoltIcon, FormIcon, UploadIcon } from "@/components/ui/icons";
 import { ContactForm } from "@/features/contacts/components/contact-form";
 import { LeadForm } from "@/features/leads/components/lead-form";
 
-import { scanCardAction } from "../card-scan-actions";
+import { scanCardAction, scanDocumentAction } from "../card-scan-actions";
 import {
   CARD_SCAN_JPEG_QUALITIES,
   CARD_SCAN_MAX_BYTES,
   CARD_SCAN_MAX_EDGE,
   CARD_SCAN_TEXTS,
+  DOCUMENT_SCAN_TEXTS,
   cardScanPrefill,
   mergeTypedPrefill,
   scaledSize,
+  scanTexts,
   type CardScanKind,
   type CardScanProposal,
+  type ScanMode,
 } from "../card-scan-ai";
 
 /**
@@ -60,17 +63,18 @@ async function preparePhoto(file: File): Promise<Blob | null> {
 type PanelProps = {
   orgId: string;
   kind: CardScanKind;
+  mode: ScanMode;
   onFill: (prefill: Record<string, string>) => void;
-  /** BIZ-06 (746 ב): opened from the "+" menu, the panel starts open */
-  startOpen?: boolean;
+  onClose: () => void;
 };
 
 /**
- * BIZ-06: "סריקת כרטיס". Take or pick a photo (the phone opens its camera), see it, read it with one AI action, review the
- * proposed fields (all ticked) and fill the create form with the ticked ones. Nothing is saved here.
+ * BIZ-06: "סריקת כרטיס" / "סריקת מסמך". Take or pick a photo (the phone opens its camera), see it, read it with one AI
+ * action, review the proposed fields (all ticked) and fill the create form with the ticked ones. Nothing is saved here.
  */
-export function CardScanPanel({ orgId, kind, onFill, startOpen = false }: PanelProps) {
-  const [open, setOpen] = useState(startOpen);
+function ScanPanel({ orgId, kind, mode, onFill, onClose }: PanelProps) {
+  const texts = scanTexts(mode);
+  const titleId = `scan-title-${mode}`;
   // the photo and its preview address; the address lives only while it is shown (revoked when replaced or unmounted)
   const [photo, setPhotoState] = useState<{ blob: Blob; url: string } | null>(null);
   const [proposals, setProposals] = useState<CardScanProposal[] | null>(null);
@@ -109,13 +113,13 @@ export function CardScanPanel({ orgId, kind, onFill, startOpen = false }: PanelP
     if (!file) return;
     if (!file.type.startsWith("image/")) {
       setPhoto(null);
-      setError(CARD_SCAN_TEXTS.badType);
+      setError(texts.badType);
       return;
     }
     startPreparing(async () => {
       const prepared = await preparePhoto(file);
       setPhoto(prepared);
-      if (!prepared) setError(CARD_SCAN_TEXTS.unreadable);
+      if (!prepared) setError(texts.unreadable);
     });
   }
 
@@ -124,8 +128,8 @@ export function CardScanPanel({ orgId, kind, onFill, startOpen = false }: PanelP
     setError(null);
     startReading(async () => {
       const form = new FormData();
-      form.set("image", new File([photo.blob], "card.jpg", { type: "image/jpeg" }));
-      const result = await scanCardAction(orgId, kind, form);
+      form.set("image", new File([photo.blob], mode === "document" ? "document.jpg" : "card.jpg", { type: "image/jpeg" }));
+      const result = await (mode === "document" ? scanDocumentAction : scanCardAction)(orgId, kind, form);
       if (!result.ok) {
         setError(result.message);
         return;
@@ -139,45 +143,36 @@ export function CardScanPanel({ orgId, kind, onFill, startOpen = false }: PanelP
   function fill() {
     if (!proposals) return;
     if (picked.size === 0) {
-      setError(CARD_SCAN_TEXTS.nothingPicked);
+      setError(texts.nothingPicked);
       return;
     }
     onFill(cardScanPrefill(proposals, picked));
     reset();
-    setOpen(false);
-  }
-
-  if (!open) {
-    return (
-      <Button variant="secondary" onClick={() => setOpen(true)} aria-expanded={false}>
-        <BoltIcon className="size-4" aria-hidden />
-        {CARD_SCAN_TEXTS.open}
-      </Button>
-    );
+    onClose();
   }
 
   return (
-    <section aria-labelledby="card-scan-title" className="space-y-3 rounded-md border border-line bg-surface p-4">
+    <section aria-labelledby={titleId} className="space-y-3 rounded-md border border-line bg-surface p-4">
       <div className="flex items-start justify-between gap-3">
-        <h2 id="card-scan-title" className="text-md font-semibold text-ink">
-          {CARD_SCAN_TEXTS.title}
+        <h2 id={titleId} className="text-md font-semibold text-ink">
+          {texts.title}
         </h2>
         <Button
           variant="ghost"
           size="sm"
           onClick={() => {
             reset();
-            setOpen(false);
+            onClose();
           }}
         >
-          {CARD_SCAN_TEXTS.close}
+          {texts.close}
         </Button>
       </div>
-      <p className="text-sm text-ink-soft">{CARD_SCAN_TEXTS.intro}</p>
+      <p className="text-sm text-ink-soft">{texts.intro}</p>
       <div className="flex flex-wrap items-center gap-2">
         <label className={buttonClasses("secondary", "md", "cursor-pointer focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent")}>
           <UploadIcon className="size-4" aria-hidden />
-          {photo ? CARD_SCAN_TEXTS.repick : CARD_SCAN_TEXTS.pick}
+          {photo ? texts.repick : texts.pick}
           <input
             ref={input}
             type="file"
@@ -189,18 +184,18 @@ export function CardScanPanel({ orgId, kind, onFill, startOpen = false }: PanelP
         </label>
         {photo ? (
           <Button onClick={read} loading={reading} disabled={reading || preparing}>
-            {reading ? CARD_SCAN_TEXTS.reading : CARD_SCAN_TEXTS.read}
+            {reading ? texts.reading : texts.read}
           </Button>
         ) : null}
       </div>
       {photo ? (
         // eslint-disable-next-line @next/next/no-img-element -- a local preview of the photo (a blob address), never stored
-        <img src={photo.url} alt={CARD_SCAN_TEXTS.preview} className="max-h-48 max-w-full rounded-md border border-line object-contain" />
+        <img src={photo.url} alt={texts.preview} className="max-h-48 max-w-full rounded-md border border-line object-contain" />
       ) : null}
       <FormError message={error} />
       {proposals && proposals.length > 0 ? (
         <fieldset className="space-y-3">
-          <legend className="mb-2 text-sm text-ink-soft">{CARD_SCAN_TEXTS.replaces}</legend>
+          <legend className="mb-2 text-sm text-ink-soft">{texts.replaces}</legend>
           {proposals.map((p) => (
             // the row of the ui Checkbox, with the value shown left to right for a phone or an email (review L4)
             <label key={p.key} className="flex items-start gap-3">
@@ -223,10 +218,39 @@ export function CardScanPanel({ orgId, kind, onFill, startOpen = false }: PanelP
               </span>
             </label>
           ))}
-          <Button onClick={fill}>{CARD_SCAN_TEXTS.fill}</Button>
+          <Button onClick={fill}>{texts.fill}</Button>
         </fieldset>
       ) : null}
     </section>
+  );
+}
+
+type ScanPanelsProps = {
+  orgId: string;
+  kind: CardScanKind;
+  onFill: (prefill: Record<string, string>) => void;
+  /** BIZ-06 (746 ב): opened from the "+" menu, that scan starts open */
+  startOpen?: ScanMode | null;
+};
+
+/**
+ * BIZ-06: the two scan buttons ("סריקת כרטיס", "סריקת מסמך") side by side; one panel open at a time, the other button
+ * hidden while it is open. A fresh panel each time it opens (nothing kept from an earlier photo).
+ */
+export function ScanPanels({ orgId, kind, onFill, startOpen = null }: ScanPanelsProps) {
+  const [open, setOpen] = useState<ScanMode | null>(startOpen);
+  if (open) return <ScanPanel key={open} orgId={orgId} kind={kind} mode={open} onFill={onFill} onClose={() => setOpen(null)} />;
+  return (
+    <div className="flex flex-wrap gap-2">
+      <Button variant="secondary" onClick={() => setOpen("card")} aria-expanded={false}>
+        <BoltIcon className="size-4" aria-hidden />
+        {CARD_SCAN_TEXTS.open}
+      </Button>
+      <Button variant="secondary" onClick={() => setOpen("document")} aria-expanded={false}>
+        <FormIcon className="size-4" aria-hidden />
+        {DOCUMENT_SCAN_TEXTS.open}
+      </Button>
+    </div>
   );
 }
 
@@ -250,15 +274,15 @@ function nextFill(frame: HTMLDivElement | null, scanned: Record<string, string>)
 
 const NO_FILL: FillState = { round: 0, prefill: undefined, filled: false };
 
-type LeadProps = ComponentProps<typeof LeadForm> & { scan: boolean; scanOpen?: boolean };
+type LeadProps = ComponentProps<typeof LeadForm> & { scan: boolean; scanOpen?: ScanMode | null };
 
-/** BIZ-06: the new-lead form with "סריקת כרטיס" above it (`scan` = AI is on and open in the business). */
-export function ScannableLeadForm({ scan, scanOpen = false, ...props }: LeadProps) {
+/** BIZ-06: the new-lead form with "סריקת כרטיס" and "סריקת מסמך" above it (`scan` = AI is on and open in the business). */
+export function ScannableLeadForm({ scan, scanOpen = null, ...props }: LeadProps) {
   const frame = useRef<HTMLDivElement>(null);
   const [fill, setFill] = useState<FillState>(NO_FILL);
   return (
     <div className="space-y-4">
-      {scan ? <CardScanPanel orgId={props.orgId} kind="lead" startOpen={scanOpen} onFill={(scanned) => setFill(nextFill(frame.current, scanned))} /> : null}
+      {scan ? <ScanPanels orgId={props.orgId} kind="lead" startOpen={scanOpen} onFill={(scanned) => setFill(nextFill(frame.current, scanned))} /> : null}
       {fill.filled ? <FormNotice message={CARD_SCAN_TEXTS.filled} /> : null}
       <div ref={frame}>
         <LeadForm key={fill.round} {...props} prefill={fill.prefill ?? props.prefill} />
@@ -267,15 +291,15 @@ export function ScannableLeadForm({ scan, scanOpen = false, ...props }: LeadProp
   );
 }
 
-type ContactProps = ComponentProps<typeof ContactForm> & { scan: boolean; scanOpen?: boolean };
+type ContactProps = ComponentProps<typeof ContactForm> & { scan: boolean; scanOpen?: ScanMode | null };
 
-/** BIZ-06: the new-contact form with "סריקת כרטיס" above it. */
-export function ScannableContactForm({ scan, scanOpen = false, ...props }: ContactProps) {
+/** BIZ-06: the new-contact form with "סריקת כרטיס" and "סריקת מסמך" above it. */
+export function ScannableContactForm({ scan, scanOpen = null, ...props }: ContactProps) {
   const frame = useRef<HTMLDivElement>(null);
   const [fill, setFill] = useState<FillState>(NO_FILL);
   return (
     <div className="space-y-4">
-      {scan ? <CardScanPanel orgId={props.orgId} kind="contact" startOpen={scanOpen} onFill={(scanned) => setFill(nextFill(frame.current, scanned))} /> : null}
+      {scan ? <ScanPanels orgId={props.orgId} kind="contact" startOpen={scanOpen} onFill={(scanned) => setFill(nextFill(frame.current, scanned))} /> : null}
       {fill.filled ? <FormNotice message={CARD_SCAN_TEXTS.filled} /> : null}
       <div ref={frame}>
         <ContactForm key={fill.round} {...props} prefill={fill.prefill ?? props.prefill} />

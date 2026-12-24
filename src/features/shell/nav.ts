@@ -10,6 +10,7 @@ import {
   ChatIcon,
   CheckIcon,
   CheckSquareIcon,
+  FormIcon,
   HomeIcon,
   InboxIcon,
   OrderIcon,
@@ -93,7 +94,7 @@ function moduleOn(key: string, modules: OrgModules): boolean {
 }
 
 export type CreateItem = {
-  key: "lead" | "contact" | "company" | "deal" | "task" | "card_scan" | "quick_sale";
+  key: "lead" | "contact" | "company" | "deal" | "task" | "card_scan" | "document_scan" | "quick_sale";
   label: string;
   href: string;
   icon: ComponentType<SVGProps<SVGSVGElement>>;
@@ -106,7 +107,7 @@ export function createItems(
   modules: OrgModules = DEFAULT_MODULES,
   // GAP-08: the quick sale, for whoever records payments while the plan holds payments
   // BIZ-06 (owner (746) ב): "סריקת כרטיס" while AI is on and open; it opens the new lead's screen (the new contact's while
-  // leads are off) with the scan already open
+  // leads are off) with the scan already open; "סריקת מסמך" beside it (BIZ-06 completion)
   options: { quickSale?: boolean; cardScan?: boolean } = {},
 ): CreateItem[] {
   const items: CreateItem[] = [
@@ -119,6 +120,8 @@ export function createItems(
   if (options.cardScan) {
     const href = modules.leads ? paths.leadNew(orgId) : paths.contactNew(orgId);
     items.push({ key: "card_scan", label: "סריקת כרטיס ביקור", href: `${href}?scan=1`, icon: CameraIcon });
+    // BIZ-06 completion: the document scan beside it, on the same screen with the document scan open
+    items.push({ key: "document_scan", label: "סריקת מסמך", href: `${href}?scan=document`, icon: FormIcon });
   }
   if (options.quickSale) items.push({ key: "quick_sale", label: "מכירה מהירה", href: quickSalePath(orgId), icon: BoltIcon });
   return items.filter((item) => moduleOn(item.key, modules));

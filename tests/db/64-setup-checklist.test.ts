@@ -1389,6 +1389,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // and validates its checks
       "_ai_credit_packs.sql",
       "_ai_credit_packs_validate.sql",
+      // BIZ-06 completion redefines app.ai_action_credits() of _ai_card_scan.sql last (document_scan)
+      "_ai_document_scan.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

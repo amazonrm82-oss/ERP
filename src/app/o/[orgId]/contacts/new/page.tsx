@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { listCompanyOptions } from "@/features/companies/queries";
 import { getOrgModules } from "@/features/modules/queries";
 import { ScannableContactForm } from "@/features/ai/components/card-scan";
+import { scanModeParam } from "@/features/ai/card-scan-ai";
 import { cardScanOffered } from "@/features/ai/card-scan-server";
 import { canSetCustomerPriceList } from "@/features/billing/queries";
 import { listPriceLists } from "@/features/price-lists/queries";
@@ -24,8 +25,8 @@ type Props = { params: Promise<{ orgId: string }>; searchParams: Promise<{ scan?
 
 export default async function NewContactPage({ params, searchParams }: Props) {
   const { orgId } = await params;
-  // BIZ-06 (746 ב): "סריקת כרטיס ביקור" from the "+" menu opens the scan at once
-  const scanOpen = (await searchParams).scan === "1";
+  // BIZ-06 (746 ב): "סריקת כרטיס ביקור" from the "+" menu opens the scan at once; "סריקת מסמך" opens the document scan
+  const scanOpen = scanModeParam((await searchParams).scan);
   const { canWrite } = await getOrgContext(orgId);
   const term = (await getOrgTerms(orgId)).contact;
   const back = { href: paths.contacts(orgId), label: term.plural };

@@ -42,10 +42,10 @@ function def(key: string, label: string, type: FieldDefinition["type"], extra: P
 }
 
 describe("BIZ-06: the action kind", () => {
-  it("card_scan is 1 credit on the short tier, labelled, and the only kind that may carry an image", () => {
+  it("card_scan is 1 credit on the short tier, labelled, and with document_scan the only kinds that may carry an image", () => {
     expect(AI_ACTIONS.card_scan).toEqual({ credits: 1, tier: "short" });
     expect(AI_ACTION_LABELS.card_scan).toBe("סריקת כרטיס");
-    expect([...AI_IMAGE_ACTIONS]).toEqual(["card_scan"]);
+    expect([...AI_IMAGE_ACTIONS]).toEqual(["card_scan", "document_scan"]);
   });
 
   it("the migration adds the key without dropping, deleting or escaping anything", () => {
@@ -279,7 +279,7 @@ describe("BIZ-06: the image is never logged or stored", () => {
   it("the action holds the image in memory only and the panel offers it on the create pages", () => {
     const action = readFileSync(join(root, "src", "features", "ai", "card-scan-actions.ts"), "utf8");
     expect(action).toMatch(/^"use server";/);
-    expect(action).toContain('runAiAction(orgId, "card_scan"');
+    expect(action).toContain("runAiAction(orgId, SCAN_ACTIONS[mode]");
     expect(action).not.toMatch(/\.upload\(|from\("files"\)|serverLog|logEvent/);
     const anthropic = readFileSync(join(root, "src", "features", "ai", "providers", "anthropic.ts"), "utf8");
     expect(anthropic).not.toMatch(/log\([^)]*image/);

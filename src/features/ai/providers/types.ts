@@ -13,7 +13,7 @@ export type AiRequest = {
   input: string;
   // optional cap on thinking plus the answer; the adapter's per-tier default otherwise
   maxTokens?: number;
-  // BIZ-06: one image sent before the text (only the card_scan action may carry it; runAiAction refuses it for any other).
+  // BIZ-06: one image sent before the text (only card_scan and document_scan may carry it; runAiAction refuses it for any other).
   // Held in memory for this one call only: never logged, stored or written to the usage log.
   image?: AiImage;
 };
