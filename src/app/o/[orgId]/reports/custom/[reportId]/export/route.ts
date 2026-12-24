@@ -1,19 +1,31 @@
+import { renderPdf } from "@/features/pdf/render";
 import { getMyPermissions } from "@/features/permissions/queries";
 import { customReportRowCount, customReportSections } from "@/features/report-builder/export";
+import { customReportCsvZip, customReportWorkbook, RECORDS_TOO_MANY, recordsOverCap } from "@/features/report-builder/export-file";
 import { builderFields, getCustomReport, reportBuilderAccess, runReport } from "@/features/report-builder/queries";
-import { csvCell } from "@/features/reports/format";
+import { customReportRecordIds, customReportRecordsTable } from "@/features/report-builder/records-server";
+import { bucketLabel } from "@/features/report-builder/result";
+import { reportMadeAt, reportPdfDocument } from "@/features/reports/pdf";
 import { canExport } from "@/features/reports/request";
-import { reportXlsxRows } from "@/features/reports/xlsx";
 import { getOrgContext } from "@/features/shell/queries";
 import { isUuid } from "@/lib/paths";
 import { createClient } from "@/lib/supabase/server";
-import { sheetName, xlsxSheet } from "@/lib/xlsx";
 
 const text = (status: number, body: string) =>
   new Response(body, { status, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
 
-// RPT-04 completion: a saved builder report as CSV, or as Excel with ?format=xlsx, run with the user's own session (RLS
-// decides what is counted, as on screen), logged in the audit log before a byte is handed over (no entry, no file).
+const FAILED = "לא הצלחנו להכין את הקובץ. נסו שוב.";
+
+// RPT-02's refusals of a PDF (the month's quota, too many this minute), the same words as the built-in reports
+const PDF_REFUSED: Record<string, string> = {
+  "limit:max_pdf_per_month": "הגעתם למכסת קובצי ה-PDF החודשית, ולכן הדוח לא הופק כ-PDF. אפשר לייצא אותו ל-Excel או ל-CSV.",
+  "rate:pdf": "הופקו הרבה קובצי PDF בדקה האחרונה. נסו שוב בעוד דקה.",
+};
+
+// RPT-04 export, owner (853) ב and (855) ב: a saved builder report, run with the user's own session (RLS decides what is
+// counted and which records are listed, as on screen). Excel (?format=xlsx) = two sheets, "סיכום" and "רשומות"; CSV (the
+// default) = a ZIP of summary.csv and records.csv; PDF (?format=pdf) = the summary table only, counted in max_pdf_per_month.
+// Logged in the audit log (custom_report_file_log) before a byte is handed over: no entry, no file.
 export async function GET(request: Request, { params }: { params: Promise<{ orgId: string; reportId: string }> }) {
   const { orgId, reportId } = await params;
   if (!isUuid(reportId)) return new Response("not found", { status: 404 });
@@ -25,27 +37,77 @@ export async function GET(request: Request, { params }: { params: Promise<{ orgI
     return text(403, "ייצוא מותר לבעלים, למנהלי מערכת, למנהלי צוות ולמי שקיבל הרשאת ייצוא.");
   }
   if (!report.spec) return text(500, "הגדרות הדוח לא תקינות. ערכו את הדוח ושמרו אותו שוב.");
-  const xlsx = new URL(request.url).searchParams.get("format") === "xlsx";
+  const formatParam = new URL(request.url).searchParams.get("format");
+  const format = formatParam === "xlsx" ? "xlsx" : formatParam === "pdf" ? "pdf" : "csv";
+  const supabase = await createClient();
+
+  if (format === "pdf") {
+    // a cheap read-only look at the month's quota and the minute's rate first, so a refused export is not rendered for nothing
+    const precheck = await supabase.rpc("pdf_quota_check", { p_org: orgId });
+    if (precheck.error) return text(precheck.error.code === "42501" ? 403 : 500, FAILED);
+    const refusedEarly = typeof precheck.data === "string" ? PDF_REFUSED[precheck.data] : undefined;
+    if (refusedEarly) return text(429, refusedEarly);
+  }
 
   const [fields, result] = await Promise.all([builderFields(orgId, report.spec.object), runReport(orgId, report.spec)]);
   if (!result.ok) return text(500, result.message);
   if (!result.value.allowed) return new Response("not found", { status: 404 });
   const answer = result.value;
   const sections = customReportSections(answer, fields, report.name);
+  const day = new Date().toISOString().slice(0, 10);
 
-  const supabase = await createClient();
-  const { error } = await supabase.rpc("custom_report_export_log", {
+  if (format === "pdf") {
+    const period = answer.period ?? null;
+    const bytes = await renderPdf(
+      reportPdfDocument({
+        title: report.name,
+        business: context.org.name,
+        periodText: period ? `תקופה: ${bucketLabel(period.from, "day")} עד ${bucketLabel(period.to, "day")}` : "כל התקופה",
+        filters: [],
+        madeAt: reportMadeAt(new Date(), context.org.timeZone),
+        view: { kpis: [], sections },
+      }),
+    );
+    // rendered before it is logged, so a failed render counts nothing; logged (one production) before a byte goes out
+    const logged = await supabase.rpc("custom_report_file_log", {
+      p_org: orgId,
+      p_report: report.id,
+      p_rows: customReportRowCount(answer),
+      p_format: "pdf",
+    });
+    if (logged.error) {
+      const refused = logged.error.hint ? PDF_REFUSED[logged.error.hint] : undefined;
+      return text(refused ? 429 : logged.error.code === "42501" ? 403 : 500, refused ?? FAILED);
+    }
+    return new Response(bytes as unknown as BodyInit, {
+      headers: {
+        "Content-Type": "application/pdf",
+        "Content-Length": String(bytes.length),
+        "Content-Disposition": `attachment; filename="custom-report-${day}.pdf"`,
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
+  }
+
+  // the records behind the report (owner (853) ב): at most 10,000, else no file and a request to narrow the report
+  const recordIds = await customReportRecordIds(orgId, report.spec);
+  if (!recordIds.ok) return text(500, recordIds.message);
+  if (!recordIds.value.allowed) return new Response("not found", { status: 404 });
+  if (recordsOverCap(recordIds.value)) return text(413, RECORDS_TOO_MANY);
+  const records = await customReportRecordsTable(orgId, recordIds.value.object, recordIds.value.ids);
+
+  const { error } = await supabase.rpc("custom_report_file_log", {
     p_org: orgId,
     p_report: report.id,
     p_rows: customReportRowCount(answer),
-    p_format: xlsx ? "xlsx" : "csv",
+    p_format: format,
+    p_records: records.body.length,
   });
-  if (error) return text(error.code === "42501" ? 403 : 500, "לא הצלחנו להכין את הקובץ. נסו שוב.");
+  if (error) return text(error.code === "42501" ? 403 : 500, FAILED);
 
-  const day = new Date().toISOString().slice(0, 10);
-  if (xlsx) {
-    const file = xlsxSheet(sheetName(report.name, "דוח"), reportXlsxRows(report.name, null, { kpis: [], sections }));
-    return new Response(file as unknown as BodyInit, {
+  if (format === "xlsx") {
+    return new Response(customReportWorkbook(report.name, sections, records) as unknown as BodyInit, {
       headers: {
         "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         "Content-Disposition": `attachment; filename="custom-report-${day}.xlsx"`,
@@ -53,21 +115,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ orgI
       },
     });
   }
-
-  const lines: string[] = [csvCell("text", report.name)];
-  for (const section of sections) {
-    lines.push(section.columns.map((c) => csvCell("text", c.kind === "money" ? `${c.label} (₪)` : c.label)).join(","));
-    for (const row of section.rows) {
-      lines.push(section.columns.map((c) => csvCell(c.kind, row[c.key])).join(","));
-    }
-    if (section.note) lines.push("", csvCell("text", section.note));
-  }
-  // BOM: Excel opens UTF-8 Hebrew correctly only with it
-  const body = `\uFEFF${lines.join("\r\n")}\r\n`;
-  return new Response(body, {
+  return new Response(customReportCsvZip(report.name, sections, records) as unknown as BodyInit, {
     headers: {
-      "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="custom-report-${day}.csv"`,
+      "Content-Type": "application/zip",
+      "Content-Disposition": `attachment; filename="custom-report-${day}.zip"`,
       "Cache-Control": "no-store",
     },
   });

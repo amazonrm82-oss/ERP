@@ -24,6 +24,8 @@ import {
   runReport,
 } from "@/features/report-builder/queries";
 import { isAdminRole } from "@/features/settings/permissions";
+import { orgPdfQuotaZero } from "@/features/settings/queries";
+import { PDF_FROM_PERSONAL } from "@/features/plans/pdf-quota";
 import { getOrgContext } from "@/features/shell/queries";
 import { isUuid } from "@/lib/paths";
 
@@ -57,6 +59,8 @@ export default async function CustomReportPage({
   const canManage = isAdminRole(context.role) && context.canWrite;
   // RPT-04 completion: the file of the report, for whoever may export reports (the database judges again)
   const exportable = canExport(context.role, await getMyPermissions(orgId));
+  // owner (337) א: no PDF in a plan whose PDF quota is zero ("זמין מחבילת אישית"); the export route still refuses
+  const pdfZero = exportable ? await orgPdfQuotaZero(orgId) : false;
   const spec = report.spec;
   const [fields, result] = spec
     ? await Promise.all([
@@ -96,6 +100,26 @@ export default async function CustomReportPage({
                   >
                     ייצוא ל-CSV
                   </a>
+                  {/* (855) ב: the summary as a PDF, counted in the monthly PDF quota; no download attribute, so a
+                      refusal shows as a readable page */}
+                  {pdfZero ? (
+                    <span className="inline-flex items-center gap-2 text-sm text-ink-soft">
+                      <span
+                        className={buttonClasses("secondary", "sm")}
+                        aria-disabled="true"
+                      >
+                        ייצוא ל-PDF
+                      </span>
+                      {PDF_FROM_PERSONAL}
+                    </span>
+                  ) : (
+                    <a
+                      href={customReportExportPath(orgId, report.id, "pdf")}
+                      className={buttonClasses("secondary", "sm")}
+                    >
+                      ייצוא ל-PDF
+                    </a>
+                  )}
                 </>
               ) : null}
               {canManage ? (

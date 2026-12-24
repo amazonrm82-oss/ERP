@@ -1383,6 +1383,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_webhook_custom_fields.sql",
       // RPT-04 completions redefine app.report_builder_field() of _report_builder.sql last (formula and roll-up fields)
       "_report_builder_export_computed.sql",
+      // RPT-04 export (853) ב redefines public.custom_report_export_log() of _report_builder_export_computed.sql last (a wrapper)
+      "_report_builder_export_records.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

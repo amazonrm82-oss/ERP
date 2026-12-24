@@ -581,6 +581,8 @@ const RERUN = [
   migrationFile("_webhook_custom_fields.sql"),
   // RPT-04 completions redefine app.report_builder_field() of _report_builder.sql last (formula and roll-up fields)
   migrationFile("_report_builder_export_computed.sql"),
+  // RPT-04 export (853) ב: public.custom_report_export_log last (a wrapper of custom_report_file_log)
+  migrationFile("_report_builder_export_records.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
