@@ -20,12 +20,14 @@ import {
   isCardScanMediaType,
   parseCardScanResult,
   scanRequestParts,
+  DOCUMENT_SCAN_TEXTS,
   scanTexts,
   type CardScanProposal,
   type ScanMode,
 } from "./card-scan-ai";
-import { DOCUMENT_SCAN_PAGE_MAX_BYTES, firstPagePdf } from "./pdf-first-page";
-import { cardScanBusinessContacts, cardScanCreateAllowed } from "./card-scan-server";
+import { DOCUMENT_SCAN_PAGE_MAX_BYTES, firstPagePdf, isPdfBytes, pdfUsesObjectStreams } from "./pdf-first-page";
+import { cardScanBusinessContacts, cardScanCreateAllowed, cardScanOffered } from "./card-scan-server";
+import { AI_TEXTS } from "./texts";
 import { runAiAction } from "./run-server";
 
 const kindArg = z.enum(CARD_SCAN_KINDS);
@@ -39,8 +41,8 @@ const kindArg = z.enum(CARD_SCAN_KINDS);
  * is read defensively (cardScanFields' closed list: the create form's fields and AI-05's allowed custom fields, never a
  * sensitive or medical one). Nothing is saved: the person fills the form and saves it.
  */
-/** What a scan answers: the proposals, whether part of the message was not offered, and whether only page 1 of a PDF was read. */
-export type ScanAnswer = { proposals: CardScanProposal[]; partial: boolean; firstPageOnly: boolean };
+/** What a scan answers: the proposals, and whether part of the message was not offered. */
+export type ScanAnswer = { proposals: CardScanProposal[]; partial: boolean };
 
 export async function scanCardAction(orgId: string, kind: string, form: FormData): Promise<ActionResult<ScanAnswer>> {
   return scanImage(orgId, kind, form, "card");
@@ -68,10 +70,7 @@ async function scanImage(orgId: string, kind: string, form: FormData, mode: Scan
   if (file.size === 0 || file.size > max) return fail(file.size === 0 ? texts.unreadable : texts.tooLarge);
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (!pdf && !imageBytesMatch(bytes, file.type as Parameters<typeof imageBytesMatch>[1])) return fail(texts.badType);
-  // (867) ב: the first page only, cut here again whatever the browser sent; an unreadable or encrypted PDF is refused
-  const page = pdf ? await firstPagePdf(bytes) : null;
-  if (pdf && page === null) return fail(texts.unreadable);
-  if (page && page.bytes.length > DOCUMENT_SCAN_PAGE_MAX_BYTES) return fail(texts.tooLarge);
+  if (pdf && !isPdfBytes(bytes)) return fail(texts.unreadable);
 
   const context = await actionContext(orgId);
   if (!context.ok) return context;
@@ -82,6 +81,19 @@ async function scanImage(orgId: string, kind: string, form: FormData, mode: Scan
   const mayCreate = await cardScanCreateAllowed(orgId, context.user.id, kind);
   if (mayCreate === null) return fail(texts.roleCheckFailed);
   if (!mayCreate) return fail(texts.notAllowed);
+  // AI on and open in the business, judged before any file is parsed (the credit take judges it again)
+  if (!(await cardScanOffered(orgId))) return fail(AI_TEXTS.off);
+
+  // (867) ב: the first page only, cut here again whatever the browser sent, and only after every check above (delta
+  // review): a PDF with object streams is refused unread (the browser's cut never has them), an unreadable, encrypted or
+  // cyclic one is refused by firstPagePdf
+  let page: { bytes: Uint8Array; pages: number } | null = null;
+  if (pdf) {
+    if (pdfUsesObjectStreams(bytes)) return fail(DOCUMENT_SCAN_TEXTS.pdfUnsupported);
+    page = await firstPagePdf(bytes);
+    if (page === null) return fail(texts.unreadable);
+    if (page.bytes.length > DOCUMENT_SCAN_PAGE_MAX_BYTES) return fail(texts.tooLarge);
+  }
 
   const [definitions, business] = await Promise.all([listFieldDefinitions(orgId, kind), cardScanBusinessContacts(orgId)]);
   const fields = cardScanFields(kind, definitions, mode);
@@ -95,9 +107,9 @@ async function scanImage(orgId: string, kind: string, form: FormData, mode: Scan
   });
   if (!result.ok) return fail(result.message);
   const parsed = parseCardScanResult(result.text, fields);
-  // review fix 1: never the business's own phone or email (a letterhead, a form's header)
-  const values = business ? dropBusinessContacts(parsed.values, business) : parsed.values;
-  const proposals = cardScanProposals(values, fields);
+  // review fix 1: never the business's own phone or email (a letterhead, a form's header), in any field or the message
+  const dropped = business ? dropBusinessContacts(parsed.values, business, fields) : { values: parsed.values, removed: false };
+  const proposals = cardScanProposals(dropped.values, fields);
   if (proposals.length === 0) return fail(texts.none);
-  return ok({ proposals, partial: parsed.partial, firstPageOnly: page !== null && page.pages > 1 });
+  return ok({ proposals, partial: parsed.partial || dropped.removed });
 }

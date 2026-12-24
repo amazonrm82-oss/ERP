@@ -279,27 +279,53 @@ export function parseCardScan(output: string, fields: ExtractField[]): Record<st
 export type BusinessContacts = { phones: ReadonlyArray<string | null>; email: string | null; website: string | null };
 
 /**
- * Review fix 1: a proposed phone or email that is the business's own is dropped (a letterhead, a form's header): a phone
- * equal to one of the business's phones in E.164 (normalizePhone = app.normalize_phone), an email equal to the business
- * email (lower case), or an email on the business's own website domain or under it (only a domain a business can own,
- * ownDomainOk, so a gmail.com "website" matches nothing). Pure.
+ * Review fix 1 (and delta review L3): the business's own phone and email are never proposed (a letterhead, a form's header):
+ * not in a phone or email field (built-in or an AI-05 custom field of that type), and not inside the message (the lead's
+ * message or a contact's note), where they are taken out of the text. Own phone = equal to one of the business's phones in
+ * E.164 (normalizePhone = app.normalize_phone); own email = the business email (lower case) or any address on the business's
+ * own website domain or under it (only a domain a business can own, ownDomainOk, so a gmail.com "website" matches nothing).
+ * Pure; `removed` says whether anything was dropped.
  */
-export function dropBusinessContacts(values: Record<string, string>, business: BusinessContacts): Record<string, string> {
-  const out = { ...values };
+export function dropBusinessContacts(
+  values: Record<string, string>,
+  business: BusinessContacts,
+  fields: ReadonlyArray<ExtractField> = [],
+): { values: Record<string, string>; removed: boolean } {
   const phones = new Set(business.phones.map((p) => normalizePhone(p)).filter((p): p is string => p !== null));
-  if (out.phone !== undefined) {
-    const phone = normalizePhone(out.phone);
-    if (phone !== null && phones.has(phone)) delete out.phone;
-  }
-  if (out.email !== undefined) {
-    const email = out.email.trim().toLowerCase();
-    const own = business.email?.trim().toLowerCase() || null;
-    const site = websiteDomain(business.website);
-    const domain = site && ownDomainOk(site) ? site.replace(/^www\./, "") : null;
+  const own = business.email?.trim().toLowerCase() || null;
+  const site = websiteDomain(business.website);
+  const domain = site && ownDomainOk(site) ? site.replace(/^www\./, "") : null;
+  const ownPhone = (text: string) => {
+    const phone = normalizePhone(text);
+    return phone !== null && phones.has(phone);
+  };
+  const ownEmail = (text: string) => {
+    const email = text.trim().toLowerCase();
     const at = email.slice(email.lastIndexOf("@") + 1);
-    if (email === own || (domain !== null && (at === domain || at.endsWith(`.${domain}`)))) delete out.email;
+    return email === own || (domain !== null && (at === domain || at.endsWith(`.${domain}`)));
+  };
+  const types = new Map(fields.map((f) => [f.key, f.type]));
+  const out: Record<string, string> = {};
+  let removed = false;
+  for (const [key, value] of Object.entries(values)) {
+    const type = types.get(key) ?? (key === "phone" ? "phone" : key === "email" ? "email" : "text");
+    if ((type === "phone" && ownPhone(value)) || (type === "email" && ownEmail(value))) {
+      removed = true;
+      continue;
+    }
+    if (key === SCAN_NOTE_KEY) {
+      const text = value
+        .replace(/[^\s@<>()]+@[^\s@<>(),;]+/g, (m) => (ownEmail(m.replace(/[.,;:]+$/, "")) ? "" : m))
+        .replace(/\+?\d[\d\s\-().]{6,}\d/g, (m) => (ownPhone(m) ? "" : m))
+        .replace(/ {2,}/g, " ")
+        .trim();
+      if (text !== value) removed = true;
+      if (text !== "") out[key] = text;
+      continue;
+    }
+    out[key] = value;
   }
-  return out;
+  return { values: out, removed };
 }
 
 /** One proposal the person reviews: all start ticked; `name` is the create form's input name it fills. */
@@ -365,6 +391,17 @@ export function cardScanNote(proposals: ReadonlyArray<CardScanProposal>, picked:
   return note ? note.value : null;
 }
 
+/** The create form's fill state: a new round remounts the form with the prefill; `after` is what is done after the save. */
+export type ScanFillState<F = File> = { round: number; prefill: Record<string, string> | undefined; filled: boolean; after: { note: string | null; file: F | null } };
+
+/**
+ * Delta review: the next fill. What the latest scan leaves for after the save REPLACES the earlier scan's, so a re-scan
+ * never brings back an earlier note or file. Pure.
+ */
+export function nextScanFill<F>(state: ScanFillState<F>, prefill: Record<string, string>, after: { note: string | null; file: F | null }): ScanFillState<F> {
+  return { round: state.round + 1, prefill, filled: true, after: { note: after.note, file: after.file } };
+}
+
 /** BIZ-06 completion: the note's body (REC-04 text, the note's own cap 5,000), marked as coming from a scanned document. */
 export function scanNoteBody(text: string): string {
   return `מתוך מסמך שנסרק: ${text}`.slice(0, 5000);
@@ -407,6 +444,7 @@ export const DOCUMENT_SCAN_TEXTS = {
   pdfChosen: "נבחר קובץ PDF:",
   firstPage: "נסרק העמוד הראשון.",
   pdfTooLarge: "קובץ ה-PDF גדול מ-10 MB.",
+  pdfUnsupported: "את הקובץ הזה לא ניתן לסרוק; צלמו את העמוד.",
   pageTooLarge: "העמוד הראשון גדול מדי לסריקה. צלמו אותו או שמרו אותו כתמונה.",
   read: "קריאת המסמך",
   reading: "קוראים את המסמך…",

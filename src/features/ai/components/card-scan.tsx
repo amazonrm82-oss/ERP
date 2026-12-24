@@ -23,12 +23,14 @@ import {
   DOCUMENT_SCAN_TEXTS,
   cardScanNote,
   cardScanPrefill,
+  nextScanFill,
   scanNoteBody,
   mergeTypedPrefill,
   scaledSize,
   scanTexts,
   type CardScanKind,
   type CardScanProposal,
+  type ScanFillState,
   type ScanMode,
 } from "../card-scan-ai";
 import { DOCUMENT_SCAN_PAGE_MAX_BYTES, DOCUMENT_SCAN_PDF_MAX_BYTES } from "../pdf-limits";
@@ -318,7 +320,7 @@ export function ScanPanels({ orgId, kind, onFill, startOpen = null }: ScanPanels
   );
 }
 
-type FillState = { round: number; prefill: Record<string, string> | undefined; filled: boolean; after: AfterSave };
+type FillState = ScanFillState;
 
 /**
  * The scan's result filling the create form: the form is mounted again with what the person already typed in it and the
@@ -333,7 +335,7 @@ function nextFill(frame: HTMLDivElement | null, scanned: Record<string, string>,
   const ticked = new Set(boxes.filter((box) => box.checked).map((box) => box.name));
   const unchecked = [...new Set(boxes.filter((box) => !ticked.has(box.name)).map((box) => box.name))];
   const prefill = mergeTypedPrefill(typed, scanned, unchecked);
-  return (s: FillState): FillState => ({ round: s.round + 1, prefill, filled: true, after: { note: after.note ?? s.after.note, file: after.file ?? s.after.file } });
+  return (s: FillState): FillState => nextScanFill(s, prefill, after);
 }
 
 const NO_FILL: FillState = { round: 0, prefill: undefined, filled: false, after: { note: null, file: null } };

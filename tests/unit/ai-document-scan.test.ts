@@ -19,6 +19,7 @@ import {
   dropBusinessContacts,
   isScanNote,
   messageWithoutLinks,
+  nextScanFill,
   parseCardScan,
   parseCardScanResult,
   scanNoteBody,
@@ -27,7 +28,7 @@ import {
   scanTexts,
 } from "@/features/ai/card-scan-ai";
 import { FAKE_CARD_SCAN_ANSWER } from "@/features/ai/providers/fake";
-import { DOCUMENT_SCAN_PDF_MAX_BYTES, firstPagePdf, isPdfBytes } from "@/features/ai/pdf-first-page";
+import { DOCUMENT_SCAN_PDF_MAX_BYTES, firstPagePdf, isPdfBytes, pdfUsesObjectStreams } from "@/features/ai/pdf-first-page";
 import { PDFDocument } from "pdf-lib";
 
 // BIZ-06 completion: scanning one page of a document (an order form, a letter, an inquiry form) into the create form,
@@ -40,6 +41,7 @@ const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
 const runAiAction = vi.fn();
 let modules = { leads: true };
 let mayCreate: boolean | null = true;
+let offered = true;
 let business: { phones: (string | null)[]; email: string | null; website: string | null } | null = null;
 
 vi.mock("server-only", () => ({}));
@@ -53,7 +55,11 @@ vi.mock("@/features/custom-fields/queries", () => ({
     { key: "hmo", label: "קופת חולים", type: "text", options: [], isActive: true, isReadOnly: false, privacyClass: null },
   ],
 }));
-vi.mock("@/features/ai/card-scan-server", () => ({ cardScanCreateAllowed: async () => mayCreate, cardScanBusinessContacts: async () => business }));
+vi.mock("@/features/ai/card-scan-server", () => ({
+  cardScanCreateAllowed: async () => mayCreate,
+  cardScanBusinessContacts: async () => business,
+  cardScanOffered: async () => offered,
+}));
 vi.mock("@/features/ai/run-server", () => ({ runAiAction }));
 
 const { scanDocumentAction, scanCardAction } = await import("@/features/ai/card-scan-actions");
@@ -75,12 +81,14 @@ beforeEach(() => {
   modules = { leads: true };
   mayCreate = true;
   business = null;
+  offered = true;
 });
 
 async function makePdf(pages: number): Promise<Uint8Array<ArrayBuffer>> {
   const doc = await PDFDocument.create();
   for (let i = 0; i < pages; i += 1) doc.addPage([200, 200]);
-  return (await doc.save()) as Uint8Array<ArrayBuffer>;
+  // as the browser cut saves it: no object streams
+  return (await doc.save({ useObjectStreams: false })) as Uint8Array<ArrayBuffer>;
 }
 
 describe("BIZ-06 completion: the action kind", () => {
@@ -170,11 +178,35 @@ describe("BIZ-06 completion: fields and instructions", () => {
 describe("review fixes: business details, links, the partial note", () => {
   it("drops the business's own phone (any form) and email (its own, or on its website's domain); keeps the customer's", () => {
     const business = { phones: ["03-5550000", null], email: "Info@Ofek.co.il", website: "https://www.ofek.co.il/about" };
-    expect(dropBusinessContacts({ phone: "+972-3-555-0000", email: "info@ofek.co.il", full_name: "מיכל" }, business)).toEqual({ full_name: "מיכל" });
-    expect(dropBusinessContacts({ email: "sales@shop.ofek.co.il" }, business)).toEqual({});
-    expect(dropBusinessContacts({ phone: "052-1234567", email: "michal@barak.co.il" }, business)).toEqual({ phone: "052-1234567", email: "michal@barak.co.il" });
+    expect(dropBusinessContacts({ phone: "+972-3-555-0000", email: "info@ofek.co.il", full_name: "מיכל" }, business)).toEqual({ values: { full_name: "מיכל" }, removed: true });
+    expect(dropBusinessContacts({ email: "sales@shop.ofek.co.il" }, business).values).toEqual({});
+    expect(dropBusinessContacts({ phone: "052-1234567", email: "michal@barak.co.il" }, business)).toEqual({
+      values: { phone: "052-1234567", email: "michal@barak.co.il" },
+      removed: false,
+    });
     // a website on a public mail domain matches nothing
-    expect(dropBusinessContacts({ email: "a@gmail.com" }, { phones: [], email: null, website: "gmail.com" })).toEqual({ email: "a@gmail.com" });
+    expect(dropBusinessContacts({ email: "a@gmail.com" }, { phones: [], email: null, website: "gmail.com" }).values).toEqual({ email: "a@gmail.com" });
+  });
+
+  it("delta review L3: also from AI-05 custom phone and email fields, and out of the message or note text", () => {
+    const business = { phones: ["03-5550000"], email: "info@ofek.co.il", website: null };
+    const fields = [
+      ...cardScanFields("contact", [], "document"),
+      { key: "cf:office", label: "טלפון משרד", type: "phone" as const },
+      { key: "cf:mail2", label: "מייל נוסף", type: "email" as const },
+      { key: "cf:note", label: "הערה", type: "text" as const, max: 200 },
+    ];
+    const out = dropBusinessContacts(
+      { "cf:office": "03 555 0000", "cf:mail2": "INFO@ofek.co.il", "cf:note": "03-5550000", message: "מבקשת הצעה, חזרו אלי ב-050-1112233 ולא ל-03-555-0000 או info@ofek.co.il." },
+      business,
+      fields,
+    );
+    expect(out.removed).toBe(true);
+    // a text field is not a phone field: it stays as the model read it
+    expect(out.values["cf:note"]).toBe("03-5550000");
+    expect(out.values["cf:office"]).toBeUndefined();
+    expect(out.values["cf:mail2"]).toBeUndefined();
+    expect(out.values.message).toBe("מבקשת הצעה, חזרו אלי ב-050-1112233 ולא ל- או");
   });
 
   it("takes link-like tokens out of a message and says part was not offered; a medical word drops it whole", () => {
@@ -218,6 +250,14 @@ describe("owner (868) ב: a contact's inquiry as a note after the save", () => {
   });
 });
 
+describe("delta review: a re-scan replaces what is left for after the save", () => {
+  it("a second fill without a note or file clears the earlier ones", () => {
+    const first = nextScanFill({ round: 0, prefill: undefined, filled: false, after: { note: null, file: null } }, { first_name: "א" }, { note: "הערה", file: "file-1" });
+    expect(first).toMatchObject({ round: 1, filled: true, after: { note: "הערה", file: "file-1" } });
+    expect(nextScanFill(first, { first_name: "ב" }, { note: null, file: null }).after).toEqual({ note: null, file: null });
+  });
+});
+
 describe("owner (867) ב: a PDF, first page only", () => {
   it("cuts the first page of a several-page PDF into a one-page PDF; refuses what is not a PDF", async () => {
     const three = await makePdf(3);
@@ -231,15 +271,43 @@ describe("owner (867) ב: a PDF, first page only", () => {
     expect(DOCUMENT_SCAN_TEXTS.firstPage).toBe("נסרק העמוד הראשון.");
   });
 
-  it("the action sends a PDF as ONE page (cut again on the server), says only page 1 was read, never as an image", async () => {
+  it("the action sends a PDF as ONE page (cut again on the server), never as an image", async () => {
     const result = await scanDocumentAction(ORG, "lead", form(await makePdf(4), "application/pdf"));
+    expect(result.ok).toBe(true);
     expect(runAiAction).toHaveBeenCalledTimes(1);
     const options = runAiAction.mock.calls[0][3];
     expect(options.image).toBeUndefined();
     expect(options.document.mediaType).toBe("application/pdf");
     const sent = await PDFDocument.load(Buffer.from(options.document.base64, "base64"));
     expect(sent.getPageCount()).toBe(1);
-    expect(result.ok && result.data?.firstPageOnly).toBe(true);
+  });
+
+  it("our own cut has no object streams; a PDF with them (even #-escaped) is refused unread, after the rights checks", async () => {
+    const cut = await firstPagePdf(await makePdf(2));
+    expect(pdfUsesObjectStreams(cut!.bytes)).toBe(false);
+    const objStm = new TextEncoder().encode("%PDF-1.7\n5 0 obj << /Type /ObjStm /N 1 /First 4 /Length 10 >> stream\n1 0 x\nendstream endobj\n%%EOF") as Uint8Array<ArrayBuffer>;
+    const escaped = new TextEncoder().encode("%PDF-1.7\n5 0 obj << /Type /Obj#53tm /N 1 >> endobj\n%%EOF") as Uint8Array<ArrayBuffer>;
+    expect(pdfUsesObjectStreams(objStm)).toBe(true);
+    expect(pdfUsesObjectStreams(escaped)).toBe(true);
+    expect(await scanDocumentAction(ORG, "lead", form(objStm, "application/pdf"))).toEqual({ ok: false, message: DOCUMENT_SCAN_TEXTS.pdfUnsupported });
+    expect(await scanDocumentAction(ORG, "lead", form(escaped, "application/pdf"))).toEqual({ ok: false, message: DOCUMENT_SCAN_TEXTS.pdfUnsupported });
+    // the rights come first: without the create right, or with AI off, the file is not even looked at
+    mayCreate = false;
+    expect(await scanDocumentAction(ORG, "lead", form(objStm, "application/pdf"))).toEqual({ ok: false, message: DOCUMENT_SCAN_TEXTS.notAllowed });
+    mayCreate = true;
+    offered = false;
+    expect((await scanDocumentAction(ORG, "lead", form(objStm, "application/pdf"))).ok).toBe(false);
+    expect(runAiAction).not.toHaveBeenCalled();
+  });
+
+  it("a page-tree cycle ends as unreadable, never a hang", async () => {
+    const cycle = new TextEncoder().encode(
+      "%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [2 0 R 3 0 R] /Count 2 >> endobj\n" +
+        "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF",
+    ) as Uint8Array<ArrayBuffer>;
+    expect(await firstPagePdf(cycle)).toBeNull();
+    expect(await scanDocumentAction(ORG, "lead", form(cycle, "application/pdf"))).toEqual({ ok: false, message: DOCUMENT_SCAN_TEXTS.unreadable });
+    expect(runAiAction).not.toHaveBeenCalled();
   });
 
   it("a PDF on the card scan, a fake PDF or one over the page cap is refused before any credit", async () => {
@@ -273,7 +341,6 @@ describe("scanDocumentAction", () => {
     expect(options.system).not.toContain("hmo");
     expect(options.image).toEqual({ mediaType: "image/jpeg", base64: Buffer.from(JPEG).toString("base64") });
     expect(result.ok && result.data?.proposals.map((p) => p.key)).toEqual(["full_name", "phone", "message", "cf:budget"]);
-    expect(result.ok && result.data?.firstPageOnly).toBe(false);
   });
 
   it("review fix 1: the business's own phone read with the person's session is never proposed", async () => {

@@ -20,7 +20,7 @@ vi.mock("@/lib/action-context", () => ({ actionContext: async () => ({ ok: true,
 vi.mock("@/features/shell/queries", () => ({ getOrgContext: async () => org }));
 vi.mock("@/features/modules/queries", () => ({ getOrgModules: async () => modules }));
 vi.mock("@/features/custom-fields/queries", () => ({ listFieldDefinitions: async () => [] }));
-vi.mock("@/features/ai/card-scan-server", () => ({ cardScanCreateAllowed: async () => mayCreate, cardScanBusinessContacts: async () => null }));
+vi.mock("@/features/ai/card-scan-server", () => ({ cardScanCreateAllowed: async () => mayCreate, cardScanBusinessContacts: async () => null, cardScanOffered: async () => true }));
 vi.mock("@/features/ai/run-server", () => ({ runAiAction }));
 
 const { scanCardAction } = await import("@/features/ai/card-scan-actions");
