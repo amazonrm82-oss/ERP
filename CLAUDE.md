@@ -1065,6 +1065,17 @@ and build this CRM here instead. The old code is preserved on the branch
    note body or mention text. Fixed DRAFT text `notify-email-draft-1` (`src/features/notify-emails/email.ts`, 848 א), from "מקסוז"
    `<RESEND_FROM>`, no reply-to, a link into the app only. `app.notify_email_sends.job_id` joined `app.job_reference_columns()` (last
    redefined there). Pinned by md5 in test 284; test 532. The advisor's finding on `app.notify_email_sends` is expected.
+   CAP-13 webhook custom fields (owner (819) ב, (837) א, (838) ב, (839) א, (840) א; migration 021623, applied by the courier and md5
+   checked 24 December 2026; an independent review and four delta reviews): an incoming lead webhook (forms of kind `webhook`) also takes
+   the business's lead custom fields by `cf:<key>`, by a bare key only when unique among the type's active fields ignoring case (838 ב),
+   or by exact label, through `app.intake_webhook_custom` / `app.intake_webhook_value` (the `app.custom_value_ok` rules, the form
+   rules of `FORM_EXCLUDED_TYPES`; duration, status and rich text never, 840 א). A field that is sensitive, switched off or of a
+   never-taken type (`app.intake_webhook_takes`) is never filled: a name matching it exactly, or by `app.intake_webhook_fold`
+   (NFKC, lower case, every Unicode letter and digit kept; follows the database's Unicode ctype, a plain C ctype folds non-ASCII to
+   empty, the safe side) lists the name only, never the value (837 א); a switched-off allowed field blocks only when no active field
+   takes the name; a second check on the chosen field refuses a sensitive or never-taken one. Technical names (IP, browser, form id,
+   date) are dropped quietly (839 א); anything else unknown or invalid goes to the inquiry's note "שדות שלא נקלטו". The helpers have
+   no grants. Test 535 (the second check proven alone). Accepted (review): a switched-off sensitive field is guarded by the fold only.
    In use (CAP-13 Google Ads lead forms, owner 23 December 2026, answers (818) א, (832) א+ג, (833) א, (834) ב; migrations 021609 and
    021610 (validates the two checks), applied by the courier and md5 checked (31 functions) 23 December 2026, and 021611 (pasted by
    hand by the owner, md5 checked 23 December 2026: the purge); an independent review and two delta reviews): route `POST /api/google-ads/leads/<hook>`
@@ -3052,7 +3063,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   over `app.lead_distribution_pick` (CAP-09/HEB-08 eligibility unchanged; weighted = stride passes in `app.lead_rotation_passes` /
   `app.lead_rotation_clock`; load = unanswered open leads, `app.member_open_load`). `leads.preferred_locale` and
   `forms.locale_choice` (column grants; conversion copies to an empty contact). An automation round robin with a team now puts that
-  team on the lead (deliberate). `public.intake_submit` was last redefined in 021093 (BIZ-03 QR source; keep its `app.emit_form_submitted` calls) and `public.intake_form` in
+  team on the lead (deliberate). `public.intake_submit` was last redefined in 021623 (CAP-13 webhook custom fields, on 021093's body; keep its `app.emit_form_submitted` calls) and `public.intake_form` in
   020935 (`app.run_automation_actions` in 021060); `app.check_lead_responses` and `app.next_lead_turn` in 019600; `app.default_team` in 019630.
 - Requested product on the public form (LEAD-04 / CAP-08, migration 020830; owner 14 and 25 October 2026): `forms.product_choice` asks
   "במה אתם מתעניינים?" (shown only with the `products` flag); `forms.product_ids` (1..100) and `product_category_ids` (1..50, a top
