@@ -3,7 +3,7 @@ import "server-only";
 import { serverLog } from "@/lib/log-server";
 import { createClient } from "@/lib/supabase/server";
 
-import { cardScanRoleAllows, type CardScanKind } from "./card-scan-ai";
+import { cardScanRoleAllows, type BusinessContacts, type CardScanKind } from "./card-scan-ai";
 import { getAiAvailability, getAiEnabled } from "./queries";
 
 /**
@@ -34,4 +34,26 @@ export async function cardScanCreateAllowed(orgId: string, userId: string, kind:
   const custom = await supabase.from("custom_roles").select("scopes").eq("organization_id", orgId).eq("id", customRoleId).maybeSingle();
   if (custom.error || !custom.data) return null;
   return cardScanRoleAllows(role, customRoleId, custom.data.scopes, kind);
+}
+
+/**
+ * Review fix 1: the business's own phone, email and website (organizations.phone / website, the document details' phone and
+ * email), read with the person's own session, so a scan never proposes them as the customer's. Null when a read fails: the
+ * scan then goes on without this filter (the person still ticks every value; one redacted line).
+ */
+export async function cardScanBusinessContacts(orgId: string): Promise<BusinessContacts | null> {
+  const supabase = await createClient();
+  const [org, details] = await Promise.all([
+    supabase.from("organizations").select("phone, website").eq("id", orgId).maybeSingle(),
+    supabase.from("org_document_settings").select("phone, email").eq("organization_id", orgId).maybeSingle(),
+  ]);
+  if (org.error || details.error) {
+    await serverLog("warn", "ai.card_scan_business_read_failed", { org_id: orgId });
+    return null;
+  }
+  return {
+    phones: [org.data?.phone ?? null, details.data?.phone ?? null],
+    email: details.data?.email ?? null,
+    website: org.data?.website ?? null,
+  };
 }

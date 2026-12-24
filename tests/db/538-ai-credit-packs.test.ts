@@ -182,7 +182,7 @@ describe("BIL-13: AI credit packs (021627)", () => {
     const { owner, member, org } = await paidOrg("aipack-c");
     await setAiQuota(org, 3);
     await enableAi(org, owner);
-    // every action weighs 1 credit today (app.ai_action_credits); a bought credit pays for one action of any kind
+    // these two actions weigh 1 credit each (app.ai_action_credits; the document scan weighs 2, tests/db/539)
     const light = "record_summary";
     const heavy = "draft_message";
     for (let i = 0; i < 3; i += 1) expect((await take(member, org, light)).paid_from).toBe("plan");

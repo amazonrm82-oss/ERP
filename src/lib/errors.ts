@@ -402,6 +402,8 @@ const LIMIT_MESSAGES: Record<string, string> = {
   "ai_values:not_sensitive": "אפשר לנקות ערכי AI רק בשדה שמסומן כרגיש. סמנו את השדה כרגיש ונסו שוב.",
   "ai:not_yet": "יכולות ה-AI עוד לא נפתחו. התאריך שבו הן נפתחות מופיע ב\"הגדרות > AI\".",
   "ai:rate": "הגעתם ל-60 פעולות AI בשעה האחרונה. נסו שוב בעוד שעה.",
+  // owner (866) ב: an action may weigh more than 1 credit (a document scan: 2); some credits are left, not enough for it
+  "ai:credits_short": "הקרדיטים שנשארו לא מכסים את הפעולה הזו (היא דורשת יותר קרדיטים). פעולות AI קלות יותר עדיין זמינות. בעלי העסק רואים את השימוש ואיך רוכשים קרדיטים ב\"הגדרות > חבילה ושימוש\".",
   // hidden plans cannot be chosen (migration hide_free_plan)
   "plan:hidden": "החבילה הזו לא זמינה יותר לבחירה. בחרו חבילה אחרת.",
   "plan:not_available": "החבילה הזו תיפתח בקרוב. בינתיים בחרו חבילה אחרת.",

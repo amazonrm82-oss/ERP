@@ -50,7 +50,8 @@ describe("AI-02: the closed list of actions", () => {
     const credits = JSON.parse(body![1]) as Record<string, number>;
     expect(credits).toEqual(Object.fromEntries(Object.entries(AI_ACTIONS).map(([k, v]) => [k, v.credits])));
     for (const [key, value] of Object.entries(AI_ACTIONS)) {
-      expect(value.credits).toBe(1);
+      // owner (866) ב: the document scan weighs 2; every other kind 1
+      expect(value.credits).toBe(key === "document_scan" ? 2 : 1);
       expect(["short", "summary"]).toContain(value.tier);
       expect(AI_ACTION_LABELS[key as keyof typeof AI_ACTIONS]).toBeTruthy();
     }

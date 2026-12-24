@@ -1,7 +1,7 @@
 // BIL-13 (owner (822) א): AI credit packs, bought by the owner on the plan screen through Mexuz's billing layer (the fake
 // clearing provider until Grow). Prices are set by the platform owner (app.ai_pack_prices, empty until then: the packs are
 // hidden). Bought credits accumulate and never expire while the business lives; an AI action first uses the plan's included
-// credits of its month, and only then draws its weight from the bought balance (every action weighs 1 credit today).
+// credits of its month, and only then draws its weight from the bought balance (every action weighs 1 credit but the document scan, 2; owner (866) ב).
 
 export const AI_PACK_SIZE_RANGE = { min: 10, max: 1_000_000 } as const;
 

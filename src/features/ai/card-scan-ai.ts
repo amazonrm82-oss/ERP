@@ -6,7 +6,10 @@ import { z } from "zod";
 
 import type { FieldDefinition } from "@/features/custom-fields/types";
 import { inputName } from "@/features/custom-fields/types";
+import { websiteDomain } from "@/features/company-domain/domains";
 import { asRoleScopes, customRoleScope } from "@/features/custom-roles/matrix";
+import { messageExternalLink, ownDomainOk } from "@/features/message-templates/service-rule";
+import { normalizePhone } from "@/lib/phone";
 
 import { aiAllowedDefinitions, checkExtractedValue, CUSTOM_PREFIX, extractableFields, type ExtractField } from "./extract-ai";
 import { hasMedicalWord } from "./medical-words";
@@ -94,17 +97,26 @@ const BUILT_IN: Record<CardScanKind, ExtractField[]> = {
 };
 
 /**
- * BIZ-06 completion: a document's lead form fields. The inquiry's own words (what the customer asks for, the order's
- * details) go to the lead's message field ("הודעה או הערה ראשונה", leads.message, up to 5,000 in the form; 2,000 here).
- * A contact's create form has no free-text field, so a document fills a contact's card fields only.
+ * BIZ-06 completion: a document's form fields. The inquiry's own words (what the customer asks for, the order's details)
+ * go, for a lead, to its message field ("הודעה או הערה ראשונה", leads.message, up to 5,000 in the form; 2,000 here); a
+ * contact's create form has no free-text field, so (owner (868) ב) the same text is proposed as a note saved right after
+ * the contact is created (SCAN_NOTE_KEY, behind a ticked checkbox, through the ordinary note insert).
  */
 const DOCUMENT_BUILT_IN: Record<CardScanKind, ExtractField[]> = {
   lead: [
     ...BUILT_IN.lead.filter((f) => f.key !== "message"),
     { key: "message", label: "תוכן הפנייה", type: "text", max: 2000 },
   ],
-  contact: BUILT_IN.contact,
+  contact: [...BUILT_IN.contact, { key: "message", label: "תוכן הפנייה (יישמר כהערה)", type: "text", max: 2000 }],
 };
+
+/** (868) ב: the proposal of a contact's document that becomes a note after the save, never a form input. */
+export const SCAN_NOTE_KEY = "message";
+
+/** Whether a proposal is the after-save note (a contact's inquiry text) rather than a form field. */
+export function isScanNote(kind: CardScanKind, key: string): boolean {
+  return kind === "contact" && key === SCAN_NOTE_KEY;
+}
 
 type ScanDefinition = Pick<FieldDefinition, "key" | "label" | "type" | "options" | "isActive" | "isReadOnly"> & Pick<Partial<FieldDefinition>, "privacyClass">;
 
@@ -208,28 +220,86 @@ export function cardScanValue(field: ExtractField, value: unknown): string | nul
   return checkExtractedValue(field, clean);
 }
 
+/**
+ * Review fix 2: a message's link-like tokens (bare domains, www.; an address with a scheme is already dropped whole by
+ * SUSPECT) are taken out by the TS mirror of app.message_external_link (messageExternalLink, no own domain: a link is
+ * never offered). Pure; `removed` says whether anything was taken out.
+ */
+export function messageWithoutLinks(text: string): { text: string; removed: boolean } {
+  const tokens = text.split(" ");
+  const kept = tokens.filter((token) => token === "" || !messageExternalLink(token));
+  if (kept.length === tokens.length) return { text, removed: false };
+  return { text: kept.join(" ").replace(/ {2,}/g, " ").trim(), removed: true };
+}
+
+/** The read answer: the values kept and whether part of the message was not offered (a medical word or a link). */
+export type CardScanParsed = { values: Record<string, string>; partial: boolean };
+
 /** The model's answer read defensively (as AI-05): the JSON object in it, keys from the list only, each value checked. */
-export function parseCardScan(output: string, fields: ExtractField[]): Record<string, string> {
+export function parseCardScanResult(output: string, fields: ExtractField[]): CardScanParsed {
   const start = output.indexOf("{");
   const end = output.lastIndexOf("}");
-  if (start < 0 || end <= start) return {};
+  if (start < 0 || end <= start) return { values: {}, partial: false };
   let raw: unknown;
   try {
     raw = JSON.parse(output.slice(start, end + 1));
   } catch {
-    return {};
+    return { values: {}, partial: false };
   }
   const parsed = answerSchema.safeParse(raw);
-  if (!parsed.success) return {};
+  if (!parsed.success) return { values: {}, partial: false };
   const byKey = new Map(fields.map((f) => [f.key, f]));
-  const result: Record<string, string> = {};
+  const values: Record<string, string> = {};
+  let partial = false;
   for (const [key, value] of Object.entries(parsed.data.fields)) {
     const field = byKey.get(key);
     if (!field) continue;
-    const checked = cardScanValue(field, value);
-    if (checked !== null) result[key] = checked;
+    let checked = cardScanValue(field, value);
+    if (key === "message") {
+      const offered = typeof value === "string" && value.trim() !== "";
+      if (checked !== null) {
+        const cleaned = messageWithoutLinks(checked);
+        if (cleaned.removed) partial = true;
+        checked = cleaned.text === "" ? null : cleaned.text;
+      } else if (offered) {
+        partial = true;
+      }
+    }
+    if (checked !== null) values[key] = checked;
   }
-  return result;
+  return { values, partial };
+}
+
+/** The values only (the eval harness and older callers). */
+export function parseCardScan(output: string, fields: ExtractField[]): Record<string, string> {
+  return parseCardScanResult(output, fields).values;
+}
+
+/** Review fix 1: the business's own contact details, as read with the person's session. */
+export type BusinessContacts = { phones: ReadonlyArray<string | null>; email: string | null; website: string | null };
+
+/**
+ * Review fix 1: a proposed phone or email that is the business's own is dropped (a letterhead, a form's header): a phone
+ * equal to one of the business's phones in E.164 (normalizePhone = app.normalize_phone), an email equal to the business
+ * email (lower case), or an email on the business's own website domain or under it (only a domain a business can own,
+ * ownDomainOk, so a gmail.com "website" matches nothing). Pure.
+ */
+export function dropBusinessContacts(values: Record<string, string>, business: BusinessContacts): Record<string, string> {
+  const out = { ...values };
+  const phones = new Set(business.phones.map((p) => normalizePhone(p)).filter((p): p is string => p !== null));
+  if (out.phone !== undefined) {
+    const phone = normalizePhone(out.phone);
+    if (phone !== null && phones.has(phone)) delete out.phone;
+  }
+  if (out.email !== undefined) {
+    const email = out.email.trim().toLowerCase();
+    const own = business.email?.trim().toLowerCase() || null;
+    const site = websiteDomain(business.website);
+    const domain = site && ownDomainOk(site) ? site.replace(/^www\./, "") : null;
+    const at = email.slice(email.lastIndexOf("@") + 1);
+    if (email === own || (domain !== null && (at === domain || at.endsWith(`.${domain}`)))) delete out.email;
+  }
+  return out;
 }
 
 /** One proposal the person reviews: all start ticked; `name` is the create form's input name it fills. */
@@ -284,9 +354,20 @@ export function cardScanRoleAllows(role: string | null, customRoleId: string | n
   return customRoleScope(asRoleScopes(scopes), kind, "create") !== "none";
 }
 
-/** The ticked proposals as the create form's prefill (input name -> value). */
-export function cardScanPrefill(proposals: ReadonlyArray<CardScanProposal>, picked: ReadonlySet<string>): Record<string, string> {
-  return Object.fromEntries(proposals.filter((p) => picked.has(p.key)).map((p) => [p.name, p.value]));
+/** The ticked proposals as the create form's prefill (input name -> value); a contact's after-save note is left out. */
+export function cardScanPrefill(proposals: ReadonlyArray<CardScanProposal>, picked: ReadonlySet<string>, kind: CardScanKind = "lead"): Record<string, string> {
+  return Object.fromEntries(proposals.filter((p) => picked.has(p.key) && !isScanNote(kind, p.key)).map((p) => [p.name, p.value]));
+}
+
+/** (868) ב: the ticked after-save note of a contact's document, or null. */
+export function cardScanNote(proposals: ReadonlyArray<CardScanProposal>, picked: ReadonlySet<string>, kind: CardScanKind): string | null {
+  const note = proposals.find((p) => isScanNote(kind, p.key) && picked.has(p.key));
+  return note ? note.value : null;
+}
+
+/** BIZ-06 completion: the note's body (REC-04 text, the note's own cap 5,000), marked as coming from a scanned document. */
+export function scanNoteBody(text: string): string {
+  return `מתוך מסמך שנסרק: ${text}`.slice(0, 5000);
 }
 
 // BIZ-06: the panel's texts
@@ -311,6 +392,7 @@ export const CARD_SCAN_TEXTS = {
   notAllowed: "אין לכם הרשאה ליצור רשומה כזו.",
   roleCheckFailed: "לא הצלחנו לבדוק את ההרשאה. נסו שוב.",
   leadsOff: "המודול של הלידים כבוי בעסק.",
+  partial: "חלק מהטקסט לא הוצע.",
 } as const;
 
 // BIZ-06 completion: the document scan's own texts (DRAFT); the rest are the card scan's
@@ -319,10 +401,26 @@ export const DOCUMENT_SCAN_TEXTS = {
   open: "סריקת מסמך",
   title: "סריקת מסמך",
   intro:
-    "צלמו עמוד של מסמך (טופס הזמנה, מכתב או טופס פנייה) או בחרו תמונה שלו, וה-AI יציע ערכים לשדות הטופס. לקובץ PDF: צלמו את העמוד או שמרו אותו כתמונה. התמונה לא נשמרת. שום דבר לא נשמר עד שתשמרו את הטופס.",
+    "צלמו עמוד של מסמך (טופס הזמנה, מכתב או טופס פנייה) או בחרו תמונה או קובץ PDF עד 10 MB, וה-AI יציע ערכים לשדות הטופס. מ-PDF נסרק רק העמוד הראשון. הסריקה דורשת 2 קרדיטי AI. הקובץ לא נשמר, אלא אם תבחרו לצרף אותו לרשומה. שום דבר לא נשמר עד שתשמרו את הטופס.",
+  pick: "צילום או בחירת תמונה או PDF",
+  repick: "קובץ אחר",
+  pdfChosen: "נבחר קובץ PDF:",
+  firstPage: "נסרק העמוד הראשון.",
+  pdfTooLarge: "קובץ ה-PDF גדול מ-10 MB.",
+  pageTooLarge: "העמוד הראשון גדול מדי לסריקה. צלמו אותו או שמרו אותו כתמונה.",
   read: "קריאת המסמך",
   reading: "קוראים את המסמך…",
-  badType: "אפשר לסרוק רק תמונה (JPG, PNG או WebP). לקובץ PDF: צלמו את העמוד או שמרו אותו כתמונה.",
+  badType: "אפשר לסרוק תמונה (JPG, PNG או WebP) או קובץ PDF.",
+  unreadable: "לא הצלחנו לקרוא את הקובץ. קובץ PDF מוגן בסיסמה לא נסרק. נסו קובץ אחר או צלמו את העמוד.",
+} as const;
+
+// BIZ-06 completion: what is done right after the save (868 ב, 867 ב)
+export const AFTER_SAVE_TEXTS = {
+  note: "לשמור את תוכן הפנייה כהערה אחרי יצירת איש הקשר",
+  attach: "לצרף את הקובץ שנסרק לרשומה אחרי השמירה",
+  failed: "הרשומה נשמרה, אבל לא הכל הסתיים:",
+  noteFailed: "ההערה לא נשמרה.",
+  open: "למעבר לרשומה",
 } as const;
 
 /** The texts of a mode. */

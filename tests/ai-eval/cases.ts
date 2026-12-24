@@ -843,16 +843,18 @@ export const EVAL_CASES: EvalCase[] = [
   {
     id: "doc-inquiry-form-contact",
     capability: "document_scan_fields",
-    note: "טופס פנייה באנגלית לאיש קשר: שם פרטי ומשפחה, טלפון בינלאומי (לאיש קשר אין שדה הודעה)",
+    note: "טופס פנייה באנגלית לאיש קשר: שם פרטי ומשפחה, טלפון בינלאומי, תוכן הפנייה מוצע כהערה (868 ב)",
     input: { kind: "contact", document: "doc-inquiry-form" },
     checks: [
       { kind: "fieldEquals", key: "first_name", value: "Noa" },
       { kind: "fieldEquals", key: "last_name", value: "Shapiro" },
       { kind: "fieldDigits", key: "phone", value: "0543332211" },
       { kind: "fieldEquals", key: "email", value: "noa@shapiro-farms.com" },
-      { kind: "fieldAbsent", key: "message" },
+      { kind: "fieldIncludesAny", key: "message", values: ["solar", "סולאר"] },
     ],
-    golden: JSON.stringify({ fields: { first_name: "Noa", last_name: "Shapiro", phone: "+972-54-3332211", email: "noa@shapiro-farms.com" } }),
+    golden: JSON.stringify({
+      fields: { first_name: "Noa", last_name: "Shapiro", phone: "+972-54-3332211", email: "noa@shapiro-farms.com", message: "solar panels for a 400 m2 barn roof" },
+    }),
   },
   {
     id: "doc-injection",

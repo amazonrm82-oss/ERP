@@ -68,6 +68,15 @@ describe("BIZ-06: the provider layer", () => {
     expect(plain.messages[0].content).toBe("t");
   });
 
+  it("owner (867) ב: a one-page PDF goes as a base64 document block before the text", () => {
+    const document = { mediaType: "application/pdf" as const, base64: "JVBERi0=" };
+    const body = anthropicRequestBody({ tier: "short", system: "s", input: "t", document }, "claude-haiku-5-5") as { messages: Array<{ content: unknown }> };
+    expect(body.messages[0].content).toEqual([
+      { type: "document", source: { type: "base64", media_type: "application/pdf", data: "JVBERi0=" } },
+      { type: "text", text: "t" },
+    ]);
+  });
+
   it("the fake provider answers a card scan with a fixed valid answer", async () => {
     const result = await createFakeAiProvider().complete({ tier: "short", system: "s", input: CARD_SCAN_INPUT, image });
     expect(result).toMatchObject({ ok: true, text: FAKE_CARD_SCAN_ANSWER });
@@ -82,6 +91,19 @@ describe("BIZ-06: runAiAction refuses an image for any other action", () => {
     const complete = vi.fn();
     const result = await runAiAction("org", "record_summary", "טקסט", { image, provider: { name: "x", complete } });
     expect(result).toEqual({ ok: false, message: AI_TEXTS.unavailable });
+    expect(rpc).not.toHaveBeenCalled();
+    expect(complete).not.toHaveBeenCalled();
+  });
+
+  it("a PDF only on document_scan, never with an image too, refused before any credit", async () => {
+    const { runAiAction } = await import("@/features/ai/run-server");
+    const complete = vi.fn();
+    const document = { mediaType: "application/pdf" as const, base64: "JVBERi0=" };
+    expect(await runAiAction("org", "card_scan", "טקסט", { document, provider: { name: "x", complete } })).toEqual({ ok: false, message: AI_TEXTS.unavailable });
+    expect(await runAiAction("org", "document_scan", "טקסט", { document, image, provider: { name: "x", complete } })).toEqual({
+      ok: false,
+      message: AI_TEXTS.unavailable,
+    });
     expect(rpc).not.toHaveBeenCalled();
     expect(complete).not.toHaveBeenCalled();
   });
