@@ -2,7 +2,7 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { SupportContact } from "@/features/support/components/support-contact";
 import { formatDate, formatMoney } from "@/lib/format";
 
-import { STORAGE_ADDON_TEXT, bytesToGb, gbText, limitWith, overStorageLimit, renewalLine, storageAddonBlockedText, storageAddonRemoveBlockedText, type StorageAddons } from "../addons";
+import { STORAGE_ADDON_TEXT, bytesToGb, gbText, limitWith, overStorageLimit, renewalLine, storageAddonBlockedText, storageAddonNotice, type StorageAddons } from "../addons";
 
 import { StorageAddonChoose, StorageAddonRemove } from "./storage-addon-choose";
 
@@ -12,6 +12,7 @@ import { StorageAddonChoose, StorageAddonRemove } from "./storage-addon-choose";
  */
 export function StorageAddonsCard({ orgId, addons, providerReady, id = "storage-addons-title" }: { orgId: string; addons: StorageAddons; providerReady: boolean; id?: string }) {
   const blocked = storageAddonBlockedText({ providerReady, addons });
+  const notice = storageAddonNotice({ providerReady, addons });
   const canChoose = blocked === null;
   const canRemove = addons.owner && !addons.busy && addons.addon !== null;
   const renewal = renewalLine(addons, formatMoney, formatDate);
@@ -49,10 +50,9 @@ export function StorageAddonsCard({ orgId, addons, providerReady, id = "storage-
             })}
           </ul>
         ) : null}
-        {blocked && addons.sizes.length > 0 ? <p className="text-md">{blocked}</p> : null}
+        {notice ? <p className="text-md">{notice}</p> : null}
         {addons.sizes.length > 0 && !providerReady ? <SupportContact /> : null}
         {canRemove ? <StorageAddonRemove orgId={orgId} overAfter={overAfterRemove} /> : null}
-        {storageAddonRemoveBlockedText(addons) ? <p className="text-sm">{storageAddonRemoveBlockedText(addons)}</p> : null}
       </CardBody>
     </Card>
   );

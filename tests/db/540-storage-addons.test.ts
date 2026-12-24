@@ -257,6 +257,12 @@ describe("BIL-13: storage add-ons (021629)", () => {
         [org],
       );
     });
+    // the plan screen, the summary and the quote say the same: nothing is added
+    expect(await addons(owner, org)).toMatchObject({ addon: { gb: 10 }, plan_gb: null, limit_gb: null, renewal_addon_net: 0 });
+    const summary = await asUser(owner.id, async (q) => (await one<{ r: Answer }>(q, "select public.billing_summary($1) as r", [org])).r);
+    expect(summary.storage_addon).toMatchObject({ gb: 10, renewal_net: 0 });
+    const quote = await asUser(owner.id, async (q) => (await one<{ r: Answer }>(q, "select public.billing_quote($1, $2, 'monthly', 3) as r", [org, plan.key])).r);
+    expect(quote.storage_addon_net).toBe(0);
     await asAdmin((q) => q("select app.queue_billing_renewals()"));
     const req = await asAdmin((q) =>
       one<{ gb: number | null; addon: number | null; net: number; seats: number; description: string }>(

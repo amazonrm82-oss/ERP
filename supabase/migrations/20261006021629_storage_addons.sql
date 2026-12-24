@@ -253,7 +253,9 @@ begin
     'renews_on', case when v_sub.current_period_end is not null and v_sub.provider is not null and not v_sub.cancel_at_period_end
                       then app.billing_day_of(p_org, v_sub.current_period_end) end,
     'renewal_cycle', v_cycle,
-    'renewal_addon_net', app.storage_addon_cycle_net(v_add.monthly_agorot, v_cycle),
+    -- review: 0 while the plan has no storage cap (the renewal adds nothing then, app.queue_billing_renewals)
+    'renewal_addon_net', case when app.storage_base_gb(p_org) is null then 0
+                              else app.storage_addon_cycle_net(v_add.monthly_agorot, v_cycle) end,
     'refused', app.storage_addon_refusal(p_org),
     'busy', exists (select 1 from app.billing_requests r
                      where r.organization_id = p_org and r.kind = 'charge' and r.status in ('pending', 'unrecorded')));
@@ -406,8 +408,9 @@ begin
       jsonb_build_object('plan_key', v_acc.next_plan_key, 'seats', v_acc.next_seats, 'billing_cycle', v_acc.next_cycle) end,
     'storage_addon', case when v_add.gb is not null then
       jsonb_build_object('gb', v_add.gb, 'monthly_agorot', v_add.monthly_agorot,
-                         'renewal_net', app.storage_addon_cycle_net(v_add.monthly_agorot,
-                                                                     coalesce(v_acc.next_cycle, v_sub.billing_cycle::text))) end,
+                         'renewal_net', case when app.storage_base_gb(p_org) is null then 0
+                                             else app.storage_addon_cycle_net(v_add.monthly_agorot,
+                                                    coalesce(v_acc.next_cycle, v_sub.billing_cycle::text)) end) end,
     'requests', coalesce((select jsonb_agg(jsonb_build_object(
         'id', r.id, 'kind', r.kind, 'purpose', r.purpose, 'status', r.status, 'total_agorot', r.total_agorot,
         'period_start', r.period_start, 'period_end', r.period_end, 'plan_key', r.plan_key, 'seats', r.seats,
@@ -427,7 +430,7 @@ revoke all on function public.billing_summary(uuid) from public, anon;
 grant execute on function public.billing_summary(uuid) to authenticated;
 
 -- what a change would do and cost (owners and admins; nothing is written); BIL-13 (021629): 'storage_addon_net' is what the
--- held storage add-on adds to the next period of the quoted cycle (0 without one)
+-- held storage add-on adds to the next period of the quoted cycle (0 without one, or while the plan has no storage cap)
 create or replace function public.billing_quote(p_org uuid, p_plan text, p_cycle text, p_seats integer) returns jsonb
 language plpgsql stable security definer
 set search_path = ''
@@ -438,7 +441,8 @@ begin
   end if;
   return jsonb_build_object('allowed', true) || app.billing_plan_change(p_org, p_plan, p_cycle, p_seats)
          || jsonb_build_object('storage_addon_net', app.storage_addon_cycle_net(
-              (select a.monthly_agorot from app.storage_addons a where a.organization_id = p_org and a.gb is not null), p_cycle));
+              (select a.monthly_agorot from app.storage_addons a
+                where a.organization_id = p_org and a.gb is not null and app.storage_base_gb(p_org) is not null), p_cycle));
 end;
 $$;
 revoke all on function public.billing_quote(uuid, text, text, integer) from public, anon;

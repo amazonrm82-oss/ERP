@@ -95,15 +95,22 @@ export function storageAddonBlockedText(input: { providerReady: boolean; addons:
   }
 }
 
-/** Why the owner cannot remove the held add-on now (DRAFT wording); null when removal is open or there is nothing to remove. */
-export function storageAddonRemoveBlockedText(a: StorageAddons): string | null {
-  if (!a.owner || !a.addon || !a.busy) return null;
-  return "אפשר להסיר את תוספת האחסון רק אחרי שהחיוב הפתוח יסתיים או ייבדק. נסו שוב אחר כך.";
+/**
+ * The one line under the sizes (DRAFT wording); null when there is nothing to say. While a charge is open (pending, or
+ * unrecorded until staff check it) the owner sees one line that covers adding, changing and removing.
+ */
+export function storageAddonNotice(input: { providerReady: boolean; addons: StorageAddons }): string | null {
+  const { addons } = input;
+  if (addons.owner && addons.busy && (addons.sizes.length > 0 || addons.addon !== null)) {
+    return "חיוב אחר עדיין בטיפול. אפשר להוסיף, להחליף או להסיר את תוספת האחסון רק אחרי שהחיוב יסתיים או ייבדק. נסו שוב אחר כך.";
+  }
+  return addons.sizes.length > 0 ? storageAddonBlockedText(input) : null;
 }
 
 /** The line that says what the renewal adds (DRAFT wording); null without an add-on. */
 export function renewalLine(a: StorageAddons, money: (agorot: number) => string, day: (iso: string) => string): string | null {
-  if (!a.addon) return null;
+  // nothing is added to the renewal without an add-on, or while the plan has no storage cap (the database answers 0)
+  if (!a.addon || a.renewalAddonNet <= 0) return null;
   const amount = money(a.renewalAddonNet);
   const cycle = a.renewalCycle === "annual" ? " (12 חודשים)" : "";
   return a.renewsOn

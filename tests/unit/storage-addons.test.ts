@@ -10,7 +10,7 @@ import {
   renewalLine,
   showStorageAddons,
   storageAddonBlockedText,
-  storageAddonRemoveBlockedText,
+  storageAddonNotice,
   type StorageAddons,
 } from "@/features/storage-addons/addons";
 
@@ -68,12 +68,17 @@ describe("BIL-13 storage add-ons", () => {
     expect(storageAddonBlockedText({ providerReady: true, addons: { ...a, refused: "billing:closed" } })).toContain("כרגע");
   });
 
-  it("says removal waits while a charge is open", () => {
+  it("shows one line under the sizes, one line only while a charge is open", () => {
     const a = parseStorageAddons(answer) as StorageAddons;
-    expect(storageAddonRemoveBlockedText(a)).toBeNull();
-    expect(storageAddonRemoveBlockedText({ ...a, busy: true })).toContain("החיוב הפתוח");
-    expect(storageAddonRemoveBlockedText({ ...a, busy: true, addon: null })).toBeNull();
-    expect(storageAddonRemoveBlockedText({ ...a, busy: true, owner: false })).toBeNull();
+    expect(storageAddonNotice({ providerReady: true, addons: a })).toBeNull();
+    const busy = storageAddonNotice({ providerReady: true, addons: { ...a, busy: true } }) as string;
+    expect(busy).toContain("להסיר");
+    expect(busy).toContain("חיוב אחר");
+    // the old choose-only line is not shown beside it
+    expect(storageAddonNotice({ providerReady: true, addons: { ...a, busy: true, sizes: [] } })).toBe(busy);
+    expect(storageAddonNotice({ providerReady: true, addons: { ...a, busy: true, owner: false } })).toContain("הבעלים");
+    expect(storageAddonNotice({ providerReady: true, addons: { ...a, sizes: [], refused: "billing:closed" } })).toBeNull();
+    expect(storageAddonNotice({ providerReady: true, addons: { ...a, refused: "billing:cancel_scheduled" } })).toContain("ביטול המנוי");
   });
 
   it("writes the renewal line", () => {
@@ -83,6 +88,8 @@ describe("BIL-13 storage add-ons", () => {
     expect(line).toContain("₪19");
     expect(renewalLine({ ...a, renewalCycle: "annual", renewalAddonNet: 22800 }, (n) => `₪${n / 100}`, (d) => d)).toContain("12 חודשים");
     expect(renewalLine({ ...a, addon: null }, String, String)).toBeNull();
+    // a plan with no storage cap: the database answers 0 and the line is hidden
+    expect(renewalLine({ ...a, renewalAddonNet: 0 }, String, String)).toBeNull();
   });
 
   it("reads the platform owner's typed size and price", () => {
