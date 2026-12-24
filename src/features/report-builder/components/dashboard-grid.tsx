@@ -12,7 +12,8 @@ import { cn } from "@/lib/cn";
 import { removeWidgetAction, reorderWidgetsAction, setWidgetWidthAction } from "../actions";
 import { moveItem } from "../order";
 
-export type GridItem = { id: string; name: string; width: 1 | 2; href: string | null; body: ReactNode };
+// footer: the card's own export buttons (owner (861) א), drawn on the server
+export type GridItem = { id: string; name: string; width: 1 | 2; href: string | null; body: ReactNode; footer?: ReactNode };
 
 type Props = { orgId: string; dashboardId: string; items: GridItem[]; canEdit: boolean };
 
@@ -94,6 +95,7 @@ export function DashboardGrid({ orgId, dashboardId, items, canEdit }: Props) {
                 ) : null}
               </div>
               {item.body}
+              {item.footer ? <div className="mt-3 border-t border-line pt-3">{item.footer}</div> : null}
             </li>
           );
         })}

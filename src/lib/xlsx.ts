@@ -84,53 +84,7 @@ const cellWidth = (cell: XlsxCell): number => {
 
 const XML_HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
 
-export function xlsxFile(name: string, header: string[], rows: string[][]): Uint8Array {
-  return xlsxSheet(name, [header.map((value) => ({ type: "text" as const, value, bold: true })), ...rows], { freezeFirstRow: true });
-}
-
-/** One sheet of typed cells, right to left. Column widths follow the first 200 rows. */
-export function xlsxSheet(name: string, rows: XlsxCell[][], options: { freezeFirstRow?: boolean } = {}): Uint8Array {
-  const columns = Math.max(0, ...rows.map((r) => r.length));
-  const sample = rows.slice(0, 200);
-  const widths = Array.from({ length: columns }, (_, i) => Math.min(60, Math.max(10, ...sample.map((r) => cellWidth(r[i] ?? null) + 2))));
-  const rowXml = (cells: XlsxCell[], r: number) => `<row r="${r}">${cells.map((cell, i) => cellXml(`${columnName(i)}${r}`, cell)).join("")}</row>`;
-  const pane = options.freezeFirstRow ? '<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>' : "";
-
-  const sheet =
-    XML_HEAD +
-    '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
-    `<sheetViews><sheetView workbookViewId="0" rightToLeft="1">${pane}</sheetView></sheetViews>` +
-    (columns > 0 ? `<cols>${widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join("")}</cols>` : "") +
-    `<sheetData>${rows.map((cells, i) => rowXml(cells, i + 1)).join("")}</sheetData>` +
-    "</worksheet>";
-
-  const title = escape(sheetName(name));
-  const files: Record<string, string> = {
-    "[Content_Types].xml":
-      XML_HEAD +
-      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
-      '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
-      '<Default Extension="xml" ContentType="application/xml"/>' +
-      '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
-      '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' +
-      '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
-      "</Types>",
-    "_rels/.rels":
-      XML_HEAD +
-      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
-      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>' +
-      "</Relationships>",
-    "xl/workbook.xml":
-      XML_HEAD +
-      '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
-      `<sheets><sheet name="${title}" sheetId="1" r:id="rId1"/></sheets></workbook>`,
-    "xl/_rels/workbook.xml.rels":
-      XML_HEAD +
-      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
-      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>' +
-      '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
-      "</Relationships>",
-    "xl/styles.xml":
+const STYLES_XML =
       XML_HEAD +
       '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
       // 164: shekels with two decimals; 165: a percent with one decimal; 166: a day; built-in 3 and 4: whole and decimal numbers with thousands separators
@@ -145,8 +99,78 @@ export function xlsxSheet(name: string, rows: XlsxCell[][], options: { freezeFir
       '<xf numFmtId="166" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="3" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>' +
       '<xf numFmtId="4" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs>' +
       '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>' +
-      "</styleSheet>",
-    "xl/worksheets/sheet1.xml": sheet,
+      "</styleSheet>";
+
+export function xlsxFile(name: string, header: string[], rows: string[][]): Uint8Array {
+  return xlsxSheet(name, [header.map((value) => ({ type: "text" as const, value, bold: true })), ...rows], { freezeFirstRow: true });
+}
+
+/** One sheet of typed cells, right to left. Column widths follow the first 200 rows. */
+export function xlsxSheet(name: string, rows: XlsxCell[][], options: { freezeFirstRow?: boolean } = {}): Uint8Array {
+  return xlsxWorkbook([{ name, rows, freezeFirstRow: options.freezeFirstRow }]);
+}
+
+export type XlsxSheetInput = { name: string; rows: XlsxCell[][]; freezeFirstRow?: boolean };
+
+function sheetXml(rows: XlsxCell[][], freezeFirstRow: boolean | undefined): string {
+  const columns = Math.max(0, ...rows.map((r) => r.length));
+  const sample = rows.slice(0, 200);
+  const widths = Array.from({ length: columns }, (_, i) => Math.min(60, Math.max(10, ...sample.map((r) => cellWidth(r[i] ?? null) + 2))));
+  const rowXml = (cells: XlsxCell[], r: number) => `<row r="${r}">${cells.map((cell, i) => cellXml(`${columnName(i)}${r}`, cell)).join("")}</row>`;
+  const pane = freezeFirstRow ? '<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>' : "";
+  return (
+    XML_HEAD +
+    '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+    `<sheetViews><sheetView workbookViewId="0" rightToLeft="1">${pane}</sheetView></sheetViews>` +
+    (columns > 0 ? `<cols>${widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join("")}</cols>` : "") +
+    `<sheetData>${rows.map((cells, i) => rowXml(cells, i + 1)).join("")}</sheetData>` +
+    "</worksheet>"
+  );
+}
+
+/**
+ * Several sheets in one workbook (RPT-04's "סיכום" and "רשומות"), right to left, in the order given. Sheet names are made valid
+ * by sheetName and kept unique (a repeat gets " 2", " 3").
+ */
+export function xlsxWorkbook(sheets: XlsxSheetInput[]): Uint8Array {
+  if (sheets.length === 0) throw new Error("xlsxWorkbook: at least one sheet");
+  const used = new Set<string>();
+  const titles = sheets.map((sheet, index) => {
+    const base = sheetName(sheet.name, `Sheet${index + 1}`);
+    let title = base;
+    for (let n = 2; used.has(title.toLowerCase()); n++) title = sheetName(`${Array.from(base).slice(0, 27).join("")} ${n}`);
+    used.add(title.toLowerCase());
+    return escape(title);
+  });
+  const files: Record<string, string> = {
+    "[Content_Types].xml":
+      XML_HEAD +
+      '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+      '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+      '<Default Extension="xml" ContentType="application/xml"/>' +
+      '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
+      sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("") +
+      '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
+      "</Types>",
+    "_rels/.rels":
+      XML_HEAD +
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>' +
+      "</Relationships>",
+    "xl/workbook.xml":
+      XML_HEAD +
+      '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+      `<sheets>${titles.map((title, i) => `<sheet name="${title}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets></workbook>`,
+    "xl/_rels/workbook.xml.rels":
+      XML_HEAD +
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("") +
+      `<Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>` +
+      "</Relationships>",
+    "xl/styles.xml": STYLES_XML,
   };
+  sheets.forEach((sheet, i) => {
+    files[`xl/worksheets/sheet${i + 1}.xml`] = sheetXml(sheet.rows, sheet.freezeFirstRow);
+  });
   return zipSync(Object.fromEntries(Object.entries(files).map(([path, text]) => [path, strToU8(text)])));
 }
