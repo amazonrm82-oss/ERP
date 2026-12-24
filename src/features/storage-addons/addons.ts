@@ -95,6 +95,12 @@ export function storageAddonBlockedText(input: { providerReady: boolean; addons:
   }
 }
 
+/** Why the owner cannot remove the held add-on now (DRAFT wording); null when removal is open or there is nothing to remove. */
+export function storageAddonRemoveBlockedText(a: StorageAddons): string | null {
+  if (!a.owner || !a.addon || !a.busy) return null;
+  return "אפשר להסיר את תוספת האחסון רק אחרי שהחיוב הפתוח יסתיים או ייבדק. נסו שוב אחר כך.";
+}
+
 /** The line that says what the renewal adds (DRAFT wording); null without an add-on. */
 export function renewalLine(a: StorageAddons, money: (agorot: number) => string, day: (iso: string) => string): string | null {
   if (!a.addon) return null;

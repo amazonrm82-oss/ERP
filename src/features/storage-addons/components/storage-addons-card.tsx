@@ -2,7 +2,7 @@ import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { SupportContact } from "@/features/support/components/support-contact";
 import { formatDate, formatMoney } from "@/lib/format";
 
-import { STORAGE_ADDON_TEXT, bytesToGb, gbText, limitWith, overStorageLimit, renewalLine, storageAddonBlockedText, type StorageAddons } from "../addons";
+import { STORAGE_ADDON_TEXT, bytesToGb, gbText, limitWith, overStorageLimit, renewalLine, storageAddonBlockedText, storageAddonRemoveBlockedText, type StorageAddons } from "../addons";
 
 import { StorageAddonChoose, StorageAddonRemove } from "./storage-addon-choose";
 
@@ -52,6 +52,7 @@ export function StorageAddonsCard({ orgId, addons, providerReady, id = "storage-
         {blocked && addons.sizes.length > 0 ? <p className="text-md">{blocked}</p> : null}
         {addons.sizes.length > 0 && !providerReady ? <SupportContact /> : null}
         {canRemove ? <StorageAddonRemove orgId={orgId} overAfter={overAfterRemove} /> : null}
+        {storageAddonRemoveBlockedText(addons) ? <p className="text-sm">{storageAddonRemoveBlockedText(addons)}</p> : null}
       </CardBody>
     </Card>
   );

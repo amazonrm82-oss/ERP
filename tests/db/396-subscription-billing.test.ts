@@ -86,8 +86,10 @@ const REVIEWED_MD5: Record<string, string> = {
   "public.platform_billing": "d7941c2c7c70f87aa2e5cb94c270a6f9",
   // BIL-13 storage add-ons (021629): the held add-on's monthly price times the cycle's months joins the renewal's net, read
   // after the subscription row is taken FOR SHARE, and its GB and amount are kept on the request; rechecked: the selection,
-  // the seats, the plan price, the VAT and the job are unchanged; needs its independent review before merge
-  "app.queue_billing_renewals": "ccb9dac860826e468e0954366c12e928",
+  // the seats, the plan price, the VAT and the job are unchanged; reviewed (an independent review of 91b2f9f4). Its low
+  // finding: the add-on is not read (nothing billed) while the plan has no storage cap (app.storage_base_gb null); rechecked:
+  // only that condition changed; needs a delta review before merge
+  "app.queue_billing_renewals": "90f9e410a0e2c4c93be3d5889c18e414",
 };
 
 const one = async <T extends object>(q: Query, sql: string, params: unknown[] = []) => (await q<T>(sql, params)).rows[0];

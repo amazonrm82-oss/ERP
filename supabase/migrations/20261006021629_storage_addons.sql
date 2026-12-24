@@ -19,7 +19,8 @@
 --   while the base is a number (null = no cap, and then an add-on cannot be chosen). Every other key is answered as in 014600.
 -- * Charged from the NEXT cycle (lead's choice; the owner allowed it): the renewal (app.queue_billing_renewals, test 396's pin)
 --   adds the held add-on's monthly price times the months of the renewed cycle (1, or 12 for annual) to the plan's net, and
---   keeps the add-on's GB and amount on the request (billing_requests.storage_addon_gb / storage_addon_agorot; the invoice line
+--   keeps the add-on's GB and amount on the request (nothing is added while the plan has no storage cap, where the add-on has
+--   no effect) (billing_requests.storage_addon_gb / storage_addon_agorot; the invoice line
 --   names it through app.billing_description). Nothing is charged for the rest of the current cycle: proration would need a new
 --   charge purpose through every pinned billing function and a failure path for an add-on already in force.
 -- * Removing never deletes a file: a business over its new limit keeps every file and new uploads are refused with the existing
@@ -559,8 +560,10 @@ begin
     -- row is taken FOR SHARE first: public.billing_storage_addon_set takes it FOR UPDATE, so an owner's change either lands
     -- before this read or waits and then sees this request open (billing:busy)
     perform 1 from public.subscriptions s where s.organization_id = v_row.organization_id for share;
+    -- review: never billed while the plan has no storage cap (the add-on then has no effect)
     select a.gb, app.storage_addon_cycle_net(a.monthly_agorot, v_cycle) into v_addon_gb, v_addon_net
-      from app.storage_addons a where a.organization_id = v_row.organization_id and a.gb is not null;
+      from app.storage_addons a where a.organization_id = v_row.organization_id and a.gb is not null
+       and app.storage_base_gb(v_row.organization_id) is not null;
     if v_addon_gb is null then
       v_addon_net := null;
     else

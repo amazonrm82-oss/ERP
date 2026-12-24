@@ -245,6 +245,30 @@ describe("BIL-13: storage add-ons (021629)", () => {
     expect(await asAdmin(async (q) => (await one<{ n: string }>(q, "select app.storage_addon_cycle_net(null, 'monthly')::text as n")).n)).toBe("0");
   });
 
+  it("a held add-on is not billed while the plan has no storage cap", async () => {
+    await setPrice(10, 1900);
+    const { owner, org } = await paidOrg("storage-h");
+    await withMethod(org);
+    await choose(owner, org, 10, 1900);
+    await asAdmin(async (q) => {
+      await q("update public.subscriptions set limit_overrides = limit_overrides || '{\"storage_gb\": null}'::jsonb where organization_id = $1", [org]);
+      await q(
+        "update public.subscriptions set current_period_end = app.billing_day_start(organization_id, app.billing_today(organization_id)), current_period_start = app.billing_day_start(organization_id, app.billing_today(organization_id) - 30) where organization_id = $1",
+        [org],
+      );
+    });
+    await asAdmin((q) => q("select app.queue_billing_renewals()"));
+    const req = await asAdmin((q) =>
+      one<{ gb: number | null; addon: number | null; net: number; seats: number; description: string }>(
+        q,
+        "select storage_addon_gb as gb, storage_addon_agorot as addon, net_agorot::int as net, seats, app.billing_description(r) as description from app.billing_requests r where organization_id = $1 and purpose = 'renewal'",
+        [org],
+      ),
+    );
+    expect(req).toMatchObject({ gb: null, addon: null, net: plan.monthly * req.seats });
+    expect(req.description).not.toContain("אחסון נוסף");
+  });
+
   it("a renewal without an add-on carries none", async () => {
     const { org } = await paidOrg("storage-f");
     await withMethod(org);

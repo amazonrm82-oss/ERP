@@ -10,6 +10,7 @@ import {
   renewalLine,
   showStorageAddons,
   storageAddonBlockedText,
+  storageAddonRemoveBlockedText,
   type StorageAddons,
 } from "@/features/storage-addons/addons";
 
@@ -65,6 +66,14 @@ describe("BIL-13 storage add-ons", () => {
     expect(storageAddonBlockedText({ providerReady: true, addons: { ...a, refused: "billing:storage_unpaid" } })).toContain("ששולמה");
     expect(storageAddonBlockedText({ providerReady: true, addons: { ...a, refused: "billing:storage_unlimited" } })).toContain("אין מגבלת");
     expect(storageAddonBlockedText({ providerReady: true, addons: { ...a, refused: "billing:closed" } })).toContain("כרגע");
+  });
+
+  it("says removal waits while a charge is open", () => {
+    const a = parseStorageAddons(answer) as StorageAddons;
+    expect(storageAddonRemoveBlockedText(a)).toBeNull();
+    expect(storageAddonRemoveBlockedText({ ...a, busy: true })).toContain("החיוב הפתוח");
+    expect(storageAddonRemoveBlockedText({ ...a, busy: true, addon: null })).toBeNull();
+    expect(storageAddonRemoveBlockedText({ ...a, busy: true, owner: false })).toBeNull();
   });
 
   it("writes the renewal line", () => {
