@@ -387,9 +387,18 @@ describe("BIL-13: storage add-ons (021629)", () => {
     // exactly 3 days (BIL-09's 3 tries in 3 days)
     await paidThroughDaysAgo(org, 2);
     expect(await limit(org)).toBe(11);
+    // past the grace with no renewal queued although a usable method is saved: held back on our side, 30 days of grace
     await paidThroughDaysAgo(org, 3);
+    expect(await limit(org)).toBe(11);
+    // without a saved method no renewal could be queued: not our fault, it stops counting ('lapsed')
+    await asAdmin((q) => q("delete from app.billing_accounts where organization_id = $1", [org]));
     expect(await limit(org)).toBe(1);
     expect((await addons(owner, org)).addon).toBeNull();
+    expect(await asAdmin(async (q) => (await one<{ k: string }>(q, "select app.storage_addon_stop_kind($1) as k", [org])).k)).toBe("lapsed");
+    await asAdmin((q) => q("select app.run_storage_addon_stop_notices()"));
+    expect(await asAdmin((q) => count(q, "select 1 from public.notifications where organization_id = $1 and body like '%התוספת הסתיימה כי המנוי לא חודש%'", [org]))).toBe(1);
+    expect(await asAdmin((q) => count(q, "select 1 from public.notifications where organization_id = $1 and body like '%30 יום%'", [org]))).toBe(0);
+    await withMethod(org);
     // the customer's failed renewal ends it: the next try is billed without it, and once paid it does not come back
     await periodEndsToday(org);
     await asAdmin((q) => q("update app.storage_addons set paid_through = app.billing_today(organization_id) where organization_id = $1", [org]));
@@ -587,7 +596,7 @@ describe("BIL-13: storage add-ons (021629)", () => {
     expect(await asAdmin(async (q) => (await one<{ n: number }>(q, "select app.storage_addon_renewal_gb($1, app.billing_today($1)) as n", [org])).n)).toBe(0);
     await asAdmin((q) => q("select app.run_storage_addon_stop_notices()"));
     const last = await asAdmin(async (q) => (await one<{ d: string }>(q, "select to_char(paid_through + 29, 'DD/MM/YYYY') as d from app.storage_addons where organization_id = $1", [org])).d);
-    expect(await asAdmin((q) => count(q, "select 1 from public.notifications where organization_id = $1 and title = 'תוספת האחסון הופסקה' and body like $2 and entity_type = 'subscription'", [org, `%תקלה אצלנו%ממשיכה להיחשב עד ${last}%הוסיפו אותה שוב%`]))).toBe(1);
+    expect(await asAdmin((q) => count(q, "select 1 from public.notifications where organization_id = $1 and title = 'תוספת האחסון הופסקה' and body like $2 and entity_type = 'subscription'", [org, `%תקלה אצלנו%ממשיכה להיחשב עד ${last}%הוסיפו אותה שוב במסך החבילה אחרי שהמנוי יחודש%`]))).toBe(1);
     await daysAfter(29);
     expect(await limit(org)).toBe(11);
     // never from 30 days on, and no second notice (time moves the paid-through day here, so the told day moves with it)
@@ -634,8 +643,9 @@ describe("BIL-13: storage add-ons (021629)", () => {
       await q("update app.billing_requests set status = 'paid', closed_at = now() where id = $1", [req]);
       await q("select app.billing_apply_paid(r) from app.billing_requests r where r.id = $1", [req]);
     });
-    // paid through a past day: past the grace, so the next renewal does not bill it and its payment clears it
-    expect(await limit(org)).toBe(1);
+    // paid through a past day: our side held it back, so it counts under the 30-day grace; but the next renewal does not
+    // bill it and its payment clears it
+    expect(await limit(org)).toBe(11);
     await asAdmin((q) => q("select app.queue_billing_renewals()"));
     const r = await renewalOf(org);
     expect(r).toMatchObject({ gb: null, addon: null });
@@ -643,6 +653,39 @@ describe("BIL-13: storage add-ons (021629)", () => {
     expect(await limit(org)).toBe(1);
     expect(await asAdmin(async (q) => (await one<{ gb: number | null }>(q, "select gb from app.storage_addons where organization_id = $1", [org])).gb)).toBeNull();
     expect(await asAdmin((q) => count(q, "select 1 from public.notifications where organization_id = $1 and body like '%התוספת הסתיימה%'", [org]))).toBe(1);
+  });
+
+  it("review of 5b5949c9: a smaller size must be on sale; the Mexuz-side notice names an off-sale size", async () => {
+    await setPrice(10, 1900);
+    await setPrice(50, 5900);
+    const { owner, org } = await paidOrg("storage-s");
+    await withMethod(org);
+    const q1 = await quote(owner, org, 50);
+    await pay((await choose(owner, org, 50, q1.total_agorot as number)).request_id as string);
+    await setPrice(10, null);
+    expect(await quote(owner, org, 10)).toMatchObject({ refused: "billing:storage_addon_off_sale" });
+    expect(await hint(choose(owner, org, 10, null))).toBe("billing:storage_addon_off_sale");
+    expect(await hint(choose(owner, org, 7, null))).toBe("billing:storage_addon");
+    // removing the add-on is still allowed
+    expect((await choose(owner, org, null, null)).status).toBe("scheduled");
+    expect((await choose(owner, org, 50, null)).status).toBe("unscheduled");
+    await setPrice(10, 1900);
+    // the held size goes off sale and a renewal fails on our side: the notice says to pick another size
+    await periodEndsToday(org);
+    await asAdmin((q) => q("update app.storage_addons set paid_through = app.billing_today(organization_id) where organization_id = $1", [org]));
+    await asAdmin((q) => q("select app.queue_billing_renewals()"));
+    const r = await renewalOf(org);
+    const job = await claimCharge(r.id);
+    await claim(job);
+    await record(job, { mode: "charge", ok: false, code: "token_unreadable", final: true });
+    await asAdmin(async (q) => {
+      await q("update app.storage_addons set paid_through = app.billing_today(organization_id) - 5 where organization_id = $1", [org]);
+      await q("update app.billing_requests set period_start = app.billing_today(organization_id) - 5, period_end = app.billing_today(organization_id) + 25, from_period_end = app.billing_today(organization_id) - 5 where id = $1", [r.id]);
+    });
+    await setPrice(50, null);
+    await asAdmin((q) => q("select app.run_storage_addon_stop_notices()"));
+    expect(await asAdmin((q) => count(q, "select 1 from public.notifications where organization_id = $1 and body like '%הגודל הזה ירד מהמכירה; אפשר לבחור תוספת אחרת%'", [org]))).toBe(1);
+    await setPrice(50, 5900);
   });
 
   it("review of be4ae4af: a time zone change still finds the renewal of the period paid through (a day either side)", async () => {

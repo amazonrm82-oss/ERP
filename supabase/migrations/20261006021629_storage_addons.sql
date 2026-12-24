@@ -133,7 +133,7 @@ begin
   if not exists (select 1 from pg_constraint where conname = 'storage_addons_stop_told_kind'
                     and conrelid = 'app.storage_addons'::regclass) then
     alter table app.storage_addons add constraint storage_addons_stop_told_kind
-      check (stop_told_kind is null or stop_told_kind in ('cleared', 'ended', 'chosen', 'mexuz'));
+      check (stop_told_kind is null or stop_told_kind in ('cleared', 'ended', 'chosen', 'mexuz', 'lapsed'));
   end if;
 end;
 $$;
@@ -246,24 +246,6 @@ as $$
 $$;
 revoke all on function app.storage_addon_renewal_of(uuid, date, boolean, boolean) from public, anon, authenticated, service_role;
 
--- counting toward the limit: before paid_through + 3 days (exactly BIL-09's 3 tries in 3 days); beyond that only while the
--- renewal of that period is open or every failure of it so far was on Mexuz's side; never from paid_through + 30 days
-create or replace function app.storage_addon_in_force(p_org uuid) returns boolean
-language sql stable security definer
-set search_path = ''
-as $$
-  select coalesce((
-    select v.today < a.paid_through + app.storage_addon_grace_days()
-           or (v.today < a.paid_through + app.storage_addon_outage_days()
-               and (app.storage_addon_renewal_of(p_org, a.paid_through, null, true)
-                    or (app.storage_addon_renewal_of(p_org, a.paid_through, null, false)
-                        and not app.storage_addon_renewal_of(p_org, a.paid_through, true, false))))
-      from app.storage_addons a
-      cross join lateral (select app.billing_today(p_org) as today) v
-     where a.organization_id = p_org and a.paid_through is not null), false)
-$$;
-revoke all on function app.storage_addon_in_force(uuid) from public, anon, authenticated, service_role;
-
 -- review of 706a4cc3: a business that runs normally (not deleted, waiting for deletion, read-only, suspended or cancelled)
 -- with no cancel scheduled (the stop notice's wording)
 create or replace function app.storage_addon_running(p_org uuid) returns boolean
@@ -277,6 +259,41 @@ as $$
          and not app.org_deletion_pending(p_org)
 $$;
 revoke all on function app.storage_addon_running(uuid) from public, anon, authenticated, service_role;
+
+-- review of 5b5949c9 (2): a lapse of Mexuz's making (owner (877) ב: 30 days of grace). No failure of the renewal of the period
+-- paid through counted against the customer, and either such a renewal exists (open, or failed only on Mexuz's side) or none
+-- was queued although the business runs normally with a usable saved method (so the renewal run held it back on our side,
+-- e.g. a missing VAT rate or price)
+create or replace function app.storage_addon_our_fault(p_org uuid, p_through date) returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select not app.storage_addon_renewal_of(p_org, p_through, true, false)
+         and (app.storage_addon_renewal_of(p_org, p_through, null, false)
+              or (app.storage_addon_running(p_org)
+                  and exists (select 1 from app.billing_accounts b
+                               where b.organization_id = p_org and b.token_ciphertext is not null
+                                 and app.billing_provider_usable(b.provider))))
+$$;
+revoke all on function app.storage_addon_our_fault(uuid, date) from public, anon, authenticated, service_role;
+
+-- counting toward the limit: before paid_through + 3 days (exactly BIL-09's 3 tries in 3 days); beyond that only while the
+-- renewal of that period is open or the lapse is of Mexuz's making (app.storage_addon_our_fault); never from paid_through + 30
+create or replace function app.storage_addon_in_force(p_org uuid) returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select coalesce((
+    select v.today < a.paid_through + app.storage_addon_grace_days()
+           or (v.today < a.paid_through + app.storage_addon_outage_days()
+               and (app.storage_addon_renewal_of(p_org, a.paid_through, null, true)
+                    or app.storage_addon_our_fault(p_org, a.paid_through)))
+      from app.storage_addons a
+      cross join lateral (select app.billing_today(p_org) as today) v
+     where a.organization_id = p_org and a.paid_through is not null), false)
+$$;
+revoke all on function app.storage_addon_in_force(uuid) from public, anon, authenticated, service_role;
+
 
 -- owner (877) ב: billed at the next renewal only while it is in force under the normal grace (before paid_through + 3 days);
 -- never automatically after a lapse, whoever caused it. A lapse of Mexuz's making keeps it counting for 30 days
@@ -310,11 +327,16 @@ create or replace function app.storage_addon_stop_kind(p_org uuid) returns text
 language sql stable security definer
 set search_path = ''
 as $$
+  -- review of 5b5949c9 (2): 'mexuz' exactly when app.storage_addon_in_force grants the 30 days; no renewal and no usable
+  -- method is 'lapsed'
   select case when not app.storage_addon_running(p_org) then 'ended'
               when exists (select 1 from app.storage_addons a
                             where a.organization_id = p_org and a.paid_through is not null
                               and app.storage_addon_renewal_of(p_org, a.paid_through, true, false)) then 'chosen'
-              else 'mexuz' end
+              when exists (select 1 from app.storage_addons a
+                            where a.organization_id = p_org and a.paid_through is not null
+                              and app.storage_addon_our_fault(p_org, a.paid_through)) then 'mexuz'
+              else 'lapsed' end
 $$;
 revoke all on function app.storage_addon_stop_kind(uuid) from public, anon, authenticated, service_role;
 
@@ -357,12 +379,16 @@ begin
     v_title := 'תוספת האחסון הופסקה';
     v_body := 'התוספת הופסקה בגלל תקלה אצלנו בחידוש המנוי. היא ממשיכה להיחשב עד '
               || to_char(v_add.paid_through + app.storage_addon_outage_days() - 1, 'DD/MM/YYYY')
-              || ' (30 יום); כדי להמשיך, הוסיפו אותה שוב במסך החבילה.';
+              || ' (30 יום); '
+              || case when exists (select 1 from app.storage_addon_prices p where p.gb = v_gb and p.on_sale)
+                      then 'כדי להמשיך, הוסיפו אותה שוב במסך החבילה אחרי שהמנוי יחודש.'
+                      else 'הגודל הזה ירד מהמכירה; אפשר לבחור תוספת אחרת במסך החבילה אחרי שהמנוי יחודש.' end;
   else
     v_title := 'תוספת האחסון לא נחשבת כרגע';
     v_body := 'תוספת האחסון של ' || v_gb || ' GB לא נכללת יותר במכסת האחסון. הקבצים לא נמחקו. ' || case v_kind
       when 'cleared' then 'התוספת הסתיימה. אפשר לבחור אותה שוב במסך החבילה כשהמנוי פעיל.'
       when 'ended' then 'התוספת הסתיימה כי המנוי מתוכנן להתבטל או שהעסק אינו פעיל. אפשר לבחור אותה שוב במסך החבילה כשהמנוי פעיל.'
+      when 'lapsed' then 'התוספת הסתיימה כי המנוי לא חודש. אפשר לבחור אותה שוב במסך החבילה אחרי שהמנוי יחודש.'
       else 'החידוש לא עבר, ולכן היא לא תחויב בחידוש הבא. כדי להחזיר אותה, בחרו אותה שוב במסך החבילה.' end;
   end if;
   update app.storage_addons a set stop_told_for = v_add.paid_through, stop_told_kind = v_kind, updated_at = now()
@@ -729,6 +755,12 @@ begin
   select * into v_sub from public.subscriptions s where s.organization_id = p_org;
   -- the size in force (a scheduled change whose day came acts as it until the renewal folds it; 0 when not paid for)
   v_held := app.storage_addon_effective_gb(p_org);
+  -- review of 5b5949c9 (1): a smaller size must exist and be on sale (only the size held stays with an off-sale price)
+  if v_target > 0 and v_target < v_held
+     and not exists (select 1 from app.storage_addon_prices p where p.gb = v_target and p.on_sale) then
+    return jsonb_build_object('refused', case when exists (select 1 from app.storage_addon_prices p where p.gb = v_target)
+                                              then 'billing:storage_addon_off_sale' else 'billing:storage_addon' end);
+  end if;
   if v_target < v_held then
     return jsonb_build_object('gb', nullif(v_target, 0), 'from_gb', nullif(v_held, 0),
       'action', case when app.storage_addon_paid_period(p_org) then 'schedule' else 'apply' end,
