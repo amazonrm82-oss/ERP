@@ -483,9 +483,10 @@ describe("BIL-13: storage add-ons (021629)", () => {
     expect((await addons(owner, org)).price_change).toMatchObject({ gb: 10, price_agorot: 2500 });
     // the held size is priced at what its holders pay now (1900), the new size at its list price (5900)
     expect(await quote(owner, org, 50)).toMatchObject({ action: "upgrade", net_agorot: 2667 });
-    // the rise is replaced by a drop: the owners are told it is cancelled
+    // the rise is replaced by a drop: owner (871) ג, the drop applies at once with one notice (not a "cancelled" one too)
     await setPrice(10, 1700);
-    expect(await asAdmin((q) => count(q, "select 1 from public.notifications where organization_id = $1 and title = 'העלאת המחיר של תוספת האחסון בוטלה'", [org]))).toBe(1);
+    expect(await asAdmin((q) => count(q, "select 1 from public.notifications where organization_id = $1 and title = 'מחיר תוספת האחסון ירד' and body like '%חל מעכשיו%'", [org]))).toBe(1);
+    expect(await asAdmin((q) => count(q, "select 1 from public.notifications where organization_id = $1 and title = 'העלאת המחיר של תוספת האחסון בוטלה'", [org]))).toBe(0);
     expect((await addons(owner, org)).price_change).toBeNull();
     // staff count holders by the size in force
     const read = await asMfaUser(finance.id, async (q) => (await one<{ r: Answer }>(q, "select public.platform_storage_addon_prices() as r")).r);
@@ -546,6 +547,11 @@ describe("BIL-13: storage add-ons (021629)", () => {
     await periodEndsToday(org);
     await asAdmin((q) => q("select app.queue_billing_renewals()"));
     expect(await renewalOf(org)).toMatchObject({ gb: 10, addon: 1900 });
+    // owner (871) ג: a drop reaches holders of the size in force and of a scheduled smaller size at once
+    await setPrice(10, 1800);
+    for (const o of [org, org2]) {
+      expect(await asAdmin((q) => count(q, "select 1 from public.notifications where organization_id = $1 and title = 'מחיר תוספת האחסון ירד'", [o]))).toBe(1);
+    }
   });
 
   it("delta review 3: a rise starts at an Israel day start, at least 30 days on, also across a clock change", async () => {
@@ -575,16 +581,21 @@ describe("BIL-13: storage add-ons (021629)", () => {
         await q("update app.storage_addons set paid_through = app.billing_today(organization_id) - $2::int where organization_id = $1", [org, n]);
         await q("update app.billing_requests set period_start = app.billing_today(organization_id) - $2::int, period_end = app.billing_today(organization_id) - $2::int + 30, from_period_end = app.billing_today(organization_id) - $2::int where organization_id = $1 and purpose = 'renewal'", [org, n]);
       });
+    // owner (877) ב: past the grace it is never billed again, but keeps counting up to 30 days; the owners are told once
     await daysAfter(10);
     expect(await limit(org)).toBe(11);
+    expect(await asAdmin(async (q) => (await one<{ n: number }>(q, "select app.storage_addon_renewal_gb($1, app.billing_today($1)) as n", [org])).n)).toBe(0);
+    await asAdmin((q) => q("select app.run_storage_addon_stop_notices()"));
+    const last = await asAdmin(async (q) => (await one<{ d: string }>(q, "select to_char(paid_through + 29, 'DD/MM/YYYY') as d from app.storage_addons where organization_id = $1", [org])).d);
+    expect(await asAdmin((q) => count(q, "select 1 from public.notifications where organization_id = $1 and title = 'תוספת האחסון הופסקה' and body like $2 and entity_type = 'subscription'", [org, `%תקלה אצלנו%ממשיכה להיחשב עד ${last}%הוסיפו אותה שוב%`]))).toBe(1);
     await daysAfter(29);
     expect(await limit(org)).toBe(11);
-    // never from 30 days on; a lapse of Mexuz's making stays billed, so the next renewal charges it again
+    // never from 30 days on, and no second notice (time moves the paid-through day here, so the told day moves with it)
     await daysAfter(30);
     expect(await limit(org)).toBe(1);
-    expect(await asAdmin(async (q) => (await one<{ n: number }>(q, "select app.storage_addon_renewal_gb($1, app.billing_today($1)) as n", [org])).n)).toBe(10);
+    await asAdmin((q) => q("update app.storage_addons set stop_told_for = paid_through where organization_id = $1", [org]));
     await asAdmin((q) => q("select app.run_storage_addon_stop_notices()"));
-    expect(await asAdmin((q) => count(q, "select 1 from public.notifications where organization_id = $1 and title = 'תוספת האחסון לא נחשבת כרגע' and body like '%תחויב שוב%'", [org]))).toBe(1);
+    expect(await asAdmin((q) => count(q, "select 1 from public.notifications where organization_id = $1 and title = 'תוספת האחסון הופסקה'", [org]))).toBe(1);
     await daysAfter(31);
     expect(await limit(org)).toBe(1);
     expect((await addons(owner, org)).lapsed_gb).toBe(10);
@@ -609,7 +620,7 @@ describe("BIL-13: storage add-ons (021629)", () => {
     expect(await limit(org)).toBe(1);
   });
 
-  it("review of be4ae4af: an add-on charge left unrecorded and closed as charged late is billed by the next renewal", async () => {
+  it("owner (877) ב: an add-on charge closed as charged after the grace is not billed again by the next renewal, which clears it", async () => {
     await setPrice(10, 1900);
     const { owner, org } = await paidOrg("storage-u");
     await withMethod(org);
@@ -623,13 +634,15 @@ describe("BIL-13: storage add-ons (021629)", () => {
       await q("update app.billing_requests set status = 'paid', closed_at = now() where id = $1", [req]);
       await q("select app.billing_apply_paid(r) from app.billing_requests r where r.id = $1", [req]);
     });
-    // paid through a past day: not counting, but not the customer's fault, so the next renewal bills it
+    // paid through a past day: past the grace, so the next renewal does not bill it and its payment clears it
     expect(await limit(org)).toBe(1);
     await asAdmin((q) => q("select app.queue_billing_renewals()"));
     const r = await renewalOf(org);
-    expect(r).toMatchObject({ gb: 10, addon: 1900 });
+    expect(r).toMatchObject({ gb: null, addon: null });
     await pay(r.id);
-    expect(await limit(org)).toBe(11);
+    expect(await limit(org)).toBe(1);
+    expect(await asAdmin(async (q) => (await one<{ gb: number | null }>(q, "select gb from app.storage_addons where organization_id = $1", [org])).gb)).toBeNull();
+    expect(await asAdmin((q) => count(q, "select 1 from public.notifications where organization_id = $1 and body like '%התוספת הסתיימה%'", [org]))).toBe(1);
   });
 
   it("review of be4ae4af: a time zone change still finds the renewal of the period paid through (a day either side)", async () => {
@@ -658,7 +671,7 @@ describe("BIL-13: storage add-ons (021629)", () => {
     expect(await asAdmin(async (q) => (await one<{ n: number }>(q, "select app.storage_addon_renewal_gb($1, app.billing_today($1)) as n", [org])).n)).toBe(0);
   });
 
-  it("review of 706a4cc3: a lapse stays billed only in a running business with no cancel scheduled, and for at most 90 days", async () => {
+  it("owner (877) ב: the stop notice says what happened: Mexuz's fault, a scheduled cancel, a business not running, a purchase", async () => {
     await setPrice(10, 1900);
     const { owner, org } = await paidOrg("storage-b");
     await withMethod(org);
@@ -671,70 +684,38 @@ describe("BIL-13: storage add-ons (021629)", () => {
     const job = await claimCharge(r.id);
     await claim(job);
     expect((await record(job, { mode: "charge", ok: false, code: "token_unreadable", final: true })).status).toBe("failed");
-    const daysAfter = (n: number) =>
-      asAdmin(async (q) => {
-        await q("update app.storage_addons set paid_through = app.billing_today(organization_id) - $2::int where organization_id = $1", [org, n]);
-        await q("update app.billing_requests set period_start = app.billing_today(organization_id) - $2::int, period_end = app.billing_today(organization_id) - $2::int + 30, from_period_end = app.billing_today(organization_id) - $2::int where id = $1", [r.id, n]);
-      });
-    const billedGb = async () => (await asAdmin(async (q) => (await one<{ n: number }>(q, "select app.storage_addon_renewal_gb($1, app.billing_today($1)) as n", [org])).n));
-    const holders = async () => {
-      const read = await asMfaUser(finance.id, async (q) => (await one<{ r: Answer }>(q, "select public.platform_storage_addon_prices() as r")).r);
-      return (read.sizes as Answer[]).find((x) => x.gb === 10)?.holders as number;
-    };
-    const told = (like: string) => asAdmin((q) => count(q, "select 1 from public.notifications where organization_id = $1 and title = 'תוספת האחסון לא נחשבת כרגע' and body like $2", [org, like]));
-    await daysAfter(89);
-    expect(await limit(org)).toBe(1);
-    expect(await billedGb()).toBe(10);
-    await asAdmin((q) => q("select app.run_storage_addon_stop_notices()"));
-    expect(await told("%תחויב שוב בחידוש הבא%")).toBe(1);
-    const before = await holders();
-    // from day 90 it ends: told as expired, never as the customer's failed renewal
-    await daysAfter(90);
-    expect(await billedGb()).toBe(0);
-    expect(await holders()).toBe(before - 1);
-    await asAdmin((q) => q("select app.run_storage_addon_stop_notices()"));
-    expect(await told("%הסתיימה כי המנוי לא חודש תוך 90 יום%")).toBe(1);
-    expect(await told("%החידוש לא עבר%")).toBe(0);
+    await asAdmin(async (q) => {
+      await q("update app.storage_addons set paid_through = app.billing_today(organization_id) - 5 where organization_id = $1", [org]);
+      await q("update app.billing_requests set period_start = app.billing_today(organization_id) - 5, period_end = app.billing_today(organization_id) + 25, from_period_end = app.billing_today(organization_id) - 5 where id = $1", [r.id]);
+    });
+    const kind = async () => (await asAdmin(async (q) => (await one<{ k: string }>(q, "select app.storage_addon_stop_kind($1) as k", [org])).k));
+    const told = (like: string) => asAdmin((q) => count(q, "select 1 from public.notifications where organization_id = $1 and body like $2", [org, like]));
+    const sweep = () => asAdmin((q) => q("select app.run_storage_addon_stop_notices()"));
+    expect(await limit(org)).toBe(11);
+    expect(await kind()).toBe("mexuz");
+    await sweep();
+    await sweep();
+    expect(await told("%תקלה אצלנו%")).toBe(1);
     // the told kind is a closed list (named check storage_addons_stop_told_kind)
     expect((await pgError(asAdmin((q) => q("update app.storage_addons set stop_told_kind = 'other' where organization_id = $1", [org])))).message).toContain("storage_addons_stop_told_kind");
-    // a clean slate for the steps below
-    await asAdmin(async (q) => {
-      await q("delete from public.notifications where organization_id = $1", [org]);
-      await q("update app.storage_addons set stop_told_for = null, stop_told_kind = null where organization_id = $1", [org]);
-    });
-    // a scheduled cancel ends it; the owners are told it ended
-    await daysAfter(40);
-    expect(await billedGb()).toBe(10);
+    // a scheduled cancel: ended, without any promise to bill it again
     await asAdmin((q) => q("update public.subscriptions set cancel_at_period_end = true where organization_id = $1", [org]));
-    expect(await billedGb()).toBe(0);
-    await asAdmin((q) => q("select app.run_storage_addon_stop_notices()"));
-    expect(await told("%אם הביטול יבוטל או שהעסק יחזור לפעול עד%")).toBe(1);
-    // the cancel is withdrawn: billed again, and the owners are told it is back (once)
+    expect(await kind()).toBe("ended");
+    await sweep();
+    expect(await told("%המנוי מתוכנן להתבטל%")).toBe(1);
+    expect(await told("%תחויב%")).toBe(0);
     await asAdmin((q) => q("update public.subscriptions set cancel_at_period_end = false where organization_id = $1", [org]));
-    expect(await billedGb()).toBe(10);
-    await asAdmin((q) => q("select app.run_storage_addon_stop_notices()"));
-    await asAdmin((q) => q("select app.run_storage_addon_stop_notices()"));
-    expect(await asAdmin((q) => count(q, "select 1 from public.notifications where organization_id = $1 and title = 'תוספת האחסון חוזרת'", [org]))).toBe(1);
-    // read-only and waiting for deletion do not run normally either
+    // read-only and waiting for deletion are not running either
     await asAdmin((q) => q("update public.organizations set status = 'read_only' where id = $1", [org]));
-    expect(await billedGb()).toBe(0);
+    expect(await kind()).toBe("ended");
     await asAdmin((q) => q("update public.organizations set status = 'active' where id = $1", [org]));
-    expect(await billedGb()).toBe(10);
     await asAdmin((q) =>
       q("insert into app.org_deletions (organization_id, requested_by, confirmed_at, scheduled_for) values ($1, $2, now(), now() + interval '30 days')", [org, owner.id]),
     );
-    expect(await billedGb()).toBe(0);
+    expect(await kind()).toBe("ended");
     await asAdmin((q) => q("update app.org_deletions set cancelled_at = now() where organization_id = $1", [org]));
-    expect(await billedGb()).toBe(10);
-    // a business staff suspended: not billed, and not told of price rises
-    await asAdmin((q) => q("update public.organizations set status = 'suspended' where id = $1", [org]));
-    expect(await billedGb()).toBe(0);
-    expect(await holders()).toBe(before - 1);
-    await asAdmin((q) => q("update public.organizations set status = 'active' where id = $1", [org]));
-    // a purchase after a "will be billed again" notice says it ended
-    await asAdmin((q) => q("update app.storage_addons set stop_told_for = null, stop_told_kind = null where organization_id = $1", [org]));
-    await asAdmin((q) => q("select app.run_storage_addon_stop_notices()"));
-    expect(await told("%תחויב שוב בחידוש הבא%")).toBe(1);
+    expect(await kind()).toBe("mexuz");
+    // a purchase after the Mexuz-side notice says it ended
     await asAdmin(async (q) => {
       const row = await one<{ id: string }>(
         q,
@@ -744,7 +725,37 @@ describe("BIL-13: storage add-ons (021629)", () => {
       );
       await q("select app.billing_apply_paid(r) from app.billing_requests r where r.id = $1", [row.id]);
     });
-    expect(await told("%התוספת הסתיימה%")).toBe(1);
+    expect(await told("%התוספת הסתיימה. אפשר לבחור אותה שוב%")).toBe(1);
+    expect(await limit(org)).toBe(1);
+  });
+
+  it("owner (872) א: a size taken off sale cannot be chosen again once removed or lapsed", async () => {
+    await setPrice(10, 1900);
+    const { owner, org } = await paidOrg("storage-x1");
+    await withMethod(org);
+    const q1 = await quote(owner, org, 10);
+    await pay((await choose(owner, org, 10, q1.total_agorot as number)).request_id as string);
+    const { owner: o2, org: org2 } = await paidOrg("storage-x2");
+    await withMethod(org2);
+    const q2 = await quote(o2, org2, 10);
+    await pay((await choose(o2, org2, 10, q2.total_agorot as number)).request_id as string);
+    await setPrice(10, null);
+    // the holders keep it
+    expect(await limit(org)).toBe(11);
+    // removed (scheduled, then the renewal without it is paid)
+    expect((await choose(owner, org, null, null)).status).toBe("scheduled");
+    await periodEndsToday(org);
+    await asAdmin((q) => q("update app.storage_addons set paid_through = app.billing_today(organization_id) where organization_id = $1", [org]));
+    await asAdmin((q) => q("select app.queue_billing_renewals()"));
+    await pay((await renewalOf(org)).id);
+    expect(await limit(org)).toBe(1);
+    expect(await quote(owner, org, 10)).toMatchObject({ refused: "billing:storage_addon_off_sale" });
+    expect(await hint(choose(owner, org, 10, 100))).toBe("billing:storage_addon_off_sale");
+    // lapsed (paid through long ago, the subscription's period still running)
+    await asAdmin((q) => q("update app.storage_addons set paid_through = app.billing_today(organization_id) - 40 where organization_id = $1", [org2]));
+    expect(await limit(org2)).toBe(1);
+    expect(await hint(choose(o2, org2, 10, 100))).toBe("billing:storage_addon_off_sale");
+    await setPrice(10, 1900);
   });
 
   it("review of 706a4cc3: a purchase inside the grace still tells the owners the add-on ended", async () => {
