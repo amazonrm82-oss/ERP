@@ -4399,7 +4399,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   jsonb logs are history only. `app.privacy_request_notice_days` rows go 13 months after their day. Partial indexes on the reference
   columns. The advisor's finding on `app.jobs_purge_cursors` is expected.
 - Payment event retention (completions item 23; owner (826) ב, (850) ב, (851) ב, (852) ב, RVW-130 א; migrations 021625 (applied by the
-  lead and md5 checked 24 December 2026) and 021626 (to be pasted by hand by the owner: the deletes); an independent review): every
+  lead and md5 checked 24 December 2026) and 021626 (pasted by hand by the owner, md5 checked 24 December 2026: the deletes); an independent review): every
   payment webhook event (LNK-04 `app.payment_webhook_events` and BIL-04 `app.billing_webhook_events` by `received_at`, SUB-06
   `app.recurring_charge_webhook_events` by `created_at`, 12 months before) is removed 7 years after the event, and so is an ended refund
   request (`app.payment_link_refund_requests`: refunded, failed, released) 7 years after `coalesce(closed_at, finished_at, created_at)`;
