@@ -586,6 +586,8 @@ const RERUN = [
   // BIL-13: app.ai_usage_expire() and public.ai_usage_summary() last (bought AI credits), then its validation
   migrationFile("_ai_credit_packs.sql"),
   migrationFile("_ai_credit_packs_validate.sql"),
+  // RPT-04 export (853) ב: public.custom_report_export_log last (a wrapper of custom_report_file_log)
+  migrationFile("_report_builder_export_records.sql"),
   // GAP-07: app.job_kinds, app.job_payload_ok (calendar.pull) and app.booking_rep_slots (external busy time) last
   migrationFile("_external_calendars.sql"),
 ];

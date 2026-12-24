@@ -21,8 +21,8 @@ export type ReportPdfInput = {
   view: ReportView;
 };
 
-/** "הופק ב-01.11.2026 14:05", the moment in the business's time zone. */
-export function reportMadeAt(at: Date, timeZone: string): string {
+/** "הופק ב-01.11.2026 14:05", the moment in the business's time zone ("הודפס ב-…" with word "הודפס", RPT-04 (860) א). */
+export function reportMadeAt(at: Date, timeZone: string, word: "הופק" | "הודפס" = "הופק"): string {
   const parts = new Intl.DateTimeFormat("en-GB", {
     timeZone,
     day: "2-digit",
@@ -33,7 +33,7 @@ export function reportMadeAt(at: Date, timeZone: string): string {
     hourCycle: "h23",
   }).formatToParts(at);
   const part = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
-  return `הופק ב-${part("day")}.${part("month")}.${part("year")} ${part("hour")}:${part("minute")}`;
+  return `${word} ב-${part("day")}.${part("month")}.${part("year")} ${part("hour")}:${part("minute")}`;
 }
 
 /** A text column takes twice the width of a number column. */

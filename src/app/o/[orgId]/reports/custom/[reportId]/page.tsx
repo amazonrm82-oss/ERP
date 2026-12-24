@@ -1,17 +1,17 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
-import { ButtonLink, buttonClasses } from "@/components/ui/button";
+import { ButtonLink } from "@/components/ui/button";
 import { Card, CardBody } from "@/components/ui/card";
 import { ConfirmButton } from "@/components/ui/confirm-button";
 import { EmptyState, FormError } from "@/components/ui/feedback";
 import { PageHeader } from "@/components/ui/page-header";
 import { deleteCustomReportAction } from "@/features/report-builder/actions";
 import { SHARE_ROLE_LABELS } from "@/features/report-builder/catalog";
+import { CustomReportExportButtons } from "@/features/report-builder/components/export-buttons";
 import { ReportView } from "@/features/report-builder/components/report-view";
 import { computedNotes } from "@/features/report-builder/export";
 import {
-  customReportExportPath,
   customReportsPath,
   reportBuilderPath,
 } from "@/features/report-builder/paths";
@@ -24,6 +24,7 @@ import {
   runReport,
 } from "@/features/report-builder/queries";
 import { isAdminRole } from "@/features/settings/permissions";
+import { orgPdfQuotaZero } from "@/features/settings/queries";
 import { getOrgContext } from "@/features/shell/queries";
 import { isUuid } from "@/lib/paths";
 
@@ -57,6 +58,8 @@ export default async function CustomReportPage({
   const canManage = isAdminRole(context.role) && context.canWrite;
   // RPT-04 completion: the file of the report, for whoever may export reports (the database judges again)
   const exportable = canExport(context.role, await getMyPermissions(orgId));
+  // owner (337) א: no PDF in a plan whose PDF quota is zero ("זמין מחבילת אישית"); the export route still refuses
+  const pdfZero = exportable ? await orgPdfQuotaZero(orgId) : false;
   const spec = report.spec;
   const [fields, result] = spec
     ? await Promise.all([
@@ -81,22 +84,12 @@ export default async function CustomReportPage({
           canManage || exportable ? (
             <span className="flex flex-wrap gap-2">
               {exportable && spec ? (
-                <>
-                  <a
-                    href={customReportExportPath(orgId, report.id, "xlsx")}
-                    className={buttonClasses("secondary", "sm")}
-                    download
-                  >
-                    ייצוא ל-Excel
-                  </a>
-                  <a
-                    href={customReportExportPath(orgId, report.id, "csv")}
-                    className={buttonClasses("secondary", "sm")}
-                    download
-                  >
-                    ייצוא ל-CSV
-                  </a>
-                </>
+                <CustomReportExportButtons
+                  orgId={orgId}
+                  reportId={report.id}
+                  reportName={report.name}
+                  pdfZero={pdfZero}
+                />
               ) : null}
               {canManage ? (
                 <>
