@@ -375,6 +375,95 @@ describe("BIL-13: storage add-ons (021629)", () => {
     expect(((await addons(owner, org)).sizes as Answer[]).map((x) => x.gb)).not.toContain(10);
   });
 
+  it("review: an add-on stops counting when its paid period ends without a paid renewal; a purchase after the lapse clears it", async () => {
+    await setPrice(10, 1900);
+    const { owner, org } = await paidOrg("storage-l");
+    await withMethod(org);
+    const q1 = await quote(owner, org, 10);
+    await pay((await choose(owner, org, 10, q1.total_agorot as number)).request_id as string);
+    expect(await limit(org)).toBe(11);
+    const endedDaysAgo = (n: number) =>
+      asAdmin((q) =>
+        q(
+          "update public.subscriptions set current_period_end = app.billing_day_start(organization_id, app.billing_today(organization_id) - $2::int), current_period_start = app.billing_day_start(organization_id, app.billing_today(organization_id) - 30 - $2::int) where organization_id = $1",
+          [org, n],
+        ),
+      );
+    // within the renewal's 3-day try window it still counts
+    await endedDaysAgo(2);
+    expect(await limit(org)).toBe(11);
+    // after it, unpaid: it no longer counts (the file rows stay; only new uploads are judged)
+    await endedDaysAgo(3);
+    expect(await limit(org)).toBe(1);
+    expect((await addons(owner, org)).addon).toBeNull();
+    // a purchase that starts a new paid period clears it: it must be chosen again
+    await asAdmin(async (q) => {
+      const r = await one<{ id: string }>(
+        q,
+        `insert into app.billing_requests (organization_id, kind, purpose, status, plan_key, billing_cycle, seats, period_start, period_end, net_agorot, vat_rate_bp, vat_agorot, total_agorot, provider, finished_at)
+         values ($1, 'charge', 'purchase', 'paid', $2, 'monthly', 3, app.billing_today($1), app.billing_today($1) + 30, 100, 1800, 18, 118, 'fake', now()) returning id`,
+        [org, plan.key],
+      );
+      await q("select app.billing_apply_paid(r) from app.billing_requests r where r.id = $1", [r.id]);
+    });
+    expect(await asAdmin(async (q) => (await one<{ gb: number | null; n: number | null }>(q, "select gb, next_gb as n from app.storage_addons where organization_id = $1", [org])))).toEqual({ gb: null, n: null });
+    expect(await limit(org)).toBe(1);
+    // a paid renewal in the window keeps it
+    const { owner: o2, org: org2 } = await paidOrg("storage-l2");
+    await withMethod(org2);
+    const q2 = await quote(o2, org2, 10);
+    await pay((await choose(o2, org2, 10, q2.total_agorot as number)).request_id as string);
+    await periodEndsToday(org2);
+    await asAdmin((q) => q("select app.queue_billing_renewals()"));
+    await pay((await renewalOf(org2)).id);
+    expect(await limit(org2)).toBe(11);
+  });
+
+  it("review 2, 3, 5: an upgrade during a pending rise pays from what holders pay; the rise starts on a business day; the notices", async () => {
+    // a clean history for the size (earlier tests changed its price)
+    await asAdmin((q) => q("delete from app.storage_addon_price_history where gb = 10"));
+    await setPrice(10, 1900);
+    await setPrice(50, 5900);
+    const { owner, org } = await paidOrg("storage-m");
+    await withMethod(org);
+    const q1 = await quote(owner, org, 10);
+    await pay((await choose(owner, org, 10, q1.total_agorot as number)).request_id as string);
+    // a business with an open charge for the size is told too
+    const { owner: o2, org: org2 } = await paidOrg("storage-m2");
+    await withMethod(org2);
+    const q2 = await quote(o2, org2, 10);
+    expect((await choose(o2, org2, 10, q2.total_agorot as number)).status).toBe("pending");
+    await setPrice(10, 2500);
+    for (const o of [org, org2]) {
+      expect(await asAdmin((q) => count(q, "select 1 from public.notifications where organization_id = $1 and title = 'מחיר תוספת האחסון משתנה'", [o]))).toBe(1);
+    }
+    // the boundary: the start of an Israel day, at least 30 days after the change; a renewal from that business day pays it
+    const b = await asAdmin((q) =>
+      one<{ ok30: boolean; daystart: boolean; before: string; at: string; firstday: string }>(
+        q,
+        `select h.effective_from >= now() + interval '30 days' as ok30,
+                (h.effective_from at time zone 'Asia/Jerusalem')::time = '00:00' as daystart,
+                app.storage_addon_price_at(10, app.billing_day_start($1, app.storage_addon_first_day($1, h.effective_from) - 1))::text as before,
+                app.storage_addon_price_at(10, app.billing_day_start($1, app.storage_addon_first_day($1, h.effective_from)))::text as at,
+                to_char(app.storage_addon_first_day($1, h.effective_from), 'DD/MM/YYYY') as firstday
+           from app.storage_addon_price_history h where h.gb = 10 and h.superseded_at is null and h.effective_from > now()`,
+        [org],
+      ),
+    );
+    expect(b).toMatchObject({ ok30: true, daystart: true, before: "1900", at: "2500" });
+    expect(await asAdmin((q) => count(q, "select 1 from public.notifications where organization_id = $1 and body like $2", [org, `%${b.firstday}%`]))).toBe(1);
+    expect((await addons(owner, org)).price_change).toMatchObject({ gb: 10, price_agorot: 2500 });
+    // the held size is priced at what its holders pay now (1900), the new size at its list price (5900)
+    expect(await quote(owner, org, 50)).toMatchObject({ action: "upgrade", net_agorot: 2667 });
+    // the rise is replaced by a drop: the owners are told it is cancelled
+    await setPrice(10, 1700);
+    expect(await asAdmin((q) => count(q, "select 1 from public.notifications where organization_id = $1 and title = 'העלאת המחיר של תוספת האחסון בוטלה'", [org]))).toBe(1);
+    expect((await addons(owner, org)).price_change).toBeNull();
+    // staff count holders by the size in force
+    const read = await asMfaUser(finance.id, async (q) => (await one<{ r: Answer }>(q, "select public.platform_storage_addon_prices() as r")).r);
+    expect(((read.sizes as Answer[]).find((x) => x.gb === 10)?.holders as number) >= 1).toBe(true);
+  });
+
   it("a held add-on is not billed or shown on a renewal while the plan has no storage cap", async () => {
     await setPrice(10, 1900);
     const { owner, org } = await paidOrg("storage-j");

@@ -47,8 +47,9 @@ const REVIEWED_MD5: Record<string, string> = {
   // BIL-13 storage add-ons (021629, owner (862) ג, (864) א): a paid storage add-on charge sets the size once
   // (app.billing_storage_grants) and drops a scheduled smaller size; a paid renewal folds a smaller size or removal scheduled
   // for its period's start; a storage add-on never reopens the business; rechecked: the other branches and the invoice are
-  // unchanged; needs its review before merge
-  "app.billing_apply_paid": "6943bd86b363132ee4a0c63a61647cd2",
+  // unchanged; needs its review before merge. Review of f28ff2a0 (medium): a paid purchase clears a held add-on (it lapsed
+  // unpaid and must be chosen again); rechecked: only that block added
+  "app.billing_apply_paid": "55744312c6b03128aa254bb950b75495",
   // SMS-04 / BIL-13 (021385, the lead's review): a failed, ours-failed or unclear SMS pack charge tells the owners in a
   // pack's own words (three new branches before the subscription ones, which are unchanged); reviewed before merge (an
   // independent review and two delta reviews; md5 checked on hosted 25 November 2026)
@@ -99,8 +100,10 @@ const REVIEWED_MD5: Record<string, string> = {
   // only that condition changed; needs a delta review before merge
   // Owner (862)-(865) (021629 rebuilt): the renewal bills the size in force in the renewed period (the scheduled one when its
   // day came, app.storage_addon_renewal_gb) at the price holders pay now (app.storage_addon_price_at); rechecked: only the
-  // add-on lines changed; needs its review before merge
-  "app.queue_billing_renewals": "07bc2ea1836fd675c8f29a2527ddffa3",
+  // add-on lines changed; needs its review before merge. Review of f28ff2a0: the subscription row is taken FOR UPDATE (the
+  // lock app.billing_apply_paid takes on the zero-total path, so no share-to-update upgrade) and the add-on is priced at the
+  // renewed period's start (app.billing_day_start); rechecked: only those two lines changed
+  "app.queue_billing_renewals": "0f42e76330ea9330708f3d242a4c2ba1",
 };
 
 const one = async <T extends object>(q: Query, sql: string, params: unknown[] = []) => (await q<T>(sql, params)).rows[0];

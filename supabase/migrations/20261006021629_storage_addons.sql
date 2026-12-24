@@ -15,22 +15,29 @@
 --   public.platform_set_storage_addon_price writes it (platform owner, aal2, logged 'storage_addon.price'); a null price takes
 --   the size off sale and keeps its price for holders; at most 10 sizes and 5 on sale. The list price is what a new choice and
 --   an upgrade pay. What a HOLDER's renewal pays is app.storage_addon_price_history (one row per change, effective_from):
---   app.storage_addon_price_at(gb, at) = the latest row in force at that moment that no later change superseded. Reading of
---   (865) ב, the simplest one that guarantees 30 days: a RISE takes effect 30 days after the change (every renewal queued from
---   then on pays it), and the active owners of every business holding the size (now or scheduled) get one `system` notice at
---   the change, linking to the plan screen, with the day it takes effect; a drop or a first price takes effect at once, no
---   notice. Every new change supersedes changes that have not taken effect yet.
+--   app.storage_addon_price_at(gb, at) = the newest change (by when it was made) in force at that moment that no later change
+--   superseded; a first price or a drop is in force for every moment ('-infinity'). Reading of
+--   (865) ב, the simplest one that guarantees 30 days: a RISE takes effect at the start of the Israel day 31 days after the
+--   change (app.storage_addon_rise_from, so at least 30 days later); a renewal pays the price in force when its period starts
+--   (the business day's start). The active owners of every business the size reaches (app.storage_addon_holders: the size in
+--   force, a scheduled smaller size, an open charge for it) get one `system` notice at the change, linking to the plan screen,
+--   with the first renewal day that pays it in the business's zone (app.storage_addon_first_day); a drop or a first price takes
+--   effect at once, no notice. Every new change supersedes changes that have not taken effect yet; an announced rise replaced
+--   without another rise is told as cancelled.
 -- * The business's add-on: app.storage_addons (one row per business; RLS on, no grants; cascades): `gb` in force, and a
 --   smaller size or a removal scheduled for the end of the paid period (`next_gb`, 0 = removal, and `next_from` = the period's
 --   end day). The scheduled value is in force from next_from (app.storage_addon_effective_gb) and is folded into `gb` when the
---   renewal of a period starting on or after next_from is paid.
+--   renewal of a period starting on or after next_from is paid. Review (medium): an add-on counts only while paid for, through
+--   the current paid period and the 3-day renewal try window after it (app.storage_addon_effective_gb); a period that ends
+--   without a paid renewal stops it, and a later purchase clears it (it must be chosen again). Files are never deleted.
 -- * The limit: app.org_limit (the one reader of every limit) answers storage_gb = the plan's value (or the override) PLUS the
 --   effective add-on, only while the base is a number; every other key is answered as in 014600.
 -- * Choosing: public.billing_storage_addon_set(org, key, gb, shown_total), the active owner only (app.membership_role):
 --   - a larger size than the one in force (or a first one) needs app.billing_owner_check, a running paid period
 --     (billing:storage_unpaid), no BIL-10 cancel (billing:cancel_scheduled), a capped plan (billing:storage_unlimited), the size
 --     on sale (billing:storage_addon), a saved method (billing:no_method) and the total shown (billing:price_changed): it makes
---     a billing request of purpose 'storage_addon' (prorated net = app.billing_prorate((new list - held list) x the cycle's
+--     a billing request of purpose 'storage_addon' (prorated net = app.billing_prorate((the new size's list price - what the
+--     held size's holders pay now; owner question 870 (א)) x the cycle's
 --     months, days in the period, days left)) and a billing.charge job; NOTHING changes until the charge is paid
 --     (app.billing_apply_paid, once per request through app.billing_storage_grants); a failed or refused charge changes nothing;
 --     a zero total takes effect at once. The request keeps the size in force when asked (storage_addon_from_gb) and the period
@@ -41,9 +48,9 @@
 --   - the size in force again cancels a scheduled change (under the adding rules).
 --   - every choice is refused while a charge is open (billing:busy). Lock order is public.billing_ai_pack_begin's: the open
 --     charge requests, then the subscription row. Audited 'billing_storage_addon' (sizes and amounts only).
--- * Renewal: app.queue_billing_renewals (test 396's pin) takes the subscription row FOR SHARE, bills the size that will be in
+-- * Renewal: app.queue_billing_renewals (test 396's pin) takes the subscription row FOR UPDATE, bills the size that will be in
 --   force in the renewed period (the scheduled one when next_from <= the period's start) at app.storage_addon_price_at(size,
---   now()) x the cycle's months, only while the plan has a storage cap, and keeps the size and amount on the request.
+--   the period's start) x the cycle's months, only while the plan has a storage cap, and keeps the size and amount on the request.
 -- * Reads: public.billing_storage_addons (owners and admins; the plan screen), public.billing_storage_addon_quote (the total
 --   with VAT before choosing), public.billing_summary ('storage_addon') and public.billing_quote ('storage_addon_net').
 --   public.billing_claim, app.billing_apply_paid, app.billing_charge_end (test 396's pins), app.billing_description and
@@ -155,14 +162,28 @@ alter table app.billing_requests add constraint billing_requests_charge_shape ch
 -- ----------------------------------------------------------------------------
 -- The add-on in force, and the one reader of limits
 -- ----------------------------------------------------------------------------
--- the add-on's GB in force now (a scheduled smaller size or removal from its day); 0 = none
+-- review (medium): an add-on is in force only while it is paid for: through the current paid period and the renewal's try
+-- window after it (owner (458) ב: 3 tries in 3 days, app.storage_addon_grace_days). A period that ends without a paid renewal
+-- (failed renewal, BIL-09 read-only, BIL-10 close) stops it counting; a later purchase that reopens the business does not
+-- bring it back (app.billing_apply_paid clears it there; it must be chosen again). Files are never deleted.
+create or replace function app.storage_addon_grace_days() returns integer
+language sql immutable
+set search_path = ''
+as $$ select 3 $$;
+revoke all on function app.storage_addon_grace_days() from public, anon, authenticated, service_role;
+
+-- the add-on's GB in force now (a scheduled smaller size or removal from its day); 0 = none, or not paid for
 create or replace function app.storage_addon_effective_gb(p_org uuid) returns integer
 language sql stable security definer
 set search_path = ''
 as $$
   select coalesce((
-    select case when a.next_from is not null and app.billing_today(p_org) >= a.next_from then a.next_gb else a.gb end
-      from app.storage_addons a where a.organization_id = p_org), 0)
+    select case when a.next_from is not null and v.today >= a.next_from then a.next_gb else a.gb end
+      from app.storage_addons a
+      join public.subscriptions s on s.organization_id = a.organization_id
+      cross join lateral (select app.billing_today(p_org) as today) v
+     where a.organization_id = p_org and s.current_period_end is not null
+       and v.today < app.billing_day_of(p_org, s.current_period_end) + app.storage_addon_grace_days()), 0)
 $$;
 revoke all on function app.storage_addon_effective_gb(uuid) from public, anon, authenticated, service_role;
 
@@ -212,9 +233,44 @@ set search_path = ''
 as $$
   select h.price_agorot from app.storage_addon_price_history h
    where h.gb = p_gb and h.effective_from <= p_at and h.superseded_at is null
-   order by h.effective_from desc, h.created_at desc limit 1
+   order by h.created_at desc, h.effective_from desc limit 1
 $$;
 revoke all on function app.storage_addon_price_at(integer, timestamptz) from public, anon, authenticated, service_role;
+
+-- review (865 boundary): a rise takes effect at the start of the Israel day 31 days after today (so at least 30 days after
+-- the change); a business's renewal pays it when its period starts (the business day's start) at or after that moment
+create or replace function app.storage_addon_rise_from(p_at timestamptz) returns timestamptz
+language sql stable
+set search_path = ''
+as $$
+  select (((p_at at time zone 'Asia/Jerusalem')::date + 31)::timestamp) at time zone 'Asia/Jerusalem'
+$$;
+revoke all on function app.storage_addon_rise_from(timestamptz) from public, anon, authenticated, service_role;
+
+-- the first business day whose start is at or after p_at (the first renewal day that pays a change taking effect then)
+create or replace function app.storage_addon_first_day(p_org uuid, p_at timestamptz) returns date
+language sql stable security definer
+set search_path = ''
+as $$
+  select case when app.billing_day_start(p_org, app.billing_day_of(p_org, p_at)) >= p_at then app.billing_day_of(p_org, p_at)
+              else app.billing_day_of(p_org, p_at) + 1 end
+$$;
+revoke all on function app.storage_addon_first_day(uuid, timestamptz) from public, anon, authenticated, service_role;
+
+-- the businesses a price change of a size reaches: the size in force (a scheduled change folded), a scheduled smaller size,
+-- or an open charge for it (review 5)
+create or replace function app.storage_addon_holders(p_gb integer) returns setof uuid
+language sql stable security definer
+set search_path = ''
+as $$
+  select a.organization_id from app.storage_addons a
+   where app.storage_addon_effective_gb(a.organization_id) = p_gb
+      or (a.next_gb = p_gb and a.next_from > app.billing_today(a.organization_id))
+  union
+  select r.organization_id from app.billing_requests r
+   where r.purpose = 'storage_addon' and r.status in ('pending', 'unrecorded') and r.storage_addon_gb = p_gb
+$$;
+revoke all on function app.storage_addon_holders(integer) from public, anon, authenticated, service_role;
 
 -- the sizes on sale with their list price, ascending
 create or replace function app.storage_addons_on_sale() returns jsonb
@@ -246,6 +302,7 @@ declare
   v_row app.storage_addon_prices;
   v_ref bigint;
   v_from timestamptz;
+  v_superseded integer;
 begin
   perform app.require_platform(array[]::text[]);
   if p_gb is null or p_gb < 1 or p_gb > 10000 then
@@ -273,23 +330,35 @@ begin
     -- a change that has not taken effect yet is superseded by this one
     update app.storage_addon_price_history h set superseded_at = now()
      where h.gb = p_gb and h.effective_from > now() and h.superseded_at is null;
+    get diagnostics v_superseded = row_count;
     if v_ref is null or p_price < v_ref then
+      -- a first price or a drop holds for every renewal priced from now on, whatever day its period starts
       insert into app.storage_addon_price_history (gb, price_agorot, effective_from, created_by)
-      values (p_gb, p_price, now(), auth.uid());
+      values (p_gb, p_price, '-infinity', auth.uid());
     elsif p_price > v_ref then
-      v_from := now() + interval '30 days';
+      v_from := app.storage_addon_rise_from(now());
       insert into app.storage_addon_price_history (gb, price_agorot, effective_from, created_by)
       values (p_gb, p_price, v_from, auth.uid());
-      -- (865) ב: the owners of every business holding the size (now or scheduled) are told now, 30 days before
+      -- (865) ב: the owners of every business the size reaches are told now, at least 30 days before
       insert into public.notifications (organization_id, user_id, type, title, body, entity_type, entity_id)
       select m.organization_id, m.user_id, 'system', 'מחיר תוספת האחסון משתנה',
              'המחיר של תוספת האחסון ' || p_gb || ' GB יהיה ' || app.billing_amount_text(p_price)
-             || ' לחודש לפני מע"מ, בכל חידוש של המנוי מ-' || to_char(app.billing_day_of(m.organization_id, v_from), 'DD/MM/YYYY')
-             || '. אפשר להסיר או להחליף את התוספת במסך החבילה.',
+             || ' לחודש לפני מע"מ, בכל חידוש של המנוי שמתחיל ב-'
+             || to_char(app.storage_addon_first_day(m.organization_id, v_from), 'DD/MM/YYYY')
+             || ' או אחריו. אפשר להסיר או להקטין את התוספת במסך החבילה.',
              'subscription', m.organization_id
-        from app.storage_addons a
-        join public.memberships m on m.organization_id = a.organization_id and m.status = 'active' and m.role = 'owner'
-       where a.gb = p_gb or a.next_gb = p_gb;
+        from app.storage_addon_holders(p_gb) h(org)
+        join public.memberships m on m.organization_id = h.org and m.status = 'active' and m.role = 'owner';
+    end if;
+    -- review 5: an announced rise that this change replaces without another rise is told as cancelled
+    if v_superseded > 0 and (v_ref is null or p_price <= v_ref) then
+      insert into public.notifications (organization_id, user_id, type, title, body, entity_type, entity_id)
+      select m.organization_id, m.user_id, 'system', 'העלאת המחיר של תוספת האחסון בוטלה',
+             'העלאת המחיר שהודענו עליה לתוספת האחסון ' || p_gb || ' GB בוטלה. המחיר בחידושים הבאים: '
+             || app.billing_amount_text(p_price) || ' לחודש לפני מע"מ.',
+             'subscription', m.organization_id
+        from app.storage_addon_holders(p_gb) h(org)
+        join public.memberships m on m.organization_id = h.org and m.status = 'active' and m.role = 'owner';
     end if;
   end if;
   perform app.log_platform('storage_addon.price', null, jsonb_build_object(
@@ -315,7 +384,7 @@ begin
                            from app.storage_addon_price_history h
                           where h.gb = a.gb and h.effective_from > now() and h.superseded_at is null
                           order by h.created_at desc limit 1),
-             'holders', (select count(*) from app.storage_addons s where s.gb = a.gb))
+             'holders', (select count(*) from app.storage_addons s where app.storage_addon_effective_gb(s.organization_id) = a.gb))
            order by a.gb)
       from app.storage_addon_prices a), '[]'::jsonb));
 end;
@@ -395,11 +464,8 @@ begin
   end if;
   select * into v_add from app.storage_addons a where a.organization_id = p_org;
   select * into v_sub from public.subscriptions s where s.organization_id = p_org;
-  v_held := coalesce(v_add.gb, 0);
-  -- a scheduled change whose day came acts as the size in force until the renewal folds it
-  if v_add.next_from is not null and v_today >= v_add.next_from then
-    v_held := v_add.next_gb;
-  end if;
+  -- the size in force (a scheduled change whose day came acts as it until the renewal folds it; 0 when not paid for)
+  v_held := app.storage_addon_effective_gb(p_org);
   if v_target < v_held then
     return jsonb_build_object('gb', nullif(v_target, 0), 'from_gb', nullif(v_held, 0),
       'action', case when app.storage_addon_paid_period(p_org) then 'schedule' else 'apply' end,
@@ -422,7 +488,10 @@ begin
   if v_new is null then
     return jsonb_build_object('refused', 'billing:storage_addon');
   end if;
-  v_old := case when v_held > 0 then coalesce((select a.price_agorot from app.storage_addon_prices a where a.gb = v_held), 0) else 0 end;
+  -- review 2: the new size at its list price (owner question 870 (א): new choices pay the list price at once), the held size
+  -- at the price its holders pay now
+  v_old := case when v_held > 0 then coalesce(app.storage_addon_price_at(v_held, now()),
+                                              (select a.price_agorot from app.storage_addon_prices a where a.gb = v_held), 0) else 0 end;
   begin
     v_rate := app.vat_rate_at(v_today);
   exception when others then
@@ -502,7 +571,7 @@ begin
                   then app.storage_addon_price_at(v_size, app.billing_day_start(p_org, v_renews)) end;
   if v_size > 0 then
     select jsonb_build_object('gb', h.gb, 'price_agorot', h.price_agorot,
-                              'effective_on', app.billing_day_of(p_org, h.effective_from))
+                              'effective_on', app.storage_addon_first_day(p_org, h.effective_from))
       into v_pending
       from app.storage_addon_price_history h
      where h.gb = v_size and h.effective_from > now() and h.superseded_at is null
@@ -894,12 +963,15 @@ begin
     continue when v_net is null or v_rate is null;
     -- BIL-13 (021629): the add-on in force in the renewed period (the scheduled size when its day came) joins the renewal at
     -- the price holders pay now ((865) ב) times the cycle's months, never while the plan has no storage cap. The subscription
-    -- row is taken FOR SHARE first: public.billing_storage_addon_set takes it FOR UPDATE, so an owner's change either lands
-    -- before this read or waits and then sees this request open (billing:busy)
-    perform 1 from public.subscriptions s where s.organization_id = v_row.organization_id for share;
+    -- row is taken FOR UPDATE first (review 4: the lock app.billing_apply_paid takes for a zero total, so no share-to-update
+    -- upgrade): public.billing_storage_addon_set takes it FOR UPDATE too, so an owner's change either lands before this read
+    -- or waits and then sees this request open (billing:busy)
+    perform 1 from public.subscriptions s where s.organization_id = v_row.organization_id for update;
     v_addon_gb := nullif(app.storage_addon_renewal_gb(v_row.organization_id, v_row.start), 0);
     if v_addon_gb is not null and app.storage_base_gb(v_row.organization_id) is not null then
-      v_addon_net := app.storage_addon_cycle_net(app.storage_addon_price_at(v_addon_gb, now()), v_cycle);
+      -- review 3: the price in force when the renewed period starts (the business day's start)
+      v_addon_net := app.storage_addon_cycle_net(
+        app.storage_addon_price_at(v_addon_gb, app.billing_day_start(v_row.organization_id, v_row.start)), v_cycle);
       if v_addon_net = 0 then
         v_addon_gb := null;
       end if;
@@ -978,6 +1050,12 @@ begin
      where a.organization_id = p_req.organization_id;
     if p_req.purpose = 'purchase' then
       update public.organizations o set status = 'active' where o.id = p_req.organization_id and o.status = 'trial';
+    end if;
+    -- BIL-13 storage add-ons (021629): a purchase starts a new paid period after a lapse (or none): an add-on held from before
+    -- was not paid through the gap and ends; it must be chosen again (review, medium)
+    if p_req.purpose = 'purchase' then
+      update app.storage_addons a set gb = null, next_gb = null, next_from = null, updated_at = now()
+       where a.organization_id = p_req.organization_id and (a.gb is not null or a.next_gb is not null);
     end if;
     -- BIL-13 storage add-ons (021629): a smaller size or a removal scheduled for this period's start takes its place
     if p_req.purpose = 'renewal' then
