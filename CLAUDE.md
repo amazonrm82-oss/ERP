@@ -4398,6 +4398,23 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   provider stays as long as its `public.messages` row, so the 25 months apply in practice to refused or cancelled ones. Job ids in
   jsonb logs are history only. `app.privacy_request_notice_days` rows go 13 months after their day. Partial indexes on the reference
   columns. The advisor's finding on `app.jobs_purge_cursors` is expected.
+- Payment event retention (completions item 23; owner (826) ב, (850) ב, (851) ב, (852) ב, RVW-130 א; migrations 021625 (applied by the
+  lead and md5 checked 24 December 2026) and 021626 (to be pasted by hand by the owner: the deletes); an independent review): every
+  payment webhook event (LNK-04 `app.payment_webhook_events` and BIL-04 `app.billing_webhook_events` by `received_at`, SUB-06
+  `app.recurring_charge_webhook_events` by `created_at`, 12 months before) is removed 7 years after the event, and so is an ended refund
+  request (`app.payment_link_refund_requests`: refunded, failed, released) 7 years after `coalesce(closed_at, finished_at, created_at)`;
+  a pending or unrecorded request is never removed. `public.payment_refunds.provider_made` (server only, no client grant, no backfill) is
+  set by `app.payment_refunds_check` (last redefined in 021625; test 387's pin) only on an insert made while a refund request of that
+  payment, for exactly that amount, is 'refunded' and names no refund yet (the invariant: both provider paths move the request, insert
+  the refund and write `refund_id` in one transaction, after the payment lock; checked on hosted, no committed refunded request without
+  a refund), and is never changed on update; `refund:provider_made` reads the mark, or for older rows a request naming the refund, so a
+  request whose refund is active and unmarked is kept. At most 1,000 rows per table a run (the four wrappers
+  `app.run_payment_webhook_events_purge`, `run_payment_link_refund_requests_purge`, `run_billing_webhook_events_purge`,
+  `run_recurring_charge_webhook_events_purge`, last redefined in 021625; every pasted `app.<table>_purge_rows` of 021626 caps itself,
+  the recurring one replaces 021576's body), oldest first, skip locked, the payment row taken for no key update first, from
+  `crm-old-rows-purge` (03:33 UTC) through `app.run_old_rows_purge` (last redefined in 021625), each a no-op until pasted. No other row
+  refers to these rows, and none holds a request body (only the refund request's note, which a privacy erasure empties). Test 537;
+  tests 64 and 88 end with `_payment_webhook_retention.sql`.
 - Field settings (FLD-07, migrations 0175 and 017510 pasted by hand): `field_definitions.is_unique|is_read_only|default_value`
   (checked by `field_definitions_settings_check`). Unique values live in `app.custom_unique_values` (field, record, normalized value
   by `app.custom_unique_norm`), kept by `*_custom_unique_sync` triggers with a deferred unique constraint; the deferred trigger
