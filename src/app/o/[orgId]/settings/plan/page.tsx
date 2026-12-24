@@ -7,6 +7,9 @@ import { EmptyState } from "@/components/ui/feedback";
 import { AiPacksCard } from "@/features/ai-packs/components/ai-packs-card";
 import { showAiPacks } from "@/features/ai-packs/packs";
 import { getAiPackOffers, getAiPacks } from "@/features/ai-packs/queries";
+import { StorageAddonsCard } from "@/features/storage-addons/components/storage-addons-card";
+import { showStorageAddons } from "@/features/storage-addons/addons";
+import { getStorageAddons } from "@/features/storage-addons/queries";
 import { PlanCards } from "@/features/plans/components/plan-cards";
 import { listPlanCards } from "@/features/plans/queries";
 import { isAdminRole } from "@/features/settings/permissions";
@@ -54,7 +57,7 @@ export default async function PlanUsagePage({ params }: Props) {
     return null;
   }
   const trialDays = plan.status === "trialing" ? daysUntil(plan.trialEndsAt) : null;
-  const [cards, trialEnd, smsBalance, billing, smsOffers, waWallet, aiPacks] = await Promise.all([
+  const [cards, trialEnd, smsBalance, billing, smsOffers, waWallet, aiPacks, storageAddons] = await Promise.all([
     listPlanCards(orgId, plan.planKey),
     getTrialEndNotice(orgId),
     getSmsBalance(orgId),
@@ -62,6 +65,7 @@ export default async function PlanUsagePage({ params }: Props) {
     getSmsPackOffers(orgId),
     getWhatsAppWallet(orgId),
     getAiPacks(orgId),
+    getStorageAddons(orgId),
   ]);
   // WA-06 (owner (751) א): the loads on sale are set by the platform owner; their prices are quoted by the database
   const waOffers = waWallet && waWallet.inPlan ? await getWhatsAppPackOffers(orgId, waWallet.packs) : [];
@@ -185,6 +189,11 @@ export default async function PlanUsagePage({ params }: Props) {
               : null
           }
         />
+      ) : null}
+
+      {/* BIL-13 storage add-ons (backlog 20א): a monthly line on the renewal; hidden until the platform owner prices a size */}
+      {storageAddons && showStorageAddons(storageAddons) ? (
+        <StorageAddonsCard orgId={orgId} addons={storageAddons} providerReady={billing?.providerReady ?? false} />
       ) : null}
     </div>
   );

@@ -1389,6 +1389,10 @@ describe("setup checklist and sample data (USR-04)", () => {
       // and validates its checks
       "_ai_credit_packs.sql",
       "_ai_credit_packs_validate.sql",
+      // BIL-13 storage add-ons redefine app.billing_description() of _ai_credit_packs.sql last (the add-on on a renewal),
+      // and validate their check
+      "_storage_addons.sql",
+      "_storage_addons_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

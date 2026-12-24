@@ -84,7 +84,10 @@ const REVIEWED_MD5: Record<string, string> = {
   // delta review M1: staff's resume of a stopped cycle
   "public.platform_billing_resume": "7ea36cbfe461db57ef9a16f1477101d5",
   "public.platform_billing": "d7941c2c7c70f87aa2e5cb94c270a6f9",
-  "app.queue_billing_renewals": "82e350a05bf596e41caa6434c86630c4",
+  // BIL-13 storage add-ons (021629): the held add-on's monthly price times the cycle's months joins the renewal's net, read
+  // after the subscription row is taken FOR SHARE, and its GB and amount are kept on the request; rechecked: the selection,
+  // the seats, the plan price, the VAT and the job are unchanged; needs its independent review before merge
+  "app.queue_billing_renewals": "ccb9dac860826e468e0954366c12e928",
 };
 
 const one = async <T extends object>(q: Query, sql: string, params: unknown[] = []) => (await q<T>(sql, params)).rows[0];
