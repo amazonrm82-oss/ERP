@@ -25,7 +25,7 @@ import {
   type CardScanProposal,
   type ScanMode,
 } from "./card-scan-ai";
-import { serverFirstPagePdf } from "./pdf-first-page-server";
+import { serverFirstPagePdf, takePdfCutTurn } from "./pdf-first-page-server";
 import { DOCUMENT_SCAN_PAGE_MAX_BYTES, isPdfBytes } from "./pdf-limits";
 import { cardScanBusinessContacts, cardScanCreateAllowed, cardScanOffered } from "./card-scan-server";
 import { AI_TEXTS } from "./texts";
@@ -90,6 +90,8 @@ async function scanImage(orgId: string, kind: string, form: FormData, mode: Scan
   let page: { bytes: Uint8Array; pages: number } | null = null;
   if (pdf) {
     // review of d85f1292: parsed only in the isolated worker (memory cap, hard time limit), after the cheap pre-scan
+    // review of 7ece6b2e: a per-person allowance, so one member cannot hold the one-worker queue
+    if (!takePdfCutTurn(orgId, context.user.id)) return fail(DOCUMENT_SCAN_TEXTS.tooMany);
     const cut = await serverFirstPagePdf(bytes);
     if (!cut.ok) {
       if (cut.reason === "busy") return fail(DOCUMENT_SCAN_TEXTS.busy);

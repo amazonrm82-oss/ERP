@@ -5,7 +5,17 @@ import { PDFDocument } from "pdf-lib";
 import { describe, expect, it } from "vitest";
 
 import { firstPagePdf } from "@/features/ai/pdf-first-page";
-import { PDF_WORKER_HEAP_MAX_BYTES, PDF_WORKER_LIMITS, PDF_WORKER_TIMEOUT_MS, firstPageInWorker, serverFirstPagePdf } from "@/features/ai/pdf-first-page-server";
+import {
+  PDF_CUTS_PER_PERSON,
+  PDF_CUTS_WINDOW_MS,
+  PDF_WORKER_HEAP_MAX_BYTES,
+  PDF_WORKER_LIMITS,
+  PDF_WORKER_TIMEOUT_MS,
+  firstPageInWorker,
+  resetPdfCutTurns,
+  serverFirstPagePdf,
+  takePdfCutTurn,
+} from "@/features/ai/pdf-first-page-server";
 import { pdfRefusedUnread } from "@/features/ai/pdf-limits";
 
 // Review of d85f1292: the server parses a person's PDF only inside an isolated worker (memory cap, hard time limit), after
@@ -57,14 +67,12 @@ describe("the pre-scan is a linear tokenizer", () => {
     }
   });
 
-  it("NUL, tab, form feed and comments are PDF whitespace: /XRef, /ObjStm and a /Filter array behind them are refused", () => {
+  it("NUL, tab, form feed and comments are PDF whitespace: /XRef and /ObjStm behind them are refused", () => {
     const files = [
       "%PDF-1.5\n7 0 obj << /Type /XRef\0/Size 8 >> endobj",
       "%PDF-1.5\n7 0 obj << /Type /ObjStm\0/N 1 >> endobj",
-      "%PDF-1.5\n7 0 obj << /Filter\0[/FlateDecode /FlateDecode] >> endobj",
       "%PDF-1.5\n7 0 obj << /Type\f/XRef\t>> endobj",
-      `%PDF-1.5\n7 0 obj << /Filter${" ".repeat(200)}\n% a comment\n%another\n[/FlateDecode] >> endobj`,
-      "%PDF-1.5\n7 0 obj << /Filter 9 0 R /Length 3 >> endobj",
+      "%PDF-1.5\n% a comment\n%another\n7 0 obj << /Type\0/X#52#65f >> endobj",
       "%PDF-1.5\n7 0 obj << /Type /X#52#65f >> endobj",
     ];
     for (const file of files) expect(pdfRefusedUnread(enc(file))).toBe(true);
@@ -72,7 +80,32 @@ describe("the pre-scan is a linear tokenizer", () => {
     expect(pdfRefusedUnread(enc("%PDF-1.5\n% /XRef in a comment\n1 0 obj << /Type /Catalog >> endobj"))).toBe(false);
   });
 
-  it("an object named twice in /Kids anywhere (a page DAG) is refused, also written as 03", () => {
+  it("a literal string is skipped whole: a % inside it is no comment, nesting and escapes are followed", () => {
+    // without skipping the string, "%" would hide the /XRef after it on the same line
+    expect(pdfRefusedUnread(enc("%PDF-1.5\n1 0 obj << /T (50% off) /Type /XRef >> endobj"))).toBe(true);
+    expect(pdfRefusedUnread(enc("%PDF-1.5\n1 0 obj << /T (a (nested \\) % ) b) /Type /ObjStm >> endobj"))).toBe(true);
+    // a name inside a string is text, not a name
+    expect(pdfRefusedUnread(enc("%PDF-1.5\n1 0 obj << /T (see /XRef and /ObjStm) >> endobj"))).toBe(false);
+    // an unclosed string runs to the end, linearly
+    const open = enc(`%PDF-1.5\n(${"(".repeat(500_000)}`);
+    const start = performance.now();
+    expect(pdfRefusedUnread(open)).toBe(false);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
+  it("filters are not judged: a page stream's [/FlateDecode] or [/ASCII85Decode /FlateDecode] passes, also behind NUL", () => {
+    for (const file of [
+      "%PDF-1.4\n4 0 obj << /Length 3 /Filter [/FlateDecode] >> stream\nabc\nendstream endobj",
+      "%PDF-1.4\n4 0 obj << /Length 3 /Filter [/ASCII85Decode /FlateDecode] >> stream\nabc\nendstream endobj",
+      "%PDF-1.4\n4 0 obj << /Length 3 /Filter\0[/ASCII85Decode /FlateDecode] >> endobj",
+      "%PDF-1.4\n4 0 obj << /Length 3 /Filter 9 0 R >> endobj",
+    ]) {
+      expect(pdfRefusedUnread(enc(file))).toBe(false);
+    }
+  });
+
+  it("an object named twice in direct /Kids arrays anywhere (a page DAG) is refused, also written as 03; an indirect /Kids passes", () => {
+    expect(pdfRefusedUnread(enc("%PDF-1.4\n2 0 obj << /Type /Pages /Kids 5 0 R /Count 1 >> endobj\n5 0 obj [3 0 R] endobj"))).toBe(false);
     expect(pdfRefusedUnread(dagPdf(300, 3))).toBe(true);
     expect(pdfRefusedUnread(dagPdf(2, 1, (kid, k) => (k === 0 ? `${kid} 0 R` : `0${kid} 0 R`)))).toBe(true);
     const across = enc("%PDF-1.4\n2 0 obj << /Kids [3 0 R 4 0 R] >> endobj\n3 0 obj << /Kids [5 0 R] >> endobj\n4 0 obj << /Kids [5 0 R] >> endobj");
@@ -141,7 +174,7 @@ describe("the isolated worker", () => {
     }
   });
 
-  it("every hostile file of the review is refused by serverFirstPagePdf within 2.5 s", async () => {
+  it("every hostile file of the reviews ends not ok within 2.5 s (refused by the pre-scan or by the worker)", async () => {
     const files = [
       enc(`%PDF-1.4\n${"1".repeat(900_000)}`),
       enc("%PDF-1.5\n7 0 obj << /Type /XRef\0/Size 8 >> endobj"),
@@ -166,4 +199,17 @@ describe("the isolated worker", () => {
     expect(answers.filter((a) => !a.ok && a.reason === "busy")).toHaveLength(2);
     expect((await serverFirstPagePdf(page)).ok).toBe(true);
   }, 20_000);
+
+  it("the per-person allowance: 10 cuts per person and business in 10 minutes, then free again", () => {
+    resetPdfCutTurns();
+    expect(PDF_CUTS_PER_PERSON).toBe(10);
+    expect(PDF_CUTS_WINDOW_MS).toBe(600_000);
+    const t0 = 1_000_000;
+    for (let i = 0; i < 10; i += 1) expect(takePdfCutTurn("org-a", "u1", t0 + i)).toBe(true);
+    expect(takePdfCutTurn("org-a", "u1", t0 + 20)).toBe(false);
+    expect(takePdfCutTurn("org-a", "u2", t0 + 20)).toBe(true);
+    expect(takePdfCutTurn("org-b", "u1", t0 + 20)).toBe(true);
+    expect(takePdfCutTurn("org-a", "u1", t0 + 600_001)).toBe(true);
+    resetPdfCutTurns();
+  });
 });

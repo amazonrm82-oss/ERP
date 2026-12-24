@@ -64,6 +64,7 @@ vi.mock("@/features/ai/card-scan-server", () => ({
 vi.mock("@/features/ai/run-server", () => ({ runAiAction }));
 
 const { scanDocumentAction, scanCardAction } = await import("@/features/ai/card-scan-actions");
+const { resetPdfCutTurns } = await import("@/features/ai/pdf-first-page-server");
 
 function form(bytes: Uint8Array<ArrayBuffer>, type: string) {
   const data = new FormData();
@@ -72,6 +73,7 @@ function form(bytes: Uint8Array<ArrayBuffer>, type: string) {
 }
 
 beforeEach(() => {
+  resetPdfCutTurns();
   runAiAction.mockReset();
   runAiAction.mockResolvedValue({
     ok: true,
@@ -308,14 +310,18 @@ describe("owner (867) ב: a PDF, first page only", () => {
     expect(runAiAction).not.toHaveBeenCalled();
   });
 
-  it("refuses xref streams (a filter chain or a single filter) and a filter array anywhere; a browser cut passes", async () => {
+  it("refuses xref streams (a filter chain or a single filter); a page stream's own filters pass; a browser cut passes", async () => {
     const enc = (t: string) => new TextEncoder().encode(t) as Uint8Array<ArrayBuffer>;
     const chained = enc("%PDF-1.5\n7 0 obj << /Type /XRef /Size 8 /W [1 2 1] /Filter [/FlateDecode /FlateDecode] /Length 5 >> stream\nxxxxx\nendstream endobj\nstartxref\n9\n%%EOF");
     const single = enc("%PDF-1.5\n7 0 obj << /Type /XRef /Size 8 /W [1 2 1] /Filter /FlateDecode /DecodeParms << /Predictor 12 /Columns 4 >> /Length 5 >> stream\nxxxxx\nendstream endobj\n%%EOF");
     const escaped = enc("%PDF-1.5\n7 0 obj << /Type /X#52ef /Size 8 >> endobj\n%%EOF");
     const hybrid = enc("%PDF-1.5\ntrailer << /Root 1 0 R /XRefStm 99 >>\n%%EOF");
     const chainOnPage = enc("%PDF-1.4\n4 0 obj << /Length 3 /Filter %c\n [/ASCIIHexDecode /FlateDecode] >> stream\nabc\nendstream endobj\n%%EOF");
-    for (const bad of [chained, single, escaped, hybrid, chainOnPage]) expect(pdfRefusedUnread(bad)).toBe(true);
+    for (const bad of [chained, single, escaped, hybrid]) expect(pdfRefusedUnread(bad)).toBe(true);
+    // review of 7ece6b2e: pdf-lib decodes only object and xref streams at load; a page's filters are not read then
+    const onePage = enc("%PDF-1.4\n4 0 obj << /Length 3 /Filter [/FlateDecode] >> stream\nabc\nendstream endobj\n%%EOF");
+    const ascii85 = enc("%PDF-1.4\n4 0 obj << /Length 3 /Filter [/ASCII85Decode /FlateDecode] >> stream\nabc\nendstream endobj\n%%EOF");
+    for (const fine of [chainOnPage, onePage, ascii85]) expect(pdfRefusedUnread(fine)).toBe(false);
     const cut = await firstPagePdf(await makePdf(3));
     expect(pdfRefusedUnread(cut!.bytes)).toBe(false);
     expect(await scanDocumentAction(ORG, "lead", form(chained, "application/pdf"))).toEqual({ ok: false, message: DOCUMENT_SCAN_TEXTS.pdfUnsupported });
@@ -324,13 +330,12 @@ describe("owner (867) ב: a PDF, first page only", () => {
     expect((await scanDocumentAction(ORG, "lead", form(cut!.bytes as Uint8Array<ArrayBuffer>, "application/pdf"))).ok).toBe(true);
   });
 
-  it("review of d85f1292: NUL-hidden xref and object streams, a page DAG and a digit run are refused, nothing charged", async () => {
+  it("review of d85f1292: NUL-hidden xref and object streams and a page DAG are refused; a digit run never reaches the AI", async () => {
     const enc = (t: string) => new TextEncoder().encode(t) as Uint8Array<ArrayBuffer>;
     const dag = `%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Count 1 /Kids [${"3 0 R ".repeat(300)}] >> endobj\n%%EOF`;
     for (const file of [
       enc("%PDF-1.5\n7 0 obj << /Type /XRef\0/Size 8 >> endobj"),
       enc("%PDF-1.5\n7 0 obj << /Type /ObjStm\0/N 1 >> endobj"),
-      enc(`%PDF-1.5\n7 0 obj << /Filter${" ".repeat(100)}\0[/FlateDecode /FlateDecode] >> endobj`),
       enc(dag),
     ]) {
       expect(await scanDocumentAction(ORG, "lead", form(file, "application/pdf"))).toEqual({ ok: false, message: DOCUMENT_SCAN_TEXTS.pdfUnsupported });
@@ -338,6 +343,16 @@ describe("owner (867) ב: a PDF, first page only", () => {
     const digits = await scanDocumentAction(ORG, "lead", form(enc(`%PDF-1.4\n${"1".repeat(900_000)}`), "application/pdf"));
     expect(digits.ok).toBe(false);
     expect(runAiAction).not.toHaveBeenCalled();
+  });
+
+  it("review of 7ece6b2e: at most 10 PDF cuts per person and business in 10 minutes, before the worker", async () => {
+    const page = await makePdf(1);
+    for (let i = 0; i < 10; i += 1) expect((await scanDocumentAction(ORG, "lead", form(page, "application/pdf"))).ok).toBe(true);
+    expect(await scanDocumentAction(ORG, "lead", form(page, "application/pdf"))).toEqual({ ok: false, message: DOCUMENT_SCAN_TEXTS.tooMany });
+    expect(DOCUMENT_SCAN_TEXTS.tooMany).toBe("יותר מדי סריקות, נסו שוב בעוד כמה דקות");
+    expect(runAiAction).toHaveBeenCalledTimes(10);
+    // an image scan is not a PDF cut and is not counted
+    expect((await scanDocumentAction(ORG, "lead", form(JPEG, "image/jpeg"))).ok).toBe(true);
   });
 
   it("a page-tree cycle ends as unreadable, never a hang", async () => {

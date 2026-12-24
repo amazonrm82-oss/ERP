@@ -26,6 +26,39 @@ export type ServerFirstPage =
   | { ok: true; bytes: Uint8Array; pages: number }
   | { ok: false; reason: "refused" | "unreadable" | "busy" };
 
+/**
+ * Review of 7ece6b2e: at most PDF_CUTS_PER_PERSON cuts per person and business in PDF_CUTS_WINDOW_MS, counted in this
+ * instance's memory (no database round trip; a person spread over many instances gets that many times the allowance,
+ * accepted: the worker bounds each cut anyway). Taken before the queue, so one member cannot hold it.
+ */
+export const PDF_CUTS_PER_PERSON = 10;
+export const PDF_CUTS_WINDOW_MS = 10 * 60 * 1000;
+const PDF_CUT_KEYS_MAX = 10_000;
+const cutTimes = new Map<string, number[]>();
+
+/** Takes one PDF cut for this person in this business; false when the allowance of the window is used up. */
+export function takePdfCutTurn(orgId: string, userId: string, now: number = Date.now()): boolean {
+  const key = `${orgId}:${userId}`;
+  const recent = (cutTimes.get(key) ?? []).filter((at) => now - at < PDF_CUTS_WINDOW_MS);
+  if (recent.length >= PDF_CUTS_PER_PERSON) {
+    cutTimes.set(key, recent);
+    return false;
+  }
+  recent.push(now);
+  cutTimes.delete(key); // re-inserted last: the map's order is the least recently used first
+  cutTimes.set(key, recent);
+  if (cutTimes.size > PDF_CUT_KEYS_MAX) {
+    const oldest = cutTimes.keys().next().value;
+    if (oldest !== undefined) cutTimes.delete(oldest);
+  }
+  return true;
+}
+
+/** Tests only: forgets every count. */
+export function resetPdfCutTurns(): void {
+  cutTimes.clear();
+}
+
 let chain: Promise<unknown> = Promise.resolve();
 let waiting = 0;
 

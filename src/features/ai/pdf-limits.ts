@@ -29,18 +29,18 @@ const NAME_KEEP = 32;
 
 /**
  * Review of d85f1292 (hostile PDFs): a cheap FIRST filter only; the real guard is the isolated worker
- * (src/features/ai/pdf-first-page-server.ts) with a memory cap and a hard time limit. A hand-written tokenizer, one pass
- * over the bytes with no backtracking: PDF whitespace includes NUL and comments ("%" to the end of the line) count as
- * whitespace; names are read with their #xx escapes decoded. A PDF is refused when it names ObjStm, XRef or XRefStm
- * (object and cross-reference streams, which pdf-lib decodes at load), when a /Filter is followed by anything but one
- * name (an array is a filter chain; an indirect reference hides one), or when one object number is named in /Kids
- * twice anywhere in the file (a page tree that is not a tree: a DAG walked many times over). The browser's own cut
- * (no object streams, a classic xref table, a page tree of one page) never has any of these. Strings and stream bytes
- * are tokenized like the rest, so their text can only cause a refusal, never hide one (accepted).
+ * (src/features/ai/pdf-first-page-server.ts) with a heap cap and a hard time limit. A hand-written tokenizer, one pass
+ * over the bytes with no backtracking: PDF whitespace includes NUL; comments ("%" to the end of the line) count as
+ * whitespace; literal strings "( … )" are skipped whole (nesting and "\" escapes), so a "%" inside one is not a
+ * comment; names are read with their #xx escapes decoded. What it refuses: a name ObjStm, XRef or XRefStm (object and
+ * cross-reference streams, the only streams pdf-lib decodes at load, whatever their filters), and one object number
+ * named twice in direct /Kids arrays anywhere in the file (a page tree that is a DAG). What it does not catch, left to
+ * the worker: /Kids given by an indirect reference, other DAG or cycle shapes, a deep or huge structure. Filters on
+ * other streams (a page's [/ASCII85Decode /FlateDecode]) are not read at load and pass. The browser's own cut (no
+ * object streams, a classic xref table, a one-page tree) never trips it.
  */
 export function pdfRefusedUnread(bytes: Uint8Array): boolean {
   const n = bytes.length;
-  let afterFilter = false;
   let inKids = false;
   let kidsDepth = 0;
   let previous = ""; // the two regular tokens before the current one, for "n g R" inside /Kids
@@ -74,9 +74,7 @@ export function pdfRefusedUnread(bytes: Uint8Array): boolean {
         if (length < NAME_KEEP) name += String.fromCharCode(c);
         length += 1;
       }
-      if (afterFilter) afterFilter = false; // one name after /Filter: a single filter
       if (length <= NAME_KEEP && (name === "ObjStm" || name === "XRef" || name === "XRefStm")) return true;
-      if (name === "Filter" && length === 6) afterFilter = true;
       if (name === "Kids" && length === 4 && !inKids) {
         inKids = true;
         kidsDepth = 0;
@@ -84,7 +82,23 @@ export function pdfRefusedUnread(bytes: Uint8Array): boolean {
       previous = beforePrevious = "";
       continue;
     }
-    if (afterFilter) return true; // anything but a name after /Filter
+    if (b === 0x28) {
+      // a literal string, skipped whole: balanced parentheses, "\" escapes the next byte
+      let depth = 1;
+      i += 1;
+      while (i < n && depth > 0) {
+        const c = bytes[i];
+        if (c === 0x5c) i += 2;
+        else {
+          if (c === 0x28) depth += 1;
+          else if (c === 0x29) depth -= 1;
+          i += 1;
+        }
+      }
+      if (inKids && kidsDepth === 0) inKids = false;
+      previous = beforePrevious = "";
+      continue;
+    }
     if (b === 0x5b || b === 0x5d) {
       if (inKids) {
         kidsDepth += b === 0x5b ? 1 : -1;
@@ -119,5 +133,5 @@ export function pdfRefusedUnread(bytes: Uint8Array): boolean {
       inKids = false; // /Kids given by reference: the worker judges it
     }
   }
-  return afterFilter;
+  return false;
 }
