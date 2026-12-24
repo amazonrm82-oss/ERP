@@ -464,6 +464,134 @@ describe("BIL-13: storage add-ons (021629)", () => {
     expect(((read.sizes as Answer[]).find((x) => x.gb === 10)?.holders as number) >= 1).toBe(true);
   });
 
+  it("delta review 1: an upgrade credits what this period's add-on actually cost", async () => {
+    await asAdmin((q) => q("delete from app.storage_addon_price_history where gb in (10, 50)"));
+    await setPrice(10, 1900);
+    await setPrice(50, 5900);
+    // bought at the new list price during a pending rise: credited at 2500, not the 1900 holders still renew at
+    await setPrice(10, 2500);
+    const { owner, org } = await paidOrg("storage-p1");
+    await withMethod(org);
+    const q1 = await quote(owner, org, 10);
+    expect(q1).toMatchObject({ action: "add", net_agorot: 1667 });
+    await pay((await choose(owner, org, 10, q1.total_agorot as number)).request_id as string);
+    expect(await quote(owner, org, 50)).toMatchObject({ action: "upgrade", net_agorot: 2267 });
+    // a holder who paid 1900 keeps that credit after a rise took effect mid-period (not the 2500 now in force)
+    await asAdmin((q) => q("delete from app.storage_addon_price_history where gb = 10"));
+    await setPrice(10, 1900);
+    const { owner: o2, org: org2 } = await paidOrg("storage-p2");
+    await withMethod(org2);
+    const q2 = await quote(o2, org2, 10);
+    await pay((await choose(o2, org2, 10, q2.total_agorot as number)).request_id as string);
+    await setPrice(10, 2500);
+    await asAdmin((q) => q("update app.storage_addon_price_history set effective_from = now() - interval '1 hour' where gb = 10 and effective_from > now()"));
+    expect(await asAdmin(async (q) => (await one<{ p: string }>(q, "select app.storage_addon_price_at(10, now())::text as p")).p)).toBe("2500");
+    expect(await quote(o2, org2, 50)).toMatchObject({ action: "upgrade", net_agorot: 2667 });
+    // a drop after the rise took effect: in force at once, and the renewal pays it
+    await setPrice(10, 1700);
+    expect(await asAdmin(async (q) => (await one<{ p: string }>(q, "select app.storage_addon_price_at(10, now())::text as p")).p)).toBe("1700");
+    await periodEndsToday(org2);
+    await asAdmin((q) => q("select app.queue_billing_renewals()"));
+    expect(await renewalOf(org2)).toMatchObject({ gb: 10, addon: 1700 });
+    await pay((await renewalOf(org2)).id);
+    expect(await asAdmin(async (q) => (await one<{ p: string }>(q, "select paid_monthly_agorot::text as p from app.storage_addons where organization_id = $1", [org2])).p)).toBe("1700");
+  });
+
+  it("delta review 6: a renewal queued before the rise date pays the old price; holders through a scheduled smaller size are told", async () => {
+    await asAdmin((q) => q("delete from app.storage_addon_price_history where gb in (10, 50)"));
+    await setPrice(10, 1900);
+    await setPrice(50, 5900);
+    const { owner, org } = await paidOrg("storage-r1");
+    await withMethod(org);
+    const q1 = await quote(owner, org, 10);
+    await pay((await choose(owner, org, 10, q1.total_agorot as number)).request_id as string);
+    // a business holding 50 with 10 scheduled
+    const { owner: o2, org: org2 } = await paidOrg("storage-r2");
+    await withMethod(org2);
+    const q2 = await quote(o2, org2, 50);
+    await pay((await choose(o2, org2, 50, q2.total_agorot as number)).request_id as string);
+    expect((await choose(o2, org2, 10, null)).status).toBe("scheduled");
+    await setPrice(10, 2500);
+    for (const o of [org, org2]) {
+      expect(await asAdmin((q) => count(q, "select 1 from public.notifications where organization_id = $1 and title = 'מחיר תוספת האחסון משתנה'", [o]))).toBe(1);
+    }
+    await periodEndsToday(org);
+    await asAdmin((q) => q("select app.queue_billing_renewals()"));
+    expect(await renewalOf(org)).toMatchObject({ gb: 10, addon: 1900 });
+  });
+
+  it("delta review 3: a rise starts at an Israel day start, at least 30 days on, also across a clock change", async () => {
+    const at = (t: string) => asAdmin(async (q) => (await one<{ r: string }>(q, "select to_char(app.storage_addon_rise_from($1::timestamptz) at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI') as r", [t])).r);
+    expect(await at("2027-01-10T10:00:00Z")).toBe("2027-02-09T22:00");
+    // 23:30 in Israel on 1 March; summer time starts 26 March, so +30 days passes that midnight: the next day start
+    expect(await at("2027-03-01T21:30:00Z")).toBe("2027-04-01T21:00");
+  });
+
+  it("delta review 2: the add-on keeps counting while its renewal fails on Mexuz's side or has customer tries left", async () => {
+    await setPrice(10, 1900);
+    const { owner, org } = await paidOrg("storage-g");
+    await withMethod(org);
+    const q1 = await quote(owner, org, 10);
+    await pay((await choose(owner, org, 10, q1.total_agorot as number)).request_id as string);
+    await periodEndsToday(org);
+    await asAdmin((q) => q("select app.queue_billing_renewals()"));
+    const r = await renewalOf(org);
+    const job = await claimCharge(r.id);
+    expect((await claim(job)).mode).toBe("charge");
+    expect(await record(job, { mode: "charge", ok: false, code: "card_declined", final: true })).toEqual({ status: "failed", code: "card_declined" });
+    // time passes: the period ended 5 days ago (the request moves with it)
+    await asAdmin(async (q) => {
+      await q("update public.subscriptions set current_period_end = current_period_end - interval '5 days', current_period_start = current_period_start - interval '5 days' where organization_id = $1", [org]);
+      await q("update app.billing_requests set period_start = period_start - 5, period_end = period_end - 5, from_period_end = from_period_end - 5 where id = $1", [r.id]);
+    });
+    expect(await limit(org)).toBe(11);
+    const copy = (code: string) =>
+      asAdmin((q) =>
+        q(
+          `insert into app.billing_requests (organization_id, kind, purpose, attempt, status, plan_key, billing_cycle, seats, period_start, period_end,
+             from_plan_key, from_seats, from_period_end, net_agorot, vat_rate_bp, vat_agorot, total_agorot, provider, error_code, finished_at,
+             storage_addon_gb, storage_addon_agorot, storage_addon_monthly_agorot)
+           select organization_id, kind, purpose, 2, 'failed', plan_key, billing_cycle, seats, period_start, period_end, from_plan_key, from_seats,
+             from_period_end, net_agorot, vat_rate_bp, vat_agorot, total_agorot, provider, $2, now(), storage_addon_gb, storage_addon_agorot,
+             storage_addon_monthly_agorot from app.billing_requests where id = $1`,
+          [r.id, code],
+        ),
+      );
+    // failures on Mexuz's side never count
+    await copy("job_refused");
+    await copy("token_unreadable");
+    expect(await limit(org)).toBe(11);
+    // a second customer failure: one try left, still counting; the third ends it
+    await copy("card_declined");
+    expect(await limit(org)).toBe(11);
+    await copy("card_declined");
+    expect(await limit(org)).toBe(1);
+    expect((await addons(owner, org)).lapsed_gb).toBe(10);
+    // the purchase quote says the add-on does not carry over; the summary names it
+    const bq = await asUser(owner.id, async (q) => (await one<{ r: Answer }>(q, "select public.billing_quote($1, $2, 'monthly', 3) as r", [org, plan.key])).r);
+    expect(bq).toMatchObject({ action: "purchase", storage_addon_net: 0, storage_addon_dropped_gb: 10 });
+    const sum = await asUser(owner.id, async (q) => (await one<{ r: Answer }>(q, "select public.billing_summary($1) as r", [org])).r);
+    expect(sum.storage_addon_lapsed_gb).toBe(10);
+  });
+
+  it("delta review 5: a cancelled rise is told to every business told of it", async () => {
+    await asAdmin((q) => q("delete from app.storage_addon_price_history where gb = 10"));
+    await setPrice(10, 1900);
+    const { owner, org } = await paidOrg("storage-c1");
+    await withMethod(org);
+    const q1 = await quote(owner, org, 10);
+    const req = (await choose(owner, org, 10, q1.total_agorot as number)).request_id as string;
+    await setPrice(10, 2500);
+    expect(await asAdmin((q) => count(q, "select 1 from public.notifications where organization_id = $1 and title = 'מחיר תוספת האחסון משתנה'", [org]))).toBe(1);
+    // its charge fails: no longer a holder, but it was told of the rise
+    const job = await claimCharge(req);
+    await claim(job);
+    await record(job, { mode: "charge", ok: false, code: "card_declined", final: true });
+    expect(await limit(org)).toBe(1);
+    await setPrice(10, 1900);
+    expect(await asAdmin((q) => count(q, "select 1 from public.notifications where organization_id = $1 and title = 'העלאת המחיר של תוספת האחסון בוטלה'", [org]))).toBe(1);
+  });
+
   it("a held add-on is not billed or shown on a renewal while the plan has no storage cap", async () => {
     await setPrice(10, 1900);
     const { owner, org } = await paidOrg("storage-j");

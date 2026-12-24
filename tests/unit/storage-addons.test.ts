@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  droppedOnPurchaseLine,
+  lapsedLine,
   limitWith,
   overStorageLimit,
   parsePlatformStorageAddons,
@@ -40,6 +42,16 @@ const money = (n: number) => `₪${n / 100}`;
 const day = (d: string) => d;
 
 describe("BIL-13 storage add-ons", () => {
+  it("delta review 4: an add-on that ended unpaid is named, and a purchase says it does not carry over", () => {
+    const lapsed = parseStorageAddons({ ...answer, lapsed_gb: 10 });
+    expect(lapsed?.lapsedGb).toBe(10);
+    expect(lapsed ? lapsedLine(lapsed) : null).toContain("הסתיימה");
+    expect(parseStorageAddons(answer)?.lapsedGb).toBeNull();
+    expect(droppedOnPurchaseLine(10)).toContain("לא עוברת");
+    expect(droppedOnPurchaseLine(null)).toBeNull();
+    expect(droppedOnPurchaseLine(0)).toBeNull();
+  });
+
   it("the purpose is labelled and filterable", () => {
     expect(PURPOSE_LABELS.storage_addon).toBeTruthy();
     expect((REQUEST_PURPOSES as readonly string[]).includes("storage_addon")).toBe(true);

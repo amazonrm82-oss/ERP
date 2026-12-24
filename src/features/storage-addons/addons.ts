@@ -22,6 +22,8 @@ export type StorageAddons = {
   renewalAddonNet: number;
   priceChange: StorageAddonPriceChange | null;
   pendingGb: number | null;
+  /** an add-on that ended because its period was not renewed (delta review 4) */
+  lapsedGb: number | null;
   refused: string | null;
   busy: boolean;
 };
@@ -75,6 +77,7 @@ export function parseStorageAddons(raw: unknown): StorageAddons | null {
     renewalAddonNet: Math.max(int(r.renewal_addon_net) ?? 0, 0),
     priceChange: pcGb !== null && pcPrice !== null && pcDay !== null ? { gb: pcGb, priceAgorot: pcPrice, effectiveOn: pcDay } : null,
     pendingGb: positive(r.pending_gb),
+    lapsedGb: positive(r.lapsed_gb),
     refused: typeof r.refused === "string" && CODE.test(r.refused) ? r.refused : null,
     busy: r.busy === true,
   };
@@ -98,7 +101,7 @@ export function parseStorageAddonQuote(gb: number, raw: unknown): StorageAddonOf
 }
 
 /** Owner's decision: hidden until a size is priced; shown while the business holds an add-on (so it can be removed). */
-export const showStorageAddons = (a: StorageAddons): boolean => a.sizes.length > 0 || a.addon !== null || a.pendingGb !== null;
+export const showStorageAddons = (a: StorageAddons): boolean => a.sizes.length > 0 || a.addon !== null || a.pendingGb !== null || a.lapsedGb !== null;
 
 /** Whether usage is above the storage limit (no limit = never). */
 export const overStorageLimit = (a: StorageAddons): boolean => a.limitGb !== null && a.usedBytes > a.limitGb * 1024 ** 3;
@@ -168,6 +171,18 @@ export function renewalLine(a: StorageAddons, money: (agorot: number) => string,
   return a.renewsOn
     ? `בחידוש הבא, ב-${dayText(a.renewsOn)}, יתווסף ${amount} לפני מע"מ${cycle} על תוספת של ${gbText(a.renewalGb)}.`
     : `תוספת האחסון מתווספת לחידוש המנוי: ${amount} לפני מע"מ${cycle}.`;
+}
+
+/** Delta review 4: an add-on that ended unpaid (DRAFT wording); null without one. */
+export function lapsedLine(a: StorageAddons): string | null {
+  if (a.lapsedGb === null) return null;
+  return `תוספת האחסון של ${gbText(a.lapsedGb)} הסתיימה כי המנוי לא חודש. היא לא תחזור עם רכישת חבילה, ואפשר לבחור אותה שוב אחרי הרכישה.`;
+}
+
+/** Delta review 4: the purchase quote's line about an add-on that does not carry over (DRAFT wording). */
+export function droppedOnPurchaseLine(gb: number | null | undefined): string | null {
+  if (typeof gb !== "number" || !Number.isInteger(gb) || gb <= 0) return null;
+  return `תוספת האחסון של ${gbText(gb)} לא עוברת לחבילה החדשה. אפשר לבחור אותה שוב אחרי הרכישה.`;
 }
 
 /** (865) ב: a price change waiting to reach the add-on (DRAFT wording); null without one. */

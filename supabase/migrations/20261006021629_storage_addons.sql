@@ -17,19 +17,23 @@
 --   an upgrade pay. What a HOLDER's renewal pays is app.storage_addon_price_history (one row per change, effective_from):
 --   app.storage_addon_price_at(gb, at) = the newest change (by when it was made) in force at that moment that no later change
 --   superseded; a first price or a drop is in force for every moment ('-infinity'). Reading of
---   (865) ב, the simplest one that guarantees 30 days: a RISE takes effect at the start of the Israel day 31 days after the
---   change (app.storage_addon_rise_from, so at least 30 days later); a renewal pays the price in force when its period starts
+--   (865) ב, the simplest one that guarantees 30 days: a RISE takes effect at the later of the start of the Israel day 31 days
+--   after the change and the change + 30 days rounded up to an Israel day start (app.storage_addon_rise_from); a renewal pays the price in force when its period starts
 --   (the business day's start). The active owners of every business the size reaches (app.storage_addon_holders: the size in
 --   force, a scheduled smaller size, an open charge for it) get one `system` notice at the change, linking to the plan screen,
 --   with the first renewal day that pays it in the business's zone (app.storage_addon_first_day); a drop or a first price takes
---   effect at once, no notice. Every new change supersedes changes that have not taken effect yet; an announced rise replaced
---   without another rise is told as cancelled.
+--   effect at once, no notice. Every new change supersedes changes that have not taken effect yet; the businesses told of a
+--   rise are kept (app.storage_addon_rise_notices), and a rise replaced without another rise is told as cancelled to them.
 -- * The business's add-on: app.storage_addons (one row per business; RLS on, no grants; cascades): `gb` in force, and a
 --   smaller size or a removal scheduled for the end of the paid period (`next_gb`, 0 = removal, and `next_from` = the period's
 --   end day). The scheduled value is in force from next_from (app.storage_addon_effective_gb) and is folded into `gb` when the
---   renewal of a period starting on or after next_from is paid. Review (medium): an add-on counts only while paid for, through
---   the current paid period and the 3-day renewal try window after it (app.storage_addon_effective_gb); a period that ends
---   without a paid renewal stops it, and a later purchase clears it (it must be chosen again). Files are never deleted.
+--   renewal of a period starting on or after next_from is paid. Review (medium) and delta review 2: an add-on counts only while
+--   paid for, through the current paid period and 3 days after it, and then only while the ended period's renewal is open or
+--   still has customer tries left (a failure on Mexuz's side never counts; app.storage_addon_in_force); a period that ends
+--   without a paid renewal stops it, and a later purchase clears it (it must be chosen again; the purchase quote names it,
+--   'storage_addon_dropped_gb'). Files are never deleted. `paid_monthly_agorot` keeps the monthly price actually paid for the
+--   held size in the current period (the add-on charge's list price, or the paid renewal's storage line,
+--   billing_requests.storage_addon_monthly_agorot); an upgrade credits it (delta review 1).
 -- * The limit: app.org_limit (the one reader of every limit) answers storage_gb = the plan's value (or the override) PLUS the
 --   effective add-on, only while the base is a number; every other key is answered as in 014600.
 -- * Choosing: public.billing_storage_addon_set(org, key, gb, shown_total), the active owner only (app.membership_role):
@@ -95,12 +99,27 @@ create table if not exists app.storage_addons (
   next_from       date,
   set_at          timestamptz,
   set_by          uuid,
+  -- delta review 1: the monthly price actually paid for `gb` in the current paid period (the mid-period charge's list price,
+  -- or the paid renewal's storage line); an upgrade credits this, prorated
+  paid_monthly_agorot bigint check (paid_monthly_agorot is null or paid_monthly_agorot >= 0),
   updated_at      timestamptz not null default now(),
   constraint storage_addons_next_shape check ((next_gb is null) = (next_from is null)
                                               and (next_gb is null or next_gb < coalesce(gb, 0)))
 );
 alter table app.storage_addons enable row level security;
 revoke all on app.storage_addons from public, anon, authenticated, service_role;
+
+alter table app.storage_addons add column if not exists paid_monthly_agorot bigint;
+
+-- delta review 5: the businesses told of each announced rise, so a cancelled rise is told to the same businesses
+create table if not exists app.storage_addon_rise_notices (
+  history_id      uuid not null references app.storage_addon_price_history (id) on delete cascade,
+  organization_id uuid not null references public.organizations (id) on delete cascade,
+  primary key (history_id, organization_id)
+);
+create index if not exists storage_addon_rise_notices_org_idx on app.storage_addon_rise_notices (organization_id);
+alter table app.storage_addon_rise_notices enable row level security;
+revoke all on app.storage_addon_rise_notices from public, anon, authenticated, service_role;
 
 -- one change per paid storage add-on request (cascades with the business)
 create table if not exists app.billing_storage_grants (
@@ -117,6 +136,9 @@ revoke all on app.billing_storage_grants from public, anon, authenticated, servi
 alter table app.billing_requests add column if not exists storage_addon_gb integer;
 alter table app.billing_requests add column if not exists storage_addon_agorot bigint;
 alter table app.billing_requests add column if not exists storage_addon_from_gb integer;
+-- delta review 1: the add-on's monthly price this request pays (the list price of a mid-period charge, the price in force
+-- at a renewal's period start); server only, like the other columns
+alter table app.billing_requests add column if not exists storage_addon_monthly_agorot bigint;
 alter table app.billing_requests drop constraint if exists billing_requests_storage_addon_shape;
 alter table app.billing_requests add constraint billing_requests_storage_addon_shape check (
   (storage_addon_gb is null and storage_addon_agorot is null and storage_addon_from_gb is null)
@@ -162,28 +184,50 @@ alter table app.billing_requests add constraint billing_requests_charge_shape ch
 -- ----------------------------------------------------------------------------
 -- The add-on in force, and the one reader of limits
 -- ----------------------------------------------------------------------------
--- review (medium): an add-on is in force only while it is paid for: through the current paid period and the renewal's try
--- window after it (owner (458) ב: 3 tries in 3 days, app.storage_addon_grace_days). A period that ends without a paid renewal
--- (failed renewal, BIL-09 read-only, BIL-10 close) stops it counting; a later purchase that reopens the business does not
--- bring it back (app.billing_apply_paid clears it there; it must be chosen again). Files are never deleted.
+-- review (medium) and delta review 2: an add-on is in force only while it is paid for, or while its renewal is still live:
+-- through the current paid period and 3 days after it (owner (458) ב: 3 tries in 3 days); after that only while the renewal of
+-- the ended period is open (pending or unrecorded), or was tried and still has customer tries left (fewer than 3 counted,
+-- app.billing_try_counts) in an active, open business that did not schedule a cancel. A failure on Mexuz's side never counts
+-- (app.billing_try_counts), so a renewal waiting for staff's resume (app.billing_our_failure_days) keeps it. A period that ends
+-- without a paid renewal (customer's third failure, BIL-09 read-only, BIL-10 close, no method) stops it counting; a later
+-- purchase clears it (app.billing_apply_paid; it must be chosen again). Files are never deleted.
 create or replace function app.storage_addon_grace_days() returns integer
 language sql immutable
 set search_path = ''
 as $$ select 3 $$;
 revoke all on function app.storage_addon_grace_days() from public, anon, authenticated, service_role;
 
+create or replace function app.storage_addon_in_force(p_org uuid) returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select coalesce((
+    select v.today < v.end_day + app.storage_addon_grace_days()
+           or exists (select 1 from app.billing_requests r
+                       where r.organization_id = p_org and r.purpose = 'renewal' and r.period_start = v.end_day
+                         and r.status in ('pending', 'unrecorded'))
+           or (s.status = 'active' and not s.cancel_at_period_end and app.billing_org_open(p_org)
+               and app.billing_status_ok(p_org)
+               and exists (select 1 from app.billing_requests r
+                            where r.organization_id = p_org and r.purpose = 'renewal' and r.period_start = v.end_day)
+               and (select count(*) from app.billing_requests r
+                     where r.organization_id = p_org and r.purpose = 'renewal' and r.period_start = v.end_day
+                       and app.billing_try_counts(r.status, r.error_code)) < 3)
+      from public.subscriptions s
+      cross join lateral (select app.billing_today(p_org) as today,
+                                 app.billing_day_of(p_org, s.current_period_end) as end_day) v
+     where s.organization_id = p_org and s.current_period_end is not null), false)
+$$;
+revoke all on function app.storage_addon_in_force(uuid) from public, anon, authenticated, service_role;
+
 -- the add-on's GB in force now (a scheduled smaller size or removal from its day); 0 = none, or not paid for
 create or replace function app.storage_addon_effective_gb(p_org uuid) returns integer
 language sql stable security definer
 set search_path = ''
 as $$
-  select coalesce((
-    select case when a.next_from is not null and v.today >= a.next_from then a.next_gb else a.gb end
-      from app.storage_addons a
-      join public.subscriptions s on s.organization_id = a.organization_id
-      cross join lateral (select app.billing_today(p_org) as today) v
-     where a.organization_id = p_org and s.current_period_end is not null
-       and v.today < app.billing_day_of(p_org, s.current_period_end) + app.storage_addon_grace_days()), 0)
+  select case when app.storage_addon_in_force(p_org) then coalesce((
+    select case when a.next_from is not null and app.billing_today(p_org) >= a.next_from then a.next_gb else a.gb end
+      from app.storage_addons a where a.organization_id = p_org), 0) else 0 end
 $$;
 revoke all on function app.storage_addon_effective_gb(uuid) from public, anon, authenticated, service_role;
 
@@ -243,7 +287,13 @@ create or replace function app.storage_addon_rise_from(p_at timestamptz) returns
 language sql stable
 set search_path = ''
 as $$
-  select (((p_at at time zone 'Asia/Jerusalem')::date + 31)::timestamp) at time zone 'Asia/Jerusalem'
+  -- delta review 3: the later of the Israel day 31 ahead and p_at + 30 days, rounded up to an Israel day start (a clock change
+  -- can put p_at + 30 days past that midnight)
+  select greatest(
+    (((p_at at time zone 'Asia/Jerusalem')::date + 31)::timestamp) at time zone 'Asia/Jerusalem',
+    case when ((p_at + interval '30 days') at time zone 'Asia/Jerusalem')::time = '00:00'
+         then p_at + interval '30 days'
+         else ((((p_at + interval '30 days') at time zone 'Asia/Jerusalem')::date + 1)::timestamp) at time zone 'Asia/Jerusalem' end)
 $$;
 revoke all on function app.storage_addon_rise_from(timestamptz) from public, anon, authenticated, service_role;
 
@@ -302,7 +352,8 @@ declare
   v_row app.storage_addon_prices;
   v_ref bigint;
   v_from timestamptz;
-  v_superseded integer;
+  v_superseded uuid[];
+  v_rise uuid;
 begin
   perform app.require_platform(array[]::text[]);
   if p_gb is null or p_gb < 1 or p_gb > 10000 then
@@ -328,9 +379,11 @@ begin
   if p_price is not null then
     v_ref := app.storage_addon_price_at(p_gb, now());
     -- a change that has not taken effect yet is superseded by this one
-    update app.storage_addon_price_history h set superseded_at = now()
-     where h.gb = p_gb and h.effective_from > now() and h.superseded_at is null;
-    get diagnostics v_superseded = row_count;
+    with s as (
+      update app.storage_addon_price_history h set superseded_at = now()
+       where h.gb = p_gb and h.effective_from > now() and h.superseded_at is null
+      returning h.id)
+    select coalesce(array_agg(s.id), '{}') into v_superseded from s;
     if v_ref is null or p_price < v_ref then
       -- a first price or a drop holds for every renewal priced from now on, whatever day its period starts
       insert into app.storage_addon_price_history (gb, price_agorot, effective_from, created_by)
@@ -338,7 +391,15 @@ begin
     elsif p_price > v_ref then
       v_from := app.storage_addon_rise_from(now());
       insert into app.storage_addon_price_history (gb, price_agorot, effective_from, created_by)
-      values (p_gb, p_price, v_from, auth.uid());
+      values (p_gb, p_price, v_from, auth.uid())
+      returning id into v_rise;
+      -- the businesses told, kept so a later cancel reaches the same ones (delta review 5); a business told of a rise this one
+      -- replaces is told again with the new price
+      insert into app.storage_addon_rise_notices (history_id, organization_id)
+      select v_rise, h.org from app.storage_addon_holders(p_gb) h(org)
+      union
+      select v_rise, n.organization_id from app.storage_addon_rise_notices n where n.history_id = any (v_superseded)
+      on conflict do nothing;
       -- (865) ב: the owners of every business the size reaches are told now, at least 30 days before
       insert into public.notifications (organization_id, user_id, type, title, body, entity_type, entity_id)
       select m.organization_id, m.user_id, 'system', 'מחיר תוספת האחסון משתנה',
@@ -347,18 +408,19 @@ begin
              || to_char(app.storage_addon_first_day(m.organization_id, v_from), 'DD/MM/YYYY')
              || ' או אחריו. אפשר להסיר או להקטין את התוספת במסך החבילה.',
              'subscription', m.organization_id
-        from app.storage_addon_holders(p_gb) h(org)
-        join public.memberships m on m.organization_id = h.org and m.status = 'active' and m.role = 'owner';
+        from app.storage_addon_rise_notices n
+        join public.memberships m on m.organization_id = n.organization_id and m.status = 'active' and m.role = 'owner'
+       where n.history_id = v_rise;
     end if;
     -- review 5: an announced rise that this change replaces without another rise is told as cancelled
-    if v_superseded > 0 and (v_ref is null or p_price <= v_ref) then
+    if cardinality(v_superseded) > 0 and (v_ref is null or p_price <= v_ref) then
       insert into public.notifications (organization_id, user_id, type, title, body, entity_type, entity_id)
       select m.organization_id, m.user_id, 'system', 'העלאת המחיר של תוספת האחסון בוטלה',
              'העלאת המחיר שהודענו עליה לתוספת האחסון ' || p_gb || ' GB בוטלה. המחיר בחידושים הבאים: '
              || app.billing_amount_text(p_price) || ' לחודש לפני מע"מ.',
              'subscription', m.organization_id
-        from app.storage_addon_holders(p_gb) h(org)
-        join public.memberships m on m.organization_id = h.org and m.status = 'active' and m.role = 'owner';
+        from (select distinct n.organization_id from app.storage_addon_rise_notices n where n.history_id = any (v_superseded)) n
+        join public.memberships m on m.organization_id = n.organization_id and m.status = 'active' and m.role = 'owner';
     end if;
   end if;
   perform app.log_platform('storage_addon.price', null, jsonb_build_object(
@@ -490,8 +552,12 @@ begin
   end if;
   -- review 2: the new size at its list price (owner question 870 (א): new choices pay the list price at once), the held size
   -- at the price its holders pay now
-  v_old := case when v_held > 0 then coalesce(app.storage_addon_price_at(v_held, now()),
-                                              (select a.price_agorot from app.storage_addon_prices a where a.gb = v_held), 0) else 0 end;
+  -- delta review 1: the held size is credited at what this period's add-on actually cost (paid_monthly_agorot), else at the
+  -- price its holders pay now
+  v_old := case when v_held = 0 then 0
+                when v_held = coalesce(v_add.gb, 0) and v_add.paid_monthly_agorot is not null then v_add.paid_monthly_agorot
+                else coalesce(app.storage_addon_price_at(v_held, now()),
+                              (select a.price_agorot from app.storage_addon_prices a where a.gb = v_held), 0) end;
   begin
     v_rate := app.vat_rate_at(v_today);
   exception when others then
@@ -533,9 +599,10 @@ create or replace function app.storage_addon_renewal_gb(p_org uuid, p_start date
 language sql stable security definer
 set search_path = ''
 as $$
-  select coalesce((
+  -- delta review 4: nothing after a lapse (the add-on ended and must be chosen again)
+  select case when app.storage_addon_in_force(p_org) then coalesce((
     select case when a.next_from is not null and a.next_from <= p_start then a.next_gb else a.gb end
-      from app.storage_addons a where a.organization_id = p_org), 0)
+      from app.storage_addons a where a.organization_id = p_org), 0) else 0 end
 $$;
 revoke all on function app.storage_addon_renewal_gb(uuid, date) from public, anon, authenticated, service_role;
 
@@ -589,6 +656,8 @@ begin
     'plan_gb', app.storage_base_gb(p_org),
     'limit_gb', app.org_limit(p_org, 'storage_gb'),
     'used_bytes', app.files_storage_used(p_org, null),
+    -- delta review 4: an add-on that ended because its period was not renewed (cleared by the next purchase)
+    'lapsed_gb', case when not app.storage_addon_in_force(p_org) then nullif(coalesce(v_add.gb, 0), 0) end,
     'renews_on', v_renews,
     'renewal_cycle', v_cycle,
     'renewal_gb', nullif(v_size, 0),
@@ -684,7 +753,7 @@ begin
     end if;
     if (v_change ->> 'total_agorot')::bigint = 0 then
       update app.storage_addons a set gb = v_gb, next_gb = null, next_from = null, set_at = now(), set_by = auth.uid(),
-                                      updated_at = now()
+                                      paid_monthly_agorot = (v_change ->> 'price_agorot')::bigint, updated_at = now()
        where a.organization_id = p_org;
       v_action := 'set';
     else
@@ -692,12 +761,13 @@ begin
         insert into app.billing_requests
           (organization_id, kind, purpose, idempotency_key, status, billing_cycle, period_start, period_end, from_period_end,
            net_agorot, vat_rate_bp, vat_agorot, total_agorot, provider, requested_by,
-           storage_addon_gb, storage_addon_agorot, storage_addon_from_gb)
+           storage_addon_gb, storage_addon_agorot, storage_addon_from_gb, storage_addon_monthly_agorot)
         values
           (p_org, 'charge', 'storage_addon', p_key, 'pending', v_change ->> 'cycle', (v_change ->> 'period_start')::date,
            (v_change ->> 'period_end')::date, (v_change ->> 'period_end')::date, (v_change ->> 'net_agorot')::bigint,
            (v_change ->> 'vat_rate_bp')::integer, (v_change ->> 'vat_agorot')::bigint, (v_change ->> 'total_agorot')::bigint,
-           v_acc.provider, auth.uid(), v_gb, (v_change ->> 'net_agorot')::bigint, (v_change ->> 'from_gb')::integer)
+           v_acc.provider, auth.uid(), v_gb, (v_change ->> 'net_agorot')::bigint, (v_change ->> 'from_gb')::integer,
+           (v_change ->> 'price_agorot')::bigint)
         returning * into v_req;
       exception when unique_violation then
         raise exception 'another charge is still open' using errcode = 'P0001', hint = 'billing:busy';
@@ -713,7 +783,7 @@ begin
     v_action := 'scheduled';
   elsif v_action = 'apply' then
     update app.storage_addons a set gb = v_gb, next_gb = null, next_from = null, set_at = now(), set_by = auth.uid(),
-                                    updated_at = now()
+                                    paid_monthly_agorot = null, updated_at = now()
      where a.organization_id = p_org;
     v_action := case when v_gb is null then 'removed' else 'set' end;
   elsif v_action = 'unschedule' then
@@ -795,7 +865,10 @@ begin
     'next', case when v_acc.next_plan_key is not null or v_acc.next_seats is not null or v_acc.next_cycle is not null then
       jsonb_build_object('plan_key', v_acc.next_plan_key, 'seats', v_acc.next_seats, 'billing_cycle', v_acc.next_cycle) end,
     -- BIL-13 (021629): the add-on in force, a scheduled change, and what the next renewal adds (0 on an uncapped plan)
-    'storage_addon', case when app.storage_addon_effective_gb(p_org) > 0 or v_add.next_gb is not null then
+    -- delta review 4: an add-on that ended unpaid; the next purchase does not carry it over
+    'storage_addon_lapsed_gb', case when not app.storage_addon_in_force(p_org) then nullif(coalesce(v_add.gb, 0), 0) end,
+    'storage_addon', case when app.storage_addon_effective_gb(p_org) > 0
+                               or (v_add.next_gb is not null and app.storage_addon_in_force(p_org)) then
       jsonb_build_object('gb', nullif(app.storage_addon_effective_gb(p_org), 0),
                          'next_gb', case when v_add.next_from > v_today then v_add.next_gb end,
                          'next_from', case when v_add.next_from > v_today then v_add.next_from end,
@@ -831,12 +904,20 @@ set search_path = ''
 as $$
 declare
   v_end date;
+  v_change jsonb;
 begin
   if auth.uid() is null or p_org is null or coalesce(app.membership_role(p_org)::text, '') not in ('owner', 'admin') then
     return jsonb_build_object('allowed', false);
   end if;
   select app.billing_day_of(p_org, s.current_period_end) into v_end from public.subscriptions s where s.organization_id = p_org;
-  return jsonb_build_object('allowed', true) || app.billing_plan_change(p_org, p_plan, p_cycle, p_seats)
+  v_change := app.billing_plan_change(p_org, p_plan, p_cycle, p_seats);
+  -- delta review 4: a purchase never carries an add-on over (app.billing_apply_paid clears it); the size that ends is named
+  if v_change ->> 'action' = 'purchase' then
+    return jsonb_build_object('allowed', true) || v_change
+           || jsonb_build_object('storage_addon_net', 0, 'storage_addon_dropped_gb',
+                (select coalesce(nullif(a.gb, 0), nullif(a.next_gb, 0)) from app.storage_addons a where a.organization_id = p_org));
+  end if;
+  return jsonb_build_object('allowed', true) || v_change
          || jsonb_build_object('storage_addon_net', case when app.storage_base_gb(p_org) is null or v_end is null then 0
               else app.storage_addon_cycle_net(app.storage_addon_price_at(nullif(app.storage_addon_renewal_gb(p_org, v_end), 0),
                                                                           app.billing_day_start(p_org, v_end)), p_cycle) end);
@@ -894,6 +975,7 @@ declare
   v_in_use integer;
   v_addon_gb integer;
   v_addon_net bigint;
+  v_addon_monthly bigint;
 begin
   if not exists (select 1 from app.job_kind_seen s
                   where s.kind = 'billing.charge' and s.last_claimed_at > now() - interval '1 day') then
@@ -970,8 +1052,8 @@ begin
     v_addon_gb := nullif(app.storage_addon_renewal_gb(v_row.organization_id, v_row.start), 0);
     if v_addon_gb is not null and app.storage_base_gb(v_row.organization_id) is not null then
       -- review 3: the price in force when the renewed period starts (the business day's start)
-      v_addon_net := app.storage_addon_cycle_net(
-        app.storage_addon_price_at(v_addon_gb, app.billing_day_start(v_row.organization_id, v_row.start)), v_cycle);
+      v_addon_monthly := app.storage_addon_price_at(v_addon_gb, app.billing_day_start(v_row.organization_id, v_row.start));
+      v_addon_net := app.storage_addon_cycle_net(v_addon_monthly, v_cycle);
       if v_addon_net = 0 then
         v_addon_gb := null;
       end if;
@@ -980,6 +1062,7 @@ begin
     end if;
     if v_addon_gb is null then
       v_addon_net := null;
+      v_addon_monthly := null;
     else
       v_net := v_net + v_addon_net;
     end if;
@@ -987,11 +1070,11 @@ begin
       insert into app.billing_requests
         (organization_id, kind, purpose, attempt, status, plan_key, billing_cycle, seats, period_start, period_end,
          from_plan_key, from_seats, from_period_end, net_agorot, vat_rate_bp, vat_agorot, total_agorot, provider,
-         storage_addon_gb, storage_addon_agorot)
+         storage_addon_gb, storage_addon_agorot, storage_addon_monthly_agorot)
       values
         (v_row.organization_id, 'charge', 'renewal', least(v_row.counted + 1, 3), 'pending', v_plan.key, v_cycle, v_seats,
          v_row.start, v_end, v_row.plan_key, v_row.seats, v_row.start, v_net, v_rate, app.billing_vat(v_net, v_rate),
-         v_net + app.billing_vat(v_net, v_rate), v_row.provider, v_addon_gb, v_addon_net)
+         v_net + app.billing_vat(v_net, v_rate), v_row.provider, v_addon_gb, v_addon_net, v_addon_monthly)
       returning id into v_id;
     exception when unique_violation then
       continue;
@@ -1054,13 +1137,17 @@ begin
     -- BIL-13 storage add-ons (021629): a purchase starts a new paid period after a lapse (or none): an add-on held from before
     -- was not paid through the gap and ends; it must be chosen again (review, medium)
     if p_req.purpose = 'purchase' then
-      update app.storage_addons a set gb = null, next_gb = null, next_from = null, updated_at = now()
+      update app.storage_addons a set gb = null, next_gb = null, next_from = null, paid_monthly_agorot = null, updated_at = now()
        where a.organization_id = p_req.organization_id and (a.gb is not null or a.next_gb is not null);
     end if;
     -- BIL-13 storage add-ons (021629): a smaller size or a removal scheduled for this period's start takes its place
     if p_req.purpose = 'renewal' then
       update app.storage_addons a set gb = nullif(a.next_gb, 0), next_gb = null, next_from = null, updated_at = now()
        where a.organization_id = p_req.organization_id and a.next_from is not null and a.next_from <= p_req.period_start;
+      -- delta review 1: what the renewed period's add-on cost a month (null when the renewal carried none)
+      update app.storage_addons a set paid_monthly_agorot = p_req.storage_addon_monthly_agorot, updated_at = now()
+       where a.organization_id = p_req.organization_id
+         and a.paid_monthly_agorot is distinct from p_req.storage_addon_monthly_agorot;
     end if;
   elsif p_req.purpose = 'seats' then
     update public.subscriptions s set seats = p_req.seats, updated_at = now() where s.organization_id = p_req.organization_id;
@@ -1102,7 +1189,8 @@ begin
     if found then
       insert into app.storage_addons (organization_id) values (p_req.organization_id) on conflict (organization_id) do nothing;
       update app.storage_addons a set gb = p_req.storage_addon_gb, next_gb = null, next_from = null, set_at = now(),
-                                      set_by = p_req.requested_by, updated_at = now()
+                                      set_by = p_req.requested_by, paid_monthly_agorot = p_req.storage_addon_monthly_agorot,
+                                      updated_at = now()
        where a.organization_id = p_req.organization_id;
       perform app.log_platform('storage_addon.purchase', p_req.organization_id,
         jsonb_build_object('gb', p_req.storage_addon_gb, 'from_gb', p_req.storage_addon_from_gb, 'request_id', p_req.id));

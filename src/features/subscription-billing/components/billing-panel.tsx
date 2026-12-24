@@ -23,6 +23,7 @@ import {
   type QuoteView,
 } from "../actions";
 import { PURPOSE_LABELS, STATUS_LABELS, type BillingSummary } from "../summary";
+import { droppedOnPurchaseLine } from "@/features/storage-addons/addons";
 
 export type BillingPlanOption = { key: string; name: string; monthly: number; annual: number; unit: string };
 
@@ -68,7 +69,12 @@ function quoteText(view: QuoteView, plans: BillingPlanOption[]): string[] {
   const next = q.next_period_net === null ? "" : `מהמחזור הבא: ${formatMoney(q.next_period_net)} לפני מע"מ ${q.billing_cycle === "annual" ? "לשנה" : "לחודש"}.`;
   switch (q.action) {
     case "purchase":
-      return [`חבילה ${name}, ${formatNumber(q.seats)} משתמשים.`, `תחויבו עכשיו ${total}, עבור ${formatDate(q.period_start)} עד ${formatDate(lastDay(q.period_end))}.`, next];
+      return [
+        `חבילה ${name}, ${formatNumber(q.seats)} משתמשים.`,
+        `תחויבו עכשיו ${total}, עבור ${formatDate(q.period_start)} עד ${formatDate(lastDay(q.period_end))}.`,
+        next,
+        droppedOnPurchaseLine(q.storage_addon_dropped_gb) ?? "",
+      ];
     case "seats":
     case "upgrade":
       return [

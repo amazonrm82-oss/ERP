@@ -9,6 +9,7 @@ import {
   limitWith,
   overStorageLimit,
   priceChangeLine,
+  lapsedLine,
   renewalLine,
   scheduledLine,
   storageAddonBlockedText,
@@ -32,7 +33,7 @@ export function StorageAddonsCard({ orgId, addons, offers, providerReady, id = "
   const canRemove = free && held !== null && !(scheduled && addons.addon?.nextGb === 0);
   const canKeep = free && held !== null && scheduled && blocked === null;
   const overAfterRemove = addons.planGb !== null && addons.usedBytes > addons.planGb * 1024 ** 3;
-  const lines = [scheduledLine(addons, formatDate), renewalLine(addons, formatMoney, formatDate), priceChangeLine(addons, formatMoney, formatDate)].filter((l): l is string => l !== null);
+  const lines = [lapsedLine(addons), scheduledLine(addons, formatDate), renewalLine(addons, formatMoney, formatDate), priceChangeLine(addons, formatMoney, formatDate)].filter((l): l is string => l !== null);
   return (
     <Card aria-labelledby={id}>
       <CardHeader id={id} title="אחסון נוסף" />

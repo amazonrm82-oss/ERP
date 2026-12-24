@@ -88,6 +88,8 @@ export const quoteSchema = z.union([
     days_left: z.number().optional(),
     total_days: z.number().optional(),
     next_period_net: z.number().nullable(),
+    // BIL-13 storage add-ons, delta review 4: a purchase never carries an add-on over
+    storage_addon_dropped_gb: z.number().nullable().optional(),
   }),
 ]);
 export type BillingQuote = z.infer<typeof quoteSchema>;
