@@ -103,6 +103,7 @@ export const PURPOSE_LABELS: Record<string, string> = {
   whatsapp_pack: "טעינת ארנק WhatsApp",
   // BIL-13 (owner (822) א)
   ai_pack: "חבילת קרדיטי AI",
+  storage_addon: "תוספת אחסון",
 };
 
 export const STATUS_LABELS: Record<string, string> = {

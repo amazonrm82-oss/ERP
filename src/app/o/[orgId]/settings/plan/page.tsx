@@ -9,7 +9,7 @@ import { showAiPacks } from "@/features/ai-packs/packs";
 import { getAiPackOffers, getAiPacks } from "@/features/ai-packs/queries";
 import { StorageAddonsCard } from "@/features/storage-addons/components/storage-addons-card";
 import { showStorageAddons } from "@/features/storage-addons/addons";
-import { getStorageAddons } from "@/features/storage-addons/queries";
+import { getStorageAddonOffers, getStorageAddons } from "@/features/storage-addons/queries";
 import { PlanCards } from "@/features/plans/components/plan-cards";
 import { listPlanCards } from "@/features/plans/queries";
 import { isAdminRole } from "@/features/settings/permissions";
@@ -71,6 +71,8 @@ export default async function PlanUsagePage({ params }: Props) {
   const waOffers = waWallet && waWallet.inPlan ? await getWhatsAppPackOffers(orgId, waWallet.packs) : [];
   // BIL-13 (owner (822) א): AI credit packs, quoted only while the platform owner put a size on sale
   const aiOffers = aiPacks && aiPacks.packs.length > 0 ? await getAiPackOffers(orgId, aiPacks) : [];
+  // BIL-13 storage add-ons (owner (862)-(865)): what each size on sale does and costs now, as the database computes it
+  const storageOffers = storageAddons && storageAddons.sizes.length > 0 ? await getStorageAddonOffers(orgId, storageAddons) : [];
   // BIL-02: only available plans are offered (the current one too, to change its seats or cycle)
   const billingPlans = cards
     .filter((card) => card.availability === "available" || card.current)
@@ -193,7 +195,7 @@ export default async function PlanUsagePage({ params }: Props) {
 
       {/* BIL-13 storage add-ons (backlog 20א): a monthly line on the renewal; hidden until the platform owner prices a size */}
       {storageAddons && showStorageAddons(storageAddons) ? (
-        <StorageAddonsCard orgId={orgId} addons={storageAddons} providerReady={billing?.providerReady ?? false} />
+        <StorageAddonsCard orgId={orgId} addons={storageAddons} offers={storageOffers} providerReady={billing?.providerReady ?? false} />
       ) : null}
     </div>
   );

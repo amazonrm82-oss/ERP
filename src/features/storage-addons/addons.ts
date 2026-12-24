@@ -1,10 +1,13 @@
-// BIL-13 storage add-ons (backlog 20א, migration 021629): a monthly storage add-on the owner chooses on the plan screen. One
-// size at a time; it raises the storage limit at once and joins the subscription's next renewal (monthly price x the cycle's
-// months). Prices are set by the platform owner (app.storage_addon_prices, empty until then: the card is hidden). Removing it
-// never deletes a file: over the new limit, new uploads are refused until space is freed.
+// BIL-13 storage add-ons (backlog 20א, owner (862) ג, (863) א, (864) א, (865) ב; migration 021629): one storage add-on size at a
+// time, chosen by the owner on the plan screen. A first or larger size is charged at once for the days left of the paid period
+// (annual: 12 x the monthly price, prorated) and takes effect only once paid; a smaller size or a removal waits for the end of
+// the paid period, no refund. Renewals bill the size in force at the price holders pay (a rise reaches them 30 days after the
+// change, with a notice). Prices are set by the platform owner (empty until then: the card is hidden). Removing never deletes
+// a file: over the new limit, new uploads are refused until space is freed.
 
 export type StorageAddonSize = { gb: number; priceAgorot: number };
-export type HeldStorageAddon = { gb: number; monthlyAgorot: number };
+export type HeldStorageAddon = { gb: number | null; nextGb: number | null; nextFrom: string | null; monthlyAgorot: number | null };
+export type StorageAddonPriceChange = { gb: number; priceAgorot: number; effectiveOn: string };
 
 export type StorageAddons = {
   owner: boolean;
@@ -15,16 +18,29 @@ export type StorageAddons = {
   usedBytes: number;
   renewsOn: string | null;
   renewalCycle: "monthly" | "annual" | null;
+  renewalGb: number | null;
   renewalAddonNet: number;
+  priceChange: StorageAddonPriceChange | null;
+  pendingGb: number | null;
   refused: string | null;
   busy: boolean;
 };
+
+export type StorageAddonOffer =
+  | { gb: number; ok: true; action: "add" | "upgrade"; netAgorot: number; vatAgorot: number; vatRateBp: number; totalAgorot: number; daysLeft: number; cycle: "monthly" | "annual" }
+  | { gb: number; ok: true; action: "schedule"; startsOn: string | null }
+  | { gb: number; ok: false; refused: string };
 
 const int = (v: unknown): number | null => (typeof v === "number" && Number.isInteger(v) ? v : null);
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const obj = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 const CODE = /^[a-z_]+:[a-z_]+$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const day = (v: unknown): string | null => (typeof v === "string" && DAY.test(v) ? v : null);
+const positive = (v: unknown): number | null => {
+  const n = int(v);
+  return n !== null && n > 0 ? n : null;
+};
 
 /** public.billing_storage_addons' answer, checked; null when not allowed or malformed. */
 export function parseStorageAddons(raw: unknown): StorageAddons | null {
@@ -32,40 +48,65 @@ export function parseStorageAddons(raw: unknown): StorageAddons | null {
   if (!r || r.allowed !== true || !Array.isArray(r.sizes)) return null;
   const sizes = r.sizes.flatMap((s): StorageAddonSize[] => {
     const x = obj(s);
-    const gb = x ? int(x.gb) : null;
-    const price = x ? int(x.price_agorot) : null;
-    return gb !== null && gb > 0 && price !== null && price > 0 ? [{ gb, priceAgorot: price }] : [];
+    const gb = x ? positive(x.gb) : null;
+    const price = x ? positive(x.price_agorot) : null;
+    return gb !== null && price !== null ? [{ gb, priceAgorot: price }] : [];
   });
   const a = obj(r.addon);
-  const addonGb = a ? int(a.gb) : null;
-  const addonPrice = a ? int(a.monthly_agorot) : null;
-  const addon = addonGb !== null && addonGb > 0 && addonPrice !== null && addonPrice > 0 ? { gb: addonGb, monthlyAgorot: addonPrice } : null;
+  const nextGb = a ? int(a.next_gb) : null;
+  const addon = a
+    ? { gb: positive(a.gb), nextGb: nextGb !== null && nextGb >= 0 ? nextGb : null, nextFrom: day(a.next_from), monthlyAgorot: positive(a.monthly_agorot) }
+    : null;
+  const pc = obj(r.price_change);
+  const pcGb = pc ? positive(pc.gb) : null;
+  const pcPrice = pc ? positive(pc.price_agorot) : null;
+  const pcDay = pc ? day(pc.effective_on) : null;
   const cycle = r.renewal_cycle === "monthly" || r.renewal_cycle === "annual" ? r.renewal_cycle : null;
   return {
     owner: r.owner === true,
     sizes,
-    addon,
+    addon: addon && (addon.gb !== null || addon.nextGb !== null) ? addon : null,
     planGb: num(r.plan_gb),
     limitGb: num(r.limit_gb),
     usedBytes: Math.max(num(r.used_bytes) ?? 0, 0),
-    renewsOn: typeof r.renews_on === "string" && DAY.test(r.renews_on) ? r.renews_on : null,
+    renewsOn: day(r.renews_on),
     renewalCycle: cycle,
+    renewalGb: positive(r.renewal_gb),
     renewalAddonNet: Math.max(int(r.renewal_addon_net) ?? 0, 0),
+    priceChange: pcGb !== null && pcPrice !== null && pcDay !== null ? { gb: pcGb, priceAgorot: pcPrice, effectiveOn: pcDay } : null,
+    pendingGb: positive(r.pending_gb),
     refused: typeof r.refused === "string" && CODE.test(r.refused) ? r.refused : null,
     busy: r.busy === true,
   };
 }
 
+/** public.billing_storage_addon_quote's answer for one size, checked; null when not allowed, malformed or nothing to do. */
+export function parseStorageAddonQuote(gb: number, raw: unknown): StorageAddonOffer | null {
+  const r = obj(raw);
+  if (!r || r.allowed !== true) return null;
+  if (typeof r.refused === "string") return CODE.test(r.refused) ? { gb, ok: false, refused: r.refused } : null;
+  if (r.action === "schedule") return { gb, ok: true, action: "schedule", startsOn: day(r.starts_on) };
+  if (r.action !== "add" && r.action !== "upgrade") return null;
+  const net = int(r.net_agorot);
+  const vat = int(r.vat_agorot);
+  const rate = int(r.vat_rate_bp);
+  const total = int(r.total_agorot);
+  const left = int(r.days_left);
+  const cycle = r.cycle === "annual" ? "annual" : r.cycle === "monthly" ? "monthly" : null;
+  if (int(r.gb) !== gb || net === null || vat === null || rate === null || total === null || total !== net + vat || left === null || cycle === null) return null;
+  return { gb, ok: true, action: r.action, netAgorot: net, vatAgorot: vat, vatRateBp: rate, totalAgorot: total, daysLeft: left, cycle };
+}
+
 /** Owner's decision: hidden until a size is priced; shown while the business holds an add-on (so it can be removed). */
-export const showStorageAddons = (a: StorageAddons): boolean => a.sizes.length > 0 || a.addon !== null;
+export const showStorageAddons = (a: StorageAddons): boolean => a.sizes.length > 0 || a.addon !== null || a.pendingGb !== null;
 
 /** Whether usage is above the storage limit (no limit = never). */
 export const overStorageLimit = (a: StorageAddons): boolean => a.limitGb !== null && a.usedBytes > a.limitGb * 1024 ** 3;
 
-/** The limit the business would have after choosing a size (null = no limit). */
+/** The limit the business would have with a size (null = no limit). */
 export const limitWith = (a: StorageAddons, gb: number | null): number | null => (a.planGb === null ? null : a.planGb + (gb ?? 0));
 
-/** GB with up to one decimal, Hebrew digits grouping. */
+/** GB with up to one decimal. */
 export function gbText(gb: number): string {
   return `${new Intl.NumberFormat("he-IL", { maximumFractionDigits: 1 }).format(gb)} GB`;
 }
@@ -73,9 +114,9 @@ export function gbText(gb: number): string {
 export const bytesToGb = (bytes: number): number => bytes / 1024 ** 3;
 
 export const STORAGE_ADDON_TEXT =
-  "תוספת אחסון נכנסת לתוקף מיד ומצטרפת לחידוש המנוי הבא, לפי מחיר חודשי (במנוי שנתי, כפול 12). על שאר התקופה הנוכחית אין חיוב. אפשר להחליף גודל או להסיר בכל זמן. הסרה לא מוחקת קבצים: אם השימוש גבוה מהמכסה החדשה, אי אפשר יהיה להעלות קבצים חדשים עד שמפנים מקום.";
+  "תוספת או הגדלה מחויבות מיד על הימים שנותרו בתקופה ששולמה (במנוי שנתי, לפי 12 חודשים), ונכנסות לתוקף כשהחיוב עובר. אחר כך התוספת מצטרפת לכל חידוש של המנוי. הקטנה או הסרה נכנסות לתוקף בסוף התקופה ששולמה, בלי החזר. הסרה לא מוחקת קבצים: אם השימוש גבוה מהמכסה החדשה, אי אפשר יהיה להעלות קבצים חדשים עד שמפנים מקום.";
 
-/** Why the owner cannot choose now, in plain Hebrew (DRAFT wording); null when choosing is open. */
+/** Why the owner cannot choose a larger size now, in plain Hebrew (DRAFT wording); null when choosing is open. */
 export function storageAddonBlockedText(input: { providerReady: boolean; addons: StorageAddons }): string | null {
   const { addons } = input;
   if (!input.providerReady) return "הוספת אחסון מתוך המערכת עוד לא זמינה. כדי להוסיף אחסון, דברו איתנו:";
@@ -101,27 +142,51 @@ export function storageAddonBlockedText(input: { providerReady: boolean; addons:
  */
 export function storageAddonNotice(input: { providerReady: boolean; addons: StorageAddons }): string | null {
   const { addons } = input;
+  if (addons.owner && addons.pendingGb !== null) {
+    return `החיוב על תוספת של ${gbText(addons.pendingGb)} בטיפול. התוספת תיכנס לתוקף כשהחיוב יעבור, ועד אז אי אפשר לשנות או להסיר אותה.`;
+  }
   if (addons.owner && addons.busy && (addons.sizes.length > 0 || addons.addon !== null)) {
     return "חיוב אחר עדיין בטיפול. אפשר להוסיף, להחליף או להסיר את תוספת האחסון רק אחרי שהחיוב יסתיים או ייבדק. נסו שוב אחר כך.";
   }
   return addons.sizes.length > 0 ? storageAddonBlockedText(input) : null;
 }
 
-/** The line that says what the renewal adds (DRAFT wording); null without an add-on. */
-export function renewalLine(a: StorageAddons, money: (agorot: number) => string, day: (iso: string) => string): string | null {
-  // nothing is added to the renewal without an add-on, or while the plan has no storage cap (the database answers 0)
-  if (!a.addon || a.renewalAddonNet <= 0) return null;
+/** The scheduled change, in plain Hebrew (DRAFT wording); null without one. */
+export function scheduledLine(a: StorageAddons, dayText: (iso: string) => string): string | null {
+  if (!a.addon || a.addon.nextGb === null || !a.addon.nextFrom) return null;
+  return a.addon.nextGb === 0
+    ? `התוספת תוסר ב-${dayText(a.addon.nextFrom)}, בסוף התקופה ששולמה.`
+    : `התוספת תוקטן ל-${gbText(a.addon.nextGb)} ב-${dayText(a.addon.nextFrom)}, בסוף התקופה ששולמה.`;
+}
+
+/** The line that says what the renewal adds (DRAFT wording); null when it adds nothing. */
+export function renewalLine(a: StorageAddons, money: (agorot: number) => string, dayText: (iso: string) => string): string | null {
+  // nothing is added without an add-on in the renewed period, or while the plan has no storage cap (the database answers 0)
+  if (a.renewalGb === null || a.renewalAddonNet <= 0) return null;
   const amount = money(a.renewalAddonNet);
   const cycle = a.renewalCycle === "annual" ? " (12 חודשים)" : "";
   return a.renewsOn
-    ? `בחידוש הבא, ב-${day(a.renewsOn)}, יתווסף ${amount} לפני מע"מ${cycle} על תוספת האחסון.`
+    ? `בחידוש הבא, ב-${dayText(a.renewsOn)}, יתווסף ${amount} לפני מע"מ${cycle} על תוספת של ${gbText(a.renewalGb)}.`
     : `תוספת האחסון מתווספת לחידוש המנוי: ${amount} לפני מע"מ${cycle}.`;
+}
+
+/** (865) ב: a price change waiting to reach the add-on (DRAFT wording); null without one. */
+export function priceChangeLine(a: StorageAddons, money: (agorot: number) => string, dayText: (iso: string) => string): string | null {
+  if (!a.priceChange) return null;
+  return `המחיר של תוספת ${gbText(a.priceChange.gb)} יהיה ${money(a.priceChange.priceAgorot)} לחודש לפני מע"מ בכל חידוש מ-${dayText(a.priceChange.effectiveOn)}. אפשר להקטין או להסיר את התוספת לפני כן.`;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The platform owner's prices
 // ---------------------------------------------------------------------------------------------------------------------
-export type PlatformStorageAddon = { gb: number; priceAgorot: number | null; holders: number };
+export type PlatformStorageAddon = {
+  gb: number;
+  priceAgorot: number | null;
+  onSale: boolean;
+  holderPriceAgorot: number | null;
+  pending: { priceAgorot: number; effectiveFrom: string } | null;
+  holders: number;
+};
 
 /** public.platform_storage_addon_prices' answer, checked; null when malformed. */
 export function parsePlatformStorageAddons(raw: unknown): PlatformStorageAddon[] | null {
@@ -131,7 +196,16 @@ export function parsePlatformStorageAddons(raw: unknown): PlatformStorageAddon[]
     const x = obj(s);
     const gb = x ? int(x.gb) : null;
     if (!x || gb === null) return [];
-    return [{ gb, priceAgorot: int(x.price_agorot), holders: Math.max(int(x.holders) ?? 0, 0) }];
+    const p = obj(x.pending);
+    const pPrice = p ? int(p.price_agorot) : null;
+    return [{
+      gb,
+      priceAgorot: int(x.price_agorot),
+      onSale: x.on_sale === true,
+      holderPriceAgorot: int(x.holder_price_agorot),
+      pending: p && pPrice !== null && typeof p.effective_from === "string" ? { priceAgorot: pPrice, effectiveFrom: p.effective_from } : null,
+      holders: Math.max(int(x.holders) ?? 0, 0),
+    }];
   });
 }
 

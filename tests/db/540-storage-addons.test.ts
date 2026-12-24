@@ -1,24 +1,27 @@
+import { randomUUID } from "node:crypto";
+
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { addMember, asAdmin, asMfaUser, asUser, closePool, count, createOrg, createUser, insertLead, pgError, type Query } from "./helpers";
+import { addMember, asAdmin, asMfaUser, asService, asUser, closePool, count, createOrg, createUser, insertLead, pgError, type Query } from "./helpers";
 
 afterAll(closePool);
 
 type U = { id: string; email: string };
 type Answer = Record<string, unknown>;
+type Job = { id: string; lease: string; kind: string; organization_id: string; payload: Answer };
 
 const one = async <T extends object>(q: Query, sql: string, params: unknown[] = []) => (await q<T>(sql, params)).rows[0];
 const GB = 1024 * 1024 * 1024;
 
 // ---------------------------------------------------------------------------------------------------------------------
-// BIL-13 storage add-ons (backlog 20א, 021629): a monthly add-on on the subscription's renewal, effective at once
+// BIL-13 storage add-ons (backlog 20א, owner (862) ג, (863) א, (864) א, (865) ב; 021629)
 // ---------------------------------------------------------------------------------------------------------------------
 describe("BIL-13: storage add-ons (021629)", () => {
   const ciphertext = `ps1.1.${"a".repeat(16)}.${"b".repeat(40)}.${"c".repeat(22)}`;
   let staff: U, support: U, finance: U;
   let hadFake: string | null = null;
   let seenAt: string | null = null;
-  let plan: { key: string; monthly: number; annual: number; unit: string };
+  let plan: { key: string; monthly: number };
 
   beforeAll(async () => {
     staff = await createUser("storage-platform-owner");
@@ -34,9 +37,9 @@ describe("BIL-13: storage add-ons (021629)", () => {
       await q("insert into app.job_kind_seen (kind, last_claimed_at) values ('billing.charge', now()) on conflict (kind) do update set last_claimed_at = now()");
     });
     plan = await asAdmin((q) =>
-      one<{ key: string; monthly: number; annual: number; unit: string }>(
+      one<{ key: string; monthly: number }>(
         q,
-        "select key, price_monthly_agorot::int as monthly, price_annual_agorot::int as annual, price_unit as unit from public.plans where availability = 'available' and price_unit = 'seat' and price_monthly_agorot > 0 order by position limit 1",
+        "select key, price_monthly_agorot::int as monthly from public.plans where availability = 'available' and price_unit = 'seat' and price_monthly_agorot > 0 order by position limit 1",
       ),
     );
     expect(plan).toBeDefined();
@@ -44,6 +47,7 @@ describe("BIL-13: storage add-ons (021629)", () => {
   afterAll(async () => {
     await asAdmin(async (q) => {
       await q("delete from app.platform_staff where user_id = any($1::uuid[])", [[staff.id, support.id, finance.id]]);
+      await q("delete from app.storage_addon_price_history");
       await q("delete from app.storage_addon_prices");
       if (hadFake === null) await q("delete from app.settings where key = 'billing_fake'");
       else await q("update app.settings set value = $1 where key = 'billing_fake'", [hadFake]);
@@ -51,20 +55,22 @@ describe("BIL-13: storage add-ons (021629)", () => {
     });
   });
 
-  // a business with a running paid period, a saved method, a 1 GB storage cap of its own (an override) and one seat
-  async function paidOrg(label: string) {
+  // a business with a paid monthly period of 30 days, 20 of them left, a 1 GB storage cap of its own and three seats
+  async function paidOrg(label: string, cycle: "monthly" | "annual" = "monthly") {
     const owner = await createUser(`${label}-owner`);
     const org = await createOrg(owner.id, `עסק ${label}`);
     const admin = await addMember(org, owner.id, "admin", `${label}-admin`);
     const member = await addMember(org, owner.id, "member", `${label}-member`);
+    const total = cycle === "annual" ? 365 : 30;
     await asAdmin(async (q) => {
       await q("update public.organizations set status = 'active' where id = $1", [org]);
       await q(
-        `update public.subscriptions set plan_key = $2, status = 'active', provider = 'fake', billing_cycle = 'monthly', seats = 3,
-                current_period_start = now() - interval '10 days', current_period_end = now() + interval '20 days',
+        `update public.subscriptions set plan_key = $2, status = 'active', provider = 'fake', billing_cycle = $3::public.billing_cycle, seats = 3,
+                current_period_start = app.billing_day_start(organization_id, app.billing_today(organization_id) - ($4::int - 20)),
+                current_period_end = app.billing_day_start(organization_id, app.billing_today(organization_id) + 20),
                 limit_overrides = coalesce(limit_overrides, '{}'::jsonb) || '{"storage_gb": 1}'::jsonb
           where organization_id = $1`,
-        [org, plan.key],
+        [org, plan.key, cycle, total],
       );
     });
     return { owner, admin, member, org };
@@ -81,15 +87,60 @@ describe("BIL-13: storage add-ons (021629)", () => {
     );
   const setPrice = (gb: number, price: number | null) => asMfaUser(staff.id, (q) => q("select public.platform_set_storage_addon_price($1, $2)", [gb, price]));
   const addons = (u: U, org: string) => asUser(u.id, async (q) => (await one<{ r: Answer }>(q, "select public.billing_storage_addons($1) as r", [org])).r);
-  const choose = (u: U, org: string, gb: number | null, shown: number | null) =>
-    asUser(u.id, async (q) => (await one<{ r: Answer }>(q, "select public.billing_storage_addon_set($1, $2, $3) as r", [org, gb, shown])).r);
-  const limit = (org: string) => asAdmin(async (q) => Number((await one<{ v: string | null }>(q, "select app.org_limit($1, 'storage_gb')::text as v", [org])).v));
+  const quote = (u: U, org: string, gb: number | null) =>
+    asUser(u.id, async (q) => (await one<{ r: Answer }>(q, "select public.billing_storage_addon_quote($1, $2) as r", [org, gb])).r);
+  const choose = (u: U, org: string, gb: number | null, shown: number | null, key = randomUUID()) =>
+    asUser(u.id, async (q) => (await one<{ r: Answer }>(q, "select public.billing_storage_addon_set($1, $2, $3, $4) as r", [org, key, gb, shown])).r);
+  const limit = (org: string) =>
+    asAdmin(async (q) => {
+      const v = (await one<{ v: string | null }>(q, "select app.org_limit($1, 'storage_gb')::text as v", [org])).v;
+      return v === null ? null : Number(v);
+    });
   const quotaOk = (org: string, bytes: number) =>
     asAdmin(async (q) => (await one<{ ok: boolean }>(q, "select app.files_quota_ok($1, $2) as ok", [org, bytes])).ok);
   const hint = async (p: Promise<unknown>) => {
     const e = await pgError(p);
     return e.hint ?? e.code;
   };
+  const claimCharge = async (request: string): Promise<Job> => {
+    const jobId = (await asAdmin((q) => one<{ j: string }>(q, "select job_id as j from app.billing_requests where id = $1", [request]))).j;
+    await asAdmin(async (q) => {
+      await q("update app.jobs set next_run_at = now() - interval '1 second' where id = $1", [jobId]);
+      await q("update app.job_kind_seen set last_claimed_at = now() where kind = 'billing.charge'");
+    });
+    const rows = await asService(async (q) => (await one<{ r: Job[] }>(q, "select public.claim_jobs(array['billing.charge'], 100) as r")).r);
+    for (const other of rows.filter((x) => x.id !== jobId)) await asService((q) => q("select public.finish_job($1, $2, false, null, false, false)", [other.id, other.lease]));
+    const job = rows.find((x) => x.id === jobId);
+    if (!job) throw new Error("not claimed");
+    return job;
+  };
+  const claim = (job: Job) => asService(async (q) => (await one<{ r: Answer }>(q, "select public.billing_claim($1, $2) as r", [job.id, job.lease])).r);
+  const record = (job: Job, answer: Answer) =>
+    asService(async (q) => (await one<{ r: Answer }>(q, "select public.billing_record($1, $2, $3) as r", [job.id, job.lease, JSON.stringify(answer)])).r);
+  const pay = async (request: string) => {
+    const job = await claimCharge(request);
+    const c = await claim(job);
+    expect(c.mode).toBe("charge");
+    expect((await record(job, { mode: "charge", ok: true, provider_payment_id: `fake_charge_${randomUUID().slice(0, 8)}` })).status).toBe("invoice");
+    return c;
+  };
+  // time passes to the end of the paid period: the period (and a change scheduled for its end) moves to today
+  const periodEndsToday = (org: string) =>
+    asAdmin(async (q) => {
+      await q(
+        "update public.subscriptions set current_period_end = app.billing_day_start(organization_id, app.billing_today(organization_id)), current_period_start = app.billing_day_start(organization_id, app.billing_today(organization_id) - 30) where organization_id = $1",
+        [org],
+      );
+      await q("update app.storage_addons set next_from = app.billing_today(organization_id) where organization_id = $1 and next_from is not null", [org]);
+    });
+  const renewalOf = (org: string) =>
+    asAdmin((q) =>
+      one<{ id: string; gb: number | null; addon: number | null; net: number; seats: number; description: string }>(
+        q,
+        "select r.id, r.storage_addon_gb as gb, r.storage_addon_agorot::int as addon, r.net_agorot::int as net, r.seats, app.billing_description(r) as description from app.billing_requests r where r.organization_id = $1 and r.purpose = 'renewal' order by r.created_at desc limit 1",
+        [org],
+      ),
+    );
 
   it("only the platform owner sets prices (logged); staff read them; the table starts empty; caps hold", async () => {
     expect(await asAdmin((q) => count(q, "select 1 from app.storage_addon_prices"))).toBe(0);
@@ -103,9 +154,14 @@ describe("BIL-13: storage add-ons (021629)", () => {
     await setPrice(50, null);
     await setPrice(60, 2000);
     const read = await asMfaUser(finance.id, async (q) => (await one<{ r: Answer }>(q, "select public.platform_storage_addon_prices() as r")).r);
-    expect((read.sizes as Answer[]).map((p) => [p.gb, p.price_agorot])).toEqual([[10, 1000], [20, 1001], [30, 1002], [40, 1003], [50, null], [60, 2000]]);
+    expect((read.sizes as Answer[]).map((p) => [p.gb, p.price_agorot, p.on_sale])).toEqual([
+      [10, 1000, true], [20, 1001, true], [30, 1002, true], [40, 1003, true], [50, 1004, false], [60, 2000, true],
+    ]);
     expect(await asAdmin((q) => count(q, "select 1 from app.platform_log where action = 'storage_addon.price'"))).toBeGreaterThanOrEqual(7);
-    await asAdmin((q) => q("delete from app.storage_addon_prices"));
+    await asAdmin(async (q) => {
+      await q("delete from app.storage_addon_price_history");
+      await q("delete from app.storage_addon_prices");
+    });
   });
 
   it("hidden until priced: nothing is on sale and nothing can be chosen", async () => {
@@ -113,87 +169,139 @@ describe("BIL-13: storage add-ons (021629)", () => {
     await withMethod(org);
     expect(await addons(admin, org)).toMatchObject({ allowed: true, sizes: [], addon: null, plan_gb: 1, limit_gb: 1, refused: null });
     expect(await addons(member, org)).toEqual({ allowed: false });
-    expect(await hint(choose(owner, org, 10, 1900))).toBe("billing:storage_addon");
+    expect(await quote(owner, org, 10)).toMatchObject({ allowed: true, refused: "billing:storage_addon" });
+    expect(await hint(choose(owner, org, 10, 1))).toBe("billing:storage_addon");
   });
 
-  it("only the active owner chooses, at the price shown, with a method; the limit grows at once and every reader agrees", async () => {
+  it("(862) ג adding is charged at once, prorated; nothing changes until it is paid; paid once; the limit then grows", async () => {
     await setPrice(10, 1900);
     await setPrice(50, 5900);
-    await setPrice(200, 14900);
     const { owner, admin, member, org } = await paidOrg("storage-b");
-    expect(await hint(choose(admin, org, 10, 1900))).toBe("billing:owner");
-    expect(await hint(choose(member, org, 10, 1900))).toBe("billing:owner");
-    expect(await hint(choose(owner, org, 10, 1900))).toBe("billing:no_method");
+    const q1 = await quote(admin, org, 10);
+    // 30 days in the period, 20 left: 1900 x 20 / 30 = 1266.67, half up
+    expect(q1).toMatchObject({ allowed: true, action: "add", gb: 10, net_agorot: 1267, total_days: 30, days_left: 20 });
+    const total = q1.total_agorot as number;
+    expect(total).toBe((q1.net_agorot as number) + (q1.vat_agorot as number));
+    expect(await hint(choose(admin, org, 10, total))).toBe("billing:owner");
+    expect(await hint(choose(member, org, 10, total))).toBe("billing:owner");
+    expect(await hint(choose(owner, org, 10, total))).toBe("billing:no_method");
     await withMethod(org);
-    expect(await hint(choose(owner, org, 10, 1800))).toBe("billing:price_changed");
-    expect(await hint(choose(owner, org, 30, 1900))).toBe("billing:storage_addon");
-    expect(await quotaOk(org, 5 * GB)).toBe(false);
-    expect(await choose(owner, org, 10, 1900)).toMatchObject({ status: "set", gb: 10, over_limit: false });
+    expect(await hint(choose(owner, org, 10, total + 1))).toBe("billing:price_changed");
+    const key = randomUUID();
+    const r = await choose(owner, org, 10, total, key);
+    expect(r.status).toBe("pending");
+    expect((await choose(owner, org, 10, total, key)).request_id).toBe(r.request_id);
+    expect(await hint(choose(owner, org, 50, 1))).toBe("billing:busy");
+    // not in force before payment
+    expect(await limit(org)).toBe(1);
+    expect(await addons(owner, org)).toMatchObject({ addon: null, pending_gb: 10, busy: true });
+    const c = await pay(r.request_id as string);
+    expect(c).toMatchObject({ amount_agorot: total });
+    expect(String(c.description)).toContain("תוספת אחסון של Mexuz, 10 GB");
     expect(await limit(org)).toBe(11);
     expect(await quotaOk(org, 5 * GB)).toBe(true);
     const usage = await asUser(owner.id, async (q) => (await one<{ r: Answer }>(q, "select public.org_plan_usage($1) as r", [org])).r);
-    expect(Number((usage.usage as Answer[]).find((r) => r.key === "storage_gb")?.limit)).toBe(11);
-    // the same choice again changes nothing; a change of size replaces it (one add-on at a time)
-    expect((await choose(owner, org, 10, 1900)).status).toBe("unchanged");
-    expect(await choose(owner, org, 50, 5900)).toMatchObject({ status: "set", gb: 50 });
+    expect(Number((usage.usage as Answer[]).find((x) => x.key === "storage_gb")?.limit)).toBe(11);
+    // applied once
+    await asAdmin((q) => q("select app.billing_apply_paid(r) from app.billing_requests r where r.id = $1", [r.request_id]));
+    expect(await asAdmin((q) => count(q, "select 1 from app.billing_storage_grants where request_id = $1", [r.request_id]))).toBe(1);
+    expect(await asAdmin((q) => count(q, "select 1 from app.billing_invoices where request_id = $1", [r.request_id]))).toBe(1);
+    // (864) א an upgrade pays the prorated difference
+    const q2 = await quote(owner, org, 50);
+    expect(q2).toMatchObject({ action: "upgrade", gb: 50, from_gb: 10, net_agorot: 2667 });
+    const up = await choose(owner, org, 50, q2.total_agorot as number);
+    await pay(up.request_id as string);
     expect(await limit(org)).toBe(51);
-    const read = await addons(admin, org);
-    expect(read).toMatchObject({ owner: false, addon: { gb: 50, monthly_agorot: 5900 }, plan_gb: 1, limit_gb: 51, renewal_cycle: "monthly", renewal_addon_net: 5900 });
-    expect((read.sizes as Answer[]).map((s) => s.gb)).toEqual([10, 50, 200]);
-    // the summary and the quote show it
-    const summary = await asUser(owner.id, async (q) => (await one<{ r: Answer }>(q, "select public.billing_summary($1) as r", [org])).r);
-    expect(summary.storage_addon).toEqual({ gb: 50, monthly_agorot: 5900, renewal_net: 5900 });
-    const quote = await asUser(owner.id, async (q) => (await one<{ r: Answer }>(q, "select public.billing_quote($1, $2, 'annual', 3) as r", [org, plan.key])).r);
-    expect(quote.storage_addon_net).toBe(5900 * 12);
-    // a later price change keeps the holder's price
-    await setPrice(50, 6900);
-    expect((await addons(owner, org)).addon).toMatchObject({ monthly_agorot: 5900 });
-    await setPrice(50, 5900);
+    expect(await addons(admin, org)).toMatchObject({ owner: false, addon: { gb: 50, next_gb: null }, limit_gb: 51, renewal_gb: 50, renewal_addon_net: 5900 });
     expect(await asAdmin((q) => count(q, "select 1 from public.audit_log where organization_id = $1 and action = 'billing_storage_addon'", [org]))).toBe(2);
-    // a plan without a storage cap ignores the add-on and refuses a new one
-    await asAdmin((q) => q("update public.subscriptions set limit_overrides = limit_overrides || '{\"storage_gb\": null}'::jsonb where organization_id = $1", [org]));
-    expect(await asAdmin(async (q) => (await one<{ v: string | null }>(q, "select app.org_limit($1, 'storage_gb')::text as v", [org])).v)).toBeNull();
-    expect(await hint(choose(owner, org, 200, 14900))).toBe("billing:storage_unlimited");
-    // other keys are answered as before
-    expect(await asAdmin(async (q) => (await one<{ v: string | null }>(q, "select app.org_limit($1, 'max_users')::text as v", [org])).v)).toBe(
-      await asAdmin(async (q) => (await one<{ v: string | null }>(q, "select (p.limits ->> 'max_users') as v from public.plans p where p.key = $1", [plan.key])).v),
-    );
   });
 
-  it("refused without a running paid period, while a cancel is scheduled, while closed or while a charge is open", async () => {
+  it("a failed charge changes nothing and tells the owners; a refused claim ends the request", async () => {
     await setPrice(10, 1900);
     const { owner, org } = await paidOrg("storage-c");
     await withMethod(org);
-    await asAdmin((q) => q("update public.subscriptions set cancel_at_period_end = true where organization_id = $1", [org]));
-    expect(await hint(choose(owner, org, 10, 1900))).toBe("billing:cancel_scheduled");
-    await asAdmin((q) => q("update public.subscriptions set cancel_at_period_end = false, provider = null where organization_id = $1", [org]));
-    expect(await hint(choose(owner, org, 10, 1900))).toBe("billing:storage_unpaid");
-    await asAdmin((q) => q("update public.subscriptions set provider = 'fake' where organization_id = $1", [org]));
-    expect((await choose(owner, org, 10, 1900)).status).toBe("set");
-    // an open charge: neither a change nor a removal
-    await asAdmin((q) =>
-      q(
-        `insert into app.billing_requests (organization_id, kind, purpose, status, plan_key, billing_cycle, seats, period_start, period_end, net_agorot, vat_rate_bp, vat_agorot, total_agorot, provider)
-         values ($1, 'charge', 'seats', 'pending', $2, 'monthly', 4, current_date, current_date + 20, 100, 1800, 18, 118, 'fake')`,
-        [org, plan.key],
-      ),
-    );
-    expect(await hint(choose(owner, org, null, null))).toBe("billing:busy");
-    await asAdmin((q) => q("update app.billing_requests set status = 'failed', error_code = 'test_done', finished_at = now() where organization_id = $1 and status = 'pending'", [org]));
-    // a business closed by staff: a new choice is refused; the owner may still remove
-    await asAdmin((q) => q("update public.organizations set status = 'suspended' where id = $1", [org]));
-    expect(await hint(choose(owner, org, 10, 1900))).toBe("billing:closed");
-    expect((await choose(owner, org, null, null)).status).toBe("removed");
+    const q1 = await quote(owner, org, 10);
+    const r = await choose(owner, org, 10, q1.total_agorot as number);
+    const job = await claimCharge(r.request_id as string);
+    expect((await claim(job)).mode).toBe("charge");
+    await record(job, { mode: "charge", ok: false, code: "card_declined", final: true });
     expect(await limit(org)).toBe(1);
+    expect(await asAdmin((q) => count(q, "select 1 from public.notifications where organization_id = $1 and title = 'החיוב על תוספת האחסון לא עבר'", [org]))).toBe(1);
+    // a cancel scheduled after the request: the claim refuses it, nothing changes
+    const r2 = await choose(owner, org, 10, q1.total_agorot as number);
+    await asAdmin((q) => q("update public.subscriptions set cancel_at_period_end = true where organization_id = $1", [org]));
+    const job2 = await claimCharge(r2.request_id as string);
+    expect(await claim(job2)).toEqual({ refused: "billing:closed" });
+    expect(await limit(org)).toBe(1);
+  });
+
+  it("refusals: no paid period, a scheduled cancel, an uncapped plan, a closed business", async () => {
+    await setPrice(10, 1900);
+    const { owner, org } = await paidOrg("storage-d");
+    await withMethod(org);
+    await asAdmin((q) => q("update public.subscriptions set cancel_at_period_end = true where organization_id = $1", [org]));
+    expect(await hint(choose(owner, org, 10, 1))).toBe("billing:cancel_scheduled");
+    await asAdmin((q) => q("update public.subscriptions set cancel_at_period_end = false, provider = null where organization_id = $1", [org]));
+    expect(await hint(choose(owner, org, 10, 1))).toBe("billing:storage_unpaid");
+    await asAdmin((q) => q("update public.subscriptions set provider = 'fake', limit_overrides = limit_overrides || '{\"storage_gb\": null}'::jsonb where organization_id = $1", [org]));
+    expect(await hint(choose(owner, org, 10, 1))).toBe("billing:storage_unlimited");
+    await asAdmin((q) => q("update public.organizations set status = 'suspended' where id = $1", [org]));
+    expect(await hint(choose(owner, org, 10, 1))).toBe("billing:closed");
+  });
+
+  it("(862) ג, (864) א removal or a smaller size waits for the period's end, no refund; the renewal bills the scheduled size and folds it", async () => {
+    await setPrice(10, 1900);
+    await setPrice(50, 5900);
+    const { owner, org } = await paidOrg("storage-e");
+    await withMethod(org);
+    const q1 = await quote(owner, org, 50);
+    await pay((await choose(owner, org, 50, q1.total_agorot as number)).request_id as string);
+    const down = await choose(owner, org, 10, null);
+    expect(down.status).toBe("scheduled");
+    // still in force until the end of the period
+    expect(await limit(org)).toBe(51);
+    expect(await addons(owner, org)).toMatchObject({ addon: { gb: 50, next_gb: 10 }, renewal_gb: 10, renewal_addon_net: 1900 });
+    expect(await asAdmin((q) => count(q, "select 1 from app.billing_requests where organization_id = $1 and purpose = 'storage_addon' and total_agorot < 0", [org]))).toBe(0);
+    // choosing the size in force again cancels the scheduled change
+    expect((await choose(owner, org, 50, null)).status).toBe("unscheduled");
+    expect((await choose(owner, org, null, null)).status).toBe("scheduled");
+    expect(await addons(owner, org)).toMatchObject({ addon: { gb: 50, next_gb: 0 }, renewal_gb: null, renewal_addon_net: 0 });
+    // the period ends: the removal is in force from its day, the renewal bills no add-on and folds it
+    await periodEndsToday(org);
+    expect(await limit(org)).toBe(1);
+    await asAdmin((q) => q("select app.queue_billing_renewals()"));
+    const ren = await renewalOf(org);
+    expect(ren).toMatchObject({ gb: null, addon: null, net: plan.monthly * ren.seats });
+    await pay(ren.id);
+    expect(await asAdmin(async (q) => (await one<{ gb: number | null; n: number | null }>(q, "select gb, next_gb as n from app.storage_addons where organization_id = $1", [org])))).toEqual({ gb: null, n: null });
+    expect(await limit(org)).toBe(1);
+  });
+
+  it("a scheduled smaller size is billed by the renewal and becomes the size in force", async () => {
+    await setPrice(10, 1900);
+    await setPrice(50, 5900);
+    const { owner, org } = await paidOrg("storage-f");
+    await withMethod(org);
+    const q1 = await quote(owner, org, 50);
+    await pay((await choose(owner, org, 50, q1.total_agorot as number)).request_id as string);
+    await choose(owner, org, 10, null);
+    await periodEndsToday(org);
+    await asAdmin((q) => q("select app.queue_billing_renewals()"));
+    const ren = await renewalOf(org);
+    expect(ren).toMatchObject({ gb: 10, addon: 1900, net: plan.monthly * ren.seats + 1900 });
+    expect(ren.description).toContain("אחסון נוסף 10 GB");
+    await pay(ren.id);
+    expect(await limit(org)).toBe(11);
   });
 
   it("removal never deletes a file: over the new limit new uploads are refused until space is freed", async () => {
     await setPrice(10, 1900);
-    const { owner, org } = await paidOrg("storage-d");
+    const { owner, org } = await paidOrg("storage-g");
     await withMethod(org);
     // a tiny cap of its own (about 10 MB), so one file (at most 25 MB) passes it
     await asAdmin((q) => q("update public.subscriptions set limit_overrides = limit_overrides || '{\"storage_gb\": 0.01}'::jsonb where organization_id = $1", [org]));
-    await choose(owner, org, 10, 1900);
+    const q1 = await quote(owner, org, 10);
+    await pay((await choose(owner, org, 10, q1.total_agorot as number)).request_id as string);
     const lead = await insertLead(owner.id, org);
     const file = await asAdmin(async (q) =>
       (await one<{ id: string }>(
@@ -202,101 +310,93 @@ describe("BIL-13: storage add-ons (021629)", () => {
         [org, lead, 20 * 1024 * 1024],
       )).id,
     );
-    const removed = await choose(owner, org, null, null);
-    expect(removed).toMatchObject({ status: "removed", over_limit: true });
+    expect((await choose(owner, org, null, null)).status).toBe("scheduled");
+    await periodEndsToday(org);
     expect(await asAdmin((q) => count(q, "select 1 from public.files where id = $1", [file]))).toBe(1);
     const e = await pgError(
       asAdmin((q) => q("insert into public.files (organization_id, lead_id, name, mime_type, size_bytes) values ($1, $2, 'עוד.pdf', 'application/pdf', 1000)", [org, lead])),
     );
     expect(e.hint).toBe("limit:storage_gb");
-    expect((await choose(owner, org, null, null)).status).toBe("unchanged");
+    // with no paid period running, a removal takes effect at once
+    const { owner: o2, org: org2 } = await paidOrg("storage-g2");
+    await withMethod(org2);
+    const q2 = await quote(o2, org2, 10);
+    await pay((await choose(o2, org2, 10, q2.total_agorot as number)).request_id as string);
+    await asAdmin((q) => q("update public.subscriptions set provider = null where organization_id = $1", [org2]));
+    expect((await choose(o2, org2, null, null)).status).toBe("removed");
+    expect(await limit(org2)).toBe(1);
   });
 
-  it("the renewal charges the held add-on (monthly x1, annual x12) and names it on the invoice line", async () => {
+  it("(863) א annual: 12 x the monthly price, prorated for the days left of the year", async () => {
     await setPrice(10, 1900);
-    const { owner, org } = await paidOrg("storage-e");
+    const { owner, org } = await paidOrg("storage-h", "annual");
     await withMethod(org);
-    await choose(owner, org, 10, 1900);
-    await asAdmin((q) =>
-      q(
-        "update public.subscriptions set current_period_end = app.billing_day_start(organization_id, app.billing_today(organization_id)), current_period_start = app.billing_day_start(organization_id, app.billing_today(organization_id) - 30) where organization_id = $1",
-        [org],
-      ),
-    );
+    const q1 = await quote(owner, org, 10);
+    // 1900 x 12 x 20 / 365 = 1249.3, half up
+    expect(q1).toMatchObject({ action: "add", cycle: "annual", total_days: 365, days_left: 20, net_agorot: 1249 });
+    const summary = await asUser(owner.id, async (q) => (await one<{ r: Answer }>(q, "select public.billing_quote($1, $2, 'annual', 3) as r", [org, plan.key])).r);
+    expect(summary.storage_addon_net).toBe(0);
+    await pay((await choose(owner, org, 10, q1.total_agorot as number)).request_id as string);
+    const quoteAfter = await asUser(owner.id, async (q) => (await one<{ r: Answer }>(q, "select public.billing_quote($1, $2, 'annual', 3) as r", [org, plan.key])).r);
+    expect(quoteAfter.storage_addon_net).toBe(1900 * 12);
+    const s = await asUser(owner.id, async (q) => (await one<{ r: Answer }>(q, "select public.billing_summary($1) as r", [org])).r);
+    expect(s.storage_addon).toMatchObject({ gb: 10, renewal_net: 1900 * 12 });
+    await periodEndsToday(org);
     await asAdmin((q) => q("select app.queue_billing_renewals()"));
-    const req = await asAdmin((q) =>
-      one<{ net: number; gb: number; addon: number; seats: number; description: string; vat: number; total: number; rate: number }>(
-        q,
-        `select r.net_agorot::int as net, r.storage_addon_gb as gb, r.storage_addon_agorot::int as addon, r.seats, app.billing_description(r) as description,
-                r.vat_agorot::int as vat, r.total_agorot::int as total, r.vat_rate_bp as rate
-           from app.billing_requests r where r.organization_id = $1 and r.purpose = 'renewal'`,
-        [org],
-      ),
-    );
-    expect(req.gb).toBe(10);
-    expect(req.addon).toBe(1900);
-    expect(req.net).toBe(plan.monthly * req.seats + 1900);
-    expect(req.total).toBe(req.net + req.vat);
-    expect(req.description).toContain("אחסון נוסף 10 GB");
-    // the add-on cannot be changed while that renewal is open
-    expect(await hint(choose(owner, org, null, null))).toBe("billing:busy");
-    // annual: twelve months of the add-on
-    expect(await asAdmin(async (q) => (await one<{ n: string }>(q, "select app.storage_addon_cycle_net(1900, 'annual')::text as n")).n)).toBe(String(1900 * 12));
-    expect(await asAdmin(async (q) => (await one<{ n: string }>(q, "select app.storage_addon_cycle_net(null, 'monthly')::text as n")).n)).toBe("0");
+    expect(await renewalOf(org)).toMatchObject({ gb: 10, addon: 1900 * 12 });
   });
 
-  it("a held add-on is not billed while the plan has no storage cap", async () => {
+  it("(865) ב a price rise reaches holders' renewals 30 days later, with a notice now; a drop at once; new choices pay the list price", async () => {
     await setPrice(10, 1900);
-    const { owner, org } = await paidOrg("storage-h");
+    const { owner, org } = await paidOrg("storage-i");
     await withMethod(org);
-    await choose(owner, org, 10, 1900);
-    await asAdmin(async (q) => {
-      await q("update public.subscriptions set limit_overrides = limit_overrides || '{\"storage_gb\": null}'::jsonb where organization_id = $1", [org]);
-      await q(
-        "update public.subscriptions set current_period_end = app.billing_day_start(organization_id, app.billing_today(organization_id)), current_period_start = app.billing_day_start(organization_id, app.billing_today(organization_id) - 30) where organization_id = $1",
-        [org],
-      );
-    });
-    // the plan screen, the summary and the quote say the same: nothing is added
+    const q1 = await quote(owner, org, 10);
+    await pay((await choose(owner, org, 10, q1.total_agorot as number)).request_id as string);
+    await setPrice(10, 2500);
+    expect(await asAdmin((q) => count(q, "select 1 from public.notifications where organization_id = $1 and title = 'מחיר תוספת האחסון משתנה' and entity_type = 'subscription'", [org]))).toBe(1);
+    const read = await addons(owner, org);
+    expect(read).toMatchObject({ renewal_addon_net: 1900, price_change: { gb: 10, price_agorot: 2500 } });
+    // a renewal queued before the 30 days pays the old price
+    await periodEndsToday(org);
+    await asAdmin((q) => q("select app.queue_billing_renewals()"));
+    expect(await renewalOf(org)).toMatchObject({ gb: 10, addon: 1900 });
+    // from the 30th day on, the new price
+    expect(await asAdmin(async (q) => (await one<{ p: string }>(q, "select app.storage_addon_price_at(10, now() + interval '31 days')::text as p")).p)).toBe("2500");
+    // a new choice pays the list price at once
+    const { owner: o2, org: org2 } = await paidOrg("storage-i2");
+    expect((await quote(o2, org2, 10)).price_agorot).toBe(2500);
+    // a drop takes effect at once and supersedes the waiting rise
+    await setPrice(10, 1500);
+    expect(await asAdmin(async (q) => (await one<{ p: string }>(q, "select app.storage_addon_price_at(10, now() + interval '31 days')::text as p")).p)).toBe("1500");
+    expect(await asAdmin((q) => count(q, "select 1 from public.notifications where organization_id = $1 and title = 'מחיר תוספת האחסון משתנה'", [org]))).toBe(1);
+    // taking a size off sale keeps holders' price
+    await setPrice(10, null);
+    expect(await asAdmin(async (q) => (await one<{ p: string }>(q, "select app.storage_addon_price_at(10, now())::text as p")).p)).toBe("1500");
+    expect(((await addons(owner, org)).sizes as Answer[]).map((x) => x.gb)).not.toContain(10);
+  });
+
+  it("a held add-on is not billed or shown on a renewal while the plan has no storage cap", async () => {
+    await setPrice(10, 1900);
+    const { owner, org } = await paidOrg("storage-j");
+    await withMethod(org);
+    const q1 = await quote(owner, org, 10);
+    await pay((await choose(owner, org, 10, q1.total_agorot as number)).request_id as string);
+    await asAdmin((q) => q("update public.subscriptions set limit_overrides = limit_overrides || '{\"storage_gb\": null}'::jsonb where organization_id = $1", [org]));
+    expect(await limit(org)).toBeNull();
     expect(await addons(owner, org)).toMatchObject({ addon: { gb: 10 }, plan_gb: null, limit_gb: null, renewal_addon_net: 0 });
     const summary = await asUser(owner.id, async (q) => (await one<{ r: Answer }>(q, "select public.billing_summary($1) as r", [org])).r);
     expect(summary.storage_addon).toMatchObject({ gb: 10, renewal_net: 0 });
-    const quote = await asUser(owner.id, async (q) => (await one<{ r: Answer }>(q, "select public.billing_quote($1, $2, 'monthly', 3) as r", [org, plan.key])).r);
-    expect(quote.storage_addon_net).toBe(0);
+    const bq = await asUser(owner.id, async (q) => (await one<{ r: Answer }>(q, "select public.billing_quote($1, $2, 'monthly', 3) as r", [org, plan.key])).r);
+    expect(bq.storage_addon_net).toBe(0);
+    await periodEndsToday(org);
     await asAdmin((q) => q("select app.queue_billing_renewals()"));
-    const req = await asAdmin((q) =>
-      one<{ gb: number | null; addon: number | null; net: number; seats: number; description: string }>(
-        q,
-        "select storage_addon_gb as gb, storage_addon_agorot as addon, net_agorot::int as net, seats, app.billing_description(r) as description from app.billing_requests r where organization_id = $1 and purpose = 'renewal'",
-        [org],
-      ),
-    );
-    expect(req).toMatchObject({ gb: null, addon: null, net: plan.monthly * req.seats });
-    expect(req.description).not.toContain("אחסון נוסף");
+    const ren = await renewalOf(org);
+    expect(ren).toMatchObject({ gb: null, addon: null, net: plan.monthly * ren.seats });
+    expect(ren.description).not.toContain("אחסון נוסף");
   });
 
-  it("a renewal without an add-on carries none", async () => {
-    const { org } = await paidOrg("storage-f");
-    await withMethod(org);
-    await asAdmin((q) =>
-      q(
-        "update public.subscriptions set current_period_end = app.billing_day_start(organization_id, app.billing_today(organization_id)), current_period_start = app.billing_day_start(organization_id, app.billing_today(organization_id) - 30) where organization_id = $1",
-        [org],
-      ),
-    );
-    await asAdmin((q) => q("select app.queue_billing_renewals()"));
-    const req = await asAdmin((q) =>
-      one<{ gb: number | null; addon: number | null; net: number; seats: number }>(
-        q,
-        "select storage_addon_gb as gb, storage_addon_agorot as addon, net_agorot::int as net, seats from app.billing_requests where organization_id = $1 and purpose = 'renewal'",
-        [org],
-      ),
-    );
-    expect(req).toMatchObject({ gb: null, addon: null, net: plan.monthly * req.seats });
-  });
-
-  it("the check holds on the requests table and the tables are closed to clients", async () => {
-    const { org } = await paidOrg("storage-g");
+  it("the checks hold on the requests table and the tables are closed to clients", async () => {
+    const { org } = await paidOrg("storage-k");
     const e = await pgError(
       asAdmin((q) =>
         q(
@@ -307,7 +407,17 @@ describe("BIL-13: storage add-ons (021629)", () => {
       ),
     );
     expect(e.code).toBe("23514");
-    for (const t of ["storage_addons", "storage_addon_prices"]) {
+    const e2 = await pgError(
+      asAdmin((q) =>
+        q(
+          `insert into app.billing_requests (organization_id, kind, purpose, status, billing_cycle, period_start, period_end, net_agorot, vat_rate_bp, vat_agorot, total_agorot, storage_addon_gb, storage_addon_agorot, storage_addon_from_gb)
+           values ($1, 'charge', 'storage_addon', 'failed', 'monthly', current_date, current_date + 30, 100, 1800, 18, 118, 10, 100, 50)`,
+          [org],
+        ),
+      ),
+    );
+    expect(e2.code).toBe("23514");
+    for (const t of ["storage_addons", "storage_addon_prices", "storage_addon_price_history", "billing_storage_grants"]) {
       expect((await pgError(asUser(staff.id, (q) => q(`select 1 from app.${t}`)))).code).toBe("42501");
     }
   });

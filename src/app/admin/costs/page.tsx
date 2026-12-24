@@ -10,7 +10,7 @@ import { PlatformForm } from "@/features/platform/components/platform-form";
 import { agorotToShekelText, costText, monthLabel, monthParam, previousMonth, quantityText, rowCostText, UNIT_LABELS } from "@/features/platform/costs";
 import { canDo } from "@/features/platform/labels";
 import { COSTS_PAGE_SIZE, getOrgCosts, getUnitPrices, platformReady } from "@/features/platform/queries";
-import { formatDateTime, formatMoney, formatNumber, zoneDate } from "@/lib/format";
+import { formatDate, formatDateTime, formatMoney, formatNumber, zoneDate } from "@/lib/format";
 import { paths } from "@/lib/paths";
 import { firstParam } from "@/lib/search";
 import { marginText } from "@/features/whatsapp-wallet/platform";
@@ -274,13 +274,17 @@ export default async function AdminCostsPage({ searchParams }: Props) {
                 <p className="text-md">לא הצלחנו לקרוא את התוספות.</p>
               ) : (
                 <>
-                  <p className="text-sm text-ink-soft">מחיר לחודש, לפני מע״מ. תוספת בלי מחיר לא מוצגת לעסקים. עד 5 תוספות למכירה. עסק שכבר מחזיק תוספת ממשיך במחיר שבחר.</p>
+                  <p className="text-sm text-ink-soft">מחיר לחודש, לפני מע״מ. ריק מוריד את התוספת מהמכירה, ועסקים שמחזיקים בה ממשיכים במחיר האחרון. עד 5 תוספות למכירה. העלאת מחיר מגיעה לעסקים שמחזיקים בתוספת רק 30 יום אחרי השינוי, והבעלים מקבלים הודעה עכשיו; הורדת מחיר חלה מיד.</p>
                   {storageAddons.length === 0 ? (
                     <p className="text-sm text-ink-soft">לא נקבעו תוספות.</p>
                   ) : (
                     <ul className="text-sm">
                       {storageAddons.map((a) => (
-                        <li key={a.gb}>{`${formatNumber(a.gb)} GB: ${a.priceAgorot === null ? "לא נמכרת" : formatMoney(a.priceAgorot)} · עסקים: ${formatNumber(a.holders)}`}</li>
+                        <li key={a.gb}>
+                          {`${formatNumber(a.gb)} GB: ${a.priceAgorot === null ? "בלי מחיר" : formatMoney(a.priceAgorot)}${a.onSale ? "" : " (לא נמכרת)"} · עסקים: ${formatNumber(a.holders)}`}
+                          {a.holderPriceAgorot !== null && a.holderPriceAgorot !== a.priceAgorot ? ` · המחזיקים משלמים ${formatMoney(a.holderPriceAgorot)}` : null}
+                          {a.pending ? ` · ${formatMoney(a.pending.priceAgorot)} מ-${formatDate(a.pending.effectiveFrom)}` : null}
+                        </li>
                       ))}
                     </ul>
                   )}

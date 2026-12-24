@@ -1,42 +1,54 @@
 -- =============================================================================
--- 021629 BIL-13 (owner, backlog item 20א): storage add-ons, a monthly line on the subscription's renewal
+-- 021629 BIL-13 (owner, backlog item 20א; answers (862) ג, (863) א, (864) א, (865) ב): storage add-ons on the subscription
 -- =============================================================================
--- Owner's decision: "חבילות אחסון: תוספת חודשית שמצטרפת לחידוש המנוי הרגיל (billing.charge, לא חבילה חד-פעמית מהארנק), לפני
--- מע"מ: +10 GB 19 ₪, +50 GB 59 ₪, +200 GB 149 ₪ לחודש. ניתנת להוספה/הסרה מדף החבילה על ידי הבעלים, נכנסת לתוקף מיד, חיוב יחסי
--- במחזור הנוכחי אם זה פשוט — אחרת מהמחזור הבא. הסרה: אם השימוש מעל המכסה החדשה, העלאות חדשות נחסמות ("אין מקום") עד שמפנים,
--- בלי מחיקה. המחירים בטבלה שהפלטפורמה עורכת. עד שתי הטבלאות ממולאות — מוסתר."
+-- Owner's decision: a monthly storage add-on that joins the subscription's renewal (billing.charge, never a one-off pack from
+-- a wallet), before VAT: +10 GB 19 ₪, +50 GB 59 ₪, +200 GB 149 ₪ a month; prices in a table the platform edits; hidden until
+-- priced. Answers of 24 December 2026:
+-- (862) ג adding is charged at once, prorated for the days left of the paid period, through billing.charge from the saved
+--       method; without a method, or when the charge fails, the add-on does NOT take effect. Removing takes effect at the end of
+--       the paid period, no refund.
+-- (863) א an annual subscription pays 12 x the monthly price, prorated for the days left of the year when added in the middle.
+-- (864) א one size at a time; a larger size = a prorated charge on the difference; a smaller size = at the end of the period.
+-- (865) ב a price change reaches holders from a later renewal, with a notice to the owners 30 days before, with a way to remove.
 --
--- * app.storage_addon_prices (size in GB, monthly price before VAT in whole agorot, null = not on sale; RLS on, no grants)
---   STARTS EMPTY. Only public.platform_set_storage_addon_price writes it (platform owner, aal2, logged 'storage_addon.price');
---   at most 10 sizes and 5 on sale; a size is never deleted, its price is cleared. Staff read public.platform_storage_addon_prices.
---   The owner's intended prices: 10 GB 19 ₪, 50 GB 59 ₪, 200 GB 149 ₪ a month. Until a size is priced the add-on is hidden and
---   cannot be chosen.
--- * One add-on at a time (lead's choice: simpler than stacking, and the three sizes already cover the steps): app.storage_addons,
---   one row per business (RLS on, no grants; cascades with the business): the size held and its monthly price AS CHOSEN (a later
---   change of the price table applies to new choices only, and a size taken off sale keeps its holders). Removing clears both.
--- * Effective at once: app.org_limit (the one reader of every limit; files_quota_ok, files_before_insert, org_plan_usage and the
---   rest read through it) answers storage_gb = the plan's value (or the business's override) PLUS the held add-on's GB, only
---   while the base is a number (null = no cap, and then an add-on cannot be chosen). Every other key is answered as in 014600.
--- * Charged from the NEXT cycle (lead's choice; the owner allowed it): the renewal (app.queue_billing_renewals, test 396's pin)
---   adds the held add-on's monthly price times the months of the renewed cycle (1, or 12 for annual) to the plan's net, and
---   keeps the add-on's GB and amount on the request (nothing is added while the plan has no storage cap, where the add-on has
---   no effect) (billing_requests.storage_addon_gb / storage_addon_agorot; the invoice line
---   names it through app.billing_description). Nothing is charged for the rest of the current cycle: proration would need a new
---   charge purpose through every pinned billing function and a failure path for an add-on already in force.
--- * Removing never deletes a file: a business over its new limit keeps every file and new uploads are refused with the existing
---   'limit:storage_gb' message until it frees space.
--- * Changed only by the business's active owner (app.membership_role = owner) through public.billing_storage_addon_set:
---   choosing or changing a size needs app.billing_owner_check (an open business), a running paid period
---   (billing:storage_unpaid), no BIL-10 cancel scheduled (billing:cancel_scheduled), a plan with a storage cap
---   (billing:storage_unlimited), the size on sale at the price shown (billing:storage_addon, billing:price_changed) and a
---   saved method (billing:no_method); removing needs only the owner of a business not deleted. Both are refused while a charge
---   is open (billing:busy), so a renewal is never charged for an add-on the owner changed after it was computed. Lock order is
---   public.billing_ai_pack_begin's: the open charge requests, then the subscription row; the renewal takes the subscription row
---   FOR SHARE before it reads the add-on. Audited 'billing_storage_addon' (sizes and price only).
--- * public.billing_storage_addons(org) feeds the plan screen (owners and admins): the sizes on sale, the held add-on, the plan's
---   own GB, the bytes in use, the next renewal and what the add-on adds to it. public.billing_summary (021395's body) answers
---   'storage_addon', and public.billing_quote (021347's body) answers 'storage_addon_net' for the next period of the quoted cycle.
--- The check on app.billing_requests is added NOT VALID here and validated in 021630.
+-- * Prices: app.storage_addon_prices (size in GB; the LIST price before VAT in whole agorot; on_sale) STARTS EMPTY. Only
+--   public.platform_set_storage_addon_price writes it (platform owner, aal2, logged 'storage_addon.price'); a null price takes
+--   the size off sale and keeps its price for holders; at most 10 sizes and 5 on sale. The list price is what a new choice and
+--   an upgrade pay. What a HOLDER's renewal pays is app.storage_addon_price_history (one row per change, effective_from):
+--   app.storage_addon_price_at(gb, at) = the latest row in force at that moment that no later change superseded. Reading of
+--   (865) ב, the simplest one that guarantees 30 days: a RISE takes effect 30 days after the change (every renewal queued from
+--   then on pays it), and the active owners of every business holding the size (now or scheduled) get one `system` notice at
+--   the change, linking to the plan screen, with the day it takes effect; a drop or a first price takes effect at once, no
+--   notice. Every new change supersedes changes that have not taken effect yet.
+-- * The business's add-on: app.storage_addons (one row per business; RLS on, no grants; cascades): `gb` in force, and a
+--   smaller size or a removal scheduled for the end of the paid period (`next_gb`, 0 = removal, and `next_from` = the period's
+--   end day). The scheduled value is in force from next_from (app.storage_addon_effective_gb) and is folded into `gb` when the
+--   renewal of a period starting on or after next_from is paid.
+-- * The limit: app.org_limit (the one reader of every limit) answers storage_gb = the plan's value (or the override) PLUS the
+--   effective add-on, only while the base is a number; every other key is answered as in 014600.
+-- * Choosing: public.billing_storage_addon_set(org, key, gb, shown_total), the active owner only (app.membership_role):
+--   - a larger size than the one in force (or a first one) needs app.billing_owner_check, a running paid period
+--     (billing:storage_unpaid), no BIL-10 cancel (billing:cancel_scheduled), a capped plan (billing:storage_unlimited), the size
+--     on sale (billing:storage_addon), a saved method (billing:no_method) and the total shown (billing:price_changed): it makes
+--     a billing request of purpose 'storage_addon' (prorated net = app.billing_prorate((new list - held list) x the cycle's
+--     months, days in the period, days left)) and a billing.charge job; NOTHING changes until the charge is paid
+--     (app.billing_apply_paid, once per request through app.billing_storage_grants); a failed or refused charge changes nothing;
+--     a zero total takes effect at once. The request keeps the size in force when asked (storage_addon_from_gb) and the period
+--     end; public.billing_claim refuses it as 'changed' when either moved, and as 'billing:closed' when the business may no
+--     longer choose. It never reopens a business.
+--   - a smaller size or none (gb null or 0) is scheduled for the end of the paid period (no refund); with no paid period
+--     running it takes effect at once.
+--   - the size in force again cancels a scheduled change (under the adding rules).
+--   - every choice is refused while a charge is open (billing:busy). Lock order is public.billing_ai_pack_begin's: the open
+--     charge requests, then the subscription row. Audited 'billing_storage_addon' (sizes and amounts only).
+-- * Renewal: app.queue_billing_renewals (test 396's pin) takes the subscription row FOR SHARE, bills the size that will be in
+--   force in the renewed period (the scheduled one when next_from <= the period's start) at app.storage_addon_price_at(size,
+--   now()) x the cycle's months, only while the plan has a storage cap, and keeps the size and amount on the request.
+-- * Reads: public.billing_storage_addons (owners and admins; the plan screen), public.billing_storage_addon_quote (the total
+--   with VAT before choosing), public.billing_summary ('storage_addon') and public.billing_quote ('storage_addon_net').
+--   public.billing_claim, app.billing_apply_paid, app.billing_charge_end (test 396's pins), app.billing_description and
+--   public.platform_billing_requests are redefined from 021627 with only the storage add-on lines.
+-- The checks on app.billing_requests are added NOT VALID here and validated in 021630.
 -- No statement starts with drop; nothing is deleted. Every statement is safe to run twice.
 
 -- ----------------------------------------------------------------------------
@@ -44,46 +56,122 @@
 -- ----------------------------------------------------------------------------
 create table if not exists app.storage_addon_prices (
   gb           integer primary key check (gb between 1 and 10000),
-  -- a month, before VAT, whole agorot; null = not on sale (hidden)
+  -- the list price, a month, before VAT, whole agorot (kept when taken off sale)
   price_agorot bigint check (price_agorot is null or price_agorot between 100 and 10000000),
+  on_sale      boolean not null default false,
   updated_by   uuid,
-  updated_at   timestamptz not null default now()
+  updated_at   timestamptz not null default now(),
+  constraint storage_addon_prices_sale check (not on_sale or price_agorot is not null)
 );
 alter table app.storage_addon_prices enable row level security;
 revoke all on app.storage_addon_prices from public, anon, authenticated, service_role;
 
+-- what holders' renewals pay, and from when ((865) ב)
+create table if not exists app.storage_addon_price_history (
+  id             uuid primary key default gen_random_uuid(),
+  gb             integer not null references app.storage_addon_prices (gb),
+  price_agorot   bigint not null check (price_agorot between 100 and 10000000),
+  effective_from timestamptz not null,
+  superseded_at  timestamptz,
+  created_by     uuid,
+  created_at     timestamptz not null default clock_timestamp()
+);
+create index if not exists storage_addon_price_history_gb_idx on app.storage_addon_price_history (gb, effective_from desc);
+alter table app.storage_addon_price_history enable row level security;
+revoke all on app.storage_addon_price_history from public, anon, authenticated, service_role;
+
 create table if not exists app.storage_addons (
   organization_id uuid primary key references public.organizations (id) on delete cascade,
   gb              integer check (gb is null or gb between 1 and 10000),
-  -- the monthly price before VAT as chosen
-  monthly_agorot  bigint check (monthly_agorot is null or monthly_agorot between 100 and 10000000),
+  -- a smaller size (or 0 = none) from the end of the paid period
+  next_gb         integer check (next_gb is null or next_gb between 0 and 10000),
+  next_from       date,
   set_at          timestamptz,
   set_by          uuid,
   updated_at      timestamptz not null default now(),
-  constraint storage_addons_shape check ((gb is null) = (monthly_agorot is null))
+  constraint storage_addons_next_shape check ((next_gb is null) = (next_from is null)
+                                              and (next_gb is null or next_gb < coalesce(gb, 0)))
 );
 alter table app.storage_addons enable row level security;
 revoke all on app.storage_addons from public, anon, authenticated, service_role;
 
--- the add-on a renewal charged (the check NOT VALID here, validated in 021630)
+-- one change per paid storage add-on request (cascades with the business)
+create table if not exists app.billing_storage_grants (
+  request_id      uuid primary key,
+  organization_id uuid not null references public.organizations (id) on delete cascade,
+  gb              integer not null check (gb between 1 and 10000),
+  granted_at      timestamptz not null default now()
+);
+create index if not exists billing_storage_grants_org_idx on app.billing_storage_grants (organization_id, granted_at);
+alter table app.billing_storage_grants enable row level security;
+revoke all on app.billing_storage_grants from public, anon, authenticated, service_role;
+
+-- the billing request: a renewal's add-on, or a storage add-on charge (the checks NOT VALID here, validated in 021630)
 alter table app.billing_requests add column if not exists storage_addon_gb integer;
 alter table app.billing_requests add column if not exists storage_addon_agorot bigint;
+alter table app.billing_requests add column if not exists storage_addon_from_gb integer;
 alter table app.billing_requests drop constraint if exists billing_requests_storage_addon_shape;
 alter table app.billing_requests add constraint billing_requests_storage_addon_shape check (
-  (storage_addon_gb is null and storage_addon_agorot is null)
+  (storage_addon_gb is null and storage_addon_agorot is null and storage_addon_from_gb is null)
   or (purpose = 'renewal' and storage_addon_gb between 1 and 10000 and storage_addon_agorot >= 0
-      and storage_addon_agorot <= net_agorot)) not valid;
+      and storage_addon_agorot <= net_agorot and storage_addon_from_gb is null)
+  or (purpose = 'storage_addon' and storage_addon_gb between 1 and 10000 and storage_addon_agorot = net_agorot
+      and (storage_addon_from_gb is null or storage_addon_from_gb between 1 and 10000)
+      and storage_addon_gb > coalesce(storage_addon_from_gb, 0))) not valid;
+alter table app.billing_requests drop constraint if exists billing_requests_purpose_check;
+alter table app.billing_requests add constraint billing_requests_purpose_check
+  check (purpose in ('method', 'purchase', 'seats', 'upgrade', 'renewal', 'sms_pack', 'whatsapp_pack', 'ai_pack',
+                     'storage_addon')) not valid;
+alter table app.billing_requests drop constraint if exists billing_requests_charge_shape;
+alter table app.billing_requests add constraint billing_requests_charge_shape check (
+  kind = 'setup' and purpose = 'method' and plan_key is null and total_agorot is null and sms_pack is null
+     and whatsapp_pack_agorot is null and ai_pack_credits is null
+  or kind = 'charge' and purpose not in ('method', 'sms_pack', 'whatsapp_pack', 'ai_pack', 'storage_addon')
+     and plan_key is not null and billing_cycle is not null
+     and seats is not null and period_start is not null and period_end is not null and period_end > period_start
+     and net_agorot is not null and vat_rate_bp is not null and vat_agorot is not null
+     and total_agorot = net_agorot + vat_agorot and sms_pack is null and whatsapp_pack_agorot is null and ai_pack_credits is null
+  or kind = 'charge' and purpose = 'sms_pack' and sms_pack is not null and plan_key is null and billing_cycle is null
+     and seats is null and period_start is null and period_end is null
+     and net_agorot is not null and vat_rate_bp is not null and vat_agorot is not null
+     and total_agorot = net_agorot + vat_agorot and total_agorot > 0 and whatsapp_pack_agorot is null and ai_pack_credits is null
+  or kind = 'charge' and purpose = 'whatsapp_pack' and whatsapp_pack_agorot is not null and sms_pack is null
+     and plan_key is null and billing_cycle is null and seats is null and period_start is null and period_end is null
+     and net_agorot is not null and total_agorot is not null
+     and net_agorot = whatsapp_pack_agorot and vat_rate_bp is not null and vat_agorot is not null
+     and total_agorot = net_agorot + vat_agorot and total_agorot > 0 and ai_pack_credits is null
+  or kind = 'charge' and purpose = 'ai_pack' and ai_pack_credits is not null and sms_pack is null
+     and whatsapp_pack_agorot is null
+     and plan_key is null and billing_cycle is null and seats is null and period_start is null and period_end is null
+     and net_agorot is not null and vat_rate_bp is not null and vat_agorot is not null
+     and total_agorot = net_agorot + vat_agorot and total_agorot > 0
+  or kind = 'charge' and purpose = 'storage_addon' and storage_addon_gb is not null and sms_pack is null
+     and whatsapp_pack_agorot is null and ai_pack_credits is null
+     and plan_key is null and billing_cycle is not null and seats is null
+     and period_start is not null and period_end is not null and period_end > period_start
+     and net_agorot is not null and vat_rate_bp is not null and vat_agorot is not null
+     and total_agorot = net_agorot + vat_agorot and total_agorot > 0) not valid;
 
 -- ----------------------------------------------------------------------------
--- The one reader of limits: storage_gb adds the held add-on
+-- The add-on in force, and the one reader of limits
 -- ----------------------------------------------------------------------------
+-- the add-on's GB in force now (a scheduled smaller size or removal from its day); 0 = none
+create or replace function app.storage_addon_effective_gb(p_org uuid) returns integer
+language sql stable security definer
+set search_path = ''
+as $$
+  select coalesce((
+    select case when a.next_from is not null and app.billing_today(p_org) >= a.next_from then a.next_gb else a.gb end
+      from app.storage_addons a where a.organization_id = p_org), 0)
+$$;
+revoke all on function app.storage_addon_effective_gb(uuid) from public, anon, authenticated, service_role;
+
 create or replace function app.org_limit(p_org uuid, p_key text) returns numeric
 language sql stable security definer
 set search_path = ''
 as $$
   select case
-    when p_key = 'storage_gb' and v.base is not null
-      then v.base + coalesce((select a.gb from app.storage_addons a where a.organization_id = p_org and a.gb is not null), 0)
+    when p_key = 'storage_gb' and v.base is not null then v.base + coalesce(app.storage_addon_effective_gb(p_org), 0)
     else v.base
   end
   from (
@@ -115,24 +203,49 @@ $$;
 revoke all on function app.storage_base_gb(uuid) from public, anon, authenticated, service_role;
 
 -- ----------------------------------------------------------------------------
--- The platform owner's price table
+-- Prices
 -- ----------------------------------------------------------------------------
+-- the price a holder's renewal pays at a moment ((865) ב); null = never priced
+create or replace function app.storage_addon_price_at(p_gb integer, p_at timestamptz) returns bigint
+language sql stable security definer
+set search_path = ''
+as $$
+  select h.price_agorot from app.storage_addon_price_history h
+   where h.gb = p_gb and h.effective_from <= p_at and h.superseded_at is null
+   order by h.effective_from desc, h.created_at desc limit 1
+$$;
+revoke all on function app.storage_addon_price_at(integer, timestamptz) from public, anon, authenticated, service_role;
+
+-- the sizes on sale with their list price, ascending
 create or replace function app.storage_addons_on_sale() returns jsonb
 language sql stable security definer
 set search_path = ''
 as $$
   select coalesce(jsonb_agg(jsonb_build_object('gb', a.gb, 'price_agorot', a.price_agorot) order by a.gb), '[]'::jsonb)
-    from app.storage_addon_prices a where a.price_agorot is not null
+    from app.storage_addon_prices a where a.on_sale
 $$;
 revoke all on function app.storage_addons_on_sale() from public, anon, authenticated, service_role;
 
--- set (or clear, p_price null) one size's monthly price; at most 10 sizes and 5 on sale
+-- the add-on amount of one renewed cycle (a monthly price x 1, or x 12 for annual); 0 without one
+create or replace function app.storage_addon_cycle_net(p_monthly bigint, p_cycle text) returns bigint
+language sql immutable
+set search_path = ''
+as $$
+  select case when p_monthly is null or p_monthly <= 0 then 0
+              when p_cycle = 'annual' then p_monthly * 12 else p_monthly end
+$$;
+revoke all on function app.storage_addon_cycle_net(bigint, text) from public, anon, authenticated, service_role;
+
+-- Set (or take off sale, p_price null) one size's list price; at most 10 sizes and 5 on sale. A rise reaches holders' renewals
+-- 30 days later, with a notice to their owners now; a drop at once.
 create or replace function public.platform_set_storage_addon_price(p_gb integer, p_price bigint) returns void
 language plpgsql volatile security definer
 set search_path = ''
 as $$
 declare
-  v_before bigint;
+  v_row app.storage_addon_prices;
+  v_ref bigint;
+  v_from timestamptz;
 begin
   perform app.require_platform(array[]::text[]);
   if p_gb is null or p_gb < 1 or p_gb > 10000 then
@@ -142,25 +255,52 @@ begin
     raise exception 'add-on price out of range' using errcode = '22023', hint = 'storage_addon:price';
   end if;
   perform pg_advisory_xact_lock(hashtextextended('storage_addon_prices', 0));
-  select a.price_agorot into v_before from app.storage_addon_prices a where a.gb = p_gb;
-  if not found and (select count(*) from app.storage_addon_prices) >= 10 then
+  select * into v_row from app.storage_addon_prices a where a.gb = p_gb;
+  if v_row.gb is null and (select count(*) from app.storage_addon_prices) >= 10 then
     raise exception 'too many add-on sizes' using errcode = 'P0001', hint = 'storage_addon:max';
   end if;
-  if p_price is not null and v_before is null
-     and (select count(*) from app.storage_addon_prices a where a.price_agorot is not null) >= 5 then
+  if p_price is not null and not coalesce(v_row.on_sale, false)
+     and (select count(*) from app.storage_addon_prices a where a.on_sale) >= 5 then
     raise exception 'too many add-ons on sale' using errcode = 'P0001', hint = 'storage_addon:max';
   end if;
-  insert into app.storage_addon_prices as a (gb, price_agorot, updated_by, updated_at)
-  values (p_gb, p_price, auth.uid(), now())
-  on conflict (gb) do update set price_agorot = excluded.price_agorot, updated_by = excluded.updated_by, updated_at = now();
+  insert into app.storage_addon_prices as a (gb, price_agorot, on_sale, updated_by, updated_at)
+  values (p_gb, p_price, p_price is not null, auth.uid(), now())
+  on conflict (gb) do update
+     set price_agorot = coalesce(excluded.price_agorot, a.price_agorot), on_sale = excluded.on_sale,
+         updated_by = excluded.updated_by, updated_at = now();
+  if p_price is not null then
+    v_ref := app.storage_addon_price_at(p_gb, now());
+    -- a change that has not taken effect yet is superseded by this one
+    update app.storage_addon_price_history h set superseded_at = now()
+     where h.gb = p_gb and h.effective_from > now() and h.superseded_at is null;
+    if v_ref is null or p_price < v_ref then
+      insert into app.storage_addon_price_history (gb, price_agorot, effective_from, created_by)
+      values (p_gb, p_price, now(), auth.uid());
+    elsif p_price > v_ref then
+      v_from := now() + interval '30 days';
+      insert into app.storage_addon_price_history (gb, price_agorot, effective_from, created_by)
+      values (p_gb, p_price, v_from, auth.uid());
+      -- (865) ב: the owners of every business holding the size (now or scheduled) are told now, 30 days before
+      insert into public.notifications (organization_id, user_id, type, title, body, entity_type, entity_id)
+      select m.organization_id, m.user_id, 'system', 'מחיר תוספת האחסון משתנה',
+             'המחיר של תוספת האחסון ' || p_gb || ' GB יהיה ' || app.billing_amount_text(p_price)
+             || ' לחודש לפני מע"מ, בכל חידוש של המנוי מ-' || to_char(app.billing_day_of(m.organization_id, v_from), 'DD/MM/YYYY')
+             || '. אפשר להסיר או להחליף את התוספת במסך החבילה.',
+             'subscription', m.organization_id
+        from app.storage_addons a
+        join public.memberships m on m.organization_id = a.organization_id and m.status = 'active' and m.role = 'owner'
+       where a.gb = p_gb or a.next_gb = p_gb;
+    end if;
+  end if;
   perform app.log_platform('storage_addon.price', null, jsonb_build_object(
-    'gb', p_gb, 'price_before', v_before, 'price_after', p_price));
+    'gb', p_gb, 'price_before', v_row.price_agorot, 'price_after', p_price, 'effective_from', v_from));
 end;
 $$;
 revoke all on function public.platform_set_storage_addon_price(integer, bigint) from public, anon;
 grant execute on function public.platform_set_storage_addon_price(integer, bigint) to authenticated;
 
--- staff: every size with its price (null = not on sale) and how many businesses hold each size
+-- staff: every size with its list price, whether on sale, the price holders pay now, a change waiting to take effect and how
+-- many businesses hold it
 create or replace function public.platform_storage_addon_prices() returns jsonb
 language plpgsql stable security definer
 set search_path = ''
@@ -168,9 +308,15 @@ as $$
 begin
   perform app.require_platform(array['finance', 'support', 'readonly']);
   return jsonb_build_object('sizes', coalesce((
-    select jsonb_agg(jsonb_build_object('gb', a.gb, 'price_agorot', a.price_agorot, 'updated_at', a.updated_at,
-                                        'holders', (select count(*) from app.storage_addons h where h.gb = a.gb))
-                     order by a.gb)
+    select jsonb_agg(jsonb_build_object(
+             'gb', a.gb, 'price_agorot', a.price_agorot, 'on_sale', a.on_sale, 'updated_at', a.updated_at,
+             'holder_price_agorot', app.storage_addon_price_at(a.gb, now()),
+             'pending', (select jsonb_build_object('price_agorot', h.price_agorot, 'effective_from', h.effective_from)
+                           from app.storage_addon_price_history h
+                          where h.gb = a.gb and h.effective_from > now() and h.superseded_at is null
+                          order by h.created_at desc limit 1),
+             'holders', (select count(*) from app.storage_addons s where s.gb = a.gb))
+           order by a.gb)
       from app.storage_addon_prices a), '[]'::jsonb));
 end;
 $$;
@@ -180,7 +326,7 @@ grant execute on function public.platform_storage_addon_prices() to authenticate
 -- ----------------------------------------------------------------------------
 -- The owner's choice
 -- ----------------------------------------------------------------------------
--- why a size cannot be chosen now (the hint) or null; removal is judged apart
+-- why a larger size cannot be chosen now (the hint) or null
 create or replace function app.storage_addon_refusal(p_org uuid) returns text
 language plpgsql stable security definer
 set search_path = ''
@@ -198,10 +344,7 @@ begin
   if v_sub.cancel_at_period_end then
     return 'billing:cancel_scheduled';
   end if;
-  -- a paid period runs now (app.billing_plan_change's rule), so a renewal will carry the add-on
-  if not (v_sub.status = 'active' and v_sub.provider is not null and v_sub.current_period_start is not null
-          and v_sub.current_period_end is not null
-          and app.billing_day_of(p_org, v_sub.current_period_end) > app.billing_today(p_org)) then
+  if not app.storage_addon_paid_period(p_org) then
     return 'billing:storage_unpaid';
   end if;
   if app.storage_base_gb(p_org) is null then
@@ -212,18 +355,124 @@ end;
 $$;
 revoke all on function app.storage_addon_refusal(uuid) from public, anon, authenticated, service_role;
 
--- the held add-on's amount for one renewed cycle (monthly price x 1, or x 12 for annual); 0 without an add-on
-create or replace function app.storage_addon_cycle_net(p_monthly bigint, p_cycle text) returns bigint
-language sql immutable
+-- a paid period runs now (app.billing_plan_change's rule)
+create or replace function app.storage_addon_paid_period(p_org uuid) returns boolean
+language sql stable security definer
 set search_path = ''
 as $$
-  select case when p_monthly is null or p_monthly <= 0 then 0
-              when p_cycle = 'annual' then p_monthly * 12 else p_monthly end
+  select coalesce((select s.status = 'active' and s.provider is not null and s.current_period_start is not null
+                          and s.current_period_end is not null
+                          and app.billing_day_of(p_org, s.current_period_end) > app.billing_today(p_org)
+                     from public.subscriptions s where s.organization_id = p_org), false)
 $$;
-revoke all on function app.storage_addon_cycle_net(bigint, text) from public, anon, authenticated, service_role;
+revoke all on function app.storage_addon_paid_period(uuid) from public, anon, authenticated, service_role;
 
--- owners and admins: the sizes on sale (empty = hidden), the held add-on, the plan's storage, the bytes in use, the next
--- renewal and what the add-on adds to it, and whether the reader may change it now (the refusal's hint, or null)
+-- What choosing p_gb does now and costs (nothing written): {action: add|upgrade|schedule|unschedule|unchanged|apply, gb,
+-- from_gb, net_agorot, vat_rate_bp, vat_agorot, total_agorot, period_start, period_end, total_days, days_left, cycle} or
+-- {refused}. add|upgrade are charged (a zero total takes effect at once); schedule waits for the period's end; apply = a
+-- smaller size or none with no paid period running (at once).
+create or replace function app.storage_addon_change(p_org uuid, p_gb integer) returns jsonb
+language plpgsql stable security definer
+set search_path = ''
+as $$
+declare
+  v_add app.storage_addons;
+  v_sub public.subscriptions;
+  v_held integer;
+  v_target integer := coalesce(p_gb, 0);
+  v_new bigint;
+  v_old bigint;
+  v_refusal text;
+  v_rate integer;
+  v_start date;
+  v_end date;
+  v_today date := app.billing_today(p_org);
+  v_net bigint;
+  v_cycle text;
+begin
+  if v_target < 0 or v_target > 10000 then
+    return jsonb_build_object('refused', 'billing:storage_addon');
+  end if;
+  select * into v_add from app.storage_addons a where a.organization_id = p_org;
+  select * into v_sub from public.subscriptions s where s.organization_id = p_org;
+  v_held := coalesce(v_add.gb, 0);
+  -- a scheduled change whose day came acts as the size in force until the renewal folds it
+  if v_add.next_from is not null and v_today >= v_add.next_from then
+    v_held := v_add.next_gb;
+  end if;
+  if v_target < v_held then
+    return jsonb_build_object('gb', nullif(v_target, 0), 'from_gb', nullif(v_held, 0),
+      'action', case when app.storage_addon_paid_period(p_org) then 'schedule' else 'apply' end,
+      'starts_on', case when app.storage_addon_paid_period(p_org) then app.billing_day_of(p_org, v_sub.current_period_end) end,
+      'net_agorot', 0, 'vat_agorot', 0, 'total_agorot', 0);
+  end if;
+  if v_target = v_held then
+    return jsonb_build_object('gb', nullif(v_target, 0), 'from_gb', nullif(v_held, 0),
+      'action', case when v_add.next_from is not null and v_today < v_add.next_from then 'unschedule' else 'unchanged' end,
+      'net_agorot', 0, 'vat_agorot', 0, 'total_agorot', 0)
+      || case when v_add.next_from is not null and v_today < v_add.next_from and app.storage_addon_refusal(p_org) is not null
+              then jsonb_build_object('refused', app.storage_addon_refusal(p_org)) else '{}'::jsonb end;
+  end if;
+  -- a larger size: charged at once for the days left of the paid period
+  v_refusal := app.storage_addon_refusal(p_org);
+  if v_refusal is not null then
+    return jsonb_build_object('refused', v_refusal);
+  end if;
+  select a.price_agorot into v_new from app.storage_addon_prices a where a.gb = v_target and a.on_sale;
+  if v_new is null then
+    return jsonb_build_object('refused', 'billing:storage_addon');
+  end if;
+  v_old := case when v_held > 0 then coalesce((select a.price_agorot from app.storage_addon_prices a where a.gb = v_held), 0) else 0 end;
+  begin
+    v_rate := app.vat_rate_at(v_today);
+  exception when others then
+    v_rate := null;
+  end;
+  if v_rate is null then
+    return jsonb_build_object('refused', 'billing:vat');
+  end if;
+  v_cycle := v_sub.billing_cycle::text;
+  v_start := app.billing_day_of(p_org, v_sub.current_period_start);
+  v_end := app.billing_day_of(p_org, v_sub.current_period_end);
+  v_net := app.billing_prorate(app.storage_addon_cycle_net(greatest(v_new - v_old, 0), v_cycle), v_end - v_start, v_end - v_today);
+  return jsonb_build_object('action', case when v_held = 0 then 'add' else 'upgrade' end, 'gb', v_target,
+    'from_gb', nullif(v_held, 0), 'price_agorot', v_new, 'cycle', v_cycle,
+    'period_start', v_today, 'period_end', v_end, 'total_days', v_end - v_start, 'days_left', v_end - v_today,
+    'net_agorot', v_net, 'vat_rate_bp', v_rate, 'vat_agorot', app.billing_vat(v_net, v_rate),
+    'total_agorot', v_net + app.billing_vat(v_net, v_rate));
+end;
+$$;
+revoke all on function app.storage_addon_change(uuid, integer) from public, anon, authenticated, service_role;
+
+-- owners and admins: what choosing a size does and costs (nothing written)
+create or replace function public.billing_storage_addon_quote(p_org uuid, p_gb integer) returns jsonb
+language plpgsql stable security definer
+set search_path = ''
+as $$
+begin
+  if auth.uid() is null or p_org is null or coalesce(app.membership_role(p_org)::text, '') not in ('owner', 'admin') then
+    return jsonb_build_object('allowed', false);
+  end if;
+  return jsonb_build_object('allowed', true) || app.storage_addon_change(p_org, p_gb);
+end;
+$$;
+revoke all on function public.billing_storage_addon_quote(uuid, integer) from public, anon;
+grant execute on function public.billing_storage_addon_quote(uuid, integer) to authenticated;
+
+-- the size a renewal of the period starting p_start bills (the scheduled one when its day came); 0 = none
+create or replace function app.storage_addon_renewal_gb(p_org uuid, p_start date) returns integer
+language sql stable security definer
+set search_path = ''
+as $$
+  select coalesce((
+    select case when a.next_from is not null and a.next_from <= p_start then a.next_gb else a.gb end
+      from app.storage_addons a where a.organization_id = p_org), 0)
+$$;
+revoke all on function app.storage_addon_renewal_gb(uuid, date) from public, anon, authenticated, service_role;
+
+-- owners and admins: the sizes on sale (empty = hidden), the add-on in force and any scheduled change, the plan's storage,
+-- the bytes in use, the next renewal and what the add-on adds to it, a price change waiting to reach it, an open charge for a
+-- larger size, and the refusal for a larger size (or null)
 create or replace function public.billing_storage_addons(p_org uuid) returns jsonb
 language plpgsql stable security definer
 set search_path = ''
@@ -233,29 +482,52 @@ declare
   v_acc app.billing_accounts;
   v_add app.storage_addons;
   v_cycle text;
+  v_renews date;
+  v_size integer;
+  v_price bigint;
+  v_pending jsonb;
 begin
   if auth.uid() is null or p_org is null or coalesce(app.membership_role(p_org)::text, '') not in ('owner', 'admin') then
     return jsonb_build_object('allowed', false);
   end if;
   select * into v_sub from public.subscriptions s where s.organization_id = p_org;
   select * into v_acc from app.billing_accounts a where a.organization_id = p_org;
-  select * into v_add from app.storage_addons a where a.organization_id = p_org and a.gb is not null;
+  select * into v_add from app.storage_addons a where a.organization_id = p_org;
   v_cycle := coalesce(v_acc.next_cycle, v_sub.billing_cycle::text);
+  v_renews := case when v_sub.current_period_end is not null and v_sub.provider is not null and not v_sub.cancel_at_period_end
+                   then app.billing_day_of(p_org, v_sub.current_period_end) end;
+  v_size := case when v_renews is not null then app.storage_addon_renewal_gb(p_org, v_renews) else 0 end;
+  -- review: nothing is added to a renewal while the plan has no storage cap
+  v_price := case when v_size > 0 and app.storage_base_gb(p_org) is not null
+                  then app.storage_addon_price_at(v_size, app.billing_day_start(p_org, v_renews)) end;
+  if v_size > 0 then
+    select jsonb_build_object('gb', h.gb, 'price_agorot', h.price_agorot,
+                              'effective_on', app.billing_day_of(p_org, h.effective_from))
+      into v_pending
+      from app.storage_addon_price_history h
+     where h.gb = v_size and h.effective_from > now() and h.superseded_at is null
+     order by h.created_at desc limit 1;
+  end if;
   return jsonb_build_object(
     'allowed', true,
     'owner', app.membership_role(p_org) = 'owner',
     'sizes', app.storage_addons_on_sale(),
-    'addon', case when v_add.gb is not null then
-      jsonb_build_object('gb', v_add.gb, 'monthly_agorot', v_add.monthly_agorot, 'set_at', v_add.set_at) end,
+    'addon', case when app.storage_addon_effective_gb(p_org) > 0 or v_add.next_gb is not null then jsonb_build_object(
+      'gb', nullif(app.storage_addon_effective_gb(p_org), 0),
+      'next_gb', case when v_add.next_from is not null and app.billing_today(p_org) < v_add.next_from then v_add.next_gb end,
+      'next_from', case when v_add.next_from is not null and app.billing_today(p_org) < v_add.next_from then v_add.next_from end,
+      'monthly_agorot', app.storage_addon_price_at(nullif(app.storage_addon_effective_gb(p_org), 0), now())) end,
     'plan_gb', app.storage_base_gb(p_org),
     'limit_gb', app.org_limit(p_org, 'storage_gb'),
     'used_bytes', app.files_storage_used(p_org, null),
-    'renews_on', case when v_sub.current_period_end is not null and v_sub.provider is not null and not v_sub.cancel_at_period_end
-                      then app.billing_day_of(p_org, v_sub.current_period_end) end,
+    'renews_on', v_renews,
     'renewal_cycle', v_cycle,
-    -- review: 0 while the plan has no storage cap (the renewal adds nothing then, app.queue_billing_renewals)
-    'renewal_addon_net', case when app.storage_base_gb(p_org) is null then 0
-                              else app.storage_addon_cycle_net(v_add.monthly_agorot, v_cycle) end,
+    'renewal_gb', nullif(v_size, 0),
+    'renewal_addon_net', case when v_price is null then 0 else app.storage_addon_cycle_net(v_price, v_cycle) end,
+    'price_change', v_pending,
+    'pending_gb', (select r.storage_addon_gb from app.billing_requests r
+                    where r.organization_id = p_org and r.purpose = 'storage_addon' and r.status in ('pending', 'unrecorded')
+                    order by r.created_at desc limit 1),
     'refused', app.storage_addon_refusal(p_org),
     'busy', exists (select 1 from app.billing_requests r
                      where r.organization_id = p_org and r.kind = 'charge' and r.status in ('pending', 'unrecorded')));
@@ -264,26 +536,32 @@ $$;
 revoke all on function public.billing_storage_addons(uuid) from public, anon;
 grant execute on function public.billing_storage_addons(uuid) to authenticated;
 
--- The owner chooses a size (p_gb) at the monthly price shown, or removes the add-on (p_gb null; p_shown_monthly ignored).
--- Answers {status: set|removed|unchanged, gb, over_limit}.
-create or replace function public.billing_storage_addon_set(p_org uuid, p_gb integer, p_shown_monthly bigint) returns jsonb
+-- The owner chooses p_gb (null or 0 = none) at the total shown. Answers {status: pending|set|scheduled|unscheduled|removed|
+-- unchanged, request_id?, gb, over_limit?} or the earlier answer of the same key.
+create or replace function public.billing_storage_addon_set(p_org uuid, p_key uuid, p_gb integer, p_shown_total bigint)
+returns jsonb
 language plpgsql volatile security definer
 set search_path = ''
 as $$
 declare
-  v_add app.storage_addons;
-  v_price bigint;
-  v_refusal text;
+  v_old app.billing_requests;
+  v_change jsonb;
   v_acc app.billing_accounts;
+  v_add app.storage_addons;
+  v_req app.billing_requests;
+  v_job uuid;
   v_limit numeric;
+  v_action text;
+  v_gb integer := nullif(p_gb, 0);
 begin
   if auth.uid() is null or p_org is null or app.membership_role(p_org) is distinct from 'owner' then
     raise exception 'only the business''s owner manages its billing' using errcode = '42501', hint = 'billing:owner';
   end if;
-  if p_gb is not null then
-    perform app.billing_owner_check(p_org);
-  elsif not exists (select 1 from public.organizations o where o.id = p_org and o.deleted_at is null) then
+  if not exists (select 1 from public.organizations o where o.id = p_org and o.deleted_at is null) then
     raise exception 'this business cannot be billed now' using errcode = 'P0001', hint = 'billing:closed';
+  end if;
+  if p_key is null then
+    raise exception 'a request key is required' using errcode = '22023';
   end if;
   -- one lock order everywhere (public.billing_ai_pack_begin's): an open charge request first, then the subscription
   begin
@@ -294,6 +572,10 @@ begin
   exception when deadlock_detected then
     raise exception 'another charge is still open' using errcode = 'P0001', hint = 'billing:busy';
   end;
+  select * into v_old from app.billing_requests r where r.organization_id = p_org and r.idempotency_key = p_key;
+  if v_old.id is not null then
+    return jsonb_build_object('status', v_old.status, 'request_id', v_old.id, 'gb', v_old.storage_addon_gb);
+  end if;
   if exists (select 1 from app.billing_requests r
               where r.organization_id = p_org and r.kind = 'charge' and r.status in ('pending', 'unrecorded')) then
     raise exception 'another charge is still open' using errcode = 'P0001', hint = 'billing:busy';
@@ -301,54 +583,91 @@ begin
   insert into app.storage_addons (organization_id) values (p_org) on conflict (organization_id) do nothing;
   select * into v_add from app.storage_addons a where a.organization_id = p_org for update;
 
-  if p_gb is null then
-    if v_add.gb is null then
-      return jsonb_build_object('status', 'unchanged', 'gb', null, 'over_limit', false);
-    end if;
-    update app.storage_addons a set gb = null, monthly_agorot = null, set_at = now(), set_by = auth.uid(), updated_at = now()
-     where a.organization_id = p_org;
-  else
-    v_refusal := app.storage_addon_refusal(p_org);
-    case v_refusal
-      when 'billing:cancel_scheduled' then
-        raise exception 'a cancel is scheduled' using errcode = 'P0001', hint = 'billing:cancel_scheduled';
-      when 'billing:storage_unpaid' then
-        raise exception 'no paid period runs now' using errcode = 'P0001', hint = 'billing:storage_unpaid';
-      when 'billing:storage_unlimited' then
-        raise exception 'the plan has no storage cap' using errcode = 'P0001', hint = 'billing:storage_unlimited';
-      else
-        if v_refusal is not null then
-          raise exception 'this business cannot be billed now' using errcode = 'P0001', hint = 'billing:closed';
-        end if;
-    end case;
-    select a.price_agorot into v_price from app.storage_addon_prices a where a.gb = p_gb and a.price_agorot is not null;
-    if v_price is null then
+  v_change := app.storage_addon_change(p_org, v_gb);
+  v_action := v_change ->> 'action';
+  if v_action in ('add', 'upgrade', 'unschedule') then
+    perform app.billing_owner_check(p_org);
+  end if;
+  case v_change ->> 'refused'
+    when 'billing:cancel_scheduled' then
+      raise exception 'a cancel is scheduled' using errcode = 'P0001', hint = 'billing:cancel_scheduled';
+    when 'billing:storage_unpaid' then
+      raise exception 'no paid period runs now' using errcode = 'P0001', hint = 'billing:storage_unpaid';
+    when 'billing:storage_unlimited' then
+      raise exception 'the plan has no storage cap' using errcode = 'P0001', hint = 'billing:storage_unlimited';
+    when 'billing:storage_addon' then
       raise exception 'this add-on is not sold' using errcode = 'P0001', hint = 'billing:storage_addon';
-    end if;
-    if p_shown_monthly is null or p_shown_monthly <> v_price then
+    when 'billing:vat' then
+      raise exception 'the add-on cannot be bought now' using errcode = 'P0001', hint = 'billing:vat';
+    else
+      if v_change ? 'refused' then
+        raise exception 'this business cannot be billed now' using errcode = 'P0001', hint = 'billing:closed';
+      end if;
+  end case;
+
+  if v_action in ('add', 'upgrade') then
+    if p_shown_total is null or (v_change ->> 'total_agorot')::bigint <> p_shown_total then
       raise exception 'the price changed since it was shown' using errcode = 'P0001', hint = 'billing:price_changed';
     end if;
-    select * into v_acc from app.billing_accounts a where a.organization_id = p_org;
+    select * into v_acc from app.billing_accounts a where a.organization_id = p_org for update;
     if v_acc.token_ciphertext is null or not app.billing_provider_usable(v_acc.provider) then
       raise exception 'add a payment method first' using errcode = 'P0001', hint = 'billing:no_method';
     end if;
-    if v_add.gb = p_gb and v_add.monthly_agorot = v_price then
-      return jsonb_build_object('status', 'unchanged', 'gb', p_gb, 'over_limit', false);
+    if (v_change ->> 'total_agorot')::bigint = 0 then
+      update app.storage_addons a set gb = v_gb, next_gb = null, next_from = null, set_at = now(), set_by = auth.uid(),
+                                      updated_at = now()
+       where a.organization_id = p_org;
+      v_action := 'set';
+    else
+      begin
+        insert into app.billing_requests
+          (organization_id, kind, purpose, idempotency_key, status, billing_cycle, period_start, period_end, from_period_end,
+           net_agorot, vat_rate_bp, vat_agorot, total_agorot, provider, requested_by,
+           storage_addon_gb, storage_addon_agorot, storage_addon_from_gb)
+        values
+          (p_org, 'charge', 'storage_addon', p_key, 'pending', v_change ->> 'cycle', (v_change ->> 'period_start')::date,
+           (v_change ->> 'period_end')::date, (v_change ->> 'period_end')::date, (v_change ->> 'net_agorot')::bigint,
+           (v_change ->> 'vat_rate_bp')::integer, (v_change ->> 'vat_agorot')::bigint, (v_change ->> 'total_agorot')::bigint,
+           v_acc.provider, auth.uid(), v_gb, (v_change ->> 'net_agorot')::bigint, (v_change ->> 'from_gb')::integer)
+        returning * into v_req;
+      exception when unique_violation then
+        raise exception 'another charge is still open' using errcode = 'P0001', hint = 'billing:busy';
+      end;
+      v_job := app.enqueue_job(p_org, 'billing.charge', jsonb_build_object('request_id', v_req.id));
+      update app.billing_requests r set job_id = v_job where r.id = v_req.id;
+      v_action := 'pending';
     end if;
-    update app.storage_addons a set gb = p_gb, monthly_agorot = v_price, set_at = now(), set_by = auth.uid(), updated_at = now()
+  elsif v_action = 'schedule' then
+    update app.storage_addons a set next_gb = coalesce(v_gb, 0), next_from = (v_change ->> 'starts_on')::date,
+                                    set_at = now(), set_by = auth.uid(), updated_at = now()
      where a.organization_id = p_org;
+    v_action := 'scheduled';
+  elsif v_action = 'apply' then
+    update app.storage_addons a set gb = v_gb, next_gb = null, next_from = null, set_at = now(), set_by = auth.uid(),
+                                    updated_at = now()
+     where a.organization_id = p_org;
+    v_action := case when v_gb is null then 'removed' else 'set' end;
+  elsif v_action = 'unschedule' then
+    update app.storage_addons a set next_gb = null, next_from = null, set_at = now(), set_by = auth.uid(), updated_at = now()
+     where a.organization_id = p_org;
+    v_action := 'unscheduled';
+  else
+    return jsonb_build_object('status', 'unchanged', 'gb', v_gb);
   end if;
 
   insert into public.audit_log (organization_id, actor_id, action, entity_type, entity_id, changes)
   values (p_org, auth.uid(), 'billing_storage_addon', 'subscriptions', p_org,
-          jsonb_build_object('gb_before', v_add.gb, 'gb_after', p_gb, 'monthly_agorot', v_price));
+          jsonb_strip_nulls(jsonb_build_object('status', v_action, 'gb_before', v_change -> 'from_gb', 'gb_after', v_gb,
+                                               'starts_on', v_change -> 'starts_on', 'request_id', v_req.id,
+                                               'total_agorot', v_req.total_agorot)));
   v_limit := app.org_limit(p_org, 'storage_gb');
-  return jsonb_build_object('status', case when p_gb is null then 'removed' else 'set' end, 'gb', p_gb,
+  return jsonb_build_object('status', v_action, 'request_id', v_req.id, 'gb', v_gb,
+    'starts_on', v_change -> 'starts_on',
     'over_limit', v_limit is not null and app.files_storage_used(p_org, null) > v_limit * 1024 * 1024 * 1024);
 end;
 $$;
-revoke all on function public.billing_storage_addon_set(uuid, integer, bigint) from public, anon;
-grant execute on function public.billing_storage_addon_set(uuid, integer, bigint) to authenticated;
+revoke all on function public.billing_storage_addon_set(uuid, uuid, integer, bigint) from public, anon;
+grant execute on function public.billing_storage_addon_set(uuid, uuid, integer, bigint) to authenticated;
 
 -- ----------------------------------------------------------------------------
 -- The billing screen's reads, with the add-on
@@ -373,7 +692,7 @@ begin
   select * into v_acc from app.billing_accounts a where a.organization_id = p_org;
   select * into v_can from app.billing_cancellations c where c.organization_id = p_org and c.ended_at is null;
   -- BIL-13 (021629): the held storage add-on
-  select * into v_add from app.storage_addons a where a.organization_id = p_org and a.gb is not null;
+  select * into v_add from app.storage_addons a where a.organization_id = p_org;
   v_today := app.billing_today(p_org);
   v_end := case when v_sub.current_period_end is not null then app.billing_day_of(p_org, v_sub.current_period_end) end;
   v_state := case when v_can.closed_at is not null then 'closed'
@@ -406,10 +725,15 @@ begin
                          'set_at', v_acc.token_set_at) end,
     'next', case when v_acc.next_plan_key is not null or v_acc.next_seats is not null or v_acc.next_cycle is not null then
       jsonb_build_object('plan_key', v_acc.next_plan_key, 'seats', v_acc.next_seats, 'billing_cycle', v_acc.next_cycle) end,
-    'storage_addon', case when v_add.gb is not null then
-      jsonb_build_object('gb', v_add.gb, 'monthly_agorot', v_add.monthly_agorot,
-                         'renewal_net', case when app.storage_base_gb(p_org) is null then 0
-                                             else app.storage_addon_cycle_net(v_add.monthly_agorot,
+    -- BIL-13 (021629): the add-on in force, a scheduled change, and what the next renewal adds (0 on an uncapped plan)
+    'storage_addon', case when app.storage_addon_effective_gb(p_org) > 0 or v_add.next_gb is not null then
+      jsonb_build_object('gb', nullif(app.storage_addon_effective_gb(p_org), 0),
+                         'next_gb', case when v_add.next_from > v_today then v_add.next_gb end,
+                         'next_from', case when v_add.next_from > v_today then v_add.next_from end,
+                         'renewal_net', case when app.storage_base_gb(p_org) is null or v_end is null then 0
+                                             else app.storage_addon_cycle_net(
+                                                    app.storage_addon_price_at(nullif(app.storage_addon_renewal_gb(p_org, v_end), 0),
+                                                                               app.billing_day_start(p_org, v_end)),
                                                     coalesce(v_acc.next_cycle, v_sub.billing_cycle::text)) end) end,
     'requests', coalesce((select jsonb_agg(jsonb_build_object(
         'id', r.id, 'kind', r.kind, 'purpose', r.purpose, 'status', r.status, 'total_agorot', r.total_agorot,
@@ -429,26 +753,30 @@ $$;
 revoke all on function public.billing_summary(uuid) from public, anon;
 grant execute on function public.billing_summary(uuid) to authenticated;
 
+
 -- what a change would do and cost (owners and admins; nothing is written); BIL-13 (021629): 'storage_addon_net' is what the
--- held storage add-on adds to the next period of the quoted cycle (0 without one, or while the plan has no storage cap)
+-- storage add-on adds to the next period of the quoted cycle (0 without one, or while the plan has no storage cap)
 create or replace function public.billing_quote(p_org uuid, p_plan text, p_cycle text, p_seats integer) returns jsonb
 language plpgsql stable security definer
 set search_path = ''
 as $$
+declare
+  v_end date;
 begin
   if auth.uid() is null or p_org is null or coalesce(app.membership_role(p_org)::text, '') not in ('owner', 'admin') then
     return jsonb_build_object('allowed', false);
   end if;
+  select app.billing_day_of(p_org, s.current_period_end) into v_end from public.subscriptions s where s.organization_id = p_org;
   return jsonb_build_object('allowed', true) || app.billing_plan_change(p_org, p_plan, p_cycle, p_seats)
-         || jsonb_build_object('storage_addon_net', app.storage_addon_cycle_net(
-              (select a.monthly_agorot from app.storage_addons a
-                where a.organization_id = p_org and a.gb is not null and app.storage_base_gb(p_org) is not null), p_cycle));
+         || jsonb_build_object('storage_addon_net', case when app.storage_base_gb(p_org) is null or v_end is null then 0
+              else app.storage_addon_cycle_net(app.storage_addon_price_at(nullif(app.storage_addon_renewal_gb(p_org, v_end), 0),
+                                                                          app.billing_day_start(p_org, v_end)), p_cycle) end);
 end;
 $$;
 revoke all on function public.billing_quote(uuid, text, text, integer) from public, anon;
 grant execute on function public.billing_quote(uuid, text, text, integer) to authenticated;
 
--- the invoice line (021627's body plus the add-on on a renewal)
+-- the invoice line (021627's body plus the storage add-on lines)
 create or replace function app.billing_description(p_req app.billing_requests) returns text
 language sql stable security definer
 set search_path = ''
@@ -460,6 +788,10 @@ as $$
       'טעינת ארנק הודעות WhatsApp של Mexuz, ' || app.billing_amount_text(p_req.whatsapp_pack_agorot)
     when p_req.purpose = 'ai_pack' then
       'חבילת קרדיטי AI של Mexuz, ' || p_req.ai_pack_credits || ' קרדיטים'
+    when p_req.purpose = 'storage_addon' then
+      'תוספת אחסון של Mexuz, ' || p_req.storage_addon_gb || ' GB'
+      || case when p_req.storage_addon_from_gb is not null then ' (במקום ' || p_req.storage_addon_from_gb || ' GB)' else '' end
+      || ', חלק יחסי, ' || to_char(p_req.period_start, 'DD/MM/YYYY') || '-' || to_char(p_req.period_end - 1, 'DD/MM/YYYY')
     else
     case p_req.purpose when 'seats' then 'מושבים נוספים, ' when 'upgrade' then 'שדרוג חבילה, ' else '' end
     || 'מנוי Mexuz, חבילה ' || coalesce((select p.name_he from public.plans p where p.key = p_req.plan_key), p_req.plan_key)
@@ -560,14 +892,20 @@ begin
       v_rate := null;
     end;
     continue when v_net is null or v_rate is null;
-    -- BIL-13 (021629): the held storage add-on joins the renewal, its monthly price times the cycle's months. The subscription
+    -- BIL-13 (021629): the add-on in force in the renewed period (the scheduled size when its day came) joins the renewal at
+    -- the price holders pay now ((865) ב) times the cycle's months, never while the plan has no storage cap. The subscription
     -- row is taken FOR SHARE first: public.billing_storage_addon_set takes it FOR UPDATE, so an owner's change either lands
     -- before this read or waits and then sees this request open (billing:busy)
     perform 1 from public.subscriptions s where s.organization_id = v_row.organization_id for share;
-    -- review: never billed while the plan has no storage cap (the add-on then has no effect)
-    select a.gb, app.storage_addon_cycle_net(a.monthly_agorot, v_cycle) into v_addon_gb, v_addon_net
-      from app.storage_addons a where a.organization_id = v_row.organization_id and a.gb is not null
-       and app.storage_base_gb(v_row.organization_id) is not null;
+    v_addon_gb := nullif(app.storage_addon_renewal_gb(v_row.organization_id, v_row.start), 0);
+    if v_addon_gb is not null and app.storage_base_gb(v_row.organization_id) is not null then
+      v_addon_net := app.storage_addon_cycle_net(app.storage_addon_price_at(v_addon_gb, now()), v_cycle);
+      if v_addon_net = 0 then
+        v_addon_gb := null;
+      end if;
+    else
+      v_addon_gb := null;
+    end if;
     if v_addon_gb is null then
       v_addon_net := null;
     else
@@ -604,3 +942,375 @@ begin
 end;
 $$;
 revoke all on function app.queue_billing_renewals(integer) from public, anon, authenticated, service_role;
+
+
+-- ----------------------------------------------------------------------------
+-- The billing functions, redefined from 021627 with only the storage add-on lines
+-- ----------------------------------------------------------------------------
+create or replace function app.billing_apply_paid(p_req app.billing_requests) returns uuid
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_number integer;
+  v_invoice uuid;
+  v_name text;
+  v_tax text;
+  v_balance integer;
+  v_wa_balance numeric;
+  v_ai_balance integer;
+begin
+  perform 1 from public.subscriptions s where s.organization_id = p_req.organization_id for update;
+  if p_req.purpose in ('purchase', 'renewal') then
+    update public.subscriptions s
+       set plan_key = p_req.plan_key, billing_cycle = p_req.billing_cycle::public.billing_cycle, seats = p_req.seats,
+           status = 'active', cancel_at_period_end = false, provider = p_req.provider,
+           current_period_start = app.billing_day_start(p_req.organization_id, p_req.period_start),
+           current_period_end = app.billing_day_start(p_req.organization_id, p_req.period_end), updated_at = now()
+     where s.organization_id = p_req.organization_id;
+    insert into app.billing_accounts (organization_id, anchor_day)
+    values (p_req.organization_id, extract(day from p_req.period_start)::smallint)
+    on conflict (organization_id) do nothing;
+    update app.billing_accounts a
+       set next_plan_key = null, next_seats = null, next_cycle = null, next_set_at = null, next_set_by = null,
+           anchor_day = case when p_req.purpose = 'purchase' then extract(day from p_req.period_start)::smallint else a.anchor_day end,
+           updated_at = now()
+     where a.organization_id = p_req.organization_id;
+    if p_req.purpose = 'purchase' then
+      update public.organizations o set status = 'active' where o.id = p_req.organization_id and o.status = 'trial';
+    end if;
+    -- BIL-13 storage add-ons (021629): a smaller size or a removal scheduled for this period's start takes its place
+    if p_req.purpose = 'renewal' then
+      update app.storage_addons a set gb = nullif(a.next_gb, 0), next_gb = null, next_from = null, updated_at = now()
+       where a.organization_id = p_req.organization_id and a.next_from is not null and a.next_from <= p_req.period_start;
+    end if;
+  elsif p_req.purpose = 'seats' then
+    update public.subscriptions s set seats = p_req.seats, updated_at = now() where s.organization_id = p_req.organization_id;
+  elsif p_req.purpose = 'upgrade' then
+    update public.subscriptions s set plan_key = p_req.plan_key, seats = p_req.seats, updated_at = now()
+     where s.organization_id = p_req.organization_id;
+    update app.billing_accounts a
+       set next_plan_key = null, next_seats = null, next_set_at = null, next_set_by = null, updated_at = now()
+     where a.organization_id = p_req.organization_id;
+  elsif p_req.purpose = 'sms_pack' then
+    -- SMS-04 / BIL-13 (owner (510) א): the pack's segments, once per request, through SMS-06's one balance writer
+    insert into app.billing_sms_grants (request_id, organization_id, pack)
+    values (p_req.id, p_req.organization_id, p_req.sms_pack)
+    on conflict (request_id) do nothing;
+    if found then
+      v_balance := app.sms_balance_move(p_req.organization_id, 'purchase', p_req.sms_pack, null, p_req.sms_pack,
+                                        p_req.requested_by, null);
+      update app.billing_sms_grants g set balance_after = v_balance where g.request_id = p_req.id;
+      perform app.log_platform('sms.purchase', p_req.organization_id,
+        jsonb_build_object('pack', p_req.sms_pack, 'balance_after', v_balance, 'request_id', p_req.id));
+    end if;
+  elsif p_req.purpose = 'whatsapp_pack' then
+    -- WA-06 (021492, owner (751) א): the pack's amount, once per request, through the wallet's one balance writer
+    insert into app.billing_whatsapp_grants (request_id, organization_id, amount_agorot)
+    values (p_req.id, p_req.organization_id, p_req.whatsapp_pack_agorot)
+    on conflict (request_id) do nothing;
+    if found then
+      v_wa_balance := app.whatsapp_balance_move(p_req.organization_id, 'purchase', p_req.whatsapp_pack_agorot, null, null,
+                                                p_req.requested_by, null);
+      update app.billing_whatsapp_grants g set balance_after = v_wa_balance where g.request_id = p_req.id;
+      perform app.log_platform('whatsapp.purchase', p_req.organization_id,
+        jsonb_build_object('amount_agorot', p_req.whatsapp_pack_agorot, 'balance_after', v_wa_balance, 'request_id', p_req.id));
+    end if;
+  elsif p_req.purpose = 'storage_addon' then
+    -- BIL-13 storage add-ons (021629): the paid size takes effect, once per request; a scheduled smaller size is dropped
+    insert into app.billing_storage_grants (request_id, organization_id, gb)
+    values (p_req.id, p_req.organization_id, p_req.storage_addon_gb)
+    on conflict (request_id) do nothing;
+    if found then
+      insert into app.storage_addons (organization_id) values (p_req.organization_id) on conflict (organization_id) do nothing;
+      update app.storage_addons a set gb = p_req.storage_addon_gb, next_gb = null, next_from = null, set_at = now(),
+                                      set_by = p_req.requested_by, updated_at = now()
+       where a.organization_id = p_req.organization_id;
+      perform app.log_platform('storage_addon.purchase', p_req.organization_id,
+        jsonb_build_object('gb', p_req.storage_addon_gb, 'from_gb', p_req.storage_addon_from_gb, 'request_id', p_req.id));
+    end if;
+  elsif p_req.purpose = 'ai_pack' then
+    -- BIL-13 (021627, owner (822) א): the pack's credits, once per request, through the AI balance's one writer
+    insert into app.billing_ai_grants (request_id, organization_id, credits)
+    values (p_req.id, p_req.organization_id, p_req.ai_pack_credits)
+    on conflict (request_id) do nothing;
+    if found then
+      v_ai_balance := app.ai_credit_move(p_req.organization_id, 'purchase', p_req.ai_pack_credits, null, p_req.requested_by, null);
+      update app.billing_ai_grants g set balance_after = v_ai_balance where g.request_id = p_req.id;
+      perform app.log_platform('ai.purchase', p_req.organization_id,
+        jsonb_build_object('credits', p_req.ai_pack_credits, 'balance_after', v_ai_balance, 'request_id', p_req.id));
+    end if;
+  end if;
+
+  -- delta review LOW12: a charge opens a business closed because of payment; a zero total does so only for a plan whose two
+  -- prices are 0 (a free plan), never a zero-cost seat change or a prorated zero on a paid plan. SMS-04: an SMS pack never
+  -- opens a business (only a subscription payment does); nor does a WhatsApp wallet pack (WA-06), nor an AI pack (BIL-13)
+  -- nor a storage add-on (021629)
+  if p_req.purpose not in ('sms_pack', 'whatsapp_pack', 'ai_pack', 'storage_addon')
+     and (coalesce(p_req.total_agorot, 0) > 0
+          or exists (select 1 from public.plans p
+                      where p.key = p_req.plan_key and p.price_monthly_agorot = 0 and p.price_annual_agorot = 0)) then
+    perform app.billing_reopen(p_req.organization_id);
+  end if;
+
+  if p_req.total_agorot is null or p_req.total_agorot = 0 then
+    return null;
+  end if;
+  -- a request has one invoice; a second apply never takes a number (gap-free)
+  select i.id into v_invoice from app.billing_invoices i where i.request_id = p_req.id;
+  if v_invoice is not null then
+    return v_invoice;
+  end if;
+  update app.billing_invoice_counter c set last_number = c.last_number + 1 where c.id returning c.last_number into v_number;
+  select coalesce(nullif(btrim(ds.legal_name), ''), o.name), ds.tax_id into v_name, v_tax
+    from public.organizations o
+    left join public.org_document_settings ds on ds.organization_id = o.id
+   where o.id = p_req.organization_id;
+  insert into app.billing_invoices
+    (organization_id, request_id, number, issued_on, business_name, business_tax_id, description,
+     net_agorot, vat_rate_bp, vat_agorot, total_agorot, provider)
+  values
+    (p_req.organization_id, p_req.id, v_number, app.billing_today(p_req.organization_id), left(coalesce(v_name, 'עסק'), 200),
+     case when v_tax ~ '^[0-9]{5,12}$' then v_tax end, app.billing_description(p_req),
+     p_req.net_agorot, p_req.vat_rate_bp, p_req.vat_agorot, p_req.total_agorot, p_req.provider)
+  returning id into v_invoice;
+  return v_invoice;
+end;
+$$;
+revoke all on function app.billing_apply_paid(app.billing_requests) from public, anon, authenticated, service_role;
+
+
+create or replace function public.billing_claim(p_job uuid, p_lease uuid) returns jsonb
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_req app.billing_requests;
+  v_sub public.subscriptions;
+  v_acc app.billing_accounts;
+  v_attempts integer;
+  v_code text;
+begin
+  v_req := app.billing_job_request(p_job, p_lease);
+  if v_req.id is null then
+    return jsonb_build_object('refused', case when exists (select 1 from app.jobs j where j.id = p_job and j.kind = 'billing.charge'
+                                                              and j.status = 'running' and j.lease_id = p_lease
+                                                              and j.locked_until >= now())
+                                              then 'invalid' else 'stale' end);
+  end if;
+  v_attempts := app.billing_job_attempts(p_job);
+
+  -- owner (461) ב: a setup request is never queued (billing_method_record keeps its answer)
+  if v_req.kind = 'setup' then
+    return jsonb_build_object('refused', 'finished');
+  end if;
+
+  if v_req.status = 'paid' then
+    if exists (select 1 from app.billing_invoices i where i.request_id = v_req.id and i.status = 'pending') then
+      return app.billing_invoice_payload(v_req);
+    end if;
+    return jsonb_build_object('refused', 'finished');
+  end if;
+  if v_req.status <> 'pending' then
+    return jsonb_build_object('refused', 'finished');
+  end if;
+
+  select * into v_sub from public.subscriptions s where s.organization_id = v_req.organization_id;
+  select * into v_acc from app.billing_accounts a where a.organization_id = v_req.organization_id;
+  v_code := case
+    when not app.billing_org_open(v_req.organization_id) or not app.billing_status_ok(v_req.organization_id) then 'billing:closed'
+    when v_acc.token_ciphertext is null then 'billing:no_method'
+    when not app.billing_provider_usable(v_acc.provider) or v_acc.provider is distinct from v_req.provider then 'billing:provider'
+    when v_req.purpose <> 'renewal' and (v_req.requested_by is null
+         or app.membership_role_of(v_req.organization_id, v_req.requested_by) is distinct from 'owner') then 'requester_gone'
+    -- SMS-04 / BIL-13 (021385): a pack is charged only while the business may still buy one
+    when v_req.purpose = 'sms_pack' and app.billing_sms_pack_refusal(v_req.organization_id) is not null then 'billing:closed'
+    -- WA-06 (021492): a WhatsApp wallet pack is charged only while the business may still buy one
+    when v_req.purpose = 'whatsapp_pack' and app.billing_whatsapp_pack_refusal(v_req.organization_id) is not null then 'billing:closed'
+    -- BIL-13 (021627): an AI pack is charged only while the business may still buy one
+    when v_req.purpose = 'ai_pack' and app.billing_ai_pack_refusal(v_req.organization_id) is not null then 'billing:closed'
+    -- BIL-13 storage add-ons (021629): charged only while the business may still choose a larger size, the period and the
+    -- size in force are those the amount was computed from
+    when v_req.purpose = 'storage_addon' and app.storage_addon_refusal(v_req.organization_id) is not null then 'billing:closed'
+    when v_req.purpose = 'storage_addon' and (v_sub.current_period_end is null
+         or app.billing_day_of(v_req.organization_id, v_sub.current_period_end) is distinct from v_req.from_period_end
+         or v_req.from_period_end <= app.billing_today(v_req.organization_id)
+         or nullif(app.storage_addon_effective_gb(v_req.organization_id), 0) is distinct from v_req.storage_addon_from_gb) then 'changed'
+    when v_req.purpose = 'renewal' and (v_sub.status <> 'active' or v_sub.cancel_at_period_end
+         or v_sub.current_period_end is null
+         or app.billing_day_of(v_req.organization_id, v_sub.current_period_end) <> v_req.period_start) then 'changed'
+    when v_req.purpose in ('seats', 'upgrade') and (v_sub.plan_key is distinct from v_req.from_plan_key
+         or v_sub.seats is distinct from v_req.from_seats or v_sub.current_period_end is null
+         or app.billing_day_of(v_req.organization_id, v_sub.current_period_end) is distinct from v_req.from_period_end
+         or v_req.from_period_end <= app.billing_today(v_req.organization_id)) then 'changed'
+    when v_req.purpose = 'purchase' and v_sub.plan_key is distinct from v_req.from_plan_key then 'changed'
+  end;
+  if v_code is not null then
+    -- the first try cannot have reached the provider; a later one may have
+    perform app.billing_charge_end(v_req, case when v_attempts > 1 then 'unrecorded' else 'failed' end, v_code);
+    return jsonb_build_object('refused', v_code);
+  end if;
+  return jsonb_build_object('mode', 'charge', 'request_id', v_req.id, 'provider', v_req.provider,
+                            'token_ciphertext', v_acc.token_ciphertext, 'token_ref', v_acc.token_ref,
+                            'amount_agorot', v_req.total_agorot, 'currency', v_req.currency,
+                            'description', app.billing_description(v_req));
+end;
+$$;
+revoke all on function public.billing_claim(uuid, uuid) from public, anon, authenticated;
+grant execute on function public.billing_claim(uuid, uuid) to service_role;
+
+
+create or replace function app.billing_charge_end(p_req app.billing_requests, p_status text, p_code text) returns void
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+begin
+  update app.billing_requests r set status = p_status, error_code = p_code, finished_at = now() where r.id = p_req.id;
+  if p_status = 'failed' and app.billing_our_code(p_code) then
+    perform app.log_platform('billing.our_failure', p_req.organization_id,
+      jsonb_build_object('request_id', p_req.id, 'purpose', p_req.purpose, 'code', p_code));
+    -- delta review NEW-1 (b), L3, L4: the third calendar day of our failures on one cycle stops its tries and alarms staff,
+    -- once per cycle and resume
+    if p_req.purpose = 'renewal' and app.billing_our_failure_days(p_req.organization_id, p_req.period_start) >= 3
+       and not exists (select 1 from app.platform_log l
+                        where l.organization_id = p_req.organization_id and l.action = 'billing.our_failure_alarm'
+                          and (l.details ->> 'period_start')::date = p_req.period_start
+                          and l.created_at > coalesce((select a.our_failures_resumed_at from app.billing_accounts a
+                                                        where a.organization_id = p_req.organization_id), '-infinity'::timestamptz)) then
+      perform app.log_platform('billing.our_failure_alarm', p_req.organization_id,
+        jsonb_build_object('period_start', p_req.period_start, 'code', p_code));
+    end if;
+    if p_req.purpose = 'sms_pack' then
+      -- SMS-04 (021385): a pack's own words (DRAFT)
+      perform app.billing_notice(p_req.organization_id, 'חבילת ה-SMS לא נרכשה',
+        'בגלל תקלה אצלנו לא ביצענו את החיוב של ' || app.billing_amount_text(p_req.total_agorot) || ' על חבילת SMS. לא חויבתם. נסו שוב מאוחר יותר במסך החבילה.');
+    elsif p_req.purpose = 'storage_addon' then
+      -- BIL-13 storage add-ons (021629): the add-on's own words (DRAFT)
+      perform app.billing_notice(p_req.organization_id, 'תוספת האחסון לא נוספה',
+        'בגלל תקלה אצלנו לא ביצענו את החיוב של ' || app.billing_amount_text(p_req.total_agorot) || ' על תוספת אחסון. לא חויבתם, והמכסה לא השתנתה. נסו שוב מאוחר יותר במסך החבילה.');
+    elsif p_req.purpose = 'ai_pack' then
+      -- BIL-13 (021627): a pack's own words (DRAFT)
+      perform app.billing_notice(p_req.organization_id, 'חבילת קרדיטי ה-AI לא נרכשה',
+        'בגלל תקלה אצלנו לא ביצענו את החיוב של ' || app.billing_amount_text(p_req.total_agorot) || ' על חבילת קרדיטי AI. לא חויבתם. נסו שוב מאוחר יותר במסך החבילה.');
+    elsif p_req.purpose = 'whatsapp_pack' then
+      -- WA-06 (021492): a wallet pack's own words (DRAFT)
+      perform app.billing_notice(p_req.organization_id, 'ארנק ה-WhatsApp לא נטען',
+        'בגלל תקלה אצלנו לא ביצענו את החיוב של ' || app.billing_amount_text(p_req.total_agorot) || ' על טעינת ארנק ה-WhatsApp. לא חויבתם. נסו שוב מאוחר יותר במסך החבילה.');
+    elsif p_req.purpose <> 'renewal' then
+      perform app.billing_notice(p_req.organization_id, 'החיוב של המנוי לא בוצע',
+        'בגלל תקלה אצלנו לא ביצענו את החיוב של ' || app.billing_amount_text(p_req.total_agorot) || '. לא חויבתם. נסו שוב מאוחר יותר במסך החבילה.');
+    end if;
+  elsif p_status = 'failed' and p_req.purpose = 'renewal' then
+    if app.billing_try_counts(p_status, p_code) then
+      perform app.billing_renewal_failed(p_req);
+    end if;
+  elsif p_status = 'failed' and coalesce(p_code, '') in ('changed', 'billing:closed', 'requester_gone') then
+    -- refused before the provider because the subscription, the business or the requester changed: no card failure
+    null;
+  elsif p_status = 'failed' and p_req.purpose = 'storage_addon' then
+    perform app.billing_notice(p_req.organization_id, 'החיוב על תוספת האחסון לא עבר',
+      'החיוב של ' || app.billing_amount_text(p_req.total_agorot) || ' על תוספת אחסון לא עבר, והמכסה לא השתנתה. אפשר לעדכן את אמצעי התשלום ולנסות שוב במסך החבילה.');
+  elsif p_status = 'failed' and p_req.purpose = 'ai_pack' then
+    perform app.billing_notice(p_req.organization_id, 'החיוב על חבילת קרדיטי ה-AI לא עבר',
+      'החיוב של ' || app.billing_amount_text(p_req.total_agorot) || ' על חבילת קרדיטי AI לא עבר, והקרדיטים לא נוספו. אפשר לעדכן את אמצעי התשלום ולנסות שוב במסך החבילה.');
+  elsif p_status = 'failed' and p_req.purpose = 'whatsapp_pack' then
+    perform app.billing_notice(p_req.organization_id, 'החיוב על טעינת ארנק ה-WhatsApp לא עבר',
+      'החיוב של ' || app.billing_amount_text(p_req.total_agorot) || ' על טעינת ארנק ה-WhatsApp לא עבר, והסכום לא נטען. אפשר לעדכן את אמצעי התשלום ולנסות שוב במסך החבילה.');
+  elsif p_status = 'failed' and p_req.purpose = 'sms_pack' then
+    perform app.billing_notice(p_req.organization_id, 'החיוב על חבילת ה-SMS לא עבר',
+      'החיוב של ' || app.billing_amount_text(p_req.total_agorot) || ' על חבילת SMS לא עבר, והחבילה לא נטענה. אפשר לעדכן את אמצעי התשלום ולנסות שוב במסך החבילה.');
+  elsif p_status = 'failed' then
+    perform app.billing_notice(p_req.organization_id, 'החיוב של המנוי לא עבר',
+      'החיוב של ' || app.billing_amount_text(p_req.total_agorot) || ' על המנוי ב-Mexuz לא עבר. אפשר לעדכן את אמצעי התשלום ולנסות שוב במסך החבילה.');
+  elsif p_req.purpose = 'storage_addon' then
+    perform app.billing_notice(p_req.organization_id, 'אנחנו בודקים חיוב של תוספת אחסון',
+      'לא קיבלנו תשובה ברורה מספק הסליקה על החיוב של ' || app.billing_amount_text(p_req.total_agorot) || ' על תוספת אחסון. אנחנו בודקים מולו, והמכסה תשתנה רק כשהחיוב יאושר. לא תחויבו פעמיים.');
+  elsif p_req.purpose = 'ai_pack' then
+    perform app.billing_notice(p_req.organization_id, 'אנחנו בודקים חיוב של חבילת קרדיטי AI',
+      'לא קיבלנו תשובה ברורה מספק הסליקה על החיוב של ' || app.billing_amount_text(p_req.total_agorot) || ' על חבילת קרדיטי AI. אנחנו בודקים מולו. לא תחויבו פעמיים.');
+  elsif p_req.purpose = 'whatsapp_pack' then
+    perform app.billing_notice(p_req.organization_id, 'אנחנו בודקים חיוב של טעינת ארנק WhatsApp',
+      'לא קיבלנו תשובה ברורה מספק הסליקה על החיוב של ' || app.billing_amount_text(p_req.total_agorot) || ' על טעינת ארנק ה-WhatsApp. אנחנו בודקים מולו. לא תחויבו פעמיים.');
+  elsif p_req.purpose = 'sms_pack' then
+    perform app.billing_notice(p_req.organization_id, 'אנחנו בודקים חיוב של חבילת SMS',
+      'לא קיבלנו תשובה ברורה מספק הסליקה על החיוב של ' || app.billing_amount_text(p_req.total_agorot) || ' על חבילת SMS. אנחנו בודקים מולו. לא תחויבו פעמיים.');
+  else
+    perform app.billing_notice(p_req.organization_id, 'אנחנו בודקים חיוב של המנוי',
+      'לא קיבלנו תשובה ברורה מספק הסליקה על החיוב של ' || app.billing_amount_text(p_req.total_agorot) || '. אנחנו בודקים מולו. לא תחויבו פעמיים.');
+  end if;
+end;
+$$;
+revoke all on function app.billing_charge_end(app.billing_requests, text, text) from public, anon, authenticated, service_role;
+
+
+create or replace function public.platform_billing_requests(
+  p_status  text default null,
+  p_purpose text default null,
+  p_org     uuid default null,
+  p_limit   integer default 100
+) returns jsonb
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_limit integer := least(greatest(coalesce(p_limit, 100), 1), 500);
+  v_items jsonb;
+  v_more boolean;
+begin
+  perform app.require_platform(array['finance']);
+  if p_status is not null and p_status not in ('pending', 'page_ready', 'saved', 'paid', 'failed', 'unrecorded', 'released') then
+    raise exception 'unknown status' using errcode = '22023';
+  end if;
+  if p_purpose is not null and p_purpose not in ('method', 'purchase', 'seats', 'upgrade', 'renewal', 'sms_pack', 'whatsapp_pack', 'ai_pack',
+                                                 'storage_addon') then
+    raise exception 'unknown purpose' using errcode = '22023';
+  end if;
+  perform app.log_platform('billing.requests_read', p_org,
+    jsonb_strip_nulls(jsonb_build_object('status', p_status, 'purpose', p_purpose)));
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'id', r.id, 'organization_id', r.organization_id,
+           'business', (select o.name from public.organizations o where o.id = r.organization_id),
+           'kind', r.kind, 'purpose', r.purpose, 'attempt', r.attempt, 'status', r.status,
+           'plan_key', r.plan_key, 'billing_cycle', r.billing_cycle, 'seats', r.seats, 'sms_pack', r.sms_pack,
+           'whatsapp_pack_agorot', r.whatsapp_pack_agorot, 'ai_pack_credits', r.ai_pack_credits,
+           'storage_addon_gb', r.storage_addon_gb,
+           'period_start', r.period_start, 'period_end', r.period_end,
+           'net_agorot', r.net_agorot, 'vat_agorot', r.vat_agorot, 'total_agorot', r.total_agorot,
+           'error_code', r.error_code,
+           'our_side', r.status in ('failed', 'released') and app.billing_our_code(r.error_code),
+           'provider_reported', r.provider_reported,
+           'created_at', r.created_at, 'finished_at', r.finished_at, 'closed_at', r.closed_at,
+           'closed_by_staff', r.closed_by is not null) order by r.created_at desc, r.id), '[]'::jsonb),
+         coalesce(count(*) > v_limit, false)
+    into v_items, v_more
+    from (select q.* from app.billing_requests q
+           where (p_org is null or q.organization_id = p_org)
+             and (p_status is null or q.status = p_status)
+             and (p_purpose is null or q.purpose = p_purpose)
+           order by q.created_at desc, q.id
+           limit v_limit + 1) r;
+  if v_more then
+    v_items := (select coalesce(jsonb_agg(e order by n), '[]'::jsonb)
+                  from jsonb_array_elements(v_items) with ordinality x(e, n) where n <= v_limit);
+  end if;
+
+  return jsonb_build_object(
+    'items', v_items,
+    'more', v_more,
+    'counts', (select jsonb_build_object(
+        'total', count(*),
+        'pending', count(*) filter (where c.status = 'pending'),
+        'page_ready', count(*) filter (where c.status = 'page_ready'),
+        'saved', count(*) filter (where c.status = 'saved'),
+        'paid', count(*) filter (where c.status = 'paid'),
+        'failed', count(*) filter (where c.status = 'failed'),
+        'failed_ours', count(*) filter (where c.status in ('failed', 'released') and app.billing_our_code(c.error_code)),
+        'unrecorded', count(*) filter (where c.status = 'unrecorded'),
+        'released', count(*) filter (where c.status = 'released'))
+      from app.billing_requests c where p_org is null or c.organization_id = p_org));
+end;
+$$;
+revoke all on function public.platform_billing_requests(text, text, uuid, integer) from public, anon;
+grant execute on function public.platform_billing_requests(text, text, uuid, integer) to authenticated;
+
