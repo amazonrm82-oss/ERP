@@ -18,6 +18,12 @@
 --   or is a near-miss spelling of one (app.intake_webhook_fold: NFKC, marks dropped, letters and digits only, so
 --   "cf: key", "label *", fullwidth). A sensitive field or a never-taken type blocks whether active or not; a
 --   switched-off field of an allowed type blocks only when no active field takes the name (its replacement still does).
+--   The fold's letter class follows the database's Unicode ctype (hosted: en_US.UTF-8 with the ICU provider; local:
+--   C.UTF-8); under a plain "C" ctype non-ASCII letters fold to empty, which fails safe (an empty fold is blocked while
+--   any blocked field's label also folds to empty: name only, never a value). A name made only of symbols, which folds
+--   to empty, is likewise listed by name only while a blocked field's label folds to empty (the safe side; that value
+--   is lost). A second, independent line: the field finally chosen is judged again by app.intake_webhook_takes (its
+--   privacy class and type), and a field that fails it lists the name only, whatever the fold said.
 -- * A name no field answers to, or a value the field refuses, never fails the lead: it is listed, with its value, in
 --   the lead's message under "שדות שלא נקלטו:" (20 lines, at most 3,000 characters; the sender's own message is cut
 --   first, so the note keeps its room within 5,000). Technical fields senders add (form id or name, referrer, page
@@ -170,6 +176,20 @@ $$;
 
 revoke all on function app.intake_webhook_fold(text) from public, anon, authenticated, service_role;
 
+-- Whether a value may ever be taken into a lead field of this type and privacy class: never a sensitive field, never a
+-- type a public form never shows (FORM_NEVER_TYPES). Read twice in app.intake_webhook_custom: for the folded block list,
+-- and again on the field finally chosen (review: a second line of defence that holds even when the fold misses).
+create or replace function app.intake_webhook_takes(p_type text, p_privacy text) returns boolean
+language sql immutable
+set search_path = ''
+as $$
+  select coalesce(p_privacy is distinct from 'sensitive'
+                  and p_type not in ('user', 'rich_text', 'duration', 'status', 'record_link', 'file',
+                                     'formula', 'rollup', 'autonumber'), false)
+$$;
+
+revoke all on function app.intake_webhook_takes(text, text) from public, anon, authenticated, service_role;
+
 create or replace function app.intake_webhook_custom(p_org uuid, p_inputs jsonb, out custom jsonb, out note text)
 language plpgsql stable security definer
 set search_path = ''
@@ -208,18 +228,14 @@ begin
   select coalesce(array_agg(f.v) filter (where f.hard), '{}'), coalesce(array_agg(f.v) filter (where not f.hard), '{}'),
          coalesce(bool_or(f.hard and f.label_empty), false), coalesce(bool_or(not f.hard and f.label_empty), false)
     into v_hard, v_soft, v_hard_empty, v_soft_empty
-    from (select (coalesce(d.privacy_class = 'sensitive', false)
-                  or d.field_type in ('user', 'rich_text', 'duration', 'status', 'record_link', 'file',
-                                      'formula', 'rollup', 'autonumber')) as hard,
+    from (select not app.intake_webhook_takes(d.field_type, d.privacy_class) as hard,
                  app.intake_webhook_fold(d.label) = '' as label_empty,
                  x.v
             from public.field_definitions d
            cross join lateral unnest(array[app.intake_webhook_fold(d.key), app.intake_webhook_fold('cf' || d.key),
                                            app.intake_webhook_fold(d.label)]) x(v)
            where d.organization_id = p_org and d.object_type = 'lead'
-             and (d.privacy_class = 'sensitive' or not d.is_active
-                  or d.field_type in ('user', 'rich_text', 'duration', 'status', 'record_link', 'file',
-                                      'formula', 'rollup', 'autonumber'))
+             and (not d.is_active or not app.intake_webhook_takes(d.field_type, d.privacy_class))
              and x.v <> '') f;
 
   for v_entry in select e.key, e.value from jsonb_each(p_inputs) e order by e.key loop
@@ -269,6 +285,19 @@ begin
        where d.organization_id = p_org and d.object_type = 'lead' and d.is_active and lower(btrim(d.label)) = v_lower
        order by d.created_at, d.id
        limit 1;
+    end if;
+
+    -- second line of defence (review): the field chosen is judged again on its own privacy class and type, so a value is
+    -- never taken for, nor listed with, a sensitive field or a never-taken type even when the fold above missed the name
+    -- (a ctype that folds differently, a label whose fold and lower case disagree). The candidates are not filtered by
+    -- this: a filtered-out field would leave the name unmatched, and an unmatched name is listed WITH its value.
+    if v_def.key is not null and not app.intake_webhook_takes(v_def.field_type, v_def.privacy_class) then
+      if cardinality(v_lines) < 20 then
+        v_lines := v_lines || (v_name || ' (שדה שלא נקלט מ-webhook)');
+      else
+        v_more := v_more + 1;
+      end if;
+      continue;
     end if;
 
     -- a switched-off field of an allowed type: the name only, but only when no active field takes the name (review:

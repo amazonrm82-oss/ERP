@@ -54,7 +54,8 @@ describe("webhookCustomInputs", () => {
     const dir = join(process.cwd(), "supabase/migrations");
     const file = readdirSync(dir).filter((f) => f.endsWith("_webhook_custom_fields.sql")).sort().at(-1)!;
     const sql = readFileSync(join(dir, file), "utf8");
-    const match = /d\.field_type in \(([^)]*)\)/.exec(sql);
+    // the one list, in app.intake_webhook_takes (read for the block list and again on the chosen field)
+    const match = /p_type not in \(([^)]*)\)/.exec(sql);
     expect(match).not.toBeNull();
     const listed = [...match![1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).sort();
     expect(listed).toEqual([...FORM_NEVER_TYPES].sort());

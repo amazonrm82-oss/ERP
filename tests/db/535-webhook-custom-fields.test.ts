@@ -217,6 +217,77 @@ describe("webhook custom fields (CAP-13, 819)", () => {
     for (const value of Object.values(values)) expect(Number(await leaks(value)), value).toBe(0);
   });
 
+  // review: a second, independent guard on the field finally chosen. The fold is replaced, inside a transaction that is
+  // rolled back, by one that never matches, so only the chosen-field check stands between the value and the lead.
+  it("the chosen field is judged again on its own: with the fold disabled a sensitive value is still kept nowhere", async () => {
+    const values: Record<string, string> = {
+      "אבחנה": "ערך-שני-1",
+      "cf:greek_secret": "ערך-שני-2",
+      "cf_doc": "ערך-שני-3",
+      "מסמך": "ערך-שני-4",
+    };
+    const rolledBack = new Error("rolled back on purpose");
+    let seen: { custom: Row; note: string; lead: Row; leaks: number[] } | undefined;
+    await asAdmin(async (q) => {
+      await q(`create or replace function app.intake_webhook_fold(p_text text) returns text
+                 language sql volatile set search_path = '' as $f$ select md5(coalesce(p_text, '') || random()::text) $f$`);
+      // the fold is now useless: the names do not reach the block list
+      const hard = (await q<{ n: number }>("select app.intake_webhook_fold('אבחנה') = app.intake_webhook_fold('אבחנה') as n")).rows[0].n;
+      expect(hard).toBe(false);
+      const direct = (await q<{ custom: Row; note: string }>(
+        "select custom, note from app.intake_webhook_custom($1, $2)",
+        [org, JSON.stringify(values)],
+      )).rows[0];
+      const result = (await q<{ r: { status: string; lead_id: string } }>(
+        "select public.intake_submit($1, 'webhook', $2, null, null, false) as r",
+        [webhook.token, JSON.stringify({ full_name: "גל", phone: "050-7000015", custom: values })],
+      )).rows[0].r;
+      expect(result.status).toBe("accepted");
+      const lead = (await q<Row>("select custom_fields, message from public.leads where id = $1", [result.lead_id])).rows[0];
+      const leaks: number[] = [];
+      for (const value of Object.values(values)) {
+        leaks.push(Number((await q<{ n: number }>(
+          `select (select count(*) from public.leads where organization_id = $1 and (message like $2 or custom_fields::text like $2))
+                + (select count(*) from public.activities where organization_id = $1 and (body like $2 or metadata::text like $2))
+                + (select count(*) from public.audit_log where organization_id = $1 and changes::text like $2)
+                + (select count(*) from public.outbox_events where organization_id = $1 and payload::text like $2)
+                + (select count(*) from public.form_submissions where organization_id = $1 and payload::text like $2) as n`,
+          [org, `%${value}%`],
+        )).rows[0].n));
+      }
+      seen = { custom: direct.custom, note: direct.note, lead, leaks };
+      throw rolledBack;
+    }).catch((error) => {
+      if (error !== rolledBack) throw error;
+    });
+    expect(seen).toBeDefined();
+    const { custom, note, lead, leaks } = seen!;
+    expect(custom).toEqual({});
+    expect(lead.custom_fields).toEqual({});
+    for (const name of ["אבחנה", "cf:greek_secret", "cf_doc", "מסמך"]) {
+      expect(note).toContain(`${name} (שדה שלא נקלט מ-webhook)`);
+      expect(lead.message).toContain(`${name} (שדה שלא נקלט מ-webhook)`);
+    }
+    for (const value of Object.values(values)) expect(String(note)).not.toContain(value);
+    // (a switched-off sensitive field is never chosen, so it stays the fold's case alone; tested above)
+    expect(leaks).toEqual([0, 0, 0, 0]);
+  });
+
+  it("app.intake_webhook_takes refuses sensitive fields and every never-taken type, and nothing else", async () => {
+    const never = ["user", "rich_text", "duration", "status", "record_link", "file", "formula", "rollup", "autonumber"];
+    const rows = await asAdmin(async (q) =>
+      (await q<{ t: string; p: string | null; ok: boolean }>(
+        `select t, p, app.intake_webhook_takes(t, p) as ok
+           from unnest(array['text', 'number', 'select', 'multi_select', 'checkbox', 'date', 'datetime', 'currency', 'email',
+                             'phone', 'url', 'address', 'user', 'rich_text', 'duration', 'status', 'record_link', 'file',
+                             'formula', 'rollup', 'autonumber']) t
+          cross join unnest(array[null, 'personal', 'sensitive']) p`,
+      )).rows,
+    );
+    for (const r of rows) expect(r.ok, `${r.t}/${r.p}`).toBe(r.p !== "sensitive" && !never.includes(r.t));
+    expect((await asAdmin(async (q) => (await q<{ ok: boolean }>("select app.intake_webhook_takes(null, null) as ok")).rows[0].ok))).toBe(false);
+  });
+
   it("a switched-off field never stops its active replacement; a switched-off sensitive one still blocks (second delta review)", async () => {
     const result = await submit(webhook.token, { phone: "050-7000013", custom: { "דמי טיפול": "120", fee_old: "5" } });
     const lead = await leadOf(result.lead_id!);
@@ -295,7 +366,8 @@ describe("webhook custom fields (CAP-13, 819)", () => {
         `select r.role, f.fn, has_function_privilege(r.role, f.fn, 'execute') as ok
            from unnest(array['anon', 'authenticated', 'service_role']) r(role)
           cross join unnest(array['app.intake_webhook_custom(uuid, jsonb)', 'app.intake_webhook_value(text, jsonb, jsonb, text)',
-                                  'app.intake_webhook_note_text(text, integer)', 'app.intake_webhook_fold(text)']) f(fn)`,
+                                  'app.intake_webhook_note_text(text, integer)', 'app.intake_webhook_fold(text)',
+                                  'app.intake_webhook_takes(text, text)']) f(fn)`,
       )).rows,
     );
     expect(rows.filter((r) => r.ok)).toEqual([]);
