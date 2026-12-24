@@ -615,6 +615,10 @@ const LIMIT_MESSAGES: Record<string, string> = {
   "api_key:revoked": "המפתח כבר בוטל, וביטול הוא סופי. צרו מפתח חדש אם צריך.",
   // API-04: outgoing webhooks
   "webhooks:max": "אפשר להגדיר עד 20 כתובות webhook בעסק. מחקו כתובת שכבר לא צריך, ואז הוסיפו חדשה.",
+  // GAP-07 (owner (825) א): external ICS calendars
+  "external_calendar:max": "אפשר לחבר עד 3 יומנים חיצוניים. הסירו יומן כדי להוסיף אחר.",
+  "external_calendar:invalid": "פרטי היומן אינם תקינים. בדקו את השם והקישור ונסו שוב.",
+  "external_calendar:closed": "העסק לא מקבל שינויים כרגע, ולכן אי אפשר להוסיף יומן.",
   "webhook:name": "השם צריך להיות באורך 1 עד 60 תווים, בלי תווים נסתרים. תקנו את השם ונסו שוב.",
   "webhook:url": "כתובות של רשת פנימית לא מתקבלות. הזינו כתובת https ציבורית, למשל https://example.com/hooks.",
   "webhook:events": "בחרו לפחות אירוע אחד שיישלח לכתובת.",

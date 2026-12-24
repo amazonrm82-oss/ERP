@@ -586,6 +586,8 @@ const RERUN = [
   // BIL-13: app.ai_usage_expire() and public.ai_usage_summary() last (bought AI credits), then its validation
   migrationFile("_ai_credit_packs.sql"),
   migrationFile("_ai_credit_packs_validate.sql"),
+  // GAP-07: app.job_kinds, app.job_payload_ok (calendar.pull) and app.booking_rep_slots (external busy time) last
+  migrationFile("_external_calendars.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

@@ -66,11 +66,17 @@ export async function meetingConflicts(supabase: Client, orgId: string, { span, 
   }
   const busySpan = widened(span, before ?? 0, after ?? 0);
 
-  const [busyRead, profilesRead, settingsRead] = await Promise.all([
+  const [busyRead, profilesRead, settingsRead, externalRead] = await Promise.all([
     supabase.rpc("meeting_busy", { p_org: orgId, p_users: ids, p_from: busySpan.startsAt, p_to: busySpan.endsAt, p_exclude: excludeId ?? null }),
     supabase.from("profiles").select("id, full_name, email, working_hours, timezone").in("id", ids),
     supabase.from("org_calendar_settings").select("rest_weekdays, holidays_rest, holiday_eves_rest, rest_occasions").eq("organization_id", orgId).maybeSingle(),
+    // GAP-07 (owner (825) א): busy time in the people's external calendars (counted, never named)
+    supabase.rpc("external_calendar_busy", { p_org: orgId, p_users: ids, p_from: busySpan.startsAt, p_to: busySpan.endsAt }),
   ]);
+  // the external calendars only add to the warning: a read that fails is logged and the rest of the check stands
+  if (externalRead.error) {
+    await serverLog("warn", "meetings.external_busy_skipped", { org_id: orgId, code: externalRead.error.code });
+  }
   // advisory: a check that cannot be made must not block the save, but it must show in the logs
   const readError = busyRead.error ?? profilesRead.error ?? settingsRead.error;
   if (readError) {
@@ -96,15 +102,25 @@ export async function meetingConflicts(supabase: Client, orgId: string, { span, 
     span,
     busySpan,
     people,
-    busy: (busyRead.data ?? []).map((r) => ({
-      userId: r.user_id,
-      meetingId: r.meeting_id,
-      title: r.title,
-      startsAt: r.starts_at,
-      endsAt: r.ends_at,
-      busyFrom: r.busy_from,
-      busyTo: r.busy_to,
-    })),
+    busy: [
+      ...(busyRead.data ?? []).map((r) => ({
+        userId: r.user_id,
+        meetingId: r.meeting_id,
+        title: r.title,
+        startsAt: r.starts_at,
+        endsAt: r.ends_at,
+        busyFrom: r.busy_from,
+        busyTo: r.busy_to,
+      })),
+      ...(externalRead.error ? [] : (externalRead.data ?? [])).map((r) => ({
+        userId: r.user_id,
+        meetingId: null,
+        title: null,
+        startsAt: r.starts_at,
+        endsAt: r.ends_at,
+        external: true,
+      })),
+    ],
     excludeId,
     settings,
     timeZone,

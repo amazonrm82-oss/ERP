@@ -77,6 +77,8 @@ export type CalendarEntry = TimedItem & {
   block: boolean;
   // GAP-07: a block's place in its weekly series; null for a single block and for everything else
   blockSeriesIndex: number | null;
+  // GAP-07 (owner (825) א): busy time from an external calendar: shown only, never moved or edited here
+  external?: boolean;
 };
 
 type Props = {
@@ -304,7 +306,7 @@ export function CalendarBoard({ orgId, view, focusDay, days, today, items, timeZ
   }, [dragging, timeZone]);
 
   function startDrag(event: ReactPointerEvent<HTMLButtonElement>, item: CalendarEntry, mode: DragMode, segment?: Segment<CalendarEntry>) {
-    if (!canMove || event.button !== 0) return;
+    if (!canMove || item.external || event.button !== 0) return;
     // a long meeting is moved by its first day
     if (segment && !segment.startsHere) return;
     const originalMinutes = wallMinutes(new Date(item.startsAt), timeZone);
@@ -383,7 +385,7 @@ export function CalendarBoard({ orgId, view, focusDay, days, today, items, timeZ
       className={cn(
         "block w-full min-w-0 overflow-hidden rounded px-1.5 text-start text-caption leading-snug select-none",
         itemClasses(item),
-        canMove && mode && "cursor-grab [-webkit-touch-callout:none]",
+        canMove && mode && !item.external && "cursor-grab [-webkit-touch-callout:none]",
         drag?.active && drag.item.id === item.id && (drag.touch ? "touch-none opacity-70 shadow-lg ring-2 ring-accent" : "opacity-60"),
         extra.className,
       )}
@@ -1020,7 +1022,8 @@ function ItemDetails({
         />
       ) : null}
       {meeting ? <InviteFileLink orgId={orgId} meetingId={meeting.id} title={meeting.title} /> : null}
-      {item.block && canMove && item.endsAt ? (
+      {item.external ? <p className="text-sm text-ink-soft">מיומן חיצוני: אפשר לשנות אותו רק ביומן עצמו.</p> : null}
+      {item.block && canMove && !item.external && item.endsAt ? (
         <BlockEditor
           orgId={orgId}
           blockId={item.id}
@@ -1035,7 +1038,7 @@ function ItemDetails({
           onDone={onBlockChanged}
         />
       ) : null}
-      {canMove ? (
+      {canMove && !item.external ? (
         <form onSubmit={submit} noValidate className="space-y-3 border-t border-line pt-4">
           <h3 className="text-md font-semibold">העברה למועד אחר</h3>
           <div className="grid gap-3 sm:grid-cols-2">

@@ -1389,6 +1389,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // and validates its checks
       "_ai_credit_packs.sql",
       "_ai_credit_packs_validate.sql",
+      // GAP-07: app.job_kinds, app.job_payload_ok and app.booking_rep_slots last
+      "_external_calendars.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();
