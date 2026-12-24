@@ -55,6 +55,8 @@ export type DigestSettingsRow = {
   stopped_by_link_at: string | null;
   // owner (817) ב: the person asked not to get customers' email replies by email in this business (false by default)
   email_reply_forward_off: boolean;
+  // USR-02 (owner (823) ב): the kinds the person gets by email in this business ('lead_new' | 'mention' | 'assigned'); [] = none
+  notify_email_kinds: string[];
   created_at: string;
   updated_at: string;
 };
@@ -4740,8 +4742,8 @@ export type Database = {
       // USR-11 / WAB-03: the person's own daily summary setting; no delete
       digest_settings: Table<
         DigestSettingsRow,
-        { organization_id: string; enabled?: boolean; send_at?: string; email_reply_forward_off?: boolean },
-        { enabled?: boolean; send_at?: string; email_reply_forward_off?: boolean }
+        { organization_id: string; enabled?: boolean; send_at?: string; email_reply_forward_off?: boolean; notify_email_kinds?: string[] },
+        { enabled?: boolean; send_at?: string; email_reply_forward_off?: boolean; notify_email_kinds?: string[] }
       >;
       companies: Table<CompanyRow, CompanyInsert>;
       contacts: Table<ContactRow, ContactInsert>;
@@ -5948,6 +5950,8 @@ export type Database = {
       signup_job_compose: { Args: { p_job: string; p_lease: string }; Returns: Json };
       // BIL-09 (owner (511) א): the email to the owners when a charge fails
       billing_notice_compose: { Args: { p_job: string; p_lease: string }; Returns: Json };
+      // USR-02 (owner (823) ב): the notification email's composer (service_role, the live lease only)
+      notify_email_compose: { Args: { p_job: string; p_lease: string }; Returns: Json };
       invitation_email_queue: { Args: { p_org: string; p_invitation: string }; Returns: Json };
       invitation_email_status: { Args: { p_org: string }; Returns: Json };
       // RPT-04 / RPT-06: security invoker, RLS decides

@@ -818,11 +818,13 @@ describe("background job queue (OPS-04)", () => {
   // AUT-14: ai.step, owner's answer (707) א, 11 December 2026 (test 470-ai-automation-step; queued by an automation's AI step, ids only)
   // owner (783) א: email.forward, 16 December 2026 (test 497-email-reply-forward; queued by public.email_inbound for a reply stored
   // through a reply token, ids only; its composer public.email_forward_compose is pinned there)
+  // USR-02: notify.email, owner's answer (823) ב, 23 December 2026 (test 532-notification-emails; queued by the AFTER INSERT
+  // trigger on notifications for three kinds only, ids only)
   // CHN-03: accountant.invite, owner's answer (829) ב, 23 December 2026 (test 521-accountant-access; queued when the owner
   // invites the business's accountant, ids only; its composer public.accountant_invite_compose is pinned there)
-  it("(55) א: the job kinds are exactly {message.send, import.run, export.run, digest.send, report.send, invite.send, invoice.issue, payment_link.create, payment_link.refund, signup.send, billing.charge, documents.pull, documents.import, waitlist.send, billing.notice, computed.refresh, computed.number, webhook.deliver, ai.step, whatsapp.media, ads.event, ads.spend, recurring.charge, email.forward, accountant.invite}", async () => {
+  it("(55) א: the job kinds are exactly {message.send, import.run, export.run, digest.send, report.send, invite.send, invoice.issue, payment_link.create, payment_link.refund, signup.send, billing.charge, documents.pull, documents.import, waitlist.send, billing.notice, computed.refresh, computed.number, webhook.deliver, ai.step, whatsapp.media, ads.event, ads.spend, recurring.charge, email.forward, accountant.invite, notify.email}", async () => {
     const kinds = await asAdmin(async (q) => (await q<{ k: string[] }>("select app.job_kinds() as k")).rows[0].k);
-    expect(kinds).toEqual(["message.send", "import.run", "export.run", "digest.send", "report.send", "invite.send", "invoice.issue", "payment_link.create", "payment_link.refund", "signup.send", "billing.charge", "documents.pull", "documents.import", "waitlist.send", "billing.notice", "computed.refresh", "computed.number", "webhook.deliver", "ai.step", "whatsapp.media", "ads.event", "ads.spend", "recurring.charge", "email.forward", "accountant.invite"]);
+    expect(kinds).toEqual(["message.send", "import.run", "export.run", "digest.send", "report.send", "invite.send", "invoice.issue", "payment_link.create", "payment_link.refund", "signup.send", "billing.charge", "documents.pull", "documents.import", "waitlist.send", "billing.notice", "computed.refresh", "computed.number", "webhook.deliver", "ai.step", "whatsapp.media", "ads.event", "ads.spend", "recurring.charge", "email.forward", "accountant.invite", "notify.email"]);
   });
 
   // USR-11 / WAB-03 (owner (267) א, (375) ב): the daily summary's worker path, pinned like the queue's own functions (body,
@@ -1040,6 +1042,46 @@ describe("background job queue (OPS-04)", () => {
       "app.queue_billing_notices": "e362b9f0cf5bd28c20acacb6f17ae55f",
       // delta review: paid_since for a renewal email only by a paid renewal of the same cycle or a purchase
       "public.billing_notice_compose": "7f790ba083293bc788a939136aa20702",
+    });
+  });
+
+  // USR-02 (owner (823) ב): the notification email's path, pinned like the other staff emails (body, security definer,
+  // settings, arguments). A change of any of them needs a fresh independent review against hard rule 5's conditions (ids only
+  // in the queue; three kinds only, the person's switch, quiet hours, never a support session or a notice the person caused;
+  // the composer answers only the address, the business name, the kind, the record's type and name and the link path).
+  it("USR-02: the notify.email functions are the reviewed ones", async () => {
+    const rows = await asAdmin(
+      async (q) =>
+        (
+          await q<{ name: string; md5: string }>(
+            `select n.nspname || '.' || p.proname as name,
+                    md5(p.prosrc || '|' || p.prosecdef::text || '|' || coalesce(p.proconfig::text, '') || '|' || pg_get_function_identity_arguments(p.oid)) as md5
+               from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+              where (n.nspname, p.proname) in (('public', 'notify_email_compose'), ('app', 'notify_email_queue'),
+                                               ('app', 'notify_email_limits'), ('app', 'notify_email_quiet_end'),
+                                               ('app', 'notify_email_kinds'), ('app', 'notify_email_has_phone'))
+              order by 1`,
+          )
+        ).rows,
+    );
+    // written with 021622; needs an independent review
+    expect(Object.fromEntries(rows.map((r) => [r.name, r.md5]))).toEqual({
+      "app.notify_email_kinds": "f5aa172e5bf90c148a77ca73f68024f2",
+      // delta review (owner (849) ב, never a phone): the 7-digit rule of app.signature_scrub, Arabic-Indic digits too;
+      // last delta review: after NFKC every character but a letter or a digit is removed (shared fixture notify-email-phones.json);
+      // review: one explicit rule by code point ranges (digits 0-9, U+0660-0669, U+06F0-06F9; breakers A-Z, a-z, U+00C0-024F,
+      // Hebrew and Arabic letters; everything else, niqqud and harakat too, joins the run), never the database's ctype; U+00D7, U+00F7 and the tatweel U+0640 are not breakers
+      "app.notify_email_has_phone": "0c16cbe1c3164f5850ad406c94264732",
+      "app.notify_email_limits": "c8d799bf0452aee9a414bee4f70aebce",
+      // owner (843) ב: lead_new (app.quiet_hours_exempt_kinds()) is never held by quiet hours, at the queue and the composer;
+      // review: owner (844) א, a lead_new only to the lead's own owner, judged before the caps
+      "app.notify_email_queue": "d7eca32aef1ddbdab3ba6e3ed067915e",
+      "app.notify_email_quiet_end": "4b9a16f128d28d3604c18f802f1717f5",
+      // review: not_owner for a lead_new no longer the person's; inside quiet hours a mention/assigned job is handed back
+      // uncounted for the window's end ({waiting}); owner (849) ב: record_name by WEB-05's name rule, null while the
+      // business's PRV-05 sensitive mode is on (judged at send time); delta review: sensitive mode through
+      // app.org_sensitive_mode, and no name holding 7+ digits (app.notify_email_has_phone, on the raw and the cleaned name)
+      "public.notify_email_compose": "e7134e2b2240bdbba50f7e151dc129ba",
     });
   });
 

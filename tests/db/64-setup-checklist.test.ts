@@ -1374,6 +1374,10 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_recurring_charge_failed_trigger_validate.sql",
       // CHN-03 redefines app.plan_key_defaults() and public.plans_public() last (the accountant_access key)
       "_accountant_access.sql",
+      // BIL-01 redefines public.org_plan_usage() of _teams_quota.sql last (the PDF and customer email quotas)
+      "_plan_usage_pdf_email.sql",
+      // USR-02 redefines app.job_kinds() and app.job_payload_ok() of _accountant_access.sql last (notify.email)
+      "_notification_emails.sql",
       // CAP-13 (819) redefines public.intake_submit() of _qr_lead_source.sql last (a webhook's custom fields), with
       // 021461's statement timeout in its own definition
       "_webhook_custom_fields.sql",
