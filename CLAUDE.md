@@ -4486,6 +4486,29 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `public.ai_usage_summary` (adds `bought_balance`, `bought_used`) were last redefined in 021627. `public.billing_ai_packs` feeds the plan
   screen. Test 538. Tests 64 and 88 end with `_ai_credit_packs_validate.sql`. The advisor's findings on the new owner/platform definers and
   the four app tables are expected.
+- Storage add-ons (BIL-13 20א, owner's prices of 24 December 2026 and answers (862) ג, (863) א, (864) א, (865) ב, (870) א, (871) ג,
+  (872) א, (877) ב; migrations 021632 and 021633 (021633 validates three checks), applied and md5 checked APPLY_DATE; an independent
+  review and nine delta reviews): one storage add-on size at a time on `/settings/plan` (owner only, `app.billing_owner_check`), against the
+  FAKE clearing provider only. Prices in `app.storage_addon_prices` (START EMPTY; `public.platform_set_storage_addon_price`, platform owner,
+  aal2, logged; history in `app.storage_addon_price_history`, renewals pay `app.storage_addon_price_at(gb, billing_day_start(period
+  start))`). Adding or a larger size: an immediate prorated charge for the days left in the paid period (annual: 12 x monthly, prorated;
+  an upgrade only the difference against what was actually paid, `app.storage_addons.paid_monthly_agorot`), billing purpose
+  `storage_addon` through `billing.charge` from the saved method, applied once (`app.billing_storage_grants`); nothing takes effect until
+  paid; a failed charge leaves storage as it was; never reopens a business. Removal or a smaller size: at the end of the paid period, no
+  refund; a smaller size must be on sale (`billing:storage_addon_off_sale`), (872) א: a holder of an off-sale size keeps it at the last
+  price but can never choose it again after removal or a lapse. Prices (865 ב, 870 א, 871 ג): a rise reaches holders' renewals from the
+  start of the Israel day at least 30 days later (`app.storage_addon_rise_from`) with one notice to holders' active owners at the change
+  (`app.storage_addon_rise_notices`; a superseded or reverted rise tells them again); new buyers pay the list price at once; a drop applies
+  at once with one notice. Counting (`app.org_limit` adds only `app.storage_addon_effective_gb`): while today < `paid_through` + 3 days
+  (BIL-09's tries), beyond that only while the renewal of that period is open or the lapse is of Mexuz's making
+  (`app.storage_addon_our_fault`: no customer-counted failure, and a renewal exists or the active provider-billed subscription of a
+  running business with a usable method was held back on our side), never from `paid_through` + 30. (877) ב: never billed automatically
+  after a lapse (`app.storage_addon_billable` = before `paid_through` + 3 days); the next paid renewal or purchase clears it
+  (`app.billing_apply_paid`). One notice per state (`stop_told_for`/`stop_told_kind`: mexuz | chosen | ended | lapsed | cleared, through
+  `app.storage_addon_tell_stopped` and pg_cron `crm-storage-addon-stops`, hourly :26), the Mexuz one with a link to the plan screen.
+  `public.billing_claim`, `app.billing_apply_paid`, `app.billing_charge_end`, `app.queue_billing_renewals` (test 396's pins),
+  `app.org_limit`, `app.billing_description`, `public.billing_summary`, `public.billing_quote` and `public.platform_billing_requests` were last
+  redefined in 021632. Test 543. The advisor's findings on the storage add-on app tables and the owner/platform definers are expected.
 - Field settings (FLD-07, migrations 0175 and 017510 pasted by hand): `field_definitions.is_unique|is_read_only|default_value`
   (checked by `field_definitions_settings_check`). Unique values live in `app.custom_unique_values` (field, record, normalized value
   by `app.custom_unique_norm`), kept by `*_custom_unique_sync` triggers with a deferred unique constraint; the deferred trigger
