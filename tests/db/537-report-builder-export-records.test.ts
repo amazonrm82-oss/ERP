@@ -9,7 +9,8 @@ afterAll(closePool);
 // its file (public.custom_report_file_log: the records count, and a PDF counted in max_pdf_per_month through app.pdf_take).
 
 type U = { id: string };
-type Records = { allowed: boolean; object?: string; ids?: string[]; more?: boolean };
+type Item = { id: string; k1: string | null; l1: string | null; k2: string | null; l2: string | null };
+type Records = { allowed: boolean; object?: string; groups?: Array<{ key: string; kind: string; bucket: string | null }>; items?: Item[]; more?: boolean };
 
 const one = async <T extends object>(q: Query, sql: string, params: unknown[] = []) => (await q<T>(sql, params)).rows[0];
 const records = (user: string, org: string, spec: unknown, filters: unknown = {}) =>
@@ -53,7 +54,7 @@ describe("the records behind a builder report", () => {
     });
   });
 
-  const named = (r: Records) => (r.ids ?? []).map((id) => names.get(id) ?? id);
+  const named = (r: Records) => (r.items ?? []).map((i) => names.get(i.id) ?? i.id);
 
   it("lists the run's records, newest first by the date field, never a binned one or another business's", async () => {
     const r = await records(owner.id, org, { object: "lead" });
@@ -82,7 +83,28 @@ describe("the records behind a builder report", () => {
 
   it("a bounded object reads its own range: tasks of the report's period only", async () => {
     const r = await records(owner.id, org, { object: "task" });
-    expect(r.ids).toHaveLength(1);
+    expect(r.items).toHaveLength(1);
+  });
+
+  it("(859) א: each record carries its group keys and names, as the run groups them", async () => {
+    const r = await records(owner.id, org, { object: "lead", groups: ["status", "created:month"] });
+    expect(r.groups).toEqual([
+      { key: "status", kind: "select", bucket: null },
+      { key: "created:month", kind: "date", bucket: "month" },
+    ]);
+    const statusName = await asAdmin(async (q) =>
+      (await one<{ name: string; id: string }>(q, "select s.name, s.id from public.lead_statuses s join public.leads l on l.status_id = s.id where l.organization_id = $1 limit 1", [org])),
+    );
+    for (const item of r.items ?? []) {
+      expect(item.k1).toBe(statusName.id);
+      expect(item.l1).toBe(statusName.name);
+      expect(item.k2).toMatch(/^\d{4}-\d{2}-01$/);
+      expect(item.l2).toBeNull();
+    }
+    // no groups: the keys are empty
+    const plain = await records(owner.id, org, { object: "lead" });
+    expect(plain.groups).toEqual([]);
+    expect(plain.items?.[0]).toMatchObject({ k1: null, l1: null, k2: null, l2: null });
   });
 
   it("a non-member, and a business without the plan flag, get allowed false", async () => {
@@ -124,11 +146,11 @@ describe("the 10,000 cap of the records sheet", () => {
     });
     const r = await records(owner.id, org, { object: "lead" });
     expect(r.more).toBe(true);
-    expect(r.ids).toHaveLength(10000);
+    expect(r.items).toHaveLength(10000);
     await asAdmin((q) => q("update public.leads set deleted_at = now() where organization_id = $1 and full_name = 'ליד 1'", [org]));
     const exact = await records(owner.id, org, { object: "lead" });
     expect(exact.more).toBe(false);
-    expect(exact.ids).toHaveLength(10000);
+    expect(exact.items).toHaveLength(10000);
   });
 });
 

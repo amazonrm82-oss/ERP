@@ -1,17 +1,17 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
-import { ButtonLink, buttonClasses } from "@/components/ui/button";
+import { ButtonLink } from "@/components/ui/button";
 import { Card, CardBody } from "@/components/ui/card";
 import { ConfirmButton } from "@/components/ui/confirm-button";
 import { EmptyState, FormError } from "@/components/ui/feedback";
 import { PageHeader } from "@/components/ui/page-header";
 import { deleteCustomReportAction } from "@/features/report-builder/actions";
 import { SHARE_ROLE_LABELS } from "@/features/report-builder/catalog";
+import { CustomReportExportButtons } from "@/features/report-builder/components/export-buttons";
 import { ReportView } from "@/features/report-builder/components/report-view";
 import { computedNotes } from "@/features/report-builder/export";
 import {
-  customReportExportPath,
   customReportsPath,
   reportBuilderPath,
 } from "@/features/report-builder/paths";
@@ -25,7 +25,6 @@ import {
 } from "@/features/report-builder/queries";
 import { isAdminRole } from "@/features/settings/permissions";
 import { orgPdfQuotaZero } from "@/features/settings/queries";
-import { PDF_FROM_PERSONAL } from "@/features/plans/pdf-quota";
 import { getOrgContext } from "@/features/shell/queries";
 import { isUuid } from "@/lib/paths";
 
@@ -85,42 +84,12 @@ export default async function CustomReportPage({
           canManage || exportable ? (
             <span className="flex flex-wrap gap-2">
               {exportable && spec ? (
-                <>
-                  <a
-                    href={customReportExportPath(orgId, report.id, "xlsx")}
-                    className={buttonClasses("secondary", "sm")}
-                    download
-                  >
-                    ייצוא ל-Excel
-                  </a>
-                  <a
-                    href={customReportExportPath(orgId, report.id, "csv")}
-                    className={buttonClasses("secondary", "sm")}
-                    download
-                  >
-                    ייצוא ל-CSV
-                  </a>
-                  {/* (855) ב: the summary as a PDF, counted in the monthly PDF quota; no download attribute, so a
-                      refusal shows as a readable page */}
-                  {pdfZero ? (
-                    <span className="inline-flex items-center gap-2 text-sm text-ink-soft">
-                      <span
-                        className={buttonClasses("secondary", "sm")}
-                        aria-disabled="true"
-                      >
-                        ייצוא ל-PDF
-                      </span>
-                      {PDF_FROM_PERSONAL}
-                    </span>
-                  ) : (
-                    <a
-                      href={customReportExportPath(orgId, report.id, "pdf")}
-                      className={buttonClasses("secondary", "sm")}
-                    >
-                      ייצוא ל-PDF
-                    </a>
-                  )}
-                </>
+                <CustomReportExportButtons
+                  orgId={orgId}
+                  reportId={report.id}
+                  reportName={report.name}
+                  pdfZero={pdfZero}
+                />
               ) : null}
               {canManage ? (
                 <>

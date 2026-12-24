@@ -11,7 +11,13 @@ import {
   recordsOverCap,
   SUMMARY_SHEET,
   summaryCsvLines,
+  customReportFilterLines,
+  customReportPeriodText,
+  withGroupColumns,
 } from "@/features/report-builder/export-file";
+import { customReportExportPath } from "@/features/report-builder/paths";
+import { dashboardFiltersFrom } from "@/features/report-builder/spec";
+import { reportMadeAt } from "@/features/reports/pdf";
 import type { ReportSection } from "@/features/reports/definitions";
 import { xlsxSheet, xlsxWorkbook } from "@/lib/xlsx";
 
@@ -91,5 +97,88 @@ describe("a workbook of several sheets", () => {
 
   it("refuses an empty workbook", () => {
     expect(() => xlsxWorkbook([])).toThrow();
+  });
+});
+
+describe("(859) א: the report's group fields as further columns", () => {
+  const table = { header: ["שם", "טלפון", "סטטוס"], body: [["דנה", "050"], ["יוסי", "052"]], rowIds: ["a", "b"] };
+  const items = [
+    { id: "a", k1: "חורף", l1: null, k2: "2026-12-01", l2: null },
+    { id: "b", k1: null, l1: null, k2: "2026-11-01", l2: null },
+  ];
+  const fields = [
+    { key: "status", label: "סטטוס" },
+    { key: "campaign", label: "קמפיין" },
+    { key: "converted_at", label: "תאריך המרה" },
+  ];
+
+  it("adds a group field that is not among the default columns, with the summary's labels", () => {
+    const out = withGroupColumns(
+      table,
+      { object: "lead", groups: [{ key: "campaign", kind: "text", bucket: null }, { key: "converted_at:month", kind: "date", bucket: "month" }], items },
+      fields,
+      ["phone", "email", "status", "source", "owner", "last_contact", "created"],
+    );
+    expect(out.header).toEqual(["שם", "טלפון", "סטטוס", "קמפיין", "תאריך המרה"]);
+    expect(out.body[0]).toEqual(["דנה", "050", "חורף", "דצמבר 2026"]);
+    expect(out.body[1]).toEqual(["יוסי", "052", "ללא", "נובמבר 2026"]);
+  });
+
+  it("never adds a field the list already shows (task_type is the list's type)", () => {
+    const same = withGroupColumns(table, { object: "lead", groups: [{ key: "status", kind: "select", bucket: null }], items }, fields, ["status"]);
+    expect(same.header).toEqual(table.header);
+    const task = withGroupColumns(table, { object: "task", groups: [{ key: "task_type", kind: "select", bucket: null }], items }, fields, ["type"]);
+    expect(task.header).toEqual(table.header);
+  });
+});
+
+describe("(860) א: the PDF's period and filter lines", () => {
+  const fields = [
+    { key: "status", label: "סטטוס", kind: "select", options: [{ value: "s1", label: "חדש" }] },
+    { key: "owner", label: "נציג", kind: "user" },
+    { key: "created", label: "נוצר", kind: "date" },
+  ];
+
+  it("writes the filter in words, groups in parentheses, and the dashboard's team and sales process", () => {
+    const lines = customReportFilterLines(
+      {
+        match: "all",
+        groups: [
+          { match: "any", conditions: [{ field: "status", op: "is", value: "s1" }, { field: "owner", op: "is", value: "me" }] },
+          { match: "all", conditions: [{ field: "created", op: "last_days", value: "30" }] },
+        ],
+      },
+      fields,
+      { team: "מכירות", pipeline: null },
+    );
+    expect(lines).toEqual(["סינון: (סטטוס הוא חדש או נציג הוא אני) וגם נוצר ב-30 הימים האחרונים", "צוות: מכירות"]);
+    expect(customReportFilterLines(null, fields)).toEqual([]);
+    expect(customReportFilterLines({ match: "all", groups: [{ match: "all", conditions: [{ field: "created", op: "before", value: "2026-12-01" }] }] }, fields)).toEqual([
+      "סינון: נוצר לפני 1.12.2026",
+    ]);
+  });
+
+  it("the period is the range read, else the dashboard's dates, else all of it", () => {
+    expect(customReportPeriodText({ from: "2026-11-01", to: "2026-11-30" }, {})).toBe("תקופה: 1.11.2026 עד 30.11.2026");
+    expect(customReportPeriodText(null, { from: "2026-10-01", to: "2026-10-31" })).toBe("תקופה: 1.10.2026 עד 31.10.2026");
+    expect(customReportPeriodText(undefined, {})).toBe("תקופה: כל התקופה");
+  });
+
+  it("the made-at line says הודפס ב- in the business zone", () => {
+    expect(reportMadeAt(new Date("2026-12-24T10:05:00Z"), "Asia/Jerusalem", "הודפס")).toBe("הודפס ב-24.12.2026 12:05");
+    expect(reportMadeAt(new Date("2026-12-24T10:05:00Z"), "Asia/Jerusalem")).toBe("הופק ב-24.12.2026 12:05");
+  });
+});
+
+describe("(861) א: a dashboard card's file carries the dashboard's filters", () => {
+  it("adds from, to, team and pipeline by the names the route reads, and nothing without them", () => {
+    const org = "o";
+    expect(customReportExportPath(org, "r", "csv")).toBe("/o/o/reports/custom/r/export");
+    expect(customReportExportPath(org, "r", "pdf")).toBe("/o/o/reports/custom/r/export?format=pdf");
+    const team = "11111111-1111-4111-8111-111111111111";
+    const url = customReportExportPath(org, "r", "xlsx", { from: "2026-12-01", to: "2026-12-24", team_id: team });
+    expect(url).toBe(`/o/o/reports/custom/r/export?format=xlsx&from=2026-12-01&to=2026-12-24&team=${team}`);
+    const params = Object.fromEntries(new URL(url, "https://x").searchParams);
+    expect(dashboardFiltersFrom(params)).toEqual({ from: "2026-12-01", to: "2026-12-24", team_id: team });
   });
 });

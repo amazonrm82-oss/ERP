@@ -1,10 +1,17 @@
 import { renderPdf } from "@/features/pdf/render";
 import { getMyPermissions } from "@/features/permissions/queries";
 import { customReportRowCount, customReportSections } from "@/features/report-builder/export";
-import { customReportCsvZip, customReportWorkbook, RECORDS_TOO_MANY, recordsOverCap } from "@/features/report-builder/export-file";
-import { builderFields, getCustomReport, reportBuilderAccess, runReport } from "@/features/report-builder/queries";
+import {
+  customReportCsvZip,
+  customReportFilterLines,
+  customReportPeriodText,
+  customReportWorkbook,
+  RECORDS_TOO_MANY,
+  recordsOverCap,
+} from "@/features/report-builder/export-file";
+import { builderFields, getCustomReport, pipelineOptions, reportBuilderAccess, runReport, teamOptions } from "@/features/report-builder/queries";
+import { dashboardFiltersFrom } from "@/features/report-builder/spec";
 import { customReportRecordIds, customReportRecordsTable } from "@/features/report-builder/records-server";
-import { bucketLabel } from "@/features/report-builder/result";
 import { reportMadeAt, reportPdfDocument } from "@/features/reports/pdf";
 import { canExport } from "@/features/reports/request";
 import { getOrgContext } from "@/features/shell/queries";
@@ -37,7 +44,15 @@ export async function GET(request: Request, { params }: { params: Promise<{ orgI
     return text(403, "ייצוא מותר לבעלים, למנהלי מערכת, למנהלי צוות ולמי שקיבל הרשאת ייצוא.");
   }
   if (!report.spec) return text(500, "הגדרות הדוח לא תקינות. ערכו את הדוח ושמרו אותו שוב.");
-  const formatParam = new URL(request.url).searchParams.get("format");
+  const searchParams = new URL(request.url).searchParams;
+  const formatParam = searchParams.get("format");
+  // owner (861) א: a dashboard card's file carries the dashboard's filters, checked as the dashboard checks them
+  const filters = dashboardFiltersFrom({
+    from: searchParams.get("from") ?? undefined,
+    to: searchParams.get("to") ?? undefined,
+    team: searchParams.get("team") ?? undefined,
+    pipeline: searchParams.get("pipeline") ?? undefined,
+  });
   const format = formatParam === "xlsx" ? "xlsx" : formatParam === "pdf" ? "pdf" : "csv";
   const supabase = await createClient();
 
@@ -49,7 +64,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ orgI
     if (refusedEarly) return text(429, refusedEarly);
   }
 
-  const [fields, result] = await Promise.all([builderFields(orgId, report.spec.object), runReport(orgId, report.spec)]);
+  const [fields, result] = await Promise.all([builderFields(orgId, report.spec.object), runReport(orgId, report.spec, filters)]);
   if (!result.ok) return text(500, result.message);
   if (!result.value.allowed) return new Response("not found", { status: 404 });
   const answer = result.value;
@@ -57,14 +72,21 @@ export async function GET(request: Request, { params }: { params: Promise<{ orgI
   const day = new Date().toISOString().slice(0, 10);
 
   if (format === "pdf") {
-    const period = answer.period ?? null;
+    // owner (860) א: the summary table only, with the report's name, the period, the filter in words and "הודפס ב-"
+    const [teams, pipelines] = await Promise.all([
+      answer.team_applied && filters.team_id ? teamOptions(orgId) : Promise.resolve([]),
+      answer.pipeline_applied && filters.pipeline_id ? pipelineOptions(orgId) : Promise.resolve([]),
+    ]);
     const bytes = await renderPdf(
       reportPdfDocument({
         title: report.name,
         business: context.org.name,
-        periodText: period ? `תקופה: ${bucketLabel(period.from, "day")} עד ${bucketLabel(period.to, "day")}` : "כל התקופה",
-        filters: [],
-        madeAt: reportMadeAt(new Date(), context.org.timeZone),
+        periodText: customReportPeriodText(answer.period, filters),
+        filters: customReportFilterLines(report.spec.filter, fields, {
+          team: teams.find((t) => t.value === filters.team_id)?.label ?? null,
+          pipeline: pipelines.find((p) => p.value === filters.pipeline_id)?.label ?? null,
+        }),
+        madeAt: reportMadeAt(new Date(), context.org.timeZone, "הודפס"),
         view: { kpis: [], sections },
       }),
     );
@@ -91,11 +113,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ orgI
   }
 
   // the records behind the report (owner (853) ב): at most 10,000, else no file and a request to narrow the report
-  const recordIds = await customReportRecordIds(orgId, report.spec);
+  const recordIds = await customReportRecordIds(orgId, report.spec, filters);
   if (!recordIds.ok) return text(500, recordIds.message);
   if (!recordIds.value.allowed) return new Response("not found", { status: 404 });
   if (recordsOverCap(recordIds.value)) return text(413, RECORDS_TOO_MANY);
-  const records = await customReportRecordsTable(orgId, recordIds.value.object, recordIds.value.ids);
+  const records = await customReportRecordsTable(orgId, recordIds.value, fields);
 
   const { error } = await supabase.rpc("custom_report_file_log", {
     p_org: orgId,

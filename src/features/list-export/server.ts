@@ -278,7 +278,11 @@ async function renderExportRows(
  * The records behind a builder report, by id, in the type's default list columns (the same cells as the list export), read
  * with the user's own session (RLS decides; a row the user no longer reads is simply absent). Kept in the order of `ids`.
  */
-export async function exportRecordsByIds(orgId: string, object: ExportObject, ids: string[]): Promise<{ header: string[]; body: string[][] }> {
+export async function exportRecordsByIds(
+  orgId: string,
+  object: ExportObject,
+  ids: string[],
+): Promise<{ header: string[]; body: string[][]; rowIds: string[] }> {
   if (ids.length > RECORDS_SHEET_MAX) throw new Error("exportRecordsByIds: too many ids");
   const listColumns = await getListColumns(orgId, object);
   const columns = resolveColumns(object, null, listColumns.catalog);
@@ -301,7 +305,12 @@ export async function exportRecordsByIds(orgId: string, object: ExportObject, id
   );
   const place = new Map(ids.map((id, index) => [id, index]));
   rows.sort((x, y) => (place.get(x.id) ?? 0) - (place.get(y.id) ?? 0));
-  return renderExportRows(orgId, object, listColumns, columns, rows);
+  return { ...(await renderExportRows(orgId, object, listColumns, columns, rows)), rowIds: rows.map((row) => row.id) };
+}
+
+/** The keys of a type's default list columns (the records sheet's columns, owner (859) א). */
+export function defaultListColumnKeys(object: ExportObject): string[] {
+  return resolveColumns(object, null, []).map((column) => column.key);
 }
 
 // the product catalog, the quotes, documents and payments lists have their own exports (export-server.ts in each feature folder)

@@ -5,9 +5,11 @@
 --     own rights. CSV = two files in a ZIP, Excel = two sheets. At most 10,000 records; past that no file is made.
 -- (855) ב: a builder report is offered as a PDF like the built-in reports, counted in max_pdf_per_month (app.pdf_take).
 --
--- (1) public.custom_report_records(org, spec, filters): security INVOKER (RLS decides, exactly as custom_report_run), the ids
---     of the records the report counts, newest first by the report's date field, then by id; at most 10,000, with `more`
---     when there are more. A number view reads its current period (the one its value is). A non-member or a business without
+-- (1) public.custom_report_records(org, spec, filters): security INVOKER (RLS decides, exactly as custom_report_run), the
+--     records the report counts, newest first by the report's date field, then by id; at most 10,000, with `more` when there
+--     are more. A number view reads its current period (the one its value is). Owner (859) א: each item carries the record's
+--     group keys and their names (`k1`, `l1`, `k2`, `l2`, the run's own expressions and name lookups, the names read once per
+--     distinct key), so the records sheet adds the report's group fields as columns. A non-member or a business without
 --     custom_reports gets {allowed: false}.
 -- (2) public.custom_report_file_log(org, report, rows, format, records): 021624's custom_report_export_log body with a fifth
 --     argument `p_records` (the records sheet's row count, 0..10,000; null when the file has none) and a third format, 'pdf',
@@ -29,7 +31,11 @@ as $$
 declare
   v jsonb;
   v_where text;
-  v_ids jsonb;
+  v_g jsonb;
+  v_k text[] := array['null::text', 'null::text'];
+  v_l text[] := array['null::text', 'null::text'];
+  v_items jsonb;
+  i integer;
 begin
   if p_org is null or not app.is_member(p_org) or not app.org_has_feature(p_org, 'custom_reports') then
     return jsonb_build_object('allowed', false);
@@ -42,16 +48,27 @@ begin
       app.report_builder_day_bound(v ->> 'date_kind', (v ->> 'period_from')::date, v ->> 'zone'),
       app.report_builder_day_bound(v ->> 'date_kind', (v ->> 'period_to')::date + 1, v ->> 'zone'));
   end if;
+  -- (859) א: each record's group keys, and their names read once per distinct key (as the run reads them after grouping)
+  for i in 0 .. jsonb_array_length(v -> 'groups') - 1 loop
+    v_g := v -> 'groups' -> i;
+    v_k[i + 1] := v_g ->> 'expr';
+    v_l[i + 1] := case when v_g ->> 'label' is not null then format(v_g ->> 'label', format('d.k%s', i + 1)) else 'null::text' end;
+  end loop;
   execute format(
-    'select coalesce(jsonb_agg(r.id order by r.n), ''[]''::jsonb) from '
-    || '(select t.id, row_number() over (order by %1$s desc nulls last, t.id) as n from %2$s where %3$s '
-    || 'order by %1$s desc nulls last, t.id limit 10001) r',
-    v ->> 'date_expr', v ->> 'from', v_where) into v_ids;
+    'with r as (select t.id, %4$s as k1, %5$s as k2, row_number() over (order by %1$s desc nulls last, t.id) as n from %2$s where %3$s '
+    || 'order by %1$s desc nulls last, t.id limit 10001), '
+    || 'a as (select d.k1, %6$s as l1 from (select distinct r.k1 from r) d), '
+    || 'b as (select d.k2, %7$s as l2 from (select distinct r.k2 from r) d) '
+    || 'select coalesce(jsonb_agg(jsonb_build_object(''id'', r.id, ''k1'', r.k1::text, ''l1'', a.l1, ''k2'', r.k2::text, ''l2'', b.l2) order by r.n), ''[]''::jsonb) '
+    || 'from r left join a on a.k1 is not distinct from r.k1 left join b on b.k2 is not distinct from r.k2',
+    v ->> 'date_expr', v ->> 'from', v_where, v_k[1], v_k[2], v_l[1], v_l[2]) into v_items;
   return jsonb_build_object(
     'allowed', true,
     'object', v ->> 'object',
-    'ids', case when jsonb_array_length(v_ids) > 10000 then v_ids - 10000 else v_ids end,
-    'more', jsonb_array_length(v_ids) > 10000);
+    'groups', (select coalesce(jsonb_agg(jsonb_build_object('key', g ->> 'key', 'kind', g ->> 'kind', 'bucket', g ->> 'bucket')), '[]'::jsonb)
+                 from jsonb_array_elements(v -> 'groups') g),
+    'items', case when jsonb_array_length(v_items) > 10000 then v_items - 10000 else v_items end,
+    'more', jsonb_array_length(v_items) > 10000);
 end;
 $$;
 revoke all on function public.custom_report_records(uuid, jsonb, jsonb) from public, anon;
