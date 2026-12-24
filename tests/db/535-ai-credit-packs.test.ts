@@ -232,6 +232,44 @@ describe("BIL-13: AI credit packs (021622)", () => {
     expect(summary.automation_cap).toBe(0);
   });
 
+  it("(856) ג: owners hear at 20% of the last load and at 0, once each until the next load; (857) ג: no 'stop' notice while bought credits remain", async () => {
+    const { owner, admin, member, org } = await paidOrg("aipack-n");
+    await setAiQuota(org, 1);
+    await enableAi(org, owner);
+    const titles = (u: U) =>
+      asAdmin(async (q) =>
+        (await q<{ t: string }>("select title as t from public.notifications where organization_id = $1 and user_id = $2 order by created_at, id", [org, u.id])).rows.map((r) => r.t),
+      );
+    await asAdmin((q) => q("select app.ai_credit_move($1, 'purchase', 10, null, null, null)", [org]));
+    // the included credit is used up while bought credits remain: no 'stop' notice
+    await take(member, org);
+    expect(await titles(owner)).toEqual([]);
+    // 10 -> 8: above 20% (2); 8 -> 2: at 20%, one low notice
+    for (let i = 0; i < 8; i += 1) expect((await take(member, org)).paid_from).toBe("bought");
+    expect(await titles(owner)).toEqual(["נשארו מעט קרדיטי AI שנרכשו"]);
+    await take(member, org);
+    expect(await titles(owner)).toEqual(["נשארו מעט קרדיטי AI שנרכשו"]);
+    await take(member, org);
+    expect(await titles(owner)).toEqual(["נשארו מעט קרדיטי AI שנרכשו", "קרדיטי ה-AI שנרכשו נגמרו"]);
+    // owners only, never admins
+    expect(await titles(admin)).toEqual([]);
+    // a new load re-arms them
+    await asAdmin((q) => q("select app.ai_credit_move($1, 'purchase', 5, null, null, null)", [org]));
+    for (let i = 0; i < 5; i += 1) await take(member, org);
+    expect((await titles(owner)).slice(2)).toEqual(["נשארו מעט קרדיטי AI שנרכשו", "קרדיטי ה-AI שנרכשו נגמרו"]);
+  });
+
+  it("(857) ג: the monthly 'stop' notice goes when the included credits run out and no bought credit is left", async () => {
+    const { owner, member, org } = await paidOrg("aipack-s");
+    await setAiQuota(org, 1);
+    await enableAi(org, owner);
+    await take(member, org);
+    const titles = await asAdmin(async (q) =>
+      (await q<{ t: string }>("select title as t from public.notifications where organization_id = $1 and user_id = $2", [org, owner.id])).rows.map((r) => r.t),
+    );
+    expect(titles).toEqual(["קרדיטי ה-AI של החודש נגמרו"]);
+  });
+
   it("the balance changes only through its movements, which are frozen; cleared when the business is cancelled or deleted, not by BIL-10's step", async () => {
     const { org } = await paidOrg("aipack-d");
     await grant(org, 50);

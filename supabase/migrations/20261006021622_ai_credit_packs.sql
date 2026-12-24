@@ -22,6 +22,10 @@
 --   credit to where it was taken from: a bought credit to the balance (app.ai_credit_refund, once, never into a balance
 --   cleared after the charge, judged by seq). The automations' cap (app.ai_automation_cap, AUT-14, pinned in test 470) is
 --   unchanged and never draws from bought credits.
+-- * Notices (owner (856) ג, (857) ג): one `system` notice to active owners when a charge takes the bought balance to 20% of
+--   the last pack loaded or below, and one when it reaches 0, each once until the next load (app.ai_credit_notice, SMS-06 /
+--   WA-06's pattern). The monthly 100% notice ("actions stop") goes only when the plan's included credits are used up AND
+--   the bought balance is 0; while bought credits remain it is marked sent but not sent. The 80% notice is unchanged.
 -- * Cleared (a final 'clear' movement to 0) when the business is marked deleted or becomes cancelled, except BIL-10's own
 --   closing step (the rule of app.organizations_whatsapp_balance_clear / RVW-139 for SMS): trigger
 --   organizations_ai_credit_clear. Suspended and read-only keep the balance (AI is refused there anyway: ai:read_only).
@@ -57,6 +61,10 @@ create table if not exists app.ai_credit_balances (
   cleared_at       timestamptz,
   updated_at       timestamptz not null default now()
 );
+-- (856) ג: the last load's size and the two notices, re-armed by the next load
+alter table app.ai_credit_balances add column if not exists last_load_credits integer check (last_load_credits is null or last_load_credits > 0);
+alter table app.ai_credit_balances add column if not exists low_notified_at timestamptz;
+alter table app.ai_credit_balances add column if not exists zero_notified_at timestamptz;
 alter table app.ai_credit_balances enable row level security;
 revoke all on app.ai_credit_balances from public, anon, authenticated, service_role;
 
@@ -183,7 +191,46 @@ create or replace trigger ai_credit_movements_frozen
   before update on app.ai_credit_movements
   for each row execute function app.ai_credit_movements_frozen();
 
--- THE one writer of a balance: the movement row and the new balance together, under the balance row's lock. Answers the
+-- (856) ג: one `system` notice to the business's active owners (counts only). A lock or serialization failure (40P01, 40001,
+-- 55P03) reaches the caller; any other error is a warning and sends nothing.
+create or replace function app.ai_credit_notice(p_org uuid, p_kind text, p_balance integer) returns integer
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_title text;
+  v_body text;
+  v_count integer := 0;
+begin
+  if p_kind = 'low' then
+    v_title := 'נשארו מעט קרדיטי AI שנרכשו';
+    v_body := 'נשארו ' || p_balance || ' קרדיטי AI שנרכשו. כשהם והקרדיטים הכלולים בחבילה החודש נגמרים, פעולות ה-AI נעצרות. '
+              || 'רכישת קרדיטים: "הגדרות > חבילה ושימוש".';
+  elsif p_kind = 'zero' then
+    v_title := 'קרדיטי ה-AI שנרכשו נגמרו';
+    v_body := 'קרדיטי ה-AI שנרכשו נגמרו. פעולות ה-AI ממשיכות רק עם הקרדיטים הכלולים בחבילה, עד שהם נגמרים החודש. '
+              || 'רכישת קרדיטים: "הגדרות > חבילה ושימוש".';
+  else
+    return 0;
+  end if;
+  insert into public.notifications (organization_id, user_id, type, title, body)
+  select m.organization_id, m.user_id, 'system', v_title, v_body
+    from public.memberships m
+   where m.organization_id = p_org and m.status = 'active' and m.role = 'owner';
+  get diagnostics v_count = row_count;
+  return v_count;
+exception
+  when deadlock_detected or serialization_failure or lock_not_available then
+    raise;
+  when others then
+    raise warning 'ai_credit_notice: % (business %)', sqlstate, p_org;
+    return 0;
+end;
+$$;
+revoke all on function app.ai_credit_notice(uuid, text, integer) from public, anon, authenticated, service_role;
+
+-- THE one writer of a balance: the movement row and the new balance together, under the balance row's lock; (856) ג the
+-- notices of a charge that takes the balance to 20% of the last load, or to 0, once each until the next load. Answers the
 -- balance after it.
 create or replace function app.ai_credit_move(p_org uuid, p_kind text, p_amount integer, p_usage uuid, p_actor uuid, p_note text)
 returns integer
@@ -195,6 +242,7 @@ declare
   v_new integer;
   v_movement uuid;
   v_load boolean := p_kind in ('grant', 'purchase');
+  v_threshold numeric;
 begin
   insert into app.ai_credit_balances (organization_id) values (p_org) on conflict (organization_id) do nothing;
   select * into v_row from app.ai_credit_balances b where b.organization_id = p_org for update;
@@ -206,8 +254,22 @@ begin
      set balance = v_new,
          last_movement_id = v_movement,
          loaded_at = case when v_load then coalesce(b.loaded_at, now()) when p_kind = 'clear' then null else b.loaded_at end,
-         cleared_at = case when p_kind = 'clear' then now() when v_load then null else b.cleared_at end
+         cleared_at = case when p_kind = 'clear' then now() when v_load then null else b.cleared_at end,
+         last_load_credits = case when v_load then p_amount when p_kind = 'clear' then null else b.last_load_credits end,
+         low_notified_at = case when v_load or p_kind = 'clear' then null else b.low_notified_at end,
+         zero_notified_at = case when v_load or p_kind = 'clear' then null else b.zero_notified_at end
    where b.organization_id = p_org;
+  if p_kind = 'charge' and v_row.loaded_at is not null then
+    v_threshold := coalesce(v_row.last_load_credits, 0) / 5.0;
+    if v_new <= 0 and v_row.balance > 0 and v_row.zero_notified_at is null then
+      perform app.ai_credit_notice(p_org, 'zero', v_new);
+      update app.ai_credit_balances b set zero_notified_at = now(), low_notified_at = coalesce(b.low_notified_at, now())
+       where b.organization_id = p_org;
+    elsif v_new > 0 and v_new <= v_threshold and v_row.balance > v_threshold and v_row.low_notified_at is null then
+      perform app.ai_credit_notice(p_org, 'low', v_new);
+      update app.ai_credit_balances b set low_notified_at = now() where b.organization_id = p_org;
+    end if;
+  end if;
   return v_new;
 end;
 $$;
@@ -1018,7 +1080,10 @@ begin
     if v_used >= v_quota and v_row.warned_100_at is null then
       update app.ai_usage_months set warned_100_at = now(), warned_80_at = coalesce(warned_80_at, now())
        where organization_id = p_org and month = v_month;
-      v_title := 'קרדיטי ה-AI של החודש נגמרו';
+      -- BIL-13 (857) ג: "actions stop" only when no bought credit is left either; else no notice (856's covers them)
+      if coalesce((select b.balance from app.ai_credit_balances b where b.organization_id = p_org), 0) = 0 then
+        v_title := 'קרדיטי ה-AI של החודש נגמרו';
+      end if;
     elsif v_used >= ceil(v_quota * 0.8) and v_row.warned_80_at is null then
       update app.ai_usage_months set warned_80_at = now()
        where organization_id = p_org and month = v_month;
