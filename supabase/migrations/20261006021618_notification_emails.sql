@@ -535,7 +535,7 @@ revoke all on function app.notify_email_quiet_end(uuid, uuid, timestamptz) from 
 -- review (owner (849) ב, never a phone): one explicit rule, the same in SQL and TS and never read from the database's
 -- ctype or collation. After NFKC a character is a DIGIT when it is 0-9, U+0660-0669 or U+06F0-06F9; it BREAKS a run when
 -- it is A-Z, a-z, U+00C0-024F (Latin letters with accents), U+05D0-05EA (Hebrew letters), U+0620-064A or U+0671-06D3
--- (Arabic letters); every other character (separators, dashes, maqaf, slash, zero-width or no-break space, niqqud,
+-- (Arabic letters), leaving out U+00D7, U+00F7 and the tatweel U+0640; every other character (separators, dashes, maqaf, slash, zero-width or no-break space, niqqud,
 -- harakat, other scripts) is removed and so joins the run, the safe side. Then a run of 7 or more digits is a phone (the
 -- 7-digit rule of app.signature_scrub). Such a name is not sent. = holdsPhone() in src/features/notify-emails/email.ts
 -- (shared cases in tests/unit/fixtures/notify-email-phones.json).
@@ -546,9 +546,9 @@ as $$
   select coalesce(
     regexp_replace(normalize(p_text, nfkc),
                    '[^A-Za-z0-9'
-                     || chr(192) || '-' || chr(591)
+                     || chr(192) || '-' || chr(214) || chr(216) || '-' || chr(246) || chr(248) || '-' || chr(591)
                      || chr(1488) || '-' || chr(1514)
-                     || chr(1568) || '-' || chr(1610)
+                     || chr(1568) || '-' || chr(1599) || chr(1601) || '-' || chr(1610)
                      || chr(1632) || '-' || chr(1641)
                      || chr(1649) || '-' || chr(1747)
                      || chr(1776) || '-' || chr(1785) || ']', '', 'g')

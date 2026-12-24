@@ -40,13 +40,13 @@ const RECORD_WORD: Record<NotifyEmailRecordType, string> = {
  * = app.notify_email_has_phone, one explicit rule that never depends on locale: after NFKC a character is a digit when it is
  * 0-9, U+0660-0669 or U+06F0-06F9; it breaks a run when it is A-Z, a-z, U+00C0-024F (Latin with accents), U+05D0-05EA
  * (Hebrew letters), U+0620-064A or U+0671-06D3 (Arabic letters); every other character (separators, niqqud, harakat, other
- * scripts) is removed and joins the run. A run of 7 or more digits is a phone, and such a name is never sent
+ * scripts, and U+00D7, U+00F7 and the tatweel U+0640 inside those ranges) is removed and joins the run. A run of 7 or more digits is a phone, and such a name is never sent
  * (owner (849) ב: never a phone).
  */
 export function holdsPhone(text: string): boolean {
   const kept = text
     .normalize("NFKC")
-    .replace(/[^A-Za-z0-9\u00C0-\u024F\u05D0-\u05EA\u0620-\u064A\u0660-\u0669\u0671-\u06D3\u06F0-\u06F9]/gu, "");
+    .replace(/[^A-Za-z0-9\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u024F\u05D0-\u05EA\u0620-\u063F\u0641-\u064A\u0660-\u0669\u0671-\u06D3\u06F0-\u06F9]/gu, "");
   return /[0-9\u0660-\u0669\u06F0-\u06F9]{7,}/u.test(kept);
 }
 
