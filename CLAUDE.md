@@ -5386,6 +5386,22 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   written out, keep in step; csv|xlsx) writes one `audit_log` entry `export` / `custom_reports`; no PDF. Test 536 (speed: 20,000 leads
   under 1 s). Tests 64 and 88 end with `_report_builder_export_computed.sql`. The advisor's finding on `custom_report_export_log` is
   expected.
+  RPT-04 export, owner (853) ב, (855) ב, (859) א, (860) א, (861) א (migration 021629, applied by the lead and md5 checked 24 December 2026;
+  an independent review and a delta review): a saved builder report's Excel file has two sheets, "סיכום" (the table as shown) and
+  "רשומות" (the records behind it); CSV is a ZIP of `summary.csv` and `records.csv` (`src/features/report-builder/export-file.ts`). The
+  records are listed by `public.custom_report_records(org, spec, filters)` (invoker, `jit = off`, the run's own
+  `app.report_builder_compile`; a number view lists its current period; at most 10,000, newest first by the date field, then id, with
+  `more`; each item carries the record's group keys and names `k1`, `l1`, `k2`, `l2` by the run's own templates, read under the caller's
+  RLS) and read with the user's session in the type's default list columns plus each group field not among them (859 א;
+  `exportRecordsByIds`, `withGroupColumns`; meetings get their own table, `records-server.ts`). Over 10,000 records no file is made (413).
+  A PDF holds the summary only, with the report's name, the period, the filter in words (a person or team the viewer cannot read shows
+  "(לא זמין)") and "הודפס ב-" in the business zone (860 א), checked by `pdf_quota_check` first ("זמין מחבילת אישית" when the quota is 0).
+  No dashboard-wide export; each dashboard card has its own Excel, CSV and PDF buttons for those who may export (861 א), carrying the
+  dashboard's dates, team and sales process (`dashboardFiltersFrom`). Before any byte, `public.custom_report_file_log(org, report, rows,
+  format csv|xlsx|pdf, records)` (definer: 021624's checks, records 0..10,000, never on a PDF) writes one `export` / `custom_reports` audit
+  entry with the report's id and records count; a PDF counts through `app.pdf_take` in the same statement, so a refused PDF leaves no
+  entry. `public.custom_report_export_log` (4 arguments) stays as its wrapper. Test 539. Tests 64 and 88 end with
+  `_report_builder_export_records.sql`. The advisor's finding on `custom_report_file_log` is expected.
 - Sensitive mode, view log, access log and privacy report (PRV-05, PRK-03, PRK-05, migrations 021412-021416, applied and md5 checked
   30 November 2026; 021413 pasted by hand by the owner, md5 checked 30 November 2026; owner answers 552-559; an independent review and two delta reviews;
   privacy, every plan): `org_privacy_settings.sensitive_mode` (server only) through `public.sensitive_mode_set` (owners/admins, turning on
