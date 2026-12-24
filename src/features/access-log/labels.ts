@@ -45,6 +45,8 @@ const ACTION_LABELS: Record<string, string> = {
 // what an export or another entry was about, when it is not one of the four record types
 const SUBJECT_LABELS: Record<string, string> = {
   reports: "דוח",
+  // RPT-04: the file of a saved builder report (entity_id is the report)
+  custom_reports: "דוח מותאם",
   full_export: "כל נתוני העסק",
   person_erase: "אדם שנמחק",
   lead_retention: "מדיניות שמירה",

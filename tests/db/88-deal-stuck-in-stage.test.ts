@@ -575,6 +575,8 @@ const RERUN = [
   migrationFile("_accountant_access.sql"),
   // BIL-01: public.org_plan_usage last (the PDF and customer email quotas)
   migrationFile("_plan_usage_pdf_email.sql"),
+  // RPT-04 completions redefine app.report_builder_field() of _report_builder.sql last (formula and roll-up fields)
+  migrationFile("_report_builder_export_computed.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

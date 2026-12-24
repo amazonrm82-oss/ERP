@@ -5952,6 +5952,7 @@ export type Database = {
       invitation_email_status: { Args: { p_org: string }; Returns: Json };
       // RPT-04 / RPT-06: security invoker, RLS decides
       custom_report_run: { Args: { p_org: string; p_spec: Json; p_filters?: Json }; Returns: Json };
+      custom_report_export_log: { Args: { p_org: string; p_report: string; p_rows: number; p_format?: string }; Returns: undefined };
       scheduled_report_create: {
         Args: { p_org: string; p_report: string; p_period: string | null; p_frequency: string; p_weekday: number | null; p_send_at: string; p_recipients: string[] };
         Returns: string;

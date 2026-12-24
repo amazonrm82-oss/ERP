@@ -19,7 +19,12 @@ import { runAnswerSchema, type RunAnswer } from "./result";
 import { parseSpec, type DashboardFilters, type RbSpec } from "./spec";
 
 type Option = { value: string; label: string };
-export type RbFieldView = RbField & { options?: ReadonlyArray<Option> };
+export type RbFieldView = RbField & {
+  options?: ReadonlyArray<Option>;
+  // FLD-12: a stored computed value; a roll-up the viewer does not see business-wide reads empty (partial)
+  computed?: "formula" | "rollup";
+  partial?: boolean;
+};
 
 // How the builder offers a custom field of each type (app.report_builder_field; null: not offered). A Record, so a new
 // field type does not build until it has its entry (src/features/custom-fields/type-decisions.ts).
@@ -42,14 +47,16 @@ const CUSTOM_KINDS: Record<FieldType, { kind: RbKind; group?: boolean; sum?: boo
   user: { kind: "user", group: true },
   checkbox: { kind: "checkbox", group: true },
   date: { kind: "day", group: true },
-  // not offered: several values, a time of day, formatted text, ids and computed values
+  // FLD-12: a formula's and a roll-up's STORED value, as a number (sum, average, median, number filter; never a group);
+  // money from the field's own settings (computedShape)
+  formula: { kind: "number", sum: true },
+  rollup: { kind: "number", sum: true },
+  // not offered: several values, a time of day, formatted text, ids, and a running number (summing one means nothing)
   multi_select: null,
   datetime: null,
   rich_text: null,
   record_link: null,
   file: null,
-  formula: null,
-  rollup: null,
   autonumber: null,
 };
 
@@ -111,9 +118,20 @@ export async function builderFields(orgId: string, object: RbObject): Promise<Rb
     meeting_type: meetingTypes.map((t) => ({ value: t.id, label: t.name })),
   };
   const builtIn: RbFieldView[] = RB_FIELDS[object].map((field) => (field.options || !choices[field.key] ? field : { ...field, options: choices[field.key] }));
-  const customFields: RbFieldView[] = custom.flatMap((def) => {
+  const customFields: RbFieldView[] = custom.flatMap((def): RbFieldView[] => {
     const shape = CUSTOM_KINDS[def.type];
     if (!shape) return [];
+    if (def.computed?.kind === "formula") {
+      return [{ key: `cf:${def.key}`, label: def.label, ...shape, plain: true, money: def.computed.format === "currency", computed: "formula" as const }];
+    }
+    if (def.computed?.kind === "rollup") {
+      if (!def.computed.format) return [];
+      return [{
+        key: `cf:${def.key}`, label: def.label, ...shape, plain: true, money: def.computed.format === "money", computed: "rollup" as const,
+        ...(def.computed.partial ? { partial: true } : {}),
+      }];
+    }
+    if (def.type === "formula" || def.type === "rollup") return [];
     const options =
       shape.kind === "user" ? members : shape.kind === "select" ? def.options.map((o) => ({ value: o, label: o })) : undefined;
     return [{ key: `cf:${def.key}`, label: def.label, ...shape, plain: true, ...(options ? { options } : {}) }];
