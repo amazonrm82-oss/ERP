@@ -11,7 +11,7 @@ import { CHANNEL_INPUT, channelInput } from "./channel";
 import { LOCALE_INPUT, localeInput } from "./locale";
 import { MARKETING_CONSENT_INPUT, marketingConsentInput } from "./marketing-consent";
 import { PRODUCT_INPUT, PRODUCT_INVALID, productInput } from "./product";
-import { INTAKE_FIELD_ALIASES, INTAKE_MAX_BODY_BYTES, LAST_NAME_FIELD } from "./webhook-format";
+import { INTAKE_FIELD_ALIASES, INTAKE_MAX_BODY_BYTES, LAST_NAME_FIELD, webhookCustomInputs } from "./webhook-format";
 import { HONEYPOT_FIELD, STARTED_AT_FIELD, type IntakeField } from "./fields";
 import { INACTIVE_FORM_TEXT, readPublicForm } from "./public-form";
 import { checkSubmission, wrongField, type RawValues } from "./public-validate";
@@ -244,6 +244,11 @@ export async function handleIntake(
   }
 
   let fields: Record<string, unknown> = normalize(body);
+  if (kind === "webhook") {
+    // CAP-13 / owner (819) ב: the other fields, by the sender's names; the database maps them to the business's lead fields
+    // by cf:<key> or label, judges each value, and lists what no field took in the lead's message
+    fields = { ...fields, custom: webhookCustomInputs(body) };
+  }
   if (kind === "form" && !isSpam) {
     // CAP-01: the form's own fields, conditions and custom fields, checked as
     // the hosted form checks them; the database checks again

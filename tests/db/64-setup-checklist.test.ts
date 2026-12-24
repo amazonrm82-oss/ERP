@@ -1376,6 +1376,13 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_accountant_access.sql",
       // BIL-01 redefines public.org_plan_usage() of _teams_quota.sql last (the PDF and customer email quotas)
       "_plan_usage_pdf_email.sql",
+      // USR-02 redefines app.job_kinds() and app.job_payload_ok() of _accountant_access.sql last (notify.email)
+      "_notification_emails.sql",
+      // CAP-13 (819) redefines public.intake_submit() of _qr_lead_source.sql last (a webhook's custom fields), with
+      // 021461's statement timeout in its own definition
+      "_webhook_custom_fields.sql",
+      // RPT-04 completions redefine app.report_builder_field() of _report_builder.sql last (formula and roll-up fields)
+      "_report_builder_export_computed.sql",
       // owner (850) ב redefines app.payment_refunds_check() of _payment_link_refunds.sql last (the provider's mark)
       "_payment_webhook_retention.sql",
     ].map((suffix) => {

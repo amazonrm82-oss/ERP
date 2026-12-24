@@ -520,9 +520,9 @@ describe("error messages hold no record value or user input: SQL (latest definit
   it("finds the functions' latest bodies", () => {
     const latest = [...latestFunctions().values()];
     expect(latest.length).toBeGreaterThan(1000);
-    // intake_submit was defined many times; its last body is 021093's (CLAUDE.md)
+    // intake_submit was defined many times; its last body is CAP-13 (819)'s (a webhook's custom fields)
     expect(latest.filter((d) => d.name === "public.intake_submit").map((d) => d.migration)).toEqual([
-      expect.stringMatching(/^20261006021093_/),
+      expect.stringMatching(/_webhook_custom_fields\.sql$/),
     ]);
     // a function renamed to *_retired is gone from its old name (set_notification_settings with two arguments, 021276)
     expect(latest.some((d) => d.key === "public.set_notification_settings/2")).toBe(false);

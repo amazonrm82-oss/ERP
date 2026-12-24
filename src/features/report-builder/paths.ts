@@ -5,5 +5,7 @@ export const reportBuilderPath = (orgId: string, query?: Record<string, string>)
   return `/o/${orgId}/reports/custom/new${params ? `?${params}` : ""}`;
 };
 export const customReportPath = (orgId: string, reportId: string) => `/o/${orgId}/reports/custom/${reportId}`;
+export const customReportExportPath = (orgId: string, reportId: string, format: "csv" | "xlsx") =>
+  `/o/${orgId}/reports/custom/${reportId}/export${format === "xlsx" ? "?format=xlsx" : ""}`;
 export const dashboardsPath = (orgId: string) => `/o/${orgId}/reports/dashboards`;
 export const dashboardPath = (orgId: string, dashboardId: string) => `/o/${orgId}/reports/dashboards/${dashboardId}`;

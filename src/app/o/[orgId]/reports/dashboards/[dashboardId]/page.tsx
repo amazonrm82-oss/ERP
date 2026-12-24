@@ -12,6 +12,7 @@ import { deleteDashboardAction } from "@/features/report-builder/actions";
 import { DashboardGrid, type GridItem } from "@/features/report-builder/components/dashboard-grid";
 import { AddWidgetForm, DashboardSettingsForm } from "@/features/report-builder/components/forms";
 import { ReportView } from "@/features/report-builder/components/report-view";
+import { computedNotes } from "@/features/report-builder/export";
 import { customReportPath, dashboardPath, dashboardsPath } from "@/features/report-builder/paths";
 import {
   builderFields,
@@ -74,7 +75,14 @@ export default async function DashboardPage({ params, searchParams }: { params: 
       const body = !result.ok ? (
         <FormError message={result.message} />
       ) : result.value.allowed ? (
-        <ReportView answer={result.value} fields={fieldsByObject.get(report.spec.object) ?? []} title={report.name} compact filtersAsked={asked} />
+        <ReportView
+          answer={result.value}
+          fields={fieldsByObject.get(report.spec.object) ?? []}
+          title={report.name}
+          compact
+          filtersAsked={asked}
+          extraNotes={computedNotes(report.spec, fieldsByObject.get(report.spec.object) ?? [])}
+        />
       ) : (
         <p className="text-md text-ink-soft">אין לכם גישה לדוח הזה.</p>
       );

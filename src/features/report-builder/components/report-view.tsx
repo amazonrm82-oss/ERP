@@ -2,7 +2,7 @@ import { BarList } from "@/components/ui/chart";
 import { EmptyState } from "@/components/ui/feedback";
 import { Table, Td, Th, Tr } from "@/components/ui/table";
 
-import { METRIC_LABELS } from "../catalog";
+import { metricText as metricTextOf } from "../export";
 import type { RbFieldView } from "../queries";
 import { bucketLabel, changeText, formatMetricValue, funnelShare, groupLabel, type RunAnswer } from "../result";
 import { splitGroupKey } from "../spec";
@@ -16,6 +16,8 @@ type Props = {
   compact?: boolean;
   // the dashboard asked for a team or a sales process
   filtersAsked?: { team: boolean; pipeline: boolean };
+  // RPT-04 completions: lines about the report's computed fields (computedNotes)
+  extraNotes?: string[];
 };
 
 const fieldOf = (fields: RbFieldView[], groupKey: string) => fields.find((f) => f.key === splitGroupKey(groupKey).field);
@@ -24,11 +26,10 @@ const fieldOf = (fields: RbFieldView[], groupKey: string) => fields.find((f) => 
  * RPT-04: one report's answer in the view it was built for. Every chart says its numbers as text (DSN-13): bars and the
  * funnel through BarList, the line with its values listed under it.
  */
-export function ReportView({ answer, fields, title, compact, filtersAsked }: Props) {
+export function ReportView({ answer, fields, title, compact, filtersAsked, extraNotes }: Props) {
   const money = answer.metric.money;
-  const metricField = answer.metric.field ? fields.find((f) => f.key === answer.metric.field) : undefined;
-  const metricText = answer.metric.fn === "count" ? "מספר רשומות" : `${METRIC_LABELS[answer.metric.fn]} ${metricField?.label ?? ""}`.trim();
-  const notes: string[] = [];
+  const metricText = metricTextOf(answer, fields);
+  const notes: string[] = [...(extraNotes ?? [])];
   if (filtersAsked?.team && !answer.team_applied) notes.push("סינון לפי צוות לא חל על הדוח הזה.");
   if (filtersAsked?.pipeline && !answer.pipeline_applied) notes.push("סינון לפי תהליך מכירה חל רק על דוחות של עסקאות.");
   // tasks and meetings always read one period (review H1); a longer range is cut to its last year

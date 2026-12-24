@@ -155,7 +155,7 @@ begin
     end if;
     -- LNK-07 review (3): the provider made this refund (a payment link's refund request recorded it); cancelling it here would
     -- free money the provider already gave back
-    -- owner (850) ב: the refund's own mark (rows made since 021622), else a refund request that still names it (older rows)
+    -- owner (850) ב: the refund's own mark (rows made since 021625), else a refund request that still names it (older rows)
     if old.provider_made
        or exists (select 1 from app.payment_link_refund_requests q
                    where q.organization_id = old.organization_id and q.refund_id = old.id) then

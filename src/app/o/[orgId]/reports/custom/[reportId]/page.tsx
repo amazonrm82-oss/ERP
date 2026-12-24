@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
-import { ButtonLink } from "@/components/ui/button";
+import { ButtonLink, buttonClasses } from "@/components/ui/button";
 import { Card, CardBody } from "@/components/ui/card";
 import { ConfirmButton } from "@/components/ui/confirm-button";
 import { EmptyState, FormError } from "@/components/ui/feedback";
@@ -9,8 +9,20 @@ import { PageHeader } from "@/components/ui/page-header";
 import { deleteCustomReportAction } from "@/features/report-builder/actions";
 import { SHARE_ROLE_LABELS } from "@/features/report-builder/catalog";
 import { ReportView } from "@/features/report-builder/components/report-view";
-import { customReportsPath, reportBuilderPath } from "@/features/report-builder/paths";
-import { builderFields, getCustomReport, reportBuilderAccess, runReport } from "@/features/report-builder/queries";
+import { computedNotes } from "@/features/report-builder/export";
+import {
+  customReportExportPath,
+  customReportsPath,
+  reportBuilderPath,
+} from "@/features/report-builder/paths";
+import { getMyPermissions } from "@/features/permissions/queries";
+import { canExport } from "@/features/reports/request";
+import {
+  builderFields,
+  getCustomReport,
+  reportBuilderAccess,
+  runReport,
+} from "@/features/report-builder/queries";
 import { isAdminRole } from "@/features/settings/permissions";
 import { getOrgContext } from "@/features/shell/queries";
 import { isUuid } from "@/lib/paths";
@@ -18,7 +30,11 @@ import { isUuid } from "@/lib/paths";
 export const metadata: Metadata = { title: "דוח מותאם" };
 
 /** RPT-04 / RPT-06: a saved report, run with the viewer's own rights. */
-export default async function CustomReportPage({ params }: { params: Promise<{ orgId: string; reportId: string }> }) {
+export default async function CustomReportPage({
+  params,
+}: {
+  params: Promise<{ orgId: string; reportId: string }>;
+}) {
   const { orgId, reportId } = await params;
   if (!isUuid(reportId)) notFound();
   const context = await getOrgContext(orgId);
@@ -30,13 +46,24 @@ export default async function CustomReportPage({ params }: { params: Promise<{ o
     return (
       <>
         <PageHeader title={report.name} back={back} />
-        <EmptyState kind="locked" title="בונה הדוחות אינו כלול בחבילה הנוכחית" description="הדוח נשמר, ויחזור לפעול כשהיכולת תהיה בחבילה." />
+        <EmptyState
+          kind="locked"
+          title="בונה הדוחות אינו כלול בחבילה הנוכחית"
+          description="הדוח נשמר, ויחזור לפעול כשהיכולת תהיה בחבילה."
+        />
       </>
     );
   }
   const canManage = isAdminRole(context.role) && context.canWrite;
+  // RPT-04 completion: the file of the report, for whoever may export reports (the database judges again)
+  const exportable = canExport(context.role, await getMyPermissions(orgId));
   const spec = report.spec;
-  const [fields, result] = spec ? await Promise.all([builderFields(orgId, spec.object), runReport(orgId, spec)]) : [[], null];
+  const [fields, result] = spec
+    ? await Promise.all([
+        builderFields(orgId, spec.object),
+        runReport(orgId, spec),
+      ])
+    : [[], null];
 
   return (
     <>
@@ -51,14 +78,49 @@ export default async function CustomReportPage({ params }: { params: Promise<{ o
         }
         back={back}
         actions={
-          canManage ? (
+          canManage || exportable ? (
             <span className="flex flex-wrap gap-2">
-              <ButtonLink href={reportBuilderPath(orgId, { id: report.id })} variant="secondary" size="sm">
-                עריכה
-              </ButtonLink>
-              <ConfirmButton title={`למחוק את הדוח "${report.name}"?`} description="הדוח יוסר גם מכל דשבורד שהוא מופיע בו." confirmLabel="מחיקה" action={deleteCustomReportAction.bind(null, orgId, report.id)}>
-                מחיקה
-              </ConfirmButton>
+              {exportable && spec ? (
+                <>
+                  <a
+                    href={customReportExportPath(orgId, report.id, "xlsx")}
+                    className={buttonClasses("secondary", "sm")}
+                    download
+                  >
+                    ייצוא ל-Excel
+                  </a>
+                  <a
+                    href={customReportExportPath(orgId, report.id, "csv")}
+                    className={buttonClasses("secondary", "sm")}
+                    download
+                  >
+                    ייצוא ל-CSV
+                  </a>
+                </>
+              ) : null}
+              {canManage ? (
+                <>
+                  <ButtonLink
+                    href={reportBuilderPath(orgId, { id: report.id })}
+                    variant="secondary"
+                    size="sm"
+                  >
+                    עריכה
+                  </ButtonLink>
+                  <ConfirmButton
+                    title={`למחוק את הדוח "${report.name}"?`}
+                    description="הדוח יוסר גם מכל דשבורד שהוא מופיע בו."
+                    confirmLabel="מחיקה"
+                    action={deleteCustomReportAction.bind(
+                      null,
+                      orgId,
+                      report.id,
+                    )}
+                  >
+                    מחיקה
+                  </ConfirmButton>
+                </>
+              ) : null}
             </span>
           ) : null
         }
@@ -70,9 +132,16 @@ export default async function CustomReportPage({ params }: { params: Promise<{ o
           ) : !result.ok ? (
             <FormError message={result.message} />
           ) : result.value.allowed ? (
-            <ReportView answer={result.value} fields={fields} title={report.name} />
+            <ReportView
+              answer={result.value}
+              fields={fields}
+              title={report.name}
+              extraNotes={computedNotes(spec, fields)}
+            />
           ) : (
-            <p className="text-md text-ink-soft">אין לכם גישה לדוחות של העסק הזה.</p>
+            <p className="text-md text-ink-soft">
+              אין לכם גישה לדוחות של העסק הזה.
+            </p>
           )}
         </CardBody>
       </Card>
