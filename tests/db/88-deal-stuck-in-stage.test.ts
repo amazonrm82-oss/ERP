@@ -573,6 +573,8 @@ const RERUN = [
   migrationFile("_recurring_charge_failed_trigger_validate.sql"),
   // CHN-03: app.plan_key_defaults() and public.plans_public() last (the accountant_access key)
   migrationFile("_accountant_access.sql"),
+  // BIL-01: public.org_plan_usage last (the PDF and customer email quotas)
+  migrationFile("_plan_usage_pdf_email.sql"),
   // USR-02: app.job_kinds and app.job_payload_ok last (notify.email)
   migrationFile("_notification_emails.sql"),
 ];

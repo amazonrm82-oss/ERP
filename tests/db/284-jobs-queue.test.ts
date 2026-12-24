@@ -1064,7 +1064,7 @@ describe("background job queue (OPS-04)", () => {
           )
         ).rows,
     );
-    // written with 021618; needs an independent review
+    // written with 021622; needs an independent review
     expect(Object.fromEntries(rows.map((r) => [r.name, r.md5]))).toEqual({
       "app.notify_email_kinds": "f5aa172e5bf90c148a77ca73f68024f2",
       // delta review (owner (849) ב, never a phone): the 7-digit rule of app.signature_scrub, Arabic-Indic digits too;

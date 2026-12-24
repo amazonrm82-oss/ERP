@@ -1,5 +1,5 @@
 -- =============================================================================
--- 021618 USR-02 (owner, 23 December 2026, answer (823) ב): a notification email for three kinds only
+-- 021622 USR-02 (owner, 23 December 2026, answer (823) ב): a notification email for three kinds only
 -- =============================================================================
 -- Owner (823) ב, word for word: "מייל רק על ליד חדש, אזכור ומשימה שהוקצתה; מתג לכל סוג בהגדרות ההתראות, כבוי כברירת מחדל,
 -- שעות שקט חלות, לא בסשן תמיכה." One new OPS-04 job kind, notify.email, under answer (55)'s conditions (hard rule 5: ids
