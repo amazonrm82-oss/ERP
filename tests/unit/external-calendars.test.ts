@@ -364,7 +364,7 @@ describe("GAP-07: the calendar.pull handler", () => {
   });
 
   it("every failure code has a Hebrew text, and equals app.external_calendar_codes()", () => {
-    const sql = readFileSync(join(process.cwd(), "supabase/migrations/20261006021629_external_calendars.sql"), "utf8");
+    const sql = readFileSync(join(process.cwd(), "supabase/migrations/20261006021630_external_calendars.sql"), "utf8");
     const list = /function app\.external_calendar_codes\(\)[\s\S]*?array\[([\s\S]*?)\]::text\[\]/.exec(sql)![1];
     const codes = [...list.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
     expect(Object.keys(PULL_CODE_TEXT).sort()).toEqual([...codes].sort());
