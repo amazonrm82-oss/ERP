@@ -36,6 +36,7 @@ export const ICS_LIMITS = {
   vtimezones: 50,
   observances: 20,
   observanceRdates: 100,
+  unreadMax: 100_000,
 } as const;
 
 const DAY_MS = 86_400_000;
@@ -424,7 +425,7 @@ function* ruleDates(start: string, rule: Rule, skipTo: string | null, endDate: s
  */
 type Observance = { from: number; to: number; date: string; time: string; rule: Rule | null; year: number; lastYear: number | null; untilMs: number | null };
 type Transition = { at: number; to: number };
-type Vtz = { obs: Observance[]; singles: Transition[]; firstFrom: number; cache: Map<string, Transition[]>; budget: Budget };
+type Vtz = { obs: Observance[]; singles: Transition[]; firstFrom: number; cache: Map<string, Transition[]>; budget: Budget; broken: boolean };
 
 /** A UTC offset (+0200, -0500, +053000) in milliseconds, at most 18 hours; null when malformed. */
 function parseOffset(value: string): number | null {
@@ -465,7 +466,7 @@ function buildVtz(block: TzBlock, budget: Budget): Vtz | null {
     let lastYear: number | null = null;
     if (rruleProp) {
       rule = parseRule(rruleProp.value, "local");
-      if (!rule || rule.unsupported || rule.freq !== "YEARLY") return null;
+      if (!rule || rule.unsupported || rule.freq !== "YEARLY" || !oneOnsetAYear(rule)) return null;
       if (rule.until) {
         const u = rule.until;
         untilMs = u.time === null ? Date.parse(`${u.date}T23:59:59Z`) : Date.parse(`${u.date}T${u.time}Z`) - (u.zone === "UTC" ? 0 : from);
@@ -492,17 +493,32 @@ function buildVtz(block: TzBlock, budget: Budget): Vtz | null {
     obs.push({ from, to, date, time, rule, year: Number(dt[1]), lastYear, untilMs });
   }
   singles.sort((a, b) => a.at - b.at);
-  return { obs, singles, firstFrom, cache: new Map(), budget };
+  return { obs, singles, firstFrom, cache: new Map(), budget, broken: false };
 }
 
-/** The onsets of one observance's rule in one year (cached); null when the budget is spent. */
+/**
+ * A zone rule must give at most one onset a year, or the zone is not used (its events are skipped and counted): exactly one
+ * BYMONTH, and either the DTSTART day, one BYMONTHDAY, one BYDAY with an ordinal (-1SU), or one plain BYDAY narrowed by at
+ * most 7 consecutive BYMONTHDAY values of one sign (Israel's old "Friday from the 23rd to the 29th").
+ */
+function oneOnsetAYear(rule: Rule): boolean {
+  if (rule.byMonth.length !== 1) return false;
+  const days = [...rule.byMonthDay].sort((a, b) => a - b);
+  if (rule.byDay.length === 0) return days.length <= 1;
+  if (rule.byDay.length !== 1) return false;
+  if (rule.byDay[0].n !== 0) return days.length === 0;
+  if (days.length === 0 || days.length > 7 || !(days.every((d) => d > 0) || days.every((d) => d < 0))) return false;
+  return days.every((d, i) => i === 0 || d === days[i - 1] + 1);
+}
+
+/** The onsets of one observance's rule in one year (cached); null when the budget is spent or the rule gives more than one. */
 function ruleTransitions(vtz: Vtz, i: number, year: number): Transition[] | null {
   const key = `${i}:${year}`;
   const known = vtz.cache.get(key);
   if (known) return known;
   const o = vtz.obs[i];
   const rule = o.rule;
-  let out: Transition[] = [];
+  const out: Transition[] = [];
   if (rule && year >= o.year && (o.lastYear === null || year <= o.lastYear) && (year - o.year) % rule.interval === 0) {
     const months = rule.byMonth.length > 0 ? [...rule.byMonth] : [Number(o.date.slice(5, 7))];
     const d0 = Number(o.date.slice(8, 10));
@@ -516,7 +532,11 @@ function ruleTransitions(vtz: Vtz, i: number, year: number): Transition[] | null
         out.push({ at, to: o.to });
       }
     }
-    out = out.slice(0, 32);
+    // never expected (oneOnsetAYear): a rule that still gives several onsets in a year makes the zone unusable
+    if (out.length > 1) {
+      vtz.broken = true;
+      return null;
+    }
   }
   if (vtz.cache.size >= 4096) vtz.cache.clear();
   vtz.cache.set(key, out);
@@ -525,7 +545,7 @@ function ruleTransitions(vtz: Vtz, i: number, year: number): Transition[] | null
 
 /** The offset (ms) in force at a UTC instant; NaN when the budget is spent. */
 function vtzOffsetAt(vtz: Vtz, u: number): number {
-  if (!Number.isFinite(u) || !spend(vtz.budget, 1 + vtz.obs.length)) return NaN;
+  if (vtz.broken || !Number.isFinite(u) || !spend(vtz.budget, 1 + vtz.obs.length)) return NaN;
   const year = new Date(u).getUTCFullYear();
   let best: Transition | null = null;
   for (let i = 0; i < vtz.obs.length; i++) {
@@ -596,22 +616,35 @@ export function parseIcs(
   const events: RawEvent[] = [];
   const tzBlocks: TzBlock[] = [];
   let tz: TzBlock | null = null;
+  let eventsCut = false;
+  let skippingEvent = false;
   let current: RawEvent | null = null;
   let nested = 0;
   for (const line of lines) {
     if (!spend(budget)) break;
     const upper = line.slice(0, 40).toUpperCase();
     if (upper.startsWith("BEGIN:VEVENT")) {
-      if (events.length >= ICS_LIMITS.vevents) break;
+      // past the cap no more events are kept, but the scan goes on for the file's VTIMEZONE blocks
+      if (events.length >= ICS_LIMITS.vevents) {
+        eventsCut = true;
+        skippingEvent = true;
+        tz = null;
+        continue;
+      }
       current = { props: [] };
       nested = 0;
       tz = null;
       continue;
     }
+    if (skippingEvent) {
+      if (upper.startsWith("END:VEVENT")) skippingEvent = false;
+      continue;
+    }
     if (!current) {
       // (876) ב: the file's VTIMEZONE blocks, read before any event uses them
       if (upper.startsWith("BEGIN:VTIMEZONE")) {
-        tz = tzBlocks.length < ICS_LIMITS.vtimezones ? { props: [], subs: [], sub: null, nested: 0, bad: false } : null;
+        // past the cap a block is still read for its TZID, and marked unusable (its events are skipped and counted)
+        tz = { props: [], subs: [], sub: null, nested: 0, bad: tzBlocks.length >= ICS_LIMITS.vtimezones };
         continue;
       }
       if (!tz) continue;
@@ -621,6 +654,7 @@ export function parseIcs(
         tz = null;
         continue;
       }
+      if (tz.bad && !upper.startsWith("TZID")) continue;
       if (tz.nested === 0 && (upper.startsWith("BEGIN:STANDARD") || upper.startsWith("BEGIN:DAYLIGHT"))) {
         if (tz.sub) tz.bad = true;
         tz.sub = [];
@@ -671,10 +705,14 @@ export function parseIcs(
   for (const block of tzBlocks) {
     if (!spend(budget)) break;
     const tzid = cleanTzid(block.props.find((p) => p.name === "TZID")?.value ?? "");
-    if (tzid === "" || tzid.length > 200 || fileZones.has(tzid)) continue;
-    fileZones.set(tzid, buildVtz(block, budget));
+    if (tzid === "" || fileZones.has(tzid)) continue;
+    // a block we do not read (past the cap, an over-long TZID) still defines its TZID: unusable, never the business zone
+    fileZones.set(tzid, block.bad || tzid.length > 200 ? null : buildVtz(block, budget));
   }
-  let unread = 0;
+  // (876) ב: each event whose zone could not be worked out is counted once
+  const unreadEvents = new Set<RawEvent>();
+  // UIDs with a moved occurrence whose original time could not be worked out: their master is never kept
+  const unknownOverrides = new Set<string>();
 
   // moved or cancelled occurrences, by UID: their original start (ms) never comes from the master's rule
   const overridden = new Map<string, Set<number>>();
@@ -683,10 +721,20 @@ export function parseIcs(
     const uid = ev.props.find((p) => p.name === "UID")?.value.trim();
     const rid = ev.props.find((p) => p.name === "RECURRENCE-ID");
     if (!uid || !rid) continue;
-    const stamp = stampOrNull(rid.value, rid.params, zone, fileZones);
+    const stamp = parseStamp(rid.value, rid.params, zone, fileZones);
+    if (stamp === "zone") {
+      unknownOverrides.add(uid);
+      continue;
+    }
     if (!stamp) continue;
+    const ms = stampMs(stamp, zone);
+    // a zone lookup cut short (budget) or a zone found unusable: the original time is unknown
+    if (!Number.isFinite(ms)) {
+      unknownOverrides.add(uid);
+      continue;
+    }
     const set = overridden.get(uid) ?? new Set<number>();
-    if (set.size < 10_000) set.add(stampMs(stamp, zone));
+    if (set.size < 10_000) set.add(ms);
     overridden.set(uid, set);
   }
 
@@ -709,135 +757,163 @@ export function parseIcs(
 
   for (const ev of events) {
     if (!spend(budget)) break;
-    const get = (name: string) => ev.props.find((p) => p.name === name);
-    const status = get("STATUS")?.value.trim().toUpperCase();
-    const transp = get("TRANSP")?.value.trim().toUpperCase();
-    if (status === "CANCELLED" || transp === "TRANSPARENT") continue;
-    const dtstartProp = get("DTSTART");
-    if (!dtstartProp) continue;
-    const allDay = dtstartProp.params.VALUE?.toUpperCase() === "DATE" || /^\d{8}$/.test(dtstartProp.value.trim());
-    const start = parseStamp(dtstartProp.value, dtstartProp.params, zone, fileZones);
-    // (876) ב: a zone the file defines but that cannot be worked out: the event is skipped and counted
-    if (start === "zone") {
-      unread++;
-      continue;
-    }
-    if (!start) continue;
-    const summary = cleanSummary(get("SUMMARY")?.value);
-
-    // the length: DTEND, else DURATION, else a day (all day) or nothing (an instant: kept as 0 = skipped)
-    let lengthMs: number | null = null;
-    let lengthDays: number | null = null;
-    const dtend = get("DTEND");
-    const duration = get("DURATION");
-    if (dtend) {
-      const end = parseStamp(dtend.value, dtend.params, zone, fileZones);
-      if (end === "zone") {
-        unread++;
+    // the file zones this event uses; one found unusable (a rule giving several onsets a year) counts the event once
+    const usedZones: Vtz[] = [];
+    const note = (stamp: Stamp) => {
+      if (typeof stamp.zone !== "string") usedZones.push(stamp.zone);
+    };
+    try {
+      const get = (name: string) => ev.props.find((p) => p.name === name);
+      const status = get("STATUS")?.value.trim().toUpperCase();
+      const transp = get("TRANSP")?.value.trim().toUpperCase();
+      if (status === "CANCELLED" || transp === "TRANSPARENT") continue;
+      const dtstartProp = get("DTSTART");
+      if (!dtstartProp) continue;
+      const allDay = dtstartProp.params.VALUE?.toUpperCase() === "DATE" || /^\d{8}$/.test(dtstartProp.value.trim());
+      const start = parseStamp(dtstartProp.value, dtstartProp.params, zone, fileZones);
+      // (876) ב: a zone the file defines but that cannot be worked out: the event is skipped and counted
+      if (start === "zone") {
+        unreadEvents.add(ev);
         continue;
       }
-      if (end) {
-        if (allDay && end.time === null) lengthDays = Math.round((Date.parse(`${end.date}T00:00:00Z`) - Date.parse(`${start.date}T00:00:00Z`)) / DAY_MS);
-        else lengthMs = stampMs(end, zone) - stampMs(start, zone);
-      }
-    } else if (duration) {
-      const ms = parseDuration(duration.value);
-      if (ms !== null) {
-        if (allDay && ms % DAY_MS === 0) lengthDays = ms / DAY_MS;
-        else lengthMs = ms;
-      }
-    } else if (allDay) lengthDays = 1;
-    if (lengthDays !== null && lengthDays <= 0) continue;
-    if (lengthDays === null && (lengthMs === null || lengthMs <= 0)) continue;
+      if (!start) continue;
+      note(start);
+      const summary = cleanSummary(get("SUMMARY")?.value);
 
-    const occurrence = (date: string) => {
-      if (allDay) {
-        const s = instant(date, "00:00:00", zone);
-        const e = instant(addDays(date, Math.min(lengthDays ?? 1, ICS_LIMITS.maxEventDays)), "00:00:00", zone);
-        return { s, e };
-      }
-      const s = instant(date, start.time ?? "00:00:00", start.zone);
-      return { s, e: s + (lengthDays !== null ? lengthDays * DAY_MS : (lengthMs ?? 0)) };
-    };
-
-    const rruleProp = get("RRULE");
-    const isOverride = get("RECURRENCE-ID") !== undefined;
-    if (!rruleProp || isOverride) {
-      const { s, e } = occurrence(start.date);
-      keep(s, e, allDay, summary);
-      continue;
-    }
-    const rule = parseRule(rruleProp.value, zone);
-    const uid = get("UID")?.value.trim() ?? "";
-    // the moved occurrences (shared, read in place) and this master's own exclusions
-    const moved = overridden.get(uid);
-    const excluded = new Set<number>();
-    let exclusionsRead = true;
-    let exclusionZoneUnread = false;
-    for (const ex of ev.props.filter((p) => p.name === "EXDATE").slice(0, 200)) {
-      for (const v of ex.value.split(",").slice(0, 1000)) {
-        if (!spend(budget)) {
-          exclusionsRead = false;
-          break;
-        }
-        const stamp = parseStamp(v, ex.params, zone, fileZones);
-        if (stamp === "zone") {
-          exclusionZoneUnread = true;
-          break;
-        }
-        if (stamp) excluded.add(stampMs(stamp, zone));
-      }
-      if (!exclusionsRead || exclusionZoneUnread) break;
-    }
-    // an event whose exclusions were not read in full is never kept: an excluded time must not show as busy
-    if (!exclusionsRead) break;
-    if (exclusionZoneUnread) {
-      unread++;
-      continue;
-    }
-    const skip = { has: (ms: number) => excluded.has(ms) || (moved !== undefined && moved.has(ms)) };
-    if (!rule || rule.unsupported) {
-      const { s, e } = occurrence(start.date);
-      if (!skip.has(s)) keep(s, e, allDay, summary);
-      continue;
-    }
-    const untilMs = rule.until ? (rule.until.time === null ? instant(addDays(rule.until.date, 1), "00:00:00", zone) - 1 : stampMs(rule.until, zone)) : null;
-    const meta = { skipped: 0 };
-    const dates = ruleDates(start.date, rule, skipTo, endDate, budget, meta);
-    let counted: number | null = null;
-    for (const date of dates) {
-      // the skipped occurrences of a COUNT rule are known once the walk started
-      if (counted === null) counted = meta.skipped;
-      const { s, e } = occurrence(date);
-      if (untilMs !== null && s > untilMs) break;
-      if (s >= windowEnd) break;
-      counted++;
-      if (rule.count !== null && counted > rule.count) break;
-      if (skip.has(s)) continue;
-      keep(s, e, allDay, summary);
-    }
-    // RDATE: further single occurrences
-    for (const rd of ev.props.filter((p) => p.name === "RDATE").slice(0, 200)) {
-      if (rd.params.VALUE?.toUpperCase() === "PERIOD") continue;
-      for (const v of rd.value.split(",").slice(0, 1000)) {
-        if (!spend(budget)) break;
-        const stamp = parseStamp(v, rd.params, zone, fileZones);
-        if (stamp === "zone") {
-          unread++;
+      // the length: DTEND, else DURATION, else a day (all day) or nothing (an instant: kept as 0 = skipped)
+      let lengthMs: number | null = null;
+      let lengthDays: number | null = null;
+      const dtend = get("DTEND");
+      const duration = get("DURATION");
+      if (dtend) {
+        const end = parseStamp(dtend.value, dtend.params, zone, fileZones);
+        if (end === "zone") {
+          unreadEvents.add(ev);
           continue;
         }
-        if (!stamp) continue;
-        const s = stamp.time === null ? instant(stamp.date, "00:00:00", zone) : stampMs(stamp, zone);
+        if (end) {
+          note(end);
+          if (allDay && end.time === null) lengthDays = Math.round((Date.parse(`${end.date}T00:00:00Z`) - Date.parse(`${start.date}T00:00:00Z`)) / DAY_MS);
+          else lengthMs = stampMs(end, zone) - stampMs(start, zone);
+        }
+      } else if (duration) {
+        const ms = parseDuration(duration.value);
+        if (ms !== null) {
+          if (allDay && ms % DAY_MS === 0) lengthDays = ms / DAY_MS;
+          else lengthMs = ms;
+        }
+      } else if (allDay) lengthDays = 1;
+      if (lengthDays !== null && lengthDays <= 0) continue;
+      if (lengthDays === null && (lengthMs === null || lengthMs <= 0)) continue;
+
+      const occurrence = (date: string) => {
+        if (allDay) {
+          const s = instant(date, "00:00:00", zone);
+          const e = instant(addDays(date, Math.min(lengthDays ?? 1, ICS_LIMITS.maxEventDays)), "00:00:00", zone);
+          return { s, e };
+        }
+        const s = instant(date, start.time ?? "00:00:00", start.zone);
+        return { s, e: s + (lengthDays !== null ? lengthDays * DAY_MS : (lengthMs ?? 0)) };
+      };
+
+      const rruleProp = get("RRULE");
+      const isOverride = get("RECURRENCE-ID") !== undefined;
+      if (!rruleProp || isOverride) {
+        const { s, e } = occurrence(start.date);
+        keep(s, e, allDay, summary);
+        continue;
+      }
+      const rule = parseRule(rruleProp.value, zone);
+      const uid = get("UID")?.value.trim() ?? "";
+      // the moved occurrences (shared, read in place) and this master's own exclusions
+      const moved = overridden.get(uid);
+      const excluded = new Set<number>();
+      let exclusionsRead = true;
+      let exclusionZoneUnread = false;
+      for (const ex of ev.props.filter((p) => p.name === "EXDATE").slice(0, 200)) {
+        for (const v of ex.value.split(",").slice(0, 1000)) {
+          if (!spend(budget)) {
+            exclusionsRead = false;
+            break;
+          }
+          const stamp = parseStamp(v, ex.params, zone, fileZones);
+          if (stamp === "zone") {
+            exclusionZoneUnread = true;
+            break;
+          }
+          if (stamp) {
+            note(stamp);
+            const ms = stampMs(stamp, zone);
+            // a zone lookup cut short by the budget (or a zone found unusable): the exclusion is unknown
+            if (!Number.isFinite(ms)) {
+              exclusionsRead = false;
+              break;
+            }
+            excluded.add(ms);
+          }
+        }
+        if (!exclusionsRead || exclusionZoneUnread) break;
+      }
+      // an event whose exclusions were not read in full is never kept: an excluded time must not show as busy
+      if (!exclusionsRead || budget.spent) break;
+      if (exclusionZoneUnread) {
+        unreadEvents.add(ev);
+        continue;
+      }
+      // a moved occurrence of this event whose original time is unknown: the event is skipped and counted
+      if (unknownOverrides.has(uid)) {
+        unreadEvents.add(ev);
+        continue;
+      }
+      const skip = { has: (ms: number) => excluded.has(ms) || (moved !== undefined && moved.has(ms)) };
+      if (!rule || rule.unsupported) {
+        const { s, e } = occurrence(start.date);
+        if (!skip.has(s)) keep(s, e, allDay, summary);
+        continue;
+      }
+      const untilMs = rule.until ? (rule.until.time === null ? instant(addDays(rule.until.date, 1), "00:00:00", zone) - 1 : stampMs(rule.until, zone)) : null;
+      const meta = { skipped: 0 };
+      const dates = ruleDates(start.date, rule, skipTo, endDate, budget, meta);
+      let counted: number | null = null;
+      for (const date of dates) {
+        // the skipped occurrences of a COUNT rule are known once the walk started
+        if (counted === null) counted = meta.skipped;
+        const { s, e } = occurrence(date);
+        if (untilMs !== null && s > untilMs) break;
+        if (s >= windowEnd) break;
+        counted++;
+        if (rule.count !== null && counted > rule.count) break;
         if (skip.has(s)) continue;
-        const e = stamp.time === null ? instant(addDays(stamp.date, lengthDays ?? 1), "00:00:00", zone) : s + (lengthMs ?? (lengthDays ?? 0) * DAY_MS);
         keep(s, e, allDay, summary);
       }
+      // RDATE: further single occurrences
+      for (const rd of ev.props.filter((p) => p.name === "RDATE").slice(0, 200)) {
+        if (rd.params.VALUE?.toUpperCase() === "PERIOD") continue;
+        for (const v of rd.value.split(",").slice(0, 1000)) {
+          if (!spend(budget)) break;
+          const stamp = parseStamp(v, rd.params, zone, fileZones);
+          // one RDATE in an unworkable zone: that date is skipped, the event counted once
+          if (stamp === "zone") {
+            unreadEvents.add(ev);
+            continue;
+          }
+          if (!stamp) continue;
+          note(stamp);
+          const s = stamp.time === null ? instant(stamp.date, "00:00:00", zone) : stampMs(stamp, zone);
+          if (skip.has(s)) continue;
+          const e = stamp.time === null ? instant(addDays(stamp.date, lengthDays ?? 1), "00:00:00", zone) : s + (lengthMs ?? (lengthDays ?? 0) * DAY_MS);
+          keep(s, e, allDay, summary);
+        }
+      }
+    } finally {
+      if (usedZones.some((z) => z.broken)) unreadEvents.add(ev);
     }
   }
 
   out.sort(byStart);
-  const truncated = found > maxEvents || budget.spent;
-  return { ok: true, events: out.slice(0, maxEvents), truncated, unread };
+  const truncated = found > maxEvents || budget.spent || eventsCut;
+  // at most 100,000 (= the database's bound on external_calendars.unread_events)
+  return { ok: true, events: out.slice(0, maxEvents), truncated, unread: Math.min(unreadEvents.size, ICS_LIMITS.unreadMax) };
 }
 
 function isoSecond(ms: number): string {

@@ -18,7 +18,8 @@
 --   was last read, in the business zone; server-only external_calendars.stale_notified_at), only for an active calendar of
 --   an active non-viewer member of a writable business with no pull in flight; a never-read calendar counts from the day it
 --   was added. The next good pull clears the mark and the calendar counts again. The 3-failure daily notice is not sent for
---   a calendar that is already stale (the one stale notice replaces it).
+--   a calendar that is already stale (the one stale notice replaces it). Switching a calendar on again clears the mark
+--   (trigger external_calendars_reactivated), so a long-off calendar still not read is told again.
 -- * (875) א: unchanged (others see busy time only, as internal blocked time).
 -- * (876) ב: the reader (src/features/external-calendars/ics.ts) resolves a TZID that is neither IANA nor a known Windows
 --   name from the file's own VTIMEZONE, then the business zone; an event whose zone the file defines but cannot be worked
@@ -35,6 +36,23 @@ comment on column public.external_calendars.unread_events is
   'GAP-07 (876) ב: events of the last good pull whose time zone could not be worked out (skipped); server only';
 comment on column public.external_calendars.stale_notified_at is
   'GAP-07 (874) ב: when the person was told the calendar has not been read for 7 days; cleared by the next good pull; server only';
+
+-- (874) ב: a calendar switched on again starts a new episode, so one still not read is told again (the person's own update of
+-- is_active; stale_notified_at stays server-only)
+create or replace function app.external_calendar_reactivated() returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if new.is_active and not old.is_active then
+    new.stale_notified_at := null;
+  end if;
+  return new;
+end;
+$$;
+revoke all on function app.external_calendar_reactivated() from public, anon, authenticated, service_role;
+create or replace trigger external_calendars_reactivated before update of is_active on public.external_calendars
+  for each row execute function app.external_calendar_reactivated();
 
 -- the days without a good read after which a calendar's busy time stops counting
 create or replace function app.external_calendar_stale_days() returns integer

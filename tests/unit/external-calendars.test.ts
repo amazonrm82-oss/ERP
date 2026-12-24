@@ -382,14 +382,14 @@ describe("GAP-07 (876) ב: the file's VTIMEZONE", () => {
     expect(r.unread).toBe(4);
   });
 
-  it("a hostile VTIMEZONE (many observances, wide rules, many RDATEs) on many events stays under the budget", () => {
+  const hostileFile = (rrule: string) => {
     const observances = Array.from({ length: 20 }, (_, i) =>
       [
         i % 2 ? "BEGIN:DAYLIGHT" : "BEGIN:STANDARD",
         "DTSTART:16010101T020000",
         `TZOFFSETFROM:+0${i % 9}00`,
         `TZOFFSETTO:+0${(i + 1) % 9}00`,
-        "RRULE:FREQ=YEARLY;BYMONTH=1,2,3,4,5,6,7,8,9,10,11,12;BYDAY=SU,MO,TU,WE,TH,FR,SA,1SU,2MO,3TU,-1WE,-2TH",
+        `RRULE:${rrule}`,
         `RDATE:${Array.from({ length: 100 }, (_, k) => `${1700 + k}0101T000000`).join(",")}`,
         i % 2 ? "END:DAYLIGHT" : "END:STANDARD",
       ].join("\r\n"),
@@ -400,10 +400,113 @@ describe("GAP-07 (876) ב: the file's VTIMEZONE", () => {
     ).join("\r\n");
     const text = cal([zones, events].join("\r\n"));
     expect(text.length).toBeLessThan(ICS_MAX_BYTES);
+    return text;
+  };
+
+  it("a hostile VTIMEZONE of wide rules (several onsets a year) is not used: its events are skipped and counted, quickly", () => {
     const started = Date.now();
-    const r = parseIcs(text, { now: NOW, zone: "Asia/Jerusalem" });
+    const r = parseIcs(hostileFile("FREQ=YEARLY;BYMONTH=1,2,3,4,5,6,7,8,9,10,11,12;BYDAY=SU,MO,TU,WE,TH,FR,SA,1SU,2MO,3TU,-1WE,-2TH"), { now: NOW, zone: "Asia/Jerusalem" });
+    expect(Date.now() - started).toBeLessThan(2500);
+    expect(r).toMatchObject({ ok: true, events: [], unread: 3000 });
+  });
+
+  it("a hostile VTIMEZONE of usable rules (20 observances, 100 RDATEs each, 30 zones) on 3,000 events stays under the budget", () => {
+    const started = Date.now();
+    const r = parseIcs(hostileFile("FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU"), { now: NOW, zone: "Asia/Jerusalem" });
     expect(Date.now() - started).toBeLessThan(2500);
     expect(r.ok && r.truncated).toBe(true);
+  });
+
+  it("a zone rule that is not one onset a year makes the zone unusable (skipped and counted, never silently wrong)", () => {
+    const zoneWith = (tzid: string, rrule: string) =>
+      ["BEGIN:VTIMEZONE", `TZID:${tzid}`, "BEGIN:STANDARD", "DTSTART:16010101T020000", "TZOFFSETFROM:+0300", "TZOFFSETTO:+0200", `RRULE:${rrule}`, "END:STANDARD", "END:VTIMEZONE"].join("\r\n");
+    const rules = {
+      "No Month": "FREQ=YEARLY;BYDAY=-1SU",
+      "Two Months": "FREQ=YEARLY;BYMONTH=3,10;BYDAY=-1SU",
+      "Every Sunday": "FREQ=YEARLY;BYMONTH=3;BYDAY=SU;COUNT=5",
+      "Gapped Days": "FREQ=YEARLY;BYMONTH=3;BYMONTHDAY=1,15,29;BYDAY=FR",
+      "Two Weekdays": "FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU,-1FR",
+    };
+    const r = parse(
+      [
+        ...Object.entries(rules).map(([tzid, rule]) => zoneWith(tzid, rule)),
+        ...Object.keys(rules).map((tzid, i) => ev([`UID:r${i}`, `DTSTART;TZID=${tzid}:20270114T090000`, `DTEND;TZID=${tzid}:20270114T100000`])),
+      ].join("\r\n"),
+    );
+    expect(r.events).toEqual([]);
+    expect(r.unread).toBe(5);
+  });
+
+  it("an event is counted once however many of its RDATEs fall in an unusable zone", () => {
+    const vals = Array.from({ length: 1000 }, () => "20270101T100000").join(",");
+    const text = [
+      "BEGIN:VCALENDAR",
+      "BEGIN:VTIMEZONE",
+      "TZID:Bad",
+      "BEGIN:STANDARD",
+      "END:STANDARD",
+      "END:VTIMEZONE",
+      "BEGIN:VEVENT",
+      "UID:x",
+      "DTSTART:20270112T080000Z",
+      "DTEND:20270112T090000Z",
+      "RRULE:FREQ=YEARLY;COUNT=1",
+      ...Array.from({ length: 120 }, () => `RDATE;TZID=Bad:${vals}`),
+      "END:VEVENT",
+      "END:VCALENDAR",
+    ].join("\r\n");
+    const r = parseIcs(text, { now: NOW, zone: "Asia/Jerusalem" });
+    expect(r.ok && r.unread).toBe(1);
+    // the master's own occurrence is still read (only the unreadable dates are skipped)
+    expect(r.ok && r.events.map((e) => e.s)).toEqual(["2027-01-12T08:00:00Z"]);
+  });
+
+  it("zones the file defines but we do not read (past the 50th block, an over-long TZID) are skipped and counted; a block after the 10,000th event is still read", () => {
+    const block = (tzid: string) =>
+      ["BEGIN:VTIMEZONE", `TZID:${tzid}`, "BEGIN:STANDARD", "DTSTART:16010101T020000", "TZOFFSETFROM:+0000", "TZOFFSETTO:+0000", "END:STANDARD", "END:VTIMEZONE"].join("\r\n");
+    const long = `Long ${"x".repeat(250)}`;
+    const blocks = [...Array.from({ length: 50 }, (_, i) => block(`Zone ${i}`)), block("Zone 50"), block(long)];
+    const use = (uid: string, tzid: string) => ev([`UID:${uid}`, `DTSTART;TZID=${tzid}:20270114T090000`, `DTEND;TZID=${tzid}:20270114T100000`]);
+    const r = parse([...blocks, use("a", "Zone 0"), use("b", "Zone 50"), use("c", long)].join("\r\n"));
+    // Zone 0 (UTC+0) is read by its block; the 51st block and the over-long TZID are never the business zone
+    expect(r.events).toEqual([{ s: "2027-01-14T09:00:00Z", e: "2027-01-14T10:00:00Z", a: false, t: null }]);
+    expect(r.unread).toBe(2);
+
+    // a block after the 10,000th event is still read (the scan goes on for VTIMEZONE blocks): its UTC+0 is used, never the
+    // business zone's +2; the events past the cap are not kept and the read is marked truncated
+    const filler = Array.from({ length: 10_000 }, (_, i) => ev([`UID:f${i}`, "DTSTART:20000101T060000Z", "DTEND:20000101T061500Z"]));
+    const late = parse([use("early", "Late Zone"), ...filler, ev(["UID:extra", "DTSTART:20270115T090000Z", "DTEND:20270115T100000Z"]), block("Late Zone")].join("\r\n"));
+    expect(late.events).toEqual([{ s: "2027-01-14T09:00:00Z", e: "2027-01-14T10:00:00Z", a: false, t: null }]);
+    expect(late.unread).toBe(0);
+    expect(late.truncated).toBe(true);
+  });
+
+  it("a budget spent inside an EXDATE's zone lookup never keeps the excluded time", () => {
+    const tz = "Customized Time Zone";
+    const body = [
+      israelVtz(tz),
+      // an unsupported rule (BYSETPOS) keeps only DTSTART; the EXDATE (local +2) is exactly DTSTART
+      ev(["UID:x", "DTSTART:20270112T070000Z", "DTEND:20270112T080000Z", "RRULE:FREQ=MONTHLY;BYSETPOS=1;BYDAY=MO", `EXDATE;TZID=${tz}:20270112T090000`]),
+    ].join("\r\n");
+    expect(parse(body).events).toEqual([]);
+    for (let workTotal = 1; workTotal <= 120; workTotal++) {
+      const r = parseIcs(cal(body), { now: NOW, zone: "Asia/Jerusalem", workTotal });
+      expect(r.ok && r.events.some((e) => e.s === "2027-01-12T07:00:00Z"), String(workTotal)).toBe(false);
+    }
+  });
+
+  it("a moved occurrence whose original time is in an unusable zone: its master is skipped and counted", () => {
+    const bad = ["BEGIN:VTIMEZONE", "TZID:Bad", "BEGIN:STANDARD", "END:STANDARD", "END:VTIMEZONE"].join("\r\n");
+    const r = parse(
+      [
+        bad,
+        ev(["UID:m", "DTSTART:20270112T070000Z", "DTEND:20270112T080000Z", "RRULE:FREQ=DAILY;COUNT=3"]),
+        ev(["UID:m", "RECURRENCE-ID;TZID=Bad:20270113T090000", "DTSTART:20270113T120000Z", "DTEND:20270113T130000Z"]),
+      ].join("\r\n"),
+    );
+    // only the moved occurrence itself (its own times are UTC) is kept
+    expect(r.events.map((e) => e.s)).toEqual(["2027-01-13T12:00:00Z"]);
+    expect(r.unread).toBe(1);
   });
 });
 

@@ -161,6 +161,14 @@ describe("GAP-07 owner answers (873), (874), (876)", () => {
     const told = (id: string) => asAdmin((q) => count(q, "select 1 from public.notifications where entity_id = $1 and title = 'היומן החיצוני לא נקרא שבוע'", [id]));
     expect(await told(cal)).toBe(1);
     expect(await told(off)).toBe(0);
+    // switched off and on again: a new episode, so it is told again while still not read
+    await asUser(owner.id, (q) => q("update public.external_calendars set is_active = false where id = $1", [cal]));
+    await queue();
+    expect(await told(cal)).toBe(1);
+    await asUser(owner.id, (q) => q("update public.external_calendars set is_active = true where id = $1", [cal]));
+    expect(await asAdmin(async (q) => (await one<{ s: Date | null }>(q, "select stale_notified_at as s from public.external_calendars where id = $1", [cal])).s)).toBeNull();
+    await queue();
+    expect(await told(cal)).toBe(2);
     const body = await asAdmin((q) => one<{ body: string }>(q, "select body from public.notifications where entity_id = $1", [cal]));
     expect(body.body).toContain("לא נקרא בהצלחה מאז שנוסף");
   });
