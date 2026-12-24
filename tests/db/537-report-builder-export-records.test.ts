@@ -131,6 +131,28 @@ describe("the records behind a builder report", () => {
   });
 });
 
+describe("a group name the viewer may not read", () => {
+  it("a user group's name comes back null for a profile the viewer cannot read (RLS on profiles decides)", async () => {
+    const owner = await createUser("rbr-rls-owner");
+    const org = await createOrg(owner.id, "עסק פרופילים");
+    const stranger = await createUser("rbr-rls-stranger");
+    await createOrg(stranger.id, "עסק של זר");
+    const status = await defaultLeadStatus(org);
+    await asAdmin(async (q) => {
+      await q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [org, JSON.stringify({ custom_reports: true })]);
+      await q("insert into public.leads (organization_id, status_id, full_name, owner_id) values ($1, $2, 'שלי', $3)", [org, status, owner.id]);
+      // old data: a lead still naming someone who shares no business with the viewer (written past the triggers)
+      await q("set local session_replication_role = replica");
+      await q("insert into public.leads (organization_id, status_id, full_name, owner_id) values ($1, $2, 'של זר', $3)", [org, status, stranger.id]);
+    });
+    const r = await records(owner.id, org, { object: "lead", groups: ["owner"] });
+    const byOwner = new Map((r.items ?? []).map((i) => [i.k1, i.l1]));
+    expect(byOwner.get(stranger.id)).toBeNull();
+    const ownName = await asAdmin(async (q) => (await one<{ n: string }>(q, "select full_name as n from public.profiles where id = $1", [owner.id])).n);
+    expect(byOwner.get(owner.id)).toBe(ownName);
+  });
+});
+
 describe("the 10,000 cap of the records sheet", () => {
   it("lists the first 10,000 and says there are more", async () => {
     const owner = await createUser("rbr-cap-owner");

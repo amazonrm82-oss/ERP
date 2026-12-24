@@ -2,6 +2,7 @@ import { renderPdf } from "@/features/pdf/render";
 import { getMyPermissions } from "@/features/permissions/queries";
 import { customReportRowCount, customReportSections } from "@/features/report-builder/export";
 import {
+  appliedFilterName,
   customReportCsvZip,
   customReportFilterLines,
   customReportPeriodText,
@@ -14,6 +15,7 @@ import { dashboardFiltersFrom } from "@/features/report-builder/spec";
 import { customReportRecordIds, customReportRecordsTable } from "@/features/report-builder/records-server";
 import { reportMadeAt, reportPdfDocument } from "@/features/reports/pdf";
 import { canExport } from "@/features/reports/request";
+import { listMembers } from "@/features/settings/queries";
 import { getOrgContext } from "@/features/shell/queries";
 import { isUuid } from "@/lib/paths";
 import { createClient } from "@/lib/supabase/server";
@@ -73,18 +75,23 @@ export async function GET(request: Request, { params }: { params: Promise<{ orgI
 
   if (format === "pdf") {
     // owner (860) א: the summary table only, with the report's name, the period, the filter in words and "הודפס ב-"
-    const [teams, pipelines] = await Promise.all([
+    const [teams, pipelines, members] = await Promise.all([
       answer.team_applied && filters.team_id ? teamOptions(orgId) : Promise.resolve([]),
       answer.pipeline_applied && filters.pipeline_id ? pipelineOptions(orgId) : Promise.resolve([]),
+      listMembers(orgId),
     ]);
+    // a team or sales process that applied but whose name this viewer cannot read is still said to apply
+    const teamName = appliedFilterName(answer.team_applied, filters.team_id, teams);
+    const pipelineName = appliedFilterName(answer.pipeline_applied, filters.pipeline_id, pipelines);
     const bytes = await renderPdf(
       reportPdfDocument({
         title: report.name,
         business: context.org.name,
         periodText: customReportPeriodText(answer.period, filters),
         filters: customReportFilterLines(report.spec.filter, fields, {
-          team: teams.find((t) => t.value === filters.team_id)?.label ?? null,
-          pipeline: pipelines.find((p) => p.value === filters.pipeline_id)?.label ?? null,
+          team: teamName,
+          pipeline: pipelineName,
+          members: members.map((m) => ({ value: m.userId, label: m.name })),
         }),
         madeAt: reportMadeAt(new Date(), context.org.timeZone, "הודפס"),
         view: { kpis: [], sections },

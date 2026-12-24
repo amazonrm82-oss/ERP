@@ -127,7 +127,9 @@ const dayText = (day: string) => {
   return m ? `${Number(m[3])}.${Number(m[2])}.${m[1]}` : day;
 };
 
-function conditionText(c: { field: string; op: string; value?: string }, fields: FilterField[]): string {
+type Person = { value: string; label: string };
+
+function conditionText(c: { field: string; op: string; value?: string }, fields: FilterField[], members: ReadonlyArray<Person>): string {
   const field = fields.find((f) => f.key === c.field);
   const label = field?.label ?? "שדה";
   const op = (OP_LABELS as Record<string, string>)[c.op] ?? c.op;
@@ -138,7 +140,8 @@ function conditionText(c: { field: string; op: string; value?: string }, fields:
   if (c.op === "idle_days") return `${label} ${value} ימים או יותר`;
   if (c.op === "on_or_after" || c.op === "before") return `${label} ${op} ${dayText(value)}`;
   if (value === "me" && field?.kind === "user") return `${label} ${op} אני`;
-  const option = field?.options?.find((o) => o.value === value);
+  // a person by the business's members list (the viewer's own read), when the field carries no list of its own
+  const option = field?.options?.find((o) => o.value === value) ?? (field?.kind === "user" ? members.find((m) => m.value === value) : undefined);
   if (option) return `${label} ${op} ${option.label}`;
   if (/^[0-9a-f]{8}-[0-9a-f]{4}-/.test(value)) return `${label} ${op} (לא זמין)`;
   return `${label} ${op} ${value}`;
@@ -151,13 +154,14 @@ function conditionText(c: { field: string; op: string; value?: string }, fields:
 export function customReportFilterLines(
   filter: FilterTreeShape | null | undefined,
   fields: FilterField[],
-  extra: { team?: string | null; pipeline?: string | null } = {},
+  extra: { team?: string | null; pipeline?: string | null; members?: ReadonlyArray<Person> } = {},
 ): string[] {
+  const members = extra.members ?? [];
   const lines: string[] = [];
   if (filter && filter.groups.length > 0) {
     const join = (match: "all" | "any") => (match === "all" ? " וגם " : " או ");
     const groups = filter.groups.map((g) => {
-      const text = g.conditions.map((c) => conditionText(c, fields)).join(join(g.match));
+      const text = g.conditions.map((c) => conditionText(c, fields, members)).join(join(g.match));
       return filter.groups.length > 1 && g.conditions.length > 1 ? `(${text})` : text;
     });
     lines.push(`סינון: ${groups.join(join(filter.match))}`);
@@ -171,4 +175,10 @@ export function customReportFilterLines(
 export function customReportPeriodText(period: { from: string; to: string } | null | undefined, filters: { from?: string; to?: string }): string {
   const range = period ?? (filters.from && filters.to ? { from: filters.from, to: filters.to } : null);
   return range ? `תקופה: ${dayText(range.from)} עד ${dayText(range.to)}` : "תקופה: כל התקופה";
+}
+
+/** The name of a dashboard team or sales process that applied to the report: its name, else "(לא זמין)"; null when it did not apply. */
+export function appliedFilterName(applied: boolean | undefined, id: string | undefined, options: ReadonlyArray<{ value: string; label: string }>): string | null {
+  if (!applied || !id) return null;
+  return options.find((o) => o.value === id)?.label ?? "(לא זמין)";
 }

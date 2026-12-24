@@ -14,6 +14,7 @@ import {
   customReportFilterLines,
   customReportPeriodText,
   withGroupColumns,
+  appliedFilterName,
 } from "@/features/report-builder/export-file";
 import { customReportExportPath } from "@/features/report-builder/paths";
 import { dashboardFiltersFrom } from "@/features/report-builder/spec";
@@ -156,6 +157,23 @@ describe("(860) א: the PDF's period and filter lines", () => {
     expect(customReportFilterLines({ match: "all", groups: [{ match: "all", conditions: [{ field: "created", op: "before", value: "2026-12-01" }] }] }, fields)).toEqual([
       "סינון: נוצר לפני 1.12.2026",
     ]);
+  });
+
+  it("a person the field lists no name for is named from the members list, else (לא זמין)", () => {
+    const people = [{ key: "cf:rep", label: "נציג מטפל", kind: "user" }];
+    const tree = (value: string) => ({ match: "all" as const, groups: [{ match: "all" as const, conditions: [{ field: "cf:rep", op: "is", value }] }] });
+    const members = [{ value: "11111111-1111-4111-8111-111111111111", label: "דנה" }];
+    expect(customReportFilterLines(tree(members[0].value), people, { members })).toEqual(["סינון: נציג מטפל הוא דנה"]);
+    expect(customReportFilterLines(tree("22222222-2222-4222-8222-222222222222"), people, { members })).toEqual(["סינון: נציג מטפל הוא (לא זמין)"]);
+  });
+
+  it("a team or sales process that applied but has no readable name says (לא זמין); one that did not apply says nothing", () => {
+    const teams = [{ value: "t1", label: "מכירות" }];
+    expect(appliedFilterName(true, "t1", teams)).toBe("מכירות");
+    expect(appliedFilterName(true, "t2", teams)).toBe("(לא זמין)");
+    expect(appliedFilterName(false, "t1", teams)).toBeNull();
+    expect(appliedFilterName(true, undefined, teams)).toBeNull();
+    expect(customReportFilterLines(null, [], { team: "(לא זמין)", pipeline: "(לא זמין)" })).toEqual(["צוות: (לא זמין)", "תהליך מכירה: (לא זמין)"]);
   });
 
   it("the period is the range read, else the dashboard's dates, else all of it", () => {
