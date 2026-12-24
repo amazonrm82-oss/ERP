@@ -10,6 +10,8 @@
 -- (863) א an annual subscription pays 12 x the monthly price, prorated for the days left of the year when added in the middle.
 -- (864) א one size at a time; a larger size = a prorated charge on the difference; a smaller size = at the end of the period.
 -- (865) ב a price change reaches holders from a later renewal, with a notice to the owners 30 days before, with a way to remove.
+-- This migration (with 021630) has never been applied anywhere: every table and column starts empty, so no backfill is needed
+-- (an existing row with a null paid_through simply does not count).
 --
 -- * Prices: app.storage_addon_prices (size in GB; the LIST price before VAT in whole agorot; on_sale) STARTS EMPTY. Only
 --   public.platform_set_storage_addon_price writes it (platform owner, aal2, logged 'storage_addon.price'); a null price takes
@@ -27,11 +29,14 @@
 -- * The business's add-on: app.storage_addons (one row per business; RLS on, no grants; cascades): `gb` in force, and a
 --   smaller size or a removal scheduled for the end of the paid period (`next_gb`, 0 = removal, and `next_from` = the period's
 --   end day). The scheduled value is in force from next_from (app.storage_addon_effective_gb) and is folded into `gb` when the
---   renewal of a period starting on or after next_from is paid. Review of f720ff13: an add-on counts by its paid-through day
---   (`paid_through`, set by a paid add-on charge and by a paid renewal that billed it): through it and 3 days after, then only
---   while the renewal of exactly that period is open or failed only on Mexuz's side, never past 30 days
---   (app.storage_addon_in_force); a paid renewal or purchase that did not bill it clears it (it must be chosen again; the
---   purchase quote names it,
+--   renewal of a period starting on or after next_from is paid. Reviews of f720ff13 and be4ae4af: an add-on counts by its
+--   paid-through day (`paid_through`, set by a paid add-on charge and by a paid renewal that billed it): until 3 days after it,
+--   then only while the renewal of that period (period_start within a day of it, for a time zone change) is open or failed only
+--   on Mexuz's side, never from 30 days after (app.storage_addon_in_force). It stays BILLED while the lapse is not the customer's
+--   fault (app.storage_addon_billable: no customer-counted failure of that renewal), so the next renewal charges it again; after
+--   a customer's failed try past the grace the renewal bills without it, and a paid renewal or purchase that did not bill it
+--   clears it (it must be chosen again; the active owners are told once when it stops counting, pg_cron
+--   crm-storage-addon-stops, app.storage_addon_tell_stopped; the purchase quote names it,
 --   'storage_addon_dropped_gb'). Files are never deleted. `paid_monthly_agorot` keeps the monthly price actually paid for the
 --   held size in the current period (the add-on charge's list price, or the paid renewal's storage line,
 --   billing_requests.storage_addon_monthly_agorot); an upgrade credits it (delta review 1).
@@ -106,6 +111,8 @@ create table if not exists app.storage_addons (
   -- review of f720ff13: the end day of the period the add-on was last paid for (a paid add-on charge: the current period's
   -- end; a paid renewal that billed it: the renewed period's end); server only
   paid_through    date,
+  -- review of be4ae4af: the paid_through whose end of counting the owners were told of (once per paid period)
+  stop_told_for   date,
   updated_at      timestamptz not null default now(),
   constraint storage_addons_next_shape check ((next_gb is null) = (next_from is null)
                                               and (next_gb is null or next_gb < coalesce(gb, 0)))
@@ -115,6 +122,7 @@ revoke all on app.storage_addons from public, anon, authenticated, service_role;
 
 alter table app.storage_addons add column if not exists paid_monthly_agorot bigint;
 alter table app.storage_addons add column if not exists paid_through date;
+alter table app.storage_addons add column if not exists stop_told_for date;
 
 -- delta review 5: the businesses told of each announced rise, so a cancelled rise is told to the same businesses
 create table if not exists app.storage_addon_rise_notices (
@@ -206,36 +214,136 @@ set search_path = ''
 as $$ select 30 $$;
 revoke all on function app.storage_addon_outage_days() from public, anon, authenticated, service_role;
 
+-- the renewal of the period paid through: matched within a day either side, so a change of the business's time zone (which
+-- moves app.billing_day_of of the same moment) still finds it (review of be4ae4af, 3)
+create or replace function app.storage_addon_renewal_of(p_org uuid, p_through date, p_counted boolean, p_open boolean)
+returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select exists (select 1 from app.billing_requests r
+                  where r.organization_id = p_org and r.purpose = 'renewal'
+                    and r.period_start between p_through - 1 and p_through + 1
+                    and (p_counted is null or app.billing_try_counts(r.status, r.error_code) = p_counted)
+                    and (not p_open or r.status in ('pending', 'unrecorded')))
+$$;
+revoke all on function app.storage_addon_renewal_of(uuid, date, boolean, boolean) from public, anon, authenticated, service_role;
+
+-- counting toward the limit: before paid_through + 3 days (exactly BIL-09's 3 tries in 3 days); beyond that only while the
+-- renewal of that period is open or every failure of it so far was on Mexuz's side; never from paid_through + 30 days
 create or replace function app.storage_addon_in_force(p_org uuid) returns boolean
 language sql stable security definer
 set search_path = ''
 as $$
   select coalesce((
-    select v.today <= a.paid_through + app.storage_addon_grace_days()
-           or (v.today <= a.paid_through + app.storage_addon_outage_days()
-               and (exists (select 1 from app.billing_requests r
-                             where r.organization_id = p_org and r.purpose = 'renewal' and r.period_start = a.paid_through
-                               and r.status in ('pending', 'unrecorded'))
-                    or (exists (select 1 from app.billing_requests r
-                                 where r.organization_id = p_org and r.purpose = 'renewal' and r.period_start = a.paid_through)
-                        and not exists (select 1 from app.billing_requests r
-                                         where r.organization_id = p_org and r.purpose = 'renewal'
-                                           and r.period_start = a.paid_through
-                                           and app.billing_try_counts(r.status, r.error_code)))))
+    select v.today < a.paid_through + app.storage_addon_grace_days()
+           or (v.today < a.paid_through + app.storage_addon_outage_days()
+               and (app.storage_addon_renewal_of(p_org, a.paid_through, null, true)
+                    or (app.storage_addon_renewal_of(p_org, a.paid_through, null, false)
+                        and not app.storage_addon_renewal_of(p_org, a.paid_through, true, false))))
       from app.storage_addons a
       cross join lateral (select app.billing_today(p_org) as today) v
      where a.organization_id = p_org and a.paid_through is not null), false)
 $$;
 revoke all on function app.storage_addon_in_force(uuid) from public, anon, authenticated, service_role;
 
--- the add-on's GB in force now (a scheduled smaller size or removal from its day); 0 = none, or not paid for
+-- review of be4ae4af, 1: billed at the next renewal. A lapse that was not the customer's fault (no customer-counted failure of
+-- the renewal of the period paid through: failures only on Mexuz's side, an unrecorded charge or renewal staff settled late,
+-- or no try yet) keeps the add-on billed, so a later renewal charges it and it counts again; only a customer's failed try past
+-- the grace ends it (the renewal then bills without it and app.billing_apply_paid clears it). The 30-day cap holds for the
+-- limit only.
+create or replace function app.storage_addon_billable(p_org uuid) returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  select app.storage_addon_in_force(p_org)
+         or coalesce((select not app.storage_addon_renewal_of(p_org, a.paid_through, true, false)
+                        from app.storage_addons a where a.organization_id = p_org and a.paid_through is not null), false)
+$$;
+revoke all on function app.storage_addon_billable(uuid) from public, anon, authenticated, service_role;
+
+-- the size held (a scheduled smaller size or removal from its day), counting or not; 0 = none
+create or replace function app.storage_addon_held_gb(p_org uuid) returns integer
+language sql stable security definer
+set search_path = ''
+as $$
+  select coalesce((
+    select case when a.next_from is not null and app.billing_today(p_org) >= a.next_from then a.next_gb else a.gb end
+      from app.storage_addons a where a.organization_id = p_org), 0)
+$$;
+revoke all on function app.storage_addon_held_gb(uuid) from public, anon, authenticated, service_role;
+
+-- review of be4ae4af, 1: the active owners are told once (per paid period) when a held add-on stops counting, for any reason;
+-- the wording says whether the next renewal bills it again (a lapse not of the customer's making) or it must be chosen again
+create or replace function app.storage_addon_tell_stopped(p_org uuid) returns boolean
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_add app.storage_addons;
+  v_gb integer;
+begin
+  select * into v_add from app.storage_addons a where a.organization_id = p_org for update skip locked;
+  if v_add.organization_id is null or v_add.paid_through is null
+     or v_add.stop_told_for is not distinct from v_add.paid_through or app.storage_addon_in_force(p_org) then
+    return false;
+  end if;
+  v_gb := nullif(app.storage_addon_held_gb(p_org), 0);
+  update app.storage_addons a set stop_told_for = v_add.paid_through, updated_at = now() where a.organization_id = p_org;
+  if v_gb is null then
+    return false;
+  end if;
+  insert into public.notifications (organization_id, user_id, type, title, body, entity_type, entity_id)
+  select m.organization_id, m.user_id, 'system', 'תוספת האחסון לא נחשבת כרגע',
+         'תוספת האחסון של ' || v_gb || ' GB לא נכללת יותר במכסת האחסון, כי התקופה ששולמה עבורה הסתיימה. הקבצים לא נמחקו. '
+         || case when app.storage_addon_billable(p_org)
+                 then 'היא תחויב שוב בחידוש הבא של המנוי ותחזור להיחשב.'
+                 else 'כדי להחזיר אותה, חדשו את המנוי ובחרו אותה שוב במסך החבילה.' end,
+         'subscription', m.organization_id
+    from public.memberships m
+   where m.organization_id = p_org and m.status = 'active' and m.role = 'owner';
+  return true;
+end;
+$$;
+
+-- pg_cron crm-storage-addon-stops (hourly): every held add-on that stopped counting and was not told yet
+create or replace function app.run_storage_addon_stop_notices(p_limit integer default 500) returns integer
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_org uuid;
+  v_count integer := 0;
+begin
+  for v_org in
+    select a.organization_id from app.storage_addons a
+     where a.paid_through is not null and a.stop_told_for is distinct from a.paid_through
+       and (a.gb is not null or a.next_gb is not null)
+       and app.billing_today(a.organization_id) >= a.paid_through + app.storage_addon_grace_days()
+     order by a.paid_through
+     limit greatest(coalesce(p_limit, 500), 1)
+  loop
+    begin
+      if app.storage_addon_tell_stopped(v_org) then
+        v_count := v_count + 1;
+      end if;
+    exception when others then
+      if sqlstate in ('40P01', '40001', '55P03', '57014') then
+        raise;
+      end if;
+      raise warning 'storage add-on stop notice failed (%): %', v_org, sqlstate;
+    end;
+  end loop;
+  return v_count;
+end;
+$$;
+
+-- the add-on's GB in force now; 0 = none, or not paid for
 create or replace function app.storage_addon_effective_gb(p_org uuid) returns integer
 language sql stable security definer
 set search_path = ''
 as $$
-  select case when app.storage_addon_in_force(p_org) then coalesce((
-    select case when a.next_from is not null and app.billing_today(p_org) >= a.next_from then a.next_gb else a.gb end
-      from app.storage_addons a where a.organization_id = p_org), 0) else 0 end
+  select case when app.storage_addon_in_force(p_org) then app.storage_addon_held_gb(p_org) else 0 end
 $$;
 revoke all on function app.storage_addon_effective_gb(uuid) from public, anon, authenticated, service_role;
 
@@ -322,7 +430,7 @@ language sql stable security definer
 set search_path = ''
 as $$
   select a.organization_id from app.storage_addons a
-   where app.storage_addon_effective_gb(a.organization_id) = p_gb
+   where (app.storage_addon_held_gb(a.organization_id) = p_gb and app.storage_addon_billable(a.organization_id))
       or (a.next_gb = p_gb and a.next_from > app.billing_today(a.organization_id))
   union
   select r.organization_id from app.billing_requests r
@@ -454,7 +562,8 @@ begin
                            from app.storage_addon_price_history h
                           where h.gb = a.gb and h.effective_from > now() and h.superseded_at is null
                           order by h.created_at desc limit 1),
-             'holders', (select count(*) from app.storage_addons s where app.storage_addon_effective_gb(s.organization_id) = a.gb))
+             'holders', (select count(*) from app.storage_addons s
+                          where app.storage_addon_held_gb(s.organization_id) = a.gb and app.storage_addon_billable(s.organization_id)))
            order by a.gb)
       from app.storage_addon_prices a), '[]'::jsonb));
 end;
@@ -607,8 +716,8 @@ create or replace function app.storage_addon_renewal_gb(p_org uuid, p_start date
 language sql stable security definer
 set search_path = ''
 as $$
-  -- delta review 4: nothing after a lapse (the add-on ended and must be chosen again)
-  select case when app.storage_addon_in_force(p_org) then coalesce((
+  -- delta review 4, review of be4ae4af 1: nothing after a lapse that was the customer's fault (it must be chosen again)
+  select case when app.storage_addon_billable(p_org) then coalesce((
     select case when a.next_from is not null and a.next_from <= p_start then a.next_gb else a.gb end
       from app.storage_addons a where a.organization_id = p_org), 0) else 0 end
 $$;
@@ -1146,6 +1255,7 @@ begin
     -- BIL-13 storage add-ons (021629): a purchase starts a new paid period after a lapse (or none): an add-on held from before
     -- was not paid through the gap and ends; it must be chosen again (review, medium)
     if p_req.purpose = 'purchase' then
+      perform app.storage_addon_tell_stopped(p_req.organization_id);
       update app.storage_addons a set gb = null, next_gb = null, next_from = null, paid_monthly_agorot = null, paid_through = null,
                                       updated_at = now()
        where a.organization_id = p_req.organization_id
@@ -1155,6 +1265,7 @@ begin
     if p_req.purpose = 'renewal' then
       if p_req.storage_addon_gb is null then
         -- review of f720ff13: a renewal that did not bill the add-on ends it (a lapsed add-on never comes back free)
+        perform app.storage_addon_tell_stopped(p_req.organization_id);
         update app.storage_addons a set gb = null, next_gb = null, next_from = null, paid_monthly_agorot = null,
                                         paid_through = null, updated_at = now()
          where a.organization_id = p_req.organization_id
@@ -1499,3 +1610,14 @@ $$;
 revoke all on function public.platform_billing_requests(text, text, uuid, integer) from public, anon;
 grant execute on function public.platform_billing_requests(text, text, uuid, integer) to authenticated;
 
+
+-- review of be4ae4af: the stop notices (definer, no grants) and their hourly sweep
+revoke all on function app.storage_addon_tell_stopped(uuid) from public, anon, authenticated, service_role;
+revoke all on function app.run_storage_addon_stop_notices(integer) from public, anon, authenticated, service_role;
+do $$
+begin
+  if exists (select 1 from pg_extension where extname = 'pg_cron') then
+    perform cron.schedule('crm-storage-addon-stops', '26 * * * *', 'select app.run_storage_addon_stop_notices();');
+  end if;
+end;
+$$;

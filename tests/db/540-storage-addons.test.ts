@@ -384,16 +384,36 @@ describe("BIL-13: storage add-ons (021629)", () => {
     expect(await limit(org)).toBe(11);
     const paidThroughDaysAgo = (o: string, n: number) =>
       asAdmin((q) => q("update app.storage_addons set paid_through = app.billing_today(organization_id) - $2::int where organization_id = $1", [o, n]));
-    await paidThroughDaysAgo(org, 3);
+    // exactly 3 days (BIL-09's 3 tries in 3 days)
+    await paidThroughDaysAgo(org, 2);
     expect(await limit(org)).toBe(11);
-    // after the grace, no renewal tried: it no longer counts (the file rows stay; only new uploads are judged)
-    await paidThroughDaysAgo(org, 4);
+    await paidThroughDaysAgo(org, 3);
     expect(await limit(org)).toBe(1);
     expect((await addons(owner, org)).addon).toBeNull();
-    // a renewal queued while it does not count is billed without it, and once paid the add-on does not come back
+    // the customer's failed renewal ends it: the next try is billed without it, and once paid it does not come back
     await periodEndsToday(org);
+    await asAdmin((q) => q("update app.storage_addons set paid_through = app.billing_today(organization_id) where organization_id = $1", [org]));
+    await asAdmin((q) => q("select app.queue_billing_renewals()"));
+    const r1 = await renewalOf(org);
+    expect(r1.gb).toBe(10);
+    const j1 = await claimCharge(r1.id);
+    await claim(j1);
+    expect((await record(j1, { mode: "charge", ok: false, code: "card_declined", final: true })).status).toBe("failed");
+    // three days pass (the renewal's period and the subscription move with it; the try was yesterday)
+    await asAdmin(async (q) => {
+      await q("update app.storage_addons set paid_through = paid_through - 3 where organization_id = $1", [org]);
+      await q("update app.billing_requests set period_start = period_start - 3, period_end = period_end - 3, from_period_end = from_period_end - 3, finished_at = now() - interval '1 day' where id = $1", [r1.id]);
+      await q("update public.subscriptions set current_period_end = current_period_end - interval '3 days', current_period_start = current_period_start - interval '3 days' where organization_id = $1", [org]);
+    });
+    expect(await limit(org)).toBe(1);
+    expect(await asAdmin(async (q) => (await one<{ n: number }>(q, "select app.storage_addon_renewal_gb($1, app.billing_today($1)) as n", [org])).n)).toBe(0);
+    // the owners are told once, that it must be chosen again
+    await asAdmin((q) => q("select app.run_storage_addon_stop_notices()"));
+    await asAdmin((q) => q("select app.run_storage_addon_stop_notices()"));
+    expect(await asAdmin((q) => count(q, "select 1 from public.notifications where organization_id = $1 and title = 'תוספת האחסון לא נחשבת כרגע' and body like '%ובחרו אותה שוב%'", [org]))).toBe(1);
     await asAdmin((q) => q("select app.queue_billing_renewals()"));
     const r = await renewalOf(org);
+    expect(r.id).not.toBe(r1.id);
     expect(r).toMatchObject({ gb: null, addon: null });
     await pay(r.id);
     expect(await asAdmin(async (q) => await one<{ gb: number | null; pt: string | null }>(q, "select gb, paid_through::text as pt from app.storage_addons where organization_id = $1", [org]))).toEqual({ gb: null, pt: null });
@@ -557,9 +577,14 @@ describe("BIL-13: storage add-ons (021629)", () => {
       });
     await daysAfter(10);
     expect(await limit(org)).toBe(11);
-    await daysAfter(30);
+    await daysAfter(29);
     expect(await limit(org)).toBe(11);
-    // never past 30 days
+    // never from 30 days on; a lapse of Mexuz's making stays billed, so the next renewal charges it again
+    await daysAfter(30);
+    expect(await limit(org)).toBe(1);
+    expect(await asAdmin(async (q) => (await one<{ n: number }>(q, "select app.storage_addon_renewal_gb($1, app.billing_today($1)) as n", [org])).n)).toBe(10);
+    await asAdmin((q) => q("select app.run_storage_addon_stop_notices()"));
+    expect(await asAdmin((q) => count(q, "select 1 from public.notifications where organization_id = $1 and title = 'תוספת האחסון לא נחשבת כרגע' and body like '%תחויב שוב%'", [org]))).toBe(1);
     await daysAfter(31);
     expect(await limit(org)).toBe(1);
     expect((await addons(owner, org)).lapsed_gb).toBe(10);
@@ -582,6 +607,55 @@ describe("BIL-13: storage add-ons (021629)", () => {
       ),
     );
     expect(await limit(org)).toBe(1);
+  });
+
+  it("review of be4ae4af: an add-on charge left unrecorded and closed as charged late is billed by the next renewal", async () => {
+    await setPrice(10, 1900);
+    const { owner, org } = await paidOrg("storage-u");
+    await withMethod(org);
+    const q1 = await quote(owner, org, 10);
+    const req = (await choose(owner, org, 10, q1.total_agorot as number)).request_id as string;
+    // the provider's answer is unclear: unrecorded until staff close it, which happens 10 days after the period ended
+    await asAdmin(async (q) => {
+      await q("update app.billing_requests set status = 'unrecorded', finished_at = now() where id = $1", [req]);
+      await q("update public.subscriptions set current_period_end = app.billing_day_start(organization_id, app.billing_today(organization_id) - 10), current_period_start = app.billing_day_start(organization_id, app.billing_today(organization_id) - 40) where organization_id = $1", [org]);
+      await q("update app.billing_requests set period_start = app.billing_today(organization_id) - 20, period_end = app.billing_today(organization_id) - 10, from_period_end = app.billing_today(organization_id) - 10 where id = $1", [req]);
+      await q("update app.billing_requests set status = 'paid', closed_at = now() where id = $1", [req]);
+      await q("select app.billing_apply_paid(r) from app.billing_requests r where r.id = $1", [req]);
+    });
+    // paid through a past day: not counting, but not the customer's fault, so the next renewal bills it
+    expect(await limit(org)).toBe(1);
+    await asAdmin((q) => q("select app.queue_billing_renewals()"));
+    const r = await renewalOf(org);
+    expect(r).toMatchObject({ gb: 10, addon: 1900 });
+    await pay(r.id);
+    expect(await limit(org)).toBe(11);
+  });
+
+  it("review of be4ae4af: a time zone change still finds the renewal of the period paid through (a day either side)", async () => {
+    await setPrice(10, 1900);
+    const { owner, org } = await paidOrg("storage-z");
+    await withMethod(org);
+    const q1 = await quote(owner, org, 10);
+    await pay((await choose(owner, org, 10, q1.total_agorot as number)).request_id as string);
+    await periodEndsToday(org);
+    await asAdmin((q) => q("update app.storage_addons set paid_through = app.billing_today(organization_id) where organization_id = $1", [org]));
+    // the business moves to a zone a day behind for the same moment
+    await asAdmin((q) => q("update public.organizations set timezone = 'Pacific/Honolulu' where id = $1", [org]));
+    await asAdmin((q) => q("select app.queue_billing_renewals()"));
+    const r = await renewalOf(org);
+    const gap = await asAdmin(async (q) => (await one<{ d: number }>(q, "select (a.paid_through - r.period_start) as d from app.storage_addons a, app.billing_requests r where a.organization_id = $1 and r.id = $2", [org, r.id])).d);
+    expect(gap).toBe(1);
+    const job = await claimCharge(r.id);
+    await claim(job);
+    expect((await record(job, { mode: "charge", ok: false, code: "card_declined", final: true })).status).toBe("failed");
+    // 5 days on, keeping the offset: the customer's failure is found, so it neither counts nor is billed
+    await asAdmin(async (q) => {
+      await q("update app.storage_addons set paid_through = app.billing_today(organization_id) - 5 where organization_id = $1", [org]);
+      await q("update app.billing_requests set period_start = app.billing_today(organization_id) - 5 - $2::int, period_end = app.billing_today(organization_id) + 25 - $2::int, from_period_end = app.billing_today(organization_id) - 5 - $2::int where id = $1", [r.id, gap]);
+    });
+    expect(await limit(org)).toBe(1);
+    expect(await asAdmin(async (q) => (await one<{ n: number }>(q, "select app.storage_addon_renewal_gb($1, app.billing_today($1)) as n", [org])).n)).toBe(0);
   });
 
   it("review of f720ff13: an outage then recovery keeps a paid add-on, but only through 30 days", async () => {
