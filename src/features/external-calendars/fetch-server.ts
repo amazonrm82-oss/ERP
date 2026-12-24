@@ -17,10 +17,13 @@ const TLS_CODE = /^(ERR_TLS_|ERR_SSL_|CERT_|UNABLE_TO_|DEPTH_ZERO_|SELF_SIGNED_|
 function get(target: GetTarget): Promise<GetResult> {
   return new Promise((done) => {
     let settled = false;
+    // the decompressing stream, destroyed with the request when the read ends early (the cap, a timeout, an error)
+    let body: NodeJS.ReadableStream & { destroy?: () => void } | null = null;
     const finish = (result: GetResult) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      if (body && typeof body.destroy === "function") body.destroy();
       req.destroy();
       done(result);
     };
@@ -44,9 +47,11 @@ function get(target: GetTarget): Promise<GetResult> {
         }
         const encoding = String(res.headers["content-encoding"] ?? "").toLowerCase();
         const stream = encoding === "gzip" ? res.pipe(createGunzip()) : encoding === "deflate" ? res.pipe(createInflate()) : res;
+        body = stream;
         const chunks: Buffer[] = [];
         let read = 0;
         stream.on("data", (chunk: Buffer) => {
+          if (settled) return;
           read += chunk.length;
           if (read > target.maxBytes) {
             finish({ status: null, error: "too_large" });

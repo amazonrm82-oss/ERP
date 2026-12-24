@@ -65,6 +65,8 @@ export function createCalendarPullHandler(deps: {
       const code = fetched.code;
       return finish(() => deps.record(job, { outcome: "failed", code }));
     }
+    // a parse is bounded (ICS_LIMITS.workTotal, workMs); the turn first goes back to the event loop so other passes run
+    await new Promise<void>((resolve) => setImmediate(resolve));
     const parsed = parseIcs(fetched.body, { now: deps.now ? deps.now() : new Date(), zone: claimed.timeZone });
     if (!parsed.ok) {
       const code = parsed.code;

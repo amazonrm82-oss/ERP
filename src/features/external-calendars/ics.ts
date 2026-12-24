@@ -1,13 +1,16 @@
 // GAP-07 (owner (825) א): a bounded ICS reader. It keeps only busy time: each event's start, end, all-day mark and name
-// (the name is shown to the calendar's owner only). Pure, no I/O, unit-tested (tests/unit/external-calendars-ics.test.ts).
+// (the name is shown to the calendar's owner only). Pure, no I/O, unit-tested (tests/unit/external-calendars.test.ts).
 //
 // What it reads: VEVENT with DTSTART, DTEND or DURATION, RRULE (FREQ DAILY/WEEKLY/MONTHLY/YEARLY with INTERVAL, COUNT,
 // UNTIL, BYDAY (with an ordinal for MONTHLY/YEARLY), BYMONTHDAY, BYMONTH), RDATE, EXDATE, RECURRENCE-ID (a moved or
 // cancelled occurrence replaces its original), STATUS:CANCELLED and TRANSP:TRANSPARENT (not busy). Times: UTC (Z), TZID
 // (an IANA zone, or a common Windows name; any other TZID and a floating time are read in the business's zone), and
 // all-day dates (in the business's zone). A rule part it does not read (BYSETPOS, BYHOUR, BYWEEKNO, BYYEARDAY, an
-// hourly frequency) keeps only the first occurrence. Everything is bounded: input size, lines, events, steps per rule
-// and the events kept (the earliest first; `truncated` when more were found).
+// hourly frequency) keeps only the first occurrence. Everything is bounded: input size, lines, events, steps per rule,
+// one work budget per file (every rule iteration, yielded or not, counts) with a 1.5 s clock limit, and the events kept
+// (the earliest first; `truncated` when more were found or the budget ran out). A rule is walked from about the window's
+// start (skipping whole periods) when it has no COUNT, or when its COUNT can be carried over arithmetically (DAILY or
+// WEEKLY without BYMONTH or BYMONTHDAY); any other COUNT rule is walked from its start and stops at stepsPerRule.
 
 import { zonedIso } from "@/lib/format";
 
@@ -19,7 +22,9 @@ export const ICS_LIMITS = {
   lines: 200_000,
   vevents: 10_000,
   stepsPerRule: 5_000,
-  stepsTotal: 200_000,
+  // one budget per file: loop iterations of every rule, EXDATE/RDATE values and events, and a clock limit
+  workTotal: 500_000,
+  workMs: 1_500,
   events: 2_000,
   maxEventDays: 62,
   horizonDays: 365,
@@ -268,16 +273,52 @@ function monthDays(year: number, month: number, rule: Rule, startDay: number): s
   return [...days].sort((a, b) => a - b).map((d) => ymd(year, month, d));
 }
 
-/** The local dates of a rule's occurrences, from the first one, while `keepGoing` holds; bounded by stepsPerRule. */
-function* ruleDates(start: string, rule: Rule, skipTo: string | null): Generator<string> {
+/**
+ * The work a file may cost: every loop iteration of every rule (a date yielded or not, a month's days worked out), every
+ * EXDATE/RDATE value and every event is charged against one budget per file, and the clock is checked every 256 charges.
+ * A spent budget ends the read with what was found so far (`truncated`), so one hostile file never holds the worker.
+ */
+type Budget = { left: number; deadline: number; ticks: number; spent: boolean };
+
+function spend(budget: Budget, units = 1): boolean {
+  if (budget.spent) return false;
+  budget.left -= units;
+  if (budget.left < 0) budget.spent = true;
+  else {
+    budget.ticks += units;
+    if (budget.ticks >= 256) {
+      budget.ticks = 0;
+      if (Date.now() > budget.deadline) budget.spent = true;
+    }
+  }
+  return !budget.spent;
+}
+
+/** A rule with COUNT may skip ahead only when its skipped occurrences can be counted without walking them. */
+function countSkippable(rule: Rule): boolean {
+  if (rule.byMonth.length > 0 || rule.byMonthDay.length > 0) return false;
+  if (rule.freq === "DAILY") return rule.byDay.length === 0;
+  return rule.freq === "WEEKLY" && rule.byDay.every((b) => b.n === 0);
+}
+
+/**
+ * The local dates of a rule's occurrences from the first one, up to `endDate` (the window's last local day). A rule
+ * without COUNT (or a simple one whose skipped occurrences are counted into `meta.skipped`) starts at the period that
+ * holds `skipTo`, so an old rule costs no steps. Every iteration is charged to the budget; bounded by stepsPerRule too.
+ */
+function* ruleDates(start: string, rule: Rule, skipTo: string | null, endDate: string, budget: Budget, meta: { skipped: number }): Generator<string> {
   let steps = 0;
   const [y0, m0, d0] = start.split("-").map(Number);
-  // a rule without COUNT starts at the period that holds skipTo (whole intervals skipped), so an old rule costs no steps
-  const gap = skipTo && rule.count === null && skipTo > start ? skipTo : null;
+  const mayGap = rule.count === null || countSkippable(rule);
+  const gap = skipTo && mayGap && skipTo > start ? skipTo : null;
   const gapDays = gap ? Math.floor((Date.parse(`${gap}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / DAY_MS) : 0;
   const gapMonths = gap ? (Number(gap.slice(0, 4)) - y0) * 12 + (Number(gap.slice(5, 7)) - m0) : 0;
+  const monthCost = 1 + rule.byDay.length * 31 + rule.byMonthDay.length;
   if (rule.freq === "DAILY") {
-    for (let date = addDays(start, Math.floor(gapDays / rule.interval) * rule.interval); steps < ICS_LIMITS.stepsPerRule; date = addDays(date, rule.interval), steps++) {
+    const periods = Math.floor(gapDays / rule.interval);
+    meta.skipped = periods;
+    for (let date = addDays(start, periods * rule.interval); steps < ICS_LIMITS.stepsPerRule && date <= endDate; date = addDays(date, rule.interval), steps++) {
+      if (!spend(budget)) return;
       const month = Number(date.slice(5, 7));
       if (rule.byMonth.length > 0 && !rule.byMonth.includes(month)) continue;
       if (rule.byDay.length > 0 && !rule.byDay.some((b) => b.day === weekdayOf(date))) continue;
@@ -290,8 +331,15 @@ function* ruleDates(start: string, rule: Rule, skipTo: string | null): Generator
     const days = rule.byDay.length > 0 ? [...new Set(rule.byDay.map((b) => b.day))] : [weekdayOf(start)];
     // weeks start on Monday (WKST=MO, the default)
     const offset = (weekdayOf(start) + 6) % 7;
-    let weekStart = addDays(start, -offset + Math.max(0, Math.floor(Math.floor(gapDays / 7) / rule.interval) - 1) * rule.interval * 7);
-    for (; steps < ICS_LIMITS.stepsPerRule; weekStart = addDays(weekStart, 7 * rule.interval), steps++) {
+    const firstWeek = addDays(start, -offset);
+    const periods = Math.max(0, Math.floor(Math.floor(gapDays / 7) / rule.interval) - 1);
+    if (periods > 0) {
+      const inFirst = days.filter((day) => addDays(firstWeek, (day + 6) % 7) >= start).length;
+      meta.skipped = inFirst + (periods - 1) * days.length;
+    }
+    let weekStart = addDays(firstWeek, periods * rule.interval * 7);
+    for (; steps < ICS_LIMITS.stepsPerRule && weekStart <= endDate; weekStart = addDays(weekStart, 7 * rule.interval), steps++) {
+      if (!spend(budget, days.length)) return;
       const dates = days.map((day) => addDays(weekStart, (day + 6) % 7)).sort();
       for (const date of dates) {
         if (date < start) continue;
@@ -306,6 +354,8 @@ function* ruleDates(start: string, rule: Rule, skipTo: string | null): Generator
       const total = m0 - 1 + i;
       const year = y0 + Math.floor(total / 12);
       const month = (total % 12) + 1;
+      if (ymd(year, month, 1) > endDate) return;
+      if (!spend(budget, monthCost)) return;
       if (rule.byMonth.length > 0 && !rule.byMonth.includes(month)) continue;
       for (const date of monthDays(year, month, rule, d0)) if (date >= start) yield date;
     }
@@ -313,7 +363,9 @@ function* ruleDates(start: string, rule: Rule, skipTo: string | null): Generator
   }
   for (let i = Math.max(0, Math.floor(Math.floor(gapMonths / 12) / rule.interval) - 1) * rule.interval; steps < ICS_LIMITS.stepsPerRule; i += rule.interval, steps++) {
     const year = y0 + i;
+    if (ymd(year, 1, 1) > endDate) return;
     const months = rule.byMonth.length > 0 ? [...rule.byMonth].sort((a, b) => a - b) : [m0];
+    if (!spend(budget, months.length * monthCost)) return;
     for (const month of months) {
       const days = rule.byMonthDay.length > 0 || rule.byDay.length > 0 ? monthDays(year, month, rule, d0) : d0 <= daysInMonth(year, month) ? [ymd(year, month, d0)] : [];
       for (const date of days) if (date >= start) yield date;
@@ -324,7 +376,11 @@ function* ruleDates(start: string, rule: Rule, skipTo: string | null): Generator
 type RawEvent = { props: Prop[] };
 
 /** Reads an ICS text into busy events within [now - 1 day, now + 365 days]. */
-export function parseIcs(text: string, opts: { now: Date; zone: string; horizonDays?: number; maxEvents?: number }): IcsResult {
+export function parseIcs(
+  text: string,
+  opts: { now: Date; zone: string; horizonDays?: number; maxEvents?: number; workTotal?: number; workMs?: number },
+): IcsResult {
+  const budget: Budget = { left: opts.workTotal ?? ICS_LIMITS.workTotal, deadline: Date.now() + (opts.workMs ?? ICS_LIMITS.workMs), ticks: 0, spent: false };
   if (text.length > ICS_LIMITS.bytes) return { ok: false, code: "too_large" };
   if (!/BEGIN:VCALENDAR/i.test(text.slice(0, 4096))) return { ok: false, code: "not_calendar" };
   const zone = validZone(opts.zone) ? opts.zone : "Asia/Jerusalem";
@@ -387,9 +443,10 @@ export function parseIcs(text: string, opts: { now: Date; zone: string; horizonD
 
   // rules without COUNT skip ahead to this local date (an event is at most 62 days long)
   const skipTo = new Date(windowStart - (ICS_LIMITS.maxEventDays + 2) * DAY_MS).toISOString().slice(0, 10);
+  // the last local day a rule is walked to (a day past the window, whatever the zone)
+  const endDate = new Date(windowEnd + 2 * DAY_MS).toISOString().slice(0, 10);
   let out: BusyEvent[] = [];
   let found = 0;
-  let stepsLeft = ICS_LIMITS.stepsTotal;
   const byStart = (a: BusyEvent, b: BusyEvent) => (a.s < b.s ? -1 : a.s > b.s ? 1 : a.e < b.e ? -1 : a.e > b.e ? 1 : 0);
   const keep = (startMs: number, endMs: number, allDay: boolean, summary: string | null) => {
     if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return;
@@ -402,6 +459,7 @@ export function parseIcs(text: string, opts: { now: Date; zone: string; horizonD
   };
 
   for (const ev of events) {
+    if (!spend(budget)) break;
     const get = (name: string) => ev.props.find((p) => p.name === name);
     const status = get("STATUS")?.value.trim().toUpperCase();
     const transp = get("TRANSP")?.value.trim().toUpperCase();
@@ -456,6 +514,7 @@ export function parseIcs(text: string, opts: { now: Date; zone: string; horizonD
     const skip = new Set<number>(overridden.get(uid) ?? []);
     for (const ex of ev.props.filter((p) => p.name === "EXDATE").slice(0, 200)) {
       for (const v of ex.value.split(",").slice(0, 1000)) {
+        if (!spend(budget)) break;
         const stamp = parseStamp(v, ex.params, zone);
         if (stamp) skip.add(stampMs(stamp, zone));
       }
@@ -466,9 +525,12 @@ export function parseIcs(text: string, opts: { now: Date; zone: string; horizonD
       continue;
     }
     const untilMs = rule.until ? (rule.until.time === null ? instant(addDays(rule.until.date, 1), "00:00:00", zone) - 1 : stampMs(rule.until, zone)) : null;
-    let counted = 0;
-    for (const date of ruleDates(start.date, rule, skipTo)) {
-      if (--stepsLeft < 0) break;
+    const meta = { skipped: 0 };
+    const dates = ruleDates(start.date, rule, skipTo, endDate, budget, meta);
+    let counted: number | null = null;
+    for (const date of dates) {
+      // the skipped occurrences of a COUNT rule are known once the walk started
+      if (counted === null) counted = meta.skipped;
       const { s, e } = occurrence(date);
       if (untilMs !== null && s > untilMs) break;
       if (s >= windowEnd) break;
@@ -481,6 +543,7 @@ export function parseIcs(text: string, opts: { now: Date; zone: string; horizonD
     for (const rd of ev.props.filter((p) => p.name === "RDATE").slice(0, 200)) {
       if (rd.params.VALUE?.toUpperCase() === "PERIOD") continue;
       for (const v of rd.value.split(",").slice(0, 1000)) {
+        if (!spend(budget)) break;
         const stamp = parseStamp(v, rd.params, zone);
         if (!stamp) continue;
         const s = stamp.time === null ? instant(stamp.date, "00:00:00", zone) : stampMs(stamp, zone);
@@ -492,7 +555,7 @@ export function parseIcs(text: string, opts: { now: Date; zone: string; horizonD
   }
 
   out.sort(byStart);
-  const truncated = found > maxEvents;
+  const truncated = found > maxEvents || budget.spent;
   return { ok: true, events: out.slice(0, maxEvents), truncated };
 }
 

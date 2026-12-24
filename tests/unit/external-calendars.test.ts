@@ -150,6 +150,72 @@ describe("GAP-07: the ICS reader", () => {
     expect(Date.now() - started).toBeLessThan(3000);
     expect(r).toEqual({ ok: true, events: [], truncated: false });
   });
+
+  // review of e7018bad: a rule that never yields (31 February) used to walk thousands of steps per event; every
+  // iteration is now charged to one budget per file, with a clock limit, so a hostile file ends quickly as truncated
+  const hostile = (rule: string) =>
+    cal(
+      Array.from({ length: 10_000 }, (_, i) =>
+        ev([`UID:hostile-event-${String(i).padStart(6, "0")}@example.com`, "DTSTART:20000101T060000Z", "DTEND:20000101T061500Z", `RRULE:${rule}`, "SUMMARY:x"]),
+      ).join("\r\n"),
+    );
+
+  it("a file of 10,000 never-matching daily rules ends within 2 s, truncated", () => {
+    const text = hostile("FREQ=DAILY;BYMONTH=2;BYMONTHDAY=31");
+    expect(text.length).toBeGreaterThan(1_500_000);
+    expect(text.length).toBeLessThan(ICS_MAX_BYTES);
+    const started = Date.now();
+    const r = parseIcs(text, { now: NOW, zone: "Asia/Jerusalem" });
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(r).toEqual({ ok: true, events: [], truncated: true });
+  });
+
+  it("the monthly and yearly variants end within 2 s too", () => {
+    for (const rule of ["FREQ=MONTHLY;BYMONTH=2;BYMONTHDAY=31", "FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR,SA,SU;BYMONTHDAY=31;BYMONTH=2", "FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30,31"]) {
+      const started = Date.now();
+      const r = parseIcs(hostile(rule), { now: NOW, zone: "Asia/Jerusalem" });
+      expect(Date.now() - started, rule).toBeLessThan(2000);
+      expect(r.ok && r.events.length, rule).toBe(0);
+    }
+  });
+
+  it("a spent budget or clock ends the read as truncated, keeping what was found", () => {
+    const body = [
+      ev(["UID:a", "DTSTART:20270111T060000Z", "DTEND:20270111T070000Z"]),
+      ev(["UID:b", "DTSTART:20270112T060000Z", "DTEND:20270112T061500Z", "RRULE:FREQ=DAILY"]),
+    ].join("\r\n");
+    const small = parseIcs(cal(body), { now: NOW, zone: "Asia/Jerusalem", workTotal: 50 });
+    expect(small.ok && small.truncated).toBe(true);
+    expect(small.ok && small.events.length).toBeGreaterThan(0);
+    expect(small.ok && small.events.length).toBeLessThan(60);
+    const clock = parseIcs(hostile("FREQ=DAILY;BYMONTH=2;BYMONTHDAY=31"), { now: NOW, zone: "Asia/Jerusalem", workMs: 0 });
+    expect(clock.ok && clock.truncated).toBe(true);
+  });
+
+  it("an old simple COUNT rule skips ahead and still counts its occurrences", () => {
+    // the expected occurrences are worked out by walking every day from the start (2024 is a leap year)
+    const walk = (from: string, days: number[], count: number) => {
+      const out: string[] = [];
+      for (let t = Date.parse(`${from}T00:00:00Z`); out.length < count; t += 86_400_000) {
+        if (days.includes(new Date(t).getUTCDay())) out.push(new Date(t).toISOString().slice(0, 10));
+      }
+      return out;
+    };
+    const firstInWindow = (dates: string[]) => dates.findIndex((d) => d >= "2027-01-10");
+    const allDays = walk("2020-01-01", [0, 1, 2, 3, 4, 5, 6], 3000);
+    const dailyCount = firstInWindow(allDays) + 3;
+    const daily = parse(ev(["UID:c", "DTSTART:20200101T060000Z", "DTEND:20200101T061500Z", `RRULE:FREQ=DAILY;COUNT=${dailyCount}`]));
+    expect(daily.events.map((e) => e.s.slice(0, 10))).toEqual(allDays.slice(dailyCount - 3, dailyCount));
+    expect(daily.truncated).toBe(false);
+    // weekly on Monday and Thursday from Wednesday 1 January 2020: the first week holds only Thursday 2 January
+    const monThu = walk("2020-01-01", [1, 4], 1000);
+    const weeklyCount = firstInWindow(monThu) + 4;
+    const weekly = parse(ev(["UID:w", "DTSTART:20200101T060000Z", "DTEND:20200101T061500Z", `RRULE:FREQ=WEEKLY;BYDAY=MO,TH;COUNT=${weeklyCount}`]));
+    expect(weekly.events.map((e) => e.s.slice(0, 10))).toEqual(monThu.slice(weeklyCount - 4, weeklyCount));
+    // a COUNT rule with a filter is not skipped ahead: it stops at the per-rule step cap, so nothing reaches the window
+    const filtered = parse(ev(["UID:f", "DTSTART:20000101T060000Z", "DTEND:20000101T061500Z", "RRULE:FREQ=DAILY;BYDAY=MO;COUNT=100000"]));
+    expect(filtered.events).toEqual([]);
+  });
 });
 
 describe("GAP-07: the ICS address rule (API-04's)", () => {
