@@ -161,7 +161,7 @@ describe("the audit entry of a saved report's file", () => {
   });
 
   it("a bad format or count is refused; without the plan flag the feature hint", async () => {
-    // 021625 added "pdf" (test 537); any other format is refused
+    // 021629 added "pdf" (test 539); any other format is refused
     expect((await pgError(log(owner.id, org, report, 1, "zip"))).code).toBe("22023");
     expect((await pgError(log(owner.id, org, report, -1))).code).toBe("22023");
     await asAdmin((q) => q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [org, JSON.stringify({ custom_reports: false })]));
