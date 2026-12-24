@@ -10,7 +10,7 @@ type Answer = Record<string, unknown>;
 const one = async <T extends object>(q: Query, sql: string, params: unknown[] = []) => (await q<T>(sql, params)).rows[0];
 
 // ---------------------------------------------------------------------------------------------------------------------
-// BIZ-06 completion, owner (866) ב: a document scan weighs 2 credits (021630). The included credits of the month first, else
+// BIZ-06 completion, owner (866) ב: a document scan weighs 2 credits (021631). The included credits of the month first, else
 // the whole weight from the bought balance; a refusal that names a short balance; the 0 notice of the bought balance says
 // "AI stops" only when nothing included is left; give-backs return the whole weight.
 // ---------------------------------------------------------------------------------------------------------------------

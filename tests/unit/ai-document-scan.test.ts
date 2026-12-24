@@ -103,7 +103,7 @@ describe("BIZ-06 completion: the action kind", () => {
   });
 
   it("the migration adds the key (2) without dropping, deleting or escaping anything; the short-balance hint has a message", () => {
-    const sql = readFileSync(join(root, "supabase", "migrations", "20261006021630_ai_document_scan.sql"), "utf8");
+    const sql = readFileSync(join(root, "supabase", "migrations", "20261006021631_ai_document_scan.sql"), "utf8");
     expect(sql).toContain('"document_scan": 2');
     expect(sql).toContain("hint = 'ai:credits_short'");
     expect(sql).toContain('"card_scan": 1');
