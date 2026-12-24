@@ -13,7 +13,8 @@ import { sendWebhookWith, type PostTarget, type PostResult, type SendInput, type
 const LOOKUP_MS = 5_000;
 const ANSWER_MAX = 64 * 1024;
 
-async function resolve(host: string): Promise<string[]> {
+/** Every address the host resolves to (5 s at most). GAP-07's ICS reader uses it too (external-calendars/fetch-server.ts). */
+export async function resolve(host: string): Promise<string[]> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const found = await Promise.race([

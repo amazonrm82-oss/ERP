@@ -995,6 +995,8 @@ describe("OPS-02: every public path has a named limit", () => {
       "src/lib/errors.ts",
       "src/features/auth/actions.ts",
       "src/app/o/[orgId]/reports/[report]/export/route.ts",
+      // RPT-04 (855) ב: a builder report's PDF answers the same RPT-02 quota refusal (a staff route, not public)
+      "src/app/o/[orgId]/reports/custom/[reportId]/export/route.ts",
       // SMS-05: the InforU adapter reads InforU's own throttle answers (HTTP 429, StatusId -429); it answers nobody
       "src/features/messaging/providers/inforu.ts",
       // EML-01: the Resend adapter reads Resend's own throttle answer (HTTP 429); it answers nobody

@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { listFieldDefinitions } from "@/features/custom-fields/queries";
 import { activeReasonNames } from "@/features/disqualify-reasons/queries";
 import { ScannableLeadForm } from "@/features/ai/components/card-scan";
+import { scanModeParam } from "@/features/ai/card-scan-ai";
 import { cardScanOffered } from "@/features/ai/card-scan-server";
 import { getBranchPicker } from "@/features/branches/queries";
 import { getLeadLookups } from "@/features/leads/queries";
@@ -23,8 +24,8 @@ type Props = { params: Promise<{ orgId: string }>; searchParams: Promise<{ scan?
 
 export default async function NewLeadPage({ params, searchParams }: Props) {
   const { orgId } = await params;
-  // BIZ-06 (746 ב): "סריקת כרטיס ביקור" from the "+" menu opens the scan at once
-  const scanOpen = (await searchParams).scan === "1";
+  // BIZ-06 (746 ב): "סריקת כרטיס ביקור" from the "+" menu opens the scan at once; "סריקת מסמך" opens the document scan
+  const scanOpen = scanModeParam((await searchParams).scan);
   const { canWrite, user } = await getOrgContext(orgId);
   const term = (await getOrgTerms(orgId)).lead;
   const back = { href: paths.leads(orgId), label: term.plural };

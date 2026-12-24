@@ -42,10 +42,10 @@ function def(key: string, label: string, type: FieldDefinition["type"], extra: P
 }
 
 describe("BIZ-06: the action kind", () => {
-  it("card_scan is 1 credit on the short tier, labelled, and the only kind that may carry an image", () => {
+  it("card_scan is 1 credit on the short tier, labelled, and with document_scan the only kinds that may carry an image", () => {
     expect(AI_ACTIONS.card_scan).toEqual({ credits: 1, tier: "short" });
     expect(AI_ACTION_LABELS.card_scan).toBe("סריקת כרטיס");
-    expect([...AI_IMAGE_ACTIONS]).toEqual(["card_scan"]);
+    expect([...AI_IMAGE_ACTIONS]).toEqual(["card_scan", "document_scan"]);
   });
 
   it("the migration adds the key without dropping, deleting or escaping anything", () => {
@@ -68,6 +68,15 @@ describe("BIZ-06: the provider layer", () => {
     expect(plain.messages[0].content).toBe("t");
   });
 
+  it("owner (867) ב: a one-page PDF goes as a base64 document block before the text", () => {
+    const document = { mediaType: "application/pdf" as const, base64: "JVBERi0=" };
+    const body = anthropicRequestBody({ tier: "short", system: "s", input: "t", document }, "claude-haiku-5-5") as { messages: Array<{ content: unknown }> };
+    expect(body.messages[0].content).toEqual([
+      { type: "document", source: { type: "base64", media_type: "application/pdf", data: "JVBERi0=" } },
+      { type: "text", text: "t" },
+    ]);
+  });
+
   it("the fake provider answers a card scan with a fixed valid answer", async () => {
     const result = await createFakeAiProvider().complete({ tier: "short", system: "s", input: CARD_SCAN_INPUT, image });
     expect(result).toMatchObject({ ok: true, text: FAKE_CARD_SCAN_ANSWER });
@@ -82,6 +91,19 @@ describe("BIZ-06: runAiAction refuses an image for any other action", () => {
     const complete = vi.fn();
     const result = await runAiAction("org", "record_summary", "טקסט", { image, provider: { name: "x", complete } });
     expect(result).toEqual({ ok: false, message: AI_TEXTS.unavailable });
+    expect(rpc).not.toHaveBeenCalled();
+    expect(complete).not.toHaveBeenCalled();
+  });
+
+  it("a PDF only on document_scan, never with an image too, refused before any credit", async () => {
+    const { runAiAction } = await import("@/features/ai/run-server");
+    const complete = vi.fn();
+    const document = { mediaType: "application/pdf" as const, base64: "JVBERi0=" };
+    expect(await runAiAction("org", "card_scan", "טקסט", { document, provider: { name: "x", complete } })).toEqual({ ok: false, message: AI_TEXTS.unavailable });
+    expect(await runAiAction("org", "document_scan", "טקסט", { document, image, provider: { name: "x", complete } })).toEqual({
+      ok: false,
+      message: AI_TEXTS.unavailable,
+    });
     expect(rpc).not.toHaveBeenCalled();
     expect(complete).not.toHaveBeenCalled();
   });
@@ -279,7 +301,7 @@ describe("BIZ-06: the image is never logged or stored", () => {
   it("the action holds the image in memory only and the panel offers it on the create pages", () => {
     const action = readFileSync(join(root, "src", "features", "ai", "card-scan-actions.ts"), "utf8");
     expect(action).toMatch(/^"use server";/);
-    expect(action).toContain('runAiAction(orgId, "card_scan"');
+    expect(action).toContain("runAiAction(orgId, SCAN_ACTIONS[mode]");
     expect(action).not.toMatch(/\.upload\(|from\("files"\)|serverLog|logEvent/);
     const anthropic = readFileSync(join(root, "src", "features", "ai", "providers", "anthropic.ts"), "utf8");
     expect(anthropic).not.toMatch(/log\([^)]*image/);

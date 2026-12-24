@@ -111,7 +111,7 @@ and build this CRM here instead. The old code is preserved on the branch
    for leads that arrived during a failure; a fake provider until the owner sets keys in Vercel; database tests and an independent review
    before merge; its own "In use" line per provider once built. Plan key: the existing `meta_leads` (lead's choice); the settings screen is
    renamed "לידים מפלטפורמות פרסום".
-   Owner, 23 December 2026, answers (821) א, (823) ב, (825) א (approved, not built yet; each needs its own "In use" line once built,
+   Owner, 23 December 2026, answers (821) א, (823) ב, (825) א (823 and 825 built, see "In use (USR-02 …)" and "In use (GAP-07 …)"; 821 approved, not built yet; each needs its own "In use" line once built,
    database tests and an independent review): automatic WhatsApp through the existing composer (`public.whatsapp_job_compose`) for an
    automation step, meeting confirmation and reminders, and collection reminders, only through Cloud templates Meta approved, charged to
    the wallet, under the SMS sender's conditions (consent/service rule, sending hours, HEB-09, re-checked at send time); one OPS-04 job kind
@@ -144,6 +144,29 @@ and build this CRM here instead. The old code is preserved on the branch
    expired, a writable business, the asker still its owner; answers the address, business name and expiry or `{refused}`) and sends a
    fixed DRAFT text with a link to `/accountant`, no token. The advisor's findings on the new authenticated definers and the app table
    are expected.
+   In use (GAP-07 external calendars, owner 23 December 2026, answer (825) א; migration 021630 (applied by the courier and md5 checked (15 functions) 24 December 2026); an
+   independent review and two delta reviews): a person adds up to 3 ICS links of their own on the account page
+   (`src/features/external-calendars/`; `public.external_calendar_add`, definer: a plain membership, never a support session, a writable
+   business, the cap under a lock per person, hints `external_calendar:max|invalid|closed`). The address is encrypted in the app per
+   INT-02 (context business, calendar id, `ics:<person>`); only the envelope is kept, in `app.external_calendar_secrets` (no grants), and
+   the row keeps only the host. `public.external_calendars` is read, renamed, switched off and deleted only by its person (RLS,
+   `app.membership_role`), so event names (`events`, at most 2,000) are seen by the owner only. OPS-04 job kind `calendar.pull` (payload
+   `{calendar_id}` only; `app.job_kinds`, `app.job_payload_ok` and `app.job_reference_columns` last redefined there, pins in tests 284,
+   381, 387, 397) is queued by pg_cron `crm-external-calendars` (`4,34 * * * *`, `app.queue_external_calendar_pulls`, only while a worker
+   asked for the kind; 25 minutes between pulls; back-off after 3 failures, at most 6 hours; 500 a run). The worker (same route and
+   secret, its own pass after the ads, while `PROVIDER_SECRETS_KEY` is set) calls with the service key only
+   `public.external_calendar_claim()` (service_role, the live lease: the calendar on, its person an active member, a writable business, an
+   envelope; answers ids, the business zone and the envelope) and `public.external_calendar_record()` (judges every event again,
+   `app.external_calendar_events_ok`, and replaces the events and the busy multirange in `app.external_calendar_busy`, no grants; a
+   failure keeps the last busy time, stores a closed code, and after 3 in a row tells the person once per business day). It reads under
+   API-04's rules (every resolved address public, the vetted address connected to, no redirect, 5 s DNS, 10 s, 2 MB, the decompressor
+   destroyed at the cap) and parses with the bounded `ics.ts` (one work budget of 500,000 units per file, every loop charged, and a
+   1,000 ms clock, then `truncated`; an event whose EXDATE list was cut short is never kept; parses run one after another with an event
+   loop turn between them); nothing is ever written back. Busy time counts in `app.booking_rep_slots` (last redefined there) and,
+   through `public.external_calendar_busy` (any member; the caller's own events by name, anyone else's as merged busy only, which still
+   shows an isolated event's start and end; 51 people, 45 days), in the CAL-05 conflict warning and the calendar screen ("תפוס"); never
+   in the CAL-07 feed. Pinned by md5 in test 540. The advisor's findings on `external_calendar_add`, `external_calendar_busy` and the two
+   app tables are expected.
    Owner, 9 November 2026, answer (155) א (built, see "In use (IMP-04 …)"): two more OPS-04 job kinds, `import.run` and `export.run`
    (IMP-04), under answer (55)'s conditions: ids and codes only in the queue, the functions pinned by md5, an "In use" line here once
    built; the job writes with the rights of the user who ordered it (never as an admin), so every rule of the browser import holds;
@@ -4253,6 +4276,27 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   and AI-05's allowed custom fields (never sensitive, never a medical label), each judged by `checkExtractedValue` after NFKC; the
   person ticks values, they fill the form (what was typed is kept), and nothing is saved until the person saves it. Eval capability
   `card_scan_fields` (90%, cards drawn by `scripts/ai-eval-cards.mjs`).
+  Document scan (BIZ-06 completion, owner (866) ב, (867) ב, (868) ב, (869) א; migration 021631 (applied by the courier and md5 checked (3 functions) 24 December 2026);
+  an independent review and four delta reviews): "סריקת מסמך" beside the card scan (the same pages and the "+" menu), action kind
+  `document_scan`, 2 credits (`app.ai_action_credits`; `public.ai_credit_take` and `app.ai_credit_notice` last redefined in 021631: a
+  weight never splits between included and bought credits, hint `ai:credits_short` when what is left does not cover it, the month is
+  marked warned only when no included credit is left, and the bought-balance-at-0 notice says AI stops only then). A photo goes as the
+  card scan's image; a PDF up to 10 MB is cut to its first page IN THE BROWSER (pdf-lib 1.17.1, pinned, loaded only when a PDF is
+  chosen; saved without object streams), at most 950 KB, "נסרק העמוד הראשון" when it had more. The server never parses a PDF on the
+  main thread: after the cheap checks (size, `%PDF-`), the session, membership, write right, leads module, PRM-03 create scope and AI on
+  and open, and 10 PDF cuts per person and business in 10 minutes (per instance, `takePdfCutTurn`), a linear byte tokenizer
+  (`pdfRefusedUnread`, `src/features/ai/pdf-limits.ts`; NUL and comments are whitespace, literal strings skipped whole, names
+  #xx-decoded) refuses ObjStm, XRef, XRefStm and an object named twice in direct /Kids arrays, then the first page is cut again ONLY in
+  a worker thread (`src/features/ai/pdf-first-page-server.ts` → `pdf-cut-worker.mjs`, its own Turbopack chunk): `resourceLimits`, a heap
+  watchdog that terminates it past 160 MB (`getHeapStatistics`, Node 22.16+; Vercel runs 24.x; `engines` >=22.16), a hard 2 s limit,
+  one worker per instance with 4 waiting then "busy"; any timeout, error or exit refuses the file ("צלמו את העמוד"). Nothing is charged
+  before that. The provider gets the one-page PDF as a document block, allowed only for `AI_DOCUMENT_ACTIONS` (`document_scan`). The
+  answer fills the form like the card scan; the business's own phone, email and website-domain addresses are never proposed (also not
+  in AI-05 custom phone/email fields, and removed from the message token by token after it is cut to 2,000 characters), link-like
+  tokens are removed (`messageExternalLink`), and "חלק מהטקסט לא הוצע" says so. A contact's inquiry text is proposed as a note saved
+  after the contact is created through `addNoteAction` with the person's session, behind a ticked checkbox ("מתוך מסמך שנסרק:"); the
+  original file is attached to the record only when the person ticks "לצרף את הקובץ שנסרק לרשומה אחרי השמירה" (unticked), through the
+  ordinary upload path; otherwise it is never stored. Eval capability `document_scan_fields` (90%).
 - Answered condition (owner (727) ג, (726) ג, migration 021487, applied and md5 checked 14 December 2026; an independent review): AUT-05's item `{kind: answered, value: true|false}`
   (lead rules, on the lead itself; top level, "or" groups, branches, until-waits) holds when `app.lead_answered(org, lead)` (definer, no
   grants: a non-private activity of a contact type a person logged; the rule of the waiting screen and `app.check_lead_responses`, test
@@ -5386,6 +5430,22 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   written out, keep in step; csv|xlsx) writes one `audit_log` entry `export` / `custom_reports`; no PDF. Test 536 (speed: 20,000 leads
   under 1 s). Tests 64 and 88 end with `_report_builder_export_computed.sql`. The advisor's finding on `custom_report_export_log` is
   expected.
+  RPT-04 export, owner (853) ב, (855) ב, (859) א, (860) א, (861) א (migration 021629, applied by the lead and md5 checked 24 December 2026;
+  an independent review and a delta review): a saved builder report's Excel file has two sheets, "סיכום" (the table as shown) and
+  "רשומות" (the records behind it); CSV is a ZIP of `summary.csv` and `records.csv` (`src/features/report-builder/export-file.ts`). The
+  records are listed by `public.custom_report_records(org, spec, filters)` (invoker, `jit = off`, the run's own
+  `app.report_builder_compile`; a number view lists its current period; at most 10,000, newest first by the date field, then id, with
+  `more`; each item carries the record's group keys and names `k1`, `l1`, `k2`, `l2` by the run's own templates, read under the caller's
+  RLS) and read with the user's session in the type's default list columns plus each group field not among them (859 א;
+  `exportRecordsByIds`, `withGroupColumns`; meetings get their own table, `records-server.ts`). Over 10,000 records no file is made (413).
+  A PDF holds the summary only, with the report's name, the period, the filter in words (a person or team the viewer cannot read shows
+  "(לא זמין)") and "הודפס ב-" in the business zone (860 א), checked by `pdf_quota_check` first ("זמין מחבילת אישית" when the quota is 0).
+  No dashboard-wide export; each dashboard card has its own Excel, CSV and PDF buttons for those who may export (861 א), carrying the
+  dashboard's dates, team and sales process (`dashboardFiltersFrom`). Before any byte, `public.custom_report_file_log(org, report, rows,
+  format csv|xlsx|pdf, records)` (definer: 021624's checks, records 0..10,000, never on a PDF) writes one `export` / `custom_reports` audit
+  entry with the report's id and records count; a PDF counts through `app.pdf_take` in the same statement, so a refused PDF leaves no
+  entry. `public.custom_report_export_log` (4 arguments) stays as its wrapper. Test 539. Tests 64 and 88 end with
+  `_report_builder_export_records.sql`. The advisor's finding on `custom_report_file_log` is expected.
 - Sensitive mode, view log, access log and privacy report (PRV-05, PRK-03, PRK-05, migrations 021412-021416, applied and md5 checked
   30 November 2026; 021413 pasted by hand by the owner, md5 checked 30 November 2026; owner answers 552-559; an independent review and two delta reviews;
   privacy, every plan): `org_privacy_settings.sensitive_mode` (server only) through `public.sensitive_mode_set` (owners/admins, turning on

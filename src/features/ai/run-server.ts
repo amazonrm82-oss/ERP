@@ -5,9 +5,9 @@ import { dbErrorMessage } from "@/lib/errors";
 import { logEvent } from "@/lib/log";
 import { createClient } from "@/lib/supabase/server";
 
-import { AI_ACTIONS, AI_IMAGE_ACTIONS, isAiAction, trimAiInput, type AiAction } from "./actions";
+import { AI_ACTIONS, AI_DOCUMENT_ACTIONS, AI_IMAGE_ACTIONS, isAiAction, trimAiInput, type AiAction } from "./actions";
 import { aiProvider } from "./providers/select";
-import type { AiImage, AiProvider } from "./providers/types";
+import type { AiDocument, AiImage, AiProvider } from "./providers/types";
 import { AI_TEXTS, aiNotYetText } from "./texts";
 
 // `cut`: the answer stopped at the provider's length cap; the caller shows it as partial (AI_TEXTS.cut)
@@ -19,8 +19,10 @@ type Options = {
   maxTokens?: number;
   // tests hand a provider; the app reads AI_PROVIDER
   provider?: AiProvider | null;
-  // BIZ-06: one image, only for an action of AI_IMAGE_ACTIONS (card_scan); never logged or stored
+  // BIZ-06: one image, only for an action of AI_IMAGE_ACTIONS (card_scan, document_scan); never logged or stored
   image?: AiImage;
+  // BIZ-06 completion: one ONE-page PDF, only for an action of AI_DOCUMENT_ACTIONS (document_scan); never logged or stored
+  document?: AiDocument;
 };
 
 const DEFAULT_SYSTEM = "אתה עוזר בתוך מערכת CRM של עסק ישראלי. ענה בעברית, קצר וברור, רק על סמך הטקסט שקיבלת.";
@@ -40,8 +42,9 @@ const DEFAULT_SYSTEM = "אתה עוזר בתוך מערכת CRM של עסק יש
  */
 export async function runAiAction(orgId: string, action: AiAction, input: string, options: Options = {}): Promise<AiActionResult> {
   if (!isAiAction(action)) return { ok: false, message: AI_TEXTS.unavailable };
-  // BIZ-06: only a card scan may carry an image; refused before any credit is taken
+  // BIZ-06: only a card or document scan may carry an image; refused before any credit is taken
   if (options.image !== undefined && !AI_IMAGE_ACTIONS.has(action)) return { ok: false, message: AI_TEXTS.unavailable };
+  if (options.document !== undefined && (!AI_DOCUMENT_ACTIONS.has(action) || options.image !== undefined)) return { ok: false, message: AI_TEXTS.unavailable };
   const provider = options.provider === undefined ? aiProvider() : options.provider;
   if (!provider) return { ok: false, message: AI_TEXTS.unavailable };
 
@@ -66,6 +69,7 @@ export async function runAiAction(orgId: string, action: AiAction, input: string
     input: text,
     maxTokens: options.maxTokens,
     ...(options.image ? { image: options.image } : {}),
+    ...(options.document ? { document: options.document } : {}),
   });
 
   // a failed record keeps the credit counted (the safe side); the answer is still the person's

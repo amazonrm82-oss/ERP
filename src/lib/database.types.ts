@@ -1580,6 +1580,30 @@ export type ApiKeyRow = {
   updated_at: string;
 };
 
+// GAP-07 (owner (825) א): a person's external ICS calendar (migration external_calendars). Only its person reads the row; the
+// address is ciphertext in app.external_calendar_secrets only; everything but label and is_active is the server's.
+export type ExternalCalendarRow = {
+  id: string;
+  organization_id: string;
+  user_id: string;
+  label: string;
+  url_host: string;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+  job_id: string | null;
+  queued_at: string | null;
+  last_pulled_at: string | null;
+  last_ok_at: string | null;
+  last_error_code: string | null;
+  failing_since: string | null;
+  fail_count: number;
+  notified_on: string | null;
+  events: Json;
+  event_count: number;
+  truncated: boolean;
+};
+
 // API-04: an outgoing webhook of the business (migration outgoing_webhooks); its secret is ciphertext in app.webhook_secrets only.
 export type WebhookRow = {
   id: string;
@@ -4466,6 +4490,8 @@ export type Database = {
       accountant_access: ReadOnlyTable<AccountantAccessRow>;
       // API-01: made only by api_key_create (no insert grant); only the name changes (column-level grant)
       api_keys: Table<ApiKeyRow, Record<string, never>, { name?: string }>;
+      // GAP-07: made only through external_calendar_add; the person renames, switches off and deletes their own
+      external_calendars: Table<ExternalCalendarRow, Record<string, never>, { label?: string; is_active?: boolean }>;
       // API-04: written only through webhook_* (no insert or update grant); owners and admins read and delete
       webhooks: ReadOnlyTable<WebhookRow>;
       // API-04: written only by the server; owners and admins read
@@ -5823,6 +5849,17 @@ export type Database = {
           busy_to: string;
         }>;
       };
+      // GAP-07 (owner (825) א): external ICS calendars; claim and record are service_role only
+      external_calendar_add: { Args: { p_org: string; p_id: string; p_label: string; p_host: string; p_envelope: string }; Returns: string };
+      external_calendar_claim: { Args: { p_job: string; p_lease: string }; Returns: Json };
+      external_calendar_record: {
+        Args: { p_job: string; p_lease: string; p_outcome: string; p_events?: Json; p_code?: string; p_truncated?: boolean };
+        Returns: Json;
+      };
+      external_calendar_busy: {
+        Args: { p_org: string; p_users: string[]; p_from: string; p_to: string };
+        Returns: Array<{ user_id: string; starts_at: string; ends_at: string; all_day: boolean | null; summary: string | null }>;
+      };
       // CAL-07: the personal calendar link (migration 0102); calendar_feed_events is service_role only
       calendar_feed_status: { Args: { p_org: string }; Returns: Json };
       calendar_feed_create: { Args: { p_org: string }; Returns: string };
@@ -5961,6 +5998,8 @@ export type Database = {
       // RPT-04 / RPT-06: security invoker, RLS decides
       custom_report_run: { Args: { p_org: string; p_spec: Json; p_filters?: Json }; Returns: Json };
       custom_report_export_log: { Args: { p_org: string; p_report: string; p_rows: number; p_format?: string }; Returns: undefined };
+      custom_report_file_log: { Args: { p_org: string; p_report: string; p_rows: number; p_format?: string; p_records?: number | null }; Returns: undefined };
+      custom_report_records: { Args: { p_org: string; p_spec: Json; p_filters?: Json }; Returns: Json };
       scheduled_report_create: {
         Args: { p_org: string; p_report: string; p_period: string | null; p_frequency: string; p_weekday: number | null; p_send_at: string; p_recipients: string[] };
         Returns: string;

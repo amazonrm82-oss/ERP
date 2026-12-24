@@ -26,7 +26,7 @@ export function createFakeAiProvider(options: { fail?: (request: AiRequest) => A
       if (failure) return failure;
       const words = request.input.split(/\s+/).filter(Boolean).length;
       // BIZ-06: a card scan gets a fixed, valid answer (the image itself is not read), so the whole path can be seen
-      if (request.image) {
+      if (request.image || request.document) {
         return { ok: true, text: FAKE_CARD_SCAN_ANSWER, model: `fake-${request.tier}`, inputTokens: words, outputTokens: 20 };
       }
       return {

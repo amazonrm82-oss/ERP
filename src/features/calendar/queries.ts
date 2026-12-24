@@ -4,6 +4,7 @@ import { getUserNames } from "@/features/shell/queries";
 import type { RecordVisibility } from "@/lib/database.types";
 import { must } from "@/lib/db-read";
 import type { RecordType } from "@/lib/record-types";
+import { serverLog } from "@/lib/log-server";
 import { createClient } from "@/lib/supabase/server";
 
 import { HIDDEN_MEETING_STATUSES, HIDDEN_TASK_STATUSES, type TimedItem } from "./range";
@@ -29,6 +30,8 @@ export type CalendarItem = TimedItem & {
   block: boolean;
   // CAL-09 / GAP-07: the meeting's place in its weekly series; null for a single meeting and for tasks
   seriesIndex: number | null;
+  // GAP-07 (owner (825) א): busy time from a person's external calendar (drawn like a block, never moved or opened for editing)
+  external?: boolean;
 };
 
 // "everyone I can see" over a month of a busy organization: past this, the screen says so
@@ -182,4 +185,41 @@ export async function listCalendarTeams(
   // no row (should not happen to a member): the narrowest choice
   const visibility = must(orgResult, "calendar visibility")?.record_visibility ?? "own";
   return { teams, memberships, visibility };
+}
+
+/**
+ * GAP-07 (owner (825) א): busy time from the shown people's external calendars, through public.external_calendar_busy (any
+ * member): the user's own calendars as events with their names, anyone else's as "תפוס" with no name. Only for a list of
+ * people (never "everyone") and a range of up to 45 days; a read that fails leaves the calendar as it was (logged).
+ */
+export async function listExternalBusy(orgId: string, range: { from: string; to: string }, people: string[] | null, me: string): Promise<CalendarItem[]> {
+  if (!people || people.length === 0 || people.length > 51) return [];
+  if (Date.parse(range.to) - Date.parse(range.from) > 45 * 86_400_000) return [];
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("external_calendar_busy", { p_org: orgId, p_users: people, p_from: range.from, p_to: range.to });
+  if (error || !Array.isArray(data)) {
+    await serverLog("warn", "calendar.external_busy_skipped", { org_id: orgId, code: error?.code ?? "shape" });
+    return [];
+  }
+  return data.map((row, index) => {
+    const own = row.user_id === me && row.summary !== undefined && row.all_day !== null;
+    return {
+      id: `external-${row.user_id}-${index}`,
+      kind: "meeting" as const,
+      title: own ? (row.summary ?? "אירוע ביומן החיצוני") : "תפוס",
+      startsAt: row.starts_at,
+      endsAt: row.ends_at,
+      status: "planned",
+      type: "external",
+      meetingTypeId: null,
+      activityTypeId: null,
+      location: null,
+      ownerName: null,
+      related: null,
+      people: people.includes(row.user_id) ? [row.user_id] : [],
+      block: true,
+      seriesIndex: null,
+      external: true,
+    };
+  });
 }

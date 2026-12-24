@@ -316,6 +316,8 @@ describe("tenant isolation", () => {
       await q("insert into public.record_shares (organization_id, lead_id, user_id, level) values ($1, $2, $3, 'view')", [orgA, ids.leadA, helper.id]);
       // API-01: a key of A's owner (the superuser writes; people make keys only through api_key_create)
       await q("insert into public.api_keys (organization_id, user_id, name, key_prefix, objects) values ($1, $2, 'מפתח של א', 'mxz_live_AAAA', '{lead}')", [orgA, a.id]);
+      // GAP-07: an external calendar of A's owner (the superuser writes; people only through external_calendar_add)
+      await q("insert into public.external_calendars (organization_id, user_id, label, url_host) values ($1, $2, 'יומן של א', 'calendar.google.com')", [orgA, a.id]);
       // CHN-03: A's accountant invitation (the superuser writes; people only through accountant_access_*)
       await q("insert into public.accountant_access (organization_id, email, invited_by) values ($1, 'accountant-a@example.test', $2)", [orgA, a.id]);
       // API-04: a (switched-off) webhook of A and one delivery line (the superuser writes; people only through webhook_*)
@@ -718,6 +720,8 @@ describe("tenant isolation", () => {
     "ad_spend_days",
     // PRV-05: the record view log
     "record_views",
+    // GAP-07: a person's external calendar (only its person reads it)
+    "external_calendars",
     // CAP-11
     "meta_lead_forms",
     // TASK-06
@@ -1006,6 +1010,7 @@ describe("tenant isolation", () => {
       pipeline_access: "level = level",
       record_shares: "level = level",
       api_keys: "name = name",
+      external_calendars: "label = label",
       // CHN-03: no client write grant at all (the definers write): a permission error is the expected outcome
       accountant_access: "email = email",
       // API-04: no client update grant at all (webhook_* write): a permission error is the expected outcome
@@ -1260,6 +1265,7 @@ describe("tenant isolation", () => {
       ["insert into public.record_shares (organization_id, lead_id, user_id, level) values ($1, $2, $3, 'view')", [orgA, ids.leadA, b.id]],
       ["insert into public.api_keys (organization_id, user_id, name, key_prefix, objects) values ($1, $2, 'x', 'mxz_live_BBBB', '{lead}')", [orgA, b.id]],
       ["insert into public.accountant_access (organization_id, email) values ($1, 'x@example.test')", [orgA]],
+      ["insert into public.external_calendars (organization_id, user_id, label, url_host) values ($1, $2, 'x', 'a.example.com')", [orgA, b.id]],
       ["insert into public.webhooks (organization_id, name, url, events, secret_hint) values ($1, 'x', 'https://hooks.example.co.il/x', '{lead.created}', 'whsec_BBBB')", [orgA]],
       ["insert into public.webhook_deliveries (organization_id, webhook_id, event_type) values ($1, $2, 'webhook.test')", [orgA, ids.webhookA]],
       ["insert into public.approval_rules (organization_id, kind, threshold_bp, approver_kind) values ($1, 'quote_discount', 10, 'team_manager')", [orgA]],
@@ -1557,6 +1563,7 @@ describe("tenant isolation", () => {
       ["record_shares", "ends_on = '2999-01-01'", "ends_on = '2999-01-01'"],
       ["api_keys", "name = 'HACKED'", "name = 'HACKED'"],
       ["accountant_access", "email = 'hacked@example.test'", "email = 'hacked@example.test'"],
+      ["external_calendars", "label = 'HACKED'", "label = 'HACKED'"],
       ["webhooks", "url = 'https://evil.example.co.il/x'", "url = 'https://evil.example.co.il/x'"],
       ["webhook_deliveries", "status = 'failed'", "status = 'failed'"],
       ["support_requests", "status = 'closed'", "status = 'closed'"],

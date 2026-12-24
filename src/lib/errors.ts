@@ -407,6 +407,8 @@ const LIMIT_MESSAGES: Record<string, string> = {
   "ai_values:not_sensitive": "אפשר לנקות ערכי AI רק בשדה שמסומן כרגיש. סמנו את השדה כרגיש ונסו שוב.",
   "ai:not_yet": "יכולות ה-AI עוד לא נפתחו. התאריך שבו הן נפתחות מופיע ב\"הגדרות > AI\".",
   "ai:rate": "הגעתם ל-60 פעולות AI בשעה האחרונה. נסו שוב בעוד שעה.",
+  // owner (866) ב: an action may weigh more than 1 credit (a document scan: 2); some credits are left, not enough for it
+  "ai:credits_short": "הקרדיטים שנשארו לא מכסים את הפעולה הזו (היא דורשת יותר קרדיטים). פעולות AI קלות יותר עדיין זמינות. בעלי העסק רואים את השימוש ואיך רוכשים קרדיטים ב\"הגדרות > חבילה ושימוש\".",
   // hidden plans cannot be chosen (migration hide_free_plan)
   "plan:hidden": "החבילה הזו לא זמינה יותר לבחירה. בחרו חבילה אחרת.",
   "plan:not_available": "החבילה הזו תיפתח בקרוב. בינתיים בחרו חבילה אחרת.",
@@ -620,6 +622,10 @@ const LIMIT_MESSAGES: Record<string, string> = {
   "api_key:revoked": "המפתח כבר בוטל, וביטול הוא סופי. צרו מפתח חדש אם צריך.",
   // API-04: outgoing webhooks
   "webhooks:max": "אפשר להגדיר עד 20 כתובות webhook בעסק. מחקו כתובת שכבר לא צריך, ואז הוסיפו חדשה.",
+  // GAP-07 (owner (825) א): external ICS calendars
+  "external_calendar:max": "אפשר לחבר עד 3 יומנים חיצוניים. הסירו יומן כדי להוסיף אחר.",
+  "external_calendar:invalid": "פרטי היומן אינם תקינים. בדקו את השם והקישור ונסו שוב.",
+  "external_calendar:closed": "העסק לא מקבל שינויים כרגע, ולכן אי אפשר להוסיף יומן.",
   "webhook:name": "השם צריך להיות באורך 1 עד 60 תווים, בלי תווים נסתרים. תקנו את השם ונסו שוב.",
   "webhook:url": "כתובות של רשת פנימית לא מתקבלות. הזינו כתובת https ציבורית, למשל https://example.com/hooks.",
   "webhook:events": "בחרו לפחות אירוע אחד שיישלח לכתובת.",

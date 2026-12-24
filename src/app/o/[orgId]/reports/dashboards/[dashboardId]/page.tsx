@@ -11,6 +11,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { deleteDashboardAction } from "@/features/report-builder/actions";
 import { DashboardGrid, type GridItem } from "@/features/report-builder/components/dashboard-grid";
 import { AddWidgetForm, DashboardSettingsForm } from "@/features/report-builder/components/forms";
+import { CustomReportExportButtons } from "@/features/report-builder/components/export-buttons";
 import { ReportView } from "@/features/report-builder/components/report-view";
 import { computedNotes } from "@/features/report-builder/export";
 import { customReportPath, dashboardPath, dashboardsPath } from "@/features/report-builder/paths";
@@ -26,7 +27,10 @@ import {
 } from "@/features/report-builder/queries";
 import { dashboardFiltersFrom } from "@/features/report-builder/spec";
 import type { RbObject } from "@/features/report-builder/catalog";
+import { getMyPermissions } from "@/features/permissions/queries";
+import { canExport } from "@/features/reports/request";
 import { isAdminRole } from "@/features/settings/permissions";
+import { orgPdfQuotaZero } from "@/features/settings/queries";
 import { getOrgContext } from "@/features/shell/queries";
 import { isUuid } from "@/lib/paths";
 
@@ -65,6 +69,10 @@ export default async function DashboardPage({ params, searchParams }: { params: 
   const objects = [...new Set(widgets.flatMap((w) => (reportById.get(w.reportId)?.spec ? [reportById.get(w.reportId)!.spec!.object] : [])))];
   const fieldsByObject = new Map<RbObject, RbFieldView[]>(await Promise.all(objects.map(async (o) => [o, await builderFields(orgId, o)] as const)));
   const asked = { team: !!filters.team_id, pipeline: !!filters.pipeline_id };
+  // owner (861) א: no export of the whole dashboard; each card has its own buttons, for whoever may export reports, with the
+  // dashboard's filters so the file holds what the card shows (the route and the database judge the right again)
+  const exportable = access.customReports && canExport(context.role, await getMyPermissions(orgId));
+  const pdfZero = exportable ? await orgPdfQuotaZero(orgId) : false;
 
   const items: GridItem[] = await Promise.all(
     widgets.map(async (w): Promise<GridItem> => {
@@ -86,7 +94,11 @@ export default async function DashboardPage({ params, searchParams }: { params: 
       ) : (
         <p className="text-md text-ink-soft">אין לכם גישה לדוח הזה.</p>
       );
-      return { id: w.id, name: report.name, width: w.width, href: customReportPath(orgId, report.id), body };
+      const footer =
+        exportable && result.ok && result.value.allowed ? (
+          <CustomReportExportButtons orgId={orgId} reportId={report.id} reportName={report.name} filters={filters} pdfZero={pdfZero} />
+        ) : undefined;
+      return { id: w.id, name: report.name, width: w.width, href: customReportPath(orgId, report.id), body, footer };
     }),
   );
 

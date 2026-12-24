@@ -13,7 +13,7 @@ import { aiStepAnswer, aiStepInput, aiStepSystem, aiStepTier, type AiStepReady }
 import { AI_ACTIONS, trimAiInput } from "@/features/ai/actions";
 import { SUMMARY_SYSTEM, summaryInput } from "@/features/ai/record-ai";
 import { callNotesInput, callNotesSystem, parseCallNotes, type CallTaskProposal } from "@/features/ai/call-notes-ai";
-import { CARD_SCAN_INPUT, cardScanFields, cardScanSystem, parseCardScan } from "@/features/ai/card-scan-ai";
+import { CARD_SCAN_INPUT, cardScanFields, cardScanSystem, parseCardScan, scanRequestParts } from "@/features/ai/card-scan-ai";
 import type { AiRequest, AiResult } from "@/features/ai/providers/types";
 import { automationDraftInput, automationDraftSystem, parseAutomationDraft, type AutomationDraft } from "@/features/automations/ai-draft";
 
@@ -80,6 +80,16 @@ function rawRequest(c: EvalCase): AiRequest {
         input: CARD_SCAN_INPUT,
         image: { mediaType: "image/png", base64: readFileSync(join(CARDS_DIR, `${c.input.card}.png`)).toString("base64") },
       };
+    case "document_scan_fields": {
+      // BIZ-06 completion: the document page's PNG as the image, with the document scan's own instructions
+      const parts = scanRequestParts("document", cardScanFields(c.input.kind, c.input.definitions ?? [], "document"));
+      return {
+        tier: AI_ACTIONS.document_scan.tier,
+        system: parts.system,
+        input: parts.input,
+        image: { mediaType: "image/png", base64: readFileSync(join(DOCUMENTS_DIR, `${c.input.document}.png`)).toString("base64") },
+      };
+    }
     case "automation_summary":
     case "automation_classify": {
       const ready = stepReady(c);
@@ -111,6 +121,7 @@ function stepReady(c: Extract<EvalCase, { capability: "automation_summary" | "au
 
 // BIZ-06: the made-up cards (scripts/ai-eval-cards.mjs draws them)
 const CARDS_DIR = join(__dirname, "cards");
+const DOCUMENTS_DIR = join(__dirname, "documents");
 
 /** The answer read by the capability's own reader. */
 export function evalOutcome(c: EvalCase, result: AiResult): EvalOutcome {
@@ -138,6 +149,8 @@ export function evalOutcome(c: EvalCase, result: AiResult): EvalOutcome {
     }
     case "card_scan_fields":
       return { fields: parseCardScan(result.text, cardScanFields(c.input.kind, c.input.definitions ?? [])) };
+    case "document_scan_fields":
+      return { fields: parseCardScan(result.text, cardScanFields(c.input.kind, c.input.definitions ?? [], "document")) };
     case "automation_summary":
     case "automation_classify": {
       const answer = aiStepAnswer(stepReady(c), result.text);
@@ -191,6 +204,10 @@ export function runCheck(check: EvalCheck, outcome: EvalOutcome): string | null 
     }
     case "fieldAbsent":
       return outcome.fields && !(check.key in outcome.fields) ? null : `fieldAbsent:${check.key}`;
+    case "fieldIncludesAny": {
+      const value = outcome.fields?.[check.key];
+      return value !== undefined && check.values.some((v) => fold(value).includes(fold(v))) ? null : `fieldIncludesAny:${check.key}`;
+    }
     case "trigger":
       return outcome.draft?.initial.trigger === check.key ? null : "trigger";
     case "triggerTo":

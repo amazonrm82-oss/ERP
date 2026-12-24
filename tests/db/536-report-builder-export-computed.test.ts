@@ -147,7 +147,7 @@ describe("the audit entry of a saved report's file", () => {
         [org],
       ),
     );
-    expect(entry).toEqual({ actor_id: owner.id, entity_type: "custom_reports", entity_id: report, changes: { kind: "custom_report", rows: 7, format: "xlsx" } });
+    expect(entry).toEqual({ actor_id: owner.id, entity_type: "custom_reports", entity_id: report, changes: { kind: "custom_report", report, rows: 7, format: "xlsx" } });
   });
 
   it("a manager exports only a report they read; a member without the export right and an outsider never", async () => {
@@ -161,7 +161,8 @@ describe("the audit entry of a saved report's file", () => {
   });
 
   it("a bad format or count is refused; without the plan flag the feature hint", async () => {
-    expect((await pgError(log(owner.id, org, report, 1, "pdf"))).code).toBe("22023");
+    // 021629 added "pdf" (test 539); any other format is refused
+    expect((await pgError(log(owner.id, org, report, 1, "zip"))).code).toBe("22023");
     expect((await pgError(log(owner.id, org, report, -1))).code).toBe("22023");
     await asAdmin((q) => q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [org, JSON.stringify({ custom_reports: false })]));
     expect((await pgError(log(owner.id, org, report))).hint).toBe("feature:custom_reports");

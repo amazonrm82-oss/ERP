@@ -74,5 +74,9 @@ describe("main menu", () => {
     expect(lead).toMatchObject({ label: "סריקת כרטיס ביקור", href: `/o/${ORG}/leads/new?scan=1` });
     const contact = createItems(ORG, undefined, { ...DEFAULT_MODULES, leads: false }, { cardScan: true }).find((entry) => entry.key === "card_scan");
     expect(contact?.href).toBe(`/o/${ORG}/contacts/new?scan=1`);
+    // BIZ-06 completion: the document scan beside it, only when offered
+    expect(createItems(ORG).some((entry) => entry.key === "document_scan")).toBe(false);
+    const doc = createItems(ORG, undefined, undefined, { cardScan: true }).find((entry) => entry.key === "document_scan");
+    expect(doc).toMatchObject({ label: "סריקת מסמך", href: `/o/${ORG}/leads/new?scan=document` });
   });
 });

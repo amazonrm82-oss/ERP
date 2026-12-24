@@ -491,7 +491,8 @@ export const DEAL_DEFAULT_SORT: Sort<DealSortKey> = { key: "created", ascending:
 export async function listDeals(
   orgId: string,
   options: {
-    pipelineId: string;
+    // null only with `ids` (RPT-04's records sheet reads a report's deals of every pipeline)
+    pipelineId: string | null;
     search: string;
     tagId?: string | null;
     page: number;
@@ -513,8 +514,12 @@ export async function listDeals(
       .from("deals")
       .select("id, name, amount_agorot, currency, stage_id, status, contact_id, company_id, owner_id, expected_close_date, billing_kind, recurring_amount_agorot, recurring_amount_auto, recurring_start_date, renewal_date, created_at, original_created_on, custom_fields, branch_id")
       .eq("organization_id", orgId)
-      .eq("pipeline_id", options.pipelineId)
       .is("deleted_at", null);
+    if (options.pipelineId !== null) {
+      query = query.eq("pipeline_id", options.pipelineId);
+    } else if (!options.ids) {
+      throw new Error("listDeals: a pipeline or ids");
+    }
     const searchFilter = textSearchFilter(options.search);
     if (searchFilter) {
       query = query.or(searchFilter);
