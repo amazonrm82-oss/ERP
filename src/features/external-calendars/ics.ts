@@ -497,12 +497,13 @@ function buildVtz(block: TzBlock, budget: Budget): Vtz | null {
 }
 
 /**
- * A zone rule must give at most one onset a year, or the zone is not used (its events are skipped and counted): exactly one
- * BYMONTH, and either the DTSTART day, one BYMONTHDAY, one BYDAY with an ordinal (-1SU), or one plain BYDAY narrowed by at
+ * A zone rule must give at most one onset a year, or the zone is not used (its events are skipped and counted): at most one
+ * BYMONTH (none = DTSTART's month), and either the DTSTART day, one BYMONTHDAY, one BYDAY with an ordinal (-1SU), or one plain BYDAY narrowed by at
  * most 7 consecutive BYMONTHDAY values of one sign (Israel's old "Friday from the 23rd to the 29th").
  */
 function oneOnsetAYear(rule: Rule): boolean {
-  if (rule.byMonth.length !== 1) return false;
+  // no BYMONTH: the month of DTSTART (RFC 5545), as ruleTransitions reads it
+  if (rule.byMonth.length > 1) return false;
   const days = [...rule.byMonthDay].sort((a, b) => a - b);
   if (rule.byDay.length === 0) return days.length <= 1;
   if (rule.byDay.length !== 1) return false;
@@ -592,7 +593,8 @@ type RawEvent = { props: Prop[] };
 /** Reads an ICS text into busy events within [now - 1 day, now + 365 days]. */
 export function parseIcs(
   text: string,
-  opts: { now: Date; zone: string; horizonDays?: number; maxEvents?: number; workTotal?: number; workMs?: number },
+  // testBreakFileZones: tests only, marks the file's zones broken after they are built (the runtime guard's state)
+  opts: { now: Date; zone: string; horizonDays?: number; maxEvents?: number; workTotal?: number; workMs?: number; testBreakFileZones?: boolean },
 ): IcsResult {
   const budget: Budget = { left: opts.workTotal ?? ICS_LIMITS.workTotal, deadline: Date.now() + (opts.workMs ?? ICS_LIMITS.workMs), ticks: 0, spent: false };
   if (text.length > ICS_LIMITS.bytes) return { ok: false, code: "too_large" };
@@ -709,6 +711,7 @@ export function parseIcs(
     // a block we do not read (past the cap, an over-long TZID) still defines its TZID: unusable, never the business zone
     fileZones.set(tzid, block.bad || tzid.length > 200 ? null : buildVtz(block, budget));
   }
+  if (opts.testBreakFileZones) for (const z of fileZones.values()) if (z) z.broken = true;
   // (876) ב: each event whose zone could not be worked out is counted once
   const unreadEvents = new Set<RawEvent>();
   // UIDs with a moved occurrence whose original time could not be worked out: their master is never kept
@@ -844,9 +847,11 @@ export function parseIcs(
           if (stamp) {
             note(stamp);
             const ms = stampMs(stamp, zone);
-            // a zone lookup cut short by the budget (or a zone found unusable): the exclusion is unknown
+            // a zone lookup cut short by the budget ends the read (truncated); a zone found unusable at run time skips
+            // and counts this event only
             if (!Number.isFinite(ms)) {
-              exclusionsRead = false;
+              if (budget.spent) exclusionsRead = false;
+              else exclusionZoneUnread = true;
               break;
             }
             excluded.add(ms);

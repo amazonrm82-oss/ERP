@@ -421,7 +421,6 @@ describe("GAP-07 (876) ב: the file's VTIMEZONE", () => {
     const zoneWith = (tzid: string, rrule: string) =>
       ["BEGIN:VTIMEZONE", `TZID:${tzid}`, "BEGIN:STANDARD", "DTSTART:16010101T020000", "TZOFFSETFROM:+0300", "TZOFFSETTO:+0200", `RRULE:${rrule}`, "END:STANDARD", "END:VTIMEZONE"].join("\r\n");
     const rules = {
-      "No Month": "FREQ=YEARLY;BYDAY=-1SU",
       "Two Months": "FREQ=YEARLY;BYMONTH=3,10;BYDAY=-1SU",
       "Every Sunday": "FREQ=YEARLY;BYMONTH=3;BYDAY=SU;COUNT=5",
       "Gapped Days": "FREQ=YEARLY;BYMONTH=3;BYMONTHDAY=1,15,29;BYDAY=FR",
@@ -434,7 +433,65 @@ describe("GAP-07 (876) ב: the file's VTIMEZONE", () => {
       ].join("\r\n"),
     );
     expect(r.events).toEqual([]);
-    expect(r.unread).toBe(5);
+    expect(r.unread).toBe(4);
+  });
+
+  it("a YEARLY zone rule without BYMONTH takes the month of its DTSTART (RFC 5545)", () => {
+    const tz = "No Month Zone";
+    const r = parse(
+      [
+        "BEGIN:VTIMEZONE",
+        `TZID:${tz}`,
+        "BEGIN:STANDARD",
+        "DTSTART:16011028T020000",
+        "TZOFFSETFROM:+0300",
+        "TZOFFSETTO:+0200",
+        "RRULE:FREQ=YEARLY;BYDAY=-1SU",
+        "END:STANDARD",
+        "BEGIN:DAYLIGHT",
+        "DTSTART:16010325T020000",
+        "TZOFFSETFROM:+0200",
+        "TZOFFSETTO:+0300",
+        "RRULE:FREQ=YEARLY;BYDAY=-1SU",
+        "END:DAYLIGHT",
+        "END:VTIMEZONE",
+        // last Sunday of March 2027 = 28 March (summer from then), of October = 31 October
+        ev(["UID:a", `DTSTART;TZID=${tz}:20270327T090000`, `DTEND;TZID=${tz}:20270327T100000`]),
+        ev(["UID:b", `DTSTART;TZID=${tz}:20270329T090000`, `DTEND;TZID=${tz}:20270329T100000`]),
+        ev(["UID:c", `DTSTART;TZID=${tz}:20271101T090000`, `DTEND;TZID=${tz}:20271101T100000`]),
+      ].join("\r\n"),
+      "UTC",
+    );
+    expect(r.events.map((e) => e.s)).toEqual(["2027-03-27T07:00:00Z", "2027-03-29T06:00:00Z", "2027-11-01T07:00:00Z"]);
+    expect(r.unread).toBe(0);
+  });
+
+  it("an EXDATE in a zone found unusable at run time skips and counts that event only; the next events are still read", () => {
+    // no real input reaches the runtime guard (oneOnsetAYear refuses every rule that could), so the test option
+    // testBreakFileZones marks the file's zones broken after they are built
+    const tz = "Runtime Broken";
+    const zoneLines = [
+      "BEGIN:VTIMEZONE",
+      `TZID:${tz}`,
+      "BEGIN:STANDARD",
+      "DTSTART:16010101T020000",
+      "TZOFFSETFROM:+0200",
+      "TZOFFSETTO:+0200",
+      "END:STANDARD",
+      "END:VTIMEZONE",
+    ].join("\r\n");
+    const body = [
+      zoneLines,
+      ev(["UID:x", "DTSTART:20270112T070000Z", "DTEND:20270112T080000Z", "RRULE:FREQ=MONTHLY;BYSETPOS=1;BYDAY=MO", `EXDATE;TZID=${tz}:20270112T090000`]),
+      ev(["UID:y", "DTSTART:20270113T070000Z", "DTEND:20270113T080000Z"]),
+    ].join("\r\n");
+    const text = cal(body);
+    // the zone is usable here: the EXDATE removes x; y is kept
+    expect(parse(body).events.map((e) => e.s)).toEqual(["2027-01-13T07:00:00Z"]);
+    const r = parseIcs(text, { now: NOW, zone: "Asia/Jerusalem", testBreakFileZones: true });
+    expect(r.ok && r.events.map((e) => e.s)).toEqual(["2027-01-13T07:00:00Z"]);
+    expect(r.ok && r.unread).toBe(1);
+    expect(r.ok && r.truncated).toBe(false);
   });
 
   it("an event is counted once however many of its RDATEs fall in an unusable zone", () => {
