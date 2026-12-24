@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { fetchIcsWith, ICS_MAX_BYTES, type GetTarget } from "@/features/external-calendars/fetch";
 import { cleanSummary, parseIcs } from "@/features/external-calendars/ics";
 import { PULL_CODE_TEXT } from "@/features/external-calendars/model";
-import { createCalendarPullHandler, parseCalendarClaim, type CalendarRecordInput } from "@/features/external-calendars/pull-handler";
+import { createCalendarPullHandler, parseCalendarClaim, parseInTurn, type CalendarRecordInput } from "@/features/external-calendars/pull-handler";
 import { normalizeIcsUrl } from "@/features/external-calendars/url";
 import { JOB_KINDS, type ClaimedJob } from "@/features/jobs/registry";
 
@@ -192,6 +192,48 @@ describe("GAP-07: the ICS reader", () => {
     expect(clock.ok && clock.truncated).toBe(true);
   });
 
+  it("an event whose EXDATE list was cut short by the budget is never kept", () => {
+    // an unsupported rule (BYSETPOS) keeps only DTSTART, and DTSTART is the last of 101 exclusions
+    const exdates = Array.from({ length: 100 }, (_, i) => `2026${String(1 + (i % 12)).padStart(2, "0")}${String(1 + (i % 28)).padStart(2, "0")}T060000Z`);
+    const body = (list: string[]) =>
+      ev(["UID:x", "DTSTART:20270112T060000Z", "DTEND:20270112T070000Z", "RRULE:FREQ=MONTHLY;BYSETPOS=1;BYDAY=MO", `EXDATE:${list.join(",")}`]);
+    for (const workTotal of [20, 30, 40, 60, 80, 100, 120, 140]) {
+      const r = parseIcs(cal(body([...exdates, "20270112T060000Z"])), { now: NOW, zone: "Asia/Jerusalem", workTotal });
+      expect(r.ok && r.events, String(workTotal)).toEqual([]);
+    }
+    expect(parse(body([...exdates, "20270112T060000Z"])).events).toEqual([]);
+    // the same event without DTSTART among its exclusions is busy
+    expect(parse(body(exdates)).events.map((e) => e.s)).toEqual(["2027-01-12T06:00:00Z"]);
+  });
+
+  it("WKST decides which weeks a WEEKLY rule with INTERVAL above 1 uses", () => {
+    // walks every day: a day is in when its weekday is listed and its WKST-aligned week is a multiple of INTERVAL
+    // weeks after the week of DTSTART
+    const brute = (from: string, days: number[], interval: number, wkst: number, until: string) => {
+      const day = 86_400_000;
+      const t0 = Date.parse(`${from}T00:00:00Z`);
+      const week0 = t0 - (((new Date(t0).getUTCDay() - wkst + 7) % 7) * day);
+      const out: string[] = [];
+      for (let t = t0; t < Date.parse(`${until}T00:00:00Z`); t += day) {
+        const weeks = Math.floor((t - week0) / (7 * day));
+        if (days.includes(new Date(t).getUTCDay()) && weeks % interval === 0) out.push(new Date(t).toISOString().slice(0, 10));
+      }
+      return out.filter((d) => d >= "2027-01-10");
+    };
+    const names = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
+    for (const [from, days, interval] of [
+      ["2026-12-01", [0, 1, 4], 2],
+      ["2026-11-29", [6, 0], 3],
+      ["2026-12-05", [2, 5], 2],
+    ] as const) {
+      for (let wkst = 0; wkst < 7; wkst++) {
+        const rule = `RRULE:FREQ=WEEKLY;INTERVAL=${interval};BYDAY=${days.map((d) => names[d]).join(",")};WKST=${names[wkst]};UNTIL=20270401T000000Z`;
+        const r = parse(ev(["UID:k", `DTSTART:${from.replaceAll("-", "")}T060000Z`, "DTEND:" + from.replaceAll("-", "") + "T061500Z", rule]));
+        expect(r.events.map((e) => e.s.slice(0, 10)), `${from} ${rule}`).toEqual(brute(from, [...days], interval, wkst, "2027-04-01"));
+      }
+    }
+  });
+
   it("an old simple COUNT rule skips ahead and still counts its occurrences", () => {
     // the expected occurrences are worked out by walking every day from the start (2024 is a leap year)
     const walk = (from: string, days: number[], count: number) => {
@@ -295,6 +337,24 @@ describe("GAP-07: the calendar.pull handler", () => {
     expect(records.pop()).toEqual({ outcome: "failed", code: "not_calendar" });
     await handler(async () => ({ ok: true, body: "" }), null)(job);
     expect(records.pop()).toEqual({ outcome: "failed", code: "secret_unreadable" });
+  });
+
+  it("parses run one after another, each after a turn of the event loop, and a failing parse does not stop the next", async () => {
+    const order: string[] = [];
+    let running = 0;
+    const work = (name: string, fail = false) => () => {
+      running++;
+      expect(running).toBe(1);
+      order.push(name);
+      running--;
+      if (fail) throw new Error("bad");
+      return name;
+    };
+    const tick = new Promise<void>((resolve) => setImmediate(() => { order.push("tick"); resolve(); }));
+    const results = await Promise.allSettled([parseInTurn(work("a")), parseInTurn(work("b", true)), parseInTurn(work("c")), tick]);
+    expect(results.map((r) => r.status)).toEqual(["fulfilled", "rejected", "fulfilled", "fulfilled"]);
+    expect(order.filter((x) => x !== "tick")).toEqual(["a", "b", "c"]);
+    expect(order.indexOf("tick")).toBeLessThan(order.indexOf("a"));
   });
 
   it("a refused claim ends quietly, a stale lease is retried", async () => {

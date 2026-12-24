@@ -7,7 +7,7 @@
 // (an IANA zone, or a common Windows name; any other TZID and a floating time are read in the business's zone), and
 // all-day dates (in the business's zone). A rule part it does not read (BYSETPOS, BYHOUR, BYWEEKNO, BYYEARDAY, an
 // hourly frequency) keeps only the first occurrence. Everything is bounded: input size, lines, events, steps per rule,
-// one work budget per file (every rule iteration, yielded or not, counts) with a 1.5 s clock limit, and the events kept
+// one work budget per file (every rule iteration, yielded or not, counts) with a 1 s clock limit, and the events kept
 // (the earliest first; `truncated` when more were found or the budget ran out). A rule is walked from about the window's
 // start (skipping whole periods) when it has no COUNT, or when its COUNT can be carried over arithmetically (DAILY or
 // WEEKLY without BYMONTH or BYMONTHDAY); any other COUNT rule is walked from its start and stops at stepsPerRule.
@@ -24,7 +24,7 @@ export const ICS_LIMITS = {
   stepsPerRule: 5_000,
   // one budget per file: loop iterations of every rule, EXDATE/RDATE values and events, and a clock limit
   workTotal: 500_000,
-  workMs: 1_500,
+  workMs: 1_000,
   events: 2_000,
   maxEventDays: 62,
   horizonDays: 365,
@@ -196,6 +196,8 @@ type Rule = {
   byDay: { n: number; day: number }[];
   byMonthDay: number[];
   byMonth: number[];
+  // WKST as a JS weekday (0 = Sunday); Monday by default
+  wkst: number;
   unsupported: boolean;
 };
 
@@ -207,12 +209,18 @@ function parseRule(value: string, fallbackZone: string): Rule | null {
   }
   const freq = parts.get("FREQ")?.toUpperCase();
   const unsupportedPart = ["BYSETPOS", "BYHOUR", "BYMINUTE", "BYSECOND", "BYWEEKNO", "BYYEARDAY"].some((k) => parts.has(k));
-  const rule: Rule = { freq: "DAILY", interval: 1, count: null, until: null, byDay: [], byMonthDay: [], byMonth: [], unsupported: unsupportedPart };
+  const rule: Rule = { freq: "DAILY", interval: 1, count: null, until: null, byDay: [], byMonthDay: [], byMonth: [], wkst: 1, unsupported: unsupportedPart };
   if (freq !== "DAILY" && freq !== "WEEKLY" && freq !== "MONTHLY" && freq !== "YEARLY") {
     rule.unsupported = true;
     return rule;
   }
   rule.freq = freq;
+  const wkst = parts.get("WKST");
+  if (wkst !== undefined) {
+    const day = WEEKDAYS.indexOf(wkst.trim().toUpperCase() as (typeof WEEKDAYS)[number]);
+    if (day >= 0) rule.wkst = day;
+    else rule.unsupported = true;
+  }
   const interval = Number(parts.get("INTERVAL") ?? "1");
   rule.interval = Number.isInteger(interval) && interval >= 1 && interval <= 1000 ? interval : 1;
   const count = parts.get("COUNT");
@@ -329,18 +337,19 @@ function* ruleDates(start: string, rule: Rule, skipTo: string | null, endDate: s
   }
   if (rule.freq === "WEEKLY") {
     const days = rule.byDay.length > 0 ? [...new Set(rule.byDay.map((b) => b.day))] : [weekdayOf(start)];
-    // weeks start on Monday (WKST=MO, the default)
-    const offset = (weekdayOf(start) + 6) % 7;
+    // weeks start on WKST (Monday by default); with INTERVAL above 1 it decides which weeks hold occurrences (RFC 5545)
+    const fromWkst = (day: number) => (day - rule.wkst + 7) % 7;
+    const offset = fromWkst(weekdayOf(start));
     const firstWeek = addDays(start, -offset);
     const periods = Math.max(0, Math.floor(Math.floor(gapDays / 7) / rule.interval) - 1);
     if (periods > 0) {
-      const inFirst = days.filter((day) => addDays(firstWeek, (day + 6) % 7) >= start).length;
+      const inFirst = days.filter((day) => addDays(firstWeek, fromWkst(day)) >= start).length;
       meta.skipped = inFirst + (periods - 1) * days.length;
     }
     let weekStart = addDays(firstWeek, periods * rule.interval * 7);
     for (; steps < ICS_LIMITS.stepsPerRule && weekStart <= endDate; weekStart = addDays(weekStart, 7 * rule.interval), steps++) {
       if (!spend(budget, days.length)) return;
-      const dates = days.map((day) => addDays(weekStart, (day + 6) % 7)).sort();
+      const dates = days.map((day) => addDays(weekStart, fromWkst(day))).sort();
       for (const date of dates) {
         if (date < start) continue;
         if (rule.byMonth.length > 0 && !rule.byMonth.includes(Number(date.slice(5, 7)))) continue;
@@ -394,6 +403,7 @@ export function parseIcs(
   const rawLines = text.split(/\r\n|\n|\r/, ICS_LIMITS.lines + 1);
   const lines: string[] = [];
   for (const raw of rawLines.slice(0, ICS_LIMITS.lines)) {
+    if (!spend(budget)) break;
     if ((raw.startsWith(" ") || raw.startsWith("\t")) && lines.length > 0) lines[lines.length - 1] += raw.slice(1);
     else lines.push(raw);
   }
@@ -402,6 +412,7 @@ export function parseIcs(
   let current: RawEvent | null = null;
   let nested = 0;
   for (const line of lines) {
+    if (!spend(budget)) break;
     const upper = line.slice(0, 40).toUpperCase();
     if (upper.startsWith("BEGIN:VEVENT")) {
       if (events.length >= ICS_LIMITS.vevents) break;
@@ -431,6 +442,7 @@ export function parseIcs(
   // moved or cancelled occurrences, by UID: their original start (ms) never comes from the master's rule
   const overridden = new Map<string, Set<number>>();
   for (const ev of events) {
+    if (!spend(budget)) break;
     const uid = ev.props.find((p) => p.name === "UID")?.value.trim();
     const rid = ev.props.find((p) => p.name === "RECURRENCE-ID");
     if (!uid || !rid) continue;
@@ -511,14 +523,24 @@ export function parseIcs(
     }
     const rule = parseRule(rruleProp.value, zone);
     const uid = get("UID")?.value.trim() ?? "";
-    const skip = new Set<number>(overridden.get(uid) ?? []);
+    // the moved occurrences (shared, read in place) and this master's own exclusions
+    const moved = overridden.get(uid);
+    const excluded = new Set<number>();
+    let exclusionsRead = true;
     for (const ex of ev.props.filter((p) => p.name === "EXDATE").slice(0, 200)) {
       for (const v of ex.value.split(",").slice(0, 1000)) {
-        if (!spend(budget)) break;
+        if (!spend(budget)) {
+          exclusionsRead = false;
+          break;
+        }
         const stamp = parseStamp(v, ex.params, zone);
-        if (stamp) skip.add(stampMs(stamp, zone));
+        if (stamp) excluded.add(stampMs(stamp, zone));
       }
+      if (!exclusionsRead) break;
     }
+    // an event whose exclusions were not read in full is never kept: an excluded time must not show as busy
+    if (!exclusionsRead) break;
+    const skip = { has: (ms: number) => excluded.has(ms) || (moved !== undefined && moved.has(ms)) };
     if (!rule || rule.unsupported) {
       const { s, e } = occurrence(start.date);
       if (!skip.has(s)) keep(s, e, allDay, summary);

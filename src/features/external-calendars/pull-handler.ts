@@ -39,6 +39,26 @@ async function finish(record: () => Promise<unknown>) {
   return { status: "done" as const };
 }
 
+let parseQueue: Promise<unknown> = Promise.resolve();
+
+/** Runs one parse after every parse queued before it in this process, after a turn of the event loop. */
+export function parseInTurn<T>(work: () => T): Promise<T> {
+  const next = parseQueue.then(
+    () =>
+      new Promise<T>((resolve, reject) =>
+        setImmediate(() => {
+          try {
+            resolve(work());
+          } catch (error) {
+            reject(error);
+          }
+        }),
+      ),
+  );
+  parseQueue = next.catch(() => undefined);
+  return next;
+}
+
 export function createCalendarPullHandler(deps: {
   claim: (job: ClaimedJob) => Promise<unknown>;
   record: (job: ClaimedJob, input: CalendarRecordInput) => Promise<unknown>;
@@ -65,9 +85,9 @@ export function createCalendarPullHandler(deps: {
       const code = fetched.code;
       return finish(() => deps.record(job, { outcome: "failed", code }));
     }
-    // a parse is bounded (ICS_LIMITS.workTotal, workMs); the turn first goes back to the event loop so other passes run
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    const parsed = parseIcs(fetched.body, { now: deps.now ? deps.now() : new Date(), zone: claimed.timeZone });
+    // parses run one after another (reads may overlap): each is bounded (ICS_LIMITS.workTotal, workMs) and goes back
+    // to the event loop before it starts, so other work and sibling reads get their turn between two parses
+    const parsed = await parseInTurn(() => parseIcs(fetched.body, { now: deps.now ? deps.now() : new Date(), zone: claimed.timeZone }));
     if (!parsed.ok) {
       const code = parsed.code;
       return finish(() => deps.record(job, { outcome: "failed", code }));

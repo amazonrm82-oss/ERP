@@ -63,7 +63,9 @@ function get(target: GetTarget): Promise<GetResult> {
         stream.on("error", () => finish({ status: null, error: "connect_failed" }));
       },
     );
-    const timer = setTimeout(() => finish({ status: null, error: "timeout" }), target.timeoutMs);
+    // the timeout is judged after the loop's pending I/O (setImmediate runs after the poll phase), so a loop blocked by
+    // other work never turns an answer that already arrived into a timeout
+    const timer = setTimeout(() => setImmediate(() => finish({ status: null, error: "timeout" })), target.timeoutMs);
     req.on("error", (error: NodeJS.ErrnoException) => {
       const code = typeof error.code === "string" ? error.code : "";
       finish({ status: null, error: TLS_CODE.test(code) ? "tls_failed" : "connect_failed" });
