@@ -56,7 +56,7 @@ begin
     v_body := 'נשארו ' || p_balance || ' קרדיטי AI שנרכשו. כשהם והקרדיטים הכלולים בחבילה החודש נגמרים, פעולות ה-AI נעצרות. '
               || 'רכישת קרדיטים: "הגדרות > חבילה ושימוש".';
   elsif p_kind = 'zero' then
-    -- 021629 (owner (866) ב): an action of 2 may be charged to the bought balance while the month still holds 1 included
+    -- 021630 (owner (866) ב): an action of 2 may be charged to the bought balance while the month still holds 1 included
     -- credit; then "AI stops" would not be true. The stop wording (857 ג) only when nothing included is left.
     v_quota := app.ai_credit_quota(p_org);
     select coalesce((select u.credits from app.ai_usage_months u where u.organization_id = p_org and u.month = app.ai_month(p_org)), 0)
@@ -167,7 +167,7 @@ begin
           encode(sha256(convert_to(v_token, 'UTF8')), 'hex'), case when v_bought then 'bought' else 'plan' end)
   returning id into v_id;
   if v_bought and not app.ai_credit_draw(p_org, v_id, v_credits) then
-    -- 021629 (owner (866) ב, an action may weigh more than 1): when some credits are left (included this month or bought)
+    -- 021630 (owner (866) ב, an action may weigh more than 1): when some credits are left (included this month or bought)
     -- but not enough for this action's weight, the refusal says so; lighter actions still run
     if (v_quota is not null and trunc(v_quota) - v_row.credits >= 1)
        or coalesce((select b.balance from app.ai_credit_balances b where b.organization_id = p_org), 0) >= 1 then
@@ -178,7 +178,7 @@ begin
   -- delta review: an action paid from bought credits means the month's included credits no longer cover it; the month is
   -- marked as warned (the 100% rule), and the stop notice goes from app.ai_credit_move only when the balance reaches 0 (857 ג).
   -- The month row is already held, so the lock order stays month row then balance row.
-  -- 021629: only when nothing of the month's included credits is left (an action of 2 may be paid from bought credits while
+  -- 021630: only when nothing of the month's included credits is left (an action of 2 may be paid from bought credits while
   -- 1 included credit is still there; that credit's use then reaches 100% and judges the stop notice as usual)
   if v_bought and v_row.warned_100_at is null and trunc(v_quota) - v_row.credits < 1 then
     update app.ai_usage_months set warned_100_at = now(), warned_80_at = coalesce(warned_80_at, now())
