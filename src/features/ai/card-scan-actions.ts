@@ -25,7 +25,7 @@ import {
   type CardScanProposal,
   type ScanMode,
 } from "./card-scan-ai";
-import { DOCUMENT_SCAN_PAGE_MAX_BYTES, firstPagePdf, isPdfBytes, pdfUsesObjectStreams } from "./pdf-first-page";
+import { DOCUMENT_SCAN_PAGE_MAX_BYTES, firstPagePdf, isPdfBytes, pdfRefusedUnread } from "./pdf-first-page";
 import { cardScanBusinessContacts, cardScanCreateAllowed, cardScanOffered } from "./card-scan-server";
 import { AI_TEXTS } from "./texts";
 import { runAiAction } from "./run-server";
@@ -89,7 +89,7 @@ async function scanImage(orgId: string, kind: string, form: FormData, mode: Scan
   // cyclic one is refused by firstPagePdf
   let page: { bytes: Uint8Array; pages: number } | null = null;
   if (pdf) {
-    if (pdfUsesObjectStreams(bytes)) return fail(DOCUMENT_SCAN_TEXTS.pdfUnsupported);
+    if (pdfRefusedUnread(bytes)) return fail(DOCUMENT_SCAN_TEXTS.pdfUnsupported);
     page = await firstPagePdf(bytes);
     if (page === null) return fail(texts.unreadable);
     if (page.bytes.length > DOCUMENT_SCAN_PAGE_MAX_BYTES) return fail(texts.tooLarge);

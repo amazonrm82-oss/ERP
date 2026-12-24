@@ -232,6 +232,41 @@ export function messageWithoutLinks(text: string): { text: string; removed: bool
   return { text: kept.join(" ").replace(/ {2,}/g, " ").trim(), removed: true };
 }
 
+const PHONE_TOKEN = /^\(?\+?[\d\-().]+$/;
+const TRAILING = /[.,;:!?]+$/;
+
+/**
+ * Delta review (L): the business's phones taken out of a text token by token: each run of 1 to 4 neighbouring tokens made
+ * only of phone characters is judged on its own (the shortest run that is a business phone wins), so two numbers written
+ * side by side are normalized separately. A token's trailing punctuation (a sentence's period) is kept. Bounded: at most
+ * 4 joins per token.
+ */
+export function withoutOwnPhones(text: string, ownPhone: (candidate: string) => boolean): string {
+  const tokens = text.split(" ");
+  const drop = new Set<number>();
+  const kept = new Map<number, string>();
+  for (let i = 0; i < tokens.length; i += 1) {
+    if (drop.has(i)) continue;
+    for (let n = 1; n <= 4 && i + n <= tokens.length; n += 1) {
+      const run = tokens.slice(i, i + n);
+      const last = run[n - 1];
+      const trailing = last.match(TRAILING)?.[0] ?? "";
+      const cleaned = [...run.slice(0, -1), last.slice(0, last.length - trailing.length)];
+      // a prefix letter glued to the number ("ב-050...") stays with the text
+      const lead = cleaned[0].match(/^[^\d(+]*-?/)?.[0] ?? "";
+      cleaned[0] = cleaned[0].slice(lead.length);
+      if (!cleaned.every((t) => PHONE_TOKEN.test(t))) break;
+      if ((cleaned.join("").match(/\d/g)?.length ?? 0) < 7) continue;
+      if (ownPhone(cleaned.join(" "))) {
+        for (let k = i; k < i + n; k += 1) drop.add(k);
+        if (lead || trailing) kept.set(i, lead + trailing);
+        break;
+      }
+    }
+  }
+  return tokens.map((t, i) => (drop.has(i) ? (kept.get(i) ?? "") : t)).join(" ");
+}
+
 /** The read answer: the values kept and whether part of the message was not offered (a medical word or a link). */
 export type CardScanParsed = { values: Record<string, string>; partial: boolean };
 
@@ -314,10 +349,16 @@ export function dropBusinessContacts(
       continue;
     }
     if (key === SCAN_NOTE_KEY) {
-      const text = value
-        .replace(/[^\s@<>()]+@[^\s@<>(),;]+/g, (m) => (ownEmail(m.replace(/[.,;:]+$/, "")) ? "" : m))
-        .replace(/\+?\d[\d\s\-().]{6,}\d/g, (m) => (ownPhone(m) ? "" : m))
+      const text = withoutOwnPhones(
+        value.slice(0, 2000).replace(/[^\s@<>()]+@[^\s@<>(),;]+/g, (m) => {
+          // the address without trailing punctuation; the punctuation (a sentence's period) stays
+          const address = m.replace(/[.,;:!?]+$/, "");
+          return ownEmail(address) ? m.slice(address.length) : m;
+        }),
+        ownPhone,
+      )
         .replace(/ {2,}/g, " ")
+        .replace(/ ([.,;:!?])/g, "$1")
         .trim();
       if (text !== value) removed = true;
       if (text !== "") out[key] = text;

@@ -9,7 +9,7 @@ import { PDFDocument } from "pdf-lib";
 
 import { isPdfBytes } from "./pdf-limits";
 
-export { DOCUMENT_SCAN_PAGE_MAX_BYTES, DOCUMENT_SCAN_PDF_MAX_BYTES, isPdfBytes, pdfUsesObjectStreams } from "./pdf-limits";
+export { DOCUMENT_SCAN_PAGE_MAX_BYTES, DOCUMENT_SCAN_PDF_MAX_BYTES, isPdfBytes, pdfRefusedUnread } from "./pdf-limits";
 
 /**
  * The first page of a PDF as a new one-page PDF, and how many pages the original had. Null when it is not a PDF, cannot be
@@ -24,7 +24,7 @@ export async function firstPagePdf(bytes: Uint8Array): Promise<{ bytes: Uint8Arr
     const out = await PDFDocument.create({ updateMetadata: false });
     const [page] = await out.copyPages(source, [0]);
     out.addPage(page);
-    // no object streams: the server refuses a PDF that has them (pdfUsesObjectStreams), and our own cut must pass
+    // no object streams: the server refuses a PDF that has them (pdfRefusedUnread), and our own cut must pass
     return { bytes: await out.save({ useObjectStreams: false }), pages };
   } catch {
     return null;

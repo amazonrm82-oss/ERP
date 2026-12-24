@@ -28,7 +28,7 @@ import {
   scanTexts,
 } from "@/features/ai/card-scan-ai";
 import { FAKE_CARD_SCAN_ANSWER } from "@/features/ai/providers/fake";
-import { DOCUMENT_SCAN_PDF_MAX_BYTES, firstPagePdf, isPdfBytes, pdfUsesObjectStreams } from "@/features/ai/pdf-first-page";
+import { DOCUMENT_SCAN_PDF_MAX_BYTES, firstPagePdf, isPdfBytes, pdfRefusedUnread } from "@/features/ai/pdf-first-page";
 import { PDFDocument } from "pdf-lib";
 
 // BIZ-06 completion: scanning one page of a document (an order form, a letter, an inquiry form) into the create form,
@@ -206,7 +206,14 @@ describe("review fixes: business details, links, the partial note", () => {
     expect(out.values["cf:note"]).toBe("03-5550000");
     expect(out.values["cf:office"]).toBeUndefined();
     expect(out.values["cf:mail2"]).toBeUndefined();
-    expect(out.values.message).toBe("מבקשת הצעה, חזרו אלי ב-050-1112233 ולא ל- או");
+    expect(out.values.message).toBe("מבקשת הצעה, חזרו אלי ב-050-1112233 ולא ל- או.");
+    // two numbers side by side are judged one by one; the customer's stays; a sentence's period stays
+    const pair = dropBusinessContacts({ message: "טלפונים: 03-5550000 050-1112233. תודה" }, business, fields);
+    expect(pair.values.message).toBe("טלפונים: 050-1112233. תודה");
+    const spaced = dropBusinessContacts({ message: "המשרד 03 555 0000 והנייד 052 123 4567." }, business, fields);
+    expect(spaced.values.message).toBe("המשרד והנייד 052 123 4567.");
+    const ending = dropBusinessContacts({ message: "התקשרו ל-03-5550000." }, business, fields);
+    expect(ending.values.message).toBe("התקשרו ל-.");
   });
 
   it("takes link-like tokens out of a message and says part was not offered; a medical word drops it whole", () => {
@@ -284,11 +291,11 @@ describe("owner (867) ב: a PDF, first page only", () => {
 
   it("our own cut has no object streams; a PDF with them (even #-escaped) is refused unread, after the rights checks", async () => {
     const cut = await firstPagePdf(await makePdf(2));
-    expect(pdfUsesObjectStreams(cut!.bytes)).toBe(false);
+    expect(pdfRefusedUnread(cut!.bytes)).toBe(false);
     const objStm = new TextEncoder().encode("%PDF-1.7\n5 0 obj << /Type /ObjStm /N 1 /First 4 /Length 10 >> stream\n1 0 x\nendstream endobj\n%%EOF") as Uint8Array<ArrayBuffer>;
     const escaped = new TextEncoder().encode("%PDF-1.7\n5 0 obj << /Type /Obj#53tm /N 1 >> endobj\n%%EOF") as Uint8Array<ArrayBuffer>;
-    expect(pdfUsesObjectStreams(objStm)).toBe(true);
-    expect(pdfUsesObjectStreams(escaped)).toBe(true);
+    expect(pdfRefusedUnread(objStm)).toBe(true);
+    expect(pdfRefusedUnread(escaped)).toBe(true);
     expect(await scanDocumentAction(ORG, "lead", form(objStm, "application/pdf"))).toEqual({ ok: false, message: DOCUMENT_SCAN_TEXTS.pdfUnsupported });
     expect(await scanDocumentAction(ORG, "lead", form(escaped, "application/pdf"))).toEqual({ ok: false, message: DOCUMENT_SCAN_TEXTS.pdfUnsupported });
     // the rights come first: without the create right, or with AI off, the file is not even looked at
@@ -298,6 +305,23 @@ describe("owner (867) ב: a PDF, first page only", () => {
     offered = false;
     expect((await scanDocumentAction(ORG, "lead", form(objStm, "application/pdf"))).ok).toBe(false);
     expect(runAiAction).not.toHaveBeenCalled();
+  });
+
+  it("refuses xref streams (a filter chain or a single filter), a filter array anywhere and too many objects; a browser cut passes", async () => {
+    const enc = (t: string) => new TextEncoder().encode(t) as Uint8Array<ArrayBuffer>;
+    const chained = enc("%PDF-1.5\n7 0 obj << /Type /XRef /Size 8 /W [1 2 1] /Filter [/FlateDecode /FlateDecode] /Length 5 >> stream\nxxxxx\nendstream endobj\nstartxref\n9\n%%EOF");
+    const single = enc("%PDF-1.5\n7 0 obj << /Type /XRef /Size 8 /W [1 2 1] /Filter /FlateDecode /DecodeParms << /Predictor 12 /Columns 4 >> /Length 5 >> stream\nxxxxx\nendstream endobj\n%%EOF");
+    const escaped = enc("%PDF-1.5\n7 0 obj << /Type /X#52ef /Size 8 >> endobj\n%%EOF");
+    const hybrid = enc("%PDF-1.5\ntrailer << /Root 1 0 R /XRefStm 99 >>\n%%EOF");
+    const chainOnPage = enc("%PDF-1.4\n4 0 obj << /Length 3 /Filter %c\n [/ASCIIHexDecode /FlateDecode] >> stream\nabc\nendstream endobj\n%%EOF");
+    const many = enc(`%PDF-1.4\n${Array.from({ length: 5001 }, (_, i) => `${i + 1} 0 obj null endobj`).join("\n")}\n%%EOF`);
+    for (const bad of [chained, single, escaped, hybrid, chainOnPage, many]) expect(pdfRefusedUnread(bad)).toBe(true);
+    const cut = await firstPagePdf(await makePdf(3));
+    expect(pdfRefusedUnread(cut!.bytes)).toBe(false);
+    expect(await scanDocumentAction(ORG, "lead", form(chained, "application/pdf"))).toEqual({ ok: false, message: DOCUMENT_SCAN_TEXTS.pdfUnsupported });
+    expect(await scanDocumentAction(ORG, "lead", form(single, "application/pdf"))).toEqual({ ok: false, message: DOCUMENT_SCAN_TEXTS.pdfUnsupported });
+    expect(runAiAction).not.toHaveBeenCalled();
+    expect((await scanDocumentAction(ORG, "lead", form(cut!.bytes as Uint8Array<ArrayBuffer>, "application/pdf"))).ok).toBe(true);
   });
 
   it("a page-tree cycle ends as unreadable, never a hang", async () => {
