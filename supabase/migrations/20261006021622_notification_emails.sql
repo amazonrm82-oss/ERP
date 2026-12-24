@@ -773,3 +773,62 @@ revoke all on function public.notify_email_compose(uuid, uuid) from public, anon
 grant execute on function public.notify_email_compose(uuid, uuid) to service_role;
 
 notify pgrst, 'reload schema';
+
+-- Retention (021620): app.notify_email_sends.job_id names a queue job, so it joins THE list of reference columns
+-- (021620's body plus that row; index notify_email_sends_job_idx above); the nightly purge then never removes a job it names.
+-- every column that holds an app.jobs id (keep in step: test 534 compares it with the catalogue)
+create or replace function app.job_reference_columns()
+returns table (table_name text, column_name text)
+-- definer only because its text names app tables (test 01 refuses an invoker that does); it reads nothing
+language sql immutable security definer
+set search_path = ''
+as $$
+  values
+    ('app.ad_events', 'job_id'),
+    ('app.ad_spend_pulls', 'job_id'),
+    ('app.ai_step_jobs', 'job_id'),
+    ('app.billing_notice_sends', 'job_id'),
+    ('app.billing_requests', 'job_id'),
+    ('app.collection_reminders_sent', 'customer_job_id'),
+    ('app.computed_numberings', 'job_id'),
+    ('app.digest_sends', 'job_id'),
+    ('app.digest_stop_tokens', 'job_id'),
+    ('app.document_link_tokens', 'job_id'),
+    ('app.document_messages', 'job_id'),
+    ('app.email_reply_forwards', 'job_id'),
+    ('app.email_reply_forwards', 'source_job_id'),
+    ('app.email_reply_tokens', 'job_id'),
+    ('app.email_tracking_stats', 'job_id'),
+    ('app.email_tracking_tokens', 'job_id'),
+    ('app.instant_replies', 'job_id'),
+    ('app.invitation_email_sends', 'job_id'),
+    ('app.invoice_document_pulls', 'job_id'),
+    ('app.invoice_issue_requests', 'job_id'),
+    ('app.landing_waitlist', 'job_id'),
+    ('app.meeting_customer_messages', 'job_id'),
+    ('app.notify_email_sends', 'job_id'),
+    ('app.payment_link_refund_requests', 'job_id'),
+    ('app.punch_card_alerts_sent', 'message_job_id'),
+    ('app.punch_card_customer_notices', 'job_id'),
+    ('app.punch_card_whatsapp_fallbacks', 'fallback_job_id'),
+    ('app.punch_card_whatsapp_fallbacks', 'job_id'),
+    ('app.quote_link_tokens', 'job_id'),
+    ('app.quote_reminders', 'job_id'),
+    ('app.recurring_card_update_messages', 'job_id'),
+    ('app.recurring_charge_setups', 'job_id'),
+    ('app.report_schedule_sends', 'job_id'),
+    ('app.review_requests', 'job_id'),
+    ('app.signature_customer_reminders', 'job_id'),
+    ('app.signup_email_sends', 'job_id'),
+    ('app.sms_balance_movements', 'job_id'),
+    ('app.whatsapp_media', 'job_id'),
+    ('app.whatsapp_sends', 'job_id'),
+    ('public.background_requests', 'queue_job_id'),
+    ('public.computed_field_states', 'job_id'),
+    ('public.messages', 'job_id'),
+    ('public.recurring_charges', 'job_id'),
+    ('public.webhook_deliveries', 'job_id'),
+    -- not named *job_id*: WhatsApp wallet charges and refunds name their job here (app.whatsapp_balance_charge(.., p_job))
+    ('app.whatsapp_balance_movements', 'ref_id')
+$$;
+revoke all on function app.job_reference_columns() from public, anon, authenticated, service_role;
