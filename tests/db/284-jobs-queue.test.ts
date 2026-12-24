@@ -822,9 +822,11 @@ describe("background job queue (OPS-04)", () => {
   // trigger on notifications for three kinds only, ids only)
   // CHN-03: accountant.invite, owner's answer (829) ב, 23 December 2026 (test 521-accountant-access; queued when the owner
   // invites the business's accountant, ids only; its composer public.accountant_invite_compose is pinned there)
-  it("(55) א: the job kinds are exactly {message.send, import.run, export.run, digest.send, report.send, invite.send, invoice.issue, payment_link.create, payment_link.refund, signup.send, billing.charge, documents.pull, documents.import, waitlist.send, billing.notice, computed.refresh, computed.number, webhook.deliver, ai.step, whatsapp.media, ads.event, ads.spend, recurring.charge, email.forward, accountant.invite, notify.email}", async () => {
+  // GAP-07: calendar.pull, owner's answer (825) א, 23 December 2026 (test 540-external-calendars; queued by
+  // app.queue_external_calendar_pulls every 30 minutes, ids only; its claim and record are pinned there)
+  it("(55) א: the job kinds are exactly {message.send, import.run, export.run, digest.send, report.send, invite.send, invoice.issue, payment_link.create, payment_link.refund, signup.send, billing.charge, documents.pull, documents.import, waitlist.send, billing.notice, computed.refresh, computed.number, webhook.deliver, ai.step, whatsapp.media, ads.event, ads.spend, recurring.charge, email.forward, accountant.invite, notify.email, calendar.pull}", async () => {
     const kinds = await asAdmin(async (q) => (await q<{ k: string[] }>("select app.job_kinds() as k")).rows[0].k);
-    expect(kinds).toEqual(["message.send", "import.run", "export.run", "digest.send", "report.send", "invite.send", "invoice.issue", "payment_link.create", "payment_link.refund", "signup.send", "billing.charge", "documents.pull", "documents.import", "waitlist.send", "billing.notice", "computed.refresh", "computed.number", "webhook.deliver", "ai.step", "whatsapp.media", "ads.event", "ads.spend", "recurring.charge", "email.forward", "accountant.invite", "notify.email"]);
+    expect(kinds).toEqual(["message.send", "import.run", "export.run", "digest.send", "report.send", "invite.send", "invoice.issue", "payment_link.create", "payment_link.refund", "signup.send", "billing.charge", "documents.pull", "documents.import", "waitlist.send", "billing.notice", "computed.refresh", "computed.number", "webhook.deliver", "ai.step", "whatsapp.media", "ads.event", "ads.spend", "recurring.charge", "email.forward", "accountant.invite", "notify.email", "calendar.pull"]);
   });
 
   // USR-11 / WAB-03 (owner (267) א, (375) ב): the daily summary's worker path, pinned like the queue's own functions (body,

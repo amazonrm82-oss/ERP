@@ -26,7 +26,7 @@ export type Span = { startsAt: string; endsAt: string };
  * Id and title are null for a meeting the user may not see. busyFrom / busyTo
  * add the meeting type's buffers (CAL-08); absent = the meeting's own times.
  */
-export type BusyRow = Span & { userId: string; meetingId: string | null; title: string | null; busyFrom?: string; busyTo?: string };
+export type BusyRow = Span & { userId: string; meetingId: string | null; title: string | null; busyFrom?: string; busyTo?: string; external?: boolean };
 
 export type ConflictPerson = {
   userId: string;
@@ -47,6 +47,8 @@ export type PersonConflict = {
   // the person has at least one other meeting then that the user may not see
   hidden: boolean;
   hours: HoursIssue | null;
+  // GAP-07 (owner (825) א): busy time in the person's external calendar overlaps (never its name)
+  external?: boolean;
 };
 
 // holiday: its name; null for a weekly rest day
@@ -139,11 +141,16 @@ export function conflictReport({ span, busySpan, people, busy, excludeId, settin
     const ids = new Set<string>();
     const meetings: PersonConflict["meetings"] = [];
     let hidden = false;
+    let external = false;
     for (const row of busy) {
       // CAL-08: a meeting may not fall into another meeting's buffers, and its own buffers may not
       // fall on another meeting; two buffers may share the same free time
       const rowBusy = { startsAt: row.busyFrom ?? row.startsAt, endsAt: row.busyTo ?? row.endsAt };
       if (row.userId !== person.userId || !(overlaps(rowBusy, span) || overlaps(row, taken))) continue;
+      if (row.external) {
+        external = true;
+        continue;
+      }
       if (row.meetingId === null || row.title === null) {
         hidden = true;
         continue;
@@ -155,7 +162,7 @@ export function conflictReport({ span, busySpan, people, busy, excludeId, settin
     }
     meetings.sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt) || a.meetingId.localeCompare(b.meetingId));
     const hours = workingHoursIssue(span, person.hours, person.timeZone);
-    if (meetings.length > 0 || hidden || hours) found.push({ userId: person.userId, name: person.name, meetings, hidden, hours });
+    if (meetings.length > 0 || hidden || hours || external) found.push({ userId: person.userId, name: person.name, meetings, hidden, hours, ...(external ? { external } : {}) });
   }
   const restDays = restDayIssues(span, settings, timeZone);
   return found.length > 0 || restDays.length > 0 ? { people: found, restDays } : null;
@@ -186,6 +193,9 @@ export function conflictLines(report: ConflictReport, span: Span, timeZone: stri
     }
     if (person.hidden) {
       lines.push({ key: `${person.userId}-hidden`, text: `${person.name}: יש פגישה אחרת באותו זמן`, time: null });
+    }
+    if (person.external) {
+      lines.push({ key: `${person.userId}-external`, text: `${person.name}: תפוס ביומן החיצוני`, time: null });
     }
     if (person.hours === "day_off") {
       lines.push({ key: `${person.userId}-day-off`, text: `${person.name}: יום חופש לפי שעות העבודה`, time: null });
@@ -227,6 +237,7 @@ export function mergeConflictReports(reports: ReadonlyArray<ConflictReport | nul
         if (!seen.meetings.some((m) => m.meetingId === meeting.meetingId)) seen.meetings.push(meeting);
       }
       seen.hidden = seen.hidden || person.hidden;
+      if (person.external) seen.external = true;
       seen.hours = seen.hours ?? person.hours;
     }
     for (const rest of report.restDays) restDays.set(rest.day, rest);

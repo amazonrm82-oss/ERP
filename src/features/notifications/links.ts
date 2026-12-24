@@ -118,6 +118,9 @@ export function notificationHref(orgId: string, entityType: string | null, entit
     // holds the Cloud templates the business marks for punch card notices
     case "whatsapp_cloud_templates":
       return whatsappSettingsPath(orgId);
+    // GAP-07: the person's external calendar keeps failing (its id); the person's account page lists it
+    case "external_calendar":
+      return paths.settingsAccount(orgId);
     default:
       return null;
   }

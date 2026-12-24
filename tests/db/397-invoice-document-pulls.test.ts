@@ -69,7 +69,8 @@ const REVIEWED_MD5: Record<string, string> = {
   // owner (783) א (_email_reply_to_ours.sql, was acbbbf23…): email.forward added, every other kind unchanged
   // CHN-03 (_accountant_access.sql, owner (829) ב, was 00b78123…): accountant.invite added, every other kind unchanged
   // USR-02, owner (823) ב (_notification_emails.sql, was 9dffbd2d…): notify.email added, every other kind unchanged
-  "app.job_kinds": "4be65e37dca6b0258990ae8b87ae1e61",
+  // GAP-07, owner (825) א (_external_calendars.sql, was 4be65e37…): calendar.pull added, every other kind unchanged
+  "app.job_kinds": "f8942aa026a6e0952fcdba4415dc1a45",
   // 021345's body plus one branch: exactly {pull_id} for the two kinds
   // LND-13 sender (_landing_waitlist_sender.sql, owner (491) א, was 014c6e2d…): 021354's body plus one branch, exactly {waitlist_id}
   // BIL-09 (_billing_notice_emails.sql, owner (511) א, was 42245913…): 021367's body plus one branch, exactly {request_id, user_id, kind}
@@ -89,7 +90,9 @@ const REVIEWED_MD5: Record<string, string> = {
   // CHN-03 (_accountant_access.sql, owner (829) ב, was 6c514791…): 021559's body plus the accountant.invite branch, exactly {access_id, requested_by}
   // USR-02, owner (823) ב (_notification_emails.sql, was 952548c6…): 021616's body plus one branch, exactly
   // {notification_id, user_id} for notify.email; rechecked by a diff of the bodies
-  "app.job_payload_ok": "8dc0387edbe072b99d00dedd06d66780",
+  // GAP-07, owner (825) א (_external_calendars.sql, was 8dc0387e…): 021622's body plus one branch, exactly {calendar_id}
+  // for calendar.pull; rechecked by a diff of the bodies
+  "app.job_payload_ok": "dc67dec6207e2f4d67b4f6966dbd0cb9",
   // 021377 (_invoice_lookup_by_match.sql, was 0bf68f6e39618b6a1f84822734ca960b): 021355's body; the periodic pull starts 2 days
   // before the last done pull's last day (was 1), so a document held back while its issue request was live is read again.
   "app.queue_invoice_document_pulls": "357ae20979cadad3bc4db3f6bccf1c52",

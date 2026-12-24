@@ -11,7 +11,7 @@ import { Tabs } from "@/components/ui/tabs";
 import { BlockTimeButton } from "@/features/calendar/components/block-time";
 import { CalendarBoard, type CalendarEntry } from "@/features/calendar/components/calendar-board";
 import { CalendarDoneToggle } from "@/features/calendar/components/done-toggle";
-import { CALENDAR_LIMIT, listCalendarItems, listCalendarTeams, type CalendarItem } from "@/features/calendar/queries";
+import { CALENDAR_LIMIT, listCalendarItems, listCalendarTeams, listExternalBusy, type CalendarItem } from "@/features/calendar/queries";
 import {
   calendarPath,
   CALENDAR_VIEWS,
@@ -58,6 +58,29 @@ function entry(orgId: string, item: CalendarItem, meetingTypes: ReadonlyMap<stri
   const meeting = item.kind === "meeting";
   // CAL-08: a deleted type is gone (the link was cleared); a hidden one still shows
   const meetingType = meeting && item.meetingTypeId ? (meetingTypes.get(item.meetingTypeId) ?? null) : null;
+  // GAP-07 (owner (825) א): busy time from an external calendar; its name only on the person's own calendar
+  if (item.external) {
+    return {
+      id: item.id,
+      kind: item.kind,
+      startsAt: item.startsAt,
+      endsAt: item.endsAt,
+      title: item.title,
+      kindLabel: "יומן חיצוני",
+      typeLabel: "יומן חיצוני",
+      statusLabel: "תפוס",
+      meetingTypeName: null,
+      tone: null,
+      closed: false,
+      ownerName: null,
+      location: null,
+      related: null,
+      people: item.people,
+      block: true,
+      blockSeriesIndex: null,
+      external: true,
+    };
+  }
   // GAP-07: blocked time
   if (item.block) {
     return {
@@ -163,8 +186,15 @@ export default async function CalendarPage({ params, searchParams }: Props) {
   const linkScope: CalendarQuery = view === "people" ? { team: team?.id, people: parsePeople(query.p).length > 0 ? side?.people.map((p) => p.id) : undefined, done, branch } : scope;
 
   const days = viewDays(view, day);
-  const { items, truncated } = await listCalendarItems(orgId, rangeBounds(days, timeZone), people, showDone, branch ?? null);
-  const entries = items.map((item) => entry(orgId, item, typeById, activityTypes));
+  const bounds = rangeBounds(days, timeZone);
+  const [{ items, truncated }, external] = await Promise.all([
+    listCalendarItems(orgId, bounds, people, showDone, branch ?? null),
+    // GAP-07: external calendars' busy time of the shown people (not for "everyone" and not under a branch filter)
+    branch ? Promise.resolve([] as CalendarItem[]) : listExternalBusy(orgId, bounds, people, me),
+  ]);
+  const entries = [...items, ...external]
+    .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt) || a.id.localeCompare(b.id))
+    .map((item) => entry(orgId, item, typeById, activityTypes));
   const holidays = Object.fromEntries(holidaysByDay(days[0], days[days.length - 1]));
 
   const href = (target: { view?: typeof view; date?: string }) =>

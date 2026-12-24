@@ -11,6 +11,9 @@ import { NewPasswordForm } from "@/features/auth/components/new-password-form";
 import { getCalendarSettings } from "@/features/calendar-days/queries";
 import { CalendarFeedCard } from "@/features/calendar-feed/components/calendar-feed-card";
 import { getCalendarFeedStatus } from "@/features/calendar-feed/queries";
+import { ExternalCalendarsCard } from "@/features/external-calendars/components/external-calendars-card";
+import { listMyExternalCalendars } from "@/features/external-calendars/queries";
+import { icsSecretsReady } from "@/features/external-calendars/secret-server";
 import { DigestSettingsForm } from "@/features/digest/components/digest-settings-form";
 import { EmailReplyForwardOffForm } from "@/features/digest/components/email-reply-forward-off-form";
 import { getDigestSettings, getEmailReplyForwardOff } from "@/features/digest/queries";
@@ -48,7 +51,7 @@ export default async function AccountPage({ params }: { params: Promise<{ orgId:
   const supabase = await createClient();
   // CAP-09: a support session is not a member, and a viewer gets no leads
   const showHours = !supportUntil && role !== "viewer";
-  const [profile, sessionsResult, { data: org }, codesLeft, signedVersion, notificationSettings, calendarFeed, hours, digest, bcc, replyForward, notifyEmailKinds] = await Promise.all([
+  const [profile, sessionsResult, { data: org }, codesLeft, signedVersion, notificationSettings, calendarFeed, hours, digest, bcc, replyForward, notifyEmailKinds, externalCalendars] = await Promise.all([
     getMyProfile(user.id),
     listMySessions(),
     supabase.from("organizations").select("require_mfa").eq("id", orgId).maybeSingle(),
@@ -68,6 +71,8 @@ export default async function AccountPage({ params }: { params: Promise<{ orgId:
     supportUntil || role === "viewer" ? null : Promise.all([getEmailReplyForward(orgId), getEmailReplyForwardOff(orgId)]),
     // USR-02 (owner (823) ב): never in a support session (a support session is not a member)
     supportUntil ? null : getNotifyEmailKinds(orgId),
+    // GAP-07 (owner (825) א): the person's own external calendars; a support session is not a member
+    supportUntil ? null : listMyExternalCalendars(orgId),
   ]);
   const sessions = sessionsResult.ok ? sessionsResult.sessions : [];
 
@@ -199,6 +204,20 @@ export default async function AccountPage({ params }: { params: Promise<{ orgId:
               active={calendarFeed.active}
               createdText={formatDateTime(calendarFeed.createdAt)}
               lastUsedText={formatDateTime(calendarFeed.lastUsedAt)}
+            />
+          </CardBody>
+        </Card>
+      ) : null}
+
+      {externalCalendars ? (
+        <Card aria-labelledby="account-external-calendars" className="lg:col-span-2">
+          <CardHeader id="account-external-calendars" title="יומנים חיצוניים" />
+          <CardBody>
+            <ExternalCalendarsCard
+              orgId={orgId}
+              calendars={externalCalendars.map((calendar) => ({ ...calendar, lastOkText: calendar.lastOkAt ? formatDateTime(calendar.lastOkAt) : null }))}
+              ready={icsSecretsReady()}
+              canWrite={canWrite}
             />
           </CardBody>
         </Card>

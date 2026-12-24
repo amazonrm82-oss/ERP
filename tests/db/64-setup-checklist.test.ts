@@ -1391,6 +1391,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_ai_credit_packs_validate.sql",
       // RPT-04 export (853) ב redefines public.custom_report_export_log() of _report_builder_export_computed.sql last (a wrapper)
       "_report_builder_export_records.sql",
+      // GAP-07: app.job_kinds, app.job_payload_ok and app.booking_rep_slots last
+      "_external_calendars.sql",
       // BIZ-06 completion redefines app.ai_action_credits() of _ai_card_scan.sql last (document_scan)
       "_ai_document_scan.sql",
     ].map((suffix) => {

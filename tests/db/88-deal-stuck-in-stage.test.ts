@@ -588,6 +588,8 @@ const RERUN = [
   migrationFile("_ai_credit_packs_validate.sql"),
   // RPT-04 export (853) ב: public.custom_report_export_log last (a wrapper of custom_report_file_log)
   migrationFile("_report_builder_export_records.sql"),
+  // GAP-07: app.job_kinds, app.job_payload_ok (calendar.pull) and app.booking_rep_slots (external busy time) last
+  migrationFile("_external_calendars.sql"),
   // BIZ-06 completion: app.ai_action_credits() last (document_scan)
   migrationFile("_ai_document_scan.sql"),
 ];

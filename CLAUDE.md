@@ -111,7 +111,7 @@ and build this CRM here instead. The old code is preserved on the branch
    for leads that arrived during a failure; a fake provider until the owner sets keys in Vercel; database tests and an independent review
    before merge; its own "In use" line per provider once built. Plan key: the existing `meta_leads` (lead's choice); the settings screen is
    renamed "לידים מפלטפורמות פרסום".
-   Owner, 23 December 2026, answers (821) א, (823) ב, (825) א (approved, not built yet; each needs its own "In use" line once built,
+   Owner, 23 December 2026, answers (821) א, (823) ב, (825) א (823 and 825 built, see "In use (USR-02 …)" and "In use (GAP-07 …)"; 821 approved, not built yet; each needs its own "In use" line once built,
    database tests and an independent review): automatic WhatsApp through the existing composer (`public.whatsapp_job_compose`) for an
    automation step, meeting confirmation and reminders, and collection reminders, only through Cloud templates Meta approved, charged to
    the wallet, under the SMS sender's conditions (consent/service rule, sending hours, HEB-09, re-checked at send time); one OPS-04 job kind
@@ -144,6 +144,29 @@ and build this CRM here instead. The old code is preserved on the branch
    expired, a writable business, the asker still its owner; answers the address, business name and expiry or `{refused}`) and sends a
    fixed DRAFT text with a link to `/accountant`, no token. The advisor's findings on the new authenticated definers and the app table
    are expected.
+   In use (GAP-07 external calendars, owner 23 December 2026, answer (825) א; migration 021630 (applied by the courier and md5 checked (15 functions) 24 December 2026); an
+   independent review and two delta reviews): a person adds up to 3 ICS links of their own on the account page
+   (`src/features/external-calendars/`; `public.external_calendar_add`, definer: a plain membership, never a support session, a writable
+   business, the cap under a lock per person, hints `external_calendar:max|invalid|closed`). The address is encrypted in the app per
+   INT-02 (context business, calendar id, `ics:<person>`); only the envelope is kept, in `app.external_calendar_secrets` (no grants), and
+   the row keeps only the host. `public.external_calendars` is read, renamed, switched off and deleted only by its person (RLS,
+   `app.membership_role`), so event names (`events`, at most 2,000) are seen by the owner only. OPS-04 job kind `calendar.pull` (payload
+   `{calendar_id}` only; `app.job_kinds`, `app.job_payload_ok` and `app.job_reference_columns` last redefined there, pins in tests 284,
+   381, 387, 397) is queued by pg_cron `crm-external-calendars` (`4,34 * * * *`, `app.queue_external_calendar_pulls`, only while a worker
+   asked for the kind; 25 minutes between pulls; back-off after 3 failures, at most 6 hours; 500 a run). The worker (same route and
+   secret, its own pass after the ads, while `PROVIDER_SECRETS_KEY` is set) calls with the service key only
+   `public.external_calendar_claim()` (service_role, the live lease: the calendar on, its person an active member, a writable business, an
+   envelope; answers ids, the business zone and the envelope) and `public.external_calendar_record()` (judges every event again,
+   `app.external_calendar_events_ok`, and replaces the events and the busy multirange in `app.external_calendar_busy`, no grants; a
+   failure keeps the last busy time, stores a closed code, and after 3 in a row tells the person once per business day). It reads under
+   API-04's rules (every resolved address public, the vetted address connected to, no redirect, 5 s DNS, 10 s, 2 MB, the decompressor
+   destroyed at the cap) and parses with the bounded `ics.ts` (one work budget of 500,000 units per file, every loop charged, and a
+   1,000 ms clock, then `truncated`; an event whose EXDATE list was cut short is never kept; parses run one after another with an event
+   loop turn between them); nothing is ever written back. Busy time counts in `app.booking_rep_slots` (last redefined there) and,
+   through `public.external_calendar_busy` (any member; the caller's own events by name, anyone else's as merged busy only, which still
+   shows an isolated event's start and end; 51 people, 45 days), in the CAL-05 conflict warning and the calendar screen ("תפוס"); never
+   in the CAL-07 feed. Pinned by md5 in test 540. The advisor's findings on `external_calendar_add`, `external_calendar_busy` and the two
+   app tables are expected.
    Owner, 9 November 2026, answer (155) א (built, see "In use (IMP-04 …)"): two more OPS-04 job kinds, `import.run` and `export.run`
    (IMP-04), under answer (55)'s conditions: ids and codes only in the queue, the functions pinned by md5, an "In use" line here once
    built; the job writes with the rights of the user who ordered it (never as an admin), so every rule of the browser import holds;
