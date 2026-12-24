@@ -49,10 +49,11 @@ begin
      order by r.created_at, r.id
      limit greatest(coalesce(p_limit, 0), 0)
   ), paid as (
-    -- the payments first (every refund path's lock order), skip locked
+    -- the payments first (every refund path's lock order), skip locked; no key update, so foreign-key checks on the payment
+    -- (a new allocation or refund) are not blocked for the rest of the nightly run (review)
     select p.organization_id, p.id from public.payments p
      where (p.organization_id, p.id) in (select d.organization_id, d.payment_id from due d)
-     for update of p skip locked
+     for no key update of p skip locked
   ), gone as (
     select r.id from app.payment_link_refund_requests r
      where r.id in (select d.id from due d)
