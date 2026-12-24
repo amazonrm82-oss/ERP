@@ -4350,6 +4350,23 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   Since 021597 (RVW-154 ג; an independent review; applied and md5 checked 22 December 2026) `public.org_plan_usage` (last redefined there, 021249's body plus one row) also
   lists `max_custom_reports` while the plan has `custom_reports` (a null limit = no cap, shown "ללא הגבלה"), counting every
   `public.custom_reports` row of the business as `app.custom_reports_quota` does; the downgrade screen flags it too. Test 516.
+  Since 021619 (BIL-01, owner (847) ב; an independent review; applied and md5 checked 23 December 2026) `public.org_plan_usage` (last
+  redefined there, 021613's body plus three rows) also lists, only while the plan sets a non-null limit, `max_pdf_per_month`
+  (`app.pdf_months.produced` of `app.automation_run_month`, what `app.pdf_take` counts: order and report PDFs) and
+  `max_customer_emails_per_month` / `_per_day` (marketing email of `app.message_usage_days` in the business zone, as
+  `public.job_message_may_send` counts it). Test 533.
+- Job retention (owner (845) א, (846) ב; migrations 021620 (applied and md5 checked 23 December 2026) and 021621 (to be pasted by
+  hand by the owner: the deletes); an independent review and a delta review): `app.run_old_rows_purge` (last redefined in 021620)
+  adds `app.run_jobs_purge` and `app.run_privacy_request_notice_days_purge` (no-ops until 021621 is pasted). Finished `app.jobs`
+  (done|dead|refused; never queued, running or failed) are removed 25 months after `finished_at` for `message.send` and 30 days
+  for every other kind, but only while no column of `app.job_reference_columns()` names them (every `*job_id*` column, the three FKs
+  to `app.jobs`, and the hand-checked `app.whatsapp_balance_movements.ref_id`; test 534 compares the list with the catalogue plus
+  that hand list, so a new column that holds a job id must be added there). `app.jobs_purge_candidates` walks each stream from its
+  cursor (`app.jobs_purge_cursors`) in batches of 2,000 without a lock, drops referenced jobs (`app.jobs_unreferenced`), locks only
+  the rest `for update skip locked` and re-checks them, 10 s a stream; 20,000 removed a stream a night. A message job that reached a
+  provider stays as long as its `public.messages` row, so the 25 months apply in practice to refused or cancelled ones. Job ids in
+  jsonb logs are history only. `app.privacy_request_notice_days` rows go 13 months after their day. Partial indexes on the reference
+  columns. The advisor's finding on `app.jobs_purge_cursors` is expected.
 - Field settings (FLD-07, migrations 0175 and 017510 pasted by hand): `field_definitions.is_unique|is_read_only|default_value`
   (checked by `field_definitions_settings_check`). Unique values live in `app.custom_unique_values` (field, record, normalized value
   by `app.custom_unique_norm`), kept by `*_custom_unique_sync` triggers with a deferred unique constraint; the deferred trigger
