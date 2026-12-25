@@ -38,6 +38,8 @@ export type PreferencesPage = {
   /** Owner (250) ב: a link a person on the staff copied, more than 7 days ago: it only removes (nothing is turned on from it). */
   unsubscribeOnly: boolean;
   channels: PreferenceChannelRow[];
+  /** CAP-07 double opt-in: the link a confirmation message carried, while it may still confirm the consent the person ticked */
+  confirm: boolean;
   /** HEB-07: the customer's language as the database answered it ('he' | 'en'), when it answered one */
   locale?: "he" | "en";
 };
@@ -68,6 +70,7 @@ export function preferencesPageFrom(data: unknown): PreferencesPage | null {
     full: d.full,
     unsubscribeOnly: d.unsubscribe_only === true,
     channels,
+    confirm: d.confirm === true,
     ...(d.locale === "he" || d.locale === "en" ? { locale: d.locale } : {}),
   };
 }

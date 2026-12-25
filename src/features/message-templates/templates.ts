@@ -341,6 +341,37 @@ export const DEFAULT_RECURRING_CARD_UPDATE_TEMPLATES: ReadonlyArray<{
   },
 ];
 
+// CAP-07 double opt-in (owner's answer (3) א, migration _double_opt_in.sql): a public-form tick on an address that had opted out
+// waits for the person's confirmation; one SERVICE message (type requested_document, server-only mark notice_kind
+// 'consent_confirmation') carries the link to the preferences page where they confirm it. Seeded by
+// app.seed_consent_confirmation_templates with the wording version below the first time one is needed (unit test
+// double-opt-in and db test 547 keep them equal). DRAFT wording until the lawyer edits it. {קישור לאישור} is allowed only on
+// this mark and is filled only by the composer.
+export const CONSENT_CONFIRMATION_WORDING_VERSION = "confirm-draft-1";
+
+const CONSENT_CONFIRMATION_SMS_BODY = "שלום {שם פרטי}, ביקשת לקבל עדכונים מ-{שם העסק}. לאישור: {קישור לאישור} אם לא ביקשת, אפשר להתעלם מההודעה.";
+const CONSENT_CONFIRMATION_EMAIL_BODY =
+  "שלום {שם פרטי},\n\nסימנת בטופס של {שם העסק} שברצונך לקבל מאיתנו עדכונים ופרסומות. כדי לאשר, פתחו את הקישור וסמנו את האישור: {קישור לאישור}\n\nאם לא ביקשת, אפשר להתעלם מההודעה: לא נשלח לך הודעות שיווקיות.\n\n{שם העסק}";
+
+export const DEFAULT_CONSENT_CONFIRMATION_TEMPLATES: ReadonlyArray<{
+  name: string;
+  channel: MessageChannel;
+  messageType: MessageType;
+  subject: string | null;
+  body: string;
+  noticeKind: "consent_confirmation";
+}> = [
+  { name: "אישור הרשמה לדיוור (SMS)", channel: "sms", messageType: "requested_document", subject: null, body: CONSENT_CONFIRMATION_SMS_BODY, noticeKind: "consent_confirmation" },
+  {
+    name: "אישור הרשמה לדיוור (אימייל)",
+    channel: "email",
+    messageType: "requested_document",
+    subject: "אישור קבלת עדכונים מ-{שם העסק}",
+    body: CONSENT_CONFIRMATION_EMAIL_BODY,
+    noticeKind: "consent_confirmation",
+  },
+];
+
 // RET-02 (owner (273); the spec's note on Google's review policy): the request for a Google review after a won deal or a
 // held meeting, SMS and email (server-only mark notice_kind 'review_request'; a template of the type is always the system's),
 // seeded by app.seed_review_request_templates with the wording version below when requests are first switched on;

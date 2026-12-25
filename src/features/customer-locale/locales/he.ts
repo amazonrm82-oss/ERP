@@ -326,6 +326,9 @@ const texts = {
     morePreferences: PREFERENCES_TEXTS.morePreferences as string,
     draft: PREFERENCES_TEXTS.draft as string,
     channelLine: (channel: PreferenceChannel) => `הודעות שיווקיות ב${channelPhrase(channel)}`,
+    // CAP-07 double opt-in (DRAFT): the page a confirmation message opens
+    confirmIntro: (channel: PreferenceChannel) =>
+      `ביקשתם בטופס לקבל מאיתנו עדכונים ופרסומות ב${channelPhrase(channel)}. כדי לאשר, סמנו את התיבה ולחצו "שמירה". אם לא ביקשתם, אין צורך לעשות דבר.`,
     states: STATE_TEXTS as Record<PreferenceState, string>,
     save: "שמירה",
     saving: "שומרים…",

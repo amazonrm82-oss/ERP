@@ -54,7 +54,12 @@ export const JUDGED_TYPE_FIELDS: Record<JudgedMessageType, readonly MergeFieldKe
  */
 export const NOTICE_KIND_FIELDS: Partial<Record<JudgedMessageType, Record<string, readonly MergeFieldKey[]>>> = {
   // DOC-15 part 3: the system's document email carries the document's link
-  requested_document: { signature_reminder: ["date", "manageLink", "documentName"], document_link: ["documentLink"] },
+  // CAP-07 double opt-in: the system's confirmation of an awaiting public-form consent carries its confirmation link
+  requested_document: {
+    signature_reminder: ["date", "manageLink", "documentName"],
+    document_link: ["documentLink"],
+    consent_confirmation: ["confirmLink"],
+  },
   // SUB-08, owner (789) ב: the card-update notice after a failed automatic charge carries the provider's stored page
   collection: { recurring_card_update: ["cardUpdateLink"] },
 };

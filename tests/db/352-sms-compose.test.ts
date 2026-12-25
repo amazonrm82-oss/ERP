@@ -70,7 +70,10 @@ const REVIEWED_MD5: Record<string, string> = {
   // SUB-08 owner (789) ב (_recurring_card_update_notice.sql, was 9e01a96c…): 021469's body plus two declarations and one
   // branch before COL-07's (collection with recurring_charge_id: app.recurring_card_update_refusal, the template's mark, the
   // amount and the link only from app.recurring_card_update_url); rechecked by a diff of the bodies, nothing else changed.
-  "app.sms_compose_core(uuid,uuid,text)": "48a5af3ae69f56e6f55c61013f938447",
+  // CAP-07 double opt-in (_double_opt_in.sql, was 48a5af3a…): 021531's body plus one requested_document branch (payload
+  // consent_confirmation_id: app.consent_confirmation_refusal, the link {קישור לאישור} to /f/prefs/) and one link block that mints
+  // it last through app.consent_confirmation_link_issue; rechecked by a diff of the bodies; test 547.
+  "app.sms_compose_core(uuid,uuid,text)": "492ff98c571e0fe05455460c8c981d36",
   // SMS-06: a job charged from the balance (sms_metered) gets its segments back (app.sms_balance_refund) instead of a month
   // decrement; a job counted before SMS-06 is returned to its month as before; sms_metered is cleared with the count.
   "app.sms_usage_give_back(uuid)": "0ef683ea023bc01a7cbd2589ced71336",

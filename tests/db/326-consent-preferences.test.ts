@@ -165,7 +165,9 @@ describe("consent preferences link (CNS-09, CNS-10)", () => {
     const token = await mint(owner.id, org, "lead", lead, "email");
     const page = await read(token);
     // HEB-07 (_prefs_pages_locale.sql) adds the customer's language ('he' | 'en'), nothing about the person (test 499)
-    expect(Object.keys(page).sort()).toEqual(["brand", "built_with", "business", "channel", "channels", "full", "locale", "unsubscribe_only"]);
+    expect(Object.keys(page).sort()).toEqual(["brand", "built_with", "business", "channel", "channels", "confirm", "full", "locale", "unsubscribe_only"]);
+    // CAP-07 double opt-in (_double_opt_in.sql): `confirm` is true only for the token a confirmation message carried
+    expect((page as unknown as { confirm: boolean }).confirm).toBe(false);
     expect(page.business).toBe("עסק העדפות");
     expect(page.channel).toBe("email");
     expect(page.full).toBe(true);

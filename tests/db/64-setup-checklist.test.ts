@@ -1401,6 +1401,10 @@ describe("setup checklist and sample data (USR-04)", () => {
       // and validate their check
       "_storage_addons.sql",
       "_storage_addons_validate.sql",
+      // CAP-07 double opt-in redefines app.job_payload_ok, both composers, the preference page's functions and
+      // app.english_notice_texts last, and validates the template mark
+      "_double_opt_in.sql",
+      "_double_opt_in_validate.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

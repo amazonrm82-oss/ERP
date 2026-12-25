@@ -128,6 +128,10 @@ export const REFUSED: Record<string, string> = {
   notice_off: "לא נשלחה: ההודעה ללקוח על חיוב שנכשל כובתה.",
   card_saved: "לא נשלחה: הלקוח כבר עדכן את אמצעי התשלום.",
   page_gone: "לא נשלחה: הדף לעדכון אמצעי התשלום כבר לא זמין.",
+  // CAP-07 double opt-in: the confirmation of an awaiting consent (app.consent_confirmation_refusal)
+  confirmation_changed: "לא נשלחה: בקשת האישור השתנתה.",
+  confirmation_closed: "לא נשלחה: כבר אי אפשר לאשר את ההרשמה (פג תוקף, אושרה, הכתובת השתנתה או נחסמה).",
+  confirmation_pages_closed: "לא נשלחה: הדפים ללקוחות של העסק סגורים, ולכן קישור האישור לא נפתח.",
 };
 
 /** The entry's label: channel and direction ("SMS יוצא"); an unknown channel reads "הודעה". */
