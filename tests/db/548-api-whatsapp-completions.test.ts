@@ -1,6 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+
+import strip from "../unit/fixtures/israeli-id-strip.json";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { addMember, asAdmin, asService, asUser, closePool, count, createOrg, createUser, insertLead, pgError } from "./helpers";
@@ -229,6 +231,29 @@ describe("API and WhatsApp completions (BACKLOG 17)", () => {
       expect(await norm("AB-12", "DE")).toBe("AB-12");
       expect(await norm(" AB 12 ", "DE")).toBe("AB 12");
       expect(await norm(null, "IL")).toBeNull();
+    });
+
+    it("owner (892) ב: the shared fixture (= israeliIdNumber): stored as its 9 digits, or refused", async () => {
+      for (const c of strip.cases) {
+        const got = await asUser(owner.id, async (q) => {
+          await q("savepoint s");
+          try {
+            const row = (
+              await q<{ t: string }>(
+                "insert into public.companies (organization_id, name, country, tax_id) select $1, 'מראה', 'IL', $2 returning tax_id as t",
+                [org, c.input],
+              )
+            ).rows[0];
+            return row.t;
+          } catch (e) {
+            if ((e as { hint?: string }).hint !== "tax_id:invalid") throw e;
+            return null;
+          } finally {
+            await q("rollback to savepoint s");
+          }
+        });
+        expect(got, JSON.stringify(c.input)).toBe(c.il);
+      }
     });
 
     it("a person's write with spaces is stored in the normal form; an invalid number is still refused", async () => {

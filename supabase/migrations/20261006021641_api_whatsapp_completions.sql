@@ -4,7 +4,7 @@
 -- =============================================================================
 -- (1) A company number with spaces (API-02 follow-up "ח.פ. עם רווחים"). app.company_tax_id_norm (021452's body plus the
 --     marked line): an Israeli number (country IL) is read without its spaces, tabs and dashes (owner (892) ב: ASCII
---     hyphen, maqaf, U+2010..U+2014; around it and inside it), so " 123-456 782 " is stored, matched and filtered as
+--     hyphen, maqaf, U+2010..U+2014, U+2212 minus, and the no-break space U+00A0; around it and inside it), so " 123-456 782 " is stored, matched and filtered as
 --     "123456782" (padded to 9 as before); anything else is trimmed
 --     as before (a foreign number keeps its inner spaces, which its rule allows). app.check_company_tax_id (021452's body
 --     plus the marked lines) judges an Israeli number without those characters, so a person's or the API's write of a valid
@@ -36,9 +36,9 @@ as $$
   select case
     when p_value is null then null
     when p_country is distinct from 'IL' then btrim(p_value, E' \t\r\n')
-    -- BACKLOG 17, owner (892) ב: an Israeli number is read without its spaces, tabs and dashes (ASCII hyphen, maqaf,
-    -- U+2010..U+2014), also inside it
-    when regexp_replace(p_value, E'[ \t\r\n‐‑‒–—־-]', '', 'g') ~ '^[0-9]{1,9}$' then lpad(regexp_replace(p_value, E'[ \t\r\n‐‑‒–—־-]', '', 'g'), 9, '0')
+    -- BACKLOG 17, owner (892) ב: an Israeli number is read without its spaces (also U+00A0), tabs and dashes (ASCII
+    -- hyphen, maqaf, U+2010..U+2014, U+2212), also inside it (= israeliIdNumber(), shared fixture israeli-id-strip.json)
+    when regexp_replace(p_value, U&'[ \0009\000D\000A\00A0\2010\2011\2012\2013\2014\2212\05BE-]', '', 'g') ~ '^[0-9]{1,9}$' then lpad(regexp_replace(p_value, U&'[ \0009\000D\000A\00A0\2010\2011\2012\2013\2014\2212\05BE-]', '', 'g'), 9, '0')
     else btrim(p_value, E' \t\r\n')
   end
 $$;
@@ -65,7 +65,7 @@ begin
     return new;
   end if;
   -- BACKLOG 17, owner (892) ב: judged without its spaces, tabs and dashes (the stored form app.company_tax_id_norm makes)
-  if not app.valid_israeli_id(regexp_replace(new.tax_id, E'[ \t\r\n‐‑‒–—־-]', '', 'g')) then
+  if not app.valid_israeli_id(regexp_replace(new.tax_id, U&'[ \0009\000D\000A\00A0\2010\2011\2012\2013\2014\2212\05BE-]', '', 'g')) then
     raise exception 'invalid company number' using errcode = 'P0001', hint = 'tax_id:invalid';
   end if;
   new.tax_id := app.company_tax_id_norm(new.tax_id, 'IL');

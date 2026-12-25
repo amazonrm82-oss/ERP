@@ -4,6 +4,8 @@ import { companySchema, TAX_ID_INVALID, TAX_ID_INVALID_FOREIGN } from "@/feature
 import { foreignCompanyNumber } from "@/features/companies/tax-id";
 import { israeliIdNumber } from "@/lib/israeli-id";
 
+import strip from "./fixtures/israeli-id-strip.json";
+
 // CON-04
 describe("Israeli ID and company numbers", () => {
   it("checks the check digit and pads to 9 digits", () => {
@@ -15,6 +17,10 @@ describe("Israeli ID and company numbers", () => {
     expect(israeliIdNumber("000000000")).toBeNull();
     expect(israeliIdNumber("00000")).toBeNull();
     expect(israeliIdNumber("000-00-0000")).toBeNull();
+  });
+
+  it("owner (892) ב: reads a number without the shared fixture's spaces and dashes, as app.company_tax_id_norm", () => {
+    for (const c of strip.cases) expect(israeliIdNumber(c.input), JSON.stringify(c.input)).toBe(c.il);
   });
 
   const base = { name: "חברה", industry: "", phone: "", email: "", website: "", city: "", address_line: "" };
