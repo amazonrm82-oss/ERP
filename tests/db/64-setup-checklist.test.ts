@@ -1401,6 +1401,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // and validate their check
       "_storage_addons.sql",
       "_storage_addons_validate.sql",
+      // backlog 15 redefines public.merge_records() of _access_review_fixes.sql last (the kept contact's old primary)
+      "_merge_keep_old_primary.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

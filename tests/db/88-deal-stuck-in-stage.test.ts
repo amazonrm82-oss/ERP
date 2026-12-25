@@ -597,6 +597,8 @@ const RERUN = [
   // BIL-13 storage add-ons: app.billing_description() last (the add-on on a renewal), then its validation
   migrationFile("_storage_addons.sql"),
   migrationFile("_storage_addons_validate.sql"),
+  // backlog 15: public.merge_records last (the kept contact's old primary phone or email kept)
+  migrationFile("_merge_keep_old_primary.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its
