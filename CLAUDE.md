@@ -111,7 +111,7 @@ and build this CRM here instead. The old code is preserved on the branch
    for leads that arrived during a failure; a fake provider until the owner sets keys in Vercel; database tests and an independent review
    before merge; its own "In use" line per provider once built. Plan key: the existing `meta_leads` (lead's choice); the settings screen is
    renamed "לידים מפלטפורמות פרסום".
-   Owner, 23 December 2026, answers (821) א, (823) ב, (825) א (823 and 825 built, see "In use (USR-02 …)" and "In use (GAP-07 …)"; 821 approved, not built yet; each needs its own "In use" line once built,
+   Owner, 23 December 2026, answers (821) א, (823) ב, (825) א (all three built, see "In use (USR-02 …)", "In use (GAP-07 …)" and "In use ((821) א …)"; each needs its own "In use" line once built,
    database tests and an independent review): automatic WhatsApp through the existing composer (`public.whatsapp_job_compose`) for an
    automation step, meeting confirmation and reminders, and collection reminders, only through Cloud templates Meta approved, charged to
    the wallet, under the SMS sender's conditions (consent/service rule, sending hours, HEB-09, re-checked at send time); one OPS-04 job kind
@@ -119,6 +119,40 @@ and build this CRM here instead. The old code is preserved on the branch
    session) and one for reading external ICS calendars (up to 3 per person, every 30 minutes, 365 days ahead, busy time only, the event name
    shown only to the calendar's owner, the URL encrypted per INT-02, https public addresses only by API-04's address rule, no redirects,
    size and time limits, never written back), both under answer (55)'s conditions.
+   In use ((821) א automatic WhatsApp, owner 23 December 2026; migrations 021637 and 021638 (validates
+   `whatsapp_cloud_templates_automatic_kind`, `whatsapp_sends_automatic_shape`), applied and md5 checked APPLY_DATE; an independent review
+   and two delta reviews; owner questions 881-884 built as (א)): no new service-key function. The worker's `public.whatsapp_job_compose`
+   (021525's body plus three branches; test 479's pin) judges three new automatic send rows (`app.whatsapp_sends.automatic` meeting |
+   collection | automation, no sender) as their own senders (meeting: the SMS composer's CAL-12 rule; collection: the stage row and
+   `app.collection_customer_refusal`; automation: the rule still exists, `automation_gone`, its own service rule, `service_only`, and
+   the payload type matching the category), fills the values again, then the template path and the WA-06 charge as for a person.
+   `whatsapp_cloud_templates.automatic_kind` (meeting_confirm|meeting_moved|meeting_day|meeting_hour|collection_reminder; owners/admins,
+   column grant; a utility template with exactly 3 variables, never with `punch_card_kind`, hint `whatsapp_template:automatic`; one per
+   business, kind and language; `app.whatsapp_cloud_templates_guard` last redefined there, test 479's pin). CAL-12
+   (`app.meeting_customer_queue`, 021196's body, through `app.meeting_customer_choice`) and COL-07 (`app.collection_customer_message`,
+   021467's body) choose WhatsApp only for a customer who prefers it while `app.whatsapp_automatic_template` finds an approved marked
+   template and `app.whatsapp_automatic_ready` holds (a worker asked for the channel, `whatsapp_inbox`, a verified number, a loaded
+   wallet with room); else SMS and email unchanged. Variables: meetings first name, date, time; collection first name, document, amount
+   owed (`app.whatsapp_meeting_values` / `_collection_values`). HEB-07 (685) ב: `app.whatsapp_english_gap` keeps an English customer who
+   prefers WhatsApp and whose number is not service-blocked there from getting SMS or email while only a non-English template of the kind
+   is marked (outcome no_template); `app.whatsapp_english_missing` (built like `app.english_template_missing`: its dedupe table, a
+   try-lock of its own, reason `english_missing:whatsapp_<kind>`, entity `whatsapp_cloud_templates` so the bell opens the WhatsApp page)
+   tells owners/admins once a business, kind and day, from `app.meeting_customer_messages_english` and
+   `app.collection_reminders_sent_english` (021467's bodies plus one branch; last redefined there). Automation step `send_whatsapp
+   {template_id}` (lead, contact, deal; `app.automation_send_whatsapp`, `app.run_automation_actions` 021520's body plus one branch): an
+   approved utility or marketing Cloud template with at most 3 variables (first name, business name, record owner;
+   `app.whatsapp_automation_values`), never a system template; one per rule, record and business day; a closed channel fails the step;
+   message_type `requested_document` (utility) or `marketing`; save trigger `automations_whatsapp_step` (hints `feature:whatsapp_inbox`,
+   `automation:whatsapp_template`, `automation:whatsapp_service`). One cap of 60 WhatsApp sends a person an hour across businesses,
+   card sends and button-pressed steps together (`app.whatsapp_sent_last_hour`, read by `app.whatsapp_send_enqueue`, 021498's body
+   but the count line, test 479's pin, and by the step). Backlog 19: `app.automation_service_only_reason` / `_warning`: a payment-link or
+   recurring-charge rule, or any rule its AUT-12 chain started (`app.automation_chain`, same business), sends service templates only;
+   read by `app.automation_send_sms`, `app.automation_send_email` (021614's bodies), the WhatsApp step, and at send time by the composer
+   for the rule's own trigger. `app.job_payload_ok` (021630's body; pins in tests 381, 387, 397) allows `collection_document_id` and
+   `automation_id` on whatsapp. Test 544. Tests 64 and 88 end with `_whatsapp_automatic.sql`, `_whatsapp_automatic_validate.sql`.
+   Accepted (review): a meeting WhatsApp that waits on an empty loaded wallet is cancelled at its event_at with no SMS fallback; a
+   definer restore of a rule (version restore, copy) skips the save trigger, and the run and the composer still judge it; the chain rule
+   reads each earlier rule's trigger as it is now. The advisor's findings on the new helpers, if any, are expected.
    Owner, 23 December 2026, answers (828) ב, (829) ב (built, see "In use (CHN-03 …)"; each needs its own "In use" line once built, database
    tests and an independent review): CHN-03's accountant downloads a document's attached file through a one-minute signed link our server
    makes, after one `security definer` function granted to `service_role` only checks the live accountant grant (aal2) and answers only that
