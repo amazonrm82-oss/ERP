@@ -209,6 +209,17 @@ and build this CRM here instead. The old code is preserved on the branch
    expired, a writable business, the asker still its owner; answers the address, business name and expiry or `{refused}`) and sends a
    fixed DRAFT text with a link to `/accountant`, no token. The advisor's findings on the new authenticated definers and the app table
    are expected.
+   Since 021648-021650 (weekly review 2026-12-25, RVW-231, RVW-232, RVW-234; an independent review and a delta review; 021648 and 021650
+   applied and md5 checked APPLY_DATE; 021649 to be pasted by hand by the owner) the accountant's answers leave out every free text a rep
+   typed (cancel and credit reasons, payment, refund and allocation references; a payment line's `label` in `public.accountant_ledger` is
+   null, the copy `app.accountant_ledger_full` unchanged). A person who becomes an active member of the business loses the grant (trigger
+   `memberships_accountant_access_off`, definer, no grants: ends a live grant or a pending invitation to their sign-in email,
+   `revoked_reason = 'became_member'`, one `system` notice to the active owners); `app.accountant_gate` answers nothing to an active
+   member and `public.accountant_access_answer` refuses accepting while one (hint `accountant:is_member`). Ended grants are removed 13
+   months after they ended by the pasted `app.accountant_access_purge_rows` (021649; their insert/update/delete audit entries become
+   `{"erased": true}`, the accountant's view and export entries stay) through `app.run_accountant_access_purge`, a block of
+   `app.run_old_rows_purge` (last redefined in 021648; a no-op until pasted). The accountant functions and `app.accountant_gate` were last
+   redefined in 021648. Tests 554 (was 521-accountant-access), 555, 556.
    In use (GAP-07 external calendars, owner 23 December 2026, answer (825) א; migration 021630 (applied by the courier and md5 checked (15 functions) 24 December 2026); an
    independent review and two delta reviews): a person adds up to 3 ICS links of their own on the account page
    (`src/features/external-calendars/`; `public.external_calendar_add`, definer: a plain membership, never a support session, a writable
@@ -232,6 +243,9 @@ and build this CRM here instead. The old code is preserved on the branch
    shows an isolated event's start and end; 51 people, 45 days), in the CAL-05 conflict warning and the calendar screen ("תפוס"); never
    in the CAL-07 feed. Pinned by md5 in test 540. The advisor's findings on `external_calendar_add`, `external_calendar_busy` and the two
    app tables are expected.
+   Since 021648 (RVW-233) `public.external_calendar_busy` (last redefined there; test 540's pin) answers other people's busy time only to
+   a person who can write (`app.can_write`, as `meeting_busy`). `public.external_calendars` has no audit trigger on purpose (a delete
+   snapshot would copy private event names into `audit_log`; the table comment says so; RVW-238 (ד)).
    Since 021634 (owner (873) ב, (874) ב, (875) א, (876) ב, 24 December 2026; applied by the courier and md5 checked (8 functions) 25 December 2026; an independent
    review and two delta reviews): `public.external_calendar_add` refuses a viewer (hint `external_calendar:viewer`; a support session and
    a non-member as before); a viewer's calendars are kept and may be removed but are not queued, refused by the claim (`viewer`) and do not
@@ -1223,6 +1237,11 @@ and build this CRM here instead. The old code is preserved on the branch
    `crm-ad-lead-arrivals-purge` 02:36 UTC, a no-op until pasted). `app.guard_form` and `app.integration_failure_notice` were last
    redefined in 021609. The service-role functions are pinned by md5 in test 531. The advisor's findings on the new app tables and on
    `ad_lead_routing_set` / `ad_lead_summary` are expected. The settings screen is "לידים מפלטפורמות פרסום".
+   Since 021648 (RVW-235) an arrival refused because the business lacked `meta_leads` (`feature_off`) is taken again, as an `expired`
+   one, when it is delivered again once the key is back (counted again in the connection's hour and the provider's minute), and the
+   active owners and admins get one `system` notice a business and day (`app.ad_lead_feature_off_notice`, `app.ad_lead_feature_off_days`,
+   whose advisor finding is expected). `public.google_lead_submit` and `public.tiktok_lead_receive|claim|finish` were last redefined in
+   021648 (test 531's pins).
    In use (CAP-11, owner 4 and 8 November 2026, answers (126) א, (143)-(148); migrations 021179-021182; four independent reviews):
    the Meta Lead Ads webhook (`src/features/meta-leads/webhook-server.ts`, route `/api/meta/leads`: GET answers only Meta's
    challenge against `META_VERIFY_TOKEN`; POST is refused before the database, without logging the body, unless its
@@ -5439,6 +5458,10 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   notice or a timeline count, and its skipped WhatsApp send row can go with the duplicate's cascade (no refund by the sweep); a counted
   but uncomposed SMS or email job gives its count back on today's day, not the day it was counted. Lead's choices (owner may change):
   WhatsApp free text to another number is cancelled too; a missing address on either side cancels. Test 514.
+  Since 021612 (RVW-224, RVW-225; an independent review; applied and md5 checked 23 December 2026) a lead conversion judges the lead's
+  waiting `message.send` jobs by the same rule (trigger `leads_waiting_messages_convert`, `app.convert_waiting_messages`): moved to the
+  contact when the channel's address is the same, else ended `refused:merged` with the count given back and the sender told; the
+  business's time zone is read on the server. Test 556 (was 521-convert-waiting-messages).
 - WhatsApp wallet (WA-06, owner (750) ב, (751) א; migrations 021492 and 021493 (021493 validates the three billing checks added not
   valid), applied by the lead (021492 in four statement-boundary parts) and md5 checked 15 December 2026; an independent review and two delta reviews; owner questions 754-759 built as (א)): WhatsApp messages a business SENDS (part two;
   no sender yet) are paid from a prepaid wallet in agorot (numeric, 4 places) at a price per Meta category (`app.whatsapp_categories()` =
