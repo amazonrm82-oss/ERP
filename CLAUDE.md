@@ -120,7 +120,7 @@ and build this CRM here instead. The old code is preserved on the branch
    shown only to the calendar's owner, the URL encrypted per INT-02, https public addresses only by API-04's address rule, no redirects,
    size and time limits, never written back), both under answer (55)'s conditions.
    In use ((821) א automatic WhatsApp, owner 23 December 2026; migrations 021637 and 021638 (validates
-   `whatsapp_cloud_templates_automatic_kind`, `whatsapp_sends_automatic_shape`), applied and md5 checked APPLY_DATE; an independent review
+   `whatsapp_cloud_templates_automatic_kind`, `whatsapp_sends_automatic_shape`), applied by the courier (021637 in five statement-boundary parts) and md5 checked (26 functions) 25 December 2026; an independent review
    and two delta reviews; owner questions 881-884 built as (א)): no new service-key function. The worker's `public.whatsapp_job_compose`
    (021525's body plus three branches; test 479's pin) judges three new automatic send rows (`app.whatsapp_sends.automatic` meeting |
    collection | automation, no sender) as their own senders (meeting: the SMS composer's CAL-12 rule; collection: the stage row and
