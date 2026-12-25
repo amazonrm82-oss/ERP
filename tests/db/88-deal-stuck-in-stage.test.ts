@@ -597,6 +597,10 @@ const RERUN = [
   // BIL-13 storage add-ons: app.billing_description() last (the add-on on a renewal), then its validation
   migrationFile("_storage_addons.sql"),
   migrationFile("_storage_addons_validate.sql"),
+  // BACKLOG 17: the company number norm and check, the opt-out words, public.whatsapp_inbound and app.flush_whatsapp_drops
+  // last; then the hand-pasted app.api_as_write / app.api_inner_ok / app.api_call
+  migrationFile("_api_whatsapp_completions.sql"),
+  migrationFile("_api_note_delete_paste.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

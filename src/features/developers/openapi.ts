@@ -38,8 +38,8 @@ import { closedListOf } from "./closed-lists";
 export type ApiAction = "list" | "get" | "create" | "update" | "delete" | "upsert";
 export type HttpMethod = "get" | "post" | "patch" | "delete";
 
-/** The objects that cannot be deleted through the API (notes are deleted only in the app: 405). */
-const NO_DELETE: readonly ApiObject[] = ["note"];
+/** The objects that cannot be deleted through the API (none since BACKLOG 17: a note's DELETE deletes it, as in the app). */
+const NO_DELETE: readonly ApiObject[] = [];
 
 /** One operation of the API: where it lives, by which method, and what it does. */
 export type ApiOperation = { object: ApiObject; path: string; method: HttpMethod; action: ApiAction };
@@ -72,13 +72,14 @@ export const API_OBJECT_NAMES: Record<ApiObject, { one: string; many: string }> 
 /** What each object's DELETE does (the database's rule: a recycle bin, or a product's archive). */
 const DELETE_TEXT: Partial<Record<ApiObject, string>> = {
   product: "מעביר את המוצר לארכיון (למוצרים אין סל מחזור). מוצר בארכיון נשאר קריא.",
+  note: "מוחק את ההערה לצמיתות, כמו במערכת (להערות אין סל מחזור). מותר לכותב ההערה ב-24 השעות הראשונות, ולבעלים ומנהלי מערכת תמיד.",
 };
 
 /** Notes about an object shown at its section. */
 export const API_OBJECT_NOTES: Record<ApiObject, string[]> = {
   lead: ["כשמודול הלידים כבוי בעסק, יצירה ו-upsert נענים 403 module_off. קריאה, שינוי ומחיקה ממשיכים לעבוד."],
   contact: [],
-  company: ["כשמודול החברות כבוי בעסק, יצירה ו-upsert נענים 403 module_off.", "upsert לפי tax_id משווה למספר כפי שנשמר. אם יותר מחברה אחת מתאימה, התשובה 409 ambiguous_match."],
+  company: ["כשמודול החברות כבוי בעסק, יצירה ו-upsert נענים 403 module_off.", "upsert לפי tax_id משווה למספר כפי שנשמר (ח.פ. ישראלי נקרא בלי רווחים). אם יותר מחברה אחת מתאימה, התשובה 409 ambiguous_match."],
   deal: [
     "עסקה חדשה בלי pipeline_id נכנסת לתהליך המכירה ברירת המחדל, ובלי stage_id לשלב הפתוח הראשון. הסטטוס נגזר מהשלב.",
     "מעבר שדורש אישור נענה 403 approval_required. את האישור מבקשים במערכת, לא דרך ה-API.",
@@ -87,7 +88,7 @@ export const API_OBJECT_NOTES: Record<ApiObject, string[]> = {
   note: [
     "הערה שייכת בדיוק לאחד מ-lead_id, contact_id, company_id, deal_id, שנקבע ביצירה ולא משתנה.",
     "הערה מה-API לעולם אינה פרטית, ואסור שתכלול אזכור של משתמש (422 mention_not_allowed).",
-    "אין מחיקה של הערות דרך ה-API (405 method_not_allowed). מוחקים אותן במערכת.",
+    "DELETE מוחק את ההערה לצמיתות (אין סל מחזור): כותב ההערה ב-24 השעות הראשונות, בעלים ומנהלי מערכת תמיד. אחרת התשובה 403 forbidden.",
   ],
   product: ["DELETE מעביר את המוצר לארכיון. מוצר בארכיון נשאר קריא, כי הוא מופיע במסמכים."],
 };
@@ -317,7 +318,7 @@ export const API_ERROR_CODES: { code: string; status: number; text: string }[] =
   { code: "feature_off", status: 403, text: "החבילה של העסק אינה כוללת את היכולת הזו." },
   { code: "not_found", status: 404, text: "הרשומה לא נמצאה, או שאין למשתמש של המפתח גישה אליה." },
   { code: "unknown_object", status: 404, text: "סוג הרשומה אינו נתמך ב-API." },
-  { code: "method_not_allowed", status: 405, text: "הפעולה לא קיימת לסוג הרשומה הזה (למשל מחיקת הערה, או upsert של משימה)." },
+  { code: "method_not_allowed", status: 405, text: "הפעולה לא קיימת לסוג הרשומה הזה (למשל upsert של משימה או של הערה)." },
   { code: "conflict", status: 409, text: "ערך שחייב להיות ייחודי כבר קיים (למשל external_id)." },
   { code: "ambiguous_match", status: 409, text: "ב-upsert, יותר מרשומה אחת מתאימה לערך." },
   { code: "idempotency_mismatch", status: 409, text: "ה-Idempotency-Key כבר שימש לבקשה אחרת." },
@@ -445,7 +446,9 @@ function operation(op: ApiOperation): Schema {
       responses =
         op.object === "product"
           ? ok("200", "הועבר לארכיון", ref(schemaName(op.object, "Result")), { data: { ...record, archived_at: "2026-01-15T09:30:00Z" }, result: "archived" })
-          : ok("200", "בסל המחזור", ref("Deleted"), { data: { id: record.id, in_recycle_bin: true }, result: "deleted" });
+          : op.object === "note"
+            ? ok("200", "נמחקה", ref("Deleted"), { data: { id: record.id, in_recycle_bin: false }, result: "deleted" })
+            : ok("200", "בסל המחזור", ref("Deleted"), { data: { id: record.id, in_recycle_bin: true }, result: "deleted" });
       break;
     case "upsert":
       responses = {
@@ -694,7 +697,7 @@ export function buildOpenApiDocument(): OpenApiDocument {
     Deleted: {
       type: "object",
       properties: {
-        data: { type: "object", properties: { id: { type: "string", format: "uuid" }, in_recycle_bin: { type: "boolean", const: true } } },
+        data: { type: "object", properties: { id: { type: "string", format: "uuid" }, in_recycle_bin: { type: "boolean", description: "true: הרשומה בסל המחזור; false: הערה שנמחקה לצמיתות" } } },
         result: { type: "string", const: "deleted" },
       },
     },

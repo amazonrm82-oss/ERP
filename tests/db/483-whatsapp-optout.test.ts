@@ -131,7 +131,7 @@ describe("WhatsApp opt-out by reply (772 ב)", () => {
     expect(await consents(lead)).toHaveLength(1);
   });
 
-  it("an opt-out that fails is tried again and leaves one log line with its SQLSTATE (delta review (2))", async () => {
+  it("an opt-out that fails is tried again; the day's failures are counted and logged once (delta review (2), BACKLOG 17)", async () => {
     const lead = await insertLead(owner.id, org, { phone: "052-3330008" });
     const logs = () =>
       asAdmin(
@@ -148,7 +148,15 @@ describe("WhatsApp opt-out by reply (772 ב)", () => {
     }
     expect(await stored(id)).toBe("0");
     expect(await consents(lead)).toEqual([]);
-    expect(await logs()).toEqual([{ details: { sqlstate: "23514" } }]);
+    // BACKLOG 17: nothing is logged per try; the failure is counted on the business's day row
+    expect(await logs()).toEqual([]);
+    const row = await asAdmin(async (q) =>
+      (await q<{ n: number; s: string; m: string }>(
+        "select optout_failed as n, optout_failed_sqlstate as s, optout_failed_message_id as m from app.whatsapp_drop_days where organization_id = $1 and day = (now() at time zone 'UTC')::date",
+        [org],
+      )).rows[0],
+    );
+    expect(row).toEqual({ n: 1, s: "23514", m: id });
     // Meta's repeat is judged and kept
     expect(await inbound(number, [{ id, from: "972523330008", type: "text", body: "הסר" }])).toMatchObject({ received: 1 });
     expect(await consents(lead)).toHaveLength(1);
@@ -164,10 +172,10 @@ describe("WhatsApp opt-out by reply (772 ב)", () => {
     expect(await consents(a)).toHaveLength(1);
     expect(await consents(b)).toHaveLength(1);
     expect(await consents(c)).toEqual([]);
-    // "Stop promotions" counts only on a button: typed as a text it is an ordinary message
+    // BACKLOG 17: "Stop promotions" joined the word list, so typed as a text it is an opt-out too
     const d = await insertLead(owner.id, org, { phone: "052-3330007" });
     await inbound(number, [{ id: msgId(), from: "972523330007", type: "text", body: "Stop promotions" }]);
-    expect(await consents(d)).toEqual([]);
+    expect(await consents(d)).toHaveLength(1);
   });
 
   it("the opt-out and the owners' cap are the reviewed bodies", async () => {

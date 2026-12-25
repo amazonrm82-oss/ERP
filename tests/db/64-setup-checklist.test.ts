@@ -1401,6 +1401,12 @@ describe("setup checklist and sample data (USR-04)", () => {
       // and validate their check
       "_storage_addons.sql",
       "_storage_addons_validate.sql",
+      // BACKLOG 17 redefines app.company_tax_id_norm / app.check_company_tax_id of _public_api_objects.sql,
+      // app.sms_optout_words / app.sms_optout_reply of _sms_c_optout.sql, public.whatsapp_inbound of _whatsapp_unknown_optout.sql
+      // and app.flush_whatsapp_drops last; its hand-pasted file redefines app.api_as_write / app.api_inner_ok of
+      // _review_1209.sql and app.api_call of _api_sensitive_mode.sql last
+      "_api_whatsapp_completions.sql",
+      "_api_note_delete_paste.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

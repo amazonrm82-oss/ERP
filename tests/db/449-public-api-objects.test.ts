@@ -343,7 +343,7 @@ describe("public API, second slice (companies, deals, tasks, notes, products)", 
     expect([d.status, d.body.result]).toEqual([200, "deleted"]);
   });
 
-  it("notes: type note on one record, the author's edit window, no mentions, no private flag, no delete", async () => {
+  it("notes: type note on one record, the author's edit window, no mentions, no private flag, deleted for good", async () => {
     const key = await makeKey(m1);
     const company = await one("select id from public.companies where organization_id = $1 and owner_id = $2 and team_id = $3 and deleted_at is null limit 1", [org, m1.id, teamT]);
     const a = await create(key.token, "note", { body: "נשמע טוב", company_id: company });
@@ -377,7 +377,12 @@ describe("public API, second slice (companies, deals, tasks, notes, products)", 
     const call = await one("select id from public.activities where organization_id = $1 and type = 'call'", [org]);
     expect((await get(tok(owner), "note", call)).status).toBe(404);
     expect((await update(tok(owner), "note", call, { body: "x" })).status).toBe(404);
-    expect(code(await remove(tok(owner), "note", note))).toEqual([405, "method_not_allowed"]);
+    // BACKLOG 17 (_api_note_delete_paste.sql): DELETE deletes the note for good under activities_delete (the author within
+    // 24 hours, owners and admins always); a manager who did not write it may not
+    expect(code(await remove(tok(manager), "note", note))).toEqual([403, "forbidden"]);
+    const gone = await remove(key.token, "note", note);
+    expect([gone.status, gone.body.result, gone.body.data]).toEqual([200, "deleted", { id: note, in_recycle_bin: false }]);
+    expect((await get(tok(owner), "note", note)).status).toBe(404);
     expect(code(await upsert(tok(owner), "note", { body: "x" }))).toEqual([405, "method_not_allowed"]);
   });
 

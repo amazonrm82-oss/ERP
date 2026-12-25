@@ -721,12 +721,17 @@ const API_BODY_MD5: Record<string, string> = {
   "app.api_as_get": "3a058daeb0ec28af70d0b222721e3d8f",
   "app.api_as_list": "1a6ca0ba489ec583aac0bff9743a82ce",
   // RVW-176, RVW-180 (20261006021458_review_1209.sql): only the tag_ids filter and the tax_id lock key changed; rechecked against 021452's body
-  "app.api_as_write": "ec9384b7844d9beb5494559cf1d453df",
+  // BACKLOG 17 (20261006021642_api_note_delete_paste.sql, was ec9384b7…): a note's DELETE deletes it for good under the member's
+  // activities_delete policy (answer in_recycle_bin false) and the tax_id lock key drops every space and tab; rechecked
+  // against 021458's body, no other line changed
+  "app.api_as_write": "493aa9b94abc0908f18bac7cfdef2200",
   // ANS-659 (20261006021459_api_sensitive_mode.sql): only the view-log block (app.api_view_log for every record a successful
   // non-delete answer returns, a failure answered 500 view_log_failed; 55P03, 40P01, 40001 and a cancel raised again for the
   // retryable 503, delta review) was added;
   // rechecked against 021458's body (which changed only the claims hand-back line from 021452's)
-  "app.api_call": "3b682ae138bfb5eb39fba09a116da569",
+  // BACKLOG 17 (20261006021642_api_note_delete_paste.sql, was 3b682ae1…): the 405 for a note's DELETE is gone and a replay of
+  // a note's DELETE answers in_recycle_bin false; rechecked against 021459's body, no other line changed
+  "app.api_call": "3c18207339919a0a13b50494c2dcef82",
   // ANS-659 (20261006021459_api_sensitive_mode.sql): the view-log writer app.api_call calls for every record a successful answer returns
   // RVW-191 ז (20261006021590_api_note_view_log.sql, 21 December 2026; was a56f8d48…): 021459's body plus the note branch only
   // ('note' accepted; the returned notes' lead, contact, company and deal ids, read by id among the business's activities of
@@ -736,7 +741,8 @@ const API_BODY_MD5: Record<string, string> = {
   "app.api_error": "fa1678019b992bb980cdb0fcc94b965a",
   "app.api_filter_fields": "5c26cf0dd864dd45cc6ddff75d248fc7",
   // RVW-176, RVW-180: only api_as_write's pinned md5 changed; rechecked against 021452's body
-  "app.api_inner_ok": "31a4486268ddaa784db7efdc02bf7e93",
+  // BACKLOG 17 (20261006021642_api_note_delete_paste.sql, was 31a44862…): only api_as_write's pinned md5 changed
+  "app.api_inner_ok": "08210e9f923527815ba7e522b366b337",
   "app.api_inner_stamp": "b37b7cd97fc64cd17b3e5120d7fcfd24",
   "app.api_match_fields": "1ae79ba4135fbe7f3343b897eab1adb8",
   "app.api_key_check": "c9f7107427018b48d23e8285ea72ca59",
