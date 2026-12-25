@@ -545,6 +545,7 @@ const LIMIT_MESSAGES: Record<string, string> = {
   "automation:payment_link_service": "תזכורת על קישור תשלום נשלחת רק מתבנית שירות (מסמך מבוקש או גבייה), לא מתבנית שיווקית. בחרו תבנית אחרת.",
   // (821) א: a send_whatsapp step (trigger automations_whatsapp_step)
   "automation:whatsapp_collection": "שלב WhatsApp מסוג גבייה נשמר רק על ידי מי שמורשה לרשום תשלומים. בחרו סוג הודעה אחר או בקשו ממי שרושם תשלומים לשמור את הכלל.",
+  "automation:whatsapp_collection_lead": "לליד אין מסמכי חוב, ולכן הודעת WhatsApp מסוג גבייה לא נשלחת מכלל של לידים. בחרו סוג הודעה אחר או שמרו את השלב בכלל של אנשי קשר או עסקאות.",
   "automation:whatsapp_fields": "לכל משתנה בתבנית צריך לבחור שדה אחד מהרשימה, בדיוק כמספר המשתנים בתבנית. שם העסקה מתאים רק לכלל של עסקאות. בחרו שדה לכל משתנה.",
   "automation:whatsapp_template": "התבנית שנבחרה לא נשלחת מאוטומציה: רק תבנית שירות או שיווק עם עד 3 משתנים, שאינה משמשת להודעה אוטומטית של המערכת. בחרו תבנית אחרת.",
   "automation:whatsapp_service": "הודעת WhatsApp מכלל של קישור תשלום או של חיוב חוזר שנכשל נשלחת רק מתבנית שירות (Utility), לא מתבנית שיווקית. בחרו תבנית אחרת.",
@@ -734,8 +735,9 @@ const LIMIT_MESSAGES: Record<string, string> = {
   // ORD-05b
   "activity:order_entry": "תשובת הלקוח להזמנה בציר הזמן נכתבת על ידי המערכת, ואי אפשר ליצור, לשנות או למחוק אותה.",
   "activity:money_entry": "רישום של מסמך או תשלום בציר הזמן נכתב על ידי המערכת, ואי אפשר ליצור, לשנות או למחוק אותו.",
-  // LNK-05: a failed, expired or abandoned payment link on the timeline
+  // owner (896) ב: a collection WhatsApp an automation did not send (no open debt) on the timeline
   "activity:whatsapp_not_sent": "רישום של הודעת WhatsApp שלא נשלחה נכתב על ידי המערכת, ואי אפשר ליצור, לשנות או למחוק אותו.",
+  // LNK-05: a failed, expired or abandoned payment link on the timeline
   "activity:payment_link_entry": "רישום של קישור תשלום בציר הזמן נכתב על ידי המערכת, ואי אפשר ליצור, לשנות או למחוק אותו.",
   "activity:record_link_entry": "רישום על קישור שהוסר בציר הזמן נכתב על ידי המערכת, ואי אפשר ליצור, לשנות או למחוק אותו.",
   "activity:merge_old_primary": "רישום על טלפון או אימייל קודם אחרי מיזוג נכתב על ידי המערכת, ואי אפשר ליצור, לשנות או למחוק אותו.",

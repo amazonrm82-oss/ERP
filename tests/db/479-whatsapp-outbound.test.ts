@@ -31,8 +31,9 @@ const REVIEWED_MD5: Record<string, string> = {
   // (app.whatsapp_automation_field_values), a button template refused on any send but a meeting message, and the meeting
   // link minted last through public.meeting_reminder_link (button_url_suffix; link_refused gives the count and charge back);
   // NEEDS a fresh review. Owner (896) ב (was 28a24d9e…): a collection message is refused no_open_debt, with one system line,
-  // while app.whatsapp_collection_has_debt is false at send time
-  "whatsapp_job_compose(uuid,uuid)": "2894544c77925b27a52ef20752a11506",
+  // while app.whatsapp_collection_has_debt is false at send time. Review of (896) (was 2894544c…): no system line at send time,
+  // the failed message row is the one timeline entry; NEEDS a fresh review
+  "whatsapp_job_compose(uuid,uuid)": "03f23c7042507fd44415b06771cf20ab",
   "app.whatsapp_usage_give_back(uuid)": "230024e48008728d3aae95e014d77574",
   "app.whatsapp_send_connection(uuid)": "31d746cd53722788d992696779992437",
   "app.whatsapp_window_until(uuid,uuid,uuid)": "e5ae0e1e92ff83720cf3fb79c9351a4a",

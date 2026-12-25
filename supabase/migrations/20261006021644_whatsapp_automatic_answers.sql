@@ -24,9 +24,12 @@
 --   still narrows; only a run with no stored decision (made before this migration) judges the chain as 021637 did.
 -- * (896) ב: a 'collection' step is sent only while the customer (BAL-02's rule, app.whatsapp_collection_has_debt over
 --   app.customer_open_documents, read as the server) has an active debt document with a balance: judged when the step
---   queues (nothing queued, a step warning) and again by the composer (refused no_open_debt); each time one system line
---   on the record (kind whatsapp_not_sent, no author, guarded, neither contact nor activity: app.scheduled_no_activity,
---   app.automation_run_facts and app.automation_event_still_holds redefined with the kind, as 021639 last wrote them), no notice. (895) א and
+--   queues (nothing queued, a step warning) and again by the composer (refused no_open_debt, usage and charge given back;
+--   its failed message row is the timeline entry). A step that queues nothing writes one system line on the record, at
+--   most once per rule, record and business day (kind whatsapp_not_sent, no author, guarded, neither contact nor
+--   activity: app.scheduled_no_activity, app.automation_run_facts and app.automation_event_still_holds redefined with
+--   the kind, as 021639 last wrote them), no notice. A NEW or changed collection step on a lead rule is refused (a lead
+--   holds no documents; hint automation:whatsapp_collection_lead); a stored one held unchanged stays saveable. (895) א and
 --   (897) א are as built: the button leads only to our page; "owner name" falls back to the business's display name.
 -- * (884) ב: a WhatsApp Cloud template may carry ONE URL button (whatsapp_cloud_templates.meeting_link_button, button_text
 --   1..25 characters; content, so changed only while draft or rejected; owners/admins through column grants) whose address is
@@ -319,13 +322,32 @@ end;
 $$;
 revoke all on function app.whatsapp_collection_has_debt(uuid, uuid, uuid, uuid) from public, anon, authenticated, service_role;
 
--- the one system line on the record (no author; neither contact nor activity: the three skip lists below name its kind)
+-- the one system line on the record (no author; neither contact nor activity: the three skip lists below name its kind),
+-- written only when a step queues nothing (the composer's refusal is shown by its own failed message row), and at most once
+-- per rule, record and business day (in the business's zone), so button presses and schedules never flood the timeline
 create or replace function app.whatsapp_no_debt_note(p_org uuid, p_contact uuid, p_lead uuid, p_deal uuid, p_automation uuid)
 returns void
 language plpgsql volatile security definer
 set search_path = ''
 as $$
+declare
+  v_zone text;
+  v_day date;
 begin
+  select o.timezone into v_zone from public.organizations o where o.id = p_org;
+  v_day := (now() at time zone coalesce(v_zone, 'Asia/Jerusalem'))::date;
+  -- two runs of the same rule on the same record at once write one line
+  perform pg_advisory_xact_lock(hashtextextended('whatsapp_not_sent:' || p_org::text || ':' || coalesce(p_automation::text, '')
+                                                 || ':' || coalesce(p_deal, p_contact, p_lead)::text || ':' || v_day::text, 0));
+  if exists (select 1 from public.activities a
+              where a.organization_id = p_org and a.type = 'system'
+                and a.deal_id is not distinct from p_deal and a.contact_id is not distinct from p_contact
+                and a.lead_id is not distinct from p_lead
+                and coalesce(a.metadata ->> 'kind', '') = 'whatsapp_not_sent'
+                and (a.metadata ->> 'automation_id') is not distinct from p_automation::text
+                and a.created_at >= (v_day::timestamp at time zone coalesce(v_zone, 'Asia/Jerusalem'))) then
+    return;
+  end if;
   insert into public.activities (organization_id, type, lead_id, contact_id, deal_id, body, metadata)
   values (p_org, 'system', p_lead, p_contact, p_deal,
           'הודעת WhatsApp של גבייה לא נשלחה: אין ללקוח חוב פתוח',
@@ -991,6 +1013,14 @@ begin
       raise exception 'not a message type of this WhatsApp template' using errcode = 'P0001', hint = 'automation:whatsapp_template';
     end if;
     if v_type = 'collection' then
+      -- a lead never holds documents, so a collection step on a lead rule could never send: refused when this write adds
+      -- or changes it (a stored step held unchanged on a lead rule stays saveable)
+      if new.entity_type = 'lead'
+         and (tg_op = 'INSERT' or old.entity_type is distinct from 'lead'
+              or not exists (select 1 from jsonb_array_elements(case when jsonb_typeof(old.actions) = 'array' then old.actions else '[]'::jsonb end) o
+                              where o = v_step)) then
+        raise exception 'a lead holds no debt documents' using errcode = 'P0001', hint = 'automation:whatsapp_collection_lead';
+      end if;
       if not coalesce(app.org_has_feature(new.organization_id, 'collection'), false) then
         raise exception 'collection is not in the plan' using errcode = 'P0001', hint = 'feature:collection';
       end if;
@@ -2305,13 +2335,13 @@ begin
           exit judge;
         end if;
         -- owner (896) ב: a collection message goes only while the customer has an active debt document with a balance NOW
-        -- (BAL-02's customer, app.customer_open_documents, read as the server); else refused with one system timeline line
+        -- (BAL-02's customer, app.customer_open_documents, read as the server); else refused, the usage and charge given back
         if (v_job.payload ->> 'message_type') = 'collection' then
           if (v_job.payload ->> 'deal_id') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
             v_deal := (v_job.payload ->> 'deal_id')::uuid;
           end if;
           if not app.whatsapp_collection_has_debt(v_org.id, v_contact, v_lead, v_deal) then
-            perform app.whatsapp_no_debt_note(v_org.id, v_contact, v_lead, v_deal, v_auto.id);
+            -- the failed message row on the timeline says "לא נשלחה: אין ללקוח חוב פתוח." (one entry, no system line here)
             v_refusal := 'no_open_debt';
             exit judge;
           end if;

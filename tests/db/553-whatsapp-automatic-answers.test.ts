@@ -136,6 +136,66 @@ describe("automatic WhatsApp: the owner's answers (881)-(884) ב", () => {
       ).rows,
     );
 
+  const wallet = () =>
+    asAdmin(async (q) =>
+      one<{ b: string; u: string }>(
+        q,
+        `select (select balance_agorot::text from app.whatsapp_balances where organization_id = $1) as b,
+                (select coalesce(sum(messages), 0)::text || '/' || coalesce(sum(amount_agorot), 0)::text from app.whatsapp_usage_months where organization_id = $1) as u`,
+        [org],
+      ),
+    );
+  const company = () =>
+    asAdmin(async (q) => (await one<{ id: string }>(q, "insert into public.companies (organization_id, name) values ($1, $2) returning id", [org, `חברה ${next()}`])).id);
+  const companyDebt = (companyId: string) =>
+    asUser(owner.id, async (q) =>
+      (
+        await one<{ id: string }>(
+          q,
+          `insert into public.accounting_documents (organization_id, company_id, doc_type, number, doc_date, amount_agorot)
+           values ($1, $2, 'tax_invoice', $3, current_date - 10, 1000) returning id`,
+          [org, companyId, `WAC-${next()}`],
+        )
+      ).id,
+    );
+  const deal = (contactId: string, companyId: string | null) =>
+    asAdmin(async (q) => {
+      const st = await one<{ p: string; s: string }>(
+        q,
+        `select s.pipeline_id as p, s.id as s from public.stages s join public.pipelines p on p.id = s.pipeline_id
+          where s.organization_id = $1 and s.kind = 'open' and p.deleted_at is null order by p.position, s.position limit 1`,
+        [org],
+      );
+      return (
+        await one<{ id: string }>(
+          q,
+          "insert into public.deals (organization_id, name, pipeline_id, stage_id, contact_id, company_id, owner_id) values ($1, $2, $3, $4, $5, $6, $7) returning id",
+          [org, `עסקה ${next()}`, st.p, st.s, contactId, companyId, rep.id],
+        )
+      ).id;
+    });
+  const entityRule = (actions: Answer[], entity: string) =>
+    asAdmin(async (q) =>
+      (
+        await one<{ id: string }>(
+          q,
+          `insert into public.automations (organization_id, name, entity_type, trigger_type, trigger_config, actions, is_active, created_by)
+           values ($1, $2, $3, 'manual', '{}', $4, true, $5) returning id`,
+          [org, `rule-${next()}`, entity, steps(actions), owner.id],
+        )
+      ).id,
+    );
+  const runEntityStep = (ruleId: string, entity: string, id: string, stepJson: Answer) =>
+    asAdmin(async (q) =>
+      (
+        await one<{ w: string | null }>(
+          q,
+          "select app.automation_send_whatsapp_step(a, $2, $3, $4::jsonb) as w from public.automations a where a.id = $1",
+          [ruleId, entity, id, JSON.stringify(stepJson)],
+        )
+      ).w,
+    );
+
   let utilityTpl: string;
   let marketingTpl: string;
 
@@ -261,16 +321,97 @@ describe("automatic WhatsApp: the owner's answers (881)-(884) ב", () => {
       hint: "activity:whatsapp_not_sent",
     });
 
-    // an open debt: queued; paid (the document cancelled) before the send: refused no_open_debt with the line
+    // the same rule and record again the same business day: still one line; another rule writes its own
+    expect(await runStep(r, noa, collection)).toBe("the customer has no open debt");
+    expect((await notSentLines(noa)).length).toBe(1);
+    const r2 = await adminRule([collection]);
+    expect(await runStep(r2, noa, collection)).toBe("the customer has no open debt");
+    expect((await notSentLines(noa)).length).toBe(2);
+    // a line from an earlier business day does not hold today's back
+    await asAdmin(async (q) => {
+      // past the triggers that keep created_at
+      await q("set session_replication_role = replica");
+      await q("update public.activities set created_at = created_at - interval '2 days' where contact_id = $1 and metadata ->> 'kind' = 'whatsapp_not_sent'", [noa]);
+      await q("set session_replication_role = origin");
+    });
+    expect(await runStep(r, noa, collection)).toBe("the customer has no open debt");
+    expect((await notSentLines(noa)).length).toBe(3);
+
+    // no person writes or changes such a line: an insert, an own note turned into one, and the line itself
+    expect(
+      await pgError(
+        asUser(owner.id, (q) =>
+          q("insert into public.activities (organization_id, type, contact_id, body, metadata) values ($1, 'note', $2, 'x', $3)", [
+            org,
+            noa,
+            JSON.stringify({ kind: "whatsapp_not_sent", code: "no_open_debt" }),
+          ]),
+        ),
+      ),
+    ).toMatchObject({ hint: "activity:whatsapp_not_sent" });
+    const note = await asUser(owner.id, async (q) =>
+      (await one<{ id: string }>(q, "insert into public.activities (organization_id, type, contact_id, body) values ($1, 'note', $2, 'הערה') returning id", [org, noa])).id,
+    );
+    expect(
+      await pgError(
+        asUser(owner.id, (q) => q("update public.activities set metadata = $2 where id = $1", [note, JSON.stringify({ kind: "whatsapp_not_sent" })])),
+      ),
+    ).toMatchObject({ hint: "activity:whatsapp_not_sent" });
+    const lineUpdate = await asUser(owner.id, async (q) => {
+      try {
+        return (await q("update public.activities set body = 'שונה' where id = $1", [line.id])).rowCount;
+      } catch (e) {
+        return (e as { hint?: string }).hint;
+      }
+    });
+    expect([0, "activity:whatsapp_not_sent"]).toContain(lineUpdate);
+    expect(await asAdmin(async (q) => (await one<{ b: string }>(q, "select body as b from public.activities where id = $1", [line.id])).b)).toBe(
+      "הודעת WhatsApp של גבייה לא נשלחה: אין ללקוח חוב פתוח",
+    );
+
+    // a server path passes the guard: purging the record removes its lines
+    await asUser(owner.id, async (q) => {
+      await q("update public.contacts set deleted_at = now() where id = $1", [noa]);
+      await q("delete from public.contacts where id = $1", [noa]);
+    });
+    expect(await notSentLines(noa)).toEqual([]);
+
+    // an open debt: queued; paid (the document cancelled) before the send: refused no_open_debt, usage and charge given back,
+    // and no system line (the failed message row is the timeline entry)
     const dan = await contact({ first: "דן" });
     const doc = await debt(dan);
     expect(await runStep(r, dan, collection)).toBeNull();
     const job = await stepJob(r, dan);
     await asUser(owner.id, (q) => q("update public.accounting_documents set status = 'cancelled', cancel_reason = 'שולם' where id = $1", [doc]));
+    const before = await wallet();
     expect(await compose(await claim(job.id))).toEqual({ refused: "no_open_debt" });
-    expect(await sendOf(job.id)).toMatchObject({ charged: false });
-    expect((await notSentLines(dan)).length).toBe(1);
+    expect(await sendOf(job.id)).toMatchObject({ charged: false, refunded: false });
+    expect(await wallet()).toEqual(before);
+    expect(await asAdmin(async (q) => (await one<{ c: boolean }>(q, "select usage_counted as c from app.jobs where id = $1", [job.id])).c)).toBe(false);
+    expect(
+      await asAdmin(async (q) =>
+        (await one<{ n: number }>(q, "select count(*)::int as n from app.whatsapp_balance_movements where organization_id = $1 and ref_id = $2", [org, job.id])).n,
+      ),
+    ).toBe(0);
+    expect(await notSentLines(dan)).toEqual([]);
     await finish(job.id);
+
+    // paid by a payment allocation that brings the balance to 0: refused at send time too
+    const yael = await contact({ first: "יעל" });
+    const yaelDoc = await debt(yael);
+    expect(await runStep(r, yael, collection)).toBeNull();
+    const yaelJob = await stepJob(r, yael);
+    await asUser(owner.id, async (q) => {
+      const pay = (
+        await one<{ id: string }>(q, "insert into public.payments (organization_id, contact_id, amount_agorot, method) values ($1, $2, 1000, 'cash') returning id", [
+          org,
+          yael,
+        ])
+      ).id;
+      await q("insert into public.payment_allocations (organization_id, payment_id, document_id, amount_agorot) values ($1, $2, $3, 1000)", [org, pay, yaelDoc]);
+    });
+    expect(await compose(await claim(yaelJob.id))).toEqual({ refused: "no_open_debt" });
+    await finish(yaelJob.id);
 
     // still owed at send time: sent
     const tom = await contact({ first: "תום" });
@@ -280,6 +421,64 @@ describe("automatic WhatsApp: the owner's answers (881)-(884) ב", () => {
     expect(sent).toMatchObject({ kind: "template", template_name: "answers_utility" });
     expect(await notSentLines(tom)).toEqual([]);
     await finish((await stepJob(r, tom)).id);
+  });
+
+  it("(896) ב: BAL-02's customer: a deal's company, a contact's company, and a deal with no company through its contact's company", async () => {
+    const collection = { type: "send_whatsapp", template_id: utilityTpl, message_type: "collection" };
+    const dealRule = await entityRule([collection], "deal");
+    const contactRule = await entityRule([collection], "contact");
+
+    // the deal's company holds the debt (the deal's contact has none of their own)
+    const owing = await company();
+    await companyDebt(owing);
+    const amit = await contact({ first: "עמית" });
+    const d1 = await deal(amit, owing);
+    expect(await runEntityStep(dealRule, "deal", d1, collection)).toBeNull();
+    // with no debt anywhere, the same deal rule queues nothing
+    const clean = await company();
+    const shir = await contact({ first: "שיר" });
+    const d0 = await deal(shir, clean);
+    expect(await runEntityStep(dealRule, "deal", d0, collection)).toBe("the customer has no open debt");
+
+    // a contact whose company holds the debt
+    const owing2 = await company();
+    await companyDebt(owing2);
+    const lior = await contact({ first: "ליאור" });
+    await asAdmin((q) => q("update public.contacts set company_id = $2 where id = $1", [lior, owing2]));
+    expect(await runEntityStep(contactRule, "contact", lior, collection)).toBeNull();
+
+    // a deal with no company: its contact's company
+    const owing3 = await company();
+    await companyDebt(owing3);
+    const hila = await contact({ first: "הילה" });
+    await asAdmin((q) => q("update public.contacts set company_id = $2 where id = $1", [hila, owing3]));
+    const d3 = await deal(hila, null);
+    expect(await runEntityStep(dealRule, "deal", d3, collection)).toBeNull();
+    // and judged again at send time by the same rule (still owed: sent)
+    const job = await asAdmin(async (q) =>
+      one<{ id: string }>(q, "select id from app.jobs where payload ->> 'automation_id' = $1 and payload ->> 'deal_id' = $2", [dealRule, d3]),
+    );
+    expect(await compose(await claim(job.id))).toMatchObject({ kind: "template" });
+    await finish(job.id);
+    await asAdmin((q) => q("update app.jobs set status = 'done', lease_id = null, locked_until = null where payload ->> 'automation_id' = any($1) and status = 'queued'", [[dealRule, contactRule]]));
+  });
+
+  it("(896) ב: a NEW or changed collection step on a lead rule is refused; a stored one held unchanged stays saveable", async () => {
+    const collection = { type: "send_whatsapp", template_id: utilityTpl, message_type: "collection" };
+    expect(await pgError(saveRule(owner, [collection], { entity: "lead" }))).toMatchObject({ hint: "automation:whatsapp_collection_lead" });
+    // a requested_document step on a lead rule is fine
+    expect(await saveRule(owner, [{ type: "send_whatsapp", template_id: utilityTpl, message_type: "requested_document" }], { entity: "lead" })).toBeTruthy();
+    // a stored one (made before this rule) held unchanged: renaming the rule passes; changing the step is refused
+    const stored = await entityRule([collection], "lead");
+    expect(await asUser(owner.id, async (q) => (await q("update public.automations set name = 'שם אחר', actions = actions where id = $1", [stored])).rowCount)).toBe(1);
+    expect(
+      await pgError(
+        asUser(owner.id, (q) =>
+          q("update public.automations set actions = $2 where id = $1", [stored, steps([{ ...collection, fields: ["first_name", "business_name", "owner_name"] }])]),
+        ),
+      ),
+    ).toMatchObject({ hint: "automation:whatsapp_collection_lead" });
+    // (the rule's record type is set on insert only: no person moves a rule onto leads)
   });
 
   it("(882) ב: a field of the closed list per variable, judged at save, kept on the send row and filled again at send time", async () => {
