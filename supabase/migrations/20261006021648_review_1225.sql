@@ -237,3 +237,55 @@ $$;
 revoke all on function app.memberships_accountant_access_off() from public, anon, authenticated, service_role;
 create or replace trigger memberships_accountant_access_off after insert or update of status on public.memberships
   for each row execute function app.memberships_accountant_access_off();
+
+-- =============================================================================
+-- RVW-233: other people's busy time from their external calendars only for a person who can write (as CAL-05's
+-- meeting_busy); a viewer and a support session get nothing of others. The caller's own events are unchanged.
+-- 021634's body plus app.can_write(p_org) in the others' branch.
+-- =============================================================================
+create or replace function public.external_calendar_busy(p_org uuid, p_users uuid[], p_from timestamptz, p_to timestamptz)
+returns table (user_id uuid, starts_at timestamptz, ends_at timestamptz, all_day boolean, summary text)
+language plpgsql stable security definer
+set search_path = ''
+as $$
+#variable_conflict use_column
+declare
+  v_me uuid := (select auth.uid());
+  v_own boolean;
+  v_write boolean;
+begin
+  if p_org is null or not app.is_member(p_org) then
+    raise exception 'not a member of this organization' using errcode = '42501';
+  end if;
+  if p_users is null or p_from is null or p_to is null
+     or cardinality(p_users) > 51 or p_to <= p_from or p_to > p_from + interval '45 days' then
+    raise exception 'invalid arguments' using errcode = '22023';
+  end if;
+  v_own := v_me is not null and v_me = any (p_users) and not app.support_session(p_org)
+           and app.membership_role(p_org) is not null;
+  v_write := app.can_write(p_org);
+  return query
+  with mine as (
+    select c.user_id, (x ->> 's')::timestamptz as s, (x ->> 'e')::timestamptz as e, (x ->> 'a')::boolean as a,
+           nullif(x ->> 't', '') as t
+      from public.external_calendars c
+      join public.memberships m on m.organization_id = c.organization_id and m.user_id = c.user_id and m.status = 'active'
+       and m.role <> 'viewer'
+      cross join lateral jsonb_array_elements(c.events) x
+     where v_own and c.organization_id = p_org and c.user_id = v_me and c.is_active
+       and c.last_ok_at > now() - make_interval(days => app.external_calendar_stale_days())
+  ),
+  others as (
+    select u.uid as user_id, lower(r) as s, upper(r) as e
+      from (select distinct x as uid from unnest(p_users) x where v_write and (not v_own or x <> v_me)) u
+      cross join lateral unnest(app.external_busy_of(p_org, u.uid) * tstzmultirange(tstzrange(p_from, p_to))) r
+  )
+  select m.user_id, m.s, m.e, m.a, m.t from mine m where m.s < p_to and m.e > p_from
+  union all
+  select o.user_id, o.s, o.e, null::boolean, null::text from others o
+  order by 2, 3, 1
+  limit 1000;
+end;
+$$;
+revoke all on function public.external_calendar_busy(uuid, uuid[], timestamptz, timestamptz) from public, anon;
+grant execute on function public.external_calendar_busy(uuid, uuid[], timestamptz, timestamptz) to authenticated;

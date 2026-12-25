@@ -278,7 +278,9 @@ const PINNED: Record<string, string> = {
   // 021634 (873) ב: a viewer refused (hint external_calendar:viewer)
   "public.external_calendar_add": "992aec91baf493b8604807d72cfe7864",
   // 021634: the caller's own events only while not a viewer and read within 7 days
-  "public.external_calendar_busy": "89e2a1dae65ca355c6f061c842a6cea5",
+  // RVW-233 (_review_1225.sql, reviewed 25 December 2026): others' busy time only for a person who can write (app.can_write,
+  // as meeting_busy); the caller's own events unchanged; rechecked by a diff of the bodies
+  "public.external_calendar_busy": "9201c93556ebc4c9197d85ec8945b485",
   "public.external_calendar_claim": "361b0dbefa89fefa00b259995f0a9dc2",
   // 021634 (876) ב: {events, unread}; a good read clears the stale mark; no 3-failure notice once stale
   "public.external_calendar_record": "c7c2fea536b2e7e376e36376c2a2def2",

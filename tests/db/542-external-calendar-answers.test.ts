@@ -81,6 +81,8 @@ describe("GAP-07 owner answers (873), (874), (876)", () => {
     expect(await pull(cal, "ok", events)).toEqual({ status: "done", events: 1 });
     expect(await busy(colleague.id, [rep.id])).toHaveLength(1);
     expect((await busy(rep.id, [rep.id])).map((r) => r.summary)).toEqual(["פגישה פרטית"]);
+    // RVW-233: others' busy time only for a person who can write (as meeting_busy); a viewer gets none
+    expect(await busy(viewer.id, [rep.id])).toHaveLength(0);
 
     // a job queued while a member, claimed after the change
     await asAdmin((q) => q("update public.external_calendars set last_pulled_at = null, job_id = null where id = $1", [cal]));
