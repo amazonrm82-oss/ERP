@@ -83,9 +83,10 @@
 --   app.whatsapp_sent_last_hour(user) counts the card's sends and the button-pressed automation sends; app.whatsapp_send_enqueue
 --   (021498's body, only its count line) and app.automation_send_whatsapp read it. (4) HEB-07 (685) ב for WhatsApp: an English
 --   customer who prefers WhatsApp, whom WhatsApp can reach now, in a business that marked an approved template of the kind
---   only in another language (app.whatsapp_english_gap) gets nothing (no SMS or email instead); the outcome is no_template and
---   the owners and admins are told once a business, kind and day by app.whatsapp_english_missing (app.english_template_missing's
---   dedupe table and try-lock, reason english_missing:whatsapp_<kind>, a text that points to the WhatsApp settings), from the
+--   only in another language (app.whatsapp_english_gap; a number service-blocked on WhatsApp is not reachable there) gets
+--   nothing (no SMS or email instead); the outcome is no_template and the owners and admins are told once a business, kind and
+--   day by app.whatsapp_english_missing (app.english_template_missing's dedupe table, a try-lock of its own, reason
+--   english_missing:whatsapp_<kind>, a link to the WhatsApp settings), from the
 --   two outcome triggers of 021467 (app.meeting_customer_messages_english, app.collection_reminders_sent_english: their bodies
 --   plus one branch first). A business with no marked template of the kind, or whose WhatsApp path is closed, still falls to
 --   SMS and email.
@@ -334,7 +335,8 @@ revoke all on function app.whatsapp_sent_last_hour(uuid) from public, anon, auth
 -- ----------------------------------------------------------------------------
 -- Review (4), HEB-07 (685) ב: was the customer's language the reason WhatsApp was not chosen? True only for a customer (the
 -- live contact, else the live lead, as app.whatsapp_automatic_template reads them) who prefers WhatsApp and English, whom
--- WhatsApp can reach now (a phone, a first name Meta accepts, app.whatsapp_automatic_ready with room), while the business has
+-- WhatsApp can reach now (a phone that is not service-blocked on WhatsApp, a first name Meta accepts,
+-- app.whatsapp_automatic_ready with room), while the business has
 -- an approved marked template of the kind in another language and no approved marked English one. Then WhatsApp is the
 -- customer's first reachable channel and nothing is sent (no other channel is tried). A business that never marked a template
 -- of the kind, or whose WhatsApp path is closed, is not "reachable on WhatsApp": SMS and email are chosen as before
@@ -358,6 +360,9 @@ as $$
     select cu.preferred_channel is not distinct from 'whatsapp' and cu.preferred_locale is not distinct from 'en'
        and nullif(btrim(coalesce(cu.phone_e164, '')), '') is not null
        and cu.first_name is not null and app.whatsapp_variable_ok(cu.first_name)
+       -- delta review (1): a number service-blocked on WhatsApp (or one that cannot be checked) is not reachable there,
+       -- so the chooser moves on to SMS and email (meeting and collection messages are both service messages)
+       and not coalesce(app.consent_service_blocked(p_org, 'whatsapp', cu.phone_e164), true)
        and exists (select 1 from public.whatsapp_cloud_templates t
                     where t.organization_id = p_org and t.automatic_kind = p_kind and t.status = 'approved'
                       and t.category = 'utility' and t.variables = 3 and t.language is distinct from 'en')
@@ -370,9 +375,11 @@ $$;
 revoke all on function app.whatsapp_english_gap(uuid, uuid, uuid, text) from public, anon, authenticated, service_role;
 
 -- ----------------------------------------------------------------------------
--- Review (4): the owners' notice for that case, through app.english_template_missing's own mechanism (the same dedupe table
--- app.message_refusal_notices, once a business, kind and business day, the same try-lock so a job never waits on another's
--- notice) with its own reason 'english_missing:whatsapp_<kind>' and a text that says where a WhatsApp template is fixed
+-- Review (4): the owners' notice for that case, built like app.english_template_missing (the same dedupe table
+-- app.message_refusal_notices, once a business, kind and business day; a try-lock of its own, key
+-- 'english_missing:whatsapp_<org>:<kind>', taken the same way so a job never waits on another's notice) with its own reason
+-- 'english_missing:whatsapp_<kind>', a text that says where a WhatsApp template is fixed, and entity_type
+-- whatsapp_cloud_templates with the business's id (the bell's closed list opens the WhatsApp settings page, as owner (774) ב)
 -- (app.english_template_gap reads public.message_templates only, and its text sends the owner to the message templates page)
 -- ----------------------------------------------------------------------------
 create or replace function app.whatsapp_english_missing(p_org uuid, p_kind text) returns integer
@@ -414,7 +421,7 @@ begin
   insert into public.notifications (organization_id, user_id, type, title, body, entity_type, entity_id)
   select m.organization_id, m.user_id, 'system', 'הודעה ללקוח לא נשלחה',
          format('הודעת WhatsApp מסוג "%s" לא נשלחה ללקוח שמעדיף אנגלית, כי אין לה תבנית WhatsApp מאושרת באנגלית. בהגדרות WhatsApp הוסיפו תבנית באנגלית, שלחו אותה לאישור Meta וסמנו אותה כהודעה אוטומטית.', v_label),
-         'message_template', null
+         'whatsapp_cloud_templates', p_org
     from public.memberships m
    where m.organization_id = p_org and m.status = 'active' and m.role in ('owner', 'admin');
   get diagnostics v_count = row_count;

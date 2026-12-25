@@ -448,6 +448,24 @@ describe("automatic WhatsApp through approved Cloud templates ((821) א)", () =>
     // COL-07 the same: no SMS or email instead
     expect(await collectionDoc(await contact({ first: "Gil", locale: "en", email: true }))).toEqual({ outcome: "no_template", channel: null });
     expect(await notices()).toBe(before + 2);
+    // delta review (1): a number service-blocked on WhatsApp is not reachable there: SMS and email are chosen as HEB-07 says
+    const blocked = await contact({ first: "Lior", locale: "en", email: true });
+    const blockedPhone = await asAdmin(async (q) => (await one<{ p: string }>(q, "select phone as p from public.contacts where id = $1", [blocked])).p);
+    await asUser(owner.id, (q) => q("select public.consent_blocklist_add($1, 'whatsapp', $2, 'complaint')", [org, [blockedPhone]]));
+    expect(await asAdmin(async (q) => (await one<{ g: boolean }>(q, "select app.whatsapp_english_gap($1, $2, null, 'meeting_confirm') as g", [org, blocked])).g)).toBe(false);
+    const mb = await meeting(blocked);
+    expect((await meetingJob(mb))?.payload.channel).toBe("email");
+    expect(await collectionDoc(blocked)).toEqual({ outcome: "queued", channel: "email" });
+    // the notice opens the WhatsApp settings page (entity whatsapp_cloud_templates, the business's id)
+    expect(
+      await asAdmin(async (q) =>
+        one<{ t: string; e: string }>(
+          q,
+          "select entity_type as t, entity_id::text as e from public.notifications where organization_id = $1 and user_id = $2 and body like 'הודעת WhatsApp מסוג%' limit 1",
+          [org, owner.id],
+        ),
+      ),
+    ).toEqual({ t: "whatsapp_cloud_templates", e: org });
     // a Hebrew customer is unaffected
     const he = await meeting(await contact({ first: "רוני", email: true }));
     expect((await meetingJob(he))?.payload.channel).toBe("whatsapp");

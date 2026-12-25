@@ -115,7 +115,8 @@ export function notificationHref(orgId: string, entityType: string | null, entit
     case "conversation_contact":
       return conversationPath(orgId, "contact", entityId);
     // owner (774) ב: a punch card notice template moved to WhatsApp is not used (the id is the business); the WhatsApp page
-    // holds the Cloud templates the business marks for punch card notices
+    // holds the Cloud templates the business marks for punch card notices; (821) א: also a WhatsApp message an English
+    // customer did not get for want of an approved English template marked for it (the id is the business)
     case "whatsapp_cloud_templates":
       return whatsappSettingsPath(orgId);
     // GAP-07: the person's external calendar keeps failing (its id); the person's account page lists it
