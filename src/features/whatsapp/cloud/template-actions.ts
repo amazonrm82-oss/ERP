@@ -12,6 +12,7 @@ import { pick } from "@/lib/validation";
 import { whatsappSettingsPath } from "./paths";
 import {
   AUTOMATIC_KINDS,
+  BUTTON_TEXT_INVISIBLE,
   BUTTON_TEXT_MAX,
   CLOUD_TEMPLATE_CATEGORIES,
   CLOUD_TEMPLATE_LANGUAGES,
@@ -42,6 +43,10 @@ const templateSchema = z
     if (!value.meeting_link_button) return;
     if (value.category !== "utility") ctx.addIssue({ code: "custom", path: ["meeting_link_button"], message: "כפתור הקישור לפגישה מתאים רק לתבנית שירות." });
     if (value.button_text === "") ctx.addIssue({ code: "custom", path: ["button_text"], message: "כתבו את הטקסט של הכפתור." });
+    // = the guard's app.signup_invisible_class(): no control, bidi, zero-width or other invisible character
+    if (BUTTON_TEXT_INVISIBLE.test(value.button_text)) {
+      ctx.addIssue({ code: "custom", path: ["button_text"], message: "הסירו מהטקסט של הכפתור תווים נסתרים או תווי כיוון." });
+    }
   })
   // Israel's spam law: a marketing template begins with "פרסומת" and carries an opt-out line (the database judges it again)
   .superRefine((value, ctx) => {

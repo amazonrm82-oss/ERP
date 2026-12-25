@@ -304,6 +304,12 @@ describe("automatic WhatsApp: the owner's answers (881)-(884) ב", () => {
     expect(await pgError(template({ name: "btn_long", body: "שלום {{1}} {{2}} {{3}}", button: "x".repeat(26) }))).toMatchObject({
       hint: "whatsapp_template:button",
     });
+    // no bidi, zero-width or control character in the button's text
+    for (const hidden of ["\u200f", "\u200b", "\u202e", "\u0007"]) {
+      expect(await pgError(template({ name: `btn_hidden_${next()}`, body: "שלום {{1}} {{2}} {{3}}", button: `שינוי${hidden}` }))).toMatchObject({
+        hint: "whatsapp_template:button",
+      });
+    }
     const meetingTpl = await template({ name: "btn_meeting", body: "שלום {{1}}, הפגישה ב-{{2}} בשעה {{3}}.", button: "  שינוי או ביטול  " });
     expect(
       await asUser(owner.id, async (q) => (await one<{ t: string }>(q, "select button_text as t from public.whatsapp_cloud_templates where id = $1", [meetingTpl])).t),
@@ -349,10 +355,65 @@ describe("automatic WhatsApp: the owner's answers (881)-(884) ב", () => {
     expect(await sendOf(job.id)).toMatchObject({ charged: true, refunded: false });
     await finish(job.id);
 
-    // a WhatsApp meeting send whose template has no button gets no link through meeting_reminder_link
-    const noButton = await asAdmin(async (q) =>
-      one<{ r: Answer }>(q, "select public.meeting_reminder_link($1, gen_random_uuid()) as r", [job.id]),
+    const meetingJob = async (contactId: string, hours: number) => {
+      const meetingId = await asUser(owner.id, async (q) =>
+        (
+          await one<{ id: string }>(
+            q,
+            `insert into public.meetings (organization_id, title, starts_at, ends_at, contact_id, reminder_minutes)
+             values ($1, 'פגישה', now() + make_interval(hours => $3), now() + make_interval(hours => $3 + 1), $2, 15) returning id`,
+            [org, contactId, hours],
+          )
+        ).id,
+      );
+      return asAdmin(async (q) => one<{ id: string }>(q, "select id from app.jobs where payload ->> 'meeting_id' = $1 order by created_at desc limit 1", [meetingId]));
+    };
+
+    // a WhatsApp meeting send whose template has no button gets no link through meeting_reminder_link (a live lease)
+    const plainMeetingTpl = await template({ name: "btn_none_meeting", body: "היי {{1}}, {{2}} {{3}}." });
+    expect(await submit(plainMeetingTpl)).toMatchObject({ status: "approved" });
+    const job2 = await meetingJob(await contact({ first: "שי" }), 5);
+    const lease2 = await claim(job2.id);
+    await asAdmin((q) => q("update app.whatsapp_sends set template_id = $2 where job_id = $1", [job2.id, plainMeetingTpl]));
+    expect(await asService(async (q) => (await one<{ r: Answer }>(q, "select public.meeting_reminder_link($1, $2) as r", [job2.id, lease2.lease])).r)).toEqual({
+      refused: "no_link_field",
+    });
+    // with the button template back, the same live lease mints
+    await asAdmin((q) => q("update app.whatsapp_sends set template_id = $2 where job_id = $1", [job2.id, meetingTpl]));
+    expect((await asService(async (q) => (await one<{ r: Answer }>(q, "select public.meeting_reminder_link($1, $2) as r", [job2.id, lease2.lease])).r)).token).toMatch(
+      /^[0-9a-f]{64}$/,
     );
-    expect(noButton.r).toEqual({ refused: "stale" });
+    await finish(job2.id);
+
+    // link_refused: the mint refuses after the charge (forced inside one rolled-back transaction): nothing is sent, the
+    // count and the charge go back
+    const job3 = await meetingJob(await contact({ first: "עדי" }), 7);
+    const lease3 = await claim(job3.id);
+    const sentinel = new Error("rollback");
+    let seen: Answer | null = null;
+    await asAdmin(async (q) => {
+      const before = (await one<{ b: string }>(q, "select balance_agorot::text as b from app.whatsapp_balances where organization_id = $1", [org])).b;
+      await q(`create or replace function public.meeting_reminder_link(p_job uuid, p_lease uuid) returns jsonb language sql as $f$ select '{"refused":"business"}'::jsonb $f$`);
+      const r = (await one<{ r: Answer }>(q, "select public.whatsapp_job_compose($1, $2) as r", [job3.id, lease3.lease])).r;
+      const after = (await one<{ b: string }>(q, "select balance_agorot::text as b from app.whatsapp_balances where organization_id = $1", [org])).b;
+      const state = await one<Answer>(
+        q,
+        `select j.usage_counted, s.charged_at is not null as charged, s.refunded_at is not null as refunded
+           from app.jobs j join app.whatsapp_sends s on s.job_id = j.id where j.id = $1`,
+        [job3.id],
+      );
+      const refund = await one<{ n: number }>(
+        q,
+        "select count(*)::int as n from app.whatsapp_balance_movements where organization_id = $1 and kind = 'refund' and ref_id = $2",
+        [org, job3.id],
+      );
+      seen = { r, before, after, ...state, refunds: refund.n };
+      throw sentinel;
+    }).catch((error) => {
+      if (error !== sentinel) throw error;
+    });
+    expect(seen).toMatchObject({ r: { refused: "link_refused" }, usage_counted: false, charged: true, refunded: true, refunds: 1 });
+    expect((seen as unknown as { before: string; after: string }).after).toBe((seen as unknown as { before: string; after: string }).before);
+    await finish(job3.id);
   });
 });

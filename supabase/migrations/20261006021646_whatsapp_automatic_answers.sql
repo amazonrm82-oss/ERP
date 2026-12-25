@@ -32,6 +32,11 @@
 --   public.meeting_reminder_link (the SMS composer's path; now also for a WhatsApp meeting send row whose template has the
 --   button) and answers `button_url_suffix`; a refusal there sends nothing and gives the count and the charge back
 --   (link_refused). The constraint is added not valid here and validated in _whatsapp_automatic_answers_validate.sql.
+--   THE REAL CLOUD ADAPTER (none yet; only the fake): when it submits a template with meeting_link_button to Meta it must
+--   send ONE button of type URL with the text button_text and the address <NEXT_PUBLIC_SITE_URL>/f/book/manage/{{1}}
+--   (meetingLinkButtonUrl() in src/features/whatsapp/cloud/templates.ts), and when it sends such a template it must pass
+--   the composer's button_url_suffix (CloudOutgoing.buttonUrlSuffix) as that button's parameter (component type button,
+--   sub_type url, index 0); a template with the button is never sent without it.
 -- Redefined, each its latest committed body plus the lines named: app.run_automation_actions (021637: the step's call),
 -- public.whatsapp_job_compose, app.whatsapp_cloud_templates_guard, app.whatsapp_send_enqueue, app.automation_send_whatsapp,
 -- app.automations_whatsapp_step_check, app.automation_service_only_reason, app.whatsapp_automation_values (all 021637),
@@ -64,11 +69,13 @@ as $$
          in ('payment_link_failed', 'payment_link_abandoned') then 'payment_link'
     when (select a.trigger_type from public.automations a where a.organization_id = p_org and a.id = p_automation)
          in ('recurring_charge_failed', 'recurring_charge_failed_final') then 'recurring_charge'
+    -- review: only well-formed ids reach the cast (filtered first, and the cast itself sits behind a CASE)
     when jsonb_typeof(p_chain) = 'array' and exists (
-           select 1 from jsonb_array_elements_text(p_chain) x
-             join public.automations a on a.organization_id = p_org
-                                      and x ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-                                      and a.id = x::uuid
+           select 1
+             from (select case when c.x ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then c.x::uuid end as id
+                     from jsonb_array_elements_text(p_chain) c(x)
+                    where c.x ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') ids
+             join public.automations a on a.organization_id = p_org and a.id = ids.id
             where a.id is distinct from p_automation
               and a.trigger_type in ('payment_link_failed', 'payment_link_abandoned',
                                      'recurring_charge_failed', 'recurring_charge_failed_final')) then 'chain'
@@ -2157,7 +2164,8 @@ begin
           or (new.name, new.language, new.category, new.body, new.meeting_link_button, new.button_text)
              is distinct from (old.name, old.language, old.category, old.body, old.meeting_link_button, old.button_text))
      and (new.category <> 'utility' or new.button_text is null or char_length(new.button_text) > 25
-          or new.button_text ~ '[[:cntrl:]]' or new.punch_card_kind is not null
+          -- review: no control, bidi, zero-width or other invisible character (the sign-up emails' class)
+          or new.button_text ~ app.signup_invisible_class() or new.punch_card_kind is not null
           or new.automatic_kind is not distinct from 'collection_reminder') then
     raise exception 'a meeting link button goes on a utility template of a meeting message' using errcode = 'P0001',
       hint = 'whatsapp_template:button';

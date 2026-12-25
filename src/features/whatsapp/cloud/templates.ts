@@ -148,6 +148,9 @@ export function automaticKindsFor(template: { meetingLinkButton: boolean }): Aut
 // link: Meta's dynamic suffix {{1}} is the link's token, which the composer mints at send time (button_url_suffix). Only on
 // a meeting message; the guard judges it again (hint whatsapp_template:button). The text: 1..25 characters (Meta's limit).
 export const BUTTON_TEXT_MAX = 25;
+/** = app.signup_invisible_class(): control, bidi, zero-width, variation selectors, tags (the guard refuses them). */
+// eslint-disable-next-line no-control-regex
+export const BUTTON_TEXT_INVISIBLE = /[\u0001-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufe00-\ufe0f\ufeff\u{e0000}-\u{e007f}\u{e0100}-\u{e01ef}]/u;
 /** The button's address as the template is submitted to Meta (the base is NEXT_PUBLIC_SITE_URL). */
 export function meetingLinkButtonUrl(siteUrl: string): string {
   return `${siteUrl.replace(/\/+$/, "")}/f/book/manage/{{1}}`;

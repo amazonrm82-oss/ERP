@@ -43,7 +43,9 @@ export type CloudMediaResult =
 
 export type CloudOutgoing =
   | { to: string; kind: "text"; text: string }
-  // owner (884) ב: a meeting message's URL button: the dynamic suffix (the customer's change or cancel link token)
+  // owner (884) ב: a meeting message's URL button: the dynamic suffix (the customer's change or cancel link token). A real
+  // adapter submits the template's button as URL meetingLinkButtonUrl(site) and sends this as the button's parameter
+  // (component "button", sub_type "url", index 0); the fake only records it
   | { to: string; kind: "template"; templateName: string; language: string; variables: string[]; buttonUrlSuffix?: string };
 
 export type CloudSendResult =

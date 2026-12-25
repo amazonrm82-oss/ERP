@@ -55,8 +55,8 @@ const REVIEWED_MD5: Record<string, string> = {
   // punch card mark); NEEDS a fresh review
   // owner (884) ב (_whatsapp_automatic_answers.sql, was 846d3fde…): the button columns are content, button_text trimmed or
   // cleared, and the button's rule (utility, 1..25 characters, never with the punch card or collection mark); NEEDS a fresh
-  // review
-  "app.whatsapp_cloud_templates_guard()": "7b234af113a491ea1557e2c8c998bf81",
+  // review; the independent review of f9e5d109: the button's text refuses app.signup_invisible_class() (was 7b234af1…)
+  "app.whatsapp_cloud_templates_guard()": "239572f831fdaa05b6c8f2d72ed3bbf7",
   "app.whatsapp_marketing_envelope_problem(text)": "f395fe7224a33a957ca66aba14eb32f1",
   // owner (768) ב, (770) ב
   "app.whatsapp_reply_exempt(uuid)": "1385fa234401f6a2f9e768deb733dc1b",
