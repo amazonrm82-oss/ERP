@@ -209,8 +209,8 @@ and build this CRM here instead. The old code is preserved on the branch
    expired, a writable business, the asker still its owner; answers the address, business name and expiry or `{refused}`) and sends a
    fixed DRAFT text with a link to `/accountant`, no token. The advisor's findings on the new authenticated definers and the app table
    are expected.
-   Since 021648-021650 (weekly review 2026-12-25, RVW-231, RVW-232, RVW-234; an independent review and a delta review; 021648 and 021650
-   applied and md5 checked APPLY_DATE; 021649 to be pasted by hand by the owner) the accountant's answers leave out every free text a rep
+   Since 021648-021650 (weekly review 2026-12-25, RVW-231, RVW-232, RVW-234; an independent review and a delta review; 021648 (by the courier) and 021650
+   applied and md5 checked (15 functions) 25 December 2026; 021649 to be pasted by hand by the owner) the accountant's answers leave out every free text a rep
    typed (cancel and credit reasons, payment, refund and allocation references; a payment line's `label` in `public.accountant_ledger` is
    null, the copy `app.accountant_ledger_full` unchanged). A person who becomes an active member of the business loses the grant (trigger
    `memberships_accountant_access_off`, definer, no grants: ends a live grant or a pending invitation to their sign-in email,
