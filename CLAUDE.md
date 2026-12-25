@@ -3568,7 +3568,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `balances`): partial for the whole business through `app.business_money_rows` (count only), the screen says "הדוח המלא זמין
   לבעלים ומנהלי מערכת"; each document under one customer (its company, else contact's, else deal's), while cards and lists count it
   under each of its companies (accepted). `public.log_export` was last redefined in 021107 (RPT-01 `recurring`; 021103 COL-06 `collection`).
-  Recorder money columns (backlog 14, migration 021635, applied and md5 checked APPLY_DATE; an independent review and a delta review;
+  Recorder money columns (backlog 14, migration 021635, applied by the courier and md5 checked 25 December 2026; an independent review and a delta review;
   owner questions 878-879 built as (א)): owners and admins keep the kept totals (sortable, filterable). Any other payment recorder
   (`app.can_record_payments`) sees the credit and debt columns for the rows on screen only, through `public.customer_money_columns(org,
   kind, ids)` (invoker, `jit = off`, at most 200 ids, hints `money_columns:too_many|kind`). Each row equals the person's own cards:
