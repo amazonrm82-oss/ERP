@@ -219,7 +219,7 @@ and build this CRM here instead. The old code is preserved on the branch
    months after they ended by the pasted `app.accountant_access_purge_rows` (021649; their insert/update/delete audit entries become
    `{"erased": true}`, the accountant's view and export entries stay) through `app.run_accountant_access_purge`, a block of
    `app.run_old_rows_purge` (last redefined in 021648; a no-op until pasted). The accountant functions and `app.accountant_gate` were last
-   redefined in 021648. Tests 554 (was 521-accountant-access), 555, 556.
+   redefined in 021648. Test 554 (was 521-accountant-access); test 556 (was 521-teams-quota) covers a plan without `max_teams` (0, deliberate, RVW-237).
    In use (GAP-07 external calendars, owner 23 December 2026, answer (825) א; migration 021630 (applied by the courier and md5 checked (15 functions) 24 December 2026); an
    independent review and two delta reviews): a person adds up to 3 ICS links of their own on the account page
    (`src/features/external-calendars/`; `public.external_calendar_add`, definer: a plain membership, never a support session, a writable
@@ -5461,7 +5461,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   Since 021612 (RVW-224, RVW-225; an independent review; applied and md5 checked 23 December 2026) a lead conversion judges the lead's
   waiting `message.send` jobs by the same rule (trigger `leads_waiting_messages_convert`, `app.convert_waiting_messages`): moved to the
   contact when the channel's address is the same, else ended `refused:merged` with the count given back and the sender told; the
-  business's time zone is read on the server. Test 556 (was 521-convert-waiting-messages).
+  business's time zone is read on the server. Test 555 (was 521-convert-waiting-messages).
 - WhatsApp wallet (WA-06, owner (750) ב, (751) א; migrations 021492 and 021493 (021493 validates the three billing checks added not
   valid), applied by the lead (021492 in four statement-boundary parts) and md5 checked 15 December 2026; an independent review and two delta reviews; owner questions 754-759 built as (א)): WhatsApp messages a business SENDS (part two;
   no sender yet) are paid from a prepaid wallet in agorot (numeric, 4 places) at a price per Meta category (`app.whatsapp_categories()` =
