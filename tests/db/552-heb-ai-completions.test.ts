@@ -140,6 +140,28 @@ describe("record_edit_allowed: the update policies' rule (AI-05)", () => {
     }
   });
 
+  it("a PRM-04 'view' rule on a pipeline refuses editing a deal in it, also for its own owner; owners and admins pass", async () => {
+    const pipe = await defaultPipeline(org);
+    const deal = await asAdmin(async (q) =>
+      (await one<{ id: string }>(q, "insert into public.deals (organization_id, name, pipeline_id, stage_id, owner_id, team_id) values ($1, 'עסקה בתהליך מוגבל', $2, $3, $4, $5) returning id", [
+        org, pipe.pipelineId, pipe.stages.find((s) => s.kind === "open")!.id, m1.id, teamT,
+      ])).id);
+    expect(await both(m1, "deal", "deals", deal)).toBe(true);
+    const rule = await asUser(owner.id, async (q) =>
+      (await one<{ id: string }>(q, "insert into public.pipeline_access (organization_id, pipeline_id, subject_kind, user_id, level) values ($1, $2, 'user', $3, 'view') returning id", [org, pipe.pipelineId, m1.id])).id);
+    try {
+      // the deal is still read (view), so the refusal is the edit rule, not visibility
+      expect(await asUser(m1.id, async (q) => (await q("select 1 from public.deals where id = $1", [deal])).rows.length)).toBe(1);
+      expect(await both(m1, "deal", "deals", deal)).toBe(false);
+      expect(await both(owner, "deal", "deals", deal)).toBe(true);
+      expect(await both(admin, "deal", "deals", deal)).toBe(true);
+    } finally {
+      await asUser(owner.id, (q) => q("delete from public.pipeline_access where id = $1", [rule]));
+      await asUser(owner.id, (q) => q("select public.pipeline_access_open($1, $2)", [org, pipe.pipelineId]));
+    }
+    expect(await both(m1, "deal", "deals", deal)).toBe(true);
+  });
+
   it("an unknown kind is refused; anon may not call it; it is invoker", async () => {
     expect((await pgError(asUser(owner.id, (q) => q("select public.record_edit_allowed($1, 'task', $1)", [org])))).code).toBe("22023");
     expect((await pgError(asAnon((q) => q("select public.record_edit_allowed($1, 'lead', $1)", [org])))).code).toBe("42501");

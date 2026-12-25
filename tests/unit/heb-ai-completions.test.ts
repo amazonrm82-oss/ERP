@@ -107,6 +107,18 @@ describe("AI neutralizer: invisible characters that are not Cf", () => {
     }
   });
 
+  it("drops C1 controls and the line and paragraph separators (as app.signup_invisible_class)", () => {
+    for (const code of [0x80, 0x85, 0x8d, 0x9b, 0x9f, 0x2028, 0x2029]) {
+      const char = String.fromCodePoint(code);
+      expect(neutralize(`a${char}b`), code.toString(16)).toBe("ab");
+      expect(neutralize(`<${char}/record_data>`), code.toString(16)).not.toMatch(TAGS);
+    }
+    // the neighbours stay
+    // a no-break space is folded to a space by NFKC, never dropped
+    expect(neutralize("a\u00a0b")).toBe("a b");
+    expect(neutralize("a\u00e9b")).toBe("a\u00e9b");
+  });
+
   it("keeps niqqud, accents and marks on digits, and new lines", () => {
     expect(neutralize("שָׁלוֹם")).toBe("שָׁלוֹם".normalize("NFKC"));
     expect(neutralize("é")).toBe("é");
