@@ -5807,6 +5807,9 @@ that back.
 
 - `supabase/migrations/<timestamp>_<name>.sql`, applied in name order. Never edit a migration that
   has been applied to a hosted project; add a new one.
+- CI evidence (owner (899) א, 25 December 2026): a push may rely on a green CI run of an earlier commit only when the pushed commit
+  differs from it solely in `CLAUDE.md`, `AGENTS.md` or `docs/**/*.md`, never `docs/help/**` (code is generated from it); any other file
+  (tests, workflows, package files included) needs CI on the final commit. The push's commit message names the green commit.
 - Pushing to `main` (owner, 9 December 2026, replacing the rule of 2 December): the lead pushes to `main` WITHOUT waiting for the owner once every step passed: `lint`, `typecheck`, `build`, `test:db`, `test:unit`, an independent review where this file asks for one, CI green (checks and e2e) on that exact commit, and the batch's migrations applied to the hosted project and verified (md5, policies, grants, advisors); then it tells the owner what went in. The order stays RVW-161's: a migration is applied to the hosted project right before the push that carries its code, so the hosted database never runs ahead of `main`. Everything on hard rule 3's go-ahead list (drops, bulk deletes or rewrites, Auth/API/billing settings, anything that costs money) and every other stop-and-ask item still needs the owner's explicit go-ahead first. The work branch is pushed freely. The "applied … and md5 checked <date>" line of each migration goes into the same commit that marks the backlog (RVW-194). A new AI capability or a change to an AI prompt goes to `main` only after a green run of the `AI evaluation` workflow on that commit, or a hand run recorded in DECISIONS.md (RVW-195).
 - Applying to the hosted project (owner's decision, 8 October 2026; hard rule 3). After `lint`,
   `typecheck`, `build` and `test:db` pass: apply the migration with the Supabase connector's
@@ -5857,7 +5860,8 @@ that back.
 - A file the owner pastes in the SQL Editor may arrive with Windows line endings: compare its functions with
   `md5(replace(pg_get_functiondef(oid), chr(13), ''))` against the local build (seen 19 October 2026: FXD-06, QUO-13).
 - Courier for a large migration (owner, 4 November 2026, answer (א) with conditions): an exception to "only the lead uses the
-  connector", ONLY when a file is too large for the lead to send itself, never by default, and asked of the owner before the first
+  connector", ONLY when a file is too large for the lead to send itself, never by default, (owner (898) ב, 25 December 2026: the courier for every migration
+  file over 40 KB and every part of a split file; the lead applies smaller files itself; every condition below stays), and asked of the owner before the first
   time (not after). The courier is a subagent given only `get_project` and `apply_migration` (no `execute_sql`, no Git, no other
   tool); it sends committed files of a named commit (the merge commit about to be pushed to `main`), each exactly as committed,
   one call per file in name order, `get_project` before each, stops at the first error and never retries. After each file the
