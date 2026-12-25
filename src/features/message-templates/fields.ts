@@ -44,6 +44,9 @@ export const MESSAGE_MERGE_FIELDS = {
   // SUB-08, owner (789) ב (migration recurring_card_update_notice): the clearing provider's page to update the card, in the
   // system's own message after a failed automatic charge only
   cardUpdateLink: { token: "{קישור לעדכון כרטיס}", label: "הדף המאובטח של ספק הסליקה לעדכון אמצעי התשלום, אחרי חיוב אוטומטי שנכשל" },
+  // CAP-07 double opt-in (migration double_opt_in): the link on which a person confirms a consent they ticked on a public
+  // form for an address that had opted out, in the system's own confirmation message only
+  confirmLink: { token: "{קישור לאישור}", label: "הקישור שבו הלקוח מאשר הרשמה לדיוור שסימן בטופס, בהודעת האישור של המערכת" },
 } as const;
 
 export type MergeFieldKey = keyof typeof MESSAGE_MERGE_FIELDS;

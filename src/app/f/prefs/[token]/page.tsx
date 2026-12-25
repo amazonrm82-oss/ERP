@@ -83,6 +83,8 @@ export default async function PublicPreferencesPage({ params, searchParams }: Pr
             {page.full ? (
               <div className="space-y-4">
                 <p className="text-md">{t.intro}</p>
+                {/* CAP-07 double opt-in: the link a confirmation message carried */}
+                {page.confirm ? <p className="text-md font-medium">{t.confirmIntro(page.channel)}</p> : null}
                 {page.unsubscribeOnly ? <p className="text-sm text-ink-soft">{t.unsubscribeOnly}</p> : null}
                 <PreferencesForm token={token} channels={page.channels} unsubscribeOnly={page.unsubscribeOnly} locale={locale} />
               </div>

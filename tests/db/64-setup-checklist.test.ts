@@ -1414,6 +1414,10 @@ describe("setup checklist and sample data (USR-04)", () => {
       "_branches_forward_drops.sql",
       // backlog 17 redefines public.link_preview_public() of _team_page_no_reps.sql last (the customer's language)
       "_heb_ai_completions.sql",
+      // CAP-07 double opt-in redefines app.job_payload_ok, both composers, the preference page's functions and
+      // app.english_notice_texts last, and validates the template mark
+      "_double_opt_in.sql",
+      "_double_opt_in_validate.sql",
       // owner (881)-(884) ב redefine the engine, the WhatsApp composer, guard and card send, and meeting_reminder_link last, and
       // validate their three checks
       "_whatsapp_automatic_answers.sql",

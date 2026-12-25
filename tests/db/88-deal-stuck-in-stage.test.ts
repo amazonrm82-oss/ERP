@@ -608,6 +608,10 @@ const RERUN = [
   migrationFile("_branches_forward_drops.sql"),
   // backlog 17: public.link_preview_public last (the customer's language)
   migrationFile("_heb_ai_completions.sql"),
+  // CAP-07 double opt-in: app.job_payload_ok, both composers, the preference page's functions and app.english_notice_texts
+  // last, then the validation of the template mark
+  migrationFile("_double_opt_in.sql"),
+  migrationFile("_double_opt_in_validate.sql"),
   // owner (881)-(884) ב: the engine, the WhatsApp composer, guard, card send and meeting_reminder_link last, then the validation
   migrationFile("_whatsapp_automatic_answers.sql"),
   migrationFile("_whatsapp_automatic_answers_validate.sql"),

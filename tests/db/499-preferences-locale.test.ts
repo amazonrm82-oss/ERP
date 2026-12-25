@@ -69,7 +69,8 @@ describe("the preferences and unsubscribe pages in the customer's language (HEB-
   it("only `locale` is added: the rest of the answer is unchanged and holds nothing about the person", async () => {
     const contact = await contactWith(owner.id, org, "en", "shape@example.test");
     const page = await read(await mint(owner.id, org, "contact", contact));
-    expect(Object.keys(page).sort()).toEqual(["brand", "built_with", "business", "channel", "channels", "full", "locale", "unsubscribe_only"]);
+    // CAP-07 double opt-in (_double_opt_in.sql) adds `confirm` (a boolean about the link, nothing about the person)
+    expect(Object.keys(page).sort()).toEqual(["brand", "built_with", "business", "channel", "channels", "confirm", "full", "locale", "unsubscribe_only"]);
     expect(page.business).toBe("עסק שפת ההעדפות");
     const text = JSON.stringify(page);
     for (const secret of ["Dana", "shape@", contact, org]) expect(text).not.toContain(secret);

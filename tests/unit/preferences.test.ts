@@ -51,6 +51,8 @@ describe("preferences (CNS-09, CNS-10)", () => {
       channel: "email",
       full: true,
       unsubscribeOnly: false,
+      // CAP-07 double opt-in: false unless the database answers `confirm: true`
+      confirm: false,
       channels: [
         { channel: "email", state: "in", canTurnOn: false },
         { channel: "sms", state: "unknown", canTurnOn: true },
