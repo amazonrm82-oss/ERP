@@ -39,6 +39,19 @@ describe("the double opt-in's templates and rules (CAP-07)", () => {
     }
   });
 
+  it("the SMS stays under the 300-character service cap with a 120-character business name and the link", () => {
+    const sms = DEFAULT_CONSENT_CONFIRMATION_TEMPLATES.find((t) => t.channel === "sms")!.body;
+    const english = migration.match(/\(27, 'consent_confirmation', 'sms'[^\n]*\n\s+'([^']+)'\)/)![1];
+    const link = `https://mexuzsystem.com/f/prefs/${"x".repeat(64)}`;
+    for (const body of [sms, english]) {
+      const filled = body.replace("{שם העסק}", "א".repeat(120)).replace("{קישור לאישור}", link);
+      expect(filled.length, body).toBeLessThanOrEqual(300);
+      expect(filled).not.toMatch(/\{[^}]+\}/);
+    }
+    // the Hebrew drafts speak in the plural throughout
+    for (const t of DEFAULT_CONSENT_CONFIRMATION_TEMPLATES) expect(t.body).not.toMatch(/ביקשת[^ם]|סימנת[^ם]|ביקשת$/);
+  });
+
   it("every refusal code of the composer's branch reads in Hebrew on the timeline", () => {
     const refusal = migration.slice(migration.indexOf("function app.consent_confirmation_refusal"), migration.indexOf("revoke all on function app.consent_confirmation_refusal"));
     const codes = [...refusal.matchAll(/return '([a-z_]+)';/g)].map((m) => m[1]);

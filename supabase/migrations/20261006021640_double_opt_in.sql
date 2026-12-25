@@ -28,6 +28,8 @@
 -- * Caps (app.consent_confirmation_limits, a transaction may only lower them), judged under one advisory lock per business: one
 --   confirmation per address (its hash, so an SMS and a WhatsApp tick of one phone share it) per business day, three per address
 --   in 30 days, 200 per business a business day. The awaiting entry itself is already one per record, channel and day (020975).
+-- * An entry that ended 'no_key' is decided again when the consent backfill fills its hash (trigger
+--   consents_confirmation_requeue, after update of address_hash), under the same rule, the 30 days and the caps.
 -- * Expiry: an awaiting entry is confirmed only within app.consent_confirmation_days() (30) of the tick; the job carries
 --   event_at = tick + 30 days, so the queue cancels a message still waiting then.
 -- * THE LIFT RULE (app.consent_confirmation_ok; the composers, the page and the write all ask it):
@@ -191,10 +193,13 @@ as $$
 declare
   v_channel text;
   v_name text;
-  v_sms_body constant text := 'שלום {שם פרטי}, ביקשת לקבל עדכונים מ-{שם העסק}. לאישור: {קישור לאישור} אם לא ביקשת, אפשר להתעלם מההודעה.';
+  -- review: the SMS holds no first name and few fixed words, so a business name at its 120-character cap plus the link
+  -- (the site address and a 64-character token) stays under the 300-character service cap (the composer still refuses
+  -- too_long); an SMS or WhatsApp consent is never confirmed by email, which would not prove the phone
+  v_sms_body constant text := '{שם העסק}: ביקשתם לקבל מאיתנו עדכונים. לאישור: {קישור לאישור}';
   v_email_body constant text := 'שלום {שם פרטי},' || chr(10) || chr(10)
-    || 'סימנת בטופס של {שם העסק} שברצונך לקבל מאיתנו עדכונים ופרסומות. כדי לאשר, פתחו את הקישור וסמנו את האישור: {קישור לאישור}' || chr(10) || chr(10)
-    || 'אם לא ביקשת, אפשר להתעלם מההודעה: לא נשלח לך הודעות שיווקיות.' || chr(10) || chr(10) || '{שם העסק}';
+    || 'סימנתם בטופס של {שם העסק} שתרצו לקבל מאיתנו עדכונים ופרסומות. כדי לאשר, פתחו את הקישור וסמנו את האישור: {קישור לאישור}' || chr(10) || chr(10)
+    || 'אם לא ביקשתם, אפשר להתעלם מההודעה: לא נשלח אליכם הודעות שיווקיות.' || chr(10) || chr(10) || '{שם העסק}';
 begin
   if p_org is null then
     return;
@@ -349,9 +354,17 @@ declare
   v_row app.consent_confirmations;
   v_token text;
   v_hash text;
+  v_current text;
 begin
   select * into v_row from app.consent_confirmations r where r.organization_id = p_org and r.job_id = p_job;
   if v_row.id is null or v_row.outcome <> 'queued' then
+    return null;
+  end if;
+  -- review: the record's current address must still be the one ticked BEFORE anything is minted, so a failed comparison
+  -- never replaces the link's active token
+  v_current := app.consent_record_address(p_org, v_row.lead_id, v_row.contact_id, v_row.channel);
+  if v_current is null or v_row.address_hash is null
+     or app.consent_address_hash(p_org, app.consent_address_kind(v_row.channel), v_current, 1::smallint) is distinct from v_row.address_hash then
     return null;
   end if;
   begin
@@ -442,14 +455,20 @@ declare
   v_job uuid;
   v_limits record;
   v_service boolean;
+  v_prior app.consent_confirmations;
 begin
   select * into v_c from public.consents c where c.id = p_consent;
   if v_c.id is null or v_c.state <> 'awaiting_confirmation' or v_c.source <> 'form' or v_c.copied_from is not null then
     return null;
   end if;
   v_org := v_c.organization_id;
-  if exists (select 1 from app.consent_confirmations r where r.organization_id = v_org and r.consent_id = v_c.id) then
+  -- decided once; review: an entry that ended 'no_key' (written while consent_hash_key was missing) is decided again once
+  -- the backfill fills its hash (trigger consents_confirmation_requeue), under the same rule, 30 days and caps, keeping its id
+  select * into v_prior from app.consent_confirmations r where r.organization_id = v_org and r.consent_id = v_c.id for update;
+  if v_prior.id is not null and v_prior.outcome <> 'no_key' then
     return null;
+  elsif v_prior.id is not null then
+    v_id := v_prior.id;
   end if;
   v_zone := app.intake_zone((select o.timezone from public.organizations o where o.id = v_org));
   v_day := (now() at time zone v_zone)::date;
@@ -535,7 +554,11 @@ begin
                                          business_day, job_id, outcome)
   values (v_id, v_org, v_c.id, v_c.lead_id, v_c.contact_id, v_c.channel, case when v_job is not null then v_job_channel end,
           v_c.address_hash, v_day, v_job, v_outcome)
-  on conflict (organization_id, consent_id) do nothing;
+  on conflict (organization_id, consent_id) do update
+     set lead_id = excluded.lead_id, contact_id = excluded.contact_id, job_channel = excluded.job_channel,
+         address_hash = excluded.address_hash, business_day = excluded.business_day, job_id = excluded.job_id,
+         outcome = excluded.outcome, updated_at = now()
+   where app.consent_confirmations.outcome = 'no_key';
   return v_outcome;
 end;
 $$;
@@ -561,6 +584,13 @@ revoke all on function app.consents_confirmation_queue() from public, anon, auth
 
 create or replace trigger consents_confirmation_queue after insert on public.consents
   for each row when (new.state = 'awaiting_confirmation' and new.copied_from is null)
+  execute function app.consents_confirmation_queue();
+
+-- review: the backfill (app.consent_backfill_hashes, the only writer allowed to fill a missing hash, consents_guard) gives a
+-- waiting entry its hash: an entry that ended 'no_key' is decided again (the same function, so the same exception block)
+create or replace trigger consents_confirmation_requeue after update of address_hash on public.consents
+  for each row when (old.address_hash is null and new.address_hash is not null
+                     and new.state = 'awaiting_confirmation' and new.copied_from is null)
   execute function app.consents_confirmation_queue();
 
 -- HEB-07 (678) ב: no English template for an English customer: the owners are told once a day (021467's rule)
@@ -2685,7 +2715,7 @@ AS $function$
     (26, 'recurring_card_update', 'email', 'collection', 'עדכון כרטיס אחרי חיוב שנכשל (אימייל, אנגלית)', 'Update your payment method for {שם העסק}',
         'Hello {שם פרטי}, the charge of {סכום} for {שם העסק} did not go through on your saved card. Details: {טלפון העסק}. To update your payment method on the clearing provider''s secure page: {קישור לעדכון כרטיס}'),
     (27, 'consent_confirmation', 'sms', 'requested_document', 'אישור הרשמה לדיוור (SMS, אנגלית)', null::text,
-        'Hello {שם פרטי}, you asked to get updates from {שם העסק}. To confirm: {קישור לאישור} If you did not ask, you can ignore this message.'),
+        '{שם העסק}: you asked to get updates from us. To confirm: {קישור לאישור}'),
     (28, 'consent_confirmation', 'email', 'requested_document', 'אישור הרשמה לדיוור (אימייל, אנגלית)', 'Confirm getting updates from {שם העסק}',
         'Hello {שם פרטי},' || chr(10) || chr(10) || 'You ticked a box on a form of {שם העסק} to get updates and offers from us. To confirm, open the link and tick the confirmation: {קישור לאישור}' || chr(10) || chr(10)
           || 'If you did not ask, you can ignore this message: we will not send you marketing messages.' || chr(10) || chr(10) || '{שם העסק}')

@@ -349,9 +349,10 @@ export const DEFAULT_RECURRING_CARD_UPDATE_TEMPLATES: ReadonlyArray<{
 // this mark and is filled only by the composer.
 export const CONSENT_CONFIRMATION_WORDING_VERSION = "confirm-draft-1";
 
-const CONSENT_CONFIRMATION_SMS_BODY = "שלום {שם פרטי}, ביקשת לקבל עדכונים מ-{שם העסק}. לאישור: {קישור לאישור} אם לא ביקשת, אפשר להתעלם מההודעה.";
+// review: no first name and few fixed words, so a 120-character business name plus the link stays under the 300 cap
+const CONSENT_CONFIRMATION_SMS_BODY = "{שם העסק}: ביקשתם לקבל מאיתנו עדכונים. לאישור: {קישור לאישור}";
 const CONSENT_CONFIRMATION_EMAIL_BODY =
-  "שלום {שם פרטי},\n\nסימנת בטופס של {שם העסק} שברצונך לקבל מאיתנו עדכונים ופרסומות. כדי לאשר, פתחו את הקישור וסמנו את האישור: {קישור לאישור}\n\nאם לא ביקשת, אפשר להתעלם מההודעה: לא נשלח לך הודעות שיווקיות.\n\n{שם העסק}";
+  "שלום {שם פרטי},\n\nסימנתם בטופס של {שם העסק} שתרצו לקבל מאיתנו עדכונים ופרסומות. כדי לאשר, פתחו את הקישור וסמנו את האישור: {קישור לאישור}\n\nאם לא ביקשתם, אפשר להתעלם מההודעה: לא נשלח אליכם הודעות שיווקיות.\n\n{שם העסק}";
 
 export const DEFAULT_CONSENT_CONFIRMATION_TEMPLATES: ReadonlyArray<{
   name: string;

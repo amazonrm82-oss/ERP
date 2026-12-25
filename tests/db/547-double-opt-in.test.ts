@@ -296,6 +296,147 @@ describe("double opt-in of an awaiting consent (CAP-07)", () => {
     expect(await suppressed(org, "whatsapp", "+972521234568")).toBe(false);
   });
 
+  it("a real public-form tick on a locked address queues the confirmation; a failure inside the queue never fails the intake", async () => {
+    const form = await asUser(owner.id, async (q) =>
+      (
+        await one<{ token: string }>(
+          q,
+          "insert into public.forms (organization_id, name, owner_id, marketing_consent_channels) values ($1, 'טופס דיוור', $2, '{email,sms}') returning token",
+          [org, owner.id],
+        )
+      ).token,
+    );
+    const submit = (q: Query, payload: Record<string, unknown>) =>
+      one<{ r: Record<string, unknown> }>(q, "select public.intake_submit($1, 'form', $2, null, null, false) as r", [form, JSON.stringify(payload)]);
+    const id = await lead({ email: "tick@example.test", phone: "0527770001" });
+    await optOut(org, id, "email");
+    const r = (await asService((q) => submit(q, { full_name: "דנה", phone: "052-7770001", email: "tick@example.test", marketing_consent: ["email"] }))).r;
+    // a repeat inquiry of the existing lead (matched by its phone and email)
+    expect(["accepted", "duplicate"]).toContain(r.status);
+    const consent = await asAdmin(async (q) =>
+      (await one<{ id: string }>(q, "select id from public.consents where lead_id = $1 and state = 'awaiting_confirmation' and channel = 'email'", [id])).id,
+    );
+    expect(await decision(consent)).toMatchObject({ outcome: "queued", job_channel: "email" });
+
+    // the queue function missing (any failure inside it): the intake still answers and keeps the awaiting entry, nothing decided
+    const other = await lead({ email: "tick2@example.test", phone: "0527770002" });
+    await optOut(org, other, "email");
+    const seen = await asAdmin(async (q) => {
+      await q("alter function app.consent_confirmation_queue(uuid) rename to consent_confirmation_queue_hidden");
+      const answer = (await submit(q, { full_name: "דנה", phone: "052-7770002", email: "tick2@example.test", marketing_consent: ["email"] })).r;
+      const awaitingRows = await count(q, "select 1 from public.consents where lead_id = $1 and state = 'awaiting_confirmation'", [other]);
+      const decided = await count(q, "select 1 from app.consent_confirmations c join public.consents x on x.id = c.consent_id where x.lead_id = $1", [other]);
+      // roll the rename (and the rest) back
+      throw Object.assign(new Error("rollback"), { seen: { status: answer.status, awaitingRows, decided } });
+    }).catch((e: { seen?: unknown }) => e.seen);
+    expect(seen).toMatchObject({ awaitingRows: 1, decided: 0 });
+    expect(["accepted", "duplicate"]).toContain((seen as { status: string }).status);
+  });
+
+  it("never confirmed: an owner's entry on 'all', an SMS or WhatsApp 'הסר' reply, an entry waiting for its hash", async () => {
+    const all = await lead({ email: "all@example.test" });
+    await asUser(owner.id, (q) => q("select public.consent_blocklist_add($1, 'all', array['all@example.test'], 'person_request')", [org]));
+    expect((await decision(await awaiting(org, all, "email"))).outcome).toBe("not_liftable");
+
+    for (const [n2, channel, reason] of [["0527770011", "sms", "sms_reply"], ["0527770012", "whatsapp", "whatsapp_reply"]] as const) {
+      const id = await lead({ phone: n2 });
+      await asAdmin((q) =>
+        q(
+          "insert into public.consent_blocklist (organization_id, kind, channel, address_hash, reason) values ($1, 'phone', $2, app.consent_address_hash($1, 'phone', $3, 1::smallint), $4)",
+          [org, channel, `+972${n2.slice(1)}`, reason],
+        ),
+      );
+      expect((await decision(await awaiting(org, id, channel))).outcome, reason).toBe("not_liftable");
+    }
+
+    const pending = await lead({ email: "pending@example.test" });
+    await optOut(org, pending, "email");
+    await asAdmin((q) => q("insert into public.consent_blocklist (organization_id, kind, channel, address_hash, reason) values ($1, 'email', 'email', null, 'other')", [org]));
+    try {
+      expect((await decision(await awaiting(org, pending, "email"))).outcome).toBe("not_liftable");
+    } finally {
+      await asAdmin((q) => q("update public.consent_blocklist set removed_at = now(), removed_reason = 'other' where organization_id = $1 and address_hash is null and removed_at is null", [org]));
+    }
+  });
+
+  it("a newer token of the link, another channel's token or another record's never confirms; a changed address mints nothing", async () => {
+    const id = await lead({ email: "newer@example.test", phone: "0527770021" });
+    await optOut(org, id, "email");
+    const consent = await awaiting(org, id, "email");
+    const row = await decision(consent);
+    const token = tokenOf((await composeEmail(row.job_id!)).text as string);
+    expect((await read(token)).confirm).toBe(true);
+    // a staff link replaces the active token: the confirmation token only unsubscribes now
+    const staff = await asUser(owner.id, async (q) => (await one<{ t: string }>(q, "select public.consent_preference_link_create($1, 'lead', $2, 'email') as t", [org, id])).t);
+    expect(await read(token)).toMatchObject({ full: false, confirm: false });
+    expect(await turnOn(token, "email")).toBe("refused");
+    expect((await read(staff)).confirm).toBe(false);
+    expect(await turnOn(staff, "email")).toBe("refused");
+    // another channel's token of the same record, and another record's token
+    const sms = await asUser(owner.id, async (q) => (await one<{ t: string }>(q, "select public.consent_preference_link_create($1, 'lead', $2, 'sms') as t", [org, id])).t);
+    expect((await read(sms)).confirm).toBe(false);
+    const stranger = await lead({ email: "stranger@example.test" });
+    await optOut(org, stranger, "email");
+    const theirs = await asUser(owner.id, async (q) => (await one<{ t: string }>(q, "select public.consent_preference_link_create($1, 'lead', $2, 'email') as t", [org, stranger])).t);
+    expect(await turnOn(theirs, "email")).toBe("refused");
+    expect(await suppressed(org, "email", "newer@example.test")).toBe(true);
+
+    // a marketing message's link replaces the active token too
+    const second = await lead({ email: "market@example.test" });
+    await optOut(org, second, "email");
+    const c2 = await awaiting(org, second, "email");
+    const r2 = await decision(c2);
+    const t2 = tokenOf((await composeEmail(r2.job_id!)).text as string);
+    const job = await asAdmin(async (q) =>
+      one<{ id: string; lease_id: string }>(
+        q,
+        `insert into app.jobs (organization_id, kind, payload, status, lease_id, locked_until)
+         values ($1, 'message.send', $2, 'running', gen_random_uuid(), now() + interval '1 minute') returning id, lease_id`,
+        [org, JSON.stringify({ channel: "email", lead_id: second, message_type: "marketing" })],
+      ),
+    );
+    await asService((q) => q("select public.consent_preference_link_for_job($1, $2)", [job.id, job.lease_id]));
+    await asAdmin((q) => q("update app.jobs set status = 'done', lease_id = null, locked_until = null where id = $1", [job.id]));
+    expect(await turnOn(t2, "email")).toBe("refused");
+
+    // the address changed after queueing: the link is not minted and the link's active token stays
+    const third = await lead({ email: "moved@example.test" });
+    await optOut(org, third, "email");
+    const r3 = await decision(await awaiting(org, third, "email"));
+    const kept = await asUser(owner.id, async (q) => (await one<{ t: string }>(q, "select public.consent_preference_link_create($1, 'lead', $2, 'email') as t", [org, third])).t);
+    await asUser(owner.id, (q) => q("update public.leads set email = 'elsewhere@example.test' where id = $1", [third]));
+    await asUser(owner.id, (q) => q("update public.leads set email = 'moved@example.test' where id = $1", [third]));
+    await asUser(owner.id, (q) => q("update public.leads set email = 'elsewhere@example.test' where id = $1", [third]));
+    const issued = await asAdmin(async (q) => (await one<{ t: string | null }>(q, "select app.consent_confirmation_link_issue($1, $2) as t", [org, r3.job_id])).t);
+    expect(issued).toBeNull();
+    const active = await asAdmin(async (q) =>
+      (await one<{ same: boolean }>(q, "select l.token_hash = encode(sha256(convert_to($2, 'UTF8')), 'hex') as same from app.consent_preference_links l where l.lead_id = $1 and l.channel = 'email'", [third, kept])).same,
+    );
+    expect(active).toBe(true);
+  });
+
+  it("an entry written without the key ends no_key and is decided again when the backfill fills its hash", async () => {
+    const id = await lead({ email: "nokey@example.test" });
+    await optOut(org, id, "email");
+    const seen = await asAdmin(async (q) => {
+      await q("update app.settings set value = '' where key = 'consent_hash_key'");
+      const consent = (
+        await one<{ id: string }>(
+          q,
+          `insert into public.consents (organization_id, lead_id, channel, state, source, method, wording, wording_version)
+           values ($1, $2, 'email', 'awaiting_confirmation', 'form', 'טופס: צור קשר', $3, 'form-draft-1') returning id`,
+          [org, id, WORDING],
+        )
+      ).id;
+      const first = (await one<{ o: string }>(q, "select outcome as o from app.consent_confirmations where consent_id = $1", [consent])).o;
+      await q("update app.settings set value = 'doi-key' where key = 'consent_hash_key'");
+      await q("select app.consent_backfill_hashes()");
+      const after = await one<{ o: string; job: boolean }>(q, "select outcome as o, job_id is not null as job from app.consent_confirmations where consent_id = $1", [consent]);
+      return { first, after };
+    });
+    expect(seen).toEqual({ first: "no_key", after: { o: "queued", job: true } });
+  });
+
   it("a copy of an awaiting entry (conversion, merge) and another business's entries decide nothing here", async () => {
     const id = await lead({ email: "copy@example.test" });
     await optOut(org, id, "email");
