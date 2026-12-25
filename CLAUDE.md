@@ -154,7 +154,7 @@ and build this CRM here instead. The old code is preserved on the branch
    definer restore of a rule (version restore, copy) skips the save trigger, and the run and the composer still judge it; the chain rule
    reads each earlier rule's trigger as it is now. The advisor's findings on the new helpers, if any, are expected.
    Owner answers (881) ב, (882) ב, (883) ב, (884) ב, (896) ב, (895) א, (897) א (25 December 2026; migrations 021644 and 021645
-   (validates the button constraint), applied and md5 checked APPLY_DATE; an independent review and three delta reviews; test 553;
+   (validates the button constraint), applied by the courier (021644 in five statement-boundary parts) and md5 checked (20 functions) 25 December 2026; an independent review and three delta reviews; test 553;
    test 479's pins): (881) a utility `send_whatsapp` step carries `message_type` requested_document (default) or `collection`, saved
    only by `app.can_record_payments` with the keys collection, documents and payments (hints `automation:whatsapp_collection`,
    `feature:*`), judged again at run time (a button press: the presser) and by the composer. (896) a collection step is sent only while
