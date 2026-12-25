@@ -5,6 +5,7 @@
 import type { TemplateLanguage } from "@/features/message-templates/customer-language";
 import { marketingEnvelope } from "@/features/message-templates/envelope";
 import { fillMessage, unfilledMergeFields, type MergeValues } from "@/features/message-templates/fields";
+import { previewValues } from "@/features/message-templates/values-english";
 import { envelopedFilledProblem } from "@/features/message-templates/service-rule";
 import type { MessageType } from "@/features/messaging/providers/types";
 import { CARD_SERVICE_TYPES, QUEUED_RESULT_WHERE, type CardTemplate, UNFILLED_FIELD_TEXT } from "@/features/record-email/logic";
@@ -55,7 +56,9 @@ export type SmsPreview = { body: string; unfilled: string[]; marketing: boolean;
  * line and the unsubscribe line; MSG-02, owner (88) and (92)), then the record's values; and whether it passes the channel's cap
  * after filling (app.message_filled_problem: service 300, marketing 600). A field the dialog has no value for stays as it is.
  */
-export function smsPreview(template: Pick<CardTemplate, "messageType" | "body">, values: MergeValues, customerLanguage: TemplateLanguage = "he"): SmsPreview {
+export function smsPreview(template: Pick<CardTemplate, "messageType" | "body" | "locale">, values: MergeValues, customerLanguage: TemplateLanguage = "he"): SmsPreview {
+  // HEB-07: an English template is filled with the values in English, as the composer does (app.message_values_english)
+  values = previewValues(values, template.locale);
   // HEB-07 (679) א, (684) ב: shown inside the envelope in the CUSTOMER's language, as it goes out (the composer's rule)
   const input = { channel: "sms" as const, messageType: template.messageType, subject: null, body: template.body, locale: customerLanguage };
   const body = fillMessage(marketingEnvelope(input).body, values);
