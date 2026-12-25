@@ -2975,7 +2975,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   redefinition of `intake_submit` keeps the `app.intake_form_id` line.
   The double opt-in is built (CAP-07, owner (3) א of 26 October 2026 and (886) א, (887) א, (888) ב, (889) ב of 25 December 2026;
   migrations 021642 and 021643 (validates `message_templates_notice_kind_check`, `message_templates_message_type_check`,
-  `message_templates_consent_confirm_mark`), applied and md5 checked APPLY_DATE; an independent review and three delta reviews; no new
+  `message_templates_consent_confirm_mark`), applied by the courier in six statement-boundary parts and md5 checked (25 functions) 25 December 2026; an independent review and three delta reviews; no new
   service-key function, public page or job kind). An ORIGINAL `awaiting_confirmation` consent (never a copy) fires
   `consents_confirmation_queue` (own exception block, 40P01/40001/55P03 re-raised), which queues one OPS-04 `message.send` of the new
   SERVICE type `consent_confirm` (`app.message_types`, `app.service_message_types` with `jobs_service_due_idx` reindexed,
@@ -3001,7 +3001,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `form`, `copied_from`, the entry's hash, wording, version and time, method 'אישור כפול: …'). An entry that ended `no_key` is decided
   again by the last step of `app.consent_backfill_hashes` (last redefined there), `app.consent_confirmation_requeue_no_key`: businesses in
   id order, a try-lock and a catch-all block each, never failing the backfill; the English-missing notice also fires on such an update.
-  Accepted: after the 30 days the confirmation token is an ordinary CNS-10 message token. Test 547. The advisor's findings on the two app
+  Accepted: after the 30 days the confirmation token is an ordinary CNS-10 message token. Test 547. The advisor's findings on `app.consent_confirmations` and `app.consent_confirmation_template_seeds`
   tables are expected. Tests 64 and 88 end with `_double_opt_in.sql`, `_double_opt_in_validate.sql`.
 - Consent in imports (CNS-05, migration 020950; privacy, every plan): a leads or contacts import may map one consent column per
   channel (email|sms|whatsapp; closed value lists in `src/features/imports/consent.ts`, anything else is reported, never guessed);
