@@ -167,7 +167,7 @@ and build this CRM here instead. The old code is preserved on the branch
    shows an isolated event's start and end; 51 people, 45 days), in the CAL-05 conflict warning and the calendar screen ("תפוס"); never
    in the CAL-07 feed. Pinned by md5 in test 540. The advisor's findings on `external_calendar_add`, `external_calendar_busy` and the two
    app tables are expected.
-   Since 021634 (owner (873) ב, (874) ב, (875) א, (876) ב, 24 December 2026; applied and md5 checked APPLY_DATE; an independent
+   Since 021634 (owner (873) ב, (874) ב, (875) א, (876) ב, 24 December 2026; applied by the courier and md5 checked (8 functions) 25 December 2026; an independent
    review and two delta reviews): `public.external_calendar_add` refuses a viewer (hint `external_calendar:viewer`; a support session and
    a non-member as before); a viewer's calendars are kept and may be removed but are not queued, refused by the claim (`viewer`) and do not
    count. A calendar counts only while its last good read is within `app.external_calendar_stale_days()` (7) (a never-read one from the day
