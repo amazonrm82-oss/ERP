@@ -5834,6 +5834,8 @@ export type Database = {
       // CAL-09: a weekly series made in one transaction (security invoker); { series_id, ids }
       // CAL-09: of the given meetings, the ids the caller could delete now (mirrors meetings_delete)
       meetings_removable: { Args: { p_org: string; p_ids: string[] }; Returns: string[] };
+      // AI-05 (021643): may the caller edit this lead, contact, company or deal now (the update policies' rule, invoker)
+      record_edit_allowed: { Args: { p_org: string; p_kind: string; p_id: string }; Returns: boolean };
       // CAL-13: a held meeting's draft order (the button) and what each meeting's card shows
       meeting_order_draft_create: { Args: { p_org: string; p_meeting: string }; Returns: Json };
       meeting_order_draft_states: { Args: { p_org: string; p_meetings: string[] }; Returns: Json };

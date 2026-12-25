@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { neutralize, recordDataBlock, type RecordFacts } from "@/features/ai/record-ai";
+import { botPreviewFrom, botPreviewLine, botPreviewMetadata } from "@/features/link-preview/bot-preview";
+import { businessPreview, PREVIEW_TEXTS, previewTexts } from "@/lib/link-preview";
 import { messageValuesEnglish, mergeValuesEnglish, previewValues } from "@/features/message-templates/values-english";
 import { emailPreview } from "@/features/record-email/logic";
 import { smsPreview } from "@/features/record-sms/logic";
@@ -130,7 +132,47 @@ describe("AI-05 judges the edit right on the server before a credit is taken", (
     expect(body.indexOf("logRecordView(")).toBeGreaterThan(refuse);
   });
 
-  it("the editable state is the record pages' server rule", () => {
-    expect(actions).toMatch(/return canEditRecordHint\(org, state\.ownerId\) \? state : null;/);
+  it("the editable state is the database's rule, fail closed (021643)", () => {
+    expect(actions).toMatch(/return \(await recordEditAllowed\(orgId, kind, recordId\)\) \? state : null;/);
+    expect(actions).not.toMatch(/canEditRecordHint/);
+    const helper = read("src/features/ai/edit-right-server.ts");
+    expect(helper).toMatch(/rpc\("record_edit_allowed", \{ p_org: orgId, p_kind: kind, p_id: recordId \}\)/);
+    expect(helper).toMatch(/return !error && data === true;/);
+    const notes = read("src/features/ai/call-notes-actions.ts");
+    expect(notes).not.toMatch(/canEditRecordHint/);
+  });
+});
+
+describe("HEB-07 link previews in the customer's language", () => {
+  const he = botPreviewFrom({ kind: "quote", business: "העסק", logo: null });
+  const en = botPreviewFrom({ kind: "quote", business: "העסק", logo: null, locale: "en" });
+
+  it("reads 'locale': 'en' only; anything else is Hebrew", () => {
+    expect(he).toEqual({ business: "העסק", logoPath: null, rep: null, locale: "he" });
+    expect(en).toEqual({ business: "העסק", logoPath: null, rep: null, locale: "en" });
+    expect(botPreviewFrom({ business: "העסק", locale: "fr" })).toMatchObject({ locale: "he" });
+  });
+
+  it("an English quote, order or meeting link is drawn in English; Hebrew stays exactly as before", () => {
+    const meta = botPreviewMetadata("quote", en);
+    expect(meta.title).toEqual({ absolute: "Quote from העסק" });
+    expect(meta.openGraph).toMatchObject({ locale: "en_US" });
+    expect(meta.referrer).toBe("no-referrer");
+    expect(botPreviewLine("order", botPreviewFrom({ business: "X", locale: "en" }))).toBe("Order confirmation from X");
+    expect(botPreviewLine("booking_manage", botPreviewFrom({ business: "X", locale: "en" }))).toBe("Your meeting with X");
+    const hebrew = botPreviewMetadata("quote", he);
+    expect(hebrew).toEqual(businessPreview({ ...PREVIEW_TEXTS.quote, business: "העסק", siteName: "העסק", logoUrl: null }, { referrer: "no-referrer" }));
+    expect(hebrew.openGraph).toMatchObject({ locale: "he_IL" });
+    // a kind whose page has no known customer stays Hebrew even if an answer says otherwise
+    expect(botPreviewLine("card", botPreviewFrom({ business: "X", locale: "en" }))).toBe("כרטיס ביקור של X");
+  });
+
+  it("the human pages' metadata follow the page's own language", () => {
+    expect(previewTexts("quote", "en").what).toBe("Quote");
+    expect(previewTexts("quote", "he")).toBe(PREVIEW_TEXTS.quote);
+    expect(previewTexts("manage", null)).toBe(PREVIEW_TEXTS.manage);
+    for (const path of ["src/app/f/quote/[token]/page.tsx", "src/app/f/order/[token]/page.tsx", "src/app/f/book/manage/[token]/page.tsx"]) {
+      expect(read(path), path).toMatch(/const locale = page\.locale === "en" \? "en" : "he";/);
+    }
   });
 });

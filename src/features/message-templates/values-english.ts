@@ -4,7 +4,7 @@ import type { MergeValues } from "./fields";
 // migration _customer_locale_templates.sql; the email and SMS composers call it for a template whose locale is 'en'). The
 // screens' previews use this mirror so an English template is shown as it goes out. Shared fixture
 // tests/unit/fixtures/message-values-english.json, read by tests/unit/message-values-english.test.ts and
-// tests/db/546-message-values-english.test.ts: change the two together.
+// tests/db/551-message-values-english.test.ts: change the two together.
 
 const WEEKDAYS = ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת"];
 const WEEKDAYS_EN = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];

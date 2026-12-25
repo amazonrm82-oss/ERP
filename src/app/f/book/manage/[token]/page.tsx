@@ -21,7 +21,7 @@ import { zoneTime } from "@/lib/format";
 import { BotPreviewPage } from "@/features/link-preview/components/bot-preview-page";
 import { botPreviewMetadata } from "@/features/link-preview/bot-preview";
 import { isPreviewBotRequest, loadBotPreview } from "@/features/link-preview/bot-request";
-import { businessPreview, genericPreview, PREVIEW_TEXTS } from "@/lib/link-preview";
+import { businessPreview, genericPreview, PREVIEW_TEXTS, previewTexts } from "@/lib/link-preview";
 import { guardPublicPage } from "@/lib/public-sender-server";
 
 type Props = {
@@ -42,9 +42,11 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   // own read (which counts a view) never runs for it
   if (await isPreviewBotRequest()) return botPreviewMetadata("booking_manage", await loadBotPreview("booking_manage", (await params).token));
   const page = await loadManage((await params).token, fromParam((await searchParams).from));
-  const t = PREVIEW_TEXTS.manage;
-  if (typeof page === "string") return genericPreview(t.what, t.description);
-  return businessPreview({ ...t, business: page.business, logoUrl: logoPublicUrl(page.brand.logoPath) });
+  if (typeof page === "string") return genericPreview(PREVIEW_TEXTS.manage.what, PREVIEW_TEXTS.manage.description);
+  // HEB-07 (backlog 17): in the language the page answers for its customer (English only for one who prefers it)
+  const locale = page.locale === "en" ? "en" : "he";
+  const t = previewTexts("manage", locale);
+  return businessPreview({ ...t, business: page.business, logoUrl: logoPublicUrl(page.brand.logoPath) }, { locale });
 }
 
 // HEB-07: the page's fixed words in the customer's language (?lang=he|en, else the meeting's contact or lead; Hebrew by default)

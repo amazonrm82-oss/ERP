@@ -23,7 +23,7 @@ import { clientIp } from "@/lib/keyed-ip-hash";
 import { BotPreviewPage } from "@/features/link-preview/components/bot-preview-page";
 import { botPreviewMetadata } from "@/features/link-preview/bot-preview";
 import { isPreviewBotRequest, loadBotPreview } from "@/features/link-preview/bot-request";
-import { businessPreview, genericPreview, PREVIEW_TEXTS } from "@/lib/link-preview";
+import { businessPreview, genericPreview, PREVIEW_TEXTS, previewTexts } from "@/lib/link-preview";
 import { guardPublicPage } from "@/lib/public-sender-server";
 
 type Props = { params: Promise<{ token: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> };
@@ -44,10 +44,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   // own read (which counts a view) never runs for it
   if (await isPreviewBotRequest()) return botPreviewMetadata("order", await loadBotPreview("order", (await params).token));
   const page = await loadOrder((await params).token);
-  const t = PREVIEW_TEXTS.order;
-  if (typeof page === "string") return { ...genericPreview(t.what, t.description), referrer: "no-referrer" };
+  if (typeof page === "string") return { ...genericPreview(PREVIEW_TEXTS.order.what, PREVIEW_TEXTS.order.description), referrer: "no-referrer" };
+  // HEB-07 (backlog 17): in the language the page answers for its customer (English only for one who prefers it)
+  const locale = page.locale === "en" ? "en" : "he";
+  const t = previewTexts("order", locale);
   const business = "statusPage" in page ? page.business : page.business.name;
-  return businessPreview({ ...t, business, logoUrl: logoPublicUrl(page.logoPath) }, { referrer: "no-referrer" });
+  return businessPreview({ ...t, business, logoUrl: logoPublicUrl(page.logoPath) }, { referrer: "no-referrer", locale });
 }
 
 // HEB-07: the page's fixed words in the customer's language (?lang=he|en, else the order's customer; Hebrew by default)

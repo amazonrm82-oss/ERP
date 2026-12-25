@@ -13,7 +13,7 @@ import { zonedIso } from "@/lib/format";
 import { paths } from "@/lib/paths";
 import { recordPage } from "@/lib/record-types";
 import { logRecordView } from "@/features/record-views/log-server";
-import { canEditRecordHint, getOrgContextAllowClosed } from "@/features/shell/queries";
+import { recordEditAllowed } from "./edit-right-server";
 import { getCalendarSettings } from "@/features/calendar-days/queries";
 import type { CalendarSettings } from "@/features/calendar-days/holidays";
 import { serverLog } from "@/lib/log-server";
@@ -96,10 +96,9 @@ export async function analyzeCallNotesAction(
   if (!context.ok) return context;
   const read = await readCallNotesState(orgId, kind, recordId);
   if (!read) return fail(NOT_FOUND);
-  // review L1: the field part is decided here, never by the browser: for someone AI-05's panel is offered to
-  // (canEditRecordHint, the record pages' rule; deals too since owner (737) ב); the apply path's update is judged by RLS again
-  const org = await getOrgContextAllowClosed(orgId);
-  const withFields = canEditRecordHint(org, read.ownerId);
+  // review L1: the field part is decided here, never by the browser: only for someone the database says may edit the record
+  // now (public.record_edit_allowed, as AI-05; deals too since owner (737) ב); the apply path's update is judged by RLS again
+  const withFields = await recordEditAllowed(orgId, kind, recordId);
   const state = withFields ? read : { fields: [], current: {}, stages: [], computedKeys: [] };
   // PRV-05: the record was read for this person; noted like a view of its page (sensitive mode only)
   await logRecordView(orgId, kind, recordId);

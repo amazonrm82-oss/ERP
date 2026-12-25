@@ -570,6 +570,12 @@ describe("link previews for preview bots (WAB-05)", () => {
     // BIZ-01 (021237): kind 'page'; its not-found rule is app.business_page_open, shared with link_preview_public (test 348)
     // review fix (12 November 2026): the page-wide view cap removed; the not-found branch is unchanged (rechecked)
     "public.business_page_public(text,text)": "717977c68a40bc4b0640cc93069cd53d",
+    // the preview function itself (backlog 17, _heb_ai_completions.sql): 021444's body plus only the lines marked 021643,
+    // which add 'locale': 'en' to a found quote, order or meeting-link answer whose customer prefers English
+    // (app.customer_locale_kept, as quote_public / order_public / booking_manage_public answer it); every not-found and
+    // rate-limited branch and every Hebrew answer is unchanged (rechecked 25 December 2026 against the matrix above;
+    // test 552 compares the English answer with the Hebrew one)
+    "public.link_preview_public(text,text,text)": "2009ec78431fb72ffd5d96b25887a17b",
   };
 
   // LEGAL-2 (4), owner 12 November 2026: the hosted form and the booking page also answer `notice`, the business's display

@@ -1404,6 +1404,8 @@ describe("setup checklist and sample data (USR-04)", () => {
       // PRM-03 follow-ups redefine app.sample_untouched() of _invoice_requests_work_closed.sql, app.email_compose_core() of
       // _email_brand.sql and app.notify_followers_of_entry() of _ai_summary_note_rules.sql last
       "_custom_role_narrowing.sql",
+      // backlog 17 redefines public.link_preview_public() of _team_page_no_reps.sql last (the customer's language)
+      "_heb_ai_completions.sql",
     ].map((suffix) => {
       const file = readdirSync(dir).find((f) => f.endsWith(suffix));
       expect(file, suffix).toBeDefined();

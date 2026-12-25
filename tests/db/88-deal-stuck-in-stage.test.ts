@@ -599,6 +599,8 @@ const RERUN = [
   migrationFile("_storage_addons_validate.sql"),
   // PRM-03 follow-ups: app.sample_untouched, app.email_compose_core and app.notify_followers_of_entry last
   migrationFile("_custom_role_narrowing.sql"),
+  // backlog 17: public.link_preview_public last (the customer's language)
+  migrationFile("_heb_ai_completions.sql"),
 ];
 
 // Owner's decision, 13 October 2026 (DEAL-01, MNY-01, MNY-05): a deal is stuck by time in its

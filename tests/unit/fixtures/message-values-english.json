@@ -1,5 +1,5 @@
 {
-  "note": "HEB-07: app.message_values_english = messageValuesEnglish(). Read by tests/unit/message-values-english.test.ts and tests/db/546-message-values-english.test.ts.",
+  "note": "HEB-07: app.message_values_english = messageValuesEnglish(). Read by tests/unit/message-values-english.test.ts and tests/db/551-message-values-english.test.ts.",
   "cases": [
     {
       "in": { "תאריך": "יום ראשון, 15 בנובמבר", "תוקף": "3 במרץ 2027", "מועד תשלום": "בקרוב", "כניסות": "נשארו 4 כניסות", "מסמך": "חשבונית מס/קבלה 1203", "שם פרטי": "דנה", "סכום": "1,200 ₪" },
