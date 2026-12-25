@@ -111,7 +111,7 @@ and build this CRM here instead. The old code is preserved on the branch
    for leads that arrived during a failure; a fake provider until the owner sets keys in Vercel; database tests and an independent review
    before merge; its own "In use" line per provider once built. Plan key: the existing `meta_leads` (lead's choice); the settings screen is
    renamed "לידים מפלטפורמות פרסום".
-   Owner, 23 December 2026, answers (821) א, (823) ב, (825) א (823 and 825 built, see "In use (USR-02 …)" and "In use (GAP-07 …)"; 821 approved, not built yet; each needs its own "In use" line once built,
+   Owner, 23 December 2026, answers (821) א, (823) ב, (825) א (all three built, see "In use (USR-02 …)", "In use (GAP-07 …)" and "In use ((821) א …)"; each needs its own "In use" line once built,
    database tests and an independent review): automatic WhatsApp through the existing composer (`public.whatsapp_job_compose`) for an
    automation step, meeting confirmation and reminders, and collection reminders, only through Cloud templates Meta approved, charged to
    the wallet, under the SMS sender's conditions (consent/service rule, sending hours, HEB-09, re-checked at send time); one OPS-04 job kind
@@ -119,6 +119,40 @@ and build this CRM here instead. The old code is preserved on the branch
    session) and one for reading external ICS calendars (up to 3 per person, every 30 minutes, 365 days ahead, busy time only, the event name
    shown only to the calendar's owner, the URL encrypted per INT-02, https public addresses only by API-04's address rule, no redirects,
    size and time limits, never written back), both under answer (55)'s conditions.
+   In use ((821) א automatic WhatsApp, owner 23 December 2026; migrations 021637 and 021638 (validates
+   `whatsapp_cloud_templates_automatic_kind`, `whatsapp_sends_automatic_shape`), applied by the courier (021637 in five statement-boundary parts) and md5 checked (26 functions) 25 December 2026; an independent review
+   and two delta reviews; owner questions 881-884 built as (א)): no new service-key function. The worker's `public.whatsapp_job_compose`
+   (021525's body plus three branches; test 479's pin) judges three new automatic send rows (`app.whatsapp_sends.automatic` meeting |
+   collection | automation, no sender) as their own senders (meeting: the SMS composer's CAL-12 rule; collection: the stage row and
+   `app.collection_customer_refusal`; automation: the rule still exists, `automation_gone`, its own service rule, `service_only`, and
+   the payload type matching the category), fills the values again, then the template path and the WA-06 charge as for a person.
+   `whatsapp_cloud_templates.automatic_kind` (meeting_confirm|meeting_moved|meeting_day|meeting_hour|collection_reminder; owners/admins,
+   column grant; a utility template with exactly 3 variables, never with `punch_card_kind`, hint `whatsapp_template:automatic`; one per
+   business, kind and language; `app.whatsapp_cloud_templates_guard` last redefined there, test 479's pin). CAL-12
+   (`app.meeting_customer_queue`, 021196's body, through `app.meeting_customer_choice`) and COL-07 (`app.collection_customer_message`,
+   021467's body) choose WhatsApp only for a customer who prefers it while `app.whatsapp_automatic_template` finds an approved marked
+   template and `app.whatsapp_automatic_ready` holds (a worker asked for the channel, `whatsapp_inbox`, a verified number, a loaded
+   wallet with room); else SMS and email unchanged. Variables: meetings first name, date, time; collection first name, document, amount
+   owed (`app.whatsapp_meeting_values` / `_collection_values`). HEB-07 (685) ב: `app.whatsapp_english_gap` keeps an English customer who
+   prefers WhatsApp and whose number is not service-blocked there from getting SMS or email while only a non-English template of the kind
+   is marked (outcome no_template); `app.whatsapp_english_missing` (built like `app.english_template_missing`: its dedupe table, a
+   try-lock of its own, reason `english_missing:whatsapp_<kind>`, entity `whatsapp_cloud_templates` so the bell opens the WhatsApp page)
+   tells owners/admins once a business, kind and day, from `app.meeting_customer_messages_english` and
+   `app.collection_reminders_sent_english` (021467's bodies plus one branch; last redefined there). Automation step `send_whatsapp
+   {template_id}` (lead, contact, deal; `app.automation_send_whatsapp`, `app.run_automation_actions` 021520's body plus one branch): an
+   approved utility or marketing Cloud template with at most 3 variables (first name, business name, record owner;
+   `app.whatsapp_automation_values`), never a system template; one per rule, record and business day; a closed channel fails the step;
+   message_type `requested_document` (utility) or `marketing`; save trigger `automations_whatsapp_step` (hints `feature:whatsapp_inbox`,
+   `automation:whatsapp_template`, `automation:whatsapp_service`). One cap of 60 WhatsApp sends a person an hour across businesses,
+   card sends and button-pressed steps together (`app.whatsapp_sent_last_hour`, read by `app.whatsapp_send_enqueue`, 021498's body
+   but the count line, test 479's pin, and by the step). Backlog 19: `app.automation_service_only_reason` / `_warning`: a payment-link or
+   recurring-charge rule, or any rule its AUT-12 chain started (`app.automation_chain`, same business), sends service templates only;
+   read by `app.automation_send_sms`, `app.automation_send_email` (021614's bodies), the WhatsApp step, and at send time by the composer
+   for the rule's own trigger. `app.job_payload_ok` (021630's body; pins in tests 381, 387, 397) allows `collection_document_id` and
+   `automation_id` on whatsapp. Test 544. Tests 64 and 88 end with `_whatsapp_automatic.sql`, `_whatsapp_automatic_validate.sql`.
+   Accepted (review): a meeting WhatsApp that waits on an empty loaded wallet is cancelled at its event_at with no SMS fallback; a
+   definer restore of a rule (version restore, copy) skips the save trigger, and the run and the composer still judge it; the chain rule
+   reads each earlier rule's trigger as it is now. The advisor's findings on the new helpers, if any, are expected.
    Owner, 23 December 2026, answers (828) ב, (829) ב (built, see "In use (CHN-03 …)"; each needs its own "In use" line once built, database
    tests and an independent review): CHN-03's accountant downloads a document's attached file through a one-minute signed link our server
    makes, after one `security definer` function granted to `service_role` only checks the live accountant grant (aal2) and answers only that
@@ -997,7 +1031,7 @@ and build this CRM here instead. The old code is preserved on the branch
    still live and the person still an active member who reads it, a plain address; answers `{to, business_name, record_kind,
    record_id, record_name, subject, text, sender_verified}` or `{refused}`) and sends the fixed DRAFT text `forward-draft-1` (`src/features/inbound-email/forward-email.ts`; from the
    business name `<RESEND_FROM>`; since 021559 `forward-draft-2`, below). `app.job_kinds` was last redefined in 021548
-   (pins in tests 284, 381, 387, 397); test 497. Follow-ups: drops are not logged to `app.platform_log` (RVW-226, backlog); the two forward tables are purged by the pasted 021576; since 021593 forwards can be switched off (owner (817), below); since 021591 (RVW-219 ב; applied by the courier and md5 checked 22 December 2026) in sensitive mode
+   (pins in tests 284, 381, 387, 397); test 497. Since 021640 (RVW-226; applied and md5 checked APPLY_DATE) the forward drop counters (`app.email_reply_forward_days`, `logged_at` server only) are flushed nightly by `app.flush_email_reply_forward_drops` (definer, no grants; days that have ended, 5,000 a run, each business and day in its own block) to `app.platform_log` as `email_reply.forward_dropped` (counts only), from `app.run_email_inbound_nightly` (last redefined in 021640); the two forward tables are purged by the pasted 021576; since 021593 forwards can be switched off (owner (817), below); since 021591 (RVW-219 ב; applied by the courier and md5 checked 22 December 2026) in sensitive mode
    a successful forward compose writes one `record_views` row of kind `email_forward` as the recipient. The
    advisor's findings on `app.email_reply_forwards` and `app.email_reply_forward_days` are expected.
    In use (inbound email attachments, owner (784) א; migrations 021557 and 021558 (validates the two `email_messages` checks), applied by
@@ -2498,8 +2532,12 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   duplicate checks) match on all of them. Since 0109 `app.merge_move_links()` moves the duplicate's further
   phones and emails (`app.merge_contact_channels_move`) and adds its valid primary ones as further ones, skipping values
   the kept contact has; a merge may exceed 10; `activities_merge_contact_channels` is a no-op. `merge_move_links()` holds no
-  DELETE since 0109 (clashing deal_contacts and followers stay on the duplicate and cascade). A pick of the duplicate's
-  primary still loses the kept contact's old one (follow-up: `merge_records()` must pass the pre-pick row).
+  DELETE since 0109 (clashing deal_contacts and followers stay on the duplicate and cascade). Since 021639 (backlog 15; applied and md5 checked APPLY_DATE;
+  an independent review) a pick of the duplicate's primary phone or email keeps the kept contact's old value as a further one:
+  `public.merge_records` (021443's body plus one call; last redefined there) hands the pre-pick row to `app.merge_keep_old_primary`
+  (definer, no grants; old type as label, a value already held skipped, insert only, audited as `extra_phone` / `extra_email`) before
+  `app.merge_move_links`. Leads have no further channels, so a lead merge still replaces the kept lead's value (owner question 885).
+  Tests 64 and 88 end with `_merge_keep_old_primary.sql`; test 549.
 - WhatsApp templates (WA-01, migration 0110): `public.whatsapp_templates` is a managed list (members read; owners/admins of
   a writable org write; 50 per org, hint `whatsapp_templates:max`; `kind = 'meeting_reminder'` is server-only, set by the
   seed). Defaults come from `app.seed_whatsapp_templates()`, run by the after insert trigger
@@ -4206,7 +4244,7 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   `app.sms_compose_core` (test 367 / 352 pins changed, reviewed) differ only for an English template: values in English
   (`app.message_values_english`) and the marketing envelope `app.marketing_prefix_en` ("פרסומת | Advertisement: ", never doubled; the
   word פרסומת is always kept, owner question 668; = `marketingEnvelope()` locale 'en', fixture `marketing-envelope.json`). The language
-  is judged when the message is queued (accepted). Since 021585 (RVW-190; an independent review; applied by the courier and md5 checked 21 December 2026) `app.seed_english_notice_templates` (last redefined there) seeds as the server: it sets the JWT claims aside around its inserts, so the audit entry names no person. Follow-ups: English link previews (English PDFs built, (681) ב), card previews by locale, a TS mirror of `message_values_english`. The advisor's finding on `app.english_template_seeds` is
+  is judged when the message is queued (accepted). Since 021585 (RVW-190; an independent review; applied by the courier and md5 checked 21 December 2026) `app.seed_english_notice_templates` (last redefined there) seeds as the server: it sets the JWT claims aside around its inserts, so the audit entry names no person. Since 021641 (backlog 17; applied and md5 checked APPLY_DATE; an independent review) `public.link_preview_public` (last redefined there; test 253's pin) answers `'locale': 'en'` for a quote, order or meeting-link preview whose customer prefers English (`app.customer_locale_kept`, as the page functions), and bot previews and those three pages' metadata use `PREVIEW_TEXTS_EN` (DRAFT) and `en_US`; the TS mirror of `app.message_values_english` is `messageValuesEnglish()` (`src/features/message-templates/values-english.ts`, shared fixture `message-values-english.json`, db test 551), and the settings page and card previews fill an English template with it (`previewValues`). Tests 64 and 88 end with `_heb_ai_completions.sql`. The advisor's finding on `app.english_template_seeds` is
   expected.
   Owner answers 672-679 and 685-688 (10 December 2026; migrations 021466-021468, applied by the lead in statement-boundary parts and
   md5 checked (37 functions) 10 December 2026; an independent review and delta reviews). (675) ב: each link table (quote, order,
@@ -4279,7 +4317,12 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   AI-05 (`extract_fields`): proposed values for built-in fields and active plain custom fields, checked with zod and the forms' rules,
   applied only for what the person ticks, through the ordinary update ($merge); the panel shows only to someone who may edit the
   record. AI-06 (706 ג): no dictation of ours, only a hint beside the note box on touch screens about the keyboard microphone. Each AI
-  action logs a `record_view_log` read (sensitive mode). Tests 64 and 88 end with `_ai_summary_note_rules.sql`.
+  action logs a `record_view_log` read (sensitive mode). Since 021641 the extraction, its apply and AIX-07's field part ask
+  `public.record_edit_allowed(org, kind, id)` (invoker; the update policies' rule: `app.can_edit_record` or a live REC-12 edit share, and
+  `app.my_record_edit_ok`, a writable business, a binned record refused; keep in step with those policies; test 552) through
+  `src/features/ai/edit-right-server.ts` before a credit is taken; `canEditRecordHint` only shows the panel. `neutralize` also drops
+  invisible characters that are not Cf (U+034F, Hangul fillers, U+17B4/5, U+180B-180F, variation selectors), C1 controls, U+2028/9 and
+  combining marks with no letter or digit under them. Tests 64 and 88 end with `_ai_summary_note_rules.sql`.
 - AI automation drafts and evaluation (AIX-04, AIX-06; no migration; an independent review): on `/settings/automations/new` a person who
   may manage automations types one sentence; `draftAutomationFromSentenceAction` (`src/features/automations/ai-draft*.ts`) runs
   `automation_draft` through `runAiAction` with the business's lists as short refs (never ids) in a neutralized `<business_lists>` block,
@@ -5457,9 +5500,16 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   answers `branch {name, address, working_hours}` only while the key holds and the branch is active (test 253's pin and test 125's list).
   `app.plan_key_defaults` and `public.plans_public` (test 344's pin), `app.card_layout_builtin_keys`, `public.accounting_document_record`,
   `app.lead_rule_match`, `app.lead_routing_context` and `app.lead_routing_rules_check` were last redefined there. Since 021587 (RVW-154 א; applied by the courier and md5 checked 22 December 2026) a lead's branch is a merge pick (`app.merge_columns`, `app.merge_pick_check` last
-  redefined there: key `branches` and an active branch). Follow-ups:
-  deleting a branch with many records sets them null in one statement (audit and outbox burst); a booking writes the branch in an extra
-  audited update.
+  redefined there: key `branches` and an active branch). Since 021640 (RVW-154 א, owner
+  (893) א; applied and md5 checked APPLY_DATE; an independent review) a branch holding more than `app.branch_delete_records_max()` (500)
+  leads, deals, meetings, documents, forms or booking pages (binned included) is not removed (trigger `branches_records_bound`, definer,
+  after `branches_in_rule`; hint `branch:many_records`, DETAIL the count found, at most 501); the app says to switch it off; the business's
+  own deletion passes. `report_funnel`, `report_rep_performance` and `report_cycle_length` take `p_branch` too (021640; old signatures
+  retired as `*_021640_retired`; the reps report's goal tables say they count every branch); the other reports by demand (owner (894) א).
+  A report whose older defining migration a test re-runs (directly or through `rerunClosure`) cannot get the retire-and-replace signature
+  change: the re-run brings the old signature back and the retire step meets its own retired copy in schema app (`report_meetings`
+  through test 102). Test 550. Tests 64 and 88 end with `_branches_forward_drops.sql`. Follow-up: a booking writes the branch in an
+  extra audited update.
 - Team hierarchy (PRM-05, migration 021409, applied and md5 checked 30 November 2026; an independent review and fixes): owners/admins set
   `teams.parent_team_id` on the teams screens (`src/features/settings/team-tree.ts`, `setTeamParentAction`); the list shows the tree and pickers
   label sub-teams. Constraint trigger `teams_parent_tree` (`app.teams_parent_tree`, definer, every writer, advisory lock per business, outsider

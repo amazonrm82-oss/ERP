@@ -162,7 +162,7 @@ describe("AIX-07 conversation summary", () => {
   });
   it("review fixes: fields decided on the server, the private box by (711) ב, task titles cleaned on the server", () => {
     const actions = readFileSync(join(process.cwd(), "src/features/ai/call-notes-actions.ts"), "utf8");
-    // owner (737) ב: deals get fields too, for whoever the database says may edit them (021643, public.record_edit_allowed)
+    // owner (737) ב: deals get fields too, for whoever the database says may edit them (021641, public.record_edit_allowed)
     expect(actions).toMatch(/withFields = await recordEditAllowed\(orgId, kind, recordId\)/);
     expect(actions).not.toMatch(/withFields: boolean,\n\): Promise/);
     expect(actions).toMatch(/seenThroughShareOrDeputy\(context\.supabase, orgId, kind, recordId, context\.user\.id\)/);

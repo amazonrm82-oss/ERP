@@ -599,6 +599,13 @@ const RERUN = [
   migrationFile("_storage_addons_validate.sql"),
   // PRM-03 follow-ups: app.sample_untouched, app.email_compose_core and app.notify_followers_of_entry last
   migrationFile("_custom_role_narrowing.sql"),
+  // (821) א: the automatic WhatsApp redefinitions last (composer, choosers, steps, app.job_payload_ok), then its validation
+  migrationFile("_whatsapp_automatic.sql"),
+  migrationFile("_whatsapp_automatic_validate.sql"),
+  // backlog 15: public.merge_records last (the kept contact's old primary phone or email kept)
+  migrationFile("_merge_keep_old_primary.sql"),
+  // backlog 17: app.run_email_inbound_nightly() of _inbound_email.sql last (the forward drop log)
+  migrationFile("_branches_forward_drops.sql"),
   // backlog 17: public.link_preview_public last (the customer's language)
   migrationFile("_heb_ai_completions.sql"),
 ];

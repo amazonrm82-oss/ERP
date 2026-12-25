@@ -54,7 +54,7 @@ revoke all on function public.record_edit_allowed(uuid, text, uuid) from public,
 grant execute on function public.record_edit_allowed(uuid, text, uuid) to authenticated;
 
 -- ----------------------------------------------------------------------------
--- public.link_preview_public: 021444's body plus the lines marked 021643
+-- public.link_preview_public: 021444's body plus the lines marked 021641
 -- ----------------------------------------------------------------------------
 create or replace function public.link_preview_public(p_kind text, p_token text, p_ip_hash text DEFAULT NULL::text)
  RETURNS jsonb
@@ -82,7 +82,7 @@ declare
   v_form public.forms;
   v_business_page public.business_pages;
   v_result jsonb;
-  -- HEB-07 (backlog 17, 021643): the customer's kept language of a quote, order or meeting link
+  -- HEB-07 (backlog 17, 021641): the customer's kept language of a quote, order or meeting link
   v_locale text := 'he';
 begin
   if p_kind is null or p_kind not in ('form', 'quote', 'order', 'booking', 'booking_manage', 'card', 'page') then
@@ -140,7 +140,7 @@ begin
             v_org := v_quote.organization_id;
             select coalesce(d.show_logo, true) into v_logo_shown from public.quote_designs d where d.organization_id = v_org;
             v_logo_shown := coalesce(v_logo_shown, true);
-            -- 021643: the language quote_public answers (the live person, else the link's kept language)
+            -- 021641: the language quote_public answers (the live person, else the link's kept language)
             v_locale := app.customer_locale_kept(v_quote.organization_id, v_quote.contact_id, null, v_quote.deal_id, v_quote_link.customer_locale);
           end if;
         end if;
@@ -157,7 +157,7 @@ begin
           v_org := v_order.organization_id;
           select coalesce(d.show_logo, true) into v_logo_shown from public.quote_designs d where d.organization_id = v_org;
           v_logo_shown := coalesce(v_logo_shown, true);
-          -- 021643: the language order_public answers
+          -- 021641: the language order_public answers
           v_locale := app.customer_locale_kept(v_order.organization_id, v_order.contact_id, null, v_order.deal_id, v_order_link.customer_locale);
         end if;
       end if;
@@ -177,7 +177,7 @@ begin
     select * into v_meeting from public.meetings m where m.organization_id = v_manage.organization_id and m.id = v_manage.meeting_id;
     if v_meeting.id is not null and app.org_public_pages_open(v_meeting.organization_id) and app.org_writable(v_meeting.organization_id) then
       v_org := v_meeting.organization_id;
-      -- 021643: the language booking_manage_public answers
+      -- 021641: the language booking_manage_public answers
       v_locale := app.customer_locale_kept(v_meeting.organization_id, v_meeting.contact_id, v_meeting.lead_id, v_meeting.deal_id, v_manage.customer_locale);
     end if;
 
@@ -211,7 +211,7 @@ begin
          || case when p_kind = 'card'
                  then jsonb_build_object('rep', coalesce((select nullif(btrim(p.full_name), '') from public.profiles p where p.id = v_rep), o.name))
                  else '{}'::jsonb end
-         -- 021643: 'locale' only for an English customer, so every other answer is exactly as before
+         -- 021641: 'locale' only for an English customer, so every other answer is exactly as before
          || case when v_locale = 'en' then jsonb_build_object('locale', 'en') else '{}'::jsonb end
     into v_result
     from public.organizations o

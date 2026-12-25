@@ -14,7 +14,7 @@ export type BotPreview = {
   logoPath: string | null;
   /** a card only: the name the card itself always shows (the rep's, else the business's) */
   rep: string | null;
-  /** HEB-07: "en" for a quote, order or meeting link whose customer prefers English (021643), else "he" */
+  /** HEB-07: "en" for a quote, order or meeting link whose customer prefers English (021641), else "he" */
   locale: PreviewLocale;
 };
 

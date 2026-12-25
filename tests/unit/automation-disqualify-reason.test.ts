@@ -96,6 +96,19 @@ function smsStepSql(): string {
   return sql.slice(start, sql.indexOf("$$;", sql.indexOf("as $$", start)));
 }
 
+// (821) א: app.automation_send_whatsapp's body, and the service-only rule's warnings (backlog 19), which the SMS, email and
+// WhatsApp steps answer through app.automation_service_only_warning
+function whatsappStepSql(): string {
+  const sql = latestMigrationText("create or replace function app.automation_send_whatsapp")!;
+  const start = sql.indexOf("create or replace function app.automation_send_whatsapp");
+  return sql.slice(start, sql.indexOf("$$;", sql.indexOf("as $$", start)));
+}
+function serviceOnlyWarningSql(): string {
+  const sql = latestMigrationText("create or replace function app.automation_service_only_warning")!;
+  const start = sql.indexOf("create or replace function app.automation_service_only_warning");
+  return sql.slice(start, sql.indexOf("$$;", sql.indexOf("as $$", start)));
+}
+
 // AUT-08: app.automation_send_email's body, in the latest migration that defines it
 function emailStepSql(): string {
   const sql = latestMigrationText("create or replace function app.automation_send_email")!;
@@ -157,6 +170,10 @@ describe("run log warnings", () => {
       ...[...aiStepSql().matchAll(/'warning', '((?:[^']|'')+)'/g)].map((m) => m[1].replaceAll("''", "'")),
       // AUT-09: app.automation_call_webhook answers its step warning the same way
       ...[...callWebhookStepSql().matchAll(/return '((?:[^']|'')+)'/g)].map((m) => m[1].replaceAll("''", "'")),
+      // (821) א: app.automation_send_whatsapp answers its step warning the same way
+      ...[...whatsappStepSql().matchAll(/return (?:case when [^\n]* then )?'((?:[^']|'')+)'/g)].map((m) => m[1].replaceAll("''", "'")),
+      // backlog 19: the service-only rule's warnings (own trigger or the run's chain)
+      ...[...serviceOnlyWarningSql().matchAll(/then '((?:[^']|'')+)'/g)].map((m) => m[1].replaceAll("''", "'")),
       // AUT-14 (719) ב: a later step of a run with a session after a queued AI step is logged as not run
       ...[...aiStepSkipsSql().matchAll(/'warning', '((?:[^']|'')+)'/g)].map((m) => m[1].replaceAll("''", "'")),
     ];
@@ -165,12 +182,16 @@ describe("run log warnings", () => {
       // was already queued in this run
       "AI is not open yet",
       "AI is switched off in this business",
+      // (821) א: one WhatsApp per rule and record a business day
+      "a WhatsApp was already sent today by this rule",
       // AUT-09: the call_webhook step's loop guard
       "a call to this destination is already waiting",
       // LNK-05 (owner (416) א): a payment link rule's template is judged again at send time
       "a payment link rule sends a service template only",
       // owner (836) ד: a recurring charge rule's template is judged again at send time, the same way
       "a recurring charge rule sends a service template only",
+      // backlog 19: a rule its chain's payment rule started, the same way
+      "a rule started by a payment rule sends a service template only",
       // SMS-02 (review F4): one SMS per rule and record a business day
       "an SMS was already sent today by this rule",
       // AUT-08: one email per rule and record a business day
@@ -208,6 +229,8 @@ describe("run log warnings", () => {
       "the requested owner is away, the lead stays with its owner",
       // SMS-02 review (7): a button press counts in the presser's 30 SMS an hour
       "too many SMS this hour by the person who pressed",
+      // (821) א: a button press counts in the presser's 60 WhatsApp messages an hour
+      "too many WhatsApp messages this hour by the person who pressed",
       // AUT-09: the call_webhook step's hourly cap per rule and record
       "too many calls for this record",
       // AUT-08: a button press counts in the presser's 30 emails an hour

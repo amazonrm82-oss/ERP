@@ -543,6 +543,9 @@ const LIMIT_MESSAGES: Record<string, string> = {
   "sms_sender:not_own_phone": "מספר שולח יכול להיות רק מספר הטלפון של העסק, כפי שהוא רשום בפרטי העסק. בחרו את המספר הזה, או שם באותיות באנגלית.",
   // LNK-05, owner (416) א: a payment link reminder is a service message
   "automation:payment_link_service": "תזכורת על קישור תשלום נשלחת רק מתבנית שירות (מסמך מבוקש או גבייה), לא מתבנית שיווקית. בחרו תבנית אחרת.",
+  // (821) א: a send_whatsapp step (trigger automations_whatsapp_step)
+  "automation:whatsapp_template": "התבנית שנבחרה לא נשלחת מאוטומציה: רק תבנית שירות או שיווק עם עד 3 משתנים, שאינה משמשת להודעה אוטומטית של המערכת. בחרו תבנית אחרת.",
+  "automation:whatsapp_service": "הודעת WhatsApp מכלל של קישור תשלום או של חיוב חוזר שנכשל נשלחת רק מתבנית שירות (Utility), לא מתבנית שיווקית. בחרו תבנית אחרת.",
   "automation:recurring_charge_service": "הודעה על חיוב חוזר שנכשל נשלחת רק מתבנית שירות (מסמך מבוקש או גבייה), לא מתבנית שיווקית. בחרו תבנית אחרת.",
   // SMS-02 review (2): a send_sms step of a collection template is saved only by a payment recorder
   "automation:sms_collection": "שלב SMS עם תבנית גבייה יכול לשמור רק מי שרושם תשלומים בעסק. בחרו תבנית אחרת או בקשו מבעלי העסק לשמור את הכלל.",
@@ -588,6 +591,8 @@ const LIMIT_MESSAGES: Record<string, string> = {
   "branch:inactive": "הסניף שנבחר כבוי או נמחק. בחרו סניף אחר, או השאירו בלי סניף.",
   // BRN-02 (owner (545) ב): the delete action names the rule; this is the message without it
   "branch:in_rule": "אי אפשר למחוק את הסניף: כלל חלוקת לידים משתמש בו. שנו או מחקו את הכלל בהגדרות חלוקת הלידים, ואז מחקו את הסניף, או כבו את הסניף במקום זה.",
+  // RVW-154 א (migration branches_forward_drops): a branch with more than 500 records is switched off, not removed
+  "branch:many_records": "בסניף הזה יש יותר מ-500 רשומות, ולכן אי אפשר למחוק אותו. כבו את הסניף במקום זה: הוא לא יוצע יותר, והרשומות ישמרו אותו.",
   // PRM-03: custom roles
   "feature:custom_roles": "תפקידים מותאמים אינם כלולים בחבילה הנוכחית. בעלי העסק רואים את השימוש ב\"הגדרות > חבילה ושימוש\", ושם גם איך מגדילים את החבילה.",
   "custom_roles:max": "אפשר להגדיר עד 30 תפקידים מותאמים בעסק.",
@@ -951,6 +956,8 @@ const LIMIT_MESSAGES: Record<string, string> = {
   "whatsapp_template:marketing_envelope": "תבנית שיווקית מתחילה במילה \"פרסומת\" ויש בה שורת הסרה. הוסיפו אותן, למשל: להסרה השיבו \"הסר\".",
   "whatsapp_template:not_found": "התבנית לא נמצאה. רעננו את הדף ונסו שוב.",
   // PKG-03 (773) ג: the punch card mark
+  // (821) א: the automatic mark (meetings, collection)
+  "whatsapp_template:automatic": "תבנית להודעה אוטומטית היא תבנית שירות עם שלושה משתנים בדיוק, שאינה משמשת לכרטיסייה. לפגישה: {{1}} שם פרטי, {{2}} תאריך, {{3}} שעה. לתזכורת תשלום: {{1}} שם פרטי, {{2}} מסמך, {{3}} סכום. בחרו תבנית כזו או הסירו את הסימון.",
   "whatsapp_template:punch_card": "תבנית לכרטיסייה היא תבנית שירות עם שלושה משתנים בדיוק. בחרו תבנית כזו: {{1}} שם פרטי, {{2}} שם הכרטיסייה, {{3}} הכניסות שנשארו או תאריך התוקף.",
   // WA-03 outbound (021498): a person's send from a record's card
   "whatsapp_send:kind": "אפשר לשלוח WhatsApp רק מכרטיס של ליד, איש קשר או עסקה.",

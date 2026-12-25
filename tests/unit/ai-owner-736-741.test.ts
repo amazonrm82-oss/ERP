@@ -115,7 +115,7 @@ describe("(737) ב field suggestions on deals", () => {
     const actions = read("src/features/ai/extract-actions.ts");
     expect(actions).toMatch(/if \(key === STAGE_FIELD_KEY\) return fail\(INVALID_ARGS\)/);
     expect(actions).toMatch(/patch\.amount_agorot = agorot/);
-    // the database judges who may edit (021643, public.record_edit_allowed), deals included
+    // the database judges who may edit (021641, public.record_edit_allowed), deals included
     expect(actions).toMatch(/recordEditAllowed\(orgId, kind, recordId\)/);
     const move = read("src/features/ai/components/ai-deal-stage-move.tsx");
     expect(move).toMatch(/moveRecordAction\(orgId, "deal", dealId, stage\.id, null, null\)/);

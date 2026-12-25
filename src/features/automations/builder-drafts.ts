@@ -86,6 +86,8 @@ function blankFields(type: ActionType | BuilderFlowType): Draft {
       return { type, template_id: "" };
     case "send_email":
       return { type, template_id: "" };
+    case "send_whatsapp":
+      return { type, template_id: "" };
     case "prepare_document":
       return { type, document_type: "" };
     case "run_automation":

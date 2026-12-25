@@ -144,7 +144,7 @@ describe("AI-05 judges the edit right on the server before a credit is taken", (
     expect(body.indexOf("logRecordView(")).toBeGreaterThan(refuse);
   });
 
-  it("the editable state is the database's rule, fail closed (021643)", () => {
+  it("the editable state is the database's rule, fail closed (021641)", () => {
     expect(actions).toMatch(/return \(await recordEditAllowed\(orgId, kind, recordId\)\) \? state : null;/);
     expect(actions).not.toMatch(/canEditRecordHint/);
     const helper = read("src/features/ai/edit-right-server.ts");

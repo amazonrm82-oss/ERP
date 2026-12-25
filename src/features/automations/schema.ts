@@ -104,6 +104,8 @@ const actionSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("send_sms"), template_id: z.guid({ error: "יש לבחור תבנית SMS." }) }),
   // AUT-08: one email of an email template (checked against the business's templates in toDbRule)
   z.object({ type: z.literal("send_email"), template_id: z.guid({ error: "יש לבחור תבנית אימייל." }) }),
+  // (821) א: one WhatsApp of an approved Cloud template (checked against the business's templates in toDbRule)
+  z.object({ type: z.literal("send_whatsapp"), template_id: z.guid({ error: "יש לבחור תבנית WhatsApp." }) }),
   // DOC-18: a task to issue one type of document (checked against the record type and the plan in toDbRule)
   z.object({ type: z.literal("prepare_document"), document_type: z.enum(PREPARE_DOCUMENT_TYPES, { error: "יש לבחור סוג מסמך." }) }),
   // AUT-14: summarize or classify the record through AI (the target field is checked against the business's fields in toDbRule)
