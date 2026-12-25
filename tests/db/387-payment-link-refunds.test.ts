@@ -54,7 +54,9 @@ const REVIEWED_MD5: Record<string, string> = {
   // {notification_id, user_id} for notify.email; rechecked by a diff of the bodies
   // GAP-07, owner (825) א (_external_calendars.sql, was 8dc0387e…): 021622's body plus one branch, exactly {calendar_id}
   // for calendar.pull; rechecked by a diff of the bodies
-  "app.job_payload_ok": "dc67dec6207e2f4d67b4f6966dbd0cb9",
+  // (821) א (_whatsapp_automatic.sql, was dc67dec6…): 021630's body; collection_document_id and automation_id also on channel
+  // whatsapp (two channel lists only); rechecked by a diff of the bodies
+  "app.job_payload_ok": "8cff12ec0c40e1fe028542dbcc9ae906",
   "app.payment_link_refund_notice": "cb4670d41f7dedfcdcb4228beb353a4c",
   "app.payment_link_refund_room": "017e752938c8f68846a8d376e2977175",
   // review of the LNK branch (2, 3): PAY-08's check, 021154's body plus the open provider requests and refund:provider_made

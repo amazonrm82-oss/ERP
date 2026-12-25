@@ -10,6 +10,7 @@ import { describeFieldTrigger } from "./field-trigger";
 import { describeScheduleTrigger } from "./schedule-trigger";
 import { describeSendEmail } from "./send-email";
 import { describeSendSms } from "./send-sms";
+import { describeSendWhatsapp } from "./send-whatsapp";
 import { describeAiStep } from "./ai-step";
 import { describeSetField } from "./set-field";
 
@@ -109,6 +110,8 @@ export function describeRule(
         return `${label}: ${describeSendSms(a, lookups)}`;
       case "send_email":
         return `${label}: ${describeSendEmail(a, lookups)}`;
+      case "send_whatsapp":
+        return `${label}: ${describeSendWhatsapp(a, lookups)}`;
       case "prepare_document":
         // DOC-18: a task to issue the document; nothing is issued by the rule
         return `${label}: ${isPrepareDocumentType(a.document_type) ? DOCUMENT_TYPE_LABELS[a.document_type] : "סוג לא ידוע"} (משימה לאחראי, בלי הפקה אוטומטית)`;
@@ -204,6 +207,15 @@ export const STEP_ERRORS: Record<string, string> = {
   // EML-02 (15 November 2026, migration card_email_fields): both steps
   "the template holds a field an automation cannot fill": "התבנית לא תישלח מאוטומציה: יש בה שדה שאוטומציה לא ממלאת. בחרו תבנית אחרת או תקנו אותה",
   "the business address or phone is missing for a marketing message": "הודעה שיווקית לא תישלח: חסרים כתובת או טלפון העסק בהגדרות המסמכים",
+  // (821) א: a send_whatsapp step (app.automation_send_whatsapp)
+  "a WhatsApp goes to a lead, a contact or a deal's contact": "הודעת WhatsApp נשלחת רק לליד, לאיש קשר או לאיש הקשר של עסקה",
+  "WhatsApp is not in the plan": "WhatsApp אינו כלול בחבילה של העסק",
+  "the WhatsApp template no longer exists": "תבנית ה-WhatsApp נמחקה",
+  "this WhatsApp template is not sent by an automation": "תבנית WhatsApp מסוג אימות לא נשלחת מאוטומציה",
+  "the WhatsApp template has more values than an automation fills": "בתבנית ה-WhatsApp יותר משלושה משתנים, ואוטומציה ממלאת עד שלושה",
+  "the WhatsApp template is not approved by Meta": "לא נשלח: תבנית ה-WhatsApp לא מאושרת כרגע ב-Meta",
+  "the business cannot send WhatsApp now": "לא נשלח: WhatsApp לא זמין כרגע בעסק (אין מספר מחובר, ארנק טעון או ספק פעיל)",
+  "the WhatsApp template's values cannot be filled": "לא נשלח: לא ניתן למלא את המשתנים של התבנית (למשל שם פרטי חסר)",
   // DOC-18: a prepare_document step (app.automation_prepare_document)
   "a document is prepared on a deal or a contact": "מסמך מוכן להפקה רק מעסקה או מאיש קשר",
   "the document type is invalid": "סוג המסמך שנבחר לא מוכר",
@@ -292,6 +304,11 @@ export const STEP_WARNINGS: Record<string, string> = {
   // LNK-05 (owner (416) א): a payment link rule's template became a marketing one after the rule was saved
   "a payment link rule sends a service template only": "לא נשלח: כלל של קישור תשלום שולח רק תבנית שירות, והתבנית כבר לא כזו",
   "a recurring charge rule sends a service template only": "לא נשלח: כלל של חיוב חוזר שנכשל שולח רק תבנית שירות, והתבנית כבר לא כזו",
+  // backlog 19: a rule started (in the same chain) by a payment-link or recurring-charge rule sends a service template only
+  "a rule started by a payment rule sends a service template only": "לא נשלח: הכלל הופעל בשרשרת מכלל של תשלום שנכשל, ולכן שולח רק תבנית שירות",
+  // (821) א: at most one WhatsApp per rule and record a business day; a button press counts in the presser's 60 an hour
+  "a WhatsApp was already sent today by this rule": "לא נשלח: הכלל הזה כבר שלח היום WhatsApp לרשומה הזו",
+  "too many WhatsApp messages this hour by the person who pressed": "לא נשלח: מי שלחץ על הכפתור כבר שלח 60 הודעות WhatsApp בשעה האחרונה",
   // DOC-18: an open task to issue the same document on the same record already waits
   "an open task to prepare this document already exists": "לא נוצרה משימה: כבר יש משימה פתוחה להפקת המסמך הזה ברשומה",
   // AUT-12: the explicit "run another automation" step

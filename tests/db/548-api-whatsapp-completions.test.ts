@@ -202,7 +202,7 @@ describe("API and WhatsApp completions (BACKLOG 17)", () => {
     });
 
     it("the paste's closing check raises unless every inner function passes the pin", async () => {
-      const file = readFileSync(path.join(__dirname, "../../supabase/migrations/20261006021642_api_note_delete_paste.sql"), "utf8");
+      const file = readFileSync(path.join(__dirname, "../../supabase/migrations/20261006021647_api_note_delete_paste.sql"), "utf8");
       const block = file.slice(file.lastIndexOf("do $$"));
       expect(block).toContain("raise exception");
       await asAdmin((q) => q(block));

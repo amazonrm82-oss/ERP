@@ -13,6 +13,7 @@ import { automationMissingText } from "@/features/message-templates/card-fields"
 import { messageTemplatesPath } from "@/features/message-templates/paths";
 import { quoteTemplatesPath } from "@/features/quotes/paths";
 import { webhooksPath } from "@/features/webhooks/paths";
+import { whatsappSettingsPath } from "@/features/whatsapp/cloud/paths";
 import type { FormState } from "@/lib/action-result";
 import { paths } from "@/lib/paths";
 
@@ -24,6 +25,7 @@ import { watchChoices, watchValues } from "../field-trigger";
 import { SCHEDULE_MINUTES, WEEKDAYS } from "../schedule-trigger";
 import { offeredEmailTemplates } from "../send-email";
 import { offeredSmsTemplates } from "../send-sms";
+import { offeredWhatsappTemplates } from "../send-whatsapp";
 import { fitConditions, type ConditionItem } from "../conditions";
 import {
   actionOffered,
@@ -726,6 +728,31 @@ function ActionFields({ manual, serviceOnly, orgId, entity, action, index, looku
             {entity === "deal" ? "ההודעה נשלחת לאיש הקשר של העסקה, " : "ההודעה נשלחת "}
             למספר הטלפון שברשומה, בשם השולח של העסק. הודעת שיווק יוצאת רק ללקוח שהסכים לקבל SMS, עם המילה ״פרסומת״ ושורת ההסרה. כשהשליחה ללקוחות
             עצורה, ההודעה מחכה. עד שספק ה-SMS יחובר, ההודעות ממתינות בתור.
+          </p>
+        </div>
+      );
+    }
+    case "send_whatsapp": {
+      // (821) א: one WhatsApp of an approved Cloud template to the record (a deal: its contact); a payment rule offers utility only
+      const templates = offeredWhatsappTemplates(lookups.whatsappTemplates ?? [], action.template_id, serviceOnly);
+      return (
+        <div className="space-y-2">
+          {templates.length > 0 ? (
+            <div className="grid gap-3 sm:grid-cols-2">{pick(`תבנית WhatsApp (פעולה ${n})`, "template_id", templates)}</div>
+          ) : (
+            <p className="text-sm text-ink-soft">
+              אין עדיין תבניות WhatsApp שאושרו ב-Meta.{" "}
+              <TextLink href={whatsappSettingsPath(orgId)} target="_blank" className="font-medium">
+                להגדרות WhatsApp
+                <span className="sr-only"> (נפתח בחלון חדש)</span>
+              </TextLink>{" "}
+              אחרי שתבנית מאושרת, מרעננים את הדף ובוחרים אותה.
+            </p>
+          )}
+          <p className="text-sm text-ink-soft">
+            {entity === "deal" ? "ההודעה נשלחת לאיש הקשר של העסקה, " : "ההודעה נשלחת "}
+            למספר הטלפון שברשומה, מהמספר המחובר של העסק, ומחויבת מארנק ה-WhatsApp. המשתנים בתבנית מתמלאים לפי הסדר: שם פרטי של הלקוח, שם העסק,
+            ושם האחראי על הרשומה. הודעת שיווק יוצאת רק ללקוח שהסכים לקבל WhatsApp. כשהשליחה ללקוחות עצורה או מחוץ לשעות השליחה, ההודעה מחכה.
           </p>
         </div>
       );

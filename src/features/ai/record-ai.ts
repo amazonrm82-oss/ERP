@@ -35,16 +35,35 @@ export const BLOCK_MAX_CHARS = Math.floor(AI_MAX_INPUT_CHARS * 0.8);
 // AIX-04: "business_lists", so a name in the business's lists cannot close the lists' block
 const TAGS = ["record_data", "request", "source_text", "business_voice", "options", "business_lists"];
 
+// Characters that draw nothing but are not Unicode format characters (Cf), so the Cf test above lets them through: the
+// combining grapheme joiner, the Hangul fillers, the Khmer inherent vowels, the Mongolian free variation selectors and
+// vowel separator, and the variation selectors (the project's invisible class, app.signup_invisible_class, holds the
+// variation selectors too)
+const INVISIBLE_NOT_CF = /[\u034F\u115F\u1160\u17B4\u17B5\u180B-\u180F\u3164\uFE00-\uFE0F\uFFA0\u{E0100}-\u{E01EF}]/u;
+
 /**
  * Text that goes inside a data block: NFKC-folded (a full-width "＜" becomes "<"), format characters (bidi marks,
- * zero-width joiners and the like) and control characters (other than new lines and tabs) dropped, then our tag names
+ * zero-width joiners and the like), the other invisible characters (INVISIBLE_NOT_CF), combining marks with no letter or
+ * digit under them, control characters (C0 other than new lines and tabs, DEL, C1) and U+2028/U+2029 dropped, then our tag names
  * broken so the text cannot close the block or open another; cut to `max` characters.
  */
 export function neutralize(text: string, max = 5000): string {
   let out = "";
+  // whether the last kept character is a letter or digit (or a mark on one), so a combining mark may follow it
+  let base = false;
   for (const char of text.normalize("NFKC")) {
     const code = char.codePointAt(0) ?? 0;
-    if ((code < 32 && char !== "\n" && char !== "\t") || code === 127 || /\p{Cf}/u.test(char)) continue;
+    // control characters (C0 but new line and tab, DEL, C1) and the line and paragraph separators (U+2028/9), as
+    // app.signup_invisible_class drops them
+    if ((code < 32 && char !== "\n" && char !== "\t") || (code >= 0x7f && code <= 0x9f) || code === 0x2028 || code === 0x2029) continue;
+    if (/\p{Cf}/u.test(char) || INVISIBLE_NOT_CF.test(char)) continue;
+    if (/\p{M}/u.test(char)) {
+      // a combining mark with no letter under it ("<" + U+05B0 + "/record_data") draws nothing of its own: dropped, so it
+      // cannot hide a tag from the check below; marks on letters (niqqud, accents) are kept
+      if (!base) continue;
+    } else {
+      base = /[\p{L}\p{N}]/u.test(char);
+    }
     out += char;
   }
   for (const tag of TAGS) out = out.replace(new RegExp(`<\\s*/?\\s*${tag}`, "gi"), `(${tag}`);

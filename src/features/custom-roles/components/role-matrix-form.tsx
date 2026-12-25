@@ -59,8 +59,8 @@ export function RoleMatrixForm({ orgId, roleId, name, baseRole, scopes, denied, 
           <h2 className="mb-1 text-md font-medium">רשומות</h2>
           <p className="mb-3 text-sm text-ink-soft">כל בחירה רק מצמצמת את התפקיד המקורי. אי אפשר לתת כאן יותר ממה שהתפקיד המקורי מרשה.</p>
           <p className="mb-3 text-sm text-ink-soft">
-            שימו לב: גם כשעריכה מוגדרת &quot;אין&quot;, אפשר עדיין להוסיף לרשומה הערות וקבצים. התראות של מעקב ותיוג בהערות עדיין לא מצומצמות לפי
-            התפקיד המותאם.
+            כשעריכה מוגדרת &quot;אין&quot;, אי אפשר גם להוסיף לרשומה הערות וקבצים. מי שהתפקיד המותאם לא מראה לו רשומה לא מקבל עליה התראות של
+            מעקב ותיוג.
           </p>
           {/* one card per record type: readable at 360px, a row of choices from md up (owner-approved browser check, E2E-06) */}
           <div className="space-y-3">

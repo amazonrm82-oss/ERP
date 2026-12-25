@@ -1401,6 +1401,19 @@ describe("setup checklist and sample data (USR-04)", () => {
       // and validate their check
       "_storage_addons.sql",
       "_storage_addons_validate.sql",
+      // PRM-03 follow-ups redefine app.sample_untouched() of _invoice_requests_work_closed.sql, app.email_compose_core() of
+      // _email_brand.sql and app.notify_followers_of_entry() of _ai_summary_note_rules.sql last
+      "_custom_role_narrowing.sql",
+      // (821) א redefines the WhatsApp composer, the meeting and collection choosers, the SMS/email/run_automation steps and
+      // app.job_payload_ok last, and validates its two checks
+      "_whatsapp_automatic.sql",
+      "_whatsapp_automatic_validate.sql",
+      // backlog 15 redefines public.merge_records() of _access_review_fixes.sql last (the kept contact's old primary)
+      "_merge_keep_old_primary.sql",
+      // backlog 17 redefines app.run_email_inbound_nightly() of _inbound_email.sql last (the forward drop log)
+      "_branches_forward_drops.sql",
+      // backlog 17 redefines public.link_preview_public() of _team_page_no_reps.sql last (the customer's language)
+      "_heb_ai_completions.sql",
       // BACKLOG 17 redefines app.company_tax_id_norm / app.check_company_tax_id of _public_api_objects.sql,
       // app.sms_optout_words / app.sms_optout_reply of _sms_c_optout.sql, public.whatsapp_inbound of _whatsapp_unknown_optout.sql
       // and app.flush_whatsapp_drops last; its hand-pasted file redefines app.api_as_write / app.api_inner_ok of

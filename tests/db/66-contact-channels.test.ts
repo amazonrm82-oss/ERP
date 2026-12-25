@@ -259,14 +259,14 @@ describe("more phones and emails per contact (CON-01)", () => {
     ).toBe(1);
   });
 
-  it("a merge that picks the duplicate's primary does not add the kept contact's old one (known follow-up)", async () => {
+  it("a merge that picks the duplicate's primary keeps the kept contact's old one as a further one (backlog 15, 021639)", async () => {
     const keep = await newContact(member, { first_name: "שני", phone: "050-8200001", phone_type: "work" });
     const dup = await newContact(member, { first_name: "שני", phone: "054-8200002", phone_type: "mobile" });
     await mergeContacts(keep, dup, { phone: "merge" });
     const kept = await asAdmin(async (q) => (await q("select phone, phone_type from public.contacts where id = $1", [keep])).rows[0]);
     // the type is not a merge column and stays as it was
     expect(kept).toEqual({ phone: "054-8200002", phone_type: "work" });
-    expect(await channelsOf(keep)).toEqual([]);
+    expect(await channelsOf(keep)).toEqual([{ kind: "phone", label: "work", value: "050-8200001" }]);
     // without a pick: the duplicate's primary ones become further ones, with their type
     const keep2 = await newContact(member, { first_name: "יעל", phone: "050-8200003" });
     const dup2 = await newContact(member, { first_name: "יעל", phone: "054-8200004", phone_type: "home", email: "yael@example.test" });

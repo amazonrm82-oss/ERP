@@ -721,7 +721,7 @@ const API_BODY_MD5: Record<string, string> = {
   "app.api_as_get": "3a058daeb0ec28af70d0b222721e3d8f",
   "app.api_as_list": "1a6ca0ba489ec583aac0bff9743a82ce",
   // RVW-176, RVW-180 (20261006021458_review_1209.sql): only the tag_ids filter and the tax_id lock key changed; rechecked against 021452's body
-  // BACKLOG 17 (20261006021642_api_note_delete_paste.sql, was ec9384b7…): a note's DELETE deletes it for good under the member's
+  // BACKLOG 17 (20261006021647_api_note_delete_paste.sql, was ec9384b7…): a note's DELETE deletes it for good under the member's
   // activities_delete policy (answer in_recycle_bin false) and the tax_id lock key drops every space and tab; rechecked
   // against 021458's body, no other line changed; owner (892) ב: the lock key also drops dashes (ASCII hyphen, maqaf,
   // U+2010..U+2014), as app.company_tax_id_norm does (was 493aa9b9… before that answer); delta review of e7252e12 (was
@@ -731,7 +731,7 @@ const API_BODY_MD5: Record<string, string> = {
   // non-delete answer returns, a failure answered 500 view_log_failed; 55P03, 40P01, 40001 and a cancel raised again for the
   // retryable 503, delta review) was added;
   // rechecked against 021458's body (which changed only the claims hand-back line from 021452's)
-  // BACKLOG 17 (20261006021642_api_note_delete_paste.sql, was 3b682ae1…): the 405 for a note's DELETE is gone and a replay of
+  // BACKLOG 17 (20261006021647_api_note_delete_paste.sql, was 3b682ae1…): the 405 for a note's DELETE is gone and a replay of
   // a note's DELETE answers in_recycle_bin false; rechecked against 021459's body, no other line changed
   "app.api_call": "3c18207339919a0a13b50494c2dcef82",
   // ANS-659 (20261006021459_api_sensitive_mode.sql): the view-log writer app.api_call calls for every record a successful answer returns
@@ -743,7 +743,7 @@ const API_BODY_MD5: Record<string, string> = {
   "app.api_error": "fa1678019b992bb980cdb0fcc94b965a",
   "app.api_filter_fields": "5c26cf0dd864dd45cc6ddff75d248fc7",
   // RVW-176, RVW-180: only api_as_write's pinned md5 changed; rechecked against 021452's body
-  // BACKLOG 17 (20261006021642_api_note_delete_paste.sql, was 31a44862…): api_as_write's pinned md5 changed, and (review of
+  // BACKLOG 17 (20261006021647_api_note_delete_paste.sql, was 31a44862…): api_as_write's pinned md5 changed, and (review of
   // 069bdf76) the pinned bodies are compared with carriage returns left out (md5(replace(prosrc, chr(13), ''))), so a hand
   // paste with Windows line endings still passes; the pins are CR-free md5s; rechecked against 021458's body
   // owner (892) ב and the delta review of e7252e12: only api_as_write's pin changed again (was d4facc80…, then c1bcfdb5…)

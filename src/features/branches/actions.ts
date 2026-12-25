@@ -129,7 +129,10 @@ export async function setBranchActiveAction(orgId: string, branchId: string, isA
   return ok();
 }
 
-/** Removing a branch leaves its leads, deals, meetings and documents without a branch. */
+/**
+ * Removing a branch leaves its leads, deals, meetings and documents without a branch. RVW-154 א: a branch that still holds
+ * more than 500 of them is refused in the database (hint branch:many_records); the message says to switch it off.
+ */
 export async function deleteBranchAction(orgId: string, branchId: string): Promise<ActionResult> {
   const context = await actionContext(orgId, branchId);
   if (!context.ok) return context;

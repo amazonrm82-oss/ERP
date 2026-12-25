@@ -292,7 +292,7 @@ describe("SMS from the record card and from an automation (SMS-02)", () => {
     expect((await pgError(send(second.id, org, "lead", here, service))).hint).toBe("record_sms:rate");
   });
 
-  it("the payload: sent_by_user_id is SMS or WhatsApp, automation_id SMS only, never both; the email-only ids stay email only", async () => {
+  it("the payload: sent_by_user_id is SMS or WhatsApp, automation_id SMS, email or WhatsApp, never both; the email-only ids stay email only", async () => {
     const ok = (payload: Payload) => asAdmin(async (q) => (await q<{ ok: boolean }>("select app.job_payload_ok('message.send', $1) as ok", [JSON.stringify(payload)])).rows[0].ok);
     const id = "11111111-1111-4111-8111-111111111111";
     const base = { channel: "sms", contact_id: id, message_type: "marketing", template_id: id };
@@ -300,7 +300,8 @@ describe("SMS from the record card and from an automation (SMS-02)", () => {
     expect(await ok({ ...base, automation_id: id, deal_id: id })).toBe(true);
     expect(await ok({ ...base, sent_by_user_id: id, automation_id: id })).toBe(false);
     expect(await ok({ ...base, channel: "email", sent_by_user_id: id })).toBe(false);
-    expect(await ok({ ...base, channel: "whatsapp", automation_id: id })).toBe(false);
+    // (821) א: an automation's WhatsApp step names its rule too
+    expect(await ok({ ...base, channel: "whatsapp", automation_id: id })).toBe(true);
     // WA-03 outbound (_whatsapp_outbound.sql): a person's WhatsApp send from a deal names the deal, and the sender
     expect(await ok({ ...base, channel: "whatsapp", deal_id: id })).toBe(true);
     expect(await ok({ ...base, channel: "whatsapp", sent_by_user_id: id })).toBe(true);
