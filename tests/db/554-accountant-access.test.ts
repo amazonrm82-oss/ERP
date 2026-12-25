@@ -441,6 +441,26 @@ describe("accountant's account (CHN-03)", () => {
     await asUser(owner.id, (q) => q("select public.accountant_access_revoke($1, $2)", [org, id3]));
   });
 
+  // RVW-234: ended grants are removed 13 months after they ended by the hand-pasted delete, with their audit entries erased
+  it("RVW-234: the old-rows purge removes ended grants after 13 months and erases their audit entries; a live one stays", async () => {
+    const old = await createUser("ac-old");
+    const id = await asUser(owner.id, async (q) => (await one<{ id: string }>(q, "select public.accountant_access_invite($1, $2) as id", [org, old.email])).id);
+    await asUser(old.id, (q) => q("select public.accountant_access_answer($1, false)", [id]));
+    const live = await createUser("ac-live");
+    const liveId = await asUser(owner.id, async (q) => (await one<{ id: string }>(q, "select public.accountant_access_invite($1, $2) as id", [org, live.email])).id);
+    await asAdmin((q) => q("alter table public.accountant_access disable trigger accountant_access_guard"));
+    await asAdmin((q) => q("update public.accountant_access set revoked_at = now() - interval '14 months' where id = $1", [id]));
+    await asAdmin((q) => q("alter table public.accountant_access enable trigger accountant_access_guard"));
+    await asAdmin((q) => q("select app.run_old_rows_purge()"));
+    expect(await asAdmin((q) => count(q, "select 1 from public.accountant_access where id = $1", [id]))).toBe(0);
+    expect(await asAdmin((q) => count(q, "select 1 from public.accountant_access where id = $1", [liveId]))).toBe(1);
+    // nothing of the outside person is left in the audit log (the delete's own snapshot included)
+    expect(await asAdmin((q) => count(q, "select 1 from public.audit_log where entity_type = 'accountant_access' and entity_id = $1 and changes::text like $2", [id, `%${old.email}%`]))).toBe(0);
+    expect(await asAdmin((q) => count(q, "select 1 from public.audit_log where entity_type = 'accountant_access' and entity_id = $1 and action = 'delete' and changes = '{\"erased\": true}'::jsonb", [id]))).toBe(1);
+    expect(await asAdmin((q) => count(q, "select 1 from public.audit_log where entity_type = 'accountant_access' and entity_id = $1 and changes <> '{\"erased\": true}'::jsonb", [id]))).toBe(0);
+    await asUser(owner.id, (q) => q("select public.accountant_access_revoke($1, $2)", [org, liveId]));
+  });
+
   // owner (828) ב, (829) ב, under answer (55)'s conditions: the service-key path and the job's functions are pinned (body,
   // security definer, settings, arguments, as test 284); a change of any of them needs a fresh independent review
   it("the file download's and the invitation email's functions are the reviewed ones", async () => {

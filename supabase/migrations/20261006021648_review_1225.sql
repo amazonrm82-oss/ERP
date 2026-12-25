@@ -289,3 +289,102 @@ end;
 $$;
 revoke all on function public.external_calendar_busy(uuid, uuid[], timestamptz, timestamptz) from public, anon;
 grant execute on function public.external_calendar_busy(uuid, uuid[], timestamptz, timestamptz) to authenticated;
+
+-- =============================================================================
+-- RVW-234: ended accountant grants are removed 13 months after they ended (the delete is the hand-pasted
+-- app.accountant_access_purge_rows of _accountant_access_purge.sql; a no-op until it exists)
+-- =============================================================================
+create or replace function app.run_accountant_access_purge() returns integer
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_n integer := 0;
+begin
+  if to_regprocedure('app.accountant_access_purge_rows(integer)') is null then
+    return 0;
+  end if;
+  execute 'select app.accountant_access_purge_rows($1)' into v_n using 20000;
+  return coalesce(v_n, 0);
+end;
+$$;
+revoke all on function app.run_accountant_access_purge() from public, anon, authenticated, service_role;
+
+-- 021625's body plus the accountant grants' block (RVW-234)
+create or replace function app.run_old_rows_purge() returns integer
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_n integer := 0;
+begin
+  begin
+    v_n := v_n + app.run_recurring_charge_webhook_events_purge();
+  exception when others then
+    raise warning 'old rows purge of recurring_charge_webhook_events failed: %', sqlstate;
+  end;
+  begin
+    v_n := v_n + app.run_recurring_billing_notices_purge();
+  exception when others then
+    raise warning 'old rows purge of recurring_billing_notices failed: %', sqlstate;
+  end;
+  begin
+    v_n := v_n + app.run_automation_webhook_cap_notices_purge();
+  exception when others then
+    raise warning 'old rows purge of automation_webhook_cap_notices failed: %', sqlstate;
+  end;
+  begin
+    v_n := v_n + app.run_email_reply_forwards_purge();
+  exception when others then
+    raise warning 'old rows purge of email_reply_forwards failed: %', sqlstate;
+  end;
+  begin
+    v_n := v_n + app.run_email_reply_forward_days_purge();
+  exception when others then
+    raise warning 'old rows purge of email_reply_forward_days failed: %', sqlstate;
+  end;
+  begin
+    v_n := v_n + app.run_recurring_charge_setups_purge();
+  exception when others then
+    raise warning 'old rows purge of recurring_charge_setups failed: %', sqlstate;
+  end;
+  begin
+    v_n := v_n + app.run_automation_waits_purge();
+  exception when others then
+    raise warning 'old rows purge of automation_waits failed: %', sqlstate;
+  end;
+  -- the refund requests before the jobs, so a job a removed request named can go the same night
+  begin
+    v_n := v_n + app.run_payment_link_refund_requests_purge();
+  exception when others then
+    raise warning 'old rows purge of payment_link_refund_requests failed: %', sqlstate;
+  end;
+  begin
+    v_n := v_n + app.run_payment_webhook_events_purge();
+  exception when others then
+    raise warning 'old rows purge of payment_webhook_events failed: %', sqlstate;
+  end;
+  begin
+    v_n := v_n + app.run_billing_webhook_events_purge();
+  exception when others then
+    raise warning 'old rows purge of billing_webhook_events failed: %', sqlstate;
+  end;
+  begin
+    v_n := v_n + app.run_jobs_purge();
+  exception when others then
+    raise warning 'old rows purge of jobs failed: %', sqlstate;
+  end;
+  begin
+    v_n := v_n + app.run_privacy_request_notice_days_purge();
+  exception when others then
+    raise warning 'old rows purge of privacy_request_notice_days failed: %', sqlstate;
+  end;
+  begin
+    v_n := v_n + app.run_accountant_access_purge();
+  exception when others then
+    raise warning 'old rows purge of accountant_access failed: %', sqlstate;
+  end;
+  return v_n;
+end;
+$$;
+revoke all on function app.run_old_rows_purge() from public, anon, authenticated, service_role;
