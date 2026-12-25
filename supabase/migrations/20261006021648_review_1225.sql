@@ -388,3 +388,435 @@ begin
 end;
 $$;
 revoke all on function app.run_old_rows_purge() from public, anon, authenticated, service_role;
+
+-- =============================================================================
+-- RVW-235: inquiries from Google Ads or TikTok refused for the plan key: one notice a business and day
+-- =============================================================================
+create table if not exists app.ad_lead_feature_off_days (
+  organization_id uuid not null references public.organizations (id) on delete cascade,
+  day             date not null,
+  primary key (organization_id, day)
+);
+alter table app.ad_lead_feature_off_days enable row level security;
+revoke all on app.ad_lead_feature_off_days from public, anon, authenticated, service_role;
+
+-- One `system` notice to the active owners and admins, once a business and local day; counts nothing, names nothing.
+-- Definer, no grants.
+create or replace function app.ad_lead_feature_off_notice(p_org uuid) returns void
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+begin
+  insert into app.ad_lead_feature_off_days (organization_id, day)
+  values (p_org, (now() at time zone coalesce((select o.timezone from public.organizations o where o.id = p_org), 'Asia/Jerusalem'))::date)
+  on conflict do nothing;
+  if found then
+    insert into public.notifications (organization_id, user_id, type, title, body, entity_type, entity_id)
+    select p_org, m.user_id, 'system', 'פניות מפלטפורמות פרסום לא נקלטו: החבילה לא כוללת',
+           'החבילה של העסק לא כוללת קליטת פניות מפלטפורמות פרסום. פנייה שתישלח שוב אחרי שהחבילה תכלול זאת תיקלט.',
+           'subscription', p_org
+      from public.memberships m
+     where m.organization_id = p_org and m.status = 'active' and m.role in ('owner', 'admin');
+  end if;
+end;
+$$;
+revoke all on function app.ad_lead_feature_off_notice(uuid) from public, anon, authenticated, service_role;
+
+-- 021609's body; RVW-235: an arrival refused for the plan key is taken again, and the owners are told once a day
+create or replace function public.google_lead_submit(p_hook text, p_integration uuid, p_lead jsonb) returns text
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_int public.integrations;
+  v_lead_id text;
+  v_arr app.ad_lead_arrivals;
+  v_id uuid;
+  v_payload jsonb;
+  v_text text;
+begin
+  if p_hook is null or p_hook !~ '^[0-9a-f]{32}$' or jsonb_typeof(p_lead) is distinct from 'object' then
+    raise exception 'invalid lead' using errcode = '22023';
+  end if;
+  select * into v_int from public.integrations i
+   where i.provider = 'google_ads_leads' and i.external_id = p_hook and i.id = p_integration and i.status = 'connected'
+     and exists (select 1 from app.integration_secrets s where s.integration_id = i.id);
+  if not found then
+    return 'unknown';
+  end if;
+
+  -- a test lead (Google's "send test data") makes nothing: it proves the key, so the connection is verified
+  if p_lead -> 'is_test' = 'true'::jsonb then
+    update public.integrations i set verified_at = coalesce(i.verified_at, now())
+     where i.organization_id = v_int.organization_id and i.id = v_int.id and i.verified_at is null;
+    return 'test';
+  end if;
+
+  v_lead_id := case when jsonb_typeof(p_lead -> 'lead_id') = 'string' then p_lead ->> 'lead_id' end;
+  if v_lead_id is null or v_lead_id !~ '^[A-Za-z0-9_.-]{1,200}$' then
+    raise exception 'invalid lead' using errcode = '22023';
+  end if;
+
+  -- taken once: an arrival that ended answers as it ended; a pending one (a failure before) goes on
+  select * into v_arr from app.ad_lead_arrivals a
+   where a.organization_id = v_int.organization_id and a.provider = 'google_ads_leads' and a.provider_lead_id = v_lead_id
+   for update;
+  if found then
+    if v_arr.status = 'done' then
+      return 'duplicate';
+    elsif v_arr.status = 'given_up' and v_arr.last_error_code = 'expired' then
+      -- delta review L1: given up after 24 hours, then delivered again by Google: the lead is in the body, so it is
+      -- taken like a pending one
+      update app.ad_lead_arrivals a set status = 'pending', done_at = null, attempts = a.attempts + 1 where a.id = v_arr.id;
+    elsif v_arr.status = 'refused' and v_arr.last_error_code = 'feature_off' then
+      -- RVW-235: refused while the plan lacked the key, delivered again: taken like a pending one (refused again, and told,
+      -- while the key is still off)
+      update app.ad_lead_arrivals a
+         set status = 'pending', done_at = null, last_error_code = null, integration_id = v_int.id, attempts = a.attempts + 1
+       where a.id = v_arr.id;
+    elsif v_arr.status <> 'pending' then
+      return 'refused';
+    else
+      update app.ad_lead_arrivals a set attempts = a.attempts + 1 where a.id = v_arr.id;
+    end if;
+    v_id := v_arr.id;
+  else
+    -- a new lead counts in the connection's hour and the provider's minute
+    if app.ad_lead_rate_room('conn:' || v_int.id::text, interval '1 hour', app.ad_lead_receive_limit()) = 0 then
+      return 'rate_limited';
+    end if;
+    if app.ad_lead_rate_room('total:google_ads_leads', interval '1 minute', app.ad_lead_total_limit()) = 0 then
+      return 'rate_limited';
+    end if;
+    insert into app.ad_lead_arrivals (organization_id, integration_id, provider, provider_lead_id, attempts)
+    values (v_int.organization_id, v_int.id, 'google_ads_leads', v_lead_id, 1)
+    on conflict (organization_id, provider, provider_lead_id) do nothing
+    returning id into v_id;
+    if v_id is null then
+      -- another request took it at the same moment
+      return 'duplicate';
+    end if;
+    perform app.ad_lead_rate_add('conn:' || v_int.id::text, 1);
+    perform app.ad_lead_rate_add('total:google_ads_leads', 1);
+  end if;
+
+  if not app.org_has_feature(v_int.organization_id, 'meta_leads') then
+    update app.ad_lead_arrivals a set status = 'refused', last_error_code = 'feature_off', done_at = now() where a.id = v_id;
+    perform app.ad_lead_feature_off_notice(v_int.organization_id);
+    return 'refused';
+  end if;
+
+  -- the first real lead also proves the key
+  update public.integrations i set verified_at = now()
+   where i.organization_id = v_int.organization_id and i.id = v_int.id and i.verified_at is null;
+
+  v_text := app.meta_lead_text(p_lead -> 'message', 5000);
+  v_payload := jsonb_strip_nulls(jsonb_build_object(
+    'full_name', app.meta_lead_text(p_lead -> 'full_name', 200),
+    'phone', app.meta_lead_text(p_lead -> 'phone', 40),
+    'email', app.meta_lead_text(p_lead -> 'email', 254),
+    'company_name', app.meta_lead_text(p_lead -> 'company_name', 200),
+    'message', v_text,
+    'attribution', jsonb_strip_nulls(jsonb_build_object(
+      'utm_source', 'google', 'utm_medium', 'lead_form',
+      'utm_campaign', app.meta_lead_text(p_lead -> 'campaign_id', 200),
+      'utm_term', app.meta_lead_text(p_lead -> 'adgroup_id', 200),
+      'utm_content', app.meta_lead_text(p_lead -> 'creative_id', 200),
+      'gclid', app.meta_lead_text(p_lead -> 'gclid', 500)))));
+  return app.ad_lead_make(v_id, v_payload);
+end;
+$$;
+revoke all on function public.google_lead_submit(text, uuid, jsonb) from public, anon, authenticated;
+grant execute on function public.google_lead_submit(text, uuid, jsonb) to service_role;
+alter function public.google_lead_submit(text, uuid, jsonb) set statement_timeout = '60s';
+
+-- 021609's body; RVW-235: a feature_off arrival delivered again is taken once the plan key is back
+create or replace function public.tiktok_lead_receive(p_advertiser text, p_leads jsonb) returns jsonb
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_int public.integrations;
+  v_item jsonb;
+  v_lead text;
+  v_count integer;
+  v_total integer := 0;
+  v_room integer;
+  v_id uuid;
+  v_ids uuid[] := '{}';
+  v_limited boolean := false;
+  v_found boolean := false;
+  v_verified boolean;
+begin
+  if p_advertiser is null or p_advertiser !~ '^[0-9]{1,40}$' or jsonb_typeof(p_leads) is distinct from 'array'
+     or jsonb_array_length(p_leads) > 100 then
+    raise exception 'invalid webhook' using errcode = '22023';
+  end if;
+  -- once a connection of the advertiser is verified, only it takes the leads; until then every open one does
+  v_verified := exists (select 1 from public.integrations i
+                         where i.provider = 'tiktok_leads' and i.external_id = p_advertiser
+                           and i.status in ('connected', 'error') and i.verified_at is not null);
+  for v_int in
+    select * from public.integrations i
+     where i.provider = 'tiktok_leads' and i.external_id = p_advertiser
+       and app.meta_lead_connection_open(i.status, i.verified_at, i.last_error_code)
+       and (not v_verified or i.verified_at is not null)
+     order by (i.verified_at is null), i.created_at, i.id
+  loop
+    v_found := true;
+    v_room := least(app.ad_lead_rate_room('conn:' || v_int.id::text, interval '1 hour', app.ad_lead_receive_limit()),
+                    app.ad_lead_rate_room('total:tiktok_leads', interval '1 minute', app.ad_lead_total_limit()));
+    v_count := 0;
+    for v_item in select e.value from jsonb_array_elements(p_leads) e loop
+      v_lead := case when jsonb_typeof(v_item -> 'id') = 'string' then v_item ->> 'id' end;
+      continue when v_lead is null or v_lead !~ '^[0-9]{1,40}$';
+      if v_count >= v_room then
+        v_limited := true;
+        exit;
+      end if;
+      v_id := null;
+      -- RVW-235: an arrival refused while the plan lacked the key is taken again once the key is back
+      insert into app.ad_lead_arrivals as a (organization_id, integration_id, provider, provider_lead_id)
+      values (v_int.organization_id, v_int.id, 'tiktok_leads', v_lead)
+      on conflict (organization_id, provider, provider_lead_id) do update
+         set status = 'pending', last_error_code = null, done_at = null, next_try_at = now(), lease = null, lease_until = null,
+             integration_id = excluded.integration_id
+       where a.status = 'refused' and a.last_error_code = 'feature_off'
+         and app.org_has_feature(excluded.organization_id, 'meta_leads')
+      returning a.id into v_id;
+      if v_id is not null then
+        v_count := v_count + 1;
+        v_ids := v_ids || v_id;
+      end if;
+    end loop;
+    perform app.ad_lead_rate_add('conn:' || v_int.id::text, v_count);
+    perform app.ad_lead_rate_add('total:tiktok_leads', v_count);
+    v_total := v_total + v_count;
+  end loop;
+  if not v_found then
+    return jsonb_build_object('status', 'unknown_advertiser');
+  end if;
+  return jsonb_build_object('status', case when v_limited then 'rate_limited' else 'ok' end,
+                            'new', v_total, 'arrivals', to_jsonb(v_ids));
+end;
+$$;
+revoke all on function public.tiktok_lead_receive(text, jsonb) from public, anon, authenticated;
+grant execute on function public.tiktok_lead_receive(text, jsonb) to service_role;
+
+-- 021609's body; RVW-235: the feature_off refusals tell the owners once a day
+create or replace function public.tiktok_lead_claim(p_limit integer default 20, p_ids uuid[] default null) returns jsonb
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_limit integer := greatest(1, least(coalesce(p_limit, 20), 100));
+  v_org uuid;
+  v_int uuid;
+  v_out jsonb;
+begin
+  -- give up on what waited three days; owners and admins are told once a day, only about a VERIFIED connection
+  for v_org, v_int in
+    with gone as (
+      update app.ad_lead_arrivals a
+         set status = 'given_up', done_at = now(), lease = null, lease_until = null
+       where a.provider = 'tiktok_leads' and a.status = 'pending' and a.received_at < now() - interval '3 days'
+         and (a.lease_until is null or a.lease_until < now())
+      returning a.organization_id, a.integration_id
+    )
+    select g.organization_id, min(g.integration_id::text)::uuid
+      from gone g
+      join public.integrations i on i.organization_id = g.organization_id and i.id = g.integration_id
+     where i.verified_at is not null
+     group by g.organization_id
+  loop
+    insert into app.ad_lead_notice_days (organization_id, provider, day)
+    values (v_org, 'tiktok_leads',
+            (now() at time zone coalesce((select o.timezone from public.organizations o where o.id = v_org), 'Asia/Jerusalem'))::date)
+    on conflict do nothing;
+    if found then
+      insert into public.notifications (organization_id, user_id, type, title, body, entity_type, entity_id)
+      select v_org, m.user_id, 'system', 'פניות מ-TikTok לא נקלטו',
+             'ניסינו במשך שלושה ימים ולא הצלחנו למשוך אותן. כדאי לבדוק את החיבור בהגדרות.', 'integration', v_int
+        from public.memberships m
+       where m.organization_id = v_org and m.status = 'active' and m.role in ('owner', 'admin');
+    end if;
+  end loop;
+
+  -- without the plan key no lead is made; RVW-235: the owners and admins are told once a business and day
+  for v_org in
+    with off as (
+      update app.ad_lead_arrivals a
+         set status = 'refused', last_error_code = 'feature_off', done_at = now(), lease = null, lease_until = null
+       where a.provider = 'tiktok_leads' and a.status = 'pending' and a.next_try_at <= now()
+         and (a.lease_until is null or a.lease_until < now())
+         and (p_ids is null or a.id = any (p_ids))
+         and not app.org_has_feature(a.organization_id, 'meta_leads')
+      returning a.organization_id
+    )
+    select distinct o.organization_id from off o
+  loop
+    perform app.ad_lead_feature_off_notice(v_org);
+  end loop;
+
+  with candidates as (
+    select a.id, row_number() over (partition by a.organization_id order by a.next_try_at, a.id) as turn, a.next_try_at
+      from app.ad_lead_arrivals a
+      join public.integrations i on i.organization_id = a.organization_id and i.id = a.integration_id
+      join app.integration_secrets s on s.integration_id = i.id
+     where a.provider = 'tiktok_leads' and a.status = 'pending' and a.next_try_at <= now()
+       and (a.lease_until is null or a.lease_until < now())
+       and app.meta_lead_connection_open(i.status, i.verified_at, i.last_error_code)
+       and (i.verified_at is not null
+            or not exists (select 1 from public.integrations o
+                            where o.provider = 'tiktok_leads' and o.external_id = i.external_id and o.id <> i.id
+                              and o.status in ('connected', 'error') and o.verified_at is not null))
+       and (p_ids is null or a.id = any (p_ids))
+  ),
+  picked as (
+    select a.id from app.ad_lead_arrivals a
+     where a.id in (select c.id from candidates c where c.turn <= 20 order by c.turn, c.next_try_at limit v_limit)
+       and a.status = 'pending'
+     for update of a skip locked
+  ),
+  leased as (
+    update app.ad_lead_arrivals a
+       set lease = gen_random_uuid(), lease_until = now() + interval '2 minutes', attempts = a.attempts + 1
+      from picked p
+     where a.id = p.id
+    returning a.id, a.lease, a.provider_lead_id, a.organization_id, a.integration_id
+  )
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'arrival', l.id, 'lease', l.lease, 'tiktok_lead_id', l.provider_lead_id,
+           'organization_id', l.organization_id, 'integration_id', l.integration_id, 'advertiser_id', i.external_id,
+           'ciphertext', s.ciphertext)), '[]'::jsonb)
+    into v_out
+    from leased l
+    join public.integrations i on i.organization_id = l.organization_id and i.id = l.integration_id
+    join app.integration_secrets s on s.integration_id = l.integration_id;
+  return v_out;
+end;
+$$;
+revoke all on function public.tiktok_lead_claim(integer, uuid[]) from public, anon, authenticated;
+grant execute on function public.tiktok_lead_claim(integer, uuid[]) to service_role;
+
+-- 021609's body; RVW-235: a feature_off refusal tells the owners once a day
+create or replace function public.tiktok_lead_finish(p_arrival uuid, p_lease uuid, p_lead jsonb default null, p_error text default null)
+returns text
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_arr app.ad_lead_arrivals;
+  v_code text;
+  v_int public.integrations;
+  v_other record;
+  v_adv text;
+  v_payload jsonb;
+begin
+  select * into v_arr from app.ad_lead_arrivals a
+   where a.id = p_arrival and a.provider = 'tiktok_leads' and a.lease = p_lease and a.status = 'pending' and a.lease_until >= now()
+   for update;
+  if not found then
+    return 'stale';
+  end if;
+
+  if not app.org_has_feature(v_arr.organization_id, 'meta_leads') then
+    update app.ad_lead_arrivals a set status = 'refused', last_error_code = 'feature_off', done_at = now(), lease = null, lease_until = null
+     where a.id = v_arr.id;
+    perform app.ad_lead_feature_off_notice(v_arr.organization_id);
+    return 'refused';
+  end if;
+
+  select i.external_id into v_adv from public.integrations i
+   where i.organization_id = v_arr.organization_id and i.id = v_arr.integration_id;
+  perform pg_advisory_xact_lock(hashtextextended('tiktok_advertiser:' || coalesce(v_adv, ''), 0));
+  select * into v_int from public.integrations i
+   where i.organization_id = v_arr.organization_id and i.id = v_arr.integration_id
+   for update skip locked;
+  if not found then
+    update app.ad_lead_arrivals a
+       set next_try_at = now() + interval '1 minute', attempts = greatest(a.attempts - 1, 0), lease = null, lease_until = null
+     where a.id = v_arr.id;
+    return 'retry';
+  end if;
+
+  if p_lead is null or p_error is not null then
+    v_code := case when p_error ~ '^[a-z_]{1,40}$' then p_error else 'error' end;
+    if v_int.verified_at is null and v_code = 'secret_unreadable' then
+      perform app.tiktok_lead_end_connection(v_arr.organization_id, v_arr.integration_id, v_code);
+      return 'refused';
+    end if;
+    if v_int.verified_at is null and v_code = 'token_invalid' then
+      update public.integrations i set status = 'error', last_error_code = v_code, last_error_at = now()
+       where i.organization_id = v_arr.organization_id and i.id = v_arr.integration_id and i.status in ('connected', 'error');
+      update app.ad_lead_arrivals a
+         set last_error_code = v_code, next_try_at = now(), lease = null, lease_until = null
+       where a.id = v_arr.id;
+      return 'retry';
+    end if;
+    if v_code = 'not_found' then
+      update app.ad_lead_arrivals a set status = 'refused', last_error_code = v_code, done_at = now(), lease = null, lease_until = null
+       where a.id = v_arr.id;
+      return 'refused';
+    end if;
+    if v_code = 'token_invalid' then
+      update public.integrations i set status = 'error', last_error_code = v_code, last_error_at = now()
+       where i.organization_id = v_arr.organization_id and i.id = v_arr.integration_id and i.status = 'connected';
+    end if;
+    update app.ad_lead_arrivals a
+       set last_error_code = v_code, next_try_at = app.meta_lead_retry_at(v_arr.attempts), lease = null, lease_until = null
+     where a.id = v_arr.id;
+    return 'retry';
+  end if;
+
+  if jsonb_typeof(p_lead) <> 'object' then
+    raise exception 'invalid lead' using errcode = '22023';
+  end if;
+
+  -- a successful fetch with the connection's own token proves the advertiser: the first one verifies it and ends every
+  -- other connection naming the advertiser; one that lost the race ends itself (021215's shape)
+  if v_int.verified_at is null then
+    if exists (select 1 from public.integrations o
+                where o.provider = 'tiktok_leads' and o.external_id = v_int.external_id and o.id <> v_int.id
+                  and o.status in ('connected', 'error') and o.verified_at is not null) then
+      update public.integrations i set last_error_code = 'page_taken', last_error_at = now()
+       where i.organization_id = v_arr.organization_id and i.id = v_arr.integration_id;
+      update app.ad_lead_arrivals a
+         set status = 'refused', last_error_code = 'page_taken', done_at = now(), lease = null, lease_until = null
+       where a.id in (select o.id from app.ad_lead_arrivals o
+                       where o.organization_id = v_arr.organization_id and o.integration_id = v_arr.integration_id
+                         and o.status = 'pending'
+                       for update skip locked);
+      update app.ad_lead_arrivals a
+         set status = 'refused', last_error_code = 'page_taken', done_at = now(), lease = null, lease_until = null
+       where a.id = v_arr.id;
+      return 'refused';
+    end if;
+    for v_other in
+      select o.organization_id, o.id from public.integrations o
+       where o.provider = 'tiktok_leads' and o.external_id = v_int.external_id and o.id <> v_int.id
+         and o.status in ('connected', 'error')
+       order by o.id
+    loop
+      perform app.tiktok_lead_end_connection(v_other.organization_id, v_other.id, 'page_taken');
+    end loop;
+    update public.integrations i set verified_at = now()
+     where i.organization_id = v_arr.organization_id and i.id = v_arr.integration_id;
+  end if;
+
+  v_payload := jsonb_strip_nulls(jsonb_build_object(
+    'full_name', app.meta_lead_text(p_lead -> 'full_name', 200),
+    'phone', app.meta_lead_text(p_lead -> 'phone', 40),
+    'email', app.meta_lead_text(p_lead -> 'email', 254),
+    'company_name', app.meta_lead_text(p_lead -> 'company_name', 200),
+    'message', app.meta_lead_text(p_lead -> 'message', 5000),
+    'attribution', jsonb_strip_nulls(jsonb_build_object(
+      'utm_source', 'tiktok', 'utm_medium', 'lead_gen',
+      'utm_campaign', app.meta_lead_text(p_lead -> 'campaign', 200),
+      'utm_content', app.meta_lead_text(p_lead -> 'ad', 200)))));
+  return app.ad_lead_make(v_arr.id, v_payload);
+end;
+$$;
+revoke all on function public.tiktok_lead_finish(uuid, uuid, jsonb, text) from public, anon, authenticated;
+grant execute on function public.tiktok_lead_finish(uuid, uuid, jsonb, text) to service_role;
+alter function public.tiktok_lead_finish(uuid, uuid, jsonb, text) set statement_timeout = '60s';

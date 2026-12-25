@@ -15,13 +15,18 @@ afterAll(closePool);
 // M1 google_lead_sender counts wrong keys per connection and sender (unknown hooks never), L1 an expired Google arrival is
 // taken again (google_lead_submit), L2 the cap counts live connections (app.ad_lead_connection_live), L3 the routing needs
 // the plan key.
+// Weekly review of 25 December 2026 (RVW-235, _review_1225.sql; reviewed 25 December 2026): google_lead_submit takes again an
+// arrival refused for the plan key (feature_off) when Google delivers it again, as an expired one; tiktok_lead_receive's insert
+// takes such an arrival again (on conflict, only while the key is back); google_lead_submit, tiktok_lead_claim and
+// tiktok_lead_finish call app.ad_lead_feature_off_notice on a feature_off refusal (one system notice a business and day);
+// rechecked by a diff of the bodies: nothing else changed.
 const REVIEWED_MD5: Record<string, string> = {
   "public.google_lead_key": "f9f868efea707db670577bd361b84c85",
   "public.google_lead_sender": "00beb9d342a94e8c9d9194cf1d4f5b96",
-  "public.google_lead_submit": "9795562ddcc9a66b7046602024684d61",
-  "public.tiktok_lead_claim": "91ebd8b755b5f623658907bd574c485a",
-  "public.tiktok_lead_finish": "fd7c5e0b01f64fc76b19bf291d5503e4",
-  "public.tiktok_lead_receive": "7b192f271cbb7e511d69e410e9c50e64",
+  "public.google_lead_submit": "7a8ef33752b8142af6483e19594952d0",
+  "public.tiktok_lead_claim": "99b37f48913adb40332f0ff8ebdcbea5",
+  "public.tiktok_lead_finish": "dbf02d218ec81019c27961943cbfe89c",
+  "public.tiktok_lead_receive": "284523dda1dc5fdad52e0e156af6cb4f",
   // owner (835) ב: the TikTok connection test, INT-01's pattern
   "public.tiktok_test_claim": "14dd259dbb0dd57764303e49ca5c6a04",
   "public.tiktok_test_finish": "682e3b1616816b40fca9252a1128d5cd",
@@ -29,6 +34,8 @@ const REVIEWED_MD5: Record<string, string> = {
 const REVIEWED_HELPER_MD5: Record<string, string> = {
   "app.ad_lead_connection_live": "3b79faf19357676f46f89b8e82506502",
   "app.ad_lead_connections_max": "0a8978b19b6113bc26d277682bf0cb33",
+  // RVW-235 (_review_1225.sql): one system notice a business and day when an inquiry is refused for the plan key
+  "app.ad_lead_feature_off_notice": "adfbafbbe1d549e31a8af91fbe50c74f",
   "app.ad_lead_form_token": "ff6bd1e7c1821c447fc75bb8068f6182",
   "app.ad_lead_receive_limit": "498424fd1370d0801db2a2a034f903f2",
   "app.ad_lead_total_limit": "18ee8dcc875ed648018131b5ffe6b8ad",

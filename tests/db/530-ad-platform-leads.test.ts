@@ -207,11 +207,18 @@ describe("Google Ads and TikTok leads (CAP-13)", () => {
     } finally {
       await asAdmin((q) => q("update public.organizations set status = 'active' where id = $1", [org]));
     }
+    const offNotices = () =>
+      asAdmin(async (q) => Number((await q<{ n: string }>("select count(*) as n from public.notifications where organization_id = $1 and user_id = $2 and type = 'system' and title = 'פניות מפלטפורמות פרסום לא נקלטו: החבילה לא כוללת'", [org, owner.id])).rows[0].n));
+    const offBefore = await offNotices();
+    const off = `off-${id()}`;
     await asAdmin((q) => q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [org, JSON.stringify({ meta_leads: false })]));
     try {
-      const off = `off-${id()}`;
       expect(await submit(google.hook, google.id, { lead_id: off, full_name: "כבוי", phone: "050-7778888" })).toBe("refused");
       expect(await asAdmin(async (q) => (await q<Answer>("select last_error_code from app.ad_lead_arrivals where provider_lead_id = $1", [off])).rows[0])).toEqual({ last_error_code: "feature_off" });
+      // RVW-235: the owners are told, once a business and day; a resend while the key is still off is refused again
+      expect(await submit(google.hook, google.id, { lead_id: `off-${id()}`, full_name: "כבוי 2", phone: "050-7778889" })).toBe("refused");
+      expect(await submit(google.hook, google.id, { lead_id: off, full_name: "כבוי", phone: "050-7778888" })).toBe("refused");
+      expect(await offNotices()).toBe(offBefore === 0 ? 1 : offBefore);
       // no new connection and no reconnect without the key
       await asUser(owner.id, (q) => q("update public.integrations set status = 'disconnected' where id = $1", [google.id]));
       expect(await pgError(asUser(owner.id, (q) => q("update public.integrations set status = 'connected' where id = $1", [google.id])))).toMatchObject({ hint: "feature:meta_leads" });
@@ -219,6 +226,8 @@ describe("Google Ads and TikTok leads (CAP-13)", () => {
       await asAdmin((q) => q("update public.subscriptions set feature_overrides = '{}' where organization_id = $1", [org]));
       await asUser(owner.id, (q) => q("update public.integrations set status = 'connected' where id = $1", [google.id]));
     }
+    // RVW-235: once the key is back, the same lead delivered again is taken (as an expired one)
+    expect(await submit(google.hook, google.id, { lead_id: off, full_name: "כבוי", phone: "050-7778888" })).toBe("accepted");
     await asAdmin((q) => q("update app.ad_lead_rate_counts set used = 1000, window_start = now() where bucket = $1", [`conn:${google.id}`]));
     try {
       expect(await submit(google.hook, google.id, { lead_id: `limit-${id()}`, full_name: "מוגבל", phone: "050-7779999" })).toBe("rate_limited");
@@ -411,14 +420,21 @@ describe("Google Ads and TikTok leads (CAP-13)", () => {
   });
 
   it("TikTok: the plan key off refuses claimed and due arrivals; the hourly limit holds", async () => {
-    const waiting = await receive(advertiser, [{ id: id() }]);
+    const waitingLead = id();
+    const waiting = await receive(advertiser, [{ id: waitingLead }]);
     await asAdmin((q) => q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [org, JSON.stringify({ meta_leads: false })]));
     try {
       expect(await claim(20, waiting.arrivals as string[])).toEqual([]);
       expect(await arrivalOf((waiting.arrivals as string[])[0])).toMatchObject({ status: "refused", last_error_code: "feature_off" });
+      // RVW-235: delivered again while the key is still off: nothing new
+      expect(await receive(advertiser, [{ id: waitingLead }])).toMatchObject({ new: 0 });
     } finally {
       await asAdmin((q) => q("update public.subscriptions set feature_overrides = '{}' where organization_id = $1", [org]));
     }
+    // RVW-235: once the key is back, the same id delivered again is taken again (the same arrival, pending)
+    expect(await receive(advertiser, [{ id: waitingLead }])).toMatchObject({ new: 1, arrivals: waiting.arrivals });
+    expect(await arrivalOf((waiting.arrivals as string[])[0])).toMatchObject({ status: "pending", last_error_code: null });
+    expect((await claim(20, waiting.arrivals as string[])).length).toBe(1);
     await asAdmin((q) => q("update app.ad_lead_rate_counts set used = 999, window_start = now() where bucket = $1", [`conn:${tiktok}`]));
     try {
       expect(await receive(advertiser, [{ id: id() }, { id: id() }])).toMatchObject({ status: "rate_limited", new: 1 });
