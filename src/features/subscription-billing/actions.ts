@@ -10,7 +10,7 @@ import { fail, ok, type ActionResult } from "@/lib/action-result";
 import { dbErrorMessage } from "@/lib/errors";
 import { paths } from "@/lib/paths";
 
-import { exceedingQuotas, switchedOff, type Exceeding } from "./downgrade";
+import { exceedingQuotas, storageAddonGb, switchedOff, type Exceeding } from "./downgrade";
 import { openBillingMethodPage } from "./method-server";
 import { billingProviderCode } from "./providers/select";
 import { quoteSchema, type BillingQuote } from "./summary";
@@ -54,7 +54,10 @@ export async function billingQuoteAction(orgId: string, choice: z.infer<typeof c
     const target = plans?.find((row) => row.key === quote.plan_key);
     const current = usage?.planKey ? plans?.find((row) => row.key === usage.planKey) : null;
     if (target && usage && usage.planKey !== quote.plan_key) {
-      exceeding = exceedingQuotas(usage.usage, target.limits);
+      // RVW-236: the storage add-on in force stays with the business and is added to the new plan's cap
+      const { data: summary, error: summaryError } = await context.supabase.rpc("billing_summary", { p_org: orgId });
+      if (summaryError) return fail(dbErrorMessage(summaryError));
+      exceeding = exceedingQuotas(usage.usage, target.limits, { storage_gb: storageAddonGb(summary) });
       off = switchedOff(current?.features ?? null, target.features);
     } else if (usage) {
       // fewer seats: only the users quota can be over it

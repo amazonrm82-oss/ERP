@@ -4,7 +4,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import type { ClaimedJob } from "@/features/jobs/registry";
-import { exceedingQuotas, switchedOff } from "@/features/subscription-billing/downgrade";
+import { exceedingQuotas, storageAddonGb, switchedOff } from "@/features/subscription-billing/downgrade";
 import { createBillingHandler } from "@/features/subscription-billing/handler";
 import { openMethodPage } from "@/features/subscription-billing/method";
 import { createFakeBillingProvider, createFakePlatformInvoiceProvider, fakeBillingWebhookRequest } from "@/features/subscription-billing/providers/fake";
@@ -42,6 +42,22 @@ describe("BIL-06: what a downgrade leaves over the new plan", () => {
     expect(exceedingQuotas(usage, {})).toEqual([]);
     expect(exceedingQuotas(usage, null)).toEqual([]);
     expect(switchedOff({}, {})).toEqual([]);
+  });
+
+  it("RVW-236: the storage add-on in force is added to the target plan's storage cap (never to an uncapped plan)", () => {
+    const usage = [{ key: "storage_gb", label: "אחסון קבצים", used: 12, limit: 60, unit: "GB" }];
+    // 12 GB used, a 50 GB add-on, a plan of 5 GB: the cap is 55 GB, nothing is over it
+    expect(exceedingQuotas(usage, { storage_gb: 5 }, { storage_gb: 50 })).toEqual([]);
+    // without the add-on the same plan is over
+    expect(exceedingQuotas(usage, { storage_gb: 5 })).toEqual([{ key: "storage_gb", label: "אחסון קבצים", used: 12, limit: 5, unit: "GB" }]);
+    expect(exceedingQuotas(usage, { storage_gb: 5 }, { storage_gb: 5 })).toEqual([{ key: "storage_gb", label: "אחסון קבצים", used: 12, limit: 10, unit: "GB" }]);
+    // an uncapped plan stays uncapped
+    expect(exceedingQuotas(usage, {}, { storage_gb: 50 })).toEqual([]);
+    expect(storageAddonGb({ allowed: true, storage_addon: { gb: 50 } })).toBe(50);
+    expect(storageAddonGb({ allowed: true, storage_addon: { gb: null, next_gb: 10 } })).toBe(0);
+    expect(storageAddonGb({ allowed: true, storage_addon: null })).toBe(0);
+    expect(storageAddonGb({ allowed: false })).toBe(0);
+    expect(storageAddonGb(null)).toBe(0);
   });
 });
 
