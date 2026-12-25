@@ -24,17 +24,17 @@ describe("automatic WhatsApp through approved Cloud templates ((821) א)", () =>
   const next = () => (seq += 1);
   let savedPrices: Answer[] = [];
   let hadFake: string | null = null;
-  const FEATURES = { whatsapp_inbox: true, meeting_reminders: true, documents: true, payments: true, balances: true, collection: true, sms: false, payment_links: true };
+  const FEATURES = { whatsapp_inbox: true, meeting_reminders: true, documents: true, payments: true, balances: true, collection: true, sms: false, payment_links: true, automation_flows: true };
 
   const one = async <T extends object>(q: Query, sql: string, params: unknown[] = []) => (await q<T>(sql, params)).rows[0];
   const phone = () => `05${String(30000000 + next()).slice(-8)}`;
-  const contact = (fields: { first?: string; preferred?: string | null; locale?: string | null } = {}) =>
+  const contact = (fields: { first?: string; preferred?: string | null; locale?: string | null; email?: boolean } = {}) =>
     asAdmin(async (q) =>
       (
         await one<{ id: string }>(
           q,
-          "insert into public.contacts (organization_id, first_name, owner_id, phone, preferred_channel, preferred_locale) values ($1, $2, $3, $4, $5, $6) returning id",
-          [org, fields.first ?? "דנה", rep.id, phone(), fields.preferred === undefined ? "whatsapp" : fields.preferred, fields.locale ?? null],
+          "insert into public.contacts (organization_id, first_name, owner_id, phone, preferred_channel, preferred_locale, email) values ($1, $2, $3, $4, $5, $6, $7) returning id",
+          [org, fields.first ?? "דנה", rep.id, phone(), fields.preferred === undefined ? "whatsapp" : fields.preferred, fields.locale ?? null, fields.email ? `c${next()}@example.com` : null],
         )
       ).id,
     );
@@ -281,9 +281,10 @@ describe("automatic WhatsApp through approved Cloud templates ((821) א)", () =>
         )
       ).id,
     );
-  const step = (ruleId: string, contactId: string, templateId: string, chain?: string[]) =>
+  const step = (ruleId: string, contactId: string, templateId: string, chain?: string[], presser?: string) =>
     asAdmin(async (q) => {
       if (chain) await q("select set_config('app.automation_chain', $1, true)", [JSON.stringify(chain)]);
+      if (presser) await q("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: presser, role: "authenticated" })]);
       return (
         await one<{ w: string | null }>(q, "select app.automation_send_whatsapp(a, 'contact', $2, $3) as w from public.automations a where a.id = $1", [ruleId, contactId, templateId])
       ).w;
@@ -374,6 +375,209 @@ describe("automatic WhatsApp through approved Cloud templates ((821) א)", () =>
     await asAdmin((q) => q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [org, JSON.stringify(FEATURES)]));
   });
 
+  // ---------------------------------------------------------------------------------------------------------------------------
+  // Independent review of 21a91548
+  // ---------------------------------------------------------------------------------------------------------------------------
+  const collectionDoc = async (contactId: string) => {
+    const doc = await asUser(owner.id, async (q) =>
+      (
+        await one<{ id: string }>(
+          q,
+          `insert into public.accounting_documents (organization_id, contact_id, doc_type, number, doc_date, amount_agorot)
+           values ($1, $2, 'tax_invoice', $3, current_date - 40, 1000) returning id`,
+          [org, contactId, `WA-${next()}`],
+        )
+      ).id,
+    );
+    await asAdmin((q) => q("update public.accounting_documents set due_date = (now() at time zone $2)::date where id = $1", [doc, zone]));
+    await asAdmin(async (q) => {
+      const before = (await one<{ t: string | null }>(q, "select last_claimed_at::text as t from app.job_kind_seen where kind = 'message.send'")).t;
+      await q("update app.job_kind_seen set last_claimed_at = now() where kind = 'message.send'");
+      await q("select app.send_collection_reminders($1::uuid[])", [[org]]);
+      await q("update app.job_kind_seen set last_claimed_at = $1::timestamptz where kind = 'message.send'", [before]);
+    });
+    const stage = await asAdmin(async (q) => one<{ outcome: string; job: string | null }>(q, "select customer_outcome as outcome, customer_job_id as job from app.collection_reminders_sent where document_id = $1", [doc]));
+    const job = stage?.job ? await asAdmin(async (q) => one<{ id: string; payload: Answer }>(q, "select id, payload from app.jobs where id = $1", [stage.job])) : null;
+    return { outcome: stage?.outcome ?? null, channel: (job?.payload.channel as string | undefined) ?? null };
+  };
+  const meetingOutcome = (meetingId: string) =>
+    asAdmin(async (q) => (await one<{ o: string | null }>(q, "select max(outcome) as o from app.meeting_customer_messages where meeting_id = $1", [meetingId])).o);
+
+  it("review (2): CAL-12 and COL-07 fall to SMS and email when the wallet has no room or the WhatsApp channel is closed", async () => {
+    // no room for a utility charge
+    await asAdmin((q) => q("update app.whatsapp_prices set price_agorot = 100000 where category = 'utility'"));
+    const m = await meeting(await contact({ first: "עומר", email: true }));
+    expect((await meetingJob(m))?.payload.channel).toBe("email");
+    expect(await collectionDoc(await contact({ first: "עמית", email: true }))).toEqual({ outcome: "queued", channel: "email" });
+    await asAdmin((q) => q("update app.whatsapp_prices set price_agorot = 20 where category = 'utility'"));
+    // the channel closed: the plan lost whatsapp_inbox
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [org, JSON.stringify({ ...FEATURES, whatsapp_inbox: false })]));
+    const m2 = await meeting(await contact({ first: "אלה", email: true }));
+    expect((await meetingJob(m2))?.payload.channel).toBe("email");
+    expect(await collectionDoc(await contact({ first: "אלון", email: true }))).toEqual({ outcome: "queued", channel: "email" });
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [org, JSON.stringify(FEATURES)]));
+    // open again: WhatsApp
+    const m3 = await meeting(await contact({ first: "אביב", email: true }));
+    expect((await meetingJob(m3))?.payload.channel).toBe("whatsapp");
+    await asAdmin((q) => q("update app.jobs set status = 'done' where organization_id = $1 and status = 'queued'", [org]));
+  });
+
+  it("review (4): an English customer who prefers WhatsApp gets nothing while only a Hebrew template is marked; the owners are told", async () => {
+    const notices = () =>
+      asAdmin(async (q) =>
+        Number(
+          (
+            await one<{ n: string }>(
+              q,
+              "select count(*) as n from public.notifications where organization_id = $1 and user_id = $2 and type = 'system' and body like 'הודעת WhatsApp מסוג%'",
+              [org, owner.id],
+            )
+          ).n,
+        ),
+      );
+    const before = await notices();
+    const en = await contact({ first: "Dana", locale: "en", email: true });
+    const m = await meeting(en);
+    expect(await meetingJob(m)).toBeUndefined();
+    expect(await meetingOutcome(m)).toBe("no_template");
+    expect(await notices()).toBe(before + 1);
+    // once a business, kind and day
+    const m2 = await meeting(await contact({ first: "Ron", locale: "en", email: true }));
+    expect(await meetingJob(m2)).toBeUndefined();
+    expect(await notices()).toBe(before + 1);
+    // COL-07 the same: no SMS or email instead
+    expect(await collectionDoc(await contact({ first: "Gil", locale: "en", email: true }))).toEqual({ outcome: "no_template", channel: null });
+    expect(await notices()).toBe(before + 2);
+    // a Hebrew customer is unaffected
+    const he = await meeting(await contact({ first: "רוני", email: true }));
+    expect((await meetingJob(he))?.payload.channel).toBe("whatsapp");
+    // an approved English template marked for the kind: chosen for the English customer, in English
+    const enTpl = await template({ name: "meeting_confirm_en", language: "en", body: "Hi {{1}}, your meeting is on {{2}} at {{3}}." });
+    expect(await mark(owner, enTpl, "meeting_confirm")).toBe(1);
+    expect(await submit(enTpl)).toMatchObject({ status: "approved" });
+    const m3 = await meeting(await contact({ first: "Noa", locale: "en", email: true }));
+    const job = await meetingJob(m3);
+    expect(job.payload.channel).toBe("whatsapp");
+    expect(await sendOf(job.id)).toMatchObject({ template_id: enTpl });
+    await asAdmin((q) => q("update app.jobs set status = 'done' where organization_id = $1 and status = 'queued'", [org]));
+  });
+
+  it("review (2): the composer refuses a marketing send whose rule became a payment rule (service_only)", async () => {
+    const r = await rule({ templateId: marketingTpl });
+    const c = await contact({ first: "מאיה" });
+    expect(await step(r, c, marketingTpl)).toBeNull();
+    const job = await stepJob(r, c);
+    await asAdmin((q) => q("update public.automations set trigger_type = 'payment_link_failed' where id = $1", [r]));
+    expect(await compose(await claim(job.id))).toEqual({ refused: "service_only" });
+    await finish(job.id);
+  });
+
+  it("review (2): end to end, a payment rule whose run_automation step runs a rule with a marketing WhatsApp step: the step warns, nothing is queued", async () => {
+    const target = await rule({ trigger: "created", templateId: marketingTpl });
+    const caller = await asAdmin(async (q) =>
+      (
+        await one<{ id: string }>(
+          q,
+          `insert into public.automations (organization_id, name, entity_type, trigger_type, trigger_config, actions, is_active, created_by)
+           values ($1, $2, 'contact', 'payment_link_failed', '{}', $3, true, $4) returning id`,
+          [org, `caller-${next()}`, JSON.stringify([{ type: "run_automation", automation_id: target }]), owner.id],
+        )
+      ).id,
+    );
+    const c = await contact({ first: "ליאור" });
+    await asAdmin((q) => q("select app.execute_automation(a, $2, $3) from public.automations a where a.id = $1", [caller, c, `test:${next()}`]));
+    const runs = await asAdmin(async (q) =>
+      (await q<{ s: Answer[]; chain: unknown }>("select steps as s, chain from public.automation_runs where automation_id = $1 and entity_id = $2", [target, c])).rows,
+    );
+    expect(runs.length).toBe(1);
+    expect(runs[0].s[0]).toMatchObject({ warning: "a rule started by a payment rule sends a service template only" });
+    expect(await stepJob(target, c)).toBeUndefined();
+  });
+
+  it("review (2): the SMS and email steps take the chain's warning too", async () => {
+    await asUser(owner.id, (q) =>
+      q("update public.org_document_settings set address_line = 'רחוב הרצל 1', city = 'תל אביב', phone = '0501234567' where organization_id = $1", [org]),
+    );
+    const emailTpl = await asUser(owner.id, async (q) =>
+      (
+        await one<{ id: string }>(
+          q,
+          "insert into public.message_templates (organization_id, name, channel, message_type, subject, body) values ($1, $2, 'email', 'marketing', 'חדש אצלנו', 'שלום, יש חדש אצלנו.') returning id",
+          [org, `promo-${next()}`],
+        )
+      ).id,
+    );
+    const payment = await rule({ trigger: "payment_link_failed", templateId: utilityTpl });
+    const plain = await asAdmin(async (q) =>
+      (
+        await one<{ id: string }>(
+          q,
+          "insert into public.automations (organization_id, name, entity_type, trigger_type, trigger_config, actions, is_active) values ($1, $2, 'contact', 'manual', '{}', $3, true) returning id",
+          [org, `email-${next()}`, JSON.stringify([{ type: "send_email", template_id: emailTpl }])],
+        )
+      ).id,
+    );
+    const c = await contact({ first: "ברק", email: true });
+    const sendEmail = (chain: string[] | null) =>
+      asAdmin(async (q) => {
+        if (chain) await q("select set_config('app.automation_chain', $1, true)", [JSON.stringify(chain)]);
+        return (await one<{ w: string | null }>(q, "select app.automation_send_email(a, 'contact', $2, $3) as w from public.automations a where a.id = $1", [plain, c, emailTpl])).w;
+      });
+    expect(await sendEmail([payment, plain])).toBe("a rule started by a payment rule sends a service template only");
+    // SMS: a marketing SMS template, the plan's sms switched on for this case
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [org, JSON.stringify({ ...FEATURES, sms: true })]));
+    const smsTpl = await asUser(owner.id, async (q) =>
+      (
+        await one<{ id: string }>(
+          q,
+          "insert into public.message_templates (organization_id, name, channel, message_type, body) values ($1, $2, 'sms', 'marketing', 'יש חדש אצלנו.') returning id",
+          [org, `promo-sms-${next()}`],
+        )
+      ).id,
+    );
+    const sendSms = (chain: string[]) =>
+      asAdmin(async (q) => {
+        await q("select set_config('app.automation_chain', $1, true)", [JSON.stringify(chain)]);
+        return (await one<{ w: string | null }>(q, "select app.automation_send_sms(a, 'contact', $2, $3) as w from public.automations a where a.id = $1", [plain, c, smsTpl])).w;
+      });
+    expect(await sendSms([payment, plain])).toBe("a rule started by a payment rule sends a service template only");
+    await asAdmin((q) => q("update public.subscriptions set feature_overrides = $2 where organization_id = $1", [org, JSON.stringify(FEATURES)]));
+    expect(await sendEmail(null)).toBeNull();
+    await asAdmin((q) => q("update app.jobs set status = 'done' where organization_id = $1 and status = 'queued'", [org]));
+  });
+
+  it("review (1): one hourly cap of 60 for the card and the step, across every business", async () => {
+    const r = await rule({ templateId: utilityTpl });
+    const c = await contact({ first: "חן" });
+    // a button press by the member, and a card send by the member
+    expect(await step(r, c, utilityTpl, undefined, member.id)).toBeNull();
+    const pressed = await stepJob(r, c);
+    expect(pressed.payload.pressed_by_user_id).toBe(member.id);
+    const shaked = await contact({ first: "שקד" });
+    await asUser(member.id, (q) => q("select public.whatsapp_send($1, 'contact', $2, null, $3, $4)", [org, shaked, utilityTpl, ["א", "ב", "ג"]]));
+    const count = () => asAdmin(async (q) => (await one<{ n: number }>(q, "select app.whatsapp_sent_last_hour($1) as n", [member.id])).n);
+    expect(await count()).toBe(2);
+    // presses in ANOTHER business count too (58 more: 60 in all)
+    await asAdmin((q) =>
+      q(
+        `insert into app.jobs (organization_id, kind, payload, status, finished_at)
+         select $2, j.kind, j.payload, 'done', now() from app.jobs j, generate_series(1, 58) where j.id = $1`,
+        [pressed.id, otherOrg],
+      ),
+    );
+    expect(await count()).toBe(60);
+    // the card refuses
+    expect(
+      await pgError(asUser(member.id, (q) => q("select public.whatsapp_send($1, 'contact', $2, null, $3, $4)", [org, shaked, utilityTpl, ["א", "ב", "ג"]]))),
+    ).toMatchObject({ hint: "whatsapp_send:rate" });
+    // and the step refuses a press by the member
+    expect(await step(await rule({ templateId: utilityTpl }), await contact({ first: "רז" }), utilityTpl, undefined, member.id)).toBe(
+      "too many WhatsApp messages this hour by the person who pressed",
+    );
+    await asAdmin((q) => q("update app.jobs set created_at = now() - interval '2 hours' where organization_id = $1 and payload ->> 'pressed_by_user_id' = $2", [otherOrg, member.id]));
+    await asAdmin((q) => q("update app.jobs set status = 'done' where organization_id = $1 and status = 'queued'", [org]));
+  });
+
   it("the new functions are the server's", async () => {
     for (const fn of [
       "app.whatsapp_automatic_ready(uuid, text, boolean)",
@@ -388,6 +592,9 @@ describe("automatic WhatsApp through approved Cloud templates ((821) א)", () =>
       "app.automation_service_only_warning(text)",
       "app.automation_send_whatsapp(public.automations, text, uuid, uuid)",
       "app.automations_whatsapp_step_check()",
+      "app.whatsapp_sent_last_hour(uuid)",
+      "app.whatsapp_english_gap(uuid, uuid, uuid, text)",
+      "app.whatsapp_english_missing(uuid, text)",
     ]) {
       const g = await asAdmin(async (q) =>
         one<{ a: boolean; s: boolean }>(

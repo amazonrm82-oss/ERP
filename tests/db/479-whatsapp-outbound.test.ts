@@ -31,7 +31,10 @@ const REVIEWED_MD5: Record<string, string> = {
   "app.whatsapp_send_connection(uuid)": "31d746cd53722788d992696779992437",
   "app.whatsapp_window_until(uuid,uuid,uuid)": "e5ae0e1e92ff83720cf3fb79c9351a4a",
   // review (6): every new function of the migration
-  "app.whatsapp_send_enqueue(uuid,text,uuid,text,uuid,text[])": "19a4a4760ca22cdde5a69f944f0cacae",
+  // (821) א review (1) (_whatsapp_automatic.sql, was 19a4a476…): 021498's body; only the hourly count line reads
+  // app.whatsapp_sent_last_hour (the card's sends and the person's button-pressed automation sends, every business); NEEDS a
+  // fresh review
+  "app.whatsapp_send_enqueue(uuid,text,uuid,text,uuid,text[])": "8fcaee1ce8f234047bb79942e9fcbe2c",
   "whatsapp_send(uuid,text,uuid,text,uuid,text[])": "0bcd1df18c6a7081e9893ec40b170671",
   "whatsapp_template_submit(uuid,uuid)": "e0d33f78cf91c4d728fe7f471fb575bc",
   "app.whatsapp_template_decide(uuid,uuid,text,text,text)": "b76adf7d03fb11196c66631a348193ce",

@@ -49,9 +49,9 @@
 --   one branch): app.automation_send_whatsapp queues one WhatsApp of an approved utility or marketing Cloud template of the
 --   business (never a template the system sends itself: punch_card_kind or automatic_kind set) with at most 3 variables, to the
 --   record (a deal: its live contact), one per rule, record and business day, a button press counted in the presser's 60 an
---   hour (app.whatsapp_send_hourly_limit, the card's lock). The job's message_type is 'requested_document' for a utility
---   template (a service message) and 'marketing' for a marketing one, so the queue and the composer judge consent as for the
---   card. A business whose WhatsApp path is closed (no provider asked, no key, no number, a wallet never loaded or cleared)
+--   hour shared with the card (app.whatsapp_sent_last_hour, the card's lock). The job's message_type is
+--   'requested_document' for a utility template (a service message) and 'marketing' for a marketing one, so the queue and
+--   the composer judge consent as for the card. A business whose WhatsApp path is closed (no provider asked, no key, no number, a wallet never loaded or cleared)
 --   fails the step (AUT-06 retries); an empty loaded wallet queues and the job waits for the wallet.
 --   The save: trigger automations_whatsapp_step (invoker, a person's write of the steps or trigger) refuses a template that is
 --   not the business's, a system template, an authentication template (hint automation:whatsapp_template), a plan without
@@ -79,6 +79,16 @@
 --   meeting_changed / document_changed / unfilled_field). Then the template path as for a person (approval, category, marketing
 --   envelope, consent by category, the wallet charge). Pinned in test 479.
 -- * app.job_payload_ok (021630's body): collection_document_id and automation_id are allowed on channel whatsapp too.
+-- * Independent review: (1) one hourly cap of 60 a person across every business for the card and the step:
+--   app.whatsapp_sent_last_hour(user) counts the card's sends and the button-pressed automation sends; app.whatsapp_send_enqueue
+--   (021498's body, only its count line) and app.automation_send_whatsapp read it. (4) HEB-07 (685) ב for WhatsApp: an English
+--   customer who prefers WhatsApp, whom WhatsApp can reach now, in a business that marked an approved template of the kind
+--   only in another language (app.whatsapp_english_gap) gets nothing (no SMS or email instead); the outcome is no_template and
+--   the owners and admins are told once a business, kind and day by app.whatsapp_english_missing (app.english_template_missing's
+--   dedupe table and try-lock, reason english_missing:whatsapp_<kind>, a text that points to the WhatsApp settings), from the
+--   two outcome triggers of 021467 (app.meeting_customer_messages_english, app.collection_reminders_sent_english: their bodies
+--   plus one branch first). A business with no marked template of the kind, or whose WhatsApp path is closed, still falls to
+--   SMS and email.
 -- Sending hours, rates, caps and the HEB-09 pause are the queue's own checks (public.job_message_may_send, unchanged): a
 -- template waits for the business's sending hours, a meeting reminder whose meeting starts before the opening goes.
 -- No statement starts with drop (the two constraints are replaced with `alter table ... drop constraint if exists`); nothing
@@ -305,6 +315,115 @@ $$;
 revoke all on function app.whatsapp_automatic_template(uuid, uuid, uuid, text) from public, anon, authenticated, service_role;
 
 -- ----------------------------------------------------------------------------
+-- Review (1): a person's WhatsApp messages in the last hour, across every business: the card's sends (app.whatsapp_sends.
+-- sent_by) and the automation steps their button presses queued (payload pressed_by_user_id, channel whatsapp; read through
+-- jobs_record_sms_presser_idx). The card and the step both count both, under the card's lock of the person
+-- ----------------------------------------------------------------------------
+create or replace function app.whatsapp_sent_last_hour(p_user uuid) returns integer
+language sql stable security definer
+set search_path = ''
+as $$
+  select ((select count(*) from app.whatsapp_sends s where s.sent_by = p_user and s.created_at > now() - interval '1 hour')
+        + (select count(*) from app.jobs j
+            where j.kind = 'message.send' and j.payload ? 'pressed_by_user_id'
+              and (j.payload ->> 'pressed_by_user_id') = p_user::text and j.created_at > now() - interval '1 hour'
+              and (j.payload ->> 'channel') = 'whatsapp'))::integer
+$$;
+revoke all on function app.whatsapp_sent_last_hour(uuid) from public, anon, authenticated, service_role;
+
+-- ----------------------------------------------------------------------------
+-- Review (4), HEB-07 (685) ב: was the customer's language the reason WhatsApp was not chosen? True only for a customer (the
+-- live contact, else the live lead, as app.whatsapp_automatic_template reads them) who prefers WhatsApp and English, whom
+-- WhatsApp can reach now (a phone, a first name Meta accepts, app.whatsapp_automatic_ready with room), while the business has
+-- an approved marked template of the kind in another language and no approved marked English one. Then WhatsApp is the
+-- customer's first reachable channel and nothing is sent (no other channel is tried). A business that never marked a template
+-- of the kind, or whose WhatsApp path is closed, is not "reachable on WhatsApp": SMS and email are chosen as before
+-- ----------------------------------------------------------------------------
+create or replace function app.whatsapp_english_gap(p_org uuid, p_contact uuid, p_lead uuid, p_kind text) returns boolean
+language sql stable security definer
+set search_path = ''
+as $$
+  with customer as (
+    select c.phone_e164, c.preferred_locale, c.preferred_channel, app.whatsapp_customer_first(p_org, c.id, null) as first_name
+      from public.contacts c
+     where p_contact is not null and c.organization_id = p_org and c.id = p_contact and c.deleted_at is null
+    union all
+    select l.phone_e164, l.preferred_locale, l.preferred_channel, app.whatsapp_customer_first(p_org, null, l.id)
+      from public.leads l
+     where p_lead is not null and l.organization_id = p_org and l.id = p_lead and l.deleted_at is null
+       and not exists (select 1 from public.contacts c
+                        where p_contact is not null and c.organization_id = p_org and c.id = p_contact and c.deleted_at is null)
+  )
+  select coalesce((
+    select cu.preferred_channel is not distinct from 'whatsapp' and cu.preferred_locale is not distinct from 'en'
+       and nullif(btrim(coalesce(cu.phone_e164, '')), '') is not null
+       and cu.first_name is not null and app.whatsapp_variable_ok(cu.first_name)
+       and exists (select 1 from public.whatsapp_cloud_templates t
+                    where t.organization_id = p_org and t.automatic_kind = p_kind and t.status = 'approved'
+                      and t.category = 'utility' and t.variables = 3 and t.language is distinct from 'en')
+       and not exists (select 1 from public.whatsapp_cloud_templates t
+                        where t.organization_id = p_org and t.automatic_kind = p_kind and t.status = 'approved'
+                          and t.category = 'utility' and t.variables = 3 and t.language = 'en')
+       and app.whatsapp_automatic_ready(p_org, 'utility', true)
+      from customer cu limit 1), false)
+$$;
+revoke all on function app.whatsapp_english_gap(uuid, uuid, uuid, text) from public, anon, authenticated, service_role;
+
+-- ----------------------------------------------------------------------------
+-- Review (4): the owners' notice for that case, through app.english_template_missing's own mechanism (the same dedupe table
+-- app.message_refusal_notices, once a business, kind and business day, the same try-lock so a job never waits on another's
+-- notice) with its own reason 'english_missing:whatsapp_<kind>' and a text that says where a WhatsApp template is fixed
+-- (app.english_template_gap reads public.message_templates only, and its text sends the owner to the message templates page)
+-- ----------------------------------------------------------------------------
+create or replace function app.whatsapp_english_missing(p_org uuid, p_kind text) returns integer
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_today date;
+  v_label text;
+  v_count integer := 0;
+begin
+  if p_org is null or p_kind is null then
+    return 0;
+  end if;
+  v_label := case p_kind
+    when 'meeting_confirm' then 'אישור פגישה'
+    when 'meeting_moved' then 'הודעה על שינוי פגישה'
+    when 'meeting_day' then 'תזכורת לפגישה יום לפני'
+    when 'meeting_hour' then 'תזכורת לפגישה שעה לפני'
+    when 'collection_reminder' then 'תזכורת לתשלום'
+  end;
+  if v_label is null then
+    return 0;
+  end if;
+  select (now() at time zone app.intake_zone(o.timezone))::date into v_today from public.organizations o where o.id = p_org;
+  if not found then
+    return 0;
+  end if;
+  if not pg_try_advisory_xact_lock(hashtextextended('english_missing:whatsapp_' || p_org::text || ':' || p_kind, 0)) then
+    return 0;
+  end if;
+  insert into app.message_refusal_notices as r (organization_id, template_key, reason, notified_on)
+  values (p_org, '00000000-0000-0000-0000-000000000000'::uuid, 'english_missing:whatsapp_' || p_kind, v_today)
+  on conflict (organization_id, template_key, reason)
+    do update set notified_on = excluded.notified_on where r.notified_on < excluded.notified_on;
+  if not found then
+    return 0;
+  end if;
+  insert into public.notifications (organization_id, user_id, type, title, body, entity_type, entity_id)
+  select m.organization_id, m.user_id, 'system', 'הודעה ללקוח לא נשלחה',
+         format('הודעת WhatsApp מסוג "%s" לא נשלחה ללקוח שמעדיף אנגלית, כי אין לה תבנית WhatsApp מאושרת באנגלית. בהגדרות WhatsApp הוסיפו תבנית באנגלית, שלחו אותה לאישור Meta וסמנו אותה כהודעה אוטומטית.', v_label),
+         'message_template', null
+    from public.memberships m
+   where m.organization_id = p_org and m.status = 'active' and m.role in ('owner', 'admin');
+  get diagnostics v_count = row_count;
+  return v_count;
+end;
+$$;
+revoke all on function app.whatsapp_english_missing(uuid, text) from public, anon, authenticated, service_role;
+
+-- ----------------------------------------------------------------------------
 -- The automatic send: the job (ids only) and its send row
 -- ----------------------------------------------------------------------------
 create or replace function app.whatsapp_automatic_enqueue(p_org uuid, p_contact uuid, p_lead uuid, p_deal uuid, p_automatic text,
@@ -368,6 +487,10 @@ begin
         return query select v_wa, 'whatsapp'::text, v_contact, v_lead;
         return;
       end if;
+    elsif app.whatsapp_english_gap(p_org, v_contact, v_lead, p_notice) then
+      -- review (4), HEB-07 (685) ב: WhatsApp is this English customer's first reachable channel and has no English
+      -- template: nothing is chosen (the outcome is no_template and the owners are told by meeting_customer_messages_english)
+      return;
     end if;
   end if;
   return query select mt.template_id, mt.channel, mt.contact_id, mt.lead_id
@@ -522,11 +645,8 @@ begin
   -- a button press counts in the presser's 60 WhatsApp messages an hour, under the card's own lock of the person
   if v_presser is not null then
     perform pg_advisory_xact_lock(hashtextextended('whatsapp_send:' || v_presser::text, 0));
-    if (select count(*) from app.whatsapp_sends s where s.sent_by = v_presser and s.created_at > now() - interval '1 hour')
-       + (select count(*) from app.jobs j
-           where j.organization_id = v_org and j.kind = 'message.send' and j.created_at > now() - interval '1 hour'
-             and (j.payload ->> 'channel') = 'whatsapp' and (j.payload ->> 'pressed_by_user_id') = v_presser::text)
-       >= app.whatsapp_send_hourly_limit() then
+    -- review (1): the card's sends and every button press, across every business (app.whatsapp_sent_last_hour)
+    if app.whatsapp_sent_last_hour(v_presser) >= app.whatsapp_send_hourly_limit() then
       return 'too many WhatsApp messages this hour by the person who pressed';
     end if;
   end if;
@@ -2430,6 +2550,7 @@ declare
   v_wa uuid;
   v_wa_vars text[];
   v_wa_language text;
+  v_wa_gap boolean := false;
 begin
   select s.collection_customer_reminder, s.collection_customer_stages into v_on, v_stages
     from public.org_document_settings s where s.organization_id = p_org;
@@ -2476,9 +2597,13 @@ begin
           v_wa := null;
           v_blocked := true;
         end if;
+      else
+        -- review (4), HEB-07 (685) ב: WhatsApp is this English contact's first reachable channel and has no English
+        -- template: no other channel is tried; the outcome is no_template (collection_reminders_sent_english tells)
+        v_wa_gap := app.whatsapp_english_gap(p_org, v_contact, null, 'collection_reminder');
       end if;
     end if;
-    if not ((v_sms and v_phone is not null) or v_email is not null or v_wa is not null) then
+    if not ((v_sms and v_phone is not null) or v_email is not null or v_wa is not null or v_wa_gap) then
       -- a phone the plan's SMS (off or used up this month) cannot reach: 'quota'; no usable address at all: 'no_address'
       o_outcome := case when v_phone is not null and coalesce(app.org_has_feature(p_org, 'sms'), false) then 'quota'
                         else 'no_address' end;
@@ -2502,7 +2627,7 @@ begin
     -- the plan's `sms`), else SMS (with `sms` and a phone), else email; the first of them with an active template
     foreach v_try in array array[case when v_preferred in ('sms', 'email') then v_preferred end, 'sms', 'email'] loop
       -- (821) א: nothing to choose when WhatsApp goes
-      exit when v_wa is not null;
+      exit when v_wa is not null or v_wa_gap;
       continue when v_try is null or v_template is not null;
       continue when v_try = 'sms' and not (v_sms and v_phone is not null);
       continue when v_try = 'email' and v_email is null;
@@ -3007,3 +3132,213 @@ $$;
 
 revoke all on function public.whatsapp_job_compose(uuid, uuid) from public, anon, authenticated;
 grant execute on function public.whatsapp_job_compose(uuid, uuid) to service_role;
+
+-- ----------------------------------------------------------------------------
+-- Review (1): app.whatsapp_send_enqueue, 021498's body; only the hourly count reads app.whatsapp_sent_last_hour, so a
+-- person's card sends and their button-pressed automation sends share one cap of 60 an hour across every business
+-- ----------------------------------------------------------------------------
+create or replace function app.whatsapp_send_enqueue(p_org uuid, p_kind text, p_record uuid, p_text text, p_template uuid,
+                                                     p_variables text[])
+returns jsonb
+language plpgsql volatile security definer
+set search_path = ''
+as $$
+declare
+  v_user uuid := auth.uid();
+  v_owner uuid;
+  v_team uuid;
+  v_deleted timestamptz;
+  v_lead uuid;
+  v_contact uuid;
+  v_c_owner uuid;
+  v_c_team uuid;
+  v_c_deleted timestamptz;
+  v_phone text;
+  v_tpl public.whatsapp_cloud_templates;
+  v_category text;
+  v_vars text[];
+  v_balance app.whatsapp_balances;
+  v_payload jsonb;
+  v_job uuid;
+begin
+  if v_user is null or p_org is null or p_record is null then
+    raise exception 'not permitted' using errcode = '42501';
+  end if;
+  if p_kind is null or p_kind not in ('lead', 'contact', 'deal') then
+    raise exception 'unknown record type' using errcode = 'P0001', hint = 'whatsapp_send:kind';
+  end if;
+  -- (761) א the card rule: a member who may write (never a viewer or a support session) in a writable business
+  if not app.can_write(p_org) then
+    raise exception 'not permitted' using errcode = '42501', hint = 'whatsapp_send:not_permitted';
+  end if;
+  if not coalesce(app.org_has_feature(p_org, 'whatsapp_inbox'), false) then
+    raise exception 'WhatsApp is not in the plan' using errcode = 'P0001', hint = 'feature:whatsapp_inbox';
+  end if;
+
+  if p_kind = 'lead' then
+    select l.owner_id, l.team_id, l.deleted_at, l.phone_e164 into v_owner, v_team, v_deleted, v_phone
+      from public.leads l where l.organization_id = p_org and l.id = p_record;
+    v_lead := p_record;
+  elsif p_kind = 'contact' then
+    select c.owner_id, c.team_id, c.deleted_at, c.phone_e164 into v_owner, v_team, v_deleted, v_phone
+      from public.contacts c where c.organization_id = p_org and c.id = p_record;
+    v_contact := p_record;
+  else
+    select d.owner_id, d.team_id, d.deleted_at, d.contact_id into v_owner, v_team, v_deleted, v_contact
+      from public.deals d where d.organization_id = p_org and d.id = p_record;
+  end if;
+  if not found or v_deleted is not null or not app.record_email_readable(p_org, p_kind, p_record, v_owner, v_team) then
+    raise exception 'record not found' using errcode = 'P0001', hint = 'whatsapp_send:not_found';
+  end if;
+  if p_kind = 'deal' then
+    if v_contact is null then
+      raise exception 'the deal has no contact' using errcode = 'P0001', hint = 'whatsapp_send:no_contact';
+    end if;
+    select c.owner_id, c.team_id, c.deleted_at, c.phone_e164 into v_c_owner, v_c_team, v_c_deleted, v_phone
+      from public.contacts c where c.organization_id = p_org and c.id = v_contact;
+    if not found or v_c_deleted is not null
+       or not app.record_email_readable(p_org, 'contact', v_contact, v_c_owner, v_c_team) then
+      raise exception 'the deal has no contact' using errcode = 'P0001', hint = 'whatsapp_send:no_contact';
+    end if;
+  end if;
+  if nullif(btrim(coalesce(v_phone, '')), '') is null then
+    raise exception 'the record has no phone' using errcode = 'P0001', hint = 'whatsapp_send:no_phone';
+  end if;
+  if app.whatsapp_send_connection(p_org) is null then
+    raise exception 'no connected WhatsApp number' using errcode = 'P0001', hint = 'whatsapp_send:no_number';
+  end if;
+
+  if (p_text is null) = (p_template is null) then
+    raise exception 'a text or a template' using errcode = 'P0001', hint = 'whatsapp_send:content';
+  end if;
+  if p_text is not null then
+    if not app.whatsapp_text_ok(p_text) then
+      raise exception 'the text is empty or too long' using errcode = 'P0001', hint = 'whatsapp_send:text';
+    end if;
+    if coalesce(app.whatsapp_window_until(p_org, v_lead, v_contact) > now(), false) is not true then
+      raise exception 'the customer''s 24-hour window is closed' using errcode = 'P0001', hint = 'whatsapp_send:window_closed';
+    end if;
+    v_category := 'service';
+  else
+    select * into v_tpl from public.whatsapp_cloud_templates t where t.organization_id = p_org and t.id = p_template;
+    if not found or v_tpl.status <> 'approved' then
+      raise exception 'the template is not approved' using errcode = 'P0001', hint = 'whatsapp_send:template';
+    end if;
+    v_vars := coalesce(p_variables, '{}'::text[]);
+    if cardinality(v_vars) <> v_tpl.variables
+       or exists (select 1 from unnest(v_vars) x where not app.whatsapp_variable_ok(x)) then
+      raise exception 'the template''s values are missing or invalid' using errcode = 'P0001', hint = 'whatsapp_send:variables';
+    end if;
+    v_vars := array(select btrim(x) from unnest(v_vars) with ordinality u(x, n) order by n);
+    v_category := v_tpl.category;
+  end if;
+
+  -- at most 60 a person an hour across every business, counted under a lock of the person so two tabs cannot pass it together
+  perform pg_advisory_xact_lock(hashtextextended('whatsapp_send:' || v_user::text, 0));
+  -- (821) א review (1): the person's button-pressed automation WhatsApp messages count too (app.whatsapp_sent_last_hour)
+  if app.whatsapp_sent_last_hour(v_user) >= app.whatsapp_send_hourly_limit() then
+    raise exception 'too many WhatsApp messages this hour' using errcode = 'P0001', hint = 'whatsapp_send:rate';
+  end if;
+
+  -- WA-06: the wallet loaded and the category priced (judged after every other refusal; the charge itself is the composer's)
+  select * into v_balance from app.whatsapp_balances b where b.organization_id = p_org;
+  if v_balance.organization_id is null or v_balance.loaded_at is null then
+    raise exception 'no WhatsApp balance' using errcode = 'P0001', hint = 'whatsapp_balance:none';
+  end if;
+  if not exists (select 1 from app.whatsapp_prices p where p.category = v_category and p.price_agorot is not null) then
+    raise exception 'no price for the category' using errcode = 'P0001', hint = 'whatsapp_balance:no_price';
+  end if;
+
+  v_payload := jsonb_build_object('channel', 'whatsapp',
+                                  'message_type', case when v_category = 'marketing' then 'marketing' else 'requested_document' end,
+                                  'sent_by_user_id', v_user)
+               || case when p_kind = 'lead' then jsonb_build_object('lead_id', p_record)
+                       else jsonb_build_object('contact_id', v_contact) end
+               || case when p_kind = 'deal' then jsonb_build_object('deal_id', p_record) else '{}'::jsonb end;
+  v_job := app.enqueue_job(p_org, 'message.send', v_payload, null);
+  insert into app.whatsapp_sends (job_id, organization_id, lead_id, contact_id, deal_id, kind, body, template_id, variables,
+                                  category, sent_by)
+  values (v_job, p_org, v_lead, case when v_lead is null then v_contact end, case when p_kind = 'deal' then p_record end,
+          case when p_text is not null then 'text' else 'template' end,
+          case when p_text is not null then btrim(p_text) end, p_template, case when p_template is not null then v_vars end,
+          v_category, v_user);
+  return jsonb_build_object('job_id', v_job, 'paused', coalesce(app.customer_sending_paused(p_org), false));
+end;
+$$;
+revoke all on function app.whatsapp_send_enqueue(uuid, text, uuid, text, uuid, text[]) from public, anon, authenticated;
+grant execute on function app.whatsapp_send_enqueue(uuid, text, uuid, text, uuid, text[]) to authenticated;
+
+-- ----------------------------------------------------------------------------
+-- Review (4): the two outcome triggers of 021467, their bodies plus one branch first: when WhatsApp was the English customer's
+-- first reachable channel and had no English template (app.whatsapp_english_gap), the WhatsApp notice goes out
+-- (app.whatsapp_english_missing) instead of a judgement of the SMS and email channels the chooser never reached
+-- ----------------------------------------------------------------------------
+create or replace function app.meeting_customer_messages_english() returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+declare
+  v_contact uuid;
+  v_lead uuid;
+begin
+  select m.contact_id, m.lead_id into v_contact, v_lead
+    from public.meetings m where m.organization_id = new.organization_id and m.id = new.meeting_id;
+  -- (821) א review (4)
+  if app.whatsapp_english_gap(new.organization_id, v_contact, v_lead, 'meeting_' || new.kind) then
+    perform app.whatsapp_english_missing(new.organization_id, 'meeting_' || new.kind);
+    return null;
+  end if;
+  perform app.english_template_tell(new.organization_id, array['meeting_' || new.kind], 'meeting_' || new.kind,
+                                    array['sms', 'email'], app.sms_channel_open(new.organization_id), v_contact, v_lead, null, true);
+  return null;
+exception
+  when deadlock_detected or serialization_failure or lock_not_available then
+    raise;
+  when others then
+    raise warning 'meeting_customer_messages_english: % (meeting %)', sqlstate, new.meeting_id;
+    return null;
+end;
+$$;
+revoke all on function app.meeting_customer_messages_english() from public, anon, authenticated, service_role;
+
+create or replace function app.collection_reminders_sent_english() returns trigger
+language plpgsql security definer
+set search_path = ''
+as $$
+declare
+  v_doc public.accounting_documents;
+  v_wa_contact uuid;
+begin
+  select * into v_doc from public.accounting_documents d where d.organization_id = new.organization_id and d.id = new.document_id;
+  if v_doc.id is null then
+    return null;
+  end if;
+  -- (821) א review (4): the contact app.collection_customer_message reads (the document's, else its deal's)
+  if v_doc.contact_id is not null then
+    v_wa_contact := v_doc.contact_id;
+  elsif v_doc.deal_id is not null then
+    select dl.contact_id into v_wa_contact
+      from public.deals dl where dl.organization_id = new.organization_id and dl.id = v_doc.deal_id and dl.deleted_at is null;
+  end if;
+  if v_wa_contact is not null and app.whatsapp_english_gap(new.organization_id, v_wa_contact, null, 'collection_reminder') then
+    perform app.whatsapp_english_missing(new.organization_id, 'collection_reminder');
+    return null;
+  end if;
+  if v_doc.contact_id is not null then
+    perform app.english_template_tell(new.organization_id, array['collection_reminder'], 'collection_reminder',
+                                      array['sms', 'email'], app.collection_sms_room(new.organization_id), v_doc.contact_id, null, null, true);
+  else
+    perform app.english_template_tell(new.organization_id, array['collection_reminder'], 'collection_reminder',
+                                      array['sms', 'email'], app.collection_sms_room(new.organization_id), null, null,
+                                      v_doc.deal_id, true);
+  end if;
+  return null;
+exception
+  when deadlock_detected or serialization_failure or lock_not_available then
+    raise;
+  when others then
+    raise warning 'collection_reminders_sent_english: % (document %)', sqlstate, new.document_id;
+    return null;
+end;
+$$;
+revoke all on function app.collection_reminders_sent_english() from public, anon, authenticated, service_role;
