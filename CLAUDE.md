@@ -219,7 +219,9 @@ and build this CRM here instead. The old code is preserved on the branch
    months after they ended by the pasted `app.accountant_access_purge_rows` (021649; their insert/update/delete audit entries become
    `{"erased": true}`, the accountant's view and export entries stay) through `app.run_accountant_access_purge`, a block of
    `app.run_old_rows_purge` (last redefined in 021648; a no-op until pasted). The accountant functions and `app.accountant_gate` were last
-   redefined in 021648. Test 554 (was 521-accountant-access); test 556 (was 521-teams-quota) covers a plan without `max_teams` (0, deliberate, RVW-237).
+   redefined in 021648. Test 554 (was 521-accountant-access); test 556 (was 521-teams-quota) covers a plan without `max_teams` (0, deliberate, RVW-237). Accepted (review): `public.accountant_file` re-checks the grant but not the member rule (reachable only through a
+   60 s ticket the gate issued); `public.accountant_home` may still list a business for a member whose grant predates 021648 while the
+   gate answers nothing; the revival of an `expired` Google arrival is not counted in the hour and minute buckets (as before).
    In use (GAP-07 external calendars, owner 23 December 2026, answer (825) א; migration 021630 (applied by the courier and md5 checked (15 functions) 24 December 2026); an
    independent review and two delta reviews): a person adds up to 3 ICS links of their own on the account page
    (`src/features/external-calendars/`; `public.external_calendar_add`, definer: a plain membership, never a support session, a writable
