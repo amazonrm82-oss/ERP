@@ -8,10 +8,11 @@ type U = { id: string };
 type Channel = { kind: string; label: string; value: string };
 
 /**
- * Backlog 15 (CON-01 follow-up, migration 021644): in a contact merge, a pick of the duplicate's primary phone or email
+ * Backlog 15 (CON-01 follow-up, migration 021639): in a contact merge, a pick of the duplicate's primary phone or email
  * keeps the kept contact's old primary value as a further phone / email (app.merge_keep_old_primary, handed the row
  * before the picks). A value the kept contact already has is not repeated; the new row is audited as extra_phone /
- * extra_email with the merging person; a lead merge is unchanged (leads have no further phones or emails).
+ * extra_email with the merging person; a lead merge writes the kept lead's old phone / email as one `system` timeline entry instead (owner (885) ב), which a
+ * person never touches and a privacy erasure empties.
  */
 describe("merge: the kept contact's old primary phone and email are kept (backlog 15)", () => {
   let owner: U, rep: U;
@@ -135,18 +136,115 @@ describe("merge: the kept contact's old primary phone and email are kept (backlo
     expect(await channels(e)).toEqual([]);
   });
 
-  it("a lead merge is unchanged: the picked phone replaces the kept lead's, nothing else is written", async () => {
-    const keep = await insertLead(rep.id, org, { full_name: "נשאר", phone: "052-5550001", email: "lk@example.com" });
+  const oldPrimaryEntries = (lead: string) =>
+    asAdmin(async (q) =>
+      (
+        await q<{ id: string; body: string; created_by: string | null; metadata: Record<string, unknown> }>(
+          "select id, body, created_by, metadata from public.activities where lead_id = $1 and type = 'system' and metadata ->> 'kind' = 'merge_old_primary'",
+          [lead],
+        )
+      ).rows,
+    );
+
+  it("a lead merge replaces the picked phone and email, and writes the old ones on the kept lead's timeline (owner 885 ב)", async () => {
+    const keep = await insertLead(rep.id, org, { full_name: "נשאר", phone: "052-5550001", email: "LK@example.com" });
     const dup = await insertLead(rep.id, org, { full_name: "כפול", phone: "052-5550002", email: "ld@example.com" });
     await merge("lead", keep, dup, { phone: "merge", email: "merge" });
     const row = await asAdmin(async (q) =>
       (await q<{ phone: string; email: string }>("select phone, email from public.leads where id = $1", [keep])).rows[0],
     );
     expect(row).toEqual({ phone: "052-5550002", email: "ld@example.com" });
+    const entries = await oldPrimaryEntries(keep);
+    expect(entries).toHaveLength(1);
+    expect(entries[0].body).toBe("טלפון קודם: 052-5550001 / אימייל קודם: lk@example.com");
+    expect(entries[0].created_by).toBeNull();
+    expect(entries[0].metadata).toEqual({ kind: "merge_old_primary", lead_id: keep, from_lead_id: dup, fields: ["phone", "email"] });
+    // leads have no further phones or emails
     const n = await asAdmin(async (q) =>
       (await q<{ n: number }>("select count(*)::int as n from public.contact_channels where organization_id = $1 and contact_id = $2", [org, keep])).rows[0].n,
     );
     expect(n).toBe(0);
+  });
+
+  it("a lead merge without a pick, or picking the same number, writes nothing; only the changed part is named", async () => {
+    const a = await insertLead(rep.id, org, { full_name: "א", phone: "052-6660001", email: "a6@example.com" });
+    const b = await insertLead(rep.id, org, { full_name: "ב", phone: "052-6660002", email: "b6@example.com" });
+    await merge("lead", a, b, {});
+    expect(await oldPrimaryEntries(a)).toEqual([]);
+
+    const c = await insertLead(rep.id, org, { full_name: "ג", phone: "052-6660003", email: "c6@example.com" });
+    const d = await insertLead(rep.id, org, { full_name: "ד", phone: "+972526660003", email: "d6@example.com" });
+    await merge("lead", c, d, { phone: "merge", email: "merge" });
+    const entries = await oldPrimaryEntries(c);
+    expect(entries.map((e) => e.body)).toEqual(["אימייל קודם: c6@example.com"]);
+
+    // the kept lead had no phone: nothing old to keep
+    const e = await insertLead(rep.id, org, { full_name: "ה" });
+    const f = await insertLead(rep.id, org, { full_name: "ו", phone: "052-6660004" });
+    await merge("lead", e, f, { phone: "merge" });
+    expect(await oldPrimaryEntries(e)).toEqual([]);
+  });
+
+  it("a person never writes, changes or removes the entry; it is not activity for automations", async () => {
+    const keep = await insertLead(rep.id, org, { full_name: "נשאר", phone: "052-7770001" });
+    const dup = await insertLead(rep.id, org, { full_name: "כפול", phone: "052-7770002" });
+    await merge("lead", keep, dup, { phone: "merge" });
+    const [entry] = await oldPrimaryEntries(keep);
+    const errorOf = async (p: Promise<unknown>) => {
+      try {
+        await p;
+        return null;
+      } catch (err) {
+        return err as { code?: string; hint?: string };
+      }
+    };
+    // the guard answers the owner directly (owners may change and delete timeline entries)
+    const upd = await errorOf(asUser(owner.id, (q) => q("update public.activities set body = 'x' where id = $1", [entry.id])));
+    const del = await errorOf(asUser(owner.id, (q) => q("delete from public.activities where id = $1", [entry.id])));
+    const ins = await errorOf(
+      asUser(owner.id, (q) =>
+        q("insert into public.activities (organization_id, type, body, metadata, lead_id) values ($1, 'note', 'x', $2, $3)", [
+          org,
+          JSON.stringify({ kind: "merge_old_primary" }),
+          keep,
+        ]),
+      ),
+    );
+    for (const e of [upd, del, ins]) {
+      expect(e?.code).toBe("42501");
+      expect(e?.hint).toBe("activity:merge_old_primary");
+    }
+    expect((await oldPrimaryEntries(keep)).map((e) => e.body)).toEqual(["טלפון קודם: 052-7770001"]);
+    // the three activity rules skip the kind
+    const skips = await asAdmin(async (q) =>
+      (
+        await q<{ n: number }>(
+          "select count(*)::int as n from pg_proc p join pg_namespace s on s.oid = p.pronamespace where s.nspname = 'app' and p.proname in ('scheduled_no_activity', 'automation_run_facts', 'automation_event_still_holds') and p.prosrc like '%merge_old_primary%'",
+        )
+      ).rows[0].n,
+    );
+    expect(skips).toBe(3);
+  });
+
+  it("a privacy erasure of the lead empties the old values, also on an entry a later merge moved", async () => {
+    const first = await insertLead(rep.id, org, { full_name: "ראשון", phone: "052-8880001", email: "first8@example.com" });
+    const dup = await insertLead(rep.id, org, { full_name: "כפול", phone: "052-8880002" });
+    await merge("lead", first, dup, { phone: "merge" });
+    // the kept lead is itself merged into a third lead: the entry moves there
+    const third = await insertLead(rep.id, org, { full_name: "שלישי" });
+    await merge("lead", third, first, {});
+    const [moved] = await oldPrimaryEntries(third);
+    expect(moved.body).toBe("טלפון קודם: 052-8880001");
+
+    await asUser(owner.id, (q) => q("select public.audit_erase_record($1, 'leads', $2)", [org, first]));
+    const [after] = await oldPrimaryEntries(third);
+    expect(after.body).toBe("פרטי קשר קודמים נמחקו (מחיקת פרטיות)");
+    expect(after.metadata.fields).toBeUndefined();
+    expect(after.metadata.erased).toBe(true);
+    const left = await asAdmin(async (q) =>
+      (await q<{ t: string | null }>("select string_agg(changes::text, ' ') as t from public.audit_log where entity_type = 'activities' and entity_id = $1", [after.id])).rows[0].t,
+    );
+    expect(left ?? "").not.toContain("052-8880001");
   });
 
   it("the helper is not callable by clients", async () => {

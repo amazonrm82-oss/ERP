@@ -35,6 +35,7 @@ const NOTHING_TO_DO = new Set([
   "activity:order_entry",
   "activity:money_entry",
   "activity:record_link_entry",
+  "activity:merge_old_primary",
   "activity:punch_card_entry",
   "import:original_date_fixed",
   "number_sequences:fixed",

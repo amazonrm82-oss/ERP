@@ -259,7 +259,7 @@ describe("more phones and emails per contact (CON-01)", () => {
     ).toBe(1);
   });
 
-  it("a merge that picks the duplicate's primary keeps the kept contact's old one as a further one (backlog 15, 021644)", async () => {
+  it("a merge that picks the duplicate's primary keeps the kept contact's old one as a further one (backlog 15, 021639)", async () => {
     const keep = await newContact(member, { first_name: "שני", phone: "050-8200001", phone_type: "work" });
     const dup = await newContact(member, { first_name: "שני", phone: "054-8200002", phone_type: "mobile" });
     await mergeContacts(keep, dup, { phone: "merge" });
