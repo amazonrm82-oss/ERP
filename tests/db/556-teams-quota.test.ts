@@ -73,6 +73,24 @@ describe("teams plan quota", () => {
     expect(await teamsRow()).toEqual({ key: "max_teams", limit: 0, used: 3 });
   });
 
+  // RVW-237: max_teams is a wave 2 key, so a plan that does not hold it falls back to app.plan_key_defaults (0): deliberate
+  it("a plan without the max_teams key allows no new team (the wave 2 fallback, 0)", async () => {
+    await asAdmin((q) =>
+      q(
+        `insert into public.plans
+         select (jsonb_populate_record(null::public.plans,
+                   to_jsonb(p) || jsonb_build_object('key', 'tq-nokey', 'name', 'חבילה בלי מפתח צוותים', 'limits', p.limits - 'max_teams',
+                                           'availability', 'hidden', 'is_public', false))).*
+           from public.plans p where p.key = 'basic'
+         on conflict do nothing`,
+      ),
+    );
+    expect(await asAdmin(async (q) => (await q<{ has: boolean }>("select limits ? 'max_teams' as has from public.plans where key = 'tq-nokey'")).rows[0])).toEqual({ has: false });
+    await setPlan("tq-nokey");
+    expect((await teamsRow())?.limit).toBe(0);
+    expect((await failure(addTeam(owner.id, "צוות בלי מפתח")))?.hint).toBe("limit:max_teams");
+  });
+
   it("an override raises the limit", async () => {
     await setPlan("basic", { max_teams: 4 });
     await addTeam(owner.id, "צוות 5");
