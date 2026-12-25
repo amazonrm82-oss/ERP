@@ -2973,6 +2973,36 @@ A worker starts and stops only its own database, naming `TEST_DB_DIR` and `TEST_
   (`copied_from`) and MUST re-check `app.consent_suppressed` / `app.consent_address_locked` first. `public.intake_submit`,
   `app.intake_marketing_consent`, `public.consent_current` and `app.convert_consents` were last redefined in 020975; any later
   redefinition of `intake_submit` keeps the `app.intake_form_id` line.
+  The double opt-in is built (CAP-07, owner (3) א of 26 October 2026 and (886) א, (887) א, (888) ב, (889) ב of 25 December 2026;
+  migrations 021642 and 021643 (validates `message_templates_notice_kind_check`, `message_templates_message_type_check`,
+  `message_templates_consent_confirm_mark`), applied and md5 checked APPLY_DATE; an independent review and three delta reviews; no new
+  service-key function, public page or job kind). An ORIGINAL `awaiting_confirmation` consent (never a copy) fires
+  `consents_confirmation_queue` (own exception block, 40P01/40001/55P03 re-raised), which queues one OPS-04 `message.send` of the new
+  SERVICE type `consent_confirm` (`app.message_types`, `app.service_message_types` with `jobs_service_due_idx` reindexed,
+  `app.message_type_fields`: first name, business name and phone, {קישור לאישור}; all last redefined in 021642) from the DRAFT template
+  marked `notice_kind = 'consent_confirmation'` (the type and the mark always together, constraint `message_templates_consent_confirm_mark`,
+  so no business creates or converts such a template; seeded once per business and channel by `app.seed_consent_confirmation_templates`;
+  English rows 27, 28 of `app.english_notice_texts`). Payload `{channel, message_type, template_id, lead_id|contact_id,
+  consent_confirmation_id, event_at}` (`app.job_payload_ok`: the key only with the type and the type only with the key; last redefined
+  in 021642). Email for an email consent, SMS for an SMS or WhatsApp consent only while `app.sms_channel_open` (an email never proves a
+  phone). One decision per awaiting entry in `app.consent_confirmations` (no grants; `job_id` in `app.job_reference_columns`; outcomes
+  queued|confirmed|no_key|not_writable|pages_closed|record_gone|address_changed|not_liftable|no_sms|blocked|capped|no_template|template|failed);
+  caps `app.consent_confirmation_limits` (1 per address hash a business day, 3 in 30 days, 200 a business day; a transaction may only
+  lower them) under one advisory lock per business. The lift rule `app.consent_confirmation_ok`: within 30 days of the tick, not yet
+  confirmed, the record live and its current address the one ticked, no opt-out after the tick, nothing on the channel waiting for its
+  hash, never an erasure; it lifts ONLY the person's own opt-outs (the walk's `o_own`: source preferences, preferences_staff_link, or
+  unsubscribe with the link's method) and the person's own `unsubscribe_link` blocklist entries (marked `resubscribed`); a staff-typed
+  opt-out, an import's denial, an SMS/WhatsApp "הסר" reply or an erasure stays `not_liftable`. The composers (`app.email_compose_core`,
+  `app.sms_compose_core`, last redefined in 021642; tests 367/352 pins) ask `app.consent_confirmation_refusal`, then mint {קישור לאישור}
+  last through `app.consent_confirmation_link_issue` (the hash compared before minting; a CNS-10 token marked
+  `app.consent_preference_tokens.confirm_consent_id`, server only). `app.consent_preference_channels`, `public.consent_preferences_public`
+  (answers `confirm` only while the entry is still confirmable) and `public.consent_preferences_submit` were last redefined in 021642;
+  the submit writes, through `app.consent_confirmation_confirm` under the blocklist lock, the 'granted' copy of the awaiting entry (source
+  `form`, `copied_from`, the entry's hash, wording, version and time, method 'אישור כפול: …'). An entry that ended `no_key` is decided
+  again by the last step of `app.consent_backfill_hashes` (last redefined there), `app.consent_confirmation_requeue_no_key`: businesses in
+  id order, a try-lock and a catch-all block each, never failing the backfill; the English-missing notice also fires on such an update.
+  Accepted: after the 30 days the confirmation token is an ordinary CNS-10 message token. Test 547. The advisor's findings on the two app
+  tables are expected. Tests 64 and 88 end with `_double_opt_in.sql`, `_double_opt_in_validate.sql`.
 - Consent in imports (CNS-05, migration 020950; privacy, every plan): a leads or contacts import may map one consent column per
   channel (email|sms|whatsapp; closed value lists in `src/features/imports/consent.ts`, anything else is reported, never guessed);
   no column = nothing written. Mapping one needs a declaration on the job (`import_jobs.consent_method` closed DRAFT list mirrored by
